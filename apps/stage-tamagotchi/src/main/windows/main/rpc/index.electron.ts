@@ -18,9 +18,13 @@ import type { WidgetsWindowManager } from '../../widgets'
 
 import { defineInvokeHandler } from '@moeru/eventa'
 import { onWindowClosed } from '@proj-airi/electron-vueuse/main'
+import { createContext } from '@moeru/eventa/adapters/electron/main'
+import { tryCatch } from '@moeru/std'
 import { ipcMain } from 'electron'
 
 import {
+  dockOverlaySyncTheme,
+  dockOverlayThemeUpdated,
   electronCenterMainWindow,
   electronChatButtonStateChanged,
   electronChatMagnetChanged,
@@ -70,6 +74,7 @@ export async function setupMainWindowElectronInvokes(params: {
   setPinned: (pinned: boolean) => void
   /** Centers the main window on its display, and returns its new bounds. Fullscreen mode centers the bounds it returns to. */
   center: () => Rectangle
+  dockOverlayContext?: ReturnType<typeof createContext>['context']
 }) {
   // TODO: once we refactored eventa to support window-namespaced contexts,
   // we can remove the setMaxListeners call below since eventa will be able to dispatch and
@@ -112,4 +117,9 @@ export async function setupMainWindowElectronInvokes(params: {
   defineInvokeHandler(context, electronControlsMenuOpen, request => params.controlsMenu.open(request))
   const stopControlsMenuRead = params.controlsMenu.onNotificationsRead(() => context.emit(electronMainWindowRefreshUnread, undefined))
   onWindowClosed(params.window, stopControlsMenuRead)
+
+  // One-shot theme sync for Dock overlay (renderer -> main -> overlay)
+  defineInvokeHandler(context, dockOverlaySyncTheme, (payload) => {
+    tryCatch(() => params.dockOverlayContext?.emit(dockOverlayThemeUpdated, payload))
+  })
 }

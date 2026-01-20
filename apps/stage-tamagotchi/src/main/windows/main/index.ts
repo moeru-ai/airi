@@ -47,6 +47,7 @@ import { setupSettingsPageInvokes } from '../settings/rpc/index.electron'
 import { protectPrivilegedWindowNavigation, setWindowAlwaysOnTop, transparentWindowConfig } from '../shared'
 import { centerWindowOnDisplay, computeCenteredWindowBounds } from '../shared/display'
 import { hideOnClose } from './hide-on-close'
+import { setupBaseWindowElectronInvokes } from '../shared/window'
 import { setupMainWindowElectronInvokes } from './rpc/index.electron'
 
 const appConfigSchema = object({
@@ -156,6 +157,11 @@ export async function setupMainWindow(params: {
   const dockOverlayBase = baseUrl(rendererRoot, 'dock-overlay.html')
   const preloadPath = join(dirname(fileURLToPath(import.meta.url)), '../preload/index.mjs')
   const dockOverlayWindow = createDockOverlayWindow(dockOverlayBase, preloadPath)
+  const { context: dockOverlayContext } = createContext(ipcMain, dockOverlayWindow)
+
+  // Register IPC services for the overlay so renderer hooks receive mouse/bounds streams.
+  // The renderer loops of these services pause while the overlay is hidden and resume when Dock Mode shows it.
+  await setupBaseWindowElectronInvokes({ context: dockOverlayContext, window: dockOverlayWindow, serverChannel: params.serverChannel, i18n: params.i18n })
 
   const window = new BrowserWindow({
     title: 'AIRI',
@@ -300,6 +306,7 @@ export async function setupMainWindow(params: {
     openAnnouncementsWindow: params.openAnnouncementsWindow,
     setPinned,
     center: centerWindow,
+    dockOverlayContext,
   })
 
   await load(window, withHashRoute(baseUrl(getRendererRoot()), '/', {
