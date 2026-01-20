@@ -104,6 +104,7 @@
     "@proj-airi/electron-eventa": "workspace:^",
     "@proj-airi/electron-screen-capture": "workspace:^",
     "@proj-airi/electron-vueuse": "workspace:^",
+    "@proj-airi/electron-window-dock": "workspace:^",
     "@proj-airi/font-chillroundm": "catalog:",
     "@proj-airi/font-cjkfonts-allseto": "catalog:",
     "@proj-airi/font-xiaolai": "catalog:",

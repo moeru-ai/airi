@@ -27,6 +27,7 @@ import { useLogg } from '@guiiai/logg'
 import { defineInvoke, defineInvokeHandler } from '@moeru/eventa'
 import { initScreenCaptureForWindow } from '@proj-airi/electron-screen-capture/main'
 import { isRendererUnavailable, onWindowClosed } from '@proj-airi/electron-vueuse/main'
+import { initWindowDockForWindow } from '@proj-airi/electron-window-dock/main'
 import { animate, cubicBezier, utils } from 'animejs'
 import { defu } from 'defu'
 import { BrowserWindow, ipcMain, screen } from 'electron'
@@ -60,6 +61,41 @@ const appConfigSchema = object({
 })
 
 type AppConfig = InferOutput<typeof appConfigSchema>
+
+function createDockOverlayWindow(overlayBase: string | { url: string } | { file: string }, preloadPath: string) {
+  const overlayWindow = new BrowserWindow({
+    title: 'AIRI Dock Overlay',
+    width: 450,
+    height: 600,
+    show: false,
+    focusable: false,
+    resizable: false,
+    movable: false,
+    skipTaskbar: true,
+    icon,
+    webPreferences: {
+      preload: preloadPath,
+      sandbox: false,
+    },
+    type: 'panel',
+    ...transparentWindowConfig(),
+  })
+
+  overlayWindow.setFullScreenable(false)
+  overlayWindow.setVisibleOnAllWorkspaces(true)
+  if (isMacOS) {
+    overlayWindow.setWindowButtonVisibility(false)
+  }
+
+  protectPrivilegedWindowNavigation(overlayWindow)
+
+  // Keep the overlay hidden until Dock Mode is started.
+  load(overlayWindow, overlayBase).catch((error) => {
+    console.error('failed to load dock overlay window:', error)
+  })
+
+  return overlayWindow
+}
 
 export async function setupMainWindow(params: {
   /** The app menu of the controls island, which opens in a window of its own. */
@@ -116,6 +152,10 @@ export async function setupMainWindow(params: {
   setupConfig()
 
   const mainWindowConfig = getConfig().windows?.find(w => w.title === 'AIRI' && w.tag === 'main')
+  const rendererRoot = resolve(getElectronMainDirname(), '..', 'renderer')
+  const dockOverlayBase = baseUrl(rendererRoot, 'dock-overlay.html')
+  const preloadPath = join(dirname(fileURLToPath(import.meta.url)), '../preload/index.mjs')
+  const dockOverlayWindow = createDockOverlayWindow(dockOverlayBase, preloadPath)
 
   const window = new BrowserWindow({
     title: 'AIRI',
@@ -478,6 +518,13 @@ export async function setupMainWindow(params: {
   onWindowClosed(window, () => stopFullscreenGlide())
 
   initScreenCaptureForWindow(window)
+  initWindowDockForWindow(window, { overlayWindow: dockOverlayWindow })
+
+  window.on('closed', () => {
+    if (!dockOverlayWindow.isDestroyed()) {
+      dockOverlayWindow.destroy()
+    }
+  })
 
   return window
 }
