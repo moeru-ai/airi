@@ -1,24 +1,43 @@
-import type { SpeechModel } from '@xsai/audio'
+import type { SpeechModel, SpeechModelOptions } from '@xsai/audio'
 
-import type { VoiceInfo } from '../../../types'
+import type { SpeechProvider, VoiceInfo } from '../../../types'
 
 import { EventSourceParserStream } from '@xsai/shared'
 import { z } from 'zod'
 
 import { defineProvider } from '../../registry'
 
+const PROVIDER_ID = 'minimax-speech'
+
+// Global (minimax.io) and CN (minimaxi.com) share the same request shape and only
+// differ by host, so the region is selected purely through the configured base URL.
+// The default targets the global endpoint; CN users point baseUrl at api.minimaxi.com.
+const DEFAULT_BASE_URL = 'https://api.minimax.io'
+const DEFAULT_MODEL = 'speech-2.8-hd'
+const DEFAULT_VOICE = 'English_Graceful_Lady'
+
+// Current MiniMax T2A model catalog. `hd` favours prosody quality, `turbo` favours latency.
+const MINIMAX_SPEECH_MODELS = [
+  'speech-2.8-hd',
+  'speech-2.8-turbo',
+  'speech-2.6-hd',
+  'speech-2.6-turbo',
+  'speech-02-hd',
+  'speech-02-turbo',
+  'speech-01-hd',
+  'speech-01-turbo',
+] as const
+
+// Supported synthesis output containers accepted by the `audio_setting.format` field.
+const SUPPORTED_AUDIO_FORMATS = ['mp3', 'wav', 'flac', 'pcm'] as const
+type AudioFormat = (typeof SUPPORTED_AUDIO_FORMATS)[number]
+
 const minimaxSpeechConfigSchema = z.object({
   apiKey: z.string(),
-  baseUrl: z.string().default('https://api.minimax.io'),
+  baseUrl: z.string().default(DEFAULT_BASE_URL),
 })
 
 type MinimaxSpeechConfig = z.input<typeof minimaxSpeechConfigSchema>
-
-/**
- * The synthesis model used when the caller names none. The settings page and
- * the Speech module both name a model, so this covers a bare provider call.
- */
-const DEFAULT_SPEECH_MODEL = 'speech-2.8-hd'
 
 /** Locale of a voice that the catalog cannot resolve from its ID. */
 const UNKNOWN_VOICE_LANGUAGE = { code: 'und', title: 'Unknown' }
@@ -155,7 +174,7 @@ async function requestMinimaxVoices(config: MinimaxSpeechConfig): Promise<VoiceC
   if (!apiKey)
     return { kind: 'rejected', reason: 'API key is required.' }
 
-  const baseUrl = (config.baseUrl || 'https://api.minimax.io').replace(/\/$/, '')
+  const baseUrl = normalizeBaseUrl(config.baseUrl)
 
   let response: Response
   try {
@@ -222,6 +241,186 @@ async function probeMinimaxCredentials(config: MinimaxSpeechConfig): Promise<str
   return outcome.kind === 'rejected' ? outcome.reason : ''
 }
 
+const AUDIO_MIME_BY_FORMAT: Record<AudioFormat, string> = {
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  flac: 'audio/flac',
+  pcm: 'audio/L16',
+}
+
+function normalizeBaseUrl(value: unknown) {
+  const baseUrl = typeof value === 'string' ? value.trim() : ''
+  return (baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '')
+}
+
+function normalizeFormat(value: unknown): AudioFormat {
+  const format = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  return (SUPPORTED_AUDIO_FORMATS as readonly string[]).includes(format) ? format as AudioFormat : 'mp3'
+}
+
+function toNumber(value: unknown, fallback: number) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function formatModelName(id: string) {
+  return id
+    .split('-')
+    .map((segment) => {
+      if (/^\d/.test(segment))
+        return segment
+      if (segment === 'hd')
+        return 'HD'
+      return segment.charAt(0).toUpperCase() + segment.slice(1)
+    })
+    .join(' ')
+}
+
+function hexToBytes(hex: string) {
+  if (!/^(?:[\da-f]{2})+$/i.test(hex))
+    throw new Error('MiniMax TTS returned invalid hex audio data')
+
+  const bytes = new Uint8Array(hex.length / 2)
+  for (let index = 0; index < bytes.length; index++)
+    bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16)
+  return bytes
+}
+
+function combineAudioChunks(chunks: Uint8Array[]) {
+  const combined = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0))
+  let offset = 0
+  for (const chunk of chunks) {
+    combined.set(chunk, offset)
+    offset += chunk.length
+  }
+  return combined
+}
+
+async function collectStreamingAudio(body: ReadableStream<Uint8Array<ArrayBuffer>>) {
+  // MiniMax streams SSE events that contain hex-encoded audio chunks.
+  const audioChunks: Uint8Array[] = []
+  const events = body
+    .pipeThrough(new TextDecoderStream())
+    .pipeThrough(new EventSourceParserStream())
+  for await (const { data } of events) {
+    if (!data || data === '[DONE]')
+      continue
+
+    let event: MinimaxStreamEvent
+    try {
+      event = JSON.parse(data) as MinimaxStreamEvent
+    }
+    catch {
+      // A malformed SSE event does not invalidate earlier audio chunks.
+      continue
+    }
+
+    // The HTTP status is already 200 by the time the stream opens, so
+    // each event carries the outcome on its own. A refusal here must
+    // not reach the player as silence.
+    const refusal = minimaxRefusal(event, 'MiniMax rejected the synthesis request.')
+    if (refusal)
+      throw new Error(refusal)
+
+    // Status 2 is the final summary. Its audio duplicates prior chunks.
+    if (event.data?.audio && event.data.status !== 2)
+      audioChunks.push(hexToBytes(event.data.audio))
+  }
+
+  const combined = combineAudioChunks(audioChunks)
+
+  // A stream can end with no audio at all. Returning that as a success
+  // presents an empty player with no error, which reads as a working
+  // provider and hides the reason the request produced nothing.
+  if (combined.byteLength === 0)
+    throw new Error('MiniMax returned no audio for this request.')
+  return combined
+}
+
+function createSpeechModel(
+  apiKey: string,
+  baseUrl: string,
+  model: string,
+  extraOptions: Record<string, unknown>,
+): SpeechModel {
+  return async (options: SpeechModelOptions): Promise<Response> => {
+    const text = options.input
+    if (typeof text !== 'string' || !text)
+      throw new Error('Missing input text for MiniMax TTS')
+
+    const speechOptions = options.providerOptions?.speech
+    const resolvedModel = model || (typeof extraOptions.model === 'string' && extraOptions.model ? extraOptions.model : DEFAULT_MODEL)
+    const voiceId = (typeof options.voice === 'string' && options.voice)
+      ? options.voice
+      : typeof extraOptions.voice === 'string' && extraOptions.voice ? extraOptions.voice : DEFAULT_VOICE
+    const format = normalizeFormat(speechOptions?.outputFormat ?? extraOptions.format ?? extraOptions.response_format)
+
+    const requestBody: Record<string, unknown> = {
+      model: resolvedModel,
+      text,
+      stream: true,
+      voice_setting: {
+        voice_id: voiceId,
+        speed: toNumber(speechOptions?.speed ?? extraOptions.speed, 1),
+        vol: toNumber(extraOptions.vol ?? extraOptions.volume, 1),
+        pitch: toNumber(extraOptions.pitch, 0),
+      },
+      audio_setting: {
+        sample_rate: toNumber(extraOptions.sample_rate, 32000),
+        bitrate: toNumber(extraOptions.bitrate, 128000),
+        format,
+        channel: toNumber(extraOptions.channel, 1),
+      },
+    }
+
+    // Optional fields are only forwarded when explicitly provided so MiniMax applies its own defaults otherwise.
+    const languageBoost = extraOptions.language_boost
+    if (typeof languageBoost === 'string' && languageBoost)
+      requestBody.language_boost = languageBoost
+
+    const subtitleEnable = extraOptions.subtitle_enable
+    if (typeof subtitleEnable === 'boolean')
+      requestBody.subtitle_enable = subtitleEnable
+
+    const pronunciationDict = extraOptions.pronunciation_dict
+    if (pronunciationDict && typeof pronunciationDict === 'object')
+      requestBody.pronunciation_dict = pronunciationDict
+
+    const voiceModify = extraOptions.voice_modify
+    if (voiceModify && typeof voiceModify === 'object')
+      requestBody.voice_modify = voiceModify
+
+    const response = await globalThis.fetch(`${baseUrl}/v1/t2a_v2`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(requestBody),
+      signal: options.signal,
+    })
+
+    if (!response.ok || !response.body)
+      throw new Error(await readMinimaxRefusal(response, `MiniMax TTS request failed: ${response.status} ${response.statusText}`))
+
+    if ((response.headers.get('content-type') ?? '').includes('application/json'))
+      throw new Error(await readMinimaxRefusal(response, 'MiniMax rejected the synthesis request.'))
+
+    const combined = await collectStreamingAudio(response.body)
+
+    return new Response(combined.buffer as ArrayBuffer, {
+      status: 200,
+      headers: { 'Content-Type': AUDIO_MIME_BY_FORMAT[format] },
+    })
+  }
+}
+
+function createSpeechProvider(apiKey: string, baseUrl: string): SpeechProvider {
+  return {
+    speech: (model: string, options?: Record<string, unknown>) =>
+      createSpeechModel(apiKey, baseUrl, model, options ?? {}),
+  }
+}
+
 export const providerMinimaxSpeech = defineProvider<MinimaxSpeechConfig, 'minimax-speech'>({
   id: 'minimax-speech',
   name: 'MiniMax Speech',
@@ -233,102 +432,7 @@ export const providerMinimaxSpeech = defineProvider<MinimaxSpeechConfig, 'minima
   iconColor: 'i-lobe-icons:minimax-color',
   createProviderConfig: () => minimaxSpeechConfigSchema,
   createProvider(config) {
-    const apiKey = config.apiKey.trim()
-    const baseUrl = (config.baseUrl || 'https://api.minimax.io').replace(/\/$/, '')
-
-    return {
-      // The caller owns the model choice. Returning a fixed one made the page
-      // selector ineffective, because the request ignored the chosen model.
-      speech: (model: string): SpeechModel => async (options) => {
-        const resolvedModel = model || DEFAULT_SPEECH_MODEL
-        const response = await fetch(`${baseUrl}/v1/t2a_v2`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`,
-          },
-          signal: options.signal,
-          body: JSON.stringify({
-            model: resolvedModel,
-            text: options.input ?? '',
-            stream: true,
-            voice_setting: {
-              voice_id: options.voice || 'English_Graceful_Lady',
-              speed: 1,
-              vol: 1,
-              pitch: 0,
-            },
-            audio_setting: {
-              sample_rate: 32000,
-              bitrate: 128000,
-              format: 'mp3',
-              channel: 1,
-            },
-          }),
-        })
-
-        if (!response.ok || !response.body) {
-          throw new Error(await readMinimaxRefusal(response, `MiniMax TTS request failed: ${response.status} ${response.statusText}`))
-        }
-
-        // A JSON body on a 200 is the refusal shape, and it carries the reason.
-        // An event stream would state the same outcome per event instead.
-        if ((response.headers.get('content-type') ?? '').includes('application/json'))
-          throw new Error(await readMinimaxRefusal(response, 'MiniMax rejected the synthesis request.'))
-
-        // MiniMax streams SSE events that contain hex-encoded audio chunks.
-        const audioChunks: Uint8Array[] = []
-        const events = response.body
-          .pipeThrough(new TextDecoderStream())
-          .pipeThrough(new EventSourceParserStream())
-        for await (const { data } of events) {
-          if (!data || data === '[DONE]')
-            continue
-
-          let event: MinimaxStreamEvent
-          try {
-            event = JSON.parse(data) as MinimaxStreamEvent
-          }
-          catch {
-            // A malformed SSE event does not invalidate earlier audio chunks.
-            continue
-          }
-
-          // The HTTP status is already 200 by the time the stream opens, so
-          // each event carries the outcome on its own. A refusal here must
-          // not reach the player as silence.
-          const refusal = minimaxRefusal(event, 'MiniMax rejected the synthesis request.')
-          if (refusal)
-            throw new Error(refusal)
-
-          // Status 2 is the final summary. Its audio duplicates prior chunks.
-          if (event.data?.audio && event.data.status !== 2) {
-            const bytes = new Uint8Array(event.data.audio.length / 2)
-            for (let index = 0; index < event.data.audio.length; index += 2)
-              bytes[index / 2] = Number.parseInt(event.data.audio.slice(index, index + 2), 16)
-            audioChunks.push(bytes)
-          }
-        }
-
-        const combined = new Uint8Array(audioChunks.reduce((sum, chunk) => sum + chunk.length, 0))
-        let offset = 0
-        for (const chunk of audioChunks) {
-          combined.set(chunk, offset)
-          offset += chunk.length
-        }
-
-        // A stream can end with no audio at all. Returning that as a success
-        // presents an empty player with no error, which reads as a working
-        // provider and hides the reason the request produced nothing.
-        if (combined.byteLength === 0)
-          throw new Error('MiniMax returned no audio for this request.')
-
-        return new Response(combined.buffer, {
-          status: 200,
-          headers: { 'Content-Type': 'audio/mpeg' },
-        })
-      },
-    }
+    return createSpeechProvider(config.apiKey.trim(), normalizeBaseUrl(config.baseUrl))
   },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim()),
   validators: {
@@ -360,10 +464,16 @@ export const providerMinimaxSpeech = defineProvider<MinimaxSpeechConfig, 'minima
     ],
   },
   extraMethods: {
-    listModels: async () => [
-      { id: 'speech-2.8-hd', name: 'Speech 2.8 HD', provider: 'minimax-speech', description: 'High-definition TTS model with natural prosody', deprecated: false },
-      { id: 'speech-2.8-turbo', name: 'Speech 2.8 Turbo', provider: 'minimax-speech', description: 'Fast TTS model for low-latency scenarios', deprecated: false },
-    ],
+    listModels: async () => MINIMAX_SPEECH_MODELS.map(id => ({
+      id,
+      name: formatModelName(id),
+      provider: PROVIDER_ID,
+      description: id.endsWith('-turbo')
+        ? 'Fast TTS model for low-latency scenarios'
+        : 'High-definition TTS model with natural prosody',
+      deprecated: false,
+      capabilities: ['text-to-speech'],
+    })),
     voiceCatalogConfig: () => ({}),
     listVoices: async (config) => {
       const outcome = await requestMinimaxVoices(config)
