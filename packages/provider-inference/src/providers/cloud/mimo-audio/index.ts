@@ -236,7 +236,7 @@ function createMimoTranscriptionProvider(config: MimoTranscriptionConfig) {
             ],
           }],
           asr_options: {
-            language: normalizeMimoAsrLanguage(configuredLanguage ?? extraOptions?.language ?? options.language),
+            language: normalizeMimoAsrLanguage(options.language ?? extraOptions?.language ?? configuredLanguage),
           },
         }),
       })

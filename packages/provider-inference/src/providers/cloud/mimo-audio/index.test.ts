@@ -114,6 +114,19 @@ describe('xiaomi MiMo ASR transcription provider', () => {
     }
   })
 
+  it('prefers the current request language over cached provider configuration', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({
+      model: MIMO_ASR_MODEL,
+      choices: [{ message: { content: 'ok' } }],
+    }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await callProvider(createWavFile(), { language: 'auto' }, 'mimo-v2.5', { language: 'zh' })
+    expect(lastPayload(fetchMock).asr_options).toEqual({ language: 'zh' })
+
+    await callProvider(createWavFile(), { language: 'auto' }, 'mimo-v2.5', undefined, { language: 'en' })
+    expect(lastPayload(fetchMock).asr_options).toEqual({ language: 'en' })
+  })
 
   it('preserves the actual WAV bytes in a matching data URL and format field', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({
