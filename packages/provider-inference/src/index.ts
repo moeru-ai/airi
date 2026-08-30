@@ -30,3 +30,6 @@ export * from './reasoning'
 export * from './types'
 export * from './validators'
 export * from './xsai'
+
+export { MIMO_ASR_LANGUAGES, MIMO_ASR_MODEL, mimoAsrAudioFormat } from './providers/cloud/mimo-audio'
+export type { MimoAsrLanguage } from './providers/cloud/mimo-audio'
