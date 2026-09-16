@@ -124,3 +124,22 @@ Speech segments reuse known models and refresh a missing model, including models
 A successful, validated response replaces the entire catalog, including when it contains no models.
 Failed or canceled discovery leaves the last successful catalog unchanged and reports the error to the caller.
 The chat adapter accepts the xsAI WAV option and requires the stream's `[DONE]` marker before returning audio.
+
+## AnonRouter
+
+AnonRouter exposes an OpenAI-compatible chat API. AIRI uses bearer authentication with a compatible inference key.
+
+1. Create an account and an API key at [AnonRouter](https://anonrouter.ai/).
+2. Keep the key private. Do not commit it or include it in screenshots.
+3. Open **Settings → Providers → Chat → AnonRouter**.
+4. Enter the API key. Keep the default Base URL, `https://api.anonrouter.ai/v1`.
+5. Wait for automatic validation. If **Ping API** appears, use it for a live request.
+6. Open **Settings → Modules → Consciousness** and select the provider and model.
+
+Model IDs use the `creator/model` format, for example `openai/gpt-4o-mini`. The provider catalog gives each exact ID.
+If the catalog cannot load, enter the exact model ID manually on the Consciousness page.
+If validation fails, check the key, credits, quota, rate limits, and network connection.
+If the API returns `permission_error`, enable compatibility mode or create a compatible inference key.
+If a key is exposed, revoke it and create another key in the provider dashboard.
+
+The documentation site lives in `moeru-ai/airi-docs`. Its provider navigation requires a separate update there.
