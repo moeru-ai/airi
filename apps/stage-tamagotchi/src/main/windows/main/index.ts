@@ -309,7 +309,6 @@ export async function setupMainWindow(params: {
     openAnnouncementsWindow: params.openAnnouncementsWindow,
     setPinned,
     center: centerWindow,
-    dockOverlayContext,
   })
 
   await load(window, withHashRoute(baseUrl(getRendererRoot()), '/', {
