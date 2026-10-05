@@ -28,6 +28,10 @@
     "@proj-airi/electron-native-backdrop#build": {
       "cache": false,
       "outputs": ["dist/**"]
+    },
+    "@proj-airi/native-window-win32#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["*.node"]
     }
   }
 }
