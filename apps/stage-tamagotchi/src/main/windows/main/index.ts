@@ -27,7 +27,6 @@ import { useLogg } from '@guiiai/logg'
 import { defineInvoke, defineInvokeHandler } from '@moeru/eventa'
 import { initScreenCaptureForWindow } from '@proj-airi/electron-screen-capture/main'
 import { isRendererUnavailable, onWindowClosed } from '@proj-airi/electron-vueuse/main'
-import { initWindowDockForWindow } from '@proj-airi/electron-window-dock/main'
 import { animate, cubicBezier, utils } from 'animejs'
 import { defu } from 'defu'
 import { BrowserWindow, ipcMain, screen } from 'electron'
@@ -47,7 +46,6 @@ import { setupSettingsPageInvokes } from '../settings/rpc/index.electron'
 import { protectPrivilegedWindowNavigation, setWindowAlwaysOnTop, transparentWindowConfig } from '../shared'
 import { centerWindowOnDisplay, computeCenteredWindowBounds } from '../shared/display'
 import { hideOnClose } from './hide-on-close'
-import { setupBaseWindowElectronInvokes } from '../shared/window'
 import { setupMainWindowElectronInvokes } from './rpc/index.electron'
 
 const appConfigSchema = object({
@@ -62,36 +60,6 @@ const appConfigSchema = object({
 })
 
 type AppConfig = InferOutput<typeof appConfigSchema>
-
-function createDockOverlayWindow(preloadPath: string) {
-  const overlayWindow = new BrowserWindow({
-    title: 'AIRI Dock Overlay',
-    width: 450,
-    height: 600,
-    show: false,
-    focusable: false,
-    resizable: false,
-    movable: false,
-    skipTaskbar: true,
-    icon,
-    webPreferences: {
-      preload: preloadPath,
-      sandbox: false,
-    },
-    type: 'panel',
-    ...transparentWindowConfig(),
-  })
-
-  overlayWindow.setFullScreenable(false)
-  overlayWindow.setVisibleOnAllWorkspaces(true)
-  if (isMacOS) {
-    overlayWindow.setWindowButtonVisibility(false)
-  }
-
-  protectPrivilegedWindowNavigation(overlayWindow)
-
-  return overlayWindow
-}
 
 export async function setupMainWindow(params: {
   /** The app menu of the controls island, which opens in a window of its own. */
@@ -148,23 +116,6 @@ export async function setupMainWindow(params: {
   setupConfig()
 
   const mainWindowConfig = getConfig().windows?.find(w => w.title === 'AIRI' && w.tag === 'main')
-  const rendererRoot = resolve(getElectronMainDirname(), '..', 'renderer')
-  const dockOverlayBase = withHashRoute(baseUrl(rendererRoot, 'dock-overlay.html'), '/', {
-    query: { 'synced-leader': 'false' },
-  })
-  const preloadPath = join(dirname(fileURLToPath(import.meta.url)), '../preload/index.mjs')
-  const dockOverlayWindow = createDockOverlayWindow(preloadPath)
-  const { context: dockOverlayContext } = createContext(ipcMain, dockOverlayWindow)
-
-  // Register IPC services for the overlay so renderer hooks receive mouse/bounds streams.
-  // The renderer loops of these services pause while the overlay is hidden and resume when Dock Mode shows it.
-  await setupBaseWindowElectronInvokes({ context: dockOverlayContext, window: dockOverlayWindow, serverChannel: params.serverChannel, i18n: params.i18n })
-
-  // The overlay page loads only after its invoke handlers exist, because the overlay renderer invokes them at startup.
-  // The main window setup does not wait for this load. The overlay stays hidden until Dock Mode starts.
-  load(dockOverlayWindow, dockOverlayBase).catch((error) => {
-    console.error('failed to load dock overlay window:', error)
-  })
 
   const window = new BrowserWindow({
     title: 'AIRI',
@@ -527,13 +478,6 @@ export async function setupMainWindow(params: {
   onWindowClosed(window, () => stopFullscreenGlide())
 
   initScreenCaptureForWindow(window)
-  initWindowDockForWindow(window, { overlayWindow: dockOverlayWindow })
-
-  window.on('closed', () => {
-    if (!dockOverlayWindow.isDestroyed()) {
-      dockOverlayWindow.destroy()
-    }
-  })
 
   return window
 }
