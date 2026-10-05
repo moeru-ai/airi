@@ -6,7 +6,7 @@ import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/el
 import { themeColorFromValue, useThemeColor } from '@proj-airi/stage-layouts/composables/theme-color'
 import { artistrySyncConfig } from '@proj-airi/stage-shared'
 import { ToasterRoot } from '@proj-airi/stage-ui/components'
-import { updateModelAssetStatus, useInferencePreload, useStageThemeSync } from '@proj-airi/stage-ui/composables'
+import { updateModelAssetStatus, useInferencePreload } from '@proj-airi/stage-ui/composables'
 import { copyArrayBuffer } from '@proj-airi/stage-ui/libs/data-transfer'
 import { usePiniaSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { connectAnalytics, initializeAnalytics } from '@proj-airi/stage-ui/libs/product-signals'
@@ -87,7 +87,7 @@ import { resolveInitialRendererRoutePath, resolveRendererWindowContext } from '.
 
 const { isDark: dark } = useTheme()
 const settingsStore = useSettings()
-const { language } = storeToRefs(settingsStore)
+const { language, themeColorsHue, themeColorsHueDynamic } = storeToRefs(settingsStore)
 const router = useRouter()
 const route = useRoute()
 const context = useElectronEventaContext()
@@ -144,9 +144,6 @@ const { active: mainWindowFullscreen } = storeToRefs(useFullscreenStore())
 const isSettingsWindow = !windowContext.fullscreenHost && (initialRoutePath === '/settings' || initialRoutePath.startsWith('/settings/'))
 // Every window sends its spans to the hub, so the IO tracer and the trace files have the spans of every window.
 const stopIOTraceHubBridge = initializeIOTraceHubBridge(context.value)
-
-// Sync chromatic hue + dynamic hue class to documentElement for this window.
-useStageThemeSync()
 
 async function refreshPluginRuntimeTools() {
   try {
@@ -451,6 +448,14 @@ onMounted(async () => {
   await chatStreamView?.initializeStreamView()
 })
 
+watch(themeColorsHue, () => {
+  document.documentElement.style.setProperty('--chromatic-hue', themeColorsHue.value.toString())
+}, { immediate: true })
+
+watch(themeColorsHueDynamic, () => {
+  document.documentElement.classList.toggle('dynamic-hue', themeColorsHueDynamic.value)
+}, { immediate: true })
+
 onUnmounted(() => {
   stopIOTraceHubBridge()
   stopModelAssetStatus()
@@ -470,6 +475,3 @@ onUnmounted(() => {
     <RouterView />
   </SettingsWindowFrame>
 </template>
-
-<style>
-</style>

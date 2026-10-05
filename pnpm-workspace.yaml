@@ -512,7 +512,7 @@ allowBuilds:
   '@napi-rs/image': true
   '@openuidev/lang-core': false # Its postinstall only sends install telemetry.
   '@prisma/client': false
-  '@proj-airi/win32-window-bindings': true
+  '@proj-airi/native-window-win32': true
   '@sentry/capacitor': false # Its postinstall only checks the versions of the other Sentry packages.
   better-sqlite3: false
   bufferutil: true
