@@ -64,6 +64,7 @@ const providerAttributesById = {
   'deepgram-tts': paidCloud,
   'deepseek': paidCloud,
   'demonroute': paidCloud,
+  'eden-ai': paidCloud,
   'elevenlabs': paidCloud,
   'featherless-ai': paidCloud,
   'fireworks-ai': paidCloud,
