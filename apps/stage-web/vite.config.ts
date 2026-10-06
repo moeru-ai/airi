@@ -2,11 +2,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import type { Plugin as VitePlugin } from 'vite'
 
+import type { ViteManifestEntry } from './src/modules/pwa-precache'
+
 import process, { cwd, env } from 'node:process'
 
 import { Buffer } from 'node:buffer'
 import { execSync } from 'node:child_process'
 import { once } from 'node:events'
+import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
 import VueI18n from '@intlify/unplugin-vue-i18n/vite'
@@ -37,6 +40,7 @@ import { LFS, SpaceCard } from 'hfup/vite'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+import { extractShellResources, filterShellPrecache } from './src/modules/pwa-precache'
 import { handleBffRequest } from './src/worker/index'
 
 const stageUIAssetsRoot = resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-ui', 'src', 'assets'))
@@ -45,6 +49,40 @@ const settingsSearch = createSettingsSearch()
 const bffUpstreamApiUrl = env.VITE_SERVER_URL || 'https://api.airi.build'
 const bffUpstreamCloudUrl = env.VITE_CLOUD_URL || 'https://cloud.airi.build'
 const isBffDevMode = env.VITE_AUTH_MODE === 'bff'
+const pwaManifest = {
+  name: 'AIRI',
+  short_name: 'AIRI',
+  icons: [
+    {
+      src: '/web-app-manifest-192x192.png',
+      sizes: '192x192',
+      type: 'image/png',
+    },
+    {
+      src: '/web-app-manifest-512x512.png',
+      sizes: '512x512',
+      type: 'image/png',
+    },
+    {
+      purpose: 'maskable',
+      sizes: '192x192',
+      src: '/maskable_icon_x192.png',
+      type: 'image/png',
+    },
+    {
+      purpose: 'maskable',
+      sizes: '512x512',
+      src: '/maskable_icon_x512.png',
+      type: 'image/png',
+    },
+  ],
+}
+const pwaIncludedAssets = ['favicon.svg', 'apple-touch-icon.png']
+const pwaShellResources = [
+  ...pwaIncludedAssets,
+  'manifest.webmanifest',
+  ...pwaManifest.icons.map(icon => icon.src),
+]
 
 function hasFlagEnableMkcert(): boolean {
   if (process.argv.includes('--mkcert')) {
@@ -325,41 +363,16 @@ export default defineConfig({
       ? []
       : [VitePWA({
           registerType: 'prompt',
-          includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
-          manifest: {
-            name: 'AIRI',
-            short_name: 'AIRI',
-            icons: [
-              {
-                src: '/web-app-manifest-192x192.png',
-                sizes: '192x192',
-                type: 'image/png',
-              },
-              {
-                src: '/web-app-manifest-512x512.png',
-                sizes: '512x512',
-                type: 'image/png',
-              },
-              {
-                purpose: 'maskable',
-                sizes: '192x192',
-                src: '/maskable_icon_x192.png',
-                type: 'image/png',
-              },
-              {
-                purpose: 'maskable',
-                sizes: '512x512',
-                src: '/maskable_icon_x512.png',
-                type: 'image/png',
-              },
-            ],
-          },
+          includeAssets: pwaIncludedAssets,
+          manifest: pwaManifest,
           workbox: {
             maximumFileSizeToCacheInBytes: 64 * 1024 * 1024,
+            // Include public shell resources before the transform checks them. Plugin-added entries run after transforms.
+            globPatterns: ['**/*'],
             // The WebAssembly files are over 80% of the build (DuckDB alone ships
             // three variants and a browser loads one). Precaching them downloads
             // them all at install, so they are cached on first use instead.
-            globIgnores: ['**/*.wasm'],
+            globIgnores: ['**/*.wasm', '**/*.map', '.vite/**/*'],
             runtimeCaching: [
               {
                 urlPattern: ({ url }) => url.pathname.endsWith('.wasm'),
@@ -371,6 +384,22 @@ export default defineConfig({
                 },
               },
             ],
+            manifestTransforms: [async (entries) => {
+              const distPath = resolve(import.meta.dirname, 'dist')
+              const manifestPath = resolve(distPath, '.vite/manifest.json')
+              const viteManifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, ViteManifestEntry>
+              const html = await readFile(resolve(distPath, 'index.html'), 'utf8')
+
+              return {
+                manifest: filterShellPrecache(
+                  entries,
+                  viteManifest,
+                  [...pwaShellResources, ...extractShellResources(html), './', 'index.html'],
+                  ['src/pages/index.vue', 'src/modules/pwa.ts'],
+                ),
+                warnings: [],
+              }
+            }],
             // Cloudflare redirects /index.html to /. Cache the canonical response
             // so navigation fallbacks never replay a redirected response.
             modifyURLPrefix: { 'index.html': './' },
