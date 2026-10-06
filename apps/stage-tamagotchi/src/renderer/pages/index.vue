@@ -54,7 +54,7 @@ import { useControlsIslandStore } from '../stores/controls-island'
 import { useFullscreenStore } from '../stores/fullscreen'
 import { useStageWindowLifecycleStore } from '../stores/stage-window-lifecycle'
 import { artistryToolReferences } from '../stores/tools'
-import { resolveFadeOnHoverInteraction } from '../utils/fade-on-hover'
+import { FADE_ON_HOVER_REGION_RADIUS, resolveFadeOnHoverInteraction } from '../utils/fade-on-hover'
 import { isStageLoading } from '../utils/stage-loading'
 import { shouldSampleStageTransparency } from '../utils/stage-three-transparency'
 
@@ -109,13 +109,13 @@ const isTransparentByPixels = useCanvasPixelIsTransparentAtPoint(
   stageCanvas,
   relativeMouseX,
   relativeMouseY,
-  { regionRadius: 25 },
+  { regionRadius: FADE_ON_HOVER_REGION_RADIUS },
 )
 const isTransparentByThree = useThreeSceneIsTransparentAtPoint(
   widgetStageRef,
   relativeMouseX,
   relativeMouseY,
-  { regionRadius: 25 },
+  { regionRadius: FADE_ON_HOVER_REGION_RADIUS },
 )
 const isTransparentByPixelsExact = useCanvasPixelIsTransparentAtPoint(
   stageCanvas,
