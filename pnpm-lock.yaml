@@ -4263,6 +4263,9 @@ importers:
       '@xsai/text-responses':
         specifier: 'catalog:'
         version: 1.0.0-beta.15(@xsai/text@1.0.0-beta.15)
+      date-fns:
+        specifier: 'catalog:'
+        version: 4.4.0
       es-toolkit:
         specifier: 'catalog:'
         version: 1.54.0
