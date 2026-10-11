@@ -1,23 +1,17 @@
 import type { SpeechModel, SpeechModelOptions } from '@xsai/audio'
 
+import type { OpenRouterAudioConfig } from '../openrouter-audio/shared'
+
 import { toWavFromPCM16 } from '@proj-airi/audio/encoding'
 import { EventSourceParserStream } from '@xsai/shared'
-import { z } from 'zod'
 
 import * as v from 'valibot'
 
 import { defineProvider } from '../../registry'
 import { OPENROUTER_ATTRIBUTION_HEADERS } from '../openrouter-ai'
+import { normalizeOpenRouterAudioBaseUrl, openRouterAudioConfigSchema } from '../openrouter-audio/shared'
 
-const DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1/'
 const DEFAULT_MODEL = 'openai/gpt-audio-mini'
-
-const openRouterAudioConfigSchema = z.object({
-  apiKey: z.string(),
-  baseUrl: z.string().default(DEFAULT_BASE_URL),
-})
-
-type OpenRouterAudioConfig = z.input<typeof openRouterAudioConfigSchema>
 
 /** Only these chat models have the supported PCM16 speech contract. Audio modality alone also includes music models. */
 const chatAudioModels = new Set(['openai/gpt-audio', 'openai/gpt-audio-mini'])
@@ -65,17 +59,6 @@ const chunkSchema = v.object({
     })),
   }))),
 })
-
-/**
- * Normalizes the configured API root so relative endpoint URLs preserve its path.
- * @example
- * normalizeBaseUrl('https://example.com/api/v1')
- * // => 'https://example.com/api/v1/'
- */
-function normalizeBaseUrl(baseUrl: string | undefined) {
-  const value = baseUrl?.trim() || DEFAULT_BASE_URL
-  return value.endsWith('/') ? value : `${value}/`
-}
 
 function ttsPrompt(input: string) {
   return `Read this text aloud exactly as written, without any commentary or extra words:\n\n${input}`
@@ -301,7 +284,7 @@ export const providerOpenRouterAudioSpeech = defineProvider<OpenRouterAudioConfi
   icon: 'i-lobe-icons:openrouter',
   createProviderConfig: () => openRouterAudioConfigSchema,
   capabilities: { speech: { transport: 'rest', voicesByModel: true } },
-  createProvider: config => new OpenRouterSpeech(config.apiKey.trim(), normalizeBaseUrl(config.baseUrl)),
+  createProvider: config => new OpenRouterSpeech(config.apiKey.trim(), normalizeOpenRouterAudioBaseUrl(config.baseUrl)),
   validationRequiredWhen: config => Boolean(config.apiKey?.trim()),
   validators: {
     validateConfig: [
@@ -334,7 +317,7 @@ export const providerOpenRouterAudioSpeech = defineProvider<OpenRouterAudioConfi
         deprecated: false,
       }))
     },
-    voiceCatalogConfig: ({ apiKey, baseUrl }) => ({ apiKey: apiKey.trim(), baseUrl: normalizeBaseUrl(baseUrl) }),
+    voiceCatalogConfig: ({ apiKey, baseUrl }) => ({ apiKey: apiKey.trim(), baseUrl: normalizeOpenRouterAudioBaseUrl(baseUrl) }),
     listVoices: async (_config, provider, model, signal) => {
       if (!(provider instanceof OpenRouterSpeech))
         throw new Error('Invalid OpenRouter speech provider instance')
