@@ -57,10 +57,13 @@ export const useLLM = defineStore('llm', () => {
         ...streamOptions,
         ...(taskTools ? { providerTools: false } : {}),
         // Core uses only the tools of a resolved step, so each step carries the complete tool list.
+        // Live model settings still resolve when this generation skips Stage tool loading.
         resolveStep: resolveStep
           ? async () => {
             const step = await resolveStep()
-            const tools = await resolveTools()
+            const tools = streamOptions.toolsEnabled === false
+              ? undefined
+              : await resolveTools()
             const request = step.chatProvider.generation(step.model)
             // SDK setup can fail before the request projection runs.
             key = modelKey(step.model, request)

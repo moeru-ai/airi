@@ -196,6 +196,86 @@ describe('useLLM', () => {
     expect(toolNames).toContain('builtIn_emitSparkCommand')
   })
 
+  // https://github.com/moeru-ai/airi/pull/2902#discussion_r4237815781
+  // ROOT CAUSE:
+  //
+  // The Stage resolveStep wrapper loaded tools before Core applied toolsEnabled.
+  // A rejected lazy resolver stopped a tool-free request before the SDK call.
+  // Gate Stage tool loading without skipping the live model settings.
+  it('skips a rejected lazy tool resolver while retaining live settings (PR #2902)', async () => {
+    let resolvedStep: Awaited<ReturnType<NonNullable<NonNullable<StreamFromOptions['options']>['resolveStep']>>> | undefined
+    streamFromMock.mockImplementation(async (input: StreamFromOptions) => {
+      resolvedStep = await input.options?.resolveStep?.()
+    })
+    const tools = vi.fn(async (): Promise<Tool[]> => {
+      throw new Error('Disabled tool resolver must not run.')
+    })
+    const resolveStep = vi.fn(async () => ({
+      model: 'model-b',
+      chatProvider: provider,
+      providerId: 'test',
+      systemPrompt: 'Live system prompt.',
+      temperature: 0.4,
+      topP: 0.8,
+      tools: [customTool],
+    }))
+
+    await expect(useLLM().stream('model-a', provider, helloTurns, {
+      toolsEnabled: false,
+      supportsTools: true,
+      toolChoice: 'required',
+      tools,
+      resolveStep,
+    })).resolves.toBeUndefined()
+
+    expect(resolveStep).toHaveBeenCalledOnce()
+    expect(tools).not.toHaveBeenCalled()
+    expect(mcpMock).not.toHaveBeenCalled()
+    expect(debugMock).not.toHaveBeenCalled()
+    expect(streamFromMock).toHaveBeenCalledOnce()
+    expect(streamFromMock.mock.calls[0]?.[0]?.options?.toolsEnabled).toBe(false)
+    expect(resolvedStep?.model).toBe('model-b')
+    expect(resolvedStep?.systemPrompt).toBe('Live system prompt.')
+    expect(resolvedStep?.temperature).toBe(0.4)
+    expect(resolvedStep?.topP).toBe(0.8)
+    expect(resolvedStep?.tools).toBeUndefined()
+  })
+
+  it('skips a rejected lazy tool resolver without live settings', async () => {
+    streamFromMock.mockImplementation(async () => {})
+    const tools = vi.fn(async (): Promise<Tool[]> => {
+      throw new Error('Disabled tool resolver must not run.')
+    })
+
+    await expect(useLLM().stream('model-a', provider, helloTurns, { toolsEnabled: false, tools })).resolves.toBeUndefined()
+
+    expect(tools).not.toHaveBeenCalled()
+    expect(mcpMock).not.toHaveBeenCalled()
+    expect(streamFromMock).toHaveBeenCalledOnce()
+    expect(streamFromMock.mock.calls[0]?.[0]?.options?.toolsEnabled).toBe(false)
+  })
+
+  for (const toolsEnabled of [undefined, true]) {
+    it(`keeps lazy tool loading with live settings when toolsEnabled is ${toolsEnabled}`, async () => {
+      let toolNames: string[] = []
+      streamFromMock.mockImplementation(async (input: StreamFromOptions) => {
+        toolNames = await resolvedToolNames(input)
+      })
+      const tools = vi.fn(async () => [customTool])
+
+      await useLLM().stream('model-a', provider, helloTurns, {
+        toolsEnabled,
+        tools,
+        resolveStep: async () => ({ model: 'model-b', chatProvider: provider, providerId: 'test', systemPrompt: '' }),
+      })
+
+      expect(tools).toHaveBeenCalledOnce()
+      expect(mcpMock).toHaveBeenCalledOnce()
+      expect(toolNames).toContain('custom-tool')
+      expect(toolNames).toContain('builtIn_emitSparkCommand')
+    })
+  }
+
   it('merges runtime-registered tools from the llm-tools store into the builtin tool resolver', async () => {
     const llmToolsStore = useLlmToolsStore()
     llmToolsStore.addTools(
