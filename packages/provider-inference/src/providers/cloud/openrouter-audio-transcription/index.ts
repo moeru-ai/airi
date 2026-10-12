@@ -1,7 +1,6 @@
 import type { OpenRouterAudioConfig } from '../openrouter-audio/shared'
 
-import { createOpenAI } from '@xsai-ext/providers/create'
-
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 import { OPENROUTER_ATTRIBUTION_HEADERS } from '../openrouter-ai'
 import { normalizeOpenRouterAudioBaseUrl, openRouterAudioConfigSchema } from '../openrouter-audio/shared'
@@ -35,7 +34,11 @@ export const providerOpenRouterAudioTranscription = defineProvider<OpenRouterAud
     }),
   }),
   createProvider(config) {
-    return createOpenAI(config.apiKey.trim(), normalizeOpenRouterAudioBaseUrl(config.baseUrl))
+    return createOpenAICompatibleProvider({
+      apiKey: config.apiKey.trim(),
+      baseURL: normalizeOpenRouterAudioBaseUrl(config.baseUrl),
+      headers: OPENROUTER_ATTRIBUTION_HEADERS,
+    })
   },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim()),
   validators: {
