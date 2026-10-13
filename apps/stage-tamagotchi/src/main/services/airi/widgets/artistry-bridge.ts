@@ -17,6 +17,8 @@ import { artistryGenerateHeadless, artistrySyncConfig, artistrySyncConfigPayload
 import { injeca } from 'injeca'
 import { getDotPath, safeParse } from 'valibot'
 
+import * as v from 'valibot'
+
 import { ComfyUIProvider } from './providers/comfyui'
 import { NanoBananaProvider } from './providers/nanobanana'
 import { ReplicateProvider } from './providers/replicate'
@@ -488,15 +490,19 @@ export async function setupArtistryBridge(params: {
       cardDefaults.globals = globals
     })
 
+    const testComfyUIConnectionPayloadSchema = v.object({
+      url: v.pipe(v.string(), v.trim(), v.nonEmpty()),
+    })
+
     defineInvokeHandler(params.context, artistryTestComfyUIConnection, async (payload) => {
-      const url = payload?.url?.trim()
-      if (!url) {
+      const parsed = v.safeParse(testComfyUIConnectionPayloadSchema, payload)
+      if (!parsed.success) {
         return {
           ok: false,
-          info: 'Failed: Missing ComfyUI URL',
         }
       }
 
+      const url = parsed.output.url
       log.log(`🔌 Testing ComfyUI connection at: ${url}`)
       try {
         const normalizedUrl = url.replace(/\/+$/, '')
