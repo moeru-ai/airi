@@ -960,7 +960,9 @@ export const useProviderStore = defineStore('provider', () => {
           ...providerRuntimeState.value,
           [providerId]: {
             ...currentRuntimeState,
+            models: [],
             modelsBaseUrl: config?.baseUrl,
+            defaultModel: null,
             modelStatus: 'error',
             modelError: errorMessageFrom(error) ?? 'Unknown error',
           },
