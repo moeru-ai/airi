@@ -1,5 +1,6 @@
 import type { AccountEventPublisher } from '@proj-airi/backend-shared/redis-stream'
 
+import type { Database } from '../../libs/db'
 import type { Env } from '../../libs/env'
 import type { RateLimitMetrics } from '../../otel'
 import type { ConfigKVService } from '../../services/adapters/config-kv'
@@ -29,6 +30,7 @@ import { createWebhookOperation } from './operations/webhook'
  */
 export function createRevenuecatRoutes(
   payment: PaymentService,
+  db: Database,
   configKV: ConfigKVService,
   subscriptionSync: RevenuecatSubscriptionSync,
   accountEvents: Pick<AccountEventPublisher, 'publish'>,
@@ -37,7 +39,7 @@ export function createRevenuecatRoutes(
   rateLimitMetrics: RateLimitMetrics | null,
   productEventService: Pick<ProductEventService, 'track'> | null = null,
 ) {
-  const webhook = createWebhookOperation(payment, configKV, subscriptionSync, accountEvents, subscriber, {
+  const webhook = createWebhookOperation(payment, db, configKV, subscriptionSync, accountEvents, subscriber, {
     authorization: env.REVENUECAT_WEBHOOK_AUTH ?? null,
     signingSecret: env.REVENUECAT_WEBHOOK_SECRET ?? null,
   }, productEventService)
