@@ -1,4 +1,4 @@
-import type { ChatReasoningCapability } from '../../../types'
+import type { ChatReasoningCapability, ChatRequestOptions } from '../../../types'
 
 import openrouterData from '@xsai-ext/providers-data/openrouter'
 
@@ -10,6 +10,7 @@ import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
+import { selectMinimaxChatModels } from '../minimax/models'
 
 export const OPENROUTER_ATTRIBUTION_HEADERS: Record<string, string> = {
   'HTTP-Referer': 'https://airi.moeru.ai/',
@@ -54,19 +55,45 @@ export const providerOpenRouterAI = defineProvider<OpenRouterConfig, 'openrouter
     }),
   }),
   createProvider(config) {
-    return createCatalogProvider(openrouterData, {
+    const base = createCatalogProvider(openrouterData, {
       apiKey: config.apiKey,
       baseURL: config.baseUrl,
       headers: OPENROUTER_ATTRIBUTION_HEADERS,
       reasoning,
     })
+    const endpoint = new URL(config.baseUrl ?? 'https://openrouter.ai/api/v1/')
+    const isOpenRouter = endpoint.origin === 'https://openrouter.ai' && endpoint.pathname.replace(/\/$/, '') === '/api/v1'
+    const generation = (model: string, options?: ChatRequestOptions) => {
+      // Flash requires reasoning on OpenRouter, including for an older saved toggle.
+      const effectiveOptions = isOpenRouter && model === 'minimax/minimax-m3.1-flash:free' && options?.reasoning === 'disabled'
+        ? undefined
+        : options
+      return base.generation(model, effectiveOptions)
+    }
+    return {
+      ...base,
+      chat: generation,
+      generation,
+    }
   },
 
   extraMethods: {
-    listModelCatalog: config => listModelCatalog(
-      { apiKey: config.apiKey, baseURL: config.baseUrl ?? 'https://openrouter.ai/api/v1/', headers: OPENROUTER_ATTRIBUTION_HEADERS },
-      { provider: openrouterData, providerId: 'openrouter-ai', baseURL: 'https://openrouter.ai/api/v1/' },
-    ),
+    listModelCatalog: async (config) => {
+      const baseURL = 'https://openrouter.ai/api/v1/'
+      const catalog = await listModelCatalog(
+        { apiKey: config.apiKey, baseURL: config.baseUrl ?? baseURL, headers: OPENROUTER_ATTRIBUTION_HEADERS },
+        { provider: openrouterData, providerId: 'openrouter-ai', baseURL },
+      )
+      const endpoint = new URL(config.baseUrl ?? baseURL)
+      if (endpoint.origin !== 'https://openrouter.ai' || endpoint.pathname.replace(/\/$/, '') !== '/api/v1')
+        return catalog
+      return {
+        ...catalog,
+        models: selectMinimaxChatModels(catalog.models, 'openrouter').map(model => model.id === 'minimax/minimax-m3.1-flash:free'
+          ? { ...model, reasoning: { ...model.reasoning, mandatory: true } }
+          : model),
+      }
+    },
   },
 
   validationRequiredWhen(config) {
