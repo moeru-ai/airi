@@ -2,6 +2,8 @@ import type { GenerationProvider } from '@proj-airi/provider-inference'
 
 import en from '@proj-airi/i18n/locales/en'
 
+import { seedCachedCharacters, seedProfileSetting } from '@proj-airi/stage-shared/storage'
+import { chat as createChatModel } from '@xsai/text-chat'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
@@ -13,8 +15,8 @@ import { useChatStore } from './chat'
 import { useChatSessionStore } from './chat/session-store'
 import { useModsServerChannelStore } from './mods/api/channel-server'
 import { useConsciousnessStore } from './modules/consciousness'
+import { useStickersStore } from './modules/stickers'
 import { useSettingsGeneral } from './settings/general'
-import { useStickersStore } from './stickers'
 
 const stores: ReturnType<typeof createPinia>[] = []
 
@@ -24,8 +26,9 @@ function setupChat() {
     vision: { provider: '', model: '' },
     speech: { provider: '', model: '', voice_id: '' },
   }
-  localStorage.setItem('airi-cards', JSON.stringify([['default', { name: 'Character', version: '1.0', extensions: { airi: { agents: {}, modules } } }]]))
-  localStorage.setItem('airi-card-module-defaults', JSON.stringify(modules))
+  seedCachedCharacters([['default', { name: 'Character', version: '1.0', extensions: { airi: { agents: {}, modules } } }]])
+  seedProfileSetting('card.active-id', 'default')
+  seedProfileSetting('card.legacy-module-defaults', modules)
   const pinia = createPinia()
   stores.push(pinia)
   render(defineComponent({
@@ -40,12 +43,11 @@ function setupChat() {
 afterEach(() => {
   vi.restoreAllMocks()
   for (const pinia of stores.splice(0)) {
+    useSettingsGeneral(pinia).resetState()
     useModsServerChannelStore(pinia).dispose()
     useChatStore(pinia).dispose()
     disposePinia(pinia)
   }
-  for (const key of ['settings/translation-subtitle-enabled', 'settings/translation-language', 'airi-cards', 'airi-card-module-defaults'])
-    localStorage.removeItem(key)
 })
 
 // https://github.com/moeru-ai/airi/pull/1518#discussion_r3024780536
@@ -64,7 +66,7 @@ it.each(['ingest', 'send'] as const)('keeps the subtitle setting through %s prep
   const prepared = Promise.withResolvers<undefined>()
   vi.spyOn(useStickersStore(pinia), 'selectCatalogForReply').mockReturnValue(prepared.promise)
   const provider: GenerationProvider = {
-    generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/' } }),
+    generation: model => ({ protocol: 'chat-completions', model: createChatModel({ model, baseURL: 'https://example.com/' }), config: { model, baseURL: 'https://example.com/' } }),
   }
   vi.spyOn(useConsciousnessStore(pinia), 'getChatProviderInstance').mockResolvedValue(provider)
   const spoken: string[] = []
