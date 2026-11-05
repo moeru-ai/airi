@@ -3,7 +3,7 @@ import type { ChatHistoryReplyPayload } from '@proj-airi/stage-ui/components/sce
 import type { AnnouncementClient } from '@proj-airi/stage-ui/composables/announcements'
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
-import { captureScreenSnapshotFile } from '@proj-airi/stage-shared'
+import { captureScreenSnapshotFile, isScreenCaptureSupported } from '@proj-airi/stage-shared'
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { CharacterRail, ChatBackgroundTasks, ChatHistory, Swipeable } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
@@ -85,6 +85,7 @@ const {
 } = composer
 const { accept: imageAccept, addFiles, selectFiles, error: imageError, reading: readingImages, images: composerImages, remove: removeImage } = useChatImages(composer, () => activeSessionId.value)
 const isCapturingScreen = shallowRef(false)
+const canCaptureScreen = computed(() => isScreenCaptureSupported())
 
 async function handleCaptureScreen() {
   if (isCapturingScreen.value)
@@ -597,6 +598,7 @@ onUnmounted(() => {
           size="md"
           :in-call="call.active"
           :recording="voiceRecording"
+          :can-capture-screen="canCaptureScreen"
           :class="[
             'self-end backdrop-blur-md',
             'border-2 border-solid border-neutral-200/60 bg-neutral-100/80',
