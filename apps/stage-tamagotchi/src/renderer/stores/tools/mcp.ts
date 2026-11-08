@@ -19,7 +19,7 @@ import * as v from 'valibot'
 import { AUTO_REVIEW_FAST_MAX_TOKENS, AUTO_REVIEW_THINKING_MAX_TOKENS } from '../../../shared/auto-approval-review'
 import { autoApprovalReview, autoApprovalReviewRequestSchema, terminalOutcomeNotice } from '../../../shared/eventa/terminal-approval'
 import { resolveAutoReviewRoute, runAutoApprovalReview } from './auto-approval-review-run'
-import { artistryToolReferences } from './built-in'
+import { chatToolReferences } from './built-in'
 import { mcpToolIdPrefix, useMcpRuntime } from './mcp-runtime'
 
 export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', () => {
@@ -62,7 +62,7 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
     }, {
       waitForCompletion: false,
       signal: options?.abortController?.signal,
-      continueFrom: { turnId: notice.turnId, tools: artistryToolReferences },
+      continueFrom: { turnId: notice.turnId, tools: chatToolReferences },
     })
     if (!receipt)
       throw new Error('The original Terminal conversation cannot accept this notice.')

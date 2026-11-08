@@ -1,5 +1,7 @@
 export {
   artistryToolReferences,
+  chatToolReferences,
+  routineToolReferences,
   useTamagotchiBuiltinToolsStore,
   widgetToolReferences,
 } from './built-in'
