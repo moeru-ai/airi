@@ -40,7 +40,7 @@ export type CloudDisplayModel = InferOutput<typeof CloudDisplayModelSchema>
 
 export interface ReserveUploadInput {
   id: string
-  /** Idempotency key of one attempt. The server returns the same session for the same key. */
+  /** Idempotency key of a reservation, reused when the upload retries. */
   requestId: string
   format: CloudDisplayModel['format']
   name: string

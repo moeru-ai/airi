@@ -15,7 +15,7 @@ import { effectScope, onScopeDispose, ref, watch } from 'vue'
 import * as v from 'valibot'
 
 import { displayModelsRepo } from '../database/repos/display-models.repo'
-import { isPermanentTransferFailure } from '../libs/file-transfer/request-error'
+import { isPermanentTransferFailure, TransferRequestError } from '../libs/file-transfer/request-error'
 import { putToTarget, sha256Hex } from '../libs/file-transfer/transfer'
 import { TransferQueue } from '../libs/file-transfer/transfer-queue'
 import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
@@ -30,7 +30,10 @@ import { useAuthStore } from './auth'
 import { useSyncPreferencesStore } from './sync-preferences'
 
 const uploadTaskKind = 'upload-display-model'
-const UploadPayloadSchema = v.object({ modelId: v.string() })
+const UploadPayloadSchema = v.object({
+  modelId: v.string(),
+  request: v.optional(v.object({ id: v.string(), format: v.string(), sha256: v.string(), name: v.string() })),
+})
 
 /** A request without a response must not block all later runs. */
 const METADATA_REQUEST_TIMEOUT_MS = 10_000
@@ -268,34 +271,63 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
   }
 
   async function runUploadTask(task: TransferTask, signal: AbortSignal) {
-    const { modelId } = v.parse(UploadPayloadSchema, task.payload)
+    const { modelId, request } = v.parse(UploadPayloadSchema, task.payload)
     const record = await displayModelsRepo.get(modelId)
     // The model was removed from this device before its turn. Nothing is left to upload.
     if (!record)
       return
 
-    // Each attempt reserves a new session. The server returns the session of a known request id
-    // as it is, and an expired, aborted, or already written session cannot complete again.
+    async function saveUploadPayload(payload: v.InferOutput<typeof UploadPayloadSchema>) {
+      signal.throwIfAborted()
+      await displayModelsRepo.saveUpload({ ...task, payload })
+      task.payload = payload
+      signal.throwIfAborted()
+    }
+
+    const format = record.format as CloudDisplayModel['format']
+    const sha256 = await sha256Hex(record.file)
+    const reservation = request?.sha256 === sha256 && request.format === format ? request : { id: nanoid(), format, sha256, name: record.name }
+    if (reservation !== request)
+      await saveUploadPayload({ modelId, request: reservation })
+
+    signal.throwIfAborted()
     const upload = await reserveDisplayModelUpload({
       id: modelId,
-      requestId: nanoid(),
-      format: record.format as 'live2d-zip' | 'vrm',
-      name: record.name,
+      requestId: reservation.id,
+      format,
+      name: reservation.name,
       originalFilename: record.file.name,
       byteSize: record.file.size,
-      sha256: await sha256Hex(record.file),
-    }, signal)
+      sha256,
+    }, signal).catch(async (error: unknown) => {
+      if (isPermanentTransferFailure(error) || (error instanceof TransferRequestError && error.status === 410))
+        await saveUploadPayload({ modelId })
+      throw error
+    })
+
+    let syncedName = reservation.name
     if (upload) {
       setUploadProgress(modelId, 0, record.file.size)
-      await putToTarget(record.file, upload, {
-        signal,
-        // A late event of an aborted request must not show progress again.
-        onProgress: (sentBytes) => {
-          if (!signal.aborted)
-            setUploadProgress(modelId, sentBytes, record.file.size)
-        },
+      try {
+        await putToTarget(record.file, upload, {
+          signal,
+          onProgress: (sentBytes) => {
+            if (!signal.aborted)
+              setUploadProgress(modelId, sentBytes, record.file.size)
+          },
+        })
+      }
+      catch (error) {
+        // A previous PUT can have stored the bytes. Completion verifies them.
+        if (!(error instanceof TransferRequestError) || error.status !== 412)
+          throw error
+      }
+      const model = await completeDisplayModelUpload(upload.uploadId, signal).catch(async (error: unknown) => {
+        if (error instanceof TransferRequestError && (error.status === 410 || error.status === 422))
+          await saveUploadPayload({ modelId })
+        throw error
       })
-      await completeDisplayModelUpload(upload.uploadId, signal)
+      syncedName = model.name
     }
 
     if (signal.aborted)
@@ -304,7 +336,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     const latest = await displayModelsRepo.get(modelId)
     if (!latest)
       return
-    await displayModelsRepo.save({ ...latest, cloudOwnerId: task.ownerId, syncedName: record.name })
+    await displayModelsRepo.save({ ...latest, cloudOwnerId: task.ownerId, syncedName })
     localRevision.value++
     clearError(modelId)
     await runner.request()

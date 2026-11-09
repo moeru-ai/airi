@@ -1,5 +1,6 @@
 import process from 'node:process'
 
+import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 
 import { CreateBucketCommand, DeleteBucketCommand, S3Client } from '@aws-sdk/client-s3'
@@ -32,20 +33,36 @@ describe.skipIf(!process.env.TEST_S3_ENDPOINT)('s3-compatible server integration
       const original = await store.getObject(objectKey)
       expect(await original.Body!.transformToString()).toBe('server upload')
 
-      const target = await store.createUploadTarget({ Key: objectKey, ContentType: 'audio/wav', Metadata: { source: 'browser' } })
-      const tampered = await fetch(target.url, { method: 'PUT', headers: { ...target.headers, 'content-type': 'text/plain' }, body: 'tampered upload' })
+      const body = 'direct upload'
+      const input = { Key: objectKey, ContentLength: Buffer.byteLength(body), ContentType: 'audio/wav', Metadata: { source: 'browser' } }
+      const target = await store.createUploadTarget(input)
+      const tampered = await fetch(target.url, { method: 'PUT', headers: { ...target.headers, 'content-type': 'text/plain' }, body })
       expect(tampered.status).toBe(403)
       await tampered.text()
-      const upload = await fetch(target.url, { method: 'PUT', headers: target.headers, body: 'direct upload' })
+
+      const wrongLength = await fetch(target.url, { method: 'PUT', headers: target.headers, body: `${body}!` })
+      expect(wrongLength.status).toBe(403)
+      await wrongLength.text()
+
+      const signingDate = new Date(Date.now() - 60_000)
+      const expiredTarget = await store.createUploadTarget(input, {
+        signingDate,
+        expiresAt: new Date(signingDate.getTime() + 30_000),
+      })
+      const expired = await fetch(expiredTarget.url, { method: 'PUT', headers: expiredTarget.headers, body })
+      expect(expired.status).toBe(403)
+      await expired.text()
+
+      const upload = await fetch(target.url, { method: 'PUT', headers: target.headers, body })
       expect(upload.status).toBe(200)
       await upload.text()
       const info = await store.inspectObject(objectKey)
-      expect(info.ContentLength).toBe(13)
+      expect(info.ContentLength).toBe(input.ContentLength)
       expect(info.ContentType).toBe('audio/wav')
       expect(info.Metadata).toEqual({ source: 'browser' })
       const download = await fetch(await store.createDownloadUrl(objectKey))
       expect(download.status).toBe(200)
-      expect(await download.text()).toBe('direct upload')
+      expect(await download.text()).toBe(body)
       await store.deleteObject(objectKey)
       await expect(store.inspectObject(objectKey)).rejects.toMatchObject({ $metadata: { httpStatusCode: 404 } })
     }
@@ -79,7 +96,7 @@ describe.skipIf(!process.env.TEST_S3_ENDPOINT)('s3-compatible server integration
     try {
       await admin.send(new CreateBucketCommand({ Bucket: config.S3_BUCKET }))
       bucketCreated = true
-      const target = await store.createUploadTarget({ Key: objectKey, ChecksumSHA256: checksum, IfNoneMatch: '*' })
+      const target = await store.createUploadTarget({ Key: objectKey, ContentLength: Buffer.byteLength(body), ChecksumSHA256: checksum, IfNoneMatch: '*' })
 
       const wrong = await fetch(target.url, { method: 'PUT', headers: target.headers, body: 'other bytes' })
       await wrong.text()

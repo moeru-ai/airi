@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 
 import { eq } from 'drizzle-orm'
 import { safeParse } from 'valibot'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { mockDB } from '../../libs/mock-db'
 import { createDisplayModelService, ReserveDisplayModelUploadSchema } from './display-models'
@@ -20,9 +20,12 @@ function sha256(bytes: Buffer) {
 
 function createFakeStore() {
   const objects = new Map<string, Buffer>()
+  const targets: Array<{ Key?: string, ChecksumSHA256?: string, ContentLength?: number }> = []
   const store = {
     objects,
-    async createUploadTarget(input: { Key?: string, ChecksumSHA256?: string }) {
+    targets,
+    async createUploadTarget(input: { Key?: string, ChecksumSHA256?: string, ContentLength?: number }) {
+      targets.push(input)
       return { url: `https://store.test/${input.Key}`, headers: { 'x-amz-checksum-sha256': input.ChecksumSHA256 ?? '', 'if-none-match': '*' } }
     },
     async createDownloadUrl(key: string) {
@@ -32,7 +35,7 @@ function createFakeStore() {
       const body = objects.get(key)
       if (!body)
         throw Object.assign(new Error('missing'), { $metadata: { httpStatusCode: 404 } })
-      return { ContentLength: body.length, ChecksumSHA256: createHash('sha256').update(body).digest('base64') }
+      return { ContentLength: body.length, ChecksumSHA256: createHash('sha256').update(body).digest('base64'), $metadata: {} }
     },
     async getObject(key: string, range?: string) {
       const end = Number(range?.split('-')[1] ?? Infinity)
@@ -87,6 +90,14 @@ describe('displayModelService', () => {
     expect(await service.completeUpload('owner', target!.uploadId)).toEqual(model)
   })
 
+  // ROOT CAUSE: Upload-session targets omitted the byte size sent to the signer.
+  it('codex Security passes the reserved byte length to storage admission', async () => {
+    const service = createService()
+    await service.reserveUpload('owner', reserveInput())
+    expect(store.targets).toHaveLength(1)
+    expect(store.targets[0].ContentLength).toBe(zipBytes.length)
+  })
+
   it('rejects and removes bytes that do not match the reservation', async () => {
     const service = createService()
     const { upload: target } = await service.reserveUpload('owner', reserveInput())
@@ -121,7 +132,12 @@ describe('displayModelService', () => {
     const service = createService()
     const expired = await service.reserveUpload('owner', reserveInput())
     store.objects.set(new URL(expired.upload!.url).pathname.slice(1), zipBytes)
-    await db.update(schema.uploadSessions).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(schema.uploadSessions.id, expired.upload!.uploadId))
+    const inspectObject = store.inspectObject
+    vi.spyOn(store, 'inspectObject').mockImplementationOnce(async (key) => {
+      const object = await inspectObject(key)
+      await db.update(schema.uploadSessions).set({ expiresAt: new Date(0) }).where(eq(schema.uploadSessions.id, expired.upload!.uploadId))
+      return object
+    })
     await expect(service.completeUpload('owner', expired.upload!.uploadId)).rejects.toMatchObject({ statusCode: 410 })
 
     await expect(upload(service, 'owner', zipBytes, { requestId: 'req-2' })).resolves.toMatchObject({ id: 'display-model-a' })
@@ -152,6 +168,53 @@ describe('displayModelService', () => {
     await service.reserveUpload('owner', reserveInput())
     await service.reserveUpload('owner', reserveInput(zipBytes, { id: 'display-model-b', requestId: 'req-2' }))
     await expect(service.reserveUpload('owner', reserveInput(zipBytes, { id: 'display-model-c', requestId: 'req-3' }))).rejects.toMatchObject({ statusCode: 402 })
+  })
+
+  // ROOT CAUSE: Reservations for the same model were excluded from quota and
+  // expired request IDs received fresh signed URLs without a new reservation.
+  it('codex Security charges every same-model target while preserving fresh-request retries', async () => {
+    const service = createService({ maxFileBytes: zipBytes.length, quotaBytes: zipBytes.length * 2 })
+    const first = await service.reserveUpload('owner', reserveInput())
+    const retry = await service.reserveUpload('owner', reserveInput(zipBytes, { requestId: 'another-request' }))
+    expect(retry.upload!.uploadId).not.toBe(first.upload!.uploadId)
+    await expect(service.reserveUpload('owner', reserveInput(zipBytes, { requestId: 'third-request' }))).rejects.toMatchObject({ statusCode: 402 })
+    const sessions = await db.select().from(schema.uploadSessions)
+    expect(sessions).toHaveLength(2)
+    expect((await service.reserveUpload('owner', reserveInput())).upload!.uploadId).toBe(first.upload!.uploadId)
+  })
+
+  it('refuses to re-sign expired and aborted requests', async () => {
+    const service = createService()
+    const { upload } = await service.reserveUpload('owner', reserveInput())
+    await db.update(schema.uploadSessions).set({ expiresAt: new Date(Date.now() - 1) }).where(eq(schema.uploadSessions.id, upload!.uploadId))
+    await expect(service.reserveUpload('owner', reserveInput())).rejects.toMatchObject({ statusCode: 410 })
+    await db.update(schema.uploadSessions).set({ status: 'aborted', expiresAt: new Date(Date.now() + 60_000) }).where(eq(schema.uploadSessions.id, upload!.uploadId))
+    await expect(service.reserveUpload('owner', reserveInput())).rejects.toMatchObject({ statusCode: 409 })
+    expect(store.targets).toHaveLength(1)
+  })
+
+  it('rejects completion when the model changes during storage verification', async () => {
+    const service = createService()
+    const { upload } = await service.reserveUpload('owner', reserveInput())
+    store.objects.set(new URL(upload!.url).pathname.slice(1), zipBytes)
+    const inspectObject = store.inspectObject
+    vi.spyOn(store, 'inspectObject').mockImplementationOnce(async (key) => {
+      const object = await inspectObject(key)
+      await db.update(schema.displayModels).set({ sha256: 'b'.repeat(64) }).where(eq(schema.displayModels.id, 'display-model-a'))
+      return object
+    })
+    await expect(service.completeUpload('owner', upload!.uploadId)).rejects.toMatchObject({ statusCode: 409 })
+    expect(await service.list('owner')).toEqual([])
+    const [session] = await db.select().from(schema.uploadSessions)
+    expect(session.status).toBe('pending')
+  })
+
+  it('counts unexpired aborted targets until their signed capability expires', async () => {
+    const service = createService({ maxFileBytes: zipBytes.length, quotaBytes: zipBytes.length })
+    const { upload } = await service.reserveUpload('owner', reserveInput())
+    await db.update(schema.uploadSessions).set({ status: 'aborted' }).where(eq(schema.uploadSessions.id, upload!.uploadId))
+    await expect(service.reserveUpload('owner', reserveInput(zipBytes, { id: 'another-model', requestId: 'req-2' }))).rejects.toMatchObject({ statusCode: 402 })
+    expect(await db.select().from(schema.uploadSessions)).toHaveLength(1)
   })
 
   it('hides models, uploads, and downloads from other accounts', async () => {

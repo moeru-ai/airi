@@ -2,12 +2,13 @@ import type { InferOutput } from 'valibot'
 
 import type { Database } from '../../libs/db'
 import type { DisplayModelRow } from '../../schemas/display-models'
+import type { UploadSession } from '../../schemas/upload-sessions'
 import type { ObjectStore } from '../adapters/object-store'
 import type { UploadSessionService } from './upload-sessions'
 
 import { Buffer } from 'node:buffer'
 
-import { createBadRequestError, createConflictError, createNotFoundError, createPayloadTooLargeError, createPaymentRequiredError } from '@proj-airi/backend-shared/http'
+import { ApiError, createBadRequestError, createConflictError, createNotFoundError, createPayloadTooLargeError, createPaymentRequiredError } from '@proj-airi/backend-shared/http'
 import { and, eq, isNull, ne, sql } from 'drizzle-orm'
 
 import * as v from 'valibot'
@@ -69,6 +70,13 @@ function publicModel(row: DisplayModelRow) {
   }
 }
 
+function assertModelMatchesUpload(model: DisplayModelRow | undefined, session: UploadSession): asserts model is DisplayModelRow {
+  if (!model || model.deletedAt || model.byteSize !== session.expectedSize || model.sha256 !== session.expectedSha256 || FORMATS[model.format].contentType !== session.contentType)
+    throw createConflictError('The model no longer matches this upload')
+  if (model.status === 'ready' && model.objectKey !== session.objectKey)
+    throw createConflictError('Another upload already published this model')
+}
+
 /**
  * Private per-account directory of imported display models.
  *
@@ -115,15 +123,16 @@ export function createDisplayModelService(
       const session = await db.transaction(async (tx) => {
         await uploads.lockOwner(tx, ownerId)
 
+        const [current] = await tx.select().from(displayModels).where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.id, input.id)))
         const replay = await uploads.findByRequest(tx, ownerId, PURPOSE, input.requestId)
         if (replay) {
-          if (replay.subjectId !== input.id || replay.expectedSha256 !== input.sha256 || replay.expectedSize !== input.byteSize)
+          if (replay.subjectId !== input.id || replay.expectedSha256 !== input.sha256 || replay.expectedSize !== input.byteSize || replay.contentType !== format.contentType)
             throw createConflictError('The request id was used for a different upload')
+          if (replay.status === 'pending')
+            assertModelMatchesUpload(current, replay)
           return replay
         }
 
-        const existing = await tx.select().from(displayModels).where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.id, input.id)))
-        const current = existing[0]
         if (current?.deletedAt)
           throw createConflictError('The display model was deleted. Import it again as a new model.')
         if (current?.status === 'ready') {
@@ -136,7 +145,7 @@ export function createDisplayModelService(
           .select({ ready: sql<number>`coalesce(sum(${displayModels.byteSize}), 0)::float8` })
           .from(displayModels)
           .where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.status, 'ready'), isNull(displayModels.deletedAt), ne(displayModels.id, input.id)))
-        const reserved = await uploads.reservedBytes(tx, ownerId, PURPOSE, input.id)
+        const reserved = await uploads.reservedBytes(tx, ownerId, PURPOSE)
         if (ready + reserved + input.byteSize > limits.quotaBytes)
           throw createPaymentRequiredError('The display model storage quota is full', { code: 'DISPLAY_MODEL_QUOTA_EXCEEDED' })
 
@@ -184,18 +193,28 @@ export function createDisplayModelService(
       if (session.status === 'aborted')
         throw createConflictError('The upload was aborted. Start a new upload.')
 
+      assertModelMatchesUpload(model, session)
       await uploads.verify(db, session, { signature: FORMATS[model.format].signature })
 
       return db.transaction(async (tx) => {
-        if (await uploads.markCompleted(tx, session.id)) {
-          const [published] = await tx.update(displayModels)
-            .set({ status: 'ready', objectKey: session.objectKey, revision: sql`${displayModels.revision} + 1`, updatedAt: new Date() })
-            .where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.id, session.subjectId)))
-            .returning()
-          return publicModel(published)
-        }
+        await uploads.lockOwner(tx, ownerId)
         const [current] = await tx.select().from(displayModels).where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.id, session.subjectId)))
-        return publicModel(current)
+        assertModelMatchesUpload(current, session)
+        const liveSession = await uploads.findOwned(tx, ownerId, session.id)
+        if (liveSession?.status === 'completed')
+          return publicModel(current)
+        if (liveSession?.status !== 'pending')
+          throw createConflictError('The upload is no longer valid')
+        if (liveSession.expiresAt.getTime() <= Date.now())
+          throw new ApiError(410, 'UPLOAD_EXPIRED', 'The upload session expired')
+        if (!await uploads.markCompleted(tx, session.id))
+          throw createConflictError('The upload is no longer valid')
+
+        const [published] = await tx.update(displayModels)
+          .set({ status: 'ready', objectKey: session.objectKey, revision: sql`${displayModels.revision} + 1`, updatedAt: new Date() })
+          .where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.id, session.subjectId)))
+          .returning()
+        return publicModel(published)
       })
     },
 

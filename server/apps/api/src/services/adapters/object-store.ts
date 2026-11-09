@@ -47,7 +47,15 @@ export function createS3ObjectStore(config: S3Environment) {
      * `ChecksumSHA256` (base64) makes the store reject bytes that do not match.
      * `IfNoneMatch: '*'` makes the store reject a write to an existing key.
      */
-    async createUploadTarget(input: Pick<PutObjectCommandInput, 'Key' | 'ContentType' | 'Metadata' | 'ChecksumSHA256' | 'IfNoneMatch'>) {
+    async createUploadTarget(
+      input: Pick<PutObjectCommandInput, 'Key' | 'ContentType' | 'Metadata' | 'ChecksumSHA256' | 'IfNoneMatch'> & { ContentLength: number },
+      { expiresAt, signingDate = new Date() }: { expiresAt?: Date, signingDate?: Date } = {},
+    ) {
+      if (!Number.isSafeInteger(input.ContentLength) || input.ContentLength < 1)
+        throw new Error('A direct upload requires a positive exact ContentLength')
+      const uploadExpiresIn = expiresAt ? Math.min(expiresIn, Math.floor((expiresAt.getTime() - signingDate.getTime()) / 1000)) : expiresIn
+      if (!Number.isInteger(uploadExpiresIn) || uploadExpiresIn < 1)
+        throw new Error('Invalid direct upload expiry')
       const headers: Record<string, string> = {}
       if (input.ContentType)
         headers['content-type'] = input.ContentType
@@ -61,8 +69,9 @@ export function createS3ObjectStore(config: S3Environment) {
       }
       const command = new PutObjectCommand({ ...input, Bucket: bucket })
       const url = await getSignedUrl(client, command, {
-        expiresIn,
-        signableHeaders: new Set(Object.keys(headers)),
+        expiresIn: uploadExpiresIn,
+        signingDate,
+        signableHeaders: new Set(['content-length', ...Object.keys(headers)]),
         unhoistableHeaders: new Set(Object.keys(headers)),
       })
       return { url, headers }
