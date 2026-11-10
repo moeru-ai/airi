@@ -68,6 +68,11 @@ describe('codex Security exact upload admission', () => {
         response.writeHead(400).end()
         return
       }
+      const expectedChecksum = request.headers['x-amz-checksum-sha256']
+      if (typeof expectedChecksum !== 'string' || createHash('sha256').update(body).digest('base64') !== expectedChecksum) {
+        response.writeHead(400).end('BadDigest')
+        return
+      }
       writes++
       objects.set(url.pathname, body)
       response.writeHead(200).end()
@@ -103,13 +108,23 @@ describe('codex Security exact upload admission', () => {
       await streamed.text()
       expect(writes).toBe(0)
       const exact = await uploads.createTarget({ ...session, expectedSize: body.length })
+      const sameSizeWrongBody = await fetch(exact.url, {
+        method: 'PUT',
+        headers: exact.headers,
+        body: Buffer.alloc(body.length, 0x78),
+      })
+      expect(sameSizeWrongBody.status).toBe(400)
+      await sameSizeWrongBody.text()
+      expect(writes).toBe(0)
+      expect(objects.size).toBe(0)
+
       const accepted = await fetch(exact.url, { method: 'PUT', headers: exact.headers, body })
       expect(accepted.status).toBe(200)
       await accepted.text()
-      expect(dispatches).toBe(3)
+      expect(dispatches).toBe(4)
       expect(writes).toBe(1)
       expect(objects.get('/fixture/model')).toEqual(body)
-      console.info(JSON.stringify({ fixture: 'independent-sigv4-receiver', oversized: oversized.status, chunked: streamed.status, accepted: accepted.status, dispatches, writes, storedBytes: body.length }))
+      console.info(JSON.stringify({ fixture: 'independent-sigv4-receiver', oversized: oversized.status, chunked: streamed.status, checksumMismatch: sameSizeWrongBody.status, accepted: accepted.status, dispatches, writes, storedBytes: body.length }))
     }
     finally {
       store.dispose()
