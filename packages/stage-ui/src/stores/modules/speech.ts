@@ -23,6 +23,7 @@ import { injectKeyPiniaSynced } from '../../libs/pinia/synced-context'
 import { getDefinedProvider } from '../../libs/providers/providers'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, pickOfficialSpeechVoice, picksSpeechVoiceAutomatically } from '../../libs/providers/providers/official'
 import { streamSpeech } from '../../libs/speech/streaming-pipeline'
+import { createSpeechAudioCacheKey, SpeechAudioCache } from '../../services/speech/audio-cache'
 import { useProviderConfigStore } from '../providers/config'
 import { useProviderStore } from '../providers/provider'
 
@@ -189,6 +190,8 @@ const useSpeechCatalog = defineStore('speech-catalog', () => {
   const resetGeneration = refManualReset(0)
   return { availableVoices, voiceCatalogIdentities, resetGeneration }
 }, { synced: { state: true } })
+
+const defaultAudioCache = new SpeechAudioCache()
 
 export const useSpeechStore = defineStore('speech', () => {
   const pinia = getActivePinia()
@@ -794,9 +797,24 @@ export const useSpeechStore = defineStore('speech', () => {
     return { ...output, language, synthesize: async (request, signal) => {
       signal = AbortSignal.any([signal, synthesisSignal])
       signal.throwIfAborted()
+      const input = voice && useSSML && canUseSSML ? generateSSML(request.text, voice, { ...config, pitch: pitchValue }) : request.text
+      const cacheKey = createSpeechAudioCacheKey({
+        providerId,
+        model,
+        voiceId,
+        text: input,
+        pitch: pitchValue,
+        speed: typeof config.speed === 'number' ? config.speed : undefined,
+        ssml: useSSML && canUseSSML,
+        extra: toSpeechRequestOptions(config),
+      })
+      const cached = defaultAudioCache.get(cacheKey)
+      if (cached) {
+        void provider.catch(() => {})
+        return cached
+      }
       const client = await provider
       signal.throwIfAborted()
-      const input = voice && useSSML && canUseSSML ? generateSSML(request.text, voice, { ...config, pitch: pitchValue }) : request.text
       const settings = providerId === OFFICIAL_SPEECH_PROVIDER_ID
         ? { ...config, airi_analytics: { trigger: 'auto', source: 'chat_auto_tts', voice_type: voiceType, turn_id: turn.turnId } }
         : config
@@ -814,11 +832,18 @@ export const useSpeechStore = defineStore('speech', () => {
           signal.throwIfAborted()
           // Some servers ignore `pcm` and send their default format without a media type. Played as samples, an MP3 file is loud noise.
           const format = detectEncodedAudio(head)
-          if (!format)
-            return decodePcm16(bytes, { sampleRate: OPENAI_PCM_SAMPLE_RATE })
+          if (!format) {
+            const decoded = decodePcm16(bytes, { sampleRate: OPENAI_PCM_SAMPLE_RATE })
+            if (decoded.size > 0)
+              defaultAudioCache.set(cacheKey, decoded)
+            return decoded
+          }
           console.warn(`[Speech] The server ignored the pcm format and sent ${format}. Speech plays after each complete file.`)
           pcmRejected = true
-          return new Blob([await new Response(bytes).arrayBuffer()])
+          const fallbackBlob = new Blob([await new Response(bytes).arrayBuffer()])
+          if (fallbackBlob.size > 0)
+            defaultAudioCache.set(cacheKey, fallbackBlob)
+          return fallbackBlob
         }
         catch (error) {
           // xsAI rejects a response whose media type is not PCM. Such a server ignores `pcm`, so later segments use the default format.
@@ -830,6 +855,8 @@ export const useSpeechStore = defineStore('speech', () => {
       }
       const blob = await generateSpeech(model$, speechOptions)
       signal.throwIfAborted()
+      if (blob.size > 0)
+        defaultAudioCache.set(cacheKey, blob)
       return blob
     } }
   }
@@ -996,6 +1023,7 @@ export const useSpeechStore = defineStore('speech', () => {
     generateSSML,
     resolveSpeechInput,
     createOutput,
+    audioCache: defaultAudioCache,
     resetState,
     resetSettings,
   }

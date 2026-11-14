@@ -56,3 +56,5 @@ export type { LoadedRecipeCards } from './recipe-cards'
 export { getChatReplyPreview, isChatReplyTargetMessage, normalizeChatReplyPreview } from './reply'
 
 export type { ChatHistoryReplyPayload } from './reply'
+
+export { getChatHistoryItemCopyText, getChatHistoryItemKey } from './utils'
