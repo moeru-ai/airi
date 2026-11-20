@@ -676,3 +676,11 @@ unmatched backups is not scope recovery. Do not downgrade or run a legacy
 client on an enabled chat profile: an older binary which ignores the marker
 cannot enforce this policy. Stop sends first, keep the compatible reader
 and the original records, or explicitly opt out before reusing that profile.
+
+## MiMo recorder uploads
+
+`libs/audio/mimo-asr-upload.ts` owns browser conversion for MiMo transcription uploads.
+It preserves supported WAV and MP3 bytes and converts other decodable containers to mono WAV.
+The portable provider owns signature checks, payload size, language choices, and response validation.
+Hearing keeps its existing PCM-to-WAV microphone path and captures MiMo language choices before a request starts.
+The synthetic stereo WebM fixture exercises the real browser decoder and channel averaging without microphone access.

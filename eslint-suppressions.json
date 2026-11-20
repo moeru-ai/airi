@@ -419,11 +419,6 @@
       "count": 2
     }
   },
-  "packages/stage-pages/src/pages/settings/providers/transcription/mimo-audio-transcription.vue": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
   "packages/stage-pages/src/pages/settings/providers/transcription/openai-compatible-audio-transcription.vue": {
     "ts/no-explicit-any": {
       "count": 2
