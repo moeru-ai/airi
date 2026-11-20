@@ -2,11 +2,11 @@ import type { AccountEventPublisher } from '@proj-airi/backend-shared/redis-stre
 import type { InferOutput } from 'valibot'
 
 import type { Database } from '../../../libs/db'
-import type { EvidenceReceipt } from '../../../services/domain/payment/types'
 import type { ConfigKVService } from '../../../services/adapters/config-kv'
 import type { RevenuecatSubscriberClient } from '../../../services/adapters/revenuecat-subscriber'
 import type { RevenuecatSubscriptionSync } from '../../../services/adapters/revenuecat-subscriptions'
 import type { PaymentService } from '../../../services/domain/payment'
+import type { EvidenceReceipt } from '../../../services/domain/payment/types'
 import type { ProductEventInput, ProductEventService } from '../../../services/domain/product-events'
 import type { RevenuecatEvent } from '../event'
 
