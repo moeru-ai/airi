@@ -10,8 +10,11 @@ import * as v from 'valibot'
 /** The request policies of the chat model, one setting for each policy, for example `consciousness.reasoning`. */
 const consciousnessSettingKey = defineProfileSettingFamily('consciousness', { syncGroup: 'preferences' })
 
-function loadEnabled(key: string) {
+function loadEnabled(key: string, defaultValue = false) {
   const stored = getProfileSettingValue<boolean | string>(consciousnessSettingKey(key))
+  if (stored === undefined)
+    return defaultValue
+
   return stored === true || stored === 'true'
 }
 
@@ -45,6 +48,7 @@ export function reasoningSettingOf(settings: { reasoning: boolean, reasoningLeve
  *
  * Consciousness chat request preparation reads this state before inference.
  * Each provider maps the reasoning value to its own request fields.
+ * The chat store reads `titleGeneration` after each reply.
  */
 export const useConsciousnessSettingsStore = defineStore('consciousness-settings', () => {
   // Pinia owns live cross-window state. Only synchronized actions write the
@@ -53,6 +57,8 @@ export const useConsciousnessSettingsStore = defineStore('consciousness-settings
   const temperatureEnabled = shallowRef(loadEnabled('temperature-enabled'))
   const topPEnabled = shallowRef(loadEnabled('top-p-enabled'))
   const reasoningLevels = shallowRef(loadLevels())
+  /** Whether the chat store asks the chat model for a title after the first reply of a conversation without one. */
+  const titleGeneration = shallowRef(loadEnabled('title-generation', true))
 
   async function setReasoning(value: boolean) {
     reasoning.value = value
@@ -79,11 +85,17 @@ export const useConsciousnessSettingsStore = defineStore('consciousness-settings
     persistEnabled('top-p-enabled', value)
   }
 
+  async function setTitleGeneration(value: boolean) {
+    titleGeneration.value = value
+    persistEnabled('title-generation', value)
+  }
+
   async function resetState() {
     await setReasoning(false)
     await setReasoningLevels({})
     await setTemperatureEnabled(false)
     await setTopPEnabled(false)
+    await setTitleGeneration(true)
   }
 
   return {
@@ -91,16 +103,18 @@ export const useConsciousnessSettingsStore = defineStore('consciousness-settings
     reasoningLevels,
     temperatureEnabled,
     topPEnabled,
+    titleGeneration,
     setReasoning,
     setReasoningLevel,
     setReasoningLevels,
     setTemperatureEnabled,
     setTopPEnabled,
+    setTitleGeneration,
     resetState,
   }
 }, {
   synced: {
-    actions: ['resetState', 'setReasoning', 'setReasoningLevel', 'setReasoningLevels', 'setTemperatureEnabled', 'setTopPEnabled'],
+    actions: ['resetState', 'setReasoning', 'setReasoningLevel', 'setReasoningLevels', 'setTemperatureEnabled', 'setTopPEnabled', 'setTitleGeneration'],
     state: true,
   },
 })

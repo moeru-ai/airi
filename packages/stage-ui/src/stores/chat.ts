@@ -31,6 +31,7 @@ import { computed, shallowRef, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { getConversationAnalyticsSurface } from '../composables'
+import { useConversationTitle } from '../composables/conversation-title'
 import { useAiriRuntimePrompt } from '../composables/use-airi-runtime-prompt'
 import { getTraceSink, LOCAL_AGENT_ACTOR } from '../composables/use-trace'
 import { modelDeclaresImageInput, useChatVision } from '../composables/vision/use-chat-vision'
@@ -347,6 +348,7 @@ export const useChatStore = defineStore('chat', () => {
   const cardRuntime = useCardRuntimeStore()
   const recipeStorage = useRecipeStorageStore()
   cardRuntime.onReport(report => void notifyConversation(report.sessionId, { source: cardNoticeSource(report.recipe), text: report.text, sentByCard: { source: cardNoticeSource(report.recipe), recipeId: report.recipeId } }, { waitForCompletion: false }))
+  const conversationTitle = useConversationTitle()
 
   /** The persona of a session. A session without one falls back to the stage character. */
   function personaOf(sessionId: string) {
@@ -1746,6 +1748,9 @@ export const useChatStore = defineStore('chat', () => {
     onAssistantTurnReady: ({ sessionId, messageText, sessionMessages }) => {
       if (taskContext.isEnabled(sessionId) || !isOwnerTurn(sessionId, sessionMessages))
         return
+      const selection = cardStore.getModules(personaOf(sessionId)).consciousness
+      if (isChatSelectionReady(selection.provider, selection.model))
+        void conversationTitle.nameAfterReply({ sessionId, selection: { providerId: selection.provider, model: selection.model } })
       const artistry = runtimeConfig.resolveForSession(sessionId)?.artistry
       if (artistry?.autonomousEnabled && artistry.autonomousTarget === 'assistant')
         void artistryAutonomousStore.runArtistTask(messageText, toProviderHistory(sessionMessages), undefined, sessionId)
