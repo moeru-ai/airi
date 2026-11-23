@@ -1612,6 +1612,17 @@ export const useChatStore = defineStore('chat', () => {
     ownedTurnSpans.delete(key)
   }
 
+  /**
+   * The chat model that names a session: the one that its character chats with. A session whose character was deleted
+   * gets no title, because the turn has already ended and no character owns it anymore.
+   */
+  function conversationTitleSelection(sessionId: string) {
+    const selection = runtimeConfig.resolveForSession(sessionId)?.consciousness
+    return selection && isChatSelectionReady(selection.provider, selection.model)
+      ? { providerId: selection.provider, model: selection.model }
+      : undefined
+  }
+
   function getImageDescription(sessionId: string, turnId: string, imageIndex: number) {
     return chatSession.getSessionMessages(sessionId)
       .find(message => ownsProjectedTurn(message, turnId))
@@ -1748,9 +1759,9 @@ export const useChatStore = defineStore('chat', () => {
     onAssistantTurnReady: ({ sessionId, messageText, sessionMessages }) => {
       if (taskContext.isEnabled(sessionId) || !isOwnerTurn(sessionId, sessionMessages))
         return
-      const selection = cardStore.getModules(personaOf(sessionId)).consciousness
-      if (isChatSelectionReady(selection.provider, selection.model))
-        void conversationTitle.nameAfterReply({ sessionId, selection: { providerId: selection.provider, model: selection.model } })
+      const titleSelection = conversationTitleSelection(sessionId)
+      if (titleSelection)
+        void conversationTitle.nameAfterReply({ sessionId, selection: titleSelection })
       const artistry = runtimeConfig.resolveForSession(sessionId)?.artistry
       if (artistry?.autonomousEnabled && artistry.autonomousTarget === 'assistant')
         void artistryAutonomousStore.runArtistTask(messageText, toProviderHistory(sessionMessages), undefined, sessionId)
