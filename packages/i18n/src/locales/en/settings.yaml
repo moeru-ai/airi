@@ -2811,6 +2811,13 @@ pages:
             api-version:
               label: API version
               description: API version for snapshot of the models
+      boson-ai-speech:
+        description: boson.ai
+        errors:
+          provider-initialization-failed: Failed to initialize the Boson AI speech provider.
+        playground:
+          default-text: Hello! This is a test of Higgs TTS.
+        title: Boson AI
       minimax:
         description: minimaxi.com
         title: MiniMax
