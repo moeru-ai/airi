@@ -1688,6 +1688,14 @@ pages:
         running: 已连接
         stopped: 已断开
         error: 暂不可用
+      status-refresh-error: 无法获取连接状态。
+      tools:
+        title: 公开工具
+        description: 选择 Agent 可以直接使用或通过路由器调用的 MCP 工具
+        search: 搜索工具
+        empty: 没有匹配的工具
+        enabled: 已启用
+        router-only: 仅路由器
       actions:
         open-config: 在文件管理器中查看
         apply-and-restart: 保存并重启
@@ -2292,6 +2300,8 @@ pages:
               label: 模型选择
               description: 较小的模型加载更快，但质量可能略有下降。
         models:
+          fp16-webgpu:
+            description: 基于 WebGPU 的半精度模型 - 建议在支持 FP16 的设备上使用
           fp32-webgpu:
             description: >-
               基于 WebGPU 的全精度模型 - 建议在支持的设备上使用
