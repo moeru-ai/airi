@@ -23,6 +23,9 @@ export interface Box {
 /** The time and the curve of a turn. The panel moves with the pill, so both use them. */
 export const TURN = { duration: 340, ease: cubicBezier(0.32, 0.72, 0, 1) }
 
+/** The curve of a turn, as CSS writes it. */
+export const TURN_EASING = 'cubic-bezier(0.32, 0.72, 0, 1)'
+
 /** An open dock that stands up closes into its bar first, in this time in milliseconds. */
 const CLOSE_DURATION = 120
 
@@ -62,10 +65,13 @@ export function useChatDockTurn(options: {
   measure: (dock: HTMLElement) => Promise<void>
   /** The panel around the chat. A turn between the panel and the feed moves it with the pill. */
   shell: {
-    /** Keeps the panel on screen while the layout changes. */
-    hold: () => void
-    /** Takes the panel into the pill, which goes to `pill`, or brings it out of the pill, which starts at `pill`. */
-    move: (direction: 'away' | 'back', pill: Box) => Promise<void>
+    /** Keeps the panel on screen while the layout changes to the feed or to the panel. */
+    hold: (feed: boolean) => void
+    /**
+     * Takes the panel into the pill, which goes to `pill`, or brings it out of the pill, which starts at `pill`. The panel
+     * goes to its start at once, and leaves when `ready` resolves.
+     */
+    move: (direction: 'away' | 'back', pill: Box, ready: Promise<void>) => Promise<void>
     release: () => void
   }
   /** The buttons are at rest in their new layout. */
@@ -150,7 +156,7 @@ export function useChatDockTurn(options: {
     stage.append(...surfaceBefore ? [surfaceBefore] : [], ...before.map(({ copy }) => copy))
     await painted()
     if (switches)
-      options.shell.hold()
+      options.shell.hold(next.feed)
     standIn.value = true
     open.value = !standsUp(next)
     layout.value = next
@@ -170,22 +176,32 @@ export function useChatDockTurn(options: {
       const closing = startBar !== undefined && wasOpen
       // What only the new layout has comes in while the pill still grows, so no part of the pill stays blank.
       const fadeIn = { opacity: 1, duration: 160, delay: 80 + (closing ? CLOSE_DURATION : 0), ease: 'linear' } as const
+      const travelling = closing ? [] : after.filter(({ label }) => label !== null && before.some(item => item.label === label))
+      const arriving = after.filter(({ label, box }) => {
+        const source = travelling.some(item => item.label === label) ? before.find(item => item.label === label) : undefined
+        // A button with a name, such as that of the conversation, has another shape in each layout, so it fades.
+        return !source || box.width > box.height * 1.5 || source.box.width > source.box.height * 1.5
+      })
+      const incoming = [...surfaceAfter ? [surfaceAfter] : [], ...arriving.map(({ copy }) => copy)]
+      for (const copy of incoming)
+        copy.style.opacity = '0'
+      stage.append(...incoming)
+
+      // The first frame of the new layout takes long. An animation that starts before it skips its beginning.
+      const ready = painted()
+      const shellMove = switches ? options.shell.move(next.feed ? 'away' : 'back', next.feed ? end : start, ready) : undefined
+      await ready
       const moves = [
         movePill(pill, [
           // An open dock that stands up closes first. From a tall pill to a wide one, the pill would grow into a block.
           ...closing ? [{ box: startBar, duration: CLOSE_DURATION, ease: 'inQuad' }] : [],
           { box: end, ...TURN },
         ]),
-        switches ? options.shell.move(next.feed ? 'away' : 'back', next.feed ? end : start) : undefined,
+        shellMove,
+        ...incoming.map(copy => run(copy, fadeIn)),
       ]
       if (surfaceBefore)
         moves.push(run(surfaceBefore, { opacity: 0, duration: 140, ease: 'linear' }))
-      if (surfaceAfter) {
-        surfaceAfter.style.opacity = '0'
-        stage.append(surfaceAfter)
-        moves.push(run(surfaceAfter, fadeIn))
-      }
-      const travelling = closing ? [] : after.filter(({ label }) => label !== null && before.some(item => item.label === label))
       for (const { label, box, copy } of before) {
         const place = travelling.find(item => item.label === label)
         // The two colors can have different notations. The browser blends them, and an animation blends their numbers.
@@ -196,22 +212,12 @@ export function useChatDockTurn(options: {
           ? run(copy, {
               left: place.box.left + (place.box.width - box.width) / 2,
               top: place.box.top + (place.box.height - box.height) / 2,
-              // A button with a name, such as that of the conversation, has another shape in each layout.
               ...box.width > box.height * 1.5 || place.box.width > place.box.height * 1.5
                 ? { opacity: { to: 0, duration: 120, ease: 'linear' } }
                 : { scale: place.box.height / box.height },
               ...TURN,
             })
           : run(copy, { opacity: 0, duration: 80, ease: 'linear' }))
-      }
-      for (const { label, box, copy } of after) {
-        const source = travelling.some(item => item.label === label) ? before.find(item => item.label === label) : undefined
-        const named = box.width > box.height * 1.5 || (source !== undefined && source.box.width > source.box.height * 1.5)
-        if (source && !named)
-          continue
-        copy.style.opacity = '0'
-        stage.append(copy)
-        moves.push(run(copy, fadeIn))
       }
       await Promise.all(moves)
     }

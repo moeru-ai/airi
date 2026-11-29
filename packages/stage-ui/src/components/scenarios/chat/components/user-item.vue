@@ -111,7 +111,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message))
         :can-reply="canReply"
         :can-delete="canDelete"
         :copy-text="copyText"
-        placement="left"
+        :placement="alignStart ? 'right' : 'left'"
         :press-feedback-enabled="variant === 'mobile'"
         :scroll-container="scrollContainer"
         @copy="emit('copy')"

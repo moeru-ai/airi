@@ -38,6 +38,8 @@ const props = withDefaults(defineProps<{
   retryLabel?: string
   /** Space that a floating composer covers at the end of the scroll viewport. */
   tailInset?: number
+  /** Space that floating controls cover at the start of the scroll viewport. The first message rests below it. */
+  headInset?: number
   variant?: 'desktop' | 'mobile'
   /**
    * How the bubbles paint their backgrounds. `opaque` is for hosts with
@@ -79,6 +81,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   sending: false,
   tailInset: 0,
+  headInset: 0,
   variant: 'desktop',
   surface: 'translucent',
   scrollbar: 'scroll',
@@ -286,7 +289,11 @@ function emitToolCallRerun(
       :scroll-ref="chatHistoryRef ?? undefined"
     >
       <template #default="{ item: message, index }">
-        <div :key="getChatHistoryItemKey(message, index)">
+        <!-- The space belongs to the first row, so the virtualizer measures it with the row. -->
+        <div
+          :key="getChatHistoryItemKey(message, index)"
+          :style="index === 0 && headInset > 0 ? { paddingTop: `${headInset}px` } : undefined"
+        >
           <!-- An expired message takes its time label with it, so no label floats in an empty feed. -->
           <ChatHistoryTimeSeparator
             v-if="timeSeparators[index] != null"
