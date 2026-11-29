@@ -313,8 +313,11 @@ export function frameStrain(tension: number, link: number): number {
   return (1 - (1 - tension) ** 2) * link
 }
 
+/** The radius of the island that the lock is on. */
+export const lockRadius = 13
+
 /** How far the middle of the lock is inside the edge of the main window, at rest and where the chat tears off. */
-const lockInset = { rest: 14, pulled: 36 }
+const lockInset = { rest: lockRadius + 7, pulled: lockRadius + 31 }
 
 /**
  * Where the lock between the chat and the main window is, and the direction from it to the chat. A pull takes it back

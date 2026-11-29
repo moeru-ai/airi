@@ -37,7 +37,7 @@ const lockPlace = computed(() => {
     return undefined
   const torn = props.magnet.torn.value
   // A lock that springs open stays where the neck broke, and does not follow the chat.
-  const broken = !state.attached && lock.pose.linger > 0 ? torn : undefined
+  const broken = !state.attached && lock.pose.sprung ? torn : undefined
   const seam = broken?.seam ?? chatSeamOf(state.main, state.chat, state.panel)
   const strain = frameStrain(state.attached ? state.tension : broken?.tension ?? 0, props.magnet.motion.link)
   return { at: chatLockAt(state.main, seam, strain), strain }
@@ -58,7 +58,7 @@ const outsideChat = computed(() => {
 
 <template>
   <svg
-    v-if="path && lock.opacity.value > 0"
+    v-if="path && (props.magnet.motion.opacity > 0 || lock.pose.opacity > 0)"
     aria-hidden="true"
     :class="['pointer-events-none absolute inset-0 size-full']"
   >

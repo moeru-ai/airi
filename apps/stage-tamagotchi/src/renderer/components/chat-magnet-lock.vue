@@ -5,9 +5,11 @@ import type { ChatMagnetLock } from '../composables/use-chat-magnet-lock'
 
 import { computed } from 'vue'
 
+import { lockRadius } from '../../shared/utils/electron/chat-magnet'
+
 /**
- * The lock of the chat magnet. It sits inside the main window, in the opening of the frame. A pull strains it: the
- * shackle lifts, and the lock stretches toward the chat.
+ * The lock of the chat magnet. It sits inside the main window, in the opening of the frame. Any desktop can be behind it,
+ * so it is on an island of its own. A pull strains it: the shackle lifts, and the island stretches toward the chat.
  */
 const props = defineProps<{
   lock: ChatMagnetLock
@@ -22,7 +24,7 @@ const body = 'M5 8h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V10a2 2 0 0 
 const shackle = 'M7 11V8a5 5 0 0 1 10 0v3'
 /** The sparks fly from the gap that the shackle leaves in the body. Each has a direction in degrees. */
 const sparks = [-62, -18, 26]
-const scale = 0.7
+const scale = 0.58
 
 const placed = computed(() => {
   const { x, y } = props.at.normal
@@ -30,7 +32,7 @@ const placed = computed(() => {
   const across = 1 - 0.06 * props.strain
   const skew = x * y * (along - across)
   const matrix = [x * x * along + y * y * across, skew, skew, y * y * along + x * x * across]
-  return `translate(${props.at.point.x} ${props.at.point.y}) matrix(${matrix.join(' ')} 0 0) scale(${scale}) translate(-12 -12)`
+  return `translate(${props.at.point.x} ${props.at.point.y}) matrix(${matrix.join(' ')} 0 0)`
 })
 
 const shackleMotion = computed(() => {
@@ -52,28 +54,23 @@ const sparkMotion = computed(() => {
 </script>
 
 <template>
-  <!-- Any desktop can be behind the lock, so a glow in the other base color keeps it readable. -->
-  <g
-    :transform="placed"
-    :opacity="props.lock.opacity.value"
-    :class="[
-      'text-neutral-700 dark:text-neutral-100',
-      'drop-shadow-[0_0_2px_rgba(255,255,255,0.9)] dark:drop-shadow-[0_0_2px_rgba(0,0,0,0.75)]',
-    ]"
-  >
-    <g :transform="bodyMotion">
-      <path :d="shackle" :transform="shackleMotion" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none" />
-      <path :d="body" fill="currentColor" fill-rule="evenodd" />
+  <g :transform="placed" :opacity="props.lock.pose.opacity" :class="['text-neutral-700 dark:text-neutral-100', 'drop-shadow-[0_1px_2px_rgba(0,0,0,0.2)]']">
+    <circle :r="lockRadius * (1 - 0.06 * props.lock.pose.press)" :class="['fill-neutral-50/90 dark:fill-neutral-800/90']" />
+    <g :transform="`scale(${scale}) translate(-12 -12.5)`">
+      <g :transform="bodyMotion">
+        <path :d="shackle" :transform="shackleMotion" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none" />
+        <path :d="body" fill="currentColor" fill-rule="evenodd" />
+      </g>
+      <path
+        v-for="angle in sparks"
+        :key="angle"
+        :d="`M${sparkMotion.from} 0H${sparkMotion.to}`"
+        :transform="`translate(17.5 7) rotate(${angle})`"
+        :opacity="sparkMotion.opacity"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+      />
     </g>
-    <path
-      v-for="angle in sparks"
-      :key="angle"
-      :d="`M${sparkMotion.from} 0H${sparkMotion.to}`"
-      :transform="`translate(17.5 7) rotate(${angle})`"
-      :opacity="sparkMotion.opacity"
-      stroke="currentColor"
-      stroke-width="1.8"
-      stroke-linecap="round"
-    />
   </g>
 </template>
