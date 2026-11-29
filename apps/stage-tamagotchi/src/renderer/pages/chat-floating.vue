@@ -725,6 +725,7 @@ const gripListeners = {
         <div
           v-if="panelShown"
           :class="[
+            'chat-column',
             'absolute inset-y-0 z-1 w-14 flex flex-col gap-2',
             characterOnLeft ? 'left-[calc(100%-3.5rem)]' : 'left-0',
             columnSlideClasses,
@@ -768,6 +769,7 @@ const gripListeners = {
         <div
           ref="panel"
           :class="[
+            'chat-panel',
             'absolute inset-y-0 right-0 overflow-hidden rounded-[28px]',
             panelShown ? 'left-16' : 'left-0',
             panelShown && characterOnLeft ? '-translate-x-16' : '',
@@ -967,14 +969,19 @@ const gripListeners = {
  * The chat folds into the bottom corner beside the character: bottom-right
  * when the chat is on the left of the character, bottom-left when it is on
  * the right.
+ *
+ * The column rides on the edge of the panel that unfolds. It moves over the width of the panel and is clipped from the
+ * top with it, along the same curve, so the gap between the two stays the same in every frame. It shows only for the
+ * last part of the way.
  */
 .chat-floating-fold-right-enter-active,
 .chat-floating-fold-right-leave-active,
 .chat-floating-fold-left-enter-active,
 .chat-floating-fold-left-leave-active {
+  --fold: 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
   transition:
-    clip-path 380ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    transform 380ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    transform var(--fold),
     opacity 380ms ease;
 }
 
@@ -989,31 +996,87 @@ const gripListeners = {
 }
 
 .chat-floating-fold-right-enter-from,
-.chat-floating-fold-right-leave-to {
-  clip-path: inset(100% 0 0 100% round 28px);
-  transform: scale(0.94);
-  opacity: 0;
-}
-
+.chat-floating-fold-right-leave-to,
 .chat-floating-fold-left-enter-from,
 .chat-floating-fold-left-leave-to {
-  clip-path: inset(100% 100% 0 0 round 28px);
   transform: scale(0.94);
   opacity: 0;
 }
 
-.chat-floating-fold-right-enter-to,
-.chat-floating-fold-right-leave-from,
-.chat-floating-fold-left-enter-to,
-.chat-floating-fold-left-leave-from {
+.chat-floating-fold-right-enter-active .chat-panel,
+.chat-floating-fold-right-leave-active .chat-panel,
+.chat-floating-fold-left-enter-active .chat-panel,
+.chat-floating-fold-left-leave-active .chat-panel {
+  transition: clip-path var(--fold);
+}
+
+.chat-floating-fold-right-enter-from .chat-panel,
+.chat-floating-fold-right-leave-to .chat-panel {
+  clip-path: inset(100% 0 0 100% round 28px);
+}
+
+.chat-floating-fold-left-enter-from .chat-panel,
+.chat-floating-fold-left-leave-to .chat-panel {
+  clip-path: inset(100% 100% 0 0 round 28px);
+}
+
+.chat-floating-fold-right-enter-to .chat-panel,
+.chat-floating-fold-right-leave-from .chat-panel,
+.chat-floating-fold-left-enter-to .chat-panel,
+.chat-floating-fold-left-leave-from .chat-panel {
   clip-path: inset(0 0 0 0 round 28px);
+}
+
+.chat-floating-fold-right-enter-active .chat-column,
+.chat-floating-fold-left-enter-active .chat-column {
+  transition:
+    translate var(--fold),
+    clip-path var(--fold),
+    opacity 180ms ease 80ms;
+}
+
+.chat-floating-fold-right-leave-active .chat-column,
+.chat-floating-fold-left-leave-active .chat-column {
+  transition:
+    translate var(--fold),
+    clip-path var(--fold),
+    opacity 80ms ease;
+}
+
+.chat-floating-fold-right-enter-from .chat-column,
+.chat-floating-fold-right-leave-to .chat-column {
+  translate: calc(100vw - 4rem) 0;
+  clip-path: inset(100% 0 0 0);
+  opacity: 0;
+}
+
+.chat-floating-fold-left-enter-from .chat-column,
+.chat-floating-fold-left-leave-to .chat-column {
+  translate: calc(4rem - 100vw) 0;
+  clip-path: inset(100% 0 0 0);
+  opacity: 0;
+}
+
+.chat-floating-fold-right-enter-to .chat-column,
+.chat-floating-fold-right-leave-from .chat-column,
+.chat-floating-fold-left-enter-to .chat-column,
+.chat-floating-fold-left-leave-from .chat-column {
+  clip-path: inset(0 0 0 0);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .chat-floating-fold-right-enter-active,
   .chat-floating-fold-right-leave-active,
   .chat-floating-fold-left-enter-active,
-  .chat-floating-fold-left-leave-active {
+  .chat-floating-fold-left-leave-active,
+  .chat-floating-fold-right-enter-active .chat-panel,
+  .chat-floating-fold-right-leave-active .chat-panel,
+  .chat-floating-fold-left-enter-active .chat-panel,
+  .chat-floating-fold-left-leave-active .chat-panel,
+  .chat-floating-fold-right-enter-active .chat-column,
+  .chat-floating-fold-right-leave-active .chat-column,
+  .chat-floating-fold-left-enter-active .chat-column,
+  .chat-floating-fold-left-leave-active .chat-column {
     transition: none;
   }
 }
