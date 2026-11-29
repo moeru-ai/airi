@@ -50,9 +50,10 @@ export function useChatShell(options: {
       history.scrollTop += distanceToEnd(history) - fromEnd
   }
   // A reader who scrolls during the move takes the history over.
-  useEventListener(options.history, ['wheel', 'touchmove', 'keydown'], () => {
-    followsTail = false
-  }, { passive: true })
+  const stopFollowing = () => followsTail = false
+  useEventListener(options.history, ['wheel', 'touchmove', 'keydown'], stopFollowing, { passive: true })
+  // The scrollbar is beside the element that scrolls, and a drag of it has none of these events.
+  useEventListener(() => options.history()?.parentElement, 'pointerdown', stopFollowing, { passive: true })
   const { pause: pauseFrames, resume: resumeFrames } = useRafFn(scrollToEnd, { immediate: false })
   // A change of the size reaches the history in the frame of that change, before it paints. This observer is younger than
   // those of the virtualizer, so the rows are in their new places.
