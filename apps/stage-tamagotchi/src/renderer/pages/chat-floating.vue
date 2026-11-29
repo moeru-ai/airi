@@ -3,6 +3,7 @@ import type { ResizeDirection } from '@proj-airi/electron-eventa'
 import type { TooltipContentProps } from 'reka-ui'
 
 import type { ChatFloatingState, ChatWindowPreferences } from '../../shared/eventa'
+import type { ChatDockLayout } from '../composables/use-chat-dock-turn'
 
 import { getElectronEventaContext, useElectronEventaInvoke, useElectronMouseAroundWindowBorder, useElectronMouseInElement } from '@proj-airi/electron-vueuse'
 import { isElectronWindow } from '@proj-airi/stage-shared'
@@ -14,7 +15,7 @@ import { useCharacterLastChatsStore } from '@proj-airi/stage-ui/stores/chat/char
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { Dock, DockButton, dockItemClasses, DockSeparator, Tooltip, TransitionBud } from '@proj-airi/ui'
-import { refDebounced, useElementSize, useEventListener, useFocusWithin, useLocalStorage, useMutationObserver, usePreferredReducedMotion } from '@vueuse/core'
+import { refDebounced, useElementSize, useEventListener, useFocusWithin, useLocalStorage, useMutationObserver, usePreferredReducedMotion, useTimeoutFn } from '@vueuse/core'
 import { animate, createSpring } from 'animejs'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onScopeDispose, shallowRef, useTemplateRef, watch } from 'vue'
@@ -22,7 +23,9 @@ import { useI18n } from 'vue-i18n'
 
 import ChatConversationButton from '../components/chat-window/chat-conversation-button.vue'
 import ChatDanmakuFeedMenu from '../components/chat-window/chat-danmaku-feed-menu.vue'
+import ChatMagnetEdge from '../components/chat-window/chat-magnet-edge.vue'
 import ChatMoveGrip from '../components/chat-window/chat-move-grip.vue'
+import ChatPinIcon from '../components/chat-window/chat-pin-icon.vue'
 import ChatSpeechMuteButton from '../components/chat-window/chat-speech-mute-button.vue'
 import ChatWindowStyleMenu from '../components/chat-window/chat-window-style-menu.vue'
 import InteractiveArea from '../components/InteractiveArea.vue'
@@ -32,18 +35,24 @@ import {
   electronChatFloatingContentHidden,
   electronChatFloatingFold,
   electronChatFloatingGetState,
+  electronChatFloatingMoveEnd,
   electronChatFloatingMoveTo,
   electronChatFloatingResizeBy,
   electronChatFloatingStateChanged,
   electronChatWindowSetPreferences,
   electronOpenSettings,
 } from '../../shared/eventa'
+import { useChatDockTurn } from '../composables/use-chat-dock-turn'
 import { useChatDraftHandover } from '../composables/use-chat-draft-handover'
 import { dismissOverlays, useChatFloatingClickThrough } from '../composables/use-chat-floating-click-through'
+import { useChatMagnet } from '../composables/use-chat-magnet'
+import { useChatShell } from '../composables/use-chat-shell'
 import { useSwipeBack } from '../composables/use-swipe-back'
 import { useControlsIslandStore } from '../stores/controls-island'
 
 const panel = useTemplateRef<HTMLElement>('panel')
+const panelSurface = useTemplateRef<HTMLElement>('panel-surface')
+const column = useTemplateRef<HTMLElement>('column')
 const windowIsland = useTemplateRef<HTMLElement>('window-island')
 
 const { t } = useI18n()
@@ -64,11 +73,12 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
 
 // Folded until the main process answers, so the first unfold plays the same
 // animation as every later one.
-const state = shallowRef<ChatFloatingState>({ placement: 'attached', danmaku: false, side: 'left', resizeEdges: [], folded: true, relocating: false, pinned: false })
+const state = shallowRef<ChatFloatingState>({ placement: 'attached', danmaku: false, side: 'left', resizeEdges: [], folded: true, pinned: false })
 const getState = useElectronEventaInvoke(electronChatFloatingGetState)
 const reportContentHidden = useElectronEventaInvoke(electronChatFloatingContentHidden)
 const resizeBy = useElectronEventaInvoke(electronChatFloatingResizeBy)
 const moveTo = useElectronEventaInvoke(electronChatFloatingMoveTo)
+const endMove = useElectronEventaInvoke(electronChatFloatingMoveEnd)
 const foldChat = useElectronEventaInvoke(electronChatFloatingFold)
 const openSettings = useElectronEventaInvoke(electronOpenSettings)
 const setPreferences = useElectronEventaInvoke(electronChatWindowSetPreferences)
@@ -86,16 +96,65 @@ onMounted(async () => {
 
 useChatDraftHandover(interactiveArea)
 
-// A free chat stays where the user drags it.
-const freePlacement = computed(() => state.value.placement === 'free')
-const danmaku = computed(() => state.value.danmaku)
+const attached = computed(() => state.value.placement === 'attached')
+const magnet = useChatMagnet()
+/** Whether the grip moves the chat now. */
+const moving = shallowRef(false)
+const movingLately = refDebounced(moving, 250)
+// The content stays mounted while it is hidden, so a fold keeps the unsent
+// draft, attachments and reply target.
+const contentShown = computed(() => !state.value.folded)
+// The character stands on the other side of the chat, and the chat folds
+// toward it. The dock, the window buttons, and the characters sit on the
+// other side.
+const characterOnLeft = computed(() => state.value.side === 'right')
+const reducedMotion = usePreferredReducedMotion()
+
+const dockInstance = useTemplateRef<InstanceType<typeof Dock>>('dock')
+const dockElement = computed<HTMLElement | undefined>(() => dockInstance.value?.$el)
+const { height: dockHeight } = useElementSize(dockElement, undefined, { box: 'border-box' })
+const islandInstance = useTemplateRef<InstanceType<typeof Dock>>('chat-island')
+const conversationIsland = useTemplateRef<InstanceType<typeof Dock>>('conversation-island')
+const dockStage = useTemplateRef<HTMLElement>('dock-stage')
+const dockPill = useTemplateRef<HTMLElement>('dock-pill')
+const shell = useChatShell({
+  surface: () => panelSurface.value,
+  column: () => column.value,
+  content: () => panel.value,
+  columnOnRight: () => characterOnLeft.value,
+})
+const shellMoving = shell.moving
+// The message feed has no panel behind it, so a dock across the top would hang in the air. An attached feed stands
+// its dock up along the side of the character instead. A free chat has no character beside it.
+
+// A change of the layout turns the buttons. The dock holds the grip, so it stays as it is until a drag has ended.
+const { layout: dockLayout, standIn: dockStandIn, open: dockOpenInTurn } = useChatDockTurn({
+  wanted: () => moving.value ? undefined : { feed: state.value.danmaku, vertical: attached.value, onLeft: characterOnLeft.value },
+  visible: () => contentShown.value && !listOpen.value && reducedMotion.value !== 'reduce',
+  dock: layout => layout.feed ? dockElement.value : islandInstance.value?.$el as HTMLElement | undefined,
+  pill: () => dockPill.value,
+  stage: () => dockStage.value,
+  items: turningItems,
+  surface: layout => layout.feed ? undefined : conversationIsland.value?.$el as HTMLElement | undefined,
+  bar: dockBarBox,
+  measure: async (dock) => {
+    dockHeight.value = dock.offsetHeight
+    await nextTick()
+  },
+  shell,
+  onTurned: hitTestAfterTurn,
+})
+/** Whether the page shows the message feed. It follows the saved choice through the turn of the buttons. */
+const danmaku = computed(() => dockLayout.value.feed)
 // The message feed has no glass and no fill. Its messages float over the
 // desktop, so a feed that fades out leaves nothing behind. Its list of
 // conversations shows on the panel, with the window buttons and the
 // characters beside it.
 const panelShown = computed(() => !danmaku.value || listOpen.value)
-useBackdropSurface(panel, { enabled: panelShown })
-useBackdropSurface(windowIsland, { enabled: panelShown })
+/** Whether the fill of the panel and the column are on screen, also while they leave for the message feed. */
+const shellShown = computed(() => panelShown.value || shellMoving.value)
+useBackdropSurface(panelSurface)
+useBackdropSurface(windowIsland, { enabled: shellShown })
 // The window draws native glass only on macOS. See `services/electron/window-backdrop.ts`.
 const nativeGlass = isElectronWindow(window) && window.platform === 'darwin'
 const glassBackdrop = computed(() => nativeGlass && !danmaku.value)
@@ -120,9 +179,6 @@ const { hitTest } = useChatFloatingClickThrough({
   pinned: () => state.value.pinned,
   passiveArea: () => passiveFeed.value ? interactiveArea.value?.historyLayer : undefined,
 })
-// The content stays mounted while it is hidden, so a fold or a move to the
-// other side keeps the unsent draft, attachments and reply target.
-const contentShown = computed(() => !state.value.folded && !state.value.relocating)
 // Menus and dialogs close as the content hides, so they neither stay on
 // screen during the fold nor come back with the next unfold.
 watch(contentShown, (shown) => {
@@ -155,10 +211,19 @@ useEventListener(window, 'focus', () => {
     focused.blur()
 })
 
-// The character stands on the other side of the chat, and the chat folds
-// toward it. The dock, the window buttons, and the characters sit on the
-// other side.
-const characterOnLeft = computed(() => state.value.side === 'right')
+// The column slides over the panel when the chat goes to the other side of the character. Only that change moves: the
+// message feed takes the column away at once, and a resize moves it with the edge.
+const columnSliding = shallowRef(false)
+const { start: endColumnSlide } = useTimeoutFn(() => {
+  columnSliding.value = false
+  hitTest()
+}, 340, { immediate: false })
+// The transition must be there in the same frame as the new side.
+watch(characterOnLeft, () => {
+  columnSliding.value = true
+  endColumnSlide()
+}, { flush: 'sync' })
+const columnSlideClasses = computed(() => columnSliding.value ? 'transition-[left,transform] duration-340 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none' : '')
 /** The tooltips of the column of the window buttons and the characters open toward the panel. */
 const columnTooltipSide = computed(() => characterOnLeft.value ? 'left' : 'right')
 
@@ -168,11 +233,10 @@ function savePreference(changes: Partial<ChatWindowPreferences>) {
 
 // A dock that stands up opens out of its bar with the spring that `TransitionBud` gives its island.
 const ISLAND_SPRING = createSpring({ bounce: 0.45, duration: 520 })
-const reducedMotion = usePreferredReducedMotion()
 
-// The message feed has no panel behind it, so a dock across the top would hang in the air. An attached feed stands
-// its dock up along the side of the character instead. A free chat has no character beside it.
-const verticalDock = computed(() => danmaku.value && state.value.placement === 'attached')
+const verticalDock = computed(() => danmaku.value && dockLayout.value.vertical)
+/** Whether the character is on the left of the dock. It follows the dock, which waits for the end of a drag. */
+const dockMirrored = computed(() => dockLayout.value.onLeft)
 
 // A dock that stands up rests as a narrow bar, as the home indicator of a phone, and opens when the cursor reaches the
 // bar. The zone around it is transparent, so the page lets clicks through there. The main process reports where the
@@ -195,13 +259,27 @@ const dockMenuOpen = shallowRef(false)
 useMutationObserver(dockZone, () => {
   dockMenuOpen.value = dockZone.value?.querySelector('[aria-expanded="true"]') != null
 }, { subtree: true, attributes: true, attributeFilter: ['aria-expanded'] })
-const dockOpen = computed(() => !verticalDock.value || cursorNearDock.value || cursorNearDockLately.value || dockFocused.value || dockMenuOpen.value)
+// A turn takes the dock away from under the cursor, so the dock that stands up rests at once.
+const dockTurned = shallowRef(false)
+watch(dockLayout, () => {
+  cursorNearDock.value = false
+  dockTurned.value = true
+}, { flush: 'sync' })
+watch(cursorNearDock, (near) => {
+  if (near)
+    dockTurned.value = false
+})
+const dockOpen = computed(() => {
+  if (dockOpenInTurn.value !== undefined)
+    return dockOpenInTurn.value
+  return !verticalDock.value || cursorNearDock.value || (cursorNearDockLately.value && !dockTurned.value) || dockFocused.value || dockMenuOpen.value || moving.value
+})
 // The tooltips of the dock open into the window: below a dock that lies along the top, and beside a dock that stands
 // up at the side of the character.
 const dockTooltipSide = computed<TooltipContentProps['side']>(() => {
   if (!verticalDock.value)
     return 'bottom'
-  return characterOnLeft.value ? 'right' : 'left'
+  return dockMirrored.value ? 'right' : 'left'
 })
 /** Opens a page of the character settings. */
 function openCharacterPage(route: string) {
@@ -219,9 +297,8 @@ const windowButtonClasses = [
 
 /** A button of the window. The window island and the dock of the message feed show the same definition. */
 interface WindowControl {
-  icon: string
-  /** The icon of a toggle that is on. */
-  pressedIcon?: string
+  /** The icon class. The pin draws its own icon. */
+  icon?: string
   label: string
   /** The state of a toggle. A plain action has none. */
   pressed?: boolean
@@ -229,13 +306,11 @@ interface WindowControl {
 
 const foldControl = computed<WindowControl>(() => ({ icon: 'i-lucide:minimize-2', label: t('tamagotchi.stage.chat-window.fold') }))
 const pinControl = computed<WindowControl>(() => ({
-  icon: 'i-mingcute:pin-2-line',
-  pressedIcon: 'i-mingcute:pin-2-fill',
-  label: t('tamagotchi.stage.chat-window.pin'),
+  label: attached.value ? t('tamagotchi.stage.chat-window.pin-chat-and-character') : t('tamagotchi.stage.chat-window.pin-chat'),
   pressed: state.value.pinned,
 }))
 const danmakuControl = computed<WindowControl>(() => ({ icon: 'i-mingcute:subtitle-line', label: t('tamagotchi.stage.chat-window.danmaku'), pressed: danmaku.value }))
-/** The buttons of the window island, in their order. The grip of a free chat follows them. */
+/** The buttons of the window island, in their order. The grip follows them. */
 const islandControls = computed(() => [
   { key: 'fold', control: foldControl.value, run: () => void foldChat() },
   { key: 'pin', control: pinControl.value, run: togglePinned },
@@ -293,24 +368,33 @@ const { progress: backProgress, tracking: swipingBack } = useSwipeBack({
   },
 })
 
+/** The buttons that a layout shows. The panel has that of the conversation in an island of its own. */
+function turningItems({ feed }: ChatDockLayout) {
+  const groups = feed ? [dockElement.value] : [conversationIsland.value?.$el, islandInstance.value?.$el]
+  return groups.flatMap(group => group instanceof HTMLElement ? dockItems(group) : [])
+}
+
+/** The turn of the buttons changes what is painted under a still cursor. */
+function hitTestAfterTurn() {
+  hitTest()
+}
+
 // The panel and the column beside the message feed change what is painted under a still cursor.
 watch(panelShown, async () => {
   await nextTick()
   hitTest()
 })
 
-const dockInstance = useTemplateRef<InstanceType<typeof Dock>>('dock')
-const dockElement = computed<HTMLElement | undefined>(() => dockInstance.value?.$el)
 const feedDockInstance = useTemplateRef<InstanceType<typeof Dock>>('feed-dock')
 // The danmaku feed has no panel glass, so its docks float over the desktop with glass of their own.
 useBackdropSurface(dockElement, { enabled: danmaku })
+useBackdropSurface(dockPill)
 useBackdropSurface(computed(() => feedDockInstance.value?.$el as HTMLElement | undefined), { enabled: danmaku })
 
 /** The padding of the zone along a dock that stands up, in pixels. It matches the `py-4` of the zone. */
 const DOCK_ZONE_PADDING = 16
 // A dock that stands up centers on the dock alone. The island below it only makes the zone longer, so the dock does
 // not move when the island buds off or goes back.
-const { height: dockHeight } = useElementSize(dockElement, undefined, { box: 'border-box' })
 const verticalDockZoneStyle = computed(() => ({ transform: `translateY(${-(DOCK_ZONE_PADDING + dockHeight.value / 2)}px)` }))
 /**
  * The bar of a closed dock: 8px wide and 56px tall, at the middle of the dock, on its side of the window edge.
@@ -326,7 +410,7 @@ const DOCK_OPEN_CLIP = 'inset(-4px -4px -4px -4px round 999px)'
 /** Where the bar of a closed dock sits in the dock, in pixels from its top left corner. */
 function dockBarBox(dock: HTMLElement) {
   const top = (dock.offsetHeight - DOCK_BAR.height) / 2
-  const left = characterOnLeft.value ? DOCK_BAR.edgeInset : dock.offsetWidth - DOCK_BAR.edgeInset - DOCK_BAR.width
+  const left = dockMirrored.value ? DOCK_BAR.edgeInset : dock.offsetWidth - DOCK_BAR.edgeInset - DOCK_BAR.width
   return { top, left, width: DOCK_BAR.width, height: DOCK_BAR.height }
 }
 
@@ -378,7 +462,7 @@ let dockAnimations: Array<ReturnType<typeof animate>> = []
  * The content hides while the chat folds or moves, and a hidden dock has no size, so its bar has no place. The dock
  * takes its state once it shows and has its size again.
  */
-watch([verticalDock, dockOpen, characterOnLeft, dockHeight], async ([vertical, open, onLeft, height], previous) => {
+watch([verticalDock, dockOpen, dockMirrored, dockHeight], async ([vertical, open, onLeft, height], previous) => {
   await nextTick()
   const dock = dockElement.value
   if (!dock)
@@ -429,7 +513,7 @@ function toggleDanmaku() {
 // changes. A free chat has a pin of its own.
 const { alwaysOnTop } = storeToRefs(useSettings())
 function togglePinned() {
-  if (state.value.placement === 'attached')
+  if (attached.value)
     alwaysOnTop.value = !state.value.pinned
   else
     savePreference({ pinned: !state.value.pinned })
@@ -444,6 +528,9 @@ const {
   nearRight,
 } = useElectronMouseAroundWindowBorder({ threshold: 10 })
 const nearResizeEdge = computed(() => {
+  // A fast drag leaves the window behind, so the cursor reaches its edges without a resize in mind.
+  if (moving.value || movingLately.value)
+    return false
   const edges = state.value.resizeEdges
   return (edges.includes('n') && nearTop.value)
     || (edges.includes('s') && nearBottom.value)
@@ -528,6 +615,7 @@ function holdPointer(event: PointerEvent, direction?: ResizeDirection) {
     resizedX: 0,
     resizedY: 0,
   }
+  moving.value = !direction
 }
 
 /** Sends the pointer movement since the last step to the main process, which resizes the window. */
@@ -569,7 +657,12 @@ function moveWithHeldPointer(event: PointerEvent) {
 function releasePointer() {
   if (heldPointer?.element.hasPointerCapture(heldPointer.pointerId))
     heldPointer.element.releasePointerCapture(heldPointer.pointerId)
+  const moved = heldPointer !== undefined && !heldPointer.direction
   heldPointer = undefined
+  if (moved) {
+    moving.value = false
+    void endMove()
+  }
 }
 
 /**
@@ -609,8 +702,23 @@ function handleArrowKey(event: KeyboardEvent, applyDelta: (delta: WindowDelta) =
   void applyDelta(delta)
 }
 
+/**
+ * Where the arrow keys put the window. An attached window resists, so the presses add up here, and enough of them take
+ * it off. A pause ends the move, as the release of the pointer ends a drag.
+ */
+let keyboardPosition: { x: number, y: number } | undefined
+const { start: endKeyboardMove } = useTimeoutFn(() => {
+  keyboardPosition = undefined
+  moving.value = false
+  void endMove()
+}, 500, { immediate: false })
+
 function moveByKeyboard(delta: WindowDelta) {
-  return moveTo({ x: window.screenX + delta.deltaX, y: window.screenY + delta.deltaY })
+  const from = keyboardPosition ?? { x: window.screenX, y: window.screenY }
+  keyboardPosition = { x: from.x + delta.deltaX, y: from.y + delta.deltaY }
+  moving.value = true
+  endKeyboardMove()
+  return moveTo(keyboardPosition)
 }
 
 /** The listeners of the grip, in the window island or in the dock: a drag or the arrow keys move the window. */
@@ -633,12 +741,13 @@ const gripListeners = {
     >
       <!--
         The column of the window buttons and the characters stands on the side away from the character, beside the panel.
-        A character on the left mirrors the row. The message feed has no panel and no column, until its list opens.
+        It slides over the panel to the other side. The message feed has no panel and no column, until its list opens.
+        The fill of the panel is a layer of its own, so it can leave for the feed while the messages stay.
         While the list is open, Escape that the list does not use goes back to the conversation, also from the column.
       -->
       <div
         v-show="contentShown"
-        :class="['absolute inset-0 flex gap-2', characterOnLeft ? 'flex-row-reverse' : '']"
+        :class="['absolute inset-0', shellMoving ? 'chat-shell-moving' : '']"
         @keydown.esc="listOpen = false"
       >
         <!--
@@ -646,7 +755,28 @@ const gripListeners = {
           their island as the buttons of a `Dock` do: 52px squares 2px inside it. The rail holds avatars, which are
           heavier, so it leaves them room. Both islands are rounded rectangles with 20px corners.
         -->
-        <div v-if="panelShown" :class="['min-h-0 w-14 flex shrink-0 flex-col gap-2']">
+        <div
+          ref="panel-surface"
+          :class="[
+            'chat-panel',
+            'absolute inset-y-0 left-16 right-0 rounded-[28px]',
+            characterOnLeft ? '-translate-x-16' : '',
+            columnSlideClasses,
+            // macOS draws native glass behind this fill. Other platforms have no glass, so the same 80% fill shows the desktop.
+            nativeGlass ? 'bg-white/80 dark:bg-neutral-900/80' : 'bg-neutral-50 dark:bg-neutral-950',
+            shellShown ? '' : 'invisible',
+          ]"
+        />
+        <div
+          v-if="shellShown"
+          ref="column"
+          :class="[
+            'chat-column',
+            'absolute inset-y-0 z-1 w-14 flex flex-col gap-2',
+            characterOnLeft ? 'left-[calc(100%-3.5rem)]' : 'left-0',
+            columnSlideClasses,
+          ]"
+        >
           <div
             ref="window-island"
             :class="[
@@ -663,11 +793,12 @@ const gripListeners = {
                 :class="[windowButtonClasses, dockItemClasses('blurry', item.control.pressed)]"
                 @click="item.run"
               >
-                <div :class="[item.control.pressed && item.control.pressedIcon ? item.control.pressedIcon : item.control.icon, 'size-5']" />
+                <ChatPinIcon v-if="item.key === 'pin'" :together="attached" :pressed="item.control.pressed" :class="['size-5']" />
+                <div v-else :class="[item.control.icon, 'size-5']" />
               </button>
             </Tooltip>
-            <!-- The grip of a free chat sits at the end of the island that faces into the window, as the grip of the Controls Island. -->
-            <ChatMoveGrip v-if="freePlacement" variant="island" :tooltip-side="columnTooltipSide" v-on="gripListeners" />
+            <!-- The grip sits at the end of the island that faces into the window, as the grip of the Controls Island. -->
+            <ChatMoveGrip variant="island" :tooltip-side="columnTooltipSide" v-on="gripListeners" />
           </div>
           <!-- A pick puts the character on the stage at once, and the list shows its conversations. -->
           <CharacterRail
@@ -683,10 +814,13 @@ const gripListeners = {
 
         <div
           ref="panel"
+          :data-takes-pointer="panelShown || undefined"
           :class="[
-            'relative min-w-0 flex-1 overflow-hidden rounded-[28px]',
-            // macOS draws native glass behind this fill. Other platforms have no glass, so the same 80% fill shows the desktop.
-            panelShown ? nativeGlass ? 'bg-white/80 dark:bg-neutral-900/80' : 'bg-neutral-50 dark:bg-neutral-950' : '',
+            'chat-panel',
+            'absolute inset-y-0 right-0 overflow-hidden rounded-[28px]',
+            panelShown ? 'left-16' : 'left-0',
+            panelShown && characterOnLeft ? '-translate-x-16' : '',
+            columnSlideClasses,
           ]"
         >
           <!--
@@ -719,7 +853,6 @@ const gripListeners = {
             :class="[
               'absolute inset-0 flex flex-col duration-340 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
               swipingBack ? 'transition-none' : 'transition-transform',
-              danmaku ? 'gap-1 pt-3' : '',
               listOpen ? 'translate-x-full' : '',
             ]"
             :style="swipingBack ? { transform: `translateX(${backProgress * 100}%)` } : undefined"
@@ -729,19 +862,30 @@ const gripListeners = {
               The conversation opens under two islands, 8px inside the panel: the conversation, which goes back to the
               list, and the buttons of the chat. The conversation island is as wide as its names.
             -->
-            <div v-if="!danmaku" :class="['flex shrink-0 items-center gap-1.5 p-2 pb-1']">
-              <Dock variant="blurry" size="md" :class="['mr-auto min-w-0']">
-                <ChatConversationButton layout="names" @click="listOpen = true" />
-              </Dock>
-              <Dock variant="blurry" size="md" :class="['shrink-0']">
-                <ChatSpeechMuteButton variant="dock" />
-                <DockButton v-bind="danmakuControl" @click="toggleDanmaku" />
-                <ChatWindowStyleMenu variant="dock" />
-              </Dock>
+            <div v-if="!danmaku" :class="['absolute inset-x-0 top-0 z-30 flex items-center gap-1.5 p-2 pb-1']">
+              <div :class="['mr-auto min-w-0', dockStandIn ? 'opacity-0' : '']">
+                <Dock ref="conversation-island" variant="blurry" size="md" :class="['min-w-0']">
+                  <ChatConversationButton layout="names" @click="listOpen = true" />
+                </Dock>
+              </div>
+              <div :class="['shrink-0', dockStandIn ? 'opacity-0' : '']">
+                <Dock ref="chat-island" variant="blurry" size="md">
+                  <ChatSpeechMuteButton variant="dock" />
+                  <DockButton v-bind="danmakuControl" @click="toggleDanmaku" />
+                  <ChatWindowStyleMenu variant="dock" />
+                </Dock>
+              </div>
             </div>
+            <!-- The room across the top for the islands or for a dock that lies there. The history slides with it. -->
+            <div
+              :class="[
+                'shrink-0 transition-[height] duration-340 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
+                !danmaku ? 'h-13' : verticalDock ? 'h-3' : 'h-12',
+              ]"
+            />
             <!--
-              The message feed keeps its dock. The dock sits on the side away from the character. A character on the left
-              mirrors the row and the dock, so the fold button stays at the outer end. A dock that stands up sits at the
+              The message feed keeps its dock, over the history. The dock sits on the side away from the character. A character on the left mirrors the row
+              and the dock, so the fold button stays at the outer end. A dock that stands up sits at the
               middle of the side of the character, with the island of the feed below it. Closed, it shrinks into a narrow
               bar. The dock stands 10px from the window edge, past the 10px hover scrollbar there, so it never covers the
               scrollbar. Closed, only its bar opens it. Its 16px padding on the other sides is the zone that keeps an open
@@ -750,38 +894,40 @@ const gripListeners = {
               (z-index 20), so a tall composer or setup callout cannot cover it.
             -->
             <div
-              v-else
+              v-if="danmaku"
               ref="dock-zone"
               :class="verticalDock
-                ? ['pointer-events-none absolute top-1/2 z-30 w-12 flex flex-col items-center gap-2 py-4', characterOnLeft ? 'left-2.5 pr-4' : 'right-2.5 pl-4']
-                : ['flex items-center gap-2 px-4', characterOnLeft ? 'flex-row-reverse' : '']"
+                ? ['pointer-events-none absolute top-1/2 z-30 w-12 flex flex-col items-center gap-2 py-4', dockMirrored ? 'left-2.5 pr-4' : 'right-2.5 pl-4']
+                : ['absolute inset-x-0 top-3 z-30 flex items-center gap-2 px-4', dockMirrored ? 'flex-row-reverse' : '']"
               :style="verticalDock ? verticalDockZoneStyle : undefined"
             >
               <!--
                 The dock stays over the island, so the island can hide under its edge. A dock that stands up draws its
                 shadow on this wrapper, because the clip that turns it into its bar would cut a box shadow.
               -->
-              <div :class="['relative z-1 min-w-0', verticalDock ? 'drop-shadow-md' : '']">
+              <div :class="['relative z-1 min-w-0', verticalDock ? 'drop-shadow-md' : '', dockStandIn ? 'pointer-events-none opacity-0' : '']">
                 <Dock
                   ref="dock"
                   variant="blurry"
                   :orientation="verticalDock ? 'vertical' : 'horizontal'"
                   :tooltip-side="dockTooltipSide"
                   :shadow="!verticalDock"
-                  :class="['pointer-events-auto min-w-0', !verticalDock && characterOnLeft ? 'flex-row-reverse' : '']"
+                  :class="['pointer-events-auto min-w-0', !verticalDock && dockMirrored ? 'flex-row-reverse' : '']"
                 >
                   <DockButton v-bind="foldControl" @click="foldChat()" />
-                  <ChatMoveGrip v-if="freePlacement" variant="dock" :tooltip-side="dockTooltipSide" v-on="gripListeners" />
+                  <ChatMoveGrip variant="dock" :vertical="verticalDock" :tooltip-side="dockTooltipSide" v-on="gripListeners" />
                   <!--
                     The conversation button opens the list of the conversations on the panel, with the window buttons and
                     the characters beside it. Its title is the only part of the dock that shrinks.
                   -->
-                  <ChatConversationButton :layout="verticalDock ? 'avatar' : 'title'" :mirrored="characterOnLeft" @click="listOpen = true" />
+                  <ChatConversationButton :layout="verticalDock ? 'avatar' : 'title'" :mirrored="dockMirrored" @click="listOpen = true" />
                   <DockSeparator />
-                  <div :class="['flex shrink-0 items-center', verticalDock ? 'flex-col' : characterOnLeft ? 'flex-row-reverse' : '']">
+                  <div :class="['flex shrink-0 items-center', verticalDock ? 'flex-col' : dockMirrored ? 'flex-row-reverse' : '']">
                     <ChatSpeechMuteButton variant="dock" />
                     <DockButton v-bind="danmakuControl" @click="toggleDanmaku" />
-                    <DockButton v-bind="pinControl" @click="togglePinned" />
+                    <DockButton v-bind="pinControl" @click="togglePinned">
+                      <ChatPinIcon :together="attached" :pressed="pinControl.pressed" :class="['size-4']" />
+                    </DockButton>
                     <ChatWindowStyleMenu variant="dock" />
                   </div>
                 </Dock>
@@ -789,19 +935,22 @@ const gripListeners = {
               <!--
                 The settings of the message feed are an island of their own while the feed is on. It buds off the dock
                 on the side that leaves the dock in place, and goes back under the dock when the feed turns off. Under a
-                dock that stands up, the island waits until the dock has grown out of its bar.
+                dock that stands up, the island waits until the dock has grown out of its bar. It fades before the dock
+                turns, and buds off the dock again after.
               -->
-              <TransitionBud :from="verticalDock ? 'top' : characterOnLeft ? 'right' : 'left'" :delay="verticalDock ? 160 : 0">
-                <Dock
-                  v-if="dockOpen"
-                  ref="feed-dock"
-                  variant="blurry"
-                  :tooltip-side="dockTooltipSide"
-                  :class="['pointer-events-auto relative z-0 shrink-0']"
-                >
-                  <ChatDanmakuFeedMenu variant="dock" />
-                </Dock>
-              </TransitionBud>
+              <div :class="['relative z-0 shrink-0 transition-opacity duration-80', dockOpenInTurn === undefined ? '' : 'opacity-0']">
+                <TransitionBud :from="verticalDock ? 'top' : dockMirrored ? 'right' : 'left'" :delay="verticalDock ? 160 : 0">
+                  <Dock
+                    v-if="dockOpen && dockOpenInTurn === undefined"
+                    ref="feed-dock"
+                    variant="blurry"
+                    :tooltip-side="dockTooltipSide"
+                    :class="['pointer-events-auto relative z-0 shrink-0']"
+                  >
+                    <ChatDanmakuFeedMenu variant="dock" />
+                  </Dock>
+                </TransitionBud>
+              </div>
             </div>
 
             <div :class="['relative min-h-0 flex-1']">
@@ -815,13 +964,25 @@ const gripListeners = {
                 floating
                 :glass-backdrop="glassBackdrop"
                 :composer-foldable="danmaku"
-                :dock-side="verticalDock && dockOpen ? (characterOnLeft ? 'left' : 'right') : undefined"
+                :dock-side="verticalDock && dockOpen ? (dockMirrored ? 'left' : 'right') : undefined"
                 :right-resize-band="rightResizeBand"
                 :passive="passiveFeed"
                 :expired-before="expiredBefore"
               />
             </div>
           </div>
+        </div>
+        <!-- Stands in for the buttons of the chat while they turn. The pill has the surface of a blurry `Dock`. -->
+        <div ref="dock-stage" inert :class="['pointer-events-none absolute inset-0 z-31']">
+          <div
+            ref="dock-pill"
+            data-pill
+            :class="[
+              'absolute rounded-full',
+              'bg-neutral-50/80 shadow-md backdrop-blur-[12px] dark:bg-neutral-800/70',
+              dockStandIn ? '' : 'invisible',
+            ]"
+          />
         </div>
         <!--
           The corners are buttons that take keyboard focus and the arrow keys. The edges take only the pointer. The
@@ -847,7 +1008,8 @@ const gripListeners = {
           The border frames the whole window, the column included. Its corners are as round as the islands of the column,
           the tighter corners at the window edge, so no corner of an island reaches past it.
         -->
-        <WindowResizeBorder :shown="nearResizeEdge || nearResizeEdgeFor250Ms" :class="[panelShown ? 'rounded-[20px]' : 'rounded-[28px]']" />
+        <WindowResizeBorder :shown="(nearResizeEdge || nearResizeEdgeFor250Ms) && !moving" :class="[panelShown ? 'rounded-[20px]' : 'rounded-[28px]']" />
+        <ChatMagnetEdge :magnet="magnet" />
       </div>
     </Transition>
   </div>
@@ -858,14 +1020,19 @@ const gripListeners = {
  * The chat folds into the bottom corner beside the character: bottom-right
  * when the chat is on the left of the character, bottom-left when it is on
  * the right.
+ *
+ * The column rides on the edge of the panel that unfolds. It moves over the width of the panel and is clipped from the
+ * top with it, along the same curve, so the gap between the two stays the same in every frame. It shows only for the
+ * last part of the way.
  */
 .chat-floating-fold-right-enter-active,
 .chat-floating-fold-right-leave-active,
 .chat-floating-fold-left-enter-active,
 .chat-floating-fold-left-leave-active {
+  --fold: 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
   transition:
-    clip-path 380ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    transform 380ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    transform var(--fold),
     opacity 380ms ease;
 }
 
@@ -880,31 +1047,117 @@ const gripListeners = {
 }
 
 .chat-floating-fold-right-enter-from,
-.chat-floating-fold-right-leave-to {
-  clip-path: inset(100% 0 0 100% round 28px);
-  transform: scale(0.94);
-  opacity: 0;
-}
-
+.chat-floating-fold-right-leave-to,
 .chat-floating-fold-left-enter-from,
 .chat-floating-fold-left-leave-to {
-  clip-path: inset(100% 100% 0 0 round 28px);
   transform: scale(0.94);
   opacity: 0;
 }
 
-.chat-floating-fold-right-enter-to,
-.chat-floating-fold-right-leave-from,
-.chat-floating-fold-left-enter-to,
-.chat-floating-fold-left-leave-from {
+.chat-floating-fold-right-enter-active .chat-panel,
+.chat-floating-fold-right-leave-active .chat-panel,
+.chat-floating-fold-left-enter-active .chat-panel,
+.chat-floating-fold-left-leave-active .chat-panel {
+  transition: clip-path var(--fold);
+}
+
+.chat-floating-fold-right-enter-from .chat-panel,
+.chat-floating-fold-right-leave-to .chat-panel {
+  clip-path: inset(100% 0 0 100% round 28px);
+}
+
+.chat-floating-fold-left-enter-from .chat-panel,
+.chat-floating-fold-left-leave-to .chat-panel {
+  clip-path: inset(100% 100% 0 0 round 28px);
+}
+
+.chat-floating-fold-right-enter-to .chat-panel,
+.chat-floating-fold-right-leave-from .chat-panel,
+.chat-floating-fold-left-enter-to .chat-panel,
+.chat-floating-fold-left-leave-from .chat-panel {
   clip-path: inset(0 0 0 0 round 28px);
+}
+
+.chat-floating-fold-right-enter-active .chat-column,
+.chat-floating-fold-left-enter-active .chat-column {
+  transition:
+    translate var(--fold),
+    clip-path var(--fold),
+    opacity 180ms ease 80ms;
+}
+
+.chat-floating-fold-right-leave-active .chat-column,
+.chat-floating-fold-left-leave-active .chat-column {
+  transition:
+    translate var(--fold),
+    clip-path var(--fold),
+    opacity 80ms ease;
+}
+
+.chat-floating-fold-right-enter-from .chat-column,
+.chat-floating-fold-right-leave-to .chat-column {
+  translate: calc(100vw - 4rem) 0;
+  clip-path: inset(100% 0 0 0);
+  opacity: 0;
+}
+
+.chat-floating-fold-left-enter-from .chat-column,
+.chat-floating-fold-left-leave-to .chat-column {
+  translate: calc(4rem - 100vw) 0;
+  clip-path: inset(100% 0 0 0);
+  opacity: 0;
+}
+
+.chat-floating-fold-right-enter-to .chat-column,
+.chat-floating-fold-right-leave-from .chat-column,
+.chat-floating-fold-left-enter-to .chat-column,
+.chat-floating-fold-left-leave-from .chat-column {
+  clip-path: inset(0 0 0 0);
+}
+
+/*
+ * The bubbles and the composer change between glass and solid fills while the panel leaves or comes back. The foldable
+ * composer has a transition of its own.
+ */
+.chat-shell-moving :deep([data-testid='chat-viewport-layout'] *:not(.chat-composer-foldable)) {
+  transition-duration: 300ms;
+  transition-property: background-color, border-color, color, box-shadow, opacity, visibility, padding;
+}
+
+/*
+ * The composer of the feed reaches the bottom edge and has a tab on top, so it takes more room. The room grows with the
+ * fold. At once, it would push the messages up before they follow the composer down. The tab comes out from behind the
+ * composer, which is over the top of its layer until then.
+ */
+.chat-shell-moving :deep(.chat-composer-tab) {
+  animation: chat-composer-tab-in 250ms ease;
+}
+
+.chat-shell-moving :deep([data-testid='chat-composer-layer']) {
+  overflow: visible;
+}
+
+@keyframes chat-composer-tab-in {
+  from {
+    height: 0;
+    margin-bottom: -1rem;
+    opacity: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .chat-floating-fold-right-enter-active,
   .chat-floating-fold-right-leave-active,
   .chat-floating-fold-left-enter-active,
-  .chat-floating-fold-left-leave-active {
+  .chat-floating-fold-left-leave-active,
+  .chat-floating-fold-right-enter-active .chat-panel,
+  .chat-floating-fold-right-leave-active .chat-panel,
+  .chat-floating-fold-left-enter-active .chat-panel,
+  .chat-floating-fold-left-leave-active .chat-panel,
+  .chat-floating-fold-right-enter-active .chat-column,
+  .chat-floating-fold-right-leave-active .chat-column,
+  .chat-floating-fold-left-enter-active .chat-column,
+  .chat-floating-fold-left-leave-active .chat-column {
     transition: none;
   }
 }
