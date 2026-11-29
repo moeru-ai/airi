@@ -18,7 +18,8 @@ function faceOf(row: HTMLElement) {
 }
 
 /**
- * Takes the messages from one layout of the history to the next.
+ * Takes the messages from one layout of the history to the next: when the message feed turns, or when the messages of the
+ * user change their side.
  *
  * The history has its new layout at once, in one step: its width, the side of the messages of the user, and the lines of
  * the text. Before the first paint, each message goes back to where it was, and moves from there along the curve of the
@@ -33,12 +34,14 @@ export function useChatHistoryTurn(options: {
 
   /** Remembers where the messages are, and how they look. */
   function record() {
-    release()
     const history = options.history()
-    if (!history)
+    if (!history) {
+      release()
       return
+    }
     const view = history.getBoundingClientRect()
-    rows = [...history.querySelectorAll<HTMLElement>(ROW_SELECTOR)].flatMap((element) => {
+    // Messages that still move are read where they show.
+    const recorded = [...history.querySelectorAll<HTMLElement>(ROW_SELECTOR)].flatMap((element) => {
       const face = faceOf(element)
       const box = face.getBoundingClientRect()
       if (box.bottom <= view.top || box.top >= view.bottom)
@@ -49,6 +52,8 @@ export function useChatHistoryTurn(options: {
       copy.inert = true
       return [{ element, face, box, copy }]
     })
+    release()
+    rows = recorded
   }
 
   /**
@@ -61,8 +66,11 @@ export function useChatHistoryTurn(options: {
       const at = places[index]
       if (!element.isConnected)
         return
+      const x = box.left - at.face.left
+      const y = box.top - at.face.top
       // The messages rest on the composer, which CSS transitions move. An animation of the browser has their clock.
-      running.push(element.animate({ translate: [`${box.left - at.face.left}px ${box.top - at.face.top}px`, '0px 0px'] }, { duration: TURN.duration, easing: TURN_EASING }))
+      if (Math.hypot(x, y) >= 1)
+        running.push(element.animate({ translate: [`${x}px ${y}px`, '0px 0px'] }, { duration: TURN.duration, easing: TURN_EASING }))
       if (Math.abs(box.width - at.face.width) < 1 && Math.abs(box.height - at.face.height) < 1)
         return
       Object.assign(copy.style, { left: `${at.face.left - at.row.left}px`, top: `${at.face.top - at.row.top}px` })

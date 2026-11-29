@@ -21,7 +21,7 @@ import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store
 import { useJournalPreviewStore } from '@proj-airi/stage-ui/stores/journal-preview'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { BasicTextarea, DropdownMenu, GhostButton } from '@proj-airi/ui'
-import { until, useAsyncState, useElementSize, useLocalStorage } from '@vueuse/core'
+import { until, useAsyncState, useElementSize, useLocalStorage, usePreferredReducedMotion } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
@@ -35,6 +35,7 @@ import ContextInspector from './context-inspector.vue'
 import { electronAuthStartLogin, electronOpenSettings } from '../../shared/eventa'
 import { COMPUTER_USE_READ_IMAGE_TOOL_NAME, COMPUTER_USE_TOOL_NAME } from '../../shared/eventa/computer-use'
 import { sessionApprovalGrant } from '../../shared/eventa/terminal-approval'
+import { useChatHistoryTurn } from '../composables/use-chat-history-turn'
 import { useHearingInputChannel } from '../composables/use-hearing-input-channel'
 import { artistryToolReferences, widgetToolReferences } from '../stores/tools'
 import { WEATHER_TOOL_NAME } from '../stores/tools/builtin/weather'
@@ -115,6 +116,17 @@ const narrowHistory = computed(() => {
   const width = props.settledWidth ?? viewportWidth.value
   return width > 0 && width < 520
 })
+// A resize takes the messages of the user to the other side. The turn of the message feed moves the messages by itself.
+const sideTurn = useChatHistoryTurn({
+  history: () => viewportLayout.value?.historyLayer?.querySelector<HTMLElement>('.chat-history-list') ?? null,
+})
+const reducedMotion = usePreferredReducedMotion()
+// A chat that only now shows has no side to come from.
+let widthBefore = 0
+watch(viewportWidth, (_, before) => widthBefore = before, { flush: 'sync' })
+const sideTurns = () => widthBefore > 0 && props.settledWidth === undefined && reducedMotion.value !== 'reduce'
+watch(narrowHistory, () => sideTurns() && sideTurn.record(), { flush: 'pre' })
+watch(narrowHistory, () => sideTurns() && sideTurn.play(), { flush: 'post' })
 
 const messageComposer = useTemplateRef<HTMLDivElement>('message-composer')
 const voiceStatus = useTemplateRef<HTMLDivElement>('voice-status')
