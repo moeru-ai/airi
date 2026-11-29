@@ -237,12 +237,9 @@ function savePreference(changes: Partial<ChatWindowPreferences>) {
 const ISLAND_SPRING = createSpring({ bounce: 0.45, duration: 520 })
 
 const verticalDock = computed(() => danmaku.value && dockLayout.value.vertical)
-/** The room across the top that the islands of the panel take, in pixels. The messages pass under them. */
+/** The room across the top that the islands or a dock take, in pixels. The messages pass under them. */
 const ISLAND_ROOM = 52
-/**
- * Where the message feed starts to show messages, in pixels from the top. Nothing is behind a dock across the top, so no
- * message shows there.
- */
+/** Where the cursor starts to be over the message feed, in pixels from the top. A dock across the top is above it. */
 const feedTop = computed(() => verticalDock.value ? 12 : 48)
 /** Whether the character is on the left of the dock. It follows the dock, which waits for the end of a drag. */
 const dockMirrored = computed(() => dockLayout.value.onLeft)
@@ -955,7 +952,7 @@ const gripListeners = {
               </div>
             </div>
 
-            <!-- The part of the window where the message feed shows messages. -->
+            <!-- The part of the window where the cursor is over the message feed. -->
             <div ref="feed-area" :class="['pointer-events-none absolute inset-x-0 bottom-0']" :style="{ top: `${feedTop}px` }" />
 
             <div :class="['relative min-h-0 flex-1']">
@@ -974,7 +971,6 @@ const gripListeners = {
                 :passive="passiveFeed"
                 :expired-before="expiredBefore"
                 :head-inset="ISLAND_ROOM"
-                :history-top="danmaku ? feedTop : 0"
                 :settled-width="shell.settledWidth.value"
               />
             </div>

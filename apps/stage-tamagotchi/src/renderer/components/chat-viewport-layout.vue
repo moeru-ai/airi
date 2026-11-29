@@ -36,6 +36,7 @@ defineExpose({
     data-testid="chat-viewport-layout"
     :class="[
       'chat-viewport-layout',
+      props.headInset > 0 ? 'chat-viewport-layout--under-controls' : '',
     ]"
     :style="layoutStyle"
   >
@@ -104,6 +105,20 @@ defineExpose({
 
 .chat-viewport-layout :deep(.chat-history-scroll-area > .scrollable-area-scrollbar--vertical) {
   margin-top: var(--chat-head-inset);
+}
+
+/*
+ * The messages pass under the controls at the top, and under the composer. They fade toward both edges of the area, which
+ * would cut them. The fade at the bottom is shorter than the space under the newest message.
+ */
+.chat-viewport-layout--under-controls :deep(.chat-history-list) {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black var(--chat-head-inset),
+    black calc(100% - 2rem),
+    transparent
+  );
 }
 
 .chat-viewport-layout :deep(.chat-history-list)::after {

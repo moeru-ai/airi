@@ -90,8 +90,6 @@ const props = withDefaults(defineProps<{
   rightResizeBand?: number
   /** Space in pixels that floating controls cover at the top. The messages pass under them. */
   headInset?: number
-  /** How far from the top the history starts to show, in pixels. The messages do not move when it changes. */
-  historyTop?: number
   /** The width in pixels that the area ends with, while its width moves. The messages have the layout for it already. */
   settledWidth?: number
 }>(), {
@@ -101,7 +99,6 @@ const props = withDefaults(defineProps<{
   passive: false,
   expiredBefore: 0,
   headInset: 0,
-  historyTop: 0,
 })
 
 // A translucent fill over the bare desktop loses its contrast, so a floating chat without glass paints solid surfaces.
@@ -518,11 +515,8 @@ defineExpose({
         :scrollbar="props.floating ? 'hover' : 'scroll'"
         :passive="props.passive"
         :align-user-start="narrowHistory"
-        :class="['transition-[padding,clip-path] duration-300 ease-out motion-reduce:transition-none', props.dockSide && { left: 'pl-12', right: 'pr-12' }[props.dockSide]]"
-        :style="{
-          width: props.rightResizeBand ? `calc(100% - ${props.rightResizeBand}px)` : undefined,
-          clipPath: props.headInset ? `inset(${props.historyTop}px 0 0)` : undefined,
-        }"
+        :class="['transition-[padding] duration-300 ease-out motion-reduce:transition-none', props.dockSide && { left: 'pl-12', right: 'pr-12' }[props.dockSide]]"
+        :style="props.rightResizeBand ? { width: `calc(100% - ${props.rightResizeBand}px)` } : undefined"
         :expired-before="props.expiredBefore"
         :readonly="chatArchived"
         @delete-message="handleDeleteMessage"
