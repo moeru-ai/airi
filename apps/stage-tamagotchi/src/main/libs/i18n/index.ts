@@ -143,8 +143,8 @@ export function createI18n<Schema extends Record<string, any> = Record<string, a
   const log = useLogg('i18n').useGlobalConfig()
 
   const locale = signal(options.locale)
-  // The renderers warn about a key that English lacks in the same way.
-  const { missing } = createFallbackOptions(message => log.warn(message))
+  // The renderers report a key that English lacks in the same way.
+  const { missing } = createFallbackOptions(message => log.error(message))
 
   const context = createCoreContext({
     fallbackLocale: options.fallbackLocale,
