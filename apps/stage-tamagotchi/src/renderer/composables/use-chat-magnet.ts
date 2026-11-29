@@ -64,6 +64,8 @@ export function useChatMagnet() {
   const movingLately = refDebounced(moving, 250)
 
   return {
+    /** The last report. `undefined` while nothing moves. */
+    state: computed(() => state.value),
     drawn,
     torn,
     motion,
