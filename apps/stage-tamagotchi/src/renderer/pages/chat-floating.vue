@@ -122,6 +122,8 @@ const shell = useChatShell({
   column: () => column.value,
   content: () => panel.value,
   columnOnRight: () => characterOnLeft.value,
+  history: () => interactiveArea.value?.historyLayer?.querySelector<HTMLElement>('.chat-history-list') ?? null,
+  composer: () => interactiveArea.value?.composerLayer ?? null,
 })
 const shellMoving = shell.moving
 // The message feed has no panel behind it, so a dock across the top would hang in the air. An attached feed stands
@@ -1116,12 +1118,18 @@ const gripListeners = {
 }
 
 /*
- * The bubbles and the composer change between glass and solid fills while the panel leaves or comes back. The foldable
- * composer has a transition of its own.
+ * The bubbles change between glass and solid fills while the panel leaves or comes back. Only the bubbles have the
+ * transition: an inherited property on every element of a long history starts hundreds of animations.
  */
-.chat-shell-moving :deep([data-testid='chat-viewport-layout'] *:not(.chat-composer-foldable)) {
-  transition-duration: 300ms;
-  transition-property: background-color, border-color, color, box-shadow, opacity, visibility, padding;
+.chat-shell-moving :deep(.chat-message-item-container) {
+  transition: 300ms ease;
+  transition-property: background-color, box-shadow;
+}
+
+/* The foldable composer of the feed has a transition of its own. */
+.chat-shell-moving :deep(.chat-composer:not(.chat-composer-foldable)) {
+  transition: 250ms ease;
+  transition-property: background-color, border-color, opacity, visibility;
 }
 
 /*

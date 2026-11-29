@@ -1,12 +1,15 @@
 import type { Box } from './use-chat-dock-turn'
 
+import { isChatHistoryAtTail } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { useRafFn, useResizeObserver } from '@vueuse/core'
 import { animate } from 'animejs'
 import { shallowRef } from 'vue'
 
+import { chatColumn, chatPanelRadius } from '../../shared/utils/electron/chat-magnet'
 import { TURN } from './use-chat-dock-turn'
 
-/** The corner radius of the panel, and the width that the column and its gap take beside it. They match the page. */
-const PANEL = { radius: 28, column: 64 }
+/** The width that the column and its gap take beside the panel. */
+const COLUMN_ROOM = chatColumn.width + chatColumn.gap
 
 /**
  * Moves the panel around the chat when the message feed turns on and off. The messages are the part that stays.
@@ -22,9 +25,27 @@ export function useChatShell(options: {
   /** The content of the panel. */
   content: () => HTMLElement | null
   columnOnRight: () => boolean
+  /** The element that scrolls the messages. */
+  history: () => HTMLElement | null
+  /** The layer of the composer, which takes room at the end of the history. */
+  composer: () => HTMLElement | null
 }) {
   /** Whether the surface and the column move, so the page keeps them while the feed shows. */
   const moving = shallowRef(false)
+
+  // The content changes its width, so the messages wrap anew. The history goes back to its newest message only once that
+  // rests, which shows as a jump. Here each frame takes it there. Its own scroll ends its top padding away from the end.
+  let fromEnd = 0
+  const distanceToEnd = (history: HTMLElement) => history.scrollHeight - history.clientHeight - history.scrollTop
+  function scrollToEnd() {
+    const history = options.history()
+    if (history)
+      history.scrollTop += distanceToEnd(history) - fromEnd
+  }
+  const { pause: pauseFrames, resume: resumeFrames } = useRafFn(scrollToEnd, { immediate: false })
+  // A change of the size reaches the history in the frame of that change, before it paints.
+  const resizing = shallowRef<HTMLElement[]>([])
+  useResizeObserver(resizing, scrollToEnd)
 
   function play(element: HTMLElement, from: Partial<CSSStyleDeclaration>, values: Parameters<typeof animate>[1]) {
     // The first frame of an animation comes after the next paint.
@@ -52,11 +73,11 @@ export function useChatShell(options: {
     /** The two ends of a value, in the order of the direction. */
     const between = <T>(whole: T, gone: T): [T, T] => away ? [whole, gone] : [gone, whole]
 
-    const clip = between(`inset(0px 0px 0px 0px round ${PANEL.radius}px)`, `inset(${top}px ${right}px ${bottom}px ${left}px round ${Math.min(pill.height, pill.width) / 2}px)`)
+    const clip = between(`inset(0px 0px 0px 0px round ${chatPanelRadius}px)`, `inset(${top}px ${right}px ${bottom}px ${left}px round ${Math.min(pill.height, pill.width) / 2}px)`)
     const columnClip = between('inset(0px 0px 0px 0px)', `inset(${top}px 0px ${bottom}px 0px)`)
     const columnPlace = between('0px 0px', `${options.columnOnRight() ? -right : left}px 0px`)
-    const contentLeft = between(`${PANEL.column}px`, '0px')
-    const contentShift = between(options.columnOnRight() ? `translateX(${-PANEL.column}px)` : 'translateX(0px)', 'translateX(0px)')
+    const contentLeft = between(`${COLUMN_ROOM}px`, '0px')
+    const contentShift = between(options.columnOnRight() ? `translateX(${-COLUMN_ROOM}px)` : 'translateX(0px)', 'translateX(0px)')
     const opacity = between(1, 0)
 
     await Promise.all([
@@ -81,11 +102,22 @@ export function useChatShell(options: {
     moving,
     hold() {
       moving.value = true
+      const history = options.history()
+      if (!history)
+        return
+      // A reader who scrolled up keeps the place.
+      if (!isChatHistoryAtTail(history))
+        return
+      fromEnd = Number.parseFloat(getComputedStyle(history).paddingTop)
+      resizing.value = [history, options.composer()].filter(element => element !== null)
+      resumeFrames()
     },
     move,
     /** Ends the move. The surface stays at the end of its way until here, so it does not show again before it hides. */
     release() {
       moving.value = false
+      resizing.value = []
+      pauseFrames()
       for (const element of [options.surface(), options.column(), options.content()]) {
         for (const property of ['clip-path', 'opacity', 'translate', 'left', 'transform'])
           element?.style.removeProperty(property)

@@ -23,6 +23,7 @@ const layoutStyle = computed(() => ({
 
 defineExpose({
   historyLayer,
+  composerLayer,
 })
 </script>
 

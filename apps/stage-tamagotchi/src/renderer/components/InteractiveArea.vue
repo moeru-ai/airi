@@ -470,6 +470,8 @@ defineExpose({
   snapshotDraft,
   /** The layer that holds the history, without the composer. */
   historyLayer: computed(() => viewportLayout.value?.historyLayer ?? null),
+  /** The layer that holds the composer, over the end of the history. */
+  composerLayer: computed(() => viewportLayout.value?.composerLayer ?? null),
 })
 </script>
 
@@ -529,6 +531,8 @@ defineExpose({
         ref="message-composer"
         :class="[
           'min-h-0 max-h-full flex flex-col gap-1 overflow-hidden rounded-2xl',
+          // The floating chat fades the composer while it turns into or out of the message feed.
+          'chat-composer',
           // A foldable composer leaves the bottom edge to its folded tab.
           props.composerFoldable ? 'chat-composer-foldable mb-4' : '',
           props.composerFoldable && composerFolded ? 'chat-composer-folded' : '',
