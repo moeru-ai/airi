@@ -1788,6 +1788,14 @@ pages:
         running: connected
         stopped: disconnected
         error: unavailable
+      status-refresh-error: Connection status unavailable.
+      tools:
+        title: Public tools
+        description: Choose which connected MCP tools the Agent can use directly or through the Router
+        search: Search tools
+        empty: No matching tools
+        enabled: Enabled
+        router-only: Router only
       actions:
         open-config: Reveal in file manager
         apply-and-restart: Save and restart
@@ -2435,6 +2443,8 @@ pages:
               label: Model Selection
               description: Smaller models load faster but may have slightly lower quality.
         models:
+          fp16-webgpu:
+            description: Half precision model using WebGPU - Recommended for devices that support FP16
           fp32-webgpu:
             description: >-
               Full precision model using WebGPU - Recommended for supported
