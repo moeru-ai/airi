@@ -371,7 +371,7 @@ export function setupFloatingChatWindow(params: {
     changePlacement(target, 'attached')
     glideFrom(target, bounds, 180)
     attaching = true
-    persistBounds(target)
+    persistBounds()
   }
 
   /** Puts `attachedOffset` back on the edge of the main window, after one of the two windows changed its size. */
@@ -582,14 +582,13 @@ export function setupFloatingChatWindow(params: {
     if (glideAnimation || params.getPlacement() === 'attached')
       glideFrom(target, before, 110)
     settle(target)
-    persistBounds(target)
+    persistBounds()
   }
 
-  function persistBounds(target: BrowserWindow) {
-    const bounds = boundsOf(target)
-    // A chat keeps the position of the placement that it does not have now.
-    const position = params.getPlacement() === 'attached' ? { attachedOffset } : { x: bounds.x, y: bounds.y }
-    params.saveBounds({ width: bounds.width, height: bounds.height, ...position })
+  function persistBounds() {
+    // A chat keeps the position of the placement that it does not have now. A free chat can still glide to its position.
+    const position = params.getPlacement() === 'attached' ? { attachedOffset } : freePosition
+    params.saveBounds({ ...size, ...position })
   }
 
   function resizeBy(target: BrowserWindow, delta: { deltaX: number, deltaY: number, direction: ResizeDirection }) {
@@ -613,7 +612,7 @@ export function setupFloatingChatWindow(params: {
     freePosition = { x: placed.x, y: placed.y }
     settle(target)
 
-    persistBounds(target)
+    persistBounds()
   }
 
   async function createWindow() {
@@ -638,8 +637,11 @@ export function setupFloatingChatWindow(params: {
     })
 
     // The saved position may be on a display that is gone or smaller now.
-    if (params.getPlacement() !== 'attached' && saved.x != null && saved.y != null)
-      target.setBounds(keepChatOnDisplay({ x: saved.x, y: saved.y, ...size }, screen.getAllDisplays()))
+    if (params.getPlacement() !== 'attached' && saved.x != null && saved.y != null) {
+      const kept = keepChatOnDisplay({ x: saved.x, y: saved.y, ...size }, screen.getAllDisplays())
+      size = { width: kept.width, height: kept.height }
+      target.setBounds(kept)
+    }
     const { x, y } = target.getBounds()
     freePosition = { x, y }
     // The main window can have another size than when the place was saved.
@@ -667,7 +669,7 @@ export function setupFloatingChatWindow(params: {
     // follows the main window, and a resize saves its size.
     const persistMove = debounce(() => {
       if (!target.isDestroyed() && params.getPlacement() !== 'attached')
-        persistBounds(target)
+        persistBounds()
     }, 300)
     // The main window moves by itself, and the end of that move has no event on every platform. A free chat attaches
     // once the main window rests near it.
