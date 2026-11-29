@@ -40,7 +40,9 @@ export async function createComputerUseMcpServer(config = resolveComputerUseConf
     registerTerminalTools({ server, runtime, executeAction })
     registerTerminalApproval(server, runtime, executeAction)
     registerPtyTools({ server, runtime })
-    return { server, runtime, cdpCleanup: undefined }
+    const cdpCleanup = registerCdpTools({ server, runtime })
+    registerChromeSessionTools({ server, runtime })
+    return { server, runtime, cdpCleanup }
   }
 
   registerComputerUseTools({

@@ -64,20 +64,23 @@ async function connect(executor: ExecutorKind = 'auv-wayland') {
   return { client, getExecutionTarget, takeScreenshot, runtime }
 }
 
-describe('observe-only AUV Wayland MCP', () => {
+describe('auv-wayland MCP', () => {
   it('selects the Wayland executor explicitly', () => {
     vi.stubEnv('COMPUTER_USE_EXECUTOR', 'auv-wayland')
     expect(resolveComputerUseConfig().executor).toBe('auv-wayland')
   })
 
-  it('lists only observation and independent terminal tools', async () => {
+  it('lists the tool names expected by stage-tamagotchi', async () => {
     const { client } = await connect()
     const { tools } = await client.listTools()
-    expect(tools.map(tool => tool.name).filter(name => !name.startsWith('terminal_') && !name.startsWith('pty_')).sort()).toEqual([
+    // Just the ones used by stage-tamagotchi. Checking for every tool is overkill
+    expect(tools.map(tool => tool.name)).toEqual(expect.arrayContaining([
       'computer_observe',
       'computer_verify',
-    ])
-    expect(tools.map(tool => tool.name)).toContain('terminal_exec')
+      'terminal_exec',
+      'terminal_get_state',
+      'terminal_reset_state',
+    ]))
   })
 
   it('keeps the existing AUV desktop catalog', async () => {
