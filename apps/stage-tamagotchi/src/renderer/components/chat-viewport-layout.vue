@@ -66,6 +66,7 @@ defineExpose({
 .chat-viewport-layout {
   display: grid;
   grid-template-areas: 'chat-stack';
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   width: 100%;
   height: 100%;

@@ -975,6 +975,7 @@ const gripListeners = {
                 :expired-before="expiredBefore"
                 :head-inset="ISLAND_ROOM"
                 :history-top="danmaku ? feedTop : 0"
+                :settled-width="shell.settledWidth.value"
               />
             </div>
           </div>
@@ -1131,31 +1132,44 @@ const gripListeners = {
   transition-property: background-color, box-shadow;
 }
 
-/* The foldable composer of the feed has a transition of its own. */
-.chat-shell-moving :deep(.chat-composer:not(.chat-composer-foldable)) {
-  transition: 250ms ease;
-  transition-property: background-color, border-color, opacity, visibility;
+/*
+ * The composer and its text change their sizes between the panel and the feed, and the space below the composer moves
+ * from its layer into the composer. The messages rest on the composer, so all of it has the time and the curve of the
+ * turn.
+ */
+.chat-shell-moving :deep(.chat-composer),
+.chat-shell-moving :deep(.chat-composer textarea),
+.chat-shell-moving :deep([data-testid='chat-composer-layer']) {
+  transition: 340ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/*
- * The composer of the feed reaches the bottom edge and has a tab on top, so it takes more room. The room grows with the
- * fold. At once, it would push the messages up before they follow the composer down. The tab comes out from behind the
- * composer, which is over the top of its layer until then.
- */
-.chat-shell-moving :deep(.chat-composer-tab) {
-  animation: chat-composer-tab-in 250ms ease;
+.chat-shell-moving :deep(.chat-composer) {
+  interpolate-size: allow-keywords;
+  transition-property: height, padding, margin, border-width, background-color, border-color, opacity, visibility;
+}
+
+.chat-shell-moving :deep(.chat-composer textarea) {
+  transition-property: min-height, padding, color, background-color;
 }
 
 .chat-shell-moving :deep([data-testid='chat-composer-layer']) {
-  overflow: visible;
+  transition-property: margin-bottom;
 }
 
-@keyframes chat-composer-tab-in {
-  from {
-    height: 0;
-    margin-bottom: -1rem;
-    opacity: 0;
-  }
+/*
+ * The tab of the composer takes room over it. At once, that would push the messages. It leaves by itself, also when the
+ * turn ends a frame before it.
+ */
+:deep(.chat-composer-tab-enter-active),
+:deep(.chat-composer-tab-leave-active) {
+  transition: 340ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition-property: height, opacity;
+}
+
+:deep(.chat-composer-tab-enter-from),
+:deep(.chat-composer-tab-leave-to) {
+  height: 0;
+  opacity: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

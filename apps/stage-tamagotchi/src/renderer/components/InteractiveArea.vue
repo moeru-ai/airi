@@ -91,6 +91,8 @@ const props = withDefaults(defineProps<{
   headInset?: number
   /** How far from the top the history starts to show, in pixels. The messages do not move when it changes. */
   historyTop?: number
+  /** The width in pixels that the area ends with, while its width moves. The messages have the layout for it already. */
+  settledWidth?: number
 }>(), {
   floating: false,
   glassBackdrop: false,
@@ -109,7 +111,10 @@ const composerFolded = defineModel<boolean>('composerFolded', { default: false }
 const viewportLayout = useTemplateRef<InstanceType<typeof ChatViewportLayout>>('viewport-layout')
 // A narrow chat has no room for two sides. All messages then start at the left, like a messenger in a narrow window.
 const { width: viewportWidth } = useElementSize(() => viewportLayout.value?.$el as HTMLElement | undefined)
-const narrowHistory = computed(() => viewportWidth.value > 0 && viewportWidth.value < 520)
+const narrowHistory = computed(() => {
+  const width = props.settledWidth ?? viewportWidth.value
+  return width > 0 && width < 520
+})
 
 const messageComposer = useTemplateRef<HTMLDivElement>('message-composer')
 const voiceStatus = useTemplateRef<HTMLDivElement>('voice-status')
@@ -517,20 +522,22 @@ defineExpose({
 
     <template #composer>
       <!-- The tab rides on the composer's top edge, and drops to the bottom edge with a fold. -->
-      <button
-        v-if="props.composerFoldable"
-        :title="composerFolded ? t('tamagotchi.stage.chat-window.composer.show') : t('tamagotchi.stage.chat-window.composer.hide')"
-        :aria-label="composerFolded ? t('tamagotchi.stage.chat-window.composer.show') : t('tamagotchi.stage.chat-window.composer.hide')"
-        :aria-expanded="!composerFolded"
-        :class="[
-          'chat-composer-tab mx-auto h-5 w-10 flex items-center justify-center rounded-t-full border border-b-0 outline-none transition-colors',
-          'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
-          'border-neutral-200 bg-white text-neutral-400 hover:text-primary-500 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-500 dark:hover:text-primary-400',
-        ]"
-        @click="composerFolded = !composerFolded"
-      >
-        <div :class="[composerFolded ? 'i-solar:alt-arrow-up-linear' : 'i-solar:alt-arrow-down-linear', 'size-4']" />
-      </button>
+      <Transition name="chat-composer-tab" :css="props.settledWidth !== undefined">
+        <button
+          v-if="props.composerFoldable"
+          :title="composerFolded ? t('tamagotchi.stage.chat-window.composer.show') : t('tamagotchi.stage.chat-window.composer.hide')"
+          :aria-label="composerFolded ? t('tamagotchi.stage.chat-window.composer.show') : t('tamagotchi.stage.chat-window.composer.hide')"
+          :aria-expanded="!composerFolded"
+          :class="[
+            'chat-composer-tab mx-auto h-5 w-10 flex items-center justify-center rounded-t-full border border-b-0 outline-none transition-colors',
+            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
+            'border-neutral-200 bg-white text-neutral-400 hover:text-primary-500 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-500 dark:hover:text-primary-400',
+          ]"
+          @click="composerFolded = !composerFolded"
+        >
+          <div :class="[composerFolded ? 'i-solar:alt-arrow-up-linear' : 'i-solar:alt-arrow-down-linear', 'size-4']" />
+        </button>
+      </Transition>
       <ChatProviderSetupCallout
         v-if="!chatReady"
         :class="['mx-2 mb-1']"
@@ -629,7 +636,8 @@ defineExpose({
             :class="[
               'ph-no-capture w-full resize-none overflow-y-auto border-0 bg-transparent px-2 font-medium outline-none [scrollbar-gutter:stable]',
               'max-h-[10lh]',
-              solidSurfaces ? 'min-h-[2lh] py-2' : 'min-h-[1lh] py-1',
+              // The minimum is the whole height of one line, so the height follows it when the surface changes.
+              solidSurfaces ? 'min-h-[2lh] py-2' : 'min-h-[calc(1lh+0.5rem)] py-1',
               'text-neutral-700 placeholder:text-neutral-400 dark:text-neutral-200 dark:placeholder:text-neutral-500',
               'transition-colors duration-200 ease-out motion-reduce:transition-none',
             ]"
