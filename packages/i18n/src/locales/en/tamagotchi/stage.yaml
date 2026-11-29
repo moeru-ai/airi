@@ -76,6 +76,8 @@ docs:
     sw: Resize from the bottom-left corner
   danmaku: Message feed
   pin: Keep on top
+  pin-chat: Keep the chat on top
+  pin-chat-and-character: Keep the chat and the character on top
   fold: Hide chat
   conversations: Chats
   composer:
