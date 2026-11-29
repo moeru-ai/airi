@@ -495,6 +495,15 @@ describe('interactive area synchronized state', () => {
     const { screen } = await renderArea(MobileInteractiveArea)
     const bubble = screen.getByTestId('mobile-input-bubble').element()
     const input = screen.getByRole('textbox').element()
+    // ROOT CAUSE:
+    //
+    // A focused composer expands, and its padding has a transition of 250ms. The width was read before the focus, so a
+    // slow run compared it with a width in the middle of that transition.
+    //
+    // We fixed this by waiting until the focused composer is fully expanded.
+    const composer = bubble.parentElement!
+    await userEvent.click(input)
+    await expect.poll(() => getComputedStyle(composer).paddingLeft).toBe('12px')
     const emptyWidth = bubble.getBoundingClientRect().width
 
     await userEvent.fill(input, 'hi')

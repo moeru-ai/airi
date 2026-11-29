@@ -308,6 +308,27 @@ export function chatSeamOf(main: Size, chat: Rectangle, panel: Rectangle): ChatS
   return { middle: moved(corner, normal, -chatPanelRadius), half: 0, normal, panel }
 }
 
+/** How far a pull takes the frame back, from 0 to 1. It starts fast, as a string that the hand stretches. */
+export function frameStrain(tension: number, link: number): number {
+  return (1 - (1 - tension) ** 2) * link
+}
+
+/** The radius of the island that the lock is on. */
+export const lockRadius = 13
+
+/** How far the middle of the lock is inside the edge of the main window, at rest and where the chat tears off. */
+const lockInset = { rest: lockRadius + 7, pulled: lockRadius + 31 }
+
+/**
+ * Where the lock between the chat and the main window is, and the direction from it to the chat. A pull takes it back
+ * with the frame, behind the neck, so the line never runs over it.
+ */
+export function chatLockAt(main: Size, seam: ChatSeam, strain: number): { point: Point, normal: Point } {
+  const body = new RoundedOutline({ x: 0, y: 0, ...main }, mainFrameRadius)
+  const { point, normal } = body.at(body.project(seam.middle))
+  return { point: moved(point, normal, -lockInset.rest - (lockInset.pulled - lockInset.rest) * strain), normal }
+}
+
 /** The line width of the frame. It matches the resize border of the windows. */
 export const frameLine = 4
 
@@ -326,8 +347,7 @@ const quarter = 0.5523
 export function mainFramePath(main: Size, seam: ChatSeam, options: { attached: boolean, tension: number, link: number }): string {
   const { middle, normal, half: seamHalf } = seam
   const inset = frameLine / 2
-  const eased = 1 - (1 - options.tension) ** 2
-  const back = chatMagnet.peel * eased * options.link
+  const back = chatMagnet.peel * frameStrain(options.tension, options.link)
   const [left, top, right, bottom] = [-normal.x, -normal.y, normal.x, normal.y].map(share => inset + back * Math.max(share, 0))
   const body = new RoundedOutline({ x: left, y: top, width: main.width - left - right, height: main.height - top - bottom }, mainFrameRadius - inset)
   if (options.attached ? options.link <= 0 : back < 0.5)

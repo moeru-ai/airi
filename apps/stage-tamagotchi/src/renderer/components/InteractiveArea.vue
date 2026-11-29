@@ -21,7 +21,7 @@ import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store
 import { useJournalPreviewStore } from '@proj-airi/stage-ui/stores/journal-preview'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { BasicTextarea, DropdownMenu, GhostButton } from '@proj-airi/ui'
-import { until, useAsyncState, useElementSize, useLocalStorage } from '@vueuse/core'
+import { until, useAsyncState, useElementSize, useLocalStorage, usePreferredReducedMotion } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
@@ -35,6 +35,7 @@ import ContextInspector from './context-inspector.vue'
 import { electronAuthStartLogin, electronOpenSettings } from '../../shared/eventa'
 import { COMPUTER_USE_READ_IMAGE_TOOL_NAME, COMPUTER_USE_TOOL_NAME } from '../../shared/eventa/computer-use'
 import { sessionApprovalGrant } from '../../shared/eventa/terminal-approval'
+import { useChatHistoryTurn } from '../composables/use-chat-history-turn'
 import { useHearingInputChannel } from '../composables/use-hearing-input-channel'
 import { artistryToolReferences, widgetToolReferences } from '../stores/tools'
 import { WEATHER_TOOL_NAME } from '../stores/tools/builtin/weather'
@@ -87,12 +88,17 @@ const props = withDefaults(defineProps<{
    * attached floating chat. The history keeps clear of the band, so its scrollbar ends where the band starts.
    */
   rightResizeBand?: number
+  /** Space in pixels that floating controls cover at the top. The messages pass under them. */
+  headInset?: number
+  /** The width in pixels that the area ends with, while its width moves. The messages have the layout for it already. */
+  settledWidth?: number
 }>(), {
   floating: false,
   glassBackdrop: false,
   composerFoldable: false,
   passive: false,
   expiredBefore: 0,
+  headInset: 0,
 })
 
 // A translucent fill over the bare desktop loses its contrast, so a floating chat without glass paints solid surfaces.
@@ -103,7 +109,21 @@ const composerFolded = defineModel<boolean>('composerFolded', { default: false }
 const viewportLayout = useTemplateRef<InstanceType<typeof ChatViewportLayout>>('viewport-layout')
 // A narrow chat has no room for two sides. All messages then start at the left, like a messenger in a narrow window.
 const { width: viewportWidth } = useElementSize(() => viewportLayout.value?.$el as HTMLElement | undefined)
-const narrowHistory = computed(() => viewportWidth.value > 0 && viewportWidth.value < 520)
+const narrowHistory = computed(() => {
+  const width = props.settledWidth ?? viewportWidth.value
+  return width > 0 && width < 520
+})
+// A resize takes the messages of the user to the other side. The turn of the message feed moves the messages by itself.
+const sideTurn = useChatHistoryTurn({
+  history: () => viewportLayout.value?.historyLayer?.querySelector<HTMLElement>('.chat-history-list') ?? null,
+})
+const reducedMotion = usePreferredReducedMotion()
+// A chat that only now shows has no side to come from.
+let widthBefore = 0
+watch(viewportWidth, (_, before) => widthBefore = before, { flush: 'sync' })
+const sideTurns = () => widthBefore > 0 && props.settledWidth === undefined && reducedMotion.value !== 'reduce'
+watch(narrowHistory, () => sideTurns() && sideTurn.record(), { flush: 'pre' })
+watch(narrowHistory, () => sideTurns() && sideTurn.play(), { flush: 'post' })
 
 const messageComposer = useTemplateRef<HTMLDivElement>('message-composer')
 const voiceStatus = useTemplateRef<HTMLDivElement>('voice-status')
@@ -470,6 +490,8 @@ defineExpose({
   snapshotDraft,
   /** The layer that holds the history, without the composer. */
   historyLayer: computed(() => viewportLayout.value?.historyLayer ?? null),
+  /** The layer that holds the composer, over the end of the history. */
+  composerLayer: computed(() => viewportLayout.value?.composerLayer ?? null),
 })
 </script>
 
@@ -477,6 +499,7 @@ defineExpose({
   <ChatViewportLayout
     ref="viewport-layout"
     :composer-at-edge="props.composerFoldable"
+    :head-inset="props.headInset"
   >
     <template #history="{ tailInset }">
       <ChatHistory
@@ -485,6 +508,7 @@ defineExpose({
         :sending="isActiveSessionSending"
         :streaming-message="visibleStreamingMessage"
         :tail-inset="tailInset"
+        :head-inset="props.headInset"
         :tool-call-renderers="toolCallRenderers"
         :tool-call-widgets="toolCallWidgets"
         :surface="solidSurfaces ? 'opaque' : 'translucent'"
@@ -504,20 +528,22 @@ defineExpose({
 
     <template #composer>
       <!-- The tab rides on the composer's top edge, and drops to the bottom edge with a fold. -->
-      <button
-        v-if="props.composerFoldable"
-        :title="composerFolded ? t('tamagotchi.stage.chat-window.composer.show') : t('tamagotchi.stage.chat-window.composer.hide')"
-        :aria-label="composerFolded ? t('tamagotchi.stage.chat-window.composer.show') : t('tamagotchi.stage.chat-window.composer.hide')"
-        :aria-expanded="!composerFolded"
-        :class="[
-          'chat-composer-tab mx-auto h-5 w-10 flex items-center justify-center rounded-t-full border border-b-0 outline-none transition-colors',
-          'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
-          'border-neutral-200 bg-white text-neutral-400 hover:text-primary-500 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-500 dark:hover:text-primary-400',
-        ]"
-        @click="composerFolded = !composerFolded"
-      >
-        <div :class="[composerFolded ? 'i-solar:alt-arrow-up-linear' : 'i-solar:alt-arrow-down-linear', 'size-4']" />
-      </button>
+      <Transition name="chat-composer-tab" :css="props.settledWidth !== undefined">
+        <button
+          v-if="props.composerFoldable"
+          :title="composerFolded ? t('tamagotchi.stage.chat-window.composer.show') : t('tamagotchi.stage.chat-window.composer.hide')"
+          :aria-label="composerFolded ? t('tamagotchi.stage.chat-window.composer.show') : t('tamagotchi.stage.chat-window.composer.hide')"
+          :aria-expanded="!composerFolded"
+          :class="[
+            'chat-composer-tab mx-auto h-5 w-10 flex items-center justify-center rounded-t-full border border-b-0 outline-none transition-colors',
+            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
+            'border-neutral-200 bg-white text-neutral-400 hover:text-primary-500 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-500 dark:hover:text-primary-400',
+          ]"
+          @click="composerFolded = !composerFolded"
+        >
+          <div :class="[composerFolded ? 'i-solar:alt-arrow-up-linear' : 'i-solar:alt-arrow-down-linear', 'size-4']" />
+        </button>
+      </Transition>
       <ChatProviderSetupCallout
         v-if="!chatReady"
         :class="['mx-2 mb-1']"
@@ -529,6 +555,8 @@ defineExpose({
         ref="message-composer"
         :class="[
           'min-h-0 max-h-full flex flex-col gap-1 overflow-hidden rounded-2xl',
+          // The floating chat fades the composer while it turns into or out of the message feed.
+          'chat-composer',
           // A foldable composer leaves the bottom edge to its folded tab.
           props.composerFoldable ? 'chat-composer-foldable mb-4' : '',
           props.composerFoldable && composerFolded ? 'chat-composer-folded' : '',
@@ -614,7 +642,8 @@ defineExpose({
             :class="[
               'ph-no-capture w-full resize-none overflow-y-auto border-0 bg-transparent px-2 font-medium outline-none [scrollbar-gutter:stable]',
               'max-h-[10lh]',
-              solidSurfaces ? 'min-h-[2lh] py-2' : 'min-h-[1lh] py-1',
+              // The minimum is the whole height of one line, so the height follows it when the surface changes.
+              solidSurfaces ? 'min-h-[2lh] py-2' : 'min-h-[calc(1lh+0.5rem)] py-1',
               'text-neutral-700 placeholder:text-neutral-400 dark:text-neutral-200 dark:placeholder:text-neutral-500',
               'transition-colors duration-200 ease-out motion-reduce:transition-none',
             ]"

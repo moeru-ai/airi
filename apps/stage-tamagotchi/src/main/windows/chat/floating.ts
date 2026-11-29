@@ -373,6 +373,9 @@ export function setupFloatingChatWindow(params: {
       return
     attachedOffset = { x: contact.x - mainBounds.x, y: contact.y - mainBounds.y }
     offset = attachedOffset
+    // Both windows hear of the free chat first, so they show how it attaches.
+    attaching = true
+    emitMagnet(bounds, 0)
     changePlacement(target, 'attached')
     glideFrom(target, bounds, 180)
     attaching = true
