@@ -36,7 +36,7 @@ export const desktopDescriptors: ToolDescriptor[] = [
   {
     canonicalName: 'computer_verify',
     displayName: 'Computer Verify',
-    summary: 'Check the foreground application, the window title, or a new screenshot. This is a window-state check. It does not prove that a task inside the application is complete.',
+    summary: 'Check the foreground application, the window title, or PNG markers in a new capture. Use computer_observe to receive current screen pixels.',
     lane: 'desktop',
     kind: 'read',
     readOnly: true,

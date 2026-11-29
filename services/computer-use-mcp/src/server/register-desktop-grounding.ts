@@ -25,7 +25,7 @@ import { z } from 'zod'
 import { attachBusinessVerificationContract } from '../contracts/agent-execution'
 import { captureDesktopGrounding, formatGroundingForAgent } from '../desktop-grounding'
 import { errorMessageFromValue } from '../utils/error-message'
-import { isUsableScreenshot } from '../utils/screenshot'
+import { hasPngHeaderAndEndChunk } from '../utils/screenshot'
 import { textContent } from './content'
 import { registerToolWithDescriptor, requireDescriptor } from './tool-descriptors/register-helper'
 
@@ -196,9 +196,9 @@ function windowCheckText(check: ComputerVerifyInput['check'], matched: boolean) 
   }
   return {
     proves: matched
-      ? 'A new screenshot was captured for this check.'
-      : 'This check did not capture a new usable PNG screenshot.',
-    doesNotProve: 'This check does not prove that the picture is the result of an earlier action, or that the target changed.',
+      ? 'A new capture contains the expected PNG header and final chunk.'
+      : 'The capture failed the PNG marker and size checks.',
+    doesNotProve: 'Image decoding and the effect of an earlier action remain unverified.',
   }
 }
 
@@ -399,7 +399,7 @@ export function registerDesktopGroundingTools(params: {
   registerToolWithDescriptor(server, {
     descriptor: requireDescriptor('computer_verify'),
     schema: {
-      check: z.enum(['foreground_app', 'window_title', 'screenshot_ready']).describe('Window-state check. foreground_app and window_title read the current foreground window. screenshot_ready captures a new screenshot. None of these checks prove that a task is complete.'),
+      check: z.enum(['foreground_app', 'window_title', 'screenshot_ready']).describe('Window-state check. foreground_app and window_title read the current foreground window. screenshot_ready checks the PNG header, final chunk, and dimensions of a new capture.'),
       expected: z.string().min(1).optional().describe('Expected application name or window title. Required for foreground_app and window_title.'),
       executionId: z.string().min(1).optional().describe('Caller-supplied execution id. The result says whether this session trace contains that id. A match does not prove that the new observation is the post-state of that action.'),
     },
@@ -409,15 +409,11 @@ export function registerDesktopGroundingTools(params: {
       try {
         if (check === 'screenshot_ready') {
           const screenshot = await runtime.executor.takeScreenshot({ label: 'computer_verify' })
-          const matched = isUsableScreenshot(screenshot)
-          if (matched) {
-            const info = runtime.session.setLastScreenshot(screenshot)
-            runtime.stateManager.updateLastScreenshot(info)
-          }
+          const matched = hasPngHeaderAndEndChunk(screenshot)
+          // Action preflight must retain the observation that supplied pixels to the agent.
           return windowStateResult({
             check,
             observed: {
-              available: matched,
               placeholder: screenshot.placeholder === true,
               capturedAt: screenshot.capturedAt,
               width: screenshot.width,

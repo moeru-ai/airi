@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createDryRunExecutor } from '../executors/dry-run'
+import { getRuntimePreflight } from '../preflight'
 import { ComputerUseSession } from '../session'
 import { RunStateManager } from '../state'
 import { createDisplayInfo, createLocalExecutionTarget, createTerminalState, createTestConfig } from '../test-fixtures'
@@ -341,25 +342,82 @@ describe('registerDesktopGroundingTools', () => {
     })
   })
 
-  it('captures a new screenshot and does not read the previous screenshot', async () => {
-    const { runtime, executeAction } = createRuntime()
-    runtime.session.getLastScreenshot = vi.fn(() => {
-      throw new Error('screenshot_ready must not read the previous screenshot')
+  // https://github.com/moeru-ai/airi/pull/3577
+  // ROOT CAUSE:
+  //
+  // Action preflight uses the last screenshot delivered by an observation.
+  //
+  // The metadata-only check replaced that screenshot with its own capture.
+  //
+  // Keep the previous observation until a tool returns new screen pixels.
+  it('keeps an expired AUV observation expired after a metadata-only screenshot check', async ({ onTestFinished }) => {
+    const config = createTestConfig({ executor: 'auv' })
+    const { runtime, executeAction } = createRuntime(config)
+    const executionTarget = createLocalExecutionTarget({ hostName: 'example.com' })
+    const foregroundContext = { available: true, appName: 'Example', windowId: 'window-1', platform: 'win32' } as const
+    const screenshot = {
+      ...samplePngScreenshot(),
+      executionTargetMode: executionTarget.mode,
+      sourceHostName: executionTarget.hostName,
+      sourceWindowId: foregroundContext.windowId,
+      sourceSessionTag: config.sessionTag,
+    }
+    const bounds = { x: 0, y: 0, width: screenshot.width, height: screenshot.height }
+    const displayInfo = createDisplayInfo({
+      platform: 'win32',
+      displays: [{
+        displayId: 1,
+        isMain: true,
+        isBuiltIn: false,
+        bounds,
+        visibleBounds: bounds,
+        scaleFactor: 1,
+        pixelWidth: bounds.width,
+        pixelHeight: bounds.height,
+      }],
     })
-    runtime.executor.takeScreenshot = vi.fn().mockResolvedValue(usableScreenshot())
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(screenshot.capturedAt))
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const previous = { ...screenshot, path: 'observe-shot.png', capturedAt: '2026-01-01T00:00:00.000Z' }
+    captureDesktopGroundingMock.mockResolvedValueOnce({
+      snapshotId: 'dg_previous',
+      capturedAt: previous.capturedAt,
+      foregroundApp: foregroundContext.appName,
+      windows: [],
+      screenshot: previous,
+      targetCandidates: [],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    })
+    runtime.executor.takeScreenshot = vi.fn().mockResolvedValue(screenshot)
     const { server, invoke } = createMockServer()
     registerDesktopGroundingTools({ server, runtime, executeAction })
+    const observed = await invoke('computer_observe')
+    expect(observed.content).toContainEqual(expect.objectContaining({ type: 'image', data: previous.dataBase64 }))
+    const preflight = () => getRuntimePreflight({
+      config,
+      displayInfo,
+      executionTarget,
+      foregroundContext,
+      lastScreenshot: runtime.session.getLastScreenshot(),
+    })
+    const staleIssues = preflight().mutationReadinessIssues
+    expect(staleIssues).toEqual([expect.stringContaining('older than 60 seconds')])
+    const getLastScreenshot = vi.spyOn(runtime.session, 'getLastScreenshot')
 
     const result = await invoke('computer_verify', { check: 'screenshot_ready' })
 
     expect(runtime.executor.takeScreenshot).toHaveBeenCalledWith({ label: 'computer_verify' })
-    expect(runtime.session.setLastScreenshot).toHaveBeenCalledWith(expect.objectContaining({
-      path: 'verify-shot.png',
-      capturedAt: '2026-01-02T00:00:00.000Z',
-    }))
+    expect(getLastScreenshot).not.toHaveBeenCalled()
+    expect(preflight().mutationReadinessIssues).toEqual(staleIssues)
+    expect(runtime.session.getLastScreenshot()?.path).toBe(previous.path)
+    expect(runtime.stateManager.getState().lastScreenshot?.path).toBe(previous.path)
+    expect(result.content).toEqual([expect.objectContaining({ type: 'text' })])
     expect(result.structuredContent).toMatchObject({
       status: 'window_state_matched',
-      observed: { capturedAt: '2026-01-02T00:00:00.000Z', available: true },
+      observed: { capturedAt: screenshot.capturedAt },
       businessVerification: {
         status: 'unknown',
         evidenceScope: 'window_state',
@@ -367,19 +425,47 @@ describe('registerDesktopGroundingTools', () => {
         evidenceRef: 'verify-shot.png',
       },
     })
-    expect(result.content[0]).toEqual(expect.objectContaining({
-      text: expect.stringContaining('does not prove that the picture is the result of an earlier action'),
-    }))
-    expect(runtime.stateManager.getState().lastScreenshot).toMatchObject({
-      path: 'verify-shot.png',
-      placeholder: false,
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3577
+  // ROOT CAUSE:
+  //
+  // The header and final chunk can be present when the image data is missing.
+  //
+  // The result reports those markers and leaves image decoding unverified.
+  it('reports the PNG markers of a capture without making a claim about image decoding', async () => {
+    const { runtime, executeAction } = createRuntime()
+    const screenshot = samplePngScreenshot()
+    const png = Buffer.from(screenshot.dataBase64, 'base64')
+    const withoutImageData = Buffer.concat([png.subarray(0, 33), png.subarray(-12)])
+    runtime.executor.takeScreenshot = vi.fn().mockResolvedValue({
+      ...screenshot,
+      dataBase64: withoutImageData.toString('base64'),
     })
+    const { server, invoke } = createMockServer()
+    registerDesktopGroundingTools({ server, runtime, executeAction })
+
+    const result = await invoke('computer_verify', { check: 'screenshot_ready' })
+
+    expect(result.structuredContent).toMatchObject({
+      status: 'window_state_matched',
+      observed: { width: 2, height: 2 },
+      businessVerification: {
+        status: 'unknown',
+        proves: 'A new capture contains the expected PNG header and final chunk.',
+        doesNotProve: expect.stringContaining('Image decoding and the effect of an earlier action remain unverified.'),
+      },
+    })
+    expect(result.structuredContent?.observed).not.toHaveProperty('available')
+    expect(result.content[0]).toEqual(expect.objectContaining({
+      text: expect.stringContaining('Image decoding and the effect of an earlier action remain unverified.'),
+    }))
   })
 
   // https://github.com/moeru-ai/airi/pull/3577
   // ROOT CAUSE:
   // A truncated PNG can still contain dimensions. The screenshot check also needs the final PNG chunk.
-  it('does not replace the last screenshot with an unusable capture', async () => {
+  it('omits evidence references for captures that fail the PNG check', async () => {
     const { runtime, executeAction } = createRuntime()
     runtime.stateManager.updateLastScreenshot({
       path: 'previous.png',
@@ -426,8 +512,8 @@ describe('registerDesktopGroundingTools', () => {
         height: 8,
       },
       {
-        ...usableScreenshot(),
-        dataBase64: Buffer.from(usableScreenshot().dataBase64, 'base64').subarray(0, -12).toString('base64'),
+        ...samplePngScreenshot(),
+        dataBase64: Buffer.from(samplePngScreenshot().dataBase64, 'base64').subarray(0, -12).toString('base64'),
       },
     ]
     for (const screenshot of unusable) {
@@ -462,7 +548,7 @@ describe('registerDesktopGroundingTools', () => {
     runtime.executor.takeScreenshot = ({ label }) => writeScreenshotArtifact({
       label,
       screenshotsDir,
-      dataBase64: usableScreenshot().dataBase64,
+      dataBase64: samplePngScreenshot().dataBase64,
     })
     const { server, invoke } = createMockServer()
     registerDesktopGroundingTools({ server, runtime, executeAction })
@@ -533,7 +619,7 @@ describe('registerDesktopGroundingTools', () => {
   })
 })
 
-function usableScreenshot() {
+function samplePngScreenshot() {
   return {
     dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8DwnwGMgRQAH+4D/dJQfRoAAAAASUVORK5CYII=',
     mimeType: 'image/png' as const,

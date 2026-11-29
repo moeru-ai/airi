@@ -142,10 +142,13 @@ A command exit code of 0 is not business completion.
 If the response is lost after dispatch, `execution.status` is `unknown` and `doNotReplay` is true.
 Another dispatch waits for a fresh observation.
 
-`computer_verify` reports the current foreground application, the foreground window title, or a fresh screenshot in a window-state check.
+`computer_verify` checks the foreground application, the window title, or PNG markers in a new capture.
 These checks leave `businessVerification.status` at `unknown`.
 `record_found` identifies an execution ID in the current session trace.
-An unavailable foreground observation returns an error. A rejected screenshot has no evidence reference.
+An unavailable foreground observation returns an error.
+
+`screenshot_ready` reports metadata about the PNG header, final chunk, and dimensions. Image decoding stays unverified.
+Use `computer_observe` to receive current screen pixels and refresh the screenshot for action preflight.
 
 ## Execution lifecycle
 

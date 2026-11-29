@@ -60,7 +60,7 @@ export class ComputerUseSession {
     this.pointerPosition = point
   }
 
-  setLastScreenshot(screenshot: ScreenshotArtifact): LastScreenshotInfo {
+  setLastScreenshot(screenshot: ScreenshotArtifact) {
     this.lastScreenshot = {
       path: screenshot.path,
       width: screenshot.width,
@@ -74,7 +74,6 @@ export class ComputerUseSession {
       sourceWindowId: screenshot.sourceWindowId,
       sourceSessionTag: screenshot.sourceSessionTag,
     }
-    return this.lastScreenshot
   }
 
   getLastScreenshot() {

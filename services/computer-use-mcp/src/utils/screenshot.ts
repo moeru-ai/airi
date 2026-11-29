@@ -15,12 +15,13 @@ const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex')
 const pngEndChunk = Buffer.from('0000000049454e44ae426082', 'hex')
 
 function readPngDimensions(buffer: Buffer) {
-  if (buffer.length < 24)
+  // The signature and the complete IHDR chunk occupy 33 bytes.
+  if (buffer.length < 33)
     return {}
 
   if (!buffer.subarray(0, 8).equals(pngSignature)
     || buffer.readUInt32BE(8) !== 13
-    || buffer.toString('ascii', 12, 16) !== 'IHDR') {
+    || buffer.toString('latin1', 12, 16) !== 'IHDR') {
     return {}
   }
 
@@ -31,16 +32,16 @@ function readPngDimensions(buffer: Buffer) {
 }
 
 /**
- * Checks the PNG header and end chunk before the capture can become verification evidence.
+ * Checks PNG markers and dimensions for a non-placeholder capture. Image decoding stays unverified.
  */
-export function isUsableScreenshot(screenshot: ScreenshotArtifact) {
+export function hasPngHeaderAndEndChunk(screenshot: ScreenshotArtifact) {
   if (screenshot.placeholder === true || screenshot.mimeType !== 'image/png' || !screenshot.dataBase64)
     return false
   const buffer = Buffer.from(screenshot.dataBase64, 'base64')
   if (!buffer.subarray(-pngEndChunk.length).equals(pngEndChunk))
     return false
 
-  const dimensions = readPngDimensions(buffer)
+  const dimensions = readPngDimensions(buffer.subarray(0, -pngEndChunk.length))
   return (dimensions.width ?? 0) >= 2 && (dimensions.height ?? 0) >= 2
 }
 
