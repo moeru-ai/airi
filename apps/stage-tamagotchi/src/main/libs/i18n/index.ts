@@ -10,6 +10,7 @@ import type {
 
 import { useLogg } from '@guiiai/logg'
 import { createCoreContext, translate } from '@intlify/core'
+import { createFallbackOptions } from '@proj-airi/i18n'
 import { effect, signal } from 'alien-signals'
 import { isString } from 'es-toolkit'
 
@@ -142,9 +143,12 @@ export function createI18n<Schema extends Record<string, any> = Record<string, a
   const log = useLogg('i18n').useGlobalConfig()
 
   const locale = signal(options.locale)
+  // The renderers report a key that English lacks in the same way.
+  const { missing } = createFallbackOptions(message => log.error(message))
 
   const context = createCoreContext({
     fallbackLocale: options.fallbackLocale,
+    missing: (_context, missingLocale, key) => missing(missingLocale, key),
     fallbackWarn: false,
     missingWarn: false,
     warnHtmlMessage: false,
