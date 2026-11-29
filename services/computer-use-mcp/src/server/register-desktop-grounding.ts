@@ -11,7 +11,6 @@ import type {
   OpenAppActionInput,
   PressKeysActionInput,
   ScrollActionInput,
-  SessionTraceEntry,
   TypeTextActionInput,
   WaitActionInput,
 } from '../types'
@@ -20,6 +19,7 @@ import type { ComputerUseServerRuntime } from './runtime'
 
 import process from 'node:process'
 
+import { errorMessageFrom } from '@moeru/std'
 import { z } from 'zod'
 
 import { attachBusinessVerificationContract } from '../contracts/agent-execution'
@@ -27,7 +27,6 @@ import { captureDesktopGrounding, formatGroundingForAgent } from '../desktop-gro
 import { errorMessageFromValue } from '../utils/error-message'
 import { isUsableScreenshot } from '../utils/screenshot'
 import { textContent } from './content'
-import { refreshRuntimeRunState } from './refresh-run-state'
 import { registerToolWithDescriptor, requireDescriptor } from './tool-descriptors/register-helper'
 
 interface ComputerActInput {
@@ -158,17 +157,16 @@ function invalidComputerVerifyResponse(reason: string) {
   }
 }
 
-function matchesExpected(observed: string | undefined, expected: string) {
-  return observed?.trim().toLocaleLowerCase() === expected.trim().toLocaleLowerCase()
+function matchesExpected(observed: string, expected: string) {
+  return observed.trim().toLocaleLowerCase() === expected.trim().toLocaleLowerCase()
 }
 
-type ExecutionLink = 'record_found' | 'caller_supplied' | 'absent'
+type ExecutionLink = NonNullable<BusinessVerificationContract['executionLink']>
 
-function executionLinkFor(executionId: string | undefined, trace: SessionTraceEntry[]): ExecutionLink {
+function executionLinkFor(session: ComputerUseServerRuntime['session'], executionId?: string): ExecutionLink {
   if (!executionId)
     return 'absent'
-  const found = trace.some(entry => entry.contracts?.execution.executionId === executionId)
-  return found ? 'record_found' : 'caller_supplied'
+  return session.hasExecutionRecord(executionId) ? 'record_found' : 'caller_supplied'
 }
 
 function executionLinkText(link: ExecutionLink) {
@@ -215,37 +213,30 @@ function windowStateResult(input: {
 }) {
   const copy = windowCheckText(input.check, input.matched)
   const linkText = executionLinkText(input.executionLink)
-  const windowState = input.matched ? 'matched' : 'not_matched'
-  const verification: BusinessVerificationContract = {
-    kind: 'business_verification',
-    executionId: input.executionId,
-    status: 'unknown',
+  const evidence = {
     check: input.check,
     expected: input.expected,
     observed: input.observed,
-    evidenceRef: input.evidenceRef,
     evidenceScope: 'window_state',
-    windowState,
+    windowState: input.matched ? 'matched' : 'not_matched',
     executionLink: input.executionLink,
     proves: copy.proves,
     doesNotProve: `${copy.doesNotProve} ${linkText}`,
-    reason: `${copy.proves} ${copy.doesNotProve}`,
-  }
-  return {
-    content: [textContent(`computer_verify: ${copy.proves} ${copy.doesNotProve} ${linkText}`)],
+  } as const
+  return attachBusinessVerificationContract({
+    content: [textContent(`computer_verify: ${evidence.proves} ${evidence.doesNotProve}`)],
     structuredContent: {
       status: input.matched ? 'window_state_matched' : 'window_state_not_matched',
-      check: input.check,
-      expected: input.expected,
-      observed: input.observed,
-      evidenceScope: verification.evidenceScope,
-      windowState: verification.windowState,
-      executionLink: verification.executionLink,
-      proves: verification.proves,
-      doesNotProve: verification.doesNotProve,
+      ...evidence,
     },
-    verification,
-  }
+  }, {
+    ...evidence,
+    kind: 'business_verification',
+    executionId: input.executionId,
+    status: 'unknown',
+    evidenceRef: input.evidenceRef,
+    reason: `${copy.proves} ${copy.doesNotProve}`,
+  })
 }
 
 /**
@@ -413,86 +404,68 @@ export function registerDesktopGroundingTools(params: {
       executionId: z.string().min(1).optional().describe('Caller-supplied execution id. The result says whether this session trace contains that id. A match does not prove that the new observation is the post-state of that action.'),
     },
     handler: async (input: ComputerVerifyInput) => {
-      if ((input.check === 'foreground_app' || input.check === 'window_title') && !input.expected)
-        return invalidComputerVerifyResponse(`${input.check} requires expected.`)
-
-      const executionLink = executionLinkFor(input.executionId, runtime.session.getRecentTrace(500))
+      const { check, executionId, expected } = input
+      const executionLink = executionLinkFor(runtime.session, executionId)
       try {
-        if (input.check === 'screenshot_ready') {
+        if (check === 'screenshot_ready') {
           const screenshot = await runtime.executor.takeScreenshot({ label: 'computer_verify' })
           const matched = isUsableScreenshot(screenshot)
           if (matched) {
-            runtime.session.setLastScreenshot(screenshot)
-            runtime.stateManager.updateLastScreenshot({
-              path: screenshot.path || '',
+            const info = runtime.session.setLastScreenshot(screenshot)
+            runtime.stateManager.updateLastScreenshot(info)
+          }
+          return windowStateResult({
+            check,
+            observed: {
+              available: matched,
+              placeholder: screenshot.placeholder === true,
+              capturedAt: screenshot.capturedAt,
               width: screenshot.width,
               height: screenshot.height,
-              capturedAt: screenshot.capturedAt,
-              placeholder: false,
-              note: screenshot.note,
-              sourceHostName: screenshot.sourceHostName,
-              sourceDisplayId: screenshot.sourceDisplayId,
-              sourceWindowId: screenshot.sourceWindowId,
-              sourceSessionTag: screenshot.sourceSessionTag,
-              executionTargetMode: screenshot.executionTargetMode,
-            })
-          }
-          const observed = {
-            available: matched,
-            placeholder: screenshot.placeholder === true,
-            capturedAt: screenshot.capturedAt,
-            width: screenshot.width,
-            height: screenshot.height,
-          }
-          const built = windowStateResult({
-            check: input.check,
-            observed,
+            },
             matched,
-            executionId: input.executionId,
+            executionId,
             executionLink,
-            evidenceRef: screenshot.path,
+            evidenceRef: matched ? screenshot.path : undefined,
           })
-          return attachBusinessVerificationContract({
-            content: built.content,
-            structuredContent: built.structuredContent,
-          }, built.verification)
         }
 
-        const refreshed = await refreshRuntimeRunState(runtime)
-        const observed = input.check === 'foreground_app'
-          ? refreshed.context.appName
-          : refreshed.context.windowTitle
-        const built = windowStateResult({
-          check: input.check,
-          expected: input.expected,
+        if (!expected?.trim())
+          return invalidComputerVerifyResponse(`${check} requires expected.`)
+
+        const context = await runtime.executor.getForegroundContext()
+        runtime.stateManager.updateForegroundContext(context)
+        const observed = check === 'foreground_app' ? context.appName : context.windowTitle
+        if (!context.available || !observed?.trim())
+          throw new Error(context.unavailableReason ?? 'The requested foreground value is unavailable.')
+
+        return windowStateResult({
+          check,
+          expected,
           observed,
-          matched: matchesExpected(observed, input.expected!),
-          executionId: input.executionId,
+          matched: matchesExpected(observed, expected),
+          executionId,
           executionLink,
         })
-        return attachBusinessVerificationContract({
-          content: built.content,
-          structuredContent: built.structuredContent,
-        }, built.verification)
       }
       catch (error) {
-        const message = errorMessageFromValue(error)
+        const message = errorMessageFrom(error) ?? 'The window-state check failed.'
         return attachBusinessVerificationContract({
           isError: true,
           content: [textContent(`computer_verify failed: ${message}`)],
           structuredContent: {
             status: 'error',
-            check: input.check,
+            check,
             error: message,
             evidenceScope: 'window_state',
             executionLink,
           },
         }, {
           kind: 'business_verification',
-          executionId: input.executionId,
+          executionId,
           status: 'unknown',
-          check: input.check,
-          expected: input.expected,
+          check,
+          expected,
           evidenceScope: 'window_state',
           executionLink,
           doesNotProve: 'This failure does not prove that an earlier action never ran.',

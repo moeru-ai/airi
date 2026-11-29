@@ -289,7 +289,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
     const publishOutcome = async (
       entry: Omit<SessionTraceEntry, 'id' | 'at' | 'contracts'>,
       result: CallToolResult,
-      authorizationSource?: 'policy' | 'host',
+      authorizationSource = options.authorizationSource,
     ) => {
       const contracts = buildAgentExecutionContracts({ result, modelDecision, authorizationSource })
       await runtime.session.record({ ...entry, contracts })
@@ -375,7 +375,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           coordinateSpace: preflight.coordinateSpace,
           launchContext: preflight.launchContext,
         },
-      }, buildDeniedResponse(deniedDecision, context, executionTarget, terminalBackend), options.authorizationSource)
+      }, buildDeniedResponse(deniedDecision, context, executionTarget, terminalBackend))
     }
 
     const isMutationBlockedByPreflight = !isBrowserDomAction && isMutatingAction(normalizedAction)
@@ -399,7 +399,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           coordinateSpace: preflight.coordinateSpace,
           launchContext: preflight.launchContext,
         },
-      }, buildDeniedResponse(deniedDecision, context, executionTarget, terminalBackend), options.authorizationSource)
+      }, buildDeniedResponse(deniedDecision, context, executionTarget, terminalBackend))
     }
 
     if (!decision.allowed) {
@@ -412,7 +412,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         result: {
           executionTarget,
         },
-      }, buildDeniedResponse(decision, context, executionTarget, terminalBackend), options.authorizationSource)
+      }, buildDeniedResponse(decision, context, executionTarget, terminalBackend))
     }
 
     const actionDisplayPoint = resolveActionDisplayPoint(normalizedAction, displayInfo)
@@ -434,7 +434,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           coordinateSpace: preflight.coordinateSpace,
           targetPoint: actionDisplayPoint.target,
         },
-      }, buildDeniedResponse(deniedDecision, context, executionTarget), options.authorizationSource)
+      }, buildDeniedResponse(deniedDecision, context, executionTarget))
     }
     const structuredDisplayPoint = actionDisplayPoint?.status === 'ok'
       ? actionDisplayPoint.structured
@@ -569,7 +569,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
               }),
               screenshot: toScreenshotContent(screenshot),
             },
-          }), options.authorizationSource)
+          }))
         }
         case 'observe_windows': {
           const observation = await runtime.executor.observeWindows(normalizedAction.input, { signal: options.executionSignal })
@@ -986,7 +986,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
             advisories: advisories.map(a => ({ kind: a.kind, reason: a.reason })),
           },
         },
-      }), options.authorizationSource)
+      }))
     }
     catch (error) {
       const errorMessage = errorMessageFromValue(error)
@@ -1027,7 +1027,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           const suggestion = selector ? diagnoseBrowserActionError(error, selector, normalizedAction.kind) : null
           return suggestion ? { ...suggestion } : undefined
         })(),
-      }), options.authorizationSource)
+      }))
     }
   }
   return executeAction

@@ -60,7 +60,7 @@ export class ComputerUseSession {
     this.pointerPosition = point
   }
 
-  setLastScreenshot(screenshot: ScreenshotArtifact) {
+  setLastScreenshot(screenshot: ScreenshotArtifact): LastScreenshotInfo {
     this.lastScreenshot = {
       path: screenshot.path,
       width: screenshot.width,
@@ -74,6 +74,7 @@ export class ComputerUseSession {
       sourceWindowId: screenshot.sourceWindowId,
       sourceSessionTag: screenshot.sourceSessionTag,
     }
+    return this.lastScreenshot
   }
 
   getLastScreenshot() {
@@ -150,6 +151,10 @@ export class ComputerUseSession {
     await appendFile(this.config.auditLogPath, `${JSON.stringify(fullEntry)}\n`, 'utf-8')
 
     return fullEntry
+  }
+
+  hasExecutionRecord(executionId: string) {
+    return this.traceEntries.some(entry => entry.contracts?.execution.executionId === executionId)
   }
 
   getRecentTrace(limit = 50) {

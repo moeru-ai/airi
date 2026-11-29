@@ -1,9 +1,11 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
+import type { BusinessVerificationContract } from '../contracts/agent-execution'
 import type { ComputerUseServerRuntime } from './runtime'
 
-import { mkdtemp } from 'node:fs/promises'
+import { Buffer } from 'node:buffer'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -13,6 +15,7 @@ import { createDryRunExecutor } from '../executors/dry-run'
 import { ComputerUseSession } from '../session'
 import { RunStateManager } from '../state'
 import { createDisplayInfo, createLocalExecutionTarget, createTerminalState, createTestConfig } from '../test-fixtures'
+import { writeScreenshotArtifact } from '../utils/screenshot'
 import { createExecuteAction } from './action-executor'
 import { registerDesktopGroundingTools } from './register-desktop-grounding'
 
@@ -52,10 +55,12 @@ function createMockServer() {
   }
 }
 
-function createRuntime() {
-  const config = createTestConfig()
+function createRuntime(config = createTestConfig()) {
+  const session = new ComputerUseSession(config)
+  vi.spyOn(session, 'setLastScreenshot')
   const runtime = {
     config,
+    session,
     stateManager: new RunStateManager(),
     cdpBridgeManager: {
       getStatus: vi.fn().mockReturnValue({ connected: false }),
@@ -63,19 +68,16 @@ function createRuntime() {
       probeAvailability: vi.fn().mockResolvedValue(undefined),
     },
     terminalRunner: {
-      getState: vi.fn().mockReturnValue({}),
+      describe: () => ({ kind: 'local-shell-runner', notes: [] }),
+      getState: vi.fn().mockReturnValue(createTerminalState()),
     },
     chromeSessionManager: {
       getSessionInfo: vi.fn().mockReturnValue(undefined),
     },
-    browserDomBridge: {},
-    executor: createDryRunExecutor(config),
-    session: {
-      setLastScreenshot: vi.fn(),
-      getLastScreenshot: vi.fn().mockReturnValue(undefined),
-      listPendingActions: vi.fn().mockReturnValue([]),
-      getRecentTrace: vi.fn().mockReturnValue([]),
+    browserDomBridge: {
+      getStatus: vi.fn().mockReturnValue({ connected: false }),
     },
+    executor: createDryRunExecutor(config),
     desktopSessionController: {
       getSession: vi.fn().mockReturnValue(undefined),
       getSessionInfo: vi.fn().mockReturnValue(undefined),
@@ -221,8 +223,12 @@ describe('registerDesktopGroundingTools', () => {
     expect(captureDesktopGroundingMock).toHaveBeenCalledOnce()
   })
 
-  it('reports a foreground name match as window state and not task success', async () => {
+  // https://github.com/moeru-ai/airi/pull/3577
+  // ROOT CAUSE:
+  // The full runtime refresh depends on a browser probe. A foreground check needs only the desktop observation.
+  it('reports a foreground name match even when a browser probe would fail', async () => {
     const { runtime, executeAction } = createRuntime()
+    runtime.cdpBridgeManager.probeAvailability = vi.fn().mockRejectedValue(new Error('Browser probe failed.'))
     runtime.executor.getForegroundContext = vi.fn().mockResolvedValue({
       available: true,
       platform: 'linux',
@@ -234,6 +240,7 @@ describe('registerDesktopGroundingTools', () => {
     const result = await invoke('computer_verify', { check: 'foreground_app', expected: 'example' })
 
     expect(result.isError).not.toBe(true)
+    expect(runtime.cdpBridgeManager.probeAvailability).not.toHaveBeenCalled()
     expect(result.structuredContent).toMatchObject({
       status: 'window_state_matched',
       businessVerification: {
@@ -248,6 +255,49 @@ describe('registerDesktopGroundingTools', () => {
     }))
   })
 
+  // https://github.com/moeru-ai/airi/pull/3577
+  // ROOT CAUSE:
+  // A missing foreground value compares unequal to every expected value. An unavailable observation is an error.
+  it('reports an error when the foreground window is unavailable', async () => {
+    const { runtime, executeAction } = createRuntime()
+    runtime.executor.getForegroundContext = vi.fn().mockResolvedValue({
+      available: false,
+      platform: 'win32',
+      unavailableReason: 'No foreground window is available.',
+    })
+    const { server, invoke } = createMockServer()
+    registerDesktopGroundingTools({ server, runtime, executeAction })
+
+    const result = await invoke('computer_verify', { check: 'window_title', expected: 'Example' })
+
+    expect(result.isError).toBe(true)
+    expect(result.structuredContent).toMatchObject({
+      status: 'error',
+      error: 'No foreground window is available.',
+      businessVerification: { status: 'unknown' },
+    })
+    expect(result.structuredContent?.windowState).toBeUndefined()
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3577
+  // ROOT CAUSE:
+  // A whitespace-only expectation has a nonzero length. The tool requires a value after trimming.
+  it('rejects a blank foreground expectation before reading the desktop', async () => {
+    const { runtime, executeAction } = createRuntime()
+    runtime.executor.getForegroundContext = vi.fn().mockResolvedValue({
+      available: true,
+      platform: 'win32',
+      appName: 'Example',
+    })
+    const { server, invoke } = createMockServer()
+    registerDesktopGroundingTools({ server, runtime, executeAction })
+
+    const result = await invoke('computer_verify', { check: 'foreground_app', expected: '  ' })
+
+    expect(result.structuredContent?.status).toBe('invalid_params')
+    expect(runtime.executor.getForegroundContext).not.toHaveBeenCalled()
+  })
+
   it('marks a known execution id as a trace match and an unknown id as caller supplied', async () => {
     const { runtime, executeAction } = createRuntime()
     runtime.executor.getForegroundContext = vi.fn().mockResolvedValue({
@@ -255,9 +305,7 @@ describe('registerDesktopGroundingTools', () => {
       platform: 'linux',
       windowTitle: 'Notes',
     })
-    runtime.session.getRecentTrace = vi.fn().mockReturnValue([
-      { contracts: { execution: { executionId: 'exec-1' } } },
-    ])
+    vi.spyOn(runtime.session, 'hasExecutionRecord').mockImplementation(executionId => executionId === 'exec-1')
     const { server, invoke } = createMockServer()
     registerDesktopGroundingTools({ server, runtime, executeAction })
 
@@ -328,6 +376,9 @@ describe('registerDesktopGroundingTools', () => {
     })
   })
 
+  // https://github.com/moeru-ai/airi/pull/3577
+  // ROOT CAUSE:
+  // A truncated PNG can still contain dimensions. The screenshot check also needs the final PNG chunk.
   it('does not replace the last screenshot with an unusable capture', async () => {
     const { runtime, executeAction } = createRuntime()
     runtime.stateManager.updateLastScreenshot({
@@ -374,6 +425,10 @@ describe('registerDesktopGroundingTools', () => {
         width: 8,
         height: 8,
       },
+      {
+        ...usableScreenshot(),
+        dataBase64: Buffer.from(usableScreenshot().dataBase64, 'base64').subarray(0, -12).toString('base64'),
+      },
     ]
     for (const screenshot of unusable) {
       runtime.executor.takeScreenshot = vi.fn().mockResolvedValue(screenshot)
@@ -383,6 +438,7 @@ describe('registerDesktopGroundingTools', () => {
         businessVerification: {
           status: 'unknown',
           windowState: 'not_matched',
+          evidenceRef: undefined,
         },
       })
     }
@@ -394,76 +450,62 @@ describe('registerDesktopGroundingTools', () => {
 
   // https://github.com/moeru-ai/airi/pull/3577
   // ROOT CAUSE:
+  // Concurrent captures can share a timestamp and label. Each capture needs its own file name.
+  it('keeps distinct evidence references for captures in the same millisecond', async ({ onTestFinished }) => {
+    const screenshotsDir = await mkdtemp(join(tmpdir(), 'airi-verify-captures-'))
+    onTestFinished(() => rm(screenshotsDir, { recursive: true, force: true }))
+    vi.useFakeTimers({ toFake: ['Date'] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const { runtime, executeAction } = createRuntime()
+    runtime.executor.takeScreenshot = ({ label }) => writeScreenshotArtifact({
+      label,
+      screenshotsDir,
+      dataBase64: usableScreenshot().dataBase64,
+    })
+    const { server, invoke } = createMockServer()
+    registerDesktopGroundingTools({ server, runtime, executeAction })
+
+    const [first, second] = await Promise.all([
+      invoke('computer_verify', { check: 'screenshot_ready' }),
+      invoke('computer_verify', { check: 'screenshot_ready' }),
+    ])
+
+    const firstEvidence = first.structuredContent?.businessVerification as BusinessVerificationContract | undefined
+    const secondEvidence = second.structuredContent?.businessVerification as BusinessVerificationContract | undefined
+    expect(firstEvidence?.evidenceRef).toEqual(expect.any(String))
+    expect(secondEvidence?.evidenceRef).toEqual(expect.any(String))
+    expect(firstEvidence?.evidenceRef).not.toBe(secondEvidence?.evidenceRef)
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3577
+  // ROOT CAUSE:
   //
   // executeAction stored one execution id on the trace and returned another id.
   // computer_verify searched the trace for the returned id, so a real computer_act was caller_supplied.
   //
   // The outcome record and the tool result now share the contract built for that result.
-  it('finds the computer_act execution id in the same session trace', async () => {
+  it('finds the computer_act execution id in the same session trace', async ({ onTestFinished }) => {
     const sessionRoot = await mkdtemp(join(tmpdir(), 'airi-verify-'))
+    onTestFinished(() => rm(sessionRoot, { recursive: true, force: true }))
     const config = createTestConfig({
       sessionRoot,
       executor: 'dry-run',
       approvalMode: 'never',
       defaultCaptureAfter: false,
     })
-    const session = new ComputerUseSession(config)
-    await session.init()
-    const runtime = {
-      config,
-      session,
-      stateManager: new RunStateManager(),
-      executor: {
-        kind: 'dry-run',
-        describe: () => ({ kind: 'dry-run', notes: [] }),
-        getExecutionTarget: vi.fn().mockResolvedValue(createLocalExecutionTarget()),
-        getForegroundContext: vi.fn().mockResolvedValue({
-          available: true,
-          appName: 'Notes',
-          windowTitle: 'Notes',
-          platform: 'win32',
-        }),
-        getDisplayInfo: vi.fn().mockResolvedValue(createDisplayInfo({ platform: 'win32' })),
-        getPermissionInfo: vi.fn(),
-        observeWindows: vi.fn(),
-        takeScreenshot: vi.fn(),
-        openApp: vi.fn(),
-        focusApp: vi.fn(),
-        click: vi.fn(),
-        typeText: vi.fn(),
-        pressKeys: vi.fn(),
-        scroll: vi.fn(),
-        wait: vi.fn().mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] }),
-      },
-      terminalRunner: {
-        describe: () => ({ kind: 'local-shell-runner', notes: [] }),
-        execute: vi.fn(),
-        getState: vi.fn().mockReturnValue(createTerminalState()),
-        resetState: vi.fn(),
-      },
-      browserDomBridge: {
-        getStatus: vi.fn().mockReturnValue({
-          enabled: false,
-          host: '127.0.0.1',
-          port: 8765,
-          connected: false,
-          pendingRequests: 0,
-        }),
-      },
-      cdpBridgeManager: {
-        getStatus: vi.fn().mockReturnValue({ connected: false }),
-        ensureBridge: vi.fn(),
-        probeAvailability: vi.fn().mockResolvedValue(undefined),
-      },
-      chromeSessionManager: {
-        getSessionInfo: vi.fn().mockReturnValue(undefined),
-      },
-      desktopSessionController: {
-        getSession: vi.fn().mockReturnValue(null),
-        ensureControlledAppInForeground: vi.fn(),
-        touch: vi.fn(),
-      },
-    } as unknown as ComputerUseServerRuntime
+    const { runtime } = createRuntime(config)
+    await runtime.session.init()
+    runtime.executor.getExecutionTarget = vi.fn().mockResolvedValue(createLocalExecutionTarget())
+    runtime.executor.getForegroundContext = vi.fn().mockResolvedValue({
+      available: true,
+      appName: 'Notes',
+      windowTitle: 'Notes',
+      platform: 'win32',
+    })
+    runtime.executor.getDisplayInfo = vi.fn().mockResolvedValue(createDisplayInfo({ platform: 'win32' }))
+    runtime.executor.wait = vi.fn().mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
     const { server, invoke } = createMockServer()
     registerDesktopGroundingTools({
       server,

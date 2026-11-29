@@ -131,6 +131,7 @@ export const MCP_AGENT_EXECUTION_PROMPT = [
   'Use the available MCP tools to inspect the current state and perform the task.',
   'For games and GUI tasks, keep an observe, act, verify loop until the requested goal is complete or a concrete blocker remains.',
   'computer_act reports input delivery only.',
+  'Pass execution.executionId from computer_act to computer_verify to look up the action in the session trace.',
   'computer_verify checks the foreground application, the window title, or a new screenshot. businessVerification.status stays unknown for these checks. Read windowState for the window result. These checks do not prove that the task is complete.',
   'An execution id is record_found only when this session trace contains it. That link does not prove that the new observation is the post-state of that action.',
   'The Agent runtime compacts conversation context. The bundled Computer Use path provides AUV desktop observation and input plus Terminal process control.',

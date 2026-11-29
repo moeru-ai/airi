@@ -1,6 +1,7 @@
 import type { ExecutionTarget, ScreenshotArtifact } from '../types'
 
 import { Buffer } from 'node:buffer'
+import { randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { platform } from 'node:process'
@@ -10,15 +11,18 @@ import { runProcess, sanitizeFileSegment } from './process'
 
 const placeholderPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9pP8WwAAAABJRU5ErkJggg=='
 
-const pngSignature = '89504e470d0a1a0a'
+const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex')
+const pngEndChunk = Buffer.from('0000000049454e44ae426082', 'hex')
 
 function readPngDimensions(buffer: Buffer) {
   if (buffer.length < 24)
     return {}
 
-  const signature = buffer.subarray(0, 8).toString('hex')
-  if (signature !== pngSignature)
+  if (!buffer.subarray(0, 8).equals(pngSignature)
+    || buffer.readUInt32BE(8) !== 13
+    || buffer.toString('ascii', 12, 16) !== 'IHDR') {
     return {}
+  }
 
   return {
     width: buffer.readUInt32BE(16),
@@ -27,15 +31,21 @@ function readPngDimensions(buffer: Buffer) {
 }
 
 /**
- * A screenshot `computer_verify` can keep.
- * A placeholder, an empty body, a non-PNG body, or a side below 2 pixels returns false.
+ * Checks the PNG header and end chunk before the capture can become verification evidence.
  */
 export function isUsableScreenshot(screenshot: ScreenshotArtifact) {
   if (screenshot.placeholder === true || screenshot.mimeType !== 'image/png' || !screenshot.dataBase64)
     return false
   const buffer = Buffer.from(screenshot.dataBase64, 'base64')
+  if (!buffer.subarray(-pngEndChunk.length).equals(pngEndChunk))
+    return false
+
   const dimensions = readPngDimensions(buffer)
   return (dimensions.width ?? 0) >= 2 && (dimensions.height ?? 0) >= 2
+}
+
+function screenshotPath(screenshotsDir: string, label?: string) {
+  return join(screenshotsDir, `${Date.now()}-${sanitizeFileSegment(label, 'desktop')}-${randomUUID()}.png`)
 }
 
 function buildScreenshotArtifact(params: {
@@ -79,8 +89,7 @@ async function persistScreenshotBuffer(params: {
   sourceWindowId?: string
 }): Promise<ScreenshotArtifact> {
   const capturedAt = new Date().toISOString()
-  const fileName = `${Date.now()}-${sanitizeFileSegment(params.label, 'desktop')}.png`
-  const outputPath = join(params.screenshotsDir, fileName)
+  const outputPath = screenshotPath(params.screenshotsDir, params.label)
 
   await writeFile(outputPath, params.buffer)
 
@@ -125,8 +134,7 @@ export async function captureScreenshotArtifact(params: {
   timeoutMs: number
   executionTarget?: ExecutionTarget
 }): Promise<ScreenshotArtifact> {
-  const fileName = `${Date.now()}-${sanitizeFileSegment(params.label, 'desktop')}.png`
-  const outputPath = join(params.screenshotsDir, fileName)
+  const outputPath = screenshotPath(params.screenshotsDir, params.label)
 
   try {
     if (platform !== 'darwin') {
