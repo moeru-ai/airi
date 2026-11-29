@@ -292,16 +292,12 @@ export function setupFloatingChatWindow(params: {
 
   function emitMagnet(bounds: Rectangle, tension: number) {
     const main = attachableMain()
-    const shown = main !== undefined && (move !== undefined || attaching)
-    if (!shown && !magnetShown)
-      return
-    magnetShown = shown
-    if (!shown) {
-      context?.emit(electronChatMagnetChanged, undefined)
-      params.onMagnetChange(undefined)
+    if (!main || (!move && !attaching)) {
+      clearMagnet()
       return
     }
 
+    magnetShown = true
     const attached = params.getPlacement() === 'attached'
     const { mainBounds, contact } = contactAt(main, bounds)
     const chat = { ...bounds, x: bounds.x - mainBounds.x, y: bounds.y - mainBounds.y }
@@ -318,6 +314,15 @@ export function setupFloatingChatWindow(params: {
     }
     context?.emit(electronChatMagnetChanged, state)
     params.onMagnetChange(state)
+  }
+
+  /** Tells both windows that the magnet shows no longer. */
+  function clearMagnet() {
+    if (!magnetShown)
+      return
+    magnetShown = false
+    context?.emit(electronChatMagnetChanged, undefined)
+    params.onMagnetChange(undefined)
   }
 
   function stopGlide() {
@@ -704,6 +709,8 @@ export function setupFloatingChatWindow(params: {
         setFolded(true)
         pinned = false
       }
+      // The main window stays, and it draws the magnet until it hears the end.
+      clearMagnet()
     })
 
     defineInvokeHandler(targetContext, electronChatFloatingGetState, () => currentState())
