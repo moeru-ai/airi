@@ -170,7 +170,7 @@ const { fadeOnHoverEnabled } = storeToRefs(useControlsIslandStore())
 const passiveFeed = computed(() => danmaku.value && fadeOnHoverEnabled.value && composerFolded.value)
 // The cursor comes from the main process, because a click-through window
 // gets no mouse events.
-const { isOutside: cursorOutsideHistory } = useElectronMouseInElement(computed(() => interactiveArea.value?.historyLayer))
+const { isOutside: cursorOutsideHistory } = useElectronMouseInElement(useTemplateRef<HTMLElement>('feed-area'))
 // The folded danmaku feed hides read messages. They come back while the
 // cursor is over the feed, like notifications, and while the composer is
 // unfolded, so the history stays in reach. A passive feed fades out under
@@ -237,6 +237,13 @@ function savePreference(changes: Partial<ChatWindowPreferences>) {
 const ISLAND_SPRING = createSpring({ bounce: 0.45, duration: 520 })
 
 const verticalDock = computed(() => danmaku.value && dockLayout.value.vertical)
+/** The room across the top that the islands of the panel take, in pixels. The messages pass under them. */
+const ISLAND_ROOM = 52
+/**
+ * Where the message feed starts to show messages, in pixels from the top. Nothing is behind a dock across the top, so no
+ * message shows there.
+ */
+const feedTop = computed(() => verticalDock.value ? 12 : 48)
 /** Whether the character is on the left of the dock. It follows the dock, which waits for the end of a drag. */
 const dockMirrored = computed(() => dockLayout.value.onLeft)
 
@@ -864,13 +871,13 @@ const gripListeners = {
               The conversation opens under two islands, 8px inside the panel: the conversation, which goes back to the
               list, and the buttons of the chat. The conversation island is as wide as its names.
             -->
-            <div v-if="!danmaku" :class="['absolute inset-x-0 top-0 z-30 flex items-center gap-1.5 p-2 pb-1']">
-              <div :class="['mr-auto min-w-0', dockStandIn ? 'opacity-0' : '']">
+            <div v-if="!danmaku" :class="['pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-1.5 p-2 pb-1']">
+              <div :class="['pointer-events-auto mr-auto min-w-0', dockStandIn ? 'opacity-0' : '']">
                 <Dock ref="conversation-island" variant="blurry" size="md" :class="['min-w-0']">
                   <ChatConversationButton layout="names" @click="listOpen = true" />
                 </Dock>
               </div>
-              <div :class="['shrink-0', dockStandIn ? 'opacity-0' : '']">
+              <div :class="['pointer-events-auto shrink-0', dockStandIn ? 'opacity-0' : '']">
                 <Dock ref="chat-island" variant="blurry" size="md">
                   <ChatSpeechMuteButton variant="dock" />
                   <DockButton v-bind="danmakuControl" @click="toggleDanmaku" />
@@ -878,13 +885,6 @@ const gripListeners = {
                 </Dock>
               </div>
             </div>
-            <!-- The room across the top for the islands or for a dock that lies there. The history slides with it. -->
-            <div
-              :class="[
-                'shrink-0 transition-[height] duration-340 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
-                !danmaku ? 'h-13' : verticalDock ? 'h-3' : 'h-12',
-              ]"
-            />
             <!--
               The message feed keeps its dock, over the history. The dock sits on the side away from the character. A character on the left mirrors the row
               and the dock, so the fold button stays at the outer end. A dock that stands up sits at the
@@ -955,6 +955,9 @@ const gripListeners = {
               </div>
             </div>
 
+            <!-- The part of the window where the message feed shows messages. -->
+            <div ref="feed-area" :class="['pointer-events-none absolute inset-x-0 bottom-0']" :style="{ top: `${feedTop}px` }" />
+
             <div :class="['relative min-h-0 flex-1']">
               <!--
                 TODO: When Windows and Linux draw native glass behind a transparent window, the floating panel there can
@@ -970,6 +973,8 @@ const gripListeners = {
                 :right-resize-band="rightResizeBand"
                 :passive="passiveFeed"
                 :expired-before="expiredBefore"
+                :head-inset="ISLAND_ROOM"
+                :history-top="danmaku ? feedTop : 0"
               />
             </div>
           </div>

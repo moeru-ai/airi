@@ -2,11 +2,14 @@
 import { useElementSize } from '@vueuse/core'
 import { computed, useTemplateRef } from 'vue'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   /** `true` when the composer slot owns its bottom space, such as a foldable composer whose tab drops to the bottom edge. */
   composerAtEdge?: boolean
+  /** Space in pixels that floating controls cover at the top. The composer and the scrollbar end below it. */
+  headInset?: number
 }>(), {
   composerAtEdge: false,
+  headInset: 0,
 })
 
 defineSlots<{
@@ -19,6 +22,7 @@ const composerLayer = useTemplateRef<HTMLElement>('composer-layer')
 const { height: composerHeight } = useElementSize(composerLayer, undefined, { box: 'border-box' })
 const layoutStyle = computed(() => ({
   '--chat-composer-height': `${composerHeight.value}px`,
+  '--chat-head-inset': `${props.headInset}px`,
 }))
 
 defineExpose({
@@ -80,7 +84,7 @@ defineExpose({
   position: relative;
   z-index: 20;
   min-height: 0;
-  max-height: calc(100% - 1rem);
+  max-height: calc(100% - 1rem - var(--chat-head-inset));
   margin: 0 1rem 1rem;
   overflow: hidden;
 }
@@ -95,6 +99,10 @@ defineExpose({
   box-sizing: border-box;
   border-radius: 0 !important;
   padding: 1rem;
+}
+
+.chat-viewport-layout :deep(.chat-history-scroll-area > .scrollable-area-scrollbar--vertical) {
+  margin-top: var(--chat-head-inset);
 }
 
 .chat-viewport-layout :deep(.chat-history-list)::after {

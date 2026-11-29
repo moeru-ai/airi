@@ -87,12 +87,18 @@ const props = withDefaults(defineProps<{
    * attached floating chat. The history keeps clear of the band, so its scrollbar ends where the band starts.
    */
   rightResizeBand?: number
+  /** Space in pixels that floating controls cover at the top. The messages pass under them. */
+  headInset?: number
+  /** How far from the top the history starts to show, in pixels. The messages do not move when it changes. */
+  historyTop?: number
 }>(), {
   floating: false,
   glassBackdrop: false,
   composerFoldable: false,
   passive: false,
   expiredBefore: 0,
+  headInset: 0,
+  historyTop: 0,
 })
 
 // A translucent fill over the bare desktop loses its contrast, so a floating chat without glass paints solid surfaces.
@@ -479,6 +485,7 @@ defineExpose({
   <ChatViewportLayout
     ref="viewport-layout"
     :composer-at-edge="props.composerFoldable"
+    :head-inset="props.headInset"
   >
     <template #history="{ tailInset }">
       <ChatHistory
@@ -487,14 +494,18 @@ defineExpose({
         :sending="isActiveSessionSending"
         :streaming-message="visibleStreamingMessage"
         :tail-inset="tailInset"
+        :head-inset="props.headInset"
         :tool-call-renderers="toolCallRenderers"
         :tool-call-widgets="toolCallWidgets"
         :surface="solidSurfaces ? 'opaque' : 'translucent'"
         :scrollbar="props.floating ? 'hover' : 'scroll'"
         :passive="props.passive"
         :align-user-start="narrowHistory"
-        :class="['transition-[padding] duration-300 ease-out motion-reduce:transition-none', props.dockSide && { left: 'pl-12', right: 'pr-12' }[props.dockSide]]"
-        :style="props.rightResizeBand ? { width: `calc(100% - ${props.rightResizeBand}px)` } : undefined"
+        :class="['transition-[padding,clip-path] duration-300 ease-out motion-reduce:transition-none', props.dockSide && { left: 'pl-12', right: 'pr-12' }[props.dockSide]]"
+        :style="{
+          width: props.rightResizeBand ? `calc(100% - ${props.rightResizeBand}px)` : undefined,
+          clipPath: props.headInset ? `inset(${props.historyTop}px 0 0)` : undefined,
+        }"
         :expired-before="props.expiredBefore"
         :readonly="chatArchived"
         @delete-message="handleDeleteMessage"
