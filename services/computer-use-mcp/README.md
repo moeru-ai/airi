@@ -17,13 +17,9 @@ They do not replace `actions`, `all`, and `never` in this service.
   - still captures best-effort local screenshots for debugging
 - `auv`
   - current Windows primary backend
-  - window observation through the local AUV daemon
-  - display capture and window-bound click/type/key/scroll operations
   - each mutation keeps the Host approval gate and a fresh target-window binding
 - `auv-wayland`
   - current Linux Wayland primary backend
-  - window observation through the local AUV daemon when the host has support
-  - does not expose desktop input, desktop aliases, Chrome, or accessibility helpers
 - `macos-local`
   - legacy local backend
   - window observation via `NSWorkspace + CGWindowList`
@@ -35,19 +31,44 @@ They do not replace `actions`, `all`, and `never` in this service.
 
 ## Tool Surface
 
-### Service tools and the Desktop catalog
+The support matrix describes the tools that each backend exposes to a direct MCP client.
+Stage Chat exposure follows the [Desktop Host policy](../../packages/stage-ui/README.md#mcp-tool-exposure).
+The service approval rules apply separately.
 
-This package exposes the tools below to a direct MCP client.
-The Desktop Host's default Agent catalog is a separate decision.
-That catalog, and the rule that exposure is not authorization, is in `packages/stage-ui/README.md`.
+- **Supported**: all tools are fully supported.
+- **Partial**: some tools or features are missing or do not work on that platform.
+- **Unsupported**: no tool is supported.
 
-### Other direct MCP tools
+| Tool group | `auv` | `auv-wayland` |
+| --- | --- | --- |
+| [Computer observation, control, and verification](#computer-observation-control-and-verification) | ✅️ Supported | 🚧 Partial: no desktop input or Chrome details. |
+| [Desktop observation and control](#desktop-observation-and-control) | 🚧 Partial: app activation requires an existing window. It cannot launch an app. | ⛔️ Unsupported |
+| [Native accessibility](#native-accessibility) | 🚧 Partial: both tools require macOS. | ⛔️ Unsupported |
+| [Display geometry](#display-geometry) | 🚧 Partial: both tools require macOS. | ⛔️ Unsupported |
+| [Terminal orchestration](#terminal-orchestration) | ✅️ Supported | ✅️ Supported |
+| [Interactive terminal (PTY)](#interactive-terminal-pty) | ✅️ Supported | ✅️ Supported |
+| [Clipboard bridge](#clipboard-bridge) | 🚧 Partial: clipboard reads and writes have no native Windows implementation. | ⛔️ Unsupported |
+| [Browser DOM bridge](#browser-dom-bridge) | ✅️ Supported | ⛔️ Unsupported |
+| [Chrome interaction via CDP (Chrome DevTools Protocol)](#chrome-interaction-via-cdp-chrome-devtools-protocol) | ✅️ Supported | ✅️ Supported |
+| [Chrome session management](#chrome-session-management) | 🚧 Partial: session setup uses macOS commands. | ⛔️ Unsupported |
+| [Approval and audit helpers](#approval-and-audit-helpers) | ✅️ Supported | ⛔️ Unsupported |
+| [Workflow orchestration](#workflow-orchestration) | 🚧 Partial: workspace opening and validation use Finder. | ⛔️ Unsupported |
+| [VS Code orchestration](#vs-code-orchestration) | 🚧 Partial: CLI discovery and opening depend on `which`, which is not a standard Windows command. | ⛔️ Unsupported |
+| [Task memory](#task-memory) | ✅️ Supported | ⛔️ Unsupported |
 
-The MCP protocol also exposes the focused tools below to direct clients:
+### Computer observation, control, and verification
 
-Desktop observation and control:
+- `computer_observe`
+- `computer_act`
+- `computer_verify`
+
+On Wayland, observation returns a fresh display screenshot and includes window metadata when AUV can read it.
+Verification accepts only `screenshot_ready`. It captures a new frame and returns its metadata without the image.
+
+### Desktop observation and control
 
 - `desktop_get_capabilities`
+- `desktop_get_state`
 - `desktop_observe_windows`
 - `desktop_screenshot`
 - `desktop_open_app`
@@ -58,19 +79,41 @@ Desktop observation and control:
 - `desktop_scroll`
 - `desktop_wait`
 
-Terminal orchestration:
+### Native accessibility
+
+- `accessibility_snapshot`
+- `accessibility_find_element`
+
+### Display geometry
+
+- `display_enumerate`
+- `display_identify_point`
+
+### Terminal orchestration
 
 - `terminal_exec`
 - `terminal_get_state`
 - `terminal_reset_state`
 
-Clipboard bridge:
+### Interactive terminal (PTY)
+
+- `pty_get_status`
+- `pty_create`
+- `pty_send_input`
+- `pty_read_screen`
+- `pty_resize`
+- `pty_destroy`
+- `pty_write` (alias for `pty_send_input`)
+
+PTY sessions require `node-pty`. The tools stay in the catalog if it fails to load.
+
+### Clipboard bridge
 
 - `secret_read_env_value`
 - `clipboard_read_text`
 - `clipboard_write_text`
 
-Browser DOM bridge:
+### Browser DOM bridge
 
 - `browser_agent_get_status`
 - `browser_agent_run`
@@ -88,14 +131,37 @@ Browser DOM bridge:
 - `browser_dom_get_computed_styles`
 - `browser_dom_trigger_event`
 
-Approval and audit helpers:
+### Chrome interaction via CDP (Chrome DevTools Protocol)
+
+- `browser_cdp_connect`
+- `browser_cdp_status`
+- `browser_cdp_accessibility_snapshot`
+- `browser_cdp_collect_elements`
+- `browser_cdp_screenshot`
+- `browser_cdp_evaluate`
+- `browser_cdp_navigate`
+
+The tools connect to the first debuggable page at `http://localhost:9222` by default.
+If Chromium uses a different port, pass `cdpUrl` on each call that connects to it.
+Evaluation and navigation require `COMPUTER_USE_APPROVAL_MODE=never`, which turns off action approval for the server.
+Example of running Chromium with a separate profile and a local DevTools port:
+
+```sh
+chromium --user-data-dir="$(mktemp -d)" --remote-debugging-port=9222 about:blank
+```
+
+### Chrome session management
+
+- `desktop_ensure_chrome`
+
+### Approval and audit helpers
 
 - `desktop_list_pending_actions`
 - `desktop_approve_pending_action`
 - `desktop_reject_pending_action`
 - `desktop_get_session_trace`
 
-Workflow orchestration:
+### Workflow orchestration
 
 - `workflow_open_workspace`
   - reveals a workspace in Finder and opens it in the configured IDE
@@ -109,6 +175,20 @@ Workflow orchestration:
   - generic browse-and-act flow for app observation and follow-up actions
 - `workflow_resume`
   - resumes a workflow that paused on `approval_required`
+
+### VS Code orchestration
+
+- `vscode_resolve_code_cli`
+- `vscode_open_workspace`
+- `vscode_open_file`
+- `vscode_run_task`
+- `vscode_list_problems`
+
+### Task memory
+
+- `task_memory_get`
+- `task_memory_update`
+- `task_memory_clear`
 
 ## Authorization
 
