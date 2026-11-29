@@ -510,7 +510,7 @@ defineExpose({
         :aria-label="composerFolded ? t('tamagotchi.stage.chat-window.composer.show') : t('tamagotchi.stage.chat-window.composer.hide')"
         :aria-expanded="!composerFolded"
         :class="[
-          'mx-auto h-5 w-10 flex items-center justify-center rounded-t-full border border-b-0 outline-none transition-colors',
+          'chat-composer-tab mx-auto h-5 w-10 flex items-center justify-center rounded-t-full border border-b-0 outline-none transition-colors',
           'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
           'border-neutral-200 bg-white text-neutral-400 hover:text-primary-500 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-500 dark:hover:text-primary-400',
         ]"
@@ -751,6 +751,8 @@ defineExpose({
     padding 250ms ease,
     margin 250ms ease,
     border-width 250ms ease,
+    background-color 250ms ease,
+    border-color 250ms ease,
     opacity 200ms ease,
     visibility 250ms;
 }
