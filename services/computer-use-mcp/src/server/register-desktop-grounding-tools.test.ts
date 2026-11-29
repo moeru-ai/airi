@@ -8,11 +8,15 @@ import { Buffer } from 'node:buffer'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { env, execPath } from 'node:process'
+import { fileURLToPath } from 'node:url'
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createDryRunExecutor } from '../executors/dry-run'
+import { createLinuxX11Executor } from '../executors/linux-x11'
 import { getRuntimePreflight } from '../preflight'
+import { RemoteRunnerClient } from '../runner/client'
 import { ComputerUseSession } from '../session'
 import { RunStateManager } from '../state'
 import { createDisplayInfo, createLocalExecutionTarget, createTerminalState, createTestConfig } from '../test-fixtures'
@@ -409,7 +413,10 @@ describe('registerDesktopGroundingTools', () => {
 
     const result = await invoke('computer_verify', { check: 'screenshot_ready' })
 
-    expect(runtime.executor.takeScreenshot).toHaveBeenCalledWith({ label: 'computer_verify' })
+    expect(runtime.executor.takeScreenshot).toHaveBeenCalledWith({
+      label: 'computer_verify',
+      preserveRunnerTaint: true,
+    })
     expect(getLastScreenshot).not.toHaveBeenCalled()
     expect(preflight().mutationReadinessIssues).toEqual(staleIssues)
     expect(runtime.session.getLastScreenshot()?.path).toBe(previous.path)
@@ -425,6 +432,77 @@ describe('registerDesktopGroundingTools', () => {
         evidenceRef: 'verify-shot.png',
       },
     })
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3577
+  // ROOT CAUSE:
+  //
+  // A capture cleared runner taint even when the tool returned only metadata.
+  //
+  // Preserve taint during verification. A new observation can restore action readiness.
+  it('keeps the Linux runner tainted after a metadata-only screenshot check', async ({ onTestFinished }) => {
+    const screenshotsDir = await mkdtemp(join(tmpdir(), 'airi-verify-'))
+    onTestFinished(() => rm(screenshotsDir, { force: true, recursive: true }))
+    const config = createTestConfig({
+      executor: 'linux-x11',
+      screenshotsDir,
+      remoteSshHost: 'example.com',
+      requireCoordinateAlignmentForMutatingActions: false,
+    })
+    const { runtime, executeAction } = createRuntime(config)
+    const fakeRunner = fileURLToPath(new URL('../../fixtures/fake-runner.mjs', import.meta.url))
+    const client = new RemoteRunnerClient(config, {
+      transportFactory: () => ({
+        command: execPath,
+        args: [fakeRunner],
+        env: { ...env, FAKE_RUNNER_HOST_NAME: 'example.com', FAKE_RUNNER_CLOSE_ON_MUTATION: '1' },
+      }),
+    })
+    onTestFinished(() => client.close())
+    runtime.executor = createLinuxX11Executor(config, { client })
+    captureDesktopGroundingMock.mockImplementation(async () => {
+      const screenshot = await runtime.executor.takeScreenshot({ label: 'desktop_observe' })
+      return {
+        snapshotId: `dg_${screenshot.observationRef}`,
+        capturedAt: screenshot.capturedAt,
+        screenshot,
+        windows: [],
+        targetCandidates: [],
+        staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+      }
+    })
+    const { server, invoke } = createMockServer()
+    registerDesktopGroundingTools({ server, runtime, executeAction })
+    const readinessIssues = async () => (getRuntimePreflight({
+      config,
+      displayInfo: await runtime.executor.getDisplayInfo(),
+      executionTarget: await runtime.executor.getExecutionTarget(),
+      lastScreenshot: runtime.session.getLastScreenshot(),
+    })).mutationReadinessIssues
+
+    const initialObservation = await invoke('computer_observe')
+    expect(initialObservation.content).toContainEqual(expect.objectContaining({ type: 'image' }))
+    expect(await readinessIssues()).toEqual([])
+    const previous = runtime.session.getLastScreenshot()
+    await expect(client.click({
+      x: 180,
+      y: 150,
+      pointerTrace: [{ x: 180, y: 150, delayMs: 0 }],
+    })).rejects.toThrow()
+    const taintedIssues = await readinessIssues()
+    expect(taintedIssues).toEqual([expect.stringContaining('remote runner session is tainted')])
+
+    const verification = await invoke('computer_verify', { check: 'screenshot_ready' })
+
+    expect(verification.structuredContent?.status).toBe('window_state_not_matched')
+    expect(verification.content).toEqual([expect.objectContaining({ type: 'text' })])
+    expect(await readinessIssues()).toEqual(taintedIssues)
+    expect(runtime.session.getLastScreenshot()).toEqual(previous)
+
+    const observation = await invoke('computer_observe')
+    expect(observation.content).toContainEqual(expect.objectContaining({ type: 'image' }))
+    expect(runtime.session.getLastScreenshot()?.path).not.toBe(previous?.path)
+    expect(await readinessIssues()).toEqual([])
   })
 
   // https://github.com/moeru-ai/airi/pull/3577

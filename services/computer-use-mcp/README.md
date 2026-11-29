@@ -148,6 +148,7 @@ These checks leave `businessVerification.status` at `unknown`.
 An unavailable foreground observation returns an error.
 
 `screenshot_ready` reports metadata about the PNG header, final chunk, and dimensions. Image decoding stays unverified.
+On `linux-x11`, this check leaves runner taint in place.
 Use `computer_observe` to receive current screen pixels and refresh the screenshot for action preflight.
 
 ## Execution lifecycle

@@ -408,9 +408,12 @@ export function registerDesktopGroundingTools(params: {
       const executionLink = executionLinkFor(runtime.session, executionId)
       try {
         if (check === 'screenshot_ready') {
-          const screenshot = await runtime.executor.takeScreenshot({ label: 'computer_verify' })
-          const matched = hasPngHeaderAndEndChunk(screenshot)
           // Action preflight must retain the observation that supplied pixels to the agent.
+          const screenshot = await runtime.executor.takeScreenshot({
+            label: 'computer_verify',
+            preserveRunnerTaint: true,
+          })
+          const matched = hasPngHeaderAndEndChunk(screenshot)
           return windowStateResult({
             check,
             observed: {
