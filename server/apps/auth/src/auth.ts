@@ -349,6 +349,8 @@ export async function seedTrustedClients(db: AuthDatabase, env: AuthEnv): Promis
     const values = {
       clientSecret: seed.clientSecret ? await hashClientSecret(seed.clientSecret) : null,
       name: seed.name,
+      applicationType: seed.type,
+      // Keep legacy `type` and `public` populated during rolling upgrades from 1.6.x.
       type: seed.type,
       public: seed.public,
       redirectUris: seed.redirectUris,
@@ -491,6 +493,8 @@ export function createAuth(
         scopes: [...OIDC_SCOPES],
         validAudiences: [env.PUBLIC_URL],
         accessTokenExpiresIn: 3600,
+        // Allow concurrent or retried refresh requests to replay the rotated response for 30 seconds.
+        refreshTokenReuseInterval: 30,
         // NOTICE: do not enable cachedTrustedClients here.
         // The oauth-provider plugin caches the full oauth_client row in-process,
         // including redirectUris. We mutate redirectUris at runtime for trusted

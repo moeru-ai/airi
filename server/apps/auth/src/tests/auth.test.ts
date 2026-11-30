@@ -372,6 +372,23 @@ describe('createAuth', () => {
 
     expect(auth.options.baseURL).toBe('https://api.airi.build')
   })
+
+  it('configures a 30-second refresh token reuse grace interval on oauthProvider', () => {
+    const auth = createAuth({} as unknown as AuthDatabase, {
+      PUBLIC_URL: 'https://api.airi.build',
+      AUTH_GOOGLE_CLIENT_ID: 'google-client',
+      AUTH_GOOGLE_CLIENT_SECRET: 'google-secret',
+      AUTH_GITHUB_CLIENT_ID: 'github-client',
+      AUTH_GITHUB_CLIENT_SECRET: 'github-secret',
+      BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
+      ADDITIONAL_TRUSTED_ORIGINS: [],
+    } as unknown as AuthEnv)
+
+    const oauthPlugin = auth.options.plugins?.find(plugin => plugin.id === 'oauth-provider') as
+      | { options?: { refreshTokenReuseInterval?: number } }
+      | undefined
+    expect(oauthPlugin?.options?.refreshTokenReuseInterval).toBe(30)
+  })
 })
 
 describe('seedTrustedClients', () => {
@@ -391,6 +408,7 @@ describe('seedTrustedClients', () => {
 
     expect(webClient.clientId).toBe('airi-stage-web')
     expect(webClient.clientSecret).toBeNull()
+    expect(webClient.applicationType).toBe('web')
     expect(webClient.public).toBe(true)
     // Includes default URIs + derived from PUBLIC_URL (localhost:3000)
     expect(webClient.redirectUris).toEqual([
