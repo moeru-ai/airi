@@ -59,6 +59,7 @@ export interface MocapBackend {
   init: (config: MocapConfig) => Promise<void>
   isBusy: () => boolean
   run: (frame: TexImageSource, jobs: MocapJob[], nowMs: number) => Promise<PerceptionPartial>
+  dispose?: () => void | Promise<void>
 }
 
 export interface MocapEngine {

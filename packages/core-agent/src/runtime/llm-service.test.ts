@@ -531,6 +531,55 @@ describe('streamFrom tool errors', () => {
       },
     })).rejects.toThrow('finish listener failed')
   })
+
+  // ROOT CAUSE:
+  //
+  // A step-limited turn persisted its checkpoint without a failure guard. A
+  // throwing persistence callback stopped the step-limit, finish, and usage
+  // events, so consumers never received a terminal event.
+  it('emits step-limit, finish, and usage when a step-limited turn fails to persist', async () => {
+    const events: unknown[] = []
+    const onUsage = vi.fn()
+    const steps: CompletionStep[] = [{ finishReason: 'stop', toolCalls: [], toolResults: [] }]
+    streamTextMock.mockImplementationOnce((options: {
+      model: string
+      messages: Message[]
+      prepareStep: (step: { input: Message[], model: string, stepNumber: number, steps: CompletionStep[] }) => Promise<unknown>
+    }) => {
+      const partialMessages: Message[] = [...options.messages, { role: 'assistant', content: 'partial' }]
+      const preparation = (async () => {
+        await options.prepareStep({ input: options.messages, model: options.model, stepNumber: 0, steps: [] })
+        await options.prepareStep({ input: partialMessages, model: options.model, stepNumber: 1, steps })
+        return []
+      })()
+      return {
+        steps: preparation,
+        messages: preparation.then(() => partialMessages),
+        usage: Promise.resolve(undefined),
+        totalUsage: Promise.resolve(undefined),
+      }
+    })
+
+    await expect(streamFrom({
+      model: 'model-a',
+      chatProvider: provider,
+      conversation: { turns: chatMessagesToTurns([{ role: 'user', content: 'hello' }]) },
+      options: {
+        maxSteps: 1,
+        onGeneratedTurn: () => {
+          throw new Error('history persistence failed')
+        },
+        onStreamEvent: (event) => {
+          events.push(event)
+        },
+        onUsage,
+      },
+    })).resolves.toBeUndefined()
+
+    expect(events).toContainEqual({ type: 'step-limit', maxSteps: 1, completedSteps: 1 })
+    expect(events.at(-1)).toEqual({ type: 'finish' })
+    expect(onUsage).toHaveBeenCalledWith({ source: 'unavailable' })
+  })
 })
 
 describe('chat protocol compatibility', () => {

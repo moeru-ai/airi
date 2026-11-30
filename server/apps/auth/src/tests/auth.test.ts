@@ -56,6 +56,7 @@ describe('createAuth', () => {
     const auth = createAuth({} as unknown as AuthDatabase, {
       PUBLIC_URL: 'https://api.airi.test',
       BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
+      INTERNAL_AUTH_SECRET: 'test-internal-secret',
       ADDITIONAL_TRUSTED_ORIGINS: [],
     } as unknown as AuthEnv, {
       send: vi.fn(),
@@ -102,6 +103,7 @@ describe('createAuth', () => {
     const auth = createAuth({} as unknown as AuthDatabase, {
       PUBLIC_URL: 'https://api.airi.test',
       BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
+      INTERNAL_AUTH_SECRET: 'test-internal-secret',
       ADDITIONAL_TRUSTED_ORIGINS: [],
     } as unknown as AuthEnv, {
       send: vi.fn(),
@@ -146,6 +148,7 @@ describe('createAuth', () => {
       AUTH_APPLE_KEY_ID: 'apple-key-id',
       AUTH_APPLE_PRIVATE_KEY_PEM: applePrivateKey,
       BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
+      INTERNAL_AUTH_SECRET: 'test-internal-secret',
       ADDITIONAL_TRUSTED_ORIGINS: [],
     } as unknown as AuthEnv)
 
@@ -160,6 +163,7 @@ describe('createAuth', () => {
       AUTH_GITHUB_CLIENT_ID: 'github-client',
       AUTH_GITHUB_CLIENT_SECRET: 'github-secret',
       BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
+      INTERNAL_AUTH_SECRET: 'test-internal-secret',
       ADDITIONAL_TRUSTED_ORIGINS: [],
     } as unknown as AuthEnv)
 
@@ -190,6 +194,7 @@ describe('createAuth', () => {
       AUTH_APPLE_KEY_ID: 'apple-key-id',
       AUTH_APPLE_PRIVATE_KEY_PEM: applePrivateKey,
       BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
+      INTERNAL_AUTH_SECRET: 'test-internal-secret',
       ADDITIONAL_TRUSTED_ORIGINS: [],
     } as unknown as AuthEnv)
 
@@ -214,6 +219,7 @@ describe('createAuth', () => {
       AUTH_APPLE_KEY_ID: '',
       AUTH_APPLE_PRIVATE_KEY_PEM: '',
       BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
+      INTERNAL_AUTH_SECRET: 'test-internal-secret',
       ADDITIONAL_TRUSTED_ORIGINS: [],
     } as unknown as AuthEnv)
 
@@ -233,6 +239,7 @@ describe('createAuth', () => {
       AUTH_APPLE_KEY_ID: 'apple-key-id',
       AUTH_APPLE_PRIVATE_KEY_PEM: '',
       BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
+      INTERNAL_AUTH_SECRET: 'test-internal-secret',
       ADDITIONAL_TRUSTED_ORIGINS: [],
     } as unknown as AuthEnv)
 
@@ -252,6 +259,7 @@ describe('createAuth', () => {
       AUTH_APPLE_KEY_ID: 'apple-key-id',
       AUTH_APPLE_PRIVATE_KEY_PEM: applePrivateKey,
       BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
+      INTERNAL_AUTH_SECRET: 'test-internal-secret',
       ADDITIONAL_TRUSTED_ORIGINS: [],
     } as unknown as AuthEnv)
 
@@ -322,6 +330,7 @@ describe('createAuth', () => {
         AUTH_GITHUB_CLIENT_ID: 'github-client',
         AUTH_GITHUB_CLIENT_SECRET: 'github-secret',
         BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
+        INTERNAL_AUTH_SECRET: 'test-internal-secret',
         ADDITIONAL_TRUSTED_ORIGINS: [],
       } as unknown as AuthEnv,
       undefined,
@@ -367,6 +376,7 @@ describe('createAuth', () => {
       AUTH_GITHUB_CLIENT_ID: 'github-client',
       AUTH_GITHUB_CLIENT_SECRET: 'github-secret',
       BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
+      INTERNAL_AUTH_SECRET: 'test-internal-secret',
       ADDITIONAL_TRUSTED_ORIGINS: [],
     } as unknown as AuthEnv)
 

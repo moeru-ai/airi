@@ -355,7 +355,7 @@ function resize() {
 
 function renderLoop() {
   rafHandle = requestAnimationFrame(renderLoop)
-  const delta = clock.getDelta()
+  const delta = Math.min(clock.getDelta(), 0.05)
 
   if (props.paused || !renderer || !scene || !camera)
     return

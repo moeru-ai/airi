@@ -236,16 +236,33 @@ export function initScreenCaptureForWindow(window: BrowserWindow, options?: Init
 
     try {
       session.setDisplayMediaRequestHandler(async (_request, callback) => {
-        const sources = await desktopCapturer.getSources(request.options)
-        const source = sources.find(source => source.id === request.sourceId)
-        if (!source) {
-          throw new Error(`Source with id ${request.sourceId} not found.`)
+        let streams: Parameters<typeof callback>[0] | null = null
+
+        try {
+          const sources = await desktopCapturer.getSources(request.options)
+          const source = sources.find(source => source.id === request.sourceId)
+          if (!source) {
+            throw new Error(`Source with id ${request.sourceId} not found.`)
+          }
+
+          streams = {
+            video: source,
+            audio: options?.loopbackWithMute ? LoopbackAudioTypes.LoopbackWithMute : LoopbackAudioTypes.Loopback,
+          }
+        }
+        catch (e) {
+          log
+            .withFields({ windowId, windowTitle: tryWindowTitle(window, windowTitle) })
+            .withError(e)
+            .error('Could not resolve the selected screen capture source')
         }
 
-        callback({
-          video: source,
-          audio: options?.loopbackWithMute ? LoopbackAudioTypes.LoopbackWithMute : LoopbackAudioTypes.Loopback,
-        })
+        // NOTICE:
+        // Electron 43 types the display media callback argument as non-nullable, but the runtime denies the request on null.
+        // Upstream fixed the declaration in Electron 44.6.0; this package pins Electron 43.
+        // Source: https://github.com/electron/electron/pull/54587
+        // Remove the assertion when this package moves to Electron 44 or later.
+        callback(streams as Parameters<typeof callback>[0])
       })
 
       setSourceMutexTimeoutHandle = setTimeout(() => {

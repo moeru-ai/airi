@@ -238,6 +238,24 @@ describe('traceCollector', () => {
     expect(guard.size).toBe(0)
   })
 
+  it('retries an overdue span that a source cooldown blocked', () => {
+    const dumps: FlightRecorderDump[] = []
+    const { collector, source, advance } = setup({ flightRecorder: { windowMs: 60_000, cooldownMs: 30_000, onDump: dump => dumps.push(dump) } })
+    const window = source('window:main')
+    window.emit({ type: 'span.begin', ts: 0, track: 't', spanId: 'first', name: 'request', deadlineMs: 10 })
+    window.emit({ type: 'span.begin', ts: 0, track: 't', spanId: 'second', name: 'request', deadlineMs: 10 })
+
+    advance(100)
+    collector.tick()
+    expect(dumps).toHaveLength(1)
+    expect(dumps[0]!.reason).toBe('overdue')
+
+    advance(30_000)
+    collector.tick()
+    expect(dumps).toHaveLength(2)
+    expect(dumps[1]!.reason).toBe('overdue')
+  })
+
   it('scrubs secrets from attributes but keeps content in the live buffer', () => {
     const { collector, source } = setup()
     source('window:main').emit({ type: 'instant', ts: 0, track: 't', name: 'tool', attrs: { [ATTR_GEN_AI_TOOL_CALL_ARGUMENTS]: 'say hi', error: 'Authorization: Bearer abcdefghijklmnopqrstu' } })

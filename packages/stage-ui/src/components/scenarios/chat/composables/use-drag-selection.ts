@@ -141,6 +141,10 @@ export function useDragSelection(options: DragSelectionOptions) {
   useEventListener(window, 'pointermove', (event: PointerEvent) => {
     if (anchor === undefined)
       return
+    if (event.buttons === 0) {
+      endGesture()
+      return
+    }
     pointerX = event.clientX
     pointerY = event.clientY
     applyAt(event.clientX, event.clientY)
@@ -148,7 +152,7 @@ export function useDragSelection(options: DragSelectionOptions) {
     if (dragging)
       event.preventDefault()
   })
-  useEventListener(window, ['pointerup', 'pointercancel'], endGesture)
+  useEventListener(window, ['pointerup', 'pointercancel', 'blur'], endGesture)
 
   /** Tells an item whether to skip its click, because a drag or a Shift click already changed the selection. */
   function consumeClick() {

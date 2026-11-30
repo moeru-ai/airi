@@ -45,7 +45,7 @@ deployment repository before you apply a change.
 
 Share database, Redis, and observability variables using Railway reference
 variables rather than copying secret values between services. Configure the
-two directional private links as follows:
+two directional private links and the shared internal secret as follows:
 
 | Consumer | Variable | Value source | Purpose |
 | --- | --- | --- | --- |
@@ -53,6 +53,13 @@ two directional private links as follows:
 | Resource API | `AUTH_SERVER_INTERNAL_URL` | Auth's Railway private domain | Private JWKS fetch; it does not change issuer validation |
 | Auth | `PUBLIC_URL` | Auth's canonical public issuer URL | Better Auth and OIDC issuer URL; must equal API `AUTH_SERVER_URL` |
 | Auth | `RESOURCE_SERVER_URL` | API's Railway private domain | Private call before deleting a user's business data |
+| Resource API and Auth | `INTERNAL_AUTH_SECRET` | One shared secret value on both services | Signs and verifies Auth calls to API `/internal/auth/*` routes |
+
+Both services require `INTERNAL_AUTH_SECRET` at startup. Auth signs each
+`/internal/auth/*` request with this value. The API verifies the signature with
+the same value. Store the secret once in Railway. Reference that secret from
+both services. Different values make every `/internal/auth/*` request return
+`401`.
 
 Set `RATE_LIMIT_TRUSTED_PROXY=railway` only for services directly receiving
 Railway proxy traffic. Keep `/internal/*` private: Auth calls the API over its

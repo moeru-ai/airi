@@ -46,8 +46,10 @@ pnpm dev:backend
 ```
 
 `server/docker-compose.yaml` exposes only the local Caddy gateway on `http://localhost:6112`; API and Auth
-stay on its private network. The internal `/internal/*` boundary has no
-application token, and Caddy rejects that path at the public edge.
+stay on its private network. Auth calls the API on `/internal/auth/*` with an
+`x-internal-auth-token` header. Both services read the same
+`INTERNAL_AUTH_SECRET` value at startup, and the API rejects a request when the
+token does not match. Caddy rejects `/internal/*` at the public edge.
 
 ## Native Google sign-in
 

@@ -112,6 +112,7 @@ export function evaluateActionPolicy(params: {
   context: ForegroundContext
   operationsExecuted: number
   operationUnitsConsumed: number
+  coordinate?: { x: number, y: number }
 }): PolicyDecision {
   const reasons: string[] = []
   const estimatedOperationUnits = estimateOperationUnits(params.action)!
@@ -130,7 +131,7 @@ export function evaluateActionPolicy(params: {
     allowed = false
   }
 
-  const coordinate = getCoordinate(params.action)
+  const coordinate = params.coordinate ?? getCoordinate(params.action)
   if (coordinate && params.config.allowedBounds) {
     const { x, y } = coordinate
     const { allowedBounds } = params.config

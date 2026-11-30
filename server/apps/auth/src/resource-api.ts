@@ -12,8 +12,8 @@ export interface AuthEventInput {
 
 /**
  * Business operations owned by the resource API that Auth must coordinate.
- * Calls use the deployment's private service URL; the public edge must not
- * expose `/internal/*`.
+ * Calls use the deployment's private service URL and a shared internal token.
+ * The public edge must not expose `/internal/*`.
  */
 export interface ResourceApi {
   /**
@@ -29,15 +29,20 @@ export interface ResourceApi {
 /** Creates the single private HTTP boundary from Auth to the resource API. */
 export function createResourceApi(
   resourceServerUrl: string,
+  internalSecret: string,
   fetchRequest: typeof fetch = fetch,
 ): ResourceApi {
   const logger = useLogger('resource-api').useGlobalConfig()
+  const headers = {
+    'Content-Type': 'application/json',
+    'x-internal-auth-token': internalSecret,
+  }
 
   return {
     async checkUserDeletion(input) {
       const response = await fetchRequest(new URL('/internal/auth/user-deletion/check', resourceServerUrl), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(input),
       })
 
@@ -58,7 +63,7 @@ export function createResourceApi(
     async softDeleteUserData(input) {
       const response = await fetchRequest(new URL('/internal/auth/user-deletion', resourceServerUrl), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(input),
       })
 
@@ -73,7 +78,7 @@ export function createResourceApi(
       try {
         const response = await fetchRequest(new URL('/internal/auth/events', resourceServerUrl), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify(input),
         })
         if (!response.ok)

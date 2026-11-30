@@ -3,7 +3,10 @@ import type { ProductEventService } from '../services/domain/product-events'
 import type { UserDeletionExecutor, UserDeletionReason } from '../services/domain/user-deletion'
 import type { HonoEnv } from '../types/hono'
 
-import { createBadRequestError, createSubscriptionActiveError, ok } from '@proj-airi/http-shared'
+import { Buffer } from 'node:buffer'
+import { timingSafeEqual } from 'node:crypto'
+
+import { createBadRequestError, createSubscriptionActiveError, createUnauthorizedError, ok } from '@proj-airi/http-shared'
 import { Hono } from 'hono'
 import { nonEmpty, object, picklist, pipe, safeParse, string, trim } from 'valibot'
 
@@ -28,11 +31,20 @@ const AuthEventRequestSchema = object({
  * and block `/internal/*` at the public edge.
  */
 export function createInternalAuthRoutes(input: {
+  internalSecret: string
   userDeletionService: UserDeletionExecutor
   productEventService: Pick<ProductEventService, 'track'>
   revenuecatSubscriber: Pick<RevenuecatSubscriberClient, 'hasRenewingSubscription'>
 }) {
   return new Hono<HonoEnv>()
+    .use('*', async (c, next) => {
+      const provided = c.req.header('x-internal-auth-token') ?? ''
+      const expected = Buffer.from(input.internalSecret)
+      const received = Buffer.from(provided)
+      if (expected.length !== received.length || !timingSafeEqual(expected, received))
+        throw createUnauthorizedError('Invalid internal service token')
+      await next()
+    })
     // Auth asks this before it sends the deletion email, and again before it revokes
     // external authorizations. The check changes nothing, so a refusal leaves the account whole.
     // A deleted user cannot open the management URL, so a subscription that can still charge refuses.

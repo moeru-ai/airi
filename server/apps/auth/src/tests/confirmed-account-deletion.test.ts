@@ -42,6 +42,7 @@ describe('confirmed account deletion', () => {
       REDIS_URL: 'redis://localhost:6379',
       PUBLIC_URL: 'http://localhost:3000',
       BETTER_AUTH_SECRET: secret,
+      INTERNAL_AUTH_SECRET: 'test-internal-secret',
       AUTH_GOOGLE_CLIENT_ID: 'google-client',
       AUTH_GOOGLE_CLIENT_SECRET: 'google-secret',
       AUTH_GITHUB_CLIENT_ID: 'github-client',

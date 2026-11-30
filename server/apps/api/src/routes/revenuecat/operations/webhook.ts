@@ -80,7 +80,8 @@ function verifySignature(
   if (!header)
     return false
 
-  const parts = Object.fromEntries(header.split(',').map((part) => {
+  const parts = Object.fromEntries(header.split(',').map((rawPart) => {
+    const part = rawPart.trim()
     const separator = part.indexOf('=')
     return [part.slice(0, separator), part.slice(separator + 1)]
   }))

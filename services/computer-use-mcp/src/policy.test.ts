@@ -253,4 +253,52 @@ describe('evaluateActionPolicy', () => {
     expect(decision.allowed).toBe(false)
     expect(decision.reasons[0]).toContain('linux-x11 executor does not support app open/focus actions')
   })
+
+  it('denies a grounded click whose candidate center is outside allowed bounds', () => {
+    const decision = evaluateActionPolicy({
+      action: {
+        kind: 'desktop_click_target',
+        input: { candidateId: 't_out' },
+      },
+      config: {
+        ...baseConfig,
+        allowedBounds: { x: 0, y: 0, width: 500, height: 500 },
+      },
+      context: {
+        available: true,
+        appName: 'Google Chrome',
+        platform: 'darwin',
+      },
+      operationsExecuted: 0,
+      operationUnitsConsumed: 0,
+      coordinate: { x: 2000, y: 2000 },
+    })
+
+    expect(decision.allowed).toBe(false)
+    expect(decision.reasons).toContain('requested coordinate is outside the allowed bounds')
+  })
+
+  it('allows a grounded click whose candidate center is inside allowed bounds', () => {
+    const decision = evaluateActionPolicy({
+      action: {
+        kind: 'desktop_click_target',
+        input: { candidateId: 't_0' },
+      },
+      config: {
+        ...baseConfig,
+        allowedBounds: { x: 0, y: 0, width: 500, height: 500 },
+      },
+      context: {
+        available: true,
+        appName: 'Google Chrome',
+        platform: 'darwin',
+      },
+      operationsExecuted: 0,
+      operationUnitsConsumed: 0,
+      coordinate: { x: 140, y: 215 },
+    })
+
+    expect(decision.allowed).toBe(true)
+    expect(decision.reasons).toEqual([])
+  })
 })

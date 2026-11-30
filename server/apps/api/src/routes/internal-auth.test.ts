@@ -9,16 +9,43 @@ import { accountEventsStream, createUserDeletedEventHandler } from '../services/
 import { createUserDeletionService } from '../services/domain/user-deletion'
 import { createInternalAuthRoutes } from './internal-auth'
 
+const internalSecret = 'test-internal-secret'
+
 describe('internal auth routes', () => {
+  it('rejects a caller without the internal service token', async () => {
+    const userDeletionService = { register: vi.fn(), softDeleteAll: vi.fn(async () => undefined) }
+    const app = new Hono()
+      .onError(createErrorHandler(useLogger('test')))
+      .route('/', createInternalAuthRoutes({
+        internalSecret,
+        userDeletionService,
+        productEventService: { track: vi.fn() },
+        revenuecatSubscriber: { hasRenewingSubscription: vi.fn(async () => false) },
+      }))
+
+    const response = await app.request('/user-deletion', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-internal-auth-token': 'wrong-secret' },
+      body: JSON.stringify({ userId: 'user-1', reason: 'user-requested' }),
+    })
+
+    expect(response.status).toBe(401)
+    expect(userDeletionService.softDeleteAll).not.toHaveBeenCalled()
+  })
+
   it('rejects an invalid deletion contract before calling business services', async () => {
     const userDeletionService = { register: vi.fn(), softDeleteAll: vi.fn() }
     const productEventService = { track: vi.fn() }
     const revenuecatSubscriber = { hasRenewingSubscription: vi.fn(async () => false) }
     const app = new Hono()
       .onError(createErrorHandler(useLogger('test')))
-      .route('/', createInternalAuthRoutes({ userDeletionService, productEventService, revenuecatSubscriber }))
+      .route('/', createInternalAuthRoutes({ internalSecret, userDeletionService, productEventService, revenuecatSubscriber }))
 
-    const response = await app.request('/user-deletion', { method: 'POST', body: '{}' })
+    const response = await app.request('/user-deletion', {
+      method: 'POST',
+      headers: { 'x-internal-auth-token': internalSecret },
+      body: '{}',
+    })
 
     expect(response.status).toBe(400)
     expect(await response.json()).toEqual({ error: 'BAD_REQUEST', message: 'Invalid user deletion request' })
@@ -29,12 +56,13 @@ describe('internal auth routes', () => {
     const userDeletionService = { register: vi.fn(), softDeleteAll: vi.fn(async () => undefined) }
     const productEventService = { track: vi.fn() }
     const revenuecatSubscriber = { hasRenewingSubscription: vi.fn(async () => false) }
-    const app = createInternalAuthRoutes({ userDeletionService, productEventService, revenuecatSubscriber })
+    const app = createInternalAuthRoutes({ internalSecret, userDeletionService, productEventService, revenuecatSubscriber })
 
     const response = await app.request('/user-deletion', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'x-internal-auth-token': internalSecret,
       },
       body: JSON.stringify({ userId: 'user-1', reason: 'user-requested' }),
     })
@@ -53,6 +81,7 @@ describe('internal auth routes', () => {
       return new Hono()
         .onError(createErrorHandler(useLogger('test')))
         .route('/', createInternalAuthRoutes({
+          internalSecret,
           userDeletionService,
           productEventService: { track: vi.fn() },
           revenuecatSubscriber: { hasRenewingSubscription: vi.fn(async () => false) },
@@ -62,7 +91,7 @@ describe('internal auth routes', () => {
     function requestDeletion(app: ReturnType<typeof deletionApp>) {
       return app.request('/user-deletion', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-internal-auth-token': internalSecret },
         body: JSON.stringify({ userId: 'user-1', reason: 'user-requested' }),
       })
     }
@@ -92,6 +121,7 @@ describe('internal auth routes', () => {
     const productEventService = { track: vi.fn(async () => undefined) }
     const revenuecatSubscriber = { hasRenewingSubscription: vi.fn(async () => false) }
     const app = createInternalAuthRoutes({
+      internalSecret,
       userDeletionService,
       productEventService,
       revenuecatSubscriber,
@@ -101,6 +131,7 @@ describe('internal auth routes', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'x-internal-auth-token': internalSecret,
       },
       body: JSON.stringify({
         userId: 'user-1',
@@ -125,10 +156,10 @@ describe('internal auth routes', () => {
       const userDeletionService = { register: vi.fn(), softDeleteAll: vi.fn() }
       const app = new Hono()
         .onError((error, c) => error instanceof ApiError ? c.json({ error: error.errorCode }, error.statusCode) : c.json({}, 500))
-        .route('/', createInternalAuthRoutes({ userDeletionService, productEventService: { track: vi.fn() }, revenuecatSubscriber }))
+        .route('/', createInternalAuthRoutes({ internalSecret, userDeletionService, productEventService: { track: vi.fn() }, revenuecatSubscriber }))
       const check = () => app.request('/user-deletion/check', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-internal-auth-token': internalSecret },
         body: JSON.stringify({ userId: 'user-1' }),
       })
       return { check, revenuecatSubscriber, userDeletionService }

@@ -9,6 +9,7 @@ function baseAuthEnv(): Record<string, string> {
     PUBLIC_URL: 'https://api.airi.build',
     RESOURCE_SERVER_URL: 'https://resource.internal',
     BETTER_AUTH_SECRET: 'identity-secret-at-least-32-characters',
+    INTERNAL_AUTH_SECRET: 'test-internal-secret',
     AUTH_GOOGLE_CLIENT_ID: 'google-client',
     AUTH_GOOGLE_CLIENT_SECRET: 'google-secret',
     AUTH_GITHUB_CLIENT_ID: 'github-client',
@@ -23,6 +24,7 @@ describe('parseAuthEnv', () => {
     expect(env.PUBLIC_URL).toBe('https://api.airi.build')
     expect(env.RESOURCE_SERVER_URL).toBe('https://resource.internal')
     expect(env.BETTER_AUTH_SECRET).toBe('identity-secret-at-least-32-characters')
+    expect(env.INTERNAL_AUTH_SECRET).toBe('test-internal-secret')
     expect(env.STEAM_PUBLISHER_KEY).toBe('')
     expect('LLM_ROUTER_MASTER_KEY' in env).toBe(false)
     expect('STRIPE_SECRET_KEY' in env).toBe(false)

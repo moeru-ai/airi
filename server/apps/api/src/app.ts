@@ -300,17 +300,6 @@ export async function buildApp(deps: AppDeps) {
     providerCatalogService: deps.providerCatalogService,
   }))
 
-  // Cross-instance config invalidation. The subscriber owns its own
-  // connection + lifecycle metrics; see services/llm-router/config-sync-subscriber.ts.
-  createConfigSyncSubscriber({
-    redis: deps.redis,
-    configKV: deps.configKV,
-    llmRouter: deps.llmRouter,
-    gatewayMetrics: deps.otel?.gateway ?? null,
-    instanceId: deps.env.OTEL_SERVICE_NAME,
-    logger: useLogger('config-sync').useGlobalConfig(),
-  })
-
   // Built once so the OpenAI-compat and audio routers share the same closure
   // (helpers like recordMetrics / recordRequestLog cross both surfaces) but
   // mount at different prefixes — see the `.route` calls below.
@@ -396,6 +385,7 @@ export async function buildApp(deps: AppDeps) {
     })
 
     .route('/internal/auth', createInternalAuthRoutes({
+      internalSecret: deps.env.INTERNAL_AUTH_SECRET,
       userDeletionService: deps.userDeletionService,
       productEventService: deps.productEventService,
       revenuecatSubscriber: deps.revenuecatSubscriber,
@@ -846,6 +836,27 @@ export async function createApp() {
     }),
   })
 
+  // Cross-instance config invalidation. The subscriber owns a duplicated Redis
+  // connection, so its shutdown belongs to the same lifecycle as the primary client.
+  const configSyncSubscriber = injeca.provide('services:configSyncSubscriber', {
+    dependsOn: { redis, configKV, llmRouter, otel, env: parsedEnv },
+    build: ({ dependsOn, on }) => {
+      const subscriber = createConfigSyncSubscriber({
+        redis: dependsOn.redis,
+        configKV: dependsOn.configKV,
+        llmRouter: dependsOn.llmRouter,
+        gatewayMetrics: dependsOn.otel?.gateway ?? null,
+        instanceId: dependsOn.env.OTEL_SERVICE_NAME,
+        logger: useLogger('config-sync').useGlobalConfig(),
+      }).subscriber
+
+      on('stop', async () => {
+        await subscriber.quit()
+      })
+      return subscriber
+    },
+  })
+
   await injeca.start()
   const resolved = await injeca.resolve({
     objectStore,
@@ -879,6 +890,7 @@ export async function createApp() {
     llmRouter,
     providerCatalogService,
     ttsConcurrencyLedger,
+    configSyncSubscriber,
   })
   if (resolved.otel) {
     registerTtsPoolGauge(resolved.otel.gateway.poolInflight, resolved.ttsConcurrencyLedger, resolved.otel.observability.metricReadErrors)
@@ -926,5 +938,6 @@ export async function createApp() {
     injectWebSocket,
     port: resolved.env.PORT,
     hostname: resolved.env.HOST,
+    stop: () => injeca.stop(),
   }
 }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useDevicesList, useObjectUrl } from '@vueuse/core'
 import { BufferTarget, MediaStreamAudioTrackSource, Output, QUALITY_MEDIUM, WavOutputFormat } from 'mediabunny'
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 
 const { audioInputs } = useDevicesList({ constraints: { audio: true }, requestPermissions: true })
 const constraintId = ref('')
@@ -30,17 +30,29 @@ async function handleStart() {
   await output.start()
 }
 
+function stopAudioInputTrack() {
+  audioInputTrack?.stop()
+  audioInputTrack = undefined
+}
+
 async function handleStop() {
   await output?.finalize()
   const bufferTarget = output?.target as BufferTarget | undefined
 
   if (bufferTarget?.buffer)
     recorded.value.push(bufferTarget.buffer)
+
+  stopAudioInputTrack()
 }
 
 function handleCancel() {
   output?.cancel()
+  stopAudioInputTrack()
 }
+
+onUnmounted(() => {
+  stopAudioInputTrack()
+})
 </script>
 
 <template>
