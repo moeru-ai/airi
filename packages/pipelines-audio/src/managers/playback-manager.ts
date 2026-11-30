@@ -41,6 +41,7 @@ export interface PlaybackManagerOptions<TAudio> {
  * Schedules playback under global and per-owner voice limits.
  * Owner overflow takes precedence when both limits apply. Targeted stops remove
  * matching active and queued items, then resume eligible items from other targets.
+ * Every scheduled item ends, is interrupted, or is rejected, so a caller that waits for one always settles.
  * Item IDs are unique only while active or queued; completed IDs can be reused.
  */
 export function createPlaybackManager<TAudio>(
@@ -357,8 +358,31 @@ export function createPlaybackManager<TAudio>(
     handleBlocked(item, recheck)
   }
 
+  /**
+   * Removes the waiting items that `matches` selects and reports each of them as rejected. The removals come before
+   * the reports, so a listener that schedules a replacement keeps that item.
+   */
+  function rejectWaiting(matches: (item: PlaybackItem<TAudio>) => boolean, reason: string) {
+    const dropped: PlaybackItem<TAudio>[] = []
+    let index = 0
+    while (index < waiting.length) {
+      const queued = waiting[index]
+      if (!queued || !matches(queued.item)) {
+        index++
+        continue
+      }
+
+      waiting.splice(index, 1)
+      dropped.push(queued.item)
+    }
+
+    for (const item of dropped)
+      reject(item, reason)
+  }
+
   function schedule(item: PlaybackItem<TAudio>) {
     if (exists(item.id)) {
+      reject(item, 'duplicate-id')
       return
     }
 
@@ -372,10 +396,7 @@ export function createPlaybackManager<TAudio>(
   }
 
   function stopByIntent(intentId: string, reason = 'stop-by-intent') {
-    for (let i = waiting.length - 1; i >= 0; i--) {
-      if (waiting[i]?.item.intentId === intentId)
-        waiting.splice(i, 1)
-    }
+    rejectWaiting(item => item.intentId === intentId, reason)
 
     for (const entry of [...active.values()]) {
       if (entry.item.intentId === intentId)
@@ -386,10 +407,7 @@ export function createPlaybackManager<TAudio>(
   }
 
   function stopByOwner(ownerId: string, reason = 'stop-by-owner') {
-    for (let i = waiting.length - 1; i >= 0; i--) {
-      if (waiting[i]?.item.ownerId === ownerId)
-        waiting.splice(i, 1)
-    }
+    rejectWaiting(item => item.ownerId === ownerId, reason)
 
     for (const entry of [...active.values()]) {
       if (entry.item.ownerId === ownerId)
@@ -402,7 +420,7 @@ export function createPlaybackManager<TAudio>(
   return {
     schedule,
     stopAll(reason = 'stop-all') {
-      waiting.length = 0
+      rejectWaiting(() => true, reason)
 
       for (const x of [...active.values()]) {
         interrupt(x, reason, { allowStartWaiting: false })

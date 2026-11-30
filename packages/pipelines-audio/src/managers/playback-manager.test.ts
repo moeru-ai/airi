@@ -208,6 +208,88 @@ describe('createPlaybackManager', () => {
     expect(play.mock.calls.map(([item]) => item.id)).toEqual(['a', 'd', 'a2', 'e'])
   })
 
+  it('reports a queued item that a targeted stop drops', () => {
+    const play = vi.fn((_item, signal) => new Promise<void>((resolve) => {
+      signal.addEventListener('abort', () => resolve(), { once: true })
+    }))
+    const rejected: string[] = []
+    const manager = createPlaybackManager({
+      maxVoices: 1,
+      overflowPolicy: 'queue',
+      play,
+    })
+    manager.onReject(event => rejected.push(event.item.id))
+
+    manager.schedule(createPlaybackItem('active', 10, 'intent-1'))
+    manager.schedule(createPlaybackItem('queued', 5, 'intent-2'))
+    manager.stopByIntent('intent-2', 'stop')
+
+    expect(rejected).toEqual(['queued'])
+    expect(play).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports every queued item that stopping all playback drops', () => {
+    const play = vi.fn((_item, signal) => new Promise<void>((resolve) => {
+      signal.addEventListener('abort', () => resolve(), { once: true })
+    }))
+    const rejected: string[] = []
+    const manager = createPlaybackManager({
+      maxVoices: 1,
+      overflowPolicy: 'queue',
+      play,
+    })
+    manager.onReject(event => rejected.push(event.item.id))
+
+    manager.schedule(createPlaybackItem('active', 10, 'intent-1'))
+    manager.schedule(createPlaybackItem('queued-1', 5, 'intent-2'))
+    manager.schedule(createPlaybackItem('queued-2', 4, 'intent-3'))
+    manager.stopAll('stop')
+
+    expect(rejected).toEqual(['queued-1', 'queued-2'])
+  })
+
+  it('reports a second item that reuses the id of a live one', () => {
+    const play = vi.fn((_item, signal) => new Promise<void>((resolve) => {
+      signal.addEventListener('abort', () => resolve(), { once: true })
+    }))
+    const rejected: string[] = []
+    const manager = createPlaybackManager({
+      maxVoices: 1,
+      overflowPolicy: 'queue',
+      play,
+    })
+    manager.onReject(event => rejected.push(event.item.id))
+
+    manager.schedule(createPlaybackItem('same', 10, 'intent-1'))
+    manager.schedule(createPlaybackItem('same', 10, 'intent-1'))
+
+    expect(rejected).toEqual(['same'])
+    expect(play).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an item that a rejection listener schedules for the stopped intent', () => {
+    const play = vi.fn((_item, signal) => new Promise<void>((resolve) => {
+      signal.addEventListener('abort', () => resolve(), { once: true })
+    }))
+    const rejected: string[] = []
+    const manager = createPlaybackManager({
+      maxVoices: 1,
+      overflowPolicy: 'queue',
+      play,
+    })
+    manager.onReject((event) => {
+      rejected.push(event.item.id)
+      if (event.item.id === 'queued')
+        manager.schedule(createPlaybackItem('replacement', 5, 'intent-2'))
+    })
+
+    manager.schedule(createPlaybackItem('active', 10, 'intent-1'))
+    manager.schedule(createPlaybackItem('queued', 5, 'intent-2'))
+    manager.stopByIntent('intent-2', 'stop')
+
+    expect(rejected).toEqual(['queued'])
+  })
+
   // https://github.com/moeru-ai/airi/pull/2740
   // ROOT CAUSE:
   //

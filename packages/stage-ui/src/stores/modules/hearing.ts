@@ -82,15 +82,20 @@ interface HearingTranscriptionInvokeOptions {
 
 export const CONFIDENCE_THRESHOLD_DISABLED = -3
 
+/**
+ * Keeps the segments that a provider scored at or above `threshold`.
+ *
+ * A segment without `avg_logprob` stays, because dropping it would lose words that no score can judge.
+ */
 export function filterTranscriptionByConfidence(
   segments: Array<{ text?: string, avg_logprob?: number }>,
   threshold: number,
 ): string {
-  if (!segments.some(s => s?.avg_logprob != null && s?.text != null)) {
-    return ''
-  }
-
-  return segments.filter(s => (s?.avg_logprob ?? -Infinity) >= threshold).map(s => s?.text ?? '').join('').trim()
+  return segments
+    .filter(segment => segment?.avg_logprob == null || segment.avg_logprob >= threshold)
+    .map(segment => segment?.text ?? '')
+    .join('')
+    .trim()
 }
 
 /**
@@ -542,7 +547,13 @@ export const useHearingStore = defineStore('hearing-store', () => {
 
       if (useVerboseJson) {
         if (response.segments) {
-          verboseJsonNotSupported.value = false
+          // Silence gives segments with no text, so only text that no score can judge is worth a warning.
+          const scored = response.segments.some(segment => segment.avg_logprob != null)
+          const hasText = response.segments.some(segment => (segment.text ?? '').trim() !== '')
+          verboseJsonNotSupported.value = !scored && hasText
+          if (verboseJsonNotSupported.value)
+            console.warn('[Hearing] Confidence filter is enabled but the provider returned no avg_logprob score. Filtering has no effect.')
+
           const filteredText = filterTranscriptionByConfidence(response.segments, threshold)
           return {
             mode: 'generate',

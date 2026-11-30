@@ -1243,8 +1243,8 @@ pages:
               Note: If your provider does not support verbose_json responses,
               this setting will have no effect.
             verbose-json-unsupported: >-
-              Your provider did not return verbose_json segments. Confidence
-              filtering had no effect on the last transcription.
+              Your provider did not return scored verbose_json segments.
+              Confidence filtering had no effect on the last transcription.
     memory-long-term:
       description: Long-term memory specific settings and management
       enable: Use long-term memory

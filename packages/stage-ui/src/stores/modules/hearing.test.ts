@@ -37,6 +37,20 @@ describe('filterTranscriptionByConfidence', () => {
   it('trims whitespace from result', () => {
     expect(filterTranscriptionByConfidence([{ text: '  hello  ', avg_logprob: -0.5 }], -1)).toBe('hello')
   })
+
+  it('keeps the text of segments that carry no score', () => {
+    expect(filterTranscriptionByConfidence([{ text: 'hello ' }, { text: 'world' }], -1)).toBe('hello world')
+  })
+
+  it('keeps an unscored segment beside scored ones', () => {
+    const mixed = [
+      { text: 'Hello ', avg_logprob: -0.3 },
+      { text: 'world ', avg_logprob: -2.5 },
+      { text: 'again' },
+    ]
+
+    expect(filterTranscriptionByConfidence(mixed, -1)).toBe('Hello again')
+  })
 })
 
 describe('resolveStreamTranscriptionExecutor', () => {
