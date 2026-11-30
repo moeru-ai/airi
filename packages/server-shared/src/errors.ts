@@ -1,4 +1,5 @@
 export const ServerErrorMessages = {
+  extensionIdentityInvalid: 'extension identity must include an extension id for event \'extension:authenticate\'',
   invalidEventFormat: 'invalid event format',
   invalidToken: 'invalid token',
   mustAuthenticateBeforeAnnouncing: 'must authenticate before announcing',
@@ -14,7 +15,8 @@ export const ServerErrorMessages = {
 } as const
 
 export type ServerErrorCode
-  = | 'invalid-event-format'
+  = | 'extension-identity-invalid'
+    | 'invalid-event-format'
     | 'invalid-json'
     | 'invalid-token'
     | 'module-announce-identity-invalid'
@@ -68,6 +70,12 @@ const errorMetadataRegistry: Record<string, Omit<ParsedServerErrorMessage, 'mess
   [ServerErrorMessages.invalidEventFormat]: {
     authentication: false,
     code: 'invalid-event-format',
+    recoverable: false,
+    terminal: false,
+  },
+  [ServerErrorMessages.extensionIdentityInvalid]: {
+    authentication: false,
+    code: 'extension-identity-invalid',
     recoverable: false,
     terminal: false,
   },

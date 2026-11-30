@@ -2,7 +2,7 @@ import type { RouteTargetExpression, WebSocketEvent } from '@proj-airi/server-sh
 
 import type { AuthenticatedPeer } from '../types'
 
-import { matchesDestinations, matchesLabelSelectors } from './route/match-expression'
+import { getPeerLabels, matchesDestinations, matchesLabelSelectors } from './route/match-expression'
 
 export type RouteDecision
   = | { type: 'drop' }
@@ -27,30 +27,37 @@ export type RouteMiddleware = (context: RouteContext) => RouteDecision | void
 
 type DestinationList = Array<string | RouteTargetExpression>
 
-function getPeerLabels(peer: AuthenticatedPeer) {
-  return {
-    ...peer.extensionIdentity?.labels,
-    ...peer.identity?.labels,
-  }
-}
-
 /**
- * Detects whether a peer should be treated as a trusted devtools sender.
+ * Detects whether a peer calls itself a devtools sender, for a log or a diagnostic view.
  *
- * Use when:
- * - Checking whether route bypass is allowed for a peer
- * - Applying devtools-only routing affordances
- *
- * Expects:
- * - Peer labels to be sourced from authenticated identity metadata
- *
- * Returns:
- * - `true` when the peer declares a devtools label or uses a devtools module name
+ * The labels and the module name come from the peer, so this answer is a hint, not a grant. See {@link isBypassPeer}.
  */
 export function isDevtoolsPeer(peer: AuthenticatedPeer) {
   const devtoolsLabel = getPeerLabels(peer).devtools
   const isDevtoolsLabel = devtoolsLabel === 'true' || devtoolsLabel === '1'
   return Boolean(isDevtoolsLabel || peer.name.includes('devtools'))
+}
+
+/**
+ * The extension id that a peer reports, or an empty string. A module names the extension that owns it, so the module
+ * identity wins over the handshake identity.
+ */
+function getPeerExtensionId(peer: AuthenticatedPeer) {
+  return peer.identity?.extension.id ?? peer.extensionIdentity?.id ?? ''
+}
+
+/**
+ * Decides whether the server lets a peer deliver an event with `route.bypass`.
+ *
+ * The allow list holds peer ids or extension ids from the server options. Labels, module names and the peer ids of
+ * `peer:authenticate` come from the peer, so they cannot grant this. An extension id also lasts across a reconnect.
+ */
+export function isBypassPeer(peer: AuthenticatedPeer, allowed?: readonly string[]) {
+  if (!peer.authenticated || !allowed?.length)
+    return false
+
+  const extensionId = getPeerExtensionId(peer)
+  return allowed.includes(peer.peer.id) || (extensionId !== '' && allowed.includes(extensionId))
 }
 
 /**
@@ -71,7 +78,7 @@ export function peerMatchesPolicy(peer: AuthenticatedPeer, policy: RoutingPolicy
     return false
   }
 
-  const extensionId = peer.identity?.extension.id ?? peer.extensionIdentity?.id ?? ''
+  const extensionId = getPeerExtensionId(peer)
 
   if (policy.allowExtensions?.length && !policy.allowExtensions.includes(extensionId)) {
     return false

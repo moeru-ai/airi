@@ -38,6 +38,7 @@ import { optionOrEnv } from './config'
 import {
   collectDestinations,
   createPolicyMiddleware,
+  isBypassPeer,
   isDevtoolsPeer,
   matchesDestinations,
 } from './middlewares'
@@ -149,6 +150,13 @@ export interface AppOptions {
   routing?: {
     middleware?: RouteMiddleware[]
     allowBypass?: boolean
+    /**
+     * Peer ids and extension ids that may deliver an event with `route.bypass`, which skips destinations and the
+     * routing policy. Only an operator can grant this, see {@link isBypassPeer}.
+     *
+     * @default []
+     */
+    bypassPeers?: string[]
     policy?: RoutingPolicy
   }
   heartbeat?: {
@@ -670,6 +678,13 @@ export function setupApp(options?: AppOptions): { app: H3, closeAllPeers: () => 
           return
         }
 
+        // The identity becomes routing input, so a malformed one is refused, as `extension:announce` refuses it.
+        if (!isExtensionIdentity(event.data.identity)) {
+          send(peer, RESPONSES.error(ServerErrorMessages.extensionIdentityInvalid, event.metadata?.event.id))
+
+          return
+        }
+
         const p = peers.get(peer.id)
         if (p) {
           p.authenticated = true
@@ -881,7 +896,10 @@ export function setupApp(options?: AppOptions): { app: H3, closeAllPeers: () => 
 
     const payload = stringifyEvent(event)
     const allowBypass = options?.routing?.allowBypass !== false
-    const shouldBypass = Boolean(event.route?.bypass && allowBypass && isDevtoolsPeer(p))
+    // Only the server options grant a bypass. The labels and the module name come from the peer itself.
+    const shouldBypass = Boolean(event.route?.bypass && allowBypass && isBypassPeer(p, options?.routing?.bypassPeers))
+    if (event.route?.bypass && allowBypass && !shouldBypass && isDevtoolsPeer(p))
+      logger.withFields({ peer: peer.id, peerName: p.name }).debug('route bypass denied, the peer is not in routing.bypassPeers')
     const destinations = shouldBypass ? undefined : collectDestinations(event)
     const delivery = shouldBypass ? undefined : resolveEventDelivery(event)
     const effectiveRoutingMiddleware = shouldBypass ? [] : routingMiddleware

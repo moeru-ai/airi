@@ -3,9 +3,11 @@ import type { RouteTargetExpression } from '@proj-airi/server-shared/types'
 import type { AuthenticatedPeer } from '../../types'
 
 function globToRegExp(glob: string) {
-  const escaped = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+  // A `?` is one character, as a glob reads it. Unescaped it stayed a regex quantifier, so `plugin-?` matched
+  // `plugin-`.
+  const escaped = glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
 
-  const pattern = `^${escaped.replace(/\*/g, '.*')}$`
+  const pattern = `^${escaped.replace(/\*/g, '.*').replace(/\\\?/g, '.')}$`
   return new RegExp(pattern)
 }
 
@@ -37,7 +39,13 @@ export function matchesLabelSelectors(selectors: string[], labels: Record<string
   return selectors.every(selector => matchesLabelSelector(selector, labels))
 }
 
-function getPeerLabels(peer: AuthenticatedPeer) {
+/**
+ * The routing labels of a peer, from its module identity, its extension identity, and the handshake identity.
+ *
+ * The narrower source wins on a key conflict: module, then extension, then handshake. A policy and a destination both
+ * read labels here, so they see the same set.
+ */
+export function getPeerLabels(peer: AuthenticatedPeer) {
   return {
     ...peer.extensionIdentity?.labels,
     ...peer.identity?.extension.labels,

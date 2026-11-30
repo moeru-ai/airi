@@ -4,7 +4,7 @@ import type { AuthenticatedPeer } from '../types'
 
 import { describe, expect, it } from 'vitest'
 
-import { collectDestinations, createPolicyMiddleware, isDevtoolsPeer, matchesDestinations } from './route'
+import { collectDestinations, createPolicyMiddleware, isBypassPeer, isDevtoolsPeer, matchesDestinations, peerMatchesPolicy } from './route'
 import { matchesLabelSelector, matchesLabelSelectors, matchesRouteExpression } from './route/match-expression'
 
 function createPeer(options: {
@@ -12,6 +12,8 @@ function createPeer(options: {
   name: string
   peerIds?: string[]
   extensionLabels?: Record<string, string>
+  /** Labels of the extension inside the module identity, which a routing policy must read too. */
+  moduleExtensionLabels?: Record<string, string>
   extension?: string
   instanceId?: string
   labels?: Record<string, string>
@@ -28,7 +30,7 @@ function createPeer(options: {
     peerIds: options.peerIds ? new Set(options.peerIds) : undefined,
     name: options.name,
     identity: options.extension && options.instanceId
-      ? { id: options.instanceId, extension: { id: options.extension }, labels: options.labels }
+      ? { id: options.instanceId, extension: { id: options.extension, labels: options.moduleExtensionLabels }, labels: options.labels }
       : undefined,
     extensionIdentity: options.extensionLabels
       ? { id: options.name, sessionId: `${options.id}-session`, labels: options.extensionLabels }
@@ -333,5 +335,51 @@ describe('route middleware', () => {
     })
 
     expect(isDevtoolsPeer(peer)).toBe(true)
+  })
+
+  it('policy middleware reads the labels of the extension identity', () => {
+    const peer = createPeer({
+      id: 'peer-4',
+      name: 'telegram',
+      extension: 'telegram-bot',
+      instanceId: 'telegram-1',
+      moduleExtensionLabels: { trusted: 'no' },
+    })
+
+    expect(peerMatchesPolicy(peer, { denyLabels: ['trusted=no'] })).toBe(false)
+    expect(peerMatchesPolicy(peer, { allowLabels: ['trusted=no'] })).toBe(true)
+  })
+
+  it('glob destinations treat a question mark as one character', () => {
+    const peer = createPeer({ id: 'peer-5', name: 'plugin-a', extension: 'plugin-a', instanceId: 'plugin-a-1' })
+
+    expect(matchesDestinations(['plugin-?'], peer)).toBe(true)
+    expect(matchesDestinations(['plugin-*', 'plugin-?'], peer)).toBe(true)
+
+    const dashOnly = createPeer({ id: 'peer-6', name: 'plugin-', extension: 'plugin-', instanceId: 'plugin--1' })
+    expect(matchesDestinations(['plugin-?'], dashOnly)).toBe(false)
+
+    // A regex character in a glob stays literal.
+    const dotted = createPeer({ id: 'peer-8', name: 'plugin.(a)', extension: 'plugin.(a)', instanceId: 'plugin-dot-1' })
+    expect(matchesDestinations(['plugin.(a)'], dotted)).toBe(true)
+    expect(matchesDestinations(['plugin.(a)'], peer)).toBe(false)
+  })
+
+  it('lets only a listed peer bypass the routing', () => {
+    const devtools = createPeer({
+      id: 'peer-7',
+      name: 'debug-ui',
+      extension: 'debug-ui',
+      instanceId: 'debug-ui-1',
+      labels: { devtools: 'true' },
+    })
+
+    // A peer writes its own labels and name, so they cannot grant the bypass.
+    expect(isBypassPeer(devtools, undefined)).toBe(false)
+    expect(isBypassPeer(devtools, [])).toBe(false)
+    expect(isBypassPeer(devtools, ['another-extension'])).toBe(false)
+    expect(isBypassPeer(devtools, ['debug-ui'])).toBe(true)
+    expect(isBypassPeer(devtools, ['peer-7'])).toBe(true)
+    expect(isBypassPeer({ ...devtools, authenticated: false }, ['debug-ui'])).toBe(false)
   })
 })
