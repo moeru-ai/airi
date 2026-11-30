@@ -20,7 +20,7 @@ function handleProcessError(error: unknown, type: string) {
  *       -> business HTTP and WebSocket routes
  */
 export async function runApiServer(): Promise<void> {
-  const { app, injectWebSocket, port, hostname } = await createApp()
+  const { app, injectWebSocket, port, hostname, stop } = await createApp()
   const server = serve({ fetch: app.fetch, port, hostname })
   injectWebSocket(server)
 
@@ -30,5 +30,5 @@ export async function runApiServer(): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     server.once('close', () => resolve())
     server.once('error', error => reject(error))
-  })
+  }).finally(stop)
 }

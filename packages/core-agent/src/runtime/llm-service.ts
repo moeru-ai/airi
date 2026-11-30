@@ -283,8 +283,13 @@ async function finishAtDecisionStepLimit(options: StreamOptions | undefined, rea
     },
   }
 
-  // Settle the checkpoint before notifying observers. Observer failures cannot undo completed tool calls.
-  await options?.onGeneratedTurn?.(turn)
+  // Settle the checkpoint before notifying observers. Persistence and observer failures cannot undo completed tool calls.
+  try {
+    await options?.onGeneratedTurn?.(turn)
+  }
+  catch (error) {
+    console.error('Step-limit generated turn callback error:', error)
+  }
   try {
     await options?.onStreamEvent?.({ type: 'step-limit', maxSteps: reached.maxSteps, completedSteps: reached.completedSteps })
   }

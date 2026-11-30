@@ -193,7 +193,7 @@ export async function createAuthServer() {
   })
   const resourceApi = provide(container, 'services:resourceApi', {
     dependsOn: { env },
-    build: ({ dependsOn }) => createResourceApi(dependsOn.env.RESOURCE_SERVER_URL),
+    build: ({ dependsOn }) => createResourceApi(dependsOn.env.RESOURCE_SERVER_URL, dependsOn.env.INTERNAL_AUTH_SECRET),
   })
   const auth = provide(container, 'services:auth', {
     dependsOn: { db, env, email, otel, resourceApi },

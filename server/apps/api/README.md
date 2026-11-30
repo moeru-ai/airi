@@ -250,6 +250,9 @@ the API and Auth container ports private.
 - `/internal/auth/*` is reachable only on the deployment's trusted private
   network. The public edge must reject `/internal/*` and the API service must
   not have its own public ingress.
+- `INTERNAL_AUTH_SECRET` is a shared secret that both services read at startup.
+  Auth sends it in the `x-internal-auth-token` header on `/internal/auth/*`
+  calls. The API rejects a request with a different token.
 - `AUTH_SERVER_INTERNAL_URL` optionally sends JWKS fetches directly to Auth on
   the private network while issuer and audience remain `AUTH_SERVER_URL`.
 - Auth tables and principal types come from `@proj-airi/auth-shared`; no module

@@ -561,7 +561,12 @@ export class ExtensionHost {
     }
 
     for (const watcher of watchers) {
-      await watcher()
+      try {
+        await watcher()
+      }
+      catch (error) {
+        this.container.logger.warn(`Kit API watcher for \`${kitId}\` failed: ${errorMessageFrom(error)}`)
+      }
     }
   }
 

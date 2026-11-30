@@ -87,6 +87,7 @@ services:
       API_SERVER_URL: http://localhost:6112
       AUTH_SERVER_INTERNAL_URL: http://auth:3000
       AUTH_SERVER_URL: http://localhost:6112
+      INTERNAL_AUTH_SECRET: local-dev-internal-auth-secret
       AWS_ACCESS_KEY_ID: airi-local
       AWS_SECRET_ACCESS_KEY: example-PAssw0rd-xHjDYR.b7N
       DATABASE_URL: postgres://postgres:example-PAssw0rd-xHjDYR.b7N@db:5432/postgres
@@ -116,6 +117,7 @@ services:
         required: false
     environment:
       DATABASE_URL: postgres://postgres:example-PAssw0rd-xHjDYR.b7N@db:5432/postgres
+      INTERNAL_AUTH_SECRET: local-dev-internal-auth-secret
       PUBLIC_URL: http://localhost:6112
       REDIS_URL: redis://redis:6379
       RESOURCE_SERVER_URL: http://api:3000

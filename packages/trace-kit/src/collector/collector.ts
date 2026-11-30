@@ -667,14 +667,14 @@ export class TraceCollector {
     const recorder = this.options.flightRecorder
     if (!recorder)
       return
-    if (reason === 'overdue') {
-      if (this.dumpedSpans.has(spanKey))
-        return
-      this.dumpedSpans.add(spanKey)
-    }
+    if (reason === 'overdue' && this.dumpedSpans.has(spanKey))
+      return
 
     if (!this.dumpCooldown.tryAcquire(source, now))
       return
+
+    if (reason === 'overdue')
+      this.dumpedSpans.add(spanKey)
 
     const from = now - (recorder.windowMs ?? DEFAULTS.flightWindowMs)
     const append = from < this.lastDumpEnd

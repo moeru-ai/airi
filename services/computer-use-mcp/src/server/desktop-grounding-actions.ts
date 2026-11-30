@@ -22,6 +22,11 @@ export interface DesktopClickTargetExecution {
   backendResult: Record<string, unknown>
 }
 
+/** The validator runs on the final point after a stale-snapshot refresh. */
+export interface DesktopClickTargetCallOptions extends ExecutorCallOptions {
+  validateResolvedPoint?: (point: { x: number, y: number }) => string | undefined
+}
+
 export async function executeDesktopClickTarget(
   runtime: ComputerUseServerRuntime,
   input: {
@@ -29,7 +34,7 @@ export async function executeDesktopClickTarget(
     clickCount?: number
     button?: 'left' | 'right' | 'middle'
   },
-  executorOptions: ExecutorCallOptions = {},
+  executorOptions: DesktopClickTargetCallOptions = {},
 ): Promise<DesktopClickTargetExecution> {
   const { clickCount, button } = input
   let candidateId = input.candidateId
@@ -89,6 +94,11 @@ export async function executeDesktopClickTarget(
       { x: snap.snappedPoint.x, y: snap.snappedPoint.y, delayMs: 0 },
     ],
     phase: 'executing' as const,
+  }
+
+  const denialReason = executorOptions.validateResolvedPoint?.(snap.snappedPoint)
+  if (denialReason) {
+    throw new Error(`Grounded click point (${snap.snappedPoint.x}, ${snap.snappedPoint.y}) is no longer permitted: ${denialReason}`)
   }
 
   runtime.stateManager.updatePointerIntent(intent)

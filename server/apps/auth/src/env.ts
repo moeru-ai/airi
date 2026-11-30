@@ -33,6 +33,7 @@ const AdditionalTrustedOriginsSchema = pipe(
 
 const AuthEnvSchema = object({
   HOST: optional(string(), '0.0.0.0'),
+  INTERNAL_AUTH_SECRET: pipe(string(), nonEmpty('INTERNAL_AUTH_SECRET is required')),
   PORT: optionalIntegerFromString(3000, 'PORT', 1),
   PUBLIC_URL: optional(string(), 'http://localhost:3000'),
   RESOURCE_SERVER_URL: optional(string(), 'http://localhost:3001'),

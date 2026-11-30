@@ -67,6 +67,7 @@ export function createMocapEngine(backend: MocapBackend, initialConfig: MocapCon
   const stats = createStats()
 
   let running = false
+  let runGeneration = 0
   let droppedFrames = 0
   let lastPartial: PerceptionPartial = {}
   let rafId: number | undefined
@@ -94,6 +95,8 @@ export function createMocapEngine(backend: MocapBackend, initialConfig: MocapCon
     resetState()
 
     const tick = async () => {
+      const generation = runGeneration
+
       try {
         if (!running)
           return
@@ -111,6 +114,9 @@ export function createMocapEngine(backend: MocapBackend, initialConfig: MocapCon
         const jobs = scheduler.plan(now)
         const t0 = performance.now()
         const partial = jobs.length > 0 ? await backend.run(frame, jobs, now) : {}
+        if (!running || generation !== runGeneration)
+          return
+
         const latencyMs = performance.now() - t0
 
         lastPartial = { ...lastPartial, ...partial }
@@ -141,6 +147,7 @@ export function createMocapEngine(backend: MocapBackend, initialConfig: MocapCon
 
   function stop() {
     running = false
+    runGeneration++
     if (rafId != null)
       cancelAnimationFrame(rafId)
     rafId = undefined

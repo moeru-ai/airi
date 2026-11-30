@@ -181,8 +181,25 @@ function displaySnapshotFromDisplayInfo(displayInfo: DisplayInfo): MultiDisplayS
   }
 }
 
-function getCoordinateMutationTarget(action: ActionInvocation): { x: number, y: number } | undefined {
+function getGroundedCoordinate(action: ActionInvocation, runtime: ComputerUseServerRuntime): { x: number, y: number } | undefined {
+  if (action.kind !== 'desktop_click_target')
+    return undefined
+
+  const snapshot = runtime.stateManager.getState().lastGroundingSnapshot
+  if (!snapshot)
+    return undefined
+
+  const snap = resolveSnapByCandidate(action.input.candidateId, snapshot)
+  if (snap.source === 'none' && !snap.candidateId)
+    return undefined
+
+  return snap.snappedPoint
+}
+
+function getCoordinateMutationTarget(action: ActionInvocation, groundedCoordinate?: { x: number, y: number }): { x: number, y: number } | undefined {
   switch (action.kind) {
+    case 'desktop_click_target':
+      return groundedCoordinate
     case 'click':
       return { x: action.input.x, y: action.input.y }
     case 'type_text':
@@ -225,8 +242,8 @@ function toStructuredDisplayPoint(resolution: DisplayPointResolution) {
   }
 }
 
-function resolveActionDisplayPoint(action: ActionInvocation, displayInfo: DisplayInfo) {
-  const target = getCoordinateMutationTarget(action)
+function resolveActionDisplayPoint(action: ActionInvocation, displayInfo: DisplayInfo, groundedCoordinate?: { x: number, y: number }) {
+  const target = getCoordinateMutationTarget(action, groundedCoordinate)
   const snapshot = displaySnapshotFromDisplayInfo(displayInfo)
 
   if (!target || !snapshot) {
@@ -308,6 +325,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
     const actualForegroundContext = context === actualContext ? undefined : actualContext
 
     const budget = runtime.session.getBudgetState()
+    const groundedCoordinate = getGroundedCoordinate(normalizedAction, runtime)
     const preflight = getRuntimePreflight({
       config: runtime.config,
       lastScreenshot: runtime.session.getLastScreenshot(),
@@ -321,6 +339,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       context,
       operationsExecuted: budget.operationsExecuted,
       operationUnitsConsumed: budget.operationUnitsConsumed,
+      coordinate: groundedCoordinate,
     })
     const decision = baseDecision
     runtime.stateManager.updatePolicyDecision(decision)
@@ -413,7 +432,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       return finalize(buildDeniedResponse(decision, context, executionTarget, terminalBackend), options.authorizationSource)
     }
 
-    const actionDisplayPoint = resolveActionDisplayPoint(normalizedAction, displayInfo)
+    const actionDisplayPoint = resolveActionDisplayPoint(normalizedAction, displayInfo, groundedCoordinate)
     if (actionDisplayPoint?.status === 'outside') {
       const deniedDecision = buildDeniedDecision({
         decision,
@@ -888,6 +907,21 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
             targetWindowContext,
             boundGrounding: options.boundGrounding,
             approvedForeground: options.approvedContext,
+            validateResolvedPoint: (point) => {
+              const reevaluated = evaluateActionPolicy({
+                action: normalizedAction,
+                config: runtime.config,
+                context,
+                operationsExecuted: budget.operationsExecuted,
+                operationUnitsConsumed: budget.operationUnitsConsumed,
+                coordinate: point,
+              })
+              if (!reevaluated.allowed) {
+                return reevaluated.reasons.join('; ')
+              }
+              const displayPoint = resolveActionDisplayPoint(normalizedAction, displayInfo, point)
+              return displayPoint?.status === 'outside' ? displayPoint.reason : undefined
+            },
           })
           backendResult = result.backendResult
           summaryOverride = result.summary

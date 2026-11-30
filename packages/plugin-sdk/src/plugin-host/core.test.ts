@@ -1952,6 +1952,68 @@ describe('for ExtensionHost', () => {
     expect(observed).toEqual([false, true, false, true, false])
   })
 
+  // ROOT CAUSE:
+  //
+  // Kit API watchers ran in one loop with no error isolation. A callback that
+  // threw stopped the later watchers and rejected the fire-and-forget
+  // notification, so consumers missed availability changes.
+  it('isolates a throwing Kit watcher so later watchers still run', async () => {
+    const host = new ExtensionHost()
+    const kit = defineKit({
+      id: 'kit.watcher-error-isolation',
+      version: '1.0.0',
+      createClient: () => ({ ping: () => 'pong' }),
+    })
+    const failure = new Error('watcher callback failed')
+    let shouldThrow = false
+    const observed: string[] = []
+    const extension = defineExtension({
+      id: 'airi-extension-watcher-error-isolation',
+      async setup(ctx) {
+        ctx.kits.watch(kit, (availability) => {
+          observed.push(`throwing:${availability.available}`)
+          if (shouldThrow)
+            throw failure
+        })
+        ctx.kits.watch(kit, (availability) => {
+          observed.push(`succeeding:${availability.available}`)
+        })
+      },
+    })
+
+    await host.startExtension(extension, {
+      manifest: {
+        manifestVersion: 2,
+        kind: 'manifest.extension.airi.moeru.ai' as const,
+        id: extension.id,
+        version: '1.0.0',
+        engines: { airi: '*', runtimes: ['electron'] },
+        permissions: { apis: [{ key: kit.id, actions: ['invoke'] }] },
+        entrypoints: {},
+      },
+    })
+
+    expect(observed).toEqual(['throwing:false', 'succeeding:false'])
+
+    const unhandledRejections: unknown[] = []
+    const onUnhandledRejection = (reason: unknown) => {
+      unhandledRejections.push(reason)
+    }
+    process.on('unhandledRejection', onUnhandledRejection)
+
+    try {
+      shouldThrow = true
+      host.registerKitApi(kit)
+      await vi.waitFor(() => expect(observed).toContain('succeeding:true'))
+      await new Promise(resolve => setImmediate(resolve))
+      expect(observed).toContain('throwing:true')
+      expect(unhandledRejections).toEqual([])
+    }
+    finally {
+      process.off('unhandledRejection', onUnhandledRejection)
+    }
+  })
+
   it('disposes extension-scoped kit availability watchers with the extension session', async () => {
     const host = new ExtensionHost()
     const kit = defineKit({

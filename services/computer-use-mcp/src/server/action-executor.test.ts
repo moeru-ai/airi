@@ -1,4 +1,5 @@
 import type { CdpBridge } from '../browser-dom/cdp-bridge'
+import type { DesktopGroundingSnapshot } from '../desktop-grounding-types'
 import type { ComputerUseConfig, ExecutorKind } from '../types'
 import type { ComputerUseServerRuntime } from './runtime'
 
@@ -201,7 +202,7 @@ describe('createExecuteAction', () => {
         },
       ],
       staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    } as DesktopGroundingSnapshot)
 
     const executeAction = createExecuteAction(runtime)
     const result = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_0' } }, 'desktop_click_target')
@@ -230,6 +231,122 @@ describe('createExecuteAction', () => {
     expect(result.content.find(item => item.type === 'text')?.text).toContain('Clicked: ax AXButton "Submit"')
   })
 
+  it('denies a desktop_click_target whose candidate center is outside allowed bounds', async () => {
+    const { runtime, executor, session, stateManager } = createRuntimeForActionTest({
+      allowedBounds: { x: 0, y: 0, width: 500, height: 500 },
+    })
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'dg_out',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      targetCandidates: [
+        {
+          id: 't_out',
+          source: 'ax',
+          appName: 'Google Chrome',
+          role: 'AXButton',
+          label: 'Outside',
+          bounds: { x: 2000, y: 2000, width: 20, height: 20 },
+          confidence: 0.95,
+          interactable: true,
+        },
+      ],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as DesktopGroundingSnapshot)
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_out' } }, 'desktop_click_target')
+
+    expect(result.structuredContent).toMatchObject({ status: 'denied' })
+    const structured = result.structuredContent as { policy: { reasons: string[] } }
+    expect(structured.policy.reasons).toContain('requested coordinate is outside the allowed bounds')
+    expect(executor.click).not.toHaveBeenCalled()
+    expect(session.consumeOperation).not.toHaveBeenCalled()
+  })
+
+  it('denies a desktop_click_target whose candidate center is outside connected display bounds', async () => {
+    const { runtime, executor, stateManager } = createRuntimeForActionTest({
+      allowedBounds: { x: -10_000, y: -10_000, width: 20_000, height: 20_000 },
+    })
+    executor.getDisplayInfo.mockResolvedValue(createMultiDisplayInfo())
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'dg_display_out',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      targetCandidates: [
+        {
+          id: 't_display_out',
+          source: 'ax',
+          appName: 'Google Chrome',
+          role: 'AXButton',
+          label: 'Outside display',
+          bounds: { x: 2000, y: 500, width: 20, height: 20 },
+          confidence: 0.95,
+          interactable: true,
+        },
+      ],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as DesktopGroundingSnapshot)
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_display_out' } }, 'desktop_click_target')
+
+    expect(result.isError).toBe(true)
+    expect((result.content[0] as { text: string }).text).toContain('outside connected display bounds')
+    expect(executor.click).not.toHaveBeenCalled()
+  })
+
+  it('executes an in-bounds grounded click when display bounds are known', async () => {
+    const { runtime, executor, stateManager } = createRuntimeForActionTest(createCombinedDisplayBoundsConfig())
+    executor.getDisplayInfo.mockResolvedValue(createMultiDisplayInfo())
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'dg_in',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      targetCandidates: [
+        {
+          id: 't_in',
+          source: 'ax',
+          appName: 'Google Chrome',
+          role: 'AXButton',
+          label: 'Submit',
+          bounds: { x: 100, y: 200, width: 80, height: 30 },
+          confidence: 0.95,
+          interactable: true,
+        },
+      ],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as DesktopGroundingSnapshot)
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_in' } }, 'desktop_click_target')
+
+    expect(result.isError).not.toBe(true)
+    expect(executor.click).toHaveBeenCalledWith(expect.objectContaining({ x: 140, y: 215 }), expect.anything())
+    expect(stateManager.getState().lastClickedCandidateId).toBe('t_in')
+  })
+
   it('queues desktop_click_target without refocusing when approval is required', async () => {
     const { runtime, executor, session, desktopSessionController, stateManager } = createRuntimeForActionTest({ approvalMode: 'all' })
     stateManager.updateGroundingSnapshot({
@@ -256,7 +373,7 @@ describe('createExecuteAction', () => {
         },
       ],
       staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    } as DesktopGroundingSnapshot)
     let capturedPending: Record<string, unknown> | undefined
     session.createPendingAction.mockImplementation((record: Record<string, unknown>) => {
       capturedPending = {
@@ -331,7 +448,7 @@ describe('createExecuteAction', () => {
         },
       ],
       staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    } as DesktopGroundingSnapshot)
     const executeAction = createExecuteAction(runtime)
     const result = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_0' } }, 'desktop_click_target', {
       skipApprovalQueue: true,
@@ -377,7 +494,7 @@ describe('createExecuteAction', () => {
         },
       ],
       staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    } as DesktopGroundingSnapshot)
     stateManager.updateGroundingSnapshot({
       snapshotId: 'dg_aged',
       capturedAt: new Date(Date.now() - 30_000).toISOString(),
@@ -402,7 +519,7 @@ describe('createExecuteAction', () => {
         },
       ],
       staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    } as DesktopGroundingSnapshot)
     const executeAction = createExecuteAction(runtime)
     const result = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_0' } }, 'desktop_click_target', {
       skipApprovalQueue: true,
@@ -418,6 +535,145 @@ describe('createExecuteAction', () => {
     expect(desktopGrounding.captureDesktopGrounding).toHaveBeenCalledOnce()
     expect(cdpBridgeManager.ensureBridge).toHaveBeenCalledWith('http://localhost:9222')
     expect(desktopGrounding.captureDesktopGrounding).toHaveBeenCalledWith(expect.objectContaining({ cdpBridge }))
+  })
+
+  it('denies a refreshed bound click when the new point is outside allowed bounds', async () => {
+    const { runtime, executor, stateManager } = createRuntimeForActionTest({
+      allowedBounds: { x: 0, y: 0, width: 140, height: 500 },
+    })
+    vi.spyOn(desktopGrounding, 'captureDesktopGrounding').mockResolvedValue({
+      snapshotId: 'dg_refreshed',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      targetCandidates: [
+        {
+          id: 't_fresh',
+          source: 'ax',
+          appName: 'Google Chrome',
+          role: 'AXButton',
+          label: 'Save',
+          bounds: { x: 104, y: 200, width: 80, height: 30 },
+          confidence: 0.95,
+          interactable: true,
+        },
+      ],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as DesktopGroundingSnapshot)
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'dg_aged',
+      capturedAt: new Date(Date.now() - 30_000).toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      targetCandidates: [
+        {
+          id: 't_0',
+          source: 'ax',
+          appName: 'Google Chrome',
+          role: 'AXButton',
+          label: 'Save',
+          bounds: { x: 100, y: 200, width: 80, height: 30 },
+          confidence: 0.95,
+          interactable: true,
+        },
+      ],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as DesktopGroundingSnapshot)
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_0' } }, 'desktop_click_target', {
+      skipApprovalQueue: true,
+      boundGrounding: {
+        snapshotId: 'dg_aged',
+        candidateId: 't_0',
+        candidateLabel: 'Save',
+      },
+    })
+
+    expect(result.isError).toBe(true)
+    expect((result.content[0] as { text: string }).text).toContain('outside the allowed bounds')
+    expect(executor.click).not.toHaveBeenCalled()
+  })
+
+  it('denies a refreshed bound click when the new point is outside connected display bounds', async () => {
+    const { runtime, executor, stateManager } = createRuntimeForActionTest(createCombinedDisplayBoundsConfig())
+    executor.getDisplayInfo.mockResolvedValue(createMultiDisplayInfo())
+    vi.spyOn(desktopGrounding, 'captureDesktopGrounding').mockResolvedValue({
+      snapshotId: 'dg_refreshed_display',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      targetCandidates: [
+        {
+          id: 't_fresh',
+          source: 'ax',
+          appName: 'Google Chrome',
+          role: 'AXButton',
+          label: 'Save',
+          bounds: { x: 1465, y: 480, width: 100, height: 30 },
+          confidence: 0.95,
+          interactable: true,
+        },
+      ],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as DesktopGroundingSnapshot)
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'dg_aged_display',
+      capturedAt: new Date(Date.now() - 30_000).toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      targetCandidates: [
+        {
+          id: 't_0',
+          source: 'ax',
+          appName: 'Google Chrome',
+          role: 'AXButton',
+          label: 'Save',
+          bounds: { x: 1462, y: 480, width: 100, height: 30 },
+          confidence: 0.95,
+          interactable: true,
+        },
+      ],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as DesktopGroundingSnapshot)
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_0' } }, 'desktop_click_target', {
+      skipApprovalQueue: true,
+      boundGrounding: {
+        snapshotId: 'dg_aged_display',
+        candidateId: 't_0',
+        candidateLabel: 'Save',
+      },
+    })
+
+    expect(result.isError).toBe(true)
+    expect((result.content[0] as { text: string }).text).toContain('outside connected display bounds')
+    expect(executor.click).not.toHaveBeenCalled()
   })
 
   it('refuses a stale bound click when the refreshed target moved', async () => {
@@ -446,7 +702,7 @@ describe('createExecuteAction', () => {
         },
       ],
       staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    } as DesktopGroundingSnapshot)
     stateManager.updateGroundingSnapshot({
       snapshotId: 'dg_aged',
       capturedAt: new Date(Date.now() - 30_000).toISOString(),
@@ -471,7 +727,7 @@ describe('createExecuteAction', () => {
         },
       ],
       staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    } as DesktopGroundingSnapshot)
     const executeAction = createExecuteAction(runtime)
     const result = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_0' } }, 'desktop_click_target', {
       skipApprovalQueue: true,
@@ -557,7 +813,7 @@ describe('createExecuteAction', () => {
         },
       ],
       staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    } as DesktopGroundingSnapshot)
 
     const result = await resolvePendingAction({
       runtime,
@@ -600,7 +856,7 @@ describe('createExecuteAction', () => {
         },
       ],
       staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    } as DesktopGroundingSnapshot)
     desktopSessionController.getSession.mockReturnValue({
       id: 'ds_1',
       controlledApp: 'Google Chrome',
@@ -665,7 +921,7 @@ describe('createExecuteAction', () => {
         },
       ],
       staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    } as DesktopGroundingSnapshot)
     desktopSessionController.getSession.mockReturnValue({
       id: 'ds_1',
       controlledApp: 'Google Chrome',
@@ -720,7 +976,7 @@ describe('createExecuteAction', () => {
         },
       ],
       staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    } as DesktopGroundingSnapshot)
     desktopSessionController.getSession.mockReturnValue({
       id: 'ds_1',
       controlledApp: 'Google Chrome',
@@ -772,7 +1028,7 @@ describe('createExecuteAction', () => {
         },
       ],
       staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    } as DesktopGroundingSnapshot)
     desktopSessionController.getSession.mockReturnValue(null)
     executor.getForegroundContext.mockResolvedValue({
       available: true,
@@ -824,7 +1080,7 @@ describe('createExecuteAction', () => {
         },
       ],
       staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    } as DesktopGroundingSnapshot)
     desktopSessionController.getSession.mockReturnValue({
       id: 'ds_1',
       controlledApp: 'Google Chrome',
@@ -874,7 +1130,7 @@ describe('createExecuteAction', () => {
         },
       ],
       staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    } as DesktopGroundingSnapshot)
     desktopSessionController.getSession.mockReturnValue({
       id: 'ds_1',
       controlledApp: 'Google Chrome',
@@ -968,7 +1224,7 @@ describe('createExecuteAction', () => {
         },
       ],
       staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    } as DesktopGroundingSnapshot)
     stateManager.updatePointerIntent({
       mode: 'execute',
       candidateId: 't_0',
@@ -1110,7 +1366,7 @@ describe('createExecuteAction', () => {
         },
       ],
       staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    } as DesktopGroundingSnapshot)
     stateManager.updatePointerIntent({
       mode: 'execute',
       candidateId: 't_0',

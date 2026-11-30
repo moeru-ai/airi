@@ -139,8 +139,10 @@ function openMenuAtPointer(event: MouseEvent) {
 /** The Delete item of the menu asks for a second press. It turns into its confirmation and keeps the menu open. */
 const confirmingMenuDelete = shallowRef(false)
 watch(menuOpen, (open) => {
-  if (!open)
+  if (!open) {
     confirmingMenuDelete.value = false
+    longPressed = false
+  }
 })
 
 function selectDelete(event: Event) {

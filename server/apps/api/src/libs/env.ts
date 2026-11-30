@@ -97,6 +97,7 @@ const EnvSchema = intersect([S3EnvironmentSchema, object({
   DB_POOL_MAX: optionalIntegerFromString(20, 'DB_POOL_MAX', 1),
 
   HOST: optional(string(), '0.0.0.0'),
+  INTERNAL_AUTH_SECRET: pipe(string(), nonEmpty('INTERNAL_AUTH_SECRET is required')),
   // Envelope-encryption master key for in-process LLM/TTS router (KTD-5).
   // Stored as base64-encoded 32 random bytes. Validator decodes + asserts the
   // 32-byte length at parse time so a misconfigured key fails the deploy

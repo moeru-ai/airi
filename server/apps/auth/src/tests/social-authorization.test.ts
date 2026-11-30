@@ -281,6 +281,7 @@ describe('social authorization revocation', () => {
       REDIS_URL: 'redis://localhost:6379',
       PUBLIC_URL: 'http://localhost:3000',
       BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
+      INTERNAL_AUTH_SECRET: 'test-internal-secret',
     }), undefined, undefined, {
       checkUserDeletion: vi.fn(async () => {}),
       softDeleteUserData,

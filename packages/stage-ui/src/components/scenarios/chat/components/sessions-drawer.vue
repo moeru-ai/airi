@@ -122,8 +122,10 @@ watch([searchActive, ownedSessions], async ([active, metas]) => {
   }
   const missing = metas.filter(meta => !sessionMessages.value[meta.sessionId]?.length
     && storedMessages.value.get(meta.sessionId)?.updatedAt !== meta.updatedAt)
-  if (missing.length === 0)
+  if (missing.length === 0) {
+    searchLoading.value = false
     return
+  }
   searchLoading.value = true
   try {
     const records = await Promise.all(missing.map(async meta => ({

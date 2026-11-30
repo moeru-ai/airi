@@ -753,14 +753,23 @@ export function createAuth(
           metrics?.failures.add(1, { 'auth.method': ctx.path.split('/').pop() ?? 'unknown' })
         }
 
-        // On OAuth callback errors, redirect back to the referer instead of returning API JSON
         if (ctx.path.startsWith('/callback') && ctx.context.returned && typeof ctx.context.returned === 'object' && 'error' in ctx.context.returned) {
           const referer = ctx.getHeader('referer')
+          let redirectTarget: string | undefined
           if (referer) {
-            const url = new URL(referer)
-            url.searchParams.set('error', 'auth_failed')
-            throw ctx.redirect(url.toString())
+            try {
+              const url = new URL(referer)
+              if (getTrustedOrigin(url.origin, env.ADDITIONAL_TRUSTED_ORIGINS)) {
+                url.searchParams.set('error', 'auth_failed')
+                redirectTarget = url.toString()
+              }
+            }
+            catch {
+              redirectTarget = undefined
+            }
           }
+          if (redirectTarget)
+            throw ctx.redirect(redirectTarget)
         }
 
         // NOTICE:

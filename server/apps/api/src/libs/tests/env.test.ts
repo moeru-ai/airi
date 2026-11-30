@@ -7,6 +7,7 @@ import { parseEnv } from '../env'
 function baseEnv(): Record<string, string> {
   return {
     DATABASE_URL: 'postgres://example',
+    INTERNAL_AUTH_SECRET: 'test-internal-secret',
     REDIS_URL: 'redis://example',
     S3_BUCKET: 'private-bucket',
     S3_REGION: 'auto',

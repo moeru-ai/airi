@@ -150,9 +150,27 @@ export function createMediaPipeBackend(): MocapBackend {
     }
   }
 
+  async function dispose() {
+    // A run may still be awaiting landmarker creation. Wait for it to release
+    // the permit, so dispose closes every landmarker that run creates.
+    await semaphore.acquire()
+    try {
+      poseLandmarker?.close()
+      handLandmarker?.close()
+      faceLandmarker?.close()
+      poseLandmarker = undefined
+      handLandmarker = undefined
+      faceLandmarker = undefined
+    }
+    finally {
+      semaphore.release()
+    }
+  }
+
   return {
     init,
     isBusy,
     run,
+    dispose,
   }
 }

@@ -21,6 +21,7 @@ const videoRef = ref<HTMLVideoElement>()
 const canvasRef = ref<HTMLCanvasElement>()
 const sceneRef = ref<InstanceType<typeof ThreeScene>>()
 let stream: MediaStream | undefined
+let backend: ReturnType<typeof createMediaPipeBackend> | undefined
 let engine: ReturnType<typeof createMocapEngine> | undefined
 
 // config on the page
@@ -146,7 +147,7 @@ async function startPipeline() {
   if (engine)
     return
 
-  const backend = createMediaPipeBackend()
+  backend = createMediaPipeBackend()
   engine = createMocapEngine(backend, toRaw(config.value))
   await engine.init()
 
@@ -218,6 +219,8 @@ async function startPipeline() {
 function stopPipeline() {
   engine?.stop()
   engine = undefined
+  void backend?.dispose()
+  backend = undefined
   latestState.value = undefined
   latestPoseTargets.value = undefined
   prevPoseTargets.value = undefined
