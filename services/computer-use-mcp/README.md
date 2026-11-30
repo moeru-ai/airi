@@ -63,6 +63,7 @@ The service approval rules apply separately.
 - `computer_verify`
 
 On Wayland, observation returns grounding text and a fresh display screenshot when capture succeeds. It does not enumerate native windows.
+Wayland has no native accessibility tree, so observation omits its staleness warning.
 `includeChrome` adds page information when CDP is available. Observation does not launch Chrome.
 Pass an empty `arguments` object to use the default observation options.
 If capture fails, observation returns text without an image and keeps the last successful screenshot in the cache.

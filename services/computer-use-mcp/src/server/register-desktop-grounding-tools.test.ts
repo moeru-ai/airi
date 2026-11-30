@@ -263,6 +263,7 @@ describe('registerDesktopGroundingTools', () => {
       const observation = CallToolResultSchema.parse(await client.callTool({ name: 'computer_observe', arguments: { includeChrome: false } }))
       expect(observation.content).toContainEqual(expect.objectContaining({ type: 'image', mimeType: 'image/png' }))
       expect(observation.content[0]).toMatchObject({ type: 'text', text: expect.stringContaining('Windows: unavailable') })
+      expect(observation.content[0]).not.toMatchObject({ text: expect.stringContaining('AX tree') })
       expect(observation.structuredContent).toBeUndefined()
       expect(ensureBridge).not.toHaveBeenCalled()
 
