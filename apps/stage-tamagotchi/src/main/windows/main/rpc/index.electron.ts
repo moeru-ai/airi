@@ -22,6 +22,7 @@ import { ipcMain } from 'electron'
 import {
   electronCenterMainWindow,
   electronChatButtonStateChanged,
+  electronChatMagnetChanged,
   electronControlsMenuOpen,
   electronGetChatButtonState,
   electronMainPageMounted,
@@ -100,6 +101,8 @@ export async function setupMainWindowElectronInvokes(params: {
   defineInvokeHandler(context, electronGetChatButtonState, () => params.chatWindow.getButtonState())
   const stopChatButtonState = params.chatWindow.onButtonStateChange(state => context.emit(electronChatButtonStateChanged, state))
   onWindowClosed(params.window, stopChatButtonState)
+  const stopChatMagnet = params.chatWindow.onMagnetChange(state => context.emit(electronChatMagnetChanged, state))
+  onWindowClosed(params.window, stopChatMagnet)
   defineInvokeHandler(context, noticeWindowEventa.openWindow, payload => params.noticeWindow.open(payload))
   defineInvokeHandler(context, electronControlsMenuOpen, request => params.controlsMenu.open(request))
   const stopControlsMenuRead = params.controlsMenu.onNotificationsRead(() => context.emit(electronMainWindowRefreshUnread, undefined))

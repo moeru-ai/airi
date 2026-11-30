@@ -1,7 +1,7 @@
 import type { createContext } from '@moeru/eventa/adapters/electron/main'
 import type { InferOutput } from 'valibot'
 
-import type { ChatButtonState, ChatDraftHandover, ChatWindowMode, ChatWindowPreferences, FullscreenSurfaceId } from '../../../shared/eventa'
+import type { ChatButtonState, ChatDraftHandover, ChatMagnetState, ChatWindowMode, ChatWindowPreferences, FullscreenSurfaceId } from '../../../shared/eventa'
 import type { I18n } from '../../libs/i18n'
 import type { ServerChannel } from '../../services/airi/channel-server'
 import type { McpManager } from '../../services/airi/mcp-servers'
@@ -48,6 +48,8 @@ const chatWindowConfigSchema = object({
     height: number(),
     x: optional(number()),
     y: optional(number()),
+    // A saved config without this field attaches the chat on the left of the main window.
+    attachedOffset: optional(object({ x: number(), y: number() })),
   }),
 })
 
@@ -103,6 +105,8 @@ export interface ChatWindowManager {
   getButtonState: () => ChatButtonState
   /** Calls `listener` whenever the button state changes. Returns the function that stops it. */
   onButtonStateChange: (listener: (state: ChatButtonState) => void) => () => void
+  /** Calls `listener` while the magnet acts between the floating chat and the main window. Returns the function that stops it. */
+  onMagnetChange: (listener: (state: ChatMagnetState | undefined) => void) => () => void
   /**
    * Lets a window carry the `fullscreen` chat mode. A host calls it once its window exists, and calls the function it
    * returns when the window closes.
@@ -148,8 +152,8 @@ export function setupChatWindowManager(params: {
   const getConfig = (): ChatWindowConfig => getConfigRaw() ?? defaultChatWindowConfig
 
   function getPreferences(): ChatWindowPreferences {
-    const { mode, placement, danmaku, pinned } = getConfig()
-    return { mode, placement, danmaku, pinned }
+    const { mode, danmaku, pinned } = getConfig()
+    return { mode, danmaku, pinned }
   }
 
   /**
@@ -253,6 +257,7 @@ export function setupChatWindowManager(params: {
   })
 
   const buttonStateListeners = new Set<(state: ChatButtonState) => void>()
+  const magnetListeners = new Set<(state: ChatMagnetState | undefined) => void>()
 
   const floating = setupFloatingChatWindow({
     getMainWindow: params.getMainWindow,
@@ -260,9 +265,11 @@ export function setupChatWindowManager(params: {
     getDanmaku: () => getConfig().danmaku,
     getPinned: () => getConfig().pinned,
     getBounds: () => getConfig().floating,
-    saveBounds: bounds => updateConfig({ ...getConfig(), floating: bounds }),
+    saveBounds: bounds => updateConfig({ ...getConfig(), floating: { ...getConfig().floating, ...bounds } }),
+    savePlacement: placement => updateConfig({ ...getConfig(), placement }),
     setupChatInvokes: (window, context) => setupChatInvokes(window, context, 'floating'),
     onFoldedChange: () => emitButtonState(),
+    onMagnetChange: state => magnetListeners.forEach(listener => listener(state)),
   })
 
   function getButtonState(): ChatButtonState {
@@ -355,17 +362,12 @@ export function setupChatWindowManager(params: {
 
   /** Saves the preferences. `from` is the mode of the chat where the user chose them. */
   async function setPreferences(next: ChatWindowPreferences, from: ChatWindowMode) {
-    // The placement is saved first, so a floating window that the mode switch
-    // below creates starts in it.
+    // The preferences are saved first, so a floating window that the mode
+    // switch below creates starts with them.
     await modeSwitch.run(async () => {
       const previous = getConfig()
-      updateConfig({ ...previous, placement: next.placement, danmaku: next.danmaku, pinned: next.pinned })
-      // Only a new placement attaches the chat again. An attached chat keeps
-      // its layout through a new pin or message feed, so it does not jump to
-      // the preferred side while the main window stays still.
-      if (next.placement !== previous.placement)
-        floating.applyPlacement()
-      else if (next.danmaku !== previous.danmaku || next.pinned !== previous.pinned)
+      updateConfig({ ...previous, danmaku: next.danmaku, pinned: next.pinned })
+      if (next.danmaku !== previous.danmaku || next.pinned !== previous.pinned)
         floating.applyPreferences()
     })
 
@@ -395,6 +397,10 @@ export function setupChatWindowManager(params: {
     onButtonStateChange(listener) {
       buttonStateListeners.add(listener)
       return () => buttonStateListeners.delete(listener)
+    },
+    onMagnetChange(listener) {
+      magnetListeners.add(listener)
+      return () => magnetListeners.delete(listener)
     },
     attachFullscreen(host) {
       fullscreenHosts.add(host)
