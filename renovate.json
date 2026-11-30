@@ -20,7 +20,7 @@
     {
       "description": "Un-group tilde ranges",
       "matchManagers": ["npm", "pnpm", "yarn", "bun"],
-      "matchCurrentValue": "^~.*$",
+      "matchCurrentValue": "/^~.*$/",
       "groupName": null,
       "groupSlug": null,
       "separateMajorMinor": true,
@@ -38,7 +38,7 @@
     {
       "description": "Un-group experimental caret ranges (^0.x)",
       "matchManagers": ["npm", "pnpm", "yarn", "bun"],
-      "matchCurrentValue": "^\\^0\\.\\d+(\\.\\d+)?([+-][0-9A-Za-z.-]+)?$",
+      "matchCurrentValue": "/^\\^0\\.\\d+(\\.\\d+)?([+-][0-9A-Za-z.-]+)?$/",
       "groupName": null,
       "groupSlug": null,
       "separateMajorMinor": true,
