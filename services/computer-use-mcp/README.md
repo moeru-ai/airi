@@ -41,7 +41,7 @@ The service approval rules apply separately.
 
 | Tool group | `auv` | `auv-wayland` |
 | --- | --- | --- |
-| [Computer observation, control, and verification](#computer-observation-control-and-verification) | ✅️ Supported | 🚧 Partial: no desktop input or Chrome details. |
+| [Computer observation, control, and verification](#computer-observation-control-and-verification) | ✅️ Supported | 🚧 Partial: no desktop input, window grounding, or app and title checks. |
 | [Desktop observation and control](#desktop-observation-and-control) | 🚧 Partial: app activation requires an existing window. It cannot launch an app. | ⛔️ Unsupported |
 | [Native accessibility](#native-accessibility) | 🚧 Partial: both tools require macOS. | ⛔️ Unsupported |
 | [Display geometry](#display-geometry) | 🚧 Partial: both tools require macOS. | ⛔️ Unsupported |
@@ -50,7 +50,7 @@ The service approval rules apply separately.
 | [Clipboard bridge](#clipboard-bridge) | 🚧 Partial: clipboard reads and writes have no native Windows implementation. | ⛔️ Unsupported |
 | [Browser DOM bridge](#browser-dom-bridge) | ✅️ Supported | ⛔️ Unsupported |
 | [Chrome interaction via CDP (Chrome DevTools Protocol)](#chrome-interaction-via-cdp-chrome-devtools-protocol) | ✅️ Supported | ✅️ Supported |
-| [Chrome session management](#chrome-session-management) | 🚧 Partial: session setup uses macOS commands. | ⛔️ Unsupported |
+| [Chrome session management](#chrome-session-management) | 🚧 Partial: session setup uses macOS commands. | 🚧 Partial: session setup uses macOS commands. |
 | [Approval and audit helpers](#approval-and-audit-helpers) | ✅️ Supported | ⛔️ Unsupported |
 | [Workflow orchestration](#workflow-orchestration) | 🚧 Partial: workspace opening and validation use Finder. | ⛔️ Unsupported |
 | [VS Code orchestration](#vs-code-orchestration) | 🚧 Partial: CLI discovery and opening depend on `which`, which is not a standard Windows command. | ⛔️ Unsupported |
@@ -62,8 +62,12 @@ The service approval rules apply separately.
 - `computer_act`
 - `computer_verify`
 
-On Wayland, observation returns a fresh display screenshot and includes window metadata when AUV can read it.
-Verification accepts only `screenshot_ready`. It captures a new frame and returns its metadata without the image.
+On Wayland, observation returns grounding text and a fresh display screenshot when capture succeeds. It does not enumerate native windows.
+`includeChrome` adds page information when CDP is available. Observation does not launch Chrome.
+Pass an empty `arguments` object to use the default observation options.
+If capture fails, observation returns text without an image and keeps the last successful screenshot in the cache.
+On both backends, `screenshot_ready` checks the cached screenshot without taking a new one.
+On Wayland, this is the only supported check. It returns metadata from the last successful observation without the image.
 
 ### Desktop observation and control
 

@@ -17,7 +17,6 @@ import { destroyAllPtySessions, registerPtyTools } from './server/register-pty'
 import { registerTaskMemoryTools } from './server/register-task-memory'
 import { registerComputerUseTools, registerTerminalTools } from './server/register-tools'
 import { registerVscodeTools } from './server/register-vscode'
-import { registerWaylandObservation } from './server/register-wayland-observation'
 import { createRuntime } from './server/runtime'
 import { registerTerminalApproval } from './server/terminal-approval'
 
@@ -34,40 +33,30 @@ export async function createComputerUseMcpServer(config = resolveComputerUseConf
     version: packageVersion,
   })
 
-  if (config.executor === 'auv-wayland') {
-    registerWaylandObservation(server, runtime)
-    registerComputerUseApproval(server, runtime, executeAction)
+  if (config.executor !== 'auv-wayland')
+    registerComputerUseTools({ server, runtime, executeAction, enableTestTools })
+  registerDesktopGroundingTools({ server, runtime, executeAction })
+  if (config.executor === 'auv-wayland')
     registerTerminalTools({ server, runtime, executeAction })
-    registerTerminalApproval(server, runtime, executeAction)
-    registerPtyTools({ server, runtime })
-    const cdpCleanup = registerCdpTools({ server, runtime })
-    registerChromeSessionTools({ server, runtime })
-    return { server, runtime, cdpCleanup }
-  }
 
-  registerComputerUseTools({
-    server,
-    runtime,
-    executeAction,
-    enableTestTools,
-  })
   registerComputerUseApproval(server, runtime, executeAction)
   registerTerminalApproval(server, runtime, executeAction)
 
-  registerTaskMemoryTools(server, runtime)
+  if (config.executor !== 'auv-wayland') {
+    registerTaskMemoryTools(server, runtime)
+    registerAccessibilityTools({ server, runtime })
+    registerDisplayTools({ server, runtime })
+    registerVscodeTools({
+      server,
+      runtime,
+      executeTerminalCommand: async (input, toolName) => {
+        return await executeAction({ kind: 'terminal_exec', input }, toolName)
+      },
+    })
+  }
 
-  registerAccessibilityTools({ server, runtime })
-  registerDisplayTools({ server, runtime })
   registerPtyTools({ server, runtime })
-  registerVscodeTools({
-    server,
-    runtime,
-    executeTerminalCommand: async (input, toolName) => {
-      return await executeAction({ kind: 'terminal_exec', input }, toolName)
-    },
-  })
   const cdpCleanup = registerCdpTools({ server, runtime })
-  registerDesktopGroundingTools({ server, runtime, executeAction })
   registerChromeSessionTools({ server, runtime })
 
   return {

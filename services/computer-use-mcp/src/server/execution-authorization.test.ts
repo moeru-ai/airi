@@ -195,6 +195,15 @@ for (const mode of ['actions', 'all'] as const) {
       expect(h.terminal.execute).not.toHaveBeenCalled()
     })
 
+    it('queues Wayland Terminal approval without probing AUV', async () => {
+      const h = await createHarness(mode, 'auv-wayland')
+      const result = await h.client.callTool({ name: 'terminal_exec', arguments: { command: 'fixture-command', cwd: h.root } })
+
+      expect(result.structuredContent).toMatchObject({ status: 'approval_required' })
+      expect(h.desktop.getExecutionTarget).not.toHaveBeenCalled()
+      expect(h.terminal.execute).not.toHaveBeenCalled()
+    })
+
     it('propagates Host or Turbo revocation into one in-flight AUV input', async () => {
       const h = await createHarness(mode, 'auv')
       const requested = await h.client.callTool({ name: 'desktop_click', arguments: { x: 20, y: 20 } })
