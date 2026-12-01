@@ -425,6 +425,10 @@ export function createPlaybackManager<TAudio>(
       for (const x of [...active.values()]) {
         interrupt(x, reason, { allowStartWaiting: false })
       }
+
+      // A rejection listener can schedule a replacement while the interrupted entries still hold their slots.
+      // The slots are free now, so the waiting item must start or it never ends.
+      tryStartWaiting()
     },
     stopByIntent,
     stopByOwner,

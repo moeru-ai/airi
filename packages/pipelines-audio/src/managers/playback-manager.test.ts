@@ -290,6 +290,31 @@ describe('createPlaybackManager', () => {
     expect(rejected).toEqual(['queued'])
   })
 
+  it('starts a replacement that a rejection listener schedules while stopping all playback', () => {
+    const play = vi.fn((_item, signal) => new Promise<void>((resolve) => {
+      signal.addEventListener('abort', () => resolve(), { once: true })
+    }))
+    const rejected: string[] = []
+    const manager = createPlaybackManager({
+      maxVoices: 1,
+      overflowPolicy: 'queue',
+      play,
+    })
+    manager.onReject((event) => {
+      rejected.push(event.item.id)
+      if (event.item.id === 'queued')
+        manager.schedule(createPlaybackItem('replacement', 5, 'intent-3'))
+    })
+
+    manager.schedule(createPlaybackItem('active', 10, 'intent-1'))
+    manager.schedule(createPlaybackItem('queued', 5, 'intent-2'))
+    manager.stopAll('stop')
+
+    // The replacement enters the queue while the old entry holds the only slot. It must play once that entry stops.
+    expect(rejected).toEqual(['queued'])
+    expect(play.mock.calls.map(([item]) => item.id)).toEqual(['active', 'replacement'])
+  })
+
   // https://github.com/moeru-ai/airi/pull/2740
   // ROOT CAUSE:
   //
