@@ -12,6 +12,7 @@ import type {
   PolicyDecision,
   PreparedGroundingBinding,
   ScreenshotArtifact,
+  SessionTraceEntry,
   TerminalCommandResult,
   TerminalExecution,
   TerminalState,
@@ -66,6 +67,7 @@ import {
 export interface ExecuteActionOptions {
   skipApprovalQueue?: boolean
   modelDecision?: ModelDecisionContract
+  pendingActionId?: string
   /** Identifies the authority that allowed a previously pending action. */
   authorizationSource?: 'policy' | 'host'
   executionSignal?: AbortSignal
@@ -289,18 +291,30 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
     options.executionSignal?.throwIfAborted()
     const normalizedAction = normalizeConfiguredAppAction(action, runtime.config.openableApps)
     const modelDecision = options.modelDecision ?? createModelDecision(toolName, normalizedAction)
-    const finalize = (result: CallToolResult, authorizationSource?: 'policy' | 'host') => attachAgentExecutionContracts(
-      result,
-      buildAgentExecutionContracts({ result, modelDecision, authorizationSource }),
-    )
+    // The outcome trace and the tool result share one execution id.
+    // computer_verify looks up that id. A second id is always caller_supplied.
+    const publishOutcome = async (
+      entry: Omit<SessionTraceEntry, 'id' | 'at' | 'contracts'>,
+      result: CallToolResult,
+      authorizationSource = options.authorizationSource,
+    ) => {
+      const contracts = buildAgentExecutionContracts({ result, modelDecision, authorizationSource })
+      await runtime.session.record({
+        ...entry,
+        result: options.pendingActionId ? { ...entry.result, pendingActionId: options.pendingActionId } : entry.result,
+        contracts,
+      })
+      return attachAgentExecutionContracts(result, contracts)
+    }
     const isTerminal = normalizedAction.kind === 'terminal_exec' || normalizedAction.kind === 'terminal_reset'
     const wayland = runtime.config.executor === 'auv-wayland'
     if (wayland && !isTerminal) {
-      return finalize({
+      const result: CallToolResult = {
         isError: true,
         content: [{ type: 'text', text: 'AUV Wayland is observe-only.' }],
         structuredContent: { status: 'denied', reason: 'AUV Wayland is observe-only.' },
-      })
+      }
+      return attachAgentExecutionContracts(result, buildAgentExecutionContracts({ result, modelDecision }))
     }
     const isBrowserDomAction = normalizedAction.kind.startsWith('browser_dom_')
     const { executionTarget, context: actualContext, displayInfo } = isTerminal && (runtime.config.executor === 'auv' || wayland)
@@ -386,7 +400,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         issues: preflight.blockingIssues,
       })
 
-      await runtime.session.record({
+      return await publishOutcome({
         event: 'denied',
         toolName,
         action: normalizedAction,
@@ -397,9 +411,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           coordinateSpace: preflight.coordinateSpace,
           launchContext: preflight.launchContext,
         },
-      })
-
-      return finalize(buildDeniedResponse(deniedDecision, context, executionTarget, terminalBackend), options.authorizationSource)
+      }, buildDeniedResponse(deniedDecision, context, executionTarget, terminalBackend))
     }
 
     const isMutationBlockedByPreflight = !isBrowserDomAction && isMutatingAction(normalizedAction)
@@ -412,7 +424,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         issues: preflight.mutationReadinessIssues,
       })
 
-      await runtime.session.record({
+      return await publishOutcome({
         event: 'denied',
         toolName,
         action: normalizedAction,
@@ -423,13 +435,11 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           coordinateSpace: preflight.coordinateSpace,
           launchContext: preflight.launchContext,
         },
-      })
-
-      return finalize(buildDeniedResponse(deniedDecision, context, executionTarget, terminalBackend), options.authorizationSource)
+      }, buildDeniedResponse(deniedDecision, context, executionTarget, terminalBackend))
     }
 
     if (!decision.allowed) {
-      await runtime.session.record({
+      return await publishOutcome({
         event: 'denied',
         toolName,
         action: normalizedAction,
@@ -438,9 +448,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         result: {
           executionTarget,
         },
-      })
-
-      return finalize(buildDeniedResponse(decision, context, executionTarget, terminalBackend), options.authorizationSource)
+      }, buildDeniedResponse(decision, context, executionTarget, terminalBackend))
     }
 
     const actionDisplayPoint = resolveActionDisplayPoint(normalizedAction, displayInfo)
@@ -450,7 +458,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         issues: [actionDisplayPoint.reason],
       })
 
-      await runtime.session.record({
+      return await publishOutcome({
         event: 'denied',
         toolName,
         action: normalizedAction,
@@ -462,9 +470,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           coordinateSpace: preflight.coordinateSpace,
           targetPoint: actionDisplayPoint.target,
         },
-      })
-
-      return finalize(buildDeniedResponse(deniedDecision, context, executionTarget), options.authorizationSource)
+      }, buildDeniedResponse(deniedDecision, context, executionTarget))
     }
     const structuredDisplayPoint = actionDisplayPoint?.status === 'ok'
       ? actionDisplayPoint.structured
@@ -514,7 +520,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         }
         runtime.stateManager.setPendingApprovalCount(runtime.session.listPendingActions().length)
 
-        await runtime.session.record({
+        return await publishOutcome({
           event: 'approval_required',
           toolName,
           action: normalizedAction,
@@ -524,9 +530,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
             executionTarget,
             pendingActionId: pending.id,
           },
-        })
-
-        return finalize(buildApprovalResponse(pending, decision, context, {
+        }, buildApprovalResponse(pending, decision, context, {
           intent,
           approvalReason: explainApprovalReason(normalizedAction, decision, context),
           advisorySummary,
@@ -572,7 +576,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
             sourceSessionTag: screenshot.sourceSessionTag,
           })
 
-          await runtime.session.record({
+          return await publishOutcome({
             event: 'executed',
             toolName,
             action: normalizedAction,
@@ -585,9 +589,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
               height: screenshot.height,
               placeholder: screenshot.placeholder ?? false,
             },
-          })
-
-          return finalize(buildSuccessResponse({
+          }, buildSuccessResponse({
             summary: `Screenshot captured (${screenshot.width || '?'}x${screenshot.height || '?'}) on ${describeExecutionTarget(executionTarget)}.`,
             screenshot,
             structuredContent: {
@@ -605,7 +607,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
               }),
               screenshot: toScreenshotContent(screenshot),
             },
-          }), options.authorizationSource)
+          }))
         }
         case 'observe_windows': {
           const observation = await runtime.executor.observeWindows(normalizedAction.input, { signal: options.executionSignal })
@@ -977,7 +979,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         backendResult.postActionCapture = { status: 'failed', error: postActionCaptureError, doNotReplay: true }
       }
 
-      await runtime.session.record({
+      return await publishOutcome({
         event: 'executed',
         toolName,
         action: normalizedAction,
@@ -990,9 +992,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           screenshotPath: screenshot?.path,
           displayInfo,
         },
-      })
-
-      return finalize(buildSuccessResponse({
+      }, buildSuccessResponse({
         summary: summaryOverride ?? `${intent} ${outcome}${advisorySummary ? ` Strategy: ${advisorySummary}` : ''}`,
         screenshot,
         structuredContent: {
@@ -1023,7 +1023,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
             advisories: advisories.map(a => ({ kind: a.kind, reason: a.reason })),
           },
         },
-      }), options.authorizationSource)
+      }))
     }
     catch (error) {
       if (error instanceof OperationBudgetDenied) {
@@ -1058,7 +1058,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         context,
       })
 
-      await runtime.session.record({
+      return await publishOutcome({
         event: 'failed',
         toolName,
         action: normalizedAction,
@@ -1070,9 +1070,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           noNewDispatch: !operationReserved,
           error: errorMessage,
         },
-      })
-
-      return finalize(buildExecutionErrorResponse({
+      }, buildExecutionErrorResponse({
         errorMessage: `${failureExplanation}${advisorySummary ? ` Strategy: ${advisorySummary}` : ''}`,
         action: normalizedAction,
         context,
@@ -1084,7 +1082,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           const suggestion = selector ? diagnoseBrowserActionError(error, selector, normalizedAction.kind) : null
           return suggestion ? { ...suggestion } : undefined
         })(),
-      }), options.authorizationSource)
+      }))
     }
   }
   return executeAction

@@ -264,6 +264,13 @@ for (const mode of ['actions', 'all'] as const) {
       })
 
       expect(result.structuredContent).toMatchObject({ status: 'executed' })
+      const outcomes = h.runtime.session.getRecentTrace(20).filter(entry => entry.event === 'executed' || entry.event === 'failed')
+      expect(outcomes).toHaveLength(1)
+      expect(outcomes[0]).toMatchObject({
+        event: 'executed',
+        result: { pendingActionId: pending!.id },
+        contracts: { execution: result.structuredContent?.execution },
+      })
       expect(h.desktop.click).toHaveBeenCalledWith(
         expect.objectContaining({ x: 20, y: 20 }),
         expect.objectContaining({

@@ -152,6 +152,10 @@ export class ComputerUseSession {
     return fullEntry
   }
 
+  hasExecutionRecord(executionId: string) {
+    return this.traceEntries.some(entry => entry.contracts?.execution.executionId === executionId)
+  }
+
   getRecentTrace(limit = 50) {
     return this.traceEntries.slice(-Math.max(limit, 1))
   }
