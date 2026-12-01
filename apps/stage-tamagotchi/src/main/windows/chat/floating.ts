@@ -24,7 +24,7 @@ import {
   electronChatFloatingStateChanged,
   electronChatMagnetChanged,
 } from '../../../shared/eventa'
-import { chatColumnOf, chatMagnet, chatPanelOf, chatSideOf, nearestChatContact, pullOnChat } from '../../../shared/utils/electron/chat-magnet'
+import { chatColumnOf, chatMagnet, chatPanelOf, chatReleaseGlide, chatSideOf, nearestChatContact, pullOnChat } from '../../../shared/utils/electron/chat-magnet'
 import { clampBoundsWithinRect } from '../../../shared/utils/electron/display'
 import { focusWindow } from '../../libs/electron/focus'
 import { baseUrl, getPreloadPath, getRendererRoot, load, withHashRoute } from '../../libs/electron/location'
@@ -240,11 +240,11 @@ export function setupFloatingChatWindow(params: {
    * Where the chat is meant to be now, without the glide. It also updates what depends on the place: the side of the
    * column and the edges that resize the chat.
    */
-  function place(): Point & { tension: number } {
+  function place(): Point & { tension: number, pressure: number } {
     const main = attachableMain()
     if (params.getPlacement() !== 'attached' || !main) {
       settleSide(allResizeEdges)
-      return { ...freePosition, tension: 0 }
+      return { ...freePosition, tension: 0, pressure: 0 }
     }
 
     const mainBounds = main.getBounds()
@@ -254,20 +254,20 @@ export function setupFloatingChatWindow(params: {
       // The edges and the side follow from the place. The work area has no part in it.
       const contact = nearestChatContact({ ...position, ...size }, mainBounds, everywhere)
       settleSide(contact ? attachedResizeEdges(contact) : allResizeEdges, { chat: position, main: mainBounds })
-      return { ...position, tension: 0 }
+      return { ...position, tension: 0, pressure: 0 }
     }
 
     const wanted = move.hand
     const { workArea, contact } = contactAt(main, wanted)
     // A work area without room for the chat beside the main window keeps the chat inside.
     if (!contact)
-      return { ...clampBoundsWithinRect({ ...wanted, ...size }, workArea), tension: 0 }
+      return { ...clampBoundsWithinRect({ ...wanted, ...size }, workArea), tension: 0, pressure: 0 }
 
     offset = { x: contact.x - mainBounds.x, y: contact.y - mainBounds.y }
-    const { tension, shift } = pullOnChat(contact)
+    const { tension, pressure, shift } = pullOnChat(contact)
     const position = { x: contact.x + contact.normal.x * shift, y: contact.y + contact.normal.y * shift }
     settleSide(attachedResizeEdges(contact), { chat: position, main: mainBounds })
-    return { ...position, tension }
+    return { ...position, tension, pressure }
   }
 
   function settleSide(edges: readonly ResizeDirection[], attached?: { chat: Point, main: Rectangle }) {
@@ -284,13 +284,13 @@ export function setupFloatingChatWindow(params: {
   function settle(target: BrowserWindow) {
     if (target.isDestroyed() || covered)
       return
-    const { x, y, tension } = place()
+    const { x, y, ...pull } = place()
     const bounds = { x: wholePixels(x + glide.x), y: wholePixels(y + glide.y), ...size }
     placeAt(target, bounds.x, bounds.y)
-    emitMagnet(bounds, tension)
+    emitMagnet(bounds, pull)
   }
 
-  function emitMagnet(bounds: Rectangle, tension: number) {
+  function emitMagnet(bounds: Rectangle, pull: { tension: number, pressure: number }) {
     const main = attachableMain()
     if (!main || (!move && !attaching)) {
       clearMagnet()
@@ -306,7 +306,7 @@ export function setupFloatingChatWindow(params: {
     const state: ChatMagnetState = {
       attached,
       closeness: attached ? 1 : clamp((chatMagnet.sight - (contact?.distance ?? Infinity)) / (chatMagnet.sight - chatMagnet.reach), 0, 1),
-      tension,
+      ...pull,
       main: { width: mainBounds.width, height: mainBounds.height },
       chat,
       panel: feed ? chat : chatPanelOf(chat, side),
@@ -375,7 +375,7 @@ export function setupFloatingChatWindow(params: {
     offset = attachedOffset
     // Both windows hear of the free chat first, so they show how it attaches.
     attaching = true
-    emitMagnet(bounds, 0)
+    emitMagnet(bounds, { tension: 0, pressure: 0 })
     changePlacement(target, 'attached')
     glideFrom(target, bounds, 180)
     attaching = true
@@ -542,13 +542,20 @@ export function setupFloatingChatWindow(params: {
     if (params.getPlacement() === 'attached' && main) {
       const { mainBounds, contact } = contactAt(main, hand)
       const before = boundsOf(target)
-      if (!contact || pullOnChat(contact).torn) {
+      const pull = contact && pullOnChat(contact)
+      if (!contact || pull?.torn) {
+        // Both windows hear of the step that tears first, so they know if it pulled or pushed. One fast step can come
+        // from rest.
+        if (pull)
+          emitMagnet(before, { tension: pull.tension, pressure: pull.pressure })
         move.attaches = false
         move.last = undefined
         move.offset = { x: 0, y: 0 }
         freePosition = { x: placed.x, y: placed.y }
         changePlacement(target, 'free')
         glideFrom(target, before, 110)
+        // They hear at once that the chat came free. A hand that lets go in the same moment ends the move after it.
+        settle(target)
         return
       }
       attachedOffset = { x: contact.x - mainBounds.x, y: contact.y - mainBounds.y }
@@ -588,7 +595,7 @@ export function setupFloatingChatWindow(params: {
     move = undefined
     offset = undefined
     if (glideAnimation || params.getPlacement() === 'attached')
-      glideFrom(target, before, 110)
+      glideFrom(target, before, chatReleaseGlide)
     settle(target)
     persistBounds()
   }

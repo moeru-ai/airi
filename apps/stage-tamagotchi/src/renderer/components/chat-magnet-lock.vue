@@ -9,14 +9,17 @@ import { lockRadius } from '../../shared/utils/electron/chat-magnet'
 
 /**
  * The lock of the chat magnet. It sits inside the main window, in the opening of the frame. Any desktop can be behind it,
- * so it is on an island of its own. A pull strains it: the shackle lifts, and the island stretches toward the chat.
+ * so it is on an island of its own. A pull strains it: the shackle lifts, and the island stretches toward the chat. A
+ * push presses it: the island flattens against the chat, and the shackle sinks into the body.
  */
 const props = defineProps<{
   lock: ChatMagnetLock
   /** The middle of the lock, and the direction from it to the chat. */
   at: { point: Point, normal: Point }
-  /** How hard the hand strains the lock, from 0 to 1. */
-  strain: number
+  /** How hard the hand pulls the lock, from 0 to 1. */
+  pull: number
+  /** How hard the hand pushes the lock, from 0 to 1. */
+  push: number
 }>()
 
 /** The shapes are those of `mingcute:lock-fill`, with a shackle of its own that can move. */
@@ -28,8 +31,8 @@ const scale = 0.58
 
 const placed = computed(() => {
   const { x, y } = props.at.normal
-  const along = 1 + 0.08 * props.strain
-  const across = 1 - 0.06 * props.strain
+  const along = 1 + 0.08 * props.pull - 0.14 * props.push
+  const across = 1 - 0.06 * props.pull + 0.1 * props.push
   const skew = x * y * (along - across)
   const matrix = [x * x * along + y * y * across, skew, skew, y * y * along + x * x * across]
   return `translate(${props.at.point.x} ${props.at.point.y}) matrix(${matrix.join(' ')} 0 0)`
@@ -37,7 +40,7 @@ const placed = computed(() => {
 
 const shackleMotion = computed(() => {
   const { open } = props.lock.pose
-  const lift = 1.2 * open + 1.6 * props.strain * (1 - open)
+  const lift = 1.2 * open + (1.6 * props.pull - 1 * props.push) * (1 - open)
   return `translate(0 ${-lift}) rotate(${-26 * open} 7 9)`
 })
 
