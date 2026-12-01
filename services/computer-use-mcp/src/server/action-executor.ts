@@ -53,7 +53,7 @@ import {
 } from '../utils/env-file'
 import { errorMessageFromValue } from '../utils/error-message'
 import { assertApprovedForeground } from './approved-foreground'
-import { assertDesktopClickTargetSnapshot, executeDesktopClickTarget } from './desktop-grounding-actions'
+import { executeDesktopClickTarget } from './desktop-grounding-actions'
 import { describeExecutionTarget, describeTerminalBackend } from './formatters'
 import { refreshRuntimeRunState } from './refresh-run-state'
 import {
@@ -75,7 +75,7 @@ export interface ExecuteActionOptions {
   boundGrounding?: PreparedGroundingBinding
   terminalOrigin?: TerminalOrigin
   /** The private Host handler supplies the final check and synchronous executor start. Public tools cannot supply callbacks. */
-  terminalExecution?: () => TerminalExecution
+  terminalExecution?: (reserveOperation: () => void) => TerminalExecution
 }
 
 export type ExecuteAction = (action: ActionInvocation, toolName: string, options?: ExecuteActionOptions) => Promise<CallToolResult>
@@ -278,6 +278,12 @@ function getPolicyEvaluationContext(params: {
   }
 }
 
+class OperationBudgetDenied extends Error {
+  constructor(readonly decision: PolicyDecision) {
+    super(decision.reason ?? 'The session operation budget is exhausted.')
+  }
+}
+
 export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteAction {
   const executeAction: ExecuteAction = async (action, toolName, options = {}) => {
     options.executionSignal?.throwIfAborted()
@@ -288,8 +294,16 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       buildAgentExecutionContracts({ result, modelDecision, authorizationSource }),
     )
     const isTerminal = normalizedAction.kind === 'terminal_exec' || normalizedAction.kind === 'terminal_reset'
+    const wayland = runtime.config.executor === 'auv-wayland'
+    if (wayland && !isTerminal) {
+      return finalize({
+        isError: true,
+        content: [{ type: 'text', text: 'AUV Wayland is observe-only.' }],
+        structuredContent: { status: 'denied', reason: 'AUV Wayland is observe-only.' },
+      })
+    }
     const isBrowserDomAction = normalizedAction.kind.startsWith('browser_dom_')
-    const { executionTarget, context: actualContext, displayInfo } = isTerminal && runtime.config.executor === 'auv'
+    const { executionTarget, context: actualContext, displayInfo } = isTerminal && (runtime.config.executor === 'auv' || wayland)
       ? getAuvTerminalRunState(runtime)
       : await refreshRuntimeRunState(runtime, { probeBrowser: !isTerminal })
     options.executionSignal?.throwIfAborted()
@@ -510,33 +524,23 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       }
     }
 
-    try {
+    const reserveOperation = () => {
       options.executionSignal?.throwIfAborted()
-      if (normalizedAction.kind === 'desktop_click_target')
-        assertDesktopClickTargetSnapshot(runtime, normalizedAction.input.candidateId, options.boundGrounding)
-      // Reserve before the next await. Overlapping executeAction calls must not share one remaining unit.
-      const admissionBudget = runtime.session.getBudgetState()
       const admission = evaluateActionPolicy({
         action: normalizedAction,
         config: runtime.config,
         context,
-        operationsExecuted: admissionBudget.operationsExecuted,
-        operationUnitsConsumed: admissionBudget.operationUnitsConsumed,
+        ...runtime.session.getBudgetState(),
       })
-      if (!admission.allowed) {
-        await runtime.session.record({
-          event: 'denied',
-          toolName,
-          action: normalizedAction,
-          context,
-          policy: admission,
-          result: {
-            executionTarget,
-          },
-        })
-        return finalize(buildDeniedResponse(admission, context, executionTarget, terminalBackend), options.authorizationSource)
-      }
+      if (!admission.allowed)
+        throw new OperationBudgetDenied(admission)
+
       runtime.session.consumeOperation(admission.estimatedOperationUnits)
+    }
+
+    try {
+      if (normalizedAction.kind !== 'desktop_click_target' && !options.terminalExecution)
+        reserveOperation()
 
       let backendResult: Record<string, unknown> = {}
       let terminalResult: TerminalCommandResult | undefined
@@ -783,7 +787,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         case 'terminal_exec': {
           let result: TerminalCommandResult
           if (options.terminalExecution) {
-            const execution = options.terminalExecution()
+            const execution = options.terminalExecution(reserveOperation)
             try {
               result = await execution.result
             }
@@ -907,7 +911,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           break
         }
         case 'desktop_click_target': {
-          const result = await executeDesktopClickTarget(runtime, normalizedAction.input, {
+          const result = await executeDesktopClickTarget(runtime, normalizedAction.input, reserveOperation, {
             signal: options.executionSignal,
             targetWindowId: context.windowId,
             targetWindowContext,
@@ -1019,6 +1023,20 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       }), options.authorizationSource)
     }
     catch (error) {
+      if (error instanceof OperationBudgetDenied) {
+        const admission = error.decision
+        runtime.stateManager.updatePolicyDecision(admission)
+        await runtime.session.record({
+          event: 'denied',
+          toolName,
+          action: normalizedAction,
+          context,
+          policy: admission,
+          result: { executionTarget },
+        })
+        return finalize(buildDeniedResponse(admission, context, executionTarget, terminalBackend), options.authorizationSource)
+      }
+
       const errorMessage = errorMessageFromValue(error)
 
       // Update run state with failure info.

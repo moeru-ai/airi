@@ -31,7 +31,7 @@ import type {
 import type { ChatHistoryReplyPayload } from '@proj-airi/stage-ui/components/scenarios/chat'
 import type { McpDispatchOutcome } from '@proj-airi/stage-ui/tools/mcp'
 import type { TraceFeedMessage } from '@proj-airi/trace-kit'
-import type { Rectangle } from 'electron'
+import type { Rectangle, Size } from 'electron'
 
 import type { UpdateChannel } from '../update-channels'
 
@@ -242,15 +242,14 @@ export type ChatWindowMode = 'legacy' | 'floating' | 'fullscreen'
 /**
  * Where the floating chat window stays.
  *
- * - `attached`: beside the main window, moving with it.
- * - `free`: where the user drags it.
+ * - `attached`: on the edge of the main window, moving with it. A chat that comes near the main window attaches.
+ * - `free`: where the user drags it. A hard pull takes an attached chat off.
  */
 export type ChatFloatingPlacement = 'attached' | 'free'
 
 /** Chat window choices that the main process persists for every chat renderer. */
 export interface ChatWindowPreferences {
   mode: ChatWindowMode
-  placement: ChatFloatingPlacement
   /**
    * Shows the floating chat as a message feed: the composer folds away, and
    * with fade on hover the feed only follows new messages and lets every
@@ -269,9 +268,9 @@ export interface ChatFloatingState {
   placement: ChatFloatingPlacement
   danmaku: boolean
   /**
-   * The side of the main window that the chat sits on in `attached`
-   * placement. The renderer folds toward the character on this side. `left`
-   * in `free` placement.
+   * The side of the main window that an attached chat sits on. The renderer
+   * folds toward the character on this side. A chat that leaves the main
+   * window keeps it.
    */
   side: 'left' | 'right'
   /**
@@ -286,13 +285,6 @@ export interface ChatFloatingState {
    * process hides the window only after the animation.
    */
   folded: boolean
-  /**
-   * `true` while an attached chat moves to the other side of the main window.
-   * The renderer folds the content toward the character and calls
-   * {@link electronChatFloatingContentHidden}; the main process then moves the
-   * window and reports `false` with the new `side`, and the content unfolds.
-   */
-  relocating: boolean
   /**
    * Whether the chat window stays above other windows: the chat's own pin
    * when free, the main window's pin otherwise. The renderer passes clicks
@@ -369,7 +361,7 @@ export const electronChatWindowDraftOffered = defineEventa('eventa:event:electro
 export const electronChatWindowDraftSettled = defineInvokeEventa<void, { restored: boolean }>('eventa:invoke:electron:windows:chat:draft-settled')
 export const electronChatFloatingGetState = defineInvokeEventa<ChatFloatingState>('eventa:invoke:electron:windows:chat-floating:get-state')
 export const electronChatFloatingStateChanged = defineEventa<ChatFloatingState>('eventa:event:electron:windows:chat-floating:state-changed')
-/** The renderer finished hiding the chat content for a fold or a relocation. */
+/** The renderer finished hiding the chat content for a fold. */
 export const electronChatFloatingContentHidden = defineInvokeEventa<void>('eventa:invoke:electron:windows:chat-floating:content-hidden')
 /**
  * Resizes the floating chat window from one of its {@link ChatFloatingState.resizeEdges}, by the cursor movement in
@@ -377,14 +369,38 @@ export const electronChatFloatingContentHidden = defineInvokeEventa<void>('event
  */
 export const electronChatFloatingResizeBy = defineInvokeEventa<void, { deltaX: number, deltaY: number, direction: ResizeDirection }>('eventa:invoke:electron:windows:chat-floating:resize-by')
 /**
- * Moves a `free` floating chat to where its drag handle puts it: the window
- * position in screen pixels, before any screen edge stops it. The main
- * process keeps the whole chat on the display that would hold most of it, so
- * a drag can carry the chat to another display. The handle does not use
- * `app-region: drag`: a native drag region on this click-through window stops
+ * Moves the floating chat to where its drag handle puts it: the window
+ * position in screen pixels, before the magnet and the screen edges move it.
+ * The main process keeps the whole chat on the display that would hold most
+ * of it, so a drag can carry the chat to another display. The first call
+ * starts a drag, and {@link electronChatFloatingMoveEnd} ends it. The handle
+ * does not use `app-region: drag`: a native drag region on this click-through window stops
  * click-through from working.
  */
 export const electronChatFloatingMoveTo = defineInvokeEventa<void, { x: number, y: number }>('eventa:invoke:electron:windows:chat-floating:move-to')
+/** The hand let go of the drag handle. An attached chat that it pulled goes back to its place. */
+export const electronChatFloatingMoveEnd = defineInvokeEventa<void>('eventa:invoke:electron:windows:chat-floating:move-end')
+
+/**
+ * The magnet between the floating chat and the main window, while a drag moves the chat or the chat attaches. Both
+ * windows draw their part of it. All sizes are screen pixels, and the rectangles are relative to the main window.
+ */
+export interface ChatMagnetState {
+  attached: boolean
+  /** How near the chat is, from 0 to 1. A chat that reached 1 attaches. */
+  closeness: number
+  /** How hard the hand pulls on an attached chat, from 0 to 1. A chat that reached 1 tears off. */
+  tension: number
+  /** How hard the hand pushes an attached chat onto the main window, from 0 to 1. A chat that reached 1 tears off. */
+  pressure: number
+  main: Size
+  chat: Rectangle
+  /** The surfaces of the chat window. The message feed has no column. */
+  panel: Rectangle
+  column?: Rectangle
+}
+/** Tells the main window and the chat about the magnet. `undefined` ends it. */
+export const electronChatMagnetChanged = defineEventa<ChatMagnetState | undefined>('eventa:event:electron:windows:chat-floating:magnet-changed')
 /**
  * Folds the floating chat from its own fold button, as the Controls Island
  * chat button does, so the button there shows the chat as closed.

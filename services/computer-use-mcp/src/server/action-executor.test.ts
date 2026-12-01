@@ -175,6 +175,17 @@ function createCombinedDisplayBoundsConfig() {
 }
 
 describe('createExecuteAction', () => {
+  it('denies direct Wayland desktop mutation before probing the target', async () => {
+    const { runtime, executor } = createRuntimeForActionTest({ executor: 'auv-wayland', approvalMode: 'actions' })
+    const executeAction = createExecuteAction(runtime)
+
+    const denied = await executeAction({ kind: 'click', input: { x: 1, y: 1 } }, 'desktop_click', { skipApprovalQueue: true })
+
+    expect(denied.structuredContent).toMatchObject({ status: 'denied' })
+    expect(executor.getExecutionTarget).not.toHaveBeenCalled()
+    expect(executor.click).not.toHaveBeenCalled()
+  })
+
   it('runs two waits together when each call has budget', async () => {
     const { runtime, executor, session } = createRuntimeForActionTest({
       maxOperations: 2,
@@ -213,8 +224,10 @@ describe('createExecuteAction', () => {
     expect(results[1]?.isError).not.toBe(true)
   })
 
-  it('denies the overlapping wait when one operation remains', async () => {
-    const { runtime, executor, session } = createRuntimeForActionTest({
+  // https://github.com/moeru-ai/airi/pull/3579
+  // Both calls read the same initial budget before asynchronous audit work finishes.
+  it('admits one overlapping call after both read the last operation unit', async () => {
+    const { runtime, executor, session, stateManager } = createRuntimeForActionTest({
       maxOperations: 1,
       maxOperationUnits: 1,
     })
@@ -224,42 +237,34 @@ describe('createExecuteAction', () => {
       budget.operationsExecuted += 1
       budget.operationUnitsConsumed += units
     })
-    let entered = 0
-    let release = () => {}
-    const hold = new Promise<void>((resolve) => {
-      release = resolve
+    const bothRequested = Promise.withResolvers<void>()
+    const releaseRequests = Promise.withResolvers<void>()
+    let requested = 0
+    session.record.mockImplementation(async (entry) => {
+      if (entry.event === 'requested') {
+        requested += 1
+        if (requested === 2)
+          bothRequested.resolve()
+        await releaseRequests.promise
+      }
     })
-    let markEntered = () => {}
-    const firstEntered = new Promise<void>((resolve) => {
-      markEntered = resolve
-    })
-    executor.wait.mockImplementation(async () => {
-      entered += 1
-      markEntered()
-      await hold
-      return { performed: true, backend: 'dry-run', notes: [] }
-    })
+    executor.wait.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
 
     const executeAction = createExecuteAction(runtime)
     const first = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
-    await firstEntered
     const second = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
-    const finished = await Promise.race([
-      second.then(result => ({ done: true, result })),
-      new Promise<{ done: false }>(resolve => setTimeout(resolve, 200, { done: false })),
-    ])
-    release()
-    await first
-    if (!finished.done)
-      await second
+    await bothRequested.promise
+    releaseRequests.resolve()
+    const results = await Promise.all([first, second])
 
-    expect(finished.done).toBe(true)
-    expect(entered).toBe(1)
-    expect(session.consumeOperation).toHaveBeenCalledTimes(1)
-    if (finished.done) {
-      expect(finished.result.isError).toBe(true)
-      expect(finished.result.content.find(item => item.type === 'text')?.text).toContain('session operation budget exhausted')
-    }
+    expect(results.map(result => result.structuredContent?.status).sort()).toEqual(['denied', 'executed'])
+    expect(executor.wait).toHaveBeenCalledOnce()
+    expect(session.consumeOperation).toHaveBeenCalledExactlyOnceWith(1)
+    expect(stateManager.getState().lastPolicyDecision).toMatchObject({ allowed: false })
+    expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
+      event: 'denied',
+      policy: expect.objectContaining({ reasons: expect.arrayContaining(['session operation budget exhausted']) }),
+    }))
   })
 
   it('executes desktop_click_target through the shared policy and audit pipeline', async () => {
@@ -393,7 +398,7 @@ describe('createExecuteAction', () => {
   })
 
   it('refuses approved desktop_click_target when bound grounding no longer matches', async () => {
-    const { runtime, executor, stateManager } = createRuntimeForActionTest()
+    const { runtime, executor, stateManager, session } = createRuntimeForActionTest()
     stateManager.updateGroundingSnapshot({
       snapshotId: 'dg_stale',
       capturedAt: new Date().toISOString(),
@@ -432,6 +437,7 @@ describe('createExecuteAction', () => {
     expect(result.isError).toBe(true)
     expect(result.content.find(item => item.type === 'text')?.text).toContain('Grounding snapshot changed during approval')
     expect(executor.click).not.toHaveBeenCalled()
+    expect(session.consumeOperation).not.toHaveBeenCalled()
   })
 
   it('clicks a bound target after refreshing a stale snapshot that still matches', async () => {

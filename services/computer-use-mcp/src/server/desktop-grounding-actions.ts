@@ -1,6 +1,6 @@
 import type { CdpBridge } from '../browser-dom/cdp-bridge'
 import type { DesktopGroundingSnapshot, DesktopTargetCandidate } from '../desktop-grounding-types'
-import type { ExecutorActionResult, ExecutorCallOptions, PreparedGroundingBinding } from '../types'
+import type { ExecutorActionResult, ExecutorCallOptions } from '../types'
 import type { ComputerUseServerRuntime } from './runtime'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -23,31 +23,6 @@ export interface DesktopClickTargetExecution {
   backendResult: Record<string, unknown>
 }
 
-/**
- * Rejects a grounded click before budget reservation.
- * A missing snapshot, a repeated candidate, or an old unbound snapshot throws here.
- * A bound target keeps an old snapshot so the click can refresh that target.
- */
-export function assertDesktopClickTargetSnapshot(
-  runtime: ComputerUseServerRuntime,
-  candidateId: string,
-  boundGrounding?: PreparedGroundingBinding,
-) {
-  const state = runtime.stateManager.getState()
-  const snapshot = state.lastGroundingSnapshot
-  if (!snapshot)
-    throw new Error('No computer_observe snapshot available. Call computer_observe first to get a list of target candidates.')
-
-  if (state.lastClickedCandidateId === candidateId)
-    throw new Error(`You already clicked candidate "${candidateId}" without calling computer_observe again. Call computer_observe to refresh the state before clicking the same target.`)
-
-  const snapshotAge = differenceInMilliseconds(new Date(), new Date(snapshot.capturedAt))
-  if (snapshotAge > DESKTOP_CLICK_SNAPSHOT_MAX_AGE_MS && boundGrounding === undefined)
-    throw new Error(`Grounding snapshot "${snapshot.snapshotId}" is ${Math.round(snapshotAge / 1000)}s old. Call computer_observe to get a fresh snapshot before clicking.`)
-
-  return snapshot
-}
-
 export async function executeDesktopClickTarget(
   runtime: ComputerUseServerRuntime,
   input: {
@@ -55,6 +30,7 @@ export async function executeDesktopClickTarget(
     clickCount?: number
     button?: 'left' | 'right' | 'middle'
   },
+  reserveOperation: () => void,
   executorOptions: ExecutorCallOptions = {},
 ): Promise<DesktopClickTargetExecution> {
   const { clickCount, button } = input
@@ -75,9 +51,7 @@ export async function executeDesktopClickTarget(
     if (boundGrounding.candidateId !== candidateId) {
       throw new Error(`Prepared grounding candidate "${boundGrounding.candidateId}" does not match the requested candidate "${candidateId}".`)
     }
-    const boundCandidate = snapshot.targetCandidates.find(item => item.id === boundGrounding.candidateId)
-    const boundLabel = boundCandidate?.label?.trim() ?? ''
-    if (!boundCandidate || boundLabel !== boundGrounding.candidateLabel) {
+    if (!candidate || candidate.label.trim() !== boundGrounding.candidateLabel) {
       throw new Error(`Grounding candidate "${boundGrounding.candidateId}" in snapshot "${boundGrounding.snapshotId}" no longer matches the prepared target "${boundGrounding.candidateLabel}". Call computer_observe and request approval again.`)
     }
   }
@@ -86,24 +60,23 @@ export async function executeDesktopClickTarget(
     throw new Error(`You already clicked candidate "${candidateId}" without calling computer_observe again. Call computer_observe to refresh the state before clicking the same target.`)
   }
 
-  const snapshotAge = Date.now() - new Date(snapshot.capturedAt).getTime()
-  if (snapshotAge > DESKTOP_CLICK_SNAPSHOT_MAX_AGE_MS) {
-    if (!boundGrounding) {
-      throw new Error(`Grounding snapshot "${snapshot.snapshotId}" is ${Math.round(snapshotAge / 1000)}s old. Call computer_observe to get a fresh snapshot before clicking.`)
-    }
-    const prepared = snapshot.targetCandidates.find(item => item.id === boundGrounding.candidateId)
-    const refreshed = await refreshBoundGroundingTarget(runtime, boundGrounding.candidateLabel, prepared)
+  const snapshotAge = differenceInMilliseconds(new Date(), new Date(snapshot.capturedAt))
+  const needsRefresh = snapshotAge > DESKTOP_CLICK_SNAPSHOT_MAX_AGE_MS
+  if (needsRefresh && !boundGrounding)
+    throw new Error(`Grounding snapshot "${snapshot.snapshotId}" is ${Math.round(snapshotAge / 1000)}s old. Call computer_observe to get a fresh snapshot before clicking.`)
+  if (!candidate)
+    throw new Error(`Candidate "${candidateId}" not found in snapshot "${snapshot.snapshotId}". Available candidates: ${snapshot.targetCandidates.map(candidate => candidate.id).join(', ')}`)
+
+  reserveOperation()
+  if (needsRefresh && boundGrounding) {
+    const refreshed = await refreshBoundGroundingTarget(runtime, boundGrounding.candidateLabel, candidate)
     snapshot = refreshed.snapshot
-    candidateId = refreshed.candidateId
+    candidateId = refreshed.candidate.id
+    candidate = refreshed.candidate
     runtime.stateManager.updateGroundingSnapshot(snapshot)
   }
 
   const snap = resolveSnapByCandidate(candidateId, snapshot)
-  if (snap.source === 'none' && !snap.candidateId) {
-    throw new Error(`Candidate "${candidateId}" not found in snapshot "${snapshot.snapshotId}". Available candidates: ${snapshot.targetCandidates.map(c => c.id).join(', ')}`)
-  }
-
-  const candidate = snapshot.targetCandidates.find(c => c.id === candidateId)
   const intent = {
     mode: 'execute' as const,
     candidateId,
@@ -307,10 +280,8 @@ export async function executeDesktopClickTarget(
 async function refreshBoundGroundingTarget(
   runtime: ComputerUseServerRuntime,
   candidateLabel: string,
-  prepared: DesktopTargetCandidate | undefined,
-): Promise<{ snapshot: DesktopGroundingSnapshot, candidateId: string }> {
-  if (!prepared)
-    throw new Error('The prepared grounding target is no longer in the approved snapshot. Call computer_observe and request approval again.')
+  prepared: DesktopTargetCandidate,
+): Promise<{ snapshot: DesktopGroundingSnapshot, candidate: DesktopTargetCandidate }> {
   let cdpBridge: CdpBridge | undefined
   try {
     const cdpStatus = runtime.cdpBridgeManager.getStatus()
@@ -341,5 +312,5 @@ async function refreshBoundGroundingTarget(
     && boundsIoU(item.bounds, prepared.bounds) >= BOUND_REFRESH_MIN_IOU)
   if (matches.length !== 1)
     throw new Error(`The grounded target "${candidateLabel}" moved during approval. Call computer_observe and request approval again.`)
-  return { snapshot, candidateId: matches[0].id }
+  return { snapshot, candidate: matches[0] }
 }

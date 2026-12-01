@@ -15,7 +15,7 @@ import { registerDesktopGroundingTools } from './server/register-desktop-groundi
 import { registerDisplayTools } from './server/register-display'
 import { destroyAllPtySessions, registerPtyTools } from './server/register-pty'
 import { registerTaskMemoryTools } from './server/register-task-memory'
-import { registerComputerUseTools } from './server/register-tools'
+import { registerComputerUseTools, registerTerminalTools } from './server/register-tools'
 import { registerVscodeTools } from './server/register-vscode'
 import { createRuntime } from './server/runtime'
 import { registerTerminalApproval } from './server/terminal-approval'
@@ -33,29 +33,30 @@ export async function createComputerUseMcpServer(config = resolveComputerUseConf
     version: packageVersion,
   })
 
-  registerComputerUseTools({
-    server,
-    runtime,
-    executeAction,
-    enableTestTools,
-  })
+  if (config.executor !== 'auv-wayland')
+    registerComputerUseTools({ server, runtime, executeAction, enableTestTools })
+  registerDesktopGroundingTools({ server, runtime, executeAction })
+  if (config.executor === 'auv-wayland')
+    registerTerminalTools({ server, runtime, executeAction })
+
   registerComputerUseApproval(server, runtime, executeAction)
   registerTerminalApproval(server, runtime, executeAction)
 
-  registerTaskMemoryTools(server, runtime)
+  if (config.executor !== 'auv-wayland') {
+    registerTaskMemoryTools(server, runtime)
+    registerAccessibilityTools({ server, runtime })
+    registerDisplayTools({ server, runtime })
+    registerVscodeTools({
+      server,
+      runtime,
+      executeTerminalCommand: async (input, toolName) => {
+        return await executeAction({ kind: 'terminal_exec', input }, toolName)
+      },
+    })
+  }
 
-  registerAccessibilityTools({ server, runtime })
-  registerDisplayTools({ server, runtime })
   registerPtyTools({ server, runtime })
-  registerVscodeTools({
-    server,
-    runtime,
-    executeTerminalCommand: async (input, toolName) => {
-      return await executeAction({ kind: 'terminal_exec', input }, toolName)
-    },
-  })
   const cdpCleanup = registerCdpTools({ server, runtime })
-  registerDesktopGroundingTools({ server, runtime, executeAction })
   registerChromeSessionTools({ server, runtime })
 
   return {
@@ -82,7 +83,7 @@ export async function startComputerUseMcpServer(config = resolveComputerUseConfi
         () => runtime.terminalRunner.close?.(),
         () => server.close(),
         () => destroyAllPtySessions(),
-        () => cdpCleanup.close(),
+        () => cdpCleanup?.close(),
         () => runtime.cdpBridgeManager.close(),
         () => runtime.browserDomBridge.close(),
         () => runtime.executor.close?.(),
