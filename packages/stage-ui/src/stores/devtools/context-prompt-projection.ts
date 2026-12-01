@@ -173,6 +173,7 @@ export const useContextPromptProjectionStore = defineStore('devtools:context-pro
       reportedUsage: undefined,
       usageComparison: undefined,
     }
+    return lastPromptProjection.value
   }
 
   /**
@@ -201,7 +202,7 @@ export const useContextPromptProjectionStore = defineStore('devtools:context-pro
         source: 'reported',
         capturedAt: Date.now(),
       },
-      usageComparison: measured && reportedInputTokens !== undefined
+      usageComparison: measured && measured.source !== 'unavailable' && reportedInputTokens !== undefined
         ? {
             measuredInputTokens: measured.inputTokens,
             reportedInputTokens,

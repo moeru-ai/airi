@@ -203,7 +203,7 @@ export function setupSpotlightWindowManager(params: {
 
   if (!shortcutResult.ok) {
     log.warn(`Failed to register Spotlight shortcut: ${shortcutResult.reason}`)
-    showNotification(params.i18n.t('tamagotchi.spotlight.errors.shortcutRegistrationFailed'))
+    showNotification(params.i18n.t('tamagotchi.settings.spotlight.errors.shortcutRegistrationFailed'))
   }
 
   return {

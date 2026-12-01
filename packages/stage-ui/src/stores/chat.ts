@@ -13,7 +13,7 @@ import type { ToolCallRerunPayload } from './tool-call-rerun'
 import { errorMessageFrom } from '@moeru/std'
 import { decodeBase64 } from '@moeru/std/base64'
 import { fileSource } from '@proj-airi/audio/encoding'
-import { assertRetainedContextFits, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, isBackgroundRecipe, matchKeywordRecipes, measureRequestTokenUsage, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
+import { assertRetainedContextFits, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, isBackgroundRecipe, matchKeywordRecipes, measureRequestTokenUsage, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
 import { supportsResponsesAudioInputEndpoint } from '@proj-airi/provider-inference'
 import { ATTR_GEN_AI_AGENT_ID, ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_PROVIDER_NAME, ATTR_GEN_AI_REQUEST_MODEL, ATTR_GEN_AI_TOOL_CALL_ARGUMENTS, ATTR_GEN_AI_TOOL_CALL_ID, ATTR_GEN_AI_TOOL_CALL_RESULT, ATTR_GEN_AI_TOOL_NAME, beginSpan, TraceLinkRelations, trackPath } from '@proj-airi/trace-kit'
 import { AgentAttributes, AgentIdKeys, AgentNames, AgentTracks } from '@proj-airi/trace-kit/agent'
@@ -31,6 +31,7 @@ import { modelDeclaresImageInput, useChatVision } from '../composables/vision/us
 import { useVisionInference } from '../composables/vision/use-vision-inference'
 import { chatAssetIdFrom, inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
+import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
 import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
 import { syncedRoles } from '../libs/pinia/synced-context'
 import { createChatAnalyticsHooks, getProviderMode } from '../libs/product-signals/events/chat'
@@ -258,6 +259,11 @@ const STORED_TOOL_IMAGE = 'A tool image was left out of the history.'
 /** Stands in for an earlier image whose read failed with the current vision selection. */
 const UNREADABLE_EARLIER_IMAGE = 'The user attached an image here earlier. The vision model failed to read it.'
 
+/** The turn that the user sends now. Earlier turns must not block it. */
+function lastUserTurnIdOf(conversation: Conversation) {
+  return conversation.turns.findLast(turn => turn.type === 'user')?.id
+}
+
 // REVIEW:
 // Executor order: the leader, the caller, then any speech player. With several Stage tabs, a call from elsewhere
 // speaks in an arbitrary one, and a cancel can miss its turn. The chat runtime can elect its own owner among speech
@@ -412,6 +418,12 @@ export const useChatStore = defineStore('chat', () => {
   const failedImageReads = new Map<string, Set<string>>()
 
   /**
+   * Failed reads of earlier recordings of this leader, grouped by session. Each key holds the
+   * transcription provider, model, turn, and recording index. Clearing or deleting a session removes its group.
+   */
+  const failedAudioReads = new Map<string, Set<string>>()
+
+  /**
    * Voice messages whose transcript is still coming, keyed by session and message. Each lives in the leader, which runs
    * both the submit and the provider projection that waits for it.
    */
@@ -430,13 +442,13 @@ export const useChatStore = defineStore('chat', () => {
     return model?.inputModalities?.includes('audio') === true
   }
 
-  function failedImageReadsOf(sessionId: string) {
-    let reads = failedImageReads.get(sessionId)
-    if (!reads) {
-      reads = new Set()
-      failedImageReads.set(sessionId, reads)
+  function failedReadsOf(reads: Map<string, Set<string>>, sessionId: string) {
+    let group = reads.get(sessionId)
+    if (!group) {
+      group = new Set()
+      reads.set(sessionId, group)
     }
-    return reads
+    return group
   }
 
   /** Whether a session is the owner's own conversation: it has no scene binding. */
@@ -591,6 +603,7 @@ export const useChatStore = defineStore('chat', () => {
   /** Deletes a finished task's hidden session. It never moves the selected conversation. */
   async function deleteTaskSession(sessionId: string) {
     failedImageReads.delete(sessionId)
+    failedAudioReads.delete(sessionId)
     // Release the runtime's history cut before its owning session disappears.
     await cancelPendingSends(sessionId)
     await chatSession.deleteHiddenSession(sessionId)
@@ -758,7 +771,7 @@ export const useChatStore = defineStore('chat', () => {
     if (hasImages) {
       if (chatVision.readsAttachedImages(visionSelection)) {
         const { runVisionInference } = useVisionInference()
-        const currentTurnId = context.turns.findLast(turn => turn.type === 'user')?.id
+        const currentTurnId = lastUserTurnIdOf(context)
         providerContext = await describeChatImages(providerContext, async (imageDataUrl, question, turnId, imageIndex) => {
           const sessionId = options?.requestCorrelation?.conversationId
           const cachedDescription = sessionId
@@ -772,7 +785,7 @@ export const useChatStore = defineStore('chat', () => {
           const isCurrentTurn = turnId === currentTurnId
           // A stored message without an id gets a turn id from its position, so
           // each session keeps its own failed reads.
-          const sessionFailedReads = failedImageReadsOf(sessionId ?? '')
+          const sessionFailedReads = failedReadsOf(failedImageReads, sessionId ?? '')
           const readKey = JSON.stringify([visionSelection.vision.provider, visionSelection.vision.model, turnId, imageIndex])
           if (!isCurrentTurn && sessionFailedReads.has(readKey))
             return UNREADABLE_EARLIER_IMAGE
@@ -819,7 +832,32 @@ export const useChatStore = defineStore('chat', () => {
       // Project a request copy. Stored messages retain recordings and reusable ASR results.
       const projected = structuredClone(source)
       const sessionId = options?.requestCorrelation?.conversationId
+      const currentTurnId = lastUserTurnIdOf(projected)
       let transcriber: ReturnType<typeof hearing.createTranscriber> | undefined
+
+      // Throws when the provider is not configured, fails, or returns no text.
+      const transcribeRecording = async (recording: { data: string, format?: string }) => {
+        if (!hearing.configured)
+          throw new Error('Configure a transcription provider to send audio to this model')
+        // The recording belongs to this turn. A voice input of another turn can run at the same time.
+        transcriber ??= hearing.createTranscriber(undefined, { ids: turnIds })
+
+        const blob = new Blob([new Uint8Array(decodeBase64(recording.data))], { type: recording.format === 'mp3' ? 'audio/mpeg' : 'audio/wav' })
+        let text = ''
+        let completed = false
+        // A stored recording is a source like the microphone, so every configured provider can transcribe it.
+        for await (const event of transcriber.transcribe({ audio: fileSource(blob).open(signal), signal })) {
+          signal.throwIfAborted()
+          if (event.type === 'update')
+            text = event.segments.map(segment => segment.text).join('')
+          else
+            completed = true
+        }
+
+        if (!completed || !text.trim())
+          throw new Error('The recording has no completed transcription')
+        return text
+      }
 
       for (const turn of projected.turns) {
         if (turn.type !== 'user')
@@ -849,24 +887,30 @@ export const useChatStore = defineStore('chat', () => {
               turn.content[index] = { type: 'text', text: t('stage.chat.audio.hearing-disabled') }
               continue
             }
-            // The recording belongs to this turn. A voice input of another turn can run at the same time.
-            if (!hearing.configured)
-              throw new Error('Configure a transcription provider to send audio to this model')
-            transcriber ??= hearing.createTranscriber(undefined, { ids: turnIds })
-
-            const blob = new Blob([new Uint8Array(decodeBase64(part.data))], { type: part.format === 'mp3' ? 'audio/mpeg' : 'audio/wav' })
-            let completed = false
-            // A stored recording is a source like the microphone, so every configured provider can transcribe it.
-            for await (const event of transcriber.transcribe({ audio: fileSource(blob).open(signal), signal })) {
-              signal.throwIfAborted()
-              if (event.type === 'update')
-                text = event.segments.map(segment => segment.text).join('')
-              else
-                completed = true
+            // An earlier recording must not block the message that the user sends now.
+            const isCurrentTurn = turn.id === currentTurnId
+            // An earlier turn keeps its failed read for this provider and model, so each later
+            // send does not request it again. The current turn reports it.
+            const sessionFailedReads = failedReadsOf(failedAudioReads, sessionId ?? '')
+            const readKey = JSON.stringify([hearing.activeTranscriptionProvider, hearing.activeTranscriptionModel, turn.id, sourceIndex])
+            if (!isCurrentTurn && sessionFailedReads.has(readKey)) {
+              turn.content[index] = { type: 'text', text: t('stage.chat.audio.transcription-unavailable') }
+              continue
             }
 
-            if (!completed || !text?.trim())
-              throw new Error('The recording has no completed transcription')
+            try {
+              text = await transcribeRecording(part)
+            }
+            catch (error) {
+              // An abort must not become a placeholder.
+              signal.throwIfAborted()
+              sessionFailedReads.add(readKey)
+              if (isCurrentTurn)
+                throw error
+              console.warn('[Chat] An earlier recording could not be transcribed. The request uses a placeholder.', error)
+              turn.content[index] = { type: 'text', text: t('stage.chat.audio.transcription-unavailable') }
+              continue
+            }
 
             if (sessionId && stored?.id)
               await writeAudioTranscript(sessionId, stored.id, sourceIndex, text)
@@ -886,6 +930,8 @@ export const useChatStore = defineStore('chat', () => {
 
     const providerMessages = renderConversationPreview(initialProjection)
     const sessionId = options?.requestCorrelation?.conversationId
+    let latestMeasuredProjection: typeof contextObservability.lastPromptProjection
+    let measuredSteps = 0
     if (sessionId) {
       contextObservability.captureProviderPromptProjection(sessionId, providerMessages, {
         model,
@@ -957,24 +1003,33 @@ export const useChatStore = defineStore('chat', () => {
             contextWindowTokens: tokenBudget.contextWindowTokens,
             outputReserveTokens: tokenBudget.outputReserveTokens,
           }
-          const measureTokens = (value: Conversation) => measureRequestTokenUsage({
-            payload: target.readProjectedRequest?.(value) ?? value,
-            identity: tokenIdentity,
-            budget: tokenBudget,
-            counter: selectContextTokenCounter({
-              providerId: target.providerId,
-              request: target.request,
-              model: target.model,
-            }),
-            cache: tokenCountCache,
-            signal: options?.abortSignal,
+          const counter = target.readProjectedRequest && selectContextTokenCounter({
+            providerId: target.providerId,
+            request: target.request,
+            model: target.model,
+            headers: requestHeaders(target.providerId),
           })
-          const estimateTokens = (value: Conversation) => estimateContextTokenUsage(target.readProjectedRequest?.(value) ?? value, tokenIdentity)
+          const projectedRequest = (value: Conversation) => target.readProjectedRequest?.(value) ?? value
+          const measurements = new WeakMap<Conversation, ReturnType<typeof measureRequestTokenUsage>>()
+          const measureTokens = (value: Conversation) => {
+            const existing = measurements.get(value)
+            if (existing)
+              return existing
+            const result = measureRequestTokenUsage({
+              payload: projectedRequest(value),
+              identity: tokenIdentity,
+              budget: tokenBudget,
+              counter,
+              cache: tokenCountCache,
+              signal: options?.abortSignal,
+            })
+            measurements.set(value, result)
+            return result
+          }
+          const estimateTokens = (value: Conversation) => estimateContextTokenUsage(projectedRequest(value), tokenIdentity)
           if (!sessionId) {
-            if (tokenBudget.contextWindowTokens) {
-              const floor = new ConversationCompact({ ...compactBudget }).retainedFloor(projected)
-              assertRetainedContextFits(await measureTokens(floor))
-            }
+            if (tokenBudget.contextWindowTokens)
+              assertRetainedContextFits(await measureTokens(projected))
             return projected
           }
           let compact = conversationCompacts.get(sessionId)
@@ -1021,8 +1076,13 @@ export const useChatStore = defineStore('chat', () => {
               return summary
             },
           }, options?.abortSignal)
-          const measured = tokenBudget.contextWindowTokens ? await measureTokens(prepared) : undefined
-          contextObservability.captureProviderPromptProjection(sessionId, renderConversationPreview(prepared), {
+          const measured = await measureTokens(prepared)
+          if (!fitsContextWindow(measured)) {
+            const floor = compactMode.value === 'off' ? prepared : compact.retainedFloor(projected)
+            assertRetainedContextFits(await measureTokens(floor))
+          }
+          const estimated = estimateTokens(prepared)
+          latestMeasuredProjection = contextObservability.captureProviderPromptProjection(sessionId, renderConversationPreview(prepared), {
             model: target.model,
             providerId: target.providerId,
             contextWindowTokens: target.contextWindowTokens,
@@ -1030,27 +1090,22 @@ export const useChatStore = defineStore('chat', () => {
             requestedOutputTokens: target.requestedOutputTokens,
             budgetLimits: target.contextBudgetLimits,
             serializedProjection: target.readProjectedRequest?.(prepared),
-            measuredUsage: measured
-              ? {
-                  inputTokens: measured.inputTokens,
-                  outputReserveTokens: measured.outputReserveTokens,
-                  contextWindowTokens: measured.contextWindowTokens,
-                  source: measured.source,
-                  model: measured.model,
-                  providerId: measured.providerId,
-                  estimateTokens: estimateTokens(prepared).inputTokens,
-                }
-              : undefined,
+            measuredUsage: {
+              ...measured,
+              estimateTokens: estimated.source === 'unavailable' ? undefined : estimated.inputTokens,
+            },
           })
-          if (tokenBudget.contextWindowTokens)
-            assertRetainedContextFits(await measureTokens(compact.retainedFloor(projected)))
+          measuredSteps++
           return prepared
         },
         describeToolImage,
-        onUsage: async (usage) => {
-          if (sessionId)
-            contextObservability.recordReportedUsage(sessionId, usage)
-          await options?.onUsage?.(usage)
+        onGeneratedTurn: async (turn) => {
+          const usage = turn.rounds.at(-1)?.modelCall?.usage
+          if (sessionId && usage && measuredSteps === turn.rounds.length
+            && latestMeasuredProjection && latestMeasuredProjection === contextObservability.lastPromptProjection) {
+            contextObservability.recordReportedUsage(sessionId, { ...usage, source: 'reported' })
+          }
+          await options?.onGeneratedTurn?.(turn)
         },
         onStreamEvent: async (event: StreamEvent) => {
           if (isTextDelta(event)) {
@@ -1261,6 +1316,7 @@ export const useChatStore = defineStore('chat', () => {
           id: message.id,
           role: 'user',
           content: messageText,
+          imageRefs: imageAttachmentRefsOf(message),
           replyToMessageId: message.replyToMessageId,
         })
       }
@@ -1427,6 +1483,22 @@ export const useChatStore = defineStore('chat', () => {
   function assertSessionOpen(sessionId: string) {
     if (isSessionReadOnly(sessionId))
       throw new Error(t('stage.chat.archived-session.description'))
+  }
+
+  /**
+   * Refuses a turn when the character of the session has no chat model.
+   *
+   * The composer already shows the setup notice for this state, so the refusal stores no error message. A second
+   * notice in the history said the same thing. Voice and other inputs get the reason from the thrown error.
+   */
+  function assertChatReady(sessionId: string) {
+    // The same check as the turn, on the same character. A session without a character fails later with its own error.
+    const [characterId] = chatSession.characterMembersOf(sessionId)
+    if (!characterId)
+      return
+    const { provider, model } = cardStore.getModules(characterId).consciousness
+    if (!isChatSelectionReady(provider, model))
+      throw new Error(t('stage.chat.provider-configuration.title'))
   }
 
   /** Deletes one message for the user. The session store also deletes messages for the chat itself, without this check. */
@@ -1613,6 +1685,7 @@ export const useChatStore = defineStore('chat', () => {
   /** Returns the storage receipt while generation continues in the elected leader. */
   async function submit(payload: ChatSendPayload & { messageId: string }) {
     assertSessionOpen(payload.sessionId)
+    assertChatReady(payload.sessionId)
     const key = JSON.stringify([payload.sessionId, payload.messageId])
     if (payload.audioTranscriptPending && !liveTranscripts.has(key))
       liveTranscripts.set(key, Promise.withResolvers<void>())
@@ -1641,6 +1714,7 @@ export const useChatStore = defineStore('chat', () => {
   /** Sends one serializable chat request through the elected leader. */
   async function send(payload: ChatSendPayload): Promise<ChatSendResult> {
     assertSessionOpen(payload.sessionId)
+    assertChatReady(payload.sessionId)
     try {
       return await executeSend(payload)
     }
@@ -1653,6 +1727,7 @@ export const useChatStore = defineStore('chat', () => {
   /** Replaces one stored turn with a new execution of its user message. */
   async function retry(payload: ChatRetryPayload): Promise<ChatSendResult> {
     assertSessionOpen(payload.sessionId)
+    assertChatReady(payload.sessionId)
     if (!await chatSession.loadSession(payload.sessionId))
       throw new Error('Failed to load the target chat session')
 
@@ -1754,6 +1829,7 @@ export const useChatStore = defineStore('chat', () => {
   /** Clears one session and stops runtime work that still belongs to it. */
   async function cleanup(sessionId: string) {
     failedImageReads.delete(sessionId)
+    failedAudioReads.delete(sessionId)
     conversationCompacts.get(sessionId)?.reset()
     conversationCompacts.delete(sessionId)
     await chatSession.clearSessionMessages(sessionId)
@@ -1771,6 +1847,7 @@ export const useChatStore = defineStore('chat', () => {
   async function deleteSessions(sessionIds: string[]): Promise<void> {
     for (const sessionId of sessionIds) {
       failedImageReads.delete(sessionId)
+      failedAudioReads.delete(sessionId)
       conversationCompacts.get(sessionId)?.reset()
       conversationCompacts.delete(sessionId)
       await cancelPendingSends(sessionId)

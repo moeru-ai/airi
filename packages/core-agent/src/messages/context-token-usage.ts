@@ -28,7 +28,8 @@ export interface LocalTokenTokenizer {
 
 /** Counts one projected request with a provider API. The caller selects the capability. */
 export interface ContextTokenCounter {
-  capability: 'openai-responses-input-tokens' | 'anthropic-messages-count-tokens' | 'gemini-count-tokens'
+  capability: 'openai-responses-input-tokens'
+  cacheScope?: string
   countInputTokens: (payload: unknown, signal?: AbortSignal) => Promise<number>
 }
 
@@ -61,6 +62,7 @@ export class ContextAdmissionError extends Error {
 
 const IMAGE_TOKEN_ALLOWANCE = 1600
 const NEAR_THRESHOLD_FRACTION = 0.8
+const PROVIDER_COUNT_TIMEOUT_MS = 1500
 
 const CJK = /[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/u
 
@@ -83,6 +85,7 @@ function estimateTextTokens(text: string) {
 interface EstimateParts {
   textTokens: number
   images: number
+  opaque: boolean
 }
 
 function addEstimate(value: unknown, parts: EstimateParts) {
@@ -103,6 +106,16 @@ function addEstimate(value: unknown, parts: EstimateParts) {
     return
   }
   if (value && typeof value === 'object') {
+    if ('type' in value && (
+      (value.type === 'input_audio' && 'input_audio' in value)
+      || value.type === 'input_file'
+      || value.type === 'input_video'
+      || (value.type === 'file' && 'file' in value)
+      || ((value.type === 'reasoning' || value.type === 'compaction') && 'encrypted_content' in value && typeof value.encrypted_content === 'string')
+    )) {
+      parts.opaque = true
+      return
+    }
     for (const [key, child] of Object.entries(value)) {
       parts.textTokens += estimateTextTokens(key)
       addEstimate(child, parts)
@@ -132,8 +145,10 @@ function usageFrom(identity: ContextTokenIdentity, inputTokens: number, source: 
  */
 export function estimateContextTokenUsage(payload: unknown, identity: ContextTokenIdentity): ContextTokenUsage {
   try {
-    const parts: EstimateParts = { textTokens: 0, images: 0 }
+    const parts: EstimateParts = { textTokens: 0, images: 0, opaque: false }
     addEstimate(payload, parts)
+    if (parts.opaque)
+      return usageFrom(identity, 0, 'unavailable')
     return usageFrom(identity, parts.textTokens + (parts.images * IMAGE_TOKEN_ALLOWANCE), 'estimated')
   }
   catch {
@@ -141,10 +156,10 @@ export function estimateContextTokenUsage(payload: unknown, identity: ContextTok
   }
 }
 
-function cacheKey(identity: ContextTokenIdentity, capability: string, payload: unknown) {
+function cacheKey(identity: ContextTokenIdentity, counter: ContextTokenCounter, payload: unknown) {
   let hash = 0xCBF29CE484222325n
   const prime = 0x100000001B3n
-  const text = `${identity.providerId}\0${identity.model}\0${capability}\0${JSON.stringify(payload)}`
+  const text = `${identity.providerId}\0${identity.model}\0${counter.capability}\0${counter.cacheScope ?? ''}\0${JSON.stringify(payload)}`
   for (let index = 0; index < text.length; index += 1) {
     hash ^= BigInt(text.charCodeAt(index))
     hash = (hash * prime) & 0xFFFFFFFFFFFFFFFFn
@@ -156,6 +171,8 @@ function nearThreshold(estimate: ContextTokenUsage, budget?: Pick<ContextTokenBu
   const inputBudgetTokens = budget?.inputBudgetTokens
   if (inputBudgetTokens === undefined)
     return false
+  if (estimate.source === 'unavailable')
+    return true
   if (inputBudgetTokens === 0)
     return estimate.inputTokens > 0
   return estimate.inputTokens >= Math.floor(inputBudgetTokens * NEAR_THRESHOLD_FRACTION)
@@ -165,11 +182,26 @@ function finiteTokenCount(value: number) {
   return Number.isSafeInteger(value) && value >= 0
 }
 
+async function readProviderCount(counter: ContextTokenCounter, payload: unknown, callerSignal?: AbortSignal) {
+  const deadline = AbortSignal.timeout(PROVIDER_COUNT_TIMEOUT_MS)
+  const signal = callerSignal ? AbortSignal.any([callerSignal, deadline]) : deadline
+  signal.throwIfAborted()
+  const aborted = Promise.withResolvers<never>()
+  const rejectOnAbort = () => aborted.reject(signal.reason)
+  signal.addEventListener('abort', rejectOnAbort, { once: true })
+  try {
+    return await Promise.race([counter.countInputTokens(payload, signal), aborted.promise])
+  }
+  finally {
+    signal.removeEventListener('abort', rejectOnAbort)
+  }
+}
+
 /**
  * Measures one projected provider request.
- * A local estimate runs first. A provider counter runs only near the Compact threshold.
- * A cached provider count is reused only for the same payload, model, provider, and capability.
- * Counter failures keep the estimate so Compact still runs.
+ * The provider count runs near the Compact threshold or for opaque input with a known window.
+ * The cache includes the payload, model, provider and endpoint.
+ * A failed or slow count keeps the local result.
  */
 export async function measureRequestTokenUsage(input: {
   payload: unknown
@@ -180,36 +212,31 @@ export async function measureRequestTokenUsage(input: {
   cache?: ContextTokenCountCache
   signal?: AbortSignal
 }): Promise<ContextTokenUsage> {
+  input.signal?.throwIfAborted()
   const estimate = estimateContextTokenUsage(input.payload, input.identity)
-  if (estimate.source === 'unavailable')
-    return estimate
-
-  let key: string | undefined
-  if (input.counter) {
+  if (input.counter && nearThreshold(estimate, input.budget)) {
+    let key: string | undefined
     try {
-      key = cacheKey(input.identity, input.counter.capability, input.payload)
+      key = input.cache ? cacheKey(input.identity, input.counter, input.payload) : undefined
     }
     catch {
-      key = undefined
+      // A request that cannot be serialized has no cache key.
     }
-  }
-  const cached = key ? input.cache?.read(key) : undefined
-  if (cached !== undefined && finiteTokenCount(cached))
-    return usageFrom(input.identity, cached, 'provider-counted')
+    const cached = key ? input.cache?.read(key) : undefined
+    if (cached !== undefined && finiteTokenCount(cached))
+      return usageFrom(input.identity, cached, 'provider-counted')
 
-  if (input.counter && nearThreshold(estimate, input.budget)) {
     try {
-      const counted = await input.counter.countInputTokens(input.payload, input.signal)
+      const counted = await readProviderCount(input.counter, input.payload, input.signal)
+      input.signal?.throwIfAborted()
       if (finiteTokenCount(counted)) {
         if (key)
           input.cache?.write(key, counted)
         return usageFrom(input.identity, counted, 'provider-counted')
       }
     }
-    catch (error) {
-      // A cancelled request must stop. A failed count keeps the estimate.
-      if (input.signal?.aborted)
-        throw error
+    catch {
+      input.signal?.throwIfAborted()
     }
   }
 
@@ -232,14 +259,18 @@ export async function measureRequestTokenUsage(input: {
  * An estimate must exceed the full window. A counted value must exceed the window minus the output reserve.
  * `unavailable` does not refuse the request.
  */
-export function assertRetainedContextFits(usage: ContextTokenUsage) {
+export function fitsContextWindow(usage: ContextTokenUsage) {
   if (usage.source === 'unavailable' || usage.contextWindowTokens <= 0)
-    return
+    return true
 
   const limit = usage.source === 'estimated'
     ? usage.contextWindowTokens
     : Math.max(0, usage.contextWindowTokens - usage.outputReserveTokens)
-  if (usage.inputTokens > limit)
+  return usage.inputTokens <= limit
+}
+
+export function assertRetainedContextFits(usage: ContextTokenUsage) {
+  if (!fitsContextWindow(usage))
     throw new ContextAdmissionError(usage)
 }
 

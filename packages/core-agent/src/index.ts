@@ -12,9 +12,9 @@ export {
   formatContextPromptText,
 } from './messages/context-prompt'
 export type { ContextSnapshot } from './messages/context-prompt'
-export { createAnthropicTokenCounter, createGeminiTokenCounter, createOpenAiInputTokenCounter } from './messages/context-token-counters'
+export { createOpenAiInputTokenCounter } from './messages/context-token-counters'
 export type { ContextTokenCounter, ContextTokenSource, ContextTokenUsage, LocalTokenTokenizer } from './messages/context-token-usage'
-export { assertRetainedContextFits, ContextAdmissionError, createContextTokenCountCache, estimateContextTokenUsage, measureRequestTokenUsage } from './messages/context-token-usage'
+export { assertRetainedContextFits, ContextAdmissionError, createContextTokenCountCache, estimateContextTokenUsage, fitsContextWindow, measureRequestTokenUsage } from './messages/context-token-usage'
 export type { CompactMode, CompactOptions, CompactRequest } from './messages/conversation-compact'
 export { ConversationCompact } from './messages/conversation-compact'
 

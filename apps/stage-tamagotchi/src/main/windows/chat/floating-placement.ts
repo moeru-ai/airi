@@ -2,93 +2,97 @@ import type { Point, Rectangle, Size } from 'electron'
 
 import type { DisplayArea } from '../../../shared/utils/electron/display'
 
-import { clamp } from 'es-toolkit'
-
 import { clampBoundsWithinRect, findDominantDisplayArea } from '../../../shared/utils/electron/display'
 
 /**
- * Room an attached chat needs beyond a fit before it returns to the preferred
- * layout, in pixels. Without it, a main window resting on the threshold would
- * switch the layout back and forth on every small move.
+ * Where a chat attaches before the user moves it: on the left of the main window, with the bottom edges in line, so the
+ * chat grows upward beside the character.
+ *
+ * @example
+ * defaultAttachedOffset({ width: 450, height: 600 }, { width: 520, height: 640 })
+ * // => { x: -520, y: -40 }
+ */
+export function defaultAttachedOffset(main: Size, chat: Size): Point {
+  return { x: -chat.width, y: main.height - chat.height }
+}
+
+/**
+ * Room an attached chat needs beyond a fit before it returns to where the user attached it, in pixels. Without it, a
+ * main window resting on the threshold would move the chat back and forth on every small move.
  */
 const returnMargin = 24
 
 /**
- * Where an attached floating chat sits against the main window.
+ * Chooses where an attached chat stays while the main window moves, from the top left corner of the main window.
  *
- * - `side`: the main window edge the chat touches. `left` is preferred.
- * - `anchor`: the main window edge the chat lines up with. `bottom` is
- *   preferred, so the chat grows upward beside the character. `top` is for a
- *   main window near the top of the work area.
- */
-export interface AttachedChatLayout {
-  side: 'left' | 'right'
-  anchor: 'bottom' | 'top'
-}
-
-export const preferredAttachedChatLayout: Readonly<AttachedChatLayout> = Object.freeze({ side: 'left', anchor: 'bottom' })
-
-/**
- * Chooses the layout of an attached chat for a main window position.
+ * On macOS the window server drags the main window and moves the chat with it, and it reports a move about nine times a
+ * second. A chat that changed its offset on every report, for example to stay below the menu bar, would move in visible
+ * steps. The offset therefore stays the same while it fits. One that stops fitting changes once, to a place that the rest
+ * of the move does not push out again. In the order of preference: where the user attached it, the mirror image of that,
+ * the same edge with the chat in line with the main window, the edge across from it, and the edges around the corner. A
+ * better place takes the chat back once it fits with {@link returnMargin} to spare.
  *
- * The current layout stays while it still fits, so the chat does not change
- * layout during a drag without a reason. A layout that stops fitting switches
- * to the other one when that fits. The preferred layout comes back once it
- * fits with {@link returnMargin} to spare.
+ * `undefined` means that the work area has no such place.
  *
  * @example
- * chooseAttachedChatLayout({ x: 100, y: 300, width: 450, height: 600 }, { width: 360, height: 520 }, { x: 0, y: 0, width: 1920, height: 1080 }, { side: 'left', anchor: 'bottom' })
- * // => { side: 'right', anchor: 'bottom' }
+ * followingOffset({ x: 1200, y: 200, width: 242, height: 292 }, { width: 440, height: 520 }, { x: 0, y: 25, width: 1920, height: 1100 }, { x: -100, y: -520 }, { x: -100, y: -520 })
+ * // => { x: -100, y: 292 }
  */
-export function chooseAttachedChatLayout(
-  main: Rectangle,
-  size: Size,
-  workArea: Rectangle,
-  current: AttachedChatLayout,
-): AttachedChatLayout {
-  const leftRoom = main.x - size.width - workArea.x
-  const fitsRight = main.x + main.width + size.width <= workArea.x + workArea.width
-  let side = current.side
-  if (current.side === 'left' && leftRoom < 0 && fitsRight)
-    side = 'right'
-  else if (current.side === 'right' && (leftRoom >= returnMargin || (!fitsRight && leftRoom >= 0)))
-    side = 'left'
-
-  const bottomAnchorRoom = main.y + main.height - size.height - workArea.y
-  const fitsTopAnchor = main.y + size.height <= workArea.y + workArea.height
-  let anchor = current.anchor
-  if (current.anchor === 'bottom' && bottomAnchorRoom < 0 && fitsTopAnchor)
-    anchor = 'top'
-  else if (current.anchor === 'top' && (bottomAnchorRoom >= returnMargin || (!fitsTopAnchor && bottomAnchorRoom >= 0)))
-    anchor = 'bottom'
-
-  return { side, anchor }
-}
-
-/**
- * Offset of an attached chat from the main window origin.
- *
- * While the main window moves, this offset stays the same, so the chat can
- * move with it. A work area too small for the layout clamps the chat inside,
- * which changes the offset.
- *
- * @example
- * attachedChatOffset({ x: 1000, y: 300, width: 450, height: 600 }, { width: 360, height: 520 }, { x: 0, y: 0, width: 1920, height: 1080 }, { side: 'left', anchor: 'bottom' })
- * // => { x: -360, y: 80 }
- */
-export function attachedChatOffset(
-  main: Rectangle,
-  size: Size,
-  workArea: Rectangle,
-  layout: AttachedChatLayout,
-): Point {
-  const x = layout.side === 'left' ? main.x - size.width : main.x + main.width
-  const y = layout.anchor === 'bottom' ? main.y + main.height - size.height : main.y
-
-  return {
-    x: clamp(x, workArea.x, workArea.x + workArea.width - size.width) - main.x,
-    y: clamp(y, workArea.y, workArea.y + workArea.height - size.height) - main.y,
+export function followingOffset(main: Rectangle, chat: Size, workArea: Rectangle, attached: Point, current: Point): Point | undefined {
+  const room = ({ x, y }: Point) => ({
+    left: main.x + x - workArea.x,
+    top: main.y + y - workArea.y,
+    right: workArea.x + workArea.width - main.x - x - chat.width,
+    bottom: workArea.y + workArea.height - main.y - y - chat.height,
+  })
+  // A place on an arc has fractions. Less than half a pixel outside is inside, because windows take whole pixels.
+  const fits = (offset: Point) => Object.values(room(offset)).every(side => side > -0.5)
+  const back = room(attached)
+  const mirrored = { x: main.width - chat.width - attached.x, y: main.height - chat.height - attached.y }
+  const aligned = {
+    x: back.left < 0 ? 0 : back.right < 0 ? main.width - chat.width : attached.x,
+    y: back.top < 0 ? 0 : back.bottom < 0 ? main.height - chat.height : attached.y,
   }
+  const edges = { left: -chat.width, right: main.width, top: -chat.height, bottom: main.height }
+  // How far the chat reaches past the main window. At a corner it does so along both axes, and the longer one decides.
+  const past = {
+    x: Math.max(main.width - attached.x - chat.width, attached.x) - main.width,
+    y: Math.max(main.height - attached.y - chat.height, attached.y) - main.height,
+  }
+  const onSide = past.x >= past.y
+  // At a corner the chat is a little past the edges, so a place along an edge takes the edge itself.
+  const [nearX, farX] = attached.x + chat.width / 2 < main.width / 2 ? [edges.left, edges.right] : [edges.right, edges.left]
+  const [nearY, farY] = attached.y + chat.height / 2 < main.height / 2 ? [edges.top, edges.bottom] : [edges.bottom, edges.top]
+  const nearestFirst = (places: Point[]) => places.sort((a, b) => Math.hypot(a.x - attached.x, a.y - attached.y) - Math.hypot(b.x - attached.x, b.y - attached.y))
+  const places = [
+    attached,
+    // The mirror image across the middle of the main window, along the axis that has no room.
+    {
+      x: back.left < 0 || back.right < 0 ? mirrored.x : attached.x,
+      y: back.top < 0 || back.bottom < 0 ? mirrored.y : attached.y,
+    },
+    // The same edge, and then the edge across from it, in line with the main window.
+    ...onSide
+      ? [{ x: nearX, y: aligned.y }, { x: farX, y: aligned.y }]
+      : [{ x: aligned.x, y: nearY }, { x: aligned.x, y: farY }],
+    // The edges around the corner.
+    ...onSide
+      ? nearestFirst([edges.top, edges.bottom].map(y => ({ x: aligned.x, y })))
+      : nearestFirst([edges.left, edges.right].map(x => ({ x, y: aligned.y }))),
+  ]
+
+  // The margin applies to the edge that a place moves toward, not to an edge where the user put the chat.
+  const fitsWithMargin = (offset: Point, from: Point) => {
+    const { left, top, right, bottom } = room(offset)
+    return fits(offset)
+      && (offset.x >= from.x || left >= returnMargin)
+      && (offset.x <= from.x || right >= returnMargin)
+      && (offset.y >= from.y || top >= returnMargin)
+      && (offset.y <= from.y || bottom >= returnMargin)
+  }
+  const rank = places.findIndex(place => place.x === current.x && place.y === current.y)
+  const better = places.slice(0, rank === -1 ? undefined : rank).find(place => fitsWithMargin(place, current))
+  return better ?? (fits(current) ? current : places.find(fits))
 }
 
 /**

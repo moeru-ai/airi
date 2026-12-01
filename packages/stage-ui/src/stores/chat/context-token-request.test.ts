@@ -54,25 +54,16 @@ describe('selectContextTokenCounter', () => {
     expect(fetchImpl).toHaveBeenCalledOnce()
   })
 
-  it('selects Anthropic and Gemini counters and skips a request without an API key', () => {
-    const fetchImpl = vi.fn(async () => new Response('{}', { status: 200 }))
-    expect(selectContextTokenCounter({
-      providerId: 'anthropic',
-      model: 'claude-test',
-      request: request('chat-completions', fetchImpl, 'https://api.example.com'),
-    })?.capability).toBe('anthropic-messages-count-tokens')
-    expect(selectContextTokenCounter({
-      providerId: 'google-generative-ai',
-      model: 'gemini-test',
-      request: request('chat-completions', fetchImpl, 'https://generativelanguage.example/v1beta'),
-    })?.capability).toBe('gemini-count-tokens')
-    expect(selectContextTokenCounter({
-      providerId: 'anthropic',
-      model: 'claude-test',
-      request: {
-        protocol: 'chat-completions',
-        config: { model: 'claude-test' },
-      } as GenerationRequest,
-    })).toBeUndefined()
+  it('leaves native counts off for the Anthropic and Gemini Chat Completions endpoints', () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+    for (const providerId of ['anthropic', 'google-generative-ai']) {
+      expect(selectContextTokenCounter({
+        providerId,
+        model: 'fixture-model',
+        request: request('chat-completions', fetchImpl),
+      })).toBeUndefined()
+    }
+    expect(fetchImpl).not.toHaveBeenCalled()
   })
+
 })

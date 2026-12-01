@@ -87,19 +87,8 @@ describe('measureRequestTokenUsage', () => {
   })
 
   it('stops when the caller aborts the provider count', async () => {
-    const signal = AbortSignal.abort()
-    await expect(measureRequestTokenUsage({
-      payload: 'x'.repeat(400),
-      identity,
-      budget: { inputBudgetTokens: 10 },
-      signal,
-      counter: {
-        capability: 'openai-responses-input-tokens',
-        countInputTokens: async () => {
-          throw new Error('aborted')
-        },
-      },
-    })).rejects.toThrow('aborted')
+    const signal = AbortSignal.abort(new Error('aborted'))
+    await expect(measureRequestTokenUsage({ payload: 'hello', identity, signal })).rejects.toThrow('aborted')
   })
 
   it('keeps the estimate when the provider counter fails', async () => {
@@ -107,13 +96,67 @@ describe('measureRequestTokenUsage', () => {
       payload: 'x'.repeat(400),
       identity,
       budget: { inputBudgetTokens: 10 },
-      counter: { capability: 'anthropic-messages-count-tokens', countInputTokens: async () => {
+      counter: { capability: 'openai-responses-input-tokens', countInputTokens: async () => {
         throw new Error('count failed')
       } },
     })
 
     expect(usage.source).toBe('estimated')
     expect(usage.inputTokens).toBeGreaterThan(0)
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3580
+  // An opaque audio payload has no reliable text estimate.
+  it('uses a native count for audio without applying base64 size to admission', async () => {
+    const payload = { input: [{ role: 'user', content: [
+      { type: 'input_audio', input_audio: { format: 'wav', data: 'A'.repeat(40_000) } },
+    ] }] }
+
+    const estimate = estimateContextTokenUsage(payload, identity)
+    expect(estimate.source).toBe('unavailable')
+    expect(() => assertRetainedContextFits(estimate)).not.toThrow()
+    const countInputTokens = vi.fn(async () => 50)
+    const measured = await measureRequestTokenUsage({
+      payload, identity,
+      budget: { inputBudgetTokens: 800 },
+      counter: { capability: 'openai-responses-input-tokens', countInputTokens },
+    })
+    expect(measured).toMatchObject({ source: 'provider-counted', inputTokens: 50 })
+    expect(countInputTokens).toHaveBeenCalledOnce()
+  })
+
+  it('partitions cached counts by endpoint', async () => {
+    const cache = createContextTokenCountCache()
+    const countInputTokens = vi.fn().mockResolvedValueOnce(90).mockResolvedValueOnce(100)
+    const common = { payload: 'x'.repeat(400), identity, budget: { inputBudgetTokens: 100 }, cache }
+
+    const first = await measureRequestTokenUsage({
+      ...common, counter: { capability: 'openai-responses-input-tokens', cacheScope: 'https://example.com/v1', countInputTokens },
+    })
+    const second = await measureRequestTokenUsage({
+      ...common, counter: { capability: 'openai-responses-input-tokens', cacheScope: 'https://example.com/another/v1', countInputTokens },
+    })
+    expect([first.inputTokens, second.inputTokens]).toEqual([90, 100])
+    expect(countInputTokens).toHaveBeenCalledTimes(2)
+  })
+
+  it('falls back when a provider count exceeds its deadline', async () => {
+    const deadline = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal)
+    const reading = Promise.withResolvers<number>()
+    try {
+      const measured = measureRequestTokenUsage({
+        payload: 'x'.repeat(400),
+        identity,
+        budget: { inputBudgetTokens: 100 },
+        counter: { capability: 'openai-responses-input-tokens', countInputTokens: () => reading.promise },
+      })
+      deadline.abort(new Error('deadline elapsed'))
+      await expect(measured).resolves.toMatchObject({ source: 'estimated', inputTokens: 100 })
+    }
+    finally {
+      timeout.mockRestore()
+    }
   })
 
   it('uses a local tokenizer when the request is below the provider threshold', async () => {

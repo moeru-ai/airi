@@ -119,17 +119,18 @@ export function describeContextTokenReadings(input: {
   estimateTokens?: number
   reportedInputTokens?: number
 }) {
-  if (input.measuredInputTokens === undefined || !input.measuredSource)
+  if (!input.measuredSource)
     return { readings: [] as ContextTokenReading[] }
 
+  const measuredTokens = input.measuredSource === 'unavailable' ? undefined : input.measuredInputTokens
   const readings: ContextTokenReading[] = [
-    { kind: 'measured', tokens: input.measuredInputTokens, source: input.measuredSource },
+    { kind: 'measured', tokens: measuredTokens, source: input.measuredSource },
     { kind: 'reported', tokens: input.reportedInputTokens },
     { kind: 'estimated', tokens: input.estimateTokens },
   ]
-  const deltaTokens = input.reportedInputTokens === undefined
-    ? undefined
-    : input.reportedInputTokens - input.measuredInputTokens
+  const deltaTokens = measuredTokens !== undefined && input.reportedInputTokens !== undefined
+    ? input.reportedInputTokens - measuredTokens
+    : undefined
   return { readings, deltaTokens }
 }
 

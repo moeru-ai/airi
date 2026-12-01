@@ -64,6 +64,25 @@ describe('conversationCompact', () => {
     expect((serialized.match(/observation /g) ?? []).length).toBe(100)
   })
 
+  // https://github.com/moeru-ai/airi/pull/3580
+  // A pending count can settle after the user disables Compact.
+  it('does not send a summary after Compact is disabled while counting', async () => {
+    const source = conversation()
+    const compact = new ConversationCompact({ softLimitBytes: 100_000, retainRounds: 1 })
+    compact.setMode('background')
+    const count = barrier<ReturnType<typeof estimateContextTokenUsage>>()
+    const summarize = vi.fn(async () => 'unused')
+    const measurement = vi.fn(() => count.promise)
+
+    const result = compact.prepare(source, { ...target, tokenSoftLimit: 1, measureContextTokens: measurement, summarize })
+    expect(measurement).toHaveBeenCalledOnce()
+    compact.setMode('off')
+    count.release(estimateContextTokenUsage(source, { model: 'fixture', providerId: 'fixture', outputReserveTokens: 0 }))
+
+    await expect(result).resolves.toBe(source)
+    expect(summarize).not.toHaveBeenCalled()
+  })
+
   it('keeps byte scheduling when the token measurement is unavailable', async () => {
     const source: Conversation = { turns: [{ type: 'user', id: 'short', content: [{ type: 'text', text: 'short' }] }] }
     const compact = new ConversationCompact({ softLimitBytes: 100_000, retainRounds: 1 })
@@ -94,6 +113,7 @@ describe('conversationCompact', () => {
 
     expect(serialized).toContain('Original goal')
     expect(serialized).toContain('[Host Notice]')
+    expect(serialized).not.toContain('Earlier observations, summarized by a model.')
     expect(serialized).toContain('noNewDispatch')
     expect((serialized.match(/observation /g) ?? []).length).toBe(100)
     expect((JSON.stringify(source).match(/observation /g) ?? []).length).toBe(400)

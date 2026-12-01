@@ -34,10 +34,11 @@ const breakdown = computed(() => projection.value?.breakdown)
 
 const groups = computed(() => breakdown.value ? groupProjectionSections(breakdown.value) : [])
 
+const measuredInputTokens = computed(() => projection.value?.measuredUsage?.source === 'unavailable' ? undefined : projection.value?.measuredUsage?.inputTokens)
 const windowUsage = computed(() => contextWindowFill(
   projection.value?.request?.contextWindowTokens,
   projection.value?.reportedUsage?.inputTokens,
-  projection.value?.measuredUsage?.source === 'unavailable' ? undefined : projection.value?.measuredUsage?.inputTokens,
+  measuredInputTokens.value,
 ))
 
 const tokenReadings = computed(() => describeContextTokenReadings({
@@ -178,11 +179,11 @@ function toggleSection(id: string) {
               {{ t('tamagotchi.stage.chat-window.context-inspector.usage-unavailable') }}
             </p>
             <p
-              v-if="projection.request?.contextWindowTokens && (projection.reportedUsage?.inputTokens != null || projection.measuredUsage?.inputTokens != null)"
+              v-if="projection.request?.contextWindowTokens && windowUsage"
               data-testid="context-window"
               :class="['text-xs tabular-nums text-neutral-500 dark:text-neutral-400']"
             >
-              <span data-testid="context-reported-input">{{ tokenFormat.format(projection.reportedUsage?.inputTokens ?? projection.measuredUsage?.inputTokens ?? 0) }}</span>
+              <span data-testid="context-reported-input">{{ tokenFormat.format(projection.reportedUsage?.inputTokens ?? measuredInputTokens ?? 0) }}</span>
               /
               {{ tokenFormat.format(projection.request.contextWindowTokens) }}
               {{ t('tamagotchi.stage.chat-window.context-inspector.tokens') }}

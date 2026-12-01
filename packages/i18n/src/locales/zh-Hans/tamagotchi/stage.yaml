@@ -75,6 +75,8 @@ docs:
     sw: 从左下角调整大小
   danmaku: 弹幕机
   pin: 保持置顶
+  pin-chat: 置顶聊天窗
+  pin-chat-and-character: 置顶聊天窗和角色
   fold: 收起聊天
   conversations: 对话
   composer:

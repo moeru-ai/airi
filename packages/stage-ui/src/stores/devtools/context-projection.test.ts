@@ -54,6 +54,21 @@ describe('describeContextTokenReadings', () => {
     })
   })
 
+  it('leaves opaque input unavailable without comparing it against zero', () => {
+    expect(describeContextTokenReadings({
+      measuredInputTokens: 0,
+      measuredSource: 'unavailable',
+      reportedInputTokens: 50,
+    })).toMatchObject({
+      readings: [
+        { kind: 'measured', tokens: undefined, source: 'unavailable' },
+        { kind: 'reported', tokens: 50 },
+        { kind: 'estimated', tokens: undefined },
+      ],
+      deltaTokens: undefined,
+    })
+  })
+
   it('leaves the reported total unknown until the provider sends it', () => {
     expect(describeContextTokenReadings({
       measuredInputTokens: 80,

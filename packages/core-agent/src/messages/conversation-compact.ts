@@ -96,6 +96,7 @@ function canCompact(round: GenerationRound) {
 export class ConversationCompact {
   private mode: CompactMode = 'off'
   private modeVersion = 0
+  private preparationVersion = 0
   private scope?: string
   private committed?: Checkpoint
   private job?: SummaryJob
@@ -112,6 +113,7 @@ export class ConversationCompact {
 
   /** Invalidates pending work on session clear, deletion, shutdown or scope change. */
   reset() {
+    this.preparationVersion++
     this.job?.controller.abort(new Error('Conversation compact invalidated'))
     this.job = undefined
     this.committed = undefined
@@ -167,7 +169,7 @@ export class ConversationCompact {
       if (turn.type !== 'assistant' || !checkpoint.rounds.has(turn.rounds[0].id))
         return [turn]
       const result: Turn[] = []
-      if (!inserted) {
+      if (!inserted && checkpoint.text) {
         inserted = true
         result.push({ type: 'system', id: `compact-${turn.rounds[0].id}`, authority: 'context', content: [{
           type: 'summary',
@@ -276,13 +278,14 @@ export class ConversationCompact {
     return this.pressureBytes(conversation, target) >= this.limits(target).softLimitBytes
   }
 
-  private measuredSize(conversation: Conversation, target: CompactRequest) {
+  private reducesSize(previous: Conversation, next: Conversation, nextBytes: number, target: CompactRequest) {
     if (target.tokenSoftLimit !== undefined && target.estimateContextTokens) {
-      const usage = target.estimateContextTokens(conversation)
-      if (usage.source !== 'unavailable')
-        return usage.inputTokens
+      const before = target.estimateContextTokens(previous)
+      const after = target.estimateContextTokens(next)
+      if (before.source !== 'unavailable' && after.source !== 'unavailable')
+        return after.inputTokens < before.inputTokens
     }
-    return target.measureContextBytes(conversation)
+    return nextBytes < target.measureContextBytes(previous)
   }
 
   private apply(source: Turn[], target: CompactRequest) {
@@ -292,7 +295,7 @@ export class ConversationCompact {
     const previous = this.project(source)
     const next = this.project(source, job.checkpoint)
     const bytes = target.measureContextBytes(next)
-    if (this.measuredSize(next, target) >= this.measuredSize(previous, target)) {
+    if (!this.reducesSize(previous, next, bytes, target)) {
       this.failure = { prefix: job.checkpoint.prefix, error: new Error('Conversation summary does not reduce request size') }
       this.compaction = {
         ...this.compaction,
@@ -352,9 +355,16 @@ export class ConversationCompact {
       this.options.onEvent?.({ type: 'failed', rounds: this.job.checkpoint.rounds.size, bytes: measure(this.project(source)) })
       this.job = undefined
     }
+    const version = ++this.preparationVersion
     let projected = this.project(source)
-    if (await this.overSoftLimit(projected, target) && !this.job)
-      this.start(source, target, signal)
+    if (!this.job) {
+      const overSoftLimit = await this.overSoftLimit(projected, target)
+      signal?.throwIfAborted()
+      if (version !== this.preparationVersion)
+        return conversation
+      if (overSoftLimit)
+        this.start(source, target, signal)
+    }
     if (this.mode !== 'synchronous' || !this.job)
       return projected
     const job = this.job
