@@ -3,24 +3,15 @@ import { getAnalyticsIdentityHeaders } from './product-signals'
 import { SERVER_URL } from './server'
 
 /**
- * Fetch wrapper that transparently refreshes the OIDC access token on 401
- * and retries the original request once. Refresh is single-flight across
- * concurrent callers via the auth store's `refreshTokenNow()` action.
+ * Fetch wrapper that refreshes an expired OIDC access token on 401 and retries once.
+ * Concurrent callers share one refresh through the auth store's `refreshTokenNow()` action.
  *
- * Why not rely on the proactive 80%-lifetime scheduler alone: clock skew,
- * suspended tabs, and the post-reload race (fetchSession firing before
- * restoreRefreshSchedule resolves) can all leak an expired Bearer through.
- * The reactive 401 path is the safety net.
+ * If another request already rotated the token while this call was in flight, this wrapper
+ * retries with the newer token first instead of triggering another rotation.
  *
- * When refresh cannot succeed — missing state (refreshToken/oidcClientId),
- * a rejected refresh token, or a retried request that still returns 401 —
- * clear local auth state and flip `needsLogin` so the user is prompted to
- * sign in immediately, instead of letting the dead session linger until the
- * next fetchSession call on the home page.
- *
- * A refresh that fails for a reason that can pass, such as a network error or
- * a 5xx, keeps the refresh token. This wrapper then returns the 401 and keeps
- * the credentials, because the auth store already scheduled a retry.
+ * Local auth clears only when refresh fails with a rejected or missing refresh token. A 401
+ * after a freshly minted access token is returned as-is so endpoint-level 401s do not sign
+ * the user out.
  *
  * Request headers apply unless `init.headers` replaces them. Each attempt clones
  * the Request so its body stays available for the retry.
@@ -45,7 +36,8 @@ export async function authedFetch(
     return fetch(request ? request.clone() : input, { ...init, headers, credentials: 'omit' })
   }
 
-  const response = await doFetch(authStore.token)
+  const attemptedToken = authStore.token
+  const response = await doFetch(attemptedToken)
   if (response.status !== 401)
     return response
 
@@ -55,6 +47,17 @@ export async function authedFetch(
     : input instanceof URL ? input.toString() : input.url
   if (url.includes('/oauth2/token'))
     return response
+
+  if (version !== authStore.sessionVersion)
+    return response
+
+  // Another concurrent request already rotated the access token. Retry with it
+  // before triggering a redundant refresh rotation.
+  if (authStore.token && authStore.token !== attemptedToken) {
+    const retriedWithCurrent = await doFetch(authStore.token)
+    if (retriedWithCurrent.status !== 401)
+      return retriedWithCurrent
+  }
 
   const newToken = await authStore.refreshTokenNow(version)
   // Refresh checks ownership in the leader. Check again before retrying here.
@@ -69,10 +72,7 @@ export async function authedFetch(
     return response
   }
 
-  const retried = await doFetch(newToken)
-  if (retried.status === 401)
-    await authStore.expireSession(version)
-  return retried
+  return await doFetch(newToken)
 }
 
 function isApiRequest(input: RequestInfo | URL): boolean {

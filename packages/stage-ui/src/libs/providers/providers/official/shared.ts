@@ -2,21 +2,20 @@ import { createOpenAI } from '@xsai-ext/providers/create'
 import { getActivePinia } from 'pinia'
 
 import { getAuthToken } from '../../../../libs/auth'
+import { authedFetch } from '../../../../libs/auth-fetch'
 import { SERVER_URL } from '../../../../libs/server'
+import { useAuthStore } from '../../../../stores/auth'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
 import { AIRI_CHAT_SESSION_ID_HEADER } from '../../../product-signals/headers'
 
 export const OFFICIAL_ICON = 'i-solar:star-bold-duotone'
 
 export function withCredentials() {
-  return (input: RequestInfo | URL, init?: RequestInit) => {
+  return async (input: RequestInfo | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers)
-    const token = getAuthToken()
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`)
-    }
+    const activePinia = getActivePinia()
     // A chat request names its own session. A background turn must not take the session that is open in the UI.
-    const chatSession = !headers.has(AIRI_CHAT_SESSION_ID_HEADER) && getActivePinia() ? useChatSessionStore() : null
+    const chatSession = !headers.has(AIRI_CHAT_SESSION_ID_HEADER) && activePinia ? useChatSessionStore() : null
     if (chatSession?.activeSessionId)
       headers.set(AIRI_CHAT_SESSION_ID_HEADER, chatSession.activeSessionId)
 
@@ -26,9 +25,24 @@ export function withCredentials() {
       credentials: 'omit',
     } as RequestInit & { duplex?: 'half' }
 
-    if (init?.body instanceof ReadableStream)
+    if (init?.body instanceof ReadableStream) {
       requestInit.duplex = 'half'
+      // ReadableStream bodies cannot be replayed on 401, so refresh an expired token before sending.
+      const authStore = activePinia ? useAuthStore() : null
+      if (authStore?.tokenExpiry !== null && authStore?.tokenExpiry !== undefined && authStore.tokenExpiry <= Date.now() && authStore.refreshToken)
+        await authStore.refreshTokenNow()
+      const token = getAuthToken()
+      if (token)
+        headers.set('Authorization', `Bearer ${token}`)
+      return globalThis.fetch(input, requestInit)
+    }
 
+    if (activePinia)
+      return authedFetch(input, requestInit)
+
+    const token = getAuthToken()
+    if (token)
+      headers.set('Authorization', `Bearer ${token}`)
     return globalThis.fetch(input, requestInit)
   }
 }
