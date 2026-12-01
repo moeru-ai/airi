@@ -114,9 +114,11 @@ function playerSummaryCallCount(): number {
 
 describe('steam auth plugin', () => {
   let auth: Awaited<ReturnType<typeof createTestAuth>>
+  let profileAuth: Awaited<ReturnType<typeof createTestAuth>>
 
   beforeAll(async () => {
     auth = await createTestAuth()
+    profileAuth = await createTestAuth(STEAM_WEB_API_KEY)
   })
 
   afterEach(() => {
@@ -175,7 +177,7 @@ describe('steam auth plugin', () => {
     expect(callbackResponse.headers.get('location')).toBe('http://localhost/ui/profile')
     expect(callbackResponse.headers.get('set-cookie')).toMatch(/better-auth\.session_token=/)
 
-    const account = await context.internalAdapter.findAccountByProviderId(STEAM_ID, 'steam')
+    const account = await context.internalAdapter.findAccountByKey({ providerId: 'steam', accountId: STEAM_ID })
     expect(account).not.toBeNull()
     const user = await context.internalAdapter.findUserById(account!.userId)
     expect(user?.email).toBe(`${STEAM_ID}@steam.placeholder.local`)
@@ -191,7 +193,7 @@ describe('steam auth plugin', () => {
       headers: { cookie: forwardableCookieHeader(secondStartHeaders) },
     }))
 
-    const accountAfterSecondSignIn = await context.internalAdapter.findAccountByProviderId(STEAM_ID, 'steam')
+    const accountAfterSecondSignIn = await context.internalAdapter.findAccountByKey({ providerId: 'steam', accountId: STEAM_ID })
     expect(accountAfterSecondSignIn?.userId).toBe(account?.userId)
   })
 
@@ -237,7 +239,7 @@ describe('steam auth plugin', () => {
     expect(callbackResponse.headers.get('location')).toContain('error=steam_openid_return_to_mismatch')
     expect(callbackResponse.headers.getSetCookie().some(cookie => cookie.startsWith('better-auth.session_token='))).toBe(false)
     expect(ofetchMock).not.toHaveBeenCalled()
-    expect(await context.internalAdapter.findAccountByProviderId(steamId, 'steam')).toBeNull()
+    expect(await context.internalAdapter.findAccountByKey({ providerId: 'steam', accountId: steamId })).toBeNull()
   })
 
   it('rejects an assertion whose signed return_to carries a different state', async () => {
@@ -261,7 +263,7 @@ describe('steam auth plugin', () => {
     expect(callbackResponse.status).toBe(302)
     expect(callbackResponse.headers.get('location')).toContain('error=steam_openid_return_to_mismatch')
     expect(ofetchMock).not.toHaveBeenCalled()
-    expect(await context.internalAdapter.findAccountByProviderId(steamId, 'steam')).toBeNull()
+    expect(await context.internalAdapter.findAccountByKey({ providerId: 'steam', accountId: steamId })).toBeNull()
   })
 
   it('rejects an assertion whose signed list does not cover return_to', async () => {
@@ -285,7 +287,7 @@ describe('steam auth plugin', () => {
     expect(callbackResponse.status).toBe(302)
     expect(callbackResponse.headers.get('location')).toContain('error=steam_openid_assertion_invalid')
     expect(ofetchMock).not.toHaveBeenCalled()
-    expect(await context.internalAdapter.findAccountByProviderId(steamId, 'steam')).toBeNull()
+    expect(await context.internalAdapter.findAccountByKey({ providerId: 'steam', accountId: steamId })).toBeNull()
   })
 
   it('sets a 10-second timeout for Steam callback verification', async () => {
@@ -315,7 +317,6 @@ describe('steam auth plugin', () => {
 
   it('links a second Steam account to the signed-in user without creating a new user or reading the profile again', async () => {
     mockSteamProfile('ok')
-    const profileAuth = await createTestAuth(STEAM_WEB_API_KEY)
     const context = await profileAuth.$context
 
     // Sign in as a fresh user via Steam first, to get a session cookie to link against.
@@ -330,7 +331,7 @@ describe('steam auth plugin', () => {
       { headers: { cookie: forwardableCookieHeader(primaryStartHeaders) } },
     ))
     const sessionCookie = forwardableCookieHeader(primaryCallback.headers)
-    const primaryUserId = (await context.internalAdapter.findAccountByProviderId(primarySteamId, 'steam'))!.userId
+    const primaryUserId = (await context.internalAdapter.findAccountByKey({ providerId: 'steam', accountId: primarySteamId }))!.userId
 
     // Now link a second Steam account to that same session.
     const secondSteamId = '76561198022222222'
@@ -348,7 +349,7 @@ describe('steam auth plugin', () => {
     expect(linkCallback.status).toBe(302)
     expect(linkCallback.headers.get('location')).toBe('http://localhost/ui/profile')
 
-    const linkedAccount = await context.internalAdapter.findAccountByProviderId(secondSteamId, 'steam')
+    const linkedAccount = await context.internalAdapter.findAccountByKey({ providerId: 'steam', accountId: secondSteamId })
     expect(linkedAccount?.userId).toBe(primaryUserId)
     const user = await context.internalAdapter.findUserById(primaryUserId)
     expect(user?.name).toBe(`Player ${primarySteamId}`)
@@ -365,7 +366,7 @@ describe('steam auth plugin', () => {
       email: 'someone-else@example.com',
       emailVerified: true,
       name: 'Someone Else',
-    })).id
+    }, { method: 'test' })).id
     await context.internalAdapter.linkAccount({
       userId: claimingUserId,
       providerId: 'steam',
@@ -399,13 +400,12 @@ describe('steam auth plugin', () => {
     expect(linkCallback.status).toBe(302)
     expect(linkCallback.headers.get('location')).toContain('error=account_already_linked_to_different_user')
 
-    const stillClaimingUser = await context.internalAdapter.findAccountByProviderId(claimedSteamId, 'steam')
+    const stillClaimingUser = await context.internalAdapter.findAccountByKey({ providerId: 'steam', accountId: claimedSteamId })
     expect(stillClaimingUser?.userId).toBe(claimingUserId)
   })
 
   it('stores the Steam persona name and avatar on first sign-in and does not read the profile again', async () => {
     mockSteamProfile('ok')
-    const profileAuth = await createTestAuth(STEAM_WEB_API_KEY)
     const context = await profileAuth.$context
     const steamId = '76561198055555555'
 
@@ -420,7 +420,7 @@ describe('steam auth plugin', () => {
     ))
 
     expect(callbackResponse.status).toBe(302)
-    const account = await context.internalAdapter.findAccountByProviderId(steamId, 'steam')
+    const account = await context.internalAdapter.findAccountByKey({ providerId: 'steam', accountId: steamId })
     const user = await context.internalAdapter.findUserById(account!.userId)
     expect(user?.name).toBe(`Player ${steamId}`)
     expect(user?.image).toBe(STEAM_AVATAR_URL)
@@ -441,7 +441,6 @@ describe('steam auth plugin', () => {
 
   it('creates a placeholder user when the Steam profile request fails', async () => {
     mockSteamProfile('fail')
-    const profileAuth = await createTestAuth(STEAM_WEB_API_KEY)
     const context = await profileAuth.$context
     const steamId = '76561198088888888'
 
@@ -457,7 +456,7 @@ describe('steam auth plugin', () => {
 
     expect(callbackResponse.status).toBe(302)
     expect(callbackResponse.headers.get('location')).toBe('http://localhost/ui/profile')
-    const account = await context.internalAdapter.findAccountByProviderId(steamId, 'steam')
+    const account = await context.internalAdapter.findAccountByKey({ providerId: 'steam', accountId: steamId })
     const user = await context.internalAdapter.findUserById(account!.userId)
     expect(user?.name).toBe(`Steam User ${steamId}`)
     expect(user?.image).toBeNull()

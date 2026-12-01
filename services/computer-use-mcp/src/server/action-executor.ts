@@ -67,6 +67,7 @@ import {
 export interface ExecuteActionOptions {
   skipApprovalQueue?: boolean
   modelDecision?: ModelDecisionContract
+  pendingActionId?: string
   /** Identifies the authority that allowed a previously pending action. */
   authorizationSource?: 'policy' | 'host'
   executionSignal?: AbortSignal
@@ -292,12 +293,25 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       authorizationSource = options.authorizationSource,
     ) => {
       const contracts = buildAgentExecutionContracts({ result, modelDecision, authorizationSource })
-      await runtime.session.record({ ...entry, contracts })
+      await runtime.session.record({
+        ...entry,
+        result: options.pendingActionId ? { ...entry.result, pendingActionId: options.pendingActionId } : entry.result,
+        contracts,
+      })
       return attachAgentExecutionContracts(result, contracts)
     }
     const isTerminal = normalizedAction.kind === 'terminal_exec' || normalizedAction.kind === 'terminal_reset'
+    const wayland = runtime.config.executor === 'auv-wayland'
+    if (wayland && !isTerminal) {
+      const result: CallToolResult = {
+        isError: true,
+        content: [{ type: 'text', text: 'AUV Wayland is observe-only.' }],
+        structuredContent: { status: 'denied', reason: 'AUV Wayland is observe-only.' },
+      }
+      return attachAgentExecutionContracts(result, buildAgentExecutionContracts({ result, modelDecision }))
+    }
     const isBrowserDomAction = normalizedAction.kind.startsWith('browser_dom_')
-    const { executionTarget, context: actualContext, displayInfo } = isTerminal && runtime.config.executor === 'auv'
+    const { executionTarget, context: actualContext, displayInfo } = isTerminal && (runtime.config.executor === 'auv' || wayland)
       ? getAuvTerminalRunState(runtime)
       : await refreshRuntimeRunState(runtime, { probeBrowser: !isTerminal })
     options.executionSignal?.throwIfAborted()

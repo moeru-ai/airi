@@ -1,4 +1,3 @@
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 
 import type { BusinessVerificationContract } from '../contracts/agent-execution'
@@ -11,8 +10,13 @@ import { join } from 'node:path'
 import { env, execPath } from 'node:process'
 import { fileURLToPath } from 'node:url'
 
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { CdpBridge } from '../browser-dom/cdp-bridge'
 import { createDryRunExecutor } from '../executors/dry-run'
 import { createLinuxX11Executor } from '../executors/linux-x11'
 import { getRuntimePreflight } from '../preflight'
@@ -36,7 +40,7 @@ vi.mock('../desktop-grounding', async () => {
   }
 })
 
-type ToolHandler = (args: Record<string, unknown>) => Promise<CallToolResult>
+type ToolHandler = (args: Record<string, unknown>, extra: { signal: AbortSignal }) => Promise<CallToolResult>
 
 function createMockServer() {
   const handlers = new Map<string, ToolHandler>()
@@ -55,7 +59,7 @@ function createMockServer() {
         throw new Error(`Missing registered tool: ${name}`)
       }
 
-      return await handler(args)
+      return await handler(args, { signal: new AbortController().signal })
     },
   }
 }
@@ -416,7 +420,7 @@ describe('registerDesktopGroundingTools', () => {
     expect(runtime.executor.takeScreenshot).toHaveBeenCalledWith({
       label: 'computer_verify',
       preserveRunnerTaint: true,
-    })
+    }, { signal: expect.any(AbortSignal) })
     expect(getLastScreenshot).not.toHaveBeenCalled()
     expect(preflight().mutationReadinessIssues).toEqual(staleIssues)
     expect(runtime.session.getLastScreenshot()?.path).toBe(previous.path)
@@ -530,13 +534,13 @@ describe('registerDesktopGroundingTools', () => {
       observed: { width: 2, height: 2 },
       businessVerification: {
         status: 'unknown',
-        proves: 'A new capture contains the expected PNG header and final chunk.',
-        doesNotProve: expect.stringContaining('Image decoding and the effect of an earlier action remain unverified.'),
+        proves: 'The screenshot request returned the expected PNG header and final chunk.',
+        doesNotProve: expect.stringContaining('Frame freshness, image decoding, and the effect of an earlier action remain unverified.'),
       },
     })
     expect(result.structuredContent?.observed).not.toHaveProperty('available')
     expect(result.content[0]).toEqual(expect.objectContaining({
-      text: expect.stringContaining('Image decoding and the effect of an earlier action remain unverified.'),
+      text: expect.stringContaining('Frame freshness, image decoding, and the effect of an earlier action remain unverified.'),
     }))
   })
 
@@ -694,6 +698,88 @@ describe('registerDesktopGroundingTools', () => {
         executionLink: 'record_found',
       },
     })
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3577
+  // A Wayland verification previously read the last screenshot even after a capture failed.
+  it('requests a Wayland screenshot and reports capture failure after an earlier success', async () => {
+    const { captureDesktopGrounding } = await vi.importActual<typeof import('../desktop-grounding')>('../desktop-grounding')
+    captureDesktopGroundingMock.mockImplementation(captureDesktopGrounding)
+    const config = createTestConfig({ executor: 'auv-wayland' })
+    const { runtime, executeAction } = createRuntime()
+    const screenshot = { ...samplePngScreenshot(), sourceDisplayId: 'fixture-display' }
+    const takeScreenshot = vi.fn().mockResolvedValue(screenshot)
+    const executor = {
+      ...createDryRunExecutor(config),
+      takeScreenshot,
+      observeWindows: vi.fn(),
+      getForegroundContext: vi.fn(),
+      getExecutionTarget: vi.fn(),
+    }
+    const cdpUrl = 'http://localhost:9333'
+    const bridge = new CdpBridge({ cdpUrl, requestTimeoutMs: 1000 })
+    const cdpStatus = { connected: true, cdpUrl, pageTitle: 'Fixture page', pageUrl: 'https://example.com/' }
+    vi.spyOn(bridge, 'getStatus').mockReturnValue(cdpStatus)
+    const collect = vi.spyOn(bridge, 'collectInteractiveElements').mockResolvedValue([{ tag: 'button', text: 'Submit', rect: { x: 1, y: 1, w: 10, h: 10 } }])
+    vi.mocked(runtime.cdpBridgeManager.getStatus).mockReturnValue(cdpStatus)
+    const ensureBridge = vi.mocked(runtime.cdpBridgeManager.ensureBridge).mockResolvedValue(bridge)
+    const server = new McpServer({ name: 'desktop-grounding-fixture', version: '1.0.0' })
+    const client = new Client({ name: 'wayland-fixture', version: '1.0.0' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+
+    try {
+      registerDesktopGroundingTools({ server, runtime: { ...runtime, config, executor, session: new ComputerUseSession(config) }, executeAction })
+      await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
+      const { tools } = await client.listTools()
+      expect(tools.map(tool => tool.name).sort()).toEqual(['computer_observe', 'computer_verify'])
+      expect(tools.find(tool => tool.name === 'computer_observe')?.inputSchema.properties).toHaveProperty('includeChrome')
+
+      const verify = { name: 'computer_verify', arguments: { check: 'screenshot_ready' } }
+      const beforeObservation = CallToolResultSchema.parse(await client.callTool(verify))
+      expect(beforeObservation.structuredContent).toMatchObject({
+        status: 'window_state_matched',
+        businessVerification: { status: 'unknown' },
+        observed: { width: 2, height: 2 },
+      })
+      expect(beforeObservation.content).toHaveLength(1)
+      expect(takeScreenshot).toHaveBeenCalledExactlyOnceWith(
+        { label: 'computer_verify', preserveRunnerTaint: true },
+        { signal: expect.any(AbortSignal) },
+      )
+      expect(runtime.stateManager.getState().lastScreenshot).toBeUndefined()
+
+      const observation = CallToolResultSchema.parse(await client.callTool({ name: 'computer_observe', arguments: { includeChrome: false } }))
+      expect(observation.content).toContainEqual(expect.objectContaining({ type: 'image', mimeType: 'image/png' }))
+      expect(observation.content[0]).toMatchObject({ type: 'text', text: expect.stringContaining('Windows: unavailable') })
+      expect(observation.content[0]).not.toMatchObject({ text: expect.stringContaining('AX tree') })
+      expect(observation.structuredContent).toBeUndefined()
+      expect(ensureBridge).not.toHaveBeenCalled()
+
+      takeScreenshot.mockRejectedValueOnce(new Error('Portal rejected capture'))
+      const failedObservation = CallToolResultSchema.parse(await client.callTool({ name: 'computer_observe', arguments: {} }))
+      expect(failedObservation.isError).not.toBe(true)
+      expect(failedObservation.content).toEqual([{ type: 'text', text: expect.stringContaining('Stale: screenshot') }])
+      expect(failedObservation.content[0]).toMatchObject({ text: expect.stringContaining('Chrome page: Fixture page (https://example.com/)') })
+      expect(failedObservation.content[0]).toMatchObject({ text: expect.stringContaining('No interactable targets found.') })
+      expect(ensureBridge).toHaveBeenCalledExactlyOnceWith(cdpUrl)
+      expect(collect).toHaveBeenCalledOnce()
+      takeScreenshot.mockRejectedValueOnce(new Error('Portal rejected capture'))
+      const afterFailure = CallToolResultSchema.parse(await client.callTool(verify))
+      expect(afterFailure.isError).toBe(true)
+      expect(afterFailure.structuredContent).toMatchObject({
+        status: 'error',
+        error: 'Portal rejected capture',
+        businessVerification: { status: 'unknown' },
+      })
+      expect(takeScreenshot).toHaveBeenCalledTimes(4)
+      expect(executor.observeWindows).not.toHaveBeenCalled()
+      expect(executor.getForegroundContext).not.toHaveBeenCalled()
+      expect(executor.getExecutionTarget).not.toHaveBeenCalled()
+    }
+    finally {
+      await client.close()
+      await server.close()
+    }
   })
 })
 

@@ -24,7 +24,6 @@ import { z } from 'zod'
 
 import { attachBusinessVerificationContract } from '../contracts/agent-execution'
 import { captureDesktopGrounding, formatGroundingForAgent } from '../desktop-grounding'
-import { errorMessageFromValue } from '../utils/error-message'
 import { hasPngHeaderAndEndChunk } from '../utils/screenshot'
 import { textContent } from './content'
 import { registerToolWithDescriptor, requireDescriptor } from './tool-descriptors/register-helper'
@@ -196,9 +195,9 @@ function windowCheckText(check: ComputerVerifyInput['check'], matched: boolean) 
   }
   return {
     proves: matched
-      ? 'A new capture contains the expected PNG header and final chunk.'
+      ? 'The screenshot request returned the expected PNG header and final chunk.'
       : 'The capture failed the PNG marker and size checks.',
-    doesNotProve: 'Image decoding and the effect of an earlier action remain unverified.',
+    doesNotProve: 'Frame freshness, image decoding, and the effect of an earlier action remain unverified.',
   }
 }
 
@@ -253,6 +252,7 @@ export function registerDesktopGroundingTools(params: {
   executeAction: ExecuteAction
 }) {
   const { server, runtime, executeAction } = params
+  const isWayland = runtime.config.executor === 'auv-wayland'
   const desktopBackend = runtime.executor.describe()
   const desktopDescription = `MCP Desktop backend: ${desktopBackend.kind}. ${desktopBackend.notes.join(' ')}`
 
@@ -260,36 +260,35 @@ export function registerDesktopGroundingTools(params: {
   // computer_observe
   // -----------------------------------------------------------------------
 
-  const observeHandler = async ({ includeChrome }: { includeChrome?: boolean }) => {
+  const observeHandler = async ({ includeChrome }: { includeChrome?: boolean }, { signal }: { signal: AbortSignal }) => {
     try {
-      // Try to get or reconnect a CDP bridge.
-      // NOTICE: `desktop_ensure_chrome` can launch Chrome before its DevTools
-      // endpoint is fully ready. When observe runs later, reconnect from the
-      // recorded session URL instead of staying stuck in AX-only mode.
+      // The managed browser can start before its DevTools endpoint is ready.
+      // Retry the recorded endpoint without starting Chrome from observation.
       let cdpBridge: import('../browser-dom/cdp-bridge').CdpBridge | undefined
-      try {
-        const cdpStatus = runtime.cdpBridgeManager.getStatus()
-        if (cdpStatus.connected) {
-          cdpBridge = await runtime.cdpBridgeManager.ensureBridge()
+      if (includeChrome !== false) {
+        try {
+          const cdpStatus = runtime.cdpBridgeManager.getStatus()
+          const cdpUrl = cdpStatus.connected ? cdpStatus.cdpUrl : runtime.chromeSessionManager.getSessionInfo()?.cdpUrl
+          if (cdpUrl)
+            cdpBridge = await runtime.cdpBridgeManager.ensureBridge(cdpUrl)
         }
-        else {
-          const chromeSession = runtime.chromeSessionManager.getSessionInfo()
-          if (chromeSession?.cdpUrl) {
-            cdpBridge = await runtime.cdpBridgeManager.ensureBridge(chromeSession.cdpUrl)
-          }
+        catch {
+          // Observation can continue without CDP data.
         }
-      }
-      catch {
-        // CDP bridge unavailable — graceful degradation to extension or AX
       }
 
+      if (isWayland)
+        signal.throwIfAborted()
       const snapshot = await captureDesktopGrounding({
         config: runtime.config,
         executor: runtime.executor,
         input: { includeChrome },
-        extensionBridge: runtime.browserDomBridge,
+        extensionBridge: isWayland ? undefined : runtime.browserDomBridge,
         cdpBridge,
+        screenshotSignal: isWayland ? AbortSignal.any([signal, AbortSignal.timeout(runtime.config.timeoutMs)]) : undefined,
       })
+      if (isWayland)
+        signal.throwIfAborted()
 
       // Update RunState — grounding snapshot
       runtime.stateManager.updateGroundingSnapshot(snapshot)
@@ -334,7 +333,7 @@ export function registerDesktopGroundingTools(params: {
         })
       }
 
-      const text = formatGroundingForAgent(snapshot)
+      const text = formatGroundingForAgent(snapshot, { windowsUnavailable: isWayland })
 
       // Include screenshot as image content if available
       const content: Array<{ type: 'text', text: string } | { type: 'image', data: string, mimeType: 'image/png' }> = [
@@ -352,7 +351,7 @@ export function registerDesktopGroundingTools(params: {
       return { content }
     }
     catch (error) {
-      const message = errorMessageFromValue(error)
+      const message = errorMessageFrom(error) ?? String(error)
       return {
         content: [textContent(`computer_observe failed: ${message}`)],
         isError: true,
@@ -369,50 +368,57 @@ export function registerDesktopGroundingTools(params: {
     handler: observeHandler,
   })
 
-  registerToolWithDescriptor(server, {
-    descriptor: requireDescriptor('computer_act'),
-    description: `${requireDescriptor('computer_act').summary} ${desktopDescription}`,
-    schema: {
-      action: z.enum(['click', 'type', 'key', 'scroll', 'open', 'focus', 'wait']).describe('Single desktop action to perform.'),
-      targetId: z.string().optional().describe('Target id from computer_observe for a grounded click.'),
-      x: z.number().optional().describe('Global logical screen X coordinate.'),
-      y: z.number().optional().describe('Global logical screen Y coordinate.'),
-      button: z.enum(['left', 'right', 'middle']).optional().describe('Mouse button for click.'),
-      clickCount: z.number().int().min(1).max(3).optional().describe('Number of clicks.'),
-      text: z.string().optional().describe('Text for the type action.'),
-      pressEnter: z.boolean().optional().describe('Press Enter after typing.'),
-      keys: z.array(z.string()).optional().describe('Key chord for the key action.'),
-      deltaX: z.number().optional().describe('Horizontal scroll delta.'),
-      deltaY: z.number().optional().describe('Vertical scroll delta.'),
-      app: z.string().optional().describe('Application name for open or focus.'),
-      durationMs: z.number().int().min(0).max(30_000).optional().describe('Wait duration in milliseconds.'),
-      captureAfter: z.boolean().optional().describe('Whether to return a fresh screenshot after the action.'),
-    },
-    handler: async (input: ComputerActInput) => {
-      const resolved = toComputerAction(input)
-      if ('error' in resolved)
-        return invalidComputerActResponse(resolved.error)
-      return await executeAction(resolved.action, 'computer_act')
-    },
-  })
+  if (!isWayland) {
+    registerToolWithDescriptor(server, {
+      descriptor: requireDescriptor('computer_act'),
+      description: `${requireDescriptor('computer_act').summary} ${desktopDescription}`,
+      schema: {
+        action: z.enum(['click', 'type', 'key', 'scroll', 'open', 'focus', 'wait']).describe('Single desktop action to perform.'),
+        targetId: z.string().optional().describe('Target id from computer_observe for a grounded click.'),
+        x: z.number().optional().describe('Global logical screen X coordinate.'),
+        y: z.number().optional().describe('Global logical screen Y coordinate.'),
+        button: z.enum(['left', 'right', 'middle']).optional().describe('Mouse button for click.'),
+        clickCount: z.number().int().min(1).max(3).optional().describe('Number of clicks.'),
+        text: z.string().optional().describe('Text for the type action.'),
+        pressEnter: z.boolean().optional().describe('Press Enter after typing.'),
+        keys: z.array(z.string()).optional().describe('Key chord for the key action.'),
+        deltaX: z.number().optional().describe('Horizontal scroll delta.'),
+        deltaY: z.number().optional().describe('Vertical scroll delta.'),
+        app: z.string().optional().describe('Application name for open or focus.'),
+        durationMs: z.number().int().min(0).max(30_000).optional().describe('Wait duration in milliseconds.'),
+        captureAfter: z.boolean().optional().describe('Whether to return a fresh screenshot after the action.'),
+      },
+      handler: async (input: ComputerActInput) => {
+        const resolved = toComputerAction(input)
+        if ('error' in resolved)
+          return invalidComputerActResponse(resolved.error)
+        return await executeAction(resolved.action, 'computer_act')
+      },
+    })
+  }
 
   registerToolWithDescriptor(server, {
     descriptor: requireDescriptor('computer_verify'),
     schema: {
-      check: z.enum(['foreground_app', 'window_title', 'screenshot_ready']).describe('Window-state check. foreground_app and window_title read the current foreground window. screenshot_ready checks the PNG header, final chunk, and dimensions of a new capture.'),
+      check: isWayland
+        ? z.literal('screenshot_ready').describe('Request a screenshot and check its PNG header, final chunk, and dimensions.')
+        : z.enum(['foreground_app', 'window_title', 'screenshot_ready']).describe('Check the foreground application, window title, or PNG returned for a screenshot request.'),
       expected: z.string().min(1).optional().describe('Expected application name or window title. Required for foreground_app and window_title.'),
       executionId: z.string().min(1).optional().describe('Caller-supplied execution id. The result says whether this session trace contains that id. A match does not prove that the new observation is the post-state of that action.'),
     },
-    handler: async (input: ComputerVerifyInput) => {
+    handler: async (input: ComputerVerifyInput, { signal }) => {
       const { check, executionId, expected } = input
       const executionLink = executionLinkFor(runtime.session, executionId)
       try {
         if (check === 'screenshot_ready') {
           // Action preflight must retain the observation that supplied pixels to the agent.
+          const captureSignal = AbortSignal.any([signal, AbortSignal.timeout(runtime.config.timeoutMs)])
+          captureSignal.throwIfAborted()
           const screenshot = await runtime.executor.takeScreenshot({
             label: 'computer_verify',
             preserveRunnerTaint: true,
-          })
+          }, { signal: captureSignal })
+          captureSignal.throwIfAborted()
           const matched = hasPngHeaderAndEndChunk(screenshot)
           return windowStateResult({
             check,
