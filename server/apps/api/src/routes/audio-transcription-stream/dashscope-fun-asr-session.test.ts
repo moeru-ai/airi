@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { Buffer } from 'node:buffer'
 import { createServer } from 'node:http'
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocketServer } from 'ws'
 
 import { createDashScopeFunAsrStreamResponse, joinSentences } from './dashscope-fun-asr-session'
@@ -16,7 +16,7 @@ interface MockFunAsr {
   close: () => Promise<void>
 }
 
-type Behavior = 'success' | 'fail'
+type Behavior = 'success' | 'fail' | 'close_early'
 
 async function startMockFunAsr(behavior: Behavior = 'success'): Promise<MockFunAsr> {
   const textFrames: string[] = []
@@ -27,6 +27,10 @@ async function startMockFunAsr(behavior: Behavior = 'success'): Promise<MockFunA
 
   wss.on('connection', (ws, request) => {
     authorization = request.headers.authorization
+    if (behavior === 'close_early') {
+      ws.close(1011, 'upstream_down')
+      return
+    }
     ws.on('message', (data, isBinary) => {
       if (isBinary) {
         binaryFrames.push(Buffer.from(data as Buffer))
@@ -129,13 +133,45 @@ describe('createDashScopeFunAsrStreamResponse', () => {
 
   it('errors the response stream when the task fails', async () => {
     upstream = await startMockFunAsr('fail')
+    const record = vi.fn()
+    const genAi = { operationDuration: { record } }
 
     const response = createDashScopeFunAsrStreamResponse({
       audioStream: streamOf([new Uint8Array(320)]),
       credentials: { apiKey: 'sk-test', model: 'bad', websocketURL: upstream.url, maxSentenceSilenceMs: 400 },
+      genAi,
     })
 
     await expect(response.text()).rejects.toThrow('Fun-ASR task failed: InvalidParameter bad model')
+    expect(record).toHaveBeenCalledTimes(1)
+    expect(record.mock.calls[0][1]).toMatchObject({
+      'airi.gen_ai.operation.kind': 'asr',
+      'gen_ai.provider.name': 'dashscope-fun-asr',
+      'gen_ai.request.model': 'bad',
+      'http.response.status_code': 502,
+      'error.type': 'task_failed',
+    })
+  })
+
+  it('records 502 upstream_closed_early when the upstream socket drops before task-started', async () => {
+    upstream = await startMockFunAsr('close_early')
+    const record = vi.fn()
+    const genAi = { operationDuration: { record } }
+
+    const response = createDashScopeFunAsrStreamResponse({
+      audioStream: streamOf([new Uint8Array(320)]),
+      credentials: { apiKey: 'sk-test', model: 'fun-asr-realtime', websocketURL: upstream.url, maxSentenceSilenceMs: 400 },
+      genAi,
+    })
+
+    await expect(response.text()).rejects.toThrow('Fun-ASR upstream closed early with code 1011')
+    expect(record).toHaveBeenCalledTimes(1)
+    expect(record.mock.calls[0][1]).toMatchObject({
+      'airi.gen_ai.operation.kind': 'asr',
+      'gen_ai.provider.name': 'dashscope-fun-asr',
+      'http.response.status_code': 502,
+      'error.type': 'upstream_closed_early',
+    })
   })
 })
 

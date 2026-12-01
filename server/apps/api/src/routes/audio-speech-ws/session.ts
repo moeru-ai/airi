@@ -1,3 +1,4 @@
+import type { Attributes } from '@opentelemetry/api'
 import type { WSContext } from 'hono/ws'
 import type { RawData } from 'ws'
 
@@ -9,8 +10,10 @@ import WebSocket from 'ws'
 
 import { useLogger } from '@guiiai/logg'
 import { context as otelContext, SpanStatusCode, trace } from '@opentelemetry/api'
+import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions'
 import { ApiError } from '@proj-airi/http-shared'
 import {
+  ATTR_GEN_AI_PROVIDER_NAME,
   ATTR_GEN_AI_REQUEST_MODEL,
 } from '@proj-airi/trace-kit/semconv'
 import { ofetch } from 'ofetch'
@@ -97,11 +100,15 @@ export function createSessionState(
   let upstreamReady = false
   let closed = false
   let billed = false
+  let metricsRecorded = false
+  let clientClosed = false
   let startFrameAccepted = false
   let startValidationStarted = false
   let dialStarted = false
   let totalInputChars = 0
   let modelLabel = STREAM_MODEL_LABEL_FALLBACK
+  let providerLabel = 'unspeech'
+  let upstreamErrorCode: string | null = null
   /**
    * Frames the client sent before the upstream finished dialing. Buffered to
    * avoid silently dropping the `start` frame; flushed in arrival order once
@@ -170,6 +177,7 @@ export function createSessionState(
     }
 
     const upstreamURL = upstreamConfig.baseURL
+    providerLabel = upstreamProviderFromUrl(upstreamURL)
     span.setAttribute(AIRI_ATTR_GEN_AI_GATEWAY_UPSTREAM_URL, upstreamURL)
     span.setAttribute(AIRI_ATTR_GEN_AI_GATEWAY_KEY_ID, entry.id)
 
@@ -209,6 +217,16 @@ export function createSessionState(
 
     upstream.on('close', (code, reason) => {
       log.withFields({ userId, code, reason: reason?.toString() }).debug('upstream ws closed')
+      if (!billed) {
+        if (upstreamErrorCode)
+          recordMetrics(502, upstreamErrorCode)
+        else if (clientClosed)
+          recordMetrics(499, 'client_cancelled')
+        else if (code !== 1000 && code !== 1001)
+          recordMetrics(502, 'upstream_closed')
+        else
+          recordMetrics(200)
+      }
       finalize()
     })
 
@@ -216,6 +234,7 @@ export function createSessionState(
       log.withError(err).withFields({ userId }).warn('upstream ws error')
       span.recordException(err)
       span.setStatus({ code: SpanStatusCode.ERROR, message: err.message })
+      recordMetrics(502, 'upstream_error')
       try {
         clientWs?.send(JSON.stringify({
           event: 'error',
@@ -290,6 +309,7 @@ export function createSessionState(
     }
     catch (err) {
       log.withError(err).warn('failed to forward client frame to upstream')
+      recordMetrics(502, 'upstream_send_failed')
       try {
         ws.close(1011, 'upstream_send_failed')
       }
@@ -300,6 +320,9 @@ export function createSessionState(
   function handleClientClose() {
     if (closed)
       return
+    clientClosed = true
+    if (dialStarted && !billed)
+      recordMetrics(499, 'client_cancelled')
     // Client dropped — best-effort cancel upstream so the upstream session
     // releases its resources. We do not wait for SessionCanceled ack.
     if (upstreamWs && upstreamReady) {
@@ -353,16 +376,21 @@ export function createSessionState(
         // the client-text-frame estimate accumulated in handleClientMessage.
         const usageChars = readUsageChars(evt.payload)
         const billUnits = usageChars ?? totalInputChars
-        if (billUnits > 0)
+        if (billUnits > 0) {
           void billSession(billUnits, 'session.finished')
-        else
+        }
+        else {
+          recordMetrics(200)
           finalize()
+        }
         break
       }
       case 'error': {
         const code = typeof evt.payload?.code === 'string' ? evt.payload.code : 'upstream_error'
+        upstreamErrorCode = code
         log.withFields({ userId, code, message: String(evt.payload?.message ?? '') }).warn('upstream sent error event')
         span.setStatus({ code: SpanStatusCode.ERROR, message: code })
+        recordMetrics(502, code)
         break
       }
       // session.started / sentence.* / subtitle — no server-side action, pure
@@ -464,19 +492,25 @@ export function createSessionState(
       span.setStatus({ code: SpanStatusCode.ERROR, message: 'billing_failed' })
     }
 
-    recordMetrics()
+    recordMetrics(200)
     finalize()
   }
 
-  function recordMetrics() {
-    const attrs = {
+  function recordMetrics(status: number, errorType?: string) {
+    if (metricsRecorded)
+      return
+    metricsRecorded = true
+    const attrs: Attributes = {
       [ATTR_GEN_AI_REQUEST_MODEL]: modelLabel,
+      [ATTR_GEN_AI_PROVIDER_NAME]: providerLabel,
       [AIRI_ATTR_GEN_AI_OPERATION_KIND]: 'tts',
       [AIRI_ATTR_GEN_AI_STREAM]: true,
-      'http.response.status_code': 200,
+      'http.response.status_code': status,
     }
+    if (status >= 400)
+      attrs[ATTR_ERROR_TYPE] = errorType ?? String(status)
     opts.genAi?.operationDuration.record((Date.now() - startedAt) / 1000, attrs)
-    if (firstAudioAt != null)
+    if (status < 400 && firstAudioAt != null)
       opts.genAi?.timeToFirstChunk.record((firstAudioAt - startedAt) / 1000, attrs)
   }
 
@@ -498,7 +532,10 @@ export function createSessionState(
   function closeWithError(code: number, reason: string) {
     if (closed)
       return
+    const status = statusForStreamingTtsError(reason)
+    span.setAttribute('http.response.status_code', status)
     span.setStatus({ code: SpanStatusCode.ERROR, message: reason })
+    recordMetrics(status, reason)
     if (clientWs) {
       try {
         clientWs.send(JSON.stringify({ event: 'error', code: reason, message: reason }))
@@ -516,6 +553,8 @@ export function createSessionState(
   function closeWithBlockedPreflight(code: number, reason: string) {
     if (closed)
       return
+    span.setAttribute('http.response.status_code', 402)
+    recordMetrics(402, reason)
     if (clientWs) {
       try {
         clientWs.send(JSON.stringify({ event: 'error', code: reason, message: reason }))
@@ -598,4 +637,30 @@ function streamingVoiceId(voice: unknown): string | null {
     return null
   const id = (voice as { id?: unknown }).id
   return typeof id === 'string' && id.length > 0 ? id : null
+}
+
+function upstreamProviderFromUrl(upstreamURL: string): string {
+  try {
+    return new URL(upstreamURL).hostname || 'unspeech'
+  }
+  catch {
+    return 'unspeech'
+  }
+}
+
+function statusForStreamingTtsError(reason: string): number {
+  switch (reason) {
+    case 'invalid_start_frame':
+    case 'streaming_tts_model_not_enabled':
+    case 'streaming_tts_voice_not_enabled':
+      return 400
+    case 'streaming_tts_not_configured':
+    case 'config_unavailable':
+    case 'streaming_tts_voice_catalog_unavailable':
+      return 503
+    case 'upstream_send_failed':
+      return 502
+    default:
+      return 500
+  }
 }

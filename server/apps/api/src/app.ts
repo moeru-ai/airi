@@ -298,6 +298,7 @@ export async function buildApp(deps: AppDeps) {
     configKV: deps.configKV,
     envelopeCrypto: deps.envelopeCrypto,
     providerCatalogService: deps.providerCatalogService,
+    genAi: deps.otel?.genAi,
   }))
 
   // Cross-instance config invalidation. The subscriber owns its own

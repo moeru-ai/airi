@@ -1,20 +1,27 @@
+import type { AsrMetricsSink } from './telemetry'
+
 import { createHmac, randomUUID } from 'node:crypto'
 
 import WebSocket from 'ws'
 
-import { merge } from '@moeru/std'
+import { useLogger } from '@guiiai/logg'
+import { errorMessageFrom, merge } from '@moeru/std'
 import { ofetch } from 'ofetch'
+
+import { createAsrSessionTelemetry } from './telemetry'
+
+const logger = useLogger('aliyun-nls-asr').useGlobalConfig()
 
 type AliyunNlsRegion = 'cn-shanghai' | 'cn-shanghai-internal' | 'cn-beijing' | 'cn-beijing-internal' | 'cn-shenzhen' | 'cn-shenzhen-internal'
 
-interface AliyunNlsCredentials {
+export interface AliyunNlsCredentials {
   accessKeyId: string
   accessKeySecret: string
   appKey: string
   region: AliyunNlsRegion
 }
 
-interface AliyunNlsToken {
+export interface AliyunNlsToken {
   token: string
   expiresAt: number
 }
@@ -32,6 +39,8 @@ interface AliyunNlsStartPayload {
 interface AliyunNlsServerEvent {
   header?: {
     name?: string
+    status?: number
+    status_text?: string
   }
   payload?: {
     result?: string
@@ -41,9 +50,12 @@ interface AliyunNlsServerEvent {
 interface CreateAliyunNlsStreamResponseOptions {
   audioStream: ReadableStream<Uint8Array>
   credentials: AliyunNlsCredentials
+  token?: AliyunNlsToken
   createToken?: (credentials: AliyunNlsCredentials) => Promise<AliyunNlsToken>
   sessionOptions?: AliyunNlsStartPayload
   websocketBaseURL?: string
+  genAi?: AsrMetricsSink | null
+  modelName?: string
 }
 
 const encoder = new TextEncoder()
@@ -99,7 +111,10 @@ function aliyunTimestamp(date: Date): string {
   return date.toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
 
-async function createAliyunNlsToken(credentials: AliyunNlsCredentials): Promise<AliyunNlsToken> {
+/**
+ * Requests a short-lived Aliyun NLS token for a realtime transcription session.
+ */
+export async function createAliyunNlsToken(credentials: AliyunNlsCredentials): Promise<AliyunNlsToken> {
   const params: Record<string, string> = {
     AccessKeyId: credentials.accessKeyId,
     Action: 'CreateToken',
@@ -183,14 +198,37 @@ async function writeAudioToUpstream(
  * - A `text/event-stream` response consumable by the shared `streamTranscription` adapter.
  */
 export function createAliyunNlsStreamResponse(options: CreateAliyunNlsStreamResponseOptions): Response {
+  const telemetry = createAsrSessionTelemetry({
+    genAi: options.genAi,
+    provider: 'aliyun-nls',
+    model: options.modelName ?? 'aliyun-nls',
+  })
   let cancelled = false
   let finished = false
+  let started = false
   let upstream: WebSocket | undefined
   let audioReader: ReadableStreamDefaultReader<Uint8Array> | undefined
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
-      const createToken = options.createToken ?? createAliyunNlsToken
-      const token = await createToken(options.credentials)
+      let token: AliyunNlsToken
+      try {
+        if (options.token) {
+          token = options.token
+        }
+        else {
+          const createToken = options.createToken ?? createAliyunNlsToken
+          token = await createToken(options.credentials)
+        }
+      }
+      catch (error) {
+        const message = errorMessageFrom(error) ?? 'Failed to create Aliyun NLS token'
+        logger.withError(error).warn('Aliyun NLS token creation failed inside stream')
+        telemetry.fail('token_error', message)
+        finished = true
+        if (!cancelled)
+          controller.error(error instanceof Error ? error : new Error(message))
+        return
+      }
       if (cancelled)
         return
       const sessionId = randomUUID().replaceAll('-', '')
@@ -214,6 +252,7 @@ export function createAliyunNlsStreamResponse(options: CreateAliyunNlsStreamResp
         const event = JSON.parse(data.toString()) as AliyunNlsServerEvent
         switch (event.header?.name) {
           case 'TranscriptionStarted':
+            started = true
             void writeAudioToUpstream(
               options.audioStream,
               ws,
@@ -224,6 +263,9 @@ export function createAliyunNlsStreamResponse(options: CreateAliyunNlsStreamResp
             ).catch((error) => {
               if (cancelled || finished)
                 return
+              const message = errorMessageFrom(error) ?? 'Failed to read audio stream'
+              logger.withError(error).warn('Aliyun NLS audio stream read failed')
+              telemetry.fail('audio_read_failed', message)
               finished = true
               controller.error(error)
               ws.close(1011, 'audio_read_failed')
@@ -238,25 +280,46 @@ export function createAliyunNlsStreamResponse(options: CreateAliyunNlsStreamResp
           }
           case 'TranscriptionCompleted':
             finished = true
+            telemetry.complete()
             void audioReader?.cancel()
             controller.close()
             ws.close(1000, 'completed')
             break
+          case 'TaskFailed': {
+            const detail = event.header.status_text || String(event.header.status ?? 'unknown')
+            const error = new Error(`Aliyun NLS task failed: ${detail}`)
+            logger.withFields({ status: event.header.status, detail }).warn('Aliyun NLS task failed')
+            finished = true
+            telemetry.fail('task_failed', error.message)
+            void audioReader?.cancel()
+            controller.error(error)
+            ws.close(1000, 'task_failed')
+            break
+          }
         }
       })
 
       ws.on('error', (error) => {
+        logger.withError(error).warn('Aliyun NLS upstream websocket error')
         finished = true
+        telemetry.fail('ws_error', error.message)
         void audioReader?.cancel()
         if (!cancelled)
           controller.error(error)
       })
 
-      ws.on('close', () => {
+      ws.on('close', (code) => {
+        const wasFinished = finished
         finished = true
         void audioReader?.cancel()
         if (cancelled)
           return
+        if (!wasFinished) {
+          if (!started || (code !== 1000 && code !== 1001))
+            telemetry.fail('upstream_closed_early', `Aliyun NLS closed with code ${code}`)
+          else
+            telemetry.complete()
+        }
         try {
           controller.close()
         }
@@ -265,6 +328,7 @@ export function createAliyunNlsStreamResponse(options: CreateAliyunNlsStreamResp
     },
     cancel() {
       cancelled = true
+      telemetry.cancel()
       if (audioReader)
         void audioReader.cancel()
       else if (!options.audioStream.locked)

@@ -1,10 +1,17 @@
+import type { AsrErrorType, AsrMetricsSink } from './telemetry'
+
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 
 import WebSocket from 'ws'
 
+import { useLogger } from '@guiiai/logg'
 import { errorMessageFrom } from '@moeru/std'
 import { array, boolean, nullish, number, object, optional, picklist, safeParse, string, unknown } from 'valibot'
+
+import { createAsrSessionTelemetry } from './telemetry'
+
+const logger = useLogger('dashscope-fun-asr').useGlobalConfig()
 
 /** Model Studio realtime inference endpoint in the Singapore region. */
 export const DASHSCOPE_INTL_INFERENCE_WS_URL = 'wss://dashscope-intl.aliyuncs.com/api-ws/v1/inference'
@@ -29,6 +36,7 @@ export interface DashScopeFunAsrCredentials {
 interface CreateDashScopeFunAsrStreamResponseOptions {
   audioStream: ReadableStream<Uint8Array>
   credentials: DashScopeFunAsrCredentials
+  genAi?: AsrMetricsSink | null
 }
 
 const sentenceSchema = object({
@@ -153,8 +161,14 @@ async function pipeAudioToUpstream(
  *   with the full text so far. The stream ends with `transcript.text.done`.
  */
 export function createDashScopeFunAsrStreamResponse(options: CreateDashScopeFunAsrStreamResponseOptions): Response {
+  const telemetry = createAsrSessionTelemetry({
+    genAi: options.genAi,
+    provider: 'dashscope-fun-asr',
+    model: options.credentials.model,
+  })
   let cancelled = false
   let finished = false
+  let started = false
   let upstream: WebSocket | undefined
   let audioReader: ReadableStreamDefaultReader<Uint8Array> | undefined
 
@@ -165,11 +179,17 @@ export function createDashScopeFunAsrStreamResponse(options: CreateDashScopeFunA
       let startMilliseconds: number | undefined
       let endMilliseconds = 0
 
-      const finish = (error?: Error) => {
+      const finish = (error?: Error, errorType?: AsrErrorType) => {
         if (finished)
           return
         finished = true
         void audioReader?.cancel()
+        if (error) {
+          telemetry.fail(errorType ?? 'ws_error', error.message)
+        }
+        else if (!cancelled) {
+          telemetry.complete()
+        }
         if (cancelled)
           return
         if (error) {
@@ -211,6 +231,7 @@ export function createDashScopeFunAsrStreamResponse(options: CreateDashScopeFunA
         const event = parsed.output
         switch (event.header.event) {
           case 'task-started':
+            started = true
             void pipeAudioToUpstream(
               options.audioStream,
               ws,
@@ -220,7 +241,9 @@ export function createDashScopeFunAsrStreamResponse(options: CreateDashScopeFunA
               if (!cancelled && !finished && ws.readyState === WebSocket.OPEN)
                 ws.send(taskMessage('finish-task', taskId, options.credentials))
             }, (error: unknown) => {
-              finish(new Error(errorMessageFrom(error) ?? 'Failed to read audio stream'))
+              const message = errorMessageFrom(error) ?? 'Failed to read audio stream'
+              logger.withError(error).warn('Fun-ASR audio stream read failed')
+              finish(new Error(message), 'audio_read_failed')
               ws.close(1011, 'audio_read_failed')
             })
             break
@@ -248,23 +271,38 @@ export function createDashScopeFunAsrStreamResponse(options: CreateDashScopeFunA
             finish()
             ws.close(1000, 'completed')
             break
-          case 'task-failed':
-            finish(new Error(`Fun-ASR task failed: ${event.header.error_code ?? 'unknown'} ${event.header.error_message ?? ''}`.trim()))
+          case 'task-failed': {
+            const error = new Error(`Fun-ASR task failed: ${event.header.error_code ?? 'unknown'} ${event.header.error_message ?? ''}`.trim())
+            logger.withFields({
+              model: options.credentials.model,
+              errorCode: event.header.error_code,
+              errorMessage: event.header.error_message,
+            }).warn('Fun-ASR task failed')
+            finish(error, 'task_failed')
             ws.close(1000, 'task_failed')
             break
+          }
         }
       })
 
       ws.on('error', (error) => {
-        finish(error)
+        logger.withError(error).withFields({ model: options.credentials.model }).warn('Fun-ASR upstream websocket error')
+        finish(error, 'ws_error')
       })
 
-      ws.on('close', () => {
+      ws.on('close', (code) => {
+        if (!finished && !cancelled && (!started || (code !== 1000 && code !== 1001))) {
+          const error = new Error(`Fun-ASR upstream closed early with code ${code}`)
+          logger.withFields({ model: options.credentials.model, code, started }).warn('Fun-ASR upstream closed early')
+          finish(error, 'upstream_closed_early')
+          return
+        }
         finish()
       })
     },
     cancel() {
       cancelled = true
+      telemetry.cancel()
       if (audioReader)
         void audioReader.cancel()
       else if (!options.audioStream.locked)
