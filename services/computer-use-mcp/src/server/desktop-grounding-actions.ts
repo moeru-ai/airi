@@ -43,6 +43,7 @@ export async function executeDesktopClickTarget(
 
   let snapshot = state.lastGroundingSnapshot
   const boundGrounding = executorOptions.boundGrounding
+  let candidate = snapshot.targetCandidates.find(item => item.id === candidateId)
 
   if (boundGrounding) {
     if (snapshot.snapshotId !== boundGrounding.snapshotId) {
