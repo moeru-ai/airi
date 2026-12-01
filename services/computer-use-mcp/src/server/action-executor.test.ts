@@ -1549,4 +1549,45 @@ describe('createExecuteAction', () => {
     expect(runtime.terminalRunner.execute).toHaveBeenCalledOnce()
     expect(cdpBridgeManager.probeAvailability).not.toHaveBeenCalled()
   })
+
+  it('records dispatch before the backend runs and reuses that id on the result', async () => {
+    const { runtime, executor, session } = createRuntimeForActionTest()
+    executor.wait.mockImplementation(async () => {
+      expect(session.record).toHaveBeenCalledWith(expect.objectContaining({ event: 'dispatching' }))
+      return { performed: true, backend: 'dry-run', notes: [] }
+    })
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
+    const dispatch = session.record.mock.calls.find(call => call[0].event === 'dispatching')?.[0]
+    const executed = session.record.mock.calls.find(call => call[0].event === 'executed')?.[0]
+
+    expect(result.isError).not.toBe(true)
+    expect(dispatch?.result.dispatchId).toEqual(expect.any(String))
+    expect(executed?.result.dispatchId).toBe(dispatch?.result.dispatchId)
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3578
+  // The audit write can finish after cancellation was received.
+  it('settles the marker without running a cancelled action', async () => {
+    const { runtime, executor, session } = createRuntimeForActionTest()
+    const controller = new AbortController()
+    session.record.mockImplementation(async (entry) => {
+      if (entry.event === 'dispatching')
+        controller.abort(new Error('Cancelled during dispatch audit'))
+    })
+
+    const result = await createExecuteAction(runtime)({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act', {
+      executionSignal: controller.signal,
+    })
+
+    const marker = session.record.mock.calls.find(([entry]) => entry.event === 'dispatching')?.[0]
+    expect(marker?.result?.dispatchId).toEqual(expect.any(String))
+    expect(executor.wait).not.toHaveBeenCalled()
+    expect(result.structuredContent).toMatchObject({ status: 'denied', execution: { dispatch: 'not_started' } })
+    expect(session.record).toHaveBeenLastCalledWith(expect.objectContaining({
+      event: 'denied',
+      result: expect.objectContaining({ dispatchId: marker?.result?.dispatchId, noNewDispatch: true }),
+    }))
+  })
 })

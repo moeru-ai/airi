@@ -140,7 +140,7 @@ describe('registerDesktopGroundingTools', () => {
         clickCount: 2,
         button: 'right',
       },
-    }, 'computer_act')
+    }, 'computer_act', { executionSignal: expect.any(AbortSignal) })
   })
 
   it('returns observe error content when captureDesktopGrounding fails', async () => {
