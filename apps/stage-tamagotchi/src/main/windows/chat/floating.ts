@@ -554,6 +554,8 @@ export function setupFloatingChatWindow(params: {
         freePosition = { x: placed.x, y: placed.y }
         changePlacement(target, 'free')
         glideFrom(target, before, 110)
+        // They hear at once that the chat came free. A hand that lets go in the same moment ends the move after it.
+        settle(target)
         return
       }
       attachedOffset = { x: contact.x - mainBounds.x, y: contact.y - mainBounds.y }
