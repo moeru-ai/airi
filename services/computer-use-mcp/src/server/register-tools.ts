@@ -123,8 +123,9 @@ export async function resolvePendingAction(params: {
     )
   }
   else {
-    result = await executeAction(pending.action as ActionInvocation, pending.toolName, {
+    return await executeAction(pending.action, pending.toolName, {
       skipApprovalQueue: true,
+      pendingActionId: id,
       executionSignal: decision.signal,
       approvedContext: pending.context,
       authorizationSource: 'host',

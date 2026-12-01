@@ -70,6 +70,37 @@ it('uses the same Responses request fields for counting and generation', async (
   expect(generation).toMatchObject({ reasoning: counted.reasoning, tool_choice: counted.tool_choice })
 })
 
+// https://github.com/moeru-ai/airi/pull/3580
+// A request can omit usage between two requests with equal counts.
+it('records Responses usage only for the request that reported it', async () => {
+  let requests = 0
+  const fetch: typeof globalThis.fetch = async () => {
+    requests += 1
+    const output: ItemParam[] = requests < 3
+      ? [{ type: 'function_call', call_id: `observe-${requests}`, name: 'observe', arguments: '{}' }]
+      : []
+    const usage = requests === 2 ? undefined : { input_tokens: 100, output_tokens: 5, total_tokens: 105 }
+    return sse([
+      ...output.map(item => ({ type: 'response.output_item.done', item })),
+      { type: 'response.completed', response: { output, usage } },
+    ])
+  }
+
+  let generatedTurn: AssistantTurn | undefined
+  await streamFrom({
+    model: 'fixture-model',
+    chatProvider: provider(fetch),
+    conversation: { turns: [] },
+    options: {
+      tools: [{ type: 'function', function: { name: 'observe', parameters: { type: 'object' } }, execute: () => 'ok' }],
+      onGeneratedTurn: (turn) => { generatedTurn = turn },
+    },
+  })
+
+  expect(requests).toBe(3)
+  expect(generatedTurn?.rounds.map(round => round.modelCall?.usage?.inputTokens)).toEqual([100, undefined, 100])
+})
+
 it('refreshes Responses settings after a tool changes the character configuration', async () => {
   const live = { model: 'first-model', prompt: 'First prompt', baseURL: 'https://first.example/v1/', toolName: 'rename' }
   const reasoning: ItemParam = { type: 'reasoning', id: 'private-1', summary: [], encrypted_content: 'first-provider-state' }

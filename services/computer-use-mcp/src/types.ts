@@ -293,6 +293,7 @@ export interface DesktopEnsureChromeApprovalInput {
 
 export interface ScreenshotRequest {
   label?: string
+  preserveRunnerTaint?: boolean
 }
 
 export interface TerminalExecActionInput {

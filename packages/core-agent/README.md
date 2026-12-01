@@ -44,7 +44,8 @@ Changing modes invalidates only summary work. It does not cancel tool execution.
 The background model receives a frozen prefix with no tools. New rounds continue while its summary runs.
 A matching prefix can merge its summary with later content. Changed prefixes, cancellation, session clear and provider changes discard stale work.
 Owner messages, Host notices, tool identities, arguments and text receipts remain exact. Old images and assistant narratives become context-level summaries.
-Pending, failed and opaque rounds stay intact. A counted retained floor must fit after the output reserve. An estimate only rejects a floor above the full window.
+Pending, failed and opaque rounds stay intact. A counted retained floor must fit after the output reserve.
+Estimates guide Compact scheduling and context inspection. Request admission uses provider or local tokenizer counts.
 An ineffective summary suppresses its exact prefix. Newly eligible observations can start a different snapshot without retrying the failed job.
 The estimate does not certify the provider's token window or the factual accuracy of a model summary.
 

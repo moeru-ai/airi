@@ -175,7 +175,7 @@ describe('measureRequestTokenUsage', () => {
 })
 
 describe('assertRetainedContextFits', () => {
-  it('refuses an estimate that exceeds the full window and names the source', () => {
+  it('admits a request when only its estimate exceeds the full window', () => {
     expect(() => assertRetainedContextFits({
       inputTokens: 1_001,
       outputReserveTokens: 100,
@@ -183,26 +183,21 @@ describe('assertRetainedContextFits', () => {
       source: 'estimated',
       model: 'fixture-model',
       providerId: 'fixture-provider',
-    })).toThrow(ContextAdmissionError)
-    expect(() => assertRetainedContextFits({
-      inputTokens: 1_001,
-      outputReserveTokens: 100,
-      contextWindowTokens: 1_000,
-      source: 'estimated',
-      model: 'fixture-model',
-      providerId: 'fixture-provider',
-    })).toThrow(/Execution receipts were not removed/)
+    })).not.toThrow()
   })
 
-  it('refuses a provider count that exceeds the window minus the output reserve', () => {
-    expect(() => assertRetainedContextFits({
+  it.each(['provider-counted', 'local-tokenizer'] as const)('refuses a %s count above the window minus its output reserve', (source) => {
+    const assertFits = () => assertRetainedContextFits({
       inputTokens: 950,
       outputReserveTokens: 100,
       contextWindowTokens: 1_000,
-      source: 'provider-counted',
+      source,
       model: 'fixture-model',
       providerId: 'fixture-provider',
-    })).toThrow(ContextAdmissionError)
+    })
+
+    expect(assertFits).toThrow(ContextAdmissionError)
+    expect(assertFits).toThrow(/Execution receipts were not removed/)
   })
 
   it('does not refuse an unavailable count or an estimate inside the window', () => {

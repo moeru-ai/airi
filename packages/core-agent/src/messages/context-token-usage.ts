@@ -259,18 +259,15 @@ export async function measureRequestTokenUsage(input: {
 }
 
 /**
- * Refuses a request whose retained floor cannot fit the model window.
- * An estimate must exceed the full window. A counted value must exceed the window minus the output reserve.
- * `unavailable` does not refuse the request.
+ * Enforces a known context window with a provider count or a local tokenizer count.
+ * Estimates guide Compact scheduling and inspection.
  */
 export function fitsContextWindow(usage: ContextTokenUsage) {
-  if (usage.source === 'unavailable' || usage.contextWindowTokens <= 0)
+  if (usage.contextWindowTokens <= 0 || (usage.source !== 'provider-counted' && usage.source !== 'local-tokenizer'))
     return true
 
-  const limit = usage.source === 'estimated'
-    ? usage.contextWindowTokens
-    : Math.max(0, usage.contextWindowTokens - usage.outputReserveTokens)
-  return usage.inputTokens <= limit
+  const inputBudgetTokens = Math.max(0, usage.contextWindowTokens - usage.outputReserveTokens)
+  return usage.inputTokens <= inputBudgetTokens
 }
 
 export function assertRetainedContextFits(usage: ContextTokenUsage) {
