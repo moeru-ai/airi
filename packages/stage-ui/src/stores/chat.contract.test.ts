@@ -1,7 +1,7 @@
 import type { ChatOrchestratorSessionPort, Conversation, StreamOptions, Turn } from '@proj-airi/core-agent'
 import type { GenerationProvider } from '@proj-airi/provider-inference'
 import type { TraceRecord, TraceSpanBegin, TraceSpanEnd } from '@proj-airi/trace-kit'
-import type { Tool, ToolExecuteOptions } from '@xsai/shared-chat'
+import type { Message, Tool, ToolExecuteOptions } from '@xsai/shared-chat'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { McpExecutionOptions } from '../tools/mcp'
@@ -10,7 +10,7 @@ import type { ChatSessionMeta } from '../types/chat-session'
 import type { LlmStreamOptions } from './ai/chat-llm/llm'
 
 import { errorMessageFrom } from '@moeru/std'
-import { conversationToChatMessages } from '@proj-airi/core-agent'
+import { conversationToChatMessages, streamFrom } from '@proj-airi/core-agent'
 import { ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_TOOL_NAME } from '@proj-airi/trace-kit'
 import { AgentAttributes, AgentIdKeys, AgentNames } from '@proj-airi/trace-kit/agent'
 import { VoiceIdKeys } from '@proj-airi/trace-kit/voice'
@@ -1145,10 +1145,10 @@ describe('chat store contract', () => {
     ]))
   })
 
-  it('records serialized projection bytes separately from reported tokens', async () => {
+  it('records the latest request usage separately from the generation total', async () => {
     const image = `data:image/png;base64,${'A'.repeat(80)}`
     llmStreamMock.mockImplementation(async (_model: string, _provider: GenerationProvider, _context: Conversation, options: StreamOptions) => {
-      await options.prepareConversation?.({
+      const project = () => options.prepareConversation?.({
         turns: [{ type: 'user', id: 'user-1', content: [{ type: 'text', text: 'Look' }] }],
       }, {
         model: 'gpt-test',
@@ -1166,8 +1166,21 @@ describe('chat store contract', () => {
           tools: [{ type: 'function', function: { name: 'observe', parameters: { type: 'object' } } }],
         }),
       })
-      await options.onUsage?.({ inputTokens: 12, outputTokens: 3, totalTokens: 15, source: 'reported' })
-      await options.onUsage?.({ inputTokens: 99, source: 'estimated' })
+      await project()
+      await project()
+      await options.onGeneratedTurn?.({
+        type: 'assistant',
+        id: 'fixture-turn',
+        status: 'completed',
+        rounds: [80, 12].map((inputTokens, index) => ({
+          id: `fixture/${index}`,
+          modelCall: { model: 'gpt-test', finishReason: 'stop', usage: { inputTokens, outputTokens: 3, totalTokens: inputTokens + 3 } },
+          content: [],
+          toolInvocations: [],
+          projectionIssues: [],
+        })),
+      })
+      await options.onUsage?.({ inputTokens: 92, outputTokens: 6, totalTokens: 98, source: 'reported' })
       await options.onStreamEvent?.({ type: 'finish' })
     })
 
@@ -1180,6 +1193,52 @@ describe('chat store contract', () => {
     expect(projection?.breakdown?.sections.some(section => section.kind === 'tool-schema' && section.title === 'observe')).toBe(true)
     expect(JSON.stringify(projection?.breakdown)).not.toContain('AAAA')
     expect(projection?.reportedUsage).toMatchObject({ source: 'reported', inputTokens: 12, outputTokens: 3, totalTokens: 15 })
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3580
+  // The fixed image allowance can exceed the model window for low-detail images.
+  it('sends low-detail images when only the local estimate exceeds the context window', async () => {
+    const model = 'gpt-4o'
+    const contextWindowTokens = 128_000
+    const imageUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAgAAAAIAAQAAAADcA+lXAAAANklEQVR42u3BAQEAAACCIP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB8G4IAAAFjdVCkAAAAAElFTkSuQmCC'
+    const images = Array.from({ length: 81 }, () => ({
+      type: 'image_url' as const,
+      image_url: { url: imageUrl, detail: 'low' as const },
+    }))
+    sessionMessages['session-1'] = [
+      { role: 'system', content: 'System prompt', createdAt: 1, id: 'system' },
+      { role: 'user', content: images, createdAt: 2, id: 'images' },
+    ]
+    consciousnessModels.value = [{ id: model, contextLength: contextWindowTokens, metadata: { abilities: { vision: true } } }]
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response('data: {"choices":[{"index":0,"delta":{"content":"Done."},"finish_reason":"stop"}]}\n\n', {
+      headers: { 'Content-Type': 'text/event-stream' },
+    }))
+    getChatProviderInstanceMock.mockResolvedValue({
+      generation: (model: string) => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/v1/', fetch } }),
+    } satisfies GenerationProvider)
+    llmStreamMock.mockImplementation((model: string, chatProvider: GenerationProvider, conversation: Conversation, options: StreamOptions) =>
+      streamFrom({ model, chatProvider, conversation, options }),
+    )
+
+    const previousModel = activeModelRef.value
+    activeModelRef.value = model
+    try {
+      await useChatStore().send({ sessionId: 'session-1', text: 'Review these images.' })
+    }
+    finally {
+      activeModelRef.value = previousModel
+    }
+
+    expect(fetch).toHaveBeenCalledOnce()
+    const request: { model: string, messages: Message[] } = JSON.parse(String(fetch.mock.calls[0][1]?.body))
+    expect(request.model).toBe(model)
+    const sentImages = request.messages.flatMap(message => message.role === 'user' && Array.isArray(message.content)
+      ? message.content.filter(part => part.type === 'image_url')
+      : [])
+    expect(sentImages).toEqual(images)
+    const measured = useContextObservabilityStore().lastPromptProjection?.measuredUsage
+    expect(measured).toMatchObject({ model, contextWindowTokens, source: 'estimated' })
+    expect(measured?.inputTokens).toBeGreaterThan(contextWindowTokens)
   })
 
   it('traces each tool call of a model request as a span on the tools track', async () => {
