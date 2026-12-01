@@ -77,7 +77,7 @@ describe('auv-wayland MCP', () => {
       at: '2026-01-01T00:00:00.000Z',
       result: { dispatchId: 'interrupted-shell' },
     }
-    const { client } = await connect('auv-wayland', JSON.stringify(record) + '\n')
+    const { client } = await connect('auv-wayland', `${JSON.stringify(record)}\n`)
 
     const result = await client.callTool({ name: 'terminal_get_state' })
 

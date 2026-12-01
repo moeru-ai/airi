@@ -74,7 +74,10 @@ describe('dispatch audit recovery', () => {
 
     const restarted = await restart()
     expect(restarted.getUnconfirmedDispatches().map(entry => entry.dispatchId)).toEqual([
-      'failed', 'no-receipt', 'timeout', 'unknown-lifecycle',
+      'failed',
+      'no-receipt',
+      'timeout',
+      'unknown-lifecycle',
     ])
   })
 
@@ -83,7 +86,7 @@ describe('dispatch audit recovery', () => {
   it('keeps an older marker and its later settlement independent of the trace limit', async () => {
     await session.record({ ...action, event: 'dispatching', result: { dispatchId: 'older' } })
     const unrelated = JSON.stringify({ event: 'requested', at: '2026-01-01T00:00:00.000Z', toolName: 'terminal_exec' })
-    await appendFile(config.auditLogPath, (unrelated + '\n').repeat(500))
+    await appendFile(config.auditLogPath, `${unrelated}\n`.repeat(500))
 
     const restarted = await restart()
     expect(restarted.getUnconfirmedDispatches()).toMatchObject([{ dispatchId: 'older' }])
