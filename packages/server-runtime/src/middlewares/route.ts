@@ -40,7 +40,8 @@ export function isDevtoolsPeer(peer: AuthenticatedPeer) {
 
 /**
  * The extension id that a peer reports, or an empty string. A module names the extension that owns it, so the module
- * identity wins over the handshake identity.
+ * identity wins over the handshake identity. The peer sends both, so a policy can narrow delivery with them but cannot
+ * take an extension id as proof of who the peer is.
  */
 function getPeerExtensionId(peer: AuthenticatedPeer) {
   return peer.identity?.extension.id ?? peer.extensionIdentity?.id ?? ''
@@ -49,15 +50,15 @@ function getPeerExtensionId(peer: AuthenticatedPeer) {
 /**
  * Decides whether the server lets a peer deliver an event with `route.bypass`.
  *
- * The allow list holds peer ids or extension ids from the server options. Labels, module names and the peer ids of
- * `peer:authenticate` come from the peer, so they cannot grant this. An extension id also lasts across a reconnect.
+ * Only the peer id that the server assigns to the connection can grant this. A peer declares its extension id itself,
+ * in `metadata.source.extension.id`, in `extension:announce`, or in `extension:authenticate`, so any client that holds
+ * the auth token can claim a listed extension id. Labels and module names come from the peer for the same reason.
  */
 export function isBypassPeer(peer: AuthenticatedPeer, allowed?: readonly string[]) {
   if (!peer.authenticated || !allowed?.length)
     return false
 
-  const extensionId = getPeerExtensionId(peer)
-  return allowed.includes(peer.peer.id) || (extensionId !== '' && allowed.includes(extensionId))
+  return allowed.includes(peer.peer.id)
 }
 
 /**

@@ -374,12 +374,12 @@ describe('route middleware', () => {
       labels: { devtools: 'true' },
     })
 
-    // A peer writes its own labels and name, so they cannot grant the bypass.
+    // A peer writes its own labels, name and extension id, so they cannot grant the bypass.
     expect(isBypassPeer(devtools, undefined)).toBe(false)
     expect(isBypassPeer(devtools, [])).toBe(false)
     expect(isBypassPeer(devtools, ['another-extension'])).toBe(false)
-    expect(isBypassPeer(devtools, ['debug-ui'])).toBe(true)
+    expect(isBypassPeer(devtools, ['debug-ui'])).toBe(false)
     expect(isBypassPeer(devtools, ['peer-7'])).toBe(true)
-    expect(isBypassPeer({ ...devtools, authenticated: false }, ['debug-ui'])).toBe(false)
+    expect(isBypassPeer({ ...devtools, authenticated: false }, ['peer-7'])).toBe(false)
   })
 })

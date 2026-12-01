@@ -151,8 +151,9 @@ export interface AppOptions {
     middleware?: RouteMiddleware[]
     allowBypass?: boolean
     /**
-     * Peer ids and extension ids that may deliver an event with `route.bypass`, which skips destinations and the
-     * routing policy. Only an operator can grant this, see {@link isBypassPeer}.
+     * Peer ids that may deliver an event with `route.bypass`, which skips destinations and the routing policy. The
+     * server assigns these ids to a connection, and it logs each one as `connected`, so an operator alone can grant a
+     * bypass. A new connection gets a new id. See {@link isBypassPeer}.
      *
      * @default []
      */
