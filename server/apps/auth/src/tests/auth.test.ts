@@ -16,8 +16,11 @@ function createMockDb(existingRowsByCall: unknown[][] = []) {
   }
 
   const capturedValues: any[] = []
-  const values = vi.fn(async (value: any) => {
+  const values = vi.fn((value: any) => {
     capturedValues.push(value)
+    return Object.assign(Promise.resolve(), {
+      onConflictDoNothing: vi.fn(async () => {}),
+    })
   })
 
   const db = {
@@ -399,7 +402,8 @@ describe('seedTrustedClients', () => {
       PUBLIC_URL: 'http://localhost:3000',
     } as any)
 
-    expect(values).toHaveBeenCalledTimes(3)
+    // 3 trusted clients + 1 API resource + 3 client-resource links
+    expect(values).toHaveBeenCalledTimes(7)
 
     // Web — public client (no secret, PKCE only)
     const webClient = capturedValues[0]
@@ -450,6 +454,20 @@ describe('seedTrustedClients', () => {
       'capacitor://localhost/auth/callback',
       'ai.moeru.airi-pocket://links/auth/callback',
     ])
+
+    const apiResource = capturedValues[3]
+    expect(apiResource).toMatchObject({
+      identifier: 'http://localhost:3000',
+      name: 'AIRI API',
+      disabled: false,
+    })
+
+    const resourceLinks = capturedValues.slice(4)
+    expect(resourceLinks.map(link => ({ clientId: link.clientId, resourceId: link.resourceId }))).toEqual([
+      { clientId: 'airi-stage-web', resourceId: 'http://localhost:3000' },
+      { clientId: 'airi-stage-electron', resourceId: 'http://localhost:3000' },
+      { clientId: 'airi-stage-pocket', resourceId: 'http://localhost:3000' },
+    ])
   })
 
   it('updates existing clients to match current config', async () => {
@@ -470,7 +488,8 @@ describe('seedTrustedClients', () => {
       PUBLIC_URL: 'http://localhost:3000',
     } as any)
 
-    expect(values).toHaveBeenCalledTimes(2)
+    // 2 inserted clients + 1 API resource + 3 client-resource links
+    expect(values).toHaveBeenCalledTimes(6)
     expect(set).toHaveBeenCalledTimes(1)
     expect(setCalls[0].public).toBe(true)
     expect(setCalls[0].tokenEndpointAuthMethod).toBe('none')

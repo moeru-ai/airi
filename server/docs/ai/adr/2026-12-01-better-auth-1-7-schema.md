@@ -12,10 +12,10 @@ Update `/unlink-account` callers to send the Better Auth account row `id` as `ac
 
 ## Scope
 
-- Unpin Better Auth packages in `pnpm-workspace.yaml`, replace deprecated `@better-auth/cli` with `auth`, and align `zod` and `jose` catalog ranges to match Better Auth 1.7 peer dependencies.
+- Unpin Better Auth packages in `pnpm-workspace.yaml`, replace deprecated `@better-auth/cli` with `auth`, align `jose` in the catalog, and scope `zod@^4.6.7` to `@proj-airi/auth-server` so `@proj-airi/core-agent` keeps `zod@4.4.3`.
 - Add `jwks` columns (`alg`, `crv`), `oauth_client` columns (`client_discovery_id`, `client_credentials_scopes`, `backchannel_logout_uri`, `backchannel_logout_session_required`, `application_type`, `jwks`, `jwks_uri`, `dpop_bound_access_tokens`), `oauth_refresh_token` rotation and replay columns, `oauth_access_token` columns, `oauth_consent` columns, and new tables (`oauth_resource`, `oauth_client_resource`, `oauth_client_assertion`).
-- Populate `applicationType` alongside `type` and `public` in `seedTrustedClients`.
-- Set `refreshTokenReuseInterval: 30` in `createAuth`.
+- Populate `applicationType` alongside `type` and `public` in `seedTrustedClients`, seed the `oauth_resource` row for `PUBLIC_URL`, and link all three trusted clients in `oauth_client_resource`.
+- Replace `validAudiences` with `resources: [env.PUBLIC_URL]`, enable `enforcePerClientResources: true`, allow registered localhost HTTP callbacks via `allowInsecureRedirectUri`, and set `refreshTokenReuseInterval: 30` in `createAuth`.
 - Update `StoredJwkRowSchema` in `oidc-jwt-bearer.ts` to accept nullable `alg` and `crv` columns from PostgreSQL `jwks` rows.
 - Update `useLinkedAccounts` to pass `linkedAccount.id` to `unlinkAccount({ accountId })`.
 - Update the Steam plugin and its tests to call `generateState(ctx, options?)` and `internalAdapter.findAccountByKey`.
@@ -49,7 +49,9 @@ server/
 │       ├── auth.ts
 │       ├── plugins/oidc-jwt-bearer.ts
 │       ├── plugins/steam.ts
-│       └── tests/steam.test.ts
+│       └── tests/
+│           ├── oauth-resource-refresh.test.ts
+│           └── steam.test.ts
 ├── apps/api/drizzle/
 │   ├── 0037_better_auth_1_7.sql
 │   └── meta/
