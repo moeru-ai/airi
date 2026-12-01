@@ -173,6 +173,7 @@ export class ComputerUseSession {
         reason: entry.result && typeof entry.result.error === 'string' ? entry.result.error : undefined,
         pendingActionId: entry.result && typeof entry.result.pendingActionId === 'string' ? entry.result.pendingActionId : undefined,
         backend: entry.result && typeof entry.result.terminalBackend === 'string' ? entry.result.terminalBackend : undefined,
+        backendResult: entry.result,
       }),
       id: randomUUID(),
       at: new Date().toISOString(),
@@ -198,6 +199,10 @@ export class ComputerUseSession {
     await append
 
     return fullEntry
+  }
+
+  hasExecutionRecord(executionId: string) {
+    return this.traceEntries.some(entry => entry.contracts?.execution.executionId === executionId)
   }
 
   getRecentTrace(limit = 50) {

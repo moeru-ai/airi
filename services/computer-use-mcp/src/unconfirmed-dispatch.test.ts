@@ -67,10 +67,20 @@ describe('dispatch audit recovery', () => {
       { event: 'executed', result: { dispatchId: 'accepted', performed: true } },
       { event: 'denied', result: { dispatchId: 'never-started', noNewDispatch: true } },
     ]
+    const trace = []
     for (const outcome of evidence) {
       await session.record({ ...action, event: 'dispatching', result: { dispatchId: outcome.result?.dispatchId } })
-      await session.record({ ...action, ...outcome })
+      trace.push(await session.record({ ...action, ...outcome }))
     }
+
+    expect(trace.map(entry => entry.contracts?.execution.status)).toEqual([
+      'unknown',
+      'unknown',
+      'unknown',
+      'unknown',
+      'delivered',
+      'not_started',
+    ])
 
     const restarted = await restart()
     expect(restarted.getUnconfirmedDispatches().map(entry => entry.dispatchId)).toEqual([

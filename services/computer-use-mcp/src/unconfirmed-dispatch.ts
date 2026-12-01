@@ -1,3 +1,5 @@
+import { hasConfirmedDelivery } from './contracts/agent-execution'
+
 /** A dispatch whose outcome still needs confirmation. */
 export interface UnconfirmedDispatch {
   dispatchId: string
@@ -23,10 +25,7 @@ export function trackUnconfirmedDispatch(open: Map<string, UnconfirmedDispatch>,
     return
   }
 
-  const accepted = entry.event === 'executed'
-    && result.performed !== false
-    && result.timedOut !== true
-    && result.terminalLifecycle !== 'unknown'
+  const accepted = entry.event === 'executed' && hasConfirmedDelivery(result)
   if (accepted || entry.event === 'denied' || result.noNewDispatch === true)
     open.delete(dispatchId)
 }

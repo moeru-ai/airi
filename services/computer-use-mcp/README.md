@@ -62,13 +62,12 @@ The service approval rules apply separately.
 - `computer_act`
 - `computer_verify`
 
-On Wayland, observation returns grounding text and a fresh display screenshot when capture succeeds. It does not enumerate native windows.
+On Wayland, observation returns grounding text and a display screenshot when capture succeeds. It does not enumerate native windows.
 Wayland has no native accessibility tree, so observation omits its staleness warning.
 `includeChrome` adds page information when CDP is available. Observation does not launch Chrome.
 Pass an empty `arguments` object to use the default observation options.
 If capture fails, observation returns text without an image and keeps the last successful screenshot in the cache.
-On both backends, `screenshot_ready` checks the cached screenshot without taking a new one.
-On Wayland, this is the only supported check. It returns metadata from the last successful observation without the image.
+On Wayland, `screenshot_ready` is the only supported verification check. It requests a screenshot and returns PNG metadata. AUV can reuse a frame.
 
 ### Desktop observation and control
 
@@ -162,8 +161,9 @@ chromium --user-data-dir="$(mktemp -d)" --remote-debugging-port=9222 about:blank
 ### Approval and audit helpers
 
 The action executor writes a dispatch marker before it calls a backend.
-An interrupted dispatch stays unconfirmed until the audit records delivery or a refusal before dispatch.
-Failures and unconfirmed timeouts keep their markers across a service restart.
+A cancellation before backend dispatch settles the marker as a refusal.
+Failures and timeouts with an unknown dispatch outcome keep their markers across a service restart.
+The tool result and its audit record share the same execution outcome.
 Read these markers in `desktop_get_session_trace` or `terminal_get_state`.
 Restart only restores audit status.
 
@@ -237,6 +237,15 @@ A command exit code of 0 is not business completion.
 `execution.status` of `delivered` does not set `businessVerification.status` to `verified`.
 If the response is lost after dispatch, `execution.status` is `unknown` and `doNotReplay` is true.
 Another dispatch waits for a fresh observation.
+
+`computer_verify` checks the foreground application, the window title, or PNG markers in a new capture.
+These checks leave `businessVerification.status` at `unknown`.
+`record_found` identifies an execution ID in the current session trace.
+An unavailable foreground observation returns an error.
+
+`screenshot_ready` reports metadata about the PNG header, final chunk, and dimensions. Image decoding stays unverified.
+On `linux-x11`, this check leaves runner taint in place.
+Use `computer_observe` to receive current screen pixels and refresh the screenshot for action preflight.
 
 ## Execution lifecycle
 
