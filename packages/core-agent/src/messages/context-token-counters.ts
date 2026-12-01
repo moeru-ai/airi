@@ -1,7 +1,7 @@
 import type { ContextTokenCounter } from './context-token-usage'
 
 interface CounterOptions {
-  fetch: typeof fetch
+  fetch: (url: URL, init: RequestInit) => Promise<Response>
   apiKey?: string
   headers?: HeadersInit
   baseURL: string | URL

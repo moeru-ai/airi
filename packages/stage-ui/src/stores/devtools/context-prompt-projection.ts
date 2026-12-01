@@ -51,8 +51,8 @@ export interface MeasuredPromptUsage {
   source: ContextTokenSource
   model: string
   providerId: string
-  /** Local estimate of the same payload, kept even when `source` is a provider count. */
-  estimateTokens: number
+  /** Local estimate of the same payload when its content can be estimated. */
+  estimateTokens?: number
   capturedAt: number
 }
 
