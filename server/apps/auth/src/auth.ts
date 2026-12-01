@@ -14,7 +14,7 @@ import { Buffer } from 'node:buffer'
 
 import { oauthProvider } from '@better-auth/oauth-provider'
 import { useLogger } from '@guiiai/logg'
-import { ApiError } from '@proj-airi/http-error-shared'
+import { ApiError } from '@proj-airi/http-shared'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
@@ -349,6 +349,8 @@ export async function seedTrustedClients(db: AuthDatabase, env: AuthEnv): Promis
     const values = {
       clientSecret: seed.clientSecret ? await hashClientSecret(seed.clientSecret) : null,
       name: seed.name,
+      applicationType: seed.type,
+      // Keep legacy `type` and `public` populated during rolling upgrades from 1.6.x.
       type: seed.type,
       public: seed.public,
       redirectUris: seed.redirectUris,
@@ -376,6 +378,34 @@ export async function seedTrustedClients(db: AuthDatabase, env: AuthEnv): Promis
       ...values,
       disabled: false,
       createdAt: new Date(),
+    })
+  }
+
+  // Better Auth 1.7 resolves RFC 8707 `resource` parameters against `oauth_resource`
+  // and enforces per-client links in `oauth_client_resource` by default. Seed the
+  // API resource and authorize all trusted first-party clients on startup.
+  const resourceIdentifier = env.PUBLIC_URL
+  const now = new Date()
+
+  await db.insert(authSchema.oauthResource).values({
+    id: crypto.randomUUID(),
+    identifier: resourceIdentifier,
+    name: 'AIRI API',
+    disabled: false,
+    createdAt: now,
+    updatedAt: now,
+  }).onConflictDoNothing({
+    target: authSchema.oauthResource.identifier,
+  })
+
+  for (const seed of seeds) {
+    await db.insert(authSchema.oauthClientResource).values({
+      id: crypto.randomUUID(),
+      clientId: seed.clientId,
+      resourceId: resourceIdentifier,
+      createdAt: now,
+    }).onConflictDoNothing({
+      target: [authSchema.oauthClientResource.clientId, authSchema.oauthClientResource.resourceId],
     })
   }
 }
@@ -489,8 +519,14 @@ export function createAuth(
         loginPage: '/auth/sign-in',
         consentPage: '/oauth/authorize',
         scopes: [...OIDC_SCOPES],
-        validAudiences: [env.PUBLIC_URL],
+        resources: [env.PUBLIC_URL],
+        enforcePerClientResources: true,
+        // Better Auth 1.7 blocks HTTP loopback redirect URIs for `web` clients by default.
+        // Allow localhost callbacks that are already registered in `redirectUris`.
+        allowInsecureRedirectUri: url => url.hostname === 'localhost' || url.hostname === '127.0.0.1',
         accessTokenExpiresIn: 3600,
+        // Allow concurrent or retried refresh requests to replay the rotated response for 30 seconds.
+        refreshTokenReuseInterval: 30,
         // NOTICE: do not enable cachedTrustedClients here.
         // The oauth-provider plugin caches the full oauth_client row in-process,
         // including redirectUris. We mutate redirectUris at runtime for trusted

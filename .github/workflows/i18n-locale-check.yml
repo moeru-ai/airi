@@ -9,6 +9,7 @@ on:
     paths:
       - 'packages/i18n/src/locales/**'
       - '.github/scripts/check-locales.ts'
+      - '.github/scripts/report-unused-keys.ts'
 
 permissions:
   contents: read
@@ -36,3 +37,10 @@ jobs:
       # An English change can make translations outdated. Crowdin owns those locales and the
       # next sync clears them, so here that is a warning, not a reason to edit other locales.
       - run: node .github/scripts/check-locales.ts --root packages/i18n/src/locales --base base/packages/i18n/src/locales --source-changes warning
+      # The autofix.ci workflow adds each new unused key to the x18n baseline, so the Lint job does not show it.
+      # A new key that no code uses can be in the wrong file. This step shows it on the pull request.
+      - name: Report new unused keys
+        run: |
+          echo '{"diagnostics":[]}' > "$RUNNER_TEMP/x18n-baseline.json"
+          pnpm exec x18n check --only unused-key --baseline "$RUNNER_TEMP/x18n-baseline.json" --json > "$RUNNER_TEMP/unused-keys.json"
+          node .github/scripts/report-unused-keys.ts --root packages/i18n/src/locales/en --base base/packages/i18n/src/locales/en --diagnostics "$RUNNER_TEMP/unused-keys.json"

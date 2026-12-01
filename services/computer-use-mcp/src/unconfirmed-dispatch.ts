@@ -1,4 +1,4 @@
-/** A dispatch that was written to the audit log and has no later terminal event. */
+/** A dispatch whose outcome still needs confirmation. */
 export interface UnconfirmedDispatch {
   dispatchId: string
   toolName: string
@@ -12,24 +12,21 @@ export interface AuditDispatchEvent {
   result?: Record<string, unknown>
 }
 
-const terminalEvents = new Set(['executed', 'failed', 'denied'])
+export function trackUnconfirmedDispatch(open: Map<string, UnconfirmedDispatch>, entry: AuditDispatchEvent) {
+  const { result } = entry
+  if (!result || typeof result.dispatchId !== 'string')
+    return
+  const { dispatchId } = result
 
-/**
- * Lists dispatch markers that have no later executed, failed, or denied event.
- * An empty result does not prove that an unmarked command never ran.
- */
-export function listUnconfirmedDispatches(entries: AuditDispatchEvent[]): UnconfirmedDispatch[] {
-  const open = new Map<string, UnconfirmedDispatch>()
-  for (const entry of entries) {
-    const dispatchId = typeof entry.result?.dispatchId === 'string' ? entry.result.dispatchId : undefined
-    if (!dispatchId)
-      continue
-    if (entry.event === 'dispatching') {
-      open.set(dispatchId, { dispatchId, toolName: entry.toolName, at: entry.at })
-      continue
-    }
-    if (terminalEvents.has(entry.event))
-      open.delete(dispatchId)
+  if (entry.event === 'dispatching') {
+    open.set(dispatchId, { dispatchId, toolName: entry.toolName, at: entry.at })
+    return
   }
-  return [...open.values()]
+
+  const accepted = entry.event === 'executed'
+    && result.performed !== false
+    && result.timedOut !== true
+    && result.terminalLifecycle !== 'unknown'
+  if (accepted || entry.event === 'denied' || result.noNewDispatch === true)
+    open.delete(dispatchId)
 }

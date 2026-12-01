@@ -22,6 +22,7 @@ import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 import { platform } from 'node:process'
 
+import { McpError } from '@modelcontextprotocol/sdk/types.js'
 import { terminalSnapshotSchema } from '@proj-airi/stage-shared/terminal-approval'
 
 import * as v from 'valibot'
@@ -289,8 +290,16 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       buildAgentExecutionContracts({ result, modelDecision, authorizationSource }),
     )
     const isTerminal = normalizedAction.kind === 'terminal_exec' || normalizedAction.kind === 'terminal_reset'
+    const wayland = runtime.config.executor === 'auv-wayland'
+    if (wayland && !isTerminal) {
+      return finalize({
+        isError: true,
+        content: [{ type: 'text', text: 'AUV Wayland is observe-only.' }],
+        structuredContent: { status: 'denied', reason: 'AUV Wayland is observe-only.' },
+      })
+    }
     const isBrowserDomAction = normalizedAction.kind.startsWith('browser_dom_')
-    const { executionTarget, context: actualContext, displayInfo } = isTerminal && runtime.config.executor === 'auv'
+    const { executionTarget, context: actualContext, displayInfo } = isTerminal && (runtime.config.executor === 'auv' || wayland)
       ? getAuvTerminalRunState(runtime)
       : await refreshRuntimeRunState(runtime, { probeBrowser: !isTerminal })
     options.executionSignal?.throwIfAborted()
@@ -512,9 +521,10 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
     }
 
     let dispatchId: string | undefined
+    let noNewDispatch = true
     try {
       options.executionSignal?.throwIfAborted()
-      dispatchId = randomUUID()
+      const markerId = randomUUID()
       await runtime.session.record({
         event: 'dispatching',
         toolName,
@@ -523,9 +533,12 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         policy: decision,
         result: {
           executionTarget,
-          dispatchId,
+          dispatchId: markerId,
         },
       })
+      dispatchId = markerId
+      noNewDispatch = options.executionSignal?.aborted === true
+      options.executionSignal?.throwIfAborted()
       let backendResult: Record<string, unknown> = {}
       let terminalResult: TerminalCommandResult | undefined
       let clipboardStructuredContent: Record<string, unknown> | undefined
@@ -772,13 +785,22 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         }
         case 'terminal_exec': {
           let result: TerminalCommandResult
+          let terminalLifecycle: Awaited<TerminalExecution['lifecycle']> | undefined
           if (options.terminalExecution) {
-            const execution = options.terminalExecution()
+            let execution: TerminalExecution
+            try {
+              execution = options.terminalExecution()
+            }
+            catch (error) {
+              const data = error instanceof McpError ? error.data : undefined
+              noNewDispatch = !!data && typeof data === 'object' && 'noNewDispatch' in data && data.noNewDispatch === true
+              throw error
+            }
             try {
               result = await execution.result
             }
             finally {
-              await execution.lifecycle
+              terminalLifecycle = await execution.lifecycle
             }
           }
           else {
@@ -789,6 +811,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           runtime.stateManager.updateTerminalResult(result)
           backendResult = {
             ...result,
+            terminalLifecycle,
             terminalState: toTerminalStateContent(runtime.session.getTerminalState()),
           }
           break
@@ -1012,6 +1035,18 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
     }
     catch (error) {
       const errorMessage = errorMessageFromValue(error)
+      if (noNewDispatch) {
+        const deniedDecision = buildDeniedDecision({ decision, issues: [errorMessage] })
+        await runtime.session.record({
+          event: 'denied',
+          toolName,
+          action: normalizedAction,
+          context,
+          policy: deniedDecision,
+          result: { dispatchId, executionTarget, noNewDispatch: true },
+        })
+        return finalize(buildDeniedResponse(deniedDecision, context, executionTarget, terminalBackend), options.authorizationSource)
+      }
 
       // Update run state with failure info.
       if (runtime.stateManager.hasActiveTask()) {

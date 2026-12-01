@@ -195,6 +195,15 @@ for (const mode of ['actions', 'all'] as const) {
       expect(h.terminal.execute).not.toHaveBeenCalled()
     })
 
+    it('queues Wayland Terminal approval without probing AUV', async () => {
+      const h = await createHarness(mode, 'auv-wayland')
+      const result = await h.client.callTool({ name: 'terminal_exec', arguments: { command: 'fixture-command', cwd: h.root } })
+
+      expect(result.structuredContent).toMatchObject({ status: 'approval_required' })
+      expect(h.desktop.getExecutionTarget).not.toHaveBeenCalled()
+      expect(h.terminal.execute).not.toHaveBeenCalled()
+    })
+
     it('propagates Host or Turbo revocation into one in-flight AUV input', async () => {
       const h = await createHarness(mode, 'auv')
       const requested = await h.client.callTool({ name: 'desktop_click', arguments: { x: 20, y: 20 } })
@@ -321,11 +330,14 @@ for (const mode of ['actions', 'all'] as const) {
       expect(runBrowserAgentTask).not.toHaveBeenCalled()
     })
 
-    it('denies unrestricted CDP evaluation and navigation before bridge access', async () => {
-      const h = await createHarness(mode)
-      await h.client.callTool({ name: 'browser_cdp_evaluate', arguments: { expression: 'document.body.dataset.audit = "fixture"' } })
-      await h.client.callTool({ name: 'browser_cdp_navigate', arguments: { url: 'https://example.com/fixture' } })
-      auditResult(`cdp-mutations-${mode}`, h.evaluate.mock.calls.length + h.navigate.mock.calls.length)
+    it.each(['dry-run', 'auv-wayland'] as const)('denies unrestricted CDP evaluation and navigation on %s before bridge access', async (executor) => {
+      const h = await createHarness(mode, executor)
+      const evaluated = await h.client.callTool({ name: 'browser_cdp_evaluate', arguments: { expression: 'document.body.dataset.audit = "fixture"' } })
+      const navigated = await h.client.callTool({ name: 'browser_cdp_navigate', arguments: { url: 'https://example.com/fixture' } })
+      const denied = { isError: true, structuredContent: { status: 'denied', reason: 'trusted_approval_required' } }
+      expect(evaluated).toMatchObject(denied)
+      expect(navigated).toMatchObject(denied)
+      auditResult(`cdp-mutations-${mode}-${executor}`, h.evaluate.mock.calls.length + h.navigate.mock.calls.length)
       expect(h.evaluate).not.toHaveBeenCalled()
       expect(h.navigate).not.toHaveBeenCalled()
       expect(h.ensureBridge).not.toHaveBeenCalled()
@@ -339,8 +351,8 @@ it('keeps never as an explicit trusted startup choice', async () => {
   expect(h.terminal.execute).toHaveBeenCalledTimes(1)
 })
 
-it('keeps never-mode browser mutation permission explicit', async () => {
-  const h = await createHarness('never')
+it.each(['dry-run', 'auv-wayland'] as const)('keeps never-mode browser mutation permission explicit on %s', async (executor) => {
+  const h = await createHarness('never', executor)
   await h.client.callTool({ name: 'browser_cdp_evaluate', arguments: { expression: 'fixture expression' } })
   await h.client.callTool({ name: 'browser_cdp_navigate', arguments: { url: 'https://example.com/fixture' } })
   expect(h.evaluate).toHaveBeenCalledTimes(1)

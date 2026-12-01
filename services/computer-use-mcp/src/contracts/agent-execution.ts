@@ -118,7 +118,7 @@ export function buildTraceContracts(params: {
       dispatch: 'unknown',
       backend: params.backend,
       doNotReplay: true,
-      reason: 'Dispatch started and the outcome is not confirmed. Do not replay this action.',
+      reason: 'Dispatch was recorded. Its outcome is unconfirmed. Do not replay this action.',
     }
     return contracts
   }
@@ -214,6 +214,8 @@ export function buildAgentExecutionContracts(params: {
     }
     const backendResult = recordOf(structured?.backendResult)
     const deliveryFailed = backendResult?.performed === false
+      || backendResult?.timedOut === true
+      || backendResult?.terminalLifecycle === 'unknown'
     execution = {
       kind: 'execution',
       executionId: randomUUID(),

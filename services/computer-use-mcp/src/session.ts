@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto'
 import { appendFile, mkdir, readFile } from 'node:fs/promises'
 
 import { buildTraceContracts } from './contracts/agent-execution'
-import { listUnconfirmedDispatches } from './unconfirmed-dispatch'
+import { trackUnconfirmedDispatch } from './unconfirmed-dispatch'
 
 export class ComputerUseSession {
   private initialized = false
@@ -23,8 +23,9 @@ export class ComputerUseSession {
   private pointerPosition?: { x: number, y: number }
   private operationsExecuted = 0
   private operationUnitsConsumed = 0
-  private loadedAudit: AuditDispatchEvent[] = []
-  private unconfirmedDispatches: UnconfirmedDispatch[] = []
+  private unconfirmedDispatches = new Map<string, UnconfirmedDispatch>()
+  private auditWrites = Promise.resolve()
+  private needsAuditSeparator = false
   private lastScreenshot?: LastScreenshotInfo
   private terminalState: TerminalState
 
@@ -45,7 +46,7 @@ export class ComputerUseSession {
   }
 
   getUnconfirmedDispatches() {
-    return this.unconfirmedDispatches.map(entry => ({ ...entry }))
+    return Array.from(this.unconfirmedDispatches.values(), entry => ({ ...entry }))
   }
 
   private async loadAudit() {
@@ -59,25 +60,19 @@ export class ComputerUseSession {
       throw error
     }
 
-    const entries: AuditDispatchEvent[] = []
+    this.needsAuditSeparator = text.length > 0 && !text.endsWith('\n')
     for (const line of text.split('\n')) {
       if (!line.trim())
         continue
       try {
         const parsed: unknown = JSON.parse(line)
         if (isAuditDispatchEvent(parsed))
-          entries.push(parsed)
+          trackUnconfirmedDispatch(this.unconfirmedDispatches, parsed)
       }
       catch {
         // A crash can leave a partial last line. Skip that line.
       }
     }
-    this.loadedAudit = entries.slice(-500)
-    this.unconfirmedDispatches = listUnconfirmedDispatches(this.loadedAudit)
-  }
-
-  private refreshUnconfirmedDispatches() {
-    this.unconfirmedDispatches = listUnconfirmedDispatches([...this.loadedAudit, ...this.traceEntries])
   }
 
   getSnapshot() {
@@ -183,13 +178,24 @@ export class ComputerUseSession {
       at: new Date().toISOString(),
     }
 
-    this.traceEntries.push(fullEntry)
-    if (this.traceEntries.length > 500) {
-      this.traceEntries.splice(0, this.traceEntries.length - 500)
-    }
-    this.refreshUnconfirmedDispatches()
-
-    await appendFile(this.config.auditLogPath, `${JSON.stringify(fullEntry)}\n`, 'utf-8')
+    const line = JSON.stringify(fullEntry)
+    const append = this.auditWrites.then(async () => {
+      const separator = this.needsAuditSeparator ? '\n' : ''
+      try {
+        await appendFile(this.config.auditLogPath, `${separator}${line}\n`, 'utf-8')
+        this.needsAuditSeparator = false
+      }
+      catch (error) {
+        this.needsAuditSeparator = true
+        throw error
+      }
+      trackUnconfirmedDispatch(this.unconfirmedDispatches, fullEntry)
+      this.traceEntries.push(fullEntry)
+      if (this.traceEntries.length > 500)
+        this.traceEntries.shift()
+    })
+    this.auditWrites = append.catch(() => {})
+    await append
 
     return fullEntry
   }
