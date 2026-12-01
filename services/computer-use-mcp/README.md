@@ -160,6 +160,14 @@ chromium --user-data-dir="$(mktemp -d)" --remote-debugging-port=9222 about:blank
 
 ### Approval and audit helpers
 
+The action executor writes a dispatch marker before it calls a backend.
+A cancellation before backend dispatch settles the marker as a refusal.
+Failures and timeouts with an unknown dispatch outcome keep their markers across a service restart.
+The tool result and its audit record share the same execution outcome.
+Read these markers in `desktop_get_session_trace` or `terminal_get_state`.
+Restart only restores audit status.
+
+
 - `desktop_list_pending_actions`
 - `desktop_approve_pending_action`
 - `desktop_reject_pending_action`

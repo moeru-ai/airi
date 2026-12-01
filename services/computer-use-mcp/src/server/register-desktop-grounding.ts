@@ -388,11 +388,11 @@ export function registerDesktopGroundingTools(params: {
         durationMs: z.number().int().min(0).max(30_000).optional().describe('Wait duration in milliseconds.'),
         captureAfter: z.boolean().optional().describe('Whether to return a fresh screenshot after the action.'),
       },
-      handler: async (input: ComputerActInput) => {
+      handler: async (input: ComputerActInput, { signal }) => {
         const resolved = toComputerAction(input)
         if ('error' in resolved)
           return invalidComputerActResponse(resolved.error)
-        return await executeAction(resolved.action, 'computer_act')
+        return await executeAction(resolved.action, 'computer_act', { executionSignal: signal })
       },
     })
   }

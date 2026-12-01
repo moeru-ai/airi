@@ -22,6 +22,7 @@ import type { ComputerUseServerRuntime } from './runtime'
 import { hostname } from 'node:os'
 import { platform } from 'node:process'
 
+import { McpError } from '@modelcontextprotocol/sdk/types.js'
 import { terminalSnapshotSchema } from '@proj-airi/stage-shared/terminal-approval'
 
 import * as v from 'valibot'
@@ -544,7 +545,24 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       }
     }
 
+    let dispatchId: string | undefined
+    let noNewDispatch = true
     try {
+      options.executionSignal?.throwIfAborted()
+      const markerId = modelDecision.decisionId
+      await runtime.session.record({
+        event: 'dispatching',
+        toolName,
+        action: normalizedAction,
+        context,
+        policy: decision,
+        result: {
+          executionTarget,
+          dispatchId: markerId,
+        },
+      })
+      dispatchId = markerId
+      noNewDispatch = options.executionSignal?.aborted === true
       options.executionSignal?.throwIfAborted()
       let backendResult: Record<string, unknown> = {}
       let terminalResult: TerminalCommandResult | undefined
@@ -584,6 +602,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
             policy: decision,
             result: {
               executionTarget,
+              dispatchId,
               screenshotPath: screenshot.path,
               width: screenshot.width,
               height: screenshot.height,
@@ -791,13 +810,14 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         }
         case 'terminal_exec': {
           let result: TerminalCommandResult
+          let terminalLifecycle: Awaited<TerminalExecution['lifecycle']> | undefined
           if (options.terminalExecution) {
             const execution = options.terminalExecution(reserveOperation)
             try {
               result = await execution.result
             }
             finally {
-              await execution.lifecycle
+              terminalLifecycle = await execution.lifecycle
             }
           }
           else {
@@ -808,6 +828,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           runtime.stateManager.updateTerminalResult(result)
           backendResult = {
             ...result,
+            terminalLifecycle,
             terminalState: toTerminalStateContent(runtime.session.getTerminalState()),
           }
           break
@@ -988,6 +1009,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         result: {
           ...backendResult,
           executionTarget,
+          dispatchId,
           terminalBackend,
           screenshotPath: screenshot?.path,
           displayInfo,
@@ -1029,21 +1051,30 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       if (error instanceof OperationBudgetDenied) {
         const admission = error.decision
         runtime.stateManager.updatePolicyDecision(admission)
-        const result = buildDeniedResponse(admission, context, executionTarget, terminalBackend)
-        const contracts = buildAgentExecutionContracts({ result, modelDecision, authorizationSource: options.authorizationSource })
-        await runtime.session.record({
+        return await publishOutcome({
           event: 'denied',
           toolName,
           action: normalizedAction,
           context,
           policy: admission,
           result: { executionTarget, dispatchId: modelDecision.decisionId, noNewDispatch: true },
-          contracts,
-        })
-        return attachAgentExecutionContracts(result, contracts)
+        }, buildDeniedResponse(admission, context, executionTarget, terminalBackend))
       }
 
       const errorMessage = errorMessageFromValue(error)
+      const data = options.terminalExecution && error instanceof McpError ? error.data : undefined
+      const preparedRefused = !!data && typeof data === 'object' && 'noNewDispatch' in data && data.noNewDispatch === true
+      if (noNewDispatch || preparedRefused) {
+        const deniedDecision = buildDeniedDecision({ decision, issues: [errorMessage] })
+        return await publishOutcome({
+          event: 'denied',
+          toolName,
+          action: normalizedAction,
+          context,
+          policy: deniedDecision,
+          result: { dispatchId, executionTarget, noNewDispatch: true },
+        }, buildDeniedResponse(deniedDecision, context, executionTarget, terminalBackend))
+      }
 
       // Update run state with failure info.
       if (runtime.stateManager.hasActiveTask()) {
@@ -1066,6 +1097,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         policy: decision,
         result: {
           executionTarget,
+          ...(dispatchId ? { dispatchId } : {}),
           terminalBackend,
           noNewDispatch: !operationReserved,
           error: errorMessage,
