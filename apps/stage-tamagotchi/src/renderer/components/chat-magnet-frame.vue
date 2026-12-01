@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import type { Rectangle } from 'electron'
+import type { Point, Rectangle } from 'electron'
 
+import type { PlaceAround } from '../../shared/utils/electron/chat-magnet'
 import type { ChatMagnet } from '../composables/use-chat-magnet'
 
 import { usePreferredReducedMotion, useRafFn } from '@vueuse/core'
+import { clamp } from 'es-toolkit'
 import { computed, reactive, useId, watch } from 'vue'
 
 import ChatMagnetLock from './chat-magnet-lock.vue'
 
-import { chatColumn, chatLockAt, chatPanelRadius, chatPushTravel, chatSeamOf, frameLine, frameStrain, giveOf, mainFramePath, RoundedOutline } from '../../shared/utils/electron/chat-magnet'
+import { aroundOutline, chatColumn, chatLockAt, chatPanelRadius, chatPushTravel, chatSeamOf, frameLine, frameStrain, giveOf, lockRadius, mainFramePath, placeAround, RoundedOutline } from '../../shared/utils/electron/chat-magnet'
 import { useChatMagnetLock } from '../composables/use-chat-magnet-lock'
 
 /**
@@ -57,7 +59,7 @@ const path = computed(() => {
   return mainFramePath(state.main, chatSeamOf(state.main, state.chat, state.panel), { attached: true, tension, pressure, link })
 })
 
-/** How fast the lock follows the edge of the chat that pushes it, in radians per millisecond. */
+/** How fast the lock follows its place, as a soft spring, in radians per millisecond. */
 const FOLLOW_RATE = 0.05
 /** How much the follow damps, from 0 to 1. Below 1, the lock comes to rest with a small give. */
 const FOLLOW_DAMPING = 0.75
@@ -80,8 +82,18 @@ const pushThrough = computed(() => {
  * edge as a soft spring: it falls a little behind when the chat starts, and comes to rest after the chat stops. It never
  * leaves the edge and is never thrown.
  */
-const slide = reactive({ distance: 0, speed: 0 })
+const slide = reactive({ value: 0, speed: 0 })
 const reducedMotion = usePreferredReducedMotion()
+
+/** One frame of the soft spring that the lock follows its place with. Small steps keep it stable when a frame is long. */
+function follow(spring: { value: number, speed: number }, target: number, delta: number) {
+  for (let rest = Math.min(delta, 64); rest > 0; rest -= 8) {
+    const time = Math.min(rest, 8)
+    spring.speed += (FOLLOW_RATE ** 2 * (target - spring.value) - 2 * FOLLOW_DAMPING * FOLLOW_RATE * spring.speed) * time
+    spring.value += spring.speed * time
+  }
+}
+
 const { pause: stopSliding, resume: startSliding } = useRafFn(({ delta }) => {
   const pushed = pushThrough.value
   if (!pushed) {
@@ -90,26 +102,20 @@ const { pause: stopSliding, resume: startSliding } = useRafFn(({ delta }) => {
   }
   const edge = pushed.travel
   if (reducedMotion.value === 'reduce') {
-    Object.assign(slide, { distance: edge, speed: 0 })
+    Object.assign(slide, { value: edge, speed: 0 })
     return
   }
-  // Small steps keep the spring stable when a frame is long.
-  for (let rest = Math.min(delta, 64); rest > 0; rest -= 8) {
-    const time = Math.min(rest, 8)
-    const pull = FOLLOW_RATE ** 2 * (edge - slide.distance) - 2 * FOLLOW_DAMPING * FOLLOW_RATE * slide.speed
-    slide.speed += pull * time
-    slide.distance += slide.speed * time
-  }
-  if (slide.distance < edge - FOLLOW_SLACK)
-    Object.assign(slide, { distance: edge - FOLLOW_SLACK, speed: Math.max(slide.speed, 0) })
+  follow(slide, edge, delta)
+  if (slide.value < edge - FOLLOW_SLACK)
+    Object.assign(slide, { value: edge - FOLLOW_SLACK, speed: Math.max(slide.speed, 0) })
 }, { immediate: false })
 /** The place of the lock. The chat can move after the last frame of the spring, and it still never covers the lock. */
-const pushedDistance = computed(() => Math.max(slide.distance, (pushThrough.value?.travel ?? 0) - FOLLOW_SLACK))
+const pushedDistance = computed(() => Math.max(slide.value, (pushThrough.value?.travel ?? 0) - FOLLOW_SLACK))
 // The lock starts where it was at the tear, also when the chat went some way already, and follows from there.
 watch(() => pushThrough.value, (pushed, before) => {
   if (!pushed || before)
     return
-  Object.assign(slide, { distance: 0, speed: 0 })
+  Object.assign(slide, { value: 0, speed: 0 })
   startSliding()
 })
 
@@ -132,6 +138,56 @@ const lockPlace = computed(() => {
   const push = state.attached ? frameStrain(pressure, link) : 0
   return { at: chatLockAt(state.main, seam, Math.max(pull, push)), pull, push }
 })
+
+/** The sign of a value that the normals of the outlines give, without their rounding errors. */
+const signOf = (value: number) => Math.abs(value) < 1e-6 ? 0 : Math.sign(value)
+
+/** The edge of the main window that the lock faces, from the signs of its normal. A corner has two. */
+function facingOf(normal: Point) {
+  return `${signOf(normal.x)} ${signOf(normal.y)}`
+}
+
+/**
+ * A chat that comes to face the next edge of the main window takes the lock there around the corner of its panel. The
+ * lock follows its new place as a soft spring from where it shows, and its way moves with the chat. `value` goes from
+ * 0 to 1. A chat that goes to the opposite edge glides across the main window, and its lock goes there at once.
+ */
+const around = reactive<{ from?: PlaceAround, value: number, speed: number }>({ value: 1, speed: 0 })
+const { pause: stopGoingAround, resume: startGoingAround } = useRafFn(({ delta }) => {
+  follow(around, 1, delta)
+  if (Math.abs(1 - around.value) < 1e-3 && Math.abs(around.speed) < 1e-4) {
+    Object.assign(around, { from: undefined, value: 1, speed: 0 })
+    stopGoingAround()
+  }
+}, { immediate: false })
+
+function shownLockOf(place: typeof lockPlace.value, state: typeof geometry.value) {
+  if (!place || !state || !around.from)
+    return place
+  const outline = new RoundedOutline(state.panel, chatPanelRadius)
+  const { point, normal } = aroundOutline(outline, around.from, placeAround(outline, place.at.point), around.value)
+  // The corner of the panel can be near the edge of the main window. The lock keeps inside it on the way.
+  const inside = { x: clamp(point.x, lockRadius, state.main.width - lockRadius), y: clamp(point.y, lockRadius, state.main.height - lockRadius) }
+  return { ...place, at: { point: inside, normal: { x: -normal.x, y: -normal.y } } }
+}
+
+watch(lockPlace, (place, before) => {
+  const state = geometry.value
+  if (!place || !before || !state || facingOf(place.at.normal) === facingOf(before.at.normal))
+    return
+  // A lock that does not show has no way to go. It shows again where its chat is.
+  const opposite = signOf(place.at.normal.x * before.at.normal.x + place.at.normal.y * before.at.normal.y) < 0
+  if (opposite || lock.pose.opacity <= 0 || reducedMotion.value === 'reduce') {
+    Object.assign(around, { from: undefined, value: 1, speed: 0 })
+    stopGoingAround()
+    return
+  }
+  const shown = shownLockOf(before, state)!
+  Object.assign(around, { from: placeAround(new RoundedOutline(state.panel, chatPanelRadius), shown.at.point), value: 0, speed: 0 })
+  startGoingAround()
+}, { flush: 'sync' })
+
+const shownLock = computed(() => shownLockOf(lockPlace.value, geometry.value))
 
 /** The window without the surfaces of the chat, which covers the line. The order of the two windows does not matter then. */
 const outsideChat = computed(() => {
@@ -157,7 +213,7 @@ const outsideChat = computed(() => {
     </clipPath>
     <g :clip-path="`url(#${clipId})`">
       <path :d="path" :class="['text-primary/50']" :opacity="props.magnet.motion.opacity" :stroke-width="frameLine" stroke="currentColor" fill="none" />
-      <ChatMagnetLock v-if="lockPlace" :lock="lock" :at="lockPlace.at" :pull="lockPlace.pull" :push="lockPlace.push" />
+      <ChatMagnetLock v-if="shownLock" :lock="lock" :at="shownLock.at" :pull="shownLock.pull" :push="shownLock.push" />
     </g>
   </svg>
 </template>

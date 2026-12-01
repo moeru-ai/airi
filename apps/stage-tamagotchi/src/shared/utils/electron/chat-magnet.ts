@@ -271,6 +271,30 @@ export class RoundedOutline {
   }
 }
 
+/** A place outside a rounded outline: the length along the outline, and how far out from it. */
+export interface PlaceAround {
+  position: number
+  distance: number
+}
+
+/** The place of `point` around `outline`. */
+export function placeAround(outline: RoundedOutline, point: Point): PlaceAround {
+  const position = outline.project(point)
+  const { point: on, normal } = outline.at(position)
+  return { position, distance: (point.x - on.x) * normal.x + (point.y - on.y) * normal.y }
+}
+
+/**
+ * The place `progress` of the way from `from` to `to` around `outline`, the short way, and the normal of the outline
+ * there. The distance from the outline changes on the way too, so the way ends at `to`.
+ */
+export function aroundOutline(outline: RoundedOutline, from: PlaceAround, to: PlaceAround, progress: number): { point: Point, normal: Point } {
+  const half = outline.length / 2
+  const way = ((to.position - from.position + half) % outline.length + outline.length) % outline.length - half
+  const { point, normal } = outline.at(from.position + way * progress)
+  return { point: moved(point, normal, from.distance + (to.distance - from.distance) * progress), normal }
+}
+
 /** A point as path commands write it. */
 function pathPoint(point: Point) {
   return `${point.x.toFixed(2)} ${point.y.toFixed(2)}`
