@@ -391,6 +391,8 @@ export interface ChatMagnetState {
   closeness: number
   /** How hard the hand pulls on an attached chat, from 0 to 1. A chat that reached 1 tears off. */
   tension: number
+  /** How hard the hand pushes an attached chat onto the main window, from 0 to 1. A chat that reached 1 tears off. */
+  pressure: number
   main: Size
   chat: Rectangle
   /** The surfaces of the chat window. The message feed has no column. */
