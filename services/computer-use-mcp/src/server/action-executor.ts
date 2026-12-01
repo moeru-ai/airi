@@ -77,7 +77,7 @@ export interface ExecuteActionOptions {
   boundGrounding?: PreparedGroundingBinding
   terminalOrigin?: TerminalOrigin
   /** The private Host handler supplies the final check and synchronous executor start. Public tools cannot supply callbacks. */
-  terminalExecution?: () => TerminalExecution
+  terminalExecution?: (reserveOperation: () => void) => TerminalExecution
 }
 
 export type ExecuteAction = (action: ActionInvocation, toolName: string, options?: ExecuteActionOptions) => Promise<CallToolResult>
@@ -280,6 +280,12 @@ function getPolicyEvaluationContext(params: {
   }
 }
 
+class OperationBudgetDenied extends Error {
+  constructor(readonly decision: PolicyDecision) {
+    super(decision.reason ?? 'The session operation budget is exhausted.')
+  }
+}
+
 export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteAction {
   const executeAction: ExecuteAction = async (action, toolName, options = {}) => {
     options.executionSignal?.throwIfAborted()
@@ -354,6 +360,22 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       freshContext: context,
     })
     const advisorySummary = summarizeAdvisories(advisories)
+
+    let operationReserved = false
+    const reserveOperation = () => {
+      options.executionSignal?.throwIfAborted()
+      const admission = evaluateActionPolicy({
+        action: normalizedAction,
+        config: runtime.config,
+        context,
+        ...runtime.session.getBudgetState(),
+      })
+      if (!admission.allowed)
+        throw new OperationBudgetDenied(admission)
+
+      runtime.session.consumeOperation(admission.estimatedOperationUnits)
+      operationReserved = true
+    }
 
     // Build transparency: explain what we're about to do and why.
     const intent = explainActionIntent(normalizedAction, runtime.stateManager.getState())
@@ -530,6 +552,9 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       let secretStructuredContent: Record<string, unknown> | undefined
       let summaryOverride: string | undefined
 
+      if (normalizedAction.kind !== 'desktop_click_target' && !options.terminalExecution)
+        reserveOperation()
+
       switch (normalizedAction.kind) {
         case 'screenshot': {
           const screenshot = await runtime.executor.takeScreenshot(normalizedAction.input, {
@@ -550,7 +575,6 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
             sourceWindowId: screenshot.sourceWindowId,
             sourceSessionTag: screenshot.sourceSessionTag,
           })
-          runtime.session.consumeOperation(decision.estimatedOperationUnits)
 
           return await publishOutcome({
             event: 'executed',
@@ -768,7 +792,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         case 'terminal_exec': {
           let result: TerminalCommandResult
           if (options.terminalExecution) {
-            const execution = options.terminalExecution()
+            const execution = options.terminalExecution(reserveOperation)
             try {
               result = await execution.result
             }
@@ -892,7 +916,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           break
         }
         case 'desktop_click_target': {
-          const result = await executeDesktopClickTarget(runtime, normalizedAction.input, {
+          const result = await executeDesktopClickTarget(runtime, normalizedAction.input, reserveOperation, {
             signal: options.executionSignal,
             targetWindowId: context.windowId,
             targetWindowContext,
@@ -905,7 +929,6 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         }
       }
 
-      runtime.session.consumeOperation(decision.estimatedOperationUnits)
       let screenshot: ScreenshotArtifact | undefined
       let postActionCaptureError: string | undefined
       try {
@@ -1003,6 +1026,23 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       }))
     }
     catch (error) {
+      if (error instanceof OperationBudgetDenied) {
+        const admission = error.decision
+        runtime.stateManager.updatePolicyDecision(admission)
+        const result = buildDeniedResponse(admission, context, executionTarget, terminalBackend)
+        const contracts = buildAgentExecutionContracts({ result, modelDecision, authorizationSource: options.authorizationSource })
+        await runtime.session.record({
+          event: 'denied',
+          toolName,
+          action: normalizedAction,
+          context,
+          policy: admission,
+          result: { executionTarget, dispatchId: modelDecision.decisionId, noNewDispatch: true },
+          contracts,
+        })
+        return attachAgentExecutionContracts(result, contracts)
+      }
+
       const errorMessage = errorMessageFromValue(error)
 
       // Update run state with failure info.
@@ -1027,6 +1067,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         result: {
           executionTarget,
           terminalBackend,
+          noNewDispatch: !operationReserved,
           error: errorMessage,
         },
       }, buildExecutionErrorResponse({
