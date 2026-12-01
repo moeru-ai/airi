@@ -18,7 +18,6 @@ import type {
 } from '../types'
 import type { ComputerUseServerRuntime } from './runtime'
 
-import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 import { platform } from 'node:process'
 
@@ -524,7 +523,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
     let noNewDispatch = true
     try {
       options.executionSignal?.throwIfAborted()
-      const markerId = randomUUID()
+      const markerId = modelDecision.decisionId
       await runtime.session.record({
         event: 'dispatching',
         toolName,
@@ -787,15 +786,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           let result: TerminalCommandResult
           let terminalLifecycle: Awaited<TerminalExecution['lifecycle']> | undefined
           if (options.terminalExecution) {
-            let execution: TerminalExecution
-            try {
-              execution = options.terminalExecution()
-            }
-            catch (error) {
-              const data = error instanceof McpError ? error.data : undefined
-              noNewDispatch = !!data && typeof data === 'object' && 'noNewDispatch' in data && data.noNewDispatch === true
-              throw error
-            }
+            const execution = options.terminalExecution()
             try {
               result = await execution.result
             }
@@ -1035,8 +1026,12 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
     }
     catch (error) {
       const errorMessage = errorMessageFromValue(error)
-      if (noNewDispatch) {
+      const data = options.terminalExecution && error instanceof McpError ? error.data : undefined
+      const preparedRefused = !!data && typeof data === 'object' && 'noNewDispatch' in data && data.noNewDispatch === true
+      if (noNewDispatch || preparedRefused) {
         const deniedDecision = buildDeniedDecision({ decision, issues: [errorMessage] })
+        const result = buildDeniedResponse(deniedDecision, context, executionTarget, terminalBackend)
+        const contracts = buildAgentExecutionContracts({ result, modelDecision, authorizationSource: options.authorizationSource })
         await runtime.session.record({
           event: 'denied',
           toolName,
@@ -1044,8 +1039,9 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           context,
           policy: deniedDecision,
           result: { dispatchId, executionTarget, noNewDispatch: true },
+          contracts,
         })
-        return finalize(buildDeniedResponse(deniedDecision, context, executionTarget, terminalBackend), options.authorizationSource)
+        return attachAgentExecutionContracts(result, contracts)
       }
 
       // Update run state with failure info.
