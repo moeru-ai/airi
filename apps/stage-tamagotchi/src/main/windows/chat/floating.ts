@@ -542,7 +542,12 @@ export function setupFloatingChatWindow(params: {
     if (params.getPlacement() === 'attached' && main) {
       const { mainBounds, contact } = contactAt(main, hand)
       const before = boundsOf(target)
-      if (!contact || pullOnChat(contact).torn) {
+      const pull = contact && pullOnChat(contact)
+      if (!contact || pull?.torn) {
+        // Both windows hear of the step that tears first, so they know if it pulled or pushed. One fast step can come
+        // from rest.
+        if (pull)
+          emitMagnet(before, { tension: pull.tension, pressure: pull.pressure })
         move.attaches = false
         move.last = undefined
         move.offset = { x: 0, y: 0 }
