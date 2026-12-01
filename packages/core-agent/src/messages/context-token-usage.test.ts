@@ -117,7 +117,8 @@ describe('measureRequestTokenUsage', () => {
     expect(() => assertRetainedContextFits(estimate)).not.toThrow()
     const countInputTokens = vi.fn(async () => 50)
     const measured = await measureRequestTokenUsage({
-      payload, identity,
+      payload,
+      identity,
       budget: { inputBudgetTokens: 800 },
       counter: { capability: 'openai-responses-input-tokens', countInputTokens },
     })
@@ -131,10 +132,12 @@ describe('measureRequestTokenUsage', () => {
     const common = { payload: 'x'.repeat(400), identity, budget: { inputBudgetTokens: 100 }, cache }
 
     const first = await measureRequestTokenUsage({
-      ...common, counter: { capability: 'openai-responses-input-tokens', cacheScope: 'https://example.com/v1', countInputTokens },
+      ...common,
+      counter: { capability: 'openai-responses-input-tokens', cacheScope: 'https://example.com/v1', countInputTokens },
     })
     const second = await measureRequestTokenUsage({
-      ...common, counter: { capability: 'openai-responses-input-tokens', cacheScope: 'https://example.com/another/v1', countInputTokens },
+      ...common,
+      counter: { capability: 'openai-responses-input-tokens', cacheScope: 'https://example.com/another/v1', countInputTokens },
     })
     expect([first.inputTokens, second.inputTokens]).toEqual([90, 100])
     expect(countInputTokens).toHaveBeenCalledTimes(2)

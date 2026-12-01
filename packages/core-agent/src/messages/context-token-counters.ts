@@ -50,8 +50,9 @@ export function createOpenAiInputTokenCounter(options: CounterOptions): ContextT
 
       const data: unknown = await response.json()
       if (!data || typeof data !== 'object' || !('input_tokens' in data)
-        || typeof data.input_tokens !== 'number' || !Number.isSafeInteger(data.input_tokens) || data.input_tokens < 0)
+        || typeof data.input_tokens !== 'number' || !Number.isSafeInteger(data.input_tokens) || data.input_tokens < 0) {
         throw new Error('The token count response did not include a token total.')
+      }
       return data.input_tokens
     },
   }

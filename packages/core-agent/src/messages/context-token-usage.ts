@@ -190,7 +190,11 @@ async function readProviderCount(counter: ContextTokenCounter, payload: unknown,
   const rejectOnAbort = () => aborted.reject(signal.reason)
   signal.addEventListener('abort', rejectOnAbort, { once: true })
   try {
-    return await Promise.race([counter.countInputTokens(payload, signal), aborted.promise])
+    const result = Promise.resolve().then(() => {
+      signal.throwIfAborted()
+      return counter.countInputTokens(payload, signal)
+    })
+    return await Promise.race([result, aborted.promise])
   }
   finally {
     signal.removeEventListener('abort', rejectOnAbort)

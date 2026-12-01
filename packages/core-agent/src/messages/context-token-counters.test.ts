@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { createOpenAiInputTokenCounter } from './context-token-counters'
 
-describe('OpenAI Responses count', () => {
+describe('openAI Responses count', () => {
   it('forwards the projected input, tool settings, and configured request headers', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ input_tokens: 11 })))
     const counter = createOpenAiInputTokenCounter({
@@ -10,7 +10,7 @@ describe('OpenAI Responses count', () => {
       apiKey: 'test-key',
       baseURL: new URL('https://api.example.com/v1/'),
       model: 'gpt-test',
-      headers: { authorization: 'Bearer fixture-override', 'OpenAI-Project': 'fixture-project' },
+      headers: { 'authorization': 'Bearer fixture-override', 'OpenAI-Project': 'fixture-project' },
     })
     const payload = {
       input: [{ role: 'user', content: 'hello' }],

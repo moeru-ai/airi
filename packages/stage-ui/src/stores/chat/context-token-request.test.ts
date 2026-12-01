@@ -65,5 +65,4 @@ describe('selectContextTokenCounter', () => {
     }
     expect(fetchImpl).not.toHaveBeenCalled()
   })
-
 })
