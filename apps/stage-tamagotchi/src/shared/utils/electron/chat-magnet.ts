@@ -338,7 +338,9 @@ const lockInset = { rest: lockRadius + 7, pulled: lockRadius + 31 }
  */
 export function chatLockAt(main: Size, seam: ChatSeam, strain: number, pushed = 0): { point: Point, normal: Point } {
   const body = new RoundedOutline({ x: 0, y: 0, ...main }, mainFrameRadius)
-  const { point, normal } = body.at(body.project(seam.middle))
+  // The edge that the chat faces, as seen from far out along the normal. A chat that lies on the main window can be
+  // nearer to another edge.
+  const { point, normal } = body.at(body.project(moved(seam.middle, seam.normal, main.width + main.height)))
   const covered = Math.max((point.x - seam.middle.x) * normal.x + (point.y - seam.middle.y) * normal.y, 0)
   const inset = Math.max(lockInset.rest + (lockInset.pulled - lockInset.rest) * strain, covered + lockInset.rest) + pushed
   return { point: moved(point, normal, -inset), normal }
