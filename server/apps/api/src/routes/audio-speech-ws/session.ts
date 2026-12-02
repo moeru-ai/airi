@@ -100,6 +100,7 @@ export function createSessionState(
   let upstreamReady = false
   let closed = false
   let billed = false
+  let sessionFinished = false
   let metricsRecorded = false
   let clientClosed = false
   let startFrameAccepted = false
@@ -217,15 +218,17 @@ export function createSessionState(
 
     upstream.on('close', (code, reason) => {
       log.withFields({ userId, code, reason: reason?.toString() }).debug('upstream ws closed')
-      if (!billed) {
-        if (upstreamErrorCode)
+      if (!sessionFinished) {
+        if (upstreamErrorCode) {
           recordMetrics(502, upstreamErrorCode)
-        else if (clientClosed)
+        }
+        else if (clientClosed) {
           recordMetrics(499, 'client_cancelled')
-        else if (code !== 1000 && code !== 1001)
-          recordMetrics(502, 'upstream_closed')
-        else
-          recordMetrics(200)
+        }
+        else {
+          span.setStatus({ code: SpanStatusCode.ERROR, message: 'upstream_closed_early' })
+          recordMetrics(502, 'upstream_closed_early')
+        }
       }
       finalize()
     })
@@ -321,7 +324,7 @@ export function createSessionState(
     if (closed)
       return
     clientClosed = true
-    if (dialStarted && !billed)
+    if (dialStarted && !sessionFinished)
       recordMetrics(499, 'client_cancelled')
     // Client dropped — best-effort cancel upstream so the upstream session
     // releases its resources. We do not wait for SessionCanceled ack.
@@ -372,6 +375,7 @@ export function createSessionState(
   function handleUpstreamControlEvent(evt: { event?: string, payload?: Record<string, unknown> }) {
     switch (evt.event) {
       case 'session.finished': {
+        sessionFinished = true
         // Pull authoritative usage from upstream when present. Falls back to
         // the client-text-frame estimate accumulated in handleClientMessage.
         const usageChars = readUsageChars(evt.payload)

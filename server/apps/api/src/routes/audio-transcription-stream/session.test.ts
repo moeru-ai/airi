@@ -16,7 +16,7 @@ interface MockAliyunUpstream {
   close: () => Promise<void>
 }
 
-async function startMockAliyunUpstream(behavior: 'success' | 'task_failed' = 'success'): Promise<MockAliyunUpstream> {
+async function startMockAliyunUpstream(behavior: 'success' | 'task_failed' | 'close_normal_early' | 'malformed_then_success' = 'success'): Promise<MockAliyunUpstream> {
   const receivedTextFrames: string[] = []
   const receivedBinaryFrames: Buffer[] = []
   const httpServer = createServer()
@@ -39,12 +39,22 @@ async function startMockAliyunUpstream(behavior: 'success' | 'task_failed' = 'su
           }))
           return
         }
+        if (behavior === 'malformed_then_success') {
+          ws.send('not-json')
+          ws.send(JSON.stringify({
+            header: { name: 'TaskFailed', status: 'not-a-number', status_text: { nested: true } },
+          }))
+        }
         ws.send(JSON.stringify({
           header: { name: 'TranscriptionStarted' },
           payload: { session_id: 'mock-session' },
         }))
       }
       if (parsed.header?.name === 'StopTranscription') {
+        if (behavior === 'close_normal_early') {
+          ws.close(1000, 'truncated')
+          return
+        }
         ws.send(JSON.stringify({
           header: { name: 'SentenceEnd' },
           payload: { result: 'hello airi' },
@@ -261,6 +271,50 @@ describe('createAliyunNlsStreamResponse', () => {
       'gen_ai.provider.name': 'aliyun-nls',
       'http.response.status_code': 502,
       'error.type': 'token_error',
+    })
+  })
+
+  it('ignores malformed server frames and completes when valid events follow', async () => {
+    upstream = await startMockAliyunUpstream('malformed_then_success')
+    const record = vi.fn()
+    const genAi = { operationDuration: { record } }
+
+    const response = createAliyunNlsStreamResponse({
+      audioStream: streamOf([Buffer.from([1, 2])]),
+      credentials: { accessKeyId: 'ak', accessKeySecret: 'secret', appKey: 'app', region: 'cn-shanghai' },
+      token: { token: 'ok-token', expiresAt: Date.now() + 3600_000 },
+      websocketBaseURL: upstream.url,
+      genAi,
+    })
+
+    const body = await readText(response.body!)
+    expect(body).toContain('data: {"delta":"hello airi\\n","type":"transcript.text.delta"}')
+    expect(record).toHaveBeenCalledTimes(1)
+    expect(record.mock.calls[0][1]).toMatchObject({
+      'http.response.status_code': 200,
+    })
+  })
+
+  it('records 502 upstream_closed_early when Aliyun NLS closes with 1000 before TranscriptionCompleted', async () => {
+    upstream = await startMockAliyunUpstream('close_normal_early')
+    const record = vi.fn()
+    const genAi = { operationDuration: { record } }
+
+    const response = createAliyunNlsStreamResponse({
+      audioStream: streamOf([Buffer.from([1, 2])]),
+      credentials: { accessKeyId: 'ak', accessKeySecret: 'secret', appKey: 'app', region: 'cn-shanghai' },
+      token: { token: 'ok-token', expiresAt: Date.now() + 3600_000 },
+      websocketBaseURL: upstream.url,
+      genAi,
+    })
+
+    await readText(response.body!)
+    expect(record).toHaveBeenCalledTimes(1)
+    expect(record.mock.calls[0][1]).toMatchObject({
+      'airi.gen_ai.operation.kind': 'asr',
+      'gen_ai.provider.name': 'aliyun-nls',
+      'http.response.status_code': 502,
+      'error.type': 'upstream_closed_early',
     })
   })
 })

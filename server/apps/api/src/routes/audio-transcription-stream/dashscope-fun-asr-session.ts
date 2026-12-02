@@ -291,7 +291,7 @@ export function createDashScopeFunAsrStreamResponse(options: CreateDashScopeFunA
       })
 
       ws.on('close', (code) => {
-        if (!finished && !cancelled && (!started || (code !== 1000 && code !== 1001))) {
+        if (!finished && !cancelled) {
           const error = new Error(`Fun-ASR upstream closed early with code ${code}`)
           logger.withFields({ model: options.credentials.model, code, started }).warn('Fun-ASR upstream closed early')
           finish(error, 'upstream_closed_early')

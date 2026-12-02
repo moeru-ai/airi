@@ -7,6 +7,7 @@ import WebSocket from 'ws'
 import { useLogger } from '@guiiai/logg'
 import { errorMessageFrom, merge } from '@moeru/std'
 import { ofetch } from 'ofetch'
+import { nullish, number, object, optional, safeParse, string } from 'valibot'
 
 import { createAsrSessionTelemetry } from './telemetry'
 
@@ -36,16 +37,16 @@ interface AliyunNlsStartPayload {
   max_sentence_silence?: number
 }
 
-interface AliyunNlsServerEvent {
-  header?: {
-    name?: string
-    status?: number
-    status_text?: string
-  }
-  payload?: {
-    result?: string
-  }
-}
+const aliyunNlsServerEventSchema = object({
+  header: object({
+    name: string(),
+    status: nullish(number()),
+    status_text: nullish(string()),
+  }),
+  payload: optional(object({
+    result: nullish(string()),
+  })),
+})
 
 interface CreateAliyunNlsStreamResponseOptions {
   audioStream: ReadableStream<Uint8Array>
@@ -246,11 +247,23 @@ export function createAliyunNlsStreamResponse(options: CreateAliyunNlsStreamResp
         ws.send(createClientEvent(options.credentials, 'StartTranscription', sessionId, merge(DEFAULT_SESSION_OPTIONS, options.sessionOptions)))
       })
 
-      ws.on('message', (data) => {
-        if (cancelled)
+      ws.on('message', (data, isBinary) => {
+        if (cancelled || finished || isBinary)
           return
-        const event = JSON.parse(data.toString()) as AliyunNlsServerEvent
-        switch (event.header?.name) {
+        let raw: unknown
+        try {
+          raw = JSON.parse(data.toString())
+        }
+        catch {
+          return
+        }
+        const parsed = safeParse(aliyunNlsServerEventSchema, raw)
+        if (!parsed.success) {
+          logger.withFields({ issues: parsed.issues.length }).warn('Ignoring malformed Aliyun NLS server event')
+          return
+        }
+        const event = parsed.output
+        switch (event.header.name) {
           case 'TranscriptionStarted':
             started = true
             void writeAudioToUpstream(
@@ -315,10 +328,8 @@ export function createAliyunNlsStreamResponse(options: CreateAliyunNlsStreamResp
         if (cancelled)
           return
         if (!wasFinished) {
-          if (!started || (code !== 1000 && code !== 1001))
-            telemetry.fail('upstream_closed_early', `Aliyun NLS closed with code ${code}`)
-          else
-            telemetry.complete()
+          logger.withFields({ code, started }).warn('Aliyun NLS upstream closed before TranscriptionCompleted')
+          telemetry.fail('upstream_closed_early', `Aliyun NLS closed with code ${code}`)
         }
         try {
           controller.close()

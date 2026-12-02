@@ -16,7 +16,7 @@ interface MockFunAsr {
   close: () => Promise<void>
 }
 
-type Behavior = 'success' | 'fail' | 'close_early'
+type Behavior = 'success' | 'fail' | 'close_early' | 'close_normal_before_finished'
 
 async function startMockFunAsr(behavior: Behavior = 'success'): Promise<MockFunAsr> {
   const textFrames: string[] = []
@@ -48,6 +48,10 @@ async function startMockFunAsr(behavior: Behavior = 'success'): Promise<MockFunA
         ws.send(JSON.stringify({ header: { event: 'task-started', task_id: taskId }, payload: {} }))
       }
       if (message.header.action === 'finish-task') {
+        if (behavior === 'close_normal_before_finished') {
+          ws.close(1000, 'truncated')
+          return
+        }
         const sentence = (id: number, text: string, end: boolean, heartbeat = false) => JSON.stringify({
           header: { event: 'result-generated', task_id: taskId },
           payload: { output: { sentence: { sentence_id: id, text, sentence_end: end, heartbeat, begin_time: 100, end_time: end ? 900 : null } } },
@@ -165,6 +169,27 @@ describe('createDashScopeFunAsrStreamResponse', () => {
     })
 
     await expect(response.text()).rejects.toThrow('Fun-ASR upstream closed early with code 1011')
+    expect(record).toHaveBeenCalledTimes(1)
+    expect(record.mock.calls[0][1]).toMatchObject({
+      'airi.gen_ai.operation.kind': 'asr',
+      'gen_ai.provider.name': 'dashscope-fun-asr',
+      'http.response.status_code': 502,
+      'error.type': 'upstream_closed_early',
+    })
+  })
+
+  it('records 502 upstream_closed_early when Fun-ASR closes with 1000 before task-finished', async () => {
+    upstream = await startMockFunAsr('close_normal_before_finished')
+    const record = vi.fn()
+    const genAi = { operationDuration: { record } }
+
+    const response = createDashScopeFunAsrStreamResponse({
+      audioStream: streamOf([new Uint8Array(320)]),
+      credentials: { apiKey: 'sk-test', model: 'fun-asr-realtime', websocketURL: upstream.url, maxSentenceSilenceMs: 400 },
+      genAi,
+    })
+
+    await expect(response.text()).rejects.toThrow('Fun-ASR upstream closed early with code 1000')
     expect(record).toHaveBeenCalledTimes(1)
     expect(record.mock.calls[0][1]).toMatchObject({
       'airi.gen_ai.operation.kind': 'asr',
