@@ -868,6 +868,8 @@ export interface ShownChatSessionPayload {
   originId: string
   /** An empty string means that the window shows no chat now: it is hidden, or its chat closed. */
   sessionId: string
+  /** When the shown session last changed, in milliseconds since the epoch. The newest change wins. Renewals keep it. */
+  changedAt: number
   /** The report ends at this time, in milliseconds since the epoch, unless a renewal comes first. */
   until: number
 }

@@ -6,6 +6,7 @@ import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-sto
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { useVoiceStore } from '@proj-airi/stage-ui/stores/voice'
+import { addMilliseconds, subSeconds } from 'date-fns'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
@@ -266,13 +267,35 @@ describe('usePushToTalkShortcut', () => {
     onTestFinished(() => channel.close())
 
     // A destroyed window sends no last report. Its last renewal holds until its lease ends.
-    createBroadcastChannelContext(channel).context.emit(shownChatSessionChanged, { originId: 'destroyed-window', sessionId: 'bob', until: Date.now() + 600 })
+    createBroadcastChannelContext(channel).context.emit(shownChatSessionChanged, {
+      originId: 'destroyed-window',
+      sessionId: 'bob',
+      changedAt: Date.now(),
+      until: addMilliseconds(Date.now(), 600).getTime(),
+    })
     await holdAndRelease()
     expect(beginManual).toHaveBeenLastCalledWith('bob')
 
     await wait(300)
     await holdAndRelease()
     expect(beginManual).toHaveBeenLastCalledWith('alice')
+  })
+
+  it('records speech for the chat whose session changed last when the reports arrive out of order (Issue #3655)', async () => {
+    const { devices, hearing, beginManual } = await mountShortcut()
+    devices.enabled = true
+    hearing.inputMode = 'push-to-talk'
+    const channel = new BroadcastChannel(SPEECH_BUS_CHANNEL)
+    onTestFinished(() => channel.close())
+    const bus = createBroadcastChannelContext(channel).context
+    const until = addMilliseconds(Date.now(), SHOWN_CHAT_SESSION_LEASE_MS).getTime()
+
+    // After a reload of the stage window, two chat windows answer its request in any order.
+    // The chat that changed its session last answers first here.
+    bus.emit(shownChatSessionChanged, { originId: 'newer-chat', sessionId: 'carol', changedAt: subSeconds(Date.now(), 1).getTime(), until })
+    bus.emit(shownChatSessionChanged, { originId: 'older-chat', sessionId: 'bob', changedAt: subSeconds(Date.now(), 10).getTime(), until })
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('carol')
   })
 
   it('keeps recording for a shown chat after its first lease ends (Issue #3655)', { timeout: 10_000 }, async () => {

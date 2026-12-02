@@ -1,5 +1,8 @@
+import type { ShownChatSessionPayload } from '../../shared/eventa'
+
 import { getSpeechBusContext } from '@proj-airi/stage-ui/services/speech/bus'
 import { useDocumentVisibility, useEventListener } from '@vueuse/core'
+import { addMilliseconds, isAfter } from 'date-fns'
 import { nanoid } from 'nanoid/non-secure'
 import { onScopeDispose, watch } from 'vue'
 
@@ -23,12 +26,18 @@ export function useShownChatSessionReport(sessionId: () => string) {
   const visibility = useDocumentVisibility()
   const originId = nanoid()
   const shownSessionId = () => visibility.value === 'visible' ? sessionId() : ''
+  /** Renewals and repeated reports keep this time, so the stage window can order reports that arrive late. */
+  let changedAt = Date.now()
 
   function publish(value: string) {
-    bus.emit(shownChatSessionChanged, { originId, sessionId: value, until: value ? Date.now() + SHOWN_CHAT_SESSION_LEASE_MS : 0 })
+    const until = value ? addMilliseconds(Date.now(), SHOWN_CHAT_SESSION_LEASE_MS).getTime() : 0
+    bus.emit(shownChatSessionChanged, { originId, sessionId: value, changedAt, until })
   }
 
-  watch(shownSessionId, publish, { immediate: true })
+  watch(shownSessionId, (value) => {
+    changedAt = Date.now()
+    publish(value)
+  }, { immediate: true })
   const renewal = setInterval(() => {
     const value = shownSessionId()
     if (value)
@@ -49,28 +58,22 @@ export function useShownChatSessionReport(sessionId: () => string) {
  * It asks the chat windows that opened before this window loaded to report again.
  *
  * Returns:
- * - A function that returns the session of the chat whose report changed last, or `undefined` while no report holds.
- *   A renewal keeps the place of its report. Call it when a hold starts.
+ * - A function that returns the session of the chat whose session changed last, or `undefined` while no report holds.
+ *   The `changedAt` time of each report decides the order, not the arrival order. Call it when a hold starts.
  */
 export function useShownChatSession() {
   const bus = getSpeechBusContext()
-  /** The reports that hold, by window, in the order that their sessions changed, the newest last. */
-  const reports = new Map<string, { sessionId: string, until: number }>()
+  /** The newest report of each window that holds. */
+  const reports = new Map<string, ShownChatSessionPayload>()
 
   const stop = bus.on(shownChatSessionChanged, ({ body }) => {
     if (!body)
       return
 
-    const current = reports.get(body.originId)
-    const holds = body.sessionId !== '' && body.until > Date.now()
-    if (holds && current?.sessionId === body.sessionId) {
-      current.until = body.until
-      return
-    }
-
-    reports.delete(body.originId)
-    if (holds)
-      reports.set(body.originId, { sessionId: body.sessionId, until: body.until })
+    if (body.sessionId !== '' && isAfter(body.until, Date.now()))
+      reports.set(body.originId, body)
+    else
+      reports.delete(body.originId)
   })
   bus.emit(shownChatSessionRequest, undefined)
   onScopeDispose(() => {
@@ -80,13 +83,13 @@ export function useShownChatSession() {
 
   return () => {
     const now = Date.now()
-    let latest: string | undefined
+    let latest: ShownChatSessionPayload | undefined
     for (const [originId, report] of reports) {
-      if (report.until <= now)
+      if (!isAfter(report.until, now))
         reports.delete(originId)
-      else
-        latest = report.sessionId
+      else if (!latest || !isAfter(latest.changedAt, report.changedAt))
+        latest = report
     }
-    return latest
+    return latest?.sessionId
   }
 }
