@@ -302,12 +302,26 @@ function buildSafeUpstreamUrl(baseUrl: string, pathname: string, search: string)
   }
 }
 
+const BLOCKED_BROWSER_PROXY_PATHS = [
+  '/api/auth/session-jwt',
+  '/api/auth/bff/exchange',
+] as const
+
+function isBlockedBrowserProxyPath(pathname: string): boolean {
+  const normalized = pathname.replace(/\/+$/, '') || '/'
+  return BLOCKED_BROWSER_PROXY_PATHS.some(
+    blocked => normalized === blocked || normalized.startsWith(`${blocked}/`),
+  )
+}
+
 async function handleApiOrWsProxy(
   request: Request,
   upstreamApiUrl: string,
   fetchImpl: BffFetch,
 ): Promise<Response> {
   const requestUrl = new URL(request.url)
+  if (isBlockedBrowserProxyPath(requestUrl.pathname))
+    return Response.json({ error: 'Endpoint is restricted to internal BFF requests' }, { status: 403 })
   const upstreamUrl = buildSafeUpstreamUrl(upstreamApiUrl, requestUrl.pathname, requestUrl.search)
   if (!upstreamUrl)
     return Response.json({ error: 'Invalid upstream path' }, { status: 400 })

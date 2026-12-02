@@ -182,4 +182,20 @@ describe('stage-web BFF worker', () => {
     expect(callbackRes!.status).toBe(302)
     expect(callbackRes!.headers.get('location')).toBe('/')
   })
+
+  it('blocks direct browser access to credential-minting BFF endpoints', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ token: 'should-not-leak' }))
+    for (const path of ['/api/auth/session-jwt', '/api/auth/session-jwt/', '/api/auth/bff/exchange']) {
+      const res = await handleBffRequest(
+        new Request(`https://airi.moeru.ai${path}`, {
+          method: 'POST',
+          headers: { Cookie: '__Secure-better-auth.session_token=tok.sig' },
+        }),
+        env,
+        fetchMock,
+      )
+      expect(res!.status).toBe(403)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 })

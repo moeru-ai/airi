@@ -214,7 +214,9 @@ export default defineConfig({
 
             res.statusCode = webResponse.status
             for (const [key, value] of webResponse.headers.entries()) {
-              if (key.toLowerCase() !== 'set-cookie')
+              const lower = key.toLowerCase()
+              // Node fetch decodes compressed bodies, so forwarding encoding/length headers corrupts responses.
+              if (lower !== 'set-cookie' && lower !== 'content-encoding' && lower !== 'content-length')
                 res.setHeader(key, value)
             }
             const setCookies = webResponse.headers.getSetCookie()
