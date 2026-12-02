@@ -536,7 +536,13 @@ export async function buildApp(deps: AppDeps) {
       ui: webAppUrl,
     }, 404))
 
-  return { app: builtApp, injectWebSocket }
+  const closeWebSockets = () => {
+    for (const client of wss.clients)
+      client.close(1001, 'Server shutting down')
+    wss.close()
+  }
+
+  return { app: builtApp, injectWebSocket, closeWebSockets }
 }
 
 function parseTtsSource(
@@ -981,13 +987,14 @@ export async function createApp() {
     providerCatalogService: resolved.providerCatalogService,
   }
 
-  const { app, injectWebSocket } = await buildApp(appDeps)
+  const { app, injectWebSocket, closeWebSockets } = await buildApp(appDeps)
 
   logger.withFields({ role: 'api', hostname: resolved.env.HOST, port: resolved.env.PORT }).log('Server started')
 
   return {
     app,
     injectWebSocket,
+    closeWebSockets,
     port: resolved.env.PORT,
     hostname: resolved.env.HOST,
     stop: () => injeca.stop(),

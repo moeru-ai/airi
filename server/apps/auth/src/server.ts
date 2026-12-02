@@ -279,10 +279,18 @@ export async function runAuthServer(): Promise<void> {
   const server = serve({ fetch: runtime.app.fetch, port: runtime.port, hostname: runtime.hostname })
 
   let shutdownSignal: ProcessShutdownSignal | null = null
+  let drainTimer: ReturnType<typeof setTimeout> | null = null
   const releaseShutdown = claimProcessShutdown((signal) => {
     shutdownSignal = signal
     logger.withFields({ signal }).log('Shutting down Auth server')
     server.close()
+    if ('closeIdleConnections' in server && typeof server.closeIdleConnections === 'function')
+      server.closeIdleConnections()
+    drainTimer = setTimeout(() => {
+      if ('closeAllConnections' in server && typeof server.closeAllConnections === 'function')
+        server.closeAllConnections()
+    }, 5000)
+    drainTimer.unref()
   })
 
   process.on('uncaughtException', error => handleProcessError(error, 'Uncaught exception'))
@@ -295,6 +303,8 @@ export async function runAuthServer(): Promise<void> {
     })
   }
   finally {
+    if (drainTimer)
+      clearTimeout(drainTimer)
     releaseShutdown()
     await runtime.stop()
     await shutdownTelemetry()

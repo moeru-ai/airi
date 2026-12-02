@@ -8,6 +8,9 @@ import { serve } from '@hono/node-server'
 import { createApp } from './app'
 import { claimProcessShutdown, shutdownTelemetry } from './libs/process-shutdown'
 
+/** Caps HTTP/WS drain wait so stream consumers and telemetry always finish before platform SIGKILL. */
+const SHUTDOWN_DRAIN_TIMEOUT_MS = 5000
+
 function handleProcessError(error: unknown, type: string) {
   useLogger().withError(error).error(type)
 }
@@ -24,15 +27,24 @@ function handleProcessError(error: unknown, type: string) {
  */
 export async function runApiServer(): Promise<void> {
   const logger = useLogger('api-server').useGlobalConfig()
-  const { app, injectWebSocket, port, hostname, stop } = await createApp()
+  const { app, injectWebSocket, closeWebSockets, port, hostname, stop } = await createApp()
   const server = serve({ fetch: app.fetch, port, hostname })
   injectWebSocket(server)
 
   let shutdownSignal: ProcessShutdownSignal | null = null
+  let drainTimer: ReturnType<typeof setTimeout> | null = null
   const releaseShutdown = claimProcessShutdown((signal) => {
     shutdownSignal = signal
     logger.withFields({ signal }).log('Shutting down API server')
+    closeWebSockets()
     server.close()
+    if ('closeIdleConnections' in server && typeof server.closeIdleConnections === 'function')
+      server.closeIdleConnections()
+    drainTimer = setTimeout(() => {
+      if ('closeAllConnections' in server && typeof server.closeAllConnections === 'function')
+        server.closeAllConnections()
+    }, SHUTDOWN_DRAIN_TIMEOUT_MS)
+    drainTimer.unref()
   })
 
   process.on('uncaughtException', error => handleProcessError(error, 'Uncaught exception'))
@@ -45,6 +57,8 @@ export async function runApiServer(): Promise<void> {
     })
   }
   finally {
+    if (drainTimer)
+      clearTimeout(drainTimer)
     releaseShutdown()
     // Stop injeca units (stream consumers, Redis, DB) before flushing OpenTelemetry.
     await stop()
