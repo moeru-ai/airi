@@ -268,15 +268,24 @@ function copyCookieHeaderOnly(headers: Headers): Headers {
 async function resolveCookieSessionOnly(
   auth: AuthInstance,
   headers: Headers,
-): Promise<AuthSession | null> {
+  options?: { disableRefresh?: boolean },
+): Promise<{ session: AuthSession, setCookies: string[] } | null> {
   if (!headers.get('cookie'))
     return null
 
-  const session = await auth.api.getSession({ headers: copyCookieHeaderOnly(headers) })
+  const result = await auth.api.getSession({
+    headers: copyCookieHeaderOnly(headers),
+    returnHeaders: true,
+    ...(options?.disableRefresh ? { query: { disableRefresh: true } } : {}),
+  })
+  const session = result.response
   if (!session?.user || !session?.session || isUserBannedNow(session.user))
     return null
 
-  return session
+  return {
+    session,
+    setCookies: result.headers.getSetCookie(),
+  }
 }
 
 function assertTrustedCookieRequestOrigin(
@@ -310,10 +319,12 @@ function assertTrustedCookieRequestOrigin(
 
 function createInternalCookieSessionRoute(deps: Pick<AuthRoutesDeps, 'auth'>) {
   return new Hono<HonoEnv>().get('/session', async (c) => {
-    const session = await resolveCookieSessionOnly(deps.auth, c.req.raw.headers)
-    if (!session)
+    const disableRefresh = c.req.query('disableRefresh') === 'true'
+    const resolved = await resolveCookieSessionOnly(deps.auth, c.req.raw.headers, { disableRefresh })
+    if (!resolved)
       throw createUnauthorizedError('Active session cookie is required')
 
+    const { session, setCookies } = resolved
     const parsed = safeParse(InternalCookieSessionResponseSchema, {
       userId: session.user.id,
       sessionId: session.session.id,
@@ -323,6 +334,9 @@ function createInternalCookieSessionRoute(deps: Pick<AuthRoutesDeps, 'auth'>) {
     })
     if (!parsed.success)
       throw createInternalError()
+
+    for (const cookie of setCookies)
+      c.header('Set-Cookie', cookie, { append: true })
 
     return ok(c, parsed.output)
   })
@@ -351,10 +365,11 @@ function createOIDCTokenAuthRoute(
     .post('/session-jwt', async (c) => {
       assertTrustedCookieRequestOrigin(c.req.raw.headers, deps.env.ADDITIONAL_TRUSTED_ORIGINS)
 
-      const session = await resolveCookieSessionOnly(deps.auth, c.req.raw.headers)
-      if (!session)
+      const resolved = await resolveCookieSessionOnly(deps.auth, c.req.raw.headers)
+      if (!resolved)
         throw createUnauthorizedError('Active session cookie is required')
 
+      const { session, setCookies } = resolved
       const nowSeconds = Math.floor(Date.now() / 1000)
       const expiresAtSeconds = nowSeconds + SESSION_JWT_TTL_SECONDS
       const signed = await deps.auth.api.signJWT({
@@ -377,6 +392,9 @@ function createOIDCTokenAuthRoute(
       })
       if (!parsed.success)
         throw createInternalError()
+
+      for (const cookie of setCookies)
+        c.header('Set-Cookie', cookie, { append: true })
 
       return ok(c, parsed.output)
     })

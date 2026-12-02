@@ -34,8 +34,17 @@ const testSession = {
 
 async function buildApp(overrides: {
   sessionResult?: { user: typeof testUser, session: typeof testSession } | null
+  setCookies?: string[]
 } = {}) {
-  const getSession = vi.fn(async (_input: { headers: Headers }) => overrides.sessionResult ?? null)
+  const getSession = vi.fn(async (_input: { headers: Headers, returnHeaders?: true, query?: { disableRefresh?: boolean } }) => {
+    const headers = new Headers()
+    for (const cookie of overrides.setCookies ?? [])
+      headers.append('set-cookie', cookie)
+    return {
+      headers,
+      response: overrides.sessionResult ?? null,
+    }
+  })
   const signJWT = vi.fn(async () => ({ token: 'signed-session-jwt' }))
   const deps: AuthRoutesDeps = {
     auth: {
@@ -73,9 +82,11 @@ describe('cookie session and session-jwt routes', () => {
     vi.clearAllMocks()
   })
 
-  it('resolves an active cookie session on GET /internal/auth/session and strips Authorization', async () => {
+  it('resolves an active cookie session on GET /internal/auth/session and forwards refreshed Set-Cookie', async () => {
+    const refreshedCookie = 'better-auth.session_token=renewed; Path=/; HttpOnly; SameSite=Lax'
     const { app, getSession } = await buildApp({
       sessionResult: { user: testUser, session: testSession },
+      setCookies: [refreshedCookie],
     })
 
     const response = await app.request('/internal/auth/session', {
@@ -86,6 +97,7 @@ describe('cookie session and session-jwt routes', () => {
     })
 
     expect(response.status).toBe(200)
+    expect(response.headers.getSetCookie()).toEqual([refreshedCookie])
     expect(await response.json()).toEqual({
       userId: 'user-1',
       sessionId: 'session-1',
@@ -93,9 +105,16 @@ describe('cookie session and session-jwt routes', () => {
       updatedAt: '2026-06-01T00:00:00.000Z',
       expiresAt: '2026-06-08T00:00:00.000Z',
     })
-    const forwardedHeaders = getSession.mock.calls[0]![0].headers
-    expect(forwardedHeaders.get('cookie')).toBe('better-auth.session_token=signed-cookie')
-    expect(forwardedHeaders.get('authorization')).toBeNull()
+    const forwardedCall = getSession.mock.calls[0]![0]
+    expect(forwardedCall.headers.get('cookie')).toBe('better-auth.session_token=signed-cookie')
+    expect(forwardedCall.headers.get('authorization')).toBeNull()
+    expect(forwardedCall.query).toBeUndefined()
+
+    const noRefreshRes = await app.request('/internal/auth/session?disableRefresh=true', {
+      headers: { Cookie: 'better-auth.session_token=signed-cookie' },
+    })
+    expect(noRefreshRes.status).toBe(200)
+    expect(getSession.mock.calls[1]![0].query).toEqual({ disableRefresh: true })
   })
 
   it('rejects Bearer-only requests and banned users on GET /internal/auth/session', async () => {
@@ -120,9 +139,11 @@ describe('cookie session and session-jwt routes', () => {
     expect(bannedRes.status).toBe(401)
   })
 
-  it('mints a 5-minute JWT from an active cookie session on POST /api/auth/session-jwt', async () => {
+  it('mints a 5-minute JWT from an active cookie session and forwards refreshed Set-Cookie', async () => {
+    const refreshedCookie = 'better-auth.session_token=renewed; Path=/; HttpOnly; SameSite=Lax'
     const { app, getSession, signJWT } = await buildApp({
       sessionResult: { user: testUser, session: testSession },
+      setCookies: [refreshedCookie],
     })
 
     const response = await app.request('/api/auth/session-jwt', {
@@ -136,6 +157,7 @@ describe('cookie session and session-jwt routes', () => {
     })
 
     expect(response.status).toBe(200)
+    expect(response.headers.getSetCookie()).toEqual([refreshedCookie])
     const body = await response.json() as { token: string, expiresIn: number, expiresAt: string }
     expect(body.token).toBe('signed-session-jwt')
     expect(body.expiresIn).toBe(300)

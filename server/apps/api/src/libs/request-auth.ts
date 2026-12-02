@@ -27,6 +27,8 @@ interface RequestAuthEnv {
 export interface ResolveRequestAuthOptions {
   method?: string
   requireTrustedOriginForCookie?: boolean
+  disableCookieRefresh?: boolean
+  onSetCookie?: (setCookies: string[]) => void
   fetchRequest?: typeof fetch
 }
 
@@ -220,8 +222,13 @@ async function resolveCookieSession(
     return null
 
   const authBaseUrl = env.AUTH_SERVER_INTERNAL_URL ?? env.AUTH_SERVER_URL
+  const lookupUrl = new URL('/internal/auth/session', authBaseUrl)
+  // Do not renew the database session unless the caller can forward refreshed Set-Cookie headers.
+  if (options?.disableCookieRefresh || !options?.onSetCookie)
+    lookupUrl.searchParams.set('disableRefresh', 'true')
+
   const fetchRequest = options?.fetchRequest ?? fetch
-  const response = await fetchRequest(new URL('/internal/auth/session', authBaseUrl), {
+  const response = await fetchRequest(lookupUrl, {
     method: 'GET',
     headers: { cookie },
     signal: AbortSignal.timeout(COOKIE_SESSION_LOOKUP_TIMEOUT_MS),
@@ -241,8 +248,12 @@ async function resolveCookieSession(
   const user = await db.query.user.findFirst({
     where: eq(authSchema.user.id, parsed.output.userId),
   })
-  if (!user)
+  if (!user || isUserBannedNow(user))
     return null
+
+  const setCookies = response.headers.getSetCookie()
+  if (setCookies.length > 0 && options?.onSetCookie)
+    options.onSetCookie(setCookies)
 
   return {
     user,

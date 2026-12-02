@@ -18,7 +18,7 @@ Keep Better Auth strictly inside `server/apps/auth` and add two additive boundar
 1. **Private cookie resolution (`GET /internal/auth/session` on `server/apps/auth`)**:
    - Mounted outside `/api/auth/*` so private service-to-service calls from `server/apps/api` over `AUTH_SERVER_INTERNAL_URL` do not consume the public auth IP rate limit.
    - Blocked from public traffic by the edge `/internal/* -> 404` rule.
-   - Reads only the `Cookie` header (never `Authorization`), calls `auth.api.getSession`, enforces `isUserBannedNow`, and returns a minimal Valibot-validated `{ userId, sessionId, createdAt, updatedAt, expiresAt }` payload or `401`.
+   - Reads only the `Cookie` header (never `Authorization`), calls `auth.api.getSession` with `returnHeaders: true`, enforces `isUserBannedNow`, forwards refreshed `Set-Cookie` headers when renewal runs (or accepts `?disableRefresh=true` for callers without an HTTP cookie response channel), and returns a minimal Valibot-validated `{ userId, sessionId, createdAt, updatedAt, expiresAt }` payload or `401`.
 2. **Cookie-only short-lived JWT endpoint (`POST /api/auth/session-jwt` on `server/apps/auth`)**:
    - Rejects cross-site requests by validating `Origin` and `Sec-Fetch-Site` against trusted origins.
    - Reads only the `Cookie` header (never `Authorization`) so an existing Bearer JWT cannot mint new JWTs.

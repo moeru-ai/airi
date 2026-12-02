@@ -213,15 +213,23 @@ describe('resolveRequestAuth', () => {
     )).rejects.toThrow('database unavailable')
   })
 
-  it('resolves a Better Auth session cookie via the internal Auth endpoint', async () => {
+  it('resolves a Better Auth session cookie via the internal Auth endpoint and forwards refreshed Set-Cookie', async () => {
     const user = createUser()
-    const fetchRequest = vi.fn(async () => Response.json({
+    const refreshedCookie = '__Secure-better-auth.session_token=renewed; Path=/; HttpOnly; Secure; SameSite=Lax'
+    const fetchRequest = vi.fn(async () => new Response(JSON.stringify({
       userId: user.id,
       sessionId: 'cookie-session-1',
       createdAt: '2026-06-01T00:00:00.000Z',
       updatedAt: '2026-06-01T00:00:00.000Z',
       expiresAt: '2026-06-08T00:00:00.000Z',
+    }), {
+      status: 200,
+      headers: {
+        'content-type': 'application/json',
+        'set-cookie': refreshedCookie,
+      },
     }))
+    const onSetCookie = vi.fn()
 
     const result = await resolveRequestAuth(
       createDb(user),
@@ -231,13 +239,14 @@ describe('resolveRequestAuth', () => {
         'Origin': 'https://airi.moeru.ai',
         'Sec-Fetch-Site': 'same-origin',
       }),
-      { method: 'POST', fetchRequest: fetchRequest as unknown as typeof fetch },
+      { method: 'POST', onSetCookie, fetchRequest: fetchRequest as unknown as typeof fetch },
     )
 
     expect(fetchRequest).toHaveBeenCalledTimes(1)
     const [url, init] = fetchRequest.mock.calls[0] as unknown as [URL, RequestInit]
     expect(url.toString()).toBe('http://auth:3000/internal/auth/session')
     expect(init.headers).toEqual({ cookie: '__Secure-better-auth.session_token=signed-cookie' })
+    expect(onSetCookie).toHaveBeenCalledExactlyOnceWith([refreshedCookie])
     expect(result).toEqual({
       user,
       session: {
@@ -251,6 +260,19 @@ describe('resolveRequestAuth', () => {
         userAgent: null,
       },
     })
+
+    // Without an onSetCookie handler (for example on WebSocket upgrades), request read-only verification.
+    await resolveRequestAuth(
+      createDb(user),
+      { ...mockEnv, AUTH_SERVER_INTERNAL_URL: 'http://auth:3000' },
+      new Headers({
+        Cookie: '__Secure-better-auth.session_token=signed-cookie',
+        Origin: 'https://airi.moeru.ai',
+      }),
+      { requireTrustedOriginForCookie: true, fetchRequest: fetchRequest as unknown as typeof fetch },
+    )
+    const [wsLookupUrl] = fetchRequest.mock.calls[1] as unknown as [URL, RequestInit]
+    expect(wsLookupUrl.toString()).toBe('http://auth:3000/internal/auth/session?disableRefresh=true')
   })
 
   it('skips internal cookie lookup for unrelated cookies and keeps Bearer priority', async () => {
