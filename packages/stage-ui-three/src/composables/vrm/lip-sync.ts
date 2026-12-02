@@ -15,6 +15,8 @@ const VRM_EXPRESSION_BY_VOWEL: Record<Vowel, string> = {
   o: 'oh',
 }
 
+const SPEECH_ACTIVITY_THRESHOLD = 0.01
+
 /** Apply vowel weights to VRM expressions while speech owns the mouth. */
 export function useVRMLipSync(
   audioContext: Readonly<Ref<AudioContext | undefined>>,
@@ -51,10 +53,22 @@ export function useVRMLipSync(
     })
   }, { immediate: true })
 
+  watch(speechActive, (active) => {
+    if (active === false) {
+      analyzer?.reset()
+      releaseVisemes()
+    }
+  }, { flush: 'sync' })
+
   function update(vrm?: Pick<VRMCore, 'expressionManager'>, deltaSeconds = 0.016) {
     const expressions = vrm?.expressionManager
+    if (!expressions || speechActive.value === false) {
+      releaseVisemes()
+      return
+    }
+
     const frame = analyzer?.read(deltaSeconds)
-    if (!expressions || !frame || speechActive.value === false) {
+    if (!frame) {
       releaseVisemes()
       return
     }
@@ -63,14 +77,15 @@ export function useVRMLipSync(
     ownedExpressions = expressions
 
     projectVowels(frame, weights)
-    let hasActiveVisemes = false
+    let hasActiveSignal = frame.closure > SPEECH_ACTIVITY_THRESHOLD || frame.voice > SPEECH_ACTIVITY_THRESHOLD
     for (const vowel of vowels) {
       const weight = weights[vowel]
-      if (weight > 0.01)
-        hasActiveVisemes = true
+      if (weight > SPEECH_ACTIVITY_THRESHOLD)
+        hasActiveSignal = true
       expressions.setValue(VRM_EXPRESSION_BY_VOWEL[vowel], weight)
     }
-    isLipSyncActive.value = hasActiveVisemes
+    // Keep mouth ownership across mid-utterance closures and pauses once speech has started.
+    isLipSyncActive.value = hasActiveSignal || (speechActive.value === true && isLipSyncActive.value)
   }
 
   return { isLipSyncActive, update }

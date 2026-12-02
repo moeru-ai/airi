@@ -48,9 +48,9 @@ import {
   useMotionUpdatePluginIdleDisable,
   useMotionUpdatePluginIdleFocus,
   useMotionUpdatePluginLightSquint,
-  useMotionUpdatePluginLipSync,
   useMotionUpdatePluginManualControl,
   useMotionUpdatePluginsBeatSync,
+  useMotionUpdatePluginsLipSync,
   useMotionUpdatePluginTouchReaction,
 } from '../../../composables/live2d'
 import { useFitModel } from '../../../composables/live2d/fit-model'
@@ -66,6 +66,7 @@ const props = withDefaults(defineProps<{
 
   app?: Application
   mouthOpenSize?: number
+  mouthForm?: number
   nowSpeaking?: boolean
   width: number
   height: number
@@ -92,6 +93,7 @@ const props = withDefaults(defineProps<{
   screenAmbientLightSquint?: number
 }>(), {
   mouthOpenSize: 0,
+  mouthForm: 0,
   nowSpeaking: false,
   paused: false,
   focusAt: () => ({ x: 0, y: 0 }),
@@ -151,9 +153,11 @@ const pixiApp = toRef(() => props.app)
 const paused = toRef(() => props.paused)
 const focusAt = toRef(() => props.focusAt)
 const model = shallowRef<Live2DModel<PixiLive2DInternalModel>>()
+let restoreMouthBeforeUpdate: (() => void) | undefined
 const initialModelWidth = ref<number>(0)
 const initialModelHeight = ref<number>(0)
 const mouthOpenSize = computed(() => Math.max(0, Math.min(100, props.mouthOpenSize)))
+const mouthForm = computed(() => Math.max(-1, Math.min(1, props.mouthForm)))
 const nowSpeaking = toRef(() => props.nowSpeaking)
 const lastUpdateTime = ref(0)
 
@@ -251,6 +255,7 @@ function destroyRenderedModel() {
     console.warn('Failed to destroy the rendered Live2D model:', error)
   }
   finally {
+    restoreMouthBeforeUpdate = undefined
     model.value = undefined
   }
 }
@@ -460,6 +465,10 @@ async function performModelLoad() {
     })
 
     const beatSyncPlugins = useMotionUpdatePluginsBeatSync(beatSync, beatSyncIsLayered)
+    const lipSyncPlugins = useMotionUpdatePluginsLipSync(mouthOpenSize, mouthForm, nowSpeaking)
+    const restoreBaseMouth = () => lipSyncPlugins.restoreBase(coreModel)
+    restoreMouthBeforeUpdate = restoreBaseMouth
+    motionManagerUpdate.register(restoreBaseMouth, 'pre')
     motionManagerUpdate.register(beatSyncPlugins.pre, 'pre')
     motionManagerUpdate.register(useMotionUpdatePluginIdleDisable(), 'pre')
     motionManagerUpdate.register(useMotionUpdatePluginIdleFocus(), 'post')
@@ -485,7 +494,7 @@ async function performModelLoad() {
       target: focusBiasTarget,
     }), 'final')
     motionManagerUpdate.register(beatSyncPlugins.layer, 'final')
-    motionManagerUpdate.register(useMotionUpdatePluginLipSync(mouthOpenSize, nowSpeaking), 'final')
+    motionManagerUpdate.register(lipSyncPlugins.layer, 'final')
     motionManagerUpdate.register(useMotionUpdatePluginBreathControl(manualBreathControl), 'final')
     motionManagerUpdate.register(useMotionUpdatePluginTouchReaction(touchReaction.sample), 'final')
 
@@ -794,6 +803,7 @@ watch(() => modelParameters.value.rightEyeOpen, (value) => {
 
 watch(() => modelParameters.value.mouthOpen, (value) => {
   if (model.value) {
+    restoreMouthBeforeUpdate?.()
     const internalModel = model.value.internalModel
     internalModel.coreModel.setParameterValueById('ParamMouthOpenY', value)
   }
@@ -801,6 +811,7 @@ watch(() => modelParameters.value.mouthOpen, (value) => {
 
 watch(() => modelParameters.value.mouthForm, (value) => {
   if (model.value) {
+    restoreMouthBeforeUpdate?.()
     const internalModel = model.value.internalModel
     internalModel.coreModel.setParameterValueById('ParamMouthForm', value)
   }

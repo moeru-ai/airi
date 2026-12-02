@@ -5,9 +5,9 @@ Shared Pyoko lip-sync runtime and model-neutral mouth projection helpers for AIR
 ## What It Does
 
 - Exposes the browser-only Pyoko `AudioWorklet` analyzer and observation helpers.
-- Projects Pyoko frames into reusable AEIOU weights (`projectVowels`) and Live2D mouth opening (`projectMouthOpen`).
+- Projects Pyoko frames to AEIOU weights and to Live2D mouth opening and form.
 - Clears stale frames when audio playback stops or the worklet stops advancing.
-- Provides the Live2D lip-sync driver (`createLive2DLipSync`).
+- Provides the Live2D lip-sync driver (`createLive2DLipSync`) with one `getMouth` read per render frame.
 
 The package does not write weights to VRM expressions or MMD morphs. Each renderer owns that mapping.
 

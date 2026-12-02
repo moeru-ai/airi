@@ -1,7 +1,7 @@
 import { createFrame } from 'pyoko-web/core'
 import { describe, expect, it } from 'vitest'
 
-import { createVowelWeights, projectMouthOpen, projectVowels, vowels } from './index'
+import { createLive2DMouthProjection, createVowelWeights, projectVowels, vowels } from './index'
 
 describe('the Pyoko mouth profiles', () => {
   it.each(vowels.map((vowel, index) => ({ vowel, index })))('projects the $vowel vowel to its matching slot', ({ vowel, index }) => {
@@ -28,13 +28,29 @@ describe('the Pyoko mouth profiles', () => {
     const frame = createFrame()
     frame.voice = 0.8
     frame.vowels[0] = 0.6
-    const mouth: Record<string, number> = {}
+    const projectMouth = createLive2DMouthProjection()
     const weights = createVowelWeights()
-    expect(projectMouthOpen(frame, mouth)).toBeGreaterThan(0)
+    expect(projectMouth(frame).mouthOpen).toBeGreaterThan(0)
 
     frame.closure = 1
-    expect(projectMouthOpen(frame, mouth)).toBe(0)
+    expect(projectMouth(frame).mouthOpen).toBe(0)
     projectVowels(frame, weights)
     expect(weights).toEqual(createVowelWeights())
+  })
+
+  it('projects spread and rounded vowels to signed Live2D mouth forms', () => {
+    const frame = createFrame()
+    const projectMouth = createLive2DMouthProjection()
+
+    frame.vowels[1] = 0.6
+    const mouth = projectMouth(frame)
+    expect(mouth.mouthForm).toBeCloseTo(0.6)
+
+    frame.vowels[1] = 0
+    frame.vowels[2] = 0.4
+    expect(projectMouth(frame)).toBe(mouth)
+    expect(mouth.mouthForm).toBeCloseTo(-0.4)
+
+    expect(projectMouth(undefined)).toEqual({ mouthOpen: 0, mouthForm: 0 })
   })
 })

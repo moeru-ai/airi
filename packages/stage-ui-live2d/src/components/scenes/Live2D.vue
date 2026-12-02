@@ -32,6 +32,7 @@ const props = withDefaults(defineProps<{
 
   paused?: boolean
   mouthOpenSize?: number
+  mouthForm?: number
   nowSpeaking?: boolean
   themeColorsHue?: number
   themeColorsHueDynamic?: boolean
@@ -41,6 +42,7 @@ const props = withDefaults(defineProps<{
   presence: () => presenceBubbleIdle,
   paused: false,
   mouthOpenSize: 0,
+  mouthForm: 0,
   nowSpeaking: false,
   themeColorsHue: 220.44,
   themeColorsHueDynamic: false,
@@ -258,6 +260,7 @@ defineExpose({
         :model-id="modelId"
         :app="app"
         :mouth-open-size="mouthOpenSize"
+        :mouth-form="mouthForm"
         :now-speaking="nowSpeaking"
         :width="width"
         :height="height"
