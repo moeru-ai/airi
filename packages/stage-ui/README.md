@@ -151,10 +151,16 @@ A voice call always listens. Disposing the scope also ends the call, because the
 `listensContinuously(mode)` in `stores/modules/hearing.ts` decides which modes run detection and keep the microphone open.
 To add a mode, extend `HearingInputMode`, `listensContinuously`, `startsInputOnSpeech`, and `useVoiceListening`.
 
-`useVoicePushToTalk` connects a hold to `voice.beginManual`. The press captures the active session, so a session switch during the hold does not move the speech.
+`useVoicePushToTalk` connects a hold to `voice.beginManual`. The press captures the target session, so a session switch during the hold does not move the speech.
+The target is the session of the `sessionId` option, or the active session of the window by default.
 `useVoiceHold` owns the hold lifecycle: it ignores key repeats, cancels a tap shorter than 300 ms, and cancels on disable or disposal.
 `useVoiceHoldKey` drives a hold with an in-page key, Space by default. It ignores text fields, controls, and modified keys, and cancels when the page loses focus.
 The web stage uses Space. The desktop stage uses a configurable global shortcut.
+The desktop shortcut records for the chat that a window shows. If several windows show a chat, the chat whose session changed last wins.
+It passes that session as the `sessionId` option of `useVoicePushToTalk`.
+Each shown chat reports its session on the speech bus. A fullscreen chat behind another surface does not report.
+A report that its window does not renew ends after 3 seconds, for example after the window closes.
+While no window shows a chat, the shortcut records for the active session of the stage window.
 
 Each host app declares whether it has a Push to Talk trigger. It provides `pushToTalkTriggerKey` from `composables/push-to-talk-trigger` at the app level.
 Without a provider, the host has no trigger. The input mode selector of `HearingConfig` then disables the Push to Talk option.
