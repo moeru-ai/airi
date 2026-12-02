@@ -274,18 +274,27 @@ describe('social authorization revocation', () => {
     ])
     const credentials = createCredentials()
     const fetchRequest = vi.fn<typeof fetch>(async () => new Response(null, { status }))
-    const softDeleteUserData = vi.fn(async () => {})
+    const publishAccountEvent = vi.fn(async () => '1-0')
     const auth = createAuth(db, parseAuthEnv({
       ...credentials,
       DATABASE_URL: 'postgres://localhost/test',
       REDIS_URL: 'redis://localhost:6379',
       PUBLIC_URL: 'http://localhost:3000',
       BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
+      INTERNAL_AUTH_PRIVATE_KEY: JSON.stringify({
+        kty: 'OKP',
+        crv: 'Ed25519',
+        x: 'md5rIwg--IbJSmcfFHfajWP-ZVnjQGFTbpduK8-kTQM',
+        d: 'IMy9XTSU_ZIsdzlMds13YWpLU_rfSCyQH0cxh-i9QDo',
+        kid: 'test-auth-1',
+        use: 'sig',
+        alg: 'EdDSA',
+      }),
     }), undefined, undefined, {
       checkUserDeletion: vi.fn(async () => {}),
-      softDeleteUserData,
-      trackAuthEvent: vi.fn(async () => {}),
-    }, createSocialAuthorizationRevoker(db, credentials, fetchRequest))
+    }, createSocialAuthorizationRevoker(db, credentials, fetchRequest), {
+      accountEvents: { publish: publishAccountEvent },
+    })
     const beforeDelete = auth.options.user?.deleteUser?.beforeDelete
     if (!beforeDelete)
       throw new TypeError('Expected account-deletion hook')
@@ -301,11 +310,14 @@ describe('social authorization revocation', () => {
     }, new Request('http://localhost:3000/api/auth/delete-user'))
     if (status === 200) {
       await deletion
-      expect(softDeleteUserData).toHaveBeenCalledWith({ userId: 'user-1', reason: 'user-requested' })
+      expect(publishAccountEvent).toHaveBeenCalledWith('user.deleted', {
+        id: 'user-deletion:user-1',
+        payload: { userId: 'user-1' },
+      })
     }
     else {
       await expect(deletion).rejects.toMatchObject({ statusCode: 502 })
-      expect(softDeleteUserData).not.toHaveBeenCalled()
+      expect(publishAccountEvent).not.toHaveBeenCalled()
     }
     expect(fetchRequest).toHaveBeenCalledTimes(1)
     expect(new URLSearchParams(fetchRequest.mock.calls[0][1]?.body?.toString()).get('token')).toBe('saved-access-token')

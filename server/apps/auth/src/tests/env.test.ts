@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest'
 
 import { parseAuthEnv } from '../env'
 
+const TEST_INTERNAL_PRIVATE_KEY = JSON.stringify({
+  kty: 'OKP',
+  crv: 'Ed25519',
+  x: 'md5rIwg--IbJSmcfFHfajWP-ZVnjQGFTbpduK8-kTQM',
+  d: 'IMy9XTSU_ZIsdzlMds13YWpLU_rfSCyQH0cxh-i9QDo',
+  kid: 'test-auth-1',
+  use: 'sig',
+  alg: 'EdDSA',
+})
+
 function baseAuthEnv(): Record<string, string> {
   return {
     DATABASE_URL: 'postgres://identity',
@@ -9,6 +19,7 @@ function baseAuthEnv(): Record<string, string> {
     PUBLIC_URL: 'https://api.airi.build',
     RESOURCE_SERVER_URL: 'https://resource.internal',
     BETTER_AUTH_SECRET: 'identity-secret-at-least-32-characters',
+    INTERNAL_AUTH_PRIVATE_KEY: TEST_INTERNAL_PRIVATE_KEY,
     AUTH_GOOGLE_CLIENT_ID: 'google-client',
     AUTH_GOOGLE_CLIENT_SECRET: 'google-secret',
     AUTH_GITHUB_CLIENT_ID: 'github-client',

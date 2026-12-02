@@ -1,0 +1,24 @@
+{
+  "name": "@proj-airi/redis-stream-shared",
+  "type": "module",
+  "version": "0.15.4",
+  "private": true,
+  "description": "Shared Redis Streams producer, consumer, and cross-service event contracts for AIRI services",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test:run": "vitest run --config vitest.config.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@guiiai/logg": "catalog:",
+    "ioredis": "catalog:",
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "@types/ioredis-mock": "catalog:",
+    "@types/node": "catalog:",
+    "ioredis-mock": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:vitest"
+  }
+}

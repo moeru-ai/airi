@@ -1,4 +1,5 @@
 import type { AuthSession } from '@proj-airi/auth-shared'
+import type { AccountEventPublisher, AuthEventPublisher } from '@proj-airi/redis-stream-shared'
 import type { BetterAuthOptions } from 'better-auth'
 import type { AppleProfile } from 'better-auth/social-providers'
 import type { JSONWebKeySet } from 'jose'
@@ -451,6 +452,24 @@ function requireResourceApi(resourceApi: ResourceApi | undefined): ResourceApi {
   return resourceApi
 }
 
+export interface AuthEventPublishers {
+  accountEvents: Pick<AccountEventPublisher, 'publish'>
+  authEvents?: Pick<AuthEventPublisher, 'publish'>
+}
+
+function requireAccountEvents(
+  publishers: AuthEventPublishers | undefined,
+): Pick<AccountEventPublisher, 'publish'> {
+  if (!publishers?.accountEvents) {
+    throw new ApiError(
+      503,
+      'user-deletion/events_not_configured',
+      'Account events publisher not available in this server context.',
+    )
+  }
+  return publishers.accountEvents
+}
+
 /** Better Auth surface consumed outside this implementation module. */
 export interface AuthInstance {
   handler: (request: Request) => Promise<Response>
@@ -475,6 +494,7 @@ export function createAuth(
   metrics?: AuthMetrics | null,
   resourceApi?: ResourceApi,
   socialAuthorization: SocialAuthorizationRevoker = createSocialAuthorizationRevoker(db, env),
+  eventPublishers?: AuthEventPublishers,
 ): AuthInstance {
   const auth = betterAuth({
     secret: env.BETTER_AUTH_SECRET,
@@ -654,9 +674,12 @@ export function createAuth(
           // It repeats the check of the deletion request, because the user can subscribe after the email.
           await requireResourceApi(resourceApi).checkUserDeletion({ userId: user.id })
           await socialAuthorization.revokeForUser(user.id)
-          await requireResourceApi(resourceApi).softDeleteUserData({
-            userId: user.id,
-            reason: 'user-requested',
+          // Publish user.deleted before Better Auth hard-deletes the user row. A publish
+          // failure aborts deletion so the caller retries; downstream consumers (API and Cloud)
+          // deduplicate on `user-deletion:<userId>`.
+          await requireAccountEvents(eventPublishers).publish('user.deleted', {
+            id: `user-deletion:${user.id}`,
+            payload: { userId: user.id },
           })
         },
       },
@@ -829,10 +852,18 @@ export function createAuth(
         create: {
           after: async (user) => {
             metrics?.userRegistered.add(1)
-            void resourceApi?.trackAuthEvent({
-              userId: user.id,
-              action: 'user_signed_up',
-              source: 'better-auth.user.create',
+            const authEvents = eventPublishers?.authEvents
+            if (!authEvents)
+              return
+            void authEvents.publish('user.signed_up', {
+              id: `user-signup:${user.id}`,
+              payload: {
+                userId: user.id,
+                source: 'better-auth.user.create',
+              },
+            }).catch((error: unknown) => {
+              // Analytics must never make signup or login unavailable.
+              logger.withError(error).withFields({ userId: user.id }).warn('Failed to publish auth signup event')
             })
           },
         },

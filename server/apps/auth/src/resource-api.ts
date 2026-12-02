@@ -1,19 +1,12 @@
-import { useLogger } from '@guiiai/logg'
+import type { InternalRequestSigner } from '@proj-airi/internal-auth-shared'
+
 import { createBadGatewayError } from '@proj-airi/http-shared'
+import { INTERNAL_SCOPES, INTERNAL_SERVICES } from '@proj-airi/internal-auth-shared'
 import { APIError } from 'better-auth/api'
 
-export type UserDeletionReason = 'user-requested' | 'admin' | 'compliance'
-
-export interface AuthEventInput {
-  userId: string
-  action: 'user_signed_up'
-  source: 'better-auth.user.create'
-}
-
 /**
- * Business operations owned by the resource API that Auth must coordinate.
- * Calls use the deployment's private service URL; the public edge must not
- * expose `/internal/*`.
+ * Synchronous business pre-check owned by the resource API that Auth calls before deleting an account.
+ * Every request is signed with a short-lived Ed25519 request-bound S2S JWT over the private service URL.
  */
 export interface ResourceApi {
   /**
@@ -22,23 +15,33 @@ export interface ResourceApi {
    * which the client shows. A deleted user cannot manage a subscription.
    */
   checkUserDeletion: (input: { userId: string }) => Promise<void>
-  softDeleteUserData: (input: { userId: string, reason: UserDeletionReason }) => Promise<void>
-  trackAuthEvent: (input: AuthEventInput) => Promise<void>
 }
 
-/** Creates the single private HTTP boundary from Auth to the resource API. */
+/** Creates the signed private HTTP boundary from Auth to the resource API. */
 export function createResourceApi(
   resourceServerUrl: string,
+  signer: InternalRequestSigner,
   fetchRequest: typeof fetch = fetch,
 ): ResourceApi {
-  const logger = useLogger('resource-api').useGlobalConfig()
-
   return {
     async checkUserDeletion(input) {
-      const response = await fetchRequest(new URL('/internal/auth/user-deletion/check', resourceServerUrl), {
+      const url = new URL('/internal/auth/user-deletion/check', resourceServerUrl)
+      const body = JSON.stringify(input)
+      const signed = await signer.signRequest({
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
+        url,
+        body,
+        audience: INTERNAL_SERVICES.API,
+        scope: INTERNAL_SCOPES.AUTH_USER_DELETION_CHECK,
+      })
+
+      const response = await fetchRequest(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...signed.headers,
+        },
+        body,
       })
 
       if (response.status === 409) {
@@ -52,36 +55,6 @@ export function createResourceApi(
         throw createBadGatewayError('Account deletion check failed', {
           statusCode: response.status,
         })
-      }
-    },
-
-    async softDeleteUserData(input) {
-      const response = await fetchRequest(new URL('/internal/auth/user-deletion', resourceServerUrl), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      })
-
-      if (!response.ok) {
-        throw createBadGatewayError('Business account cleanup failed', {
-          statusCode: response.status,
-        })
-      }
-    },
-
-    async trackAuthEvent(input) {
-      try {
-        const response = await fetchRequest(new URL('/internal/auth/events', resourceServerUrl), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(input),
-        })
-        if (!response.ok)
-          logger.withFields({ statusCode: response.status, action: input.action }).warn('Resource API rejected auth event')
-      }
-      catch (error) {
-        // Analytics must never make signup or login unavailable.
-        logger.withError(error).withFields({ action: input.action }).warn('Failed to forward auth event')
       }
     },
   }

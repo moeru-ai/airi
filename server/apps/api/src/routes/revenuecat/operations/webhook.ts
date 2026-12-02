@@ -1,6 +1,6 @@
+import type { AccountEventPublisher } from '@proj-airi/redis-stream-shared'
 import type { InferOutput } from 'valibot'
 
-import type { AccountEventPublisher } from '../../../services/adapters/account-events'
 import type { RevenuecatSubscriberClient } from '../../../services/adapters/revenuecat-subscriber'
 import type { RevenuecatSubscriptionSync } from '../../../services/adapters/revenuecat-subscriptions'
 

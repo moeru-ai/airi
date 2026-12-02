@@ -44,10 +44,20 @@ describe('account deletion with a subscription that can still charge', () => {
       if (subscriptionActive)
         throw new APIError('CONFLICT', { code: 'SUBSCRIPTION_ACTIVE', message: 'Cancel the subscription first.' })
     },
-    async softDeleteUserData() {
-      calls.push('resource-data')
+  }
+
+  const eventPublishers = {
+    accountEvents: {
+      async publish() {
+        calls.push('user.deleted')
+        return '1-0'
+      },
     },
-    async trackAuthEvent() {},
+    authEvents: {
+      async publish() {
+        return '1-0'
+      },
+    },
   }
 
   function request(path: string, method: 'GET' | 'POST', body: Record<string, string> = {}) {
@@ -65,7 +75,7 @@ describe('account deletion with a subscription that can still charge', () => {
       async revokeForUser() {
         calls.push('external-authorizations')
       },
-    })
+    }, eventPublishers)
 
     cookie = ''
     const credentials = { email: 'user@example.com', password: 'correct-horse-battery' }
@@ -126,6 +136,6 @@ describe('account deletion with a subscription that can still charge', () => {
     const confirmation = new URL(deletionUrl!)
     await request(confirmation.pathname + confirmation.search, 'GET')
 
-    expect(calls).toEqual(['check', 'external-authorizations', 'resource-data'])
+    expect(calls).toEqual(['check', 'external-authorizations', 'user.deleted'])
   })
 })

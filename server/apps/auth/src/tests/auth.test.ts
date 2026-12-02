@@ -333,14 +333,18 @@ describe('createAuth', () => {
         async checkUserDeletion() {
           calls.push('deletion-check')
         },
-        async softDeleteUserData() {
-          calls.push('resource-data')
-        },
-        async trackAuthEvent() {},
       },
       {
         async revokeForUser() {
           calls.push('external-authorizations')
+        },
+      },
+      {
+        accountEvents: {
+          async publish() {
+            calls.push('account-events:user.deleted')
+            return '1-0'
+          },
         },
       },
     )
@@ -359,7 +363,55 @@ describe('createAuth', () => {
       updatedAt: new Date(),
     }, new Request('http://localhost:3000/api/auth/delete-user'))
 
-    expect(calls).toEqual(['deletion-check', 'external-authorizations', 'resource-data'])
+    expect(calls).toEqual(['deletion-check', 'external-authorizations', 'account-events:user.deleted'])
+  })
+
+  it('publishes user.signed_up to auth-events after user creation without blocking signup on failure', async () => {
+    const publishAuthEvent = vi.fn(async () => {
+      throw new Error('redis down')
+    })
+    const auth = createAuth(
+      {} as unknown as AuthDatabase,
+      {
+        PUBLIC_URL: 'http://localhost:3000',
+        AUTH_GOOGLE_CLIENT_ID: 'google-client',
+        AUTH_GOOGLE_CLIENT_SECRET: 'google-secret',
+        AUTH_GITHUB_CLIENT_ID: 'github-client',
+        AUTH_GITHUB_CLIENT_SECRET: 'github-secret',
+        BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
+        ADDITIONAL_TRUSTED_ORIGINS: [],
+      } as unknown as AuthEnv,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        accountEvents: { publish: vi.fn(async () => '1-0') },
+        authEvents: { publish: publishAuthEvent },
+      },
+    )
+
+    const afterCreate = auth.options.databaseHooks?.user?.create?.after
+    if (!afterCreate)
+      throw new TypeError('Expected user.create.after hook')
+
+    await expect(afterCreate({
+      id: 'user-new',
+      name: 'New User',
+      email: 'new@example.com',
+      emailVerified: false,
+      image: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }, null)).resolves.toBeUndefined()
+
+    expect(publishAuthEvent).toHaveBeenCalledWith('user.signed_up', {
+      id: 'user-signup:user-new',
+      payload: {
+        userId: 'user-new',
+        source: 'better-auth.user.create',
+      },
+    })
   })
 
   it('uses the Caddy public API origin as the Better Auth base URL', () => {

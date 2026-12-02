@@ -46,8 +46,9 @@ pnpm dev:backend
 ```
 
 `server/docker-compose.yaml` exposes only the local Caddy gateway on `http://localhost:6112`; API and Auth
-stay on its private network. The internal `/internal/*` boundary has no
-application token, and Caddy rejects that path at the public edge.
+stay on its private network. Auth signs `/internal/auth/user-deletion/check` with
+`INTERNAL_AUTH_PRIVATE_KEY`, publishes `user.deleted` and `user.signed_up` to Redis
+Streams, and Caddy also rejects `/internal/*` at the public edge.
 
 ## Native Google sign-in
 

@@ -1,8 +1,8 @@
 import { isoTimestamp, object, optional, pipe, string } from 'valibot'
 import { describe, expect, it, vi } from 'vitest'
 
-import { createTestRedis, readStreamFields } from '../tests/redis'
 import { createStreamPublisher, defineStream } from './stream'
+import { createTestRedis, readStreamFields } from './tests/redis'
 
 const orderEvents = defineStream({
   key: 'test:order-events',

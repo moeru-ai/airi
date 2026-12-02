@@ -24,7 +24,8 @@ describe('confirmed account deletion', () => {
   let revoker: ReturnType<typeof createSocialAuthorizationRevoker>
   const revokeForUser = vi.fn(async (_userId: string) => {})
   const checkUserDeletion = vi.fn(async () => {})
-  const softDeleteUserData = vi.fn(async (_input: { userId: string, reason: string }) => {})
+  const publishAccountEvent = vi.fn(async () => '1-0')
+  const publishAuthEvent = vi.fn(async () => '1-0')
   const sendDeleteAccountVerification = vi.fn<EmailService['sendDeleteAccountVerification']>(async () => {})
 
   beforeAll(async () => {
@@ -42,6 +43,15 @@ describe('confirmed account deletion', () => {
       REDIS_URL: 'redis://localhost:6379',
       PUBLIC_URL: 'http://localhost:3000',
       BETTER_AUTH_SECRET: secret,
+      INTERNAL_AUTH_PRIVATE_KEY: JSON.stringify({
+        kty: 'OKP',
+        crv: 'Ed25519',
+        x: 'md5rIwg--IbJSmcfFHfajWP-ZVnjQGFTbpduK8-kTQM',
+        d: 'IMy9XTSU_ZIsdzlMds13YWpLU_rfSCyQH0cxh-i9QDo',
+        kid: 'test-auth-1',
+        use: 'sig',
+        alg: 'EdDSA',
+      }),
       AUTH_GOOGLE_CLIENT_ID: 'google-client',
       AUTH_GOOGLE_CLIENT_SECRET: 'google-secret',
       AUTH_GITHUB_CLIENT_ID: 'github-client',
@@ -55,7 +65,10 @@ describe('confirmed account deletion', () => {
       sendMagicLink: vi.fn(),
       sendChangeEmailConfirmation: vi.fn(),
       sendDeleteAccountVerification,
-    }, undefined, { checkUserDeletion, softDeleteUserData, trackAuthEvent: vi.fn() }, { revokeForUser })
+    }, undefined, { checkUserDeletion }, { revokeForUser }, {
+      accountEvents: { publish: publishAccountEvent },
+      authEvents: { publish: publishAuthEvent },
+    })
     // Better Auth skips origin checks in test mode unless explicitly enabled.
     auth = betterAuth({
       ...configured.options,
@@ -139,8 +152,11 @@ describe('confirmed account deletion', () => {
       expect(await response.json()).toEqual({ success: true, message: 'User deleted' })
       expect(sendDeleteAccountVerification).not.toHaveBeenCalled()
       expect(revokeForUser).toHaveBeenCalledWith('owner')
-      expect(softDeleteUserData).toHaveBeenCalledWith({ userId: 'owner', reason: 'user-requested' })
-      expect(revokeForUser.mock.invocationCallOrder[0]).toBeLessThan(softDeleteUserData.mock.invocationCallOrder[0])
+      expect(publishAccountEvent).toHaveBeenCalledWith('user.deleted', {
+        id: 'user-deletion:owner',
+        payload: { userId: 'owner' },
+      })
+      expect(revokeForUser.mock.invocationCallOrder[0]).toBeLessThan(publishAccountEvent.mock.invocationCallOrder[0])
       expect(await db.select().from(schema.user).where(eq(schema.user.id, 'owner'))).toHaveLength(0)
       expect(await db.select().from(schema.session).where(eq(schema.session.userId, 'owner'))).toHaveLength(0)
       expect(await db.select().from(schema.account).where(eq(schema.account.userId, 'owner'))).toHaveLength(0)
@@ -188,17 +204,17 @@ describe('confirmed account deletion', () => {
     expect(revokeForUser).not.toHaveBeenCalled()
   })
 
-  it.each(['revocation', 'resource cleanup'])('preserves the account after %s failure and permits retry', async (step) => {
+  it.each(['revocation', 'account event publish'])('preserves the account after %s failure and permits retry', async (step) => {
     if (step === 'revocation')
       revokeForUser.mockRejectedValueOnce(new Error('provider unavailable'))
     else
-      softDeleteUserData.mockRejectedValueOnce(new Error('resource API unavailable'))
+      publishAccountEvent.mockRejectedValueOnce(new Error('redis unavailable'))
 
     expect((await requestDeletion()).status).toBe(500)
     expect(await db.select().from(schema.user)).toHaveLength(1)
     expect(await db.select().from(schema.session)).toHaveLength(1)
     if (step === 'revocation')
-      expect(softDeleteUserData).not.toHaveBeenCalled()
+      expect(publishAccountEvent).not.toHaveBeenCalled()
     expect((await requestDeletion()).status).toBe(200)
   })
 
@@ -211,7 +227,7 @@ describe('confirmed account deletion', () => {
     expect(response.status).toBe(409)
     expect(await response.json()).toMatchObject({ code: 'SUBSCRIPTION_ACTIVE' })
     expect(revokeForUser).not.toHaveBeenCalled()
-    expect(softDeleteUserData).not.toHaveBeenCalled()
+    expect(publishAccountEvent).not.toHaveBeenCalled()
     expect(await db.select().from(schema.user)).toHaveLength(1)
     expect(await db.select().from(schema.session)).toHaveLength(1)
     expect((await requestDeletion()).status).toBe(200)

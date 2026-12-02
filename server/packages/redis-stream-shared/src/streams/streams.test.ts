@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { createStreamPublisher } from '../../libs/redis/stream'
-import { createTestRedis, readStreamFields } from '../../libs/tests/redis'
-import { createUserDeletionService } from '../domain/user-deletion'
-import { accountEventsStream, createUserDeletedEventHandler } from './account-events'
+import { createStreamPublisher } from '../stream'
+import { createTestRedis, readStreamFields } from '../tests/redis'
+import { accountEventsStream } from './account-events'
+import { authEventsStream } from './auth-events'
 
 describe('accountEventsStream', () => {
   it('publishes the contract payloads at version 1 with the user ID in the payload', async () => {
@@ -71,35 +71,41 @@ describe('accountEventsStream', () => {
   })
 })
 
-describe('createUserDeletedEventHandler', () => {
-  it('publishes user.deleted after the soft-delete handlers', async () => {
+describe('authEventsStream', () => {
+  it('publishes user.signed_up at version 1 on the dedicated auth-events stream', async () => {
     const redis = createTestRedis()
-    const calls: string[] = []
-    const service = createUserDeletionService()
-    service.register(createUserDeletedEventHandler(createStreamPublisher(redis, accountEventsStream)))
-    service.register({
-      name: 'chats',
-      priority: 30,
-      softDelete: async () => {
-        calls.push(`chats:${(await readStreamFields(redis, 'account-events')).length}`)
+    const publisher = createStreamPublisher(redis, authEventsStream)
+    const occurredAt = new Date('2026-12-02T00:00:00.000Z')
+
+    await publisher.publish('user.signed_up', {
+      id: 'user-signup:user-1',
+      occurredAt,
+      payload: {
+        userId: 'user-1',
+        source: 'better-auth.user.create',
       },
     })
 
-    await service.softDeleteAll({ userId: 'user-1', reason: 'user-requested' })
-
-    expect(calls).toEqual(['chats:0'])
-    const [entry] = await readStreamFields(redis, 'account-events')
-    expect(entry?.id).toBe('user-deletion:user-1')
-    expect(entry?.type).toBe('user.deleted')
-    expect(entry?.payload).toBe('{"userId":"user-1"}')
+    expect(await readStreamFields(redis, 'auth-events')).toEqual([
+      {
+        id: 'user-signup:user-1',
+        type: 'user.signed_up',
+        version: '1',
+        occurredAt: '2026-12-02T00:00:00.000Z',
+        payload: '{"userId":"user-1","source":"better-auth.user.create"}',
+      },
+    ])
   })
 
-  it('fails the deletion when the publish fails', async () => {
+  it('rejects unknown sources or extra fields on auth-events', async () => {
     const redis = createTestRedis()
-    vi.spyOn(redis, 'xadd').mockRejectedValue(new Error('Connection is closed.'))
-    const service = createUserDeletionService()
-    service.register(createUserDeletedEventHandler(createStreamPublisher(redis, accountEventsStream)))
+    const publisher = createStreamPublisher(redis, authEventsStream)
 
-    await expect(service.softDeleteAll({ userId: 'user-1', reason: 'user-requested' })).rejects.toThrow('Connection is closed.')
+    await expect(publisher.publish('user.signed_up', {
+      id: 'user-signup:user-1',
+      payload: { userId: 'user-1', source: 'manual' } as never,
+    })).rejects.toThrow()
+
+    expect(await readStreamFields(redis, 'auth-events')).toEqual([])
   })
 })

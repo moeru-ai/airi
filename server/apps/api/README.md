@@ -45,7 +45,7 @@ The cache functions do not add a key prefix.
 
 ## Redis Streams
 
-`src/libs/redis/` has the shared Redis Streams code. Both halves use the same stream definitions and envelope.
+`@proj-airi/redis-stream-shared` owns the shared Redis Streams primitives and cross-service stream definitions. Both halves use the same stream definitions and envelope.
 
 - `stream.ts`: `defineStream({ key, maxLength, events })` defines a stream. `events` maps each `type` to `{ version, payload }`, with a Valibot schema of the JSON payload.
 - `stream.ts`: `createStreamPublisher(redis, definition).publish(type, { id, payload, occurredAt? })` validates the input and runs `XADD <key> MAXLEN ~ <maxLength> * ...`.
@@ -55,20 +55,13 @@ The cache functions do not add a key prefix.
 A publish failure must fail the request, so its caller retries it. Do not catch the error.
 Consumers deduplicate on `id`, so a retry must publish the same `id`.
 
-The API does not run a consumer now. The API has no background loops, so the first consumer needs an ADR.
+`src/consumers/index.ts` assembles the in-process API stream consumers without Hono dependencies and registers their lifecycle with `injeca`:
 
-Each change stays in one domain module, plus wiring in `app.ts`:
+- `api-user-deletion` reads `account-events` (`user.deleted`, published by Auth) and calls `userDeletionService.softDeleteAll`.
+- `api-auth-events` reads `auth-events` (`user.signed_up`, published by Auth) and forwards the event to `productEventService.track`.
+- The RevenueCat webhook publishes `subscription.renewed` for `RENEWAL` and `subscription.payment_failed` for `BILLING_ISSUE` to `account-events`.
 
-- To add a stream or an event, edit the `defineStream` call of the domain module.
-- To add a producer, provide `createStreamPublisher` through `injeca`.
-- To add a consumer, provide `createStreamConsumer` through `injeca`. In its `build`, register `start()` with `on('start')` and `stop()` with `on('stop')`.
-
-The account events stream (`src/services/adapters/account-events.ts`) is the first user. Cloud (`proj-airi/backend`) reads it and writes user notifications.
-
-- The RevenueCat webhook publishes `subscription.renewed` for `RENEWAL` and `subscription.payment_failed` for `BILLING_ISSUE`.
-- The deletion pipeline publishes `user.deleted` after every soft delete.
-
-See the [account events ADR](../../docs/ai/adr/2026-10-18-account-events-stream.md).
+See the [account events ADR](../../docs/ai/adr/2026-10-18-account-events-stream.md) and the [internal S2S auth and events ADR](../../docs/ai/adr/2026-12-02-internal-s2s-auth-and-events.md).
 
 ## Flux usage
 
@@ -247,9 +240,9 @@ the API and Auth container ports private.
 
 - `AUTH_SERVER_URL` is Auth's canonical public issuer origin used for JWKS,
   issuer, and audience validation. It must exactly equal Auth's `PUBLIC_URL`.
-- `/internal/auth/*` is reachable only on the deployment's trusted private
-  network. The public edge must reject `/internal/*` and the API service must
-  not have its own public ingress.
+- `/internal/auth/*` requires a short-lived, request-bound Ed25519 S2S JWT verified
+  against `INTERNAL_AUTH_PUBLIC_JWKS` with Redis `jti` replay protection. The public
+  edge also rejects `/internal/*` as defense in depth.
 - `AUTH_SERVER_INTERNAL_URL` optionally sends JWKS fetches directly to Auth on
   the private network while issuer and audience remain `AUTH_SERVER_URL`.
 - Auth tables and principal types come from `@proj-airi/auth-shared`; no module

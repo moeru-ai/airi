@@ -1,38 +1,34 @@
+import type { InternalRequestVerifier } from '@proj-airi/internal-auth-shared'
+
 import type { RevenuecatSubscriberClient } from '../services/adapters/revenuecat-subscriber'
-import type { ProductEventService } from '../services/domain/product-events'
-import type { UserDeletionExecutor, UserDeletionReason } from '../services/domain/user-deletion'
 import type { HonoEnv } from '../types/hono'
 
 import { createBadRequestError, createSubscriptionActiveError, ok } from '@proj-airi/http-shared'
+import { createInternalAuthMiddleware, INTERNAL_SCOPES } from '@proj-airi/internal-auth-shared'
 import { Hono } from 'hono'
-import { nonEmpty, object, picklist, pipe, safeParse, string, trim } from 'valibot'
-
-const UserDeletionRequestSchema = object({
-  userId: pipe(string(), trim(), nonEmpty()),
-  reason: picklist(['user-requested', 'admin', 'compliance']),
-})
+import { nonEmpty, object, pipe, safeParse, string, trim } from 'valibot'
 
 const UserDeletionCheckRequestSchema = object({
   userId: pipe(string(), trim(), nonEmpty()),
 })
 
-const AuthEventRequestSchema = object({
-  userId: pipe(string(), trim(), nonEmpty()),
-  action: picklist(['user_signed_up']),
-  source: picklist(['better-auth.user.create']),
-})
-
 /**
- * Internal boundary called by the Auth service before credentials are
- * hard-deleted. Deployment must keep this route on the private service network
- * and block `/internal/*` at the public edge.
+ * Synchronous internal boundary called by the Auth service before account deletion.
+ * Every request must present a valid request-bound Ed25519 S2S credential from
+ * `@proj-airi/internal-auth-shared`. Deployment also blocks `/internal/*` at the public edge.
  */
 export function createInternalAuthRoutes(input: {
-  userDeletionService: UserDeletionExecutor
-  productEventService: Pick<ProductEventService, 'track'>
+  internalAuthVerifier: InternalRequestVerifier
   revenuecatSubscriber: Pick<RevenuecatSubscriberClient, 'hasRenewingSubscription'>
 }) {
   return new Hono<HonoEnv>()
+    .use(
+      '/user-deletion/check',
+      createInternalAuthMiddleware({
+        verifier: input.internalAuthVerifier,
+        requiredScope: INTERNAL_SCOPES.AUTH_USER_DELETION_CHECK,
+      }),
+    )
     // Auth asks this before it sends the deletion email, and again before it revokes
     // external authorizations. The check changes nothing, so a refusal leaves the account whole.
     // A deleted user cannot open the management URL, so a subscription that can still charge refuses.
@@ -44,31 +40,5 @@ export function createInternalAuthRoutes(input: {
       if (await input.revenuecatSubscriber.hasRenewingSubscription(parsed.output.userId))
         throw createSubscriptionActiveError()
       return ok(c, { deletable: true })
-    })
-    .post('/user-deletion', async (c) => {
-      const parsed = safeParse(UserDeletionRequestSchema, await c.req.json().catch(() => null))
-      if (!parsed.success)
-        throw createBadRequestError('Invalid user deletion request')
-
-      const request = parsed.output
-      await input.userDeletionService.softDeleteAll({
-        userId: request.userId,
-        reason: request.reason as UserDeletionReason,
-      })
-      return ok(c, { success: true })
-    })
-    .post('/events', async (c) => {
-      const parsed = safeParse(AuthEventRequestSchema, await c.req.json().catch(() => null))
-      if (!parsed.success)
-        throw createBadRequestError('Invalid auth event')
-
-      await input.productEventService.track({
-        userId: parsed.output.userId,
-        feature: 'auth',
-        action: parsed.output.action,
-        status: 'succeeded',
-        source: parsed.output.source,
-      })
-      return ok(c, { success: true })
     })
 }
