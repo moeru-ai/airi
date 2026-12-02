@@ -2,8 +2,15 @@ import type { AuthRoutesDeps, HonoEnv } from '../routes'
 
 import { useLogger } from '@guiiai/logg'
 import { createErrorHandler } from '@proj-airi/http-shared'
+import {
+  createInternalRequestSigner,
+  createInternalRequestVerifier,
+  generateInternalKeyPair,
+  INTERNAL_SCOPES,
+  INTERNAL_SERVICES,
+} from '@proj-airi/internal-auth-shared'
 import { Hono } from 'hono'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createAuthRoutes } from '../routes'
 
@@ -32,10 +39,13 @@ const testSession = {
   userAgent: null,
 }
 
+let keyPair: Awaited<ReturnType<typeof generateInternalKeyPair>>
+
 async function buildApp(overrides: {
   sessionResult?: { user: typeof testUser, session: typeof testSession } | null
   setCookies?: string[]
 } = {}) {
+  const consumeJti = vi.fn(async () => true)
   const getSession = vi.fn(async (_input: { headers: Headers, returnHeaders?: true, query?: { disableRefresh?: boolean } }) => {
     const headers = new Headers()
     for (const cookie of overrides.setCookies ?? [])
@@ -66,37 +76,91 @@ async function buildApp(overrides: {
       ADDITIONAL_TRUSTED_ORIGINS: [],
       RATE_LIMIT_TRUSTED_PROXY: false,
     } as never,
+    internalAuthVerifier: createInternalRequestVerifier({
+      audience: INTERNAL_SERVICES.AUTH,
+      callers: [{
+        issuer: INTERNAL_SERVICES.API,
+        publicKeys: keyPair.publicJwks.keys,
+        allowedScopes: [INTERNAL_SCOPES.AUTH_SESSION_READ, INTERNAL_SCOPES.AUTH_ACCOUNT_DELETE],
+      }],
+      replayStore: { consumeJti },
+    }),
+    socialAuthorization: { revokeForUser: vi.fn(async () => {}) },
+    accountEvents: { publish: vi.fn(async () => '1-0') },
     rateLimitMetrics: null,
   }
 
+  const signer = createInternalRequestSigner({
+    issuer: INTERNAL_SERVICES.API,
+    privateKey: keyPair.privateJwk,
+  })
   const routes = await createAuthRoutes(deps)
   const app = new Hono<HonoEnv>()
     .onError(createErrorHandler(useLogger('routes-cookie-session-test')))
     .route('/', routes)
 
-  return { app, getSession, signJWT }
+  return { app, getSession, signJWT, signer, consumeJti }
 }
 
 describe('cookie session and session-jwt routes', () => {
+  beforeAll(async () => {
+    keyPair = await generateInternalKeyPair('test-api-1')
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  it('resolves an active cookie session on GET /internal/auth/session and forwards refreshed Set-Cookie', async () => {
+  it('rejects unsigned or wrong-scope requests on GET /internal/auth/session', async () => {
+    const { app, signer, getSession } = await buildApp({
+      sessionResult: { user: testUser, session: testSession },
+    })
+
+    const unsigned = await app.request('/internal/auth/session', {
+      headers: { Cookie: 'better-auth.session_token=signed-cookie' },
+    })
+    expect(unsigned.status).toBe(401)
+    expect(getSession).not.toHaveBeenCalled()
+
+    const wrongScope = await signer.signRequest({
+      method: 'GET',
+      url: '/internal/auth/session',
+      audience: INTERNAL_SERVICES.AUTH,
+      scope: INTERNAL_SCOPES.AUTH_ACCOUNT_DELETE,
+    })
+    const forbidden = await app.request('/internal/auth/session', {
+      headers: {
+        ...wrongScope.headers,
+        Cookie: 'better-auth.session_token=signed-cookie',
+      },
+    })
+    expect(forbidden.status).toBe(403)
+    expect(getSession).not.toHaveBeenCalled()
+  })
+
+  it('resolves an active cookie session on signed GET /internal/auth/session without Redis replay writes', async () => {
     const refreshedCookie = 'better-auth.session_token=renewed; Path=/; HttpOnly; SameSite=Lax'
-    const { app, getSession } = await buildApp({
+    const { app, getSession, signer, consumeJti } = await buildApp({
       sessionResult: { user: testUser, session: testSession },
       setCookies: [refreshedCookie],
     })
 
+    const signed = await signer.signRequest({
+      method: 'GET',
+      url: '/internal/auth/session',
+      audience: INTERNAL_SERVICES.AUTH,
+      scope: INTERNAL_SCOPES.AUTH_SESSION_READ,
+    })
     const response = await app.request('/internal/auth/session', {
       headers: {
+        ...signed.headers,
         Cookie: 'better-auth.session_token=signed-cookie',
         Authorization: 'Bearer should-be-stripped',
       },
     })
 
     expect(response.status).toBe(200)
+    expect(consumeJti).not.toHaveBeenCalled()
     expect(response.headers.getSetCookie()).toEqual([refreshedCookie])
     expect(await response.json()).toEqual({
       userId: 'user-1',
@@ -110,19 +174,37 @@ describe('cookie session and session-jwt routes', () => {
     expect(forwardedCall.headers.get('authorization')).toBeNull()
     expect(forwardedCall.query).toBeUndefined()
 
+    const signedNoRefresh = await signer.signRequest({
+      method: 'GET',
+      url: '/internal/auth/session?disableRefresh=true',
+      audience: INTERNAL_SERVICES.AUTH,
+      scope: INTERNAL_SCOPES.AUTH_SESSION_READ,
+    })
     const noRefreshRes = await app.request('/internal/auth/session?disableRefresh=true', {
-      headers: { Cookie: 'better-auth.session_token=signed-cookie' },
+      headers: {
+        ...signedNoRefresh.headers,
+        Cookie: 'better-auth.session_token=signed-cookie',
+      },
     })
     expect(noRefreshRes.status).toBe(200)
     expect(getSession.mock.calls[1]![0].query).toEqual({ disableRefresh: true })
   })
 
-  it('rejects Bearer-only requests and banned users on GET /internal/auth/session', async () => {
+  it('rejects Bearer-only requests and banned users on signed GET /internal/auth/session', async () => {
     const bearerOnly = await buildApp({
       sessionResult: { user: testUser, session: testSession },
     })
+    const signedBearerOnly = await bearerOnly.signer.signRequest({
+      method: 'GET',
+      url: '/internal/auth/session',
+      audience: INTERNAL_SERVICES.AUTH,
+      scope: INTERNAL_SCOPES.AUTH_SESSION_READ,
+    })
     const bearerRes = await bearerOnly.app.request('/internal/auth/session', {
-      headers: { Authorization: 'Bearer some-jwt' },
+      headers: {
+        ...signedBearerOnly.headers,
+        Authorization: 'Bearer some-jwt',
+      },
     })
     expect(bearerRes.status).toBe(401)
     expect(bearerOnly.getSession).not.toHaveBeenCalled()
@@ -133,8 +215,17 @@ describe('cookie session and session-jwt routes', () => {
         session: testSession,
       },
     })
+    const signedBanned = await banned.signer.signRequest({
+      method: 'GET',
+      url: '/internal/auth/session',
+      audience: INTERNAL_SERVICES.AUTH,
+      scope: INTERNAL_SCOPES.AUTH_SESSION_READ,
+    })
     const bannedRes = await banned.app.request('/internal/auth/session', {
-      headers: { Cookie: 'better-auth.session_token=signed-cookie' },
+      headers: {
+        ...signedBanned.headers,
+        Cookie: 'better-auth.session_token=signed-cookie',
+      },
     })
     expect(bannedRes.status).toBe(401)
   })

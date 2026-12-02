@@ -91,8 +91,8 @@ export function hashRequestBody(body: string | Uint8Array | ArrayBuffer | null |
  * Normalizes a request URL to its bound target (`pathname` plus `search`).
  *
  * @example
- * normalizeRequestTarget('https://api.internal/internal/auth/user-deletion/check?v=1')
- * // => '/internal/auth/user-deletion/check?v=1'
+ * normalizeRequestTarget('https://auth.internal/internal/auth/session?disableRefresh=true')
+ * // => '/internal/auth/session?disableRefresh=true'
  */
 export function normalizeRequestTarget(url: string | URL): string {
   const parsed = typeof url === 'string'

@@ -39,14 +39,15 @@ describe('oauth provider resource authorization and refresh replay', () => {
       REDIS_URL: 'redis://localhost:6379',
       PUBLIC_URL,
       BETTER_AUTH_SECRET: SECRET,
-      INTERNAL_AUTH_PRIVATE_KEY: JSON.stringify({
-        kty: 'OKP',
-        crv: 'Ed25519',
-        x: 'md5rIwg--IbJSmcfFHfajWP-ZVnjQGFTbpduK8-kTQM',
-        d: 'IMy9XTSU_ZIsdzlMds13YWpLU_rfSCyQH0cxh-i9QDo',
-        kid: 'test-auth-1',
-        use: 'sig',
-        alg: 'EdDSA',
+      INTERNAL_AUTH_PUBLIC_JWKS: JSON.stringify({
+        keys: [{
+          kty: 'OKP',
+          crv: 'Ed25519',
+          x: 'md5rIwg--IbJSmcfFHfajWP-ZVnjQGFTbpduK8-kTQM',
+          kid: 'test-api-1',
+          use: 'sig',
+          alg: 'EdDSA',
+        }],
       }),
       AUTH_GOOGLE_CLIENT_ID: 'google-client',
       AUTH_GOOGLE_CLIENT_SECRET: 'google-secret',
