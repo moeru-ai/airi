@@ -175,11 +175,13 @@ describe('account deletion orchestration route', () => {
     expect(principal.issuer).toBe(INTERNAL_SERVICES.API)
   })
 
-  it('maps Auth 401, 403 SESSION_NOT_FRESH, generic 403, and 5xx or network errors cleanly', async () => {
+  it('maps Auth 401, 403 SESSION_NOT_FRESH, generic 403, malformed payloads, and 5xx or network errors cleanly', async () => {
     const authFetch = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({ error: 'UNAUTHORIZED', message: 'Active session is required' }, { status: 401 }))
       .mockResolvedValueOnce(Response.json({ error: 'SESSION_NOT_FRESH', message: 'Sign in again before deleting your account.' }, { status: 403 }))
       .mockResolvedValueOnce(Response.json({ error: 'FORBIDDEN', message: 'Untrusted request origin' }, { status: 403 }))
+      .mockResolvedValueOnce(Response.json({ error: 123, message: { bad: true } }, { status: 403 }))
+      .mockResolvedValueOnce(Response.json({ success: false }, { status: 200 }))
       .mockResolvedValueOnce(Response.json({ error: 'INTERNAL_SERVER_ERROR', message: 'redis down' }, { status: 500 }))
       .mockRejectedValueOnce(new Error('network error'))
 
@@ -197,6 +199,8 @@ describe('account deletion orchestration route', () => {
     expect(await stale.json()).toMatchObject({ error: 'SESSION_NOT_FRESH' })
 
     expect((await makeRequest()).status).toBe(403)
+    expect((await makeRequest()).status).toBe(502)
+    expect((await makeRequest()).status).toBe(502)
     expect((await makeRequest()).status).toBe(502)
     expect((await makeRequest()).status).toBe(502)
   })
