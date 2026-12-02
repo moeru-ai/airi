@@ -7,12 +7,10 @@ import type { ChatDockLayout } from '../composables/use-chat-dock-turn'
 
 import { getElectronEventaContext, useElectronEventaInvoke, useElectronMouseAroundWindowBorder, useElectronMouseInElement } from '@proj-airi/electron-vueuse'
 import { isElectronWindow } from '@proj-airi/stage-shared'
-import { CharacterRail, ChatSessionsDrawer } from '@proj-airi/stage-ui/components'
+import { CharacterRail, ChatSessionsDrawer, useSwipeBack } from '@proj-airi/stage-ui/components'
 import { useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
-import { useCharacterActivation } from '@proj-airi/stage-ui/composables/use-character-activation'
+import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-pick'
 import { useDanmakuFeedExpiry } from '@proj-airi/stage-ui/composables/use-danmaku-feed-expiry'
-import { useCharacterLastChatsStore } from '@proj-airi/stage-ui/stores/chat/character-last-chats'
-import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { Dock, DockButton, dockItemClasses, DockSeparator, Tooltip, TransitionBud } from '@proj-airi/ui'
 import { refDebounced, useElementSize, useEventListener, useFocusWithin, useLocalStorage, useMutationObserver, usePreferredReducedMotion, useTimeoutFn } from '@vueuse/core'
@@ -47,7 +45,6 @@ import { useChatDraftHandover } from '../composables/use-chat-draft-handover'
 import { dismissOverlays, useChatFloatingClickThrough } from '../composables/use-chat-floating-click-through'
 import { useChatMagnet } from '../composables/use-chat-magnet'
 import { useChatShell } from '../composables/use-chat-shell'
-import { useSwipeBack } from '../composables/use-swipe-back'
 import { useControlsIslandStore } from '../stores/controls-island'
 
 const panel = useTemplateRef<HTMLElement>('panel')
@@ -322,47 +319,10 @@ const islandControls = computed(() => [
   { key: 'pin', control: pinControl.value, run: togglePinned },
 ])
 
-const { activateCharacter } = useCharacterActivation()
-const chatSession = useChatSessionStore()
-const { sessionMetas, index: sessionIndex } = storeToRefs(chatSession)
-const { lastChatOf, remember } = useCharacterLastChatsStore()
-
-/**
- * Whether a pick of a character opens a chat. A chat that the user deleted or archived since, the hidden chat of a
- * background task, and a chat that no longer has the character as a member, for example after a sync, do not open.
- */
-function opensOnPick(sessionId: string | undefined, characterId: string): sessionId is string {
-  const meta = sessionId ? sessionMetas.value[sessionId] : undefined
-  return !!meta && !meta.hidden && meta.archivedAt === undefined && chatSession.characterMembersOf(meta.sessionId).includes(characterId)
-}
-
-/** The number of the latest pick on the rail. A pick that a newer one overtakes selects no chat. */
-let latestPick = 0
-
-/**
- * Puts a character of the rail on the stage, with or without a chat, so the user can talk to it by voice at once. The
- * list then shows its conversations, so the user can pick one.
- *
- * The chat that the user leaves becomes the last chat of its character. The pick opens the last chat of the picked
- * character, else the chat that the character opens, else a new chat. See `useCharacterLastChatsStore`. Every pick
- * opens a chat, because opening a chat activates its character, and of quick selections only the last one activates.
- * Before the chats are ready, the pick only activates the character.
- */
-async function selectCharacter(characterId: string) {
+/** A pick on the rail shows the list of the conversations. See `useCharacterPick`. */
+const { selectCharacter } = useCharacterPick({ onPick: () => {
   listOpen.value = true
-  const pick = ++latestPick
-  await remember(chatSession.activeSessionId)
-  const chatId = [await lastChatOf(characterId), sessionIndex.value?.characters[characterId]?.activeSessionId]
-    .find(sessionId => opensOnPick(sessionId, characterId))
-    ?? await chatSession.ensureCharacterSession(characterId).catch(() => undefined)
-  // A newer pick started while this one looked for its chat. The newer pick decides the chat and the character.
-  if (pick !== latestPick)
-    return
-  if (chatId)
-    await chatSession.setActiveSession(chatId)
-  else
-    await activateCharacter(characterId)
-}
+} })
 
 const chatLevel = useTemplateRef<HTMLElement>('chat-level')
 // A swipe to the right goes back from the conversation to the list. The message feed is transparent, so it has no swipe.
