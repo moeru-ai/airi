@@ -352,20 +352,24 @@ export const useAuthStore = defineStore('auth', () => {
         return null
 
       if (outcome.kind === 'adopted') {
+        const hasPersistedCredentialsChanged = () =>
+          storage.getAccessToken() !== outcome.credentials.accessToken
+          || storage.getRefreshToken() !== outcome.credentials.refreshToken
+
         let data: Awaited<ReturnType<typeof requestAuthSession>>
         try {
           data = await requestAuthSession(outcome.credentials.accessToken)
         }
         catch (error) {
           console.warn('Session request failed', errorMessageFrom(error))
-          if (version === sessionVersion.value && requestToken === token.value) {
+          if (version === sessionVersion.value && requestToken === token.value && !hasPersistedCredentialsChanged()) {
             verifiedSessionVersion.value = 0
             scheduleSessionRetry()
           }
           return null
         }
 
-        if (version !== sessionVersion.value || requestToken !== token.value || !storage.getRefreshToken())
+        if (version !== sessionVersion.value || requestToken !== token.value || hasPersistedCredentialsChanged())
           return null
         stopSessionRetry()
         if (!data) {

@@ -506,6 +506,30 @@ describe('authentication request ownership', () => {
     })
   })
 
+  it('discards a stale adopted-session verification when storage moves to a newer sign-in', async () => {
+    await signIn('first')
+    const store = useAuthStore()
+
+    localStorage.setItem('auth/v1/token', 'second')
+    localStorage.setItem('auth/v1/refresh-token', 'second-refresh')
+    localStorage.setItem('auth/v1/oidc-client-id', 'test-client')
+    localStorage.setItem('auth/v1/token-expiry', String(Date.now() + 3600_000))
+
+    const pending = store.refreshTokenNow()
+    await vi.waitFor(() => expect(requests.map(request => request.path)).toContain('/api/auth/get-session'))
+
+    // Another tab replaces persisted credentials while the session check for `second` is in flight.
+    localStorage.setItem('auth/v1/token', 'third')
+    localStorage.setItem('auth/v1/refresh-token', 'third-refresh')
+
+    await reply('/api/auth/get-session', { message: 'Unauthorized' }, 401)
+
+    expect(await pending).toBeNull()
+    expect(localStorage.getItem('auth/v1/token')).toBe('third')
+    expect(localStorage.getItem('auth/v1/refresh-token')).toBe('third-refresh')
+    expect(store.token).toBe('first')
+  })
+
   it('reuses a freshly rotated token on a staggered 401 without triggering a second refresh', async () => {
     await signIn('first')
     const store = useAuthStore()

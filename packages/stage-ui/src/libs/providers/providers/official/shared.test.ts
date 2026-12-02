@@ -62,4 +62,33 @@ describe('official provider withCredentials', () => {
     expect(sentHeaders(1).get('Authorization')).toBe('Bearer renewed-token')
     expect(sentHeaders(1).get(AIRI_CHAT_SESSION_ID_HEADER)).toBe('chat-1')
   })
+
+  it('aborts a streaming upload when session ownership changes during pre-refresh', async () => {
+    const authStore = useAuthStore()
+    authStore.refreshToken = 'old-refresh'
+    authStore.tokenExpiry = Date.now() - 1000
+    const initialVersion = authStore.sessionVersion
+    const refresh = vi.spyOn(authStore, 'refreshTokenNow').mockImplementation(async () => {
+      authStore.sessionVersion += 1
+      authStore.token = 'other-account-token'
+      return null
+    })
+
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]))
+        controller.close()
+      },
+    })
+
+    const response = await withCredentials()('https://api.example/audio/transcriptions/stream', {
+      method: 'POST',
+      headers: { [AIRI_CHAT_SESSION_ID_HEADER]: 'account-a-chat' },
+      body,
+    })
+
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(initialVersion)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(response.status).toBe(401)
+  })
 })

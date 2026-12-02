@@ -29,9 +29,16 @@ export function withCredentials() {
       requestInit.duplex = 'half'
       // ReadableStream bodies cannot be replayed on 401, so refresh an expired token before sending.
       const authStore = activePinia ? useAuthStore() : null
-      if (authStore?.tokenExpiry !== null && authStore?.tokenExpiry !== undefined && authStore.tokenExpiry <= Date.now() && authStore.refreshToken)
-        await authStore.refreshTokenNow()
-      const token = getAuthToken()
+      let token = authStore ? authStore.token : getAuthToken()
+      if (authStore?.tokenExpiry !== null && authStore?.tokenExpiry !== undefined && authStore.tokenExpiry <= Date.now() && authStore.refreshToken) {
+        const version = authStore.sessionVersion
+        const refreshed = await authStore.refreshTokenNow(version)
+        if (version !== authStore.sessionVersion) {
+          void init.body.cancel().catch(() => {})
+          return new Response(null, { status: 401, statusText: 'Session changed before request' })
+        }
+        token = refreshed ?? authStore.token
+      }
       if (token)
         headers.set('Authorization', `Bearer ${token}`)
       return globalThis.fetch(input, requestInit)
