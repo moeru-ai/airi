@@ -175,8 +175,6 @@ export default defineConfig({
             const isBffPath = pathname.startsWith('/bff/')
               || pathname === '/api'
               || pathname.startsWith('/api/')
-              || pathname === '/auth'
-              || pathname.startsWith('/auth/')
               || pathname === '/cloud'
               || pathname.startsWith('/cloud/')
             if (!isBffPath || req.headers.upgrade) {
@@ -381,7 +379,6 @@ export default defineConfig({
               /^\/ui\//,
               /^\/remote-assets\//,
               /^\/api\//,
-              /^\/auth\//,
               /^\/bff\//,
               /^\/cloud\//,
               /^\/ws\//,
