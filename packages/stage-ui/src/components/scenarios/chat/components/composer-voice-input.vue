@@ -286,8 +286,12 @@ watch(() => props.hidden, (hidden) => {
     walkie.value = false
 })
 
+const root = useTemplateRef<HTMLElement>('root')
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (event.key !== 'Escape' || event.isComposing || !active.value)
+    return
+  // A composer in inert content, for example the hidden level of a chat panel, is not on screen.
+  if (root.value?.closest('[inert]'))
     return
   if (walkie.value && !recording.value)
     walkie.value = false
@@ -362,7 +366,7 @@ const quietButtonClasses = computed(() => [
 
 <template>
   <!-- The slot keeps the size of the microphone, so the smaller stop button stays centered in the same place. -->
-  <div v-show="!props.hidden" v-bind="$attrs" :class="['relative shrink-0 flex items-center justify-center', sizeClass]">
+  <div v-show="!props.hidden" ref="root" v-bind="$attrs" :class="['relative shrink-0 flex items-center justify-center', sizeClass]">
     <BasicButton
       ref="microphone"
       size="unset"
