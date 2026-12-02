@@ -63,11 +63,13 @@ The service approval rules apply separately.
 - `computer_verify`
 
 On Wayland, observation returns grounding text and a display screenshot when capture succeeds. It does not enumerate native windows.
+When capture fails and Chrome data is unavailable, observation returns the capture error.
 Wayland has no native accessibility tree, so observation omits its staleness warning.
 `includeChrome` adds page information when CDP is available. Observation does not launch Chrome.
 Pass an empty `arguments` object to use the default observation options.
-If capture fails, observation returns text without an image and keeps the last successful screenshot in the cache.
+On backends other than Wayland, if capture fails, observation returns text without an image and keeps the last successful screenshot in the cache.
 On Wayland, `screenshot_ready` is the only supported verification check. It requests a screenshot and returns PNG metadata. AUV can reuse a frame.
+Wayland observation and verification each allow 120 seconds for capture, including Portal consent.
 
 ### Desktop observation and control
 

@@ -8,6 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { CdpBridge } from '../browser-dom/cdp-bridge'
 import { resolveComputerUseConfig } from '../config'
 import { createDryRunExecutor } from '../executors/dry-run'
 import { createComputerUseMcpServer } from '../server'
@@ -48,7 +49,7 @@ async function connect(executor: ExecutorKind = 'auv-wayland', audit?: string) {
     await runtime.terminalRunner.close?.()
   })
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
-  return { client }
+  return { client, runtime }
 }
 
 describe('auv-wayland MCP', () => {
@@ -68,6 +69,49 @@ describe('auv-wayland MCP', () => {
       'terminal_get_state',
       'terminal_reset_state',
     ]))
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3629
+  // The shared grounding capture can replace a capture failure with a placeholder.
+  it.each([
+    { capture: 'rejected', message: 'Screen sharing was denied.' },
+    { capture: 'empty', message: 'AUV Wayland returned no display screenshot.' },
+  ])('reports a $capture display capture as an observation error', async ({ capture, message }) => {
+    const { client, runtime } = await connect()
+    if (capture === 'rejected')
+      vi.spyOn(runtime.executor, 'takeScreenshot').mockRejectedValue(new Error(message))
+
+    const result = await client.callTool({ name: 'computer_observe', arguments: { includeChrome: false } })
+
+    expect(result.isError).toBe(true)
+    expect(result.content).toEqual([{ type: 'text', text: `computer_observe failed: ${message}` }])
+    expect(runtime.stateManager.getState().lastGroundingSnapshot).toBeUndefined()
+    expect(runtime.session.getLastScreenshot()).toBeUndefined()
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3629
+  // CDP evidence is kept when the display capture itself fails.
+  it('returns browser evidence when a Wayland capture fails but CDP data is available', async () => {
+    const { client, runtime } = await connect()
+    vi.spyOn(runtime.executor, 'takeScreenshot').mockRejectedValue(new Error('Screen sharing was denied.'))
+
+    const cdpUrl = 'http://localhost:9333'
+    const bridge = new CdpBridge({ cdpUrl, requestTimeoutMs: 1000 })
+    const cdpStatus = { connected: true, cdpUrl, pageTitle: 'Fixture page', pageUrl: 'https://example.com/' }
+    vi.spyOn(bridge, 'getStatus').mockReturnValue(cdpStatus)
+    vi.spyOn(bridge, 'collectInteractiveElements').mockResolvedValue([{ tag: 'button', text: 'Submit', rect: { x: 1, y: 1, w: 10, h: 10 } }])
+    vi.spyOn(runtime.cdpBridgeManager, 'getStatus').mockReturnValue(cdpStatus)
+    vi.spyOn(runtime.cdpBridgeManager, 'ensureBridge').mockResolvedValue(bridge)
+
+    const result = await client.callTool({ name: 'computer_observe', arguments: {} })
+
+    expect(result.isError).not.toBe(true)
+    expect(result.content).toEqual([expect.objectContaining({
+      type: 'text',
+      text: expect.stringContaining('Chrome page: Fixture page (https://example.com/)'),
+    })])
+    expect(runtime.stateManager.getState().lastGroundingSnapshot).toBeDefined()
+    expect(runtime.session.getLastScreenshot()).toBeUndefined()
   })
 
   it('reports a recovered Terminal dispatch from the Wayland MCP server', async () => {

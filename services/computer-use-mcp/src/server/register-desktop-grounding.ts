@@ -20,6 +20,7 @@ import type { ComputerUseServerRuntime } from './runtime'
 import process from 'node:process'
 
 import { errorMessageFrom } from '@moeru/std'
+import { waylandCaptureTimeoutMs } from '@proj-airi/stage-shared/computer-use'
 import { z } from 'zod'
 
 import { attachBusinessVerificationContract } from '../contracts/agent-execution'
@@ -253,6 +254,7 @@ export function registerDesktopGroundingTools(params: {
 }) {
   const { server, runtime, executeAction } = params
   const isWayland = runtime.config.executor === 'auv-wayland'
+  const captureTimeoutMs = isWayland ? waylandCaptureTimeoutMs : runtime.config.timeoutMs
   const desktopBackend = runtime.executor.describe()
   const desktopDescription = `MCP Desktop backend: ${desktopBackend.kind}. ${desktopBackend.notes.join(' ')}`
 
@@ -277,18 +279,17 @@ export function registerDesktopGroundingTools(params: {
         }
       }
 
-      if (isWayland)
-        signal.throwIfAborted()
+      const captureSignal = isWayland ? AbortSignal.any([signal, AbortSignal.timeout(captureTimeoutMs)]) : undefined
+      captureSignal?.throwIfAborted()
       const snapshot = await captureDesktopGrounding({
         config: runtime.config,
         executor: runtime.executor,
         input: { includeChrome },
         extensionBridge: isWayland ? undefined : runtime.browserDomBridge,
         cdpBridge,
-        screenshotSignal: isWayland ? AbortSignal.any([signal, AbortSignal.timeout(runtime.config.timeoutMs)]) : undefined,
+        screenshotSignal: captureSignal,
       })
-      if (isWayland)
-        signal.throwIfAborted()
+      captureSignal?.throwIfAborted()
 
       // Update RunState — grounding snapshot
       runtime.stateManager.updateGroundingSnapshot(snapshot)
@@ -412,7 +413,7 @@ export function registerDesktopGroundingTools(params: {
       try {
         if (check === 'screenshot_ready') {
           // Action preflight must retain the observation that supplied pixels to the agent.
-          const captureSignal = AbortSignal.any([signal, AbortSignal.timeout(runtime.config.timeoutMs)])
+          const captureSignal = AbortSignal.any([signal, AbortSignal.timeout(captureTimeoutMs)])
           captureSignal.throwIfAborted()
           const screenshot = await runtime.executor.takeScreenshot({
             label: 'computer_verify',

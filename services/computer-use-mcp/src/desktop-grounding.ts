@@ -115,6 +115,12 @@ export async function captureDesktopGrounding(params: {
     }
   }
 
+  if (isWayland && !chromeSemanticSnapshot && (screenshot.placeholder || !screenshot.dataBase64)) {
+    if (screenshotResult.status === 'rejected')
+      throw screenshotResult.reason
+    throw new Error('AUV Wayland returned no display screenshot.')
+  }
+
   // Phase 3: Build target candidates
   const candidates = buildTargetCandidates({
     axSnapshot,

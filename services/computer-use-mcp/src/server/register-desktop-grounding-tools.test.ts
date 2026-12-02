@@ -726,6 +726,7 @@ describe('registerDesktopGroundingTools', () => {
     const server = new McpServer({ name: 'desktop-grounding-fixture', version: '1.0.0' })
     const client = new Client({ name: 'wayland-fixture', version: '1.0.0' })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
 
     try {
       registerDesktopGroundingTools({ server, runtime: { ...runtime, config, executor, session: new ComputerUseSession(config) }, executeAction })
@@ -747,8 +748,11 @@ describe('registerDesktopGroundingTools', () => {
         { signal: expect.any(AbortSignal) },
       )
       expect(runtime.stateManager.getState().lastScreenshot).toBeUndefined()
+      expect(timeout).toHaveBeenCalledWith(120_000)
 
+      timeout.mockClear()
       const observation = CallToolResultSchema.parse(await client.callTool({ name: 'computer_observe', arguments: { includeChrome: false } }))
+      expect(timeout).toHaveBeenCalledWith(120_000)
       expect(observation.content).toContainEqual(expect.objectContaining({ type: 'image', mimeType: 'image/png' }))
       expect(observation.content[0]).toMatchObject({ type: 'text', text: expect.stringContaining('Windows: unavailable') })
       expect(observation.content[0]).not.toMatchObject({ text: expect.stringContaining('AX tree') })
@@ -777,6 +781,7 @@ describe('registerDesktopGroundingTools', () => {
       expect(executor.getExecutionTarget).not.toHaveBeenCalled()
     }
     finally {
+      timeout.mockRestore()
       await client.close()
       await server.close()
     }
