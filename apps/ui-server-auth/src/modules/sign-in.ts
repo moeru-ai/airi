@@ -49,6 +49,22 @@ export function createServerSignInContext(currentUrl: string, apiServerUrl: stri
   oidcParams.delete('prompt')
   oidcParams.delete('api_server_url')
 
+  // BFF cookie-session handoff: resume `/api/auth/bff/authorize` after login on accounts.airi.build.
+  if (
+    oidcParams.get('bff') === '1'
+    && oidcParams.has('redirect_uri')
+    && oidcParams.has('code_challenge')
+    && oidcParams.has('state')
+  ) {
+    oidcParams.delete('bff')
+    const authorizeUrl = new URL('/api/auth/bff/authorize', apiServerUrl)
+    authorizeUrl.search = oidcParams.toString()
+    return {
+      callbackURL: authorizeUrl.toString(),
+      requestedProvider,
+    }
+  }
+
   // NOTICE:
   // Only synthesize an OIDC authorize callback when the page query genuinely
   // looks like an OIDC handoff. Without this guard, a stray `?token=...` —
