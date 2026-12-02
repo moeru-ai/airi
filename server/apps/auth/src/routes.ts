@@ -1,14 +1,18 @@
 import type { AuthSession } from '@proj-airi/auth-shared'
+import type { InternalRequestVerifier } from '@proj-airi/internal-auth-shared'
+import type { AccountEventPublisher } from '@proj-airi/redis-stream-shared'
 
 import type { AuthInstance } from './auth'
 import type { AuthDatabase } from './db'
 import type { AuthEnv } from './env'
 import type { RateLimitMetrics } from './otel'
+import type { SocialAuthorizationRevoker } from './social-authorization'
 
 import { createHash } from 'node:crypto'
 
 import { account, isUserBannedNow, user } from '@proj-airi/auth-shared'
 import { createBadRequestError, createForbiddenError, createInternalError, createUnauthorizedError, ok } from '@proj-airi/http-shared'
+import { createInternalAuthMiddleware, INTERNAL_SCOPES } from '@proj-airi/internal-auth-shared'
 import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { boolean, email, jwsCompact, nonEmpty, number, object, pipe, safeParse, string, transform } from 'valibot'
@@ -24,6 +28,7 @@ import {
   SERVER_DEV_AUTH_UI_URL,
   SERVER_DEV_PUBLIC_URL,
 } from './auth-ui-url'
+import { createInternalAccountDeletionHandler } from './internal-account-deletion'
 import { createOidcAccessTokenVerifier } from './oidc-access-token'
 import { getTrustedOrigin } from './origin'
 import { rateLimiter } from './rate-limit'
@@ -300,29 +305,62 @@ function assertTrustedCookieRequestOrigin(
   }
 }
 
-function createInternalCookieSessionRoute(deps: Pick<AuthRoutesDeps, 'auth'>) {
-  return new Hono<HonoEnv>().get('/session', async (c) => {
-    const disableRefresh = c.req.query('disableRefresh') === 'true'
-    const resolved = await resolveCookieSessionOnly(deps.auth, c.req.raw.headers, { disableRefresh })
-    if (!resolved)
-      throw createUnauthorizedError('Active session cookie is required')
-
-    const { session, setCookies } = resolved
-    const parsed = safeParse(InternalCookieSessionResponseSchema, {
-      userId: session.user.id,
-      sessionId: session.session.id,
-      createdAt: session.session.createdAt.toISOString(),
-      updatedAt: session.session.updatedAt.toISOString(),
-      expiresAt: session.session.expiresAt.toISOString(),
-    })
-    if (!parsed.success)
-      throw createInternalError()
-
-    for (const cookie of setCookies)
-      c.header('Set-Cookie', cookie, { append: true })
-
-    return ok(c, parsed.output)
+function createInternalAuthRoutes(
+  deps: AuthRoutesDeps,
+  verifyAccessToken: ReturnType<typeof createOidcAccessTokenVerifier>,
+) {
+  const deleteAccountHandler = createInternalAccountDeletionHandler({
+    auth: deps.auth,
+    db: deps.db,
+    env: deps.env,
+    socialAuthorization: deps.socialAuthorization,
+    accountEvents: deps.accountEvents,
+    verifyAccessToken,
+    resolveCookieSession: headers => resolveCookieSessionOnly(deps.auth, headers, { disableRefresh: true }),
+    assertTrustedOrigin: headers => assertTrustedCookieRequestOrigin(headers, deps.env.PUBLIC_URL, deps.env.ADDITIONAL_TRUSTED_ORIGINS),
   })
+
+  return new Hono<HonoEnv>()
+    .use(
+      '/session',
+      createInternalAuthMiddleware({
+        verifier: deps.internalAuthVerifier,
+        requiredScope: INTERNAL_SCOPES.AUTH_SESSION_READ,
+        // Read-only cookie lookup avoids a Redis write per request while still
+        // enforcing Ed25519 signature, 30-second TTL, request binding, and scope.
+        skipReplayCheck: true,
+      }),
+    )
+    .get('/session', async (c) => {
+      const disableRefresh = c.req.query('disableRefresh') === 'true'
+      const resolved = await resolveCookieSessionOnly(deps.auth, c.req.raw.headers, { disableRefresh })
+      if (!resolved)
+        throw createUnauthorizedError('Active session cookie is required')
+
+      const { session, setCookies } = resolved
+      const parsed = safeParse(InternalCookieSessionResponseSchema, {
+        userId: session.user.id,
+        sessionId: session.session.id,
+        createdAt: session.session.createdAt.toISOString(),
+        updatedAt: session.session.updatedAt.toISOString(),
+        expiresAt: session.session.expiresAt.toISOString(),
+      })
+      if (!parsed.success)
+        throw createInternalError()
+
+      for (const cookie of setCookies)
+        c.header('Set-Cookie', cookie, { append: true })
+
+      return ok(c, parsed.output)
+    })
+    .use(
+      '/delete-account',
+      createInternalAuthMiddleware({
+        verifier: deps.internalAuthVerifier,
+        requiredScope: INTERNAL_SCOPES.AUTH_ACCOUNT_DELETE,
+      }),
+    )
+    .post('/delete-account', deleteAccountHandler)
 }
 
 function createOIDCTokenAuthRoute(
@@ -387,6 +425,9 @@ export interface AuthRoutesDeps {
   auth: AuthInstance
   db: AuthDatabase
   env: AuthEnv
+  internalAuthVerifier: InternalRequestVerifier
+  socialAuthorization: SocialAuthorizationRevoker
+  accountEvents: Pick<AccountEventPublisher, 'publish'>
   rateLimitMetrics?: RateLimitMetrics | null
 }
 
@@ -412,9 +453,9 @@ export async function createAuthRoutes(deps: AuthRoutesDeps) {
 
   return new Hono<HonoEnv>()
     .route('/', createAuthUiRoutes(deps.env))
-    // Private service-to-service cookie session verification used by the
-    // resource API. Public edges must reject `/internal/*` with 404.
-    .route('/internal/auth', createInternalCookieSessionRoute(deps))
+    // Private service-to-service endpoints called by Resource API with
+    // request-bound Ed25519 JWTs. Public edges also reject `/internal/*`.
+    .route('/internal/auth', createInternalAuthRoutes(deps, verifyAccessToken))
     /**
      * Auth routes are handled by the auth instance directly,
      * Powered by better-auth.

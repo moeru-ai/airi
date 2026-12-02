@@ -1,3 +1,4 @@
+import type { InternalRequestSigner } from '@proj-airi/internal-auth-shared'
 import type { MiddlewareHandler } from 'hono'
 
 import type { Database } from '../libs/db'
@@ -12,10 +13,15 @@ import { resolveRequestAuth } from '../libs/request-auth'
  * Session middleware injects the user and session into the Hono context.
  * It does not block unauthorized requests.
  */
-export function sessionMiddleware(db: Database, env: Env): MiddlewareHandler<HonoEnv> {
+export function sessionMiddleware(
+  db: Database,
+  env: Env,
+  internalRequestSigner?: InternalRequestSigner,
+): MiddlewareHandler<HonoEnv> {
   return async (c, next) => {
     const session = await resolveRequestAuth(db, env, c.req.raw.headers, {
       method: c.req.method,
+      internalRequestSigner,
       onSetCookie(setCookies) {
         for (const cookie of setCookies)
           c.header('Set-Cookie', cookie, { append: true })

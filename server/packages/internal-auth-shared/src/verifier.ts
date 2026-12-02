@@ -48,6 +48,12 @@ export interface VerifyInternalRequestInput {
   url: string | URL
   rawBody: Uint8Array
   requiredScope: string
+  /**
+   * Skips the single-use `jti` replay store check for high-frequency idempotent
+   * reads while keeping Ed25519 signature, short TTL, request binding, and scope checks.
+   * @default false
+   */
+  skipReplayCheck?: boolean
 }
 
 export interface InternalRequestVerifier {
@@ -205,7 +211,7 @@ export function createInternalRequestVerifier(config: InternalRequestVerifierCon
         throw createForbiddenError('Forbidden')
       }
 
-      if (config.replayStore) {
+      if (config.replayStore && !input.skipReplayCheck) {
         const nowSeconds = Math.floor(Date.now() / 1000)
         const remainingTtl = Math.max(1, claims.exp - nowSeconds + clockToleranceSeconds)
         const accepted = await config.replayStore.consumeJti(claims.jti, remainingTtl)

@@ -5,6 +5,8 @@ import type { InternalRequestVerifier } from './verifier'
 export interface InternalAuthMiddlewareOptions {
   verifier: InternalRequestVerifier
   requiredScope: string
+  /** Skips single-use `jti` replay tracking on idempotent read endpoints. */
+  skipReplayCheck?: boolean
 }
 
 /**
@@ -20,6 +22,7 @@ export function createInternalAuthMiddleware(options: InternalAuthMiddlewareOpti
       url: c.req.url,
       rawBody,
       requiredScope: options.requiredScope,
+      skipReplayCheck: options.skipReplayCheck,
     })
     await next()
   }

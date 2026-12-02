@@ -21,7 +21,8 @@ export const INTERNAL_SERVICES = {
 } as const
 
 export const INTERNAL_SCOPES = {
-  AUTH_USER_DELETION_CHECK: 'internal:auth:user-deletion:check',
+  AUTH_SESSION_READ: 'internal:auth:session:read',
+  AUTH_ACCOUNT_DELETE: 'internal:auth:account:delete',
 } as const
 
 /** Public Ed25519 JWK. `strictObject` rejects private `d` parameters in verifier configs. */

@@ -4,7 +4,7 @@ import { Buffer } from 'node:buffer'
 import { env, exit } from 'node:process'
 
 import { useLogger } from '@guiiai/logg'
-import { InternalPublicJwksEnvSchema } from '@proj-airi/internal-auth-shared'
+import { InternalPrivateKeyEnvSchema } from '@proj-airi/internal-auth-shared'
 import { injeca } from 'injeca'
 import { array, check, integer, intersect, maxValue, minValue, nonEmpty, object, optional, parse, picklist, pipe, string, transform, url } from 'valibot'
 
@@ -98,10 +98,10 @@ const EnvSchema = intersect([S3EnvironmentSchema, object({
   DB_POOL_MAX: optionalIntegerFromString(20, 'DB_POOL_MAX', 1),
 
   HOST: optional(string(), '0.0.0.0'),
-  // Ed25519 JWKS trusted for internal service-to-service callers (for example
-  // `service:airi-auth`). Required so a deploy without internal keys fails at
-  // boot rather than silently rejecting account-deletion checks at runtime.
-  INTERNAL_AUTH_PUBLIC_JWKS: InternalPublicJwksEnvSchema,
+  // Ed25519 private key used by Resource API to sign internal requests to Auth
+  // (`GET /internal/auth/session` and `POST /internal/auth/delete-account`).
+  // Required so a deploy without internal keys fails at boot.
+  INTERNAL_AUTH_PRIVATE_KEY: InternalPrivateKeyEnvSchema,
   // Envelope-encryption master key for in-process LLM/TTS router (KTD-5).
   // Stored as base64-encoded 32 random bytes. Validator decodes + asserts the
   // 32-byte length at parse time so a misconfigured key fails the deploy
