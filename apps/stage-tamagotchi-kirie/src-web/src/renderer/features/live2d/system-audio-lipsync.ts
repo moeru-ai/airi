@@ -190,7 +190,7 @@ class Live2DLipSyncProcessor {
     this.source = undefined
     void this.context?.close()
     this.context = undefined
-    this.emitOutput({ inputLevel: 0, mouthOpen: 0 })
+    this.emitOutput({ inputLevel: 0, mouthOpen: 0, mouthForm: 0 })
   }
 
   updateOptions(options: SystemAudioLipSyncOptions): void {
@@ -205,10 +205,8 @@ class Live2DLipSyncProcessor {
     const inputLevel = this.frequencies.length
       ? this.frequencies.reduce((peak, value) => Math.max(peak, value), 0) / 255
       : 0
-    const mouthOpen = inputLevel >= this.inputVolumeThreshold
-      ? this.lipSync?.getMouthOpen(frameAtMs) ?? 0
-      : 0
-    this.emitOutput({ inputLevel, mouthOpen })
+    const mouth = inputLevel >= this.inputVolumeThreshold ? this.lipSync?.getMouth(frameAtMs) : undefined
+    this.emitOutput({ inputLevel, mouthOpen: mouth?.mouthOpen ?? 0, mouthForm: mouth?.mouthForm ?? 0 })
     this.outputFrameId = requestAnimationFrame(this.updateOutput)
   }
 }

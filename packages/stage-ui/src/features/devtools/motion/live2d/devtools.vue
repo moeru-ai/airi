@@ -41,6 +41,7 @@ const {
   inputLevel: systemAudioLevel,
   inputVolumeThreshold: systemAudioVolumeThreshold,
   mouthOpen: systemAudioMouthOpen,
+  mouthForm: systemAudioMouthForm,
 } = storeToRefs(systemAudio)
 const ownerId = createLive2DMotionId()
 const neutralPose = neutralLive2DMotionControlPose
@@ -58,7 +59,7 @@ const breathStartedAtMs = shallowRef(Date.now())
 
 function publishComposedPose(nextPose: Live2DMotionControlPose, nextEyeView = eyeView.value) {
   const resolvedPose = systemAudioRequested.value
-    ? { ...nextPose, mouthOpen: systemAudioMouthOpen.value }
+    ? { ...nextPose, mouthOpen: systemAudioMouthOpen.value, mouthForm: systemAudioMouthForm.value }
     : nextPose
   sourcePose.value = resolvedPose
   sourceActive.value = true
@@ -71,8 +72,8 @@ function publishPose(nextPose: Live2DMotionControlPose) {
   publishComposedPose(nextPose)
 }
 
-function publishSystemAudioMouth(mouthOpen: number) {
-  const nextPose = { ...sourcePose.value, mouthOpen }
+function publishSystemAudioMouth(mouthOpen: number, mouthForm: number) {
+  const nextPose = { ...sourcePose.value, mouthOpen, mouthForm }
   pose.value = applyLive2DMotionViewTarget(nextPose, eyeView.value)
   active.value = true
   motionControl.setPose(ownerId, pose.value, dynamics.value)
@@ -100,9 +101,9 @@ async function toggleSystemAudioLipSync() {
   await startSystemAudioLipSync()
 }
 
-watch(systemAudioMouthOpen, (value) => {
+watch([systemAudioMouthOpen, systemAudioMouthForm], ([mouthOpen, mouthForm]) => {
   if (systemAudioRequested.value)
-    publishSystemAudioMouth(value)
+    publishSystemAudioMouth(mouthOpen, mouthForm)
 })
 
 watch(

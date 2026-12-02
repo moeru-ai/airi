@@ -12,6 +12,8 @@ export interface LipSyncAnalyzer {
   readonly node: AudioWorkletNode
   /** Read a borrowed frame. It is valid until the next read. */
   read: (deltaSeconds: number) => Frame | undefined
+  /** Clear frames from the previous speech. Reads wait for the worklet acknowledgement. */
+  reset: () => void
   dispose: () => Promise<void>
 }
 
@@ -49,11 +51,33 @@ export async function createLipSyncAnalyzer(context: AudioContext): Promise<LipS
 
   let lastTick = 0
   let ageSeconds = 0
+  let pendingReset: Promise<void> | undefined
+
+  function reset() {
+    if (lipSync.disposed || context.state === 'closed')
+      return
+
+    const request = lipSync.reset({ preserveCmvn: true })
+    pendingReset = request
+    void request.then(() => {
+      if (pendingReset !== request)
+        return
+
+      lastTick = 0
+      ageSeconds = 0
+      pendingReset = undefined
+    }, (error) => {
+      if (pendingReset === request && !lipSync.disposed && context.state !== 'closed') {
+        console.error('[model-driver-lipsync] Failed to reset the worklet.', error)
+        void dispose()
+      }
+    })
+  }
 
   return {
     node: lipSync.node,
     read(deltaSeconds) {
-      if (lipSync.disposed || context.state !== 'running')
+      if (pendingReset || lipSync.disposed || context.state !== 'running')
         return undefined
 
       lipSync.read(frame)
@@ -61,6 +85,7 @@ export async function createLipSyncAnalyzer(context: AudioContext): Promise<LipS
       lastTick = frame.tick
       return frame.tick > 0 && ageSeconds < frameTimeoutSeconds ? frame : undefined
     },
+    reset,
     dispose,
   }
 }

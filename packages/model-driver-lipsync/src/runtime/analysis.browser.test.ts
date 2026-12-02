@@ -64,14 +64,16 @@ describe('the Pyoko AudioWorklet', () => {
       let frameAtMs = 0
       await vi.waitFor(() => {
         frameAtMs += 20
-        expect(lipSync.getMouthOpen(frameAtMs)).toBeCloseTo(0.05)
+        const mouth = lipSync.getMouth(frameAtMs)
+        expect(mouth.mouthOpen).toBeCloseTo(0.05)
+        expect(Math.abs(mouth.mouthForm)).toBeGreaterThan(0.01)
       }, { interval: 20, timeout: 3000 })
 
       source.disconnect(lipSync.node)
       source.stop()
       await vi.waitFor(() => {
         frameAtMs += 20
-        expect(lipSync.getMouthOpen(frameAtMs)).toBe(0)
+        expect(lipSync.getMouth(frameAtMs)).toEqual({ mouthOpen: 0, mouthForm: 0 })
       }, { interval: 20, timeout: 3000 })
     }
     finally {

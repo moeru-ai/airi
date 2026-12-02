@@ -1,3 +1,5 @@
+import type { Live2DMouth } from '@proj-airi/model-driver-lipsync'
+
 import { errorMessageFrom } from '@moeru/std'
 import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
@@ -12,11 +14,9 @@ export interface SystemAudioLipSyncOptions {
 }
 
 /** One visualization and motion-control sample produced from system audio. */
-export interface SystemAudioLipSyncOutput {
+export interface SystemAudioLipSyncOutput extends Live2DMouth {
   /** Peak frequency-bin amplitude normalized to the range from 0 to 1. */
   inputLevel: number
-  /** Live2D mouth-open parameter normalized to the range from 0 to 1. */
-  mouthOpen: number
 }
 
 /** Notifications emitted by a platform-specific system audio lipsync driver. */
@@ -48,6 +48,7 @@ export const useSystemAudioLipSyncStore = defineStore('system-audio-lipsync', ()
   const inputLevel = shallowRef(0)
   const inputVolumeThreshold = shallowRef(0.08)
   const mouthOpen = shallowRef(0)
+  const mouthForm = shallowRef(0)
 
   function currentOptions(): SystemAudioLipSyncOptions {
     return { inputVolumeThreshold: inputVolumeThreshold.value }
@@ -90,12 +91,14 @@ export const useSystemAudioLipSyncStore = defineStore('system-audio-lipsync', ()
         onOutput(output) {
           inputLevel.value = output.inputLevel
           mouthOpen.value = output.mouthOpen
+          mouthForm.value = output.mouthForm
         },
         onEnded() {
           isActive.value = false
           isRequested.value = false
           inputLevel.value = 0
           mouthOpen.value = 0
+          mouthForm.value = 0
         },
       })
       isActive.value = true
@@ -107,6 +110,7 @@ export const useSystemAudioLipSyncStore = defineStore('system-audio-lipsync', ()
       isRequested.value = false
       inputLevel.value = 0
       mouthOpen.value = 0
+      mouthForm.value = 0
       throw cause
     }
     finally {
@@ -121,6 +125,7 @@ export const useSystemAudioLipSyncStore = defineStore('system-audio-lipsync', ()
     isRequested.value = false
     inputLevel.value = 0
     mouthOpen.value = 0
+    mouthForm.value = 0
   }
 
   function updateOptions(): void {
@@ -136,6 +141,7 @@ export const useSystemAudioLipSyncStore = defineStore('system-audio-lipsync', ()
     inputLevel,
     inputVolumeThreshold,
     mouthOpen,
+    mouthForm,
     setDriver,
     clearDriver,
     start,

@@ -105,6 +105,7 @@ const {
   spineRenderScale,
 } = storeToRefs(settingsStore)
 const { mouthOpenSize, nowSpeaking } = storeToRefs(useSpeakingStore())
+const mouthForm = shallowRef(0)
 /** `voicing` of `SpeechOutputPlaybackState` in the speech bus. The voice output below keeps it. */
 const speechVoicing = shallowRef(false)
 const disposePlaybackStateHandler = defineInvokeHandler(
@@ -210,6 +211,7 @@ function resetAssistantSpeechSurface(source: string) {
   if (playingCount === 0)
     nowSpeaking.value = false
   mouthOpenSize.value = 0
+  mouthForm.value = 0
   assistantCaption.value = ''
 
   try {
@@ -398,6 +400,7 @@ const playback = new Playback(new BrowserPlayback(audioContext, { destination: s
 function resetSpeakingState() {
   nowSpeaking.value = false
   mouthOpenSize.value = 0
+  mouthForm.value = 0
 }
 
 // A response leaves the active turns after its playback drains, or at once
@@ -466,7 +469,9 @@ function startLipSyncLoop() {
     return
 
   const tick = (frameAtMs: number) => {
-    mouthOpenSize.value = nowSpeaking.value ? live2dLipSync.value?.getMouthOpen(frameAtMs) ?? 0 : 0
+    const mouth = nowSpeaking.value ? live2dLipSync.value?.getMouth(frameAtMs) : undefined
+    mouthOpenSize.value = mouth?.mouthOpen ?? 0
+    mouthForm.value = mouth?.mouthForm ?? 0
     lipSyncLoopId.value = requestAnimationFrame(tick)
   }
 
@@ -480,6 +485,7 @@ function stopLipSyncLoop() {
   }
 
   mouthOpenSize.value = 0
+  mouthForm.value = 0
 }
 
 function resetLive2dLipSync() {
@@ -723,6 +729,7 @@ defineExpose({
         :background-url="activeBackgroundUrl"
         :cursor-position="cursorPosition"
         :mouth-open-size="mouthOpenSize"
+        :mouth-form="mouthForm"
         :now-speaking="nowSpeaking"
         :paused="paused"
         :theme-colors-hue="themeColorsHue"

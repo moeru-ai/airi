@@ -51,10 +51,22 @@ export function useVRMLipSync(
     })
   }, { immediate: true })
 
+  watch(speechActive, (active) => {
+    if (active === false) {
+      analyzer?.reset()
+      releaseVisemes()
+    }
+  }, { flush: 'sync' })
+
   function update(vrm?: Pick<VRMCore, 'expressionManager'>, deltaSeconds = 0.016) {
     const expressions = vrm?.expressionManager
+    if (!expressions || speechActive.value === false) {
+      releaseVisemes()
+      return
+    }
+
     const frame = analyzer?.read(deltaSeconds)
-    if (!expressions || !frame || speechActive.value === false) {
+    if (!frame) {
       releaseVisemes()
       return
     }

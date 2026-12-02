@@ -6,6 +6,13 @@ export const vowels = ['a', 'i', 'u', 'e', 'o'] as const
 export type Vowel = typeof vowels[number]
 export type VowelWeights = Record<Vowel, number>
 
+export interface Live2DMouth {
+  /** Mouth opening between 0 and 1. */
+  mouthOpen: number
+  /** Mouth form between -1 and 1. */
+  mouthForm: number
+}
+
 const silence = createFrame()
 // The VRM 0 profile names its mouth outputs after the five canonical vowels.
 const vowelProfile = Profile.vrm0({ tracks: 'mouth' })
@@ -20,7 +27,19 @@ export function projectVowels(frame: Frame | undefined, weights: VowelWeights): 
   vowelProfile.map(frame ?? silence, weights)
 }
 
-/** Read the mouth opening from the Live2D mouth profile. */
-export function projectMouthOpen(frame: Frame, weights: Record<string, number>): number {
-  return live2dProfile.map(frame, weights).ParamMouthOpenY ?? 0
+/** Project a frame to both Live2D mouth parameters in a reusable result. */
+export function createLive2DMouthProjection() {
+  const mouth: Live2DMouth = { mouthOpen: 0, mouthForm: 0 }
+
+  function writeParameter(id: string, value: number) {
+    if (id === 'ParamMouthOpenY')
+      mouth.mouthOpen = value
+    else if (id === 'ParamMouthForm')
+      mouth.mouthForm = value
+  }
+
+  return (frame: Frame | undefined): Live2DMouth => {
+    live2dProfile.apply(frame ?? silence, writeParameter)
+    return mouth
+  }
 }

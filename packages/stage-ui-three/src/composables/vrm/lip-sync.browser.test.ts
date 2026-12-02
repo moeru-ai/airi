@@ -17,17 +17,21 @@ describe('useVRMLipSync', () => {
     scope.stop()
   })
 
-  it('releases visemes when speech becomes inactive', async () => {
+  it('stops snapshot requests while idle and clears old visemes before speech resumes', async () => {
+    expect(globalThis.crossOriginIsolated).toBe(false)
     const context = new AudioContext()
     await context.resume()
     const source = context.createOscillator()
     source.frequency.value = 600
+    const mix = context.createGain()
+    source.connect(mix)
     source.start()
 
-    const connectSpeech = shallowRef((node: AudioNode) => {
-      source.connect(node)
-      return () => source.disconnect(node)
+    const connect = vi.fn((node: AudioNode) => {
+      mix.connect(node)
+      return () => mix.disconnect(node)
     })
+    const connectSpeech = shallowRef(connect)
     const speechActive = shallowRef(true)
     const scope = effectScope()
     const lipSync = scope.run(() => useVRMLipSync(shallowRef(context), connectSpeech, speechActive))!
@@ -40,13 +44,35 @@ describe('useVRMLipSync', () => {
         expect(lipSync.isLipSyncActive.value).toBe(true)
       }, { timeout: 3000 })
       setValue.mockClear()
+      const node = connect.mock.calls[0]?.[0]
+      if (!(node instanceof AudioWorkletNode))
+        throw new TypeError('Expected a real AudioWorkletNode')
+      const postMessage = vi.spyOn(node.port, 'postMessage')
 
+      source.disconnect(mix)
       speechActive.value = false
-      lipSync.update({ expressionManager })
+      for (let frame = 0; frame < 4; frame++) {
+        await new Promise(resolve => requestAnimationFrame(resolve))
+        lipSync.update({ expressionManager })
+      }
 
       expect(lipSync.isLipSyncActive.value).toBe(false)
       expect(setValue).toHaveBeenCalledWith('aa', 0)
       expect(setValue).toHaveBeenCalledWith('ou', 0)
+      expect(postMessage).not.toHaveBeenCalledWith({ kind: 'snapshot' })
+
+      speechActive.value = true
+      for (let frame = 0; frame < 4; frame++) {
+        lipSync.update({ expressionManager })
+        expect(lipSync.isLipSyncActive.value).toBe(false)
+        await new Promise(resolve => requestAnimationFrame(resolve))
+      }
+
+      source.connect(mix)
+      await vi.waitFor(() => {
+        lipSync.update({ expressionManager })
+        expect(lipSync.isLipSyncActive.value).toBe(true)
+      }, { timeout: 3000 })
     }
     finally {
       scope.stop()
