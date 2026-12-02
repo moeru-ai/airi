@@ -1,6 +1,7 @@
 import type { Session, User } from 'better-auth'
 import type {} from 'pinia-plugin-synced'
 
+import type { AuthSessionSnapshot } from '../libs/auth-backend'
 import type { TokenResponse } from '../libs/auth-oidc'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -14,6 +15,7 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { client } from '../composables/api'
 import { useBreakpoints } from '../composables/use-breakpoints'
 import { triggerSignIn } from '../libs/auth'
+import { getAuthSessionBackend } from '../libs/auth-backend'
 import { authClient, requestAuthSession } from '../libs/auth-client'
 import { refreshAccessToken, revokeRefreshToken, TokenRefreshError } from '../libs/auth-oidc'
 import { SERVER_URL } from '../libs/server'
@@ -117,6 +119,7 @@ export const useAuthStore = defineStore('auth', () => {
   // A watcher or an await runs outside the setup of this store. The active
   // Pinia can then be another one, so keep the Pinia that owns this store.
   const pinia = getActivePinia()
+  const backend = getAuthSessionBackend()
   const storage = createLocalStorageForAuth()
 
   // Pinia owns live auth state. Persistence is command-driven so a state patch
@@ -133,6 +136,8 @@ export const useAuthStore = defineStore('auth', () => {
   const idToken = ref<string | null>(null)
   const isAuthenticated = computed(() => !!user.value && !!session.value)
   const userId = computed(() => user.value?.id ?? 'local')
+  const authMode = computed(() => backend?.mode ?? 'token')
+  const hasCredentials = computed(() => authMode.value === 'cookie' ? isAuthenticated.value : Boolean(token.value))
 
   // --- OIDC token refresh state ---
   const oidcClientId = ref<string | null>(null)
@@ -161,6 +166,21 @@ export const useAuthStore = defineStore('auth', () => {
   // Electron renderers compete to consume it before starting the IPC flow.
   const needsLogin = ref(false)
   const { isMobile } = useBreakpoints()
+
+  function applyBackendSnapshot(snapshot: AuthSessionSnapshot): void {
+    user.value = snapshot.user
+    session.value = snapshot.session
+    token.value = snapshot.token
+    sessionVersion.value = snapshot.sessionVersion
+    verifiedSessionVersion.value = snapshot.verifiedSessionVersion
+    needsLogin.value = snapshot.needsLogin
+  }
+
+  if (backend) {
+    applyBackendSnapshot(backend.getSnapshot())
+    const unsubscribe = backend.subscribe(applyBackendSnapshot)
+    onScopeDispose(unsubscribe)
+  }
 
   whenever(needsLogin, async () => {
     if (isStageTamagotchi())
@@ -226,7 +246,17 @@ export const useAuthStore = defineStore('auth', () => {
    * failure keeps the credentials and schedules a retry with the refresh timer.
    * @param expectedVersion Session version captured by the caller. Defaults to the current version.
    */
-  async function refreshTokenNow(expectedVersion = sessionVersion.value): Promise<string | null> {
+  async function getAccessToken(expectedVersion = sessionVersion.value): Promise<string | null> {
+    if (backend)
+      return await backend.getAccessToken(expectedVersion)
+    if (expectedVersion !== sessionVersion.value)
+      return null
+    return token.value
+  }
+
+  async function refreshTokenNow(expectedVersion = sessionVersion.value, failedToken?: string | null): Promise<string | null> {
+    if (backend)
+      return await backend.refreshAccessToken(expectedVersion, failedToken)
     if (expectedVersion !== sessionVersion.value)
       return null
     if (inflightRefresh)
@@ -428,7 +458,7 @@ export const useAuthStore = defineStore('auth', () => {
   // Returning from a suspended tab or after leader handoff can leave the proactive
   // timer behind the token deadline. Triggering the synced refresh action on visibility
   // lets the current leader refresh once before API calls hit 401.
-  if (typeof document !== 'undefined') {
+  if (!backend && typeof document !== 'undefined') {
     const handleVisibilityChange = () => {
       if (document.visibilityState !== 'visible')
         return
@@ -532,6 +562,10 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function initialize(): Promise<void> {
+    if (backend) {
+      await backend.initialize()
+      return
+    }
     if (initialized.value)
       return
 
@@ -592,6 +626,8 @@ export const useAuthStore = defineStore('auth', () => {
    * an answer keeps the state and resolves false.
    */
   async function fetchSession(accessToken: string | null = token.value): Promise<boolean> {
+    if (backend)
+      return await backend.fetchSession(accessToken)
     const version = sessionVersion.value
     const lookup = await lookupSession(accessToken)
     if (lookup !== 'unauthenticated')
@@ -641,11 +677,22 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function listSessions() {
+    if (backend?.listSessions)
+      return await backend.listSessions()
+    if (backend?.mode === 'cookie') {
+      return await authClient.listSessions({
+        fetchOptions: {
+          credentials: 'include',
+          auth: { type: 'Bearer', token: '' },
+        },
+      })
+    }
+    const bearer = backend ? await backend.getAccessToken() : token.value
     return await authClient.listSessions({
       fetchOptions: {
         auth: {
           type: 'Bearer',
-          token: token.value ?? '',
+          token: bearer ?? '',
         },
       },
     })
@@ -659,6 +706,10 @@ export const useAuthStore = defineStore('auth', () => {
    * session, because a plain login sends `prompt=login` and a provider login authenticates again.
    */
   async function signOut(): Promise<void> {
+    if (backend) {
+      await backend.signOut()
+      return
+    }
     // A refresh in flight can rotate the refresh token on the server first. A revoke
     // of the rotated token deletes every refresh token of this user and client, which
     // signs out other devices. Wait for the refresh, then revoke the current token.
@@ -748,12 +799,18 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function clearAllAuthState(): Promise<void> {
+    if (backend) {
+      await backend.clearAllAuthState()
+      return
+    }
     sessionVersion.value += 1
     clearAuthState()
   }
 
   /** Grants one renderer ownership of a shared login request. */
   async function consumeLoginRequest(): Promise<boolean> {
+    if (backend)
+      return await backend.consumeLoginRequest()
     if (!needsLogin.value || isAuthenticated.value)
       return false
     needsLogin.value = false
@@ -762,6 +819,10 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** Publishes a login request on the leader before any renderer can consume it. */
   async function requestLogin(): Promise<void> {
+    if (backend) {
+      await backend.requestLogin()
+      return
+    }
     if (isAuthenticated.value)
       return
     needsLogin.value = true
@@ -769,6 +830,10 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** Requests sign-in only if the failed request still belongs to this session. */
   async function expireSession(expectedVersion: number): Promise<void> {
+    if (backend) {
+      await backend.expireSession(expectedVersion)
+      return
+    }
     if (expectedVersion !== sessionVersion.value)
       return
     sessionVersion.value += 1
@@ -842,6 +907,8 @@ export const useAuthStore = defineStore('auth', () => {
     refreshToken,
     idToken,
     isAuthenticated,
+    authMode,
+    hasCredentials,
     credits,
     capacitorPercent,
     capacitorRechargesAt,
@@ -860,6 +927,7 @@ export const useAuthStore = defineStore('auth', () => {
     fetchSession,
     listSessions,
     signOut,
+    getAccessToken,
     refreshTokenNow,
     sessionVersion,
     verifiedSessionVersion,

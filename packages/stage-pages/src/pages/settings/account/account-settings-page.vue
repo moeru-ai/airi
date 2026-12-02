@@ -421,7 +421,7 @@ async function reauthenticateForDeletion() {
 /** Deletes only the confirmed session's account and ignores results after account changes or cancellation. */
 async function handleConfirmDelete(event: Event) {
   event.preventDefault()
-  if (deleteLoading.value || !deletionConfirmed.value || deleteNeedsLogin.value || !authStore.token)
+  if (deleteLoading.value || !deletionConfirmed.value || deleteNeedsLogin.value || !authStore.hasCredentials)
     return
 
   const version = authStore.sessionVersion
@@ -432,11 +432,16 @@ async function handleConfirmDelete(event: Event) {
 
   try {
     trackAccountDeletionRequested()
+    const accessToken = authStore.authMode === 'cookie' ? null : await authStore.getAccessToken(version)
+    if (request.signal.aborted || version !== authStore.sessionVersion)
+      return
     const { data, error } = await authClient.$fetch<{ success: boolean }, { code?: string }>('/delete-account', {
       method: 'POST',
       body: { confirm: true },
       signal: request.signal,
-      auth: { type: 'Bearer', token: authStore.token },
+      ...(authStore.authMode === 'cookie'
+        ? { credentials: 'include' as const, auth: { type: 'Bearer' as const, token: '' } }
+        : { auth: { type: 'Bearer' as const, token: accessToken ?? '' } }),
     })
     if (request.signal.aborted || version !== authStore.sessionVersion)
       return

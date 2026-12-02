@@ -59,7 +59,7 @@ export const useInboxStore = defineStore('inbox', () => {
   /** The list request failed. The panel shows a retry action. */
   const error = shallowRef(false)
 
-  const signedIn = computed(() => auth.isAuthenticated && !!auth.token)
+  const signedIn = computed(() => auth.isAuthenticated && auth.hasCredentials)
   const hasMore = computed(() => nextCursor.value !== '')
 
   // A session change advances `generation`. A response from an older generation belongs to
