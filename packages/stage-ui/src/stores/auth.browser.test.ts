@@ -462,6 +462,7 @@ describe('authentication request ownership', () => {
       await vi.waitFor(() => expect(requests.filter(request => request.path === '/api/auth/oauth2/token')).toHaveLength(1))
       await reply('/api/auth/oauth2/token', { access_token: 'renewed', refresh_token: 'renewed-refresh', expires_in: 3600 })
       await reply('/api/auth/get-session', identity('first'))
+      await reply('/api/auth/get-session', identity('first'))
 
       expect(await refreshA).toBe('renewed')
       expect(await refreshB).toBe('renewed')
@@ -473,6 +474,36 @@ describe('authentication request ownership', () => {
     finally {
       disposePinia(secondPinia)
     }
+  })
+
+  it('advances sessionVersion and withholds token when storage holds another account', async () => {
+    await signIn('first')
+    const store = useAuthStore()
+    const accountAVersion = store.sessionVersion
+
+    localStorage.setItem('auth/v1/token', 'second')
+    localStorage.setItem('auth/v1/refresh-token', 'second-refresh')
+    localStorage.setItem('auth/v1/oidc-client-id', 'test-client')
+    localStorage.setItem('auth/v1/token-expiry', String(Date.now() + 3600_000))
+
+    const pending = store.refreshTokenNow(accountAVersion)
+    await vi.waitFor(() => expect(requests.map(request => request.path)).toContain('/api/auth/get-session'))
+
+    // Account B's token must not leak into live state before identity verification completes.
+    expect(store.token).toBe('first')
+    expect(store.user?.id).toBe('first')
+
+    await reply('/api/auth/get-session', identity('second'))
+
+    expect(await pending).toBeNull()
+    expect(store.sessionVersion).toBeGreaterThan(accountAVersion)
+    expect(store.token).toBe('second')
+    expect(store.refreshToken).toBe('second-refresh')
+    expect(store.user?.id).toBe('second')
+    expect(store.verifiedSession).toEqual({
+      userId: 'second',
+      sessionVersion: store.sessionVersion,
+    })
   })
 
   it('reuses a freshly rotated token on a staggered 401 without triggering a second refresh', async () => {

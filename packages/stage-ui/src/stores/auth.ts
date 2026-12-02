@@ -239,10 +239,18 @@ export const useAuthStore = defineStore('auth', () => {
     const requestRefreshToken = refreshToken.value
     const requestClientId = oidcClientId.value
     const refresh = (async () => {
+      interface AdoptedCredentials {
+        accessToken: string
+        refreshToken: string
+        clientId: string | null
+        idToken: string | null
+        expiry: number | null
+      }
+
       type LockOutcome
         = | { kind: 'stale' }
           | { kind: 'failed' }
-          | { kind: 'adopted', accessToken: string }
+          | { kind: 'adopted', credentials: AdoptedCredentials }
           | { kind: 'rotated', accessToken: string }
 
       const outcome = await withCrossTabRefreshLock<LockOutcome>(async () => {
@@ -266,22 +274,22 @@ export const useAuthStore = defineStore('auth', () => {
         )
 
         if (rotatedByAnotherTab && persistedAccessToken && persistedRefreshToken) {
-          refreshRetryAttempt = 0
-          token.value = persistedAccessToken
-          requestToken = persistedAccessToken
-          refreshToken.value = persistedRefreshToken
-          if (persistedClientId)
-            oidcClientId.value = persistedClientId
-          if (persistedIdToken)
-            idToken.value = persistedIdToken
-          tokenExpiry.value = persistedExpiry
-          if (persistedExpiry !== null && persistedExpiry > Date.now())
-            scheduleTokenRefresh((persistedExpiry - Date.now()) / 1000)
-          return { kind: 'adopted', accessToken: persistedAccessToken }
+          return {
+            kind: 'adopted',
+            credentials: {
+              accessToken: persistedAccessToken,
+              refreshToken: persistedRefreshToken,
+              clientId: persistedClientId,
+              idToken: persistedIdToken,
+              expiry: persistedExpiry,
+            },
+          }
         }
 
         const effectiveRefreshToken = persistedRefreshToken ?? requestRefreshToken
         const effectiveClientId = persistedClientId ?? requestClientId
+        const usedPersistedRefreshToken = persistedRefreshToken !== null
+          && persistedRefreshToken !== requestRefreshToken
 
         let tokens: TokenResponse
         try {
@@ -307,16 +315,34 @@ export const useAuthStore = defineStore('auth', () => {
         if (version !== sessionVersion.value || requestToken !== token.value || storageChanged)
           return { kind: 'stale' }
         refreshRetryAttempt = 0
+        const nextExpiry = tokens.expires_in ? Date.now() + tokens.expires_in * 1000 : persistedExpiry
+        storage.setAccessToken(tokens.access_token)
+        if (tokens.refresh_token)
+          storage.setRefreshToken(tokens.refresh_token)
+        if (tokens.expires_in && nextExpiry !== null)
+          storage.setTokenExpiry(nextExpiry)
+
+        // Persisted credentials from another tab can belong to a different account.
+        // Verify identity before installing them into live store state.
+        if (usedPersistedRefreshToken) {
+          return {
+            kind: 'adopted',
+            credentials: {
+              accessToken: tokens.access_token,
+              refreshToken: tokens.refresh_token ?? effectiveRefreshToken,
+              clientId: effectiveClientId,
+              idToken: persistedIdToken,
+              expiry: nextExpiry,
+            },
+          }
+        }
+
         token.value = tokens.access_token
         requestToken = tokens.access_token
-        storage.setAccessToken(tokens.access_token)
-        if (tokens.refresh_token) {
+        if (tokens.refresh_token)
           refreshToken.value = tokens.refresh_token
-          storage.setRefreshToken(tokens.refresh_token)
-        }
-        if (tokens.expires_in) {
-          tokenExpiry.value = Date.now() + tokens.expires_in * 1000
-          storage.setTokenExpiry(tokenExpiry.value)
+        if (tokens.expires_in && nextExpiry !== null) {
+          tokenExpiry.value = nextExpiry
           scheduleTokenRefresh(tokens.expires_in)
         }
         return { kind: 'rotated', accessToken: tokens.access_token }
@@ -325,8 +351,48 @@ export const useAuthStore = defineStore('auth', () => {
       if (outcome.kind === 'stale' || outcome.kind === 'failed')
         return null
 
-      if (outcome.kind === 'adopted' && isAuthenticated.value && isSessionVerified.value)
-        return outcome.accessToken
+      if (outcome.kind === 'adopted') {
+        let data: Awaited<ReturnType<typeof requestAuthSession>>
+        try {
+          data = await requestAuthSession(outcome.credentials.accessToken)
+        }
+        catch (error) {
+          console.warn('Session request failed', errorMessageFrom(error))
+          if (version === sessionVersion.value && requestToken === token.value) {
+            verifiedSessionVersion.value = 0
+            scheduleSessionRetry()
+          }
+          return null
+        }
+
+        if (version !== sessionVersion.value || requestToken !== token.value || !storage.getRefreshToken())
+          return null
+        stopSessionRetry()
+        if (!data) {
+          clearAuthState()
+          return null
+        }
+
+        const accountChanged = Boolean(user.value && user.value.id !== data.user.id)
+        if (accountChanged)
+          sessionVersion.value += 1
+
+        refreshRetryAttempt = 0
+        token.value = outcome.credentials.accessToken
+        requestToken = outcome.credentials.accessToken
+        refreshToken.value = outcome.credentials.refreshToken
+        if (outcome.credentials.clientId)
+          oidcClientId.value = outcome.credentials.clientId
+        idToken.value = outcome.credentials.idToken
+        tokenExpiry.value = outcome.credentials.expiry
+        if (outcome.credentials.expiry !== null && outcome.credentials.expiry > Date.now())
+          scheduleTokenRefresh((outcome.credentials.expiry - Date.now()) / 1000)
+        user.value = data.user
+        session.value = data.session
+        verifiedSessionVersion.value = sessionVersion.value
+
+        return accountChanged ? null : outcome.credentials.accessToken
+      }
 
       const lookup = await lookupSession(outcome.accessToken)
       if (version !== sessionVersion.value)
