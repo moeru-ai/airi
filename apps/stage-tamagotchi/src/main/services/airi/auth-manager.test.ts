@@ -219,4 +219,21 @@ describe('electronMainAuthManager', () => {
     expect(manager.getSnapshot().user).toBeNull()
     expect(manager.getSnapshot().needsLogin).toBe(true)
   })
+
+  it('returns an unexpired token when proactive refresh fails transiently', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/api/auth/get-session')
+        return Response.json(sessionPayload('user-proactive'))
+      if (url.pathname === '/api/auth/oauth2/token')
+        return new Response('unavailable', { status: 503 })
+      return new Response(null, { status: 404 })
+    })
+    const { manager } = createManager({ fetchRequest: fetchMock })
+    // Expires in 10s (inside the 30s proactive lead window, but still valid).
+    await manager.completeSignIn({ accessToken: 'at-expiring-soon', refreshToken: 'rt-1', expiresIn: 10 })
+
+    const version = manager.getSnapshot().sessionVersion
+    expect(await manager.getAccessToken(version)).toBe('at-expiring-soon')
+  })
 })

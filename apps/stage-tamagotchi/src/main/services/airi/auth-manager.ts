@@ -348,7 +348,18 @@ export class ElectronMainAuthManager {
       && this.tokenExpiry !== null
       && !isAfter(this.tokenExpiry, addMilliseconds(new Date(), TOKEN_PRE_REFRESH_LEAD_MS))
     ) {
-      return await this.refreshAccessToken(expectedVersion)
+      const refreshed = await this.refreshAccessToken(expectedVersion)
+      if (refreshed)
+        return refreshed
+      if (
+        expectedVersion === this.sessionVersion
+        && this.accessToken
+        && this.tokenExpiry !== null
+        && isAfter(this.tokenExpiry, new Date())
+      ) {
+        return this.accessToken
+      }
+      return null
     }
 
     return this.accessToken
