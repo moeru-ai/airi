@@ -1,7 +1,7 @@
 import type { createContext } from '@moeru/eventa/adapters/electron/main'
 import type { BrowserWindow } from 'electron'
 
-import type { ElectronAuthStatus } from '../../../shared/eventa'
+import type { ElectronAuthStatus, ElectronAuthTokens } from '../../../shared/eventa'
 
 import { useLogg } from '@guiiai/logg'
 import { defineInvokeHandler } from '@moeru/eventa'
@@ -15,9 +15,7 @@ import {
 import { shell } from 'electron'
 
 import {
-  electronAuthCallback,
   electronAuthCallbackError,
-  electronAuthComplete,
   electronAuthGetStatus,
   electronAuthLogout,
   electronAuthStartLogin,
@@ -67,14 +65,14 @@ function cancelLogin(): void {
 }
 
 /**
- * Owns OIDC entry and completion for one window. Login opens the system browser,
- * exchanges the loopback code, then asks the source renderer to confirm its
- * session. Only that confirmation can publish success to the Stage windows.
- * Replaced attempts and closed windows cannot publish a late completion.
+ * Owns OIDC entry and main-process completion for one window. Login opens the
+ * system browser, exchanges the loopback code, and confirms the session inside
+ * `ElectronMainAuthManager` without sending raw refresh or ID tokens over IPC.
  */
 export function createAuthService(params: {
   context: MainContext
   window: BrowserWindow
+  authManager?: { completeSignIn: (tokens: ElectronAuthTokens, clientId?: string) => Promise<boolean> }
 }): void {
   authContexts.add(params.context)
   onWindowClosed(params.window, () => {
@@ -92,17 +90,6 @@ export function createAuthService(params: {
       return
     // Success is a short notification, not a persisted sign-in banner.
     return feedbackExpiresAt && Date.now() > feedbackExpiresAt ? undefined : authStatus
-  })
-  defineInvokeHandler(params.context, electronAuthComplete, (result, options) => {
-    // A late callback from a replaced attempt must not finish the current login.
-    if (params.window.webContents.id !== options?.raw.ipcMainEvent.sender.id
-      || activeAttempt?.window !== params.window
-      || result.attemptId !== activeAttempt.attemptId
-      || authStatus?.state !== 'confirming') {
-      return
-    }
-    activeAttempt = undefined
-    publishAuthStatus({ ...result, state: result.error ? 'error' : 'success' })
   })
   defineInvokeHandler(params.context, electronAuthStartLogin, async (_, options) => {
     if (params.window.webContents.id !== options?.raw.ipcMainEvent.sender.id) {
@@ -133,22 +120,35 @@ export function createAuthService(params: {
         if (activeAttempt !== attempt)
           return
         publishAuthStatus({ attemptId: attempt.attemptId, state: 'confirming' })
-        const authManager = getActiveElectronAuthManager()
-        if (authManager) {
-          const confirmed = await authManager.completeSignIn(tokens, OIDC_CLIENT_ID)
-          if (activeAttempt !== attempt)
-            return
+        const authManager = params.authManager ?? getActiveElectronAuthManager()
+        if (!authManager) {
+          const message = 'Main auth manager is not initialized'
           activeAttempt = undefined
           publishAuthStatus({
             attemptId: attempt.attemptId,
-            state: confirmed ? 'success' : 'error',
-            ...(confirmed ? {} : { error: 'Sign-in could not be confirmed' }),
+            state: 'error',
+            error: message,
           })
-          log.log('OIDC token exchange and main-process session confirmation completed')
+          params.context.emit(electronAuthCallbackError, { error: message })
           return
         }
-        params.context.emit(electronAuthCallback, { ...tokens, attemptId: attempt.attemptId })
-        log.log('OIDC token exchange successful')
+        const confirmed = await authManager.completeSignIn(tokens, OIDC_CLIENT_ID)
+        if (activeAttempt !== attempt)
+          return
+        activeAttempt = undefined
+        if (confirmed) {
+          publishAuthStatus({ attemptId: attempt.attemptId, state: 'success' })
+        }
+        else {
+          const message = 'Sign-in could not be confirmed'
+          publishAuthStatus({
+            attemptId: attempt.attemptId,
+            state: 'error',
+            error: message,
+          })
+          params.context.emit(electronAuthCallbackError, { error: message })
+        }
+        log.log('OIDC token exchange and main-process session confirmation completed')
       }).catch((error) => {
         if (activeAttempt !== attempt)
           return
