@@ -131,4 +131,35 @@ describe('stage-web BFF worker', () => {
     const res = await handleBffRequest(new Request('https://airi.moeru.ai/settings/account'), env)
     expect(res).toBeNull()
   })
+
+  it('rejects protocol-relative Cloud paths before exchanging cookies or forwarding credentials', async () => {
+    const fetchMock = vi.fn(async () => new Response('should not run', { status: 200 }))
+    const res = await handleBffRequest(
+      new Request('https://airi.moeru.ai/cloud//attacker.example/collect', {
+        headers: { Cookie: '__Secure-better-auth.session_token=tok.sig' },
+      }),
+      env,
+      fetchMock,
+    )
+    expect(res!.status).toBe(400)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('sets duplex: half when forwarding streamed request bodies through Node fetch', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit & { duplex?: string }) => {
+      expect(init?.duplex).toBe('half')
+      return Response.json({ ok: true })
+    })
+    const res = await handleBffRequest(
+      new Request('https://airi.moeru.ai/api/v1/echo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hello: 'world' }),
+      }),
+      env,
+      fetchMock,
+    )
+    expect(res!.status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })

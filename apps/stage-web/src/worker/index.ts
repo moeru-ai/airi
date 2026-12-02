@@ -275,24 +275,47 @@ async function handleBffCallback(
   return new Response(null, { status: 302, headers })
 }
 
+type ProxyRequestInit = RequestInit & { duplex?: 'half' }
+
+function buildSafeUpstreamUrl(baseUrl: string, pathname: string, search: string): URL | null {
+  if (!pathname.startsWith('/') || pathname.startsWith('//'))
+    return null
+  try {
+    const base = new URL(baseUrl)
+    const upstream = new URL(base.origin)
+    upstream.pathname = pathname
+    upstream.search = search
+    if (upstream.origin !== base.origin || upstream.username || upstream.password)
+      return null
+    return upstream
+  }
+  catch {
+    return null
+  }
+}
+
 async function handleApiOrWsProxy(
   request: Request,
   upstreamApiUrl: string,
   fetchImpl: BffFetch,
 ): Promise<Response> {
   const requestUrl = new URL(request.url)
-  const upstreamUrl = new URL(`${requestUrl.pathname}${requestUrl.search}`, upstreamApiUrl)
+  const upstreamUrl = buildSafeUpstreamUrl(upstreamApiUrl, requestUrl.pathname, requestUrl.search)
+  if (!upstreamUrl)
+    return Response.json({ error: 'Invalid upstream path' }, { status: 400 })
   const isWebSocket = request.headers.get('upgrade')?.toLowerCase() === 'websocket'
 
   const headers = copyProxyRequestHeaders(request.headers, { preserveUpgrade: isWebSocket })
-  const hasBody = request.method !== 'GET' && request.method !== 'HEAD'
+  const hasBody = request.method !== 'GET' && request.method !== 'HEAD' && request.body !== null
 
-  const upstreamResponse = await fetchImpl(upstreamUrl, {
+  const init: ProxyRequestInit = {
     method: request.method,
     headers,
-    body: hasBody ? request.body : undefined,
     redirect: 'manual',
-  })
+    ...(hasBody ? { body: request.body, duplex: 'half' } : {}),
+  }
+
+  const upstreamResponse = await fetchImpl(upstreamUrl, init)
 
   // Cloudflare Workers returns status 101 with a `webSocket` property on transparent upgrades.
   if (isWebSocket && upstreamResponse.status === 101)
@@ -313,7 +336,9 @@ async function handleCloudProxy(
 ): Promise<Response> {
   const requestUrl = new URL(request.url)
   const strippedPath = requestUrl.pathname.slice('/cloud'.length) || '/'
-  const upstreamUrl = new URL(`${strippedPath}${requestUrl.search}`, upstreamCloudUrl)
+  const upstreamUrl = buildSafeUpstreamUrl(upstreamCloudUrl, strippedPath, requestUrl.search)
+  if (!upstreamUrl)
+    return Response.json({ error: 'Invalid Cloud upstream path' }, { status: 400 })
 
   const headers = copyProxyRequestHeaders(request.headers, { stripCookie: true })
   const cookieHeader = request.headers.get('cookie')
@@ -357,13 +382,15 @@ async function handleCloudProxy(
     headers.set('Authorization', `Bearer ${payload.token}`)
   }
 
-  const hasBody = request.method !== 'GET' && request.method !== 'HEAD'
-  const upstreamResponse = await fetchImpl(upstreamUrl, {
+  const hasBody = request.method !== 'GET' && request.method !== 'HEAD' && request.body !== null
+  const init: ProxyRequestInit = {
     method: request.method,
     headers,
-    body: hasBody ? request.body : undefined,
     redirect: 'manual',
-  })
+    ...(hasBody ? { body: request.body, duplex: 'half' } : {}),
+  }
+
+  const upstreamResponse = await fetchImpl(upstreamUrl, init)
 
   return new Response(upstreamResponse.body, {
     status: upstreamResponse.status,
