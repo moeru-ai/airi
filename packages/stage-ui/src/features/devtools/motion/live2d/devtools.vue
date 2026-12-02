@@ -41,8 +41,6 @@ const {
   inputLevel: systemAudioLevel,
   inputVolumeThreshold: systemAudioVolumeThreshold,
   mouthOpen: systemAudioMouthOpen,
-  randomCloseDelayMs: systemAudioRandomCloseDelayMs,
-  randomCloseProbability: systemAudioRandomCloseProbability,
 } = storeToRefs(systemAudio)
 const ownerId = createLive2DMotionId()
 const neutralPose = neutralLive2DMotionControlPose
@@ -93,14 +91,6 @@ function formatSystemAudioThreshold(value: number): string {
   return value.toFixed(2)
 }
 
-function formatSystemAudioDelay(value: number): string {
-  return `${value} ms`
-}
-
-function formatSystemAudioProbability(value: number): string {
-  return `${Math.round(value * 100)}%`
-}
-
 async function toggleSystemAudioLipSync() {
   if (systemAudioRequested.value) {
     await stopSystemAudioLipSync()
@@ -116,7 +106,7 @@ watch(systemAudioMouthOpen, (value) => {
 })
 
 watch(
-  [systemAudioVolumeThreshold, systemAudioRandomCloseDelayMs, systemAudioRandomCloseProbability],
+  systemAudioVolumeThreshold,
   () => systemAudio.updateOptions(),
   { immediate: true },
 )
@@ -303,22 +293,6 @@ onUnmounted(() => {
                 :max="1"
                 :step="0.01"
                 :format-value="formatSystemAudioThreshold"
-              />
-              <FieldRange
-                v-model="systemAudioRandomCloseDelayMs"
-                :label="t('tamagotchi.settings.devtools.pages.live2d-motion.system-audio.random-close-delay')"
-                :min="100"
-                :max="1000"
-                :step="10"
-                :format-value="formatSystemAudioDelay"
-              />
-              <FieldRange
-                v-model="systemAudioRandomCloseProbability"
-                :label="t('tamagotchi.settings.devtools.pages.live2d-motion.system-audio.random-close-probability')"
-                :min="0"
-                :max="1"
-                :step="0.01"
-                :format-value="formatSystemAudioProbability"
               />
             </div>
 

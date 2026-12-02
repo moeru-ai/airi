@@ -2,23 +2,13 @@ import { errorMessageFrom } from '@moeru/std'
 import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
 
-/** User-configurable shaping applied to Live2D lipsync from system audio. */
+/** Input settings for Live2D lip sync from system audio. */
 export interface SystemAudioLipSyncOptions {
   /**
    * Minimum normalized input level that can drive mouth movement.
    * @default 0.08
    */
   inputVolumeThreshold: number
-  /**
-   * Maximum delay before an eligible short mouth closure, in milliseconds.
-   * @default 300
-   */
-  randomCloseDelayMs: number
-  /**
-   * Chance from 0 to 1 that an eligible short mouth closure runs.
-   * @default 1
-   */
-  randomCloseProbability: number
 }
 
 /** One visualization and motion-control sample produced from system audio. */
@@ -58,15 +48,9 @@ export const useSystemAudioLipSyncStore = defineStore('system-audio-lipsync', ()
   const inputLevel = shallowRef(0)
   const inputVolumeThreshold = shallowRef(0.08)
   const mouthOpen = shallowRef(0)
-  const randomCloseDelayMs = shallowRef(300)
-  const randomCloseProbability = shallowRef(1)
 
   function currentOptions(): SystemAudioLipSyncOptions {
-    return {
-      inputVolumeThreshold: inputVolumeThreshold.value,
-      randomCloseDelayMs: randomCloseDelayMs.value,
-      randomCloseProbability: randomCloseProbability.value,
-    }
+    return { inputVolumeThreshold: inputVolumeThreshold.value }
   }
 
   /** Installs the renderer-specific runtime without placing it in Pinia state. */
@@ -152,8 +136,6 @@ export const useSystemAudioLipSyncStore = defineStore('system-audio-lipsync', ()
     inputLevel,
     inputVolumeThreshold,
     mouthOpen,
-    randomCloseDelayMs,
-    randomCloseProbability,
     setDriver,
     clearDriver,
     start,
