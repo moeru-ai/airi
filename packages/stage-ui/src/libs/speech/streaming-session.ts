@@ -1,4 +1,5 @@
-import { getAuthSessionBackend, getAuthToken } from '../auth'
+import { getAuthToken } from '../auth'
+import { getAuthSessionBackend } from '../auth-backend'
 import { SERVER_URL } from '../server'
 
 /**

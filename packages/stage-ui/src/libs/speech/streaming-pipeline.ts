@@ -4,7 +4,8 @@ import type { PcmBlock } from '@proj-airi/pipelines-audio'
 import { createPushStream } from '@proj-airi/stream-kit'
 import { nanoid } from 'nanoid/non-secure'
 
-import { getAuthSessionBackend, getAuthToken } from '../auth'
+import { getAuthToken } from '../auth'
+import { getAuthSessionBackend } from '../auth-backend'
 import { SERVER_URL } from '../server'
 
 /**
