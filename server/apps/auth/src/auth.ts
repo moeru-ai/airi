@@ -28,6 +28,7 @@ import { googleClientIds } from './google-client-ids'
 import { getAuthTrustedOrigins, getTrustedOrigin } from './origin'
 import { accountDeletion } from './plugins/account-deletion'
 import { banGuard } from './plugins/ban-guard'
+import { bffSessionExchange } from './plugins/bff-session-exchange'
 import { oidcJwtBearer } from './plugins/oidc-jwt-bearer'
 import { steam } from './plugins/steam'
 import { createAppleClientSecret, createSocialAuthorizationRevoker } from './social-authorization'
@@ -501,6 +502,7 @@ export function createAuth(
       // their stock path. See oidc-jwt-bearer.ts for sensitive-operation rules.
       oidcJwtBearer(env),
       accountDeletion(),
+      bffSessionExchange(db, env),
       // Steam's web login is OpenID 2.0, not OAuth2/OIDC, so it can't be a
       // `socialProviders` entry — see steam.ts for why this needs to be its
       // own plugin.

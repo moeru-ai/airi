@@ -28,11 +28,14 @@ export async function authedFetch(
       for (const [name, value] of Object.entries(identityHeaders))
         headers.set(name, value)
     }
-    return fetch(request ? request.clone() : input, {
+    const response = await fetch(request ? request.clone() : input, {
       ...init,
       headers,
       credentials: apiTarget ? 'include' : 'omit',
     })
+    if (response.status === 401 && apiTarget)
+      void backend.fetchSession()
+    return response
   }
 
   const authStore = useAuthStore()

@@ -186,9 +186,9 @@ export const useAuthStore = defineStore('auth', () => {
     if (isStageTamagotchi())
       return
 
-    // Consume the request before opening an external browser. Pocket stays
-    // mounted when the user cancels there, so leaving this true would make
-    // the next button click a no-op instead of starting a new OIDC flow.
+    // Consume the request before opening an external browser or redirecting to BFF login.
+    if (backend)
+      await backend.consumeLoginRequest()
     needsLogin.value = false
     await triggerSignIn()
   })

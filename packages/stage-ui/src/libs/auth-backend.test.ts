@@ -76,7 +76,9 @@ describe('authSessionBackend integration', () => {
     expect(store.isAuthenticated).toBe(true)
     expect(store.hasCredentials).toBe(true)
 
+    await Promise.resolve()
     fetchMock.mockClear()
+    vi.mocked(backend.fetchSession).mockClear()
     const res = await authedFetch('https://api.airi.build/api/v1/test-cookie')
     expect(res.status).toBe(401)
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -84,6 +86,7 @@ describe('authSessionBackend integration', () => {
     expect(init.credentials).toBe('include')
     expect(new Headers(init.headers).get('Authorization')).toBeNull()
     expect(backend.refreshAccessToken).not.toHaveBeenCalled()
+    expect(backend.fetchSession).toHaveBeenCalledTimes(1)
   })
 
   it('delegates token retrieval and 401 refresh to an external token backend without localStorage', async () => {
