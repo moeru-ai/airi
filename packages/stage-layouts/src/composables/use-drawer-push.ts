@@ -1,7 +1,6 @@
 import type { Ref } from 'vue'
 
 import { useEventListener, useRafFn } from '@vueuse/core'
-import { clamp } from 'es-toolkit'
 import { computed, shallowRef, watch } from 'vue'
 
 /**
@@ -23,7 +22,9 @@ export function useDrawerPush(options: {
 
   const { pause, resume } = useRafFn(() => {
     const box = options.drawer()?.getBoundingClientRect()
-    offset.value = box ? clamp(box.right, 0, box.width) : 0
+    // A finger can pull the open drawer a little past its place. The conversation stays under its edge there, so the
+    // offset of the place at rest stays the largest.
+    offset.value = box ? Math.min(box.right, box.width) : 0
     if (pressed)
       return
     // The drawer can start a few frames after `open` changes, so the loop waits for the place of the new state.
