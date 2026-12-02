@@ -17,6 +17,7 @@ interface MockUpstream {
   scriptedResponses: Array<
     | { kind: 'json', payload: Record<string, unknown> }
     | { kind: 'binary', bytes: Buffer }
+    | { kind: 'close', code: number, reason?: string }
   >
   /** Frames the upstream actually received from the proxy, in arrival order. */
   receivedFrames: Array<{ kind: 'text' | 'binary', data: string | Buffer }>
@@ -89,8 +90,10 @@ async function startMockUpstream(
 
         if (resp.kind === 'json')
           ws.send(JSON.stringify(resp.payload), { binary: false })
-        else
+        else if (resp.kind === 'binary')
           ws.send(resp.bytes, { binary: true })
+        else
+          ws.close(resp.code, resp.reason)
       }
     })
   })
@@ -422,6 +425,107 @@ describe('audio-speech-ws route', () => {
     expect((deps.speechBilling.settle.mock.calls[0] as any[])[0]).toMatchObject({
       userId: 'user-no-usage',
       units: 10, // "hello" + "world" = 10 chars
+    })
+  })
+
+  it('records 503 operation duration metrics when streaming TTS is not configured', async () => {
+    const deps = makeFakeDeps({ upstreamURL: 'ws://unused', fluxBalance: 100 })
+    deps.configKV.getOptional = vi.fn(async () => null) as any
+
+    const handlers = createAudioSpeechWsHandlers(deps as any)
+    const events = handlers('user-noconf-metric')
+    const client = makeMockClientWs()
+
+    await driveClientSession(events, client, [
+      JSON.stringify({ event: 'start', model: 'volcengine/seed-tts-2.0', voice: 'mock' }),
+    ])
+
+    expect(deps.genAi.operationDuration.record).toHaveBeenCalledTimes(1)
+    expect(deps.genAi.operationDuration.record.mock.calls[0][1]).toMatchObject({
+      'airi.gen_ai.operation.kind': 'tts',
+      'airi.gen_ai.stream': true,
+      'http.response.status_code': 503,
+      'error.type': 'streaming_tts_not_configured',
+    })
+  })
+
+  it('records 502 operation duration metrics when upstream sends an error event', async () => {
+    upstream = await startMockUpstream([
+      { kind: 'json', payload: { event: 'error', payload: { code: 'upstream_overloaded', message: 'busy' } } },
+    ])
+
+    const deps = makeFakeDeps({ upstreamURL: upstream.url, restBaseURL: upstream.restBaseURL, fluxBalance: 100 })
+    const handlers = createAudioSpeechWsHandlers(deps as any)
+    const events = handlers('user-upstream-err')
+    const client = makeMockClientWs()
+
+    await driveClientSession(events, client, [
+      JSON.stringify({ event: 'start', model: 'volcengine/seed-tts-2.0', voice: 'mock' }),
+      JSON.stringify({ event: 'finish' }),
+    ])
+    await new Promise(r => setTimeout(r, 150))
+
+    expect(deps.genAi.operationDuration.record).toHaveBeenCalledTimes(1)
+    expect(deps.genAi.operationDuration.record.mock.calls[0][1]).toMatchObject({
+      'gen_ai.request.model': 'volcengine/seed-tts-2.0',
+      'airi.gen_ai.operation.kind': 'tts',
+      'airi.gen_ai.stream': true,
+      'http.response.status_code': 502,
+      'error.type': 'upstream_overloaded',
+    })
+
+    events.onClose?.(new Event('close') as any, client.ctx)
+  })
+
+  it('records 499 operation duration metrics when the client closes before completion', async () => {
+    upstream = await startMockUpstream([])
+
+    const deps = makeFakeDeps({ upstreamURL: upstream.url, restBaseURL: upstream.restBaseURL, fluxBalance: 100 })
+    const handlers = createAudioSpeechWsHandlers(deps as any)
+    const events = handlers('user-client-cancel')
+    const client = makeMockClientWs()
+
+    await driveClientSession(events, client, [
+      JSON.stringify({ event: 'start', model: 'volcengine/seed-tts-2.0', voice: 'mock' }),
+    ])
+    await new Promise(r => setTimeout(r, 100))
+    events.onClose?.(new Event('close') as any, client.ctx)
+
+    expect(deps.genAi.operationDuration.record).toHaveBeenCalledTimes(1)
+    expect(deps.genAi.operationDuration.record.mock.calls[0][1]).toMatchObject({
+      'airi.gen_ai.operation.kind': 'tts',
+      'http.response.status_code': 499,
+      'error.type': 'client_cancelled',
+    })
+  })
+
+  it('records 502 upstream_closed_early when upstream closes with 1000 before session.finished', async () => {
+    upstream = await startMockUpstream([
+      { kind: 'json', payload: { event: 'session.started' } },
+      { kind: 'binary', bytes: Buffer.from('PARTIAL_AUDIO', 'utf8') },
+      { kind: 'close', code: 1000, reason: 'truncated' },
+    ])
+
+    const deps = makeFakeDeps({ upstreamURL: upstream.url, restBaseURL: upstream.restBaseURL, fluxBalance: 100 })
+    const handlers = createAudioSpeechWsHandlers(deps as any)
+    const events = handlers('user-truncated')
+    const client = makeMockClientWs()
+
+    await driveClientSession(events, client, [
+      JSON.stringify({ event: 'start', model: 'volcengine/seed-tts-2.0', voice: 'mock' }),
+      JSON.stringify({ event: 'text', text: 'hello' }),
+      JSON.stringify({ event: 'finish' }),
+    ])
+    await new Promise(r => setTimeout(r, 150))
+
+    expect(deps.genAi.operationDuration.record).toHaveBeenCalledTimes(1)
+    expect(deps.genAi.timeToFirstChunk.record).not.toHaveBeenCalled()
+    expect(deps.genAi.operationDuration.record.mock.calls[0][1]).toMatchObject({
+      'gen_ai.request.model': 'volcengine/seed-tts-2.0',
+      'airi.gen_ai.operation.kind': 'tts',
+      'airi.gen_ai.stream': true,
+      'http.response.status_code': 502,
+      'error.type': 'upstream_closed_early',
     })
   })
 })
