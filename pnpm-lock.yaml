@@ -4885,6 +4885,9 @@ importers:
       dompurify:
         specifier: 'catalog:'
         version: 3.5.0
+      es-toolkit:
+        specifier: 'catalog:'
+        version: 1.51.0
       nanoid:
         specifier: 'catalog:'
         version: 6.0.2
