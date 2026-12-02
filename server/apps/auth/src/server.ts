@@ -1,6 +1,6 @@
 import type { Logger } from '@guiiai/logg'
-import type { InternalRequestVerifier } from '@proj-airi/internal-auth-shared'
-import type { AccountEventPublisher } from '@proj-airi/redis-stream-shared'
+import type { InternalRequestVerifier } from '@proj-airi/backend-shared/internal-auth'
+import type { AccountEventPublisher } from '@proj-airi/backend-shared/redis-stream'
 
 import type { AuthInstance } from './auth'
 import type { AuthDatabase } from './db'
@@ -17,14 +17,14 @@ import Redis from 'ioredis'
 import { initLogger, LoggerFormat, LoggerLevel, setGlobalHookPostLog, useLogger } from '@guiiai/logg'
 import { serve } from '@hono/node-server'
 import { withRetry } from '@moeru/std'
-import { createErrorHandler, ok } from '@proj-airi/http-shared'
+import { createErrorHandler, ok } from '@proj-airi/backend-shared/http'
 import {
   createInternalRequestVerifier,
   createRedisReplayStore,
   INTERNAL_SCOPES,
   INTERNAL_SERVICES,
-} from '@proj-airi/internal-auth-shared'
-import { accountEventsStream, authEventsStream, createStreamPublisher } from '@proj-airi/redis-stream-shared'
+} from '@proj-airi/backend-shared/internal-auth'
+import { accountEventsStream, authEventsStream, createStreamPublisher } from '@proj-airi/backend-shared/redis-stream'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'

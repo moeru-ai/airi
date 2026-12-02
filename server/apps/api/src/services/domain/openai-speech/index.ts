@@ -10,7 +10,7 @@ import type { VoicePackService } from '../voice-packs'
 import { useLogger } from '@guiiai/logg'
 import { context, SpanStatusCode, trace } from '@opentelemetry/api'
 import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions'
-import { ApiError, createBadRequestError, createPaymentRequiredError } from '@proj-airi/http-shared'
+import { ApiError, createBadRequestError, createPaymentRequiredError } from '@proj-airi/backend-shared/http'
 import {
   ATTR_GEN_AI_PROVIDER_NAME,
   ATTR_GEN_AI_REQUEST_MODEL,

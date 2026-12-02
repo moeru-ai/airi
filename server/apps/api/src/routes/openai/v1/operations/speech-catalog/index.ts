@@ -3,7 +3,7 @@ import type { VoicePack } from '../../../../../schemas/voice-packs'
 import type { V1RouteDeps } from '../../types'
 
 import { useLogger } from '@guiiai/logg'
-import { createBadGatewayError, createBadRequestError, createServiceUnavailableError } from '@proj-airi/http-shared'
+import { createBadGatewayError, createBadRequestError, createServiceUnavailableError } from '@proj-airi/backend-shared/http'
 import { ofetch } from 'ofetch'
 
 import { catalogVoiceResponse } from '../../../../../services/domain/provider-catalog/provider-voices'

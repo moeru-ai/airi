@@ -1,4 +1,4 @@
-import type { AccountEventPublisher } from '@proj-airi/redis-stream-shared'
+import type { AccountEventPublisher } from '@proj-airi/backend-shared/redis-stream'
 
 import type { Env } from '../../libs/env'
 import type { RateLimitMetrics } from '../../otel'
@@ -6,7 +6,7 @@ import type { RevenuecatSubscriberClient } from '../../services/adapters/revenue
 import type { RevenuecatSubscriptionSync } from '../../services/adapters/revenuecat-subscriptions'
 import type { HonoEnv } from '../../types/hono'
 
-import { ok } from '@proj-airi/http-shared'
+import { ok } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 
 import { authGuard } from '../../middlewares/auth'

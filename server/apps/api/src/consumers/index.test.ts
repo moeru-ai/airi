@@ -1,4 +1,4 @@
-import { accountEventsStream, authEventsStream, createStreamPublisher } from '@proj-airi/redis-stream-shared'
+import { accountEventsStream, authEventsStream, createStreamPublisher } from '@proj-airi/backend-shared/redis-stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { readStreamFields } from '../libs/tests/redis'

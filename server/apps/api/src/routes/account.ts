@@ -2,7 +2,7 @@ import type { AuthInternalClient } from '../services/adapters/auth-internal'
 import type { RevenuecatSubscriberClient } from '../services/adapters/revenuecat-subscriber'
 import type { HonoEnv } from '../types/hono'
 
-import { createBadRequestError, createSubscriptionActiveError, ok } from '@proj-airi/http-shared'
+import { createBadRequestError, createSubscriptionActiveError, ok } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 import { literal, safeParse, strictObject } from 'valibot'
 

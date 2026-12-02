@@ -9,9 +9,7 @@ while production deployment configuration remains in `proj-airi/airi-railway`.
 - `apps/api`: resource API, business domains, database migrations, and API runtime.
 - `apps/auth`: standalone Better Auth and OIDC service.
 - `packages/auth-shared`: Auth-owned database schema and principal contracts.
-- `packages/http-shared`: shared HTTP error model and typed JSON responses.
-- `packages/internal-auth-shared`: zero-trust Ed25519 service-to-service request signing and verification.
-- `packages/redis-stream-shared`: shared Redis Streams infrastructure and `account-events` / `auth-events` contracts.
+- `packages/backend-shared`: shared backend infrastructure (`./http`, `./internal-auth`, `./redis-stream`).
 - `packages/server-sdk-shared`: Eventa contracts for the hosted chat WebSocket.
 - `dev/caddy`: local-only public edge routing for the shared Auth/API origin.
 - `docker-compose.yaml`: complete local API + Auth + PostgreSQL + Redis + Caddy stack.

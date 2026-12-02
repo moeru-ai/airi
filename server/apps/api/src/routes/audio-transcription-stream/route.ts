@@ -1,4 +1,4 @@
-import type { InternalRequestSigner } from '@proj-airi/internal-auth-shared'
+import type { InternalRequestSigner } from '@proj-airi/backend-shared/internal-auth'
 import type { Context } from 'hono'
 
 import type { Database } from '../../libs/db'
@@ -11,7 +11,7 @@ import type { AliyunNlsCredentials, AliyunNlsToken } from './session'
 import type { AsrMetricsSink } from './telemetry'
 
 import { useLogger } from '@guiiai/logg'
-import { createBadGatewayError, createServiceUnavailableError, createUnauthorizedError } from '@proj-airi/http-shared'
+import { createBadGatewayError, createServiceUnavailableError, createUnauthorizedError } from '@proj-airi/backend-shared/http'
 import { integer, maxValue, minValue, number, object, optional, pipe, safeParse, string, trim, url } from 'valibot'
 
 import { resolveRequestAuth } from '../../libs/request-auth'

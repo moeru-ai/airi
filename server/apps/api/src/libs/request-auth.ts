@@ -1,5 +1,5 @@
 import type { AuthSession } from '@proj-airi/auth-shared'
-import type { InternalRequestSigner } from '@proj-airi/internal-auth-shared'
+import type { InternalRequestSigner } from '@proj-airi/backend-shared/internal-auth'
 
 import type { Database } from './db'
 
@@ -7,7 +7,7 @@ import { Buffer } from 'node:buffer'
 import { timingSafeEqual } from 'node:crypto'
 
 import { isUserBannedNow } from '@proj-airi/auth-shared'
-import { INTERNAL_SCOPES, INTERNAL_SERVICES } from '@proj-airi/internal-auth-shared'
+import { INTERNAL_SCOPES, INTERNAL_SERVICES } from '@proj-airi/backend-shared/internal-auth'
 import { eq } from 'drizzle-orm'
 import { createRemoteJWKSet, errors, jwtVerify } from 'jose'
 import { nonEmpty, object, pipe, safeParse, string } from 'valibot'

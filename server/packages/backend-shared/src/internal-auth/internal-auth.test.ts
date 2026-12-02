@@ -1,11 +1,11 @@
 import type { RedisSetNxClient } from './types'
 
 import { useLogger } from '@guiiai/logg'
-import { createErrorHandler, ok } from '@proj-airi/http-shared'
 import { Hono } from 'hono'
 import { importJWK, SignJWT } from 'jose'
 import { describe, expect, it, vi } from 'vitest'
 
+import { createErrorHandler, ok } from '../http'
 import {
   createInternalAuthMiddleware,
   createInternalRequestSigner,

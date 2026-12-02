@@ -1,4 +1,4 @@
-import type { RedisSetNxClient } from '@proj-airi/internal-auth-shared'
+import type { RedisSetNxClient } from '@proj-airi/backend-shared/internal-auth'
 
 import type { AuthInstance } from '../auth'
 import type { AuthDatabase } from '../db'
@@ -7,7 +7,7 @@ import type { HonoEnv } from '../routes'
 import { createHmac } from 'node:crypto'
 
 import { useLogger } from '@guiiai/logg'
-import { createErrorHandler } from '@proj-airi/http-shared'
+import { createErrorHandler } from '@proj-airi/backend-shared/http'
 import {
   createInternalRequestSigner,
   createInternalRequestVerifier,
@@ -15,7 +15,7 @@ import {
   generateInternalKeyPair,
   INTERNAL_SCOPES,
   INTERNAL_SERVICES,
-} from '@proj-airi/internal-auth-shared'
+} from '@proj-airi/backend-shared/internal-auth'
 import { hashPassword } from 'better-auth/crypto'
 import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'

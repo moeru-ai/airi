@@ -4,7 +4,7 @@ import type { Database } from '../../libs/db'
 import type { Attachment } from '../../schemas/attachments'
 import type { ObjectStore } from '../adapters/object-store'
 
-import { createConflictError, createNotFoundError } from '@proj-airi/http-shared'
+import { createConflictError, createNotFoundError } from '@proj-airi/backend-shared/http'
 import { and, arrayContains, eq, inArray, isNull } from 'drizzle-orm'
 
 import { attachments } from '../../schemas/attachments'

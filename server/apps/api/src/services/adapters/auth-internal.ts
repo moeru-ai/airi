@@ -1,4 +1,4 @@
-import type { InternalRequestSigner } from '@proj-airi/internal-auth-shared'
+import type { InternalRequestSigner } from '@proj-airi/backend-shared/internal-auth'
 
 import { useLogger } from '@guiiai/logg'
 import {
@@ -6,8 +6,8 @@ import {
   createBadGatewayError,
   createForbiddenError,
   createUnauthorizedError,
-} from '@proj-airi/http-shared'
-import { INTERNAL_SCOPES, INTERNAL_SERVICES } from '@proj-airi/internal-auth-shared'
+} from '@proj-airi/backend-shared/http'
+import { INTERNAL_SCOPES, INTERNAL_SERVICES } from '@proj-airi/backend-shared/internal-auth'
 import { literal, object, optional, safeParse, string } from 'valibot'
 
 const AUTH_INTERNAL_DELETE_TIMEOUT_MS = 15_000
