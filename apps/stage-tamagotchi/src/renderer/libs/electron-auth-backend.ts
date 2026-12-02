@@ -1,6 +1,5 @@
 import type { getElectronEventaContext } from '@proj-airi/electron-vueuse'
 import type { AuthSessionBackend, AuthSessionSnapshot } from '@proj-airi/stage-ui/libs/auth-backend'
-import type { Session, User } from 'better-auth'
 
 import type { ElectronAuthLegacyTokens, ElectronAuthSessionSnapshot } from '../../shared/eventa'
 
@@ -31,8 +30,8 @@ const LEGACY_STORAGE_KEYS = {
 
 function toAuthSnapshot(wire: ElectronAuthSessionSnapshot): AuthSessionSnapshot {
   return {
-    user: wire.user as User | null,
-    session: wire.session as Session | null,
+    user: wire.user as AuthSessionSnapshot['user'],
+    session: wire.session as AuthSessionSnapshot['session'],
     token: wire.token,
     sessionVersion: wire.sessionVersion,
     verifiedSessionVersion: wire.verifiedSessionVersion,

@@ -115,4 +115,29 @@ describe('authSessionBackend integration', () => {
     backend.emit({ token: 'refreshed-token' })
     expect(store.token).toBe('refreshed-token')
   })
+
+  it('falls back to SERVER_URL when window.location.origin is opaque null (Capacitor)', async () => {
+    const backend = createTestBackend('token', {
+      user: { id: 'mobile-user' } as AuthSessionSnapshot['user'],
+      session: { id: 'mobile-sess' } as AuthSessionSnapshot['session'],
+      token: 'mobile-token',
+    })
+    registerAuthSessionBackend(backend)
+
+    const originalWindow = globalThis.window
+    vi.stubGlobal('window', { location: { origin: 'null' } })
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('ok', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    try {
+      useAuthStore()
+      fetchMock.mockClear()
+      const res = await authedFetch('https://api.airi.build/api/v1/test-opaque')
+      expect(res.status).toBe(200)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    }
+    finally {
+      vi.stubGlobal('window', originalWindow)
+    }
+  })
 })

@@ -5,7 +5,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { defaultSignInProviders } from '@proj-airi/stage-ui/components/auth/providers'
 import { FluxUsagePanel } from '@proj-airi/stage-ui/components/scenarios/flux'
 import { resolveLinkedAccountOAuthErrorMessageKey, useAnalytics, useLinkedAccounts } from '@proj-airi/stage-ui/composables'
-import { authClient } from '@proj-airi/stage-ui/libs/auth'
+import { authClient, getAuthSessionBackend } from '@proj-airi/stage-ui/libs/auth'
 import { authedFetch } from '@proj-airi/stage-ui/libs/auth-fetch'
 import { SERVER_URL } from '@proj-airi/stage-ui/libs/server'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
@@ -263,6 +263,8 @@ async function handleSaveProfile(event: Event) {
         name: trimmedName,
       }
     }
+    if (getAuthSessionBackend())
+      await authStore.fetchSession().catch(() => {})
     profileForm.name = trimmedName
     profileSuccess.value = t('settings.pages.account.profile.message.saved')
   }

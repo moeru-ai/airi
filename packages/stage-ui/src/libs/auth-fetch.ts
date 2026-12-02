@@ -96,12 +96,17 @@ export async function authedFetch(
   return await doFetch(newToken)
 }
 
+function resolveBaseOrigin(): string {
+  const origin = typeof window !== 'undefined' ? window.location?.origin : undefined
+  if (origin && origin !== 'null' && URL.canParse(origin))
+    return origin
+  return SERVER_URL
+}
+
 function isApiRequest(input: RequestInfo | URL): boolean {
   const url = typeof input === 'string'
     ? input
     : input instanceof URL ? input.toString() : input.url
-  const baseOrigin = typeof window !== 'undefined' && window.location?.origin
-    ? window.location.origin
-    : SERVER_URL
+  const baseOrigin = resolveBaseOrigin()
   return new URL(url, baseOrigin).origin === new URL(SERVER_URL, baseOrigin).origin
 }
