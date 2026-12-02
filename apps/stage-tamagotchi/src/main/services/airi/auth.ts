@@ -122,23 +122,32 @@ export function createAuthService(params: {
         publishAuthStatus({ attemptId: attempt.attemptId, state: 'confirming' })
         const authManager = params.authManager ?? getActiveElectronAuthManager()
         if (!authManager) {
+          const message = 'Main auth manager is not initialized'
           activeAttempt = undefined
           publishAuthStatus({
             attemptId: attempt.attemptId,
             state: 'error',
-            error: 'Main auth manager is not initialized',
+            error: message,
           })
+          params.context.emit(electronAuthCallbackError, { error: message })
           return
         }
         const confirmed = await authManager.completeSignIn(tokens, OIDC_CLIENT_ID)
         if (activeAttempt !== attempt)
           return
         activeAttempt = undefined
-        publishAuthStatus({
-          attemptId: attempt.attemptId,
-          state: confirmed ? 'success' : 'error',
-          ...(confirmed ? {} : { error: 'Sign-in could not be confirmed' }),
-        })
+        if (confirmed) {
+          publishAuthStatus({ attemptId: attempt.attemptId, state: 'success' })
+        }
+        else {
+          const message = 'Sign-in could not be confirmed'
+          publishAuthStatus({
+            attemptId: attempt.attemptId,
+            state: 'error',
+            error: message,
+          })
+          params.context.emit(electronAuthCallbackError, { error: message })
+        }
         log.log('OIDC token exchange and main-process session confirmation completed')
       }).catch((error) => {
         if (activeAttempt !== attempt)

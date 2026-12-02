@@ -23,8 +23,6 @@ export function initializeElectronAuthCallbackBridge() {
     if (!event.body)
       return
     feedback.status = event.body
-    if (event.body.state === 'error' && event.body.error)
-      toast.error(event.body.error)
   })
 
   // Subscribe first so initial hydration cannot replace a newer live event.
@@ -33,6 +31,7 @@ export function initializeElectronAuthCallbackBridge() {
       feedback.status = status
   }).catch(() => {})
 
+  // Main emits callback errors only to the initiating window, which prevents duplicate toasts.
   context.on(electronAuthCallbackError, (event) => {
     if (event.body)
       toast.error(event.body.error)

@@ -118,6 +118,19 @@ describe('electron login request ownership', () => {
     await vi.waitFor(async () => expect((await login.getStatus())?.state).toBe('success'))
   })
 
+  it('reports confirmation failure through status and callback error once', async () => {
+    const login = windowLogin(13, async () => false)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ access_token: 'unconfirmed', expires_in: 3600 }))
+    await login.start()
+    await callback(0)
+    await vi.waitFor(async () => expect((await login.getStatus())?.state).toBe('error'))
+    expect((await login.getStatus())?.error).toBe('Sign-in could not be confirmed')
+    expect(login.failed).toHaveBeenCalledTimes(1)
+    expect(login.failed.mock.calls[0]![0]).toMatchObject({
+      body: { error: 'Sign-in could not be confirmed' },
+    })
+  })
+
   it('ignores late confirmation from a replaced login', async () => {
     const confirmDeferred = Promise.withResolvers<boolean>()
     const first = windowLogin(11, () => confirmDeferred.promise)
