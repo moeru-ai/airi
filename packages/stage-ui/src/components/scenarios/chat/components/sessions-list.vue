@@ -328,10 +328,13 @@ function handleEscape(event: KeyboardEvent) {
 
 const root = useTemplateRef<HTMLElement>('root')
 
-// Cmd+F or Ctrl+F, the find shortcut of the browser, opens the search while the list is on screen.
+// Cmd+F or Ctrl+F, the find shortcut of the browser, opens the search while the list is on screen. A list in inert
+// content, for example the hidden level of a chat panel, is not on screen.
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   const command = event.metaKey || event.ctrlKey
   if (!command || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'f' || !root.value?.isConnected)
+    return
+  if (root.value.closest('[inert]'))
     return
   event.preventDefault()
   void openSearch()

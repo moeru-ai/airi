@@ -48,7 +48,8 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const controls = useVoiceControlsStore()
 // The card floats over the desktop in the inlay, so the host can draw native glass behind its translucent fill.
-useBackdropSurface(useTemplateRef<HTMLElement>('surface'))
+const surface = useTemplateRef<HTMLElement>('surface')
+useBackdropSurface(surface)
 const sessions = useChatSessionStore()
 const cards = useAiriCardStore()
 
@@ -156,6 +157,9 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (!props.escapeDismisses || event.key !== 'Escape' || event.isComposing)
     return
   if (shown.value !== 'capsule' && shown.value !== 'card')
+    return
+  // A card in inert content, for example the hidden level of a chat panel, is not on screen.
+  if (surface.value?.closest('[inert]'))
     return
   event.preventDefault()
   dismiss()

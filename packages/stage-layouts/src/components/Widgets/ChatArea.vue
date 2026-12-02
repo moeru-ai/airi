@@ -29,6 +29,7 @@ const voiceButton = useTemplateRef<InstanceType<typeof ChatComposerVoiceInput>>(
 const voicePending = shallowRef(false)
 /** A recording is open. Its transcript is not in the text yet, so send waits until it closes. */
 const voiceRecording = shallowRef(false)
+defineExpose({ voiceRecording })
 const router = useRouter()
 const call = useVoiceCallStore()
 const startVoiceCall = useStartVoiceCall(route => router.push(route), () => !voiceRecording.value)
