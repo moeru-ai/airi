@@ -23,6 +23,7 @@ import {
   electronAuthStartLogin,
   electronAuthStatus,
 } from '../../../shared/eventa'
+import { getActiveElectronAuthManager } from './auth-manager'
 import { startLoopbackServer } from './http-server/http/auth'
 
 const log = useLogg('auth-service').useGlobalConfig()
@@ -132,6 +133,20 @@ export function createAuthService(params: {
         if (activeAttempt !== attempt)
           return
         publishAuthStatus({ attemptId: attempt.attemptId, state: 'confirming' })
+        const authManager = getActiveElectronAuthManager()
+        if (authManager) {
+          const confirmed = await authManager.completeSignIn(tokens, OIDC_CLIENT_ID)
+          if (activeAttempt !== attempt)
+            return
+          activeAttempt = undefined
+          publishAuthStatus({
+            attemptId: attempt.attemptId,
+            state: confirmed ? 'success' : 'error',
+            ...(confirmed ? {} : { error: 'Sign-in could not be confirmed' }),
+          })
+          log.log('OIDC token exchange and main-process session confirmation completed')
+          return
+        }
         params.context.emit(electronAuthCallback, { ...tokens, attemptId: attempt.attemptId })
         log.log('OIDC token exchange successful')
       }).catch((error) => {

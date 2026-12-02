@@ -3,6 +3,7 @@ import type { OIDCFlowParams, TokenResponse } from './auth-oidc'
 import { readonly, shallowRef } from 'vue'
 
 import { useAuthStore } from '../stores/auth'
+import { getAuthSessionBackend, registerAuthSessionBackend } from './auth-backend'
 import { authClient } from './auth-client'
 import { OIDC_CLIENT_ID, OIDC_REDIRECT_URI } from './auth-config'
 import { buildAuthorizationURL, consumeFlowState, exchangeCodeForTokens, persistFlowState } from './auth-oidc'
@@ -43,7 +44,7 @@ export function getAuthToken(): string | null {
   return useAuthStore().token
 }
 
-export { authClient }
+export { authClient, getAuthSessionBackend, registerAuthSessionBackend }
 
 export async function initializeAuth() {
   await useAuthStore().initialize()
@@ -165,6 +166,11 @@ export async function signInOIDC(params: OIDCFlowParams) {
 export async function triggerSignIn(opts?: { provider?: OAuthProvider }): Promise<void> {
   signingIn.value = true
   try {
+    const backend = getAuthSessionBackend()
+    if (backend?.signIn) {
+      await backend.signIn(opts?.provider)
+      return
+    }
     await signInOIDC({
       clientId: OIDC_CLIENT_ID,
       redirectUri: OIDC_REDIRECT_URI,

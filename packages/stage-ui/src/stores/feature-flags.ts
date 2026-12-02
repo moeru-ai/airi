@@ -42,7 +42,7 @@ export const useFeatureFlagsStore = defineStore('feature-flags', () => {
   }
 
   function decision(feature: FeatureFlag) {
-    return resolveFeatureFlag(feature, preferences.value[preferenceKey(feature)], policies.value.find(policy => policy.key === feature.key), Boolean(auth.user?.id && auth.token))
+    return resolveFeatureFlag(feature, preferences.value[preferenceKey(feature)], policies.value.find(policy => policy.key === feature.key), Boolean(auth.user?.id && auth.hasCredentials))
   }
 
   /** The variant of a feature: the saved one while the feature still offers it, otherwise the first one. */
@@ -117,14 +117,14 @@ export const useFeatureFlagsStore = defineStore('feature-flags', () => {
     }
   }
 
-  watch([() => auth.sessionVersion, () => auth.user?.id, () => auth.token], () => {
+  watch([() => auth.sessionVersion, () => auth.user?.id, () => auth.hasCredentials], () => {
     requestVersion++
     request?.abort()
     policies.value = []
     error.value = undefined
   }, { flush: 'sync' })
 
-  watch([() => auth.sessionVersion, () => auth.user?.id, () => auth.token], () => {
+  watch([() => auth.sessionVersion, () => auth.user?.id, () => auth.hasCredentials], () => {
     void refresh()
   }, { immediate: true })
 

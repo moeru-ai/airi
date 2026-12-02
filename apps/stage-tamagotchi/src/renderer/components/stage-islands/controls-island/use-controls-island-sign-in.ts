@@ -4,7 +4,7 @@ import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { storeToRefs } from 'pinia'
 import { onScopeDispose, readonly, ref, watch } from 'vue'
 
-import { electronAuthCallback, electronAuthCallbackError, electronAuthStartLogin } from '../../../../shared/eventa'
+import { electronAuthCallback, electronAuthCallbackError, electronAuthStartLogin, electronAuthStatus } from '../../../../shared/eventa'
 
 /**
  * Owns the sign-in of the main window: the sign-in item of the app menu, and a sign-in that another surface asks for.
@@ -33,9 +33,14 @@ export function useControlsIslandSignIn() {
   const stopError = context.value.on(electronAuthCallbackError, () => {
     signingIn.value = false
   })
+  const stopStatus = context.value.on(electronAuthStatus, (event) => {
+    if (event.body?.state === 'success' || event.body?.state === 'error')
+      signingIn.value = false
+  })
   onScopeDispose(() => {
     stopCallback()
     stopError()
+    stopStatus()
   })
   watch(isAuthenticated, (authenticated) => {
     if (authenticated)

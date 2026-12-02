@@ -3,6 +3,7 @@ import { isAfter } from 'date-fns'
 import { getActivePinia } from 'pinia'
 
 import { getAuthToken } from '../../../../libs/auth'
+import { getAuthSessionBackend } from '../../../../libs/auth-backend'
 import { authedFetch } from '../../../../libs/auth-fetch'
 import { SERVER_URL } from '../../../../libs/server'
 import { useAuthStore } from '../../../../stores/auth'
@@ -27,18 +28,34 @@ export function withCredentials() {
     } as RequestInit & { duplex?: 'half' }
 
     if (init?.body instanceof ReadableStream) {
+      const backend = getAuthSessionBackend()
       requestInit.duplex = 'half'
+      if (backend?.mode === 'cookie') {
+        requestInit.credentials = 'include'
+        return globalThis.fetch(input, requestInit)
+      }
       // ReadableStream bodies cannot be replayed on 401, so refresh an expired token before sending.
       const authStore = activePinia ? useAuthStore() : null
-      let token = authStore ? authStore.token : getAuthToken()
-      if (authStore?.tokenExpiry !== null && authStore?.tokenExpiry !== undefined && !isAfter(authStore.tokenExpiry, new Date()) && authStore.refreshToken) {
+      let token: string | null
+      if (backend && authStore) {
         const version = authStore.sessionVersion
-        const refreshed = await authStore.refreshTokenNow(version)
+        token = await backend.getAccessToken(version)
         if (version !== authStore.sessionVersion) {
           void init.body.cancel().catch(() => {})
           return new Response(null, { status: 401, statusText: 'Session changed before request' })
         }
-        token = refreshed ?? authStore.token
+      }
+      else {
+        token = authStore ? authStore.token : getAuthToken()
+        if (authStore?.tokenExpiry !== null && authStore?.tokenExpiry !== undefined && !isAfter(authStore.tokenExpiry, new Date()) && authStore.refreshToken) {
+          const version = authStore.sessionVersion
+          const refreshed = await authStore.refreshTokenNow(version)
+          if (version !== authStore.sessionVersion) {
+            void init.body.cancel().catch(() => {})
+            return new Response(null, { status: 401, statusText: 'Session changed before request' })
+          }
+          token = refreshed ?? authStore.token
+        }
       }
       if (token)
         headers.set('Authorization', `Bearer ${token}`)
