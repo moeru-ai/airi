@@ -50,6 +50,11 @@ export function useVoiceListening(options: VoiceListeningOptions = {}) {
 export interface VoicePushToTalkOptions {
   /** Called on a press while no Hearing provider is set up. The host explains how to set one up. */
   onUnconfigured?: () => void
+  /**
+   * The session that a press records for. A host with chats in other windows passes the session that such a chat shows.
+   * @default () => the active session of this window
+   */
+  sessionId?: () => string
 }
 
 /**
@@ -57,7 +62,7 @@ export interface VoicePushToTalkOptions {
  *
  * Use it only in the window that owns the voice host, because it calls the voice store directly.
  * The hold is enabled while microphone input is on and the Hearing input mode is `push-to-talk`.
- * A press captures the active chat session, so the speech goes to that session even if the user switches sessions before release.
+ * A press captures the target session, so the speech goes to that session even if the user switches sessions before release.
  */
 export function useVoicePushToTalk(options: VoicePushToTalkOptions = {}) {
   const voice = useVoiceStore()
@@ -67,7 +72,7 @@ export function useVoicePushToTalk(options: VoicePushToTalkOptions = {}) {
 
   return useVoiceHold({
     enabled: () => hearing.enabled && devices.listening && hearing.inputMode === 'push-to-talk',
-    sessionId: () => sessions.activeSessionId,
+    sessionId: options.sessionId ?? (() => sessions.activeSessionId),
     begin: (sessionId) => {
       if (!hearing.configured) {
         options.onUnconfigured?.()

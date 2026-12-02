@@ -3,6 +3,7 @@ import type { ChatDraftHandover } from '../../../shared/eventa'
 
 import { ChatSessionsDrawer } from '@proj-airi/stage-ui/components'
 import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
+import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { storeToRefs } from 'pinia'
 import { shallowRef, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -13,6 +14,8 @@ import InteractiveArea from '../InteractiveArea.vue'
 
 import { useChatDraftHandover } from '../../composables/use-chat-draft-handover'
 import { useFullscreenCarry } from '../../composables/use-fullscreen-carry'
+import { useShownChatSessionReport } from '../../composables/use-shown-chat-session'
+import { useFullscreenStore } from '../../stores/fullscreen'
 
 // The page of the chat surface: the legacy chat window, inside the fullscreen panel. The header takes the place of its
 // title bar, because the panel is not a window to drag.
@@ -31,6 +34,12 @@ useFullscreenCarry<ChatDraftHandover>('chat', {
     await interactiveArea.value?.restoreDraft(draft)
   },
 })
+
+const sessions = useChatSessionStore()
+const fullscreen = useFullscreenStore()
+// The global Push to Talk shortcut of the stage window records for this chat while it shows. The panel stays mounted
+// behind another surface, so it reports only while the chat surface is in front.
+useShownChatSessionReport(() => fullscreen.surface === 'chat' ? sessions.activeSessionId : '')
 </script>
 
 <template>
