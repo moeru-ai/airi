@@ -138,12 +138,13 @@ defineExpose({ selectCharacter })
         />
       </div>
 
+      <!-- The conversation stays in the flow, so a host without a height gets the height of the conversation. -->
       <div
         ref="chat-level"
         tabindex="-1"
         :inert="listOpen"
         :class="[
-          'absolute inset-0 flex flex-col outline-none duration-340 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
+          'relative min-h-0 flex flex-1 flex-col outline-none duration-340 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
           swipingBack ? 'transition-none' : 'transition-transform',
           listOpen ? 'translate-x-full' : '',
         ]"
