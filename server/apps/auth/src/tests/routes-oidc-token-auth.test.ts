@@ -1,6 +1,6 @@
 import type { AuthRoutesDeps, HonoEnv } from '../routes'
 
-import { createInternalRequestVerifier, INTERNAL_SERVICES } from '@proj-airi/internal-auth-shared'
+import { createInternalRequestVerifier, INTERNAL_SERVICES } from '@proj-airi/backend-shared/internal-auth'
 import { Hono } from 'hono'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 

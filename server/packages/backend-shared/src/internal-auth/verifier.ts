@@ -7,10 +7,10 @@ import type {
 } from './types'
 
 import { useLogger } from '@guiiai/logg'
-import { createForbiddenError, createUnauthorizedError } from '@proj-airi/http-shared'
 import { decodeProtectedHeader, importJWK, jwtVerify } from 'jose'
 import { safeParse } from 'valibot'
 
+import { createForbiddenError, createUnauthorizedError } from '../http'
 import { constantTimeEqual, hashRequestBody, normalizeRequestTarget } from './keys'
 import {
   INTERNAL_AUTH_HEADER,

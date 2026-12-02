@@ -8,8 +8,8 @@ import type { HonoEnv } from '../../types/hono'
 
 import { createHmac } from 'node:crypto'
 
-import { ApiError } from '@proj-airi/http-shared'
-import { accountEventsStream, createStreamPublisher } from '@proj-airi/redis-stream-shared'
+import { ApiError } from '@proj-airi/backend-shared/http'
+import { accountEventsStream, createStreamPublisher } from '@proj-airi/backend-shared/redis-stream'
 import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { beforeAll, describe, expect, it, vi } from 'vitest'

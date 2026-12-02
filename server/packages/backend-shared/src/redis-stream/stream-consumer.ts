@@ -91,7 +91,13 @@ const optionsSchema = object({
 
 /** `[id, fields]`. Redis 6.2 returns null fields for a pending entry that MAXLEN already trimmed. */
 const entryReplySchema = tuple([string(), nullable(array(string()))])
-const readGroupReplySchema = nullable(array(tuple([string(), array(entryReplySchema)])))
+const streamEntriesReplySchema = tuple([string(), array(entryReplySchema)])
+// RESP2 returns `[[streamKey, entries], ...]`. ioredis v6 with RESP3 returns a flattened
+// map `[streamKey, entries]` for a single-stream `XREADGROUP`.
+const readGroupReplySchema = nullable(union([
+  array(streamEntriesReplySchema),
+  streamEntriesReplySchema,
+]))
 /** `[next cursor, entries, deleted IDs]`. Redis 6.2 omits the deleted IDs. */
 const autoClaimReplySchema = union([
   tuple([string(), array(entryReplySchema)]),
@@ -111,6 +117,20 @@ const envelopeSchema = object({
 })
 
 type EntryReply = InferOutput<typeof entryReplySchema>
+type StreamEntriesReply = InferOutput<typeof streamEntriesReplySchema>
+type ReadGroupReply = InferOutput<typeof readGroupReplySchema>
+
+function isSingleStreamReply(
+  reply: NonNullable<ReadGroupReply>,
+): reply is StreamEntriesReply {
+  return typeof reply[0] === 'string'
+}
+
+function normalizeReadGroupReply(reply: ReadGroupReply): StreamEntriesReply[] {
+  if (!reply || reply.length === 0)
+    return []
+  return isSingleStreamReply(reply) ? [reply] : reply
+}
 
 /** An entry from a claim or a read. Only a claimed entry can have more than one delivery. */
 interface Delivery {
@@ -212,7 +232,7 @@ export function createStreamConsumer<TEvents extends Record<string, StreamEventD
         definition.key,
         '>',
       ))
-      return (reply ?? []).flatMap(([, entries]) => entries.map(([streamEntryId, entryFields]: EntryReply) => ({ streamEntryId, fields: entryFields, claimed: false })))
+      return normalizeReadGroupReply(reply).flatMap(([, entries]) => entries.map(([streamEntryId, entryFields]: EntryReply) => ({ streamEntryId, fields: entryFields, claimed: false })))
     }
     finally {
       reading = false

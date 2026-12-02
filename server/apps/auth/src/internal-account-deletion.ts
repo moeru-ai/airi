@@ -1,5 +1,5 @@
 import type { AuthSession } from '@proj-airi/auth-shared'
-import type { AccountEventPublisher } from '@proj-airi/redis-stream-shared'
+import type { AccountEventPublisher } from '@proj-airi/backend-shared/redis-stream'
 import type { BetterAuthOptions } from 'better-auth'
 import type { Context } from 'hono'
 
@@ -10,7 +10,7 @@ import type { createOidcAccessTokenVerifier } from './oidc-access-token'
 import type { SocialAuthorizationRevoker } from './social-authorization'
 
 import { isUserBannedNow, session as sessionTable, user as userTable } from '@proj-airi/auth-shared'
-import { ApiError, createBadRequestError, createForbiddenError, createUnauthorizedError, ok } from '@proj-airi/http-shared'
+import { ApiError, createBadRequestError, createForbiddenError, createUnauthorizedError, ok } from '@proj-airi/backend-shared/http'
 import { getCookies } from 'better-auth/cookies'
 import { and, eq } from 'drizzle-orm'
 import { setCookie } from 'hono/cookie'

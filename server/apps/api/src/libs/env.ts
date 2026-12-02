@@ -4,7 +4,7 @@ import { Buffer } from 'node:buffer'
 import { env, exit } from 'node:process'
 
 import { useLogger } from '@guiiai/logg'
-import { InternalPrivateKeyEnvSchema } from '@proj-airi/internal-auth-shared'
+import { InternalPrivateKeyEnvSchema } from '@proj-airi/backend-shared/internal-auth'
 import { injeca } from 'injeca'
 import { array, check, integer, intersect, maxValue, minValue, nonEmpty, object, optional, parse, picklist, pipe, string, transform, url } from 'valibot'
 

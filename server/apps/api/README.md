@@ -45,7 +45,7 @@ The cache functions do not add a key prefix.
 
 ## Redis Streams
 
-`@proj-airi/redis-stream-shared` owns the shared Redis Streams primitives and cross-service stream definitions. Both halves use the same stream definitions and envelope.
+`@proj-airi/backend-shared/redis-stream` owns the shared Redis Streams primitives and cross-service stream definitions. Both halves use the same stream definitions and envelope.
 
 - `stream.ts`: `defineStream({ key, maxLength, events })` defines a stream. `events` maps each `type` to `{ version, payload }`, with a Valibot schema of the JSON payload.
 - `stream.ts`: `createStreamPublisher(redis, definition).publish(type, { id, payload, occurredAt? })` validates the input and runs `XADD <key> MAXLEN ~ <maxLength> * ...`.
@@ -245,7 +245,7 @@ the API and Auth container ports private.
   `POST /internal/auth/delete-account`) directly to Auth on the private network
   while issuer and audience remain `AUTH_SERVER_URL`.
 - `INTERNAL_AUTH_PRIVATE_KEY` signs outbound `/internal/auth/*` requests with a
-  short-lived, request-bound Ed25519 S2S JWT (`@proj-airi/internal-auth-shared`).
+  short-lived, request-bound Ed25519 S2S JWT (`@proj-airi/backend-shared/internal-auth`).
 - `POST /api/v1/account/delete` validates `{ confirm: true }`, checks RevenueCat
   subscriptions locally (`409 SUBSCRIPTION_ACTIVE`), and delegates authoritative
   identity deletion to Auth.

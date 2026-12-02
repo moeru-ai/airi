@@ -1,4 +1,4 @@
-import type { StreamConsumer, StreamConsumerOptions } from '@proj-airi/redis-stream-shared'
+import type { StreamConsumer, StreamConsumerOptions } from '@proj-airi/backend-shared/redis-stream'
 import type Redis from 'ioredis'
 
 import type { ProductEventService } from '../services/domain/product-events'
@@ -8,7 +8,7 @@ import {
   accountEventsStream,
   authEventsStream,
   createStreamConsumer,
-} from '@proj-airi/redis-stream-shared'
+} from '@proj-airi/backend-shared/redis-stream'
 
 export const API_USER_DELETION_GROUP = 'api-user-deletion'
 export const API_USER_DELETION_DLQ = 'account-events:api-user-deletion:dead'

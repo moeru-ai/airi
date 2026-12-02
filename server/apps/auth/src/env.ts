@@ -3,7 +3,7 @@ import type { InferOutput } from 'valibot'
 import { exit } from 'node:process'
 
 import { useLogger } from '@guiiai/logg'
-import { InternalPublicJwksEnvSchema } from '@proj-airi/internal-auth-shared'
+import { InternalPublicJwksEnvSchema } from '@proj-airi/backend-shared/internal-auth'
 import { array, integer, minValue, nonEmpty, object, optional, parse, picklist, pipe, string, transform, url } from 'valibot'
 
 import { GoogleNativeClientIdsSchema } from './google-client-ids'

@@ -1,7 +1,7 @@
 import type { PaymentReceiptService } from '../../services/domain/payment/receipt'
 import type { HonoEnv } from '../../types/hono'
 
-import { ok, paginated } from '@proj-airi/http-shared'
+import { ok, paginated } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 import { minLength, object, parse, pipe, string } from 'valibot'
 

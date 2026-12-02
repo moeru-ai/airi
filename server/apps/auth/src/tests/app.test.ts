@@ -1,4 +1,4 @@
-import { createInternalRequestVerifier, INTERNAL_SERVICES } from '@proj-airi/internal-auth-shared'
+import { createInternalRequestVerifier, INTERNAL_SERVICES } from '@proj-airi/backend-shared/internal-auth'
 import { describe, expect, it, vi } from 'vitest'
 
 import { buildAuthApp } from '../server'

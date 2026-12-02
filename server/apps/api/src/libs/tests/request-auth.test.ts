@@ -1,9 +1,9 @@
-import type { InternalRequestSigner } from '@proj-airi/internal-auth-shared'
+import type { InternalRequestSigner } from '@proj-airi/backend-shared/internal-auth'
 
 import type { Database } from '../db'
 import type { RequestAuthSession } from '../request-auth'
 
-import { INTERNAL_AUTH_HEADER, INTERNAL_SCOPES, INTERNAL_SERVICES } from '@proj-airi/internal-auth-shared'
+import { INTERNAL_AUTH_HEADER, INTERNAL_SCOPES, INTERNAL_SERVICES } from '@proj-airi/backend-shared/internal-auth'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { resolveRequestAuth } from '../request-auth'

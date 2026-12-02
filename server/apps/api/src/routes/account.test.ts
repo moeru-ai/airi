@@ -3,14 +3,14 @@ import type { AuthSession } from '@proj-airi/auth-shared'
 import type { HonoEnv } from '../types/hono'
 
 import { useLogger } from '@guiiai/logg'
-import { createErrorHandler } from '@proj-airi/http-shared'
+import { createErrorHandler } from '@proj-airi/backend-shared/http'
 import {
   createInternalRequestSigner,
   createInternalRequestVerifier,
   generateInternalKeyPair,
   INTERNAL_SCOPES,
   INTERNAL_SERVICES,
-} from '@proj-airi/internal-auth-shared'
+} from '@proj-airi/backend-shared/internal-auth'
 import { Hono } from 'hono'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
