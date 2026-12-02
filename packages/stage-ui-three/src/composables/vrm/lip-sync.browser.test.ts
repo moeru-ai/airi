@@ -68,6 +68,8 @@ describe('useVRMLipSync', () => {
         await new Promise(resolve => requestAnimationFrame(resolve))
       }
 
+      // Shift frequency on resume so steady CMVN statistics from the first tone do not cancel a monotone sine.
+      source.frequency.value = 1200
       source.connect(mix)
       await vi.waitFor(() => {
         lipSync.update({ expressionManager })
@@ -113,6 +115,55 @@ describe('useVRMLipSync', () => {
 
       scope.stop()
       expect(secondDisconnect).toHaveBeenCalledOnce()
+    }
+    finally {
+      scope.stop()
+      await context.close()
+    }
+  })
+
+  it('keeps mouth ownership across silent closures while speechActive stays true', async () => {
+    const context = new AudioContext()
+    await context.resume()
+    const source = context.createOscillator()
+    source.frequency.value = 600
+    const mix = context.createGain()
+    source.connect(mix)
+    source.start()
+
+    const connectSpeech = shallowRef((node: AudioNode) => {
+      mix.connect(node)
+      return () => mix.disconnect(node)
+    })
+    const speechActive = shallowRef(true)
+    const scope = effectScope()
+    const lipSync = scope.run(() => useVRMLipSync(shallowRef(context), connectSpeech, speechActive))!
+    const expressionManager = new VRMExpressionManager()
+    const latestWeights = new Map<string, number>()
+    vi.spyOn(expressionManager, 'setValue').mockImplementation((name, value) => {
+      latestWeights.set(name, value)
+    })
+
+    try {
+      await vi.waitFor(() => {
+        lipSync.update({ expressionManager })
+        expect(lipSync.isLipSyncActive.value).toBe(true)
+      }, { timeout: 3000 })
+
+      // Keep feeding silence frames through the connected graph, as happens on
+      // bilabial closures or brief pauses mid-utterance.
+      mix.gain.value = 0
+      await vi.waitFor(() => {
+        lipSync.update({ expressionManager })
+        const peakViseme = Math.max(...['aa', 'ih', 'ou', 'ee', 'oh'].map(name => latestWeights.get(name) ?? 0))
+        expect(peakViseme).toBeLessThanOrEqual(0.01)
+      }, { timeout: 3000 })
+
+      expect(lipSync.isLipSyncActive.value).toBe(true)
+
+      speechActive.value = false
+      lipSync.update({ expressionManager })
+      expect(lipSync.isLipSyncActive.value).toBe(false)
     }
     finally {
       scope.stop()
