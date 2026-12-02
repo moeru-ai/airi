@@ -1,4 +1,5 @@
 import type { AuthSession } from '@proj-airi/auth-shared'
+import type { InternalRequestSigner } from '@proj-airi/internal-auth-shared'
 
 import type { Database } from './db'
 
@@ -6,6 +7,7 @@ import { Buffer } from 'node:buffer'
 import { timingSafeEqual } from 'node:crypto'
 
 import { isUserBannedNow } from '@proj-airi/auth-shared'
+import { INTERNAL_SCOPES, INTERNAL_SERVICES } from '@proj-airi/internal-auth-shared'
 import { eq } from 'drizzle-orm'
 import { createRemoteJWKSet, errors, jwtVerify } from 'jose'
 import { nonEmpty, object, pipe, safeParse, string } from 'valibot'
@@ -29,6 +31,7 @@ export interface ResolveRequestAuthOptions {
   requireTrustedOriginForCookie?: boolean
   disableCookieRefresh?: boolean
   onSetCookie?: (setCookies: string[]) => void
+  internalRequestSigner?: InternalRequestSigner
   fetchRequest?: typeof fetch
 }
 
@@ -227,16 +230,30 @@ async function resolveCookieSession(
   if (!cookie || !isTrustedCookieRequest(headers, env, options))
     return null
 
+  const internalRequestSigner = options?.internalRequestSigner
+  if (!internalRequestSigner)
+    throw new Error('Internal request signer is required for cookie session lookup')
+
   const authBaseUrl = env.AUTH_SERVER_INTERNAL_URL ?? env.AUTH_SERVER_URL
   const lookupUrl = new URL('/internal/auth/session', authBaseUrl)
   // Do not renew the database session unless the caller can forward refreshed Set-Cookie headers.
   if (options?.disableCookieRefresh || !options?.onSetCookie)
     lookupUrl.searchParams.set('disableRefresh', 'true')
 
+  const signed = await internalRequestSigner.signRequest({
+    method: 'GET',
+    url: lookupUrl,
+    audience: INTERNAL_SERVICES.AUTH,
+    scope: INTERNAL_SCOPES.AUTH_SESSION_READ,
+  })
+
   const fetchRequest = options?.fetchRequest ?? fetch
   const response = await fetchRequest(lookupUrl, {
     method: 'GET',
-    headers: { cookie },
+    headers: {
+      ...signed.headers,
+      cookie,
+    },
     signal: AbortSignal.timeout(COOKIE_SESSION_LOOKUP_TIMEOUT_MS),
   })
 

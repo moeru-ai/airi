@@ -37,8 +37,8 @@ context. The project-level Railway configuration lives in
 
 | Service | Public role | Private dependency |
 | --- | --- | --- |
-| Resource API | Product and resource API | Auth issuer and JWKS |
-| Auth | Better Auth and OIDC issuer | Resource API deletion endpoint |
+| Resource API | Product and resource API | Auth issuer, JWKS, and `/internal/auth/*` |
+| Auth | Better Auth and OIDC issuer | None (PostgreSQL and Redis only) |
 
 The Infrastructure as Code file pins each Dockerfile, start command,
 `/readyz` healthcheck, and watch patterns. Run the Railway plan from the
@@ -48,22 +48,22 @@ deployment repository before you apply a change.
 
 Share database, Redis, and observability variables using Railway reference
 variables rather than copying secret values between services. Configure the
-two directional private links as follows:
+unidirectional `API -> Auth` private link as follows:
 
 | Consumer | Variable | Value source | Purpose |
 | --- | --- | --- | --- |
 | Resource API | `AUTH_SERVER_URL` | Auth's canonical public issuer URL | JWT issuer, audience, and public JWKS identity |
-| Resource API | `AUTH_SERVER_INTERNAL_URL` | Auth's Railway private domain | Private JWKS fetch; it does not change issuer validation |
-| Resource API | `INTERNAL_AUTH_PUBLIC_JWKS` | Public Ed25519 JWKS JSON matching Auth's signing key | Zero-trust verification on `/internal/*` |
+| Resource API | `AUTH_SERVER_INTERNAL_URL` | Auth's Railway private domain | Private JWKS, session lookup, and deletion calls |
+| Resource API | `INTERNAL_AUTH_PRIVATE_KEY` | Private Ed25519 JWK JSON with `kid` | Signs `/internal/auth/*` requests to Auth |
 | Auth | `PUBLIC_URL` | Auth's canonical public issuer URL | Better Auth and OIDC issuer URL; must equal API `AUTH_SERVER_URL` |
-| Auth | `RESOURCE_SERVER_URL` | API's Railway private domain | Private deletion pre-check endpoint |
-| Auth | `INTERNAL_AUTH_PRIVATE_KEY` | Private Ed25519 JWK JSON with `kid` | Signs `/internal/*` requests to Resource API |
+| Auth | `INTERNAL_AUTH_PUBLIC_JWKS` | Public Ed25519 JWKS JSON matching API's signing key | Zero-trust verification on `/internal/auth/*` |
 
 Set `RATE_LIMIT_TRUSTED_PROXY=railway` only for services directly receiving
 Railway proxy traffic. Keep `/internal/*` blocked at the public edge as
-defense in depth: Auth calls `POST /internal/auth/user-deletion/check` over
-the API's private domain with a short-lived request-bound Ed25519 JWT, and
-publishes `user.deleted` and `user.signed_up` directly to Redis Streams.
+defense in depth: Resource API signs `GET /internal/auth/session` and
+`POST /internal/auth/delete-account` over Auth's private domain with short-lived
+request-bound Ed25519 JWTs, and Auth publishes `user.deleted` and
+`user.signed_up` directly to Redis Streams.
 
 The API remains the shared database migration owner. Do not add a Railway
 pre-deploy migration command to Auth, and do not make Auth startup run shared

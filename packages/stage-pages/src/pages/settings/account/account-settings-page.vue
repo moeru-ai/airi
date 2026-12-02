@@ -137,10 +137,9 @@ function scrollToSection(id: SectionId) {
  */
 const refreshOn401 = { customFetchImpl: authedFetch }
 
-// Better Auth's `sensitiveSessionMiddleware` answers 401 for a valid token without an
-// active session, and a refresh cannot fix that. `changePassword` and `/delete-account`
-// use it, so they keep the direct fetch.
-// Source: better-auth/dist/api/routes/session.mjs, sensitiveSessionMiddleware.
+// Account deletion and `changePassword` require an authoritative active session.
+// A 401 means the token has no active session, and a refresh cannot fix that,
+// so they keep direct fetch instead of `authedFetch`.
 const linkedAccountsClient: LinkedAccountsClient = {
   listAccounts: () => authClient.listAccounts({ fetchOptions: refreshOn401 }),
   unlinkAccount: args => authClient.unlinkAccount({ ...args, fetchOptions: refreshOn401 }),
@@ -437,26 +436,32 @@ async function handleConfirmDelete(event: Event) {
     const accessToken = authStore.authMode === 'cookie' ? null : await authStore.getAccessToken(version)
     if (request.signal.aborted || version !== authStore.sessionVersion)
       return
-    const { data, error } = await authClient.$fetch<{ success: boolean }, { code?: string }>('/delete-account', {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    }
+    if (authStore.authMode !== 'cookie' && accessToken)
+      headers.Authorization = `Bearer ${accessToken}`
+    const response = await fetch(new URL('/api/v1/account/delete', SERVER_URL), {
       method: 'POST',
-      body: { confirm: true },
+      headers,
+      body: JSON.stringify({ confirm: true }),
       signal: request.signal,
-      ...(authStore.authMode === 'cookie'
-        ? { credentials: 'include' as const, auth: { type: 'Bearer' as const, token: '' } }
-        : { auth: { type: 'Bearer' as const, token: accessToken ?? '' } }),
+      ...(authStore.authMode === 'cookie' ? { credentials: 'include' as const } : {}),
     })
     if (request.signal.aborted || version !== authStore.sessionVersion)
       return
-    if (error?.code === 'SESSION_NOT_FRESH' || error?.status === 401) {
+    const payload = await response.json().catch(() => null) as { success?: boolean, error?: string, code?: string } | null
+    const errorCode = payload?.error ?? payload?.code
+    if (errorCode === 'SESSION_NOT_FRESH' || response.status === 401) {
       deleteNeedsLogin.value = true
       deleteError.value = t('settings.pages.account.danger.deleteAccount.error.reauthenticate')
       return
     }
-    if (error?.code === 'SUBSCRIPTION_ACTIVE') {
+    if (errorCode === 'SUBSCRIPTION_ACTIVE' || response.status === 409) {
       deleteError.value = t('settings.pages.account.danger.deleteAccount.error.subscriptionActive')
       return
     }
-    if (error || data?.success !== true)
+    if (!response.ok || payload?.success !== true)
       throw new Error('Account deletion failed')
 
     trackAccountDeletionCompleted()

@@ -1,4 +1,3 @@
-import { createInternalRequestVerifier, INTERNAL_SERVICES } from '@proj-airi/internal-auth-shared'
 import { describe, expect, it, vi } from 'vitest'
 
 import { buildApp } from './app'
@@ -26,10 +25,16 @@ function createTestDeps(webAppUrl = 'https://airi.moeru.ai') {
     paymentService: {} as never,
     subscriptionSync: {} as never,
     accountEvents: {} as never,
-    internalAuthVerifier: createInternalRequestVerifier({
-      audience: INTERNAL_SERVICES.API,
-      callers: [],
-    }),
+    internalRequestSigner: {
+      signRequest: vi.fn(async () => ({
+        token: 'signed-internal-token',
+        jti: 'jti-1',
+        headers: { 'x-internal-authorization': 'Bearer signed-internal-token' },
+      })),
+    },
+    authInternalClient: {
+      deleteAccount: vi.fn(async () => ({ setCookies: [] })),
+    },
     revenuecatSubscriber: { hasRenewingSubscription: vi.fn(async () => false) } as never,
     appleIapVerifier: null,
     stripe: null,
@@ -166,13 +171,11 @@ describe('business API app', () => {
     expect(response.status).toBe(400)
   })
 
-  it('rejects end-user bearer tokens on /internal/auth/user-deletion/check and skips user session lookup', async () => {
-    const findFirst = vi.fn()
+  it('does not expose removed /internal/auth routes and requires auth on /api/v1/account/delete', async () => {
     const deps = createTestDeps()
-    deps.db = { query: { user: { findFirst } } } as never
     const { app } = await buildApp(deps)
 
-    const response = await app.request('/internal/auth/user-deletion/check', {
+    const removed = await app.request('/internal/auth/user-deletion/check', {
       method: 'POST',
       headers: {
         'authorization': 'Bearer test-token',
@@ -180,8 +183,13 @@ describe('business API app', () => {
       },
       body: JSON.stringify({ userId: 'user-1' }),
     })
+    expect(removed.status).toBe(404)
 
-    expect(response.status).toBe(401)
-    expect(findFirst).not.toHaveBeenCalled()
+    const unauthenticatedDelete = await app.request('/api/v1/account/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm: true }),
+    })
+    expect(unauthenticatedDelete.status).toBe(401)
   })
 })

@@ -206,9 +206,9 @@ The server grants only the subscriptions of `REVENUECAT_ENVIRONMENT`, which is `
 A missed webhook delays the grant until the next webhook for that
 customer, or until the client calls `POST /sync`. The Capacitor name and expiry come from the client SDK, so they do not wait for that webhook.
 
-The Auth service asks `POST /internal/auth/user-deletion/check` before it sends the deletion email, and again
-before it deletes. The check returns 409 `SUBSCRIPTION_ACTIVE` while a subscription can still charge. The user
-cancels the subscription first.
+`POST /api/v1/account/delete` checks the caller's RevenueCat subscription before
+calling Auth to delete the account. It returns 409 `SUBSCRIPTION_ACTIVE` while a
+subscription can still charge. The user cancels the subscription first.
 
 ## Private chat attachments
 
@@ -240,11 +240,15 @@ the API and Auth container ports private.
 
 - `AUTH_SERVER_URL` is Auth's canonical public issuer origin used for JWKS,
   issuer, and audience validation. It must exactly equal Auth's `PUBLIC_URL`.
-- `/internal/auth/*` requires a short-lived, request-bound Ed25519 S2S JWT verified
-  against `INTERNAL_AUTH_PUBLIC_JWKS` with Redis `jti` replay protection. The public
-  edge also rejects `/internal/*` as defense in depth.
-- `AUTH_SERVER_INTERNAL_URL` optionally sends JWKS fetches directly to Auth on
-  the private network while issuer and audience remain `AUTH_SERVER_URL`.
+- `AUTH_SERVER_INTERNAL_URL` routes private JWKS fetches and signed
+  `/internal/auth/*` calls (`GET /internal/auth/session` and
+  `POST /internal/auth/delete-account`) directly to Auth on the private network
+  while issuer and audience remain `AUTH_SERVER_URL`.
+- `INTERNAL_AUTH_PRIVATE_KEY` signs outbound `/internal/auth/*` requests with a
+  short-lived, request-bound Ed25519 S2S JWT (`@proj-airi/internal-auth-shared`).
+- `POST /api/v1/account/delete` validates `{ confirm: true }`, checks RevenueCat
+  subscriptions locally (`409 SUBSCRIPTION_ACTIVE`), and delegates authoritative
+  identity deletion to Auth.
 - Auth tables and principal types come from `@proj-airi/auth-shared`; no module
   under `server/apps/auth` is imported.
 

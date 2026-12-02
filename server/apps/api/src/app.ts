@@ -1,4 +1,4 @@
-import type { InternalRequestVerifier } from '@proj-airi/internal-auth-shared'
+import type { InternalRequestSigner } from '@proj-airi/internal-auth-shared'
 import type { AccountEventPublisher } from '@proj-airi/redis-stream-shared'
 
 import type { Database } from './libs/db'
@@ -6,6 +6,7 @@ import type { Env } from './libs/env'
 import type { OtelInstance } from './otel'
 import type { Verifier as AppleIapVerifier } from './routes/apple-iap/verifier'
 import type { StreamingTtsVoiceType } from './routes/audio-speech-ws/session'
+import type { AuthInternalClient } from './services/adapters/auth-internal'
 import type { ConfigKVService } from './services/adapters/config-kv'
 import type { RevenuecatSubscriberClient } from './services/adapters/revenuecat-subscriber'
 import type { RevenuecatSubscriptionSync } from './services/adapters/revenuecat-subscriptions'
@@ -38,12 +39,7 @@ import { initLogger, LoggerFormat, LoggerLevel, setGlobalHookPostLog, useLogger 
 import { createNodeWebSocket } from '@hono/node-ws'
 import { httpInstrumentationMiddleware } from '@hono/otel'
 import { createErrorHandler, createPayloadTooLargeError, ok } from '@proj-airi/http-shared'
-import {
-  createInternalRequestVerifier,
-  createRedisReplayStore,
-  INTERNAL_SCOPES,
-  INTERNAL_SERVICES,
-} from '@proj-airi/internal-auth-shared'
+import { createInternalRequestSigner, INTERNAL_SERVICES } from '@proj-airi/internal-auth-shared'
 import { accountEventsStream, createStreamPublisher } from '@proj-airi/redis-stream-shared'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
@@ -63,6 +59,7 @@ import { emitOtelLog, initOtel } from './otel'
 import { registerDbPoolGauge } from './otel/gauges/db-pool'
 import { registerTtsPoolGauge } from './otel/gauges/tts-pool'
 import { registerWsOnlineUsersGauge } from './otel/gauges/ws-online-users'
+import { createAccountRoutes } from './routes/account'
 import { createAppleIapRoutes } from './routes/apple-iap'
 import { createVerifier as createAppleIapVerifier } from './routes/apple-iap/verifier'
 import { createAttachmentRoutes } from './routes/attachments'
@@ -77,7 +74,6 @@ import { createChatWsPayloadLimit } from './routes/chat-ws/v2/payload-limit'
 import { createChatRoutes } from './routes/chats'
 import { createDisplayModelRoutes } from './routes/display-models'
 import { createFluxRoutes } from './routes/flux'
-import { createInternalAuthRoutes } from './routes/internal-auth'
 import { createLlmRequestRoutes } from './routes/llm-requests'
 import { createV1Routes } from './routes/openai/v1'
 import { createPaymentRoutes } from './routes/payments'
@@ -85,6 +81,7 @@ import { createProviderRoutes } from './routes/providers'
 import { createRevenuecatRoutes } from './routes/revenuecat'
 import { createStripeRoutes } from './routes/stripe'
 import { createVoicePackRoutes } from './routes/voice-packs'
+import { createAuthInternalClient } from './services/adapters/auth-internal'
 import { createConfigKVService } from './services/adapters/config-kv'
 import { createConfigKVStore } from './services/adapters/config-kv/store'
 import { createS3ObjectStore } from './services/adapters/object-store'
@@ -134,7 +131,8 @@ interface AppDeps {
   speechBilling: SpeechBilling
   subscriptionSync: RevenuecatSubscriptionSync
   accountEvents: AccountEventPublisher
-  internalAuthVerifier: InternalRequestVerifier
+  internalRequestSigner: InternalRequestSigner
+  authInternalClient: AuthInternalClient
   revenuecatSubscriber: RevenuecatSubscriberClient
   requestLogService: RequestLogService
   voicePackService: VoicePackService
@@ -258,7 +256,10 @@ export async function buildApp(deps: AppDeps) {
       deps.db,
       deps.env,
       headers,
-      { requireTrustedOriginForCookie: true },
+      {
+        requireTrustedOriginForCookie: true,
+        internalRequestSigner: deps.internalRequestSigner,
+      },
     )
   }
 
@@ -284,7 +285,10 @@ export async function buildApp(deps: AppDeps) {
         deps.db,
         deps.env,
         c.req.raw.headers,
-        { requireTrustedOriginForCookie: true },
+        {
+          requireTrustedOriginForCookie: true,
+          internalRequestSigner: deps.internalRequestSigner,
+        },
       )
       return chatWsV2Setup(session?.user?.id)
     }
@@ -329,6 +333,7 @@ export async function buildApp(deps: AppDeps) {
     configKV: deps.configKV,
     envelopeCrypto: deps.envelopeCrypto,
     providerCatalogService: deps.providerCatalogService,
+    internalRequestSigner: deps.internalRequestSigner,
     genAi: deps.otel?.genAi,
   }))
 
@@ -362,16 +367,9 @@ export async function buildApp(deps: AppDeps) {
     rateLimitMetrics: deps.otel?.rateLimit,
   })
   const defaultApiBodyLimit = apiBodyLimit(DEFAULT_API_MAX_REQUEST_BYTES)
-  const apiSessionMiddleware = sessionMiddleware(deps.db, deps.env)
 
   const builtApp = app
-    // Skip end-user session resolution on `/internal/*` so internal service credentials
-    // never share context with user OIDC/cookie authentication.
-    .use('*', async (c, next) => {
-      if (c.req.path === '/internal' || c.req.path.startsWith('/internal/'))
-        return next()
-      return apiSessionMiddleware(c, next)
-    })
+    .use('*', sessionMiddleware(deps.db, deps.env, deps.internalRequestSigner))
     // Authenticate before accepting the larger Responses envelope. The route
     // supports inline image, file, and video data that exceed the default API
     // limit, but unauthenticated callers must not get the larger allowance.
@@ -434,9 +432,9 @@ export async function buildApp(deps: AppDeps) {
       })
     })
 
-    .route('/internal/auth', createInternalAuthRoutes({
-      internalAuthVerifier: deps.internalAuthVerifier,
+    .route('/api/v1/account', createAccountRoutes({
       revenuecatSubscriber: deps.revenuecatSubscriber,
+      authInternalClient: deps.authInternalClient,
     }))
 
     /**
@@ -842,17 +840,20 @@ export async function createApp() {
     ),
   })
 
-  const internalAuthVerifier = injeca.provide('security:internalAuthVerifier', {
-    dependsOn: { env: parsedEnv, redis },
-    build: ({ dependsOn }) => createInternalRequestVerifier({
-      audience: INTERNAL_SERVICES.API,
-      callers: [{
-        issuer: INTERNAL_SERVICES.AUTH,
-        publicKeys: dependsOn.env.INTERNAL_AUTH_PUBLIC_JWKS.keys,
-        allowedScopes: [INTERNAL_SCOPES.AUTH_USER_DELETION_CHECK],
-      }],
-      replayStore: createRedisReplayStore(dependsOn.redis),
+  const internalRequestSigner = injeca.provide('security:internalRequestSigner', {
+    dependsOn: { env: parsedEnv },
+    build: ({ dependsOn }) => createInternalRequestSigner({
+      issuer: INTERNAL_SERVICES.API,
+      privateKey: dependsOn.env.INTERNAL_AUTH_PRIVATE_KEY,
     }),
+  })
+
+  const authInternalClient = injeca.provide('adapters:authInternalClient', {
+    dependsOn: { env: parsedEnv, internalRequestSigner },
+    build: ({ dependsOn }) => createAuthInternalClient(
+      dependsOn.env.AUTH_SERVER_INTERNAL_URL ?? dependsOn.env.AUTH_SERVER_URL,
+      dependsOn.internalRequestSigner,
+    ),
   })
 
   // Delegates cleanup to each business service's `deleteAllForUser(userId)`.
@@ -931,7 +932,8 @@ export async function createApp() {
     paymentService,
     subscriptionSync,
     accountEvents,
-    internalAuthVerifier,
+    internalRequestSigner,
+    authInternalClient,
     streamConsumers,
     appleIapVerifier,
     stripe,
@@ -966,7 +968,8 @@ export async function createApp() {
     paymentService: resolved.paymentService,
     subscriptionSync: resolved.subscriptionSync,
     accountEvents: resolved.accountEvents,
-    internalAuthVerifier: resolved.internalAuthVerifier,
+    internalRequestSigner: resolved.internalRequestSigner,
+    authInternalClient: resolved.authInternalClient,
     appleIapVerifier: resolved.appleIapVerifier,
     stripe: resolved.stripe,
     voicePackService: resolved.voicePackService,

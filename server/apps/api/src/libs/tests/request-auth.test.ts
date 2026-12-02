@@ -1,6 +1,9 @@
+import type { InternalRequestSigner } from '@proj-airi/internal-auth-shared'
+
 import type { Database } from '../db'
 import type { RequestAuthSession } from '../request-auth'
 
+import { INTERNAL_AUTH_HEADER, INTERNAL_SCOPES, INTERNAL_SERVICES } from '@proj-airi/internal-auth-shared'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { resolveRequestAuth } from '../request-auth'
@@ -213,7 +216,7 @@ describe('resolveRequestAuth', () => {
     )).rejects.toThrow('database unavailable')
   })
 
-  it('resolves a Better Auth session cookie via the internal Auth endpoint and forwards refreshed Set-Cookie', async () => {
+  it('resolves a Better Auth session cookie via the signed internal Auth endpoint and forwards refreshed Set-Cookie', async () => {
     const user = createUser()
     const refreshedCookie = '__Secure-better-auth.session_token=renewed; Path=/; HttpOnly; Secure; SameSite=Lax'
     const fetchRequest = vi.fn(async () => new Response(JSON.stringify({
@@ -229,6 +232,12 @@ describe('resolveRequestAuth', () => {
         'set-cookie': refreshedCookie,
       },
     }))
+    const signRequest = vi.fn<InternalRequestSigner['signRequest']>(async () => ({
+      token: 'signed-internal-jwt',
+      jti: 'jti-1',
+      headers: { [INTERNAL_AUTH_HEADER]: 'Bearer signed-internal-jwt' },
+    }))
+    const internalRequestSigner: InternalRequestSigner = { signRequest }
     const onSetCookie = vi.fn()
 
     const result = await resolveRequestAuth(
@@ -239,13 +248,27 @@ describe('resolveRequestAuth', () => {
         'Origin': 'https://airi.moeru.ai',
         'Sec-Fetch-Site': 'same-origin',
       }),
-      { method: 'POST', onSetCookie, fetchRequest: fetchRequest as unknown as typeof fetch },
+      {
+        method: 'POST',
+        onSetCookie,
+        internalRequestSigner,
+        fetchRequest: fetchRequest as unknown as typeof fetch,
+      },
     )
 
+    expect(signRequest).toHaveBeenCalledTimes(1)
+    expect(signRequest.mock.calls[0]?.[0]).toMatchObject({
+      method: 'GET',
+      audience: INTERNAL_SERVICES.AUTH,
+      scope: INTERNAL_SCOPES.AUTH_SESSION_READ,
+    })
     expect(fetchRequest).toHaveBeenCalledTimes(1)
     const [url, init] = fetchRequest.mock.calls[0] as unknown as [URL, RequestInit]
     expect(url.toString()).toBe('http://auth:3000/internal/auth/session')
-    expect(init.headers).toEqual({ cookie: '__Secure-better-auth.session_token=signed-cookie' })
+    expect(init.headers).toEqual({
+      [INTERNAL_AUTH_HEADER]: 'Bearer signed-internal-jwt',
+      cookie: '__Secure-better-auth.session_token=signed-cookie',
+    })
     expect(onSetCookie).toHaveBeenCalledExactlyOnceWith([refreshedCookie])
     expect(result).toEqual({
       user,
@@ -269,10 +292,22 @@ describe('resolveRequestAuth', () => {
         Cookie: '__Secure-better-auth.session_token=signed-cookie',
         Origin: 'https://airi.moeru.ai',
       }),
-      { requireTrustedOriginForCookie: true, fetchRequest: fetchRequest as unknown as typeof fetch },
+      {
+        requireTrustedOriginForCookie: true,
+        internalRequestSigner,
+        fetchRequest: fetchRequest as unknown as typeof fetch,
+      },
     )
     const [wsLookupUrl] = fetchRequest.mock.calls[1] as unknown as [URL, RequestInit]
     expect(wsLookupUrl.toString()).toBe('http://auth:3000/internal/auth/session?disableRefresh=true')
+
+    // Fails closed when internalRequestSigner is omitted for cookie lookups.
+    await expect(resolveRequestAuth(
+      createDb(user),
+      { ...mockEnv, AUTH_SERVER_INTERNAL_URL: 'http://auth:3000' },
+      new Headers({ Cookie: '__Secure-better-auth.session_token=signed-cookie' }),
+      { fetchRequest: fetchRequest as unknown as typeof fetch },
+    )).rejects.toThrow('Internal request signer is required for cookie session lookup')
   })
 
   it('skips internal cookie lookup for unrelated cookies and keeps Bearer priority', async () => {
@@ -336,12 +371,19 @@ describe('resolveRequestAuth', () => {
   })
 
   it('returns null on 401 or banned users and propagates 5xx from internal cookie lookup', async () => {
+    const internalRequestSigner: InternalRequestSigner = {
+      signRequest: vi.fn(async () => ({
+        token: 'signed-internal-jwt',
+        jti: 'jti-1',
+        headers: { [INTERNAL_AUTH_HEADER]: 'Bearer signed-internal-jwt' },
+      })),
+    }
     const unauthorizedFetch = vi.fn(async () => new Response(null, { status: 401 }))
     expect(await resolveRequestAuth(
       createDb(createUser()),
       mockEnv,
       new Headers({ Cookie: 'better-auth.session_token=expired' }),
-      { fetchRequest: unauthorizedFetch as unknown as typeof fetch },
+      { internalRequestSigner, fetchRequest: unauthorizedFetch as unknown as typeof fetch },
     )).toBeNull()
 
     const validFetch = vi.fn(async () => Response.json({
@@ -355,7 +397,7 @@ describe('resolveRequestAuth', () => {
       createDb(createUser({ banned: true, banExpires: null })),
       mockEnv,
       new Headers({ Cookie: 'better-auth.session_token=banned' }),
-      { fetchRequest: validFetch as unknown as typeof fetch },
+      { internalRequestSigner, fetchRequest: validFetch as unknown as typeof fetch },
     )).toBeNull()
 
     const unavailableFetch = vi.fn(async () => new Response(null, { status: 503 }))
@@ -363,7 +405,7 @@ describe('resolveRequestAuth', () => {
       createDb(createUser()),
       mockEnv,
       new Headers({ Cookie: 'better-auth.session_token=valid' }),
-      { fetchRequest: unavailableFetch as unknown as typeof fetch },
+      { internalRequestSigner, fetchRequest: unavailableFetch as unknown as typeof fetch },
     )).rejects.toThrow('Internal cookie session lookup failed: 503')
   })
 })

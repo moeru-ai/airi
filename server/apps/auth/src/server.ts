@@ -1,4 +1,6 @@
 import type { Logger } from '@guiiai/logg'
+import type { InternalRequestVerifier } from '@proj-airi/internal-auth-shared'
+import type { AccountEventPublisher } from '@proj-airi/redis-stream-shared'
 
 import type { AuthInstance } from './auth'
 import type { AuthDatabase } from './db'
@@ -6,6 +8,7 @@ import type { AuthEnv } from './env'
 import type { RateLimitMetrics } from './otel'
 import type { ProcessShutdownSignal } from './process-shutdown'
 import type { HonoEnv } from './routes'
+import type { SocialAuthorizationRevoker } from './social-authorization'
 
 import process from 'node:process'
 
@@ -15,7 +18,12 @@ import { initLogger, LoggerFormat, LoggerLevel, setGlobalHookPostLog, useLogger 
 import { serve } from '@hono/node-server'
 import { withRetry } from '@moeru/std'
 import { createErrorHandler, ok } from '@proj-airi/http-shared'
-import { createInternalRequestSigner, INTERNAL_SERVICES } from '@proj-airi/internal-auth-shared'
+import {
+  createInternalRequestVerifier,
+  createRedisReplayStore,
+  INTERNAL_SCOPES,
+  INTERNAL_SERVICES,
+} from '@proj-airi/internal-auth-shared'
 import { accountEventsStream, authEventsStream, createStreamPublisher } from '@proj-airi/redis-stream-shared'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
@@ -30,8 +38,8 @@ import { parseAuthEnv } from './env'
 import { getTrustedOrigin } from './origin'
 import { emitOtelLog, initAuthOtel } from './otel'
 import { claimProcessShutdown, shutdownTelemetry } from './process-shutdown'
-import { createResourceApi } from './resource-api'
 import { createAuthRoutes } from './routes'
+import { createSocialAuthorizationRevoker } from './social-authorization'
 
 const EXTERNAL_DEPENDENCY_INIT_MAX_ATTEMPTS = 5
 const EXTERNAL_DEPENDENCY_INIT_BASE_DELAY_MS = 5000
@@ -66,6 +74,9 @@ export interface AuthAppDeps {
   db: AuthDatabase
   redis: Redis
   env: AuthEnv
+  internalAuthVerifier: InternalRequestVerifier
+  socialAuthorization: SocialAuthorizationRevoker
+  accountEvents: Pick<AccountEventPublisher, 'publish'>
   rateLimitMetrics?: RateLimitMetrics | null
 }
 
@@ -118,6 +129,9 @@ export async function buildAuthApp(deps: AuthAppDeps) {
       auth: deps.auth,
       db: deps.db,
       env: deps.env,
+      internalAuthVerifier: deps.internalAuthVerifier,
+      socialAuthorization: deps.socialAuthorization,
+      accountEvents: deps.accountEvents,
       rateLimitMetrics: deps.rateLimitMetrics,
     }))
 
@@ -195,16 +209,24 @@ export async function createAuthServer() {
       fromName: dependsOn.env.RESEND_FROM_NAME,
     }, undefined, dependsOn.otel?.email),
   })
-  const internalRequestSigner = provide(container, 'security:internalRequestSigner', {
-    dependsOn: { env },
-    build: ({ dependsOn }) => createInternalRequestSigner({
-      issuer: INTERNAL_SERVICES.AUTH,
-      privateKey: dependsOn.env.INTERNAL_AUTH_PRIVATE_KEY,
+  const internalAuthVerifier = provide(container, 'security:internalAuthVerifier', {
+    dependsOn: { env, redis },
+    build: ({ dependsOn }) => createInternalRequestVerifier({
+      audience: INTERNAL_SERVICES.AUTH,
+      callers: [{
+        issuer: INTERNAL_SERVICES.API,
+        publicKeys: dependsOn.env.INTERNAL_AUTH_PUBLIC_JWKS.keys,
+        allowedScopes: [
+          INTERNAL_SCOPES.AUTH_SESSION_READ,
+          INTERNAL_SCOPES.AUTH_ACCOUNT_DELETE,
+        ],
+      }],
+      replayStore: createRedisReplayStore(dependsOn.redis),
     }),
   })
-  const resourceApi = provide(container, 'services:resourceApi', {
-    dependsOn: { env, internalRequestSigner },
-    build: ({ dependsOn }) => createResourceApi(dependsOn.env.RESOURCE_SERVER_URL, dependsOn.internalRequestSigner),
+  const socialAuthorization = provide(container, 'services:socialAuthorization', {
+    dependsOn: { db, env },
+    build: ({ dependsOn }) => createSocialAuthorizationRevoker(dependsOn.db, dependsOn.env),
   })
   const accountEvents = provide(container, 'adapters:accountEvents', {
     dependsOn: { redis },
@@ -215,7 +237,7 @@ export async function createAuthServer() {
     build: ({ dependsOn }) => createStreamPublisher(dependsOn.redis, authEventsStream),
   })
   const auth = provide(container, 'services:auth', {
-    dependsOn: { db, env, email, otel, resourceApi, accountEvents, authEvents },
+    dependsOn: { db, env, email, otel, authEvents },
     build: async ({ dependsOn }) => {
       await seedTrustedClients(dependsOn.db, dependsOn.env)
       for (const client of getTrustedClientSeedSummaries(dependsOn.env)) {
@@ -230,10 +252,7 @@ export async function createAuthServer() {
         dependsOn.env,
         dependsOn.email,
         dependsOn.otel?.auth,
-        dependsOn.resourceApi,
-        undefined,
         {
-          accountEvents: dependsOn.accountEvents,
           authEvents: dependsOn.authEvents,
         },
       )
@@ -241,13 +260,25 @@ export async function createAuthServer() {
   })
 
   await start(container)
-  const dependencies = await resolve(container, { auth, db, redis, env, otel })
+  const dependencies = await resolve(container, {
+    auth,
+    db,
+    redis,
+    env,
+    otel,
+    internalAuthVerifier,
+    socialAuthorization,
+    accountEvents,
+  })
 
   const { app } = await buildAuthApp({
     auth: dependencies.auth,
     db: dependencies.db,
     redis: dependencies.redis,
     env: dependencies.env,
+    internalAuthVerifier: dependencies.internalAuthVerifier,
+    socialAuthorization: dependencies.socialAuthorization,
+    accountEvents: dependencies.accountEvents,
     rateLimitMetrics: dependencies.otel?.rateLimit,
   })
 

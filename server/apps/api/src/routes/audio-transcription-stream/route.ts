@@ -1,3 +1,4 @@
+import type { InternalRequestSigner } from '@proj-airi/internal-auth-shared'
 import type { Context } from 'hono'
 
 import type { Database } from '../../libs/db'
@@ -197,6 +198,7 @@ export function createAudioTranscriptionStreamHandler(input: {
   configKV: ConfigKVService
   envelopeCrypto: EnvelopeCrypto
   providerCatalogService: ProviderCatalogService
+  internalRequestSigner?: InternalRequestSigner
   genAi?: AsrMetricsSink | null
   resolveAuth?: typeof resolveRequestAuth
   createAliyunToken?: (credentials: AliyunNlsCredentials) => Promise<AliyunNlsToken>
@@ -208,7 +210,7 @@ export function createAudioTranscriptionStreamHandler(input: {
       input.db,
       input.env,
       c.req.raw.headers,
-      { method: c.req.method },
+      { method: c.req.method, internalRequestSigner: input.internalRequestSigner },
     )
     if (!session?.user)
       throw createUnauthorizedError()
