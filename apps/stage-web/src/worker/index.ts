@@ -307,6 +307,12 @@ const BLOCKED_BROWSER_PROXY_PATHS = [
   '/api/auth/bff/exchange',
 ] as const
 
+const BETTER_AUTH_SESSION_COOKIE_PATTERN = /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=/
+
+function hasBetterAuthSessionCookie(cookieHeader: string | null): boolean {
+  return Boolean(cookieHeader && BETTER_AUTH_SESSION_COOKIE_PATTERN.test(cookieHeader))
+}
+
 function isBlockedBrowserProxyPath(pathname: string): boolean {
   const normalized = pathname.replace(/\/+$/, '') || '/'
   return BLOCKED_BROWSER_PROXY_PATHS.some(
@@ -320,8 +326,23 @@ async function handleApiOrWsProxy(
   fetchImpl: BffFetch,
 ): Promise<Response> {
   const requestUrl = new URL(request.url)
-  if (isBlockedBrowserProxyPath(requestUrl.pathname))
+  const normalizedPath = requestUrl.pathname.replace(/\/+$/, '') || '/'
+  if (isBlockedBrowserProxyPath(normalizedPath))
     return Response.json({ error: 'Endpoint is restricted to internal BFF requests' }, { status: 403 })
+
+  // Short-circuit unauthenticated session probes at the edge so visitors without a
+  // session cookie never hit the upstream auth server or consume its IP rate limit.
+  if (
+    request.method === 'GET'
+    && normalizedPath === '/api/auth/get-session'
+    && !hasBetterAuthSessionCookie(request.headers.get('cookie'))
+    && !request.headers.get('authorization')
+  ) {
+    return Response.json(null, {
+      status: 200,
+      headers: { 'Cache-Control': 'no-store' },
+    })
+  }
   const upstreamUrl = buildSafeUpstreamUrl(upstreamApiUrl, requestUrl.pathname, requestUrl.search)
   if (!upstreamUrl)
     return Response.json({ error: 'Invalid upstream path' }, { status: 400 })
@@ -366,7 +387,7 @@ async function handleCloudProxy(
   const cookieHeader = request.headers.get('cookie')
   const renewedSetCookies: string[] = []
 
-  if (cookieHeader && !headers.has('authorization')) {
+  if (cookieHeader && hasBetterAuthSessionCookie(cookieHeader) && !headers.has('authorization')) {
     const jwtResponse = await fetchImpl(new URL('/api/auth/session-jwt', upstreamApiUrl), {
       method: 'POST',
       headers: {
@@ -378,7 +399,7 @@ async function handleCloudProxy(
 
     renewedSetCookies.push(...getSetCookies(jwtResponse.headers))
 
-    if (jwtResponse.status === 401 || jwtResponse.status === 403) {
+    if (jwtResponse.status === 403 || jwtResponse.status === 429) {
       return new Response(jwtResponse.body, {
         status: jwtResponse.status,
         statusText: jwtResponse.statusText,
@@ -386,22 +407,26 @@ async function handleCloudProxy(
       })
     }
 
-    if (!jwtResponse.ok) {
-      return Response.json(
-        { error: 'Cloud authentication exchange failed' },
-        { status: 502 },
-      )
-    }
+    // An expired or revoked session cookie falls through without Authorization so public
+    // Cloud routes (for example feature flags) succeed while protected routes return 401.
+    if (jwtResponse.status !== 401) {
+      if (!jwtResponse.ok) {
+        return Response.json(
+          { error: 'Cloud authentication exchange failed' },
+          { status: 502 },
+        )
+      }
 
-    const payload = await jwtResponse.json().catch(() => null) as { token?: unknown } | null
-    if (typeof payload?.token !== 'string' || payload.token.length === 0) {
-      return Response.json(
-        { error: 'Cloud authentication exchange returned an invalid token' },
-        { status: 502 },
-      )
-    }
+      const payload = await jwtResponse.json().catch(() => null) as { token?: unknown } | null
+      if (typeof payload?.token !== 'string' || payload.token.length === 0) {
+        return Response.json(
+          { error: 'Cloud authentication exchange returned an invalid token' },
+          { status: 502 },
+        )
+      }
 
-    headers.set('Authorization', `Bearer ${payload.token}`)
+      headers.set('Authorization', `Bearer ${payload.token}`)
+    }
   }
 
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD' && request.body !== null
@@ -443,8 +468,6 @@ export async function handleBffRequest(
   if (
     pathname === '/api'
     || pathname.startsWith('/api/')
-    || pathname === '/auth'
-    || pathname.startsWith('/auth/')
     || pathname === '/ws'
     || pathname.startsWith('/ws/')
   ) {
