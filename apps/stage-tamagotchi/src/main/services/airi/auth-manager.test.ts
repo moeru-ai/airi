@@ -202,4 +202,21 @@ describe('electronMainAuthManager', () => {
     expect(await manager.consumeLoginRequest()).toBe(false)
     expect(manager.getSnapshot().needsLogin).toBe(false)
   })
+
+  it('expires an access-token-only session when a 401 triggers refresh without refresh credentials', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/api/auth/get-session')
+        return Response.json(sessionPayload('user-no-rt'))
+      return new Response(null, { status: 404 })
+    })
+    const { manager, storage } = createManager({ fetchRequest: fetchMock })
+    await manager.completeSignIn({ accessToken: 'at-only', expiresIn: 3600 })
+
+    const version = manager.getSnapshot().sessionVersion
+    expect(await manager.refreshAccessToken(version, 'at-only')).toBeNull()
+    expect(storage.current).toBeNull()
+    expect(manager.getSnapshot().user).toBeNull()
+    expect(manager.getSnapshot().needsLogin).toBe(true)
+  })
 })

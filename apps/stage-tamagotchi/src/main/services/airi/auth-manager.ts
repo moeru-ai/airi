@@ -371,8 +371,11 @@ export class ElectronMainAuthManager {
     if (this.inflightRefresh)
       return await this.inflightRefresh
 
-    if (!this.refreshToken || !this.oidcClientId)
+    if (!this.refreshToken || !this.oidcClientId) {
+      if (failedToken !== undefined && this.accessToken && this.accessToken === failedToken)
+        await this.expireSession(expectedVersion)
       return null
+    }
 
     const version = expectedVersion
     const requestToken = this.accessToken
