@@ -78,7 +78,7 @@ describe('authSessionBackend integration', () => {
 
     await Promise.resolve()
     fetchMock.mockClear()
-    backend.fetchSession.mockClear()
+    vi.mocked(backend.fetchSession).mockClear()
     const res = await authedFetch('https://api.airi.build/api/v1/test-cookie')
     expect(res.status).toBe(401)
     expect(fetchMock).toHaveBeenCalledTimes(1)
