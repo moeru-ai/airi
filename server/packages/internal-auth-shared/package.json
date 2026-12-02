@@ -1,0 +1,24 @@
+{
+  "name": "@proj-airi/internal-auth-shared",
+  "type": "module",
+  "version": "0.15.4",
+  "private": true,
+  "description": "Shared zero-trust Ed25519 service-to-service authentication for AIRI internal boundaries",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test:run": "vitest run --config vitest.config.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@guiiai/logg": "catalog:",
+    "@proj-airi/http-shared": "workspace:*",
+    "hono": "catalog:",
+    "jose": "catalog:",
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:vitest"
+  }
+}

@@ -3,6 +3,7 @@ import type { InferOutput } from 'valibot'
 import { exit } from 'node:process'
 
 import { useLogger } from '@guiiai/logg'
+import { InternalPrivateKeyEnvSchema } from '@proj-airi/internal-auth-shared'
 import { array, integer, minValue, nonEmpty, object, optional, parse, picklist, pipe, string, transform, url } from 'valibot'
 
 import { GoogleNativeClientIdsSchema } from './google-client-ids'
@@ -42,6 +43,7 @@ const AuthEnvSchema = object({
   DATABASE_URL: pipe(string(), nonEmpty('DATABASE_URL is required')),
   REDIS_URL: pipe(string(), nonEmpty('REDIS_URL is required')),
   BETTER_AUTH_SECRET: pipe(string(), nonEmpty('BETTER_AUTH_SECRET is required')),
+  INTERNAL_AUTH_PRIVATE_KEY: InternalPrivateKeyEnvSchema,
   AUTH_GOOGLE_CLIENT_ID: pipe(string(), nonEmpty('AUTH_GOOGLE_CLIENT_ID is required')),
   AUTH_GOOGLE_NATIVE_CLIENT_IDS: optional(GoogleNativeClientIdsSchema),
   AUTH_GOOGLE_CLIENT_SECRET: pipe(string(), nonEmpty('AUTH_GOOGLE_CLIENT_SECRET is required')),

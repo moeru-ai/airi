@@ -1,9 +1,11 @@
+import type { InternalRequestVerifier } from '@proj-airi/internal-auth-shared'
+import type { AccountEventPublisher } from '@proj-airi/redis-stream-shared'
+
 import type { Database } from './libs/db'
 import type { Env } from './libs/env'
 import type { OtelInstance } from './otel'
 import type { Verifier as AppleIapVerifier } from './routes/apple-iap/verifier'
 import type { StreamingTtsVoiceType } from './routes/audio-speech-ws/session'
-import type { AccountEventPublisher } from './services/adapters/account-events'
 import type { ConfigKVService } from './services/adapters/config-kv'
 import type { RevenuecatSubscriberClient } from './services/adapters/revenuecat-subscriber'
 import type { RevenuecatSubscriptionSync } from './services/adapters/revenuecat-subscriptions'
@@ -36,6 +38,13 @@ import { initLogger, LoggerFormat, LoggerLevel, setGlobalHookPostLog, useLogger 
 import { createNodeWebSocket } from '@hono/node-ws'
 import { httpInstrumentationMiddleware } from '@hono/otel'
 import { createErrorHandler, createPayloadTooLargeError, ok } from '@proj-airi/http-shared'
+import {
+  createInternalRequestVerifier,
+  createRedisReplayStore,
+  INTERNAL_SCOPES,
+  INTERNAL_SERVICES,
+} from '@proj-airi/internal-auth-shared'
+import { accountEventsStream, createStreamPublisher } from '@proj-airi/redis-stream-shared'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
@@ -43,10 +52,10 @@ import { logger as honoLogger } from 'hono/logger'
 import { parseAccept } from 'hono/utils/accept'
 import { createLoggLogger, injeca } from 'injeca'
 
+import { createApiStreamConsumers } from './consumers'
 import { createDrizzle, migrateDatabase } from './libs/db'
 import { parsedEnv } from './libs/env'
 import { initializeExternalDependency } from './libs/external-dependency'
-import { createStreamPublisher } from './libs/redis/stream'
 import { resolveRequestAuth } from './libs/request-auth'
 import { createRetryableWsEvents, createUnauthorizedWsEvents } from './libs/ws-auth'
 import { authGuard, sessionMiddleware } from './middlewares/auth'
@@ -76,7 +85,6 @@ import { createProviderRoutes } from './routes/providers'
 import { createRevenuecatRoutes } from './routes/revenuecat'
 import { createStripeRoutes } from './routes/stripe'
 import { createVoicePackRoutes } from './routes/voice-packs'
-import { accountEventsStream, createUserDeletedEventHandler } from './services/adapters/account-events'
 import { createConfigKVService } from './services/adapters/config-kv'
 import { createConfigKVStore } from './services/adapters/config-kv/store'
 import { createS3ObjectStore } from './services/adapters/object-store'
@@ -126,6 +134,7 @@ interface AppDeps {
   speechBilling: SpeechBilling
   subscriptionSync: RevenuecatSubscriptionSync
   accountEvents: AccountEventPublisher
+  internalAuthVerifier: InternalRequestVerifier
   revenuecatSubscriber: RevenuecatSubscriberClient
   requestLogService: RequestLogService
   voicePackService: VoicePackService
@@ -353,9 +362,16 @@ export async function buildApp(deps: AppDeps) {
     rateLimitMetrics: deps.otel?.rateLimit,
   })
   const defaultApiBodyLimit = apiBodyLimit(DEFAULT_API_MAX_REQUEST_BYTES)
+  const apiSessionMiddleware = sessionMiddleware(deps.db, deps.env)
 
   const builtApp = app
-    .use('*', sessionMiddleware(deps.db, deps.env))
+    // Skip end-user session resolution on `/internal/*` so internal service credentials
+    // never share context with user OIDC/cookie authentication.
+    .use('*', async (c, next) => {
+      if (c.req.path === '/internal' || c.req.path.startsWith('/internal/'))
+        return next()
+      return apiSessionMiddleware(c, next)
+    })
     // Authenticate before accepting the larger Responses envelope. The route
     // supports inline image, file, and video data that exceed the default API
     // limit, but unauthenticated callers must not get the larger allowance.
@@ -419,8 +435,7 @@ export async function buildApp(deps: AppDeps) {
     })
 
     .route('/internal/auth', createInternalAuthRoutes({
-      userDeletionService: deps.userDeletionService,
-      productEventService: deps.productEventService,
+      internalAuthVerifier: deps.internalAuthVerifier,
       revenuecatSubscriber: deps.revenuecatSubscriber,
     }))
 
@@ -821,20 +836,28 @@ export async function createApp() {
     ),
   })
 
-  // NOTICE:
-  // The deletion service is a thin scheduler that delegates to each business
-  // service's own `deleteAllForUser` method. Adding a new business module:
-  //   1. give it a `deleteAllForUser(userId)` method
-  //   2. add one `service.register(...)` line below
-  // Domain knowledge stays inside each service instead of being copied into
-  // a parallel handler file.
+  const internalAuthVerifier = injeca.provide('security:internalAuthVerifier', {
+    dependsOn: { env: parsedEnv, redis },
+    build: ({ dependsOn }) => createInternalRequestVerifier({
+      audience: INTERNAL_SERVICES.API,
+      callers: [{
+        issuer: INTERNAL_SERVICES.AUTH,
+        publicKeys: dependsOn.env.INTERNAL_AUTH_PUBLIC_JWKS.keys,
+        allowedScopes: [INTERNAL_SCOPES.AUTH_USER_DELETION_CHECK],
+      }],
+      replayStore: createRedisReplayStore(dependsOn.redis),
+    }),
+  })
+
+  // Delegates cleanup to each business service's `deleteAllForUser(userId)`.
+  // Auth publishes `user.deleted` to `account-events`; the stream consumer runs
+  // `softDeleteAll` asynchronously without republishing the event.
   const userDeletionService = injeca.provide('services:userDeletion', {
-    dependsOn: { paymentService, fluxService, providerService, characterService, characterCardService, chatService, attachmentService, accountEvents },
+    dependsOn: { paymentService, fluxService, providerService, characterService, characterCardService, chatService, attachmentService },
     build: ({ dependsOn }) => {
       const service = createUserDeletionService()
       // priority: 20 = financial / cache state (Flux balance + Redis),
-      //           30 = pure DB soft-delete (no external touch),
-      //           40 = account event for Cloud, after every soft delete.
+      //           30 = pure DB soft-delete (no external touch).
       service.register({ name: 'payment', priority: 30, softDelete: ({ userId }) => dependsOn.paymentService.deleteAllForUser(userId) })
       service.register({ name: 'flux', priority: 20, softDelete: ({ userId }) => dependsOn.fluxService.deleteAllForUser(userId) })
       service.register({ name: 'providers', priority: 30, softDelete: ({ userId }) => dependsOn.providerService.deleteAllForUser(userId) })
@@ -842,8 +865,23 @@ export async function createApp() {
       service.register({ name: 'characterCards', priority: 30, softDelete: ({ userId }) => dependsOn.characterCardService.deleteAllForUser(userId) })
       service.register({ name: 'chats', priority: 30, softDelete: ({ userId }) => dependsOn.chatService.deleteAllForUser(userId) })
       service.register({ name: 'attachments', priority: 30, softDelete: ({ userId }) => dependsOn.attachmentService.deleteAllForUser(userId) })
-      service.register(createUserDeletedEventHandler(dependsOn.accountEvents))
       return service
+    },
+  })
+
+  const streamConsumers = injeca.provide('consumers:streams', {
+    dependsOn: { env: parsedEnv, redis, userDeletionService, productEventService },
+    build: ({ dependsOn, on }) => {
+      const consumerName = dependsOn.env.RAILWAY_REPLICA_ID ?? `${dependsOn.env.OTEL_SERVICE_NAME}-${nanoid(8)}`
+      const consumers = createApiStreamConsumers({
+        redis: dependsOn.redis,
+        userDeletionService: dependsOn.userDeletionService,
+        productEventService: dependsOn.productEventService,
+        consumerName,
+      })
+      on('start', () => consumers.start())
+      on('stop', () => consumers.stop())
+      return consumers
     },
   })
 
@@ -887,6 +925,8 @@ export async function createApp() {
     paymentService,
     subscriptionSync,
     accountEvents,
+    internalAuthVerifier,
+    streamConsumers,
     appleIapVerifier,
     stripe,
     billingService,
@@ -920,6 +960,7 @@ export async function createApp() {
     paymentService: resolved.paymentService,
     subscriptionSync: resolved.subscriptionSync,
     accountEvents: resolved.accountEvents,
+    internalAuthVerifier: resolved.internalAuthVerifier,
     appleIapVerifier: resolved.appleIapVerifier,
     stripe: resolved.stripe,
     voicePackService: resolved.voicePackService,
@@ -949,5 +990,6 @@ export async function createApp() {
     injectWebSocket,
     port: resolved.env.PORT,
     hostname: resolved.env.HOST,
+    stop: () => injeca.stop(),
   }
 }

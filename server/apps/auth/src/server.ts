@@ -14,6 +14,8 @@ import { initLogger, LoggerFormat, LoggerLevel, setGlobalHookPostLog, useLogger 
 import { serve } from '@hono/node-server'
 import { withRetry } from '@moeru/std'
 import { createErrorHandler, ok } from '@proj-airi/http-shared'
+import { createInternalRequestSigner, INTERNAL_SERVICES } from '@proj-airi/internal-auth-shared'
+import { accountEventsStream, authEventsStream, createStreamPublisher } from '@proj-airi/redis-stream-shared'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
@@ -191,12 +193,27 @@ export async function createAuthServer() {
       fromName: dependsOn.env.RESEND_FROM_NAME,
     }, undefined, dependsOn.otel?.email),
   })
-  const resourceApi = provide(container, 'services:resourceApi', {
+  const internalRequestSigner = provide(container, 'security:internalRequestSigner', {
     dependsOn: { env },
-    build: ({ dependsOn }) => createResourceApi(dependsOn.env.RESOURCE_SERVER_URL),
+    build: ({ dependsOn }) => createInternalRequestSigner({
+      issuer: INTERNAL_SERVICES.AUTH,
+      privateKey: dependsOn.env.INTERNAL_AUTH_PRIVATE_KEY,
+    }),
+  })
+  const resourceApi = provide(container, 'services:resourceApi', {
+    dependsOn: { env, internalRequestSigner },
+    build: ({ dependsOn }) => createResourceApi(dependsOn.env.RESOURCE_SERVER_URL, dependsOn.internalRequestSigner),
+  })
+  const accountEvents = provide(container, 'adapters:accountEvents', {
+    dependsOn: { redis },
+    build: ({ dependsOn }) => createStreamPublisher(dependsOn.redis, accountEventsStream),
+  })
+  const authEvents = provide(container, 'adapters:authEvents', {
+    dependsOn: { redis },
+    build: ({ dependsOn }) => createStreamPublisher(dependsOn.redis, authEventsStream),
   })
   const auth = provide(container, 'services:auth', {
-    dependsOn: { db, env, email, otel, resourceApi },
+    dependsOn: { db, env, email, otel, resourceApi, accountEvents, authEvents },
     build: async ({ dependsOn }) => {
       await seedTrustedClients(dependsOn.db, dependsOn.env)
       for (const client of getTrustedClientSeedSummaries(dependsOn.env)) {
@@ -212,6 +229,11 @@ export async function createAuthServer() {
         dependsOn.email,
         dependsOn.otel?.auth,
         dependsOn.resourceApi,
+        undefined,
+        {
+          accountEvents: dependsOn.accountEvents,
+          authEvents: dependsOn.authEvents,
+        },
       )
     },
   })
@@ -250,9 +272,21 @@ function handleProcessError(error: unknown, type: string) {
  *       -> Better Auth / OIDC routes
  */
 export async function runAuthServer(): Promise<void> {
+  const logger = useLogger('auth-server').useGlobalConfig()
   const runtime = await createAuthServer()
   const server = serve({ fetch: runtime.app.fetch, port: runtime.port, hostname: runtime.hostname })
 
+  let shuttingDown = false
+  const shutdown = (signal: string) => {
+    if (shuttingDown)
+      return
+    shuttingDown = true
+    logger.withFields({ signal }).log('Shutting down Auth server')
+    server.close()
+  }
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'))
+  process.on('SIGINT', () => shutdown('SIGINT'))
   process.on('uncaughtException', error => handleProcessError(error, 'Uncaught exception'))
   process.on('unhandledRejection', error => handleProcessError(error, 'Unhandled rejection'))
 

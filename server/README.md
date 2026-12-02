@@ -9,6 +9,9 @@ while production deployment configuration remains in `proj-airi/airi-railway`.
 - `apps/api`: resource API, business domains, database migrations, and API runtime.
 - `apps/auth`: standalone Better Auth and OIDC service.
 - `packages/auth-shared`: Auth-owned database schema and principal contracts.
+- `packages/http-shared`: shared HTTP error model and typed JSON responses.
+- `packages/internal-auth-shared`: zero-trust Ed25519 service-to-service request signing and verification.
+- `packages/redis-stream-shared`: shared Redis Streams infrastructure and `account-events` / `auth-events` contracts.
 - `packages/server-sdk-shared`: Eventa contracts for the hosted chat WebSocket.
 - `dev/caddy`: local-only public edge routing for the shared Auth/API origin.
 - `docker-compose.yaml`: complete local API + Auth + PostgreSQL + Redis + Caddy stack.
@@ -51,13 +54,16 @@ two directional private links as follows:
 | --- | --- | --- | --- |
 | Resource API | `AUTH_SERVER_URL` | Auth's canonical public issuer URL | JWT issuer, audience, and public JWKS identity |
 | Resource API | `AUTH_SERVER_INTERNAL_URL` | Auth's Railway private domain | Private JWKS fetch; it does not change issuer validation |
+| Resource API | `INTERNAL_AUTH_PUBLIC_JWKS` | Public Ed25519 JWKS JSON matching Auth's signing key | Zero-trust verification on `/internal/*` |
 | Auth | `PUBLIC_URL` | Auth's canonical public issuer URL | Better Auth and OIDC issuer URL; must equal API `AUTH_SERVER_URL` |
-| Auth | `RESOURCE_SERVER_URL` | API's Railway private domain | Private call before deleting a user's business data |
+| Auth | `RESOURCE_SERVER_URL` | API's Railway private domain | Private deletion pre-check endpoint |
+| Auth | `INTERNAL_AUTH_PRIVATE_KEY` | Private Ed25519 JWK JSON with `kid` | Signs `/internal/*` requests to Resource API |
 
 Set `RATE_LIMIT_TRUSTED_PROXY=railway` only for services directly receiving
-Railway proxy traffic. Keep `/internal/*` private: Auth calls the API over its
-private domain, and public routing must not expose the API's internal Auth
-routes.
+Railway proxy traffic. Keep `/internal/*` blocked at the public edge as
+defense in depth: Auth calls `POST /internal/auth/user-deletion/check` over
+the API's private domain with a short-lived request-bound Ed25519 JWT, and
+publishes `user.deleted` and `user.signed_up` directly to Redis Streams.
 
 The API remains the shared database migration owner. Do not add a Railway
 pre-deploy migration command to Auth, and do not make Auth startup run shared

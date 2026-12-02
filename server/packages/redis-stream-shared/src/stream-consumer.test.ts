@@ -9,10 +9,10 @@ import IORedis from 'ioredis'
 import { isoTimestamp, object, pipe, string } from 'valibot'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { readStreamFields } from '../tests/redis'
-import { createStreamGroupTestRedis } from '../tests/redis-stream-groups'
 import { createStreamPublisher, defineStream } from './stream'
 import { createStreamConsumer, InvalidStreamEntryError } from './stream-consumer'
+import { readStreamFields } from './tests/redis'
+import { createStreamGroupTestRedis } from './tests/redis-stream-groups'
 
 const orderEvents = defineStream({
   key: 'test:consumer-orders',

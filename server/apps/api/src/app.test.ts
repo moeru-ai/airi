@@ -1,3 +1,4 @@
+import { createInternalRequestVerifier, INTERNAL_SERVICES } from '@proj-airi/internal-auth-shared'
 import { describe, expect, it, vi } from 'vitest'
 
 import { buildApp } from './app'
@@ -25,7 +26,11 @@ function createTestDeps(webAppUrl = 'https://airi.moeru.ai') {
     paymentService: {} as never,
     subscriptionSync: {} as never,
     accountEvents: {} as never,
-    revenuecatSubscriber: {} as never,
+    internalAuthVerifier: createInternalRequestVerifier({
+      audience: INTERNAL_SERVICES.API,
+      callers: [],
+    }),
+    revenuecatSubscriber: { hasRenewingSubscription: vi.fn(async () => false) } as never,
     appleIapVerifier: null,
     stripe: null,
     llmBilling: {} as never,
@@ -159,5 +164,24 @@ describe('business API app', () => {
     })
 
     expect(response.status).toBe(400)
+  })
+
+  it('rejects end-user bearer tokens on /internal/auth/user-deletion/check and skips user session lookup', async () => {
+    const findFirst = vi.fn()
+    const deps = createTestDeps()
+    deps.db = { query: { user: { findFirst } } } as never
+    const { app } = await buildApp(deps)
+
+    const response = await app.request('/internal/auth/user-deletion/check', {
+      method: 'POST',
+      headers: {
+        'authorization': 'Bearer test-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ userId: 'user-1' }),
+    })
+
+    expect(response.status).toBe(401)
+    expect(findFirst).not.toHaveBeenCalled()
   })
 })

@@ -10,25 +10,43 @@ function handleProcessError(error: unknown, type: string) {
 }
 
 /**
- * Starts the dedicated resource API HTTP/WebSocket process.
+ * Starts the dedicated resource API HTTP/WebSocket process and owns its shutdown lifecycle.
  *
  * Call stack:
  *
  * runApiServer
  *   -> {@link createApp}
  *     -> buildApp
- *       -> business HTTP and WebSocket routes
+ *       -> business HTTP, WebSocket routes, and Redis Stream consumers
  */
 export async function runApiServer(): Promise<void> {
-  const { app, injectWebSocket, port, hostname } = await createApp()
+  const logger = useLogger('api-server').useGlobalConfig()
+  const { app, injectWebSocket, port, hostname, stop } = await createApp()
   const server = serve({ fetch: app.fetch, port, hostname })
   injectWebSocket(server)
 
+  let shuttingDown = false
+  const shutdown = (signal: string) => {
+    if (shuttingDown)
+      return
+    shuttingDown = true
+    logger.withFields({ signal }).log('Shutting down API server')
+    server.close()
+  }
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'))
+  process.on('SIGINT', () => shutdown('SIGINT'))
   process.on('uncaughtException', error => handleProcessError(error, 'Uncaught exception'))
   process.on('unhandledRejection', error => handleProcessError(error, 'Unhandled rejection'))
 
-  await new Promise<void>((resolve, reject) => {
-    server.once('close', () => resolve())
-    server.once('error', error => reject(error))
-  })
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('close', () => resolve())
+      server.once('error', error => reject(error))
+    })
+  }
+  finally {
+    // Stop injeca units (stream consumers, Redis, DB) after the HTTP listener closes.
+    await stop()
+  }
 }
