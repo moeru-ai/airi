@@ -116,10 +116,18 @@ function parseCookieHeader(cookieHeader: string | null): Map<string, string> {
   return cookies
 }
 
-function sanitizeReturnTo(raw: string | null): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/bff/'))
+function sanitizeReturnTo(raw: string | null, appOrigin: string): string {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\'))
     return '/'
-  return raw
+  try {
+    const resolved = new URL(raw, appOrigin)
+    if (resolved.origin !== appOrigin || resolved.pathname.startsWith('/bff/'))
+      return '/'
+    return `${resolved.pathname}${resolved.search}${resolved.hash}`
+  }
+  catch {
+    return '/'
+  }
 }
 
 function buildPkceCookie(value: string, isHttps: boolean, maxAgeSec: number): string {
@@ -167,7 +175,7 @@ function buildProxyResponseHeaders(upstreamHeaders: Headers, extraSetCookies: re
 async function handleBffLogin(request: Request, upstreamApiUrl: string): Promise<Response> {
   const requestUrl = new URL(request.url)
   const isHttps = requestUrl.protocol === 'https:'
-  const returnTo = sanitizeReturnTo(requestUrl.searchParams.get('returnTo'))
+  const returnTo = sanitizeReturnTo(requestUrl.searchParams.get('returnTo'), requestUrl.origin)
   const state = randomBase64Url(16)
   const codeVerifier = randomBase64Url(32)
   const codeChallenge = await sha256Base64Url(codeVerifier)
@@ -237,7 +245,7 @@ async function handleBffCallback(
         pkce = {
           state: parsed.state,
           codeVerifier: parsed.codeVerifier,
-          returnTo: sanitizeReturnTo(parsed.returnTo),
+          returnTo: sanitizeReturnTo(parsed.returnTo, requestUrl.origin),
         }
       }
     }
@@ -278,7 +286,7 @@ async function handleBffCallback(
 type ProxyRequestInit = RequestInit & { duplex?: 'half' }
 
 function buildSafeUpstreamUrl(baseUrl: string, pathname: string, search: string): URL | null {
-  if (!pathname.startsWith('/') || pathname.startsWith('//'))
+  if (!pathname.startsWith('/') || pathname.startsWith('//') || pathname.includes('\\'))
     return null
   try {
     const base = new URL(baseUrl)

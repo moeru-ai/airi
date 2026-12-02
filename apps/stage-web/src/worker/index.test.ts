@@ -162,4 +162,24 @@ describe('stage-web BFF worker', () => {
     expect(res!.status).toBe(200)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+
+  it('rejects backslash open-redirect returnTo values and falls back to root', async () => {
+    const loginRes = await handleBffRequest(
+      new Request('https://airi.moeru.ai/bff/auth/login?returnTo=%2F%5Cattacker.example%2Fcollect'),
+      env,
+    )
+    const state = new URL(loginRes!.headers.get('location')!).searchParams.get('state')!
+    const pkceCookie = loginRes!.headers.getSetCookie()[0]!.split(';')[0]!
+
+    const fetchMock = vi.fn(async () => Response.json({ ok: true }))
+    const callbackRes = await handleBffRequest(
+      new Request(`https://airi.moeru.ai/bff/auth/callback?code=one-time-code&state=${state}`, {
+        headers: { Cookie: pkceCookie },
+      }),
+      env,
+      fetchMock,
+    )
+    expect(callbackRes!.status).toBe(302)
+    expect(callbackRes!.headers.get('location')).toBe('/')
+  })
 })

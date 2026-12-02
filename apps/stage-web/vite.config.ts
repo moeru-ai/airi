@@ -6,6 +6,7 @@ import process, { cwd, env } from 'node:process'
 
 import { Buffer } from 'node:buffer'
 import { execSync } from 'node:child_process'
+import { once } from 'node:events'
 import { join, resolve } from 'node:path'
 
 import VueI18n from '@intlify/unplugin-vue-i18n/vite'
@@ -221,8 +222,26 @@ export default defineConfig({
               res.setHeader('set-cookie', setCookies)
 
             if (webResponse.body) {
-              const payload = new Uint8Array(await webResponse.arrayBuffer())
-              res.end(payload)
+              const reader = webResponse.body.getReader()
+              const cancelReader = () => {
+                void reader.cancel().catch(() => {})
+              }
+              res.once('close', cancelReader)
+              try {
+                while (true) {
+                  const { done, value } = await reader.read()
+                  if (done)
+                    break
+                  if (!res.write(value))
+                    await once(res, 'drain')
+                }
+              }
+              finally {
+                res.off('close', cancelReader)
+                reader.releaseLock()
+                if (!res.writableEnded)
+                  res.end()
+              }
             }
             else {
               res.end()
