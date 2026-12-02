@@ -480,6 +480,15 @@ describe('authentication request ownership', () => {
     await signIn('first')
     const store = useAuthStore()
     const accountAVersion = store.sessionVersion
+    store.credits = 42
+    const events: string[] = []
+    store.onLogout(() => {
+      events.push('logout')
+    })
+    store.onAuthenticated(() => {
+      events.push(`auth:${store.user?.id ?? 'none'}`)
+    })
+    events.length = 0
 
     localStorage.setItem('auth/v1/token', 'second')
     localStorage.setItem('auth/v1/refresh-token', 'second-refresh')
@@ -504,6 +513,8 @@ describe('authentication request ownership', () => {
       userId: 'second',
       sessionVersion: store.sessionVersion,
     })
+    await vi.waitFor(() => expect(events).toEqual(['logout', 'auth:second']))
+    expect(store.credits).toBe(0)
   })
 
   it('discards a stale adopted-session verification when storage moves to a newer sign-in', async () => {

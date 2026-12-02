@@ -793,24 +793,33 @@ export const useAuthStore = defineStore('auth', () => {
   // This is the only watcher that reacts to an auth-state transition. Each
   // window runs its own lifecycle hooks, while persistence remains owned by
   // the auth commands above.
-  watch(isAuthenticated, async (authenticated, wasAuthenticated) => {
-    if (authenticated) {
-      void updateCredits()
-      needsLogin.value = false
-
-      if (!wasAuthenticated)
-        await dispatchHooks(authenticatedHooks, 'auth hook error')
-    }
-    else {
-      credits.value = 0
-      capacitorPercent.value = null
-      capacitorRechargesAt.value = null
-      fallbackToFlux.value = false
-
-      if (wasAuthenticated)
+  watch(
+    () => (isAuthenticated.value ? user.value?.id ?? null : null),
+    async (authenticatedUserId, previousUserId) => {
+      if (previousUserId && previousUserId !== authenticatedUserId) {
+        credits.value = 0
+        capacitorPercent.value = null
+        capacitorRechargesAt.value = null
+        fallbackToFlux.value = false
         await dispatchHooks(logoutHooks, 'logout hook error')
-    }
-  }, { immediate: true })
+      }
+
+      if (authenticatedUserId) {
+        void updateCredits()
+        needsLogin.value = false
+
+        if (authenticatedUserId !== previousUserId)
+          await dispatchHooks(authenticatedHooks, 'auth hook error')
+      }
+      else if (!previousUserId) {
+        credits.value = 0
+        capacitorPercent.value = null
+        capacitorRechargesAt.value = null
+        fallbackToFlux.value = false
+      }
+    },
+    { immediate: true },
+  )
 
   async function dispatchHooks(hooks: AuthHook[], errorLabel: string): Promise<void> {
     for (const hook of hooks) {
