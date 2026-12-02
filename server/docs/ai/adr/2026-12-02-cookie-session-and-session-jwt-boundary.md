@@ -1,6 +1,6 @@
 # Cookie session and short-lived session JWT boundary
 
-Status: proposed
+Status: accepted
 
 ## Context
 

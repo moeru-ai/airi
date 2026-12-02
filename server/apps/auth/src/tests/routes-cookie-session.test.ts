@@ -175,6 +175,15 @@ describe('cookie session and session-jwt routes', () => {
     expect(payload.iss).toBe('https://api.airi.test/api/auth')
     expect(payload.aud).toBe('https://api.airi.test')
     expect(Number(payload.exp) - Number(payload.iat)).toBe(300)
+
+    const publicOriginRes = await app.request('/api/auth/session-jwt', {
+      method: 'POST',
+      headers: {
+        Cookie: 'better-auth.session_token=signed-cookie',
+        Origin: 'https://api.airi.test',
+      },
+    })
+    expect(publicOriginRes.status).toBe(200)
   })
 
   it('rejects cross-site origins, Bearer-only calls, and banned users on POST /api/auth/session-jwt', async () => {

@@ -178,7 +178,13 @@ function isTrustedCookieRequest(
   env: RequestAuthEnv,
   options?: ResolveRequestAuthOptions,
 ): boolean {
-  const additionalTrustedOrigins = env.ADDITIONAL_TRUSTED_ORIGINS ?? []
+  const additionalTrustedOrigins = [...(env.ADDITIONAL_TRUSTED_ORIGINS ?? [])]
+  try {
+    additionalTrustedOrigins.push(new URL(env.AUTH_SERVER_URL).origin)
+  }
+  catch {
+    // Ignore malformed AUTH_SERVER_URL and fall back to configured trusted origins.
+  }
   const fetchSite = headers.get('sec-fetch-site')?.trim().toLowerCase()
   if (fetchSite === 'cross-site')
     return false

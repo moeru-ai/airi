@@ -290,15 +290,24 @@ async function resolveCookieSessionOnly(
 
 function assertTrustedCookieRequestOrigin(
   headers: Headers,
+  publicUrl: string,
   additionalTrustedOrigins: readonly string[],
 ): void {
   const fetchSite = headers.get('sec-fetch-site')?.trim().toLowerCase()
   if (fetchSite === 'cross-site')
     throw createForbiddenError('Cross-site session requests are not allowed')
 
+  const trustedOrigins = [...additionalTrustedOrigins]
+  try {
+    trustedOrigins.push(new URL(publicUrl).origin)
+  }
+  catch {
+    // Ignore malformed PUBLIC_URL and fall back to configured trusted origins.
+  }
+
   const origin = headers.get('origin')?.trim()
   if (origin) {
-    if (!getTrustedOrigin(origin, additionalTrustedOrigins))
+    if (!getTrustedOrigin(origin, trustedOrigins))
       throw createForbiddenError('Untrusted request origin')
     return
   }
@@ -312,7 +321,7 @@ function assertTrustedCookieRequestOrigin(
     catch {
       throw createForbiddenError('Untrusted request origin')
     }
-    if (!getTrustedOrigin(refererOrigin, additionalTrustedOrigins))
+    if (!getTrustedOrigin(refererOrigin, trustedOrigins))
       throw createForbiddenError('Untrusted request origin')
   }
 }
@@ -363,7 +372,7 @@ function createOIDCTokenAuthRoute(
       return c.json(session ? [session.session] : [])
     })
     .post('/session-jwt', async (c) => {
-      assertTrustedCookieRequestOrigin(c.req.raw.headers, deps.env.ADDITIONAL_TRUSTED_ORIGINS)
+      assertTrustedCookieRequestOrigin(c.req.raw.headers, deps.env.PUBLIC_URL, deps.env.ADDITIONAL_TRUSTED_ORIGINS)
 
       const resolved = await resolveCookieSessionOnly(deps.auth, c.req.raw.headers)
       if (!resolved)
