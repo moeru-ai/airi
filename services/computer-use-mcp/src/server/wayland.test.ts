@@ -1,6 +1,6 @@
 import type { ExecutorKind } from '../types'
 
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -21,7 +21,7 @@ afterEach(async () => {
     await close()
 })
 
-async function connect(executor: ExecutorKind = 'auv-wayland') {
+async function connect(executor: ExecutorKind = 'auv-wayland', audit?: string) {
   const root = await mkdtemp(join(tmpdir(), 'airi-wayland-'))
   cleanups.push(() => rm(root, { force: true, recursive: true }))
   const config = createTestConfig({
@@ -32,6 +32,8 @@ async function connect(executor: ExecutorKind = 'auv-wayland') {
     approvalMode: 'actions',
     browserDomBridge: { enabled: false, host: '127.0.0.1', port: 0, requestTimeoutMs: 1000 },
   })
+  if (audit)
+    await writeFile(config.auditLogPath, audit)
   const { server, runtime, cdpCleanup } = await createComputerUseMcpServer(config, {
     executorFactory: () => createDryRunExecutor(config),
   })
@@ -66,6 +68,22 @@ describe('auv-wayland MCP', () => {
       'terminal_get_state',
       'terminal_reset_state',
     ]))
+  })
+
+  it('reports a recovered Terminal dispatch from the Wayland MCP server', async () => {
+    const record = {
+      event: 'dispatching',
+      toolName: 'terminal_exec',
+      at: '2026-01-01T00:00:00.000Z',
+      result: { dispatchId: 'interrupted-shell' },
+    }
+    const { client } = await connect('auv-wayland', `${JSON.stringify(record)}\n`)
+
+    const result = await client.callTool({ name: 'terminal_get_state' })
+
+    expect(result.structuredContent).toMatchObject({
+      unconfirmedDispatches: [{ dispatchId: 'interrupted-shell', toolName: 'terminal_exec', at: record.at }],
+    })
   })
 
   it('keeps the existing AUV desktop catalog', async () => {

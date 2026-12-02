@@ -123,8 +123,9 @@ export async function resolvePendingAction(params: {
     )
   }
   else {
-    result = await executeAction(pending.action as ActionInvocation, pending.toolName, {
+    return await executeAction(pending.action, pending.toolName, {
       skipApprovalQueue: true,
+      pendingActionId: id,
       executionSignal: decision.signal,
       approvedContext: pending.context,
       authorizationSource: 'host',
@@ -262,6 +263,7 @@ export function registerTerminalTools({ server, runtime, executeAction }: Omit<R
     async (input: TerminalExecActionInput, extra) => {
       const origin = v.safeParse(terminalOriginSchema, extra._meta?.[terminalOriginMetaKey])
       return executeAction({ kind: 'terminal_exec', input }, 'terminal_exec', {
+        executionSignal: extra.signal,
         terminalOrigin: origin.success && origin.output.nonce === runtime.terminalControlNonce ? origin.output : undefined,
       })
     },
@@ -281,6 +283,7 @@ export function registerTerminalTools({ server, runtime, executeAction }: Omit<R
           status: 'ok',
           terminalState,
           terminalBackend: runtime.terminalRunner.describe(),
+          unconfirmedDispatches: runtime.session.getUnconfirmedDispatches(),
         },
       }
     },
@@ -1094,6 +1097,7 @@ export function registerComputerUseTools(params: RegisterComputerUseToolsOptions
         structuredContent: {
           status: 'ok',
           trace,
+          unconfirmedDispatches: runtime.session.getUnconfirmedDispatches(),
         },
       }
     },

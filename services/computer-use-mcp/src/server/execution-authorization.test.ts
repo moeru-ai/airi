@@ -1,4 +1,4 @@
-import type { ComputerUseConfig, DesktopExecutor, TerminalRunner } from '../types'
+import type { ComputerUseConfig, DesktopExecutor, SessionTraceEntry, TerminalRunner } from '../types'
 
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CdpBridge } from '../browser-dom/cdp-bridge'
 import { createComputerUseMcpServer } from '../server'
+import { ComputerUseSession } from '../session'
 import { createPtySession, getPtyAvailabilityInfo } from '../terminal/pty-runner'
 import { createDisplayInfo, createLocalExecutionTarget, createPermissionInfo, createTestConfig } from '../test-fixtures'
 import { createExecuteAction } from './action-executor'
@@ -149,12 +150,92 @@ async function createHarness(approvalMode: ComputerUseConfig['approvalMode'], ex
     await runtime.browserDomBridge.close()
     await runtime.cdpBridgeManager.close()
   })
-  return { client, runtime, desktop, terminal, evaluate, navigate, ensureBridge, root }
+  return { client, serverTransport, runtime, desktop, terminal, evaluate, navigate, ensureBridge, root }
 }
 
 function auditResult(label: string, calls: number) {
   console.info(JSON.stringify({ audit: label, mockExecutorCalls: calls }))
 }
+
+describe('public MCP dispatch outcomes', () => {
+  // https://github.com/moeru-ai/airi/pull/3578
+  // The dispatch audit can finish after MCP has cancelled the request.
+  it.each([
+    { name: 'terminal_exec', arguments: { command: 'fixture-command' } },
+    { name: 'computer_act', arguments: { action: 'wait', durationMs: 0 } },
+  ])('settles $name without invoking the backend after cancellation during audit', async (call) => {
+    const h = await createHarness('never')
+    const marker = Promise.withResolvers<SessionTraceEntry>()
+    const releaseAudit = Promise.withResolvers<void>()
+    const cancellationReceived = Promise.withResolvers<void>()
+    const settled = Promise.withResolvers<SessionTraceEntry>()
+    const record = h.runtime.session.record.bind(h.runtime.session)
+    vi.spyOn(h.runtime.session, 'record').mockImplementation(async (entry) => {
+      const saved = await record(entry)
+      if (saved.event === 'dispatching') {
+        marker.resolve(saved)
+        await releaseAudit.promise
+      }
+      else if (saved.result?.dispatchId !== undefined) {
+        settled.resolve(saved)
+      }
+      return saved
+    })
+
+    const receive = h.serverTransport.onmessage
+    h.serverTransport.onmessage = (message, extra) => {
+      receive?.(message, extra)
+      if ('method' in message && message.method === 'notifications/cancelled')
+        cancellationReceived.resolve()
+    }
+    const controller = new AbortController()
+    const result = expect(h.client.callTool(call, undefined, { signal: controller.signal })).rejects.toThrow()
+
+    const started = await marker.promise
+    controller.abort(new Error('Client cancelled the request.'))
+    await cancellationReceived.promise
+    releaseAudit.resolve()
+    await result
+    const outcome = await settled.promise
+
+    expect(h.terminal.execute).not.toHaveBeenCalled()
+    expect(h.desktop.wait).not.toHaveBeenCalled()
+    expect(h.runtime.session.getSnapshot()).toMatchObject({ operationsExecuted: 0, operationUnitsConsumed: 0 })
+    expect(outcome).toMatchObject({
+      event: 'denied',
+      result: { dispatchId: started.result?.dispatchId, noNewDispatch: true },
+      contracts: { execution: { status: 'not_started', dispatch: 'not_started' } },
+    })
+    const restarted = new ComputerUseSession(h.runtime.config)
+    await restarted.init()
+    expect(restarted.getUnconfirmedDispatches()).toEqual([])
+  })
+
+  it('keeps the reply, trace, and recovered audit consistent after a Terminal timeout', async () => {
+    const h = await createHarness('never')
+    h.terminal.execute.mockResolvedValueOnce({
+      command: 'fixture-command',
+      effectiveCwd: h.root,
+      stdout: '',
+      stderr: 'Timed out.',
+      exitCode: 124,
+      durationMs: 1000,
+      timedOut: true,
+    })
+
+    const result = await h.client.callTool({ name: 'terminal_exec', arguments: { command: 'fixture-command' } })
+    expect(result.structuredContent).toMatchObject({
+      execution: { status: 'unknown', dispatch: 'unknown', doNotReplay: true },
+    })
+    const outcome = h.runtime.session.getRecentTrace().find(entry => entry.event === 'executed')
+    expect(outcome?.result?.dispatchId).toEqual(expect.any(String))
+    expect(result.structuredContent).toMatchObject({ execution: outcome?.contracts?.execution })
+
+    const restarted = new ComputerUseSession(h.runtime.config)
+    await restarted.init()
+    expect(restarted.getUnconfirmedDispatches()).toMatchObject([{ dispatchId: outcome?.result?.dispatchId, toolName: 'terminal_exec' }])
+  })
+})
 
 for (const mode of ['actions', 'all'] as const) {
   describe(`MCP authorization boundary: ${mode}`, () => {
@@ -264,6 +345,13 @@ for (const mode of ['actions', 'all'] as const) {
       })
 
       expect(result.structuredContent).toMatchObject({ status: 'executed' })
+      const outcomes = h.runtime.session.getRecentTrace(20).filter(entry => entry.event === 'executed' || entry.event === 'failed')
+      expect(outcomes).toHaveLength(1)
+      expect(outcomes[0]).toMatchObject({
+        event: 'executed',
+        result: { pendingActionId: pending!.id },
+        contracts: { execution: result.structuredContent?.execution },
+      })
       expect(h.desktop.click).toHaveBeenCalledWith(
         expect.objectContaining({ x: 20, y: 20 }),
         expect.objectContaining({
