@@ -6,6 +6,7 @@ import type { TokenResponse } from '../libs/auth-oidc'
 import { errorMessageFrom } from '@moeru/std'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { useTimeoutFn, whenever } from '@vueuse/core'
+import { addMilliseconds, addSeconds, differenceInMilliseconds, isAfter, isBefore, subMilliseconds } from 'date-fns'
 import { delay } from 'es-toolkit'
 import { defineStore, getActivePinia } from 'pinia'
 import { computed, onScopeDispose, ref, watch } from 'vue'
@@ -270,7 +271,7 @@ export const useAuthStore = defineStore('auth', () => {
           persistedAccessToken
           && persistedRefreshToken
           && (persistedRefreshToken !== requestRefreshToken || persistedAccessToken !== requestToken)
-          && (persistedExpiry === null || persistedExpiry > Date.now() + ADOPTED_TOKEN_MIN_FRESHNESS_MS),
+          && (persistedExpiry === null || isAfter(persistedExpiry, addMilliseconds(new Date(), ADOPTED_TOKEN_MIN_FRESHNESS_MS))),
         )
 
         if (rotatedByAnotherTab && persistedAccessToken && persistedRefreshToken) {
@@ -315,7 +316,7 @@ export const useAuthStore = defineStore('auth', () => {
         if (version !== sessionVersion.value || requestToken !== token.value || storageChanged)
           return { kind: 'stale' }
         refreshRetryAttempt = 0
-        const nextExpiry = tokens.expires_in ? Date.now() + tokens.expires_in * 1000 : persistedExpiry
+        const nextExpiry = tokens.expires_in ? addSeconds(new Date(), tokens.expires_in).getTime() : persistedExpiry
         storage.setAccessToken(tokens.access_token)
         if (tokens.refresh_token)
           storage.setRefreshToken(tokens.refresh_token)
@@ -389,8 +390,9 @@ export const useAuthStore = defineStore('auth', () => {
           oidcClientId.value = outcome.credentials.clientId
         idToken.value = outcome.credentials.idToken
         tokenExpiry.value = outcome.credentials.expiry
-        if (outcome.credentials.expiry !== null && outcome.credentials.expiry > Date.now())
-          scheduleTokenRefresh((outcome.credentials.expiry - Date.now()) / 1000)
+        const now = new Date()
+        if (outcome.credentials.expiry !== null && isAfter(outcome.credentials.expiry, now))
+          scheduleTokenRefresh(differenceInMilliseconds(outcome.credentials.expiry, now) / 1000)
         user.value = data.user
         session.value = data.session
         verifiedSessionVersion.value = sessionVersion.value
@@ -432,7 +434,7 @@ export const useAuthStore = defineStore('auth', () => {
         return
       if (!refreshToken.value || !oidcClientId.value || tokenExpiry.value === null)
         return
-      if (Date.now() >= tokenExpiry.value - VISIBILITY_REFRESH_LEAD_MS)
+      if (!isBefore(new Date(), subMilliseconds(tokenExpiry.value, VISIBILITY_REFRESH_LEAD_MS)))
         void useAuthStore(pinia).refreshTokenNow()
     }
     document.addEventListener('visibilitychange', handleVisibilityChange)

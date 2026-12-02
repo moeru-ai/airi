@@ -1,4 +1,5 @@
 import { createOpenAI } from '@xsai-ext/providers/create'
+import { isAfter } from 'date-fns'
 import { getActivePinia } from 'pinia'
 
 import { getAuthToken } from '../../../../libs/auth'
@@ -30,7 +31,7 @@ export function withCredentials() {
       // ReadableStream bodies cannot be replayed on 401, so refresh an expired token before sending.
       const authStore = activePinia ? useAuthStore() : null
       let token = authStore ? authStore.token : getAuthToken()
-      if (authStore?.tokenExpiry !== null && authStore?.tokenExpiry !== undefined && authStore.tokenExpiry <= Date.now() && authStore.refreshToken) {
+      if (authStore?.tokenExpiry !== null && authStore?.tokenExpiry !== undefined && !isAfter(authStore.tokenExpiry, new Date()) && authStore.refreshToken) {
         const version = authStore.sessionVersion
         const refreshed = await authStore.refreshTokenNow(version)
         if (version !== authStore.sessionVersion) {
