@@ -1,3 +1,7 @@
+import type { Context } from 'hono'
+
+import type { Database } from '../../libs/db'
+import type { Env } from '../../libs/env'
 import type { RouterConfig } from '../../services/domain/llm-router/types'
 import type { ProviderCatalogService } from '../../services/domain/provider-catalog'
 
@@ -7,7 +11,7 @@ import { ApiError } from '@proj-airi/http-shared'
 import { describe, expect, it, vi } from 'vitest'
 
 import { createEnvelopeCrypto } from '../../utils/envelope-crypto'
-import { resolveOfficialAliyunNlsCredentials, resolveOfficialAsrRouteFromConfig, resolveOfficialDashScopeFunAsrCredentials } from './route'
+import { createAudioTranscriptionStreamHandler, resolveOfficialAliyunNlsCredentials, resolveOfficialAsrRouteFromConfig, resolveOfficialDashScopeFunAsrCredentials } from './route'
 
 function createRouterConfig(overrides?: Partial<RouterConfig>): RouterConfig {
   return {
@@ -230,5 +234,90 @@ describe('resolveOfficialDashScopeFunAsrCredentials', () => {
       envelopeCrypto: envelope,
       providerCatalogService: createProviderCatalogService(),
     })).resolves.toMatchObject({ provider: 'dashscope-fun-asr', credentials: { apiKey: 'sk-test' } })
+  })
+})
+
+describe('createAudioTranscriptionStreamHandler', () => {
+  function mockContext() {
+    return Object.assign({} as Context, {
+      req: {
+        raw: new Request('http://localhost/api/v1/audio/transcriptions/stream', {
+          method: 'POST',
+          body: new Uint8Array([1, 2, 3]),
+        }),
+      },
+    })
+  }
+
+  const resolveAuth = vi.fn(async () => ({ user: { id: 'user-1' } }) as never)
+
+  it('throws 502 and records token_error before returning HTTP 200 when Aliyun NLS token creation fails', async () => {
+    const envelope = createEnvelopeCrypto({ masterKey: Buffer.alloc(32, 7) })
+    const ciphertext = envelope.encryptKey('secret', { modelName: 'aliyun/asr-primary', keyEntryId: 'nls-1' })
+    const routerConfig = createRouterConfig({
+      asr: {
+        models: {
+          'aliyun/asr-primary': {
+            provider: 'aliyun-nls',
+            upstreams: [{
+              keys: [{ id: 'nls-1', ciphertext }],
+              adapterParams: { accessKeyId: 'ak', appKey: 'app', region: 'cn-shanghai' },
+            }],
+          },
+        },
+      },
+    })
+    const record = vi.fn()
+    const handler = createAudioTranscriptionStreamHandler({
+      db: {} as Database,
+      env: {} as Env,
+      configKV: { getOptional: vi.fn(async () => routerConfig) } as never,
+      envelopeCrypto: envelope,
+      providerCatalogService: createProviderCatalogService('aliyun/asr-primary'),
+      genAi: { operationDuration: { record } },
+      resolveAuth,
+      createAliyunToken: async () => {
+        throw new Error('nls-meta 500')
+      },
+    })
+
+    await expect(handler(mockContext())).rejects.toMatchObject({
+      statusCode: 502,
+      errorCode: 'BAD_GATEWAY',
+    })
+    expect(record).toHaveBeenCalledTimes(1)
+    expect(record.mock.calls[0][1]).toMatchObject({
+      'airi.gen_ai.operation.kind': 'asr',
+      'gen_ai.provider.name': 'aliyun-nls',
+      'gen_ai.request.model': 'aliyun/asr-primary',
+      'http.response.status_code': 502,
+      'error.type': 'token_error',
+    })
+  })
+
+  it('throws 503 and records config_not_set when ASR is not configured', async () => {
+    const envelope = createEnvelopeCrypto({ masterKey: Buffer.alloc(32, 7) })
+    const record = vi.fn()
+    const handler = createAudioTranscriptionStreamHandler({
+      db: {} as Database,
+      env: {} as Env,
+      configKV: { getOptional: vi.fn(async () => createRouterConfig()) } as never,
+      envelopeCrypto: envelope,
+      providerCatalogService: createProviderCatalogService(),
+      genAi: { operationDuration: { record } },
+      resolveAuth,
+    })
+
+    await expect(handler(mockContext())).rejects.toMatchObject({
+      statusCode: 503,
+      errorCode: 'CONFIG_NOT_SET',
+    })
+    expect(record).toHaveBeenCalledTimes(1)
+    expect(record.mock.calls[0][1]).toMatchObject({
+      'airi.gen_ai.operation.kind': 'asr',
+      'gen_ai.provider.name': 'unknown',
+      'http.response.status_code': 503,
+      'error.type': 'config_not_set',
+    })
   })
 })
