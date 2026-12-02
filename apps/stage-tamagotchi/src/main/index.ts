@@ -46,6 +46,7 @@ import { getRendererRoot, setElectronMainDirname } from './libs/electron/locatio
 import { createI18n } from './libs/i18n'
 import { setupAppleSpeechTranscriptionService } from './services/airi/apple-speech-transcription'
 import { setupAppleVisionService } from './services/airi/apple-vision'
+import { setupElectronAuthManager } from './services/airi/auth-manager'
 import { setupServerChannel } from './services/airi/channel-server'
 import { setupComputerUse } from './services/airi/computer-use'
 import { PendingActionManager } from './services/airi/computer-use/action-manager'
@@ -281,6 +282,7 @@ app.whenReady().then(async () => {
 
   setupSherpawModelAssetsProtocol(getRendererRoot)
   setupSherpawModelAssets(createContext(ipcMain).context)
+  setupElectronAuthManager(createContext(ipcMain).context)
   defineInvokeHandler(createContext(ipcMain).context, electronErrorReportingSet, enabled => errorReporting.setEnabled(Boolean(enabled)))
   setupPermissionHandlers(session.defaultSession, hasSelectedScreenCaptureSource)
 

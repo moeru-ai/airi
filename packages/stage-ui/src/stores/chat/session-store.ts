@@ -73,7 +73,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   // A watcher or an await runs outside the setup of this store. The active
   // Pinia can then be another one, so keep the Pinia that owns this store.
   const pinia = getActivePinia()
-  const { userId, token: authToken } = storeToRefs(useAuthStore())
+  const { userId, token: authToken, authMode, isAuthenticated } = storeToRefs(useAuthStore())
   const syncPreferences = useSyncPreferencesStore()
   /** Chats sync only while this switch is on. While it is off, the outbox and the tombstones keep the changes for a later sync. */
   const chatSyncEnabled = computed(() => syncPreferences.isEnabled('chats'))
@@ -1392,6 +1392,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       serverUrl: SERVER_URL,
       // Reactive read — see `createChatWsUrlRef` contract.
       getToken: () => authToken.value,
+      getAuthMode: () => authMode.value,
+      isAuthenticated: () => isAuthenticated.value,
     })
 
     wsClient.onNewMessages((payload) => {

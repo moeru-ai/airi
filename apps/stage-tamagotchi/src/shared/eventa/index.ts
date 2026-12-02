@@ -896,12 +896,27 @@ export const widgetsIframeRequestResultEvent = defineEventa<WidgetsIframeRequest
 export const electronOnboardingClose = defineInvokeEventa('eventa:invoke:electron:windows:onboarding:close')
 export const electronOpenOnboarding = defineInvokeEventa('eventa:invoke:electron:windows:onboarding:open')
 
-// Auth — OIDC Authorization Code + PKCE flow via system browser
+// Auth — OIDC Authorization Code + PKCE flow via system browser and main-process session ownership
 export interface ElectronAuthTokens {
   accessToken: string
   refreshToken?: string
   idToken?: string
   expiresIn: number
+}
+export interface ElectronAuthSessionSnapshot {
+  user: Record<string, unknown> | null
+  session: Record<string, unknown> | null
+  token: string | null
+  sessionVersion: number
+  verifiedSessionVersion: number
+  needsLogin: boolean
+}
+export interface ElectronAuthLegacyTokens {
+  accessToken: string | null
+  refreshToken: string | null
+  idToken: string | null
+  oidcClientId: string | null
+  tokenExpiry: number | null
 }
 export const electronAuthStartLogin = defineInvokeEventa<void>('eventa:invoke:electron:auth:start-login')
 /** Transient sign-in feedback shared with all windows; contains no credentials. */
@@ -912,10 +927,20 @@ export interface ElectronAuthStatus {
 }
 export const electronAuthStatus = defineEventa<ElectronAuthStatus>('eventa:event:electron:auth:status')
 export const electronAuthGetStatus = defineInvokeEventa<ElectronAuthStatus | undefined>('eventa:invoke:electron:auth:get-status')
-export const electronAuthComplete = defineInvokeEventa<void, Pick<ElectronAuthStatus, 'attemptId' | 'error'>>('eventa:invoke:electron:auth:complete')
-export const electronAuthCallback = defineEventa<ElectronAuthTokens & { attemptId: string }>('eventa:event:electron:auth:callback')
 export const electronAuthCallbackError = defineEventa<{ error: string }>('eventa:event:electron:auth:callback-error')
 export const electronAuthLogout = defineInvokeEventa<void>('eventa:invoke:electron:auth:logout')
+export const electronAuthGetSnapshot = defineInvokeEventa<ElectronAuthSessionSnapshot>('eventa:invoke:electron:auth:get-snapshot')
+export const electronAuthSnapshotChanged = defineEventa<ElectronAuthSessionSnapshot>('eventa:event:electron:auth:snapshot-changed')
+export const electronAuthInitialize = defineInvokeEventa<void>('eventa:invoke:electron:auth:initialize')
+export const electronAuthFetchSession = defineInvokeEventa<boolean>('eventa:invoke:electron:auth:fetch-session')
+export const electronAuthGetAccessToken = defineInvokeEventa<string | null, { expectedVersion?: number } | undefined>('eventa:invoke:electron:auth:get-access-token')
+export const electronAuthRefreshAccessToken = defineInvokeEventa<string | null, { expectedVersion?: number, failedToken?: string | null } | undefined>('eventa:invoke:electron:auth:refresh-access-token')
+export const electronAuthSignOut = defineInvokeEventa<void>('eventa:invoke:electron:auth:sign-out')
+export const electronAuthExpireSession = defineInvokeEventa<void, { expectedVersion?: number } | undefined>('eventa:invoke:electron:auth:expire-session')
+export const electronAuthClearAll = defineInvokeEventa<void>('eventa:invoke:electron:auth:clear-all')
+export const electronAuthRequestLogin = defineInvokeEventa<void>('eventa:invoke:electron:auth:request-login')
+export const electronAuthConsumeLoginRequest = defineInvokeEventa<boolean>('eventa:invoke:electron:auth:consume-login-request')
+export const electronAuthImportLegacyTokens = defineInvokeEventa<boolean, ElectronAuthLegacyTokens>('eventa:invoke:electron:auth:import-legacy-tokens')
 
 export const i18nSetLocale = defineInvokeEventa<void, Locale>('eventa:invoke:electron:i18n:set-locale')
 export const i18nGetLocale = defineInvokeEventa<string | undefined>('eventa:invoke:electron:i18n:get-locale')

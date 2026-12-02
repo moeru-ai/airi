@@ -1,10 +1,20 @@
 import type { MaybeRefOrGetter } from 'vue'
 
-import { useSwipeGesture } from '@proj-airi/stage-ui/components'
+import { parse } from 'culori'
 import { clamp } from 'es-toolkit'
 import { shallowRef, toValue, watch } from 'vue'
 
-import { paintsBackground } from './use-chat-floating-click-through'
+import { useSwipeGesture } from './use-swipe-gesture'
+
+/** Whether an element paints a background: an image, or a color that is not fully transparent. */
+export function paintsBackground(style: CSSStyleDeclaration) {
+  if (style.backgroundImage !== 'none')
+    return true
+
+  // culori leaves `alpha` out of opaque colors.
+  const color = parse(style.backgroundColor)
+  return !!color && (color.alpha ?? 1) > 0
+}
 
 /**
  * Whether a point of a level is blank: no element between the point and the level paints a background. Bubbles, the

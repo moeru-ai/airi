@@ -4,7 +4,7 @@ import type { ObjectStore } from '../adapters/object-store'
 
 import { Buffer } from 'node:buffer'
 
-import { ApiError, createConflictError } from '@proj-airi/http-shared'
+import { ApiError, createConflictError } from '@proj-airi/backend-shared/http'
 import { and, eq, gt, ne, sql } from 'drizzle-orm'
 
 import { uploadSessions } from '../../schemas/upload-sessions'

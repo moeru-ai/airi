@@ -9,10 +9,10 @@ import IORedis from 'ioredis'
 import { isoTimestamp, object, pipe, string } from 'valibot'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { readStreamFields } from '../tests/redis'
-import { createStreamGroupTestRedis } from '../tests/redis-stream-groups'
 import { createStreamPublisher, defineStream } from './stream'
 import { createStreamConsumer, InvalidStreamEntryError } from './stream-consumer'
+import { readStreamFields } from './tests/redis'
+import { createStreamGroupTestRedis } from './tests/redis-stream-groups'
 
 const orderEvents = defineStream({
   key: 'test:consumer-orders',
@@ -240,6 +240,36 @@ describe('createStreamConsumer', () => {
     const consumer = await startConsumer(redis, {})
 
     await expect(consumer.start()).rejects.toThrow('already started')
+  })
+
+  it('decodes flattened RESP3 single-stream XREADGROUP replies from ioredis v6', async () => {
+    const redis = createStreamGroupTestRedis()
+    const originalDuplicate = redis.duplicate.bind(redis)
+    redis.duplicate = (() => {
+      const reader = originalDuplicate()
+      const originalCall = reader.call.bind(reader)
+      reader.call = (async (command: string, ...args: unknown[]) => {
+        const result = await Reflect.apply(originalCall, reader, [command, ...args])
+        if (command.toUpperCase() === 'XREADGROUP' && Array.isArray(result) && result.length === 1)
+          return result[0]
+        return result
+      }) as typeof reader.call
+      return reader
+    }) as typeof redis.duplicate
+
+    const handled = vi.fn(async (_entry: unknown) => {})
+    await startConsumer(redis, { 'order.paid': handled })
+    await createStreamPublisher(redis, orderEvents).publish('order.paid', {
+      id: 'order:resp3',
+      payload: { orderId: 'order:resp3', paidAt: '2026-12-02T00:00:00.000Z' },
+    })
+
+    await vi.waitFor(() => expect(handled).toHaveBeenCalledTimes(1))
+    expect(handled.mock.calls[0]?.[0]).toMatchObject({
+      id: 'order:resp3',
+      type: 'order.paid',
+      payload: { orderId: 'order:resp3' },
+    })
   })
 })
 

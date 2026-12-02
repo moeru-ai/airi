@@ -2,7 +2,8 @@ import type { HonoEnv } from '../routes'
 
 import { useLogger } from '@guiiai/logg'
 import { serve } from '@hono/node-server'
-import { createErrorHandler } from '@proj-airi/http-shared'
+import { createErrorHandler } from '@proj-airi/backend-shared/http'
+import { createInternalRequestVerifier, INTERNAL_SERVICES } from '@proj-airi/backend-shared/internal-auth'
 import { Hono } from 'hono'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -21,6 +22,12 @@ async function createApp(trustedProxy?: 'railway') {
       ADDITIONAL_TRUSTED_ORIGINS: [],
       RATE_LIMIT_TRUSTED_PROXY: trustedProxy,
     } as unknown as Parameters<typeof createAuthRoutes>[0]['env'],
+    internalAuthVerifier: createInternalRequestVerifier({
+      audience: INTERNAL_SERVICES.AUTH,
+      callers: [],
+    }),
+    socialAuthorization: { revokeForUser: vi.fn(async () => {}) },
+    accountEvents: { publish: vi.fn(async () => '1-0') },
     rateLimitMetrics: null,
   })
 

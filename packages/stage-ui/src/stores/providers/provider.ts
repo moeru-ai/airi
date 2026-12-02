@@ -1176,7 +1176,7 @@ export const useProviderStore = defineStore('provider', () => {
     if (providerConfiguredBy(providerId) !== 'authentication')
       return true
 
-    return authStore.isAuthenticated && !!authStore.token
+    return authStore.isAuthenticated && authStore.hasCredentials
   }
 
   function isProviderConfiguredForModule(providerId: string) {

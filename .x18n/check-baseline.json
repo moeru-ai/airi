@@ -2111,6 +2111,13 @@
     {
       "path": "packages/i18n/src/locales/en/stage.yaml",
       "code": "unused-key",
+      "key": "stage.status.sign-in-unconfirmed",
+      "message": "\"stage.status.sign-in-unconfirmed\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
       "key": "stage.viewers.debug-menu.emotions",
       "message": "\"stage.viewers.debug-menu.emotions\" is not used.",
       "count": 1
