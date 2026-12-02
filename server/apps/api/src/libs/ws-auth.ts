@@ -60,3 +60,11 @@ export function createUnauthorizedWsEvents(): WSEvents {
     },
   }
 }
+
+export function createRetryableWsEvents(code = WS_CLOSE_INTERNAL_ERROR, reason = 'authentication unavailable'): WSEvents {
+  return {
+    onOpen(_evt, ws) {
+      ws.close(code, reason)
+    },
+  }
+}

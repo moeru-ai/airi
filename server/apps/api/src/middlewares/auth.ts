@@ -14,7 +14,7 @@ import { resolveRequestAuth } from '../libs/request-auth'
  */
 export function sessionMiddleware(db: Database, env: Env): MiddlewareHandler<HonoEnv> {
   return async (c, next) => {
-    const session = await resolveRequestAuth(db, env, c.req.raw.headers)
+    const session = await resolveRequestAuth(db, env, c.req.raw.headers, { method: c.req.method })
 
     if (!session) {
       c.set('user', null)

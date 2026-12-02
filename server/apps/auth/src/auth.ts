@@ -458,6 +458,7 @@ export interface AuthInstance {
     getJwks: () => Promise<JSONWebKeySet>
     getOAuthServerConfig: () => Promise<unknown>
     getOpenIdConfig: () => Promise<unknown>
+    signJWT: (input: { body: { payload: Record<string, unknown> } }) => Promise<{ token: string }>
   }
   options: BetterAuthOptions
 }
