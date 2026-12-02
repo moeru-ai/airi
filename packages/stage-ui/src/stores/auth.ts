@@ -6,9 +6,10 @@ import type { TokenResponse } from '../libs/auth-oidc'
 import { errorMessageFrom } from '@moeru/std'
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { useTimeoutFn, whenever } from '@vueuse/core'
+import { addMilliseconds, addSeconds, differenceInMilliseconds, isAfter, isBefore, subMilliseconds } from 'date-fns'
 import { delay } from 'es-toolkit'
 import { defineStore, getActivePinia } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 
 import { client } from '../composables/api'
 import { useBreakpoints } from '../composables/use-breakpoints'
@@ -33,6 +34,22 @@ function retryDelayMs(failedAttempts: number): number {
 
 /** Upper bound for each server step of sign-out. Local state clears regardless of the outcome. */
 const SIGN_OUT_REQUEST_TIMEOUT_MS = 5_000
+
+/** Web Lock name shared across same-origin tabs and windows during refresh token rotation. */
+const CROSS_TAB_REFRESH_LOCK = 'airi:auth:token-refresh'
+
+/** Minimum remaining lifetime required before adopting a token rotated by another tab. */
+const ADOPTED_TOKEN_MIN_FRESHNESS_MS = 5_000
+
+/** Lead time before token expiry when returning from a hidden or suspended tab triggers refresh. */
+const VISIBILITY_REFRESH_LEAD_MS = 60_000
+
+async function withCrossTabRefreshLock<T>(task: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
+  if (!locks?.request)
+    return await task()
+  return await locks.request(CROSS_TAB_REFRESH_LOCK, task)
+}
 
 /**
  * Answer of one session request.
@@ -220,41 +237,170 @@ export const useAuthStore = defineStore('auth', () => {
 
     const version = expectedVersion
     let requestToken = token.value
+    const requestRefreshToken = refreshToken.value
+    const requestClientId = oidcClientId.value
     const refresh = (async () => {
-      let tokens: TokenResponse
-      try {
-        tokens = await refreshAccessToken(oidcClientId.value!, refreshToken.value!)
+      interface AdoptedCredentials {
+        accessToken: string
+        refreshToken: string
+        clientId: string | null
+        idToken: string | null
+        expiry: number | null
       }
-      catch (error) {
+
+      type LockOutcome
+        = | { kind: 'stale' }
+          | { kind: 'failed' }
+          | { kind: 'adopted', credentials: AdoptedCredentials }
+          | { kind: 'rotated', accessToken: string }
+
+      const outcome = await withCrossTabRefreshLock<LockOutcome>(async () => {
         if (version !== sessionVersion.value || requestToken !== token.value)
-          return null
-        if (error instanceof TokenRefreshError && error.rejected) {
-          console.error('OIDC refresh token rejected', errorMessageFrom(error))
-          await expireSession(version)
+          return { kind: 'stale' }
+
+        // Re-read persisted tokens under the cross-tab lock so a tab waking after
+        // sleep or leader failover adopts tokens rotated by another tab instead of
+        // replaying an older refresh token outside the server reuse window.
+        const persistedAccessToken = storage.getAccessToken()
+        const persistedRefreshToken = storage.getRefreshToken()
+        const persistedClientId = storage.getOidcClientId()
+        const persistedExpiry = storage.getTokenExpiry()
+        const persistedIdToken = storage.getIdToken()
+
+        const rotatedByAnotherTab = Boolean(
+          persistedAccessToken
+          && persistedRefreshToken
+          && (persistedRefreshToken !== requestRefreshToken || persistedAccessToken !== requestToken)
+          && (persistedExpiry === null || isAfter(persistedExpiry, addMilliseconds(new Date(), ADOPTED_TOKEN_MIN_FRESHNESS_MS))),
+        )
+
+        if (rotatedByAnotherTab && persistedAccessToken && persistedRefreshToken) {
+          return {
+            kind: 'adopted',
+            credentials: {
+              accessToken: persistedAccessToken,
+              refreshToken: persistedRefreshToken,
+              clientId: persistedClientId,
+              idToken: persistedIdToken,
+              expiry: persistedExpiry,
+            },
+          }
+        }
+
+        const effectiveRefreshToken = persistedRefreshToken ?? requestRefreshToken
+        const effectiveClientId = persistedClientId ?? requestClientId
+        const usedPersistedRefreshToken = persistedRefreshToken !== null
+          && persistedRefreshToken !== requestRefreshToken
+
+        let tokens: TokenResponse
+        try {
+          tokens = await refreshAccessToken(effectiveClientId, effectiveRefreshToken)
+        }
+        catch (error) {
+          const storageChanged = persistedRefreshToken !== null
+            && storage.getRefreshToken() !== persistedRefreshToken
+          if (version !== sessionVersion.value || requestToken !== token.value || storageChanged)
+            return { kind: 'stale' }
+          if (error instanceof TokenRefreshError && error.rejected) {
+            console.error('OIDC refresh token rejected', errorMessageFrom(error))
+            await expireSession(version)
+            return { kind: 'failed' }
+          }
+          console.warn('OIDC token refresh failed, retrying later', errorMessageFrom(error))
+          scheduleRefreshRetry()
+          return { kind: 'failed' }
+        }
+
+        const storageChanged = persistedRefreshToken !== null
+          && storage.getRefreshToken() !== persistedRefreshToken
+        if (version !== sessionVersion.value || requestToken !== token.value || storageChanged)
+          return { kind: 'stale' }
+        refreshRetryAttempt = 0
+        const nextExpiry = tokens.expires_in ? addSeconds(new Date(), tokens.expires_in).getTime() : persistedExpiry
+        storage.setAccessToken(tokens.access_token)
+        if (tokens.refresh_token)
+          storage.setRefreshToken(tokens.refresh_token)
+        if (tokens.expires_in && nextExpiry !== null)
+          storage.setTokenExpiry(nextExpiry)
+
+        // Persisted credentials from another tab can belong to a different account.
+        // Verify identity before installing them into live store state.
+        if (usedPersistedRefreshToken) {
+          return {
+            kind: 'adopted',
+            credentials: {
+              accessToken: tokens.access_token,
+              refreshToken: tokens.refresh_token ?? effectiveRefreshToken,
+              clientId: effectiveClientId,
+              idToken: persistedIdToken,
+              expiry: nextExpiry,
+            },
+          }
+        }
+
+        token.value = tokens.access_token
+        requestToken = tokens.access_token
+        if (tokens.refresh_token)
+          refreshToken.value = tokens.refresh_token
+        if (tokens.expires_in && nextExpiry !== null) {
+          tokenExpiry.value = nextExpiry
+          scheduleTokenRefresh(tokens.expires_in)
+        }
+        return { kind: 'rotated', accessToken: tokens.access_token }
+      })
+
+      if (outcome.kind === 'stale' || outcome.kind === 'failed')
+        return null
+
+      if (outcome.kind === 'adopted') {
+        const hasPersistedCredentialsChanged = () =>
+          storage.getAccessToken() !== outcome.credentials.accessToken
+          || storage.getRefreshToken() !== outcome.credentials.refreshToken
+
+        let data: Awaited<ReturnType<typeof requestAuthSession>>
+        try {
+          data = await requestAuthSession(outcome.credentials.accessToken)
+        }
+        catch (error) {
+          console.warn('Session request failed', errorMessageFrom(error))
+          if (version === sessionVersion.value && requestToken === token.value && !hasPersistedCredentialsChanged()) {
+            verifiedSessionVersion.value = 0
+            scheduleSessionRetry()
+          }
           return null
         }
-        console.warn('OIDC token refresh failed, retrying later', errorMessageFrom(error))
-        scheduleRefreshRetry()
-        return null
+
+        if (version !== sessionVersion.value || requestToken !== token.value || hasPersistedCredentialsChanged())
+          return null
+        stopSessionRetry()
+        if (!data) {
+          clearAuthState()
+          return null
+        }
+
+        const accountChanged = Boolean(user.value && user.value.id !== data.user.id)
+        if (accountChanged)
+          sessionVersion.value += 1
+
+        refreshRetryAttempt = 0
+        token.value = outcome.credentials.accessToken
+        requestToken = outcome.credentials.accessToken
+        refreshToken.value = outcome.credentials.refreshToken
+        if (outcome.credentials.clientId)
+          oidcClientId.value = outcome.credentials.clientId
+        idToken.value = outcome.credentials.idToken
+        tokenExpiry.value = outcome.credentials.expiry
+        const now = new Date()
+        if (outcome.credentials.expiry !== null && isAfter(outcome.credentials.expiry, now))
+          scheduleTokenRefresh(differenceInMilliseconds(outcome.credentials.expiry, now) / 1000)
+        user.value = data.user
+        session.value = data.session
+        verifiedSessionVersion.value = sessionVersion.value
+
+        return accountChanged ? null : outcome.credentials.accessToken
       }
 
-      if (version !== sessionVersion.value || requestToken !== token.value)
-        return null
-      refreshRetryAttempt = 0
-      token.value = tokens.access_token
-      requestToken = tokens.access_token
-      storage.setAccessToken(tokens.access_token)
-      if (tokens.refresh_token) {
-        refreshToken.value = tokens.refresh_token
-        storage.setRefreshToken(tokens.refresh_token)
-      }
-      if (tokens.expires_in) {
-        tokenExpiry.value = Date.now() + tokens.expires_in * 1000
-        storage.setTokenExpiry(tokenExpiry.value)
-        scheduleTokenRefresh(tokens.expires_in)
-      }
-
-      const lookup = await lookupSession(tokens.access_token)
+      const lookup = await lookupSession(outcome.accessToken)
       if (version !== sessionVersion.value)
         return null
       if (lookup === 'unauthenticated') {
@@ -264,7 +410,7 @@ export const useAuthStore = defineStore('auth', () => {
       // The token endpoint accepted the refresh, so the rotated token is valid
       // even when the session request did not get an answer. Callers can retry
       // their request with it.
-      return tokens.access_token
+      return outcome.accessToken
     })().finally(() => {
       if (inflightRefresh === refresh)
         inflightRefresh = null
@@ -278,6 +424,24 @@ export const useAuthStore = defineStore('auth', () => {
     refreshDelayMs,
     { immediate: false },
   )
+
+  // Returning from a suspended tab or after leader handoff can leave the proactive
+  // timer behind the token deadline. Triggering the synced refresh action on visibility
+  // lets the current leader refresh once before API calls hit 401.
+  if (typeof document !== 'undefined') {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible')
+        return
+      if (!refreshToken.value || !oidcClientId.value || tokenExpiry.value === null)
+        return
+      if (!isBefore(new Date(), subMilliseconds(tokenExpiry.value, VISIBILITY_REFRESH_LEAD_MS)))
+        void useAuthStore(pinia).refreshTokenNow()
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    onScopeDispose(() => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    })
+  }
 
   function scheduleTokenRefresh(expiresInSeconds: number): void {
     stopRefreshTimer()
@@ -631,24 +795,33 @@ export const useAuthStore = defineStore('auth', () => {
   // This is the only watcher that reacts to an auth-state transition. Each
   // window runs its own lifecycle hooks, while persistence remains owned by
   // the auth commands above.
-  watch(isAuthenticated, async (authenticated, wasAuthenticated) => {
-    if (authenticated) {
-      void updateCredits()
-      needsLogin.value = false
-
-      if (!wasAuthenticated)
-        await dispatchHooks(authenticatedHooks, 'auth hook error')
-    }
-    else {
-      credits.value = 0
-      capacitorPercent.value = null
-      capacitorRechargesAt.value = null
-      fallbackToFlux.value = false
-
-      if (wasAuthenticated)
+  watch(
+    () => (isAuthenticated.value ? user.value?.id ?? null : null),
+    async (authenticatedUserId, previousUserId) => {
+      if (previousUserId && previousUserId !== authenticatedUserId) {
+        credits.value = 0
+        capacitorPercent.value = null
+        capacitorRechargesAt.value = null
+        fallbackToFlux.value = false
         await dispatchHooks(logoutHooks, 'logout hook error')
-    }
-  }, { immediate: true })
+      }
+
+      if (authenticatedUserId) {
+        void updateCredits()
+        needsLogin.value = false
+
+        if (authenticatedUserId !== previousUserId)
+          await dispatchHooks(authenticatedHooks, 'auth hook error')
+      }
+      else if (!previousUserId) {
+        credits.value = 0
+        capacitorPercent.value = null
+        capacitorRechargesAt.value = null
+        fallbackToFlux.value = false
+      }
+    },
+    { immediate: true },
+  )
 
   async function dispatchHooks(hooks: AuthHook[], errorLabel: string): Promise<void> {
     for (const hook of hooks) {

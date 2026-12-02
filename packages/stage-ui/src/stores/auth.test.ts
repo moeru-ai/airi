@@ -457,4 +457,35 @@ describe('auth store refresh failures', () => {
     expect(authStore.token).toBeNull()
     expect(storage.values.size).toBe(0)
   })
+
+  it('adopts tokens rotated in storage by another tab without replaying the stale refresh token', async () => {
+    const authStore = await signIn()
+    storage.values.set('auth/v1/token', 'other-tab-access-token')
+    storage.values.set('auth/v1/refresh-token', 'other-tab-refresh-token')
+    storage.values.set('auth/v1/oidc-token-expiry', String(Date.now() + 3_600_000))
+
+    expect(await authStore.refreshTokenNow()).toBe('other-tab-access-token')
+
+    expect(refreshAccessToken).not.toHaveBeenCalled()
+    expectCredentialsKept(authStore, 'other-tab-access-token', 'other-tab-refresh-token')
+    expect(authStore.isAuthenticated).toBe(true)
+  })
+
+  it('uses the newest persisted refresh token when another tab rotated earlier and that token also expired', async () => {
+    const authStore = await signIn()
+    storage.values.set('auth/v1/token', 'other-tab-expired-access')
+    storage.values.set('auth/v1/refresh-token', 'other-tab-refresh-token')
+    storage.values.set('auth/v1/oidc-token-expiry', String(Date.now() - 1000))
+    vi.mocked(refreshAccessToken).mockResolvedValue({
+      access_token: 'fresh-access-token',
+      refresh_token: 'fresh-refresh-token',
+      token_type: 'Bearer',
+      expires_in: 3600,
+    })
+
+    expect(await authStore.refreshTokenNow()).toBe('fresh-access-token')
+
+    expect(refreshAccessToken).toHaveBeenCalledExactlyOnceWith('airi-stage-web', 'other-tab-refresh-token')
+    expectCredentialsKept(authStore, 'fresh-access-token', 'fresh-refresh-token')
+  })
 })

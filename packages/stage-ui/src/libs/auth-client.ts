@@ -46,5 +46,7 @@ export async function requestAuthSession(accessToken: string | null) {
   // A 401 also rejects the token. Every other error status describes the server, not the token.
   if (error && error.status !== 401)
     throw new Error(`Session request failed: ${error.status} ${error.statusText}`)
+  if (data !== null && (typeof data !== 'object' || !('user' in data) || !('session' in data)))
+    throw new Error('Session request returned an unexpected payload')
   return data
 }
