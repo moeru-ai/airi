@@ -22,9 +22,8 @@
  *     registers instrumentations early in start(), making single-file safe)
  */
 
-import process, { env, exit } from 'node:process'
-
 import { randomUUID } from 'node:crypto'
+import { env } from 'node:process'
 
 import { diag, DiagConsoleLogger, DiagLogLevel } from '@opentelemetry/api'
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-proto'
@@ -41,6 +40,8 @@ import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics'
 import { NodeSDK } from '@opentelemetry/sdk-node'
 import { BatchSpanProcessor, ParentBasedSampler, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace-node'
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions'
+
+import { registerTelemetryShutdown } from './src/libs/process-shutdown'
 
 // NOTICE:
 // instrumentation-http >=0.215 defaults to OLD semconv (http.server.duration in
@@ -174,9 +175,5 @@ else {
       console.error('[otel-preload] Error shutting down OpenTelemetry:', err)
     }
   }
-  const shutdownAndExit = () => {
-    void shutdown().then(() => exit(0))
-  }
-  process.on('SIGTERM', shutdownAndExit)
-  process.on('SIGINT', shutdownAndExit)
+  registerTelemetryShutdown(shutdown)
 }

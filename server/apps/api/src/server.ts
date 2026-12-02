@@ -1,9 +1,12 @@
+import type { ProcessShutdownSignal } from './libs/process-shutdown'
+
 import process from 'node:process'
 
 import { useLogger } from '@guiiai/logg'
 import { serve } from '@hono/node-server'
 
 import { createApp } from './app'
+import { claimProcessShutdown, shutdownTelemetry } from './libs/process-shutdown'
 
 function handleProcessError(error: unknown, type: string) {
   useLogger().withError(error).error(type)
@@ -25,17 +28,13 @@ export async function runApiServer(): Promise<void> {
   const server = serve({ fetch: app.fetch, port, hostname })
   injectWebSocket(server)
 
-  let shuttingDown = false
-  const shutdown = (signal: string) => {
-    if (shuttingDown)
-      return
-    shuttingDown = true
+  let shutdownSignal: ProcessShutdownSignal | null = null
+  const releaseShutdown = claimProcessShutdown((signal) => {
+    shutdownSignal = signal
     logger.withFields({ signal }).log('Shutting down API server')
     server.close()
-  }
+  })
 
-  process.on('SIGTERM', () => shutdown('SIGTERM'))
-  process.on('SIGINT', () => shutdown('SIGINT'))
   process.on('uncaughtException', error => handleProcessError(error, 'Uncaught exception'))
   process.on('unhandledRejection', error => handleProcessError(error, 'Unhandled rejection'))
 
@@ -46,7 +45,12 @@ export async function runApiServer(): Promise<void> {
     })
   }
   finally {
-    // Stop injeca units (stream consumers, Redis, DB) after the HTTP listener closes.
+    releaseShutdown()
+    // Stop injeca units (stream consumers, Redis, DB) before flushing OpenTelemetry.
     await stop()
+    await shutdownTelemetry()
   }
+
+  if (shutdownSignal)
+    process.exit(0)
 }

@@ -4,6 +4,7 @@ import type { AuthInstance } from './auth'
 import type { AuthDatabase } from './db'
 import type { AuthEnv } from './env'
 import type { RateLimitMetrics } from './otel'
+import type { ProcessShutdownSignal } from './process-shutdown'
 import type { HonoEnv } from './routes'
 
 import process from 'node:process'
@@ -28,6 +29,7 @@ import { createEmailService } from './email'
 import { parseAuthEnv } from './env'
 import { getTrustedOrigin } from './origin'
 import { emitOtelLog, initAuthOtel } from './otel'
+import { claimProcessShutdown, shutdownTelemetry } from './process-shutdown'
 import { createResourceApi } from './resource-api'
 import { createAuthRoutes } from './routes'
 
@@ -276,22 +278,28 @@ export async function runAuthServer(): Promise<void> {
   const runtime = await createAuthServer()
   const server = serve({ fetch: runtime.app.fetch, port: runtime.port, hostname: runtime.hostname })
 
-  let shuttingDown = false
-  const shutdown = (signal: string) => {
-    if (shuttingDown)
-      return
-    shuttingDown = true
+  let shutdownSignal: ProcessShutdownSignal | null = null
+  const releaseShutdown = claimProcessShutdown((signal) => {
+    shutdownSignal = signal
     logger.withFields({ signal }).log('Shutting down Auth server')
     server.close()
-  }
+  })
 
-  process.on('SIGTERM', () => shutdown('SIGTERM'))
-  process.on('SIGINT', () => shutdown('SIGINT'))
   process.on('uncaughtException', error => handleProcessError(error, 'Uncaught exception'))
   process.on('unhandledRejection', error => handleProcessError(error, 'Unhandled rejection'))
 
-  await new Promise<void>((resolvePromise, reject) => {
-    server.once('close', () => resolvePromise())
-    server.once('error', error => reject(error))
-  }).finally(runtime.stop)
+  try {
+    await new Promise<void>((resolvePromise, reject) => {
+      server.once('close', () => resolvePromise())
+      server.once('error', error => reject(error))
+    })
+  }
+  finally {
+    releaseShutdown()
+    await runtime.stop()
+    await shutdownTelemetry()
+  }
+
+  if (shutdownSignal)
+    process.exit(0)
 }
