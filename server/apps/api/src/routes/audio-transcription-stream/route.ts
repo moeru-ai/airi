@@ -208,6 +208,7 @@ export function createAudioTranscriptionStreamHandler(input: {
       input.db,
       input.env,
       c.req.raw.headers,
+      { method: c.req.method },
     )
     if (!session?.user)
       throw createUnauthorizedError()

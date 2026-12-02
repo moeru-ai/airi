@@ -8,13 +8,14 @@ import type { RateLimitMetrics } from './otel'
 import { createHash } from 'node:crypto'
 
 import { account, isUserBannedNow, user } from '@proj-airi/auth-shared'
-import { createBadRequestError, createForbiddenError, createInternalError, ok } from '@proj-airi/http-shared'
+import { createBadRequestError, createForbiddenError, createInternalError, createUnauthorizedError, ok } from '@proj-airi/http-shared'
 import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
-import { boolean, email, jwsCompact, nonEmpty, object, pipe, safeParse, string, transform } from 'valibot'
+import { boolean, email, jwsCompact, nonEmpty, number, object, pipe, safeParse, string, transform } from 'valibot'
 
 import { ensureDynamicFirstPartyRedirectUri } from './auth'
 import { createOidcAccessTokenVerifier } from './oidc-access-token'
+import { getTrustedOrigin } from './origin'
 import { rateLimiter } from './rate-limit'
 
 export interface HonoEnv {
@@ -240,8 +241,118 @@ function createElectronCallbackRelay(env: AuthEnv) {
   })
 }
 
+const SESSION_JWT_TTL_SECONDS = 300
+
+const InternalCookieSessionResponseSchema = object({
+  userId: pipe(string(), nonEmpty()),
+  sessionId: pipe(string(), nonEmpty()),
+  createdAt: pipe(string(), nonEmpty()),
+  updatedAt: pipe(string(), nonEmpty()),
+  expiresAt: pipe(string(), nonEmpty()),
+})
+
+const SessionJwtResponseSchema = object({
+  token: pipe(string(), nonEmpty()),
+  expiresIn: number(),
+  expiresAt: pipe(string(), nonEmpty()),
+})
+
+function copyCookieHeaderOnly(headers: Headers): Headers {
+  const next = new Headers()
+  const cookie = headers.get('cookie')
+  if (cookie)
+    next.set('cookie', cookie)
+  return next
+}
+
+async function resolveCookieSessionOnly(
+  auth: AuthInstance,
+  headers: Headers,
+  options?: { disableRefresh?: boolean },
+): Promise<{ session: AuthSession, setCookies: string[] } | null> {
+  if (!headers.get('cookie'))
+    return null
+
+  const result = await auth.api.getSession({
+    headers: copyCookieHeaderOnly(headers),
+    returnHeaders: true,
+    ...(options?.disableRefresh ? { query: { disableRefresh: true } } : {}),
+  })
+  const session = result.response
+  if (!session?.user || !session?.session || isUserBannedNow(session.user))
+    return null
+
+  return {
+    session,
+    setCookies: result.headers.getSetCookie(),
+  }
+}
+
+function assertTrustedCookieRequestOrigin(
+  headers: Headers,
+  publicUrl: string,
+  additionalTrustedOrigins: readonly string[],
+): void {
+  const fetchSite = headers.get('sec-fetch-site')?.trim().toLowerCase()
+  if (fetchSite === 'cross-site')
+    throw createForbiddenError('Cross-site session requests are not allowed')
+
+  const trustedOrigins = [...additionalTrustedOrigins]
+  try {
+    trustedOrigins.push(new URL(publicUrl).origin)
+  }
+  catch {
+    // Ignore malformed PUBLIC_URL and fall back to configured trusted origins.
+  }
+
+  const origin = headers.get('origin')?.trim()
+  if (origin) {
+    if (!getTrustedOrigin(origin, trustedOrigins))
+      throw createForbiddenError('Untrusted request origin')
+    return
+  }
+
+  const referer = headers.get('referer')?.trim()
+  if (referer) {
+    let refererOrigin = ''
+    try {
+      refererOrigin = new URL(referer).origin
+    }
+    catch {
+      throw createForbiddenError('Untrusted request origin')
+    }
+    if (!getTrustedOrigin(refererOrigin, trustedOrigins))
+      throw createForbiddenError('Untrusted request origin')
+  }
+}
+
+function createInternalCookieSessionRoute(deps: Pick<AuthRoutesDeps, 'auth'>) {
+  return new Hono<HonoEnv>().get('/session', async (c) => {
+    const disableRefresh = c.req.query('disableRefresh') === 'true'
+    const resolved = await resolveCookieSessionOnly(deps.auth, c.req.raw.headers, { disableRefresh })
+    if (!resolved)
+      throw createUnauthorizedError('Active session cookie is required')
+
+    const { session, setCookies } = resolved
+    const parsed = safeParse(InternalCookieSessionResponseSchema, {
+      userId: session.user.id,
+      sessionId: session.session.id,
+      createdAt: session.session.createdAt.toISOString(),
+      updatedAt: session.session.updatedAt.toISOString(),
+      expiresAt: session.session.expiresAt.toISOString(),
+    })
+    if (!parsed.success)
+      throw createInternalError()
+
+    for (const cookie of setCookies)
+      c.header('Set-Cookie', cookie, { append: true })
+
+    return ok(c, parsed.output)
+  })
+}
+
 function createOIDCTokenAuthRoute(
-  deps: Pick<AuthRoutesDeps, 'auth' | 'db'>,
+  deps: Pick<AuthRoutesDeps, 'auth' | 'db' | 'env'>,
   verifyAccessToken: ReturnType<typeof createOidcAccessTokenVerifier>,
 ) {
   return new Hono<HonoEnv>()
@@ -259,6 +370,42 @@ function createOIDCTokenAuthRoute(
       const session = await resolveAuthRequest(deps.auth, deps.db, verifyAccessToken, c.req.raw.headers)
       // eslint-disable-next-line no-restricted-syntax -- The Better Auth client protocol owns this body.
       return c.json(session ? [session.session] : [])
+    })
+    .post('/session-jwt', async (c) => {
+      assertTrustedCookieRequestOrigin(c.req.raw.headers, deps.env.PUBLIC_URL, deps.env.ADDITIONAL_TRUSTED_ORIGINS)
+
+      const resolved = await resolveCookieSessionOnly(deps.auth, c.req.raw.headers)
+      if (!resolved)
+        throw createUnauthorizedError('Active session cookie is required')
+
+      const { session, setCookies } = resolved
+      const nowSeconds = Math.floor(Date.now() / 1000)
+      const expiresAtSeconds = nowSeconds + SESSION_JWT_TTL_SECONDS
+      const signed = await deps.auth.api.signJWT({
+        body: {
+          payload: {
+            sub: session.user.id,
+            sid: session.session.id,
+            iss: `${deps.env.PUBLIC_URL}/api/auth`,
+            aud: deps.env.PUBLIC_URL,
+            iat: nowSeconds,
+            exp: expiresAtSeconds,
+          },
+        },
+      })
+
+      const parsed = safeParse(SessionJwtResponseSchema, {
+        token: signed.token,
+        expiresIn: SESSION_JWT_TTL_SECONDS,
+        expiresAt: new Date(expiresAtSeconds * 1000).toISOString(),
+      })
+      if (!parsed.success)
+        throw createInternalError()
+
+      for (const cookie of setCookies)
+        c.header('Set-Cookie', cookie, { append: true })
+
+      return ok(c, parsed.output)
     })
 }
 
@@ -291,6 +438,9 @@ export async function createAuthRoutes(deps: AuthRoutesDeps) {
 
   return new Hono<HonoEnv>()
     .route('/', createAuthUiRoutes(deps.env))
+    // Private service-to-service cookie session verification used by the
+    // resource API. Public edges must reject `/internal/*` with 404.
+    .route('/internal/auth', createInternalCookieSessionRoute(deps))
     /**
      * Auth routes are handled by the auth instance directly,
      * Powered by better-auth.

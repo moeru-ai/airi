@@ -454,10 +454,14 @@ function requireResourceApi(resourceApi: ResourceApi | undefined): ResourceApi {
 export interface AuthInstance {
   handler: (request: Request) => Promise<Response>
   api: {
-    getSession: (input: { headers: Headers }) => Promise<AuthSession | null>
+    getSession: {
+      (input: { headers: Headers }): Promise<AuthSession | null>
+      (input: { headers: Headers, returnHeaders: true, query?: { disableRefresh?: boolean } }): Promise<{ headers: Headers, response: AuthSession | null }>
+    }
     getJwks: () => Promise<JSONWebKeySet>
     getOAuthServerConfig: () => Promise<unknown>
     getOpenIdConfig: () => Promise<unknown>
+    signJWT: (input: { body: { payload: Record<string, unknown> } }) => Promise<{ token: string }>
   }
   options: BetterAuthOptions
 }

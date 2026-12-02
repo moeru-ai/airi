@@ -212,4 +212,158 @@ describe('resolveRequestAuth', () => {
       new Headers({ Authorization: 'Bearer valid-token' }),
     )).rejects.toThrow('database unavailable')
   })
+
+  it('resolves a Better Auth session cookie via the internal Auth endpoint and forwards refreshed Set-Cookie', async () => {
+    const user = createUser()
+    const refreshedCookie = '__Secure-better-auth.session_token=renewed; Path=/; HttpOnly; Secure; SameSite=Lax'
+    const fetchRequest = vi.fn(async () => new Response(JSON.stringify({
+      userId: user.id,
+      sessionId: 'cookie-session-1',
+      createdAt: '2026-06-01T00:00:00.000Z',
+      updatedAt: '2026-06-01T00:00:00.000Z',
+      expiresAt: '2026-06-08T00:00:00.000Z',
+    }), {
+      status: 200,
+      headers: {
+        'content-type': 'application/json',
+        'set-cookie': refreshedCookie,
+      },
+    }))
+    const onSetCookie = vi.fn()
+
+    const result = await resolveRequestAuth(
+      createDb(user),
+      { ...mockEnv, AUTH_SERVER_INTERNAL_URL: 'http://auth:3000' },
+      new Headers({
+        'Cookie': '__Secure-better-auth.session_token=signed-cookie',
+        'Origin': 'https://airi.moeru.ai',
+        'Sec-Fetch-Site': 'same-origin',
+      }),
+      { method: 'POST', onSetCookie, fetchRequest: fetchRequest as unknown as typeof fetch },
+    )
+
+    expect(fetchRequest).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchRequest.mock.calls[0] as unknown as [URL, RequestInit]
+    expect(url.toString()).toBe('http://auth:3000/internal/auth/session')
+    expect(init.headers).toEqual({ cookie: '__Secure-better-auth.session_token=signed-cookie' })
+    expect(onSetCookie).toHaveBeenCalledExactlyOnceWith([refreshedCookie])
+    expect(result).toEqual({
+      user,
+      session: {
+        id: 'cookie-session-1',
+        token: '',
+        userId: 'user-1',
+        createdAt: new Date('2026-06-01T00:00:00.000Z'),
+        updatedAt: new Date('2026-06-01T00:00:00.000Z'),
+        expiresAt: new Date('2026-06-08T00:00:00.000Z'),
+        ipAddress: null,
+        userAgent: null,
+      },
+    })
+
+    // Without an onSetCookie handler (for example on WebSocket upgrades), request read-only verification.
+    await resolveRequestAuth(
+      createDb(user),
+      { ...mockEnv, AUTH_SERVER_INTERNAL_URL: 'http://auth:3000' },
+      new Headers({
+        Cookie: '__Secure-better-auth.session_token=signed-cookie',
+        Origin: 'https://airi.moeru.ai',
+      }),
+      { requireTrustedOriginForCookie: true, fetchRequest: fetchRequest as unknown as typeof fetch },
+    )
+    const [wsLookupUrl] = fetchRequest.mock.calls[1] as unknown as [URL, RequestInit]
+    expect(wsLookupUrl.toString()).toBe('http://auth:3000/internal/auth/session?disableRefresh=true')
+  })
+
+  it('skips internal cookie lookup for unrelated cookies and keeps Bearer priority', async () => {
+    const fetchRequest = vi.fn()
+    expect(await resolveRequestAuth(
+      createDb(createUser()),
+      mockEnv,
+      new Headers({ Cookie: 'theme=dark' }),
+      { fetchRequest: fetchRequest as unknown as typeof fetch },
+    )).toBeNull()
+    expect(fetchRequest).not.toHaveBeenCalled()
+
+    mockValidJwt()
+    const bearerResult = await resolveRequestAuth(
+      createDb(createUser()),
+      mockEnv,
+      new Headers({
+        Authorization: 'Bearer jwt',
+        Cookie: 'better-auth.session_token=signed-cookie',
+      }),
+      { fetchRequest: fetchRequest as unknown as typeof fetch },
+    )
+    expect(bearerResult?.user.id).toBe('user-1')
+    expect(fetchRequest).not.toHaveBeenCalled()
+  })
+
+  it('enforces CSRF and CSWSH origin rules on cookie-authenticated requests', async () => {
+    const fetchRequest = vi.fn()
+
+    expect(await resolveRequestAuth(
+      createDb(createUser()),
+      mockEnv,
+      new Headers({
+        'Cookie': 'better-auth.session_token=signed-cookie',
+        'Origin': 'https://evil.example',
+        'Sec-Fetch-Site': 'cross-site',
+      }),
+      { method: 'POST', fetchRequest: fetchRequest as unknown as typeof fetch },
+    )).toBeNull()
+
+    expect(await resolveRequestAuth(
+      createDb(createUser()),
+      mockEnv,
+      new Headers({
+        Cookie: 'better-auth.session_token=signed-cookie',
+      }),
+      { requireTrustedOriginForCookie: true, fetchRequest: fetchRequest as unknown as typeof fetch },
+    )).toBeNull()
+
+    expect(await resolveRequestAuth(
+      createDb(createUser()),
+      mockEnv,
+      new Headers({
+        Cookie: 'better-auth.session_token=signed-cookie',
+        Origin: 'https://evil.example',
+      }),
+      { requireTrustedOriginForCookie: true, fetchRequest: fetchRequest as unknown as typeof fetch },
+    )).toBeNull()
+
+    expect(fetchRequest).not.toHaveBeenCalled()
+  })
+
+  it('returns null on 401 or banned users and propagates 5xx from internal cookie lookup', async () => {
+    const unauthorizedFetch = vi.fn(async () => new Response(null, { status: 401 }))
+    expect(await resolveRequestAuth(
+      createDb(createUser()),
+      mockEnv,
+      new Headers({ Cookie: 'better-auth.session_token=expired' }),
+      { fetchRequest: unauthorizedFetch as unknown as typeof fetch },
+    )).toBeNull()
+
+    const validFetch = vi.fn(async () => Response.json({
+      userId: 'user-1',
+      sessionId: 'cookie-session-1',
+      createdAt: '2026-06-01T00:00:00.000Z',
+      updatedAt: '2026-06-01T00:00:00.000Z',
+      expiresAt: '2026-06-08T00:00:00.000Z',
+    }))
+    expect(await resolveRequestAuth(
+      createDb(createUser({ banned: true, banExpires: null })),
+      mockEnv,
+      new Headers({ Cookie: 'better-auth.session_token=banned' }),
+      { fetchRequest: validFetch as unknown as typeof fetch },
+    )).toBeNull()
+
+    const unavailableFetch = vi.fn(async () => new Response(null, { status: 503 }))
+    await expect(resolveRequestAuth(
+      createDb(createUser()),
+      mockEnv,
+      new Headers({ Cookie: 'better-auth.session_token=valid' }),
+      { fetchRequest: unavailableFetch as unknown as typeof fetch },
+    )).rejects.toThrow('Internal cookie session lookup failed: 503')
+  })
 })

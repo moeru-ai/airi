@@ -48,7 +48,7 @@ import { parsedEnv } from './libs/env'
 import { initializeExternalDependency } from './libs/external-dependency'
 import { createStreamPublisher } from './libs/redis/stream'
 import { resolveRequestAuth } from './libs/request-auth'
-import { createUnauthorizedWsEvents } from './libs/ws-auth'
+import { createRetryableWsEvents, createUnauthorizedWsEvents } from './libs/ws-auth'
 import { authGuard, sessionMiddleware } from './middlewares/auth'
 import { emitOtelLog, initOtel } from './otel'
 import { registerDbPoolGauge } from './otel/gauges/db-pool'
@@ -237,31 +237,55 @@ export async function buildApp(deps: AppDeps) {
   )
   const chatWsV1Setup = createChatWsV1Handlers(deps.chatService, deps.redis, instanceId, deps.otel?.engagement ?? null, chatWsRuntime)
 
-  // `/ws/chat` keeps query-token authentication for deployed clients. The
-  // Eventa beta.15 adapter accepts their beta.13 envelopes. `/ws/v2/chat`
-  // authenticates after the connection opens.
-  app.get('/ws/chat', upgradeWebSocket(async (c) => {
-    const token = c.req.query('token')
-    if (!token)
-      return createUnauthorizedWsEvents()
-
-    const session = await resolveRequestAuth(
+  async function resolveWsUpgradeAuth(headers: Headers, queryToken: string | undefined) {
+    if (queryToken) {
+      return await resolveRequestAuth(
+        deps.db,
+        deps.env,
+        new Headers({ Authorization: `Bearer ${queryToken}` }),
+      )
+    }
+    return await resolveRequestAuth(
       deps.db,
       deps.env,
-      new Headers({ Authorization: `Bearer ${token}` }),
+      headers,
+      { requireTrustedOriginForCookie: true },
     )
+  }
+
+  // `/ws/chat` keeps query-token authentication for deployed clients and also
+  // accepts a trusted-origin Better Auth session cookie on upgrade.
+  app.get('/ws/chat', upgradeWebSocket(async (c) => {
+    let session
+    try {
+      session = await resolveWsUpgradeAuth(c.req.raw.headers, c.req.query('token'))
+    }
+    catch {
+      return createRetryableWsEvents()
+    }
     if (!session?.user)
       return createUnauthorizedWsEvents()
 
     return chatWsV1Setup(session.user.id)
   }))
 
-  app.get('/ws/v2/chat', upgradeWebSocket(() => chatWsV2Setup()))
+  app.get('/ws/v2/chat', upgradeWebSocket(async (c) => {
+    try {
+      const session = await resolveRequestAuth(
+        deps.db,
+        deps.env,
+        c.req.raw.headers,
+        { requireTrustedOriginForCookie: true },
+      )
+      return chatWsV2Setup(session?.user?.id)
+    }
+    catch {
+      return createRetryableWsEvents()
+    }
+  }))
 
-  // Bidirectional streaming TTS proxy. The handler factory builds one ws-to-ws
-  // bridge per connection: client ↔ server/apps/api ↔ unspeech ↔ upstream
-  // (Volcengine bidirection etc.). Auth via ?token= mirrors /ws/chat —
-  // browsers can't set Authorization headers on WebSocket constructors.
+  // Bidirectional streaming TTS proxy. Accepts `?token=` for native clients
+  // and a trusted-origin Better Auth session cookie on same-origin BFF upgrades.
   const audioSpeechWsSetup = createAudioSpeechWsHandlers({
     configKV: deps.configKV,
     envelopeCrypto: deps.envelopeCrypto,
@@ -269,15 +293,13 @@ export async function buildApp(deps: AppDeps) {
     genAi: deps.otel?.genAi,
   })
   app.get('/api/v1/audio/speech/ws', upgradeWebSocket(async (c) => {
-    const token = c.req.query('token')
-    if (!token)
-      return createUnauthorizedWsEvents()
-
-    const session = await resolveRequestAuth(
-      deps.db,
-      deps.env,
-      new Headers({ Authorization: `Bearer ${token}` }),
-    )
+    let session
+    try {
+      session = await resolveWsUpgradeAuth(c.req.raw.headers, c.req.query('token'))
+    }
+    catch {
+      return createRetryableWsEvents()
+    }
     if (!session?.user)
       return createUnauthorizedWsEvents()
 
