@@ -279,6 +279,16 @@ describe('usePushToTalkShortcut', () => {
     expect(beginManual).toHaveBeenLastCalledWith('bob')
   })
 
+  // https://github.com/moeru-ai/airi/issues/3655
+  // ROOT CAUSE:
+  //
+  // A `show: false` window that Electron did not show yet can have a visible document:
+  //
+  //   visibility.value === 'visible' ? sessionId() : ''
+  //
+  // The report now also needs the native window state:
+  //
+  //   visibility.value === 'visible' && windowShown.value ? sessionId() : ''
   it('records speech for the stage session while the native chat window is not shown yet (Issue #3655)', async () => {
     // The floating chat loads in a window created with `show: false`. While the stage covers the display, the window
     // stays hidden, but Electron can still report a visible document for it.
