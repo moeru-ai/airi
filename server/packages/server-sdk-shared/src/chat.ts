@@ -67,7 +67,6 @@ export const DownloadAttachmentResponseSchema = v.object({
   attachment: WireAttachmentSchema,
   url: v.pipe(v.string(), v.url()),
   sha256: Sha256Schema,
-  canBackfillThumbnail: v.optional(v.literal(true)),
 })
 
 export type CreateAttachmentRequest = v.InferOutput<typeof CreateAttachmentRequestSchema>

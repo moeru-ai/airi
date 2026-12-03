@@ -3,7 +3,6 @@ import type { ChatHistoryItem } from '../../../../types/chat'
 import type { ChatHistoryReplyPayload } from '../reply'
 
 import { isStageCapacitor, isStageWeb } from '@proj-airi/stage-shared'
-import { ThumbHashImage } from '@proj-airi/ui'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -13,6 +12,8 @@ import VoiceMessagePlayer from './voice-message-player.vue'
 
 import { useChatAssetUrls } from '../../../../composables/use-chat-asset-urls'
 import { chatAssetIdFrom } from '../../../../libs/chat-assets'
+import { decodeImageThumbnail } from '../../../../libs/chat-sync/image-thumbnail'
+import { useChatSessionStore } from '../../../../stores/chat/session-store'
 import { useVoiceControlsStore } from '../../../../stores/voice-controls'
 import { MarkdownRenderer } from '../../../markdown'
 import { ChatActionMenu } from '../components/action-menu'
@@ -60,17 +61,13 @@ const content = computed(() => {
   return ''
 })
 
-const images = computed<{
-  key: string | number
-  source?: string
-  thumbnail?: InstanceType<typeof ThumbHashImage>['$props']['thumbnail']
-}[]>((previous) => {
-  if (props.message.cloudImages) {
-    return props.message.cloudImages.map(({ id: key, assetRef: source, thumbnail }) => {
-      if (source && thumbnail && !previous?.find(image => image.key === key)?.thumbnail?.hash)
-        return { key, source, thumbnail: { width: thumbnail.width, height: thumbnail.height } }
-
-      return { key, source, thumbnail }
+const chatSession = useChatSessionStore()
+const images = computed(() => {
+  const pending = props.message.id ? chatSession.pendingCloudImages[props.message.id] : undefined
+  if (pending?.length) {
+    return pending.flatMap((thumbnail, key) => {
+      const preview = decodeImageThumbnail(thumbnail.hash)
+      return preview ? [{ key, preview, width: thumbnail.width, height: thumbnail.height }] : []
     })
   }
 
@@ -88,7 +85,10 @@ const audio = computed(() => typeof props.message.content === 'string'
       source: chatAssetIdFrom(data) ? data : `data:audio/${format === 'mp3' ? 'mpeg' : 'wav'};base64,${data}`,
       transcript: props.message.audioTranscripts?.[index]?.trim(),
     })))
-const assetUrl = useChatAssetUrls(() => [...images.value, ...audio.value].map(media => media.source))
+const assetUrl = useChatAssetUrls(() => [
+  ...images.value.map(image => 'source' in image ? image.source : undefined),
+  ...audio.value.map(recording => recording.source),
+])
 
 /** A message that only holds recordings is a voice message. Its bubble fits the player instead of a text block. */
 const voiceOnly = computed(() => audio.value.length > 0 && !images.value.length && !content.value.trim() && !props.replyTarget)
@@ -147,15 +147,14 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message))
               <span :class="['inline <sm:hidden text-sm font-normal', 'text-black/60 dark:text-white/65']">{{ label }}</span>
             </div>
             <div v-if="images.length" :class="['flex flex-wrap gap-2 py-2']">
-              <ThumbHashImage
-                v-for="{ key, source, thumbnail } in images"
-                :key="key"
-                :src="assetUrl(source)"
-                :thumbnail="thumbnail"
+              <img
+                v-for="image in images"
+                :key="image.key"
+                :src="'preview' in image ? image.preview : assetUrl(image.source)"
                 :alt="t('stage.chat.images.description')"
-                :style="thumbnail && { width: `min(${thumbnail.width}px, ${16 * thumbnail.width / thumbnail.height}rem)` }"
-                :class="['max-h-64 rounded-xl']"
-              />
+                :style="'preview' in image ? { aspectRatio: `${image.width} / ${image.height}`, width: `min(${image.width}px, ${16 * image.width / image.height}rem)` } : undefined"
+                :class="['max-h-64 max-w-full rounded-xl', 'preview' in image ? 'object-cover' : 'object-contain']"
+              >
             </div>
             <div v-for="(recording, index) in audio" :key="index" :class="['flex flex-col gap-0.5', !voiceOnly && 'py-1']">
               <VoiceMessagePlayer :audio="assetUrl(recording.source)" surface="none" :aria-label="t('stage.chat.voice-message.preview')" />

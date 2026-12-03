@@ -699,7 +699,7 @@ describe('chat-session-store · cloud reconciliation', () => {
     ])
   })
 
-  it('persists the message and preview while the original is still downloading', async () => {
+  it('shows the message and preview in memory while the original is still downloading', async () => {
     const meta = { sessionId: 'cloud-session', userId: 'cloud-user', characterId: 'default', cloudChatId: 'cloud-session', createdAt: 1, updatedAt: 1 }
     const attachment = {
       id: 'attachment-1',
@@ -736,19 +736,19 @@ describe('chat-session-store · cloud reconciliation', () => {
     try {
       const store = await reconcileWith(meta, remoteChat(null))
       const restoredMessage = () => store.getSessionMessages(meta.sessionId).find(entry => entry.id === message.id)
-      expect(restoredMessage()).toMatchObject({ content: 'look', cloudImages: [attachment] })
-      await vi.waitFor(() => expect(saveSessionMock).toHaveBeenCalledWith(meta.sessionId, expect.objectContaining({
-        messages: expect.arrayContaining([expect.objectContaining({ id: message.id, content: 'look', cloudImages: [attachment] })]),
-      })))
+      expect(restoredMessage()).toMatchObject({ content: 'look' })
+      expect(store.pendingCloudImages[message.id]).toEqual([attachment.thumbnail])
+      expect(store.sessionMetas[meta.sessionId]?.cloudMaxSeq).toBeUndefined()
 
       original.resolve(new Response('test'))
       const assetRef = `airi-asset:${sha256}`
-      await vi.waitFor(() => expect(restoredMessage()?.cloudImages?.[0]?.assetRef).toBe(assetRef))
-      expect((await readChatAsset(assetRef)).owners).toContain(meta.sessionId)
-      expect(restoredMessage()?.content).toEqual([
+      await vi.waitFor(() => expect(restoredMessage()?.content).toEqual([
         { type: 'text', text: 'look' },
         { type: 'image_url', image_url: { url: assetRef } },
-      ])
+      ]))
+      expect(store.pendingCloudImages[message.id]).toBeUndefined()
+      expect(store.sessionMetas[meta.sessionId]?.cloudMaxSeq).toBe(1)
+      expect((await readChatAsset(assetRef)).owners).toContain(meta.sessionId)
       expect(fetchMock.mock.calls.filter(([request]) => request === originalUrl)).toHaveLength(1)
     }
     finally {

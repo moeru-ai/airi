@@ -1,7 +1,7 @@
 import type { ImageThumbnail } from '@proj-airi/server-sdk-shared/v2'
 
-import { encodeBase64 } from '@moeru/std/base64'
-import { rgbaToThumbHash } from 'thumbhash'
+import { decodeBase64, encodeBase64 } from '@moeru/std/base64'
+import { rgbaToThumbHash, thumbHashToDataURL } from 'thumbhash'
 
 export async function createImageThumbnail(blob: Blob): Promise<ImageThumbnail | undefined> {
   const image = await createImageBitmap(blob)
@@ -21,5 +21,14 @@ export async function createImageThumbnail(blob: Blob): Promise<ImageThumbnail |
   }
   finally {
     image.close()
+  }
+}
+
+export function decodeImageThumbnail(hash: string): string | undefined {
+  try {
+    return thumbHashToDataURL(decodeBase64(hash))
+  }
+  catch {
+    return undefined
   }
 }
