@@ -1,74 +1,13 @@
 # computer-use-mcp
 
-AIRI-specific desktop orchestration MCP service. Windows uses the AUV Runner for native observation and input; Terminal remains the process-launch lane.
+This package executes desktop, terminal, browser, and workflow operations for AIRI.
+AIRI owns planning and the Desktop Host approval window.
+This package owns execution, workflow steps, trace, and the service approval mode.
 
-## Why This Exists
-
-This package exists because AIRI already has many useful pieces in the monorepo —
-providers, chat UX, MCP attachment, desktop app surfaces, browser integrations,
-tool bridges, and workflow-related logic — but those pieces are still too easy to
-use as isolated features instead of one coherent agent system.
-
-`computer-use-mcp` is the missing execution substrate for that gap.
-
-The current goal is not to add "another computer use demo". The goal is to give
-AIRI a unified way to:
-
-- observe the current desktop or browser state
-- choose the right execution surface for the task
-- run deterministic actions through tools and terminal commands
-- keep approvals, trace, and audit artifacts attached to the run
-- compose those actions into repeatable workflows instead of one-off demos
-
-In short:
-
-- AIRI remains the control plane and agent shell
-- `computer-use-mcp` is the local execution and workflow substrate
-- the value is in orchestration, not in cursor movement by itself
-
-## What It Is
-
-This package is no longer positioned as a generic remote computer-use experiment.
-The current v1 shape is:
-
-- AIRI keeps the control plane:
-  - MCP tool surface
-  - approval queue protocol
-  - audit log
-  - trace history
-  - screenshot persistence
-- `computer-use-mcp` provides a local desktop execution layer:
-  - window observation
-  - screenshots
-  - app activation and focus
-  - AUV-backed mouse/keyboard injection on Windows
-  - background terminal command execution
-- AIRI desktop adds a native approval adapter:
-  - `approval_required` still comes from MCP
-  - Electron shows a native dialog
-  - AIRI automatically calls approve/reject on the user's behalf
-
-The intended story is:
-
-- AIRI uses tools first
-- visual observation is supplementary, not the primary execution path
-- terminal commands are executed by a background shell runner, not by scripting Terminal tabs
-- desktop/Electron/native apps and browser DOM are treated as different execution surfaces
-
-## Why It Is Not "Just A Mouse Toy"
-
-This package should not be understood as a coordinate-replay automation toy.
-
-What makes it different:
-
-- it exposes an MCP tool surface instead of a one-off macro recorder
-- it keeps action policy, approval, trace history, and audit output per run
-- it distinguishes between desktop control and browser DOM control instead of forcing everything through blind clicks
-- it prefers deterministic execution paths (`terminal_exec`, workflows, `browser_dom_*`) before raw coordinate actions
-- it is designed to be called by AIRI automatically as part of a task flow, not merely driven by a human demo operator
-
-That means the package is useful only when it helps AIRI turn scattered local
-capabilities into one observable, controllable task system.
+Windows observation and input use the AUV runner.
+Terminal launches processes.
+The Desktop Host modes `ask`, `auto`, and `full` are in `apps/stage-tamagotchi/README.md`.
+They do not replace `actions`, `all`, and `never` in this service.
 
 ## Current Executor Modes
 
@@ -78,9 +17,9 @@ capabilities into one observable, controllable task system.
   - still captures best-effort local screenshots for debugging
 - `auv`
   - current Windows primary backend
-  - window observation through the local AUV daemon
-  - display capture and window-bound click/type/key/scroll operations
   - each mutation keeps the Host approval gate and a fresh target-window binding
+- `auv-wayland`
+  - current Linux Wayland primary backend
 - `macos-local`
   - legacy local backend
   - window observation via `NSWorkspace + CGWindowList`
@@ -88,28 +27,52 @@ capabilities into one observable, controllable task system.
   - app open/focus via `open -a` and `activate`
 - `linux-x11`
   - retained as a legacy experimental backend
-  - not the main v1 story anymore
+  - not the current primary backend
 
 ## Tool Surface
 
-### AIRI Agent entry points
+The support matrix describes the tools that each backend exposes to a direct MCP client.
+Stage Chat exposure follows the [Desktop Host policy](../../packages/stage-ui/README.md#mcp-tool-exposure).
+The service approval rules apply separately.
 
-The bundled AIRI Agent sees four stable entry points:
+- **Supported**: all tools are fully supported.
+- **Partial**: some tools or features are missing or do not work on that platform.
+- **Unsupported**: no tool is supported.
 
-- `computer_observe` returns the current screenshot, windows, accessibility data, and grounded targets.
-- `computer_act` performs one grounded or coordinate action through the shared executor.
-- `computer_verify` checks the requested application state after an action.
-- `terminal_exec` runs a command through the Host-managed Terminal approval flow.
+| Tool group | `auv` | `auv-wayland` |
+| --- | --- | --- |
+| [Computer observation, control, and verification](#computer-observation-control-and-verification) | ✅️ Supported | 🚧 Partial: no desktop input, window grounding, or app and title checks. |
+| [Desktop observation and control](#desktop-observation-and-control) | 🚧 Partial: app activation requires an existing window. It cannot launch an app. | ⛔️ Unsupported |
+| [Native accessibility](#native-accessibility) | 🚧 Partial: both tools require macOS. | ⛔️ Unsupported |
+| [Display geometry](#display-geometry) | 🚧 Partial: both tools require macOS. | ⛔️ Unsupported |
+| [Terminal orchestration](#terminal-orchestration) | ✅️ Supported | ✅️ Supported |
+| [Interactive terminal (PTY)](#interactive-terminal-pty) | ✅️ Supported | ✅️ Supported |
+| [Clipboard bridge](#clipboard-bridge) | 🚧 Partial: clipboard reads and writes have no native Windows implementation. | ⛔️ Unsupported |
+| [Browser DOM bridge](#browser-dom-bridge) | ✅️ Supported | ⛔️ Unsupported |
+| [Chrome interaction via CDP (Chrome DevTools Protocol)](#chrome-interaction-via-cdp-chrome-devtools-protocol) | ✅️ Supported | ✅️ Supported |
+| [Chrome session management](#chrome-session-management) | 🚧 Partial: session setup uses macOS commands. | 🚧 Partial: session setup uses macOS commands. |
+| [Approval and audit helpers](#approval-and-audit-helpers) | ✅️ Supported | ⛔️ Unsupported |
+| [Workflow orchestration](#workflow-orchestration) | 🚧 Partial: workspace opening and validation use Finder. | ⛔️ Unsupported |
+| [VS Code orchestration](#vs-code-orchestration) | 🚧 Partial: CLI discovery and opening depend on `which`, which is not a standard Windows command. | ⛔️ Unsupported |
+| [Task memory](#task-memory) | ✅️ Supported | ⛔️ Unsupported |
 
-The Computer Use MCP keeps granular tools for direct MCP clients and focused integrations. AIRI does not expose them as additional bundled Agent entry points. The Host manages approvals, pending-action state, and session traces.
+### Computer observation, control, and verification
 
-### Other direct MCP tools
+- `computer_observe`
+- `computer_act`
+- `computer_verify`
 
-The MCP protocol also exposes the focused tools below to direct clients:
+On Wayland, observation returns grounding text and a display screenshot when capture succeeds. It does not enumerate native windows.
+Wayland has no native accessibility tree, so observation omits its staleness warning.
+`includeChrome` adds page information when CDP is available. Observation does not launch Chrome.
+Pass an empty `arguments` object to use the default observation options.
+If capture fails, observation returns text without an image and keeps the last successful screenshot in the cache.
+On Wayland, `screenshot_ready` is the only supported verification check. It requests a screenshot and returns PNG metadata. AUV can reuse a frame.
 
-Desktop observation and control:
+### Desktop observation and control
 
 - `desktop_get_capabilities`
+- `desktop_get_state`
 - `desktop_observe_windows`
 - `desktop_screenshot`
 - `desktop_open_app`
@@ -120,19 +83,41 @@ Desktop observation and control:
 - `desktop_scroll`
 - `desktop_wait`
 
-Terminal orchestration:
+### Native accessibility
+
+- `accessibility_snapshot`
+- `accessibility_find_element`
+
+### Display geometry
+
+- `display_enumerate`
+- `display_identify_point`
+
+### Terminal orchestration
 
 - `terminal_exec`
 - `terminal_get_state`
 - `terminal_reset_state`
 
-Clipboard bridge:
+### Interactive terminal (PTY)
+
+- `pty_get_status`
+- `pty_create`
+- `pty_send_input`
+- `pty_read_screen`
+- `pty_resize`
+- `pty_destroy`
+- `pty_write` (alias for `pty_send_input`)
+
+PTY sessions require `node-pty`. The tools stay in the catalog if it fails to load.
+
+### Clipboard bridge
 
 - `secret_read_env_value`
 - `clipboard_read_text`
 - `clipboard_write_text`
 
-Browser DOM bridge:
+### Browser DOM bridge
 
 - `browser_agent_get_status`
 - `browser_agent_run`
@@ -150,14 +135,45 @@ Browser DOM bridge:
 - `browser_dom_get_computed_styles`
 - `browser_dom_trigger_event`
 
-Approval and audit helpers:
+### Chrome interaction via CDP (Chrome DevTools Protocol)
+
+- `browser_cdp_connect`
+- `browser_cdp_status`
+- `browser_cdp_accessibility_snapshot`
+- `browser_cdp_collect_elements`
+- `browser_cdp_screenshot`
+- `browser_cdp_evaluate`
+- `browser_cdp_navigate`
+
+The tools connect to the first debuggable page at `http://localhost:9222` by default.
+If Chromium uses a different port, pass `cdpUrl` on each call that connects to it.
+Evaluation and navigation require `COMPUTER_USE_APPROVAL_MODE=never`, which turns off action approval for the server.
+Example of running Chromium with a separate profile and a local DevTools port:
+
+```sh
+chromium --user-data-dir="$(mktemp -d)" --remote-debugging-port=9222 about:blank
+```
+
+### Chrome session management
+
+- `desktop_ensure_chrome`
+
+### Approval and audit helpers
+
+The action executor writes a dispatch marker before it calls a backend.
+A cancellation before backend dispatch settles the marker as a refusal.
+Failures and timeouts with an unknown dispatch outcome keep their markers across a service restart.
+The tool result and its audit record share the same execution outcome.
+Read these markers in `desktop_get_session_trace` or `terminal_get_state`.
+Restart only restores audit status.
+
 
 - `desktop_list_pending_actions`
 - `desktop_approve_pending_action`
 - `desktop_reject_pending_action`
 - `desktop_get_session_trace`
 
-Workflow orchestration:
+### Workflow orchestration
 
 - `workflow_open_workspace`
   - reveals a workspace in Finder and opens it in the configured IDE
@@ -172,9 +188,80 @@ Workflow orchestration:
 - `workflow_resume`
   - resumes a workflow that paused on `approval_required`
 
-## Policy Model
+### VS Code orchestration
 
-The desktop policy boundary is intentionally narrow and explicit:
+- `vscode_resolve_code_cli`
+- `vscode_open_workspace`
+- `vscode_open_file`
+- `vscode_run_task`
+- `vscode_list_problems`
+
+### Task memory
+
+- `task_memory_get`
+- `task_memory_update`
+- `task_memory_clear`
+
+## Authorization
+
+The Desktop Host and this service use different approval settings.
+One list does not replace the other.
+
+The Host settings are `ask`, `auto`, and `full`.
+They live in the desktop app and are documented in `apps/stage-tamagotchi/README.md`.
+A direct MCP client does not receive that approval window.
+
+This service reads `COMPUTER_USE_APPROVAL_MODE`:
+
+- `actions` is the default. Mutating actions and terminal commands require approval.
+- `all` requires approval for a broader set of operations.
+- `never` is an explicit operator setting. It turns action approval off, including arbitrary shell commands. It does not sandbox Terminal, PTY, or CDP.
+
+In `actions` and `all`, a caller cannot approve its own pending action or claim an approved workflow continuation.
+Workflow `autoApprove` cannot weaken the server mode.
+Unrestricted CDP evaluation, navigation, and delegated browser execution stay closed while the server requires approval.
+`desktop_approve_pending_action` returns denied in those modes.
+These restrictions are not the Desktop Host approval window.
+
+## Execution records
+
+Each action keeps four records separate.
+`modelDecision` is the tool and arguments the model selected.
+`authorization` is the policy or Host decision.
+`execution` records whether the operation was dispatched and delivered.
+`businessVerification` records whether the application state matches the user goal.
+`contextCompaction` belongs to Core Agent, not to this package.
+
+A delivered input is not business completion.
+A command exit code of 0 is not business completion.
+`execution.status` of `delivered` does not set `businessVerification.status` to `verified`.
+If the response is lost after dispatch, `execution.status` is `unknown` and `doNotReplay` is true.
+Another dispatch waits for a fresh observation.
+
+`computer_verify` checks the foreground application, the window title, or PNG markers in a new capture.
+These checks leave `businessVerification.status` at `unknown`.
+`record_found` identifies an execution ID in the current session trace.
+An unavailable foreground observation returns an error.
+
+`screenshot_ready` reports metadata about the PNG header, final chunk, and dimensions. Image decoding stays unverified.
+On `linux-x11`, this check leaves runner taint in place.
+Use `computer_observe` to receive current screen pixels and refresh the screenshot for action preflight.
+
+## Execution lifecycle
+
+Shell execution is not a sandbox.
+Approval freezes argv and the spawn directory.
+It does not freeze referenced scripts or their dependencies.
+A Terminal command is not a persistent interactive shell.
+The Terminal runner and the desktop executor are independent.
+Command exit and output drain are separate lifecycle events.
+Cancellation does not undo side effects.
+Cancellation also does not prove that dispatch never happened.
+On Windows, termination covers the direct shell process.
+Cleanup of descendant processes is not proven.
+PTY authorization is separate from ordinary command authorization.
+
+The desktop policy boundary is narrow:
 
 - global screen coordinates are allowed for UI actions
 - `allowApps` is not used as a hard gate for click/type/scroll
@@ -185,21 +272,16 @@ The desktop policy boundary is intentionally narrow and explicit:
 - app open/focus requires approval in `actions` and `all` modes
 - click/type/press/scroll still use per-action approval
 
-`never` is an explicit operator configuration. It disables action approval, including for arbitrary shell commands.
-The desktop executor does not sandbox Terminal, PTY, or CDP. `dry-run` only describes desktop input.
-The AUV backend executes through the app-owned daemon and refuses stale, placeholder, or cross-window mutation attempts. Terminal uses its own runner and is still the route for launching a process that has no existing window.
-
-In `actions` and `all`, MCP callers cannot approve their own pending actions or claim approved workflow continuation.
-Workflow `autoApprove` cannot weaken the server configuration.
-Unrestricted CDP evaluation, navigation, and delegated browser execution stay disabled while the server requires approval.
-These restrictions do not implement a trusted human approval interface.
+`dry-run` only describes desktop input.
+The AUV backend executes through the app-owned daemon and refuses stale, placeholder, or cross-window mutation attempts.
+Terminal uses its own runner and is the route for launching a process that has no existing window.
 
 ## Environment Variables
 
 Core:
 
 - `COMPUTER_USE_EXECUTOR`
-  - `dry-run`, `auv`, `macos-local`, or `linux-x11`
+  - `dry-run`, `auv`, `auv-wayland`, `macos-local`, or `linux-x11`
 - `COMPUTER_USE_AUV_BINARY_PATH`
   - optional path override for the Windows AUV executable
 - `COMPUTER_USE_AUV_STORE_ROOT`
@@ -273,7 +355,7 @@ Binary overrides:
 - `COMPUTER_USE_SSH_BINARY`
 - `COMPUTER_USE_TAR_BINARY`
 
-## AIRI Integration
+## Getting started
 
 AIRI still connects through `mcp.json`.
 Example Windows AUV entry:
@@ -299,11 +381,9 @@ Example Windows AUV entry:
 }
 ```
 
-The current AIRI desktop attachment forwards the MCP tool catalog and calls.
-Bundled AIRI sessions bind the private Computer Use nonce to the existing Host approval window.
-External MCP clients still need their own trusted adapter before `actions` or `all` can dispatch approved mutations.
-The public `desktop_approve_pending_action` tool returns `denied` in those modes.
-Keep approved writes closed until a trusted host adapter binds identity, target, cancellation, and actual execution settlement.
+The Desktop Host binds a private credential and uses its own approval window.
+An external MCP client does not receive that window.
+In `actions` and `all`, `desktop_approve_pending_action` still returns denied.
 
 For browser DOM automation, `computer-use-mcp` also exposes a local WebSocket bridge that matches the user's Chrome extension bridge pattern:
 
@@ -322,7 +402,7 @@ Use the two surfaces differently:
 - `browser_dom_*` for real browser pages, cross-frame DOM reads, form filling, selector-based interaction, and iframe-heavy flows
 - `browser_agent_run` for goal-driven browser tasks where AIRI should delegate the web exploration loop instead of manually hard-coding each browser step
 
-## Validation Commands
+## Development
 
 - `pnpm -F @proj-airi/computer-use-mcp typecheck`
 - `pnpm -F @proj-airi/computer-use-mcp test`
@@ -336,57 +416,11 @@ Legacy remote validation remains available:
 - `pnpm -F @proj-airi/computer-use-mcp bootstrap:remote`
 - `pnpm -F @proj-airi/computer-use-mcp smoke:remote`
 
-## Demo Story To Record
+## Known limitations
 
-If you want to record a convincing demo, show the system as an orchestrated task
-runner instead of a flashy cursor dance.
-
-Recommended recording structure:
-
-1. Show the AIRI desktop window, a terminal, and the generated report directory.
-2. Start the local AIRI desktop app and the `computer-use-mcp` service.
-3. Show that AIRI can call the MCP tools automatically instead of only listing them.
-4. Demonstrate one short task that exercises the full loop:
-  - observe state
-  - execute a tool or workflow
-  - produce a visible result
-  - persist trace / audit / screenshots
-5. End by opening the generated `report.json`, `audit.jsonl`, or screenshots so the demo finishes with evidence rather than just screen motion.
-
-Good first demos:
-
-- open a workspace, confirm `pwd`, inspect local changes, and run `pnpm typecheck`
-- create and run a Python hello-world project through `terminal_exec`
-- use desktop control for AIRI or native apps and use `browser_dom_*` only when the task truly moves into a browser page
-
-### Discord integration demo
-
-For a management-readable AIRI demo, the Discord settings flow is more representative than a generic hello-world reply:
-
-1. start AIRI desktop and `integrations/discord-bot`
-2. open `/settings/modules/messaging-discord`
-3. enable the module and save settings
-4. verify that the Discord bot receives the forwarded config from AIRI and reconnects itself
-5. finish by opening `report.json`, screenshots, audit log, and `discord-bot.log`
-
-Notes:
-
-- for a pure local-secret run, set `AIRI_E2E_DISCORD_TOKEN`
-- for a more agentic run, set `AIRI_E2E_DISCORD_TOKEN_SOURCE=portal` or `auto` and let AIRI retrieve the token from the live browser / Discord Developer Portal session
-- `clipboard_read_text` / `clipboard_write_text` are the intended bridge when AIRI must move a copied token from the browser back into AIRI settings
-- the observable harness keeps the token out of the desktop audit trail by applying the secret through the renderer instead of typing it through Quartz key events
-- if you only want to validate the AIRI → Discord bot configuration plumbing without a real token, set `AIRI_E2E_DISCORD_ALLOW_LOGIN_FAILURE=true`
-
-Less convincing demos:
-
-- long videos of coordinate clicking with no trace output
-- browser form-filling done only by screen coordinates when DOM tools were available
-- tasks that cannot explain afterwards what the agent observed, executed, or verified
-
-## Known Limits
-
-- macOS only for the main v1 path
-- no accessibility tree grounding yet
-- PTY/TUI terminal support is product-supported on the self-acquire mainline; legacy outward terminal reroute remains secondary
-- no multi-monitor orchestration policy yet
-- global coordinates are allowed, so the safety boundary is approval + audit, not strict app isolation
+- A complete real-model Agent task is not accepted evidence. Unit tests, an MCP handshake, and an HTTP 200 response do not replace that run.
+- On Windows, direct-shell termination does not prove descendant-process cleanup.
+- There is no accessibility-tree grounding yet.
+- There is no multi-monitor orchestration policy yet.
+- Global coordinates are allowed. The safety boundary is approval and audit, not strict app isolation.
+- PTY support and ordinary command approval stay separate. Legacy outward terminal reroute is secondary.

@@ -78,6 +78,23 @@ Expected result:
 
 With `APP_IGNORE_FOCUS=1`, the menu window never takes focus. Check by hand that a click in another app closes the menu.
 
+### Capture approval modes
+
+Run this scenario after the Stage Tamagotchi build. It captures the approval picker. When Auto is enabled, it also captures the result of selecting Auto.
+
+```bash
+pnpm -F @proj-airi/stage-tamagotchi build
+pnpm exec vishot capture \
+  ./packages/scenarios-stage-tamagotchi-electron/src/scenarios/approval-mode-picker.ts \
+  --target electron \
+  --app-entrypoint ./apps/stage-tamagotchi \
+  --cwd . \
+  --settle-ms 2500 \
+  --output-dir ./.vishot/approval-mode-picker
+```
+
+The Auto result shows either the confirmation or an inline message when AIRI cannot establish an Auto scope. The scenario stops after the picker when Auto is disabled.
+
 ## Scenario Authoring
 
 ```ts
@@ -153,3 +170,17 @@ If the chess plugin appears in dev but not in Vishot (`Discovered 0` or `Plugin 
 mkdir -p "$HOME/Library/Application Support/Electron/plugins/v1"
 ln -sfn "/absolute/path/to/airi-plugin-game-chess/dist" "$HOME/Library/Application Support/Electron/plugins/v1/airi-plugin-game-chess"
 ```
+
+### Check billing and usage
+
+`settings-billing-and-usage` opens the real shared settings pages with fixed HTTP fixtures.
+It captures ready and receipt error states, activates receipts with Enter and Space, and checks pagination and receipt cache reuse.
+Usage fixtures cover credits, debits, grants, balance adjustments, and speech records in the transaction history.
+Payment API tests cover ownership, payment status, processor destinations, and nullable fields. Formatter tests cover currency units.
+
+```bash
+pnpm exec vishot capture ./packages/scenarios-stage-tamagotchi-electron/src/scenarios/settings-billing-and-usage.ts --target electron --app-entrypoint ./apps/stage-tamagotchi --cwd . --settle-ms 2500 --output-dir ./.vishot/billing-usage
+```
+
+The exported `checkBillingAndUsage` function also accepts a web Playwright page and its route navigation callback.
+The scenario uses reserved fixture identities and never creates a purchase.

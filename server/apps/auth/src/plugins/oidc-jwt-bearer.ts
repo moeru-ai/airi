@@ -22,8 +22,8 @@ const JwtBearerTokenSchema = pipe(
 const StoredJwkRowSchema = object({
   id: pipe(string(), nonEmpty()),
   publicKey: pipe(string(), nonEmpty()),
-  alg: optional(string()),
-  crv: optional(string()),
+  alg: optional(nullable(string())),
+  crv: optional(nullable(string())),
   expiresAt: optional(nullable(date())),
 })
 

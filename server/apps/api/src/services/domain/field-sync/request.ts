@@ -1,6 +1,6 @@
 import type { BaseIssue, BaseSchema } from 'valibot'
 
-import { createBadRequestError } from '@proj-airi/http-error-shared'
+import { createBadRequestError } from '@proj-airi/backend-shared/http'
 
 import * as v from 'valibot'
 

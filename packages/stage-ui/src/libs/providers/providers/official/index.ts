@@ -5,7 +5,7 @@ import type { ModelInfo, ProviderModelCatalog, VoiceInfo } from '../../types'
 import { generationProtocolOptions, openAIProtocols } from '@proj-airi/provider-inference'
 import { z } from 'zod'
 
-import { getAuthToken } from '../../../../libs/auth'
+import { authedFetch } from '../../../../libs/auth-fetch'
 import { SERVER_URL } from '../../../../libs/server'
 import { defineProvider } from '../registry'
 import { OFFICIAL_CHAT_PROVIDER_ID, OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, OFFICIAL_TRANSCRIPTION_PROVIDER_ID } from './constants'
@@ -20,20 +20,12 @@ const officialChatConfigSchema = z.object({
 
 type OfficialChatConfig = z.input<typeof officialChatConfigSchema>
 
-function authHeaders(): Record<string, string> {
-  const headers: Record<string, string> = { Accept: 'application/json' }
-  const token = getAuthToken()
-  if (token)
-    headers.Authorization = `Bearer ${token}`
-  return headers
-}
-
 async function listStreamingModelCatalog(): Promise<ProviderModelCatalog> {
   // Streaming TTS catalog is operator-controlled via configKV
   // (`UNSPEECH_UPSTREAM.streaming`). Wire shape uses `<backend>/<api_resource_id>`
   // (see `unspeech/docs/wire-protocols/audio-speech-stream-v1.md`); the
   // server returns whatever the operator put there, no client-side defaults.
-  const res = await globalThis.fetch(`${SERVER_URL}/api/v1/audio/models/streaming`, { headers: authHeaders() })
+  const res = await authedFetch(`${SERVER_URL}/api/v1/audio/models/streaming`, { headers: { Accept: 'application/json' } })
   if (!res.ok)
     throw new Error(`streaming models upstream ${res.status}: ${await res.text().catch(() => '')}`.slice(0, 256))
 
@@ -145,7 +137,7 @@ export const providerOfficialSpeech = defineProvider({
   validationRequiredWhen: () => false,
   extraMethods: {
     listModelCatalog: async (): Promise<ProviderModelCatalog> => {
-      const res = await globalThis.fetch(`${SERVER_URL}/api/v1/audio/models`, { headers: authHeaders() })
+      const res = await authedFetch(`${SERVER_URL}/api/v1/audio/models`, { headers: { Accept: 'application/json' } })
       if (!res.ok)
         throw new Error(`audio models upstream ${res.status}: ${await res.text().catch(() => '')}`.slice(0, 256))
 
@@ -173,7 +165,7 @@ export const providerOfficialSpeech = defineProvider({
       const target = model && model.length > 0 ? model : 'auto'
       const url = new URL(`${SERVER_URL}/api/v1/audio/voices`)
       url.searchParams.set('model', target)
-      const res = await globalThis.fetch(url.toString(), { headers: authHeaders(), signal })
+      const res = await authedFetch(url.toString(), { headers: { Accept: 'application/json' }, signal })
       if (!res.ok)
         throw new Error(`audio voices upstream ${res.status}: ${await res.text().catch(() => '')}`.slice(0, 256))
 
@@ -290,9 +282,9 @@ export const providerOfficialSpeechStreaming = defineProvider({
       const voicesURL = new URL(`${SERVER_URL}/api/v1/audio/voices/streaming`)
       if (apiResourceId)
         voicesURL.searchParams.set('model', apiResourceId)
-      const res = await globalThis.fetch(
+      const res = await authedFetch(
         voicesURL.toString(),
-        { headers: authHeaders(), signal },
+        { headers: { Accept: 'application/json' }, signal },
       )
       if (!res.ok)
         throw new Error(`streaming voices upstream ${res.status}: ${await res.text().catch(() => '')}`.slice(0, 256))

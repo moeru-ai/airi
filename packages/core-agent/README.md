@@ -24,7 +24,10 @@ The byte measurement uses the protocol projection and current system prompt. It 
 The callback returns a request copy. Stored history and complete generation records stay unchanged.
 Stage also uses this callback for audio projection and conversation Compact.
 
-Stage defaults Compact to Off. Byte measurements only schedule best-effort compaction; they never reject provider requests.
+Stage defaults Compact to Off. Each model request measures its projected messages and tool schemas.
+OpenAI Responses can count tokens for that same input. Chat Completions uses a local estimate.
+A slow or unavailable count falls back to the local result. Opaque audio, files, and encrypted state have no local estimate.
+When the model window is known, tokens set the soft threshold. Byte measurements serve as a scheduling fallback.
 Each resolved model supplies its catalog context window and output limit, when available.
 The estimated soft threshold subtracts the request output cap and a safety margin from that window.
 Without an explicit output cap, the policy reserves up to 4,096 tokens from the declared model output maximum.
@@ -41,9 +44,17 @@ Changing modes invalidates only summary work. It does not cancel tool execution.
 The background model receives a frozen prefix with no tools. New rounds continue while its summary runs.
 A matching prefix can merge its summary with later content. Changed prefixes, cancellation, session clear and provider changes discard stale work.
 Owner messages, Host notices, tool identities, arguments and text receipts remain exact. Old images and assistant narratives become context-level summaries.
-Pending, failed and opaque rounds stay intact. If context cannot be compacted, the provider still receives the request and decides whether it fits.
+Pending, failed and opaque rounds stay intact. A counted retained floor must fit after the output reserve.
+Estimates guide Compact scheduling and context inspection. Request admission uses provider or local tokenizer counts.
 An ineffective summary suppresses its exact prefix. Newly eligible observations can start a different snapshot without retrying the failed job.
 The estimate does not certify the provider's token window or the factual accuracy of a model summary.
+
+`contextCompaction` records the compression status, the summarized rounds, and the model-decision and tool-call identities that remain.
+It stores no authorization and no execution state.
+Compact does not mark an unverified task complete.
+It does not grant execution permission.
+A delivered input or a zero exit code stays unverified after compression.
+A real-model run has not shown that Compact keeps the goal and the unverified work.
 
 The chat orchestrator forwards a send's `resolveStep`. It appends that send's system prompt supplement, including sticker instructions, to each resolved prompt.
 

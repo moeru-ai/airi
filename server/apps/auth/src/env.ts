@@ -3,6 +3,7 @@ import type { InferOutput } from 'valibot'
 import { exit } from 'node:process'
 
 import { useLogger } from '@guiiai/logg'
+import { InternalPublicJwksEnvSchema } from '@proj-airi/backend-shared/internal-auth'
 import { array, integer, minValue, nonEmpty, object, optional, parse, picklist, pipe, string, transform, url } from 'valibot'
 
 import { GoogleNativeClientIdsSchema } from './google-client-ids'
@@ -35,13 +36,13 @@ const AuthEnvSchema = object({
   HOST: optional(string(), '0.0.0.0'),
   PORT: optionalIntegerFromString(3000, 'PORT', 1),
   PUBLIC_URL: optional(string(), 'http://localhost:3000'),
-  RESOURCE_SERVER_URL: optional(string(), 'http://localhost:3001'),
   RATE_LIMIT_TRUSTED_PROXY: optional(picklist(['railway'])),
   AUTH_UI_URL: optional(string(), 'https://accounts.airi.build/ui'),
   ADDITIONAL_TRUSTED_ORIGINS: optional(AdditionalTrustedOriginsSchema, ''),
   DATABASE_URL: pipe(string(), nonEmpty('DATABASE_URL is required')),
   REDIS_URL: pipe(string(), nonEmpty('REDIS_URL is required')),
   BETTER_AUTH_SECRET: pipe(string(), nonEmpty('BETTER_AUTH_SECRET is required')),
+  INTERNAL_AUTH_PUBLIC_JWKS: InternalPublicJwksEnvSchema,
   AUTH_GOOGLE_CLIENT_ID: pipe(string(), nonEmpty('AUTH_GOOGLE_CLIENT_ID is required')),
   AUTH_GOOGLE_NATIVE_CLIENT_IDS: optional(GoogleNativeClientIdsSchema),
   AUTH_GOOGLE_CLIENT_SECRET: pipe(string(), nonEmpty('AUTH_GOOGLE_CLIENT_SECRET is required')),

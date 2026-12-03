@@ -7,7 +7,7 @@ auth/OIDC routes.
 ## Responsibilities
 
 - Hono business APIs and WebSocket endpoints.
-- Characters, chats, providers, Flux, Stripe, model routing, and billing.
+- Characters, chats, private attachments, providers, Flux, Stripe, model routing, and billing.
 - PostgreSQL migration ownership for the currently shared database. Drizzle reads the checked-in `drizzle/` journal and SQL files at startup.
 - Redis cache, configuration KV, cross-instance Pub/Sub, and the Redis Streams infrastructure.
 - Local verification of Auth-issued OIDC JWTs through public JWKS.
@@ -45,7 +45,7 @@ The cache functions do not add a key prefix.
 
 ## Redis Streams
 
-`src/libs/redis/` has the shared Redis Streams code. Both halves use the same stream definitions and envelope.
+`@proj-airi/backend-shared/redis-stream` owns the shared Redis Streams primitives and cross-service stream definitions. Both halves use the same stream definitions and envelope.
 
 - `stream.ts`: `defineStream({ key, maxLength, events })` defines a stream. `events` maps each `type` to `{ version, payload }`, with a Valibot schema of the JSON payload.
 - `stream.ts`: `createStreamPublisher(redis, definition).publish(type, { id, payload, occurredAt? })` validates the input and runs `XADD <key> MAXLEN ~ <maxLength> * ...`.
@@ -55,20 +55,13 @@ The cache functions do not add a key prefix.
 A publish failure must fail the request, so its caller retries it. Do not catch the error.
 Consumers deduplicate on `id`, so a retry must publish the same `id`.
 
-The API does not run a consumer now. The API has no background loops, so the first consumer needs an ADR.
+`src/consumers/index.ts` assembles the in-process API stream consumers without Hono dependencies and registers their lifecycle with `injeca`:
 
-Each change stays in one domain module, plus wiring in `app.ts`:
+- `api-user-deletion` reads `account-events` (`user.deleted`, published by Auth) and calls `userDeletionService.softDeleteAll`.
+- `api-auth-events` reads `auth-events` (`user.signed_up`, published by Auth) and forwards the event to `productEventService.track`.
+- The RevenueCat webhook publishes `subscription.renewed` for `RENEWAL` and `subscription.payment_failed` for `BILLING_ISSUE` to `account-events`.
 
-- To add a stream or an event, edit the `defineStream` call of the domain module.
-- To add a producer, provide `createStreamPublisher` through `injeca`.
-- To add a consumer, provide `createStreamConsumer` through `injeca`. In its `build`, register `start()` with `on('start')` and `stop()` with `on('stop')`.
-
-The account events stream (`src/services/adapters/account-events.ts`) is the first user. Cloud (`proj-airi/backend`) reads it and writes user notifications.
-
-- The RevenueCat webhook publishes `subscription.renewed` for `RENEWAL` and `subscription.payment_failed` for `BILLING_ISSUE`.
-- The deletion pipeline publishes `user.deleted` after every soft delete.
-
-See the [account events ADR](../../docs/ai/adr/2026-10-18-account-events-stream.md).
+See the [account events ADR](../../docs/ai/adr/2026-10-18-account-events-stream.md) and the [internal S2S auth and events ADR](../../docs/ai/adr/2026-12-02-internal-s2s-auth-and-events.md).
 
 ## Flux usage
 
@@ -95,7 +88,11 @@ A fee that no bucket can pay stays outstanding. A new Capacitor grant or a credi
 `flux_transaction.pool` is `wallet` or `capacitor`. Its balance columns describe that bucket.
 `BillingService.syncCapacitor` stores a period, `setFallbackToFlux` saves the choice, and `GET /api/v1/flux` returns `capacitorPercent`.
 
-`GET /api/v1/flux/usage` returns paginated fees from `flux_usage`. Wallet history returns integer balance changes.
+`GET /api/v1/flux/usage/daily?timeZone=<IANA>` returns 365 local daily fee totals.
+The activity chart derives daily, weekly, and cumulative views from this response.
+Wallet history returns integer balance changes. `GET /api/v1/flux/usage` lists confirmed fees by request.
+The transaction service reads activity, history, and capacity. `BillingService` owns ledger writes.
+See [the activity ADR](../../docs/ai/adr/2026-10-25-flux-usage-charts.md) for the response contract.
 
 Old Redis TTS character counters are not migrated. The old meter already forgave a residual of less than one Flux.
 Stop old API writers before the new version starts. Mixed old and new writers are unsupported.
@@ -209,9 +206,14 @@ The server grants only the subscriptions of `REVENUECAT_ENVIRONMENT`, which is `
 A missed webhook delays the grant until the next webhook for that
 customer, or until the client calls `POST /sync`. The Capacitor name and expiry come from the client SDK, so they do not wait for that webhook.
 
-The Auth service asks `POST /internal/auth/user-deletion/check` before it sends the deletion email, and again
-before it deletes. The check returns 409 `SUBSCRIPTION_ACTIVE` while a subscription can still charge. The user
-cancels the subscription first.
+`POST /api/v1/account/delete` checks the caller's RevenueCat subscription before
+calling Auth to delete the account. It returns 409 `SUBSCRIPTION_ACTIVE` while a
+subscription can still charge. The user cancels the subscription first.
+
+## Private chat attachments
+
+Chat images use the same private bucket as display models. In the bucket CORS policy, allow browser GET and PUT requests.
+Allow the `content-type`, `if-none-match`, and `x-amz-checksum-sha256` request headers.
 
 ## Run locally
 
@@ -238,11 +240,15 @@ the API and Auth container ports private.
 
 - `AUTH_SERVER_URL` is Auth's canonical public issuer origin used for JWKS,
   issuer, and audience validation. It must exactly equal Auth's `PUBLIC_URL`.
-- `/internal/auth/*` is reachable only on the deployment's trusted private
-  network. The public edge must reject `/internal/*` and the API service must
-  not have its own public ingress.
-- `AUTH_SERVER_INTERNAL_URL` optionally sends JWKS fetches directly to Auth on
-  the private network while issuer and audience remain `AUTH_SERVER_URL`.
+- `AUTH_SERVER_INTERNAL_URL` routes private JWKS fetches and signed
+  `/internal/auth/*` calls (`GET /internal/auth/session` and
+  `POST /internal/auth/delete-account`) directly to Auth on the private network
+  while issuer and audience remain `AUTH_SERVER_URL`.
+- `INTERNAL_AUTH_PRIVATE_KEY` signs outbound `/internal/auth/*` requests with a
+  short-lived, request-bound Ed25519 S2S JWT (`@proj-airi/backend-shared/internal-auth`).
+- `POST /api/v1/account/delete` validates `{ confirm: true }`, checks RevenueCat
+  subscriptions locally (`409 SUBSCRIPTION_ACTIVE`), and delegates authoritative
+  identity deletion to Auth.
 - Auth tables and principal types come from `@proj-airi/auth-shared`; no module
   under `server/apps/auth` is imported.
 

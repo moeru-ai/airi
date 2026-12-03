@@ -28,6 +28,35 @@ process serves installed files to the renderer through `airi-model`. The desktop
 release bundles X-ASR through `airi-sherpaw`. Sherpaw settings control
 remote downloads. The Resource Status Island shows transfer progress and errors.
 
+## Host approval
+
+The Desktop Host uses `ask`, `auto`, or `full` on each lane.
+Ask confirms every action.
+Auto stands in for the user until the grant expires, then the lane returns to Ask.
+Full grants session-scoped execution for that lane.
+Terminal and Computer Use are separate lanes.
+These three modes do not change the MCP service settings `actions`, `all`, and `never`.
+Those settings are in `services/computer-use-mcp/README.md`.
+
+Chat request correlation identifies the application request.
+It is not permission.
+Electron reads the source window from the IPC sender, not from the model payload.
+The Host copies the arguments when it creates a pending action.
+It consumes that approval once, before execution.
+Cancellation invalidates waiting approvals for the same source, session, and turn.
+A committed operation keeps its actual result.
+Cancellation does not report that the operation never ran.
+
+A new MCP config leaves the bundled Terminal off.
+`terminalEnabled: true` starts it with the packaged Electron executable.
+`APP_USER_DATA_PATH` selects the profile directory before the instance lock.
+
+On Linux with a nonblank `WAYLAND_DISPLAY`, the bundled MCP server uses AUV Wayland automatically.
+Chat can use `computer_observe` to get a full-display screenshot.
+`computer_verify` with `screenshot_ready` requests a screenshot and returns PNG metadata. AUV can reuse a frame.
+The portal can prompt for screen sharing. Terminal and PTY access do not depend on AUV startup or capture.
+The Wayland backend does not send desktop input.
+
 ## Computer use
 
 The desktop chat composer starts with **Use computer** on. Turn it off to send a request without desktop access.
@@ -40,7 +69,6 @@ The first tool accepts AUV arguments for command help.
 Use `["invoke", "--help"]` and command-specific help to discover supported operations.
 Native observation, screenshot reads, and history previews are currently denied without trusted observation scope and capture provenance.
 Trusted window capture requires lifecycle binding at dispatch. Window titles and model-supplied targets do not grant access.
-The MCP AUV observation adapter is also disabled. Terminal approval and execution remain independent.
 This containment does not establish admission for visual tasks. See `docs/ai/adr/2026-11-09-native-observation-admission.md`.
 
 Electron starts a private AUV daemon with the matching AUV SDK and CLI 0.0.43 on demand, over a private Unix socket or Windows named pipe.

@@ -149,7 +149,7 @@ export interface RevenueMetrics {
 }
 
 export interface GenAiMetrics {
-  /** TTS duration. Chat and Responses use `inferenceDuration`. */
+  /** TTS and ASR operation duration. Chat and Responses use `inferenceDuration`. */
   operationDuration: Histogram
   inferenceDuration: Histogram
   timeToFirstChunk: Histogram
@@ -385,19 +385,29 @@ export function initOtel(env: Env): OtelInstance | null {
     }),
   }
 
+  // Explicit second-scale boundaries keep Prometheus P95 interpolation accurate.
+  // Without advice, @opentelemetry/sdk-metrics falls back to millisecond defaults
+  // (0, 5, 10, 25, ...), which puts every sub-5s sample in one bucket.
+  const genAiDurationBoundariesSeconds = [0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 8, 12, 20, 30, 60, 120]
+  const genAiTtfcBoundariesSeconds = [0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 8, 12, 20, 30]
+  const emailDurationBoundariesSeconds = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10]
+
   // GenAI metrics (semconv: gen_ai.client.*)
   const genAi: GenAiMetrics = {
     operationDuration: meter.createHistogram(METRIC_GEN_AI_CLIENT_OPERATION_DURATION, {
-      description: 'GenAI client operation duration (TTS)',
+      description: 'GenAI client operation duration (TTS and ASR)',
       unit: 's',
+      advice: { explicitBucketBoundaries: genAiDurationBoundariesSeconds },
     }),
     inferenceDuration: meter.createHistogram(METRIC_GEN_AI_CLIENT_INFERENCE_DURATION, {
       description: 'GenAI client inference duration (chat and responses)',
       unit: 's',
+      advice: { explicitBucketBoundaries: genAiDurationBoundariesSeconds },
     }),
     timeToFirstChunk: meter.createHistogram(METRIC_GEN_AI_CLIENT_INFERENCE_TIME_TO_FIRST_CHUNK, {
       description: 'Time from request start to the first chunk of a streaming response',
       unit: 's',
+      advice: { explicitBucketBoundaries: genAiTtfcBoundariesSeconds },
     }),
     inputTokens: meter.createCounter(METRIC_GEN_AI_CLIENT_INFERENCE_USAGE_INPUT_TOKENS, {
       description: 'Input (prompt) tokens, including cached tokens',
@@ -480,6 +490,7 @@ export function initOtel(env: Env): OtelInstance | null {
     duration: meter.createHistogram(METRIC_AIRI_EMAIL_DURATION, {
       description: 'Email provider call duration',
       unit: 's',
+      advice: { explicitBucketBoundaries: emailDurationBoundariesSeconds },
     }),
   }
 

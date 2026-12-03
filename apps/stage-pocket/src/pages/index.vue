@@ -7,6 +7,7 @@ import { BackgroundProvider } from '@proj-airi/stage-layouts/components/Backgrou
 import { useBackgroundThemeColor } from '@proj-airi/stage-layouts/composables/theme-color'
 import { useBackgroundStore } from '@proj-airi/stage-layouts/stores/background'
 import { IS_DEV } from '@proj-airi/stage-shared'
+import { CharacterRail } from '@proj-airi/stage-ui/components'
 import { ViewControlSlider, WidgetStage } from '@proj-airi/stage-ui/components/scenes'
 import { useVoiceListening } from '@proj-airi/stage-ui/composables/voice-input-mode'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
@@ -66,6 +67,8 @@ onMounted(() => syncBackgroundTheme())
 useVoiceListening({ continuous: () => !isMobile.value })
 
 const router = useRouter()
+/** The chat panel opens its list and the last chat of a picked character. See `useCharacterPick`. */
+const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('interactive-area')
 </script>
 
 <template>
@@ -93,12 +96,23 @@ const router = useRouter()
           <div
             v-if="!isMobile || stageModelRenderer !== 'live2d'"
             :class="[
-              'absolute left-0 z-15 px-3',
+              'absolute z-15 px-3',
+              isMobile ? 'left-0' : 'left-18',
               stageModelRenderer === 'live2d' ? 'top-0 h-full py-[20vh]' : 'top-1/2 -translate-y-1/2',
             ]"
           >
             <ViewControlSlider />
           </div>
+          <!-- The island of the floating chat: avatars only, with the names in tooltips. A right click edits a character. -->
+          <CharacterRail
+            v-if="!isMobile"
+            variant="island"
+            editable
+            :class="['absolute left-3 top-1/2 z-16 -translate-y-1/2']"
+            @select="characterId => interactiveArea?.selectCharacter(characterId)"
+            @edit="characterId => router.push(`/settings/airi-card/${encodeURIComponent(characterId)}`)"
+            @manage="router.push('/settings/airi-card')"
+          />
           <WidgetStage
             v-model:state="modelRenderState"
             :class="['h-full w-full']"
@@ -113,13 +127,11 @@ const router = useRouter()
           />
         </div>
         <!-- A fixed width keeps the chat panel narrow on wide screens. A percentage minimum overrode the maximum there. -->
-        <!-- The action buttons render below the chat and outside this box. The maximum height keeps them above the home indicator. -->
+        <!-- The panel and its action buttons reach the bottom of the stage, above the home indicator. -->
         <InteractiveArea
           v-if="!isMobile"
-          :class="[
-            'absolute right-4 h-[85dvh] max-h-[calc(100%-2.5rem)] w-[min(440px,45%)]',
-            'flex flex-col',
-          ]"
+          ref="interactive-area"
+          :class="['absolute right-4 top-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] w-[min(440px,45%)]']"
         />
       </div>
     </div>

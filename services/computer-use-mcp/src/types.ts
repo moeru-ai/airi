@@ -3,7 +3,7 @@ import type { TerminalSnapshot, TerminalSpawnInput } from '@proj-airi/stage-shar
 import type { AgentExecutionContracts } from './contracts/agent-execution'
 
 export type ApprovalMode = 'never' | 'actions' | 'all'
-export type ExecutorKind = 'auv' | 'dry-run' | 'macos-local' | 'linux-x11'
+export type ExecutorKind = 'auv' | 'auv-wayland' | 'dry-run' | 'macos-local' | 'linux-x11'
 export type ExecutionMode = 'dry-run' | 'local-windowed' | 'remote'
 export type ExecutionTransport = 'local' | 'ssh-stdio'
 export type RiskLevel = 'low' | 'medium' | 'high'
@@ -293,6 +293,7 @@ export interface DesktopEnsureChromeApprovalInput {
 
 export interface ScreenshotRequest {
   label?: string
+  preserveRunnerTaint?: boolean
 }
 
 export interface TerminalExecActionInput {
@@ -456,7 +457,7 @@ export interface PolicyDecision {
 export interface SessionTraceEntry {
   id: string
   at: string
-  event: 'requested' | 'approval_required' | 'approved' | 'rejected' | 'executed' | 'denied' | 'failed'
+  event: 'requested' | 'approval_required' | 'approved' | 'rejected' | 'dispatching' | 'executed' | 'denied' | 'failed'
   toolName: string
   action: PendingExecutableAction
   context: ForegroundContext
@@ -464,6 +465,13 @@ export interface SessionTraceEntry {
   result?: Record<string, unknown>
   /** Separate model, authorization, execution, and verification records. */
   contracts?: AgentExecutionContracts
+}
+
+/** Grounding identity frozen when a desktop_click_target enters the approval queue. */
+export interface PreparedGroundingBinding {
+  snapshotId: string
+  candidateId: string
+  candidateLabel: string
 }
 
 export interface PendingActionRecord {
@@ -474,6 +482,7 @@ export interface PendingActionRecord {
   policy: PolicyDecision
   context: ForegroundContext
   preparedTerminal?: TerminalSnapshot
+  preparedGrounding?: PreparedGroundingBinding
   /** Stable model decision retained until Host settlement. */
   modelDecision?: import('./contracts/agent-execution').ModelDecisionContract
 }
@@ -712,6 +721,9 @@ export interface ExecutorCallOptions {
   /** Pins an action to the window that was visible when Host approval was requested. */
   targetWindowId?: string
   targetWindowContext?: ForegroundContext
+  boundGrounding?: PreparedGroundingBinding
+  /** Foreground captured when Host approval was requested. Checked again at input. */
+  approvedForeground?: ForegroundContext
 }
 
 export interface DesktopExecutor {

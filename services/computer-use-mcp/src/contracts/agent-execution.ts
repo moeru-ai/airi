@@ -34,7 +34,10 @@ export interface ExecutionContract {
   reason?: string
 }
 
-/** Application-level evidence. It is independent from input delivery. */
+/**
+ * Application-level evidence. It is independent from input delivery.
+ * `window_state` checks report a window fact. They do not set `status` to `verified`.
+ */
 export interface BusinessVerificationContract {
   kind: 'business_verification'
   executionId?: string
@@ -44,6 +47,20 @@ export interface BusinessVerificationContract {
   observed?: unknown
   evidenceRef?: string
   reason?: string
+  /** `window_state` is a foreground or screenshot fact, not task success. */
+  evidenceScope?: 'window_state'
+  /** Result of a window-state check. Absent when the tool did not complete that check. */
+  windowState?: 'matched' | 'not_matched'
+  /**
+   * `record_found` means the id exists in this session trace.
+   * It does not mean the new observation is the post-state of that action.
+   * `caller_supplied` means the caller sent an id and this trace has no match.
+   */
+  executionLink?: 'record_found' | 'caller_supplied' | 'absent'
+  /** The fact this check established. */
+  proves?: string
+  /** The task result this check does not establish. */
+  doesNotProve?: string
 }
 
 export interface AgentExecutionContracts {
@@ -77,14 +94,21 @@ function preDispatchContracts(modelDecision: ModelDecisionContract, requiresAppr
   }
 }
 
+export function hasConfirmedDelivery(backendResult: Record<string, unknown> | undefined) {
+  return backendResult?.performed !== false
+    && backendResult?.timedOut !== true
+    && backendResult?.terminalLifecycle !== 'unknown'
+}
+
 export function buildTraceContracts(params: {
-  event: 'requested' | 'approval_required' | 'approved' | 'rejected' | 'executed' | 'denied' | 'failed'
+  event: 'requested' | 'approval_required' | 'approved' | 'rejected' | 'dispatching' | 'executed' | 'denied' | 'failed'
   toolName: string
   action: PendingExecutableAction
   requiresApproval: boolean
   reason?: string
   pendingActionId?: string
   backend?: string
+  backendResult?: Record<string, unknown>
 }): AgentExecutionContracts {
   const modelDecision = createModelDecision(params.toolName, params.action)
   if (params.event === 'requested')
@@ -109,17 +133,31 @@ export function buildTraceContracts(params: {
     contracts.authorization.reason = params.reason ?? 'Authorization was denied.'
     return contracts
   }
+  if (params.event === 'dispatching') {
+    const contracts = preDispatchContracts(modelDecision, params.requiresApproval, params.requiresApproval ? 'host' : 'policy')
+    contracts.execution = {
+      kind: 'execution',
+      executionId: randomUUID(),
+      status: 'unknown',
+      dispatch: 'unknown',
+      backend: params.backend,
+      doNotReplay: true,
+      reason: 'Dispatch was recorded. Its outcome is unconfirmed. Do not replay this action.',
+    }
+    return contracts
+  }
   const contracts = preDispatchContracts(modelDecision, params.requiresApproval, params.requiresApproval ? 'host' : 'policy')
   contracts.authorization.status = params.requiresApproval ? 'granted' : 'not_required'
   contracts.authorization.reason = params.requiresApproval ? 'Host authorization allowed dispatch.' : 'The configured policy did not require approval.'
+  const accepted = params.event === 'executed' && hasConfirmedDelivery(params.backendResult)
   contracts.execution = {
     kind: 'execution',
     executionId: randomUUID(),
-    status: params.event === 'executed' ? 'delivered' : 'unknown',
-    dispatch: params.event === 'executed' ? 'accepted' : 'unknown',
+    status: accepted ? 'delivered' : 'unknown',
+    dispatch: accepted ? 'accepted' : 'unknown',
     backend: params.backend,
-    doNotReplay: params.event === 'failed',
-    reason: params.event === 'executed' ? 'The backend accepted the operation. Business state remains unverified.' : 'The failure leaves dispatch state unknown. Observe before retrying.',
+    doNotReplay: !accepted,
+    reason: accepted ? 'The backend accepted the operation. Business state remains unverified.' : 'The backend did not confirm input delivery. Observe before retrying.',
   }
   return contracts
 }
@@ -199,8 +237,7 @@ export function buildAgentExecutionContracts(params: {
       source,
       reason: requiresApproval ? 'Host authorization allowed dispatch.' : 'The configured policy did not require approval.',
     }
-    const backendResult = recordOf(structured?.backendResult)
-    const deliveryFailed = backendResult?.performed === false
+    const deliveryFailed = !hasConfirmedDelivery(recordOf(structured?.backendResult))
     execution = {
       kind: 'execution',
       executionId: randomUUID(),

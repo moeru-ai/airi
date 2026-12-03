@@ -42,14 +42,14 @@ const sendModeLabels = computed<Record<SendMode, string>>(() => ({
 <template>
   <ActionAbout v-model="aboutOpen" hide-trigger />
   <BackgroundDialogPicker v-model="backgroundDialogOpen" />
-  <div absolute bottom--8 right-0 flex gap-2>
+  <div :class="['flex justify-end gap-2']">
     <ViewControls />
     <ChatToolbarButton
       :title="t('stage.mobile-tools.background')"
       :aria-label="t('stage.mobile-tools.background')"
       @click="backgroundDialogOpen = true"
     >
-      <div class="i-solar:gallery-wide-outline size-5" />
+      <div :class="['i-solar:gallery-wide-outline size-5']" />
     </ChatToolbarButton>
     <DropdownMenuRoot>
       <DropdownMenuTrigger as-child>
@@ -57,7 +57,7 @@ const sendModeLabels = computed<Record<SendMode, string>>(() => ({
           :title="t('stage.send-mode.title')"
           :aria-label="t('stage.send-mode.title')"
         >
-          <div class="i-solar:keyboard-outline size-5" />
+          <div :class="['i-solar:keyboard-outline size-5']" />
         </ChatToolbarButton>
       </DropdownMenuTrigger>
       <DropdownMenuPortal>
@@ -81,8 +81,8 @@ const sendModeLabels = computed<Record<SendMode, string>>(() => ({
             ]"
             @select="sendMode = mode"
           >
-            <div class="mr-2 h-4 w-4 flex items-center justify-center">
-              <div v-if="sendMode === mode" class="i-ph:check-bold h-4 w-4" />
+            <div :class="['mr-2 h-4 w-4 flex items-center justify-center']">
+              <div v-if="sendMode === mode" :class="['i-ph:check-bold h-4 w-4']" />
             </div>
             <span>{{ sendModeLabels[mode] }}</span>
           </DropdownMenuItem>
@@ -104,7 +104,7 @@ const sendModeLabels = computed<Record<SendMode, string>>(() => ({
       aria-label="About"
       @click="aboutOpen = true"
     >
-      <div class="i-solar:info-circle-outline size-5" />
+      <div :class="['i-solar:info-circle-outline size-5']" />
     </ChatToolbarButton>
   </div>
 </template>

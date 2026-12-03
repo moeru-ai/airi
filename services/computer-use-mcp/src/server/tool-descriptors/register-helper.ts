@@ -5,7 +5,8 @@
  */
 
 import type { McpServer, RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js'
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
+import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js'
+import type { CallToolResult, ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types.js'
 import type { ZodRawShape, ZodTypeAny } from 'zod'
 
 import type { ToolDescriptor } from './types'
@@ -37,7 +38,7 @@ export interface DescriptorToolOptions<TSchema extends ZodRawShape> {
   /**
    * Tool handler function.
    */
-  handler: (input: { [K in keyof TSchema]: TSchema[K] extends ZodTypeAny ? TSchema[K]['_output'] : never }, extra: unknown) => Promise<CallToolResult>
+  handler: (input: { [K in keyof TSchema]: TSchema[K] extends ZodTypeAny ? TSchema[K]['_output'] : never }, extra: RequestHandlerExtra<ServerRequest, ServerNotification>) => Promise<CallToolResult>
 }
 
 /**

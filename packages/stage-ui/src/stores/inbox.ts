@@ -14,6 +14,7 @@ import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
 import { isRenderableInboxMessage } from '../components/scenarios/notifications/inbox-presentation'
 import { authedFetch } from '../libs/auth-fetch'
+import { getCloudUrl } from '../libs/server'
 import { useAuthStore } from './auth'
 
 /** Each panel page asks for this many messages. Cloud uses 20 when the limit is zero. */
@@ -47,7 +48,7 @@ const messageSchema = object({
  */
 export const useInboxStore = defineStore('inbox', () => {
   const auth = useAuthStore()
-  const baseUrl = import.meta.env.VITE_CLOUD_URL || 'https://cloud.airi.build'
+  const baseUrl = getCloudUrl()
 
   const unread = shallowRef(0)
   const messages = shallowRef<InboxMessage[]>([])
@@ -59,7 +60,7 @@ export const useInboxStore = defineStore('inbox', () => {
   /** The list request failed. The panel shows a retry action. */
   const error = shallowRef(false)
 
-  const signedIn = computed(() => auth.isAuthenticated && !!auth.token)
+  const signedIn = computed(() => auth.isAuthenticated && auth.hasCredentials)
   const hasMore = computed(() => nextCursor.value !== '')
 
   // A session change advances `generation`. A response from an older generation belongs to
