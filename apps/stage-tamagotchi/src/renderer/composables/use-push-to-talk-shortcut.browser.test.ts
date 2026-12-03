@@ -1,6 +1,9 @@
 import type { createContext } from '@moeru/eventa'
 import type { ShortcutBinding, ShortcutRegistrationResult } from '@proj-airi/stage-shared/global-shortcut'
 
+import type { ElectronWindowLifecycleState } from '../../shared/eventa'
+
+import { defineInvokeHandler } from '@moeru/eventa'
 import { createContext as createBroadcastChannelContext } from '@moeru/eventa/adapters/broadcast-channel'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
@@ -13,16 +16,25 @@ import { render } from 'vitest-browser-vue'
 import { defineComponent, ref } from 'vue'
 import { createI18n } from 'vue-i18n'
 
-import { electronShortcutList, electronShortcutRegister, electronShortcutTriggered, shownChatSessionChanged } from '../../shared/eventa'
+import {
+  electronGetWindowLifecycleState,
+  electronShortcutList,
+  electronShortcutRegister,
+  electronShortcutTriggered,
+  electronWindowLifecycleChanged,
+  shownChatSessionChanged,
+} from '../../shared/eventa'
 import { PUSH_TO_TALK_TRY_SHORTCUT_ID, usePushToTalkShortcut, usePushToTalkShortcutSettings, usePushToTalkTry } from './use-push-to-talk-shortcut'
 import { SHOWN_CHAT_SESSION_LEASE_MS, useShownChatSessionReport } from './use-shown-chat-session'
 
 const mocks = vi.hoisted(() => ({
-  context: undefined as ReturnType<typeof createContext> | undefined,
+  context: undefined as ReturnType<typeof createContext<unknown, { raw?: unknown }>> | undefined,
   chatWindowBus: undefined as ReturnType<typeof createBroadcastChannelContext>['context'] | undefined,
   register: vi.fn<(binding: ShortcutBinding) => Promise<ShortcutRegistrationResult>>(),
   unregister: vi.fn<(payload: { id: string }) => Promise<void>>(),
   list: vi.fn<() => Promise<ShortcutBinding[]>>(),
+  /** The native state that the main process gives a chat window that asks. */
+  windowVisible: true,
 }))
 
 /** The channel name of the speech bus in `@proj-airi/stage-ui/services/speech/bus`. */
@@ -38,12 +50,12 @@ vi.mock('@proj-airi/stage-ui/services/speech/bus', async (importOriginal) => {
 })
 
 // NOTICE:
-// The shortcut service runs in the Electron main process. The doubles answer for it: an in-memory Eventa context
-// carries trigger events, and the register and unregister invokes are recorded.
+// The shortcut and window services run in the Electron main process. The doubles answer for them: an in-memory Eventa
+// context carries trigger and window lifecycle events, and the register and unregister invokes are recorded.
 // Removal condition: browser tests running inside an Electron renderer.
 vi.mock('@proj-airi/electron-vueuse', async () => {
   const { createContext } = await import('@moeru/eventa')
-  mocks.context = createContext()
+  mocks.context = createContext<unknown, { raw?: unknown }>()
   return {
     getElectronEventaContext: () => mocks.context,
     useElectronEventaInvoke: (event: unknown) => {
@@ -54,7 +66,15 @@ vi.mock('@proj-airi/electron-vueuse', async () => {
   }
 })
 
+function windowLifecycleState(visible: boolean, reason: ElectronWindowLifecycleState['reason']): ElectronWindowLifecycleState {
+  return { focused: visible, minimized: false, reason, updatedAt: Date.now(), visible }
+}
+
+// The window service of the main process answers the native state of the window.
+defineInvokeHandler(mocks.context!, electronGetWindowLifecycleState, () => windowLifecycleState(mocks.windowVisible, 'snapshot'))
+
 beforeEach(() => {
+  mocks.windowVisible = true
   mocks.register.mockImplementation(async binding => ({ id: binding.id, ok: true }))
   mocks.unregister.mockResolvedValue(undefined)
   mocks.list.mockResolvedValue([])
@@ -257,6 +277,27 @@ describe('usePushToTalkShortcut', () => {
     chatInFront.value = true
     await holdAndRelease()
     expect(beginManual).toHaveBeenLastCalledWith('bob')
+  })
+
+  it('records speech for the stage session while the native chat window is not shown yet (Issue #3655)', async () => {
+    // The floating chat loads in a window created with `show: false`. While the stage covers the display, the window
+    // stays hidden, but Electron can still report a visible document for it.
+    mocks.windowVisible = false
+    await openChatWindow(() => 'bob')
+    const { devices, hearing, beginManual } = await mountShortcut()
+    devices.enabled = true
+    hearing.inputMode = 'push-to-talk'
+
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('alice')
+
+    mocks.context!.emit(electronWindowLifecycleChanged, windowLifecycleState(true, 'show'))
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('bob')
+
+    mocks.context!.emit(electronWindowLifecycleChanged, windowLifecycleState(false, 'hide'))
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('alice')
   })
 
   it('records speech for the stage session after the report of a destroyed chat window ends (Issue #3655)', async () => {
