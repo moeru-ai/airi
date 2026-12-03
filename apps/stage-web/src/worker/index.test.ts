@@ -15,9 +15,9 @@ describe('stage-web BFF worker', () => {
     expect(rewritten).toBe('__Secure-better-auth.session_token=abc.sig; Path=/; HttpOnly; Secure; SameSite=Lax')
   })
 
-  it('starts BFF login with an HttpOnly PKCE cookie and redirects to upstream /api/auth/bff/authorize', async () => {
+  it('starts web login at /api/auth/login with an HttpOnly PKCE cookie scoped to /api/auth/callback', async () => {
     const response = await handleBffRequest(
-      new Request('https://airi.moeru.ai/bff/auth/login?returnTo=%2Fsettings%2Faccount&provider=google&prompt=login'),
+      new Request('https://airi.moeru.ai/api/auth/login?returnTo=%2Fsettings%2Faccount&provider=google&prompt=login'),
       env,
     )
     expect(response).not.toBeNull()
@@ -26,20 +26,21 @@ describe('stage-web BFF worker', () => {
     const location = new URL(response!.headers.get('location')!)
     expect(location.origin).toBe('https://api.airi.build')
     expect(location.pathname).toBe('/api/auth/bff/authorize')
-    expect(location.searchParams.get('redirect_uri')).toBe('https://airi.moeru.ai/bff/auth/callback')
+    expect(location.searchParams.get('redirect_uri')).toBe('https://airi.moeru.ai/api/auth/callback')
     expect(location.searchParams.get('code_challenge_method')).toBe('S256')
     expect(location.searchParams.get('provider')).toBe('google')
     expect(location.searchParams.get('prompt')).toBe('login')
 
     const setCookies = response!.headers.getSetCookie()
     expect(setCookies[0]).toContain('airi_bff_pkce=')
+    expect(setCookies[0]).toContain('Path=/api/auth/callback')
     expect(setCookies[0]).toContain('HttpOnly')
     expect(setCookies[0]).toContain('Secure')
   })
 
-  it('completes BFF callback, exchanges code with PKCE verifier, and forwards host-only Set-Cookie', async () => {
+  it('completes /api/auth/callback, exchanges code with PKCE verifier, and forwards host-only Set-Cookie', async () => {
     const loginRes = await handleBffRequest(
-      new Request('https://airi.moeru.ai/bff/auth/login?returnTo=%2Fchat'),
+      new Request('https://airi.moeru.ai/api/auth/login?returnTo=%2Fchat'),
       env,
     )
     const loginLocation = new URL(loginRes!.headers.get('location')!)
@@ -52,7 +53,7 @@ describe('stage-web BFF worker', () => {
       expect(init?.method).toBe('POST')
       const body = JSON.parse(String(init?.body)) as { code: string, codeVerifier: string, redirectUri: string }
       expect(body.code).toBe('one-time-code')
-      expect(body.redirectUri).toBe('https://airi.moeru.ai/bff/auth/callback')
+      expect(body.redirectUri).toBe('https://airi.moeru.ai/api/auth/callback')
       expect(body.codeVerifier.length).toBeGreaterThan(30)
 
       const headers = new Headers({ 'Content-Type': 'application/json' })
@@ -61,7 +62,7 @@ describe('stage-web BFF worker', () => {
     })
 
     const callbackRes = await handleBffRequest(
-      new Request(`https://airi.moeru.ai/bff/auth/callback?code=one-time-code&state=${state}`, {
+      new Request(`https://airi.moeru.ai/api/auth/callback?code=one-time-code&state=${state}`, {
         headers: { Cookie: pkceCookie },
       }),
       env,
@@ -70,8 +71,41 @@ describe('stage-web BFF worker', () => {
     expect(callbackRes!.status).toBe(302)
     expect(callbackRes!.headers.get('location')).toBe('/chat')
     const cookies = callbackRes!.headers.getSetCookie()
-    expect(cookies.some(c => c.startsWith('airi_bff_pkce=;'))).toBe(true)
+    expect(cookies.some(c => c.startsWith('airi_bff_pkce=;') && c.includes('Path=/api/auth/callback'))).toBe(true)
     expect(cookies.some(c => c.startsWith('__Secure-better-auth.session_token=tok.sig;') && !c.includes('Domain='))).toBe(true)
+  })
+
+  it('redirects transitional /bff/auth/login to /api/auth/login and completes in-flight /bff/auth/callback', async () => {
+    const legacyLoginRes = await handleBffRequest(
+      new Request('https://airi.moeru.ai/bff/auth/login?returnTo=%2Fsettings&provider=github'),
+      env,
+    )
+    expect(legacyLoginRes!.status).toBe(302)
+    expect(legacyLoginRes!.headers.get('location')).toBe('/api/auth/login?returnTo=%2Fsettings&provider=github')
+
+    const loginRes = await handleBffRequest(
+      new Request('https://airi.moeru.ai/api/auth/login?returnTo=%2Fsettings'),
+      env,
+    )
+    const state = new URL(loginRes!.headers.get('location')!).searchParams.get('state')!
+    const pkceCookie = loginRes!.headers.getSetCookie()[0]!.split(';')[0]!
+
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { redirectUri: string }
+      expect(body.redirectUri).toBe('https://airi.moeru.ai/bff/auth/callback')
+      return Response.json({ ok: true })
+    })
+
+    const legacyCallbackRes = await handleBffRequest(
+      new Request(`https://airi.moeru.ai/bff/auth/callback?code=in-flight-code&state=${state}`, {
+        headers: { Cookie: pkceCookie },
+      }),
+      env,
+      fetchMock,
+    )
+    expect(legacyCallbackRes!.status).toBe(302)
+    expect(legacyCallbackRes!.headers.get('location')).toBe('/settings')
+    expect(legacyCallbackRes!.headers.getSetCookie().some(c => c.startsWith('airi_bff_pkce=;') && c.includes('Path=/bff/auth'))).toBe(true)
   })
 
   it('proxies /api/* with Cookie and rewrites upstream Set-Cookie headers', async () => {
@@ -165,7 +199,7 @@ describe('stage-web BFF worker', () => {
 
   it('rejects backslash open-redirect returnTo values and falls back to root', async () => {
     const loginRes = await handleBffRequest(
-      new Request('https://airi.moeru.ai/bff/auth/login?returnTo=%2F%5Cattacker.example%2Fcollect'),
+      new Request('https://airi.moeru.ai/api/auth/login?returnTo=%2F%5Cattacker.example%2Fcollect'),
       env,
     )
     const state = new URL(loginRes!.headers.get('location')!).searchParams.get('state')!
@@ -173,7 +207,7 @@ describe('stage-web BFF worker', () => {
 
     const fetchMock = vi.fn(async () => Response.json({ ok: true }))
     const callbackRes = await handleBffRequest(
-      new Request(`https://airi.moeru.ai/bff/auth/callback?code=one-time-code&state=${state}`, {
+      new Request(`https://airi.moeru.ai/api/auth/callback?code=one-time-code&state=${state}`, {
         headers: { Cookie: pkceCookie },
       }),
       env,
