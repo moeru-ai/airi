@@ -161,7 +161,7 @@ It passes that session as the `sessionId` option of `useVoicePushToTalk`.
 Each shown chat reports its session on the speech bus. A fullscreen chat behind another surface does not report.
 A chat reports only while the native window is shown and not minimized, and while its document is visible.
 A report that its window does not renew ends within 3 seconds, for example after the window closes.
-While no window shows a chat, the shortcut records for the active session of the stage window.
+While no report holds, the shortcut records for the active session of the stage window.
 
 Each host app declares whether it has a Push to Talk trigger. It provides `pushToTalkTriggerKey` from `composables/push-to-talk-trigger` at the app level.
 Without a provider, the host has no trigger. The input mode selector of `HearingConfig` then disables the Push to Talk option.
