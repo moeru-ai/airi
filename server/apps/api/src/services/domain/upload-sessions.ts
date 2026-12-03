@@ -5,6 +5,7 @@ import type { ObjectStore } from '../adapters/object-store'
 import { Buffer } from 'node:buffer'
 
 import { ApiError, createConflictError } from '@proj-airi/backend-shared/http'
+import { addHours, addSeconds, isBefore } from 'date-fns'
 import { and, eq, gt, ne, sql } from 'drizzle-orm'
 
 import { uploadSessions } from '../../schemas/upload-sessions'
@@ -15,7 +16,7 @@ import { signWriteOnceUpload, uploadedObjectMismatch } from './direct-upload'
 export type DatabaseExecutor = Pick<Database, 'select' | 'insert' | 'update' | 'execute'>
 
 /** Lifetime of a reservation. Signed URLs are re-issued on replay and expire sooner. */
-const SESSION_TTL_MS = 60 * 60 * 1000
+const SESSION_TTL_HOURS = 1
 
 export interface ReserveUploadInput {
   ownerId: string
@@ -106,7 +107,7 @@ export function createUploadSessionService(objectStore: ObjectStore) {
         contentType: input.contentType,
         expectedSize: input.size,
         expectedSha256: input.sha256,
-        expiresAt: new Date(Date.now() + SESSION_TTL_MS),
+        expiresAt: addHours(new Date(), SESSION_TTL_HOURS),
       }).returning()
       return session
     },
@@ -116,7 +117,7 @@ export function createUploadSessionService(objectStore: ObjectStore) {
       if (session.status !== 'pending')
         throw createConflictError('The upload is no longer pending. Start a new upload.')
       const signingDate = new Date()
-      if (session.expiresAt.getTime() - signingDate.getTime() < 1000)
+      if (isBefore(session.expiresAt, addSeconds(signingDate, 1)))
         throw new ApiError(410, 'UPLOAD_EXPIRED', 'The upload session expired')
       const target = await signWriteOnceUpload(objectStore, {
         objectKey: session.objectKey,
@@ -132,7 +133,7 @@ export function createUploadSessionService(objectStore: ObjectStore) {
      * A missing object returns a retryable conflict. Wrong bytes remove the object and abort the session.
      */
     async verify(executor: DatabaseExecutor, session: UploadSession, options: VerifyUploadOptions = {}) {
-      if (session.expiresAt.getTime() < Date.now())
+      if (isBefore(session.expiresAt, new Date()))
         throw new ApiError(410, 'UPLOAD_EXPIRED', 'The upload session expired')
 
       let head

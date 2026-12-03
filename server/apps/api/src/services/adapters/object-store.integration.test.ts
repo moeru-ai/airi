@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 
 import { CreateBucketCommand, DeleteBucketCommand, S3Client } from '@aws-sdk/client-s3'
+import { addSeconds, subMinutes } from 'date-fns'
 import { parse } from 'valibot'
 import { describe, expect, it } from 'vitest'
 
@@ -44,10 +45,10 @@ describe.skipIf(!process.env.TEST_S3_ENDPOINT)('s3-compatible server integration
       expect(wrongLength.status).toBe(403)
       await wrongLength.text()
 
-      const signingDate = new Date(Date.now() - 60_000)
+      const signingDate = subMinutes(new Date(), 1)
       const expiredTarget = await store.createUploadTarget(input, {
         signingDate,
-        expiresAt: new Date(signingDate.getTime() + 30_000),
+        expiresAt: addSeconds(signingDate, 30),
       })
       const expired = await fetch(expiredTarget.url, { method: 'PUT', headers: expiredTarget.headers, body })
       expect(expired.status).toBe(403)

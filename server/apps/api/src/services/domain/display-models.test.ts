@@ -4,6 +4,7 @@ import type { ObjectStore } from '../adapters/object-store'
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 
+import { addMinutes, subMilliseconds } from 'date-fns'
 import { eq } from 'drizzle-orm'
 import { safeParse } from 'valibot'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -186,9 +187,9 @@ describe('displayModelService', () => {
   it('refuses to re-sign expired and aborted requests', async () => {
     const service = createService()
     const { upload } = await service.reserveUpload('owner', reserveInput())
-    await db.update(schema.uploadSessions).set({ expiresAt: new Date(Date.now() - 1) }).where(eq(schema.uploadSessions.id, upload!.uploadId))
+    await db.update(schema.uploadSessions).set({ expiresAt: subMilliseconds(new Date(), 1) }).where(eq(schema.uploadSessions.id, upload!.uploadId))
     await expect(service.reserveUpload('owner', reserveInput())).rejects.toMatchObject({ statusCode: 410 })
-    await db.update(schema.uploadSessions).set({ status: 'aborted', expiresAt: new Date(Date.now() + 60_000) }).where(eq(schema.uploadSessions.id, upload!.uploadId))
+    await db.update(schema.uploadSessions).set({ status: 'aborted', expiresAt: addMinutes(new Date(), 1) }).where(eq(schema.uploadSessions.id, upload!.uploadId))
     await expect(service.reserveUpload('owner', reserveInput())).rejects.toMatchObject({ statusCode: 409 })
     expect(store.targets).toHaveLength(1)
   })

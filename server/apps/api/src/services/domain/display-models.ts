@@ -9,6 +9,7 @@ import type { UploadSessionService } from './upload-sessions'
 import { Buffer } from 'node:buffer'
 
 import { ApiError, createBadRequestError, createConflictError, createNotFoundError, createPayloadTooLargeError, createPaymentRequiredError } from '@proj-airi/backend-shared/http'
+import { isAfter } from 'date-fns'
 import { and, eq, isNull, ne, sql } from 'drizzle-orm'
 
 import * as v from 'valibot'
@@ -205,7 +206,7 @@ export function createDisplayModelService(
           return publicModel(current)
         if (liveSession?.status !== 'pending')
           throw createConflictError('The upload is no longer valid')
-        if (liveSession.expiresAt.getTime() <= Date.now())
+        if (!isAfter(liveSession.expiresAt, new Date()))
           throw new ApiError(410, 'UPLOAD_EXPIRED', 'The upload session expired')
         if (!await uploads.markCompleted(tx, session.id))
           throw createConflictError('The upload is no longer valid')

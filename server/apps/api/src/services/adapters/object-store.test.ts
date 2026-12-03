@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 
+import { addMilliseconds, addSeconds, parseISO, subMilliseconds } from 'date-fns'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createS3ObjectStore } from './object-store'
@@ -56,14 +57,20 @@ describe('s3 object store', () => {
 
   it('never signs beyond the absolute upload reservation deadline', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-11-10T00:00:00.999Z'))
+    const signingDate = parseISO('2026-11-10T00:00:00.999Z')
+    vi.setSystemTime(signingDate)
     const store = createS3ObjectStore(config)
     try {
-      const target = await store.createUploadTarget({ Key: 'models/late', ContentLength: 1 }, { expiresAt: new Date(Date.now() + 2999) })
+      const input = { Key: 'models/late', ContentLength: 1 }
+      const target = await store.createUploadTarget(input, { expiresAt: addMilliseconds(signingDate, 2999) })
       const url = new URL(target.url)
       expect(url.searchParams.get('X-Amz-Date')).toBe('20261110T000000Z')
       expect(url.searchParams.get('X-Amz-Expires')).toBe('2')
-      await expect(store.createUploadTarget({ Key: 'models/expired', ContentLength: 1 }, { expiresAt: new Date(Date.now() - 1) })).rejects.toThrow('expiry')
+
+      const minimum = await store.createUploadTarget(input, { expiresAt: addSeconds(signingDate, 1) })
+      expect(new URL(minimum.url).searchParams.get('X-Amz-Expires')).toBe('1')
+      await expect(store.createUploadTarget(input, { expiresAt: addMilliseconds(signingDate, 999) })).rejects.toThrow('expiry')
+      await expect(store.createUploadTarget(input, { expiresAt: subMilliseconds(signingDate, 1) })).rejects.toThrow('expiry')
     }
     finally {
       store.dispose()

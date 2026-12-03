@@ -4,6 +4,7 @@ import type { S3Environment } from './s3-config'
 
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import { differenceInSeconds } from 'date-fns'
 
 /**
  * Creates one bucket-scoped client from validated startup configuration.
@@ -53,7 +54,9 @@ export function createS3ObjectStore(config: S3Environment) {
     ) {
       if (!Number.isSafeInteger(input.ContentLength) || input.ContentLength < 1)
         throw new Error('A direct upload requires a positive exact ContentLength')
-      const uploadExpiresIn = expiresAt ? Math.min(expiresIn, Math.floor((expiresAt.getTime() - signingDate.getTime()) / 1000)) : expiresIn
+      const uploadExpiresIn = expiresAt
+        ? Math.min(expiresIn, differenceInSeconds(expiresAt, signingDate, { roundingMethod: 'floor' }))
+        : expiresIn
       if (!Number.isInteger(uploadExpiresIn) || uploadExpiresIn < 1)
         throw new Error('Invalid direct upload expiry')
       const headers: Record<string, string> = {}

@@ -5,6 +5,7 @@ import { createHash, createHmac } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 
+import { addMinutes } from 'date-fns'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createUploadSessionService } from '../domain/upload-sessions'
@@ -85,7 +86,7 @@ describe('codex Security exact upload admission', () => {
     const store = createS3ObjectStore({ S3_BUCKET: 'fixture', S3_REGION: 'us-east-1', S3_ENDPOINT: `http://127.0.0.1:${address.port}`, S3_FORCE_PATH_STYLE: true })
     try {
       const body = Buffer.from('larger chosen payload')
-      const session = { id: 'fixture-upload', ownerId: 'owner', purpose: 'display-model', subjectId: 'model', requestId: 'request', objectKey: 'model', contentType: 'application/octet-stream', expectedSize: 1, expectedSha256: digest(body), status: 'pending' as const, expiresAt: new Date(Date.now() + 60_000), createdAt: new Date(), completedAt: null }
+      const session = { id: 'fixture-upload', ownerId: 'owner', purpose: 'display-model', subjectId: 'model', requestId: 'request', objectKey: 'model', contentType: 'application/octet-stream', expectedSize: 1, expectedSha256: digest(body), status: 'pending' as const, expiresAt: addMinutes(new Date(), 1), createdAt: new Date(), completedAt: null }
       const uploads = createUploadSessionService(store)
       const target = await uploads.createTarget(session)
       const oversized = await fetch(target.url, { method: 'PUT', headers: target.headers, body })
