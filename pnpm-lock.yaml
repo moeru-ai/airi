@@ -272,7 +272,7 @@ catalogs:
       version: 0.2.0-beta.3
     '@napi-rs/image':
       specifier: ^1.14.0
-      version: 1.16.0
+      version: 1.15.0
     '@nekopaw/tempora':
       specifier: 0.4.0-alpha.1
       version: 0.4.0-alpha.1
@@ -590,7 +590,7 @@ catalogs:
       version: 3.1.4
     '@vue/test-utils':
       specifier: ^2.4.11
-      version: 2.6.0
+      version: 2.4.11
     '@vueuse/core':
       specifier: ^14.4.0
       version: 14.4.0
@@ -707,7 +707,7 @@ catalogs:
       version: 12.3.0
     cac:
       specifier: ^7.0.0
-      version: 7.1.1
+      version: 7.0.0
     canvas:
       specifier: ^3.2.3
       version: 3.2.3
@@ -722,10 +722,10 @@ catalogs:
       version: 1.0.2
     crossws:
       specifier: ^0.4.12
-      version: 0.4.17
+      version: 0.4.12
     csstype:
       specifier: ^3.2.3
-      version: 3.2.4
+      version: 3.2.3
     culori:
       specifier: ^4.0.2
       version: 4.0.2
@@ -782,7 +782,7 @@ catalogs:
       version: 9.0.0-rc02
     es-toolkit:
       specifier: ^1.51.0
-      version: 1.53.2
+      version: 1.51.0
     eslint:
       specifier: ^10.15.0
       version: 10.15.0
@@ -1052,7 +1052,7 @@ catalogs:
       version: 4.68.8
     semver:
       specifier: ^7.8.5
-      version: 7.8.6
+      version: 7.8.5
     shiki:
       specifier: ^4.4.3
       version: 4.4.3
@@ -1079,7 +1079,7 @@ catalogs:
       version: 0.12.7
     std-env:
       specifier: ^4.2.0
-      version: 4.3.0
+      version: 4.2.0
     stockfish:
       specifier: ^18.0.8
       version: 18.0.8
@@ -1130,7 +1130,7 @@ catalogs:
       version: 4.0.0
     unist-util-visit:
       specifier: ^5.1.0
-      version: 5.2.0
+      version: 5.1.0
     unocss:
       specifier: 66.7.5
       version: 66.7.5
@@ -1256,7 +1256,7 @@ catalogs:
       version: 7.4.1
     ws:
       specifier: ^8.21.3
-      version: 8.23.0
+      version: 8.21.3
     wxt:
       specifier: ^0.21.4
       version: 0.21.4
@@ -1280,7 +1280,7 @@ catalogs:
       version: 3.4.0
     zod:
       specifier: ^4.4.3
-      version: 4.6.7
+      version: 4.4.3
     zod-to-json-schema:
       specifier: ^3.25.2
       version: 3.25.2
@@ -1652,7 +1652,7 @@ importers:
         version: 0.5.1
       '@xsai-transformers/embed':
         specifier: 'catalog:'
-        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
       '@xsai/generate-speech':
         specifier: 'catalog:'
         version: 0.5.1
@@ -1790,13 +1790,13 @@ importers:
         version: 7.4.1
       xsschema:
         specifier: 'catalog:'
-        version: 0.5.1(@valibot/to-json-schema@1.0.0-rc.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.5.1(@valibot/to-json-schema@1.0.0-rc.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
       yauzl:
         specifier: 'catalog:'
         version: 3.4.0
       zod:
         specifier: 'catalog:'
-        version: 4.6.7
+        version: 4.4.3
     devDependencies:
       '@capacitor/cli':
         specifier: 'catalog:'
@@ -1890,7 +1890,7 @@ importers:
         version: 3.0.3(magicast@0.5.5)(vue@3.5.46(typescript@6.0.3))
       csstype:
         specifier: 'catalog:'
-        version: 3.2.4
+        version: 3.2.3
       hfup:
         specifier: 'catalog:'
         version: 1.0.4(esbuild@0.28.2)(rolldown@1.3.4)(rollup@4.68.8)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -2017,7 +2017,7 @@ importers:
         version: 0.10.0(vue@3.5.46(typescript@6.0.3))
       '@google/genai':
         specifier: 'catalog:'
-        version: 2.30.0(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(utf-8-validate@5.0.10)
+        version: 2.30.0(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.4.3))(bufferutil@4.1.0)(supports-color@10.2.2)(utf-8-validate@5.0.10)
       '@guiiai/logg':
         specifier: 'catalog:'
         version: 1.2.12
@@ -2065,10 +2065,10 @@ importers:
         version: 11.2.5(@vue/compiler-dom@3.5.46)(eslint@10.15.0(jiti@2.7.0)(supports-color@10.2.2))(rollup@4.68.8)(supports-color@10.2.2)(typescript@6.0.3)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))(vue-i18n@11.4.18(vue@3.5.46(typescript@6.0.3)))(vue@3.5.46(typescript@6.0.3))
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
-        version: 1.32.2(supports-color@10.2.2)(zod@4.6.7)
+        version: 1.32.2(supports-color@10.2.2)(zod@4.4.3)
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -2245,19 +2245,19 @@ importers:
         version: 0.1.3(@xsai/generate-transcription@0.5.1)
       '@xsai-apple-speech/transcription-electron-plugin':
         specifier: 'catalog:'
-        version: 0.1.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 0.1.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
       '@xsai-apple-vision/vision-electron-plugin':
         specifier: 'catalog:'
-        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
       '@xsai-ext/providers':
         specifier: 'catalog:'
         version: 0.5.1
       '@xsai-transformers/embed':
         specifier: 'catalog:'
-        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
       '@xsai-transformers/transcription':
         specifier: 'catalog:'
-        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
       '@xsai/generate-speech':
         specifier: 'catalog:'
         version: 0.5.1
@@ -2281,7 +2281,7 @@ importers:
         version: 0.5.1
       '@xsai/tool':
         specifier: 'catalog:'
-        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
       '@xsai/utils-chat':
         specifier: 'catalog:'
         version: 0.5.1
@@ -2299,16 +2299,16 @@ importers:
         version: 9.7.0(supports-color@10.2.2)
       cac:
         specifier: 'catalog:'
-        version: 7.1.1
+        version: 7.0.0
       chess.js:
         specifier: 'catalog:'
         version: 1.4.0
       crossws:
         specifier: 'catalog:'
-        version: 0.4.17(srvx@1.0.8)
+        version: 0.4.12(srvx@1.0.8)
       csstype:
         specifier: 'catalog:'
-        version: 3.2.4
+        version: 3.2.3
       culori:
         specifier: 'catalog:'
         version: 4.0.2
@@ -2341,13 +2341,13 @@ importers:
         version: 9.0.0-rc02(vue@3.5.46(typescript@6.0.3))
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       get-port-please:
         specifier: 'catalog:'
         version: 3.2.0
       h3:
         specifier: 'catalog:'
-        version: 2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8))
+        version: 2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8))
       injeca:
         specifier: 'catalog:'
         version: 0.5.2(@guiiai/logg@1.2.12)(error-stack-parser@2.1.4)(nanoid@6.0.2)
@@ -2398,7 +2398,7 @@ importers:
         version: 1.4.0
       semver:
         specifier: 'catalog:'
-        version: 7.8.6
+        version: 7.8.5
       shiki:
         specifier: 'catalog:'
         version: 4.4.3
@@ -2407,7 +2407,7 @@ importers:
         version: 4.1.2(vue@3.5.46(typescript@6.0.3))
       std-env:
         specifier: 'catalog:'
-        version: 4.3.0
+        version: 4.2.0
       superjson:
         specifier: 'catalog:'
         version: 2.2.6
@@ -2485,7 +2485,7 @@ importers:
         version: 5.0.0
       xsschema:
         specifier: 'catalog:'
-        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -2494,7 +2494,7 @@ importers:
         version: 3.4.0
       zod:
         specifier: 'catalog:'
-        version: 4.6.7
+        version: 4.4.3
     optionalDependencies:
       '@node-macos-disclaim/darwin-arm64':
         specifier: 'catalog:'
@@ -2678,10 +2678,10 @@ importers:
         version: 0.5.1
       '@xsai-transformers/embed':
         specifier: 'catalog:'
-        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
       '@xsai-transformers/transcription':
         specifier: 'catalog:'
-        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
       '@xsai/generate-speech':
         specifier: 'catalog:'
         version: 0.5.1
@@ -2705,7 +2705,7 @@ importers:
         version: 0.5.1
       '@xsai/tool':
         specifier: 'catalog:'
-        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
       '@xsai/utils-chat':
         specifier: 'catalog:'
         version: 0.5.1
@@ -2744,7 +2744,7 @@ importers:
         version: 9.0.0-rc02(vue@3.5.46(typescript@6.0.3))
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       injeca:
         specifier: 'catalog:'
         version: 0.5.2(@guiiai/logg@1.2.12)(error-stack-parser@2.1.4)(nanoid@6.0.2)
@@ -2789,7 +2789,7 @@ importers:
         version: 1.4.0
       semver:
         specifier: 'catalog:'
-        version: 7.8.6
+        version: 7.8.5
       shiki:
         specifier: 'catalog:'
         version: 4.4.3
@@ -2843,10 +2843,10 @@ importers:
         version: 5.0.0
       xsschema:
         specifier: 'catalog:'
-        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
       zod:
         specifier: 'catalog:'
-        version: 4.6.7
+        version: 4.4.3
     devDependencies:
       '@gd-kirie/tray':
         specifier: 0.15.0
@@ -2889,7 +2889,7 @@ importers:
         version: 11.2.5(@vue/compiler-dom@3.5.46)(eslint@10.15.0(jiti@2.7.0)(supports-color@10.2.2))(rollup@4.68.8)(supports-color@10.2.2)(typescript@6.0.3)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))(vue-i18n@11.4.18(vue@3.5.46(typescript@6.0.3)))(vue@3.5.46(typescript@6.0.3))
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
-        version: 1.32.2(supports-color@10.2.2)(zod@4.6.7)
+        version: 1.32.2(supports-color@10.2.2)(zod@4.4.3)
       '@pnpm/find-workspace-dir':
         specifier: 'catalog:'
         version: 1000.1.5
@@ -2958,7 +2958,7 @@ importers:
         version: 3.1.4(typescript@6.0.3)(vue-tsc@3.3.11(typescript@6.0.3))(vue@3.5.46(typescript@6.0.3))
       csstype:
         specifier: 'catalog:'
-        version: 3.2.4
+        version: 3.2.3
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.2(@electric-sql/pglite@0.5.6)(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.0)(postgres@3.4.9)
@@ -2973,7 +2973,7 @@ importers:
         version: 4.9.0(supports-color@10.2.2)
       std-env:
         specifier: 'catalog:'
-        version: 4.3.0
+        version: 4.2.0
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -3114,7 +3114,7 @@ importers:
         version: 0.5.1
       '@xsai-transformers/embed':
         specifier: 'catalog:'
-        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
       '@xsai/generate-speech':
         specifier: 'catalog:'
         version: 0.5.1
@@ -3168,7 +3168,7 @@ importers:
         version: 9.0.0-rc02(vue@3.5.46(typescript@6.0.3))
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       gpuu:
         specifier: 'catalog:'
         version: 1.0.7
@@ -3255,13 +3255,13 @@ importers:
         version: 7.4.1
       xsschema:
         specifier: 'catalog:'
-        version: 0.5.1(@valibot/to-json-schema@1.0.0-rc.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.5.1(@valibot/to-json-schema@1.0.0-rc.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
       yauzl:
         specifier: 'catalog:'
         version: 3.4.0
       zod:
         specifier: 'catalog:'
-        version: 4.6.7
+        version: 4.4.3
     devDependencies:
       '@iconify-json/carbon':
         specifier: 'catalog:'
@@ -3349,7 +3349,7 @@ importers:
         version: 3.0.3(magicast@0.5.5)(vue@3.5.46(typescript@6.0.3))
       csstype:
         specifier: 'catalog:'
-        version: 3.2.4
+        version: 3.2.3
       hfup:
         specifier: 'catalog:'
         version: 1.0.4(esbuild@0.28.2)(rolldown@1.3.4)(rollup@4.68.8)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -3733,7 +3733,7 @@ importers:
         version: 1.2.12
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
-        version: 1.32.2(supports-color@10.2.2)(zod@4.6.7)
+        version: 1.32.2(supports-color@10.2.2)(zod@4.4.3)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -3757,10 +3757,10 @@ importers:
         version: 3.2.3
       crossws:
         specifier: 'catalog:'
-        version: 0.4.17(srvx@1.0.8)
+        version: 0.4.12(srvx@1.0.8)
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       eventemitter3:
         specifier: 'catalog:'
         version: 5.0.4
@@ -3823,16 +3823,16 @@ importers:
         version: 0.2.0
       ws:
         specifier: 'catalog:'
-        version: 8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+        version: 8.21.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
       zod:
         specifier: 'catalog:'
-        version: 4.6.7
+        version: 4.4.3
       zod-to-json-schema:
         specifier: 'catalog:'
-        version: 3.25.2(zod@4.6.7)
+        version: 3.25.2(zod@4.4.3)
     devDependencies:
       '@types/ws':
         specifier: 'catalog:'
@@ -3894,7 +3894,7 @@ importers:
         version: 0.45.2(@electric-sql/pglite@0.5.6)(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.0)(postgres@3.4.9)
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       nanoid:
         specifier: 'catalog:'
         version: 6.0.2
@@ -3903,7 +3903,7 @@ importers:
         version: 1.5.0(typescript@6.0.3)
       ws:
         specifier: 'catalog:'
-        version: 8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+        version: 8.21.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     devDependencies:
       '@types/ws':
         specifier: 'catalog:'
@@ -3931,7 +3931,7 @@ importers:
         version: 0.1.0-beta.17
       '@napi-rs/image':
         specifier: 'catalog:'
-        version: 1.16.0
+        version: 1.15.0
       '@opentelemetry/api':
         specifier: 'catalog:'
         version: 1.9.1
@@ -3988,7 +3988,7 @@ importers:
         version: 0.45.2(@electric-sql/pglite@0.5.6)(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.0)(postgres@3.4.9)
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       fluent-ffmpeg:
         specifier: 'catalog:'
         version: 2.1.3
@@ -4031,7 +4031,7 @@ importers:
         version: 1.2.12
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
-        version: 1.32.2(supports-color@10.2.2)(zod@4.6.7)
+        version: 1.32.2(supports-color@10.2.2)(zod@4.4.3)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -4046,7 +4046,7 @@ importers:
         version: 1.65.1
       zod:
         specifier: 'catalog:'
-        version: 4.6.7
+        version: 4.4.3
 
   integrations/vscode/airi-plugin-vscode:
     devDependencies:
@@ -4070,7 +4070,7 @@ importers:
         version: 1.134.0
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       injeca:
         specifier: 'catalog:'
         version: 0.5.2(@guiiai/logg@1.2.12)(error-stack-parser@2.1.4)(nanoid@6.0.2)
@@ -4144,13 +4144,13 @@ importers:
     dependencies:
       '@moeru/eventa':
         specifier: 'catalog:'
-        version: 1.0.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@0.12.7)))(hono@4.13.19)(web-worker@1.5.0)
+        version: 1.0.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@0.12.7)))(hono@4.13.19)(web-worker@1.5.0)
       crossws:
         specifier: 'catalog:'
-        version: 0.4.17(srvx@0.12.7)
+        version: 0.4.12(srvx@0.12.7)
       h3:
         specifier: 'catalog:'
-        version: 2.0.1-rc.29(crossws@0.4.17(srvx@0.12.7))
+        version: 2.0.1-rc.29(crossws@0.4.12(srvx@0.12.7))
       srvx:
         specifier: 'catalog:'
         version: 0.12.7
@@ -4165,7 +4165,7 @@ importers:
         version: 0.1.0-beta.17
       cac:
         specifier: 'catalog:'
-        version: 7.1.1
+        version: 7.0.0
       tinyexec:
         specifier: 'catalog:'
         version: 1.3.1
@@ -4231,7 +4231,7 @@ importers:
         version: 0.5.1
       '@xsai-ext/responses':
         specifier: 'catalog:'
-        version: 0.5.1(patch_hash=46fe7d9840dd621747bb87f1c779d26ac5a43f506a3e02770b2ab84aef2ab84b)(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.5.1(patch_hash=46fe7d9840dd621747bb87f1c779d26ac5a43f506a3e02770b2ab84aef2ab84b)(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
       '@xsai/generate-speech':
         specifier: 'catalog:'
         version: 0.5.1
@@ -4252,7 +4252,7 @@ importers:
         version: 0.5.1
       '@xsai/tool':
         specifier: 'catalog:'
-        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
       nanoid:
         specifier: 'catalog:'
         version: 6.0.2
@@ -4276,16 +4276,16 @@ importers:
         version: 11.0.5
       unist-util-visit:
         specifier: 'catalog:'
-        version: 5.2.0
+        version: 5.1.0
       vieval:
         specifier: 'catalog:'
         version: 0.10.3(@types/node@26.6.6)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-v8@4.1.12)(dotenv@17.4.2)(electron@43.8.4(supports-color@10.2.2))(esbuild@0.28.2)(giget@3.3.1)(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(jiti@2.7.0)(jsdom@30.0.1(@noble/hashes@2.3.0)(canvas@3.2.3))(less@4.9.0(supports-color@10.2.2))(magicast@0.5.5)(terser@5.50.0)(tsx@4.23.15)(typescript@6.0.3)(web-worker@1.5.0)(yaml@2.9.1)
       xsschema:
         specifier: 'catalog:'
-        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
       zod:
         specifier: 'catalog:'
-        version: 4.6.7
+        version: 4.4.3
     devDependencies:
       '@types/hast':
         specifier: 'catalog:'
@@ -4352,7 +4352,7 @@ importers:
         version: 43.8.4(supports-color@10.2.2)
       std-env:
         specifier: 'catalog:'
-        version: 4.3.0
+        version: 4.2.0
     devDependencies:
       '@electron-toolkit/preload':
         specifier: 'catalog:'
@@ -4392,10 +4392,10 @@ importers:
         version: 43.8.4(supports-color@10.2.2)
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       std-env:
         specifier: 'catalog:'
-        version: 4.3.0
+        version: 4.2.0
     devDependencies:
       '@proj-airi/electron-eventa':
         specifier: workspace:^
@@ -4483,7 +4483,7 @@ importers:
         version: link:../motion-driver-magic
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
 
   packages/model-driver-mediapipe:
     dependencies:
@@ -4498,7 +4498,7 @@ importers:
         version: 3.5.5(@types/three@0.185.4)(three@0.185.1)
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       three:
         specifier: 'catalog:'
         version: 0.185.1
@@ -4517,7 +4517,7 @@ importers:
     dependencies:
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
 
   packages/pipelines-audio:
     dependencies:
@@ -4571,7 +4571,7 @@ importers:
         version: 6.0.2
       semver:
         specifier: 'catalog:'
-        version: 7.8.6
+        version: 7.8.5
       valibot:
         specifier: 'catalog:'
         version: 1.5.0(typescript@6.0.3)
@@ -4581,7 +4581,7 @@ importers:
         version: 7.8.0
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
 
   packages/plugin-sdk-tamagotchi:
     dependencies:
@@ -4605,7 +4605,7 @@ importers:
     dependencies:
       '@google/genai':
         specifier: 'catalog:'
-        version: 2.30.0(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(utf-8-validate@5.0.10)
+        version: 2.30.0(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.4.3))(bufferutil@4.1.0)(supports-color@10.2.2)(utf-8-validate@5.0.10)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -4623,10 +4623,10 @@ importers:
         version: 0.5.1
       '@xsai-ext/responses':
         specifier: 'catalog:'
-        version: 0.5.1(patch_hash=46fe7d9840dd621747bb87f1c779d26ac5a43f506a3e02770b2ab84aef2ab84b)(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.5.1(patch_hash=46fe7d9840dd621747bb87f1c779d26ac5a43f506a3e02770b2ab84aef2ab84b)(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
       '@xsai-transformers/shared':
         specifier: 'catalog:'
-        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
       '@xsai/generate-text':
         specifier: 'catalog:'
         version: 0.5.1
@@ -4647,13 +4647,13 @@ importers:
         version: 1.0.2
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       is-network-error:
         specifier: 'catalog:'
         version: 1.3.2
       model-bank:
         specifier: 'catalog:'
-        version: 1.0.20260904203849(zod@4.6.7)
+        version: 1.0.20260904203849(zod@4.4.3)
       unspeech:
         specifier: catalog:xsai
         version: 0.1.16
@@ -4662,10 +4662,10 @@ importers:
         version: 1.5.0(typescript@6.0.3)
       xsschema:
         specifier: 'catalog:'
-        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
       zod:
         specifier: 'catalog:'
-        version: 4.6.7
+        version: 4.4.3
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -4696,7 +4696,7 @@ importers:
         version: 0.1.0-beta.17
       '@napi-rs/image':
         specifier: 'catalog:'
-        version: 1.16.0
+        version: 1.15.0
       '@vishot/mockup-desktop-vue':
         specifier: 'catalog:'
         version: 0.2.0(@vueuse/core@14.4.0(vue@3.5.46(typescript@6.0.3)))(reka-ui@2.10.3(vue@3.5.46(typescript@6.0.3)))(vue-router@5.2.0(@pinia/colada@1.4.2(pinia@4.0.3(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.46(typescript@6.0.3)))(vue@3.5.46(typescript@6.0.3)))(@vue/compiler-sfc@3.5.46)(esbuild@0.28.2)(pinia@4.0.3(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.46(typescript@6.0.3)))(rolldown@1.3.4)(rollup@4.68.8)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))(vue@3.5.46(typescript@6.0.3)))(vue@3.5.46(typescript@6.0.3))
@@ -4772,10 +4772,10 @@ importers:
         version: link:../server-shared
       crossws:
         specifier: 'catalog:'
-        version: 0.4.17(srvx@0.12.7)
+        version: 0.4.12(srvx@0.12.7)
       h3:
         specifier: 'catalog:'
-        version: 2.0.1-rc.29(crossws@0.4.17(srvx@0.12.7))
+        version: 2.0.1-rc.29(crossws@0.4.12(srvx@0.12.7))
       nanoid:
         specifier: 'catalog:'
         version: 6.0.2
@@ -4933,7 +4933,7 @@ importers:
         version: 0.185.4
       '@vue/test-utils':
         specifier: 'catalog:'
-        version: 2.6.0(@vue/compiler-dom@3.5.46)(@vue/server-renderer@3.5.46)(vue@3.5.46(typescript@6.0.3))
+        version: 2.4.11(@vue/compiler-dom@3.5.46)(@vue/server-renderer@3.5.46)(vue@3.5.46(typescript@6.0.3))
       jsdom:
         specifier: 'catalog:'
         version: 30.0.1(@noble/hashes@2.3.0)(canvas@3.2.3)
@@ -5026,7 +5026,7 @@ importers:
         version: 3.5.0
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       nanoid:
         specifier: 'catalog:'
         version: 6.0.2
@@ -5062,10 +5062,10 @@ importers:
         version: 0.3.0
       xsschema:
         specifier: 'catalog:'
-        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
       zod:
         specifier: 'catalog:'
-        version: 4.6.7
+        version: 4.4.3
     devDependencies:
       '@nekopaw/tempora':
         specifier: 'catalog:'
@@ -5181,7 +5181,7 @@ importers:
         version: 1.4.1
       '@openuidev/lang-core':
         specifier: 'catalog:'
-        version: 0.4.1(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)
+        version: 0.4.1(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.4.3))(zod@4.4.3)
       '@pinia/colada':
         specifier: 'catalog:'
         version: 1.4.2(pinia@4.0.3(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.46(typescript@6.0.3)))(vue@3.5.46(typescript@6.0.3))
@@ -5328,10 +5328,10 @@ importers:
         version: 0.5.1
       '@xsai-transformers/embed':
         specifier: 'catalog:'
-        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
       '@xsai-transformers/shared':
         specifier: 'catalog:'
-        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+        version: 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
       '@xsai/embed':
         specifier: 'catalog:'
         version: 0.5.1
@@ -5361,7 +5361,7 @@ importers:
         version: 0.5.1
       '@xsai/tool':
         specifier: 'catalog:'
-        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
       '@xsai/utils-chat':
         specifier: 'catalog:'
         version: 0.5.1
@@ -5397,7 +5397,7 @@ importers:
         version: 9.0.0-rc02(vue@3.5.46(typescript@6.0.3))
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       gpuu:
         specifier: 'catalog:'
         version: 1.0.7
@@ -5475,7 +5475,7 @@ importers:
         version: 4.0.0
       unist-util-visit:
         specifier: 'catalog:'
-        version: 5.2.0
+        version: 5.1.0
       unspeech:
         specifier: catalog:xsai
         version: 0.1.16
@@ -5523,10 +5523,10 @@ importers:
         version: 0.3.0
       xsschema:
         specifier: 'catalog:'
-        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
       zod:
         specifier: 'catalog:'
-        version: 4.6.7
+        version: 4.4.3
     devDependencies:
       '@fontsource-variable/comfortaa':
         specifier: 'catalog:'
@@ -5638,7 +5638,7 @@ importers:
         version: 1.0.2
       csstype:
         specifier: 'catalog:'
-        version: 3.2.4
+        version: 3.2.3
       histoire:
         specifier: 'catalog:'
         version: 1.0.0-beta.1(@noble/hashes@2.3.0)(@types/node@26.6.6)(bufferutil@4.1.0)(canvas@3.2.3)(less@4.9.0(supports-color@10.2.2))(lightningcss@1.33.0)(supports-color@10.2.2)(terser@5.50.0)(tsx@4.23.15)(utf-8-validate@5.0.10)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))(yaml@2.9.1)
@@ -5674,7 +5674,7 @@ importers:
         version: 3.3.11(typescript@6.0.3)
       ws:
         specifier: 'catalog:'
-        version: 8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+        version: 8.21.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
 
   packages/stage-ui-live2d:
     dependencies:
@@ -5740,7 +5740,7 @@ importers:
         version: 14.4.0(vue@3.5.46(typescript@6.0.3))
       '@xsai/tool':
         specifier: 'catalog:'
-        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
       animejs:
         specifier: 'catalog:'
         version: 4.5.0(@types/three@0.185.4)(three@0.185.1)
@@ -5749,7 +5749,7 @@ importers:
         version: 4.0.2
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       jszip:
         specifier: 'catalog:'
         version: 3.10.1
@@ -5770,7 +5770,7 @@ importers:
         version: 3.5.46(typescript@6.0.3)
       zod:
         specifier: 'catalog:'
-        version: 4.6.7
+        version: 4.4.3
     devDependencies:
       '@types/culori':
         specifier: 'catalog:'
@@ -5819,7 +5819,7 @@ importers:
         version: 4.0.2
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       idb-keyval:
         specifier: 'catalog:'
         version: 6.3.0
@@ -5886,10 +5886,10 @@ importers:
         version: 14.4.0(vue@3.5.46(typescript@6.0.3))
       '@xsai/tool':
         specifier: 'catalog:'
-        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+        version: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       jszip:
         specifier: 'catalog:'
         version: 3.10.1
@@ -5901,7 +5901,7 @@ importers:
         version: 3.5.46(typescript@6.0.3)
       zod:
         specifier: 'catalog:'
-        version: 4.6.7
+        version: 4.4.3
     devDependencies:
       vue-tsc:
         specifier: 'catalog:'
@@ -5996,7 +5996,7 @@ importers:
         version: 4.0.2
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       pinia:
         specifier: 'catalog:'
         version: 4.0.3(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.46(typescript@6.0.3))
@@ -6077,7 +6077,7 @@ importers:
         version: link:../stream-kit
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       valibot:
         specifier: 'catalog:'
         version: 1.5.0(typescript@6.0.3)
@@ -6256,7 +6256,7 @@ importers:
         version: 4.0.2
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       reka-ui:
         specifier: 'catalog:'
         version: 2.10.3(vue@3.5.46(typescript@6.0.3))
@@ -6404,7 +6404,7 @@ importers:
         version: link:../../packages/server-sdk
       cac:
         specifier: 'catalog:'
-        version: 7.1.1
+        version: 7.0.0
       destr:
         specifier: 'catalog:'
         version: 2.0.5
@@ -6667,7 +6667,7 @@ importers:
         version: 0.4.2(drizzle-orm@0.45.2(@electric-sql/pglite@0.5.6)(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.0)(postgres@3.4.9))(valibot@1.5.0(typescript@6.0.3))
       es-toolkit:
         specifier: 'catalog:'
-        version: 1.53.2
+        version: 1.51.0
       hono:
         specifier: 'catalog:'
         version: 4.13.3
@@ -6685,7 +6685,7 @@ importers:
         version: 6.2.18
       model-bank:
         specifier: 'catalog:'
-        version: 1.0.20260904203849(zod@4.6.7)
+        version: 1.0.20260904203849(zod@4.4.3)
       nanoid:
         specifier: 'catalog:'
         version: 6.0.2
@@ -6709,10 +6709,10 @@ importers:
         version: 1.5.0(typescript@6.0.3)
       ws:
         specifier: 'catalog:'
-        version: 8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+        version: 8.21.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
       zod:
         specifier: 'catalog:'
-        version: 4.6.7
+        version: 4.4.3
     devDependencies:
       '@types/ioredis-mock':
         specifier: 'catalog:'
@@ -6926,7 +6926,7 @@ importers:
         version: 0.0.43
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
-        version: 1.32.2(supports-color@10.2.2)(zod@4.6.7)
+        version: 1.32.2(supports-color@10.2.2)(zod@4.4.3)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -6944,10 +6944,10 @@ importers:
         version: 1.5.0(typescript@6.0.3)
       ws:
         specifier: 'catalog:'
-        version: 8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+        version: 8.21.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
       zod:
         specifier: 'catalog:'
-        version: 4.6.7
+        version: 4.4.3
     devDependencies:
       '@types/ws':
         specifier: 'catalog:'
@@ -9819,16 +9819,34 @@ packages:
     resolution: {integrity: sha512-a9ELYNIflEQP38tSu6gnUgSAWgXjuhMvC52868K5sWgyRmYsjiJMWTUmm8iy7hZT5EN2ZKVydMTFP2q3/+6ccg==}
     engines: {node: '>=22.0.0'}
 
+  '@napi-rs/image-android-arm64@1.15.0':
+    resolution: {integrity: sha512-BhW7Zyk0Y17FNWcrc+7bwK8Yo9gdt/OsB5AsK3yvu+z3pCvVtztjuANNfdwcC2KHolJkJWeu42ZfC0qwBYB57A==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [android]
+
   '@napi-rs/image-android-arm64@1.16.0':
     resolution: {integrity: sha512-pwn/41RoGaE0gHlJBvEIikYXASeiHhs1lyo5+fWZZSXsS9hpJt0zQqWiSr7cCdCwLdg84pQwPbqd32Kp+scLSw==}
     engines: {node: '>= 10'}
     cpu: [arm64]
     os: [android]
 
+  '@napi-rs/image-darwin-arm64@1.15.0':
+    resolution: {integrity: sha512-HHUDoMil1WONvbFs97FBtO2G0C6Xjzo7G4Ioywn/wmEgFFgWdlNO0n1ARp3WsnssH4j89rDEVHfkpjrwNa96OQ==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [darwin]
+
   '@napi-rs/image-darwin-arm64@1.16.0':
     resolution: {integrity: sha512-JJesjwlmWA9m0iN4y0GvHpfZkgAviU4Yhk+qvV+D44obYPisqAhJdMCQMY1/u8Yj/PblijimCMY05fMRvCmrdQ==}
     engines: {node: '>= 10'}
     cpu: [arm64]
+    os: [darwin]
+
+  '@napi-rs/image-darwin-x64@1.15.0':
+    resolution: {integrity: sha512-CIEDQYJEjk81TIM2tpWj1T6R9RkzZU7rVwBw/6+El/tcER+v9HF4oZIp+YLUMT3G5kVXqoNtda8mRcTs9CUwMw==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
     os: [darwin]
 
   '@napi-rs/image-darwin-x64@1.16.0':
@@ -9837,17 +9855,36 @@ packages:
     cpu: [x64]
     os: [darwin]
 
+  '@napi-rs/image-freebsd-x64@1.15.0':
+    resolution: {integrity: sha512-ztYxPGsPEpw8Odc2d9w6+gLkEe1Ocifjae938DFFKytYztRcFenFIq+6Ha6fsnr/4LtZHH70GnBwB0lhM8dwtQ==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [freebsd]
+
   '@napi-rs/image-freebsd-x64@1.16.0':
     resolution: {integrity: sha512-2Q2XcPqeFfr5U8oL9zwZgbnfJLvFrA85+XPaOgjaUiIhEFfRKDgp5l7R0jDFZvymCw0ljMKtVzUD+Id2LUQasg==}
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [freebsd]
 
+  '@napi-rs/image-linux-arm-gnueabihf@1.15.0':
+    resolution: {integrity: sha512-Pgnt8ekNnYmDX/dB2n+o3WABojL2u9vrceoSa85VFa1zs5fMy+k6z1UCjDgDwpQOSmq2AotTABedvL8vqZKDJA==}
+    engines: {node: '>= 10'}
+    cpu: [arm]
+    os: [linux]
+
   '@napi-rs/image-linux-arm-gnueabihf@1.16.0':
     resolution: {integrity: sha512-qOXhoEXK66U396sBtL1wDvho4yooW6EPse0Ue23kRHlRHbR6SiDKz6mKcEoB1MrQzZGeKOYRh2F9rk0iHlsPiw==}
     engines: {node: '>= 10'}
     cpu: [arm]
     os: [linux]
+
+  '@napi-rs/image-linux-arm64-gnu@1.15.0':
+    resolution: {integrity: sha512-/4XHp1GbXNfVmMQYmyUAErMBXaAxGF3JZnv+Q73P9jhEwfOvgl3CUTCZwZEivScIbVjdxrcQnlWw9xSzZXsx3w==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
 
   '@napi-rs/image-linux-arm64-gnu@1.16.0':
     resolution: {integrity: sha512-S0j/r3ciH+WW/NnsOaLwhol0wly0x0YtljZnfQ4o1YCfkVrcAPMQGgGmPyjKIG/TLQ8tqPd6liuUL4Nms017lA==}
@@ -9856,12 +9893,26 @@ packages:
     os: [linux]
     libc: [glibc]
 
+  '@napi-rs/image-linux-arm64-musl@1.15.0':
+    resolution: {integrity: sha512-jjqW0eg09OY2rYZl07tHNKKXqwwHNgeuwQyU2/1OX34qFoc1nfmITaud2WAuaAjmVnxbYpigs0JQiAHYTs0koA==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
   '@napi-rs/image-linux-arm64-musl@1.16.0':
     resolution: {integrity: sha512-ILcos5cDYUQw6h2aty8BBlm5B4l4I5y52i0tSSU44HBM8tmGE6sUU1DREPfMx1NLhB2HX4xu1Y9DNQq7tIXhpQ==}
     engines: {node: '>= 10'}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
+
+  '@napi-rs/image-linux-x64-gnu@1.15.0':
+    resolution: {integrity: sha512-IiayUG47OTY89iPLiN/wtnIwqOqtHbO1W/h5aZdSzfQa7Ke0NlNuUsE4qkbLIkInYyd7gWSs1GiX8+VpewIhZw==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
 
   '@napi-rs/image-linux-x64-gnu@1.16.0':
     resolution: {integrity: sha512-R2LnMJzHxztTYyySZnyWIiZmDxgK7pq8DWYT1jAuryCXcGmhUhM14BgEnQKj5h3zvDVbtf1czm6DSD9f8PDl4g==}
@@ -9870,6 +9921,13 @@ packages:
     os: [linux]
     libc: [glibc]
 
+  '@napi-rs/image-linux-x64-musl@1.15.0':
+    resolution: {integrity: sha512-EqHJBpf+LXB47Andl5IWaP2Tdavb3ehH3a9/cLkBAZ3mW07h1PTnhNHtWbxP/O2RkBCr87gi92OVA+1J2KSJKg==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
   '@napi-rs/image-linux-x64-musl@1.16.0':
     resolution: {integrity: sha512-UXcwFSIEEHia8/JhJO6H3uehQmTrsG8UK8tpD1qpzi8WHxUVgLJyuoVS3zKm8cmqlYq0No1cyqU6h2OnArShOw==}
     engines: {node: '>= 10'}
@@ -9877,10 +9935,22 @@ packages:
     os: [linux]
     libc: [musl]
 
+  '@napi-rs/image-win32-arm64-msvc@1.15.0':
+    resolution: {integrity: sha512-n34XcQjrMAQZ8/O2uK/E+rqVo+G0h4Y6eDMvJduZWVL7c9fpcfiSWaUDdaw+6lz3RugauJ97ectCDk5LTlXnjg==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [win32]
+
   '@napi-rs/image-win32-arm64-msvc@1.16.0':
     resolution: {integrity: sha512-C1lmWAajIqkiYyVb0aBz0svCWIbzFAT6YpNoQ/QC/QsyNaQ602WSLSoq4ixnNhBPQrlro/Va3n/KANv4iqp4GA==}
     engines: {node: '>= 10'}
     cpu: [arm64]
+    os: [win32]
+
+  '@napi-rs/image-win32-ia32-msvc@1.15.0':
+    resolution: {integrity: sha512-SOs9Mc5/7cMMu3vXl97SwvlG2l4jcACcLTcPotl6N3u/Vi8N6Qc6rnxqol2L5KRzLkmULgs3nNx/OqFEvpPpsg==}
+    engines: {node: '>= 10'}
+    cpu: [ia32]
     os: [win32]
 
   '@napi-rs/image-win32-ia32-msvc@1.16.0':
@@ -9889,11 +9959,21 @@ packages:
     cpu: [ia32]
     os: [win32]
 
+  '@napi-rs/image-win32-x64-msvc@1.15.0':
+    resolution: {integrity: sha512-3S4O+oJnLZ3MmWYhGLPwqlNoNLu2GP2ZIXlJrTXDvCqxq9Qpb4lh4ymAUKvztxkQn6CsPLUa4j2XR5GydFBrwg==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [win32]
+
   '@napi-rs/image-win32-x64-msvc@1.16.0':
     resolution: {integrity: sha512-jdmbjZhvR1T++hTZpi5CYASA+2Js9tuUQGtQ0fVtrtbGt82sGkYrrax8gAVNsgyvEu9/B2yxbB/4mlJcXkwt0Q==}
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [win32]
+
+  '@napi-rs/image@1.15.0':
+    resolution: {integrity: sha512-WtMwFCgKDPcWLKH3Ooy8pCTMmjwC3NNlBicb5Qaqx0PafOjbRQ/zx5ZEWlxnjTFfMWIW3ptskuX8wt4NXJvvVg==}
+    engines: {node: '>= 10'}
 
   '@napi-rs/image@1.16.0':
     resolution: {integrity: sha512-kciiEskvG7m6t0+VwJ/dUT5Zn79mKr1/RAAmjvG8TfK6aG9dI1lZqohtt8QGSQjdhRkyYJ85YKW686gQGFgzWw==}
@@ -9992,6 +10072,9 @@ packages:
 
   '@nxg-org/mineflayer-util-plugin@1.9.4':
     resolution: {integrity: sha512-keJBi+LznM3AngHXOmMfT5ldqcpwv0RC79GOrX1TZ0bRS4bK8qxyxV2NVUadfdkWqNxwVmUK8b++i+0Ogcksfg==}
+
+  '@one-ini/wasm@0.1.1':
+    resolution: {integrity: sha512-XuySG1E38YScSJoMlqovLru4KTUNSjgVTIjyh7qMX6aNN5HY5Ct5LhRJdxO79JtTzKfzV/bnWpz+zquYrISsvw==}
 
   '@one-ini/wasm@0.2.1':
     resolution: {integrity: sha512-TUqERXGNTifZ9y2g3wPxQrw3HpHv/02DsW3D90T9x0hhonrL1ZqpSmNrU2XkoIq0fP1N6gZfVQzy2Fw1ZvGBNg==}
@@ -14113,6 +14196,16 @@ packages:
   '@vue/shared@3.5.46':
     resolution: {integrity: sha512-P1WePbdzHrcIciWtmY2Im9EFhdakd3rZxYqvalOa3SfoxtF35Q8Uhmj1tKn6bWP4utcOpN8ao6BoJUItq0Uf+g==}
 
+  '@vue/test-utils@2.4.11':
+    resolution: {integrity: sha512-GDqaqZsA6m2E5vNzej0aYiIb6BX8xV9pNSbbbXKOfEYwg7ZNblVX8suyqmUBThq8VIrgAJNxn+z72hVtUeiWHA==}
+    peerDependencies:
+      '@vue/compiler-dom': 3.x
+      '@vue/server-renderer': 3.x
+      vue: 3.x
+    peerDependenciesMeta:
+      '@vue/server-renderer':
+        optional: true
+
   '@vue/test-utils@2.6.0':
     resolution: {integrity: sha512-kTB6s2p34cA/xXSpt17G0enU9A3F3pdm+o5GZgE3WGXXXpXJ5SVBsRhgCJNCc+ekGAzY0T7Hjyo5yEfwencBlg==}
     peerDependencies:
@@ -14515,6 +14608,10 @@ packages:
 
   '@yuku-toolchain/types@0.8.7':
     resolution: {integrity: sha512-2Z53dNxAJL6UvFoIrDZvYf3zlO8s4VJK4O2hhaB4mXVwwpX/7ajtss3cmfqKvamlNLWyt9FSWs4eoYdlbxpnHA==}
+
+  abbrev@2.0.0:
+    resolution: {integrity: sha512-6/mh1E2u2YgEsCHdY0Yx5oW+61gZU+1vXaoiHHrpKeuRNNgFvS+/jrwHiQhB5apAf5oB7UB7E19ol2R2LKH8hQ==}
+    engines: {node: ^14.17.0 || ^16.13.0 || >=18.0.0}
 
   abbrev@4.0.0:
     resolution: {integrity: sha512-a1wflyaL0tHtJSmLSOVybYhy22vRih4eduhhrkcjgrWGnRfrZtovJ2FRjxuTtkkj47O/baf0R86QU5OuYpz8fA==}
@@ -15089,6 +15186,10 @@ packages:
     resolution: {integrity: sha512-b6Ilus+c3RrdDk+JhLKUAQfzzgLEPy6wcXqS7f/xe1EETvsDP6GORG7SFuOs6cID5YkqchW/LXZbX5bc8j7ZcQ==}
     engines: {node: '>=8'}
 
+  cac@7.0.0:
+    resolution: {integrity: sha512-tixWYgm5ZoOD+3g6UTea91eow5z6AAHaho3g0V9CNSNb45gM8SmflpAc+GRd1InC4AqN/07Unrgp56Y94N9hJQ==}
+    engines: {node: '>=20.19.0'}
+
   cac@7.1.1:
     resolution: {integrity: sha512-8zc+h51HxpodKsA7L4PpBNd+9qlrfuUcyUDE5a793BJfN4NZgwk7v9NmrY3ptZ+Sk0+ToigxSzkb47AsEgyizw==}
     engines: {node: '>=20.19.0'}
@@ -15271,6 +15372,10 @@ packages:
     resolution: {integrity: sha512-85UdvzTNx/+s5CkSgBm/0hzP80RFHAa7PsfeADE5ezZF3uHz3/Tqj9gIKGT9PTtpycc3Ua64T0oVulGfKxzfqg==}
     engines: {node: '>=12.20.0'}
 
+  commander@10.0.1:
+    resolution: {integrity: sha512-y4Mg2tXshplEbSGzx7amzPwKKOCGuoSRP/CjEdwwk0FOGlUbq6lKuoyDZTNZkmxHdJtp54hdfY/JUrdL7Xfdug==}
+    engines: {node: '>=14'}
+
   commander@11.1.0:
     resolution: {integrity: sha512-yPVavfyCcRhmorC7rWlkHn15b4wDVgVmBA7kV4QVBsF7kv/9TKJAbAXVTxvTnwP8HHKjRCJDClKbciiYS7p0DQ==}
     engines: {node: '>=16'}
@@ -15431,6 +15536,14 @@ packages:
   crossws@0.3.5:
     resolution: {integrity: sha512-ojKiDvcmByhwa8YYqbQI/hg7MEU0NC03+pSdEq4ZUnZR9xXpwk7E43SMNGkn+JxJGPFtNvQ48+vV2p+P1ml5PA==}
 
+  crossws@0.4.12:
+    resolution: {integrity: sha512-aypfsr6t0uNvkqaZc6zvBfXzC6pLI0/sIulpkV6RwCVtZqG5ebBzv4weImKK0VNCj91Wl9F5j7p5WU4MNrybng==}
+    peerDependencies:
+      srvx: '>=0.11.5'
+    peerDependenciesMeta:
+      srvx:
+        optional: true
+
   crossws@0.4.17:
     resolution: {integrity: sha512-YG2kyfafNXKmu7e6k64yrj6whrw7m5sBIsOSXOlJ/72X3TQWRQuw8DhvXFDcBk8HF77PnTSygnm7xpYCTnFpow==}
     peerDependencies:
@@ -15482,6 +15595,9 @@ packages:
   cssstyle@5.3.7:
     resolution: {integrity: sha512-7D2EPVltRrsTkhpQmksIu+LxeWAIEk6wRDMJ1qljlv+CKHJM+cJLlfhWIzNA44eAsHXSNe3+vO6DW1yCYx8SuQ==}
     engines: {node: '>=20'}
+
+  csstype@3.2.3:
+    resolution: {integrity: sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==}
 
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
@@ -16011,6 +16127,11 @@ packages:
   ecdsa-sig-formatter@1.0.11:
     resolution: {integrity: sha512-nagl3RYrbNv6kQkeJIpt6NJZy8twLB/2vtz6yN9Z4vRKHN4/QZJIEbqohALSgwKdnksuY3k5Addp5lg8sVoVcQ==}
 
+  editorconfig@1.0.7:
+    resolution: {integrity: sha512-e0GOtq/aTQhVdNyDU9e02+wz9oDDM+SIOQxWME2QRjzRX5yyLAuHDE+0aE8vHb9XRC8XD37eO2u57+F09JqFhw==}
+    engines: {node: '>=14'}
+    hasBin: true
+
   editorconfig@3.0.2:
     resolution: {integrity: sha512-T0ix8GhtxyKVfUFEcvdNDt3YGqlwkFHbD4/5bgFUDgFmxhI/cSRAeJ87/Sz//Cq8Eam6JX/e23RkoFO71P7aAA==}
     engines: {node: '>=20'}
@@ -16198,6 +16319,9 @@ packages:
 
   es-toolkit@1.43.0:
     resolution: {integrity: sha512-SKCT8AsWvYzBBuUqMk4NPwFlSdqLpJwmy6AP322ERn8W2YLIB6JBXnwMI2Qsh2gfphT3q7EKAxKb23cvFHFwKA==}
+
+  es-toolkit@1.51.0:
+    resolution: {integrity: sha512-zC2lQGkM7QX+Gm6iM3+WIdZJzthsEd14LvRNJneSO2hzyz/zNBENR8+YXWo1cKxgPBtV6ksPYHELbcwBRzmdCw==}
 
   es-toolkit@1.53.2:
     resolution: {integrity: sha512-iUqZ+NlwH4jUgRmXZUxFBsV/9762TQEa1O4IXLFBmDEjVHScBytKuseX23I0+v9ShZ5MYxEx6WKNzm6IPnex8g==}
@@ -17566,6 +17690,11 @@ packages:
   jpeg-js@0.4.4:
     resolution: {integrity: sha512-WZzeDOEtTOBK4Mdsar0IqEU5sMr3vSV2RqkAIzUEV2BHnUfKGyswWFPFwK5EeDo93K3FohSHbLAjj0s1Wzd+dg==}
 
+  js-beautify@1.15.4:
+    resolution: {integrity: sha512-9/KXeZUKKJwqCXUdBxFJ3vPh467OCckSBmYDwSK/EtV090K+iMJ7zx2S3HLVDIWFQdqMIsZWbnaGiba18aWhaA==}
+    engines: {node: '>=14'}
+    hasBin: true
+
   js-beautify@2.0.3:
     resolution: {integrity: sha512-cyFbh3tkPhknnTD/0bLf0T0yy2ZIbqL05mttzbt4y1Zfr7NxqXQZ62dkBLKs3oHH/lpjmDRAnciJiSUyOy8XwQ==}
     engines: {node: '>=14'}
@@ -18599,6 +18728,11 @@ packages:
   nopt@10.0.1:
     resolution: {integrity: sha512-df3sBr/6ax9hSGuC3CspvLlbnX8cP5L5nZwXF8cGN8l0zSWR6BvzmQ6jPUKjvo6+/xdpkNvEcucBNUdBeeV13g==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
+    hasBin: true
+
+  nopt@7.2.1:
+    resolution: {integrity: sha512-taM24ViiimT/XntxbPyJQzCG+p4EKOpgD3mxFwW38mGjVUrfERQOeY4EDHjdnptttfHuHQXFx+lTP08Q+mLa/w==}
+    engines: {node: ^14.17.0 || ^16.13.0 || >=18.0.0}
     hasBin: true
 
   nopt@9.0.0:
@@ -19795,6 +19929,11 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
+  semver@7.8.5:
+    resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
+    engines: {node: '>=10'}
+    hasBin: true
+
   semver@7.8.6:
     resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
@@ -20706,6 +20845,9 @@ packages:
 
   unist-util-visit-parents@6.1.0:
     resolution: {integrity: sha512-vKXxz6O38sKDj1mtx/k2cWvkkFBuYGx6uGrlzBkVeWCRF/F8sdI0j3Wbkz/5rVNRRuVc8UrgRdbCxNhmYXgP3w==}
+
+  unist-util-visit@5.1.0:
+    resolution: {integrity: sha512-m+vIdyeCOpdr/QeQCu2EzxX/ohgS8KbnPDgFni4dQsfSCtpz8UqDyY5GjRru8PDKuYn7Fq19j1CQ+nJSsGKOzg==}
 
   unist-util-visit@5.2.0:
     resolution: {integrity: sha512-fpsYs/VVoZxfGY9/j3FQpZmN8wdLJaV1Pt38AaJNZu9uKIHcFU3halCdBveEq1HGKO1OEfJY65w1zvoFV1b3qQ==}
@@ -21853,6 +21995,9 @@ packages:
     peerDependencies:
       zod: ^3.25.28 || ^4
 
+  zod@4.4.3:
+    resolution: {integrity: sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ==}
+
   zod@4.6.7:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
@@ -22115,7 +22260,7 @@ snapshots:
 
   '@apeira/core@0.0.7(zod@4.6.7)':
     dependencies:
-      '@xsai-ext/responses': 0.5.1(patch_hash=46fe7d9840dd621747bb87f1c779d26ac5a43f506a3e02770b2ab84aef2ab84b)(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)
+      '@xsai-ext/responses': 0.5.1(patch_hash=46fe7d9840dd621747bb87f1c779d26ac5a43f506a3e02770b2ab84aef2ab84b)(zod@4.6.7)
       '@xsai/shared': 0.5.1
       '@xsai/shared-chat': 0.5.1
       '@xsai/stream-text': 0.5.1
@@ -24340,14 +24485,14 @@ snapshots:
       - hono
       - web-worker
 
-  '@google/genai@2.30.0(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(supports-color@10.2.2)(utf-8-validate@5.0.10)':
+  '@google/genai@2.30.0(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.4.3))(bufferutil@4.1.0)(supports-color@10.2.2)(utf-8-validate@5.0.10)':
     dependencies:
       google-auth-library: 10.9.1(supports-color@10.2.2)
       p-retry: 4.6.2
       protobufjs: 7.6.5
       ws: 8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     optionalDependencies:
-      '@modelcontextprotocol/sdk': 1.32.2(supports-color@10.2.2)(zod@4.6.7)
+      '@modelcontextprotocol/sdk': 1.32.2(supports-color@10.2.2)(zod@4.4.3)
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -25092,6 +25237,28 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
+  '@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.4.3)':
+    dependencies:
+      '@hono/node-server': 2.1.11(hono@4.13.19)
+      ajv: 8.20.0
+      ajv-formats: 3.0.1(ajv@8.20.0)
+      content-type: 1.0.5
+      cors: 2.8.6
+      cross-spawn: 7.0.6
+      eventsource: 3.0.7
+      eventsource-parser: 3.1.1
+      express: 5.2.1(supports-color@10.2.2)
+      express-rate-limit: 8.6.2(express@5.2.1(supports-color@10.2.2))(supports-color@10.2.2)
+      hono: 4.13.19
+      jose: 6.2.18
+      json-schema-typed: 8.0.2
+      pkce-challenge: 5.0.1
+      raw-body: 3.0.2
+      zod: 4.4.3
+      zod-to-json-schema: 3.25.2(zod@4.4.3)
+    transitivePeerDependencies:
+      - supports-color
+
   '@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7)':
     dependencies:
       '@hono/node-server': 2.1.11(hono@4.13.19)
@@ -25139,13 +25306,13 @@ snapshots:
       - supports-color
       - typescript
 
-  '@moeru/eventa@0.3.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)':
+  '@moeru/eventa@0.3.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)':
     dependencies:
       nanoid: 5.1.16
       picomatch: 4.0.7
     optionalDependencies:
       electron: 43.8.4(supports-color@10.2.2)
-      h3: 2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8))
+      h3: 2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8))
       web-worker: 1.5.0
 
   '@moeru/eventa@1.0.0-beta.1(electron@43.8.4(supports-color@10.2.2))(web-worker@1.5.0)':
@@ -25165,23 +25332,23 @@ snapshots:
       hono: 4.13.3
       web-worker: 1.5.0
 
-  '@moeru/eventa@1.0.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@0.12.7)))(hono@4.13.19)(web-worker@1.5.0)':
+  '@moeru/eventa@1.0.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@0.12.7)))(hono@4.13.19)(web-worker@1.5.0)':
     dependencies:
       nanoid: 6.0.2
       picomatch: 4.0.7
     optionalDependencies:
       electron: 43.8.4(supports-color@10.2.2)
-      h3: 2.0.1-rc.29(crossws@0.4.17(srvx@0.12.7))
+      h3: 2.0.1-rc.29(crossws@0.4.12(srvx@0.12.7))
       hono: 4.13.19
       web-worker: 1.5.0
 
-  '@moeru/eventa@1.0.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)':
+  '@moeru/eventa@1.0.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)':
     dependencies:
       nanoid: 6.0.2
       picomatch: 4.0.7
     optionalDependencies:
       electron: 43.8.4(supports-color@10.2.2)
-      h3: 2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8))
+      h3: 2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8))
       hono: 4.13.19
       web-worker: 1.5.0
 
@@ -25230,41 +25397,92 @@ snapshots:
       chevrotain: 12.0.0
       lilconfig: 2.1.0
 
+  '@napi-rs/image-android-arm64@1.15.0':
+    optional: true
+
   '@napi-rs/image-android-arm64@1.16.0':
+    optional: true
+
+  '@napi-rs/image-darwin-arm64@1.15.0':
     optional: true
 
   '@napi-rs/image-darwin-arm64@1.16.0':
     optional: true
 
+  '@napi-rs/image-darwin-x64@1.15.0':
+    optional: true
+
   '@napi-rs/image-darwin-x64@1.16.0':
+    optional: true
+
+  '@napi-rs/image-freebsd-x64@1.15.0':
     optional: true
 
   '@napi-rs/image-freebsd-x64@1.16.0':
     optional: true
 
+  '@napi-rs/image-linux-arm-gnueabihf@1.15.0':
+    optional: true
+
   '@napi-rs/image-linux-arm-gnueabihf@1.16.0':
+    optional: true
+
+  '@napi-rs/image-linux-arm64-gnu@1.15.0':
     optional: true
 
   '@napi-rs/image-linux-arm64-gnu@1.16.0':
     optional: true
 
+  '@napi-rs/image-linux-arm64-musl@1.15.0':
+    optional: true
+
   '@napi-rs/image-linux-arm64-musl@1.16.0':
+    optional: true
+
+  '@napi-rs/image-linux-x64-gnu@1.15.0':
     optional: true
 
   '@napi-rs/image-linux-x64-gnu@1.16.0':
     optional: true
 
+  '@napi-rs/image-linux-x64-musl@1.15.0':
+    optional: true
+
   '@napi-rs/image-linux-x64-musl@1.16.0':
+    optional: true
+
+  '@napi-rs/image-win32-arm64-msvc@1.15.0':
     optional: true
 
   '@napi-rs/image-win32-arm64-msvc@1.16.0':
     optional: true
 
+  '@napi-rs/image-win32-ia32-msvc@1.15.0':
+    optional: true
+
   '@napi-rs/image-win32-ia32-msvc@1.16.0':
+    optional: true
+
+  '@napi-rs/image-win32-x64-msvc@1.15.0':
     optional: true
 
   '@napi-rs/image-win32-x64-msvc@1.16.0':
     optional: true
+
+  '@napi-rs/image@1.15.0':
+    optionalDependencies:
+      '@napi-rs/image-android-arm64': 1.15.0
+      '@napi-rs/image-darwin-arm64': 1.15.0
+      '@napi-rs/image-darwin-x64': 1.15.0
+      '@napi-rs/image-freebsd-x64': 1.15.0
+      '@napi-rs/image-linux-arm-gnueabihf': 1.15.0
+      '@napi-rs/image-linux-arm64-gnu': 1.15.0
+      '@napi-rs/image-linux-arm64-musl': 1.15.0
+      '@napi-rs/image-linux-x64-gnu': 1.15.0
+      '@napi-rs/image-linux-x64-musl': 1.15.0
+      '@napi-rs/image-win32-arm64-msvc': 1.15.0
+      '@napi-rs/image-win32-ia32-msvc': 1.15.0
+      '@napi-rs/image-win32-x64-msvc': 1.15.0
 
   '@napi-rs/image@1.16.0':
     optionalDependencies:
@@ -25394,6 +25612,8 @@ snapshots:
       node-aabb: 0.1.0(vec3@0.2.0)
     transitivePeerDependencies:
       - vec3
+
+  '@one-ini/wasm@0.1.1': {}
 
   '@one-ini/wasm@0.2.1': {}
 
@@ -26084,12 +26304,12 @@ snapshots:
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/core': 2.10.0(@opentelemetry/api@1.9.1)
 
-  '@openuidev/lang-core@0.4.1(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)':
+  '@openuidev/lang-core@0.4.1(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.4.3))(zod@4.4.3)':
     dependencies:
       ci-info: 4.5.0
-      zod: 4.6.7
+      zod: 4.4.3
     optionalDependencies:
-      '@modelcontextprotocol/sdk': 1.32.2(supports-color@10.2.2)(zod@4.6.7)
+      '@modelcontextprotocol/sdk': 1.32.2(supports-color@10.2.2)(zod@4.4.3)
 
   '@ota-meshi/ast-token-store@0.3.0': {}
 
@@ -29404,6 +29624,15 @@ snapshots:
 
   '@vue/shared@3.5.46': {}
 
+  '@vue/test-utils@2.4.11(@vue/compiler-dom@3.5.46)(@vue/server-renderer@3.5.46)(vue@3.5.46(typescript@6.0.3))':
+    dependencies:
+      '@vue/compiler-dom': 3.5.46
+      js-beautify: 1.15.4
+      vue: 3.5.46(typescript@6.0.3)
+      vue-component-type-helpers: 3.3.14
+    optionalDependencies:
+      '@vue/server-renderer': 3.5.46
+
   '@vue/test-utils@2.6.0(@vue/compiler-dom@3.5.46)(@vue/server-renderer@3.5.46)(vue@3.5.46(typescript@6.0.3))':
     dependencies:
       '@vue/compiler-dom': 3.5.46
@@ -29575,9 +29804,9 @@ snapshots:
 
   '@xmldom/xmldom@0.9.12': {}
 
-  '@xsai-apple-speech/transcription-electron-plugin@0.1.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)':
+  '@xsai-apple-speech/transcription-electron-plugin@0.1.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)':
     dependencies:
-      '@moeru/eventa': 1.0.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
       '@xsai-apple-speech/transcription': 0.1.3(@xsai/generate-transcription@0.5.0-beta.8)
       '@xsai/generate-transcription': 0.5.0-beta.8
     optionalDependencies:
@@ -29640,9 +29869,9 @@ snapshots:
       '@xsai/generate-transcription': 0.5.1
       '@xsai/shared': 0.5.0-beta.8
 
-  '@xsai-apple-vision/vision-electron-plugin@0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)':
+  '@xsai-apple-vision/vision-electron-plugin@0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)':
     dependencies:
-      '@moeru/eventa': 1.0.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
+      '@moeru/eventa': 1.0.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
       '@xsai-apple-vision/vision': 0.1.0
     optionalDependencies:
       electron: 43.8.4(supports-color@10.2.2)
@@ -29689,7 +29918,21 @@ snapshots:
     dependencies:
       '@xsai/shared': 0.5.1
 
-  '@xsai-ext/responses@0.5.1(patch_hash=46fe7d9840dd621747bb87f1c779d26ac5a43f506a3e02770b2ab84aef2ab84b)(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)':
+  '@xsai-ext/responses@0.5.1(patch_hash=46fe7d9840dd621747bb87f1c779d26ac5a43f506a3e02770b2ab84aef2ab84b)(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)':
+    dependencies:
+      '@xsai/shared': 0.5.1
+      '@xsai/shared-chat': 0.5.1
+      '@xsai/shared-stream': 0.5.1
+      '@xsai/tool': 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
+    transitivePeerDependencies:
+      - '@valibot/to-json-schema'
+      - arktype
+      - effect
+      - sury
+      - zod
+      - zod-to-json-schema
+
+  '@xsai-ext/responses@0.5.1(patch_hash=46fe7d9840dd621747bb87f1c779d26ac5a43f506a3e02770b2ab84aef2ab84b)(zod@4.6.7)':
     dependencies:
       '@xsai/shared': 0.5.1
       '@xsai/shared-chat': 0.5.1
@@ -29707,13 +29950,13 @@ snapshots:
     dependencies:
       '@xsai/shared': 0.4.4
 
-  '@xsai-transformers/embed@0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)':
+  '@xsai-transformers/embed@0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)':
     dependencies:
       '@huggingface/transformers': 3.8.1
-      '@moeru/eventa': 0.3.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+      '@moeru/eventa': 0.3.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
       '@moeru/std': 0.1.0-beta.20
       '@xsai-ext/shared-providers': 0.4.0-beta.12
-      '@xsai-transformers/shared': 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+      '@xsai-transformers/shared': 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
       '@xsai/embed': 0.4.4
       '@xsai/shared': 0.4.4
       gpuu: 1.0.7
@@ -29723,10 +29966,10 @@ snapshots:
       - electron
       - h3
 
-  '@xsai-transformers/shared@0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)':
+  '@xsai-transformers/shared@0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)':
     dependencies:
       '@huggingface/transformers': 3.8.1
-      '@moeru/eventa': 0.3.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+      '@moeru/eventa': 0.3.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
       '@moeru/std': 0.1.0-beta.20
       '@xsai-ext/shared-providers': 0.4.0-beta.12
       '@xsai/shared': 0.4.4
@@ -29736,13 +29979,13 @@ snapshots:
       - h3
       - web-worker
 
-  '@xsai-transformers/transcription@0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)':
+  '@xsai-transformers/transcription@0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)':
     dependencies:
       '@huggingface/transformers': 3.8.1
-      '@moeru/eventa': 0.3.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+      '@moeru/eventa': 0.3.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
       '@moeru/std': 0.1.0-beta.20
       '@xsai-ext/shared-providers': 0.4.0-beta.12
-      '@xsai-transformers/shared': 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)))(web-worker@1.5.0)
+      '@xsai-transformers/shared': 0.1.0(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(web-worker@1.5.0)
       '@xsai/embed': 0.4.4
       '@xsai/generate-transcription': 0.4.4
       '@xsai/shared': 0.4.4
@@ -29821,6 +30064,19 @@ snapshots:
     dependencies:
       '@xsai/shared': 0.5.1
       '@xsai/shared-stream': 0.5.1
+
+  '@xsai/tool@0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)':
+    dependencies:
+      '@xsai/shared': 0.5.1
+      '@xsai/shared-chat': 0.5.1
+      xsschema: 0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3)
+    transitivePeerDependencies:
+      - '@valibot/to-json-schema'
+      - arktype
+      - effect
+      - sury
+      - zod
+      - zod-to-json-schema
 
   '@xsai/tool@0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7)':
     dependencies:
@@ -29914,6 +30170,8 @@ snapshots:
     optional: true
 
   '@yuku-toolchain/types@0.8.7': {}
+
+  abbrev@2.0.0: {}
 
   abbrev@4.0.0: {}
 
@@ -30554,6 +30812,8 @@ snapshots:
 
   cac@6.7.14: {}
 
+  cac@7.0.0: {}
+
   cac@7.1.1: {}
 
   cacheable-lookup@5.0.4: {}
@@ -30718,6 +30978,8 @@ snapshots:
       table-layout: 4.1.1
       typical: 7.3.0
 
+  commander@10.0.1: {}
+
   commander@11.1.0: {}
 
   commander@12.1.0: {}
@@ -30846,9 +31108,13 @@ snapshots:
     dependencies:
       uncrypto: 0.1.3
 
-  crossws@0.4.17(srvx@0.12.7):
+  crossws@0.4.12(srvx@0.12.7):
     optionalDependencies:
       srvx: 0.12.7
+
+  crossws@0.4.12(srvx@1.0.8):
+    optionalDependencies:
+      srvx: 1.0.8
 
   crossws@0.4.17(srvx@1.0.8):
     optionalDependencies:
@@ -30904,6 +31170,8 @@ snapshots:
       '@csstools/css-syntax-patches-for-csstree': 1.1.8(css-tree@3.2.1)
       css-tree: 3.2.1
       lru-cache: 11.5.3
+
+  csstype@3.2.3: {}
 
   csstype@3.2.4: {}
 
@@ -31391,6 +31659,13 @@ snapshots:
     dependencies:
       safe-buffer: '@nolyfill/safe-buffer@1.0.44'
 
+  editorconfig@1.0.7:
+    dependencies:
+      '@one-ini/wasm': 0.1.1
+      commander: 10.0.1
+      minimatch: 9.0.9
+      semver: 7.8.6
+
   editorconfig@3.0.2:
     dependencies:
       '@one-ini/wasm': 0.2.1
@@ -31617,6 +31892,8 @@ snapshots:
       hasown: 2.0.4
 
   es-toolkit@1.43.0: {}
+
+  es-toolkit@1.51.0: {}
 
   es-toolkit@1.53.2: {}
 
@@ -32829,12 +33106,19 @@ snapshots:
     optionalDependencies:
       crossws: 0.4.17(srvx@1.0.8)
 
-  h3@2.0.1-rc.29(crossws@0.4.17(srvx@0.12.7)):
+  h3@2.0.1-rc.29(crossws@0.4.12(srvx@0.12.7)):
     dependencies:
       rou3: 0.9.2
       srvx: 0.12.7
     optionalDependencies:
-      crossws: 0.4.17(srvx@0.12.7)
+      crossws: 0.4.12(srvx@0.12.7)
+
+  h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)):
+    dependencies:
+      rou3: 0.9.2
+      srvx: 0.12.7
+    optionalDependencies:
+      crossws: 0.4.12(srvx@1.0.8)
 
   h3@2.0.1-rc.29(crossws@0.4.17(srvx@1.0.8)):
     dependencies:
@@ -33397,6 +33681,14 @@ snapshots:
   jose@6.2.18: {}
 
   jpeg-js@0.4.4: {}
+
+  js-beautify@1.15.4:
+    dependencies:
+      config-chain: 1.1.13
+      editorconfig: 1.0.7
+      glob: 10.5.0
+      js-cookie: 3.0.8
+      nopt: 7.2.1
 
   js-beautify@2.0.3:
     dependencies:
@@ -34581,10 +34873,10 @@ snapshots:
       pkg-types: 1.3.1
       ufo: 1.6.4
 
-  model-bank@1.0.20260904203849(zod@4.6.7):
+  model-bank@1.0.20260904203849(zod@4.4.3):
     dependencies:
       type-fest: 5.9.0
-      zod: 4.6.7
+      zod: 4.4.3
 
   modern-tar@0.8.6: {}
 
@@ -34767,6 +35059,10 @@ snapshots:
   nopt@10.0.1:
     dependencies:
       abbrev: 5.0.0
+
+  nopt@7.2.1:
+    dependencies:
+      abbrev: 2.0.0
 
   nopt@9.0.0:
     dependencies:
@@ -36317,6 +36613,8 @@ snapshots:
 
   semver@7.8.4: {}
 
+  semver@7.8.5: {}
+
   semver@7.8.6: {}
 
   send@0.19.2(supports-color@10.2.2):
@@ -37353,6 +37651,12 @@ snapshots:
     dependencies:
       '@types/unist': 3.0.3
       unist-util-is: 6.0.1
+
+  unist-util-visit@5.1.0:
+    dependencies:
+      '@types/unist': 3.0.3
+      unist-util-is: 6.0.1
+      unist-util-visit-parents: 6.1.0
 
   unist-util-visit@5.2.0:
     dependencies:
@@ -38489,11 +38793,17 @@ snapshots:
       '@xsai/shared-chat': 0.5.1
       '@xsai/stream-text': 0.5.1
 
-  xsschema@0.5.1(@valibot/to-json-schema@1.0.0-rc.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7):
+  xsschema@0.5.1(@valibot/to-json-schema@1.0.0-rc.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3):
     optionalDependencies:
       '@valibot/to-json-schema': 1.0.0-rc.0(valibot@1.5.0(typescript@6.0.3))
-      zod: 4.6.7
-      zod-to-json-schema: 3.25.2(zod@4.6.7)
+      zod: 4.4.3
+      zod-to-json-schema: 3.25.2(zod@4.4.3)
+
+  xsschema@0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.4.3))(zod@4.4.3):
+    optionalDependencies:
+      '@valibot/to-json-schema': 1.8.0(valibot@1.5.0(typescript@6.0.3))
+      zod: 4.4.3
+      zod-to-json-schema: 3.25.2(zod@4.4.3)
 
   xsschema@0.5.1(@valibot/to-json-schema@1.8.0(valibot@1.5.0(typescript@6.0.3)))(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7):
     optionalDependencies:
@@ -38608,9 +38918,15 @@ snapshots:
 
   zimmerframe@1.1.5: {}
 
+  zod-to-json-schema@3.25.2(zod@4.4.3):
+    dependencies:
+      zod: 4.4.3
+
   zod-to-json-schema@3.25.2(zod@4.6.7):
     dependencies:
       zod: 4.6.7
+
+  zod@4.4.3: {}
 
   zod@4.6.7: {}
 
