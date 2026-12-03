@@ -16,7 +16,16 @@ import { literal, maxLength, minLength, nonEmpty, optional, pipe, regex, safePar
 import { buildAuthUiRedirectUrl } from '../auth-ui-url'
 import { getTrustedOrigin } from '../origin'
 
-const BFF_CALLBACK_PATH = '/bff/auth/callback'
+const WEB_CALLBACK_PATH = '/api/auth/callback'
+// NOTICE:
+// Accept `/bff/auth/callback` during rollout while stage-web switches to `/api/auth/callback`.
+// Cloudflare Workers and Railway deploy independently, so in-flight logins must still finish.
+// Source: server/docs/ai/adr/2026-12-02-bff-session-exchange-handoff.md
+// Removal condition: Remove `/bff/auth/callback` after stage-web production deploys `/api/auth/callback`.
+const ALLOWED_CALLBACK_PATHS = new Set<string>([
+  WEB_CALLBACK_PATH,
+  '/bff/auth/callback',
+])
 const BFF_CODE_IDENTIFIER_PREFIX = 'bff-code:'
 const BFF_CODE_TTL_MS = 60_000
 const FORWARDED_PROVIDERS = new Set(['google', 'github', 'steam'])
@@ -69,7 +78,7 @@ function resolveTrustedBffRedirectUri(
     const parsed = new URL(rawRedirectUri)
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
       return null
-    if (parsed.pathname !== BFF_CALLBACK_PATH)
+    if (!ALLOWED_CALLBACK_PATHS.has(parsed.pathname))
       return null
     if (parsed.search || parsed.hash || parsed.username || parsed.password)
       return null
@@ -80,7 +89,7 @@ function resolveTrustedBffRedirectUri(
     if (!isTrusted)
       return null
 
-    return `${parsed.origin}${BFF_CALLBACK_PATH}`
+    return `${parsed.origin}${parsed.pathname}`
   }
   catch {
     return null
