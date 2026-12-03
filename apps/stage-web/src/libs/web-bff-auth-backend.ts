@@ -49,7 +49,7 @@ function buildCurrentReturnTo(): string {
   if (typeof window === 'undefined')
     return '/'
   const path = `${window.location.pathname}${window.location.search}${window.location.hash}`
-  if (!path.startsWith('/') || path.startsWith('//') || path.startsWith('/bff/'))
+  if (!path.startsWith('/') || path.startsWith('//') || path.startsWith('/bff/') || path.startsWith('/api/auth/'))
     return '/'
   return path
 }
@@ -256,9 +256,11 @@ export function createWebBffAuthBackend(options: WebBffAuthBackendOptions = {}):
       await fetchSession()
     },
     fetchSession,
-    async signIn() {
-      const loginUrl = new URL('/bff/auth/login', typeof window !== 'undefined' ? window.location.origin : 'https://airi.moeru.ai')
+    async signIn(provider) {
+      const loginUrl = new URL('/api/auth/login', typeof window !== 'undefined' ? window.location.origin : 'https://airi.moeru.ai')
       loginUrl.searchParams.set('returnTo', buildCurrentReturnTo())
+      if (provider)
+        loginUrl.searchParams.set('provider', provider)
       if (signedOutExplicitly)
         loginUrl.searchParams.set('prompt', 'login')
       navigate(`${loginUrl.pathname}${loginUrl.search}`)

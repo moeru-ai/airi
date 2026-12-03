@@ -71,7 +71,7 @@ describe('webBffAuthBackend', () => {
     }))
 
     await backend.signIn?.()
-    expect(navigated[0]).toContain('/bff/auth/login?')
+    expect(navigated[0]).toContain('/api/auth/login?')
     expect(navigated[0]).toContain('prompt=login')
   })
 
