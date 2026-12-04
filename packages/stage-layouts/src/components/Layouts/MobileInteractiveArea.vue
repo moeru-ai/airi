@@ -4,7 +4,7 @@ import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { CharacterRail, ChatBackgroundTasks, ChatHistory, Swipeable } from '@proj-airi/stage-ui/components'
-import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, DailyCheckInNotice, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { ModelPlacementPanel, ModelPlacementSurface } from '@proj-airi/stage-ui/components/scenarios/settings/model-settings'
 import { useAnalytics, useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
@@ -509,6 +509,9 @@ onUnmounted(() => {
       <!-- Speech and drafts show above the composer, also during a call. The call itself is the capsule at the top. -->
       <div :class="['flex justify-center px-3 pb-1 empty:hidden']">
         <VoicePresence />
+      </div>
+      <div :class="['px-3 pb-1 empty:hidden']">
+        <DailyCheckInNotice />
       </div>
       <ChatProviderSetupCallout
         v-if="!chatReady"

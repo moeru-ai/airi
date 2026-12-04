@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useAuthStore } from '../stores/auth'
+import { useCheckInStore } from '../stores/checkin'
 
 /**
  * The Flux state that the entry points show: the header, menus, the account page, and the settings home.
@@ -12,7 +13,9 @@ import { useAuthStore } from '../stores/auth'
 export function useFluxStatus() {
   const { locale } = useI18n()
   const authStore = useAuthStore()
+  const checkInStore = useCheckInStore()
   const { isAuthenticated, credits, capacitorPercent, capacitorRechargesAt } = storeToRefs(authStore)
+  const { fluxDeltaLabel: checkInDeltaLabel } = storeToRefs(checkInStore)
 
   const visible = computed(() => isAuthenticated.value)
   /** The wallet reports a percent only while a Capacitor is active. */
@@ -41,5 +44,6 @@ export function useFluxStatus() {
     rechargesAtLabel,
     valueLabel,
     icon,
+    checkInDeltaLabel,
   }
 }

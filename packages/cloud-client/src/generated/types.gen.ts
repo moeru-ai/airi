@@ -16,9 +16,9 @@ export type ProtobufAny = {
  * the null value for the `Value` type union.
  *
  * A field of type `NullValue` with any value other than `0` is considered
- * invalid. Most ProtoJSON serializers will emit a Value with a `null_value` set
- * as a JSON `null` regardless of the integer value, and so will round trip to
- * a `0` value.
+ * invalid. Most ProtoJSON serializers will emit a `Value` with a `null_value`
+ * set as a JSON `null` regardless of the integer value, and so will round trip
+ * to a `0` value.
  *
  * - NULL_VALUE: Null value.
  */
@@ -57,6 +57,54 @@ export type V1Announcement = {
      * Operator-selected template: portrait shows text beside the cover; landscape reveals text on hover.
      */
     layout?: string;
+};
+
+export type V1ClaimDailyCheckInRequest = {
+    [key: string]: unknown;
+};
+
+export type V1ClaimDailyCheckInResponse = {
+    /**
+     * Outcome: claimed, already_claimed, disabled, email_unverified, budget_exhausted, cap_reached, or ineligible.
+     */
+    status?: string;
+    /**
+     * UTC date in YYYY-MM-DD format.
+     */
+    day?: string;
+    rewardFlux?: string;
+    grantedFlux?: string;
+    /**
+     * Owner's current Flux balance after the check-in attempt.
+     */
+    balance?: string;
+    /**
+     * Linked flux_transaction ID when a grant was recorded.
+     */
+    transactionId?: string;
+    /**
+     * RFC3339 timestamp when claimed today, empty when not claimed.
+     */
+    claimedAt?: string;
+};
+
+export type V1DailyCheckInStatus = {
+    enabled?: boolean;
+    /**
+     * Current UTC date in YYYY-MM-DD format.
+     */
+    day?: string;
+    claimed?: boolean;
+    rewardFlux?: string;
+    grantedFlux?: string;
+    /**
+     * RFC3339 timestamp when claimed today, empty when unclaimed.
+     */
+    claimedAt?: string;
+    /**
+     * True when today's global daily budget can still fund a claim.
+     */
+    budgetRemaining?: boolean;
 };
 
 export type V1InboxMessage = {
@@ -161,6 +209,56 @@ export type AnnouncementServiceListAnnouncementsResponses = {
 };
 
 export type AnnouncementServiceListAnnouncementsResponse = AnnouncementServiceListAnnouncementsResponses[keyof AnnouncementServiceListAnnouncementsResponses];
+
+export type CheckInServiceClaimDailyCheckInData = {
+    body: V1ClaimDailyCheckInRequest;
+    path?: never;
+    query?: never;
+    url: '/v1/checkin/claim';
+};
+
+export type CheckInServiceClaimDailyCheckInErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type CheckInServiceClaimDailyCheckInError = CheckInServiceClaimDailyCheckInErrors[keyof CheckInServiceClaimDailyCheckInErrors];
+
+export type CheckInServiceClaimDailyCheckInResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1ClaimDailyCheckInResponse;
+};
+
+export type CheckInServiceClaimDailyCheckInResponse = CheckInServiceClaimDailyCheckInResponses[keyof CheckInServiceClaimDailyCheckInResponses];
+
+export type CheckInServiceGetDailyCheckInStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/checkin/status';
+};
+
+export type CheckInServiceGetDailyCheckInStatusErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type CheckInServiceGetDailyCheckInStatusError = CheckInServiceGetDailyCheckInStatusErrors[keyof CheckInServiceGetDailyCheckInStatusErrors];
+
+export type CheckInServiceGetDailyCheckInStatusResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1DailyCheckInStatus;
+};
+
+export type CheckInServiceGetDailyCheckInStatusResponse = CheckInServiceGetDailyCheckInStatusResponses[keyof CheckInServiceGetDailyCheckInStatusResponses];
 
 export type InboxServiceListInboxMessagesData = {
     body?: never;

@@ -4,8 +4,15 @@ info:
   version: version not set
 tags:
   - name: AnnouncementService
+    description: AnnouncementService exposes public, active announcements without
+      operator metadata.
+  - name: CheckInService
+    description: CheckInService exposes the authenticated owner's daily Flux check-in
+      status and claim action.
   - name: InboxService
+    description: InboxService exposes the authenticated owner's private messages.
   - name: WalletService
+    description: WalletService exposes the authenticated owner's immutable Flux ledger.
 consumes:
   - application/json
 produces:
@@ -30,7 +37,8 @@ paths:
           required: false
           type: string
         - name: locale
-          description: A language tag. Selection uses exact locale, base language, then English.
+          description: A language tag. Selection uses exact locale, base language,
+            then English.
           in: query
           required: false
           type: string
@@ -47,6 +55,40 @@ paths:
           format: int32
       tags:
         - AnnouncementService
+  /v1/checkin/claim:
+    post:
+      operationId: CheckInService_ClaimDailyCheckIn
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1ClaimDailyCheckInResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/v1ClaimDailyCheckInRequest'
+      tags:
+        - CheckInService
+  /v1/checkin/status:
+    get:
+      operationId: CheckInService_GetDailyCheckInStatus
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1DailyCheckInStatus'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      tags:
+        - CheckInService
   /v1/inbox:
     get:
       operationId: InboxService_ListInboxMessages
@@ -67,7 +109,8 @@ paths:
           type: integer
           format: int32
         - name: cursor
-          description: Empty for the first page, else next_cursor of the previous page.
+          description: Empty for the first page, else next_cursor of the previous
+            page.
           in: query
           required: false
           type: string
@@ -165,7 +208,7 @@ definitions:
     properties:
       '@type':
         type: string
-    additionalProperties: {}
+    additionalProperties: true
   protobufNullValue:
     type: string
     enum:
@@ -178,9 +221,9 @@ definitions:
       the null value for the `Value` type union.
 
       A field of type `NullValue` with any value other than `0` is considered
-      invalid. Most ProtoJSON serializers will emit a Value with a `null_value` set
-      as a JSON `null` regardless of the integer value, and so will round trip to
-      a `0` value.
+      invalid. Most ProtoJSON serializers will emit a `Value` with a `null_value`
+      set as a JSON `null` regardless of the integer value, and so will round trip
+      to a `0` value.
 
        - NULL_VALUE: Null value.
   rpcStatus:
@@ -223,10 +266,62 @@ definitions:
         description: Empty means no expiry. The end time is exclusive.
       coverUrl:
         type: string
-        description: Empty or a Cloud-relative path. Reading checks publication before redirecting.
+        description: Empty or a Cloud-relative path. Reading checks publication before
+          redirecting.
       layout:
         type: string
-        description: 'Operator-selected template: portrait shows text beside the cover; landscape reveals text on hover.'
+        description: 'Operator-selected template: portrait shows text beside the cover;
+          landscape reveals text on hover.'
+  v1ClaimDailyCheckInRequest:
+    type: object
+  v1ClaimDailyCheckInResponse:
+    type: object
+    properties:
+      status:
+        type: string
+        description: 'Outcome: claimed, already_claimed, disabled, email_unverified,
+          budget_exhausted, cap_reached, or ineligible.'
+      day:
+        type: string
+        description: UTC date in YYYY-MM-DD format.
+      rewardFlux:
+        type: string
+        format: int64
+      grantedFlux:
+        type: string
+        format: int64
+      balance:
+        type: string
+        format: int64
+        description: Owner's current Flux balance after the check-in attempt.
+      transactionId:
+        type: string
+        description: Linked flux_transaction ID when a grant was recorded.
+      claimedAt:
+        type: string
+        description: RFC3339 timestamp when claimed today, empty when not claimed.
+  v1DailyCheckInStatus:
+    type: object
+    properties:
+      enabled:
+        type: boolean
+      day:
+        type: string
+        description: Current UTC date in YYYY-MM-DD format.
+      claimed:
+        type: boolean
+      rewardFlux:
+        type: string
+        format: int64
+      grantedFlux:
+        type: string
+        format: int64
+      claimedAt:
+        type: string
+        description: RFC3339 timestamp when claimed today, empty when unclaimed.
+      budgetRemaining:
+        type: boolean
+        description: True when today's global daily budget can still fund a claim.
   v1InboxMessage:
     type: object
     properties:
@@ -234,7 +329,8 @@ definitions:
         type: string
       kind:
         type: string
-        description: Clients render a known kind through i18n and skip an unknown kind.
+        description: Clients render a known kind through i18n and skip an unknown
+          kind.
       params:
         type: object
       readAt:
