@@ -5,9 +5,10 @@ permissions:
   actions: read
 
 on:
+  # Match Release Tamagotchi so both direct pre-releases and draft-to-prerelease publishes trigger the build.
   release:
     types:
-      - prereleased
+      - published
   workflow_dispatch:
     inputs:
       testflight:
@@ -23,6 +24,7 @@ on:
 jobs:
   build:
     name: Build iOS
+    if: ${{ github.event_name != 'release' || github.event.release.prerelease }}
     # NOTICE:
     # iPhone Duo shows a build from the iOS 26 SDK at a fixed size, with empty space around it.
     # Full display needs the iOS 27.1 SDK, and the `macos-26` image has only Xcode 26.x.

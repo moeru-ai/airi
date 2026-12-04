@@ -8,9 +8,10 @@ env:
   SHERPAW_BUNDLE_MODELS: 'true'
 
 on:
+  # Match Release Tamagotchi so both direct pre-releases and draft-to-prerelease publishes trigger the build.
   release:
     types:
-      - prereleased
+      - published
   workflow_dispatch:
     inputs:
       upload_to_steam:
@@ -35,6 +36,7 @@ concurrency:
 jobs:
   build:
     name: Build ${{ matrix.depot }} depot
+    if: ${{ github.event_name != 'release' || github.event.release.prerelease }}
     runs-on: ${{ matrix.os }}
     env:
       VITE_DISTRIBUTION: steam
