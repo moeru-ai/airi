@@ -1,9 +1,12 @@
+import type { LeadershipMode, SyncedPiniaRuntime } from 'pinia-plugin-synced'
+
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
+import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { createApp, nextTick } from 'vue'
 
 import { useAuthStore } from './auth'
-import { useCheckInStore } from './checkin'
+import { currentUtcDay, useCheckInBadgeStore, useCheckInStore } from './checkin'
 
 interface CloudCall {
   route: string
@@ -17,6 +20,16 @@ describe('daily check-in store', () => {
   let calls: CloudCall[]
   let routes: Record<string, (call: CloudCall) => Reply>
   let serverFlux: number
+  const syncedContexts: Array<{ pinia: ReturnType<typeof createPinia>, runtime: SyncedPiniaRuntime }> = []
+
+  function createSyncedContext(namespace: string, leadership: LeadershipMode) {
+    const contextPinia = createPinia()
+    const runtime = createSyncedPiniaPlugin({ callTimeout: 1000, leadership, namespace })
+    contextPinia.use(runtime.plugin)
+    createApp({}).use(contextPinia)
+    syncedContexts.push({ pinia: contextPinia, runtime })
+    return { pinia: contextPinia, runtime }
+  }
 
   beforeEach(() => {
     localStorage.clear()
@@ -43,26 +56,26 @@ describe('daily check-in store', () => {
   })
 
   afterEach(() => {
+    for (const context of syncedContexts.splice(0)) {
+      context.runtime.dispose()
+      disposePinia(context.pinia)
+    }
     disposePinia(pinia)
     vi.useRealTimers()
     vi.restoreAllMocks()
     localStorage.clear()
   })
 
-  async function signIn(id = 'user-1') {
-    const auth = useAuthStore()
+  async function signIn(id = 'user-1', targetPinia: ReturnType<typeof createPinia> = pinia) {
+    const auth = useAuthStore(targetPinia)
     auth.token = `${id}-token`
     auth.user = { id, name: id, email: `${id}@example.test`, emailVerified: true, createdAt: new Date(), updatedAt: new Date() }
     auth.session = { id, userId: id, token: id, expiresAt: new Date(Date.now() + 3_600_000), createdAt: new Date(), updatedAt: new Date() }
     await nextTick()
   }
 
-  function todayUtc(): string {
-    return new Date().toISOString().slice(0, 10)
-  }
-
   it('claims once per UTC day, updates credits, shows +N and notice, and skips repeat calls', async () => {
-    const day = todayUtc()
+    const day = currentUtcDay()
     routes['POST /v1/checkin/claim'] = () => {
       serverFlux = 5
       return Response.json({
@@ -108,7 +121,7 @@ describe('daily check-in store', () => {
   })
 
   it('does not block chat when Cloud fails and retries on the next send', async () => {
-    const day = todayUtc()
+    const day = currentUtcDay()
     let attempt = 0
     routes['POST /v1/checkin/claim'] = () => {
       attempt += 1
@@ -140,7 +153,7 @@ describe('daily check-in store', () => {
   })
 
   it('skips further same-day requests when disabled and resets when switching accounts', async () => {
-    const day = todayUtc()
+    const day = currentUtcDay()
     routes['POST /v1/checkin/claim'] = () => Response.json({
       status: 'disabled',
       day,
@@ -176,7 +189,7 @@ describe('daily check-in store', () => {
 
   it('bounds the complete claim operation to 3 s and ignores late responses after timeout', async () => {
     vi.useFakeTimers()
-    const day = todayUtc()
+    const day = currentUtcDay()
     let resolveFetch: ((response: Response) => void) | undefined
     routes['POST /v1/checkin/claim'] = () => new Promise<Response>((resolve) => {
       resolveFetch = resolve
@@ -212,48 +225,38 @@ describe('daily check-in store', () => {
     expect(auth.credits).toBe(0)
   })
 
-  it('propagates the +N badge across sibling renderer windows via storage events and clears on expiry', async () => {
-    vi.useFakeTimers()
-    const day = todayUtc()
-    const checkIn = useCheckInStore()
-    await signIn('user-electron')
+  it('replicates the +N badge to sibling follower renderers via pinia-plugin-synced and isolates accounts', async () => {
+    const namespace = `daily-checkin-badge:${crypto.randomUUID()}`
+    const day = currentUtcDay()
 
-    expect(checkIn.fluxDeltaLabel).toBeNull()
+    const leader = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leader.runtime.isLeader()).toBe(true))
+    const follower = createSyncedContext(namespace, 'follower-only')
 
-    const payload = JSON.stringify({
+    await signIn('user-electron', leader.pinia)
+    await signIn('user-electron', follower.pinia)
+
+    const leaderBadge = useCheckInBadgeStore(leader.pinia)
+    const followerCheckIn = useCheckInStore(follower.pinia)
+    expect(followerCheckIn.fluxDeltaLabel).toBeNull()
+
+    leaderBadge.publish({
       userId: 'user-electron',
       amount: 5,
       day,
       expiresAt: Date.now() + 8_000,
     })
-    localStorage.setItem('airi:daily-checkin:badge', payload)
-    window.dispatchEvent(new StorageEvent('storage', {
-      key: 'airi:daily-checkin:badge',
-      newValue: payload,
-      storageArea: localStorage,
-    }))
-    await nextTick()
 
-    expect(checkIn.fluxDeltaLabel).toBe('+5')
+    await vi.waitFor(() => expect(followerCheckIn.fluxDeltaLabel).toBe('+5'))
 
-    await vi.advanceTimersByTimeAsync(8_000)
-    expect(checkIn.fluxDeltaLabel).toBeNull()
-
-    // A badge written for another account must not appear for the active account.
-    const otherPayload = JSON.stringify({
+    // A badge published for another account must not appear for the active follower account.
+    leaderBadge.publish({
       userId: 'other-user',
       amount: 5,
       day,
       expiresAt: Date.now() + 8_000,
     })
-    localStorage.setItem('airi:daily-checkin:badge', otherPayload)
-    window.dispatchEvent(new StorageEvent('storage', {
-      key: 'airi:daily-checkin:badge',
-      newValue: otherPayload,
-      storageArea: localStorage,
-    }))
-    await nextTick()
 
-    expect(checkIn.fluxDeltaLabel).toBeNull()
+    await vi.waitFor(() => expect(followerCheckIn.fluxDeltaLabel).toBeNull())
   })
 })

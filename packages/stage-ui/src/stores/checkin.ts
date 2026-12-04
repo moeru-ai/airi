@@ -1,9 +1,13 @@
+import type {} from 'pinia-plugin-synced'
+
+import { utc } from '@date-fns/utc'
 import { errorMessageFrom } from '@moeru/std'
 import { checkInServiceClaimDailyCheckIn } from '@proj-airi/cloud-client'
-import { StorageSerializers, useLocalStorage } from '@vueuse/core'
+import { useLocalStorage } from '@vueuse/core'
+import { format } from 'date-fns'
 import { defineStore } from 'pinia'
 import { number, object, optional, parse, picklist, string, union } from 'valibot'
-import { computed, onScopeDispose, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 
 import { authedFetch } from '../libs/auth-fetch'
 import { getCloudUrl } from '../libs/server'
@@ -15,7 +19,6 @@ const REQUEST_TIMEOUT_MS = 3_000
 const BADGE_DURATION_MS = 8_000
 const CLAIMED_DAY_STORAGE_KEY = 'airi:daily-checkin:claimed-day'
 const NOTICE_MUTED_STORAGE_KEY = 'airi:daily-checkin:notice-muted'
-const BADGE_STORAGE_KEY = 'airi:daily-checkin:badge'
 
 const protoInt64Schema = union([string(), number()])
 
@@ -42,7 +45,7 @@ export interface DailyCheckInReward {
   day: string
 }
 
-interface DailyCheckInBadgeState {
+export interface DailyCheckInBadgeState {
   userId: string
   amount: number
   day: string
@@ -54,9 +57,34 @@ function parseProtoInt(value: string | number): number {
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0
 }
 
-function currentUtcDay(): string {
-  return new Date().toISOString().slice(0, 10)
+/** Formats the current UTC date as `yyyy-MM-dd` to match Cloud's daily check-in key. */
+export function currentUtcDay(date: Date = new Date()): string {
+  return format(utc(date), 'yyyy-MM-dd')
 }
+
+/**
+ * Replicates the transient `+N` check-in badge snapshot across Electron
+ * renderers (for example `/chat` -> `/controls-menu`) via `pinia-plugin-synced`.
+ *
+ * Kept separate from `useCheckInStore` so controllers, timers, and local
+ * persistence stay outside synchronized state.
+ */
+export const useCheckInBadgeStore = defineStore('daily-checkin-badge', () => {
+  const badge = ref<DailyCheckInBadgeState | null>(null)
+
+  function publish(next: DailyCheckInBadgeState | null) {
+    badge.value = next
+  }
+
+  return {
+    badge,
+    publish,
+  }
+}, {
+  synced: {
+    state: true,
+  },
+})
 
 /**
  * Owns daily Flux check-in state for the signed-in account.
@@ -66,23 +94,19 @@ function currentUtcDay(): string {
  *   messages on the same day skip the Cloud request.
  * - `skippedDay` suppresses repeated calls during the same session when Cloud
  *   reports the campaign disabled, budget exhausted, or the account ineligible.
- * - `badgeState` persists the transient `+N` badge with an expiry timestamp in
- *   `localStorage` so sibling Electron renderers (such as `/controls-menu`) and
- *   tabs receive the update through storage events.
+ * - `useCheckInBadgeStore` replicates the transient `+N` badge snapshot across
+ *   renderer windows through `pinia-plugin-synced`.
  * - `recentReward` drives the lightweight chat bubble in the claiming renderer.
  *   Dismissing or muting the bubble leaves the Flux `+N` badge intact.
  */
 export const useCheckInStore = defineStore('daily-checkin', () => {
   const auth = useAuthStore()
+  const badgeStore = useCheckInBadgeStore()
   const baseUrl = getCloudUrl()
 
-  const claimedDays = useLocalStorage<Record<string, string>>(CLAIMED_DAY_STORAGE_KEY, {})
-  const noticeMuted = useLocalStorage<boolean>(NOTICE_MUTED_STORAGE_KEY, false)
-  const badgeState = useLocalStorage<DailyCheckInBadgeState | null>(
-    BADGE_STORAGE_KEY,
-    null,
-    { serializer: StorageSerializers.object },
-  )
+  const persistenceOptions = { listenToStorageChanges: false }
+  const claimedDays = useLocalStorage<Record<string, string>>(CLAIMED_DAY_STORAGE_KEY, {}, persistenceOptions)
+  const noticeMuted = useLocalStorage<boolean>(NOTICE_MUTED_STORAGE_KEY, false, persistenceOptions)
 
   const recentReward = shallowRef<DailyCheckInReward | null>(null)
   const noticeDismissed = shallowRef(false)
@@ -120,7 +144,7 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
 
   function syncBadgeVisibility() {
     clearBadgeTimer()
-    const active = badgeState.value
+    const active = badgeStore.badge
     if (!signedIn.value || !currentUserId.value || !active || active.userId !== currentUserId.value || active.amount <= 0) {
       badgeVisible.value = false
       badgeAmount.value = 0
@@ -165,12 +189,12 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
   function showReward(userId: string, amount: number, day: string) {
     recentReward.value = { amount, day }
     noticeDismissed.value = false
-    badgeState.value = {
+    badgeStore.publish({
       userId,
       amount,
       day,
       expiresAt: Date.now() + BADGE_DURATION_MS,
-    }
+    })
     syncBadgeVisibility()
   }
 
@@ -279,7 +303,7 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
     reset()
     syncBadgeVisibility()
   }, { flush: 'sync' })
-  watch(badgeState, syncBadgeVisibility, { immediate: true })
+  watch(() => badgeStore.badge, syncBadgeVisibility, { immediate: true })
   onScopeDispose(reset)
 
   return {
