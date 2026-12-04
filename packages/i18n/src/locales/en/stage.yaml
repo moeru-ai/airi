@@ -56,6 +56,10 @@ chat:
     description: This chat is archived. Restore it to continue.
     restore: Restore
     restore-failed: The chat could not be restored
+  daily-check-in:
+    granted: 'Daily check-in · +{amount} Flux'
+    dont-show-again: Don't show again
+    dismiss: Dismiss
   voice-message:
     recording: Recording
     starting: Starting microphone

@@ -1,0 +1,262 @@
+import type { LeadershipMode, SyncedPiniaRuntime } from 'pinia-plugin-synced'
+
+import { createPinia, disposePinia, setActivePinia } from 'pinia'
+import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createApp, nextTick } from 'vue'
+
+import { useAuthStore } from './auth'
+import { currentUtcDay, useCheckInBadgeStore, useCheckInStore } from './checkin'
+
+interface CloudCall {
+  route: string
+  authorization: string | null
+}
+
+type Reply = Response | Promise<Response>
+
+describe('daily check-in store', () => {
+  let pinia: ReturnType<typeof createPinia>
+  let calls: CloudCall[]
+  let routes: Record<string, (call: CloudCall) => Reply>
+  let serverFlux: number
+  const syncedContexts: Array<{ pinia: ReturnType<typeof createPinia>, runtime: SyncedPiniaRuntime }> = []
+
+  function createSyncedContext(namespace: string, leadership: LeadershipMode) {
+    const contextPinia = createPinia()
+    const runtime = createSyncedPiniaPlugin({ callTimeout: 1000, leadership, namespace })
+    contextPinia.use(runtime.plugin)
+    createApp({}).use(contextPinia)
+    syncedContexts.push({ pinia: contextPinia, runtime })
+    return { pinia: contextPinia, runtime }
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    calls = []
+    serverFlux = 0
+    routes = {}
+    pinia = createPinia()
+    setActivePinia(pinia)
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const request = input instanceof Request ? input : new Request(input)
+      const url = new URL(request.url)
+      if (url.pathname.includes('/flux'))
+        return Promise.resolve(Response.json({ flux: serverFlux }))
+
+      const call = {
+        route: `${request.method} ${url.pathname}`,
+        authorization: new Headers(init?.headers).get('Authorization') ?? request.headers.get('Authorization'),
+      }
+      calls.push(call)
+      const handler = routes[call.route]
+      return Promise.resolve(handler ? handler(call) : new Response(null, { status: 404 }))
+    })
+  })
+
+  afterEach(() => {
+    for (const context of syncedContexts.splice(0)) {
+      context.runtime.dispose()
+      disposePinia(context.pinia)
+    }
+    disposePinia(pinia)
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    localStorage.clear()
+  })
+
+  async function signIn(id = 'user-1', targetPinia: ReturnType<typeof createPinia> = pinia) {
+    const auth = useAuthStore(targetPinia)
+    auth.token = `${id}-token`
+    auth.user = { id, name: id, email: `${id}@example.test`, emailVerified: true, createdAt: new Date(), updatedAt: new Date() }
+    auth.session = { id, userId: id, token: id, expiresAt: new Date(Date.now() + 3_600_000), createdAt: new Date(), updatedAt: new Date() }
+    await nextTick()
+  }
+
+  it('claims once per UTC day, updates credits, shows +N and notice, and skips repeat calls', async () => {
+    const day = currentUtcDay()
+    routes['POST /v1/checkin/claim'] = () => {
+      serverFlux = 5
+      return Response.json({
+        status: 'claimed',
+        day,
+        rewardFlux: '5',
+        grantedFlux: '5',
+        balance: '5',
+        transactionId: 'tx-1',
+        claimedAt: `${day}T08:00:00Z`,
+      })
+    }
+
+    const checkIn = useCheckInStore()
+    const auth = useAuthStore()
+
+    // Signed-out users send no request.
+    await checkIn.claimBeforeOfficialChat()
+    expect(calls).toHaveLength(0)
+
+    await signIn('user-1')
+    await checkIn.claimBeforeOfficialChat()
+
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.route).toBe('POST /v1/checkin/claim')
+    expect(calls[0]?.authorization).toBe('Bearer user-1-token')
+    expect(auth.credits).toBe(5)
+    expect(checkIn.fluxDeltaLabel).toBe('+5')
+    expect(checkIn.noticeVisible).toBe(true)
+
+    // Subsequent messages on the same UTC day hit no network endpoint.
+    await checkIn.claimBeforeOfficialChat()
+    expect(calls).toHaveLength(1)
+
+    // Dismissing or muting the chat bubble keeps the Flux +5 indicator visible.
+    checkIn.dismissNotice()
+    expect(checkIn.noticeVisible).toBe(false)
+    expect(checkIn.fluxDeltaLabel).toBe('+5')
+
+    checkIn.muteNotice()
+    expect(checkIn.noticeMuted).toBe(true)
+    expect(checkIn.fluxDeltaLabel).toBe('+5')
+  })
+
+  it('does not block chat when Cloud fails and retries on the next send', async () => {
+    const day = currentUtcDay()
+    let attempt = 0
+    routes['POST /v1/checkin/claim'] = () => {
+      attempt += 1
+      if (attempt === 1)
+        return Promise.reject(new Error('Cloud offline'))
+      serverFlux = 5
+      return Response.json({
+        status: 'claimed',
+        day,
+        rewardFlux: '5',
+        grantedFlux: '5',
+        balance: '5',
+        transactionId: 'tx-2',
+        claimedAt: `${day}T08:01:00Z`,
+      })
+    }
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const checkIn = useCheckInStore()
+    await signIn('user-2')
+
+    await expect(checkIn.claimBeforeOfficialChat()).resolves.toBeUndefined()
+    expect(checkIn.recentReward).toBeNull()
+    expect(warnSpy).toHaveBeenCalledOnce()
+
+    await checkIn.claimBeforeOfficialChat()
+    expect(attempt).toBe(2)
+    expect(checkIn.fluxDeltaLabel).toBe('+5')
+  })
+
+  it('skips further same-day requests when disabled and resets when switching accounts', async () => {
+    const day = currentUtcDay()
+    routes['POST /v1/checkin/claim'] = () => Response.json({
+      status: 'disabled',
+      day,
+      rewardFlux: '5',
+      grantedFlux: '0',
+      balance: '0',
+    })
+
+    const checkIn = useCheckInStore()
+    await signIn('user-a')
+
+    await checkIn.claimBeforeOfficialChat()
+    await checkIn.claimBeforeOfficialChat()
+    expect(calls).toHaveLength(1)
+
+    // Switching accounts resets session state and allows a new check.
+    routes['POST /v1/checkin/claim'] = () => {
+      serverFlux = 5
+      return Response.json({
+        status: 'claimed',
+        day,
+        rewardFlux: '5',
+        grantedFlux: '5',
+        balance: '5',
+        transactionId: 'tx-b',
+      })
+    }
+    await signIn('user-b')
+    await checkIn.claimBeforeOfficialChat()
+    expect(calls).toHaveLength(2)
+    expect(checkIn.fluxDeltaLabel).toBe('+5')
+  })
+
+  it('bounds the complete claim operation to 3 s and ignores late responses after timeout', async () => {
+    vi.useFakeTimers()
+    const day = currentUtcDay()
+    let resolveFetch: ((response: Response) => void) | undefined
+    routes['POST /v1/checkin/claim'] = () => new Promise<Response>((resolve) => {
+      resolveFetch = resolve
+    })
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const checkIn = useCheckInStore()
+    const auth = useAuthStore()
+    await signIn('user-timeout')
+
+    const pending = checkIn.claimBeforeOfficialChat()
+    await vi.advanceTimersByTimeAsync(3_000)
+    await pending
+
+    expect(warnSpy).toHaveBeenCalledOnce()
+    expect(checkIn.fluxDeltaLabel).toBeNull()
+    expect(auth.credits).toBe(0)
+
+    // A late response resolving after the timeout must not mutate store state.
+    resolveFetch?.(Response.json({
+      status: 'claimed',
+      day,
+      rewardFlux: '5',
+      grantedFlux: '5',
+      balance: '5',
+      transactionId: 'tx-late',
+    }))
+    await Promise.resolve()
+    await nextTick()
+
+    expect(checkIn.fluxDeltaLabel).toBeNull()
+    expect(checkIn.noticeVisible).toBe(false)
+    expect(auth.credits).toBe(0)
+  })
+
+  it('replicates the +N badge to sibling follower renderers via pinia-plugin-synced and isolates accounts', async () => {
+    const namespace = `daily-checkin-badge:${crypto.randomUUID()}`
+    const day = currentUtcDay()
+
+    const leader = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leader.runtime.isLeader()).toBe(true))
+    const follower = createSyncedContext(namespace, 'follower-only')
+
+    await signIn('user-electron', leader.pinia)
+    await signIn('user-electron', follower.pinia)
+
+    const leaderBadge = useCheckInBadgeStore(leader.pinia)
+    const followerCheckIn = useCheckInStore(follower.pinia)
+    expect(followerCheckIn.fluxDeltaLabel).toBeNull()
+
+    leaderBadge.publish({
+      userId: 'user-electron',
+      amount: 5,
+      day,
+      expiresAt: Date.now() + 8_000,
+    })
+
+    await vi.waitFor(() => expect(followerCheckIn.fluxDeltaLabel).toBe('+5'))
+
+    // A badge published for another account must not appear for the active follower account.
+    leaderBadge.publish({
+      userId: 'other-user',
+      amount: 5,
+      day,
+      expiresAt: Date.now() + 8_000,
+    })
+
+    await vi.waitFor(() => expect(followerCheckIn.fluxDeltaLabel).toBeNull())
+  })
+})

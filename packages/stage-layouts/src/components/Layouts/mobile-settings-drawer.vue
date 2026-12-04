@@ -36,7 +36,7 @@ const aboutOpen = shallowRef(false)
 const keyboardNavigation = shallowRef(false)
 const { unread } = storeToRefs(useInboxStore())
 // The phone stage keeps its top row for the stage. Flux stays one level down, under the account.
-const { visible: fluxVisible, valueLabel: fluxValue, icon: fluxIcon } = useFluxStatus()
+const { visible: fluxVisible, valueLabel: fluxValue, icon: fluxIcon, checkInDeltaLabel: fluxDelta } = useFluxStatus()
 const notificationsOpen = shallowRef(false)
 /** The Notifications drawer asked to return here. The menu reopens after that drawer closes. */
 const returnToMenu = shallowRef(false)
@@ -202,7 +202,16 @@ const characterVoiceIcon = computed(() => {
           >
             <span aria-hidden="true" :class="[fluxIcon, 'size-5 shrink-0 text-neutral-400']" />
             <span :class="['flex-1']">{{ t('settings.pages.flux.title') }}</span>
-            <span :class="['text-sm text-primary-600 font-medium tabular-nums dark:text-primary-400']">{{ fluxValue }}</span>
+            <span :class="['flex items-center gap-1.5 text-sm text-primary-600 font-medium tabular-nums dark:text-primary-400']">
+              <span>{{ fluxValue }}</span>
+              <span
+                v-if="fluxDelta"
+                data-testid="mobile-flux-delta"
+                :class="['rounded-full bg-primary-500/15 px-1.5 py-0.5 text-[11px] font-semibold leading-none dark:bg-primary-400/20 dark:text-primary-200']"
+              >
+                {{ fluxDelta }}
+              </span>
+            </span>
             <span aria-hidden="true" :class="['i-solar:alt-arrow-right-outline size-4 text-neutral-400']" />
           </RouterLink>
         </template>
