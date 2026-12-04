@@ -472,3 +472,9 @@ notifications:
       title: 续费扣款失败
       body: 将于 {retryAt} 重试。请更新付款方式以继续使用 {plan}。
       body-no-retry: 请更新付款方式以继续使用 {plan}。
+
+announcements:
+  cover: 公告封面
+  title: 公告
+  open: 打开公告
+  close: 关闭公告

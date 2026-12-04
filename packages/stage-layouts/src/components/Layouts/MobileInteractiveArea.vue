@@ -398,11 +398,14 @@ onUnmounted(() => {
           {{ activeChatName ?? t('stage.chat.sessions.new-chat-fallback') }}
         </span>
       </div>
-      <MobileSettingsDrawer
-        v-model:character-voice-enabled="characterVoiceEnabled"
-        :view-controls-available="viewControlsAvailable"
-        @open-view-controls="openViewControls"
-      />
+      <div :class="['flex shrink-0 items-center gap-2']">
+        <slot name="header-actions" />
+        <MobileSettingsDrawer
+          v-model:character-voice-enabled="characterVoiceEnabled"
+          :view-controls-available="viewControlsAvailable"
+          @open-view-controls="openViewControls"
+        />
+      </div>
     </MobileHeader>
     <MobileHeader v-else>
       <BasicButton

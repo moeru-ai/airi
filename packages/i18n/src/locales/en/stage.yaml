@@ -477,3 +477,9 @@ notifications:
       title: Renewal payment failed
       body: We will retry on {retryAt}. Update your payment method to keep {plan}.
       body-no-retry: Update your payment method to keep {plan}.
+
+announcements:
+  cover: Announcement cover
+  title: Announcements
+  open: Open announcements
+  close: Close announcements

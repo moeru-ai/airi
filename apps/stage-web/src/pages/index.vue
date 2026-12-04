@@ -6,7 +6,7 @@ import MobileInteractiveArea from '@proj-airi/stage-layouts/components/Layouts/M
 import { BackgroundProvider } from '@proj-airi/stage-layouts/components/Backgrounds'
 import { useBackgroundThemeColor } from '@proj-airi/stage-layouts/composables/theme-color'
 import { useBackgroundStore } from '@proj-airi/stage-layouts/stores/background'
-import { CharacterRail, HoloCoupon } from '@proj-airi/stage-ui/components'
+import { CharacterRail, StageAnnouncements } from '@proj-airi/stage-ui/components'
 import { ViewControlSlider, WidgetStage } from '@proj-airi/stage-ui/components/scenes'
 import { useVoiceHoldKey } from '@proj-airi/stage-ui/composables/voice-hold'
 import { useVoiceListening, useVoicePushToTalk } from '@proj-airi/stage-ui/composables/voice-input-mode'
@@ -141,14 +141,18 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
         <!-- A fixed width keeps the chat panel narrow on wide screens. A percentage minimum overrode the maximum there. -->
         <InteractiveArea v-if="!isMobile" ref="interactive-area" :class="['absolute bottom-4 right-4 top-0 w-[min(440px,45%)]']" />
       </div>
-      <HoloCoupon />
+      <StageAnnouncements v-if="!isMobile" client="web" />
     </div>
     <Teleport to="body">
       <MobileInteractiveArea
         v-if="isMobile"
         @settings-open="handleSettingsOpen"
         @stage-viewport-change="stageViewport = $event"
-      />
+      >
+        <template #header-actions>
+          <StageAnnouncements client="web" presentation="header" />
+        </template>
+      </MobileInteractiveArea>
     </Teleport>
   </BackgroundProvider>
 </template>
