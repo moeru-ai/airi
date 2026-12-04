@@ -51,6 +51,7 @@ Confirm this product choice before implementation.
 - Support rename, local cache removal, cloud deletion, retry, and account switching.
 - Preserve existing local model IDs when users upload old imports.
 - Reject a same-ID upload with different bytes. Replacement creates a new model ID.
+- Store bytes once per account. A second ID with the same bytes refers to the stored object.
 - Keep card references as stable model IDs. Never persist signed URLs or object URLs.
 
 Directory import, public sharing, marketplace publication, other model formats, and rendering settings sync are separate work.
@@ -169,6 +170,10 @@ Upload mechanics are generic. The model domain only decides format, quota, and p
 - `TransferQueue` (client) persists tasks per account, retries after restart, and drops results after an account change.
 - Defaults until confirmed: 512 MiB per file, 2 GiB per account, sync starts after sign-in, upload of old imports is manual.
 - Deletion writes a tombstone. Physical object removal needs the external cleanup command, which is not part of this change.
+- A reservation whose bytes the account already stores skips the upload. The new id refers to the ready object of the other id.
+- Only a live, ready model of the same account, format, size, and SHA-256 matches. Cross-account matches are a non-goal, because a digest does not prove that the caller has the bytes.
+- The quota counts each stored object once.
+- Several ids can share one object key. The cleanup command must keep an object while a live model refers to its key.
 - Object storage is required. The API does not start without `S3_BUCKET` and `S3_REGION`.
 - The local stack uses RustFS. The integration test proves that it rejects wrong bytes (400) and a second write to one key (412).
 - Conditional writes and checksum signing are not verified on the production provider. Run the same integration test against it.
