@@ -8,7 +8,7 @@ import { intlFormat, parseISO } from 'date-fns'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { usePromoBannerLayout } from '../hologram/use-promo-banner-layout'
+import { useAnnouncementLayout } from './use-announcement-layout'
 
 const props = withDefaults(defineProps<{
   items: AnnouncementContent[]
@@ -22,7 +22,7 @@ const props = withDefaults(defineProps<{
 }>(), { surface: 'floating', paused: false })
 
 const { locale, t } = useI18n()
-const { buttonClass, titleClass, descriptionClass, metaClass } = usePromoBannerLayout(locale)
+const { buttonClass, titleClass, descriptionClass, metaClass } = useAnnouncementLayout(locale)
 
 const isDrawer = computed(() => props.surface === 'drawer')
 
