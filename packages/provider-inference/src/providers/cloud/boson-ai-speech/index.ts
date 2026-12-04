@@ -39,13 +39,13 @@ interface VoiceEntry {
 }
 
 /**
- * How the API answered a list request. A refusal and an unreachable API stay
- * apart, because only a refusal says anything about the credentials.
+ * How the API answered a list request. A rejected key and a failed request
+ * stay apart, because only a rejected key says anything about the credentials.
  */
 type ListOutcome<T>
   = | { kind: 'ok', entries: T[] }
     | { kind: 'rejected', reason: string }
-    | { kind: 'unreachable', reason: string }
+    | { kind: 'failed', reason: string }
 
 /**
  * Normalizes the base URL so that a relative path resolves below it.
@@ -86,27 +86,28 @@ async function requestList<T>(config: Config, path: string, signal?: AbortSignal
     })
   }
   catch (error) {
-    // An aborted request has no answer. The caller must not read it as an
-    // unreachable API.
+    // An aborted request has no answer. The caller must not read it as a
+    // failed request.
     if (signal?.aborted)
       throw error
 
-    return { kind: 'unreachable', reason: `Cannot reach Boson AI: ${errorMessageFrom(error) ?? 'Unknown error'}` }
+    return { kind: 'failed', reason: `Cannot reach Boson AI: ${errorMessageFrom(error) ?? 'Unknown error'}` }
   }
 
-  // A server error says nothing about the credentials.
-  if (response.status >= 500)
-    return { kind: 'unreachable', reason: await readRefusal(response) }
+  // Only an authentication failure says that the key is wrong. A rate limit
+  // or a server error says nothing about the credentials, and it can end.
+  if (response.status === 401 || response.status === 403)
+    return { kind: 'rejected', reason: await readRefusal(response) }
 
   if (!response.ok)
-    return { kind: 'rejected', reason: await readRefusal(response) }
+    return { kind: 'failed', reason: await readRefusal(response) }
 
   try {
     const payload = await response.json() as { data?: T[] }
     return { kind: 'ok', entries: payload.data ?? [] }
   }
   catch {
-    return { kind: 'unreachable', reason: 'Boson AI sent a list that is not JSON.' }
+    return { kind: 'failed', reason: 'Boson AI sent a list that is not JSON.' }
   }
 }
 

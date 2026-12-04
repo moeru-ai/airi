@@ -42,11 +42,6 @@ const model = computed(() => {
   return models[0]?.id || ''
 })
 
-// The picked voice lives in the provider config, and the playground binds to
-// it. That binding is what makes a choice survive reopening the page, which a
-// preview-local selection cannot do.
-const voice = computed(() => providers.value[providerId]?.voice as string | undefined || '')
-
 // The provider config store is synchronized between windows. Its actions save
 // one field in the leader. A direct write sends the whole store of this window,
 // and that can replace newer data from another window.
@@ -68,8 +63,10 @@ const catalogError = computed(() => {
   return providersStore.modelLoadError[providerId] || speechStore.voiceCatalogStatus[providerId]?.error || null
 })
 
-// The models do not have the same voices. Each voice names its models, so the
-// page shows only the voices of the picked model.
+// Each voice names its models, so the page shows the voices of the picked model.
+//
+// The playground keeps its picked voice. The Speech module uses a voice from
+// the provider config with its own model, and that model can lack the voice.
 const availableVoices = computed(() => {
   return (speechStore.availableVoices[providerId] ?? [])
     .filter(item => !item.compatibleModels || item.compatibleModels.includes(model.value))
@@ -88,27 +85,6 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
     voiceId,
     providerStore.getProviderConfig(providerId),
   )
-}
-
-/**
- * Commits the picked voice to the provider config, and mirrors it into the
- * Speech module when that module already uses this provider. The module owns
- * the active selection, so a page for another provider must not take it over.
- */
-async function selectVoice(value: string) {
-  if (value !== voice.value)
-    await providerStore.patchProviderConfig(providerId, { voice: value })
-  if (speechStore.activeSpeechProvider !== providerId)
-    return
-
-  // The Speech module can use another model than this page. It must not get a
-  // voice that its model does not have.
-  const picked = availableVoices.value.find(item => item.id === value)
-  if (picked?.compatibleModels && !picked.compatibleModels.includes(speechStore.activeSpeechModel))
-    return
-
-  // An unchanged model keeps the leader from clearing the voice it then sets.
-  await speechStore.selectProviderModel(providerId, speechStore.activeSpeechModel, value)
 }
 
 let catalogLoadSequence = 0
@@ -196,11 +172,9 @@ watchDebounced([
     <template #playground>
       <SpeechPlayground
         :available-voices="availableVoices"
-        :voice="voice"
         :generate-speech="handleGenerateSpeech"
         :api-key-configured="apiKeyConfigured"
         :default-text="t('settings.pages.providers.provider.boson-ai-speech.playground.default-text')"
-        @update:voice="selectVoice"
       />
     </template>
   </SpeechProviderSettings>
