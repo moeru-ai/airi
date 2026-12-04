@@ -24,7 +24,7 @@ describe('posthog browser adapter', () => {
     const captured: CaptureResult[] = []
     const lastEvent = (name: string) => captured.findLast(event => event.event === name)
 
-    const adapter = createPosthogAdapter({ enabled: false })
+    const adapter = createPosthogAdapter({ enabled: false, userId: null })
     posthog.on('eventCaptured', (event: CaptureResult) => captured.push(event))
     expect(adapter.capture('disabled_event', {})).toBe(false)
     expect(adapter.getIdentityHeaders()).toBeNull()
