@@ -55,6 +55,10 @@ chat:
     description: 这个对话已归档，取消归档后才能继续。
     restore: 取消归档
     restore-failed: 没能取消归档
+  daily-check-in:
+    granted: '每日签到 · +{amount} Flux'
+    dont-show-again: 不再提示
+    dismiss: 关闭
   voice-message:
     recording: 正在录制
     starting: 正在启动麦克风

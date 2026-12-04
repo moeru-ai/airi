@@ -56,7 +56,7 @@ const requestNotice = useElectronEventaInvoke(noticeWindowEventa.openWindow)
 // Account: one row at the top, as an app menu shows who is signed in. The main window owns sign-in.
 const { isAuthenticated, user } = storeToRefs(useAuthStore())
 // The Flux line follows the shared rule: the Capacitor percent for a subscriber, otherwise the Flux balance.
-const { subscribed, low, valueLabel: fluxValue, icon: fluxIcon } = useFluxStatus()
+const { subscribed, low, valueLabel: fluxValue, icon: fluxIcon, checkInDeltaLabel: fluxDelta } = useFluxStatus()
 
 const inbox = useInboxStore()
 const { unread, messages, loading, error, hasMore, signedIn: inboxSignedIn } = storeToRefs(inbox)
@@ -237,6 +237,13 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
         >
           <span aria-hidden="true" :class="[fluxIcon, 'size-3.5 shrink-0']" />
           {{ subscribed ? fluxValue : `${fluxValue} Flux` }}
+          <span
+            v-if="fluxDelta"
+            data-testid="controls-island-flux-delta"
+            :class="['rounded-full bg-primary-500/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-primary-600 dark:bg-primary-400/20 dark:text-primary-200']"
+          >
+            {{ fluxDelta }}
+          </span>
         </span>
       </span>
     </MenuItem>
