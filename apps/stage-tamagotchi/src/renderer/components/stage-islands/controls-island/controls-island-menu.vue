@@ -237,13 +237,15 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
         >
           <span aria-hidden="true" :class="[fluxIcon, 'size-3.5 shrink-0']" />
           {{ subscribed ? fluxValue : `${fluxValue} Flux` }}
-          <span
-            v-if="fluxDelta"
-            data-testid="controls-island-flux-delta"
-            :class="['rounded-full bg-primary-500/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-primary-600 dark:bg-primary-400/20 dark:text-primary-200']"
-          >
-            {{ fluxDelta }}
-          </span>
+          <Transition name="fade">
+            <span
+              v-if="fluxDelta"
+              data-testid="controls-island-flux-delta"
+              :class="['text-[11px] font-semibold leading-none tabular-nums text-primary-600/85 dark:text-primary-300/85']"
+            >
+              {{ fluxDelta }}
+            </span>
+          </Transition>
         </span>
       </span>
     </MenuItem>
