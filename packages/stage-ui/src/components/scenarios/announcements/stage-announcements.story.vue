@@ -53,29 +53,29 @@ const textOnlyItem: AnnouncementContent = {
 
 <template>
   <Story title="Announcements / Carousel" group="scenarios" :layout="{ type: 'grid', width: 480 }">
-    <Variant title="Portrait with cover and action">
-      <div :class="['w-108 max-w-full rounded-3xl bg-neutral-900/90 shadow-xl']">
-        <AnnouncementCarousel :items="[portraitItem]" />
+    <Variant title="Floating portrait">
+      <div :class="['w-108 max-w-full rounded-[28px] bg-white/72 shadow-lg ring-1 ring-white/70 backdrop-blur-2xl dark:bg-neutral-900/72 dark:ring-white/10']">
+        <AnnouncementCarousel :items="[portraitItem]" surface="floating" />
       </div>
     </Variant>
-    <Variant title="Landscape with cover">
-      <div :class="['w-108 max-w-full rounded-3xl bg-neutral-900/90 shadow-xl']">
-        <AnnouncementCarousel :items="[landscapeItem]" />
+    <Variant title="Floating landscape">
+      <div :class="['w-108 max-w-full rounded-[28px] bg-white/72 shadow-lg ring-1 ring-white/70 backdrop-blur-2xl dark:bg-neutral-900/72 dark:ring-white/10']">
+        <AnnouncementCarousel :items="[landscapeItem]" surface="floating" />
       </div>
     </Variant>
-    <Variant title="Text only">
-      <div :class="['w-108 max-w-full rounded-3xl bg-neutral-900/90 shadow-xl']">
-        <AnnouncementCarousel :items="[textOnlyItem]" />
+    <Variant title="Floating text only">
+      <div :class="['w-108 max-w-full rounded-[28px] bg-white/72 shadow-lg ring-1 ring-white/70 backdrop-blur-2xl dark:bg-neutral-900/72 dark:ring-white/10']">
+        <AnnouncementCarousel :items="[textOnlyItem]" surface="floating" />
       </div>
     </Variant>
-    <Variant title="Multiple items">
-      <div :class="['w-108 max-w-full rounded-3xl bg-neutral-900/90 shadow-xl']">
-        <AnnouncementCarousel :items="[portraitItem, landscapeItem, textOnlyItem]" />
+    <Variant title="Floating multiple items">
+      <div :class="['w-108 max-w-full rounded-[28px] bg-white/72 shadow-lg ring-1 ring-white/70 backdrop-blur-2xl dark:bg-neutral-900/72 dark:ring-white/10']">
+        <AnnouncementCarousel :items="[portraitItem, landscapeItem, textOnlyItem]" surface="floating" />
       </div>
     </Variant>
-    <Variant title="Mobile header card">
-      <div :class="['w-88 max-w-full rounded-3xl bg-neutral-900/90 shadow-xl']">
-        <AnnouncementCarousel :items="[landscapeItem, portraitItem]" mobile />
+    <Variant title="Mobile drawer">
+      <div :class="['w-96 max-w-full rounded-t-[32px] bg-neutral-50 px-5 py-4 shadow-xl dark:bg-neutral-900']">
+        <AnnouncementCarousel :items="[portraitItem, landscapeItem]" surface="drawer" />
       </div>
     </Variant>
   </Story>

@@ -78,7 +78,7 @@ The composable validates each entry and resolves relative cover paths against th
 It polls every minute and filters expired entries every second.
 Locale or client changes abort in-flight requests and clear previous entries. Refresh failures clear stale entries.
 `StageAnnouncements` shows a bell trigger only while active announcements exist.
-Desktop Web uses a bottom-left floating popover. Mobile Web uses `presentation="header"` in the mobile header action slot.
+Desktop Web uses a translucent bottom-left floating popover. Mobile Web uses `presentation="drawer"` with `BottomDrawer` from the mobile header action slot.
 
 ## Message times
 

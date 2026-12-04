@@ -150,7 +150,7 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
         @stage-viewport-change="stageViewport = $event"
       >
         <template #header-actions>
-          <StageAnnouncements client="web" presentation="header" />
+          <StageAnnouncements client="web" presentation="drawer" />
         </template>
       </MobileInteractiveArea>
     </Teleport>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AnnouncementClient } from '../../../composables/announcements'
 
-import { BasicButton, Button, IconButton } from '@proj-airi/ui'
+import { BasicButton, BottomDrawer, IconButton } from '@proj-airi/ui'
 import { PopoverClose, PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -13,8 +13,8 @@ import { useAnnouncements } from '../../../composables/announcements'
 const props = withDefaults(defineProps<{
   /** Target client surface queried from Cloud. @default 'web' */
   client?: AnnouncementClient
-  /** Header mode anchors the card under the mobile bar. Popover mode floats over the stage. @default 'popover' */
-  presentation?: 'popover' | 'header'
+  /** Drawer mode opens a mobile bottom sheet from a header trigger. Popover mode floats over the desktop stage. @default 'popover' */
+  presentation?: 'popover' | 'drawer'
 }>(), { client: 'web', presentation: 'popover' })
 
 const { locale, t } = useI18n()
@@ -33,48 +33,63 @@ watch(announcements, (items) => {
 </script>
 
 <template>
-  <Teleport v-if="announcements.length" to="body" :disabled="presentation === 'header'">
-    <div
-      :class="presentation === 'header'
-        ? ['pointer-events-auto inline-flex']
-        : ['pointer-events-auto fixed bottom-10 left-6 z-50']"
-    >
+  <!-- Mobile Web: header bell trigger + native BottomDrawer so the character stays visible above. -->
+  <div v-if="announcements.length && presentation === 'drawer'" :class="['pointer-events-auto inline-flex']">
+    <BottomDrawer v-model="open" :title="t('stage.announcements.title')" hide-title>
+      <template #trigger>
+        <BasicButton
+          size="unset"
+          data-testid="announcements-trigger"
+          :aria-label="t('stage.announcements.open')"
+          :title="t('stage.announcements.open')"
+          :class="[
+            'size-11 shrink-0 rounded-full backdrop-blur-md',
+            'bg-neutral-50/70 text-neutral-600 dark:bg-neutral-900/70 dark:text-neutral-300',
+            'focus-visible:outline-2 focus-visible:outline-primary-500',
+          ]"
+        >
+          <span aria-hidden="true" :class="['i-solar:bell-outline size-6']" />
+        </BasicButton>
+      </template>
+      <AnnouncementCarousel
+        v-model:selected-id="selectedId"
+        :items="announcements"
+        surface="drawer"
+      />
+    </BottomDrawer>
+  </div>
+
+  <!-- Desktop Web: translucent frosted glass bell and floating popover over the stage. -->
+  <Teleport v-else-if="announcements.length" to="body">
+    <div :class="['pointer-events-auto fixed bottom-10 left-6 z-50']">
       <PopoverRoot v-model:open="open">
         <PopoverTrigger as-child @click="keyboardOpened = $event.detail === 0">
           <BasicButton
-            v-if="presentation === 'header'"
             size="unset"
             data-testid="announcements-trigger"
             :aria-label="t('stage.announcements.open')"
             :title="t('stage.announcements.open')"
             :class="[
-              'announcement-trigger size-11 shrink-0 rounded-full backdrop-blur-md',
-              'bg-neutral-50/70 text-neutral-600 dark:bg-neutral-900/70 dark:text-neutral-300',
+              'announcement-trigger size-11 rounded-full shadow-sm backdrop-blur-xl',
+              'bg-white/75 text-neutral-700 hover:bg-white/90',
+              'dark:bg-neutral-900/75 dark:text-neutral-200 dark:hover:bg-neutral-900/90',
+              'ring-1 ring-white/60 dark:ring-white/10',
               'focus-visible:outline-2 focus-visible:outline-primary-500',
             ]"
           >
-            <span aria-hidden="true" :class="['i-solar:bell-outline size-6']" />
+            <span aria-hidden="true" :class="['i-solar:bell-outline size-5']" />
           </BasicButton>
-          <Button
-            v-else
-            data-testid="announcements-trigger"
-            :class="['announcement-trigger']"
-            icon="i-solar:bell-outline"
-            :aria-label="t('stage.announcements.open')"
-            :title="t('stage.announcements.open')"
-            shape="circle"
-          />
         </PopoverTrigger>
         <PopoverPortal>
           <PopoverContent
-            :side="presentation === 'header' ? 'bottom' : 'top'"
-            :align="presentation === 'header' ? 'end' : 'start'"
+            side="top"
+            align="start"
             :side-offset="12"
             :aria-label="t('stage.announcements.title')"
             :class="[
-              'announcement-island relative z-60 w-108 rounded-3xl outline-none',
-              'bg-neutral-900/86 shadow-xl backdrop-blur-xl',
-              presentation === 'header' ? 'max-w-[calc(100vw-5rem)]' : 'max-w-[calc(100vw-3rem)]',
+              'announcement-island relative z-60 w-108 max-w-[calc(100vw-3rem)] rounded-[28px] outline-none',
+              'bg-white/72 shadow-[0_12px_40px_rgba(15,23,42,0.08)] ring-1 ring-white/70 backdrop-blur-2xl',
+              'dark:bg-neutral-900/72 dark:shadow-[0_12px_40px_rgba(0,0,0,0.45)] dark:ring-white/10',
             ]"
           >
             <PopoverClose as-child>
@@ -82,19 +97,20 @@ watch(announcements, (items) => {
                 :aria-label="t('stage.announcements.close')"
                 :title="t('stage.announcements.close')"
                 :class="[
-                  'announcement-close absolute right-3 top-3 z-30 size-8 rounded-full',
-                  'bg-neutral-900/85 text-white/80 hover:bg-neutral-800/90 hover:text-white',
-                  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-200',
+                  'announcement-close absolute right-3 top-3 z-30 size-8 rounded-full backdrop-blur-md',
+                  'bg-white/70 text-neutral-500 hover:bg-white/95 hover:text-neutral-900',
+                  'dark:bg-neutral-900/75 dark:text-neutral-400 dark:hover:bg-neutral-800/95 dark:hover:text-white',
+                  'focus-visible:outline-2 focus-visible:outline-primary-500',
                 ]"
               >
                 <span aria-hidden="true" :class="['i-solar:close-circle-linear size-5']" />
               </IconButton>
             </PopoverClose>
-            <div :class="['announcement-content max-h-[var(--reka-popover-content-available-height)] overflow-y-auto rounded-3xl']">
+            <div :class="['announcement-content max-h-[var(--reka-popover-content-available-height)] overflow-y-auto rounded-[28px]']">
               <AnnouncementCarousel
                 v-model:selected-id="selectedId"
                 :items="announcements"
-                :mobile="presentation === 'header'"
+                surface="floating"
                 :paused="keyboardOpened"
               />
             </div>
@@ -127,17 +143,6 @@ watch(announcements, (items) => {
   --island-right: calc(100% - var(--reka-popover-trigger-width));
 }
 
-.announcement-island[data-side='bottom'] {
-  --island-shift: calc(-1 * (var(--reka-popover-trigger-height) + 12px));
-  --island-top: 0px;
-  --island-bottom: calc(100% - var(--reka-popover-trigger-height));
-}
-
-.announcement-island[data-align='end'] {
-  --island-left: calc(100% - var(--reka-popover-trigger-width));
-  --island-right: 0px;
-}
-
 .announcement-island[data-state='open'] {
   animation: announcement-expand 440ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
@@ -163,14 +168,14 @@ watch(announcements, (items) => {
     transform: translateY(var(--island-shift));
   }
   to {
-    clip-path: inset(0 round 24px);
+    clip-path: inset(0 round 28px);
     transform: translateY(0);
   }
 }
 
 @keyframes announcement-collapse {
   from {
-    clip-path: inset(0 round 24px);
+    clip-path: inset(0 round 28px);
     transform: translateY(0);
   }
   to {
