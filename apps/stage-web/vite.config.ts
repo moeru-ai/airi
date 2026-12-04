@@ -1,6 +1,12 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+
+import type { Plugin as VitePlugin } from 'vite'
+
 import process, { cwd, env } from 'node:process'
 
+import { Buffer } from 'node:buffer'
 import { execSync } from 'node:child_process'
+import { once } from 'node:events'
 import { join, resolve } from 'node:path'
 
 import VueI18n from '@intlify/unplugin-vue-i18n/vite'
@@ -31,9 +37,14 @@ import { LFS, SpaceCard } from 'hfup/vite'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+import { handleBffRequest } from './src/worker/index'
+
 const stageUIAssetsRoot = resolve(join(import.meta.dirname, '..', '..', 'packages', 'stage-ui', 'src', 'assets'))
 const sharedCacheDir = resolve(join(import.meta.dirname, '..', '..', '.cache'))
 const settingsSearch = createSettingsSearch()
+const bffUpstreamApiUrl = env.VITE_SERVER_URL || 'https://api.airi.build'
+const bffUpstreamCloudUrl = env.VITE_CLOUD_URL || 'https://cloud.airi.build'
+const isBffDevMode = env.VITE_AUTH_MODE === 'bff'
 
 function hasFlagEnableMkcert(): boolean {
   if (process.argv.includes('--mkcert')) {
@@ -94,6 +105,22 @@ export default defineConfig({
     },
   },
   server: {
+    ...(isBffDevMode
+      ? {
+          proxy: {
+            '/ws': {
+              target: bffUpstreamApiUrl,
+              changeOrigin: true,
+              ws: true,
+            },
+            '/api/v1/audio/speech/ws': {
+              target: bffUpstreamApiUrl,
+              changeOrigin: true,
+              ws: true,
+            },
+          },
+        }
+      : {}),
     fs: {
       // To mute errors like:
       //   The request id ".../node_modules/@fontsource/sniglet/files/sniglet-latin-400-normal.woff" is outside of Vite serving allow list.
@@ -138,6 +165,91 @@ export default defineConfig({
   },
 
   plugins: [
+    ...(isBffDevMode
+      ? [{
+        name: 'airi-web-bff-dev',
+        configureServer(server) {
+          server.middlewares.use(async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+            const rawUrl = req.url ?? '/'
+            const pathname = rawUrl.split('?')[0] ?? '/'
+            const isBffPath = pathname.startsWith('/bff/')
+              || pathname === '/api'
+              || pathname.startsWith('/api/')
+              || pathname === '/cloud'
+              || pathname.startsWith('/cloud/')
+            if (!isBffPath || req.headers.upgrade) {
+              next()
+              return
+            }
+
+            const host = req.headers.host || 'localhost:5173'
+            const isEncrypted = 'encrypted' in req.socket && Boolean((req.socket as { encrypted?: boolean }).encrypted)
+            const protocol = isEncrypted ? 'https' : 'http'
+            const headers = new Headers()
+            for (const [key, value] of Object.entries(req.headers)) {
+              if (typeof value === 'string')
+                headers.set(key, value)
+              else if (Array.isArray(value))
+                headers.set(key, value.join(', '))
+            }
+
+            const method = req.method || 'GET'
+            const chunks: Uint8Array[] = []
+            if (method !== 'GET' && method !== 'HEAD') {
+              for await (const chunk of req)
+                chunks.push(typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk)
+            }
+            const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined
+            const webRequest = new Request(`${protocol}://${host}${rawUrl}`, { method, headers, body })
+            const webResponse = await handleBffRequest(webRequest, {
+              UPSTREAM_API_URL: bffUpstreamApiUrl,
+              UPSTREAM_CLOUD_URL: bffUpstreamCloudUrl,
+            })
+            if (!webResponse) {
+              next()
+              return
+            }
+
+            res.statusCode = webResponse.status
+            for (const [key, value] of webResponse.headers.entries()) {
+              const lower = key.toLowerCase()
+              // Node fetch decodes compressed bodies, so forwarding encoding/length headers corrupts responses.
+              if (lower !== 'set-cookie' && lower !== 'content-encoding' && lower !== 'content-length')
+                res.setHeader(key, value)
+            }
+            const setCookies = webResponse.headers.getSetCookie()
+            if (setCookies.length > 0)
+              res.setHeader('set-cookie', setCookies)
+
+            if (webResponse.body) {
+              const reader = webResponse.body.getReader()
+              const cancelReader = () => {
+                void reader.cancel().catch(() => {})
+              }
+              res.once('close', cancelReader)
+              try {
+                while (true) {
+                  const { done, value } = await reader.read()
+                  if (done)
+                    break
+                  if (!res.write(value))
+                    await once(res, 'drain')
+                }
+              }
+              finally {
+                res.off('close', cancelReader)
+                reader.releaseLock()
+                if (!res.writableEnded)
+                  res.end()
+              }
+            }
+            else {
+              res.end()
+            }
+          })
+        },
+      } satisfies VitePlugin]
+      : []),
     {
       name: 'airi-startup-locales',
       transformIndexHtml: html => html.replace('__AIRI_STARTUP_LOCALES__', serializeStartupFallbackLocales(messages, localeRemap)),
@@ -267,6 +379,9 @@ export default defineConfig({
               /^\/ui\//,
               /^\/remote-assets\//,
               /^\/api\//,
+              /^\/bff\//,
+              /^\/cloud\//,
+              /^\/ws\//,
             ],
           },
         })]),

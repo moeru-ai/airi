@@ -4,6 +4,8 @@ import { usePreferredReducedMotion, useTimeoutFn } from '@vueuse/core'
 import { animate, createSpring } from 'animejs'
 import { reactive, watch } from 'vue'
 
+import { RELEASE_FADE } from './use-chat-magnet'
+
 /** The shackle swings past its open place and back, as a spring lets go of it. */
 const RELEASE = createSpring({ bounce: 0.6, duration: 420 })
 const RECOIL = createSpring({ bounce: 0.55, duration: 380 })
@@ -33,14 +35,23 @@ export function useChatMagnetLock(magnet: ChatMagnet) {
     press: 0,
     /** How far the sparks of a release flew, from 0 to 1. */
     burst: 1,
-    /** Whether the lock sprang open. It then stays where the neck broke. */
+    /** Whether the lock sprang open, until it faded. It then stays where the neck broke, or ahead of the chat. */
     sprung: false,
   })
   let shown = false
 
-  function fadeTo(opacity: number, duration: number) {
+  function fadeTo(opacity: number, duration: number, ease: string = 'outQuad') {
     shown = opacity > 0
-    animate(pose, { opacity, duration: reducedMotion.value === 'reduce' ? 0 : duration, ease: 'outQuad' })
+    animate(pose, {
+      opacity,
+      duration: reducedMotion.value === 'reduce' ? 0 : duration,
+      ease,
+      // A release belongs to its tear. A lock that shows again later is the lock of a chat that comes near.
+      onComplete: () => {
+        if (!shown)
+          pose.sprung = false
+      },
+    })
   }
 
   function snapShut() {
@@ -78,6 +89,11 @@ export function useChatMagnetLock(magnet: ChatMagnet) {
       stayOn()
       if (!shown)
         fadeTo(1, 100)
+    }
+    else if (!state && shown) {
+      // The hand let go, which no shake does. The lock fades with the frame.
+      stayOn()
+      fadeTo(0, RELEASE_FADE.duration, RELEASE_FADE.ease)
     }
     else if (shown && !leaving.value) {
       leave()

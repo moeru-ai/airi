@@ -87,4 +87,56 @@ describe('analytics client', () => {
     })
     expect(client.getIdentityHeaders()).toBeNull()
   })
+
+  it('holds the provider until the identity resolves, then loads it under that account', async () => {
+    const adapter = createAdapter()
+    const loader = vi.fn(async () => adapter)
+    const client = new AnalyticsClient(loader)
+
+    client.holdForIdentity()
+    expect(client.ensureInitialized(true)).toBe(true)
+    expect(client.capture('app_loaded', { platform: 'web' })).toBe(true)
+    await Promise.resolve()
+    expect(loader).not.toHaveBeenCalled()
+
+    client.resolveIdentity('user-1')
+
+    await vi.waitFor(() => {
+      expect(adapter.capture).toHaveBeenCalledWith('app_loaded', { platform: 'web' }, undefined)
+    })
+    expect(loader).toHaveBeenCalledWith({ enabled: true, userId: 'user-1' })
+  })
+
+  it('identifies the restored account when a page started the provider before the hold', async () => {
+    const adapter = createAdapter()
+    const client = new AnalyticsClient(async () => adapter)
+
+    client.syncCapture(true)
+    client.capture('page_event', {})
+    client.holdForIdentity()
+    client.resolveIdentity('user-1')
+
+    await vi.waitFor(() => {
+      expect(adapter.identify).toHaveBeenCalledWith('user-1')
+    })
+    expect(adapter.capture).toHaveBeenCalledWith('page_event', {}, undefined)
+  })
+
+  it('does not send held events when consent ends before the identity resolves', async () => {
+    const adapter = createAdapter()
+    const loader = vi.fn(async () => adapter)
+    const client = new AnalyticsClient(loader)
+
+    client.holdForIdentity()
+    client.syncCapture(true)
+    client.capture('app_loaded', { platform: 'web' })
+    client.syncCapture(false)
+    client.resolveIdentity(null)
+    client.syncCapture(true)
+
+    await vi.waitFor(() => {
+      expect(loader).toHaveBeenCalledWith({ enabled: true, userId: null })
+    })
+    expect(adapter.capture).not.toHaveBeenCalled()
+  })
 })

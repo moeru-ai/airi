@@ -17,9 +17,9 @@ They do not replace `actions`, `all`, and `never` in this service.
   - still captures best-effort local screenshots for debugging
 - `auv`
   - current Windows primary backend
-  - window observation through the local AUV daemon
-  - display capture and window-bound click/type/key/scroll operations
   - each mutation keeps the Host approval gate and a fresh target-window binding
+- `auv-wayland`
+  - current Linux Wayland primary backend
 - `macos-local`
   - legacy local backend
   - window observation via `NSWorkspace + CGWindowList`
@@ -31,19 +31,51 @@ They do not replace `actions`, `all`, and `never` in this service.
 
 ## Tool Surface
 
-### Service tools and the Desktop catalog
+The support matrix describes the tools that each backend exposes to a direct MCP client.
+Stage Chat exposure follows the [Desktop Host policy](../../packages/stage-ui/README.md#mcp-tool-exposure).
+The service approval rules apply separately.
 
-This package exposes the tools below to a direct MCP client.
-The Desktop Host's default Agent catalog is a separate decision.
-That catalog, and the rule that exposure is not authorization, is in `packages/stage-ui/README.md`.
+- **Supported**: all tools are fully supported.
+- **Partial**: some tools or features are missing or do not work on that platform.
+- **Unsupported**: no tool is supported.
 
-### Other direct MCP tools
+| Tool group | `auv` | `auv-wayland` |
+| --- | --- | --- |
+| [Computer observation, control, and verification](#computer-observation-control-and-verification) | ✅️ Supported | 🚧 Partial: no desktop input, window grounding, or app and title checks. |
+| [Desktop observation and control](#desktop-observation-and-control) | 🚧 Partial: app activation requires an existing window. It cannot launch an app. | ⛔️ Unsupported |
+| [Native accessibility](#native-accessibility) | 🚧 Partial: both tools require macOS. | ⛔️ Unsupported |
+| [Display geometry](#display-geometry) | 🚧 Partial: both tools require macOS. | ⛔️ Unsupported |
+| [Terminal orchestration](#terminal-orchestration) | ✅️ Supported | ✅️ Supported |
+| [Interactive terminal (PTY)](#interactive-terminal-pty) | ✅️ Supported | ✅️ Supported |
+| [Clipboard bridge](#clipboard-bridge) | 🚧 Partial: clipboard reads and writes have no native Windows implementation. | ⛔️ Unsupported |
+| [Browser DOM bridge](#browser-dom-bridge) | ✅️ Supported | ⛔️ Unsupported |
+| [Chrome interaction via CDP (Chrome DevTools Protocol)](#chrome-interaction-via-cdp-chrome-devtools-protocol) | ✅️ Supported | ✅️ Supported |
+| [Chrome session management](#chrome-session-management) | 🚧 Partial: session setup uses macOS commands. | 🚧 Partial: session setup uses macOS commands. |
+| [Approval and audit helpers](#approval-and-audit-helpers) | ✅️ Supported | ⛔️ Unsupported |
+| [Workflow orchestration](#workflow-orchestration) | 🚧 Partial: workspace opening and validation use Finder. | ⛔️ Unsupported |
+| [VS Code orchestration](#vs-code-orchestration) | 🚧 Partial: CLI discovery and opening depend on `which`, which is not a standard Windows command. | ⛔️ Unsupported |
+| [Task memory](#task-memory) | ✅️ Supported | ⛔️ Unsupported |
 
-The MCP protocol also exposes the focused tools below to direct clients:
+### Computer observation, control, and verification
 
-Desktop observation and control:
+- `computer_observe`
+- `computer_act`
+- `computer_verify`
+
+On Wayland, observation returns grounding text and a display screenshot when capture succeeds. It does not enumerate native windows.
+When capture fails and Chrome data is unavailable, observation returns the capture error.
+If the screenshot times out, observation can still return Chrome data. If the caller cancels, the service discards the observation.
+Wayland has no native accessibility tree, so observation omits its staleness warning.
+`includeChrome` adds page information when CDP is available. Observation does not launch Chrome.
+Pass an empty `arguments` object to use the default observation options.
+On backends other than Wayland, if capture fails, observation returns text without an image and keeps the last successful screenshot in the cache.
+On Wayland, `screenshot_ready` is the only supported verification check. It requests a screenshot and returns PNG metadata. AUV can reuse a frame.
+Wayland observation and verification allow 120 seconds by default for capture, including Portal consent. Set `COMPUTER_USE_TIMEOUT_MS` to override this deadline.
+
+### Desktop observation and control
 
 - `desktop_get_capabilities`
+- `desktop_get_state`
 - `desktop_observe_windows`
 - `desktop_screenshot`
 - `desktop_open_app`
@@ -54,19 +86,41 @@ Desktop observation and control:
 - `desktop_scroll`
 - `desktop_wait`
 
-Terminal orchestration:
+### Native accessibility
+
+- `accessibility_snapshot`
+- `accessibility_find_element`
+
+### Display geometry
+
+- `display_enumerate`
+- `display_identify_point`
+
+### Terminal orchestration
 
 - `terminal_exec`
 - `terminal_get_state`
 - `terminal_reset_state`
 
-Clipboard bridge:
+### Interactive terminal (PTY)
+
+- `pty_get_status`
+- `pty_create`
+- `pty_send_input`
+- `pty_read_screen`
+- `pty_resize`
+- `pty_destroy`
+- `pty_write` (alias for `pty_send_input`)
+
+PTY sessions require `node-pty`. The tools stay in the catalog if it fails to load.
+
+### Clipboard bridge
 
 - `secret_read_env_value`
 - `clipboard_read_text`
 - `clipboard_write_text`
 
-Browser DOM bridge:
+### Browser DOM bridge
 
 - `browser_agent_get_status`
 - `browser_agent_run`
@@ -84,14 +138,45 @@ Browser DOM bridge:
 - `browser_dom_get_computed_styles`
 - `browser_dom_trigger_event`
 
-Approval and audit helpers:
+### Chrome interaction via CDP (Chrome DevTools Protocol)
+
+- `browser_cdp_connect`
+- `browser_cdp_status`
+- `browser_cdp_accessibility_snapshot`
+- `browser_cdp_collect_elements`
+- `browser_cdp_screenshot`
+- `browser_cdp_evaluate`
+- `browser_cdp_navigate`
+
+The tools connect to the first debuggable page at `http://localhost:9222` by default.
+If Chromium uses a different port, pass `cdpUrl` on each call that connects to it.
+Evaluation and navigation require `COMPUTER_USE_APPROVAL_MODE=never`, which turns off action approval for the server.
+Example of running Chromium with a separate profile and a local DevTools port:
+
+```sh
+chromium --user-data-dir="$(mktemp -d)" --remote-debugging-port=9222 about:blank
+```
+
+### Chrome session management
+
+- `desktop_ensure_chrome`
+
+### Approval and audit helpers
+
+The action executor writes a dispatch marker before it calls a backend.
+A cancellation before backend dispatch settles the marker as a refusal.
+Failures and timeouts with an unknown dispatch outcome keep their markers across a service restart.
+The tool result and its audit record share the same execution outcome.
+Read these markers in `desktop_get_session_trace` or `terminal_get_state`.
+Restart only restores audit status.
+
 
 - `desktop_list_pending_actions`
 - `desktop_approve_pending_action`
 - `desktop_reject_pending_action`
 - `desktop_get_session_trace`
 
-Workflow orchestration:
+### Workflow orchestration
 
 - `workflow_open_workspace`
   - reveals a workspace in Finder and opens it in the configured IDE
@@ -105,6 +190,20 @@ Workflow orchestration:
   - generic browse-and-act flow for app observation and follow-up actions
 - `workflow_resume`
   - resumes a workflow that paused on `approval_required`
+
+### VS Code orchestration
+
+- `vscode_resolve_code_cli`
+- `vscode_open_workspace`
+- `vscode_open_file`
+- `vscode_run_task`
+- `vscode_list_problems`
+
+### Task memory
+
+- `task_memory_get`
+- `task_memory_update`
+- `task_memory_clear`
 
 ## Authorization
 
@@ -142,6 +241,15 @@ A command exit code of 0 is not business completion.
 If the response is lost after dispatch, `execution.status` is `unknown` and `doNotReplay` is true.
 Another dispatch waits for a fresh observation.
 
+`computer_verify` checks the foreground application, the window title, or PNG markers in a new capture.
+These checks leave `businessVerification.status` at `unknown`.
+`record_found` identifies an execution ID in the current session trace.
+An unavailable foreground observation returns an error.
+
+`screenshot_ready` reports metadata about the PNG header, final chunk, and dimensions. Image decoding stays unverified.
+On `linux-x11`, this check leaves runner taint in place.
+Use `computer_observe` to receive current screen pixels and refresh the screenshot for action preflight.
+
 ## Execution lifecycle
 
 Shell execution is not a sandbox.
@@ -176,7 +284,7 @@ Terminal uses its own runner and is the route for launching a process that has n
 Core:
 
 - `COMPUTER_USE_EXECUTOR`
-  - `dry-run`, `auv`, `macos-local`, or `linux-x11`
+  - `dry-run`, `auv`, `auv-wayland`, `macos-local`, or `linux-x11`
 - `COMPUTER_USE_AUV_BINARY_PATH`
   - optional path override for the Windows AUV executable
 - `COMPUTER_USE_AUV_STORE_ROOT`

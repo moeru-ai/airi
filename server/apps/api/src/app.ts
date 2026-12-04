@@ -1,9 +1,12 @@
+import type { InternalRequestSigner } from '@proj-airi/backend-shared/internal-auth'
+import type { AccountEventPublisher } from '@proj-airi/backend-shared/redis-stream'
+
 import type { Database } from './libs/db'
 import type { Env } from './libs/env'
 import type { OtelInstance } from './otel'
 import type { Verifier as AppleIapVerifier } from './routes/apple-iap/verifier'
 import type { StreamingTtsVoiceType } from './routes/audio-speech-ws/session'
-import type { AccountEventPublisher } from './services/adapters/account-events'
+import type { AuthInternalClient } from './services/adapters/auth-internal'
 import type { ConfigKVService } from './services/adapters/config-kv'
 import type { RevenuecatSubscriberClient } from './services/adapters/revenuecat-subscriber'
 import type { RevenuecatSubscriptionSync } from './services/adapters/revenuecat-subscriptions'
@@ -35,7 +38,9 @@ import Stripe from 'stripe'
 import { initLogger, LoggerFormat, LoggerLevel, setGlobalHookPostLog, useLogger } from '@guiiai/logg'
 import { createNodeWebSocket } from '@hono/node-ws'
 import { httpInstrumentationMiddleware } from '@hono/otel'
-import { createErrorHandler, createPayloadTooLargeError, ok } from '@proj-airi/http-shared'
+import { createErrorHandler, createPayloadTooLargeError, ok } from '@proj-airi/backend-shared/http'
+import { createInternalRequestSigner, INTERNAL_SERVICES } from '@proj-airi/backend-shared/internal-auth'
+import { accountEventsStream, createStreamPublisher } from '@proj-airi/backend-shared/redis-stream'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
@@ -43,17 +48,18 @@ import { logger as honoLogger } from 'hono/logger'
 import { parseAccept } from 'hono/utils/accept'
 import { createLoggLogger, injeca } from 'injeca'
 
+import { createApiStreamConsumers } from './consumers'
 import { createDrizzle, migrateDatabase } from './libs/db'
 import { parsedEnv } from './libs/env'
 import { initializeExternalDependency } from './libs/external-dependency'
-import { createStreamPublisher } from './libs/redis/stream'
 import { resolveRequestAuth } from './libs/request-auth'
-import { createUnauthorizedWsEvents } from './libs/ws-auth'
+import { createRetryableWsEvents, createUnauthorizedWsEvents } from './libs/ws-auth'
 import { authGuard, sessionMiddleware } from './middlewares/auth'
 import { emitOtelLog, initOtel } from './otel'
 import { registerDbPoolGauge } from './otel/gauges/db-pool'
 import { registerTtsPoolGauge } from './otel/gauges/tts-pool'
 import { registerWsOnlineUsersGauge } from './otel/gauges/ws-online-users'
+import { createAccountRoutes } from './routes/account'
 import { createAppleIapRoutes } from './routes/apple-iap'
 import { createVerifier as createAppleIapVerifier } from './routes/apple-iap/verifier'
 import { createAttachmentRoutes } from './routes/attachments'
@@ -68,7 +74,6 @@ import { createChatWsPayloadLimit } from './routes/chat-ws/v2/payload-limit'
 import { createChatRoutes } from './routes/chats'
 import { createDisplayModelRoutes } from './routes/display-models'
 import { createFluxRoutes } from './routes/flux'
-import { createInternalAuthRoutes } from './routes/internal-auth'
 import { createLlmRequestRoutes } from './routes/llm-requests'
 import { createV1Routes } from './routes/openai/v1'
 import { createPaymentRoutes } from './routes/payments'
@@ -76,7 +81,7 @@ import { createProviderRoutes } from './routes/providers'
 import { createRevenuecatRoutes } from './routes/revenuecat'
 import { createStripeRoutes } from './routes/stripe'
 import { createVoicePackRoutes } from './routes/voice-packs'
-import { accountEventsStream, createUserDeletedEventHandler } from './services/adapters/account-events'
+import { createAuthInternalClient } from './services/adapters/auth-internal'
 import { createConfigKVService } from './services/adapters/config-kv'
 import { createConfigKVStore } from './services/adapters/config-kv/store'
 import { createS3ObjectStore } from './services/adapters/object-store'
@@ -126,6 +131,8 @@ interface AppDeps {
   speechBilling: SpeechBilling
   subscriptionSync: RevenuecatSubscriptionSync
   accountEvents: AccountEventPublisher
+  internalRequestSigner: InternalRequestSigner
+  authInternalClient: AuthInternalClient
   revenuecatSubscriber: RevenuecatSubscriberClient
   requestLogService: RequestLogService
   voicePackService: VoicePackService
@@ -237,31 +244,61 @@ export async function buildApp(deps: AppDeps) {
   )
   const chatWsV1Setup = createChatWsV1Handlers(deps.chatService, deps.redis, instanceId, deps.otel?.engagement ?? null, chatWsRuntime)
 
-  // `/ws/chat` keeps query-token authentication for deployed clients. The
-  // Eventa beta.15 adapter accepts their beta.13 envelopes. `/ws/v2/chat`
-  // authenticates after the connection opens.
-  app.get('/ws/chat', upgradeWebSocket(async (c) => {
-    const token = c.req.query('token')
-    if (!token)
-      return createUnauthorizedWsEvents()
-
-    const session = await resolveRequestAuth(
+  async function resolveWsUpgradeAuth(headers: Headers, queryToken: string | undefined) {
+    if (queryToken) {
+      return await resolveRequestAuth(
+        deps.db,
+        deps.env,
+        new Headers({ Authorization: `Bearer ${queryToken}` }),
+      )
+    }
+    return await resolveRequestAuth(
       deps.db,
       deps.env,
-      new Headers({ Authorization: `Bearer ${token}` }),
+      headers,
+      {
+        requireTrustedOriginForCookie: true,
+        internalRequestSigner: deps.internalRequestSigner,
+      },
     )
+  }
+
+  // `/ws/chat` keeps query-token authentication for deployed clients and also
+  // accepts a trusted-origin Better Auth session cookie on upgrade.
+  app.get('/ws/chat', upgradeWebSocket(async (c) => {
+    let session
+    try {
+      session = await resolveWsUpgradeAuth(c.req.raw.headers, c.req.query('token'))
+    }
+    catch {
+      return createRetryableWsEvents()
+    }
     if (!session?.user)
       return createUnauthorizedWsEvents()
 
     return chatWsV1Setup(session.user.id)
   }))
 
-  app.get('/ws/v2/chat', upgradeWebSocket(() => chatWsV2Setup()))
+  app.get('/ws/v2/chat', upgradeWebSocket(async (c) => {
+    try {
+      const session = await resolveRequestAuth(
+        deps.db,
+        deps.env,
+        c.req.raw.headers,
+        {
+          requireTrustedOriginForCookie: true,
+          internalRequestSigner: deps.internalRequestSigner,
+        },
+      )
+      return chatWsV2Setup(session?.user?.id)
+    }
+    catch {
+      return createRetryableWsEvents()
+    }
+  }))
 
-  // Bidirectional streaming TTS proxy. The handler factory builds one ws-to-ws
-  // bridge per connection: client ↔ server/apps/api ↔ unspeech ↔ upstream
-  // (Volcengine bidirection etc.). Auth via ?token= mirrors /ws/chat —
-  // browsers can't set Authorization headers on WebSocket constructors.
+  // Bidirectional streaming TTS proxy. Accepts `?token=` for native clients
+  // and a trusted-origin Better Auth session cookie on same-origin BFF upgrades.
   const audioSpeechWsSetup = createAudioSpeechWsHandlers({
     configKV: deps.configKV,
     envelopeCrypto: deps.envelopeCrypto,
@@ -269,15 +306,13 @@ export async function buildApp(deps: AppDeps) {
     genAi: deps.otel?.genAi,
   })
   app.get('/api/v1/audio/speech/ws', upgradeWebSocket(async (c) => {
-    const token = c.req.query('token')
-    if (!token)
-      return createUnauthorizedWsEvents()
-
-    const session = await resolveRequestAuth(
-      deps.db,
-      deps.env,
-      new Headers({ Authorization: `Bearer ${token}` }),
-    )
+    let session
+    try {
+      session = await resolveWsUpgradeAuth(c.req.raw.headers, c.req.query('token'))
+    }
+    catch {
+      return createRetryableWsEvents()
+    }
     if (!session?.user)
       return createUnauthorizedWsEvents()
 
@@ -298,6 +333,8 @@ export async function buildApp(deps: AppDeps) {
     configKV: deps.configKV,
     envelopeCrypto: deps.envelopeCrypto,
     providerCatalogService: deps.providerCatalogService,
+    internalRequestSigner: deps.internalRequestSigner,
+    genAi: deps.otel?.genAi,
   }))
 
   // Cross-instance config invalidation. The subscriber owns its own
@@ -332,7 +369,7 @@ export async function buildApp(deps: AppDeps) {
   const defaultApiBodyLimit = apiBodyLimit(DEFAULT_API_MAX_REQUEST_BYTES)
 
   const builtApp = app
-    .use('*', sessionMiddleware(deps.db, deps.env))
+    .use('*', sessionMiddleware(deps.db, deps.env, deps.internalRequestSigner))
     // Authenticate before accepting the larger Responses envelope. The route
     // supports inline image, file, and video data that exceed the default API
     // limit, but unauthenticated callers must not get the larger allowance.
@@ -395,10 +432,9 @@ export async function buildApp(deps: AppDeps) {
       })
     })
 
-    .route('/internal/auth', createInternalAuthRoutes({
-      userDeletionService: deps.userDeletionService,
-      productEventService: deps.productEventService,
+    .route('/api/v1/account', createAccountRoutes({
       revenuecatSubscriber: deps.revenuecatSubscriber,
+      authInternalClient: deps.authInternalClient,
     }))
 
     /**
@@ -498,7 +534,13 @@ export async function buildApp(deps: AppDeps) {
       ui: webAppUrl,
     }, 404))
 
-  return { app: builtApp, injectWebSocket }
+  const closeWebSockets = () => {
+    for (const client of wss.clients)
+      client.close(1001, 'Server shutting down')
+    wss.close()
+  }
+
+  return { app: builtApp, injectWebSocket, closeWebSockets }
 }
 
 function parseTtsSource(
@@ -798,20 +840,31 @@ export async function createApp() {
     ),
   })
 
-  // NOTICE:
-  // The deletion service is a thin scheduler that delegates to each business
-  // service's own `deleteAllForUser` method. Adding a new business module:
-  //   1. give it a `deleteAllForUser(userId)` method
-  //   2. add one `service.register(...)` line below
-  // Domain knowledge stays inside each service instead of being copied into
-  // a parallel handler file.
+  const internalRequestSigner = injeca.provide('security:internalRequestSigner', {
+    dependsOn: { env: parsedEnv },
+    build: ({ dependsOn }) => createInternalRequestSigner({
+      issuer: INTERNAL_SERVICES.API,
+      privateKey: dependsOn.env.INTERNAL_AUTH_PRIVATE_KEY,
+    }),
+  })
+
+  const authInternalClient = injeca.provide('adapters:authInternalClient', {
+    dependsOn: { env: parsedEnv, internalRequestSigner },
+    build: ({ dependsOn }) => createAuthInternalClient(
+      dependsOn.env.AUTH_SERVER_INTERNAL_URL ?? dependsOn.env.AUTH_SERVER_URL,
+      dependsOn.internalRequestSigner,
+    ),
+  })
+
+  // Delegates cleanup to each business service's `deleteAllForUser(userId)`.
+  // Auth publishes `user.deleted` to `account-events`; the stream consumer runs
+  // `softDeleteAll` asynchronously without republishing the event.
   const userDeletionService = injeca.provide('services:userDeletion', {
-    dependsOn: { paymentService, fluxService, providerService, characterService, characterCardService, chatService, attachmentService, accountEvents },
+    dependsOn: { paymentService, fluxService, providerService, characterService, characterCardService, chatService, attachmentService },
     build: ({ dependsOn }) => {
       const service = createUserDeletionService()
       // priority: 20 = financial / cache state (Flux balance + Redis),
-      //           30 = pure DB soft-delete (no external touch),
-      //           40 = account event for Cloud, after every soft delete.
+      //           30 = pure DB soft-delete (no external touch).
       service.register({ name: 'payment', priority: 30, softDelete: ({ userId }) => dependsOn.paymentService.deleteAllForUser(userId) })
       service.register({ name: 'flux', priority: 20, softDelete: ({ userId }) => dependsOn.fluxService.deleteAllForUser(userId) })
       service.register({ name: 'providers', priority: 30, softDelete: ({ userId }) => dependsOn.providerService.deleteAllForUser(userId) })
@@ -819,8 +872,23 @@ export async function createApp() {
       service.register({ name: 'characterCards', priority: 30, softDelete: ({ userId }) => dependsOn.characterCardService.deleteAllForUser(userId) })
       service.register({ name: 'chats', priority: 30, softDelete: ({ userId }) => dependsOn.chatService.deleteAllForUser(userId) })
       service.register({ name: 'attachments', priority: 30, softDelete: ({ userId }) => dependsOn.attachmentService.deleteAllForUser(userId) })
-      service.register(createUserDeletedEventHandler(dependsOn.accountEvents))
       return service
+    },
+  })
+
+  const streamConsumers = injeca.provide('consumers:streams', {
+    dependsOn: { env: parsedEnv, redis, userDeletionService, productEventService },
+    build: ({ dependsOn, on }) => {
+      const consumerName = dependsOn.env.RAILWAY_REPLICA_ID ?? `${dependsOn.env.OTEL_SERVICE_NAME}-${nanoid(8)}`
+      const consumers = createApiStreamConsumers({
+        redis: dependsOn.redis,
+        userDeletionService: dependsOn.userDeletionService,
+        productEventService: dependsOn.productEventService,
+        consumerName,
+      })
+      on('start', () => consumers.start())
+      on('stop', () => consumers.stop())
+      return consumers
     },
   })
 
@@ -864,6 +932,9 @@ export async function createApp() {
     paymentService,
     subscriptionSync,
     accountEvents,
+    internalRequestSigner,
+    authInternalClient,
+    streamConsumers,
     appleIapVerifier,
     stripe,
     billingService,
@@ -897,6 +968,8 @@ export async function createApp() {
     paymentService: resolved.paymentService,
     subscriptionSync: resolved.subscriptionSync,
     accountEvents: resolved.accountEvents,
+    internalRequestSigner: resolved.internalRequestSigner,
+    authInternalClient: resolved.authInternalClient,
     appleIapVerifier: resolved.appleIapVerifier,
     stripe: resolved.stripe,
     voicePackService: resolved.voicePackService,
@@ -917,14 +990,16 @@ export async function createApp() {
     providerCatalogService: resolved.providerCatalogService,
   }
 
-  const { app, injectWebSocket } = await buildApp(appDeps)
+  const { app, injectWebSocket, closeWebSockets } = await buildApp(appDeps)
 
   logger.withFields({ role: 'api', hostname: resolved.env.HOST, port: resolved.env.PORT }).log('Server started')
 
   return {
     app,
     injectWebSocket,
+    closeWebSockets,
     port: resolved.env.PORT,
     hostname: resolved.env.HOST,
+    stop: () => injeca.stop(),
   }
 }

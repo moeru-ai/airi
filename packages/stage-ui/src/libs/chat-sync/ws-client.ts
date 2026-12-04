@@ -52,15 +52,22 @@ export type ChatWsUnsubscribe = () => void
 
 export interface CreateChatWsClientOptions {
   /**
-   * Base server URL, e.g. `https://api.airi.build`. The client appends
-   * `/ws/v2/chat` to build the WebSocket URL.
+   * Base server URL, for example `https://api.airi.build` or the same-origin BFF URL.
+   * The client appends `/ws/v2/chat` to build the WebSocket URL.
    */
   serverUrl: string
   /**
    * Resolves the current bearer token at connect/reconnect time. Returning
-   * `null` skips connecting (the user is not authenticated).
+   * `null` skips connecting in token mode.
    */
   getToken: () => string | null
+  /**
+   * Authentication mode for the socket. In `cookie` mode, the browser sends the
+   * same-origin session cookie on upgrade and skips post-connect token auth.
+   */
+  getAuthMode?: () => 'cookie' | 'token'
+  /** Reactive authentication state used in `cookie` mode when no bearer token exists. */
+  isAuthenticated?: () => boolean
 }
 
 export interface ChatWsClient {
@@ -177,10 +184,19 @@ export function createChatWsUrlRef(
   enabled: Ref<boolean>,
   getToken: () => string | null,
   serverUrl: string,
+  options?: {
+    getAuthMode?: () => 'cookie' | 'token'
+    isAuthenticated?: () => boolean
+  },
 ): ComputedRef<string | undefined> {
   return computed(() => {
     if (!enabled.value)
       return undefined
+    if (options?.getAuthMode?.() === 'cookie') {
+      if (options.isAuthenticated && !options.isAuthenticated())
+        return undefined
+      return buildChatWsUrl(serverUrl)
+    }
     const token = getToken()
     if (!token)
       return undefined
@@ -194,7 +210,12 @@ export function createChatWsClient(options: CreateChatWsClientOptions): ChatWsCl
   // close cleanly without firing the auto-reconnect loop.
   const enabled = ref(false)
   const tokenRef = computed(options.getToken)
-  const urlRef = createChatWsUrlRef(enabled, () => tokenRef.value, options.serverUrl)
+  const authModeRef = computed(() => options.getAuthMode?.() ?? 'token')
+  const authenticatedRef = computed(() => options.isAuthenticated?.() ?? true)
+  const urlRef = createChatWsUrlRef(enabled, () => tokenRef.value, options.serverUrl, {
+    getAuthMode: () => authModeRef.value,
+    isAuthenticated: () => authenticatedRef.value,
+  })
   const authenticated = ref(false)
   let authenticationFailures = 0
   let reopenAfterDisconnect = false
@@ -284,6 +305,14 @@ export function createChatWsClient(options: CreateChatWsClientOptions): ChatWsCl
       const created = createWsContext(rawWs)
       context.value = created.context
       attachContextListeners(created.context)
+
+      // Cookie-mode WebSockets authenticate on HTTP upgrade via the Better Auth cookie.
+      if (authModeRef.value === 'cookie') {
+        authenticated.value = true
+        authenticationFailures = 0
+        return
+      }
+
       authenticated.value = false
 
       const token = tokenRef.value

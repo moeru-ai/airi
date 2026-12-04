@@ -1,5 +1,6 @@
 import type { AuthRoutesDeps, HonoEnv } from '../routes'
 
+import { createInternalRequestVerifier, INTERNAL_SERVICES } from '@proj-airi/backend-shared/internal-auth'
 import { Hono } from 'hono'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -60,6 +61,12 @@ async function buildRoutes() {
       AUTH_UI_URL: 'https://accounts.airi.test/ui',
       ADDITIONAL_TRUSTED_ORIGINS: [],
     } as never,
+    internalAuthVerifier: createInternalRequestVerifier({
+      audience: INTERNAL_SERVICES.AUTH,
+      callers: [],
+    }),
+    socialAuthorization: { revokeForUser: vi.fn(async () => {}) },
+    accountEvents: { publish: vi.fn(async () => '1-0') },
     rateLimitMetrics: null,
   }
 

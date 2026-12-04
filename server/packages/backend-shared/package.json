@@ -1,0 +1,30 @@
+{
+  "name": "@proj-airi/backend-shared",
+  "type": "module",
+  "version": "0.16.0",
+  "private": true,
+  "description": "Shared backend infrastructure for AIRI server services: HTTP conventions, zero-trust internal S2S auth, and Redis Streams",
+  "exports": {
+    "./http": "./src/http/index.ts",
+    "./internal-auth": "./src/internal-auth/index.ts",
+    "./redis-stream": "./src/redis-stream/index.ts"
+  },
+  "scripts": {
+    "test:run": "vitest run --config vitest.config.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@guiiai/logg": "catalog:",
+    "hono": "catalog:",
+    "ioredis": "catalog:",
+    "jose": "catalog:",
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "@types/ioredis-mock": "catalog:",
+    "@types/node": "catalog:",
+    "ioredis-mock": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:vitest"
+  }
+}

@@ -17,6 +17,16 @@ describe('ui-server-auth sign-in flow helpers', () => {
     })
   })
 
+  it('rebuilds the BFF authorize callback URL without bff, provider, or prompt params', () => {
+    expect(createServerSignInContext(
+      'https://accounts.airi.build/ui/sign-in?api_server_url=https%3A%2F%2Fapi.airi.build&bff=1&redirect_uri=https%3A%2F%2Fairi.moeru.ai%2Fbff%2Fauth%2Fcallback&state=state-123&code_challenge=challenge-123&code_challenge_method=S256&provider=google&prompt=login',
+      'https://api.airi.build',
+    )).toEqual({
+      callbackURL: 'https://api.airi.build/api/auth/bff/authorize?redirect_uri=https%3A%2F%2Fairi.moeru.ai%2Fbff%2Fauth%2Fcallback&state=state-123&code_challenge=challenge-123&code_challenge_method=S256',
+      requestedProvider: 'google',
+    })
+  })
+
   it('falls back to the root path when no OIDC parameters are present', () => {
     expect(createServerSignInContext(
       'https://auth.airi.test/sign-in',
