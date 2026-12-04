@@ -1060,8 +1060,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     for (const id of speculativeIds)
       pendingCloudMessageIds.add(id)
     for (const message of withImages) {
-      const thumbnails = message.attachments!.flatMap(attachment => attachment.thumbnail ? [attachment.thumbnail] : [])
-      if (thumbnails.length > 0)
+      const thumbnails = message.attachments!.map(attachment => attachment.thumbnail)
+      if (thumbnails.some(Boolean))
         pendingCloudThumbnails.set(message.id, thumbnails)
     }
     sessionMessages.value[sessionId] = merged.messages
