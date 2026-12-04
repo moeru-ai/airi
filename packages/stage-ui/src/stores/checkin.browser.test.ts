@@ -173,4 +173,87 @@ describe('daily check-in store', () => {
     expect(calls).toHaveLength(2)
     expect(checkIn.fluxDeltaLabel).toBe('+5')
   })
+
+  it('bounds the complete claim operation to 3 s and ignores late responses after timeout', async () => {
+    vi.useFakeTimers()
+    const day = todayUtc()
+    let resolveFetch: ((response: Response) => void) | undefined
+    routes['POST /v1/checkin/claim'] = () => new Promise<Response>((resolve) => {
+      resolveFetch = resolve
+    })
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const checkIn = useCheckInStore()
+    const auth = useAuthStore()
+    await signIn('user-timeout')
+
+    const pending = checkIn.claimBeforeOfficialChat()
+    await vi.advanceTimersByTimeAsync(3_000)
+    await pending
+
+    expect(warnSpy).toHaveBeenCalledOnce()
+    expect(checkIn.fluxDeltaLabel).toBeNull()
+    expect(auth.credits).toBe(0)
+
+    // A late response resolving after the timeout must not mutate store state.
+    resolveFetch?.(Response.json({
+      status: 'claimed',
+      day,
+      rewardFlux: '5',
+      grantedFlux: '5',
+      balance: '5',
+      transactionId: 'tx-late',
+    }))
+    await Promise.resolve()
+    await nextTick()
+
+    expect(checkIn.fluxDeltaLabel).toBeNull()
+    expect(checkIn.noticeVisible).toBe(false)
+    expect(auth.credits).toBe(0)
+  })
+
+  it('propagates the +N badge across sibling renderer windows via storage events and clears on expiry', async () => {
+    vi.useFakeTimers()
+    const day = todayUtc()
+    const checkIn = useCheckInStore()
+    await signIn('user-electron')
+
+    expect(checkIn.fluxDeltaLabel).toBeNull()
+
+    const payload = JSON.stringify({
+      userId: 'user-electron',
+      amount: 5,
+      day,
+      expiresAt: Date.now() + 8_000,
+    })
+    localStorage.setItem('airi:daily-checkin:badge', payload)
+    window.dispatchEvent(new StorageEvent('storage', {
+      key: 'airi:daily-checkin:badge',
+      newValue: payload,
+      storageArea: localStorage,
+    }))
+    await nextTick()
+
+    expect(checkIn.fluxDeltaLabel).toBe('+5')
+
+    await vi.advanceTimersByTimeAsync(8_000)
+    expect(checkIn.fluxDeltaLabel).toBeNull()
+
+    // A badge written for another account must not appear for the active account.
+    const otherPayload = JSON.stringify({
+      userId: 'other-user',
+      amount: 5,
+      day,
+      expiresAt: Date.now() + 8_000,
+    })
+    localStorage.setItem('airi:daily-checkin:badge', otherPayload)
+    window.dispatchEvent(new StorageEvent('storage', {
+      key: 'airi:daily-checkin:badge',
+      newValue: otherPayload,
+      storageArea: localStorage,
+    }))
+    await nextTick()
+
+    expect(checkIn.fluxDeltaLabel).toBeNull()
+  })
 })
