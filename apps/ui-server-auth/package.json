@@ -69,7 +69,6 @@
     "@shikijs/markdown-it": "catalog:",
     "@types/culori": "catalog:",
     "@types/nprogress": "catalog:",
-    "@types/splitpanes": "catalog:",
     "@unocss/reset": "catalog:",
     "@vitejs/plugin-vue": "catalog:",
     "@vue-macros/volar": "catalog:",

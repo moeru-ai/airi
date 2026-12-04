@@ -7,7 +7,7 @@ import { storeToRefs } from 'pinia'
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import ServerChannelQrCard from './server-channel-qr-card.vue'
+import ServerChannelQrCard from './components/server-channel-qr-card.vue'
 
 import { useServerChannelSettingsStore } from '../../../stores/settings/server-channel'
 

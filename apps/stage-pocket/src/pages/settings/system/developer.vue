@@ -27,12 +27,6 @@ const menu = computed(() => [
     to: '/devtools/background-removal',
   },
   {
-    title: 'Chat',
-    description: 'Chat',
-    icon: 'i-solar:sledgehammer-bold-duotone',
-    to: '/devtools/chat',
-  },
-  {
     title: 'Gesture Circle (Desktop only)',
     description: 'Test gesture recognition',
     icon: 'i-solar:sledgehammer-bold-duotone',

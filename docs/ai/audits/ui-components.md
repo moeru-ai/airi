@@ -72,7 +72,6 @@ The following table contains every stage-ui component without direct coverage. C
 | [gestures/swipeable.vue](../../../packages/stage-ui/src/components/gestures/swipeable.vue) | Composed in an existing story |
 | [layouts/backgrounds/background-gradient-overlay.vue](../../../packages/stage-ui/src/components/layouts/backgrounds/background-gradient-overlay.vue) | Needs a dedicated scenario and fixture |
 | [layouts/page-header.vue](../../../packages/stage-ui/src/components/layouts/page-header.vue) | Needs a dedicated scenario and fixture |
-| [layouts/splitpanes/pane-area.vue](../../../packages/stage-ui/src/components/layouts/splitpanes/pane-area.vue) | Needs a dedicated scenario and fixture |
 | [menu/radio-card-many-select.vue](../../../packages/stage-ui/src/components/menu/radio-card-many-select.vue) | Needs a dedicated scenario and fixture |
 | [misc/character-switcher-drawer.vue](../../../packages/stage-ui/src/components/misc/character-switcher-drawer.vue) | Needs a dedicated scenario and fixture |
 | [misc/profile-switcher-popover.vue](../../../packages/stage-ui/src/components/misc/profile-switcher-popover.vue) | Needs a dedicated scenario and fixture |
