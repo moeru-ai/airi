@@ -2,6 +2,10 @@ import type { ImageThumbnail } from '@proj-airi/server-sdk-shared/v2'
 
 import { decodeBase64, encodeBase64 } from '@moeru/std/base64'
 import { rgbaToThumbHash, thumbHashToDataURL } from 'thumbhash'
+import { shallowReactive } from 'vue'
+
+/** Transient ThumbHash previews for incoming cloud messages whose originals are still downloading. */
+export const pendingCloudThumbnails = shallowReactive(new Map<string, ImageThumbnail[]>())
 
 export async function createImageThumbnail(blob: Blob): Promise<ImageThumbnail | undefined> {
   const image = await createImageBitmap(blob)

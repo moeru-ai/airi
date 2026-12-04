@@ -12,8 +12,7 @@ import VoiceMessagePlayer from './voice-message-player.vue'
 
 import { useChatAssetUrls } from '../../../../composables/use-chat-asset-urls'
 import { chatAssetIdFrom } from '../../../../libs/chat-assets'
-import { decodeImageThumbnail } from '../../../../libs/chat-sync/image-thumbnail'
-import { useChatSessionStore } from '../../../../stores/chat/session-store'
+import { decodeImageThumbnail, pendingCloudThumbnails } from '../../../../libs/chat-sync/image-thumbnail'
 import { useVoiceControlsStore } from '../../../../stores/voice-controls'
 import { MarkdownRenderer } from '../../../markdown'
 import { ChatActionMenu } from '../components/action-menu'
@@ -61,37 +60,38 @@ const content = computed(() => {
   return ''
 })
 
-const chatSession = useChatSessionStore()
-const images = computed(() => {
-  const pending = props.message.id ? chatSession.pendingCloudImages[props.message.id] : undefined
-  if (pending?.length) {
-    return pending.flatMap((thumbnail, key) => {
-      const preview = decodeImageThumbnail(thumbnail.hash)
-      return preview ? [{ key, preview, width: thumbnail.width, height: thumbnail.height }] : []
-    })
-  }
+const emptySources: readonly string[] = Object.freeze([])
+const emptyThumbnails: readonly { url: string, width: number, height: number }[] = Object.freeze([])
+/** Stored messages reference their images and recordings. A message from before asset references holds the bytes. */
+const images = useChatAssetUrls(() => typeof props.message.content === 'string'
+  ? emptySources
+  : props.message.content.filter(part => part.type === 'image_url').map(part => part.image_url.url))
+const pendingThumbnails = computed(() => {
+  const thumbnails = props.message.id ? pendingCloudThumbnails.get(props.message.id) : undefined
+  if (!thumbnails?.length)
+    return emptyThumbnails
 
-  return typeof props.message.content === 'string'
-    ? []
-    : props.message.content.flatMap((part, key) => part.type === 'image_url' ? [{ key, source: part.image_url.url }] : [])
+  return thumbnails.flatMap((thumbnail) => {
+    const url = decodeImageThumbnail(thumbnail.hash)
+    return url ? [{ url, width: thumbnail.width, height: thumbnail.height }] : []
+  })
 })
 const voiceControls = useVoiceControlsStore()
 /** The voice host still transcribes this message after its submit. */
 const transcribing = computed(() => voiceControls.messages.some(item => item.id === props.message.id && (item.phase === 'sending' || item.phase === 'transcribing')))
+const audioSources = useChatAssetUrls(() => typeof props.message.content === 'string'
+  ? emptySources
+  : props.message.content.filter(part => part.type === 'input_audio').map(part => chatAssetIdFrom(part.input_audio.data)
+      ? part.input_audio.data
+      : `data:audio/${part.input_audio.format === 'mp3' ? 'mpeg' : 'wav'};base64,${part.input_audio.data}`))
 /** Each recording with its transcript, when one was stored. Transcripts follow the audio part order. */
-const audio = computed(() => typeof props.message.content === 'string'
-  ? []
-  : props.message.content.filter(part => part.type === 'input_audio').map(({ input_audio: { data, format } }, index) => ({
-      source: chatAssetIdFrom(data) ? data : `data:audio/${format === 'mp3' ? 'mpeg' : 'wav'};base64,${data}`,
-      transcript: props.message.audioTranscripts?.[index]?.trim(),
-    })))
-const assetUrl = useChatAssetUrls(() => [
-  ...images.value.map(image => 'source' in image ? image.source : undefined),
-  ...audio.value.map(recording => recording.source),
-])
+const audio = computed(() => audioSources.value.map((source, index) => ({
+  source,
+  transcript: props.message.audioTranscripts?.[index]?.trim(),
+})))
 
 /** A message that only holds recordings is a voice message. Its bubble fits the player instead of a text block. */
-const voiceOnly = computed(() => audio.value.length > 0 && !images.value.length && !content.value.trim() && !props.replyTarget)
+const voiceOnly = computed(() => audio.value.length > 0 && !images.value.length && !pendingThumbnails.value.length && !content.value.trim() && !props.replyTarget)
 
 const containerClasses = computed(() => [
   'flex',
@@ -147,17 +147,20 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message))
               <span :class="['inline <sm:hidden text-sm font-normal', 'text-black/60 dark:text-white/65']">{{ label }}</span>
             </div>
             <div v-if="images.length" :class="['flex flex-wrap gap-2 py-2']">
+              <img v-for="(image, index) in images" :key="index" :src="image" :alt="t('stage.chat.images.description')" :class="['max-h-64 max-w-full rounded-xl object-contain']">
+            </div>
+            <div v-else-if="pendingThumbnails.length" :class="['flex flex-wrap gap-2 py-2']">
               <img
-                v-for="image in images"
-                :key="image.key"
-                :src="'preview' in image ? image.preview : assetUrl(image.source)"
+                v-for="(preview, index) in pendingThumbnails"
+                :key="index"
+                :src="preview.url"
                 :alt="t('stage.chat.images.description')"
-                :style="'preview' in image ? { aspectRatio: `${image.width} / ${image.height}`, width: `min(${image.width}px, ${16 * image.width / image.height}rem)` } : undefined"
-                :class="['max-h-64 max-w-full rounded-xl', 'preview' in image ? 'object-cover' : 'object-contain']"
+                :style="{ aspectRatio: `${preview.width} / ${preview.height}`, width: `min(${preview.width}px, ${16 * preview.width / preview.height}rem)` }"
+                :class="['max-h-64 max-w-full rounded-xl object-contain']"
               >
             </div>
             <div v-for="(recording, index) in audio" :key="index" :class="['flex flex-col gap-0.5', !voiceOnly && 'py-1']">
-              <VoiceMessagePlayer :audio="assetUrl(recording.source)" surface="none" :aria-label="t('stage.chat.voice-message.preview')" />
+              <VoiceMessagePlayer :audio="recording.source" surface="none" :aria-label="t('stage.chat.voice-message.preview')" />
               <p v-if="recording.transcript" :class="['m-0 max-w-64 px-1 pb-0.5 text-xs leading-snug opacity-75']">
                 {{ recording.transcript }}
               </p>
