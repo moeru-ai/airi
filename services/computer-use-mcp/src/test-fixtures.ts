@@ -35,7 +35,7 @@ export function createTestConfig(overrides: Partial<ComputerUseConfig> = {}): Co
     requireAllowedBoundsForMutatingActions: true,
     requireCoordinateAlignmentForMutatingActions: true,
     terminalShell: platform === 'win32' ? 'powershell.exe' : platform === 'darwin' ? 'zsh' : 'bash',
-    remoteSshHost: '20.196.212.37',
+    remoteSshHost: '192.0.2.10',
     remoteSshUser: 'airi',
     remoteSshPort: 22,
     remoteRunnerCommand: '$HOME/.local/bin/airi-desktop-runner',
@@ -148,6 +148,19 @@ export function createPermissionInfo(): PermissionInfo {
       target: ':99 linux-x11 session',
       note: 'linux-x11 runner does not use System Events',
     },
+  }
+}
+
+/** Returns a complete 2 × 2 PNG for observation and verification tests. */
+export function samplePngScreenshot() {
+  return {
+    dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8DwnwGMgRQAH+4D/dJQfRoAAAAASUVORK5CYII=',
+    mimeType: 'image/png' as const,
+    path: 'verify-shot.png',
+    capturedAt: '2026-01-02T00:00:00.000Z',
+    placeholder: false,
+    width: 2,
+    height: 2,
   }
 }
 
