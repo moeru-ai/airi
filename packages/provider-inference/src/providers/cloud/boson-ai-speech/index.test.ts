@@ -5,21 +5,48 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { providerBosonAISpeech } from './index'
 
+const listModels = providerBosonAISpeech.extraMethods!.listModels!
 const listVoices = providerBosonAISpeech.extraMethods!.listVoices!
 
 const config = { apiKey: 'bai-test', baseUrl: 'https://api.boson.ai/v1' }
 
 /**
- * The shape of `GET audio/voices`. The API lists the preset voices first and
- * marks them with `is_public`. The names and IDs are fixtures.
+ * The shape of `GET models`. The API lists the models of each task in no
+ * order, and it can list one model two times.
  */
-const VOICE_LIST_BODY = {
+const MODEL_LIST_BODY = {
   object: 'list',
   data: [
-    { voice_id: 'chloe', title: 'Chloe', is_public: true, created_at: '2026-01-01T00:00:00+00:00' },
-    { voice_id: 'jake', title: 'Jake', is_public: true, created_at: '2026-01-01T00:00:00+00:00' },
-    { voice_id: 'voice_abc123', title: 'Example cloned voice', is_public: false, created_at: '2026-01-02T00:00:00+00:00' },
+    { id: 'higgs-tts-v3', object: 'model' },
+    { id: 'higgs-realtime-1.5', object: 'model' },
+    { id: 'higgs-stt-3.1', object: 'model' },
+    { id: 'higgs-tts-3.1', object: 'model' },
+    { id: 'higgs-realtime-tts', object: 'model' },
+    { id: 'higgs-tts-v3', object: 'model' },
   ],
+}
+
+/**
+ * The shape of `GET audio/voices?model=`, by model. A preset voice has
+ * `is_public`, and the newer model has voices that the older model lacks. The
+ * names and IDs are fixtures.
+ */
+const VOICE_LIST_BODIES: Record<string, unknown> = {
+  'higgs-tts-3.1': {
+    object: 'list',
+    data: [
+      { voice_id: 'adam', title: null, is_public: true, created_at: null, builtin: true },
+      { voice_id: 'chloe', title: 'Chloe', is_public: true, created_at: '2026-01-01T00:00:00+00:00' },
+      { voice_id: 'voice_abc123', title: 'Example cloned voice', is_public: false, created_at: '2026-01-02T00:00:00+00:00' },
+    ],
+  },
+  'higgs-tts-v3': {
+    object: 'list',
+    data: [
+      { voice_id: 'chloe', title: 'Chloe', is_public: true, created_at: '2026-01-01T00:00:00+00:00' },
+      { voice_id: 'voice_abc123', title: 'Example cloned voice', is_public: false, created_at: '2026-01-02T00:00:00+00:00' },
+    ],
+  },
 }
 
 /** The API answers a rejected key with this shape and HTTP 401. The message is shortened. */
@@ -49,6 +76,27 @@ function audioResponse() {
   })
 }
 
+/** Answers the two list endpoints as the API does. */
+function stubCatalogApi(models: unknown = MODEL_LIST_BODY) {
+  const fetchMock = vi.fn<typeof fetch>(async (input) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/v1/models')
+      return jsonResponse(models)
+
+    return jsonResponse(VOICE_LIST_BODIES[url.searchParams.get('model') ?? ''] ?? { object: 'list', data: [] })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+
+  return fetchMock
+}
+
+/** Runs the adapter the way the provider store does, with a real instance. */
+async function readModels() {
+  const provider = await providerBosonAISpeech.createProvider(config)
+
+  return await listModels(config, provider, { t: (key: string) => key })
+}
+
 /** Runs the adapter the way the provider store does, with a real instance. */
 async function readVoices(signal?: AbortSignal) {
   const provider = await providerBosonAISpeech.createProvider(config)
@@ -74,46 +122,113 @@ async function validateConfig(providerConfig: { apiKey: string, baseUrl?: string
   return await validator.validator(providerConfig, context)
 }
 
+describe('providerBosonAISpeech model catalog', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('reads the model list with the configured key', async () => {
+    const fetchMock = stubCatalogApi()
+
+    await readModels()
+
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(String(fetchMock.mock.calls[0]![0])).toBe('https://api.boson.ai/v1/models')
+    expect(fetchMock.mock.calls[0]![1]?.headers).toEqual({ Authorization: 'Bearer bai-test' })
+  })
+
+  it('lists each speech model one time, and no model of another task', async () => {
+    stubCatalogApi()
+
+    const models = await readModels()
+
+    expect(models.map(model => model.id)).toEqual(['higgs-tts-3.1', 'higgs-tts-v3'])
+  })
+
+  it('lists the higher version first', async () => {
+    stubCatalogApi({
+      data: [
+        { id: 'higgs-tts-preview' },
+        { id: 'higgs-tts-v3' },
+        { id: 'higgs-tts-3.1-release' },
+        { id: 'higgs-tts-10' },
+        { id: 'higgs-tts-3.1' },
+        { id: 'higgs-tts-3.2' },
+      ],
+    })
+
+    const models = await readModels()
+
+    expect(models.map(model => model.id)).toEqual([
+      'higgs-tts-10',
+      'higgs-tts-3.2',
+      'higgs-tts-3.1',
+      'higgs-tts-3.1-release',
+      'higgs-tts-v3',
+      'higgs-tts-preview',
+    ])
+  })
+
+  it('lists no models without a key, and sends no request', async () => {
+    const fetchMock = stubCatalogApi()
+    const provider = await providerBosonAISpeech.createProvider(config)
+
+    const models = await listModels({ apiKey: ' ' }, provider, { t: (key: string) => key })
+
+    expect(models).toEqual([])
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('reports the API message when the account rejects the key', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => jsonResponse(INVALID_KEY_BODY, 401)))
+
+    await expect(readModels()).rejects.toHaveProperty('message', 'You didn\'t provide a valid API key.')
+  })
+})
+
 describe('providerBosonAISpeech voice catalog', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
   })
 
-  it('reads the voice list with the configured key', async () => {
-    const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse(VOICE_LIST_BODY))
-    vi.stubGlobal('fetch', fetchMock)
+  it('reads the voice list of each speech model with the configured key', async () => {
+    const fetchMock = stubCatalogApi()
 
     await readVoices()
 
-    expect(fetchMock).toHaveBeenCalledOnce()
-    expect(String(fetchMock.mock.calls[0]![0])).toBe('https://api.boson.ai/v1/audio/voices')
-    expect(fetchMock.mock.calls[0]![1]?.headers).toEqual({ Authorization: 'Bearer bai-test' })
+    expect(fetchMock.mock.calls.map(call => String(call[0]))).toEqual([
+      'https://api.boson.ai/v1/models',
+      'https://api.boson.ai/v1/audio/voices?model=higgs-tts-3.1',
+      'https://api.boson.ai/v1/audio/voices?model=higgs-tts-v3',
+    ])
+    for (const call of fetchMock.mock.calls)
+      expect(call[1]?.headers).toEqual({ Authorization: 'Bearer bai-test' })
   })
 
-  it('lists the voices of the account before the preset voices', async () => {
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => jsonResponse(VOICE_LIST_BODY)))
+  // The models do not have the same voices. The settings pages filter the
+  // list by the models that each voice names.
+  it('names the models of each voice', async () => {
+    stubCatalogApi()
 
     const voices = await readVoices()
 
-    expect(voices.map(voice => ({ id: voice.id, name: voice.name }))).toEqual([
-      { id: 'voice_abc123', name: 'Example cloned voice' },
-      { id: 'chloe', name: 'Chloe' },
-      { id: 'jake', name: 'Jake' },
+    expect(voices.map(voice => ({ id: voice.id, models: voice.compatibleModels }))).toEqual([
+      { id: 'voice_abc123', models: ['higgs-tts-3.1', 'higgs-tts-v3'] },
+      { id: 'adam', models: ['higgs-tts-3.1'] },
+      { id: 'chloe', models: ['higgs-tts-3.1', 'higgs-tts-v3'] },
     ])
   })
 
-  it('names an untitled voice by its ID', async () => {
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => jsonResponse({
-      data: [{ voice_id: 'voice_abc123', title: null, is_public: false }],
-    })))
+  it('lists the voices of the account before the preset voices', async () => {
+    stubCatalogApi()
 
     const voices = await readVoices()
 
-    expect(voices.map(voice => voice.name)).toEqual(['voice_abc123'])
+    expect(voices.map(voice => voice.name)).toEqual(['Example cloned voice', 'adam', 'Chloe'])
   })
 
-  it('lists no voices when the API returns none', async () => {
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => jsonResponse({ object: 'list', data: [] })))
+  it('lists no voices when the API lists no speech model', async () => {
+    stubCatalogApi({ object: 'list', data: [{ id: 'higgs-stt-3.1' }] })
 
     await expect(readVoices()).resolves.toEqual([])
   })
@@ -135,7 +250,12 @@ describe('providerBosonAISpeech voice catalog', () => {
   })
 
   it('reports the API message of a server error', async () => {
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => jsonResponse({ error: { message: 'Internal error' } }, 503)))
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+      if (String(input).endsWith('/models'))
+        return jsonResponse(MODEL_LIST_BODY)
+
+      return jsonResponse({ error: { message: 'Internal error' } }, 503)
+    }))
 
     await expect(readVoices()).rejects.toHaveProperty('message', 'Internal error')
   })
@@ -161,23 +281,13 @@ describe('providerBosonAISpeech synthesis', () => {
     const fetchMock = vi.fn<typeof fetch>(async () => audioResponse())
     vi.stubGlobal('fetch', fetchMock)
 
-    const audio = await synthesize('higgs-tts-3')
+    const audio = await synthesize('higgs-tts-3.1')
 
     const [url, init] = fetchMock.mock.calls[0]!
     expect(String(url)).toBe('https://api.boson.ai/v1/audio/speech')
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer bai-test')
-    expect(JSON.parse(String(init?.body))).toEqual({ model: 'higgs-tts-3', input: 'Hello', voice: 'chloe' })
+    expect(JSON.parse(String(init?.body))).toEqual({ model: 'higgs-tts-3.1', input: 'Hello', voice: 'chloe' })
     expect(audio.byteLength).toBe(3)
-  })
-
-  it('falls back to the default model when the caller names none', async () => {
-    const fetchMock = vi.fn<typeof fetch>(async () => audioResponse())
-    vi.stubGlobal('fetch', fetchMock)
-
-    await synthesize('')
-
-    const sent = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)) as { model: string }
-    expect(sent.model).toBe('higgs-tts-3')
   })
 
   // A new account has no credit until the user claims the trial credit. The
@@ -185,13 +295,13 @@ describe('providerBosonAISpeech synthesis', () => {
   it('reports the API message of a failed request', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => jsonResponse(NO_CREDIT_BODY, 429)))
 
-    await expect(synthesize('higgs-tts-3')).rejects.toHaveProperty('message', 'You exceeded your current quota.')
+    await expect(synthesize('higgs-tts-3.1')).rejects.toHaveProperty('message', 'You exceeded your current quota.')
   })
 
   it('reports the HTTP status when a failed request has no API message', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response('Bad Gateway', { status: 502, statusText: 'Bad Gateway' })))
 
-    await expect(synthesize('higgs-tts-3')).rejects.toHaveProperty('message', 'Boson AI request failed: 502 Bad Gateway')
+    await expect(synthesize('higgs-tts-3.1')).rejects.toHaveProperty('message', 'Boson AI request failed: 502 Bad Gateway')
   })
 })
 

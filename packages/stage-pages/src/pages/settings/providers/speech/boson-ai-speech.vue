@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { VoiceInfo } from '@proj-airi/stage-ui/stores/providers/provider'
 import type { SpeechProviderWithExtraOptions } from '@xsai-ext/providers/utils'
 
 import {
@@ -9,6 +8,7 @@ import {
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
+import { FieldCombobox } from '@proj-airi/ui'
 import { watchDebounced } from '@vueuse/core'
 import { cloneDeep } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
@@ -18,7 +18,6 @@ import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
 
 const providerId = 'boson-ai-speech'
-const defaultModel = 'higgs-tts-3'
 
 const speechStore = useSpeechStore()
 const providersStore = useProviderStore()
@@ -26,6 +25,29 @@ const providerStore = useProviderConfigStore()
 const { configs: providers } = storeToRefs(providerStore)
 
 const apiKeyConfigured = computed(() => !!providers.value[providerId]?.apiKey)
+
+// The provider lists the speech models of the API, with the highest version first.
+const providerModels = computed(() => providersStore.getModelsForProvider(providerId))
+const isLoadingModels = computed(() => providersStore.isLoadingModels[providerId] || false)
+const modelOptions = computed(() => providerModels.value.map(item => ({ value: item.id, label: item.name })))
+
+// The picked model lives in the provider config, so the Speech module can read
+// it. A page without a listed choice uses the first model of the list.
+const model = computed({
+  get: () => {
+    const saved = providers.value[providerId]?.model as string | undefined
+    const models = providerModels.value
+    if (saved && (models.length === 0 || models.some(item => item.id === saved)))
+      return saved
+
+    return models[0]?.id || ''
+  },
+  set: (value: string) => {
+    if (!providers.value[providerId])
+      return
+    providers.value[providerId].model = value
+  },
+})
 
 // The picked voice lives in the provider config, and the playground binds to
 // it. That binding is what makes a choice survive reopening the page, which a
@@ -39,13 +61,11 @@ const voice = computed({
   },
 })
 
-// A stable empty list keeps the computed value stable when the provider has no
-// voice catalog yet. A new array on each read causes extra UI updates.
-const emptyVoices: VoiceInfo[] = []
-Object.freeze(emptyVoices)
-
+// The models do not have the same voices. Each voice names its models, so the
+// page shows only the voices of the picked model.
 const availableVoices = computed(() => {
-  return speechStore.availableVoices[providerId] ?? emptyVoices
+  return (speechStore.availableVoices[providerId] ?? [])
+    .filter(item => !item.compatibleModels || item.compatibleModels.includes(model.value))
 })
 
 async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: boolean) {
@@ -56,7 +76,7 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
 
   return await speechStore.speech(
     provider,
-    defaultModel,
+    model.value,
     input,
     voiceId,
     providerStore.getProviderConfig(providerId),
@@ -73,15 +93,22 @@ async function selectVoice(value: string) {
   if (speechStore.activeSpeechProvider !== providerId)
     return
 
+  // The Speech module can use another model than this page. It must not get a
+  // voice that its model does not have.
+  const picked = availableVoices.value.find(item => item.id === value)
+  if (picked?.compatibleModels && !picked.compatibleModels.includes(speechStore.activeSpeechModel))
+    return
+
   // An unchanged model keeps the leader from clearing the voice it then sets.
   await speechStore.selectProviderModel(providerId, speechStore.activeSpeechModel, value)
 }
 
-async function loadVoicesWhenConfigured() {
+async function loadCatalogsWhenConfigured() {
   const providerConfig = providerStore.getProviderConfig(providerId)
   // Clone nested reactive values before the synchronized action sends its arguments.
   const configSnapshot = cloneDeep(providerConfig)
   if ((await providersStore.validateProviderConfig(providerId, configSnapshot)).valid) {
+    await providersStore.fetchModelsForProvider(providerId)
     await speechStore.loadVoicesForProvider(providerId)
   }
   else {
@@ -89,23 +116,31 @@ async function loadVoicesWhenConfigured() {
   }
 }
 
-// The API lists the voices that the key can use, so the catalog depends on the
-// key. The page must also load it on mount, because a saved key does not
-// change after a reload.
+// The API lists the models and the voices that the key can use, so both
+// catalogs depend on the key. The page must also load them on mount, because a
+// saved key does not change after a reload.
 watchDebounced([
   () => providers.value[providerId]?.apiKey,
   () => providers.value[providerId]?.baseUrl,
-], loadVoicesWhenConfigured, {
+], loadCatalogsWhenConfigured, {
   debounce: 500,
   immediate: true,
 })
 </script>
 
 <template>
-  <SpeechProviderSettings
-    :provider-id="providerId"
-    :default-model="defaultModel"
-  >
+  <SpeechProviderSettings :provider-id="providerId">
+    <template #voice-settings>
+      <FieldCombobox
+        v-model="model"
+        :options="modelOptions"
+        :label="t('settings.pages.providers.provider.boson-ai-speech.fields.field.model.label')"
+        :description="t('settings.pages.providers.provider.boson-ai-speech.fields.field.model.description')"
+        :placeholder="t('settings.pages.providers.provider.boson-ai-speech.fields.field.model.placeholder')"
+        :disabled="isLoadingModels || modelOptions.length === 0"
+      />
+    </template>
+
     <template #playground>
       <SpeechPlayground
         :available-voices="availableVoices"
