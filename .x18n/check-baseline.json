@@ -31,6 +31,111 @@
     {
       "path": ".",
       "code": "unused-key",
+      "key": "settings.pages.providers.catalog.edit.actions.delete",
+      "message": "\"settings.pages.providers.catalog.edit.actions.delete\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.providers.catalog.edit.actions.more-options",
+      "message": "\"settings.pages.providers.catalog.edit.actions.more-options\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.providers.catalog.edit.config-id-not-found",
+      "message": "\"settings.pages.providers.catalog.edit.config-id-not-found\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.providers.catalog.edit.config.common.fields.field.headers.key.placeholder",
+      "message": "\"settings.pages.providers.catalog.edit.config.common.fields.field.headers.key.placeholder\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.providers.catalog.edit.config.common.fields.field.headers.value.placeholder",
+      "message": "\"settings.pages.providers.catalog.edit.config.common.fields.field.headers.value.placeholder\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.providers.catalog.edit.definition-id-not-found",
+      "message": "\"settings.pages.providers.catalog.edit.definition-id-not-found\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.providers.catalog.edit.validation.failed.action",
+      "message": "\"settings.pages.providers.catalog.edit.validation.failed.action\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.providers.catalog.edit.validation.failed.description",
+      "message": "\"settings.pages.providers.catalog.edit.validation.failed.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.providers.catalog.edit.validation.failed.title",
+      "message": "\"settings.pages.providers.catalog.edit.validation.failed.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.providers.catalog.edit.validators.actions.validate",
+      "message": "\"settings.pages.providers.catalog.edit.validators.actions.validate\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.providers.catalog.edit.validators.empty",
+      "message": "\"settings.pages.providers.catalog.edit.validators.empty\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.providers.catalog.edit.validators.status.invalid",
+      "message": "\"settings.pages.providers.catalog.edit.validators.status.invalid\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.providers.catalog.edit.validators.status.valid",
+      "message": "\"settings.pages.providers.catalog.edit.validators.status.valid\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.providers.catalog.edit.validators.status.validating",
+      "message": "\"settings.pages.providers.catalog.edit.validators.status.validating\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "settings.pages.providers.catalog.edit.validators.title",
+      "message": "\"settings.pages.providers.catalog.edit.validators.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
       "key": "settings.pages.system.experimental.features.character_card_sync.description",
       "message": "\"settings.pages.system.experimental.features.character_card_sync.description\" is not used.",
       "count": 1
@@ -620,113 +725,8 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.providers.catalog.edit.actions.delete",
-      "message": "\"settings.pages.providers.catalog.edit.actions.delete\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.catalog.edit.actions.more-options",
-      "message": "\"settings.pages.providers.catalog.edit.actions.more-options\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.catalog.edit.config-id-not-found",
-      "message": "\"settings.pages.providers.catalog.edit.config-id-not-found\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
       "key": "settings.pages.providers.catalog.edit.config.common.fields.field.download-model.description",
       "message": "\"settings.pages.providers.catalog.edit.config.common.fields.field.download-model.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.catalog.edit.config.common.fields.field.headers.key.placeholder",
-      "message": "\"settings.pages.providers.catalog.edit.config.common.fields.field.headers.key.placeholder\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.catalog.edit.config.common.fields.field.headers.value.placeholder",
-      "message": "\"settings.pages.providers.catalog.edit.config.common.fields.field.headers.value.placeholder\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.catalog.edit.definition-id-not-found",
-      "message": "\"settings.pages.providers.catalog.edit.definition-id-not-found\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.catalog.edit.validation.failed.action",
-      "message": "\"settings.pages.providers.catalog.edit.validation.failed.action\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.catalog.edit.validation.failed.description",
-      "message": "\"settings.pages.providers.catalog.edit.validation.failed.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.catalog.edit.validation.failed.title",
-      "message": "\"settings.pages.providers.catalog.edit.validation.failed.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.catalog.edit.validators.actions.validate",
-      "message": "\"settings.pages.providers.catalog.edit.validators.actions.validate\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.catalog.edit.validators.empty",
-      "message": "\"settings.pages.providers.catalog.edit.validators.empty\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.catalog.edit.validators.status.invalid",
-      "message": "\"settings.pages.providers.catalog.edit.validators.status.invalid\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.catalog.edit.validators.status.valid",
-      "message": "\"settings.pages.providers.catalog.edit.validators.status.valid\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.catalog.edit.validators.status.validating",
-      "message": "\"settings.pages.providers.catalog.edit.validators.status.validating\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.catalog.edit.validators.title",
-      "message": "\"settings.pages.providers.catalog.edit.validators.title\" is not used.",
       "count": 1
     },
     {
