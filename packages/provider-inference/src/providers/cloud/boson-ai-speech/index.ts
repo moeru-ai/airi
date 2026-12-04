@@ -8,11 +8,8 @@ import { defineProvider } from '../../registry'
 
 const DEFAULT_BASE_URL = 'https://api.boson.ai/v1/'
 
-/**
- * The synthesis model used when the caller names none. The settings page and
- * the Speech module both name a model, so this covers a bare provider call.
- */
-const DEFAULT_SPEECH_MODEL = 'higgs-tts-3'
+/** The start of each speech model ID. `GET models` also lists the models of other tasks. */
+const SPEECH_MODEL_PREFIX = 'higgs-tts-'
 
 const configSchema = z.object({
   apiKey: z.string(),
@@ -26,21 +23,27 @@ interface ErrorBody {
   error?: { message?: string }
 }
 
-/**
- * The body of `GET audio/voices`. It lists the preset voices and the voices
- * that the account cloned. A preset voice has `is_public: true`.
- */
-interface VoiceList {
-  data?: Array<{ voice_id?: string, title?: string | null, is_public?: boolean }>
+/** An entry of `GET models`. */
+interface ModelEntry {
+  id?: string
 }
 
 /**
- * How the account answered a voice catalog request. A refusal and an
- * unreachable API stay apart, because only a refusal says anything about the
- * credentials.
+ * An entry of `GET audio/voices`. The API lists the preset voices and the
+ * voices that the account cloned. A preset voice has `is_public: true`.
  */
-type VoiceCatalogOutcome
-  = | { kind: 'ok', voices: VoiceInfo[] }
+interface VoiceEntry {
+  voice_id?: string
+  title?: string | null
+  is_public?: boolean
+}
+
+/**
+ * How the API answered a list request. A refusal and an unreachable API stay
+ * apart, because only a refusal says anything about the credentials.
+ */
+type ListOutcome<T>
+  = | { kind: 'ok', entries: T[] }
     | { kind: 'rejected', reason: string }
     | { kind: 'unreachable', reason: string }
 
@@ -69,18 +72,15 @@ async function readRefusal(response: Response): Promise<string> {
   }
 }
 
-/**
- * Reads the voices that the key can use from `GET audio/voices`. The voices of
- * the account come first, and the preset voices follow them.
- */
-async function requestVoices(config: Config, signal?: AbortSignal): Promise<VoiceCatalogOutcome> {
+/** Reads the `data` entries of a list endpoint, for example `models` or `audio/voices`. */
+async function requestList<T>(config: Config, path: string, signal?: AbortSignal): Promise<ListOutcome<T>> {
   const apiKey = config.apiKey?.trim()
   if (!apiKey)
     return { kind: 'rejected', reason: 'API key is required.' }
 
   let response: Response
   try {
-    response = await fetch(new URL('audio/voices', normalizeBaseUrl(config.baseUrl)), {
+    response = await fetch(new URL(path, normalizeBaseUrl(config.baseUrl)), {
       headers: { Authorization: `Bearer ${apiKey}` },
       signal,
     })
@@ -101,31 +101,108 @@ async function requestVoices(config: Config, signal?: AbortSignal): Promise<Voic
   if (!response.ok)
     return { kind: 'rejected', reason: await readRefusal(response) }
 
-  let payload: VoiceList
   try {
-    payload = await response.json() as VoiceList
+    const payload = await response.json() as { data?: T[] }
+    return { kind: 'ok', entries: payload.data ?? [] }
   }
   catch {
-    return { kind: 'unreachable', reason: 'Boson AI sent a voice list that is not JSON.' }
-  }
-
-  const entries = (payload.data ?? []).filter(entry => !!entry.voice_id)
-
-  return {
-    kind: 'ok',
-    voices: [...entries.filter(entry => !entry.is_public), ...entries.filter(entry => entry.is_public)]
-      .map(entry => ({
-        id: entry.voice_id as string,
-        name: entry.title || entry.voice_id as string,
-        provider: 'boson-ai-speech',
-        languages: [],
-      })),
+    return { kind: 'unreachable', reason: 'Boson AI sent a list that is not JSON.' }
   }
 }
 
+/** Reads the entries of a list endpoint. A failed request throws the reason. */
+async function readList<T>(config: Config, path: string, signal?: AbortSignal): Promise<T[]> {
+  const outcome = await requestList<T>(config, path, signal)
+  if (outcome.kind !== 'ok')
+    throw new Error(outcome.reason)
+
+  return outcome.entries
+}
+
 /**
- * Higgs TTS 3 of Boson AI. The API accepts the OpenAI `audio/speech` request,
- * so the OpenAI client sends the synthesis call.
+ * Reads the version numbers that follow the prefix of a speech model ID. An ID
+ * without a version gives an empty list.
+ *
+ * @example
+ * speechModelVersion('higgs-tts-3.1')
+ * // => [3, 1]
+ * speechModelVersion('higgs-tts-v3')
+ * // => [3]
+ */
+function speechModelVersion(id: string): number[] {
+  const version = id.slice(SPEECH_MODEL_PREFIX.length).match(/^v?(\d+(?:\.\d+)*)/)?.[1]
+  return version ? version.split('.').map(Number) : []
+}
+
+/** Puts the higher version first. Models with the same version sort by ID. */
+function compareSpeechModels(left: string, right: string) {
+  const leftVersion = speechModelVersion(left)
+  const rightVersion = speechModelVersion(right)
+
+  for (let index = 0; index < Math.max(leftVersion.length, rightVersion.length); index++) {
+    const difference = (rightVersion[index] ?? -1) - (leftVersion[index] ?? -1)
+    if (difference !== 0)
+      return difference
+  }
+
+  if (left === right)
+    return 0
+
+  return left < right ? -1 : 1
+}
+
+/** Reads the speech model IDs from `GET models`, with the highest version first. */
+async function readSpeechModels(config: Config, signal?: AbortSignal): Promise<string[]> {
+  const ids = (await readList<ModelEntry>(config, 'models', signal))
+    .map(entry => entry.id)
+    .filter((id): id is string => !!id?.startsWith(SPEECH_MODEL_PREFIX))
+
+  // The API can list one model two times.
+  return [...new Set(ids)].sort(compareSpeechModels)
+}
+
+/**
+ * Reads the voices of each speech model from `GET audio/voices?model=`. The
+ * models do not have the same voices, so each voice names its models.
+ *
+ * The voices of the account come first, and the preset voices follow them.
+ */
+async function readVoices(config: Config, signal?: AbortSignal): Promise<VoiceInfo[]> {
+  const models = await readSpeechModels(config, signal)
+  const lists = await Promise.all(models.map(async model => ({
+    model,
+    entries: await readList<VoiceEntry>(config, `audio/voices?model=${encodeURIComponent(model)}`, signal),
+  })))
+
+  const voices = new Map<string, { entry: VoiceEntry, models: string[] }>()
+  for (const { model, entries } of lists) {
+    for (const entry of entries) {
+      if (!entry.voice_id)
+        continue
+
+      const known = voices.get(entry.voice_id)
+      if (known)
+        known.models.push(model)
+      else
+        voices.set(entry.voice_id, { entry, models: [model] })
+    }
+  }
+
+  const merged = [...voices.values()]
+
+  return [...merged.filter(voice => !voice.entry.is_public), ...merged.filter(voice => voice.entry.is_public)]
+    .map(({ entry, models }) => ({
+      id: entry.voice_id as string,
+      name: entry.title || entry.voice_id as string,
+      provider: 'boson-ai-speech',
+      languages: [],
+      compatibleModels: models,
+    }))
+}
+
+/**
+ * The Higgs TTS models of Boson AI. The API accepts the OpenAI `audio/speech`
+ * request, so the OpenAI client sends the synthesis call.
  */
 export const providerBosonAISpeech = defineProvider<Config, 'boson-ai-speech'>({
   id: 'boson-ai-speech',
@@ -141,7 +218,7 @@ export const providerBosonAISpeech = defineProvider<Config, 'boson-ai-speech'>({
 
     return {
       speech: (model: string) => ({
-        ...provider.speech(model || DEFAULT_SPEECH_MODEL),
+        ...provider.speech(model),
         // The shared generator reports a failed request with the raw JSON
         // body. The API message names the cause, for example an unknown voice
         // or an account with no credit, so the user reads that message.
@@ -169,7 +246,7 @@ export const providerBosonAISpeech = defineProvider<Config, 'boson-ai-speech'>({
           }
           else {
             // A nonempty key is a supplied key, not an authenticated one.
-            const outcome = await requestVoices(config)
+            const outcome = await requestList<VoiceEntry>(config, 'audio/voices')
             if (outcome.kind === 'rejected')
               errors.push({ error: new Error(outcome.reason) })
           }
@@ -185,20 +262,24 @@ export const providerBosonAISpeech = defineProvider<Config, 'boson-ai-speech'>({
     ],
   },
   extraMethods: {
-    listModels: async () => [
-      { id: DEFAULT_SPEECH_MODEL, name: 'Higgs TTS 3', provider: 'boson-ai-speech', description: 'Expressive multilingual speech with inline emotion and style tags', contextLength: 0, deprecated: false },
-    ],
+    listModels: async (config) => {
+      // A provider without a key has no model list to ask for.
+      if (!config.apiKey?.trim())
+        return []
+
+      return (await readSpeechModels(config)).map(id => ({
+        id,
+        name: id,
+        provider: 'boson-ai-speech',
+        description: '',
+        contextLength: 0,
+        deprecated: false,
+      }))
+    },
     // The voice list belongs to the account, so the key is a discovery input.
     voiceCatalogConfig: ({ apiKey, baseUrl }) => ({ apiKey, baseUrl }),
-    listVoices: async (config, _provider, _model, signal) => {
-      const outcome = await requestVoices(config, signal)
-
-      // The API owns the voice list. A failed request must reach the user as
-      // an error, because an empty selector does not name the cause.
-      if (outcome.kind !== 'ok')
-        throw new Error(outcome.reason)
-
-      return outcome.voices
-    },
+    // The API owns the voice list. A failed request reaches the user as an
+    // error, because an empty selector does not name the cause.
+    listVoices: async (config, _provider, _model, signal) => await readVoices(config, signal),
   },
 })
