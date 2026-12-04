@@ -20,7 +20,7 @@ describe('loadAnalyticsProviders', () => {
       vi.spyOn(Navigator.prototype as Navigator & { userAgentData: unknown }, 'userAgentData', 'get').mockReturnValue(undefined)
     const posthogEvents: string[] = []
 
-    const adapter = await loadAnalyticsProviders({ enabled: true })
+    const adapter = await loadAnalyticsProviders({ enabled: true, userId: null })
     posthog.on('eventCaptured', event => posthogEvents.push(event.event))
 
     const headers = adapter.getIdentityHeaders()
