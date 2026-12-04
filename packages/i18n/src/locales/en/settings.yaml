@@ -2812,8 +2812,12 @@ pages:
               label: API version
               description: API version for snapshot of the models
       boson-ai-speech:
+        catalog:
+          retry: Retry
         description: boson.ai
         errors:
+          api-key-rejected: Boson AI rejected the API key.
+          catalog-load-failed: Failed to load the models and the voices.
           provider-initialization-failed: Failed to initialize the Boson AI speech provider.
         fields:
           field:

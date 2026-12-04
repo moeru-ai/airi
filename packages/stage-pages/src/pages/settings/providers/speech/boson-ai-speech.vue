@@ -8,11 +8,11 @@ import {
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
-import { FieldCombobox } from '@proj-airi/ui'
+import { Alert, Button, FieldCombobox } from '@proj-airi/ui'
 import { watchDebounced } from '@vueuse/core'
 import { cloneDeep } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
-import { computed } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -33,32 +33,39 @@ const modelOptions = computed(() => providerModels.value.map(item => ({ value: i
 
 // The picked model lives in the provider config, so the Speech module can read
 // it. A page without a listed choice uses the first model of the list.
-const model = computed({
-  get: () => {
-    const saved = providers.value[providerId]?.model as string | undefined
-    const models = providerModels.value
-    if (saved && (models.length === 0 || models.some(item => item.id === saved)))
-      return saved
+const model = computed(() => {
+  const saved = providers.value[providerId]?.model as string | undefined
+  const models = providerModels.value
+  if (saved && (models.length === 0 || models.some(item => item.id === saved)))
+    return saved
 
-    return models[0]?.id || ''
-  },
-  set: (value: string) => {
-    if (!providers.value[providerId])
-      return
-    providers.value[providerId].model = value
-  },
+  return models[0]?.id || ''
 })
 
 // The picked voice lives in the provider config, and the playground binds to
 // it. That binding is what makes a choice survive reopening the page, which a
 // preview-local selection cannot do.
-const voice = computed({
-  get: () => providers.value[providerId]?.voice as string | undefined || '',
-  set: (value: string) => {
-    if (!providers.value[providerId])
-      return
-    providers.value[providerId].voice = value
-  },
+const voice = computed(() => providers.value[providerId]?.voice as string | undefined || '')
+
+// The provider config store is synchronized between windows. Its actions save
+// one field in the leader. A direct write sends the whole store of this window,
+// and that can replace newer data from another window.
+async function selectModel(value: string | undefined) {
+  if (value && value !== model.value)
+    await providerStore.setProviderModel(providerId, value)
+}
+
+// The API message of a rejected key. Empty selectors do not name this cause.
+const keyError = shallowRef<string | null>(null)
+const isLoadingCatalogs = shallowRef(false)
+
+// The message of a failed model or voice request. A rejected key causes the
+// same failure, so the page shows only the key error in that case.
+const catalogError = computed(() => {
+  if (!apiKeyConfigured.value || keyError.value)
+    return null
+
+  return providersStore.modelLoadError[providerId] || speechStore.voiceCatalogStatus[providerId]?.error || null
 })
 
 // The models do not have the same voices. Each voice names its models, so the
@@ -89,7 +96,8 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
  * the active selection, so a page for another provider must not take it over.
  */
 async function selectVoice(value: string) {
-  voice.value = value
+  if (value !== voice.value)
+    await providerStore.patchProviderConfig(providerId, { voice: value })
   if (speechStore.activeSpeechProvider !== providerId)
     return
 
@@ -103,16 +111,35 @@ async function selectVoice(value: string) {
   await speechStore.selectProviderModel(providerId, speechStore.activeSpeechModel, value)
 }
 
+let catalogLoadSequence = 0
+
 async function loadCatalogsWhenConfigured() {
+  const sequence = ++catalogLoadSequence
+  keyError.value = null
+
   const providerConfig = providerStore.getProviderConfig(providerId)
-  // Clone nested reactive values before the synchronized action sends its arguments.
-  const configSnapshot = cloneDeep(providerConfig)
-  if ((await providersStore.validateProviderConfig(providerId, configSnapshot)).valid) {
+  if (!String(providerConfig?.apiKey ?? '').trim())
+    return
+
+  isLoadingCatalogs.value = true
+  try {
+    // Clone nested reactive values before the synchronized action sends its arguments.
+    const validation = await providersStore.validateProviderConfig(providerId, cloneDeep(providerConfig))
+    // A newer load owns the page state.
+    if (sequence !== catalogLoadSequence)
+      return
+
+    if (!validation.valid) {
+      keyError.value = validation.reason
+      return
+    }
+
     await providersStore.fetchModelsForProvider(providerId)
     await speechStore.loadVoicesForProvider(providerId)
   }
-  else {
-    console.error('Failed to validate provider config', providerConfig)
+  finally {
+    if (sequence === catalogLoadSequence)
+      isLoadingCatalogs.value = false
   }
 }
 
@@ -130,14 +157,39 @@ watchDebounced([
 
 <template>
   <SpeechProviderSettings :provider-id="providerId">
+    <template #basic-settings>
+      <Alert
+        v-if="keyError"
+        tone="danger"
+        live="polite"
+        :title="t('settings.pages.providers.provider.boson-ai-speech.errors.api-key-rejected')"
+      >
+        {{ keyError }}
+      </Alert>
+    </template>
+
     <template #voice-settings>
+      <Alert
+        v-if="catalogError"
+        tone="danger"
+        live="polite"
+        :title="t('settings.pages.providers.provider.boson-ai-speech.errors.catalog-load-failed')"
+      >
+        {{ catalogError }}
+        <template #actions>
+          <Button size="sm" :loading="isLoadingCatalogs" @click="loadCatalogsWhenConfigured">
+            {{ t('settings.pages.providers.provider.boson-ai-speech.catalog.retry') }}
+          </Button>
+        </template>
+      </Alert>
       <FieldCombobox
-        v-model="model"
+        :model-value="model"
         :options="modelOptions"
         :label="t('settings.pages.providers.provider.boson-ai-speech.fields.field.model.label')"
         :description="t('settings.pages.providers.provider.boson-ai-speech.fields.field.model.description')"
         :placeholder="t('settings.pages.providers.provider.boson-ai-speech.fields.field.model.placeholder')"
         :disabled="isLoadingModels || modelOptions.length === 0"
+        @update:model-value="selectModel"
       />
     </template>
 
