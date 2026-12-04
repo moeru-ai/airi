@@ -106,7 +106,10 @@ export function createDisplayModelService(
       return rows.map(publicModel)
     },
 
-    /** Reserves quota and signs an upload. Returns `upload: null` when the same bytes are already stored. */
+    /**
+     * Reserves quota and signs an upload. Returns `upload: null` when the account already stores
+     * the same bytes, under this id or another one. The model is then ready at once.
+     */
     async reserveUpload(ownerId: string, input: ReserveDisplayModelUploadInput) {
       if (input.byteSize > limits.maxFileBytes)
         throw createPayloadTooLargeError('The model file is too large', 'DISPLAY_MODEL_TOO_LARGE')
@@ -132,25 +135,43 @@ export function createDisplayModelService(
           throw createConflictError('A different model already uses this id. Replace it with a new model id.')
         }
 
-        const [{ ready }] = await tx
-          .select({ ready: sql<number>`coalesce(sum(${displayModels.byteSize}), 0)::float8` })
+        const fields = { format: input.format, name: input.name, originalFilename: input.originalFilename, byteSize: input.byteSize, sha256: input.sha256 }
+
+        // Only a model of the same account can match. A digest alone does not prove that
+        // the caller has the bytes, so a match across accounts would hand out the file of another user.
+        const [stored] = await tx.select({ objectKey: displayModels.objectKey }).from(displayModels).where(and(
+          eq(displayModels.ownerId, ownerId),
+          eq(displayModels.status, 'ready'),
+          isNull(displayModels.deletedAt),
+          eq(displayModels.format, input.format),
+          eq(displayModels.byteSize, input.byteSize),
+          eq(displayModels.sha256, input.sha256),
+        )).limit(1)
+        if (stored) {
+          // Ready bytes never change, so the new model refers to the verified object instead of a second copy.
+          await tx.insert(displayModels).values({ id: input.id, ownerId, ...fields, status: 'ready', objectKey: stored.objectKey, revision: 1 }).onConflictDoUpdate({
+            target: [displayModels.ownerId, displayModels.id],
+            set: { ...fields, status: 'ready', objectKey: stored.objectKey, revision: sql`${displayModels.revision} + 1`, updatedAt: new Date() },
+          })
+          return null
+        }
+
+        // Models that share an object use its bytes once.
+        const liveObjects = tx
+          .selectDistinct({ objectKey: displayModels.objectKey, byteSize: displayModels.byteSize })
           .from(displayModels)
           .where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.status, 'ready'), isNull(displayModels.deletedAt), ne(displayModels.id, input.id)))
+          .as('live_objects')
+        const [{ ready }] = await tx
+          .select({ ready: sql<number>`coalesce(sum(${liveObjects.byteSize}), 0)::float8` })
+          .from(liveObjects)
         const reserved = await uploads.reservedBytes(tx, ownerId, PURPOSE, input.id)
         if (ready + reserved + input.byteSize > limits.quotaBytes)
           throw createPaymentRequiredError('The display model storage quota is full', { code: 'DISPLAY_MODEL_QUOTA_EXCEEDED' })
 
-        await tx.insert(displayModels).values({
-          id: input.id,
-          ownerId,
-          format: input.format,
-          name: input.name,
-          originalFilename: input.originalFilename,
-          byteSize: input.byteSize,
-          sha256: input.sha256,
-        }).onConflictDoUpdate({
+        await tx.insert(displayModels).values({ id: input.id, ownerId, ...fields }).onConflictDoUpdate({
           target: [displayModels.ownerId, displayModels.id],
-          set: { format: input.format, name: input.name, originalFilename: input.originalFilename, byteSize: input.byteSize, sha256: input.sha256, updatedAt: new Date() },
+          set: { ...fields, updatedAt: new Date() },
         })
 
         return uploads.reserve(tx, {
@@ -222,7 +243,8 @@ export function createDisplayModelService(
 
     /**
      * Writes a deletion marker. The object stays until an external cleanup removes it,
-     * after outstanding signed URLs expire.
+     * after outstanding signed URLs expire. Other models of the account can refer to the same object,
+     * so the cleanup must keep an object while a live model has its key.
      */
     async remove(ownerId: string, id: string, revision: number) {
       const rows = await db.update(displayModels)
