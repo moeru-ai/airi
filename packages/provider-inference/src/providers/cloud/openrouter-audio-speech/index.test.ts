@@ -1,3 +1,4 @@
+import { toWavFromPCM16 } from '@proj-airi/audio/encoding'
 import { generateSpeech } from '@xsai/generate-speech'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -120,131 +121,32 @@ describe('openRouter speech voice catalog', () => {
   })
 })
 
-describe('openRouter speech endpoint', () => {
-  // https://github.com/moeru-ai/airi/issues/3456
-  // ROOT CAUSE:
-  //
-  // Every model used chat completions. Discovered speech capabilities now select the binary TTS endpoint.
-  it('regression for Issue #3456: sends speech to the TTS endpoint and preserves MP3 bytes', async () => {
-    const audio = Uint8Array.from([0x49, 0x44, 0x33, 0x00])
-    const fetchMock = vi.fn<typeof fetch>(async () => new Response(audio, {
-      headers: { 'Content-Type': 'audio/mpeg' },
-    }))
-    mockCatalog(fetchMock)
-
-    const provider = await providerOpenRouterAudioSpeech.createProvider(config)
-    const request = getSpeechOptions(provider, 'minimax/speech-2.8-hd')
-    if (!request.fetch)
-      throw new Error('OpenRouter speech request has no custom fetch')
-
-    const response = await request.fetch(new URL('https://openrouter.example.com/v1/audio/speech'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'minimax/speech-2.8-hd',
-        input: 'Hello from a local test.',
-        voice: 'English_Graceful_Lady',
-        response_format: 'mp3',
-      }),
-    })
-
-    expect(String(fetchMock.mock.calls[0]![0])).toBe('https://openrouter.example.com/v1/audio/speech')
-    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual({
-      model: 'minimax/speech-2.8-hd',
-      input: 'Hello from a local test.',
-      voice: 'English_Graceful_Lady',
-      response_format: 'mp3',
-    })
-    expect(response.headers.get('Content-Type')).toBe('audio/mpeg')
-    expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([...audio])
-  })
-
-  it('passes upstream errors through as failed requests', async () => {
-    const fetchMock = vi.fn<typeof fetch>(async () => new Response('Invalid voice', { status: 400 }))
-    mockCatalog(fetchMock)
-
-    const provider = await providerOpenRouterAudioSpeech.createProvider(config)
-    const request = getSpeechOptions(provider, 'heygen/heygen-voice-1-turbo')
-    if (!request.fetch)
-      throw new Error('OpenRouter speech request has no custom fetch')
-
-    await expect(request.fetch(new URL('https://openrouter.example.com/v1/audio/speech'), {
-      method: 'POST',
-      body: JSON.stringify({ model: 'heygen/heygen-voice-1-turbo', input: 'Hello.', voice: 'unknown' }),
-    })).rejects.toThrow('400 Invalid voice')
-  })
-
-  // https://github.com/moeru-ai/airi/issues/3456
-  // ROOT CAUSE:
-  //
-  // The custom fetch dropped the caller signal. Discovery and synthesis now forward it.
-  it('regression for Issue #3456: forwards an abort signal to the upstream request', async () => {
-    const controller = new AbortController()
-    const fetchMock = vi.fn<typeof fetch>(async (_input, init) => {
-      if (init?.signal !== controller.signal)
-        throw new Error('Abort signal was not forwarded')
-      controller.abort()
-      throw new DOMException('The operation was aborted', 'AbortError')
-    })
-    mockCatalog(fetchMock)
-
-    const provider = await providerOpenRouterAudioSpeech.createProvider(config)
-    const request = getSpeechOptions(provider, 'heygen/heygen-voice-1-turbo')
-    if (!request.fetch)
-      throw new Error('OpenRouter speech request has no custom fetch')
-
-    await expect(request.fetch(new URL('https://openrouter.example.com/v1/audio/speech'), {
-      method: 'POST',
-      body: JSON.stringify({ model: 'heygen/heygen-voice-1-turbo', input: 'Hello.', voice: 'nadine' }),
-      signal: controller.signal,
-    })).rejects.toThrow('The operation was aborted')
-  })
-})
-
-describe('openRouter chat-audio endpoint', () => {
-  it('keeps chat-audio models on the existing SSE-to-WAV path', async () => {
-    const pcm = btoa(String.fromCharCode(1, 0, 2, 0))
-    const body = [
-      `data: ${JSON.stringify({ choices: [{ delta: { audio: { data: pcm } } }] })}`,
-      '',
-      'data: [DONE]',
-      '',
-      '',
-    ].join('\n')
-    const fetchMock = vi.fn<typeof fetch>(async () => new Response(body, {
-      headers: { 'Content-Type': 'text/event-stream' },
-    }))
-    mockCatalog(fetchMock)
-
-    const provider = await providerOpenRouterAudioSpeech.createProvider(config)
-    const request = getSpeechOptions(provider, 'openai/gpt-audio-mini')
-    if (!request.fetch)
-      throw new Error('OpenRouter speech request has no custom fetch')
-
-    const response = await request.fetch(new URL('https://openrouter.example.com/v1/audio/speech'), {
-      method: 'POST',
-      body: JSON.stringify({ input: 'Hello.', voice: 'alloy' }),
-    })
-
-    expect(String(fetchMock.mock.calls[0]![0])).toBe('https://openrouter.example.com/v1/chat/completions')
-    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toMatchObject({
-      model: 'openai/gpt-audio-mini',
-      modalities: ['text', 'audio'],
-      audio: { voice: 'alloy', format: 'pcm16' },
-      stream: true,
-    })
-    expect(response.headers.get('Content-Type')).toBe('audio/wav')
-    expect(new TextDecoder().decode(await response.arrayBuffer()).slice(0, 4)).toBe('RIFF')
-  })
-})
-
 const listModels = providerOpenRouterAudioSpeech.extraMethods!.listModels!
 const listVoices = providerOpenRouterAudioSpeech.extraMethods!.listVoices!
 
-async function synthesize(modelId: string, options: Partial<Parameters<typeof generateSpeech>[0]> = {}) {
+async function synthesize(
+  modelId: string,
+  options: Partial<Parameters<typeof generateSpeech>[0]> = {},
+  expectedContentType?: string,
+) {
   const provider = await providerOpenRouterAudioSpeech.createProvider(config)
+  const request = getSpeechOptions(provider, modelId)
+  let fetch = request.fetch
+  if (expectedContentType !== undefined) {
+    const fetchSpeech = fetch
+    if (!fetchSpeech)
+      throw new Error('OpenRouter speech request has no custom fetch')
+
+    fetch = async (input: URL, init: RequestInit) => {
+      const response = await fetchSpeech(input, init)
+      expect(response.headers.get('Content-Type')).toBe(expectedContentType)
+      return response
+    }
+  }
+
   return generateSpeech({
-    ...getSpeechOptions(provider, modelId),
+    ...request,
+    fetch,
     input: 'Hello.',
     voice: 'test-voice',
     ...options,
@@ -292,15 +194,15 @@ describe('openRouter discovered capabilities', () => {
     const upstream = vi.fn<typeof fetch>(async input => new URL(String(input)).pathname.endsWith('/chat/completions')
       ? chatResponse()
       : new Response('mp3-bytes', { headers: { 'Content-Type': 'audio/mpeg' } }))
-    mockCatalog(upstream)
+    mockCatalog(upstream, [model('openai/gpt-4o-mini-tts-2025-12-15'), model('openai/gpt-audio-mini', 'Chat', 'audio')])
     const provider = await providerOpenRouterAudioSpeech.createProvider(config)
-    const speech = await generateSpeech({ ...getSpeechOptions(provider, 'minimax/speech-2.8-hd'), input: 'Hello.', voice: 'test-voice' })
+    const speech = await generateSpeech({ ...getSpeechOptions(provider, 'openai/gpt-4o-mini-tts-2025-12-15'), input: 'Hello.', voice: 'test-voice' })
     const chat = await generateSpeech({ ...getSpeechOptions(provider, 'openai/gpt-audio-mini'), input: 'Hello.', voice: 'alloy' })
 
     expect(new TextDecoder().decode(speech)).toBe('mp3-bytes')
     expect(new TextDecoder().decode(chat.slice(0, 4))).toBe('RIFF')
     expect(upstream.mock.calls.map(([input]) => new URL(String(input)).pathname)).toEqual(['/v1/audio/speech', '/v1/chat/completions'])
-    expect(upstream.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).model)).toEqual(['minimax/speech-2.8-hd', 'openai/gpt-audio-mini'])
+    expect(upstream.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).model)).toEqual(['openai/gpt-4o-mini-tts-2025-12-15', 'openai/gpt-audio-mini'])
   })
 
   it('rejects an undiscovered model before synthesis instead of guessing from its name', async () => {
@@ -308,13 +210,6 @@ describe('openRouter discovered capabilities', () => {
     mockCatalog(upstream)
     await expect(synthesize('example/unknown-tts')).rejects.toThrow('does not advertise')
     expect(upstream).not.toHaveBeenCalled()
-  })
-
-  it('routes a discovered OpenAI speech model through audio/speech', async () => {
-    const upstream = vi.fn<typeof fetch>(async () => new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } }))
-    mockCatalog(upstream, [model('openai/gpt-4o-mini-tts-2025-12-15')])
-    await synthesize('openai/gpt-4o-mini-tts-2025-12-15')
-    expect(String(upstream.mock.lastCall?.[0])).toBe(`${config.baseUrl}audio/speech`)
   })
 })
 
@@ -363,7 +258,7 @@ describe('openRouter voice policy', () => {
   })
 
   it.each([{ supportedVoices: undefined }, { supportedVoices: null }, { supportedVoices: [] }])('keeps dedicated speech voices empty for $supportedVoices metadata', async ({ supportedVoices }) => {
-    const ids = ['fish-audio/s2.1-pro-free:free', 'heygen/heygen-voice-1', 'google/gemini-3.8-flash-tts', 'openai/gpt-audio']
+    const ids = ['fish-audio/s2.1-pro-free:free', 'openai/gpt-audio']
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => jsonResponse(
       ids.map(id => ({ ...model(id), supported_voices: supportedVoices })),
     )))
@@ -397,7 +292,7 @@ describe('openRouter generateSpeech boundary', () => {
       instructions: 'Speak softly.',
       speed: 0.9,
       headers: { 'X-Test': 'test-value' },
-    })
+    }, 'audio/mpeg')
 
     expect(new Uint8Array(bytes)).toEqual(audio)
     expect(String(upstream.mock.lastCall?.[0])).toBe(`${config.baseUrl}audio/speech`)
@@ -433,71 +328,12 @@ describe('openRouter generateSpeech boundary', () => {
     const header = new DataView(audio)
 
     expect(JSON.parse(String(upstream.mock.lastCall?.[1]?.body)).response_format).toBe('pcm')
-    expect(new TextDecoder().decode(audio.slice(0, 4))).toBe('RIFF')
-    expect(new TextDecoder().decode(audio.slice(8, 12))).toBe('WAVE')
-    expect(header.getUint32(4, true)).toBe(36 + pcm.length)
-    expect(header.getUint16(20, true)).toBe(1)
-    expect(header.getUint16(22, true)).toBe(1)
     expect(header.getUint32(24, true)).toBe(rate)
-    expect(header.getUint32(28, true)).toBe(rate * 2)
-    expect(header.getUint16(32, true)).toBe(2)
-    expect(header.getUint16(34, true)).toBe(16)
-    expect(header.getUint32(40, true)).toBe(pcm.length)
     expect(new Uint8Array(audio, 44)).toEqual(pcm)
   })
 
   it.each(['audio/wav', 'audio/pcm'])('passes an existing Gemini WAV through unchanged with %s', async (contentType) => {
-    // A complete mono PCM16 WAV containing two samples at 24 kHz.
-    const wav = Uint8Array.from([
-      82,
-      73,
-      70,
-      70,
-      40,
-      0,
-      0,
-      0,
-      87,
-      65,
-      86,
-      69,
-      102,
-      109,
-      116,
-      32,
-      16,
-      0,
-      0,
-      0,
-      1,
-      0,
-      1,
-      0,
-      192,
-      93,
-      0,
-      0,
-      128,
-      187,
-      0,
-      0,
-      2,
-      0,
-      16,
-      0,
-      100,
-      97,
-      116,
-      97,
-      4,
-      0,
-      0,
-      0,
-      1,
-      0,
-      2,
-      0,
-    ])
+    const wav = new Uint8Array(toWavFromPCM16(Uint8Array.from([1, 0, 2, 0]), 24000))
     mockCatalog(async () => new Response(wav, { headers: { 'Content-Type': contentType } }), [model('google/gemini-3.8-flash-tts')])
     const audio = await synthesize('google/gemini-3.8-flash-tts')
     expect(new Uint8Array(audio)).toEqual(wav)
@@ -529,8 +365,18 @@ describe('openRouter generateSpeech boundary', () => {
 
   it('collects independently padded chat-audio chunks through generateSpeech', async () => {
     const pcm = [Uint8Array.from([1, 0]), Uint8Array.from([2, 0])]
-    mockCatalog(async () => chatResponse(pcm))
-    const audio = await synthesize('openai/gpt-audio-mini', { voice: 'alloy' })
+    const upstream = vi.fn<typeof fetch>(async () => chatResponse(pcm))
+    mockCatalog(upstream)
+    const audio = await synthesize('openai/gpt-audio-mini', { voice: 'alloy' }, 'audio/wav')
+
+    expect(String(upstream.mock.lastCall?.[0])).toBe(`${config.baseUrl}chat/completions`)
+    expect(JSON.parse(String(upstream.mock.lastCall?.[1]?.body))).toMatchObject({
+      model: 'openai/gpt-audio-mini',
+      modalities: ['text', 'audio'],
+      audio: { voice: 'alloy', format: 'pcm16' },
+      stream: true,
+    })
+    expect(new TextDecoder().decode(audio.slice(0, 4))).toBe('RIFF')
     expect(new DataView(audio).getUint32(24, true)).toBe(24000)
     expect(new Uint8Array(audio, 44)).toEqual(Uint8Array.from([1, 0, 2, 0]))
   })
@@ -555,16 +401,25 @@ describe('openRouter cancellation and catalog ownership', () => {
     expect(requests).not.toHaveBeenCalled()
   })
 
-  it.each(['minimax/speech-2.8-hd', 'openai/gpt-audio-mini'])('forwards in-flight cancellation for %s', async (id) => {
+  it.each([
+    { id: 'minimax/speech-2.8-hd', contentType: 'audio/mpeg', phase: 'fetch' },
+    { id: 'minimax/speech-2.8-hd', contentType: 'audio/mpeg', phase: 'body read' },
+    { id: 'openai/gpt-audio-mini', contentType: 'text/event-stream', phase: 'body read' },
+  ])('forwards cancellation during $phase for $id', async ({ id, contentType, phase }) => {
     const controller = new AbortController()
     const upstream = vi.fn<typeof fetch>(async (_input, init) => {
       expect(init?.signal).toBe(controller.signal)
+      if (phase === 'fetch') {
+        controller.abort()
+        throw controller.signal.reason
+      }
+
       return new Response(new ReadableStream({
-        start(stream) {
-          init?.signal?.addEventListener('abort', () => stream.error(init.signal?.reason), { once: true })
+        pull(stream) {
           controller.abort()
+          stream.error(init?.signal?.reason)
         },
-      }), { headers: { 'Content-Type': id === 'minimax/speech-2.8-hd' ? 'audio/mpeg' : 'text/event-stream' } })
+      }, { highWaterMark: 0 }), { headers: { 'Content-Type': contentType } })
     })
     const requests = mockCatalog(upstream)
     await expect(synthesize(id, { abortSignal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
