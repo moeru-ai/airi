@@ -690,12 +690,68 @@ pages:
   data:
     title: 数据
     description: 管理存储 AIRI 数据、导出和重置
+    migrate:
+      title: 从其他 AI 迁移
+      description: 把 ChatGPT 或 Claude 里的聊天、记忆和角色带过来。
+      chats:
+        title: 聊天记录
+        description: 先在 ChatGPT（设置，数据管理）或 Claude（设置，隐私）里导出数据，再在这里选择 .zip 文件。AIRI 导入每个聊天的文字，这些聊天只保存在这台设备上。
+        choose: 选择导出文件
+        replace: 换一个文件
+        reading: 正在读取文件…
+        summary: '{source} · 聊天 {chats} 个 · 消息 {messages} 条'
+        empty: '没有文字、不会导入的聊天：{count} 个'
+        errors:
+          unknown: 这不是 ChatGPT 或 Claude 的导出文件。
+          too-large: 文件超过 512 MB。请先解压，再选择里面的 conversations.json。
+          read: AIRI 读不了这个文件。
+      groups:
+        title: 项目和自定义 GPT
+        description: 打开的每一项会成为一个单独的角色。
+        chats: '聊天 {count} 个'
+        claude-note: Claude 的导出文件不记录聊天属于哪个项目，所以聊天都归到下面选的角色。
+        unnamed-gpt: '自定义 GPT {index}'
+        unnamed-project: '项目 {index}'
+      profile:
+        title: 记忆
+        description: 把这段提示词复制到 ChatGPT 或 Claude 里发送，再把它的回复粘贴到下面。
+        copy: 复制提示词
+        copied: 已复制
+        reply: 回复
+        reply-placeholder: 把回复粘贴到这里
+        facts: '所有角色都能读到的通用记忆：{count} 条'
+        remove-fact: '移除：{fact}'
+        persona: 新角色会这样说话
+        export-memory: 导入导出文件里的记忆
+        export-memory-description: 账号的记忆会成为通用记忆。项目的记忆归到该项目的角色。
+        memory-label: '{source} 记住的内容'
+        memory-label-part: '{source} 记住的内容（第 {part} 部分）'
+      character:
+        title: 角色
+        description: 导入的聊天归到这个角色。
+        select: 角色
+        new: 新建角色
+        name: 名字
+      actions:
+        import: 导入
+        progress: '已导入聊天：{done} / {total}'
+      result:
+        done: '导入完成。聊天 {chats} 个 · 记忆 {memories} 条 · 新角色 {characters} 个'
+        failed: 导入中断了。已经写入的部分可以在下面的列表里删除。
+      batches:
+        title: 导入记录
+        empty: 这台设备上还没有导入记录。
+        pasted: 粘贴的回复
+        summary: '聊天 {chats} 个 · 记忆 {memories} 条 · 角色 {characters} 个'
+        delete: 删除
+        deleted: 已删除这次导入。
     sections:
       chats:
         title: 聊天会话
         description: 导出或导入保存的聊天会话。
         export: 导出聊天记录
         import: 导入聊天记录
+        migrate: 从 ChatGPT 或 Claude 导入
         delete: 删除所有聊天会话
       models:
         title: 模型

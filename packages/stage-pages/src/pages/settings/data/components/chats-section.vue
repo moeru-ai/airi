@@ -10,6 +10,7 @@ import { createChatSessionsExportAdapter, createChatSessionsImportAdapter } from
 import { Button, DoubleCheckButton } from '@proj-airi/ui'
 import { shallowRef, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 
 import { createDataSettingsStatusHelpers } from '../status'
 
@@ -21,6 +22,7 @@ interface Props {
 const props = defineProps<Props>()
 const emit = defineEmits<DataSettingsStatusEmits>()
 const { t } = useI18n()
+const router = useRouter()
 const { trackDataAction } = useAnalytics()
 const importFileInput = useTemplateRef<HTMLInputElement>('importFileInput')
 const importError = shallowRef('')
@@ -101,6 +103,9 @@ async function handleImport(event: Event) {
           </Button>
           <Button @click="triggerImportPicker">
             {{ t('settings.pages.data.sections.chats.import') }}
+          </Button>
+          <Button @click="router.push('/settings/data/migrate')">
+            {{ t('settings.pages.data.sections.chats.migrate') }}
           </Button>
         </div>
         <DoubleCheckButton @confirm="deleteChats">
