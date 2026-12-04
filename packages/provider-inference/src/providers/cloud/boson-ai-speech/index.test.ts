@@ -1,6 +1,6 @@
-import type { SpeechProvider } from '@xsai-ext/providers/utils'
+import type { SpeechProvider } from '../../../types'
 
-import { generateSpeech } from '@xsai/generate-speech'
+import { generateSpeech } from '@xsai/audio'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { providerBosonAISpeech } from './index'
@@ -56,7 +56,8 @@ const INVALID_KEY_BODY = {
 
 /**
  * The documented shape for an account with no credit, sent with HTTP 429.
- * The message text is a fixture.
+ * The API sends a rate limit with the same status. The message text is a
+ * fixture.
  */
 const NO_CREDIT_BODY = {
   error: { message: 'You exceeded your current quota.', type: 'insufficient_quota' },
@@ -108,8 +109,7 @@ async function readVoices(signal?: AbortSignal) {
 async function synthesize(model: string) {
   const provider = await providerBosonAISpeech.createProvider(config) as SpeechProvider
 
-  return await generateSpeech({
-    ...provider.speech(model),
+  return await generateSpeech(provider.speech(model), {
     input: 'Hello',
     voice: 'chloe',
   })
@@ -260,6 +260,12 @@ describe('providerBosonAISpeech voice catalog', () => {
     await expect(readVoices()).rejects.toHaveProperty('message', 'Internal error')
   })
 
+  it('reports the API message of a rate limit', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => jsonResponse(NO_CREDIT_BODY, 429)))
+
+    await expect(readVoices()).rejects.toHaveProperty('message', 'You exceeded your current quota.')
+  })
+
   it('rejects when the request owner aborts the request', async () => {
     const controller = new AbortController()
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (_input, init) => {
@@ -287,7 +293,7 @@ describe('providerBosonAISpeech synthesis', () => {
     expect(String(url)).toBe('https://api.boson.ai/v1/audio/speech')
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer bai-test')
     expect(JSON.parse(String(init?.body))).toEqual({ model: 'higgs-tts-3.1', input: 'Hello', voice: 'chloe' })
-    expect(audio.byteLength).toBe(3)
+    expect(audio.size).toBe(3)
   })
 
   // A new account has no credit until the user claims the trial credit. The
@@ -335,6 +341,25 @@ describe('providerBosonAISpeech credential validation', () => {
     const result = await validateConfig(config)
 
     expect(result.valid).toBe(true)
+  })
+
+  // The provider store keeps a failed check until the key changes. A rate
+  // limit ends, so it must not mark a correct key as wrong.
+  it('accepts a key when the API limits the request rate', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => jsonResponse(NO_CREDIT_BODY, 429)))
+
+    const result = await validateConfig(config)
+
+    expect(result.valid).toBe(true)
+  })
+
+  it('rejects a key that has no permission', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => jsonResponse({ error: { message: 'This key has no access.' } }, 403)))
+
+    const result = await validateConfig(config)
+
+    expect(result.valid).toBe(false)
+    expect(result.reason).toBe('This key has no access.')
   })
 
   // An unreachable API says nothing about the key, so the settings page must
