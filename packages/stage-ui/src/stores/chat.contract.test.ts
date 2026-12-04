@@ -1,7 +1,7 @@
 import type { ChatOrchestratorSessionPort, Conversation, StreamOptions, Turn } from '@proj-airi/core-agent'
 import type { GenerationProvider } from '@proj-airi/provider-inference'
 import type { TraceRecord, TraceSpanBegin, TraceSpanEnd } from '@proj-airi/trace-kit'
-import type { Tool, ToolExecuteOptions } from '@xsai/shared-chat'
+import type { Message, Tool, ToolExecuteOptions } from '@xsai/shared-chat'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { McpExecutionOptions } from '../tools/mcp'
@@ -10,7 +10,7 @@ import type { ChatSessionMeta } from '../types/chat-session'
 import type { LlmStreamOptions } from './ai/chat-llm/llm'
 
 import { errorMessageFrom } from '@moeru/std'
-import { conversationToChatMessages } from '@proj-airi/core-agent'
+import { conversationToChatMessages, streamFrom } from '@proj-airi/core-agent'
 import { ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_TOOL_NAME } from '@proj-airi/trace-kit'
 import { AgentAttributes, AgentIdKeys, AgentNames } from '@proj-airi/trace-kit/agent'
 import { VoiceIdKeys } from '@proj-airi/trace-kit/voice'
@@ -249,6 +249,18 @@ vi.mock('./modules/consciousness', () => ({
   })),
 }))
 
+const hearingMocks = vi.hoisted(() => ({ enabled: false, configured: true, transcribe: vi.fn() }))
+
+vi.mock('./modules/hearing', () => ({
+  useHearingStore: () => ({
+    get enabled() { return hearingMocks.enabled },
+    get configured() { return hearingMocks.configured },
+    activeTranscriptionProvider: 'speech-provider',
+    activeTranscriptionModel: 'whisper',
+    createTranscriber: () => ({ transcribe: hearingMocks.transcribe }),
+  }),
+}))
+
 const cardPrompt = vi.hoisted(() => ({ value: 'system prompt' }))
 
 vi.mock('./modules/airi-card', () => ({
@@ -349,6 +361,9 @@ describe('chat store contract', () => {
     })
     vi.spyOn(getAnalytics(), 'recordFirstMessage').mockImplementation(trackFirstMessageMock)
     llmStreamMock.mockReset()
+    hearingMocks.enabled = false
+    hearingMocks.configured = true
+    hearingMocks.transcribe.mockReset()
     trackFirstMessageMock.mockReset()
     for (const analyticsMock of Object.values(chatAnalyticsMocks))
       analyticsMock.mockReset()
@@ -518,6 +533,136 @@ describe('chat store contract', () => {
       content: expect.arrayContaining([{ type: 'text', text: 'hello there' }]),
     })
     expect(sessionMessages['session-1'].find(message => message.id === 'voice-1')?.audioTranscripts).toEqual(['hello there'])
+  })
+
+  describe('with Hearing enabled and a text-only model', () => {
+    function seedEarlierVoiceMessage() {
+      sessionMessages['session-1'] = [
+        { role: 'system', content: 'system prompt', createdAt: 1, id: 'system' },
+        { role: 'user', content: [{ type: 'input_audio', input_audio: { data: 'UklGRg==', format: 'wav' } }], createdAt: 2, id: 'old-voice' },
+      ] as ChatHistoryItem[]
+    }
+
+    async function* emptyTranscription() {
+      yield { type: 'update', segments: [{ text: '' }] }
+      yield { type: 'complete' }
+    }
+
+    // https://github.com/moeru-ai/airi/issues/3552
+    // ROOT CAUSE:
+    //
+    // Each send transcribes every earlier recording again. A silent clip returns no text.
+    // `prepareTextOnlyAudioContext` threw for that result and stopped every later send.
+    //
+    // We fixed this by throwing only for the last user turn. An earlier recording becomes a placeholder.
+    it('sends a typed message when an earlier recording transcribes to nothing (Issue #3552)', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      hearingMocks.enabled = true
+      hearingMocks.transcribe.mockImplementation(emptyTranscription)
+      seedEarlierVoiceMessage()
+      const requests: Conversation[] = []
+      llmStreamMock.mockImplementation(async (model: string, chatProvider: GenerationProvider, context: Conversation, options: LlmStreamOptions) => {
+        const measureContextBytes = (value: Conversation) => new TextEncoder().encode(JSON.stringify(conversationToChatMessages(value))).byteLength
+        requests.push(await options.prepareConversation!(context, { model, providerId: options.providerId, request: chatProvider.generation(model), scope: 'text-model', measureContextBytes }))
+        await options.onStreamEvent?.({ type: 'finish' })
+      })
+
+      await useChatStore().send({ sessionId: 'session-1', text: 'typed after a silent clip' })
+
+      expect(requests).toHaveLength(1)
+      expect(JSON.stringify(requests[0])).toContain('stage.chat.audio.transcription-unavailable')
+      expect(JSON.stringify(requests[0])).toContain('typed after a silent clip')
+      // A placeholder is request text. The stored message must stay without a transcript.
+      expect(sessionMessages['session-1'].find(message => message.id === 'old-voice')?.audioTranscripts).toBeUndefined()
+    })
+
+    it('sends a typed message when an earlier recording fails to transcribe (Issue #3552)', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      hearingMocks.enabled = true
+      hearingMocks.transcribe.mockImplementation(async function* () {
+        throw new Error('provider unreachable')
+      })
+      seedEarlierVoiceMessage()
+      const requests: Conversation[] = []
+      llmStreamMock.mockImplementation(async (model: string, chatProvider: GenerationProvider, context: Conversation, options: LlmStreamOptions) => {
+        const measureContextBytes = (value: Conversation) => new TextEncoder().encode(JSON.stringify(conversationToChatMessages(value))).byteLength
+        requests.push(await options.prepareConversation!(context, { model, providerId: options.providerId, request: chatProvider.generation(model), scope: 'text-model', measureContextBytes }))
+        await options.onStreamEvent?.({ type: 'finish' })
+      })
+
+      await useChatStore().send({ sessionId: 'session-1', text: 'typed after a failed clip' })
+
+      expect(requests).toHaveLength(1)
+      expect(JSON.stringify(requests[0])).toContain('stage.chat.audio.transcription-unavailable')
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('An earlier recording could not be transcribed'), expect.any(Error))
+    })
+
+    it('sends a typed message when an earlier recording has no transcription provider (Issue #3552)', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      hearingMocks.enabled = true
+      hearingMocks.configured = false
+      seedEarlierVoiceMessage()
+      const requests: Conversation[] = []
+      llmStreamMock.mockImplementation(async (model: string, chatProvider: GenerationProvider, context: Conversation, options: LlmStreamOptions) => {
+        const measureContextBytes = (value: Conversation) => new TextEncoder().encode(JSON.stringify(conversationToChatMessages(value))).byteLength
+        requests.push(await options.prepareConversation!(context, { model, providerId: options.providerId, request: chatProvider.generation(model), scope: 'text-model', measureContextBytes }))
+        await options.onStreamEvent?.({ type: 'finish' })
+      })
+
+      await useChatStore().send({ sessionId: 'session-1', text: 'typed without a provider' })
+
+      expect(JSON.stringify(requests[0])).toContain('stage.chat.audio.transcription-unavailable')
+      expect(hearingMocks.transcribe).not.toHaveBeenCalled()
+    })
+
+    it('reports a missing transcription provider for the recording that is sent now (Issue #3552)', async () => {
+      hearingMocks.enabled = true
+      hearingMocks.configured = false
+      sessionMessages['session-1'] = [{ role: 'system', content: 'system prompt', createdAt: 1, id: 'system' }]
+      llmStreamMock.mockImplementation(async (model: string, chatProvider: GenerationProvider, context: Conversation, options: LlmStreamOptions) => {
+        const measureContextBytes = (value: Conversation) => new TextEncoder().encode(JSON.stringify(conversationToChatMessages(value))).byteLength
+        await options.prepareConversation!(context, { model, providerId: options.providerId, request: chatProvider.generation(model), scope: 'text-model', measureContextBytes })
+      })
+
+      await expect(useChatStore().send({
+        sessionId: 'session-1',
+        text: '',
+        attachments: [{ type: 'audio', mimeType: 'audio/wav', data: 'UklGRg==' }],
+      })).rejects.toThrow('Configure a transcription provider')
+    })
+
+    it('does not request a failed earlier recording again on the next send (Issue #3552)', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      hearingMocks.enabled = true
+      hearingMocks.transcribe.mockImplementation(emptyTranscription)
+      seedEarlierVoiceMessage()
+      llmStreamMock.mockImplementation(async (model: string, chatProvider: GenerationProvider, context: Conversation, options: LlmStreamOptions) => {
+        const measureContextBytes = (value: Conversation) => new TextEncoder().encode(JSON.stringify(conversationToChatMessages(value))).byteLength
+        await options.prepareConversation!(context, { model, providerId: options.providerId, request: chatProvider.generation(model), scope: 'text-model', measureContextBytes })
+        await options.onStreamEvent?.({ type: 'finish' })
+      })
+
+      await useChatStore().send({ sessionId: 'session-1', text: 'first' })
+      await useChatStore().send({ sessionId: 'session-1', text: 'second' })
+
+      expect(hearingMocks.transcribe).toHaveBeenCalledTimes(1)
+    })
+
+    it('still reports an empty transcription of the recording that is sent now (Issue #3552)', async () => {
+      hearingMocks.enabled = true
+      hearingMocks.transcribe.mockImplementation(emptyTranscription)
+      sessionMessages['session-1'] = [{ role: 'system', content: 'system prompt', createdAt: 1, id: 'system' }]
+      llmStreamMock.mockImplementation(async (model: string, chatProvider: GenerationProvider, context: Conversation, options: LlmStreamOptions) => {
+        const measureContextBytes = (value: Conversation) => new TextEncoder().encode(JSON.stringify(conversationToChatMessages(value))).byteLength
+        await options.prepareConversation!(context, { model, providerId: options.providerId, request: chatProvider.generation(model), scope: 'text-model', measureContextBytes })
+      })
+
+      await expect(useChatStore().send({
+        sessionId: 'session-1',
+        text: '',
+        attachments: [{ type: 'audio', mimeType: 'audio/wav', data: 'UklGRg==' }],
+      })).rejects.toThrow('The recording has no completed transcription')
+    })
   })
 
   it('removes a submitted voice message whose transcript has no speech', async () => {
@@ -1000,10 +1145,10 @@ describe('chat store contract', () => {
     ]))
   })
 
-  it('records serialized projection bytes separately from reported tokens', async () => {
+  it('records the latest request usage separately from the generation total', async () => {
     const image = `data:image/png;base64,${'A'.repeat(80)}`
     llmStreamMock.mockImplementation(async (_model: string, _provider: GenerationProvider, _context: Conversation, options: StreamOptions) => {
-      await options.prepareConversation?.({
+      const project = () => options.prepareConversation?.({
         turns: [{ type: 'user', id: 'user-1', content: [{ type: 'text', text: 'Look' }] }],
       }, {
         model: 'gpt-test',
@@ -1021,8 +1166,21 @@ describe('chat store contract', () => {
           tools: [{ type: 'function', function: { name: 'observe', parameters: { type: 'object' } } }],
         }),
       })
-      await options.onUsage?.({ inputTokens: 12, outputTokens: 3, totalTokens: 15, source: 'reported' })
-      await options.onUsage?.({ inputTokens: 99, source: 'estimated' })
+      await project()
+      await project()
+      await options.onGeneratedTurn?.({
+        type: 'assistant',
+        id: 'fixture-turn',
+        status: 'completed',
+        rounds: [80, 12].map((inputTokens, index) => ({
+          id: `fixture/${index}`,
+          modelCall: { model: 'gpt-test', finishReason: 'stop', usage: { inputTokens, outputTokens: 3, totalTokens: inputTokens + 3 } },
+          content: [],
+          toolInvocations: [],
+          projectionIssues: [],
+        })),
+      })
+      await options.onUsage?.({ inputTokens: 92, outputTokens: 6, totalTokens: 98, source: 'reported' })
       await options.onStreamEvent?.({ type: 'finish' })
     })
 
@@ -1035,6 +1193,52 @@ describe('chat store contract', () => {
     expect(projection?.breakdown?.sections.some(section => section.kind === 'tool-schema' && section.title === 'observe')).toBe(true)
     expect(JSON.stringify(projection?.breakdown)).not.toContain('AAAA')
     expect(projection?.reportedUsage).toMatchObject({ source: 'reported', inputTokens: 12, outputTokens: 3, totalTokens: 15 })
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3580
+  // The fixed image allowance can exceed the model window for low-detail images.
+  it('sends low-detail images when only the local estimate exceeds the context window', async () => {
+    const model = 'gpt-4o'
+    const contextWindowTokens = 128_000
+    const imageUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAgAAAAIAAQAAAADcA+lXAAAANklEQVR42u3BAQEAAACCIP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB8G4IAAAFjdVCkAAAAAElFTkSuQmCC'
+    const images = Array.from({ length: 81 }, () => ({
+      type: 'image_url' as const,
+      image_url: { url: imageUrl, detail: 'low' as const },
+    }))
+    sessionMessages['session-1'] = [
+      { role: 'system', content: 'System prompt', createdAt: 1, id: 'system' },
+      { role: 'user', content: images, createdAt: 2, id: 'images' },
+    ]
+    consciousnessModels.value = [{ id: model, contextLength: contextWindowTokens, metadata: { abilities: { vision: true } } }]
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response('data: {"choices":[{"index":0,"delta":{"content":"Done."},"finish_reason":"stop"}]}\n\n', {
+      headers: { 'Content-Type': 'text/event-stream' },
+    }))
+    getChatProviderInstanceMock.mockResolvedValue({
+      generation: (model: string) => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/v1/', fetch } }),
+    } satisfies GenerationProvider)
+    llmStreamMock.mockImplementation((model: string, chatProvider: GenerationProvider, conversation: Conversation, options: StreamOptions) =>
+      streamFrom({ model, chatProvider, conversation, options }),
+    )
+
+    const previousModel = activeModelRef.value
+    activeModelRef.value = model
+    try {
+      await useChatStore().send({ sessionId: 'session-1', text: 'Review these images.' })
+    }
+    finally {
+      activeModelRef.value = previousModel
+    }
+
+    expect(fetch).toHaveBeenCalledOnce()
+    const request: { model: string, messages: Message[] } = JSON.parse(String(fetch.mock.calls[0][1]?.body))
+    expect(request.model).toBe(model)
+    const sentImages = request.messages.flatMap(message => message.role === 'user' && Array.isArray(message.content)
+      ? message.content.filter(part => part.type === 'image_url')
+      : [])
+    expect(sentImages).toEqual(images)
+    const measured = useContextObservabilityStore().lastPromptProjection?.measuredUsage
+    expect(measured).toMatchObject({ model, contextWindowTokens, source: 'estimated' })
+    expect(measured?.inputTokens).toBeGreaterThan(contextWindowTokens)
   })
 
   it('traces each tool call of a model request as a span on the tools track', async () => {

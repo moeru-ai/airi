@@ -181,6 +181,19 @@ describe('createChatWsUrlRef', () => {
     // post-connect authenticate invoke.
     expect(url.value).toBe('wss://api.example.com/ws/v2/chat')
   })
+
+  it('connects without a bearer token in cookie mode while authenticated', () => {
+    const enabled = ref(true)
+    const authenticated = ref(true)
+    const url = createChatWsUrlRef(enabled, () => null, 'https://airi.moeru.ai', {
+      getAuthMode: () => 'cookie',
+      isAuthenticated: () => authenticated.value,
+    })
+
+    expect(url.value).toBe('wss://airi.moeru.ai/ws/v2/chat')
+    authenticated.value = false
+    expect(url.value).toBeUndefined()
+  })
 })
 
 describe('wS_CLOSE_UNAUTHORIZED', () => {

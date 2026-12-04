@@ -1,6 +1,6 @@
+import type { AccountEventPublisher } from '@proj-airi/backend-shared/redis-stream'
 import type { InferOutput } from 'valibot'
 
-import type { AccountEventPublisher } from '../../../services/adapters/account-events'
 import type { RevenuecatSubscriberClient } from '../../../services/adapters/revenuecat-subscriber'
 import type { RevenuecatSubscriptionSync } from '../../../services/adapters/revenuecat-subscriptions'
 
@@ -8,7 +8,7 @@ import { Buffer } from 'node:buffer'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
 import { useLogger } from '@guiiai/logg'
-import { createBadRequestError, createServiceUnavailableError, createUnauthorizedError } from '@proj-airi/http-error-shared'
+import { createBadRequestError, createServiceUnavailableError, createUnauthorizedError } from '@proj-airi/backend-shared/http'
 import { array, nonEmpty, number, object, optional, picklist, pipe, safeParse, string } from 'valibot'
 
 const logger = useLogger('revenuecat')

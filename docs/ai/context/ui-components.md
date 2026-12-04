@@ -19,6 +19,9 @@ finishes. It can compose with Reka UI content primitives through `as-child`, but
 does not depend on a specific menu, popover, or presence implementation. Visual
 styling remains caller-owned. The content slides 4px from its trigger. With
 `data-side="top"`, which Reka sets on content above its trigger, it slides up.
+Content with any `data-side` keeps its final height from the first frame and
+only fades and slides. Its positioning owner measures it on each frame to
+choose a side, so a growing height makes a menu near an edge flip sides.
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
@@ -170,6 +173,22 @@ Loading placeholder with animation.
 | `animation` | `'pulse' \| 'wave' \| 'none'` | `'pulse'` | Animation style |
 
 **Slots**: `default`
+
+### Table
+
+Native table with horizontal scrolling, a rounded border, and shared row dividers.
+HTML attributes pass to the table element.
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `containerClass` | `string \| string[]?` | — | Classes for the scroll container |
+
+**Slots**: `header` contains header rows. `default` contains body rows.
+
+Use `TableHead` for column headings and `TableCell` for body cells.
+Both accept `align="left"` or `align="right"` and have a default slot.
+`TableHead` defaults to left alignment. `TableCell` inherits its alignment.
+Use `compact` on a `TableCell` to reduce its vertical padding.
 
 ### Truncatable
 
@@ -484,6 +503,7 @@ items and their business actions.
 
 **Models**: `open` (`boolean`, default `false`). Bind it to open the menu from code, for example after a hover delay.
 **Slots**: `trigger` (one interactive element), `default` (Reka dropdown-menu items).
+**Emits**: `closeAutoFocus(event)` when the closed menu returns focus to its trigger. Cancel it to move focus elsewhere, for example into a field that a menu item opened.
 
 ### Menu items
 

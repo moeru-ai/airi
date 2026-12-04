@@ -5,6 +5,7 @@ import { createPushStream } from '@proj-airi/stream-kit'
 import { nanoid } from 'nanoid/non-secure'
 
 import { getAuthToken } from '../auth'
+import { getAuthSessionBackend } from '../auth-backend'
 import { SERVER_URL } from '../server'
 
 /**
@@ -191,8 +192,9 @@ export function streamSpeech(options: Omit<StreamingTtsPipelineOptions, keyof St
  *   AudioBuffers are emitted via `options.onSentence` in arrival order.
  */
 export function createStreamingTtsPipeline(options: StreamingTtsPipelineOptions): StreamingTtsPipelineHandle {
-  const token = options.token ?? getAuthToken()
-  if (!token) {
+  const isCookieMode = !options.token && getAuthSessionBackend()?.mode === 'cookie'
+  const token = options.token ?? (isCookieMode ? null : getAuthToken())
+  if (!token && !isCookieMode) {
     const err = new Error('streaming-pipeline: not authenticated')
     queueMicrotask(() => {
       options.onError?.(err)
@@ -474,7 +476,7 @@ function noopHandle(): StreamingTtsPipelineHandle {
 function toWebSocketUrl(
   httpBase: string,
   path: string,
-  token: string,
+  token: string | null,
   analytics: {
     ttsTrigger: 'auto' | 'manual'
     ttsSource: 'chat_auto_tts' | 'manual_preview' | 'settings_test'
@@ -484,7 +486,8 @@ function toWebSocketUrl(
 ): string {
   const u = new URL(path, httpBase)
   u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:'
-  u.searchParams.set('token', token)
+  if (token)
+    u.searchParams.set('token', token)
   u.searchParams.set('tts_trigger', analytics.ttsTrigger)
   u.searchParams.set('tts_source', analytics.ttsSource)
   u.searchParams.set('tts_voice_type', analytics.ttsVoiceType)

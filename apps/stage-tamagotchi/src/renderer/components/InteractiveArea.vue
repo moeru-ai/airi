@@ -11,7 +11,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
 import { ChatBackgroundTasks, ChatHistory, JournalPreviewModal } from '@proj-airi/stage-ui/components'
-import { ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatArchivedSessionCallout, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
@@ -21,7 +21,7 @@ import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store
 import { useJournalPreviewStore } from '@proj-airi/stage-ui/stores/journal-preview'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { BasicTextarea, DropdownMenu, GhostButton } from '@proj-airi/ui'
-import { until, useAsyncState, useLocalStorage } from '@vueuse/core'
+import { until, useAsyncState, useElementSize, useLocalStorage, usePreferredReducedMotion } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
@@ -35,6 +35,7 @@ import ContextInspector from './context-inspector.vue'
 import { electronAuthStartLogin, electronOpenSettings } from '../../shared/eventa'
 import { COMPUTER_USE_READ_IMAGE_TOOL_NAME, COMPUTER_USE_TOOL_NAME } from '../../shared/eventa/computer-use'
 import { sessionApprovalGrant } from '../../shared/eventa/terminal-approval'
+import { useChatHistoryTurn } from '../composables/use-chat-history-turn'
 import { useHearingInputChannel } from '../composables/use-hearing-input-channel'
 import { artistryToolReferences, widgetToolReferences } from '../stores/tools'
 import { WEATHER_TOOL_NAME } from '../stores/tools/builtin/weather'
@@ -87,12 +88,17 @@ const props = withDefaults(defineProps<{
    * attached floating chat. The history keeps clear of the band, so its scrollbar ends where the band starts.
    */
   rightResizeBand?: number
+  /** Space in pixels that floating controls cover at the top. The messages pass under them. */
+  headInset?: number
+  /** The width in pixels that the area ends with, while its width moves. The messages have the layout for it already. */
+  settledWidth?: number
 }>(), {
   floating: false,
   glassBackdrop: false,
   composerFoldable: false,
   passive: false,
   expiredBefore: 0,
+  headInset: 0,
 })
 
 // A translucent fill over the bare desktop loses its contrast, so a floating chat without glass paints solid surfaces.
@@ -101,6 +107,23 @@ const solidSurfaces = computed(() => props.floating && !props.glassBackdrop)
 /** Whether a foldable composer is folded away. */
 const composerFolded = defineModel<boolean>('composerFolded', { default: false })
 const viewportLayout = useTemplateRef<InstanceType<typeof ChatViewportLayout>>('viewport-layout')
+// A narrow chat has no room for two sides. All messages then start at the left, like a messenger in a narrow window.
+const { width: viewportWidth } = useElementSize(() => viewportLayout.value?.$el as HTMLElement | undefined)
+const narrowHistory = computed(() => {
+  const width = props.settledWidth ?? viewportWidth.value
+  return width > 0 && width < 520
+})
+// A resize takes the messages of the user to the other side. The turn of the message feed moves the messages by itself.
+const sideTurn = useChatHistoryTurn({
+  history: () => viewportLayout.value?.historyLayer?.querySelector<HTMLElement>('.chat-history-list') ?? null,
+})
+const reducedMotion = usePreferredReducedMotion()
+// A chat that only now shows has no side to come from.
+let widthBefore = 0
+watch(viewportWidth, (_, before) => widthBefore = before, { flush: 'sync' })
+const sideTurns = () => widthBefore > 0 && props.settledWidth === undefined && reducedMotion.value !== 'reduce'
+watch(narrowHistory, () => sideTurns() && sideTurn.record(), { flush: 'pre' })
+watch(narrowHistory, () => sideTurns() && sideTurn.play(), { flush: 'post' })
 
 const messageComposer = useTemplateRef<HTMLDivElement>('message-composer')
 const voiceStatus = useTemplateRef<HTMLDivElement>('voice-status')
@@ -123,7 +146,7 @@ const { activeSessionId, messages } = storeToRefs(chatSession)
 const { streamingMessage } = storeToRefs(chatStream)
 const { activeTurns, backgroundTasks } = storeToRefs(chatStore)
 const { activeCard, activeCardId } = storeToRefs(airiCardStore)
-const { activeChatReady: chatReady } = storeToRefs(chatStore)
+const { activeChatReady: chatReady, activeChatArchived: chatArchived } = storeToRefs(chatStore)
 const { t } = useI18n()
 const openSettings = useElectronEventaInvoke(electronOpenSettings)
 const startLogin = useElectronEventaInvoke(electronAuthStartLogin)
@@ -156,7 +179,7 @@ const { state: computerUseGrantMode, executeImmediate: refreshComputerUseGrant, 
   'ask' satisfies ApprovalGrantMode,
   { immediate: false },
 )
-const approvalMenuActive = computed(() => commandGrantMode.value === 'full' || computerUseGrantMode.value === 'full')
+const approvalMenuActive = computed(() => commandGrantMode.value !== 'ask' || computerUseGrantMode.value !== 'ask')
 const loadingApproval = computed(() => loadingCommandGrant.value || loadingComputerUseGrant.value)
 const changingApprovalLane = ref<'terminal' | 'computer_use' | null>(null)
 const approvalError = ref('')
@@ -177,12 +200,24 @@ async function refreshApproval(sessionId: string | undefined) {
 
 async function changeApprovalGrant(lane: 'terminal' | 'computer_use', mode: ApprovalGrantMode) {
   const sessionId = activeSessionId.value
-  if (!sessionId || changingApprovalLane.value || loadingApproval.value || mode === 'auto')
+  if (!sessionId) {
+    approvalError.value = t('tamagotchi.stage.chat-window.computer-tools.approval-session-unavailable')
+    return
+  }
+  if (changingApprovalLane.value || loadingApproval.value)
     return
   changingApprovalLane.value = lane
   approvalError.value = ''
   try {
-    await setSessionApprovalGrant({ sessionId, lane, mode })
+    const result = await setSessionApprovalGrant({ sessionId, lane, mode })
+    if (typeof result === 'object' && result !== null && 'unavailableReason' in result) {
+      const message = result.unavailableReason === 'workspace_unavailable'
+        ? 'approval-command-auto-unavailable'
+        : result.unavailableReason === 'foreground_unavailable'
+          ? 'approval-computer-use-auto-foreground-unavailable'
+          : 'approval-computer-use-auto-foreground-denied'
+      approvalError.value = t(`tamagotchi.stage.chat-window.computer-tools.${message}`)
+    }
   }
   catch (error) {
     approvalError.value = errorMessageFrom(error) ?? t('tamagotchi.stage.chat-window.computer-tools.approval-error')
@@ -216,7 +251,7 @@ const {
   replyTarget,
   selectReply,
 } = composer
-const { addFiles: handleFilePaste, selectFiles: handleFileSelect, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
+const { accept: imageAccept, addFiles: handleFilePaste, selectFiles: handleFileSelect, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
 useHearingInputChannel(messageInput)
 const { openImagePreview } = journalPreviewStore
 const DOUBLE_ENTER_INTERVAL_MS = 300
@@ -256,8 +291,8 @@ const { showStopAction, stopActiveResponse, submitInterruptingResponse } = useCh
 })
 
 async function handleSend() {
-  // The draft stays in the composer while the setup callout is shown.
-  if (voiceActive.value || pendingImages.value || !chatReady.value)
+  // The draft stays in the composer while the setup callout or the archived callout is shown.
+  if (voiceActive.value || pendingImages.value || !chatReady.value || chatArchived.value)
     return
 
   // A waiting voice message takes the composer text into the same user message.
@@ -328,7 +363,7 @@ const visibleStreamingMessage = streamingMessage
 
 async function handleDeleteMessage(payload: { message: ChatHistoryItem, index: number }) {
   const { index, message } = payload
-  await chatSession.deleteMessage({
+  await chatStore.deleteMessage({
     sessionId: chatSession.activeSessionId,
     index,
   })
@@ -455,6 +490,8 @@ defineExpose({
   snapshotDraft,
   /** The layer that holds the history, without the composer. */
   historyLayer: computed(() => viewportLayout.value?.historyLayer ?? null),
+  /** The layer that holds the composer, over the end of the history. */
+  composerLayer: computed(() => viewportLayout.value?.composerLayer ?? null),
 })
 </script>
 
@@ -462,51 +499,26 @@ defineExpose({
   <ChatViewportLayout
     ref="viewport-layout"
     :composer-at-edge="props.composerFoldable"
+    :head-inset="props.headInset"
   >
     <template #history="{ tailInset }">
-      <!--
-        The welcome card centers in the space above the composer, which covers
-        the bottom of the history. The container query below drops the icon,
-        then the description, when that space is too short for them.
-        The history scroller fills the layer and comes later, so the container
-        sits above it and passes the pointer through. The floating card paints
-        its own surface, so it takes the pointer, and the hit test of the
-        transparent window finds it.
-      -->
-      <div
-        v-if="!historyMessages.some(message => message.role !== 'system') && !isActiveSessionSending"
-        :class="['chat-empty-state pointer-events-none absolute inset-x-0 top-0 z-1 flex items-center justify-center overflow-hidden px-6']"
-        :style="{ bottom: `calc(${tailInset}px + 1rem)` }"
-      >
-        <div
-          :class="[
-            'flex flex-col items-center gap-3 text-center',
-            solidSurfaces ? 'pointer-events-auto rounded-2xl bg-white px-6 py-6 shadow-md dark:bg-neutral-900' : '',
-          ]"
-        >
-          <div :class="['chat-empty-state-icon size-14 flex items-center justify-center rounded-2xl bg-primary-100/60 text-primary-500 dark:bg-primary-900/30']">
-            <span :class="['i-solar:chat-line-bold-duotone size-7']" />
-          </div>
-          <span :class="['font-cute text-xl text-neutral-700 dark:text-neutral-200']">{{ assistantLabel || 'AIRI' }}</span>
-          <p :class="['chat-empty-state-description text-sm text-neutral-500 dark:text-neutral-400']">
-            {{ t('stage.chat.images.empty') }}
-          </p>
-        </div>
-      </div>
       <ChatHistory
         :messages="historyMessages"
         :assistant-label="assistantLabel"
         :sending="isActiveSessionSending"
         :streaming-message="visibleStreamingMessage"
         :tail-inset="tailInset"
+        :head-inset="props.headInset"
         :tool-call-renderers="toolCallRenderers"
         :tool-call-widgets="toolCallWidgets"
         :surface="solidSurfaces ? 'opaque' : 'translucent'"
         :scrollbar="props.floating ? 'hover' : 'scroll'"
         :passive="props.passive"
+        :align-user-start="narrowHistory"
         :class="['transition-[padding] duration-300 ease-out motion-reduce:transition-none', props.dockSide && { left: 'pl-12', right: 'pr-12' }[props.dockSide]]"
         :style="props.rightResizeBand ? { width: `calc(100% - ${props.rightResizeBand}px)` } : undefined"
         :expired-before="props.expiredBefore"
+        :readonly="chatArchived"
         @delete-message="handleDeleteMessage"
         @reply-message="handleReplyMessage"
         @retry-message="handleRetryMessage($event.index)"
@@ -516,30 +528,35 @@ defineExpose({
 
     <template #composer>
       <!-- The tab rides on the composer's top edge, and drops to the bottom edge with a fold. -->
-      <button
-        v-if="props.composerFoldable"
-        :title="composerFolded ? t('tamagotchi.stage.chat-window.composer.show') : t('tamagotchi.stage.chat-window.composer.hide')"
-        :aria-label="composerFolded ? t('tamagotchi.stage.chat-window.composer.show') : t('tamagotchi.stage.chat-window.composer.hide')"
-        :aria-expanded="!composerFolded"
-        :class="[
-          'mx-auto h-5 w-10 flex items-center justify-center rounded-t-full border border-b-0 outline-none transition-colors',
-          'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
-          'border-neutral-200 bg-white text-neutral-400 hover:text-primary-500 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-500 dark:hover:text-primary-400',
-        ]"
-        @click="composerFolded = !composerFolded"
-      >
-        <div :class="[composerFolded ? 'i-solar:alt-arrow-up-linear' : 'i-solar:alt-arrow-down-linear', 'size-4']" />
-      </button>
+      <Transition name="chat-composer-tab" :css="props.settledWidth !== undefined">
+        <button
+          v-if="props.composerFoldable"
+          :title="composerFolded ? t('tamagotchi.stage.chat-window.composer.show') : t('tamagotchi.stage.chat-window.composer.hide')"
+          :aria-label="composerFolded ? t('tamagotchi.stage.chat-window.composer.show') : t('tamagotchi.stage.chat-window.composer.hide')"
+          :aria-expanded="!composerFolded"
+          :class="[
+            'chat-composer-tab mx-auto h-5 w-10 flex items-center justify-center rounded-t-full border border-b-0 outline-none transition-colors',
+            'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-300',
+            'border-neutral-200 bg-white text-neutral-400 hover:text-primary-500 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-500 dark:hover:text-primary-400',
+          ]"
+          @click="composerFolded = !composerFolded"
+        >
+          <div :class="[composerFolded ? 'i-solar:alt-arrow-up-linear' : 'i-solar:alt-arrow-down-linear', 'size-4']" />
+        </button>
+      </Transition>
       <ChatProviderSetupCallout
         v-if="!chatReady"
         :class="['mx-2 mb-1']"
         @configure="openSettings({ route: '/settings/providers' })"
         @sign-in="startLogin()"
       />
+      <ChatArchivedSessionCallout v-else-if="chatArchived" :class="['mx-2 mb-1']" />
       <div
         ref="message-composer"
         :class="[
           'min-h-0 max-h-full flex flex-col gap-1 overflow-hidden rounded-2xl',
+          // The floating chat fades the composer while it turns into or out of the message feed.
+          'chat-composer',
           // A foldable composer leaves the bottom edge to its folded tab.
           props.composerFoldable ? 'chat-composer-foldable mb-4' : '',
           props.composerFoldable && composerFolded ? 'chat-composer-folded' : '',
@@ -548,8 +565,9 @@ defineExpose({
           solidSurfaces
             ? 'border border-neutral-200 bg-white p-2 dark:border-neutral-800 dark:bg-neutral-900'
             : [
-              'bg-neutral-100/70 p-2 backdrop-blur-xl dark:bg-neutral-900/65',
-              'transition-colors duration-200 ease-out focus-within:bg-neutral-100 dark:focus-within:bg-neutral-900 motion-reduce:transition-none',
+              // The composer is a step lighter than the chat surface in dark mode, so it stands out on the solid chat.
+              'bg-neutral-100/70 p-2 backdrop-blur-xl dark:bg-neutral-800/70',
+              'transition-colors duration-200 ease-out focus-within:bg-neutral-100 dark:focus-within:bg-neutral-800 motion-reduce:transition-none',
             ],
         ]"
       >
@@ -562,7 +580,7 @@ defineExpose({
           <ChatBackgroundTasks :tasks="backgroundTasks" @stop="task => chatStore.stopBackgroundTask(task.sessionId)" @dismiss="task => chatStore.dismissBackgroundTask(task.sessionId)" />
           <div ref="voice-attachment" :class="['px-2 pt-1 empty:hidden']" />
           <!-- Journal Preview Chips -->
-          <div v-if="latestImageEntries.length > 0" class="flex gap-2 overflow-x-auto px-2 py-1 scrollbar-none">
+          <div v-if="latestImageEntries.length > 0" :class="['flex gap-2 overflow-x-auto px-2 py-1', 'scrollbar-none']">
             <div
               v-for="entry in latestImageEntries"
               :key="entry.id"
@@ -573,9 +591,9 @@ defineExpose({
               ]"
               @click="openImagePreview(entry)"
             >
-              <img :src="entry.url || ''" class="h-full w-full object-cover">
+              <img :src="entry.url || ''" :class="['h-full w-full object-cover']">
               <div :class="['absolute inset-0 flex items-end p-1', 'bg-gradient-to-t from-black/60 to-transparent']">
-                <span class="truncate text-[8px] text-white font-medium">{{ entry.title }}</span>
+                <span :class="['truncate text-[8px] font-medium', 'text-white']">{{ entry.title }}</span>
               </div>
 
               <!-- Save Button (Top Right, Hover Only) -->
@@ -587,7 +605,7 @@ defineExpose({
                 title="Save to computer"
                 @click.stop="journalPreviewStore.downloadImage(entry.url || '', entry.title)"
               >
-                <div class="i-solar:download-minimalistic-bold-duotone text-[10px]" />
+                <div :class="['i-solar:download-minimalistic-bold-duotone text-[10px]']" />
               </button>
             </div>
           </div>
@@ -624,7 +642,8 @@ defineExpose({
             :class="[
               'ph-no-capture w-full resize-none overflow-y-auto border-0 bg-transparent px-2 font-medium outline-none [scrollbar-gutter:stable]',
               'max-h-[10lh]',
-              solidSurfaces ? 'min-h-[2lh] py-2' : 'min-h-[1lh] py-1',
+              // The minimum is the whole height of one line, so the height follows it when the surface changes.
+              solidSurfaces ? 'min-h-[2lh] py-2' : 'min-h-[calc(1lh+0.5rem)] py-1',
               'text-neutral-700 placeholder:text-neutral-400 dark:text-neutral-200 dark:placeholder:text-neutral-500',
               'transition-colors duration-200 ease-out motion-reduce:transition-none',
             ]"
@@ -649,6 +668,7 @@ defineExpose({
             <template #trigger>
               <GhostButton
                 size="unset"
+                data-testid="approval-menu-trigger"
                 :class="['size-9']"
                 :active="approvalMenuActive"
                 :aria-label="approvalMenuActive ? t('tamagotchi.stage.chat-window.computer-tools.approval-active') : t('tamagotchi.stage.chat-window.computer-tools.label')"
@@ -734,7 +754,7 @@ defineExpose({
           <input
             ref="fileInput"
             type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
+            :accept="imageAccept"
             class="hidden"
             multiple
             @change="handleFileSelect"
@@ -760,6 +780,8 @@ defineExpose({
     padding 250ms ease,
     margin 250ms ease,
     border-width 250ms ease,
+    background-color 250ms ease,
+    border-color 250ms ease,
     opacity 200ms ease,
     visibility 250ms;
 }
@@ -776,23 +798,6 @@ defineExpose({
 @media (prefers-reduced-motion: reduce) {
   .chat-composer-foldable {
     transition: none;
-  }
-}
-
-.chat-empty-state {
-  container-type: size;
-}
-
-/* The card needs about 11rem with the icon and 5rem with the description. */
-@container (max-height: 12rem) {
-  .chat-empty-state-icon {
-    display: none;
-  }
-}
-
-@container (max-height: 6rem) {
-  .chat-empty-state-description {
-    display: none;
   }
 }
 </style>

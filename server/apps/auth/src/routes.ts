@@ -1,21 +1,48 @@
 import type { AuthSession } from '@proj-airi/auth-shared'
+import type { InternalRequestVerifier } from '@proj-airi/backend-shared/internal-auth'
+import type { AccountEventPublisher } from '@proj-airi/backend-shared/redis-stream'
 
 import type { AuthInstance } from './auth'
 import type { AuthDatabase } from './db'
 import type { AuthEnv } from './env'
 import type { RateLimitMetrics } from './otel'
+import type { SocialAuthorizationRevoker } from './social-authorization'
 
 import { createHash } from 'node:crypto'
 
 import { account, isUserBannedNow, user } from '@proj-airi/auth-shared'
-import { createBadRequestError, createForbiddenError, createInternalError } from '@proj-airi/http-error-shared'
+import { createBadRequestError, createForbiddenError, createInternalError, createUnauthorizedError, ok } from '@proj-airi/backend-shared/http'
+import { createInternalAuthMiddleware, INTERNAL_SCOPES } from '@proj-airi/backend-shared/internal-auth'
 import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
-import { boolean, email, jwsCompact, nonEmpty, object, pipe, safeParse, string, transform } from 'valibot'
+import { boolean, email, jwsCompact, nonEmpty, number, object, pipe, safeParse, string, transform } from 'valibot'
 
 import { ensureDynamicFirstPartyRedirectUri } from './auth'
+import {
+  AUTH_UI_PUBLIC_URL_QUERY_PARAM,
+  buildAuthUiRedirectUrl,
+  buildAuthUiUrl,
+  DEFAULT_AUTH_UI_URL,
+  resolveAuthUiUrl,
+  SERVER_AUTH_UI_BASE_PATH,
+  SERVER_DEV_AUTH_UI_URL,
+  SERVER_DEV_PUBLIC_URL,
+} from './auth-ui-url'
+import { createInternalAccountDeletionHandler } from './internal-account-deletion'
 import { createOidcAccessTokenVerifier } from './oidc-access-token'
-import { rateLimiter } from './rate-limit'
+import { getTrustedOrigin } from './origin'
+import { extractVerifiedSessionRateLimitKey, rateLimiter } from './rate-limit'
+
+export {
+  AUTH_UI_PUBLIC_URL_QUERY_PARAM,
+  buildAuthUiRedirectUrl,
+  buildAuthUiUrl,
+  DEFAULT_AUTH_UI_URL,
+  resolveAuthUiUrl,
+  SERVER_AUTH_UI_BASE_PATH,
+  SERVER_DEV_AUTH_UI_URL,
+  SERVER_DEV_PUBLIC_URL,
+}
 
 export interface HonoEnv {
   Variables: {
@@ -24,59 +51,12 @@ export interface HonoEnv {
   }
 }
 
-export const SERVER_AUTH_UI_BASE_PATH = '/auth'
-export const AUTH_UI_PUBLIC_URL_QUERY_PARAM = 'api_server_url'
-export const DEFAULT_AUTH_UI_URL = 'https://accounts.airi.build/ui'
-export const SERVER_DEV_PUBLIC_URL = 'https://api-dev.airi.build'
-export const SERVER_DEV_AUTH_UI_URL = 'https://server-dev.airi-server-auth.pages.dev/ui'
-
 const FORWARDED_AUTH_UI_PROVIDERS = new Set(['google', 'github', 'steam'])
 const JwtBearerTokenSchema = pipe(
   string(),
   transform(value => value.trim()),
   jwsCompact('Bearer token must be a compact JWT'),
 )
-
-/** Builds a route URL below the configured standalone Auth UI base. */
-export function buildAuthUiUrl(authUiUrl: string, path: string, search = ''): string {
-  const target = new URL(authUiUrl)
-  const basePath = target.pathname.replace(/\/+$/, '')
-  const routePath = path.startsWith('/') ? path : `/${path}`
-  target.pathname = `${basePath}${routePath}`
-  target.search = search
-  target.hash = ''
-  return target.toString()
-}
-
-/** Resolves environment-specific Auth UI hosting without changing other URLs. */
-export function resolveAuthUiUrl(authUiUrl: string, apiServerUrl: string): string {
-  try {
-    const authUi = new URL(authUiUrl)
-    const defaultAuthUi = new URL(DEFAULT_AUTH_UI_URL)
-    const apiServer = new URL(apiServerUrl)
-    const authUiBase = `${authUi.origin}${authUi.pathname.replace(/\/+$/, '')}`
-    const defaultAuthUiBase = `${defaultAuthUi.origin}${defaultAuthUi.pathname.replace(/\/+$/, '')}`
-    if (authUiBase === defaultAuthUiBase && apiServer.origin === SERVER_DEV_PUBLIC_URL)
-      return SERVER_DEV_AUTH_UI_URL
-  }
-  catch {
-    return authUiUrl
-  }
-  return authUiUrl
-}
-
-/** Maps a public `/auth/*` request to its standalone Auth UI URL. */
-export function buildAuthUiRedirectUrl(authUiUrl: string, requestUrl: string, apiServerUrl?: string): string {
-  const request = new URL(requestUrl)
-  const suffix = request.pathname === SERVER_AUTH_UI_BASE_PATH
-    ? '/'
-    : request.pathname.slice(SERVER_AUTH_UI_BASE_PATH.length) || '/'
-  const resolvedAuthUiUrl = apiServerUrl ? resolveAuthUiUrl(authUiUrl, apiServerUrl) : authUiUrl
-  const target = new URL(buildAuthUiUrl(resolvedAuthUiUrl, suffix, request.search))
-  if (apiServerUrl)
-    target.searchParams.set(AUTH_UI_PUBLIC_URL_QUERY_PARAM, new URL(apiServerUrl).origin)
-  return target.toString()
-}
 
 /** Restores a trusted mobile provider hint after the OIDC plugin builds its sign-in redirect. */
 function forwardAuthUiProviderHint(requestUrl: string, response: Response): Response {
@@ -240,21 +220,204 @@ function createElectronCallbackRelay(env: AuthEnv) {
   })
 }
 
+const SESSION_JWT_TTL_SECONDS = 300
+
+const InternalCookieSessionResponseSchema = object({
+  userId: pipe(string(), nonEmpty()),
+  sessionId: pipe(string(), nonEmpty()),
+  createdAt: pipe(string(), nonEmpty()),
+  updatedAt: pipe(string(), nonEmpty()),
+  expiresAt: pipe(string(), nonEmpty()),
+})
+
+const SessionJwtResponseSchema = object({
+  token: pipe(string(), nonEmpty()),
+  expiresIn: number(),
+  expiresAt: pipe(string(), nonEmpty()),
+})
+
+function copyCookieHeaderOnly(headers: Headers): Headers {
+  const next = new Headers()
+  const cookie = headers.get('cookie')
+  if (cookie)
+    next.set('cookie', cookie)
+  return next
+}
+
+async function resolveCookieSessionOnly(
+  auth: AuthInstance,
+  headers: Headers,
+  options?: { disableRefresh?: boolean },
+): Promise<{ session: AuthSession, setCookies: string[] } | null> {
+  if (!headers.get('cookie'))
+    return null
+
+  const result = await auth.api.getSession({
+    headers: copyCookieHeaderOnly(headers),
+    returnHeaders: true,
+    ...(options?.disableRefresh ? { query: { disableRefresh: true } } : {}),
+  })
+  const session = result.response
+  if (!session?.user || !session?.session || isUserBannedNow(session.user))
+    return null
+
+  return {
+    session,
+    setCookies: result.headers.getSetCookie(),
+  }
+}
+
+function assertTrustedCookieRequestOrigin(
+  headers: Headers,
+  publicUrl: string,
+  additionalTrustedOrigins: readonly string[],
+): void {
+  const fetchSite = headers.get('sec-fetch-site')?.trim().toLowerCase()
+  if (fetchSite === 'cross-site')
+    throw createForbiddenError('Cross-site session requests are not allowed')
+
+  const trustedOrigins = [...additionalTrustedOrigins]
+  try {
+    trustedOrigins.push(new URL(publicUrl).origin)
+  }
+  catch {
+    // Ignore malformed PUBLIC_URL and fall back to configured trusted origins.
+  }
+
+  const origin = headers.get('origin')?.trim()
+  if (origin) {
+    if (!getTrustedOrigin(origin, trustedOrigins))
+      throw createForbiddenError('Untrusted request origin')
+    return
+  }
+
+  const referer = headers.get('referer')?.trim()
+  if (referer) {
+    let refererOrigin = ''
+    try {
+      refererOrigin = new URL(referer).origin
+    }
+    catch {
+      throw createForbiddenError('Untrusted request origin')
+    }
+    if (!getTrustedOrigin(refererOrigin, trustedOrigins))
+      throw createForbiddenError('Untrusted request origin')
+  }
+}
+
+function createInternalAuthRoutes(
+  deps: AuthRoutesDeps,
+  verifyAccessToken: ReturnType<typeof createOidcAccessTokenVerifier>,
+) {
+  const deleteAccountHandler = createInternalAccountDeletionHandler({
+    auth: deps.auth,
+    db: deps.db,
+    env: deps.env,
+    socialAuthorization: deps.socialAuthorization,
+    accountEvents: deps.accountEvents,
+    verifyAccessToken,
+    resolveCookieSession: headers => resolveCookieSessionOnly(deps.auth, headers, { disableRefresh: true }),
+    assertTrustedOrigin: headers => assertTrustedCookieRequestOrigin(headers, deps.env.PUBLIC_URL, deps.env.ADDITIONAL_TRUSTED_ORIGINS),
+  })
+
+  return new Hono<HonoEnv>()
+    .use(
+      '/session',
+      createInternalAuthMiddleware({
+        verifier: deps.internalAuthVerifier,
+        requiredScope: INTERNAL_SCOPES.AUTH_SESSION_READ,
+        // Read-only cookie lookup avoids a Redis write per request while still
+        // enforcing Ed25519 signature, 30-second TTL, request binding, and scope.
+        skipReplayCheck: true,
+      }),
+    )
+    .get('/session', async (c) => {
+      const disableRefresh = c.req.query('disableRefresh') === 'true'
+      const resolved = await resolveCookieSessionOnly(deps.auth, c.req.raw.headers, { disableRefresh })
+      if (!resolved)
+        throw createUnauthorizedError('Active session cookie is required')
+
+      const { session, setCookies } = resolved
+      const parsed = safeParse(InternalCookieSessionResponseSchema, {
+        userId: session.user.id,
+        sessionId: session.session.id,
+        createdAt: session.session.createdAt.toISOString(),
+        updatedAt: session.session.updatedAt.toISOString(),
+        expiresAt: session.session.expiresAt.toISOString(),
+      })
+      if (!parsed.success)
+        throw createInternalError()
+
+      for (const cookie of setCookies)
+        c.header('Set-Cookie', cookie, { append: true })
+
+      return ok(c, parsed.output)
+    })
+    .use(
+      '/delete-account',
+      createInternalAuthMiddleware({
+        verifier: deps.internalAuthVerifier,
+        requiredScope: INTERNAL_SCOPES.AUTH_ACCOUNT_DELETE,
+      }),
+    )
+    .post('/delete-account', deleteAccountHandler)
+}
+
 function createOIDCTokenAuthRoute(
-  deps: Pick<AuthRoutesDeps, 'auth' | 'db'>,
+  deps: Pick<AuthRoutesDeps, 'auth' | 'db' | 'env'>,
   verifyAccessToken: ReturnType<typeof createOidcAccessTokenVerifier>,
 ) {
   return new Hono<HonoEnv>()
     .on(['GET', 'POST'], '/get-session', async (c) => {
       const session = await resolveAuthRequest(deps.auth, deps.db, verifyAccessToken, c.req.raw.headers)
-      if (!session)
+      if (!session) {
+        // eslint-disable-next-line no-restricted-syntax -- The Better Auth client protocol owns this body.
         return c.json(null)
+      }
       const image = session.user.image || buildGravatarUrl(session.user.email)
+      // eslint-disable-next-line no-restricted-syntax -- The Better Auth client protocol owns this body.
       return c.json({ ...session, user: { ...session.user, image } })
     })
     .get('/list-sessions', async (c) => {
       const session = await resolveAuthRequest(deps.auth, deps.db, verifyAccessToken, c.req.raw.headers)
+      // eslint-disable-next-line no-restricted-syntax -- The Better Auth client protocol owns this body.
       return c.json(session ? [session.session] : [])
+    })
+    .post('/session-jwt', async (c) => {
+      assertTrustedCookieRequestOrigin(c.req.raw.headers, deps.env.PUBLIC_URL, deps.env.ADDITIONAL_TRUSTED_ORIGINS)
+
+      const resolved = await resolveCookieSessionOnly(deps.auth, c.req.raw.headers)
+      if (!resolved)
+        throw createUnauthorizedError('Active session cookie is required')
+
+      const { session, setCookies } = resolved
+      const nowSeconds = Math.floor(Date.now() / 1000)
+      const expiresAtSeconds = nowSeconds + SESSION_JWT_TTL_SECONDS
+      const signed = await deps.auth.api.signJWT({
+        body: {
+          payload: {
+            sub: session.user.id,
+            sid: session.session.id,
+            iss: `${deps.env.PUBLIC_URL}/api/auth`,
+            aud: deps.env.PUBLIC_URL,
+            iat: nowSeconds,
+            exp: expiresAtSeconds,
+          },
+        },
+      })
+
+      const parsed = safeParse(SessionJwtResponseSchema, {
+        token: signed.token,
+        expiresIn: SESSION_JWT_TTL_SECONDS,
+        expiresAt: new Date(expiresAtSeconds * 1000).toISOString(),
+      })
+      if (!parsed.success)
+        throw createInternalError()
+
+      for (const cookie of setCookies)
+        c.header('Set-Cookie', cookie, { append: true })
+
+      return ok(c, parsed.output)
     })
 }
 
@@ -262,6 +425,9 @@ export interface AuthRoutesDeps {
   auth: AuthInstance
   db: AuthDatabase
   env: AuthEnv
+  internalAuthVerifier: InternalRequestVerifier
+  socialAuthorization: SocialAuthorizationRevoker
+  accountEvents: Pick<AccountEventPublisher, 'publish'>
   rateLimitMetrics?: RateLimitMetrics | null
 }
 
@@ -273,8 +439,40 @@ export interface AuthRoutesDeps {
  * Mounted at the root level because routes span multiple prefixes
  * (`/auth/*`, `/api/auth/*`, `/.well-known/*`).
  */
+const SESSION_SCOPED_AUTH_PATHS = new Set([
+  '/api/auth/get-session',
+  '/api/auth/list-sessions',
+  '/api/auth/session-jwt',
+  '/api/auth/sign-out',
+])
+const BFF_EXCHANGE_AUTH_PATH = '/api/auth/bff/exchange'
+
 export async function createAuthRoutes(deps: AuthRoutesDeps) {
   const verifyAccessToken = createOidcAccessTokenVerifier(deps.env.PUBLIC_URL)
+  const defaultAuthRateLimiter = rateLimiter({
+    max: 20,
+    windowSec: 60,
+    // Proxy trust is a deployment boundary, not a property of the public
+    // API URL. Custom domains and private gateways must opt in explicitly.
+    trustedProxy: deps.env.RATE_LIMIT_TRUSTED_PROXY,
+    metrics: deps.rateLimitMetrics,
+    routeLabel: 'auth.api',
+  })
+  const bffExchangeRateLimiter = rateLimiter({
+    max: 120,
+    windowSec: 60,
+    trustedProxy: deps.env.RATE_LIMIT_TRUSTED_PROXY,
+    metrics: deps.rateLimitMetrics,
+    routeLabel: 'auth.bff-exchange',
+  })
+  const sessionRateLimiter = rateLimiter({
+    max: 120,
+    windowSec: 60,
+    keyGenerator: c => extractVerifiedSessionRateLimitKey(c.req.header('cookie'), deps.env.BETTER_AUTH_SECRET) ?? 'anonymous',
+    keyType: 'user',
+    metrics: deps.rateLimitMetrics,
+    routeLabel: 'auth.session',
+  })
 
   async function handleAuthRequest(request: Request): Promise<Response> {
     const response = await deps.auth.handler(request)
@@ -287,20 +485,28 @@ export async function createAuthRoutes(deps: AuthRoutesDeps) {
 
   return new Hono<HonoEnv>()
     .route('/', createAuthUiRoutes(deps.env))
+    // Private service-to-service endpoints called by Resource API with
+    // request-bound Ed25519 JWTs. Public edges also reject `/internal/*`.
+    .route('/internal/auth', createInternalAuthRoutes(deps, verifyAccessToken))
     /**
      * Auth routes are handled by the auth instance directly,
      * Powered by better-auth.
      * Rate limited by the Auth-owned runtime configuration.
      */
-    .use('/api/auth/*', rateLimiter({
-      max: 20,
-      windowSec: 60,
-      // Proxy trust is a deployment boundary, not a property of the public
-      // API URL. Custom domains and private gateways must opt in explicitly.
-      trustedProxy: deps.env.RATE_LIMIT_TRUSTED_PROXY,
-      metrics: deps.rateLimitMetrics,
-      routeLabel: 'auth.api',
-    }))
+    .use('/api/auth/*', async (c, next) => {
+      const normalizedPath = c.req.path.replace(/\/+$/, '') || '/'
+      if (SESSION_SCOPED_AUTH_PATHS.has(normalizedPath)) {
+        const verifiedSessionKey = extractVerifiedSessionRateLimitKey(
+          c.req.header('cookie'),
+          deps.env.BETTER_AUTH_SECRET,
+        )
+        if (verifiedSessionKey)
+          return await sessionRateLimiter(c, next)
+      }
+      if (normalizedPath === BFF_EXCHANGE_AUTH_PATH)
+        return await bffExchangeRateLimiter(c, next)
+      return await defaultAuthRateLimiter(c, next)
+    })
     .all('/api/auth/admin', c => c.notFound())
     .all('/api/auth/admin/*', c => c.notFound())
     .use('/api/auth/oauth2/authorize', async (c, next) => {
@@ -335,6 +541,7 @@ export async function createAuthRoutes(deps: AuthRoutesDeps) {
      * well-known path with the issuer path inserted for non-root issuers.
      */
     .on('GET', '/.well-known/oauth-authorization-server/api/auth', async (c) => {
+      // eslint-disable-next-line no-restricted-syntax -- RFC 8414 owns the metadata body.
       return c.json(await deps.auth.api.getOAuthServerConfig(), 200, {
         'Cache-Control': 'public, max-age=15, stale-while-revalidate=15, stale-if-error=86400',
       })
@@ -344,6 +551,7 @@ export async function createAuthRoutes(deps: AuthRoutesDeps) {
      * paths, so `/api/auth` serves its own `/.well-known/openid-configuration`.
      */
     .on('GET', '/api/auth/.well-known/openid-configuration', async (c) => {
+      // eslint-disable-next-line no-restricted-syntax -- OpenID Connect Discovery owns the metadata body.
       return c.json(await deps.auth.api.getOpenIdConfig(), 200, {
         'Cache-Control': 'public, max-age=15, stale-while-revalidate=15, stale-if-error=86400',
       })
@@ -373,7 +581,7 @@ export async function createAuthRoutes(deps: AuthRoutesDeps) {
       const result = safeParse(CheckEmailIdentifierResponseSchema, await checkEmailIdentifier(deps.db, body))
       if (!result.success)
         throw createInternalError()
-      return c.json(result.output)
+      return ok(c, result.output)
     })
     .on(['POST', 'GET'], '/api/auth/*', async (c) => {
       return handleAuthRequest(c.req.raw)

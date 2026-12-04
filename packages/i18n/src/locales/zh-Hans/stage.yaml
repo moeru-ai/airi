@@ -19,8 +19,10 @@ background-picker:
 character-switcher:
   title: 切换角色
   manage: 管理角色
+  on-stage: '{name} · 在舞台上'
   empty: 暂无角色
   failed: 无法切换角色，请重试。
+  edit: 编辑角色卡
 mobile-tools:
   sign-in: 登录 AIRI
   account-description: 账户与偏好
@@ -49,6 +51,10 @@ chat:
     sign-in-description: 登录即可使用 AIRI 官方 Provider，也可以在设置中配置你自己的 Provider。
     sign-in-description-official-only: 登录即可使用 AIRI 官方 Provider。
     sign-in-action: 登录
+  archived-session:
+    description: 这个对话已归档，取消归档后才能继续。
+    restore: 取消归档
+    restore-failed: 没能取消归档
   voice-message:
     recording: 正在录制
     starting: 正在启动麦克风
@@ -263,14 +269,16 @@ chat:
     confirm-delete-short: 确认删除
     title: 对话
     new: 新建对话
+    new-with-character: 新建 {name} 的对话
     current: 当前
     confirm-delete: 删除此对话及其中的消息？
     cancel: 取消
-    empty: 暂无对话
-    cloud-badge: 已同步到云
-    new-chat-fallback: 新建对话
+    empty: 还没有对话。点上面的“新建对话”开始。
+    empty-character: 还没有和 {name} 的对话。点上面的按钮开始第一段。
+    new-chat-fallback: 新对话
     delete: 删除对话
     rename: 重命名对话
+    rename-short: 重命名
     rename-input: 对话名称
     rename-placeholder: 输入对话名称
     save-rename: 保存对话名称
@@ -281,6 +289,27 @@ chat:
     done-selecting: 完成
     delete-selected: 删除 {count} 个对话
     confirm-delete-selected: 确认删除 {count} 个对话
+    all-conversations: 全部对话
+    last-message-you: '你：{text}'
+    character-settings: 角色设置
+    switch-place: 切换位置
+    unknown-character: 未知角色
+    pinned: 置顶
+    archived: 归档
+    more-actions: 更多操作
+    pin: 置顶
+    unpin: 取消置顶
+    archive: 归档
+    unarchive: 取消归档
+    selected: 已选 {count} 个
+    empty-archive: 没有归档的对话。归档的对话放在这里。
+    search: 搜索对话
+    search-close: 关闭搜索
+    search-clear: 清除搜索
+    search-empty: '没有包含“{query}”的对话'
+    searching: 正在搜索对话…
+    search-failed: 部分对话无法搜索
+    save-failed: 这次修改没能保存
 avatar-model-missing:
   title: 还没有选择模型
   unavailable-title: 这台设备上没有这个模型

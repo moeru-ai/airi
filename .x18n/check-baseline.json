@@ -17,6 +17,13 @@
     {
       "path": ".",
       "code": "unused-key",
+      "key": "settings.pages.flux.audit.ttsRequests",
+      "message": "\"settings.pages.flux.audit.ttsRequests\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
       "key": "settings.pages.flux.description",
       "message": "\"settings.pages.flux.description\" is not used.",
       "count": 1
@@ -101,6 +108,13 @@
     {
       "path": ".",
       "code": "unused-key",
+      "key": "stage.chat.sessions.cloud-badge",
+      "message": "\"stage.chat.sessions.cloud-badge\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
       "key": "stage.computer-use.description",
       "message": "\"stage.computer-use.description\" is not used.",
       "count": 1
@@ -110,22 +124,6 @@
       "code": "unused-key",
       "key": "stage.computer-use.label",
       "message": "\"stage.computer-use.label\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "apps/stage-tamagotchi/src/renderer/pages/spotlight.vue",
-      "code": "missing-key",
-      "key": "tamagotchi.spotlight.errors.prefix",
-      "locale": "en",
-      "message": "\"tamagotchi.spotlight.errors.prefix\" is not defined in en.",
-      "count": 1
-    },
-    {
-      "path": "apps/stage-tamagotchi/src/renderer/pages/spotlight.vue",
-      "code": "missing-key",
-      "key": "tamagotchi.spotlight.errors.unknown",
-      "locale": "en",
-      "message": "\"tamagotchi.spotlight.errors.unknown\" is not defined in en.",
       "count": 1
     },
     {
@@ -272,20 +270,6 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.dialogs.onboarding.permissions.accessibilityDescription",
-      "message": "\"settings.dialogs.onboarding.permissions.accessibilityDescription\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.dialogs.onboarding.permissions.accessibilityTitle",
-      "message": "\"settings.dialogs.onboarding.permissions.accessibilityTitle\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
       "key": "settings.dialogs.onboarding.permissions.description",
       "message": "\"settings.dialogs.onboarding.permissions.description\" is not used.",
       "count": 1
@@ -293,71 +277,8 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.dialogs.onboarding.permissions.microphoneDescription",
-      "message": "\"settings.dialogs.onboarding.permissions.microphoneDescription\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.dialogs.onboarding.permissions.notificationsDescription",
-      "message": "\"settings.dialogs.onboarding.permissions.notificationsDescription\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.dialogs.onboarding.permissions.notificationsTitle",
-      "message": "\"settings.dialogs.onboarding.permissions.notificationsTitle\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
       "key": "settings.dialogs.onboarding.permissions.optionalHint",
       "message": "\"settings.dialogs.onboarding.permissions.optionalHint\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.dialogs.onboarding.permissions.pushToTalkDescription",
-      "message": "\"settings.dialogs.onboarding.permissions.pushToTalkDescription\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.dialogs.onboarding.permissions.pushToTalkTitle",
-      "message": "\"settings.dialogs.onboarding.permissions.pushToTalkTitle\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.dialogs.onboarding.permissions.screenRecordingDescription",
-      "message": "\"settings.dialogs.onboarding.permissions.screenRecordingDescription\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.dialogs.onboarding.permissions.screenRecordingTitle",
-      "message": "\"settings.dialogs.onboarding.permissions.screenRecordingTitle\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.dialogs.onboarding.permissions.screenShareDescription",
-      "message": "\"settings.dialogs.onboarding.permissions.screenShareDescription\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.dialogs.onboarding.permissions.screenShareTitle",
-      "message": "\"settings.dialogs.onboarding.permissions.screenShareTitle\" is not used.",
       "count": 1
     },
     {
@@ -601,20 +522,6 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.connection.description",
-      "message": "\"settings.pages.connection.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.connection.title",
-      "message": "\"settings.pages.connection.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
       "key": "settings.pages.credits.buy",
       "message": "\"settings.pages.credits.buy\" is not used.",
       "count": 1
@@ -643,13 +550,6 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.data.description",
-      "message": "\"settings.pages.data.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
       "key": "settings.pages.data.sections.model-downloads.wake-word-model",
       "message": "\"settings.pages.data.sections.model-downloads.wake-word-model\" is not used.",
       "count": 1
@@ -659,34 +559,6 @@
       "code": "unused-key",
       "key": "settings.pages.data.sections.models.empty",
       "message": "\"settings.pages.data.sections.models.empty\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.data.title",
-      "message": "\"settings.pages.data.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.flux.audit.typeAddition",
-      "message": "\"settings.pages.flux.audit.typeAddition\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.flux.audit.typeInitial",
-      "message": "\"settings.pages.flux.audit.typeInitial\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.flux.audit.typePromo",
-      "message": "\"settings.pages.flux.audit.typePromo\" is not used.",
       "count": 1
     },
     {
@@ -708,34 +580,6 @@
       "code": "unused-key",
       "key": "settings.pages.flux.packages.buy",
       "message": "\"settings.pages.flux.packages.buy\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.flux.pageTitle",
-      "message": "\"settings.pages.flux.pageTitle\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.memory.description",
-      "message": "\"settings.pages.memory.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.memory.title",
-      "message": "\"settings.pages.memory.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.models.description",
-      "message": "\"settings.pages.models.description\" is not used.",
       "count": 1
     },
     {
@@ -769,13 +613,6 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.models.title",
-      "message": "\"settings.pages.models.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
       "key": "settings.pages.page.developers.open-devtools.title",
       "message": "\"settings.pages.page.developers.open-devtools.title\" is not used.",
       "count": 1
@@ -785,13 +622,6 @@
       "code": "unused-key",
       "key": "settings.pages.providers.catalog.edit.config.common.fields.field.download-model.description",
       "message": "\"settings.pages.providers.catalog.edit.config.common.fields.field.download-model.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.description",
-      "message": "\"settings.pages.providers.description\" is not used.",
       "count": 1
     },
     {
@@ -818,27 +648,6 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.providers.sync.not-uploaded",
-      "message": "\"settings.pages.providers.sync.not-uploaded\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.sync.pending",
-      "message": "\"settings.pages.providers.sync.pending\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.providers.sync.synced",
-      "message": "\"settings.pages.providers.sync.synced\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
       "key": "settings.pages.scene.background_image.change",
       "message": "\"settings.pages.scene.background_image.change\" is not used.",
       "count": 1
@@ -848,13 +657,6 @@
       "code": "unused-key",
       "key": "settings.pages.scene.background_image.no_background",
       "message": "\"settings.pages.scene.background_image.no_background\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.scene.description",
-      "message": "\"settings.pages.scene.description\" is not used.",
       "count": 1
     },
     {
@@ -883,174 +685,6 @@
       "code": "unused-key",
       "key": "settings.pages.scene.gallery.title",
       "message": "\"settings.pages.scene.gallery.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.scene.title",
-      "message": "\"settings.pages.scene.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.description",
-      "message": "\"settings.pages.system.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.empty-title",
-      "message": "\"settings.pages.system.experimental.empty-title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.features.conversation_compact.description",
-      "message": "\"settings.pages.system.experimental.features.conversation_compact.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.features.conversation_compact.mode.background",
-      "message": "\"settings.pages.system.experimental.features.conversation_compact.mode.background\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.features.conversation_compact.mode.description",
-      "message": "\"settings.pages.system.experimental.features.conversation_compact.mode.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.features.conversation_compact.mode.synchronous",
-      "message": "\"settings.pages.system.experimental.features.conversation_compact.mode.synchronous\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.features.conversation_compact.mode.title",
-      "message": "\"settings.pages.system.experimental.features.conversation_compact.mode.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.features.conversation_compact.title",
-      "message": "\"settings.pages.system.experimental.features.conversation_compact.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.features.fullscreen_workspace.description",
-      "message": "\"settings.pages.system.experimental.features.fullscreen_workspace.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.features.fullscreen_workspace.title",
-      "message": "\"settings.pages.system.experimental.features.fullscreen_workspace.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.features.fullscreen_workspace.window_mode.description",
-      "message": "\"settings.pages.system.experimental.features.fullscreen_workspace.window_mode.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.features.fullscreen_workspace.window_mode.multi_window",
-      "message": "\"settings.pages.system.experimental.features.fullscreen_workspace.window_mode.multi_window\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.features.fullscreen_workspace.window_mode.single_window",
-      "message": "\"settings.pages.system.experimental.features.fullscreen_workspace.window_mode.single_window\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.features.fullscreen_workspace.window_mode.title",
-      "message": "\"settings.pages.system.experimental.features.fullscreen_workspace.window_mode.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.load-error",
-      "message": "\"settings.pages.system.experimental.load-error\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.notice",
-      "message": "\"settings.pages.system.experimental.notice\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.refresh",
-      "message": "\"settings.pages.system.experimental.refresh\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.reset",
-      "message": "\"settings.pages.system.experimental.reset\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.retry",
-      "message": "\"settings.pages.system.experimental.retry\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.sources.account",
-      "message": "\"settings.pages.system.experimental.sources.account\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.sources.default",
-      "message": "\"settings.pages.system.experimental.sources.default\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.sources.global",
-      "message": "\"settings.pages.system.experimental.sources.global\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.system.experimental.sources.local",
-      "message": "\"settings.pages.system.experimental.sources.local\" is not used.",
       "count": 1
     },
     {
@@ -1938,13 +1572,6 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.system.title",
-      "message": "\"settings.pages.system.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
       "key": "settings.sections.section.general.title",
       "message": "\"settings.sections.section.general.title\" is not used.",
       "count": 1
@@ -2078,104 +1705,6 @@
     {
       "path": "packages/i18n/src/locales/en/stage.yaml",
       "code": "unused-key",
-      "key": "stage.chat.invoked-skill.background",
-      "message": "\"stage.chat.invoked-skill.background\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.invoked-skill.decision",
-      "message": "\"stage.chat.invoked-skill.decision\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.invoked-skill.no",
-      "message": "\"stage.chat.invoked-skill.no\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.invoked-skill.question",
-      "message": "\"stage.chat.invoked-skill.question\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.invoked-skill.steps",
-      "message": "\"stage.chat.invoked-skill.steps\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.invoked-skill.yes",
-      "message": "\"stage.chat.invoked-skill.yes\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.judgment-tool-call.answer",
-      "message": "\"stage.chat.judgment-tool-call.answer\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.judgment-tool-call.hint",
-      "message": "\"stage.chat.judgment-tool-call.hint\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.judgment-tool-call.next",
-      "message": "\"stage.chat.judgment-tool-call.next\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.judgment-tool-call.recipe-background",
-      "message": "\"stage.chat.judgment-tool-call.recipe-background\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.judgment-tool-call.recipe-decision",
-      "message": "\"stage.chat.judgment-tool-call.recipe-decision\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.judgment-tool-call.recipe-steps",
-      "message": "\"stage.chat.judgment-tool-call.recipe-steps\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.judgment-tool-call.reply",
-      "message": "\"stage.chat.judgment-tool-call.reply\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.judgment-tool-call.stay-quiet",
-      "message": "\"stage.chat.judgment-tool-call.stay-quiet\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
       "key": "stage.chat.judgment.invalid",
       "message": "\"stage.chat.judgment.invalid\" is not used.",
       "count": 1
@@ -2199,48 +1728,6 @@
       "code": "unused-key",
       "key": "stage.chat.reasoning",
       "message": "\"stage.chat.reasoning\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.recipe-tool-call.disabled",
-      "message": "\"stage.chat.recipe-tool-call.disabled\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.recipe-tool-call.pending",
-      "message": "\"stage.chat.recipe-tool-call.pending\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.recipe-tool-call.refused",
-      "message": "\"stage.chat.recipe-tool-call.refused\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.recipe-tool-call.task",
-      "message": "\"stage.chat.recipe-tool-call.task\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.recipe-tool-call.unknown",
-      "message": "\"stage.chat.recipe-tool-call.unknown\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.recipe-tool-call.usable",
-      "message": "\"stage.chat.recipe-tool-call.usable\" is not used.",
       "count": 1
     },
     {
@@ -2302,20 +1789,6 @@
     {
       "path": "packages/i18n/src/locales/en/stage.yaml",
       "code": "unused-key",
-      "key": "stage.chat.reply-card.card",
-      "message": "\"stage.chat.reply-card.card\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.reply-card.raw",
-      "message": "\"stage.chat.reply-card.raw\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
       "key": "stage.chat.sessions.cancel",
       "message": "\"stage.chat.sessions.cancel\" is not used.",
       "count": 1
@@ -2330,134 +1803,8 @@
     {
       "path": "packages/i18n/src/locales/en/stage.yaml",
       "code": "unused-key",
-      "key": "stage.chat.tool-calls.arguments",
-      "message": "\"stage.chat.tool-calls.arguments\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.card-failed",
-      "message": "\"stage.chat.tool-calls.card-failed\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.card-making",
-      "message": "\"stage.chat.tool-calls.card-making\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.card-regenerate",
-      "message": "\"stage.chat.tool-calls.card-regenerate\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.card-remaking",
-      "message": "\"stage.chat.tool-calls.card-remaking\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.card-retry",
-      "message": "\"stage.chat.tool-calls.card-retry\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.combo",
-      "message": "\"stage.chat.tool-calls.combo\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.combo-failed",
-      "message": "\"stage.chat.tool-calls.combo-failed\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.combo-running",
-      "message": "\"stage.chat.tool-calls.combo-running\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.failed-one",
-      "message": "\"stage.chat.tool-calls.failed-one\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.other",
-      "message": "\"stage.chat.tool-calls.other\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.raw",
-      "message": "\"stage.chat.tool-calls.raw\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.rerun",
-      "message": "\"stage.chat.tool-calls.rerun\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.result",
-      "message": "\"stage.chat.tool-calls.result\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.running-one",
-      "message": "\"stage.chat.tool-calls.running-one\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.state.done",
-      "message": "\"stage.chat.tool-calls.state.done\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.state.error",
-      "message": "\"stage.chat.tool-calls.state.error\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.state.executing",
-      "message": "\"stage.chat.tool-calls.state.executing\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.chat.tool-calls.widget",
-      "message": "\"stage.chat.tool-calls.widget\" is not used.",
+      "key": "stage.chat.sessions.rename",
+      "message": "\"stage.chat.sessions.rename\" is not used.",
       "count": 1
     },
     {
@@ -2764,6 +2111,13 @@
     {
       "path": "packages/i18n/src/locales/en/stage.yaml",
       "code": "unused-key",
+      "key": "stage.status.sign-in-unconfirmed",
+      "message": "\"stage.status.sign-in-unconfirmed\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
       "key": "stage.viewers.debug-menu.emotions",
       "message": "\"stage.viewers.debug-menu.emotions\" is not used.",
       "count": 1
@@ -2843,174 +2197,6 @@
       "code": "unused-key",
       "key": "stage.waiting",
       "message": "\"stage.waiting\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.about",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.about\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.adjust_sizes",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.adjust_sizes\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.align_to",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.align_to\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.bottom_left",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.bottom_left\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.bottom_right",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.bottom_right\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.caption_overlay",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.caption_overlay\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.center",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.center\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.close_caption",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.close_caption\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.devtools",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.devtools\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.follow_window",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.follow_window\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.full_height",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.full_height\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.full_screen",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.full_screen\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.half_height",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.half_height\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.open_caption",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.open_caption\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.open_inlay",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.open_inlay\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.open_widgets",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.open_widgets\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.quit",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.quit\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.recommended_size",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.recommended_size\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.reset_position",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.reset_position\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.settings",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.settings\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.show",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.show\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.top_left",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.top_left\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.top_right",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.top_right\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/electron/tray.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.electron.tray.menu.labels.label.troubleshoot_beatsync",
-      "message": "\"tamagotchi.electron.tray.menu.labels.label.troubleshoot_beatsync\" is not used.",
       "count": 1
     },
     {
@@ -3457,69 +2643,6 @@
     {
       "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
       "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.performance-visualizer.metrics.fps.description",
-      "message": "\"tamagotchi.settings.devtools.pages.performance-visualizer.metrics.fps.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.performance-visualizer.metrics.frame-duration.description",
-      "message": "\"tamagotchi.settings.devtools.pages.performance-visualizer.metrics.frame-duration.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.performance-visualizer.metrics.long-task.description",
-      "message": "\"tamagotchi.settings.devtools.pages.performance-visualizer.metrics.long-task.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.performance-visualizer.metrics.long-task.unsupported",
-      "message": "\"tamagotchi.settings.devtools.pages.performance-visualizer.metrics.long-task.unsupported\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.performance-visualizer.metrics.memory.description",
-      "message": "\"tamagotchi.settings.devtools.pages.performance-visualizer.metrics.memory.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.performance-visualizer.metrics.memory.unsupported",
-      "message": "\"tamagotchi.settings.devtools.pages.performance-visualizer.metrics.memory.unsupported\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.performance-visualizer.title",
-      "message": "\"tamagotchi.settings.devtools.pages.performance-visualizer.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.pages.widgets-calling.title",
-      "message": "\"tamagotchi.settings.devtools.pages.widgets-calling.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.devtools.title",
-      "message": "\"tamagotchi.settings.devtools.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
       "key": "tamagotchi.settings.pages.modules.mcp-server.description",
       "message": "\"tamagotchi.settings.pages.modules.mcp-server.description\" is not used.",
       "count": 1
@@ -3527,57 +2650,8 @@
     {
       "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
       "code": "unused-key",
-      "key": "tamagotchi.settings.pages.modules.mcp-server.status-refresh-error",
-      "message": "\"tamagotchi.settings.pages.modules.mcp-server.status-refresh-error\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
       "key": "tamagotchi.settings.pages.modules.mcp-server.title",
       "message": "\"tamagotchi.settings.pages.modules.mcp-server.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.pages.modules.mcp-server.tools.description",
-      "message": "\"tamagotchi.settings.pages.modules.mcp-server.tools.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.pages.modules.mcp-server.tools.empty",
-      "message": "\"tamagotchi.settings.pages.modules.mcp-server.tools.empty\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.pages.modules.mcp-server.tools.enabled",
-      "message": "\"tamagotchi.settings.pages.modules.mcp-server.tools.enabled\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.pages.modules.mcp-server.tools.router-only",
-      "message": "\"tamagotchi.settings.pages.modules.mcp-server.tools.router-only\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.pages.modules.mcp-server.tools.search",
-      "message": "\"tamagotchi.settings.pages.modules.mcp-server.tools.search\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/settings.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.settings.pages.modules.mcp-server.tools.title",
-      "message": "\"tamagotchi.settings.pages.modules.mcp-server.tools.title\" is not used.",
       "count": 1
     },
     {
@@ -3627,13 +2701,6 @@
       "code": "unused-key",
       "key": "tamagotchi.stage.chat-window.context-inspector.budget",
       "message": "\"tamagotchi.stage.chat-window.context-inspector.budget\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.chat-window.context-inspector.budget-note",
-      "message": "\"tamagotchi.stage.chat-window.context-inspector.budget-note\" is not used.",
       "count": 1
     },
     {
@@ -3695,13 +2762,6 @@
     {
       "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
       "code": "unused-key",
-      "key": "tamagotchi.stage.chat-window.context-inspector.reported-note",
-      "message": "\"tamagotchi.stage.chat-window.context-inspector.reported-note\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
       "key": "tamagotchi.stage.chat-window.context-inspector.reported-usage",
       "message": "\"tamagotchi.stage.chat-window.context-inspector.reported-usage\" is not used.",
       "count": 1
@@ -3737,699 +2797,6 @@
     {
       "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
       "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-read-image-tool-call.description",
-      "message": "\"tamagotchi.stage.computer-use-read-image-tool-call.description\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-read-image-tool-call.failed",
-      "message": "\"tamagotchi.stage.computer-use-read-image-tool-call.failed\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.activated",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.activated\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.app",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.app\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.ax-path",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.ax-path\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.backend",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.backend\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.built-in",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.built-in\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.buttons.left",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.buttons.left\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.buttons.middle",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.buttons.middle\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.buttons.right",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.buttons.right\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.click-count",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.click-count\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.clicked",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.clicked\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.clicked-text",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.clicked-text\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.clicks.double",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.clicks.double\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.clicks.single",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.clicks.single\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.control",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.control\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.delivery.attempt",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.delivery.attempt\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.delivery.attempt-failed",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.delivery.attempt-failed\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.delivery.attempt-succeeded",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.delivery.attempt-succeeded\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.delivery.clipboard",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.delivery.clipboard\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.delivery.disturbance",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.delivery.disturbance\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.delivery.focus",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.delivery.focus\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.delivery.mouse",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.delivery.mouse\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.delivery.not-verified",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.delivery.not-verified\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.delivery.path",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.delivery.path\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.delivery.verified",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.delivery.verified\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.display",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.display\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.displays",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.displays\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.disturbances.foreground",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.disturbances.foreground\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.disturbances.none",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.disturbances.none\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.disturbances.temporary",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.disturbances.temporary\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.disturbances.unknown",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.disturbances.unknown\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.dragged",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.dragged\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.duration",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.duration\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.end",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.end\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.fallback",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.fallback\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.file",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.file\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.final",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.final\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.focused",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.focused\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.found",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.found\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.front-is",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.front-is\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.front-unknown",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.front-unknown\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.help",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.help\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.hidden",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.hidden\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.hold",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.hold\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.in-front",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.in-front\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.interval",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.interval\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.logical-size",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.logical-size\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.main",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.main\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.matches",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.matches\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.media.commands.next",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.media.commands.next\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.media.commands.pause",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.media.commands.pause\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.media.commands.play",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.media.commands.play\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.media.commands.previous",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.media.commands.previous\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.media.commands.toggle",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.media.commands.toggle\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.media.liked",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.media.liked\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.media.not-verified",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.media.not-verified\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.media.nothing",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.media.nothing\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.media.paused",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.media.paused\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.media.playing",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.media.playing\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.media.rate",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.media.rate\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.media.verified",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.media.verified\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.moved",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.moved\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.normalized",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.normalized\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.not-found",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.not-found\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.on-screen",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.on-screen\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.options",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.options\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.pasted",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.pasted\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.paths.ax_focus",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.paths.ax_focus\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.paths.foreground_system_events",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.paths.foreground_system_events\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.paths.window_targeted_keyboard",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.paths.window_targeted_keyboard\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.permissions.names.accessibility",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.permissions.names.accessibility\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.permissions.names.automation_to_system_events",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.permissions.names.automation_to_system_events\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.permissions.names.screen_capture_kit",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.permissions.names.screen_capture_kit\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.permissions.names.screen_recording",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.permissions.names.screen_recording\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.permissions.states.denied",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.permissions.states.denied\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.permissions.states.granted",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.permissions.states.granted\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.permissions.states.missing",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.permissions.states.missing\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.permissions.states.unknown",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.permissions.states.unknown\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.permissions.title",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.permissions.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.pixel-size",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.pixel-size\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.pressed",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.pressed\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.primary",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.primary\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.process",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.process\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.region",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.region\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.relative.display",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.relative.display\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.relative.screen",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.relative.screen\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.relative.window",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.relative.window\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.repeat",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.repeat\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.requested",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.requested\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.start",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.start\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.status.completed",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.status.completed\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.status.failed",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.status.failed\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.steps",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.steps\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.title",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.typed",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.typed\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.value",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.value\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.window",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.window\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.computer-use-tool-call.windows",
-      "message": "\"tamagotchi.stage.computer-use-tool-call.windows\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
       "key": "tamagotchi.stage.controls-island.account",
       "message": "\"tamagotchi.stage.controls-island.account\" is not used.",
       "count": 1
@@ -4453,13 +2820,6 @@
       "code": "unused-key",
       "key": "tamagotchi.stage.fullscreen-island.chat",
       "message": "\"tamagotchi.stage.fullscreen-island.chat\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.fullscreen-island.exit",
-      "message": "\"tamagotchi.stage.fullscreen-island.exit\" is not used.",
       "count": 1
     },
     {
@@ -4621,48 +2981,6 @@
       "code": "unused-key",
       "key": "tamagotchi.stage.weather-tool-call.conditions.thunderstorm",
       "message": "\"tamagotchi.stage.weather-tool-call.conditions.thunderstorm\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.feels-like",
-      "message": "\"tamagotchi.stage.weather-tool-call.feels-like\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.high",
-      "message": "\"tamagotchi.stage.weather-tool-call.high\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.humidity",
-      "message": "\"tamagotchi.stage.weather-tool-call.humidity\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.low",
-      "message": "\"tamagotchi.stage.weather-tool-call.low\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.precipitation",
-      "message": "\"tamagotchi.stage.weather-tool-call.precipitation\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
-      "code": "unused-key",
-      "key": "tamagotchi.stage.weather-tool-call.wind",
-      "message": "\"tamagotchi.stage.weather-tool-call.wind\" is not used.",
       "count": 1
     }
   ]

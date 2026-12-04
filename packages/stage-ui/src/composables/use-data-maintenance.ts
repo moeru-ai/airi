@@ -27,8 +27,8 @@ import { useFactorioStore } from '../stores/modules/gaming-factorio'
 import { useMinecraftStore } from '../stores/modules/gaming-minecraft'
 import { useHearingStore } from '../stores/modules/hearing'
 import { useHomeAssistantStore } from '../stores/modules/home-assistant'
+import { usePhotonStore } from '../stores/modules/photon'
 import { useSpeechStore } from '../stores/modules/speech'
-import { useTwitterStore } from '../stores/modules/twitter'
 import { useWebSearchStore } from '../stores/modules/web-search'
 import { useOnboardingStore } from '../stores/onboarding'
 import { useProviderStore } from '../stores/providers/provider'
@@ -67,10 +67,6 @@ function isNonEmptyString(value: unknown): boolean {
 
 function moduleBundleContainsCredentials(bundle: ExportStoreBundle): boolean {
   return [
-    bundle.twitter?.apiKey,
-    bundle.twitter?.apiSecret,
-    bundle.twitter?.accessToken,
-    bundle.twitter?.accessTokenSecret,
     bundle.webSearch?.apiKey,
     bundle.discord?.token,
   ].some(isNonEmptyString)
@@ -115,9 +111,9 @@ export function useDataMaintenance() {
   const speechStore = useSpeechStore()
   const consciousnessStore = useConsciousnessStore()
   const consciousnessSettingsStore = useConsciousnessSettingsStore()
-  const twitterStore = useTwitterStore()
   const webSearchStore = useWebSearchStore()
   const discordStore = useDiscordStore()
+  const photonStore = usePhotonStore()
   const factorioStore = useFactorioStore()
   const minecraftStore = useMinecraftStore()
   const mcpStore = useMcpStore()
@@ -148,9 +144,9 @@ export function useDataMaintenance() {
       () => speechStore.resetState(),
       () => consciousnessStore.resetState(),
       () => consciousnessSettingsStore.resetState(),
-      () => twitterStore.resetState(),
       () => webSearchStore.resetState(),
       () => discordStore.resetState(),
+      () => photonStore.resetState(),
       () => factorioStore.resetState(),
       () => minecraftStore.resetState(),
       // Memories and recipes hold what the character learned about the owner.
@@ -224,7 +220,6 @@ export function useDataMaintenance() {
         await consciousnessSettingsStore.setTopPEnabled(settings.topPEnabled)
       },
     },
-    twitter: bindStoreFromSchema(twitterStore, moduleSettingsSchemas.twitter),
     webSearch: bindStoreFromSchema(webSearchStore, moduleSettingsSchemas.webSearch),
     discord: bindStoreFromSchema(discordStore, moduleSettingsSchemas.discord),
     factorio: bindStoreFromSchema(factorioStore, moduleSettingsSchemas.factorio),
@@ -292,7 +287,6 @@ export function useDataMaintenance() {
 
   function createModuleSettingsImportAdapter() {
     return createStoreImportAdapter(moduleSettingsSchema, moduleSettingsOwners, () => {
-      twitterStore.saveSettings()
       discordStore.saveSettings()
       factorioStore.saveSettings()
     })

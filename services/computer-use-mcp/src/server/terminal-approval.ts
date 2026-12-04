@@ -44,10 +44,11 @@ export function registerTerminalApproval(server: McpServer, runtime: ComputerUse
     let retired = false
     const result = await executeAction(pending.action, pending.toolName, {
       skipApprovalQueue: true,
-      terminalExecution: () => {
+      terminalExecution: (reserveOperation) => {
         if (extra.signal.aborted || runtime.session.getPendingAction(pending.id) !== pending || Date.now() >= params.expiresAt)
           throw refused('The prepared operation was cancelled, consumed or expired before executor dispatch.')
-        // These checks, record consumption and executor invocation share one synchronous turn.
+        reserveOperation()
+        // Authorization, budget reservation and executor invocation share one synchronous turn.
         runtime.session.removePendingAction(pending.id)
         executorInvoked = true
         const execution = startPrepared(snapshot, extra.signal)
