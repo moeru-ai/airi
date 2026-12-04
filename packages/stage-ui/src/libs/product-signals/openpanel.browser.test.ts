@@ -158,4 +158,16 @@ describe('openPanel browser adapter', () => {
     expect(deviceOf(secondRun)).toBe(device)
     firstRun.setCaptureEnabled(false)
   })
+
+  it('starts a new device when an anonymous start finds a device of an account', () => {
+    recordSentEvents()
+    const signedIn = createOpenpanelAdapter({ enabled: true, userId: 'alice' })
+    const aliceDevice = deviceOf(signedIn)
+
+    // The session expired while the app was closed, so the next start is anonymous.
+    const anonymous = createOpenpanelAdapter({ enabled: true, userId: null })
+
+    expect(deviceOf(anonymous)).not.toBe(aliceDevice)
+    signedIn.setCaptureEnabled(false)
+  })
 })

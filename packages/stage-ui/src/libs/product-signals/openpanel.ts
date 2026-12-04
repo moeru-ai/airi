@@ -137,9 +137,15 @@ export function createOpenpanelAdapter(options: AnalyticsAdapterOptions): Analyt
     panel.identify({ profileId: userId })
   }
 
-  // The SDK sends its first screen view from a timer. This call runs before that timer.
-  if (options.userId)
+  // The SDK sends its first screen view from a timer. These calls run before that timer.
+  if (options.userId) {
     identify(options.userId)
+  }
+  else if (enabled && device.current().profileId !== null) {
+    // The start is anonymous, but the device still belongs to an account. For example, the session
+    // expired while the app was closed. Anonymous events must not join that account's device.
+    device.replace(null)
+  }
 
   return {
     capture(name, properties) {
