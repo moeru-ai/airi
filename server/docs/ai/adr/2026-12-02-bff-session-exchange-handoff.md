@@ -18,7 +18,7 @@ Add a Better Auth plugin (`bffSessionExchange`) mounted on `auth-server` with tw
 
 1. `GET /api/auth/bff/authorize`:
    - Accepts `redirect_uri`, `state`, `code_challenge`, `code_challenge_method=S256`, and optional `provider` and `prompt=login`.
-   - Validates that `redirect_uri` is an HTTP(S) URL whose path is exactly `/bff/auth/callback` and whose origin matches `PUBLIC_URL` or `getTrustedOrigin(origin, ADDITIONAL_TRUSTED_ORIGINS)`.
+   - Validates that `redirect_uri` is an HTTP(S) URL whose path is `/api/auth/callback` (or `/bff/auth/callback` during rollout) and whose origin matches `PUBLIC_URL` or `getTrustedOrigin(origin, ADDITIONAL_TRUSTED_ORIGINS)`.
    - Reads the current Better Auth cookie session and verifies the session row exists in PostgreSQL, is unexpired, and belongs to a non-banned user.
    - If unauthenticated or `prompt=login`, redirects to standalone Auth UI (`/ui/sign-in`) with `bff=1` and the validated BFF parameters so social and email login return to `/api/auth/bff/authorize`.
    - If authenticated, inserts a single-use 60-second verification row into the existing `verification` table keyed by `bff-code:<sha256(code)>` storing `{ sessionId, userId, redirectUri, codeChallenge }`, then redirects to `${redirect_uri}?code=<code>&state=<state>`.
@@ -39,7 +39,7 @@ sequenceDiagram
   participant Auth as auth-server (api.airi.build)
   participant AuthUI as accounts.airi.build
 
-  Browser->>Worker: GET /bff/auth/login
+  Browser->>Worker: GET /api/auth/login
   Worker-->>Browser: 302 /api/auth/bff/authorize + HttpOnly PKCE cookie
   Browser->>Auth: GET /api/auth/bff/authorize?redirect_uri=...&code_challenge=...
   alt Not signed in on api.airi.build
@@ -48,8 +48,8 @@ sequenceDiagram
     AuthUI-->>Browser: 302 /api/auth/bff/authorize?... (with api.airi.build session cookie)
   end
   Auth->>Auth: Store hashed 60s code in verification table
-  Auth-->>Browser: 302 airi.moeru.ai/bff/auth/callback?code=...&state=...
-  Browser->>Worker: GET /bff/auth/callback?code=...&state=... (with PKCE cookie)
+  Auth-->>Browser: 302 airi.moeru.ai/api/auth/callback?code=...&state=...
+  Browser->>Worker: GET /api/auth/callback?code=...&state=... (with PKCE cookie)
   Worker->>Auth: POST /api/auth/bff/exchange { code, codeVerifier, redirectUri }
   Auth->>Auth: Atomic DELETE verification + verify PKCE + check session/ban
   Auth-->>Worker: 200 { ok: true } + Set-Cookie (Better Auth signed session)
@@ -60,7 +60,7 @@ sequenceDiagram
 
 - **No schema migration**: Reuses Better Auth's existing `verification` table with the `bff-code:` prefix and stores only the SHA-256 hash of each code.
 - **Single-use consumption**: Atomic `DELETE ... RETURNING` prevents replay and concurrent double-exchange races.
-- **Origin pinning**: Only HTTP(S) origins accepted by `getTrustedOrigin` (including `airi.moeru.ai`, `*.moeru-ai.workers.dev`, `localhost`, and `ADDITIONAL_TRUSTED_ORIGINS`) with exact path `/bff/auth/callback` can initiate or exchange codes.
+- **Origin pinning**: Only HTTP(S) origins accepted by `getTrustedOrigin` (including `airi.moeru.ai`, `*.moeru-ai.workers.dev`, `localhost`, and `ADDITIONAL_TRUSTED_ORIGINS`) with exact path `/api/auth/callback` (or transitional `/bff/auth/callback`) can initiate or exchange codes.
 - **Unified sign-out**: Because the exchanged cookie binds to the existing PostgreSQL session row, `POST /api/auth/sign-out` from the BFF origin deletes that row and invalidates both `airi.moeru.ai` and `api.airi.build` immediately.
 
 ## Test Plan

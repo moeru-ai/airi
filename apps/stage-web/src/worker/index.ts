@@ -1,5 +1,15 @@
 const DEFAULT_UPSTREAM_API_URL = 'https://api.airi.build'
 const DEFAULT_UPSTREAM_CLOUD_URL = 'https://cloud.airi.build'
+const WEB_LOGIN_PATH = '/api/auth/login'
+const WEB_CALLBACK_PATH = '/api/auth/callback'
+// NOTICE:
+// Keep `/bff/auth/*` handled during rollout so stale tabs and in-flight logins still finish.
+// Cloudflare Workers and browser sessions upgrade asynchronously.
+// Source: server/docs/ai/adr/2026-12-02-bff-session-exchange-handoff.md
+// Removal condition: Remove once cached tabs no longer navigate to `/bff/auth/*`.
+const LEGACY_LOGIN_PATH = '/bff/auth/login'
+const LEGACY_CALLBACK_PATH = '/bff/auth/callback'
+const LEGACY_PKCE_COOKIE_PATH = '/bff/auth'
 const BFF_PKCE_COOKIE_NAME = 'airi_bff_pkce'
 const BFF_PKCE_MAX_AGE_SEC = 600
 const ALLOWED_PROVIDERS = new Set(['google', 'github', 'steam'])
@@ -121,8 +131,14 @@ function sanitizeReturnTo(raw: string | null, appOrigin: string): string {
     return '/'
   try {
     const resolved = new URL(raw, appOrigin)
-    if (resolved.origin !== appOrigin || resolved.pathname.startsWith('/bff/'))
+    if (
+      resolved.origin !== appOrigin
+      || resolved.pathname.startsWith('/bff/')
+      || resolved.pathname === '/api/auth'
+      || resolved.pathname.startsWith('/api/auth/')
+    ) {
       return '/'
+    }
     return `${resolved.pathname}${resolved.search}${resolved.hash}`
   }
   catch {
@@ -130,10 +146,15 @@ function sanitizeReturnTo(raw: string | null, appOrigin: string): string {
   }
 }
 
-function buildPkceCookie(value: string, isHttps: boolean, maxAgeSec: number): string {
+function buildPkceCookie(
+  value: string,
+  isHttps: boolean,
+  maxAgeSec: number,
+  cookiePath: string = WEB_CALLBACK_PATH,
+): string {
   const parts = [
     `${BFF_PKCE_COOKIE_NAME}=${value}`,
-    'Path=/bff/auth',
+    `Path=${cookiePath}`,
     `Max-Age=${maxAgeSec}`,
     'HttpOnly',
     'SameSite=Lax',
@@ -184,7 +205,7 @@ async function handleBffLogin(request: Request, upstreamApiUrl: string): Promise
   const encodedPayload = stringToBase64Url(JSON.stringify(pkcePayload))
 
   const authorizeUrl = new URL('/api/auth/bff/authorize', upstreamApiUrl)
-  authorizeUrl.searchParams.set('redirect_uri', `${requestUrl.origin}/bff/auth/callback`)
+  authorizeUrl.searchParams.set('redirect_uri', `${requestUrl.origin}${WEB_CALLBACK_PATH}`)
   authorizeUrl.searchParams.set('state', state)
   authorizeUrl.searchParams.set('code_challenge', codeChallenge)
   authorizeUrl.searchParams.set('code_challenge_method', 'S256')
@@ -201,16 +222,16 @@ async function handleBffLogin(request: Request, upstreamApiUrl: string): Promise
     'Location': authorizeUrl.toString(),
     'Cache-Control': 'no-store',
   })
-  headers.append('Set-Cookie', buildPkceCookie(encodedPayload, isHttps, BFF_PKCE_MAX_AGE_SEC))
+  headers.append('Set-Cookie', buildPkceCookie(encodedPayload, isHttps, BFF_PKCE_MAX_AGE_SEC, WEB_CALLBACK_PATH))
   return new Response(null, { status: 302, headers })
 }
 
-function redirectWithClearedPkce(location: string, isHttps: boolean): Response {
+function redirectWithClearedPkce(location: string, isHttps: boolean, cookiePath: string): Response {
   const headers = new Headers({
     'Location': location,
     'Cache-Control': 'no-store',
   })
-  headers.append('Set-Cookie', buildPkceCookie('', isHttps, 0))
+  headers.append('Set-Cookie', buildPkceCookie('', isHttps, 0, cookiePath))
   return new Response(null, { status: 302, headers })
 }
 
@@ -218,19 +239,23 @@ async function handleBffCallback(
   request: Request,
   upstreamApiUrl: string,
   fetchImpl: BffFetch,
+  options: { callbackPath: string, cookiePath: string } = {
+    callbackPath: WEB_CALLBACK_PATH,
+    cookiePath: WEB_CALLBACK_PATH,
+  },
 ): Promise<Response> {
   const requestUrl = new URL(request.url)
   const isHttps = requestUrl.protocol === 'https:'
 
   const errorParam = requestUrl.searchParams.get('error')
   if (errorParam)
-    return redirectWithClearedPkce(`/?auth_error=${encodeURIComponent(errorParam)}`, isHttps)
+    return redirectWithClearedPkce(`/?auth_error=${encodeURIComponent(errorParam)}`, isHttps, options.cookiePath)
 
   const code = requestUrl.searchParams.get('code')
   const state = requestUrl.searchParams.get('state')
   const rawPkce = parseCookieHeader(request.headers.get('cookie')).get(BFF_PKCE_COOKIE_NAME)
   if (!code || !state || !rawPkce)
-    return redirectWithClearedPkce('/?auth_error=missing_state', isHttps)
+    return redirectWithClearedPkce('/?auth_error=missing_state', isHttps, options.cookiePath)
 
   const decoded = base64UrlToString(rawPkce)
   let pkce: BffPkceCookiePayload | null = null
@@ -255,7 +280,7 @@ async function handleBffCallback(
   }
 
   if (!pkce || !constantTimeEqual(state, pkce.state))
-    return redirectWithClearedPkce('/?auth_error=invalid_state', isHttps)
+    return redirectWithClearedPkce('/?auth_error=invalid_state', isHttps, options.cookiePath)
 
   const exchangeResponse = await fetchImpl(new URL('/api/auth/bff/exchange', upstreamApiUrl), {
     method: 'POST',
@@ -266,19 +291,19 @@ async function handleBffCallback(
     body: JSON.stringify({
       code,
       codeVerifier: pkce.codeVerifier,
-      redirectUri: `${requestUrl.origin}/bff/auth/callback`,
+      redirectUri: `${requestUrl.origin}${options.callbackPath}`,
     }),
     redirect: 'manual',
   })
 
   if (!exchangeResponse.ok)
-    return redirectWithClearedPkce('/?auth_error=exchange_failed', isHttps)
+    return redirectWithClearedPkce('/?auth_error=exchange_failed', isHttps, options.cookiePath)
 
   const headers = new Headers({
     'Location': pkce.returnTo,
     'Cache-Control': 'no-store',
   })
-  headers.append('Set-Cookie', buildPkceCookie('', isHttps, 0))
+  headers.append('Set-Cookie', buildPkceCookie('', isHttps, 0, options.cookiePath))
   appendRewrittenSetCookies(headers, exchangeResponse.headers)
   return new Response(null, { status: 302, headers })
 }
@@ -307,6 +332,12 @@ const BLOCKED_BROWSER_PROXY_PATHS = [
   '/api/auth/bff/exchange',
 ] as const
 
+const BETTER_AUTH_SESSION_COOKIE_PATTERN = /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=/
+
+function hasBetterAuthSessionCookie(cookieHeader: string | null): boolean {
+  return Boolean(cookieHeader && BETTER_AUTH_SESSION_COOKIE_PATTERN.test(cookieHeader))
+}
+
 function isBlockedBrowserProxyPath(pathname: string): boolean {
   const normalized = pathname.replace(/\/+$/, '') || '/'
   return BLOCKED_BROWSER_PROXY_PATHS.some(
@@ -320,8 +351,23 @@ async function handleApiOrWsProxy(
   fetchImpl: BffFetch,
 ): Promise<Response> {
   const requestUrl = new URL(request.url)
-  if (isBlockedBrowserProxyPath(requestUrl.pathname))
+  const normalizedPath = requestUrl.pathname.replace(/\/+$/, '') || '/'
+  if (isBlockedBrowserProxyPath(normalizedPath))
     return Response.json({ error: 'Endpoint is restricted to internal BFF requests' }, { status: 403 })
+
+  // Short-circuit unauthenticated session probes at the edge so visitors without a
+  // session cookie never hit the upstream auth server or consume its IP rate limit.
+  if (
+    request.method === 'GET'
+    && normalizedPath === '/api/auth/get-session'
+    && !hasBetterAuthSessionCookie(request.headers.get('cookie'))
+    && !request.headers.get('authorization')
+  ) {
+    return Response.json(null, {
+      status: 200,
+      headers: { 'Cache-Control': 'no-store' },
+    })
+  }
   const upstreamUrl = buildSafeUpstreamUrl(upstreamApiUrl, requestUrl.pathname, requestUrl.search)
   if (!upstreamUrl)
     return Response.json({ error: 'Invalid upstream path' }, { status: 400 })
@@ -366,7 +412,7 @@ async function handleCloudProxy(
   const cookieHeader = request.headers.get('cookie')
   const renewedSetCookies: string[] = []
 
-  if (cookieHeader && !headers.has('authorization')) {
+  if (cookieHeader && hasBetterAuthSessionCookie(cookieHeader) && !headers.has('authorization')) {
     const jwtResponse = await fetchImpl(new URL('/api/auth/session-jwt', upstreamApiUrl), {
       method: 'POST',
       headers: {
@@ -378,7 +424,7 @@ async function handleCloudProxy(
 
     renewedSetCookies.push(...getSetCookies(jwtResponse.headers))
 
-    if (jwtResponse.status === 401 || jwtResponse.status === 403) {
+    if (jwtResponse.status === 403 || jwtResponse.status === 429) {
       return new Response(jwtResponse.body, {
         status: jwtResponse.status,
         statusText: jwtResponse.statusText,
@@ -386,22 +432,26 @@ async function handleCloudProxy(
       })
     }
 
-    if (!jwtResponse.ok) {
-      return Response.json(
-        { error: 'Cloud authentication exchange failed' },
-        { status: 502 },
-      )
-    }
+    // An expired or revoked session cookie falls through without Authorization so public
+    // Cloud routes (for example feature flags) succeed while protected routes return 401.
+    if (jwtResponse.status !== 401) {
+      if (!jwtResponse.ok) {
+        return Response.json(
+          { error: 'Cloud authentication exchange failed' },
+          { status: 502 },
+        )
+      }
 
-    const payload = await jwtResponse.json().catch(() => null) as { token?: unknown } | null
-    if (typeof payload?.token !== 'string' || payload.token.length === 0) {
-      return Response.json(
-        { error: 'Cloud authentication exchange returned an invalid token' },
-        { status: 502 },
-      )
-    }
+      const payload = await jwtResponse.json().catch(() => null) as { token?: unknown } | null
+      if (typeof payload?.token !== 'string' || payload.token.length === 0) {
+        return Response.json(
+          { error: 'Cloud authentication exchange returned an invalid token' },
+          { status: 502 },
+        )
+      }
 
-    headers.set('Authorization', `Bearer ${payload.token}`)
+      headers.set('Authorization', `Bearer ${payload.token}`)
+    }
   }
 
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD' && request.body !== null
@@ -430,21 +480,37 @@ export async function handleBffRequest(
   env: BffWorkerEnv,
   fetchImpl: BffFetch = globalThis.fetch,
 ): Promise<Response | null> {
-  const { pathname } = new URL(request.url)
+  const requestUrl = new URL(request.url)
+  const { pathname } = requestUrl
   const upstreamApiUrl = env.UPSTREAM_API_URL || DEFAULT_UPSTREAM_API_URL
   const upstreamCloudUrl = env.UPSTREAM_CLOUD_URL || DEFAULT_UPSTREAM_CLOUD_URL
 
-  if (pathname === '/bff/auth/login' && request.method === 'GET')
+  if (pathname === WEB_LOGIN_PATH && request.method === 'GET')
     return await handleBffLogin(request, upstreamApiUrl)
 
-  if (pathname === '/bff/auth/callback' && request.method === 'GET')
+  if (pathname === WEB_CALLBACK_PATH && request.method === 'GET')
     return await handleBffCallback(request, upstreamApiUrl, fetchImpl)
+
+  if (pathname === LEGACY_LOGIN_PATH && request.method === 'GET') {
+    return new Response(null, {
+      status: 302,
+      headers: {
+        'Location': `${WEB_LOGIN_PATH}${requestUrl.search}`,
+        'Cache-Control': 'no-store',
+      },
+    })
+  }
+
+  if (pathname === LEGACY_CALLBACK_PATH && request.method === 'GET') {
+    return await handleBffCallback(request, upstreamApiUrl, fetchImpl, {
+      callbackPath: LEGACY_CALLBACK_PATH,
+      cookiePath: LEGACY_PKCE_COOKIE_PATH,
+    })
+  }
 
   if (
     pathname === '/api'
     || pathname.startsWith('/api/')
-    || pathname === '/auth'
-    || pathname.startsWith('/auth/')
     || pathname === '/ws'
     || pathname.startsWith('/ws/')
   ) {

@@ -18,16 +18,16 @@ When an `AuthSessionBackend` is registered, `setupSynced` skips Pinia synchroniz
 
 | Runtime | Owner | Credential storage | Transport |
 | --- | --- | --- | --- |
-| `stage-web` on Cloudflare Workers (`VITE_AUTH_MODE=bff`) | Stateless Cloudflare Worker BFF + Better Auth | First-party `HttpOnly` session cookie | Same-origin `/api/*`, `/auth/*`, `/ws/*`, `/cloud/*` (`credentials: 'include'`) |
+| `stage-web` on Cloudflare Workers (`VITE_AUTH_MODE=bff`) | Stateless Cloudflare Worker BFF + Better Auth | First-party `HttpOnly` session cookie | Same-origin `/api/*`, `/ws/*`, `/cloud/*` (`credentials: 'include'`) |
 | `stage-tamagotchi` (Electron desktop) | Singleton `ElectronMainAuthManager` in main process | OS keychain via Electron `safeStorage` (`0o600` file) | Eventa RPC from renderers; Bearer JWT to API and Cloud |
 | `stage-pocket` and static web hosts (`VITE_AUTH_MODE=oidc`) | Single-WebView / fallback OIDC store | OIDC PKCE tokens | Bearer JWT to API and Cloud |
 
 ### Web BFF flow
 
-1. `stage-web` navigates to `/bff/auth/login`. The Worker stores a short-lived `HttpOnly` PKCE cookie and redirects to `api.airi.build/api/auth/bff/authorize`.
+1. `stage-web` navigates to `/api/auth/login`. The Worker stores a short-lived `HttpOnly` PKCE cookie scoped to `/api/auth/callback` and redirects to `api.airi.build/api/auth/bff/authorize`.
 2. Users authenticate on `accounts.airi.build` with existing Google, GitHub, Apple, Steam, or email providers.
-3. `auth-server` issues a single-use 60-second code and redirects to `/bff/auth/callback`. The Worker exchanges the code with its PKCE verifier at `POST /api/auth/bff/exchange` and forwards Better Auth's signed `Set-Cookie` header host-only to the browser.
-4. The Worker proxies `/api/*`, `/auth/*`, and `/ws/*` with the browser cookie and rewrites sliding-window `Set-Cookie` renewals.
+3. `auth-server` issues a single-use 60-second code and redirects to `/api/auth/callback`. The Worker exchanges the code with its PKCE verifier at `POST /api/auth/bff/exchange` and forwards Better Auth's signed `Set-Cookie` header host-only to the browser.
+4. The Worker proxies `/api/*` and `/ws/*` with the browser cookie and rewrites sliding-window `Set-Cookie` renewals.
 5. For `/cloud/*`, the Worker exchanges the cookie at `POST /api/auth/session-jwt` for a 5-minute RS256 JWT, strips the cookie, and sends `Authorization: Bearer <jwt>` to `cloud.airi.build`.
 
 ### Electron main-process ownership

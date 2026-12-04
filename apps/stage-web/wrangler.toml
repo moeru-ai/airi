@@ -14,7 +14,6 @@ not_found_handling = "single-page-application"
 run_worker_first = [
   "/bff/*",
   "/api/*",
-  "/auth/*",
   "/ws/*",
   "/cloud/*"
 ]
