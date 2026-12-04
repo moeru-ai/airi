@@ -29,6 +29,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { errorMessageFrom } from '@moeru/std'
+import { waylandCaptureTimeoutMs } from '@proj-airi/stage-shared/computer-use'
 import { bundledTerminalServerName, computerUseApprovalExecuteMethod, computerUseApprovalRejectMethod, computerUseControlEnabledEnv, computerUseControlNonceEnv, terminalControlEnabledEnv, terminalControlNonceEnv, terminalOriginMetaKey } from '@proj-airi/stage-shared/terminal-approval'
 import { app, shell } from 'electron'
 
@@ -99,6 +100,12 @@ interface McpServerSession {
   bundledTerminal: boolean
 }
 
+function isBundledWaylandSession(session: McpServerSession) {
+  return session.bundledTerminal
+    && !isHttpServerConfig(session.config)
+    && session.config.env?.COMPUTER_USE_EXECUTOR === 'auv-wayland'
+}
+
 interface ComputerUseApprovalOwner {
   session: McpServerSession
   requestId: string
@@ -131,6 +138,7 @@ export interface McpManager {
 const toolNameSeparator = '::'
 const mcpRequestTimeoutMsec = 10_000
 const mcpRequestMaxTotalTimeoutMsec = 15_000
+const waylandMcpRequestTimeoutMsec = waylandCaptureTimeoutMs + mcpRequestTimeoutMsec
 const mcpTestStderrMaxChars = 16_000
 function stringifyError(error: unknown) {
   if (error instanceof Error) {
@@ -486,7 +494,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
         description: session.bundledTerminal && item.name === 'terminal_exec'
           ? [
               item.description ?? 'Run a command in a local Shell.',
-              !isHttpServerConfig(session.config) && bundledComputerUseExecutor() === 'auv-wayland'
+              isBundledWaylandSession(session)
                 ? 'On Wayland, computer_observe can return a display screenshot. The bundled backend does not send desktop input.'
                 : 'The bundled MCP includes AUV desktop observation and input. Use it for visual work. AIRI asks before each change unless Computer Use full mode is on for this conversation. Terminal permission is separate.',
               'Use confirmed facts to work toward the user’s goal.',
@@ -563,13 +571,15 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       }
     }
 
+    const capturesWaylandDisplay = isBundledWaylandSession(session)
+      && (toolName === 'computer_observe' || (toolName === 'computer_verify' && payload.arguments?.check === 'screenshot_ready'))
     const result = await session.client.callTool({
       name: toolName,
       arguments: payload.arguments ?? {},
       ...(terminalNonce ? { _meta: { [terminalOriginMetaKey]: { nonce: terminalNonce, requestId, toolCallId: attribution?.toolCallId } } } : {}),
     }, undefined, {
-      timeout: mcpRequestTimeoutMsec,
-      maxTotalTimeout: mcpRequestMaxTotalTimeoutMsec,
+      timeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestTimeoutMsec,
+      maxTotalTimeout: capturesWaylandDisplay ? waylandMcpRequestTimeoutMsec : mcpRequestMaxTotalTimeoutMsec,
       ...(callSignal ? { signal: callSignal } : {}),
     })
 

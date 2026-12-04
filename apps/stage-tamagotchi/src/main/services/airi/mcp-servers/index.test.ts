@@ -18,6 +18,16 @@ import { electronMcpCallTool, electronMcpListTools } from '../../../../shared/ev
 import { PendingActionManager } from '../computer-use/action-manager'
 import { createMcpManager, createMcpServersService } from './index'
 
+const testPlatform = vi.hoisted(() => ({ current: undefined as NodeJS.Platform | undefined }))
+
+vi.mock('node:process', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:process')>()
+  return {
+    ...original,
+    get platform() { return testPlatform.current ?? original.platform },
+  }
+})
+
 const appMock = vi.hoisted(() => ({
   isPackaged: false,
   getAppPath: vi.fn(),
@@ -138,6 +148,7 @@ describe('createMcpManager', () => {
     for (const manager of managers.splice(0))
       await manager.stopAll()
     await rm(userDataPath, { recursive: true, force: true })
+    testPlatform.current = undefined
     vi.unstubAllEnvs()
   })
 
@@ -867,7 +878,8 @@ describe('createMcpManager', () => {
     }))
   })
 
-  it.runIf(platform === 'linux')('selects AUV on Wayland automatically and routes observation through the normal Chat request', async () => {
+  it('gives bundled Wayland capture time for Portal consent during a Chat request', async () => {
+    testPlatform.current = 'linux'
     const runtimeDir = join(userDataPath, 'runtime')
     const busAddress = `unix:path=${join(runtimeDir, 'bus')}`
     vi.stubEnv('COMPUTER_USE_EXECUTOR', undefined)
@@ -923,8 +935,15 @@ describe('createMcpManager', () => {
     for (const [toolName, args] of [['computer_observe', {}], ['computer_verify', { check: 'screenshot_ready' }]] as const) {
       const result = await manager.callTool({ name: `airi-terminal::${toolName}`, arguments: args, requestId: request.id, attribution }, 71)
       expect(result.content).toEqual([{ type: 'text', text: 'Capture complete.' }])
-      expect(clientMocks.callTool).toHaveBeenLastCalledWith({ name: toolName, arguments: args }, undefined, expect.any(Object))
+      expect(clientMocks.callTool).toHaveBeenLastCalledWith({ name: toolName, arguments: args }, undefined, {
+        timeout: 130_000,
+        maxTotalTimeout: 130_000,
+        signal: expect.any(AbortSignal),
+      })
     }
+
+    await manager.callTool({ name: 'airi-terminal::terminal_exec', arguments: { command: 'fixture-command' }, requestId: request.id, attribution }, 71)
+    expect(clientMocks.callTool.mock.lastCall?.[2]).toMatchObject({ timeout: 10_000, maxTotalTimeout: 15_000 })
   })
 
   it('reports a closed current connection as stopped', async () => {
