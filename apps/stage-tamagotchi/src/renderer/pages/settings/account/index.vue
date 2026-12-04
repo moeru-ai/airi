@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import AccountSettingsPage from '@proj-airi/stage-pages/pages/settings/account/account-settings-page.vue'
+import AccountSettingsPage from '@proj-airi/stage-pages/pages/settings/account/components/account-settings-page.vue'
 
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { signOut } from '@proj-airi/stage-ui/libs/auth'

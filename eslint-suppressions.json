@@ -134,11 +134,6 @@
       "count": 2
     }
   },
-  "apps/stage-web/src/workers/vad/vad.ts": {
-    "ts/no-explicit-any": {
-      "count": 4
-    }
-  },
   "integrations/discord-bot/src/bots/discord/commands/summon.ts": {
     "ts/no-explicit-any": {
       "count": 6
@@ -279,11 +274,6 @@
       "count": 2
     }
   },
-  "integrations/minecraft/src/plugins/pathfinder.ts": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
   "integrations/minecraft/src/skills/blocks.ts": {
     "ts/no-explicit-any": {
       "count": 17
@@ -317,11 +307,6 @@
   "packages/plugin-sdk/src/channels/index.ts": {
     "ts/no-explicit-any": {
       "count": 6
-    }
-  },
-  "packages/plugin-sdk/src/channels/shared.ts": {
-    "ts/no-explicit-any": {
-      "count": 1
     }
   },
   "packages/plugin-sdk/src/plugin-host/runtimes/node/index.ts": {
@@ -670,11 +655,6 @@
     }
   },
   "packages/stage-ui/src/stores/modules/speech.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "packages/stage-ui/src/utils/stream.ts": {
     "ts/no-explicit-any": {
       "count": 2
     }

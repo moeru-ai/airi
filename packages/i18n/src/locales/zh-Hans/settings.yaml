@@ -1878,17 +1878,6 @@ pages:
   providers:
     catalog:
       edit:
-        config-id-not-found: 未找到服务来源配置。
-        definition-id-not-found: 找不到服务来源定义。
-        actions:
-          more-options: 更多选项
-          delete: 删除
-        validation:
-          failed:
-            title: 请检查您的服务来源设置，验证失败。
-            description: >-
-              如果你想要继续，你仍然可以保存当前的配置。
-            action: 仍要保存
         config:
           loading: 正在加载服务来源设置……
           load-error: 无法加载服务来源设置。
@@ -1918,10 +1907,6 @@ pages:
                 headers:
                   label: 添加自定义 HTTP 标头
                   description: 添加自定义 HTTP 标头
-                  key:
-                    placeholder: 请求头名字
-                  value:
-                    placeholder: 请求头数值
                 thinking-mode:
                   label: 深度思考模式
                   description: >
@@ -1934,9 +1919,6 @@ pages:
                     medium: 中
                     high: 高
         validators:
-          actions:
-            validate: 验证
-          empty: 没有可用的验证步骤。
           openai-compatible:
             check-config:
               title: 配置
@@ -1952,11 +1934,6 @@ pages:
           prompt-api:
             check-availability:
               title: 可用性
-          status:
-            validating: 验证中……
-            valid: 通过
-            invalid: 错误
-          title: 检查
         providers:
           provider:
             ollama:
