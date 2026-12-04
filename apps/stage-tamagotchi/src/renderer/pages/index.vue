@@ -55,6 +55,7 @@ import { useFullscreenStore } from '../stores/fullscreen'
 import { useStageWindowLifecycleStore } from '../stores/stage-window-lifecycle'
 import { artistryToolReferences } from '../stores/tools'
 import { resolveFadeOnHoverInteraction } from '../utils/fade-on-hover'
+import { isStageLoading } from '../utils/stage-loading'
 import { shouldSampleStageTransparency } from '../utils/stage-three-transparency'
 
 const authStatusElement = ref<HTMLElement>()
@@ -66,12 +67,18 @@ const widgetStageRef = ref<InstanceType<typeof WidgetStage>>()
 // paints, so it can read the desktop showing through behind the character.
 useScreenAmbientLight({ stageCanvas: () => widgetStageRef.value?.canvasElement() })
 const stageCanvas = toRef(() => widgetStageRef.value?.canvasElement())
+const settingsStore = useSettings()
+const { alwaysOnTop, stageModelRenderer, stageModelSelectedUrl } = storeToRefs(settingsStore)
 const componentStateStage = ref<'pending' | 'loading' | 'mounted'>('pending')
 const stageMounted = computed(() => componentStateStage.value === 'mounted')
 // A stage that fails to render never reaches `mounted`, so the loading overlay would
 // keep covering the error surface. The error event ends the wait instead.
 const stageError = shallowRef<Error>()
-const isLoading = computed(() => !stageMounted.value && !stageError.value)
+const isLoading = computed(() => isStageLoading({
+  componentState: componentStateStage.value,
+  stageModelRenderer: stageModelRenderer.value,
+  hasRenderError: !!stageError.value,
+}))
 
 const isIgnoringMouseEvents = ref(false)
 const shouldFadeOnCursorWithin = ref(false)
@@ -112,8 +119,6 @@ const isTransparentByThreeExact = useThreeSceneIsTransparentAtPoint(
   relativeMouseY,
 )
 
-const settingsStore = useSettings()
-const { alwaysOnTop, stageModelRenderer, stageModelSelectedUrl } = storeToRefs(settingsStore)
 function handleStageRenderError(error: Error) {
   stageError.value = error
 }
