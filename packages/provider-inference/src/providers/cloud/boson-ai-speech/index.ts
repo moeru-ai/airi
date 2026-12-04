@@ -1,7 +1,8 @@
+import type { SpeechModel } from '@xsai/audio'
+
 import type { VoiceInfo } from '../../../types'
 
 import { errorMessageFrom } from '@moeru/std'
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
 import { defineProvider } from '../../registry'
@@ -39,13 +40,13 @@ interface VoiceEntry {
 }
 
 /**
- * How the API answered a list request. A refusal and an unreachable API stay
- * apart, because only a refusal says anything about the credentials.
+ * How the API answered a list request. A rejected key and a failed request
+ * stay apart, because only a rejected key says anything about the credentials.
  */
 type ListOutcome<T>
   = | { kind: 'ok', entries: T[] }
     | { kind: 'rejected', reason: string }
-    | { kind: 'unreachable', reason: string }
+    | { kind: 'failed', reason: string }
 
 /**
  * Normalizes the base URL so that a relative path resolves below it.
@@ -86,27 +87,28 @@ async function requestList<T>(config: Config, path: string, signal?: AbortSignal
     })
   }
   catch (error) {
-    // An aborted request has no answer. The caller must not read it as an
-    // unreachable API.
+    // An aborted request has no answer. The caller must not read it as a
+    // failed request.
     if (signal?.aborted)
       throw error
 
-    return { kind: 'unreachable', reason: `Cannot reach Boson AI: ${errorMessageFrom(error) ?? 'Unknown error'}` }
+    return { kind: 'failed', reason: `Cannot reach Boson AI: ${errorMessageFrom(error) ?? 'Unknown error'}` }
   }
 
-  // A server error says nothing about the credentials.
-  if (response.status >= 500)
-    return { kind: 'unreachable', reason: await readRefusal(response) }
+  // Only an authentication failure says that the key is wrong. A rate limit
+  // or a server error says nothing about the credentials, and it can end.
+  if (response.status === 401 || response.status === 403)
+    return { kind: 'rejected', reason: await readRefusal(response) }
 
   if (!response.ok)
-    return { kind: 'rejected', reason: await readRefusal(response) }
+    return { kind: 'failed', reason: await readRefusal(response) }
 
   try {
     const payload = await response.json() as { data?: T[] }
     return { kind: 'ok', entries: payload.data ?? [] }
   }
   catch {
-    return { kind: 'unreachable', reason: 'Boson AI sent a list that is not JSON.' }
+    return { kind: 'failed', reason: 'Boson AI sent a list that is not JSON.' }
   }
 }
 
@@ -201,8 +203,7 @@ async function readVoices(config: Config, signal?: AbortSignal): Promise<VoiceIn
 }
 
 /**
- * The Higgs TTS models of Boson AI. The API accepts the OpenAI `audio/speech`
- * request, so the OpenAI client sends the synthesis call.
+ * The Higgs TTS models of Boson AI. The API accepts the OpenAI `audio/speech` request.
  */
 export const providerBosonAISpeech = defineProvider<Config, 'boson-ai-speech'>({
   id: 'boson-ai-speech',
@@ -214,22 +215,22 @@ export const providerBosonAISpeech = defineProvider<Config, 'boson-ai-speech'>({
   icon: 'i-solar:soundwave-bold-duotone',
   createProviderConfig: () => configSchema,
   createProvider(config) {
-    const provider = createOpenAI(config.apiKey.trim(), normalizeBaseUrl(config.baseUrl))
-
     return {
-      speech: (model: string) => ({
-        ...provider.speech(model),
-        // The shared generator reports a failed request with the raw JSON
-        // body. The API message names the cause, for example an unknown voice
-        // or an account with no credit, so the user reads that message.
-        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-          const response = await fetch(input, init)
-          if (!response.ok)
-            throw new Error(await readRefusal(response))
+      speech: (model: string): SpeechModel => async ({ input, voice, signal }) => {
+        const response = await fetch(new URL('audio/speech', normalizeBaseUrl(config.baseUrl)), {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${config.apiKey.trim()}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ model, input, voice }),
+          signal,
+        })
+        if (!response.ok)
+          throw new Error(await readRefusal(response))
 
-          return response
-        },
-      }),
+        return response
+      },
     }
   },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim()),
