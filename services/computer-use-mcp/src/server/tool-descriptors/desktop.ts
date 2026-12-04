@@ -36,7 +36,7 @@ export const desktopDescriptors: ToolDescriptor[] = [
   {
     canonicalName: 'computer_verify',
     displayName: 'Computer Verify',
-    summary: 'Verify a requested app, window, or observed target against the current Host-owned desktop state without dispatching input.',
+    summary: 'Check the foreground application, the window title, or PNG markers in a new capture. Use computer_observe to receive current screen pixels.',
     lane: 'desktop',
     kind: 'read',
     readOnly: true,

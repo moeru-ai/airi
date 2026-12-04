@@ -1,26 +1,14 @@
 import { useAuthStore } from '../stores/auth'
+import { getAuthSessionBackend } from './auth-backend'
 import { getAnalyticsIdentityHeaders } from './product-signals'
 import { SERVER_URL } from './server'
 
 /**
- * Fetch wrapper that transparently refreshes the OIDC access token on 401
- * and retries the original request once. Refresh is single-flight across
- * concurrent callers via the auth store's `refreshTokenNow()` action.
+ * Fetch wrapper that attaches platform credentials and, in token mode, refreshes
+ * an expired OIDC access token on 401 and retries once.
  *
- * Why not rely on the proactive 80%-lifetime scheduler alone: clock skew,
- * suspended tabs, and the post-reload race (fetchSession firing before
- * restoreRefreshSchedule resolves) can all leak an expired Bearer through.
- * The reactive 401 path is the safety net.
- *
- * When refresh cannot succeed — missing state (refreshToken/oidcClientId),
- * a rejected refresh token, or a retried request that still returns 401 —
- * clear local auth state and flip `needsLogin` so the user is prompted to
- * sign in immediately, instead of letting the dead session linger until the
- * next fetchSession call on the home page.
- *
- * A refresh that fails for a reason that can pass, such as a network error or
- * a 5xx, keeps the refresh token. This wrapper then returns the 401 and keeps
- * the credentials, because the auth store already scheduled a retry.
+ * In cookie BFF mode (`backend.mode === 'cookie'`), requests use `credentials: 'include'`
+ * without client-side token headers or refresh retries.
  *
  * Request headers apply unless `init.headers` replaces them. Each attempt clones
  * the Request so its body stays available for the retry.
@@ -29,9 +17,29 @@ export async function authedFetch(
   input: RequestInfo | URL,
   init?: RequestInit,
 ): Promise<Response> {
+  const backend = getAuthSessionBackend()
+  const request = input instanceof Request ? input : undefined
+
+  if (backend?.mode === 'cookie') {
+    const apiTarget = isApiRequest(input)
+    const headers = new Headers(init?.headers ?? request?.headers)
+    const identityHeaders = apiTarget ? getAnalyticsIdentityHeaders() : null
+    if (identityHeaders) {
+      for (const [name, value] of Object.entries(identityHeaders))
+        headers.set(name, value)
+    }
+    const response = await fetch(request ? request.clone() : input, {
+      ...init,
+      headers,
+      credentials: apiTarget ? 'include' : 'omit',
+    })
+    if (response.status === 401 && apiTarget)
+      void backend.fetchSession()
+    return response
+  }
+
   const authStore = useAuthStore()
   const version = authStore.sessionVersion
-  const request = input instanceof Request ? input : undefined
   const doFetch = (token: string | null): Promise<Response> => {
     const headers = new Headers(init?.headers ?? request?.headers)
     if (token)
@@ -45,7 +53,13 @@ export async function authedFetch(
     return fetch(request ? request.clone() : input, { ...init, headers, credentials: 'omit' })
   }
 
-  const response = await doFetch(authStore.token)
+  const attemptedToken = backend
+    ? await backend.getAccessToken(version)
+    : authStore.token
+  if (version !== authStore.sessionVersion)
+    return new Response(null, { status: 401, statusText: 'Session changed before request' })
+
+  const response = await doFetch(attemptedToken)
   if (response.status !== 401)
     return response
 
@@ -56,29 +70,46 @@ export async function authedFetch(
   if (url.includes('/oauth2/token'))
     return response
 
-  const newToken = await authStore.refreshTokenNow(version)
-  // Refresh checks ownership in the leader. Check again before retrying here.
+  if (version !== authStore.sessionVersion)
+    return response
+
+  // Another concurrent request already rotated the access token. Retry with it
+  // before triggering a redundant refresh rotation.
+  if (!backend && authStore.token && authStore.token !== attemptedToken) {
+    const retriedWithCurrent = await doFetch(authStore.token)
+    if (retriedWithCurrent.status !== 401)
+      return retriedWithCurrent
+  }
+
+  const newToken = backend
+    ? await backend.refreshAccessToken(version, attemptedToken)
+    : await authStore.refreshTokenNow(version)
+  // Refresh checks ownership in the leader or main process. Check again before retrying here.
   if (version !== authStore.sessionVersion)
     return response
 
   if (!newToken) {
     // The store clears the refresh token when the server rejects it. A remaining
     // refresh token means that the refresh failed for a reason that can pass.
-    if (!authStore.refreshToken)
+    if (!backend && !authStore.refreshToken)
       await authStore.expireSession(version)
     return response
   }
 
-  const retried = await doFetch(newToken)
-  if (retried.status === 401)
-    await authStore.expireSession(version)
-  return retried
+  return await doFetch(newToken)
+}
+
+function resolveBaseOrigin(): string {
+  const origin = typeof window !== 'undefined' ? window.location?.origin : undefined
+  if (origin && origin !== 'null' && URL.canParse(origin))
+    return origin
+  return SERVER_URL
 }
 
 function isApiRequest(input: RequestInfo | URL): boolean {
   const url = typeof input === 'string'
     ? input
     : input instanceof URL ? input.toString() : input.url
-
-  return new URL(url, SERVER_URL).origin === new URL(SERVER_URL).origin
+  const baseOrigin = resolveBaseOrigin()
+  return new URL(url, baseOrigin).origin === new URL(SERVER_URL, baseOrigin).origin
 }

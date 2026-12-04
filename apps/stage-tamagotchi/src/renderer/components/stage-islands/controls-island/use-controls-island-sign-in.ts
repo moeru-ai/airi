@@ -4,14 +4,12 @@ import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { storeToRefs } from 'pinia'
 import { onScopeDispose, readonly, ref, watch } from 'vue'
 
-import { electronAuthCallback, electronAuthCallbackError, electronAuthStartLogin } from '../../../../shared/eventa'
+import { electronAuthCallbackError, electronAuthStartLogin, electronAuthStatus } from '../../../../shared/eventa'
 
 /**
- * Owns the sign-in of the main window: the sign-in item of the app menu, and a sign-in that another surface asks for.
+ * Owns the sign-in trigger of the main window for the app menu and cross-surface login requests.
  *
- * The main process returns the token callback only to the window that started sign-in, and the main window registers
- * the callback bridge. So sign-in starts here, not in the menu window. `signingIn` stays on until the callback, its
- * error, or the signed-in account.
+ * `signingIn` stays active until main emits a terminal status, an error, or an authenticated snapshot.
  */
 export function useControlsIslandSignIn() {
   const context = useElectronEventaContext()
@@ -27,15 +25,16 @@ export function useControlsIslandSignIn() {
     startSigningIn()
   }
 
-  const stopCallback = context.value.on(electronAuthCallback, () => {
-    signingIn.value = false
-  })
   const stopError = context.value.on(electronAuthCallbackError, () => {
     signingIn.value = false
   })
+  const stopStatus = context.value.on(electronAuthStatus, (event) => {
+    if (event.body?.state === 'success' || event.body?.state === 'error')
+      signingIn.value = false
+  })
   onScopeDispose(() => {
-    stopCallback()
     stopError()
+    stopStatus()
   })
   watch(isAuthenticated, (authenticated) => {
     if (authenticated)

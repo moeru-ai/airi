@@ -1,4 +1,4 @@
-import type { Tool, ToolExecuteOptions } from '@xsai/shared-chat'
+import type { CommonContentPart, Tool, ToolExecuteOptions } from '@xsai/shared-chat'
 
 import type { ToolAttributionContext } from '../types/chat'
 import type { McpToolDescriptor } from '../types/mcp'
@@ -84,6 +84,31 @@ function errorResult(dispatchOutcome: McpDispatchOutcome, error: unknown): McpCa
 }
 
 /**
+ * Ensure all parts of the content array have a format supported by xsAI
+ * (`text` or `image_url`). If one part is unsupported, xsAI will serialize and
+ * tokenize the whole content, including the images.
+ */
+function projectMcpToolResult(result: McpCallToolResult): McpCallToolResult | CommonContentPart[] {
+  if (!result.content?.some(part => part.type === 'image'))
+    return result
+
+  const { content, ...metadata } = result
+  const parts = content.map<CommonContentPart>((part) => {
+    if (part.type === 'image') {
+      if (typeof part.data !== 'string' || !part.data || typeof part.mimeType !== 'string' || !/^image\/[\w.+-]+$/i.test(part.mimeType))
+        return { type: 'text', text: 'The MCP server returned an invalid image block.' }
+      return { type: 'image_url', image_url: { url: `data:${part.mimeType};base64,${part.data}` } }
+    }
+    if (part.type === 'text' && typeof part.text === 'string')
+      return { type: 'text', text: part.text }
+    return { type: 'text', text: JSON.stringify(part) }
+  })
+  if (Object.keys(metadata).length > 0)
+    parts.push({ type: 'text', text: JSON.stringify(metadata) })
+  return parts
+}
+
+/**
  * Controls whether the generic MCP router is put in the model's default tool
  * catalog. Direct descriptors are independent from this setting.
  *
@@ -130,7 +155,11 @@ export const MCP_AGENT_EXECUTION_PROMPT = [
   'When the user asks you to operate an application, game, browser, or desktop, act as an Agent.',
   'Use the available MCP tools to inspect the current state and perform the task.',
   'For games and GUI tasks, keep an observe, act, verify loop until the requested goal is complete or a concrete blocker remains.',
-  'computer_act reports input delivery only. Pass its execution.executionId to computer_verify, and treat businessVerification.status as the only application-state result.',
+  'computer_act reports input delivery only.',
+  'Pass execution.executionId from computer_act to computer_verify to look up the action in the session trace.',
+  'computer_verify checks the foreground application, the window title, or PNG markers in a new capture. businessVerification.status stays unknown for these checks. Read windowState for the result.',
+  'If an action needs a fresh screenshot, use computer_observe to receive the current pixels.',
+  'An execution id is record_found only when this session trace contains it. That link does not prove that the new observation is the post-state of that action.',
   'The Agent runtime compacts conversation context. The bundled Computer Use path provides AUV desktop observation and input plus Terminal process control.',
   'Use stable computer_* and terminal_exec tools first. External MCP tools are Host-selected and can be injected on demand.',
   'Do not invent proxy calls when they are absent from the current catalog.',
@@ -183,7 +212,7 @@ export async function createMcpTools(runtime: McpToolRuntime, registration: McpT
   async function execute(payload: McpCallToolPayload, options?: McpExecutionOptions) {
     try {
       options?.abortSignal?.throwIfAborted()
-      return await runtime.callTool(payload, options)
+      return projectMcpToolResult(await runtime.callTool(payload, options))
     }
     catch (error) {
       if (options?.abortSignal?.aborted)

@@ -308,6 +308,7 @@ describe('authentication request ownership', () => {
     await signIn('first')
     const store = useAuthStore()
     const pending = store.refreshTokenNow()
+    await vi.waitFor(() => expect(requests.map(request => request.path)).toContain('/api/auth/oauth2/token'))
     await signIn('second')
     await reply('/api/auth/oauth2/token', { error: 'invalid_grant' }, 400)
     await pending
@@ -435,5 +436,169 @@ describe('authentication request ownership', () => {
     expect(await pending).toBeNull()
     expect(store.token).toBeNull()
     expect(requests).toHaveLength(0)
+  })
+
+  it('serializes concurrent refreshes across two tabs with Web Locks and avoids a second token exchange', async () => {
+    await signIn('first')
+    const tabA = useAuthStore(pinia)
+
+    const secondPinia = createPinia()
+    const tabB = useAuthStore(secondPinia)
+    tabB.$patch({
+      user: tabA.user,
+      session: tabA.session,
+      token: 'first',
+      refreshToken: 'first-refresh',
+      oidcClientId: 'test-client',
+      tokenExpiry: tabA.tokenExpiry,
+      sessionVersion: tabA.sessionVersion,
+      verifiedSessionVersion: tabA.verifiedSessionVersion,
+    })
+
+    try {
+      const refreshA = tabA.refreshTokenNow()
+      const refreshB = tabB.refreshTokenNow()
+
+      await vi.waitFor(() => expect(requests.filter(request => request.path === '/api/auth/oauth2/token')).toHaveLength(1))
+      await reply('/api/auth/oauth2/token', { access_token: 'renewed', refresh_token: 'renewed-refresh', expires_in: 3600 })
+      await reply('/api/auth/get-session', identity('first'))
+      await reply('/api/auth/get-session', identity('first'))
+
+      expect(await refreshA).toBe('renewed')
+      expect(await refreshB).toBe('renewed')
+      expect(requests.filter(request => request.path === '/api/auth/oauth2/token')).toHaveLength(0)
+      expect(tabA.refreshToken).toBe('renewed-refresh')
+      expect(tabB.refreshToken).toBe('renewed-refresh')
+      expect(tabB.token).toBe('renewed')
+    }
+    finally {
+      disposePinia(secondPinia)
+    }
+  })
+
+  it('advances sessionVersion and withholds token when storage holds another account', async () => {
+    await signIn('first')
+    const store = useAuthStore()
+    const accountAVersion = store.sessionVersion
+    store.credits = 42
+    const events: string[] = []
+    store.onLogout(() => {
+      events.push('logout')
+    })
+    store.onAuthenticated(() => {
+      events.push(`auth:${store.user?.id ?? 'none'}`)
+    })
+    events.length = 0
+
+    localStorage.setItem('auth/v1/token', 'second')
+    localStorage.setItem('auth/v1/refresh-token', 'second-refresh')
+    localStorage.setItem('auth/v1/oidc-client-id', 'test-client')
+    localStorage.setItem('auth/v1/token-expiry', String(Date.now() + 3600_000))
+
+    const pending = store.refreshTokenNow(accountAVersion)
+    await vi.waitFor(() => expect(requests.map(request => request.path)).toContain('/api/auth/get-session'))
+
+    // Account B's token must not leak into live state before identity verification completes.
+    expect(store.token).toBe('first')
+    expect(store.user?.id).toBe('first')
+
+    await reply('/api/auth/get-session', identity('second'))
+
+    expect(await pending).toBeNull()
+    expect(store.sessionVersion).toBeGreaterThan(accountAVersion)
+    expect(store.token).toBe('second')
+    expect(store.refreshToken).toBe('second-refresh')
+    expect(store.user?.id).toBe('second')
+    expect(store.verifiedSession).toEqual({
+      userId: 'second',
+      sessionVersion: store.sessionVersion,
+    })
+    await vi.waitFor(() => expect(events).toEqual(['logout', 'auth:second']))
+    expect(store.credits).toBe(0)
+  })
+
+  it('discards a stale adopted-session verification when storage moves to a newer sign-in', async () => {
+    await signIn('first')
+    const store = useAuthStore()
+
+    localStorage.setItem('auth/v1/token', 'second')
+    localStorage.setItem('auth/v1/refresh-token', 'second-refresh')
+    localStorage.setItem('auth/v1/oidc-client-id', 'test-client')
+    localStorage.setItem('auth/v1/token-expiry', String(Date.now() + 3600_000))
+
+    const pending = store.refreshTokenNow()
+    await vi.waitFor(() => expect(requests.map(request => request.path)).toContain('/api/auth/get-session'))
+
+    // Another tab replaces persisted credentials while the session check for `second` is in flight.
+    localStorage.setItem('auth/v1/token', 'third')
+    localStorage.setItem('auth/v1/refresh-token', 'third-refresh')
+
+    await reply('/api/auth/get-session', { message: 'Unauthorized' }, 401)
+
+    expect(await pending).toBeNull()
+    expect(localStorage.getItem('auth/v1/token')).toBe('third')
+    expect(localStorage.getItem('auth/v1/refresh-token')).toBe('third-refresh')
+    expect(store.token).toBe('first')
+  })
+
+  it('reuses a freshly rotated token on a staggered 401 without triggering a second refresh', async () => {
+    await signIn('first')
+    const store = useAuthStore()
+    const firstCall = authedFetch('https://api.example.test/first')
+    const secondCall = authedFetch('https://api.example.test/second')
+
+    await reply('/first', {}, 401)
+    await reply('/api/auth/oauth2/token', { access_token: 'renewed', refresh_token: 'renewed-refresh', expires_in: 3600 })
+    await reply('/api/auth/get-session', identity('first'))
+    await reply('/first', { ok: true }, 200)
+    expect((await firstCall).status).toBe(200)
+
+    // The second call started with the old token and receives its 401 after rotation finished.
+    await reply('/second', {}, 401)
+    await reply('/second', { ok: true }, 200)
+    expect((await secondCall).status).toBe(200)
+    expect(vi.mocked(globalThis.fetch).mock.calls.filter(([input]) => new URL(input instanceof Request ? input.url : input.toString()).pathname === '/api/auth/oauth2/token')).toHaveLength(1)
+    expect(store.token).toBe('renewed')
+  })
+
+  it('keeps valid credentials when a retried endpoint still answers 401 after a successful refresh', async () => {
+    vi.stubEnv('RUNTIME_ENVIRONMENT', 'electron')
+    try {
+      await signIn('first')
+      const store = useAuthStore()
+      const pending = authedFetch('https://api.example.test/restricted')
+
+      await reply('/restricted', {}, 401)
+      await reply('/api/auth/oauth2/token', { access_token: 'renewed', refresh_token: 'renewed-refresh', expires_in: 3600 })
+      await reply('/api/auth/get-session', identity('first'))
+      await reply('/restricted', { code: 'INSUFFICIENT_SCOPE' }, 401)
+
+      expect((await pending).status).toBe(401)
+      expect(store.token).toBe('renewed')
+      expect(store.refreshToken).toBe('renewed-refresh')
+      expect(store.isAuthenticated).toBe(true)
+      expect(store.needsLogin).toBe(false)
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('keeps the session when get-session returns a non-JSON 200 response', async () => {
+    await signIn('first')
+    const store = useAuthStore()
+    const pending = store.fetchSession()
+
+    await vi.waitFor(() => expect(requests.map(request => request.path)).toContain('/api/auth/get-session'))
+    const index = requests.findIndex(request => request.path === '/api/auth/get-session')
+    requests.splice(index, 1)[0]!.resolve(new Response('<html>proxy challenge</html>', {
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+    }))
+
+    expect(await pending).toBe(false)
+    expect(store.token).toBe('first')
+    expect(store.refreshToken).toBe('first-refresh')
+    expect(store.user?.id).toBe('first')
   })
 })

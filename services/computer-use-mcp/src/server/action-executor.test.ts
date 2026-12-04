@@ -175,6 +175,98 @@ function createCombinedDisplayBoundsConfig() {
 }
 
 describe('createExecuteAction', () => {
+  it('denies direct Wayland desktop mutation before probing the target', async () => {
+    const { runtime, executor } = createRuntimeForActionTest({ executor: 'auv-wayland', approvalMode: 'actions' })
+    const executeAction = createExecuteAction(runtime)
+
+    const denied = await executeAction({ kind: 'click', input: { x: 1, y: 1 } }, 'desktop_click', { skipApprovalQueue: true })
+
+    expect(denied.structuredContent).toMatchObject({ status: 'denied' })
+    expect(executor.getExecutionTarget).not.toHaveBeenCalled()
+    expect(executor.click).not.toHaveBeenCalled()
+  })
+
+  it('runs two waits together when each call has budget', async () => {
+    const { runtime, executor, session } = createRuntimeForActionTest({
+      maxOperations: 2,
+      maxOperationUnits: 2,
+    })
+    const budget = { operationsExecuted: 0, operationUnitsConsumed: 0 }
+    session.getBudgetState.mockImplementation(() => ({ ...budget }))
+    session.consumeOperation.mockImplementation((units: number) => {
+      budget.operationsExecuted += 1
+      budget.operationUnitsConsumed += units
+    })
+    let entered = 0
+    let release = () => {}
+    const hold = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const bothEntered = new Promise<void>((resolve) => {
+      executor.wait.mockImplementation(async () => {
+        entered += 1
+        if (entered === 2)
+          resolve()
+        await hold
+        return { performed: true, backend: 'dry-run', notes: [] }
+      })
+    })
+
+    const executeAction = createExecuteAction(runtime)
+    const first = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
+    const second = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
+    await bothEntered
+
+    expect(entered).toBe(2)
+    release()
+    const results = await Promise.all([first, second])
+    expect(results[0]?.isError).not.toBe(true)
+    expect(results[1]?.isError).not.toBe(true)
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3579
+  // Both calls read the same initial budget before asynchronous audit work finishes.
+  it('admits one overlapping call after both read the last operation unit', async () => {
+    const { runtime, executor, session, stateManager } = createRuntimeForActionTest({
+      maxOperations: 1,
+      maxOperationUnits: 1,
+    })
+    const budget = { operationsExecuted: 0, operationUnitsConsumed: 0 }
+    session.getBudgetState.mockImplementation(() => ({ ...budget }))
+    session.consumeOperation.mockImplementation((units: number) => {
+      budget.operationsExecuted += 1
+      budget.operationUnitsConsumed += units
+    })
+    const bothRequested = Promise.withResolvers<void>()
+    const releaseRequests = Promise.withResolvers<void>()
+    let requested = 0
+    session.record.mockImplementation(async (entry) => {
+      if (entry.event === 'requested') {
+        requested += 1
+        if (requested === 2)
+          bothRequested.resolve()
+        await releaseRequests.promise
+      }
+    })
+    executor.wait.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
+
+    const executeAction = createExecuteAction(runtime)
+    const first = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
+    const second = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
+    await bothRequested.promise
+    releaseRequests.resolve()
+    const results = await Promise.all([first, second])
+
+    expect(results.map(result => result.structuredContent?.status).sort()).toEqual(['denied', 'executed'])
+    expect(executor.wait).toHaveBeenCalledOnce()
+    expect(session.consumeOperation).toHaveBeenCalledExactlyOnceWith(1)
+    expect(stateManager.getState().lastPolicyDecision).toMatchObject({ allowed: false })
+    expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
+      event: 'denied',
+      policy: expect.objectContaining({ reasons: expect.arrayContaining(['session operation budget exhausted']) }),
+    }))
+  })
+
   it('executes desktop_click_target through the shared policy and audit pipeline', async () => {
     const { runtime, executor, session, stateManager } = createRuntimeForActionTest()
     stateManager.updateGroundingSnapshot({
@@ -306,7 +398,7 @@ describe('createExecuteAction', () => {
   })
 
   it('refuses approved desktop_click_target when bound grounding no longer matches', async () => {
-    const { runtime, executor, stateManager } = createRuntimeForActionTest()
+    const { runtime, executor, stateManager, session } = createRuntimeForActionTest()
     stateManager.updateGroundingSnapshot({
       snapshotId: 'dg_stale',
       capturedAt: new Date().toISOString(),
@@ -345,6 +437,7 @@ describe('createExecuteAction', () => {
     expect(result.isError).toBe(true)
     expect(result.content.find(item => item.type === 'text')?.text).toContain('Grounding snapshot changed during approval')
     expect(executor.click).not.toHaveBeenCalled()
+    expect(session.consumeOperation).not.toHaveBeenCalled()
   })
 
   it('clicks a bound target after refreshing a stale snapshot that still matches', async () => {
@@ -895,7 +988,7 @@ describe('createExecuteAction', () => {
     expect(result.isError).toBe(true)
     expect(result.content.find(item => item.type === 'text')?.text).toContain('Chrome session unavailable')
     expect(executor.click).not.toHaveBeenCalled()
-    expect(session.consumeOperation).not.toHaveBeenCalled()
+    expect(session.consumeOperation).toHaveBeenCalledWith(1)
     expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
       event: 'failed',
       toolName: 'desktop_click_target',
@@ -1455,5 +1548,46 @@ describe('createExecuteAction', () => {
     expect(result.structuredContent).toMatchObject({ status: 'executed' })
     expect(runtime.terminalRunner.execute).toHaveBeenCalledOnce()
     expect(cdpBridgeManager.probeAvailability).not.toHaveBeenCalled()
+  })
+
+  it('records dispatch before the backend runs and reuses that id on the result', async () => {
+    const { runtime, executor, session } = createRuntimeForActionTest()
+    executor.wait.mockImplementation(async () => {
+      expect(session.record).toHaveBeenCalledWith(expect.objectContaining({ event: 'dispatching' }))
+      return { performed: true, backend: 'dry-run', notes: [] }
+    })
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
+    const dispatch = session.record.mock.calls.find(call => call[0].event === 'dispatching')?.[0]
+    const executed = session.record.mock.calls.find(call => call[0].event === 'executed')?.[0]
+
+    expect(result.isError).not.toBe(true)
+    expect(dispatch?.result.dispatchId).toEqual(expect.any(String))
+    expect(executed?.result.dispatchId).toBe(dispatch?.result.dispatchId)
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3578
+  // The audit write can finish after cancellation was received.
+  it('settles the marker without running a cancelled action', async () => {
+    const { runtime, executor, session } = createRuntimeForActionTest()
+    const controller = new AbortController()
+    session.record.mockImplementation(async (entry) => {
+      if (entry.event === 'dispatching')
+        controller.abort(new Error('Cancelled during dispatch audit'))
+    })
+
+    const result = await createExecuteAction(runtime)({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act', {
+      executionSignal: controller.signal,
+    })
+
+    const marker = session.record.mock.calls.find(([entry]) => entry.event === 'dispatching')?.[0]
+    expect(marker?.result?.dispatchId).toEqual(expect.any(String))
+    expect(executor.wait).not.toHaveBeenCalled()
+    expect(result.structuredContent).toMatchObject({ status: 'denied', execution: { dispatch: 'not_started' } })
+    expect(session.record).toHaveBeenLastCalledWith(expect.objectContaining({
+      event: 'denied',
+      result: expect.objectContaining({ dispatchId: marker?.result?.dispatchId, noNewDispatch: true }),
+    }))
   })
 })

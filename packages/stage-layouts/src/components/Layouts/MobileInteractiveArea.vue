@@ -8,7 +8,7 @@ import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerVoiceInput
 import { ModelPlacementPanel, ModelPlacementSurface } from '@proj-airi/stage-ui/components/scenarios/settings/model-settings'
 import { useAnalytics, useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
-import { useCharacterActivation } from '@proj-airi/stage-ui/composables/use-character-activation'
+import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-pick'
 import { useCharacterPreviews } from '@proj-airi/stage-ui/composables/use-character-previews'
 import { useAudioContext } from '@proj-airi/stage-ui/stores/audio'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
@@ -33,6 +33,7 @@ import MobileSettingsDrawer from './mobile-settings-drawer.vue'
 import MobileHeader from './MobileHeader.vue'
 
 import { useChatInterruption } from '../../composables/use-chat-interruption'
+import { useDrawerPush } from '../../composables/use-drawer-push'
 import { useMobileInteractiveAreaLayout } from '../../composables/use-mobile-interactive-area-layout'
 import { useChatToolCallRerun } from '../../composables/useChatToolCallRerun'
 import { useStopSpeakingButton } from '../../composables/useStopSpeakingButton'
@@ -193,8 +194,14 @@ const characterPreviews = useCharacterPreviews()
 const activeCharacterName = computed(() => activeCard.value?.name ?? t('stage.character-switcher.empty'))
 /** The second line of the title names the open chat, as its row does, so the user knows where they are without the drawer. */
 const activeChatName = useActiveChatName()
-/** A pick on the rail of the drawer activates the character, as the rail over the stage does. */
-const { activateCharacter } = useCharacterActivation()
+/** A pick on the rail of the drawer opens the last chat of the character, as the panel of a wide screen does. See `useCharacterPick`. */
+const { selectCharacter } = useCharacterPick()
+
+/** The drawer pushes the conversation toward the end, as the list does in the chat panel of a wide screen. */
+const { style: drawerPushStyle } = useDrawerPush({
+  open: contactsOpen,
+  drawer: () => document.querySelector<HTMLElement>('[data-testid="contacts-drawer"]'),
+})
 
 /** Settings are a page of their own, so the drawer closes before the page opens. */
 function openFromContacts(path: string) {
@@ -340,7 +347,7 @@ onUnmounted(() => {
     ref="mobileInteractiveArea"
     data-testid="mobile-interactive-area"
     :class="mobileInteractiveAreaClass"
-    :style="mobileInteractiveAreaStyle"
+    :style="[mobileInteractiveAreaStyle, drawerPushStyle]"
     @keydown="handleViewControlsKeydown"
   >
     <ModelPlacementSurface
@@ -482,7 +489,7 @@ onUnmounted(() => {
               <CharacterRail
                 variant="docked"
                 :class="['bg-neutral-100 dark:bg-neutral-950/60']"
-                @select="activateCharacter"
+                @select="selectCharacter"
                 @manage="openFromContacts('/settings/airi-card')"
               />
               <ChatSessionsDrawer

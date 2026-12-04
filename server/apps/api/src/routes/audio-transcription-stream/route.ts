@@ -1,3 +1,4 @@
+import type { InternalRequestSigner } from '@proj-airi/backend-shared/internal-auth'
 import type { Context } from 'hono'
 
 import type { Database } from '../../libs/db'
@@ -6,14 +7,20 @@ import type { ConfigKVService } from '../../services/adapters/config-kv'
 import type { RouterConfig } from '../../services/domain/llm-router/types'
 import type { ProviderCatalogService } from '../../services/domain/provider-catalog'
 import type { EnvelopeCrypto } from '../../utils/envelope-crypto'
+import type { AliyunNlsCredentials, AliyunNlsToken } from './session'
+import type { AsrMetricsSink } from './telemetry'
 
-import { createServiceUnavailableError, createUnauthorizedError } from '@proj-airi/http-shared'
+import { useLogger } from '@guiiai/logg'
+import { createBadGatewayError, createServiceUnavailableError, createUnauthorizedError } from '@proj-airi/backend-shared/http'
 import { integer, maxValue, minValue, number, object, optional, pipe, safeParse, string, trim, url } from 'valibot'
 
 import { resolveRequestAuth } from '../../libs/request-auth'
 import { createKeyRotator } from '../../services/domain/llm-router/key-rotator'
 import { createDashScopeFunAsrStreamResponse, DASHSCOPE_FUN_ASR_DEFAULT_MODEL, DASHSCOPE_FUN_ASR_DEFAULT_SENTENCE_SILENCE_MS, DASHSCOPE_INTL_INFERENCE_WS_URL } from './dashscope-fun-asr-session'
-import { createAliyunNlsStreamResponse } from './session'
+import { createAliyunNlsStreamResponse, createAliyunNlsToken } from './session'
+import { recordAsrOperation } from './telemetry'
+
+const logger = useLogger('audio-transcription-stream').useGlobalConfig()
 
 type AliyunNlsRegion = 'cn-shanghai' | 'cn-shanghai-internal' | 'cn-beijing' | 'cn-beijing-internal' | 'cn-shenzhen' | 'cn-shenzhen-internal'
 
@@ -164,11 +171,11 @@ export async function resolveOfficialAsrRouteFromConfig(input: {
 
   const funAsr = resolveOfficialDashScopeFunAsrCredentials(routerConfig, input.envelopeCrypto, modelName)
   if (funAsr)
-    return { provider: 'dashscope-fun-asr' as const, credentials: funAsr }
+    return { provider: 'dashscope-fun-asr' as const, modelName, credentials: funAsr }
 
   const nls = resolveOfficialAliyunNlsCredentials(routerConfig, input.envelopeCrypto, modelName)
   if (nls)
-    return { provider: 'aliyun-nls' as const, credentials: nls }
+    return { provider: 'aliyun-nls' as const, modelName, credentials: nls }
 
   return null
 }
@@ -191,19 +198,34 @@ export function createAudioTranscriptionStreamHandler(input: {
   configKV: ConfigKVService
   envelopeCrypto: EnvelopeCrypto
   providerCatalogService: ProviderCatalogService
+  internalRequestSigner?: InternalRequestSigner
+  genAi?: AsrMetricsSink | null
+  resolveAuth?: typeof resolveRequestAuth
+  createAliyunToken?: (credentials: AliyunNlsCredentials) => Promise<AliyunNlsToken>
 }) {
   return async function handleAudioTranscriptionStream(c: Context) {
-    const session = await resolveRequestAuth(
+    const startedAt = Date.now()
+    const authenticate = input.resolveAuth ?? resolveRequestAuth
+    const session = await authenticate(
       input.db,
       input.env,
       c.req.raw.headers,
+      { method: c.req.method, internalRequestSigner: input.internalRequestSigner },
     )
     if (!session?.user)
       throw createUnauthorizedError()
 
     const asrRoute = await resolveOfficialAsrRouteFromConfig(input)
-    if (!asrRoute)
+    if (!asrRoute) {
+      recordAsrOperation(input.genAi, {
+        provider: 'unknown',
+        model: OFFICIAL_ASR_MODEL_NAME,
+        status: 503,
+        durationMs: Date.now() - startedAt,
+        errorType: 'config_not_set',
+      })
       throw createServiceUnavailableError('Official ASR transcription is not configured in the ASR capability catalog', 'CONFIG_NOT_SET')
+    }
 
     const audioStream = c.req.raw.body
     if (!audioStream)
@@ -213,12 +235,35 @@ export function createAudioTranscriptionStreamHandler(input: {
       return createDashScopeFunAsrStreamResponse({
         audioStream: audioStream as ReadableStream<Uint8Array>,
         credentials: asrRoute.credentials,
+        genAi: input.genAi,
       })
+    }
+
+    // Acquire the Aliyun NLS token before returning the HTTP 200 SSE header.
+    // A token failure then returns HTTP 502 instead of a broken 200 stream.
+    let token: AliyunNlsToken
+    try {
+      const createToken = input.createAliyunToken ?? createAliyunNlsToken
+      token = await createToken(asrRoute.credentials)
+    }
+    catch (error) {
+      logger.withError(error).withFields({ region: asrRoute.credentials.region }).warn('Failed to create Aliyun NLS token before ASR stream start')
+      recordAsrOperation(input.genAi, {
+        provider: 'aliyun-nls',
+        model: asrRoute.modelName,
+        status: 502,
+        durationMs: Date.now() - startedAt,
+        errorType: 'token_error',
+      })
+      throw createBadGatewayError('Failed to start official ASR transcription session')
     }
 
     return createAliyunNlsStreamResponse({
       audioStream: audioStream as ReadableStream<Uint8Array>,
       credentials: asrRoute.credentials,
+      token,
+      genAi: input.genAi,
+      modelName: asrRoute.modelName,
     })
   }
 }

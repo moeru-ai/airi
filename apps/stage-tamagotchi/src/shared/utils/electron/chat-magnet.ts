@@ -21,6 +21,9 @@ export const chatMagnet = {
   give: 8,
 } as const
 
+/** How long a chat that the hand let go glides back to its place, in milliseconds. */
+export const chatReleaseGlide = 110
+
 /** The corner radius of the main window frame. It matches the resize border of the main window. */
 export const mainFrameRadius = 16
 
@@ -127,13 +130,19 @@ export function nearestChatContact(chat: Rectangle, main: Rectangle, workArea: R
  * How a hand at `contact.distance` pulls an attached chat.
  *
  * - `tension` is 0 while the hand is within reach, and 1 where the chat tears off.
+ * - `pressure` is the same for a hand that pushes the chat onto the main window.
  * - `shift` is how far the chat moves along the normal. It stays where it is while the hand pulls, and gives way a little
- *   while the hand pushes it onto the main window.
+ *   while the hand pushes it.
  */
-export function pullOnChat(contact: ChatContact): { tension: number, shift: number, torn: boolean } {
+export function pullOnChat(contact: ChatContact): { tension: number, pressure: number, shift: number, torn: boolean } {
   const tension = clamp((contact.distance - chatMagnet.reach) / (chatMagnet.tear - chatMagnet.reach), 0, 1)
-  const shift = contact.inside ? -chatMagnet.give * (1 - (1 - tension) ** 2) : 0
-  return { tension: contact.inside ? 0 : tension, shift, torn: contact.distance > chatMagnet.tear }
+  const pressure = contact.inside ? tension : 0
+  return { tension: contact.inside ? 0 : tension, pressure, shift: giveOf(pressure), torn: contact.distance > chatMagnet.tear }
+}
+
+/** How far a push moves the chat along the normal. It is negative, because the chat goes onto the main window. */
+export function giveOf(pressure: number): number {
+  return -chatMagnet.give * (1 - (1 - pressure) ** 2)
 }
 
 /**
@@ -262,6 +271,30 @@ export class RoundedOutline {
   }
 }
 
+/** A place outside a rounded outline: the length along the outline, and how far out from it. */
+export interface PlaceAround {
+  position: number
+  distance: number
+}
+
+/** The place of `point` around `outline`. */
+export function placeAround(outline: RoundedOutline, point: Point): PlaceAround {
+  const position = outline.project(point)
+  const { point: on, normal } = outline.at(position)
+  return { position, distance: (point.x - on.x) * normal.x + (point.y - on.y) * normal.y }
+}
+
+/**
+ * The place `progress` of the way from `from` to `to` around `outline`, the short way, and the normal of the outline
+ * there. The distance from the outline changes on the way too, so the way ends at `to`.
+ */
+export function aroundOutline(outline: RoundedOutline, from: PlaceAround, to: PlaceAround, progress: number): { point: Point, normal: Point } {
+  const half = outline.length / 2
+  const way = ((to.position - from.position + half) % outline.length + outline.length) % outline.length - half
+  const { point, normal } = outline.at(from.position + way * progress)
+  return { point: moved(point, normal, from.distance + (to.distance - from.distance) * progress), normal }
+}
+
 /** A point as path commands write it. */
 function pathPoint(point: Point) {
   return `${point.x.toFixed(2)} ${point.y.toFixed(2)}`
@@ -322,11 +355,27 @@ const lockInset = { rest: lockRadius + 7, pulled: lockRadius + 31 }
 /**
  * Where the lock between the chat and the main window is, and the direction from it to the chat. A pull takes it back
  * with the frame, behind the neck, so the line never runs over it.
+ *
+ * A chat that lies on the main window covers its edge, as far as `seam` tells. The lock then stands ahead of the chat,
+ * as far as it stands from the edge at rest, so it shows and comes with the chat. A push that carried the chat on past
+ * `seam` takes the lock `pushed` further.
  */
-export function chatLockAt(main: Size, seam: ChatSeam, strain: number): { point: Point, normal: Point } {
+export function chatLockAt(main: Size, seam: ChatSeam, strain: number, pushed = 0): { point: Point, normal: Point } {
   const body = new RoundedOutline({ x: 0, y: 0, ...main }, mainFrameRadius)
-  const { point, normal } = body.at(body.project(seam.middle))
-  return { point: moved(point, normal, -lockInset.rest - (lockInset.pulled - lockInset.rest) * strain), normal }
+  // The edge that the chat faces, as seen from far out along the normal. A chat that lies on the main window can be
+  // nearer to another edge.
+  const { point, normal } = body.at(body.project(moved(seam.middle, seam.normal, main.width + main.height)))
+  const covered = Math.max((point.x - seam.middle.x) * normal.x + (point.y - seam.middle.y) * normal.y, 0)
+  const inset = Math.max(lockInset.rest + (lockInset.pulled - lockInset.rest) * strain, covered + lockInset.rest) + pushed
+  return { point: moved(point, normal, -inset), normal }
+}
+
+/** How far a chat that a push tore off went onto the main window past `seam`, the place where it tore off. */
+export function chatPushTravel(seam: ChatSeam, panel: Rectangle): number {
+  const centerOf = (rect: Rectangle) => ({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 })
+  const now = centerOf(panel)
+  const then = centerOf(seam.panel)
+  return Math.max((then.x - now.x) * seam.normal.x + (then.y - now.y) * seam.normal.y, 0)
 }
 
 /** The line width of the frame. It matches the resize border of the windows. */
@@ -340,14 +389,15 @@ const quarter = 0.5523
  *
  * An attached chat opens the frame where the two touch, so the line runs into the edge of the chat. `link` opens it from
  * the middle while it rises from 0 to 1. A pull takes the frame back from the chat, from both ends of the seam to a neck
- * in its middle. After a tear, `attached` is `false`, and the neck goes back into the frame while `link` falls to 0.
+ * in its middle. A push takes it back as well, and the frame stays open, so it bends around the chat. After a tear,
+ * `attached` is `false`, and the neck goes back into the frame while `link` falls to 0.
  *
  * The path stays inside the main window. `seam` is relative to the main window.
  */
-export function mainFramePath(main: Size, seam: ChatSeam, options: { attached: boolean, tension: number, link: number }): string {
+export function mainFramePath(main: Size, seam: ChatSeam, options: { attached: boolean, tension: number, pressure?: number, link: number }): string {
   const { middle, normal, half: seamHalf } = seam
   const inset = frameLine / 2
-  const back = chatMagnet.peel * frameStrain(options.tension, options.link)
+  const back = chatMagnet.peel * frameStrain(Math.max(options.tension, options.pressure ?? 0), options.link)
   const [left, top, right, bottom] = [-normal.x, -normal.y, normal.x, normal.y].map(share => inset + back * Math.max(share, 0))
   const body = new RoundedOutline({ x: left, y: top, width: main.width - left - right, height: main.height - top - bottom }, mainFrameRadius - inset)
   if (options.attached ? options.link <= 0 : back < 0.5)

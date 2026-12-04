@@ -4,12 +4,23 @@ import { describe, expect, it } from 'vitest'
 
 import { parseEnv } from '../env'
 
+const TEST_INTERNAL_PRIVATE_KEY = JSON.stringify({
+  kty: 'OKP',
+  crv: 'Ed25519',
+  x: 'md5rIwg--IbJSmcfFHfajWP-ZVnjQGFTbpduK8-kTQM',
+  d: 'IMy9XTSU_ZIsdzlMds13YWpLU_rfSCyQH0cxh-i9QDo',
+  kid: 'test-api-1',
+  use: 'sig',
+  alg: 'EdDSA',
+})
+
 function baseEnv(): Record<string, string> {
   return {
     DATABASE_URL: 'postgres://example',
     REDIS_URL: 'redis://example',
     S3_BUCKET: 'private-bucket',
     S3_REGION: 'auto',
+    INTERNAL_AUTH_PRIVATE_KEY: TEST_INTERNAL_PRIVATE_KEY,
     // Required: a deterministic 32-byte base64 value so env parse succeeds.
     LLM_ROUTER_MASTER_KEY: Buffer.alloc(32, 0xAA).toString('base64'),
   }
@@ -130,5 +141,15 @@ describe('parseEnv', () => {
       APPLE_IAP_SANDBOX_USER_IDS: ' user-1, ,user-2,user-1 ',
     })
     expect(env.APPLE_IAP_SANDBOX_USER_IDS).toEqual(['user-1', 'user-2'])
+  })
+
+  it('parses INTERNAL_AUTH_PRIVATE_KEY and optional RAILWAY_REPLICA_ID', () => {
+    const env = parseEnv({
+      ...baseEnv(),
+      RAILWAY_REPLICA_ID: 'replica-1',
+    })
+    expect(env.INTERNAL_AUTH_PRIVATE_KEY.kid).toBe('test-api-1')
+    expect(env.INTERNAL_AUTH_PRIVATE_KEY.crv).toBe('Ed25519')
+    expect(env.RAILWAY_REPLICA_ID).toBe('replica-1')
   })
 })

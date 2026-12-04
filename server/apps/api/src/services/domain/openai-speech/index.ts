@@ -1,3 +1,5 @@
+import type { Attributes } from '@opentelemetry/api'
+
 import type { GenAiMetrics } from '../../../otel'
 import type { ConfigKVService } from '../../adapters/config-kv'
 import type { SpeechBilling } from '../billing/speech-billing'
@@ -7,7 +9,8 @@ import type { VoicePackService } from '../voice-packs'
 
 import { useLogger } from '@guiiai/logg'
 import { context, SpanStatusCode, trace } from '@opentelemetry/api'
-import { ApiError, createBadRequestError, createPaymentRequiredError } from '@proj-airi/http-shared'
+import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions'
+import { ApiError, createBadRequestError, createPaymentRequiredError } from '@proj-airi/backend-shared/http'
 import {
   ATTR_GEN_AI_PROVIDER_NAME,
   ATTR_GEN_AI_REQUEST_MODEL,
@@ -191,8 +194,10 @@ export function createOpenAiSpeechService(deps: OpenAiSpeechServiceDeps) {
         }, routeCtx))
     }
     catch (err) {
-      const failure = routerFailure(err)
-      span.setStatus({ code: SpanStatusCode.ERROR, message: failure.message })
+      const failure = routerFailure(err, input.abortSignal)
+      span.setAttribute('http.response.status_code', failure.status)
+      if (failure.status !== 499)
+        span.setStatus({ code: SpanStatusCode.ERROR, message: failure.message })
       span.end()
       recordMetrics({
         durationMs: Date.now() - startedAt,
@@ -265,12 +270,14 @@ export function createOpenAiSpeechService(deps: OpenAiSpeechServiceDeps) {
     durationMs: number
     fluxConsumed: number
   }): void {
-    const attrs = {
+    const attrs: Attributes = {
       [ATTR_GEN_AI_REQUEST_MODEL]: input.model,
       [AIRI_ATTR_GEN_AI_OPERATION_KIND]: 'tts',
       [ATTR_GEN_AI_PROVIDER_NAME]: input.provider,
       'http.response.status_code': input.status,
     }
+    if (input.status >= 400)
+      attrs[ATTR_ERROR_TYPE] = String(input.status)
     deps.genAi?.operationDuration.record(input.durationMs / 1000, attrs)
     deps.genAi?.fluxConsumed.add(input.fluxConsumed, attrs)
   }
@@ -378,7 +385,17 @@ async function resolveVoicePackRequest(
   return pack
 }
 
-function routerFailure(error: unknown): { status: number, reason: string, message: string } {
+function routerFailure(error: unknown, abortSignal?: AbortSignal): { status: number, reason: string, message: string } {
+  // Classify caller disconnects as 499 so TTS failure alerts do not count
+  // client-cancelled speech turns as upstream 502 outages.
+  if (abortSignal?.aborted) {
+    return {
+      status: 499,
+      reason: 'client_aborted',
+      message: 'Client aborted TTS request',
+    }
+  }
+
   if (error instanceof ApiError) {
     return {
       status: error.statusCode,

@@ -1,7 +1,19 @@
 name = "moeru-ai-airi"
+main = "./src/worker/index.ts"
 compatibility_date = "2025-04-01"
 preview_urls = true
 
+[vars]
+UPSTREAM_API_URL = "https://api.airi.build"
+UPSTREAM_CLOUD_URL = "https://cloud.airi.build"
+
 [assets]
 directory = "./dist"
+binding = "ASSETS"
 not_found_handling = "single-page-application"
+run_worker_first = [
+  "/bff/*",
+  "/api/*",
+  "/ws/*",
+  "/cloud/*"
+]

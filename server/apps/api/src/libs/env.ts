@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer'
 import { env, exit } from 'node:process'
 
 import { useLogger } from '@guiiai/logg'
+import { InternalPrivateKeyEnvSchema } from '@proj-airi/backend-shared/internal-auth'
 import { injeca } from 'injeca'
 import { array, check, integer, intersect, maxValue, minValue, nonEmpty, object, optional, parse, picklist, pipe, string, transform, url } from 'valibot'
 
@@ -97,6 +98,10 @@ const EnvSchema = intersect([S3EnvironmentSchema, object({
   DB_POOL_MAX: optionalIntegerFromString(20, 'DB_POOL_MAX', 1),
 
   HOST: optional(string(), '0.0.0.0'),
+  // Ed25519 private key used by Resource API to sign internal requests to Auth
+  // (`GET /internal/auth/session` and `POST /internal/auth/delete-account`).
+  // Required so a deploy without internal keys fails at boot.
+  INTERNAL_AUTH_PRIVATE_KEY: InternalPrivateKeyEnvSchema,
   // Envelope-encryption master key for in-process LLM/TTS router (KTD-5).
   // Stored as base64-encoded 32 random bytes. Validator decodes + asserts the
   // 32-byte length at parse time so a misconfigured key fails the deploy
@@ -141,6 +146,8 @@ const EnvSchema = intersect([S3EnvironmentSchema, object({
   POSTHOG_API_HOST: optional(string(), 'https://t.airi.build'),
   // Server product events. Absent disables forwarding to PostHog.
   POSTHOG_PROJECT_KEY: optional(string()),
+  // Set automatically by Railway for each replica. Used as a stable Redis Stream consumer name.
+  RAILWAY_REPLICA_ID: optional(string()),
   REDIS_URL: pipe(string(), nonEmpty('REDIS_URL is required')),
   STRIPE_SECRET_KEY: optional(string()),
 

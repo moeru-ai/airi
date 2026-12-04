@@ -1,4 +1,5 @@
 import { getAuthToken } from '../auth'
+import { getAuthSessionBackend } from '../auth-backend'
 import { SERVER_URL } from '../server'
 
 /**
@@ -86,8 +87,9 @@ const DEFAULT_RESPONSE_FORMAT = 'mp3' as const
  * - Rejects with the abort reason on signal abort.
  */
 export async function streamingSynthesize(options: StreamingTtsSessionOptions): Promise<StreamingTtsSessionResult> {
-  const token = options.token ?? getAuthToken()
-  if (!token)
+  const isCookieMode = !options.token && getAuthSessionBackend()?.mode === 'cookie'
+  const token = options.token ?? (isCookieMode ? null : getAuthToken())
+  if (!token && !isCookieMode)
     throw new Error('streaming-tts: not authenticated')
 
   const baseUrl = options.serverUrl ?? SERVER_URL
@@ -238,7 +240,7 @@ export async function streamingSynthesize(options: StreamingTtsSessionOptions): 
 function toWebSocketUrl(
   httpBase: string,
   path: string,
-  token: string,
+  token: string | null,
   analytics: {
     ttsTrigger: 'auto' | 'manual'
     ttsSource: 'chat_auto_tts' | 'manual_preview' | 'settings_test'
@@ -247,7 +249,8 @@ function toWebSocketUrl(
 ): string {
   const u = new URL(path, httpBase)
   u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:'
-  u.searchParams.set('token', token)
+  if (token)
+    u.searchParams.set('token', token)
   u.searchParams.set('tts_trigger', analytics.ttsTrigger)
   u.searchParams.set('tts_source', analytics.ttsSource)
   u.searchParams.set('tts_voice_type', analytics.ttsVoiceType)
