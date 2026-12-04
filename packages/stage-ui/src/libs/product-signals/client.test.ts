@@ -107,6 +107,21 @@ describe('analytics client', () => {
     expect(loader).toHaveBeenCalledWith({ enabled: true, userId: 'user-1' })
   })
 
+  it('identifies the restored account when a page started the provider before the hold', async () => {
+    const adapter = createAdapter()
+    const client = new AnalyticsClient(async () => adapter)
+
+    client.syncCapture(true)
+    client.capture('page_event', {})
+    client.holdForIdentity()
+    client.resolveIdentity('user-1')
+
+    await vi.waitFor(() => {
+      expect(adapter.identify).toHaveBeenCalledWith('user-1')
+    })
+    expect(adapter.capture).toHaveBeenCalledWith('page_event', {}, undefined)
+  })
+
   it('does not send held events when consent ends before the identity resolves', async () => {
     const adapter = createAdapter()
     const loader = vi.fn(async () => adapter)

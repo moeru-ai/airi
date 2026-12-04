@@ -89,8 +89,13 @@ export class AnalyticsClient {
 
   /** Ends the identity hold. A null `userId` confirms an anonymous start. */
   resolveIdentity(userId: string | null): void {
-    if (!this.identityPending)
+    if (!this.identityPending) {
+      // A page captured an event before the hold, so the provider started without it.
+      // The restored account then arrives as a normal identity change.
+      if (userId)
+        this.identify(userId)
       return
+    }
 
     this.identityPending = false
     this.userId = userId
