@@ -17,7 +17,6 @@ AIRI uses a fixed set of font families. Each extra family adds download size, br
 | --- | --- |
 | `uno.config.ts`, `theme.fontFamily` | The stacks for `font-sans`, `font-mono`, `font-sans-rounded`, `font-cute`, `font-cuteen`, and `font-cutejp` |
 | `uno.config.ts`, `presetWebFontsFonts` | The web font classes, for example `font-serif`, `font-quicksand`, `font-urbanist`, `font-comfortaa`, `font-jura`, `font-gugi`, `font-m-plus-rounded`, `font-quanlai`, and `font-xiaolai` |
-| `packages/unocss-preset-fonts` | The bundled families `quanlai`, `departure`, and `xiaolai` |
 | `apps/*/src/**/main.ts` | The `@fontsource` and `@proj-airi/font-*` imports that load the files |
 
 Read these files before you choose a font. The list in this skill can be out of date. The files are the source of truth.
@@ -44,7 +43,7 @@ You can use a font outside the list only in these cases:
 - A scenario or story reproduces the chrome of an operating system or a third-party product, for example a macOS window frame.
 - The user explicitly asks for a new font.
 
-For a new font, stop and ask the user first. Give the reason, the license, the file size, the CJK and other subsets that it needs, and how the Electron app loads it offline. After approval, add it to `uno.config.ts` or `packages/unocss-preset-fonts`, and load it in each app that uses it. Then mark any remaining literal with a `// NOTICE:` comment.
+For a new font, stop and ask the user first. Give the reason, the license, the file size, the CJK and other subsets that it needs, and how the Electron app loads it offline. After approval, add it to `uno.config.ts`, and load it in each app that uses it. Then mark any remaining literal with a `// NOTICE:` comment.
 
 ## Icons
 
@@ -87,7 +86,7 @@ A list or a panel is not a form. Its controls must not draw more attention than 
 
 ## Review checklist
 
-- Do the fonts come from `uno.config.ts` or `packages/unocss-preset-fonts`?
+- Do the fonts come from `uno.config.ts`?
 - Does each action group use one icon collection and one icon size?
 - Do nested radii share their centers? Does a floating surface follow `Dock`?
 - Does a destructive confirmation keep its fill and show bold red text?
