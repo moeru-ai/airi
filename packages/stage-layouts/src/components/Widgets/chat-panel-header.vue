@@ -1,18 +1,24 @@
 <script setup lang="ts">
-import { ChatSessionsDrawer } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { BasicButton } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useStopSpeakingButton } from '../../composables/useStopSpeakingButton'
+
+/**
+ * The head of the open conversation in the chat panel: a way back to the list of the conversations, the title of the
+ * conversation, and the mute button of the speech.
+ */
+const emit = defineEmits<{
+  back: []
+}>()
 
 const { t } = useI18n()
 const { activeSessionId, sessionMetas } = storeToRefs(useChatSessionStore())
 const { speechMuted, toggleSpeechMuted } = useStopSpeakingButton()
 
-const sessionsDrawerOpen = ref(false)
 const activeSessionTitle = computed(() => {
   return sessionMetas.value[activeSessionId.value]?.title?.trim()
     || t('stage.chat.sessions.new-chat-fallback')
@@ -22,31 +28,32 @@ const activeSessionTitle = computed(() => {
 <template>
   <div
     :class="[
-      'h-11 shrink-0 flex items-center justify-between gap-3 border-b border-primary-200/20 px-3',
-      'text-neutral-600 dark:border-primary-400/15 dark:text-neutral-300',
+      'h-11 shrink-0 flex items-center gap-1 px-1.5',
+      'text-neutral-600 dark:text-neutral-300',
     ]"
   >
-    <ChatSessionsDrawer v-model="sessionsDrawerOpen" desktop-mode="popover">
-      <template #trigger>
-        <BasicButton
-          size="unset"
-          data-testid="conversation-selector-button"
-          :class="[
-            'min-w-0 max-w-[70%] flex items-center gap-2 rounded-lg px-2 py-1.5 outline-none',
-            'hover:bg-primary-100/60 hover:text-primary-700 dark:hover:bg-primary-900/40 dark:hover:text-primary-200',
-            'focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-1',
-          ]"
-          :title="t('stage.chat.sessions.title')"
-          :aria-label="t('stage.chat.sessions.title')"
-          aria-haspopup="dialog"
-          :aria-expanded="sessionsDrawerOpen"
-        >
-          <span aria-hidden="true" :class="['i-solar:dialog-2-outline size-5 shrink-0']" />
-          <span truncate text-sm font-medium>{{ activeSessionTitle }}</span>
-          <span aria-hidden="true" :class="['i-solar:alt-arrow-down-outline size-4 shrink-0 opacity-60']" />
-        </BasicButton>
-      </template>
-    </ChatSessionsDrawer>
+    <BasicButton
+      size="unset"
+      data-testid="conversation-list-button"
+      :class="[
+        'size-8 shrink-0 rounded-lg outline-none',
+        'text-neutral-500 hover:bg-primary-100/60 hover:text-primary-700 dark:text-neutral-400 dark:hover:bg-primary-900/40 dark:hover:text-primary-200',
+        'focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-1',
+      ]"
+      :title="t('stage.chat.sessions.title')"
+      :aria-label="t('stage.chat.sessions.title')"
+      @click="emit('back')"
+    >
+      <span aria-hidden="true" :class="['i-mingcute:left-line size-5']" />
+    </BasicButton>
+
+    <span
+      data-testid="conversation-title"
+      :title="activeSessionTitle"
+      :class="['mx-1 min-w-0 flex-1 truncate text-sm font-medium']"
+    >
+      {{ activeSessionTitle }}
+    </span>
 
     <BasicButton
       size="unset"

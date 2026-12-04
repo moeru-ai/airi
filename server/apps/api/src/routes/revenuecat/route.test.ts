@@ -8,15 +8,14 @@ import type { HonoEnv } from '../../types/hono'
 
 import { createHmac } from 'node:crypto'
 
-import { ApiError } from '@proj-airi/http-error-shared'
+import { ApiError } from '@proj-airi/backend-shared/http'
+import { accountEventsStream, createStreamPublisher } from '@proj-airi/backend-shared/redis-stream'
 import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { mockDB } from '../../libs/mock-db'
-import { createStreamPublisher } from '../../libs/redis/stream'
 import { createTestRedis, readStreamFields } from '../../libs/tests/redis'
-import { accountEventsStream } from '../../services/adapters/account-events'
 import { createConfigKVService } from '../../services/adapters/config-kv'
 import { createRevenuecatSubscriberClient } from '../../services/adapters/revenuecat-subscriber'
 import { createRevenuecatSubscriptionSync } from '../../services/adapters/revenuecat-subscriptions'

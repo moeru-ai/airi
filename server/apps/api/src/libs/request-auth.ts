@@ -1,4 +1,5 @@
 import type { AuthSession } from '@proj-airi/auth-shared'
+import type { InternalRequestSigner } from '@proj-airi/backend-shared/internal-auth'
 
 import type { Database } from './db'
 
@@ -6,12 +7,17 @@ import { Buffer } from 'node:buffer'
 import { timingSafeEqual } from 'node:crypto'
 
 import { isUserBannedNow } from '@proj-airi/auth-shared'
+import { INTERNAL_SCOPES, INTERNAL_SERVICES } from '@proj-airi/backend-shared/internal-auth'
 import { eq } from 'drizzle-orm'
 import { createRemoteJWKSet, errors, jwtVerify } from 'jose'
+import { nonEmpty, object, pipe, safeParse, string } from 'valibot'
 
 import * as authSchema from '@proj-airi/auth-shared'
 
+import { getTrustedOrigin } from '../utils/origin'
+
 interface RequestAuthEnv {
+  ADDITIONAL_TRUSTED_ORIGINS?: readonly string[]
   AUTH_SERVER_URL: string
   AUTH_SERVER_INTERNAL_URL?: string
   TEST_AUTH_TOKEN: string
@@ -20,12 +26,33 @@ interface RequestAuthEnv {
   TEST_AUTH_USER_NAME: string
 }
 
+export interface ResolveRequestAuthOptions {
+  method?: string
+  requireTrustedOriginForCookie?: boolean
+  disableCookieRefresh?: boolean
+  onSetCookie?: (setCookies: string[]) => void
+  internalRequestSigner?: InternalRequestSigner
+  fetchRequest?: typeof fetch
+}
+
 interface TokenIssuerEnv {
   AUTH_SERVER_URL: string
   AUTH_SERVER_INTERNAL_URL?: string
 }
 
 export type RequestAuthSession = AuthSession
+
+const BETTER_AUTH_SESSION_COOKIE_PATTERN = /(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=/
+const COOKIE_SESSION_LOOKUP_TIMEOUT_MS = 5000
+const SAFE_HTTP_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+const InternalCookieSessionSchema = object({
+  userId: pipe(string(), nonEmpty()),
+  sessionId: pipe(string(), nonEmpty()),
+  createdAt: pipe(string(), nonEmpty()),
+  updatedAt: pipe(string(), nonEmpty()),
+  expiresAt: pipe(string(), nonEmpty()),
+})
 
 function readBearerToken(headers: Headers): string | null {
   const authorization = headers.get('authorization')
@@ -144,17 +171,145 @@ async function resolveJWTAccessToken(
   }
 }
 
+function hasBetterAuthSessionCookie(headers: Headers): boolean {
+  const cookie = headers.get('cookie')
+  return Boolean(cookie && BETTER_AUTH_SESSION_COOKIE_PATTERN.test(cookie))
+}
+
+function isTrustedCookieRequest(
+  headers: Headers,
+  env: RequestAuthEnv,
+  options?: ResolveRequestAuthOptions,
+): boolean {
+  const additionalTrustedOrigins = [...(env.ADDITIONAL_TRUSTED_ORIGINS ?? [])]
+  try {
+    additionalTrustedOrigins.push(new URL(env.AUTH_SERVER_URL).origin)
+  }
+  catch {
+    // Ignore malformed AUTH_SERVER_URL and fall back to configured trusted origins.
+  }
+  const fetchSite = headers.get('sec-fetch-site')?.trim().toLowerCase()
+  if (fetchSite === 'cross-site')
+    return false
+
+  const origin = headers.get('origin')?.trim()
+  if (options?.requireTrustedOriginForCookie)
+    return Boolean(origin && getTrustedOrigin(origin, additionalTrustedOrigins))
+
+  const method = options?.method?.toUpperCase()
+  if (!method || SAFE_HTTP_METHODS.has(method))
+    return true
+
+  if (origin)
+    return Boolean(getTrustedOrigin(origin, additionalTrustedOrigins))
+
+  const referer = headers.get('referer')?.trim()
+  if (referer) {
+    try {
+      return Boolean(getTrustedOrigin(new URL(referer).origin, additionalTrustedOrigins))
+    }
+    catch {
+      return false
+    }
+  }
+
+  return true
+}
+
+/**
+ * Resolves a Better Auth session cookie through the Auth service's private
+ * endpoint so Better Auth and its signing secret stay isolated in `server/apps/auth`.
+ */
+async function resolveCookieSession(
+  db: Database,
+  env: RequestAuthEnv,
+  headers: Headers,
+  options?: ResolveRequestAuthOptions,
+): Promise<AuthSession | null> {
+  const cookie = headers.get('cookie')
+  if (!cookie || !isTrustedCookieRequest(headers, env, options))
+    return null
+
+  const internalRequestSigner = options?.internalRequestSigner
+  if (!internalRequestSigner)
+    throw new Error('Internal request signer is required for cookie session lookup')
+
+  const authBaseUrl = env.AUTH_SERVER_INTERNAL_URL ?? env.AUTH_SERVER_URL
+  const lookupUrl = new URL('/internal/auth/session', authBaseUrl)
+  // Do not renew the database session unless the caller can forward refreshed Set-Cookie headers.
+  if (options?.disableCookieRefresh || !options?.onSetCookie)
+    lookupUrl.searchParams.set('disableRefresh', 'true')
+
+  const signed = await internalRequestSigner.signRequest({
+    method: 'GET',
+    url: lookupUrl,
+    audience: INTERNAL_SERVICES.AUTH,
+    scope: INTERNAL_SCOPES.AUTH_SESSION_READ,
+  })
+
+  const fetchRequest = options?.fetchRequest ?? fetch
+  const response = await fetchRequest(lookupUrl, {
+    method: 'GET',
+    headers: {
+      ...signed.headers,
+      cookie,
+    },
+    signal: AbortSignal.timeout(COOKIE_SESSION_LOOKUP_TIMEOUT_MS),
+  })
+
+  if (response.status === 401)
+    return null
+
+  if (!response.ok)
+    throw new Error(`Internal cookie session lookup failed: ${response.status}`)
+
+  const body: unknown = await response.json().catch(() => null)
+  const parsed = safeParse(InternalCookieSessionSchema, body)
+  if (!parsed.success)
+    throw new Error('Internal cookie session lookup returned an invalid payload')
+
+  const user = await db.query.user.findFirst({
+    where: eq(authSchema.user.id, parsed.output.userId),
+  })
+  if (!user || isUserBannedNow(user))
+    return null
+
+  const setCookies = response.headers.getSetCookie()
+  if (setCookies.length > 0 && options?.onSetCookie)
+    options.onSetCookie(setCookies)
+
+  return {
+    user,
+    session: {
+      id: parsed.output.sessionId,
+      token: '',
+      userId: parsed.output.userId,
+      createdAt: new Date(parsed.output.createdAt),
+      updatedAt: new Date(parsed.output.updatedAt),
+      expiresAt: new Date(parsed.output.expiresAt),
+      ipAddress: null,
+      userAgent: null,
+    },
+  }
+}
+
 export async function resolveRequestAuth(
   db: Database,
   env: RequestAuthEnv,
   headers: Headers,
+  options?: ResolveRequestAuthOptions,
 ): Promise<AuthSession | null> {
   const accessToken = readBearerToken(headers)
-  if (!accessToken)
-    return null
+  let resolved: AuthSession | null = null
 
-  const testSession = resolveTestAuthToken(env, accessToken)
-  const resolved = testSession ?? await resolveJWTAccessToken(db, env, accessToken)
+  if (accessToken) {
+    const testSession = resolveTestAuthToken(env, accessToken)
+    resolved = testSession ?? await resolveJWTAccessToken(db, env, accessToken)
+  }
+  else if (hasBetterAuthSessionCookie(headers)) {
+    resolved = await resolveCookieSession(db, env, headers, options)
+  }
+
   if (!resolved)
     return null
 

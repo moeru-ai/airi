@@ -1,7 +1,7 @@
 {
   "name": "@proj-airi/auth-server",
   "type": "module",
-  "version": "0.15.4",
+  "version": "0.16.0",
   "private": true,
   "scripts": {
     "test:run": "vitest run --config vitest.config.ts",
@@ -36,7 +36,7 @@
     "@opentelemetry/sdk-trace-node": "catalog:",
     "@opentelemetry/semantic-conventions": "catalog:",
     "@proj-airi/auth-shared": "workspace:*",
-    "@proj-airi/http-error-shared": "workspace:*",
+    "@proj-airi/backend-shared": "workspace:*",
     "better-auth": "catalog:",
     "drizzle-orm": "catalog:",
     "hono": "catalog:",
@@ -49,12 +49,12 @@
     "resend": "catalog:",
     "tsx": "catalog:",
     "valibot": "catalog:",
-    "zod": "catalog:"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@better-auth/cli": "catalog:",
     "@electric-sql/pglite": "catalog:",
     "@types/pg": "catalog:",
+    "auth": "catalog:",
     "drizzle-kit": "catalog:",
     "kysely": "catalog:",
     "typescript": "catalog:"

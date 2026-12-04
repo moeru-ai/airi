@@ -120,7 +120,6 @@ export const moduleSettingsSchemas = {
     topP: finiteNumber,
   }),
   consciousnessSettings: v.strictObject({ reasoning: v.boolean(), temperatureEnabled: v.boolean(), topPEnabled: v.boolean() }),
-  twitter: v.strictObject({ enabled: v.boolean(), apiKey: v.string(), apiSecret: v.string(), accessToken: v.string(), accessTokenSecret: v.string() }),
   webSearch: v.strictObject({ enabled: v.boolean(), apiKey: v.string() }),
   discord: v.strictObject({ enabled: v.boolean(), token: v.string() }),
   factorio: v.strictObject({ enabled: v.boolean(), serverAddress: v.string(), serverPort: v.nullable(finiteNumber), username: v.string() }),

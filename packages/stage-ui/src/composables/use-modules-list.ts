@@ -14,9 +14,9 @@ import { useFactorioStore } from '../stores/modules/gaming-factorio'
 import { useMinecraftStore } from '../stores/modules/gaming-minecraft'
 import { useHearingStore } from '../stores/modules/hearing'
 import { useHomeAssistantStore } from '../stores/modules/home-assistant'
+import { usePhotonStore } from '../stores/modules/photon'
 import { useSpeechStore } from '../stores/modules/speech'
 import { useStickersStore } from '../stores/modules/stickers'
-import { useTwitterStore } from '../stores/modules/twitter'
 import { useVisionStore } from '../stores/modules/vision'
 import { useWebSearchStore } from '../stores/modules/web-search'
 import { useToolCardsStore } from '../stores/tool-cards'
@@ -43,7 +43,7 @@ export function useModulesList() {
   const hearingStore = useHearingStore()
   const visionStore = useVisionStore()
   const discordStore = useDiscordStore()
-  const twitterStore = useTwitterStore()
+  const photonStore = usePhotonStore()
   const webSearchStore = useWebSearchStore()
   const minecraftStore = useMinecraftStore()
   const factorioStore = useFactorioStore()
@@ -157,12 +157,12 @@ export function useModulesList() {
       category: 'messaging',
     },
     {
-      id: 'x',
-      name: t('settings.pages.modules.x.title'),
-      description: t('settings.pages.modules.x.description'),
-      icon: 'i-simple-icons:x',
-      to: '/settings/modules/x',
-      configured: twitterStore.configured,
+      id: 'messaging-photon',
+      name: t('settings.pages.modules.messaging-photon.title'),
+      description: t('settings.pages.modules.messaging-photon.description'),
+      icon: 'i-simple-icons:imessage',
+      to: '/settings/modules/messaging-photon',
+      configured: photonStore.configured,
       category: 'messaging',
     },
     {

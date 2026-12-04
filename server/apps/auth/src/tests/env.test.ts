@@ -2,13 +2,24 @@ import { describe, expect, it } from 'vitest'
 
 import { parseAuthEnv } from '../env'
 
+const TEST_INTERNAL_PUBLIC_JWKS = JSON.stringify({
+  keys: [{
+    kty: 'OKP',
+    crv: 'Ed25519',
+    x: 'md5rIwg--IbJSmcfFHfajWP-ZVnjQGFTbpduK8-kTQM',
+    kid: 'test-api-1',
+    use: 'sig',
+    alg: 'EdDSA',
+  }],
+})
+
 function baseAuthEnv(): Record<string, string> {
   return {
     DATABASE_URL: 'postgres://identity',
     REDIS_URL: 'redis://identity',
     PUBLIC_URL: 'https://api.airi.build',
-    RESOURCE_SERVER_URL: 'https://resource.internal',
     BETTER_AUTH_SECRET: 'identity-secret-at-least-32-characters',
+    INTERNAL_AUTH_PUBLIC_JWKS: TEST_INTERNAL_PUBLIC_JWKS,
     AUTH_GOOGLE_CLIENT_ID: 'google-client',
     AUTH_GOOGLE_CLIENT_SECRET: 'google-secret',
     AUTH_GITHUB_CLIENT_ID: 'github-client',
@@ -17,13 +28,15 @@ function baseAuthEnv(): Record<string, string> {
 }
 
 describe('parseAuthEnv', () => {
-  it('parses auth configuration without business-only LLM or Stripe secrets', () => {
+  it('parses auth configuration without business-only LLM, Stripe, or resource API settings', () => {
     const env = parseAuthEnv(baseAuthEnv())
 
     expect(env.PUBLIC_URL).toBe('https://api.airi.build')
-    expect(env.RESOURCE_SERVER_URL).toBe('https://resource.internal')
+    expect(env.INTERNAL_AUTH_PUBLIC_JWKS.keys).toHaveLength(1)
+    expect(env.INTERNAL_AUTH_PUBLIC_JWKS.keys[0]?.kid).toBe('test-api-1')
     expect(env.BETTER_AUTH_SECRET).toBe('identity-secret-at-least-32-characters')
     expect(env.STEAM_PUBLISHER_KEY).toBe('')
+    expect('RESOURCE_SERVER_URL' in env).toBe(false)
     expect('LLM_ROUTER_MASTER_KEY' in env).toBe(false)
     expect('STRIPE_SECRET_KEY' in env).toBe(false)
     expect('TEST_AUTH_TOKEN' in env).toBe(false)

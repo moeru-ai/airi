@@ -60,7 +60,7 @@ beforeEach(() => {
     const url = new URL(input instanceof Request ? input.url : input)
     if (url.pathname.startsWith('/api/auth/'))
       authRequests.push({ path: url.pathname, authorization: new Headers(init?.headers).get('authorization') })
-    if (url.pathname.endsWith('/delete-account')) {
+    if (url.pathname.endsWith('/api/v1/account/delete')) {
       requests.push(init ?? {})
       return deletion()
     }
@@ -72,6 +72,8 @@ beforeEach(() => {
       return tokenRefresh()
     if (url.pathname.endsWith('/get-session'))
       return Response.json({ user: { id: 'owner', name: 'Owner', email: 'person@example.com', emailVerified: true, createdAt: new Date(), updatedAt: new Date() }, session: { id: 'session-owner', userId: 'owner', token: 'renewed-token', createdAt: new Date(), updatedAt: new Date(), expiresAt: new Date(Date.now() + 60_000) } })
+    if (url.pathname.endsWith('/flux/usage/daily'))
+      return Response.json({ days: [] })
     return Response.json({ flux: 150, capacitorPercent: null, capacitorRechargesAt: null, fallbackToFlux: false })
   })
 })
@@ -153,7 +155,7 @@ describe('unified account deletion', () => {
   })
 
   it('starts login for a stale session without automatically retrying deletion', async () => {
-    deletion.mockResolvedValue(Response.json({ code: 'SESSION_NOT_FRESH' }, { status: 403 }))
+    deletion.mockResolvedValue(Response.json({ error: 'SESSION_NOT_FRESH' }, { status: 403 }))
     const { screen, store, onLogin } = await openDeletion()
     await screen.getByRole('dialog').getByRole('textbox').fill('person@example.com')
     await screen.getByRole('button', { name: 'Delete permanently' }).click()
@@ -166,7 +168,7 @@ describe('unified account deletion', () => {
   })
 
   it('keeps the account and confirmation when a subscription blocks deletion', async () => {
-    deletion.mockResolvedValue(Response.json({ code: 'SUBSCRIPTION_ACTIVE' }, { status: 409 }))
+    deletion.mockResolvedValue(Response.json({ error: 'SUBSCRIPTION_ACTIVE' }, { status: 409 }))
     const { screen, store } = await openDeletion()
     await screen.getByRole('dialog').getByRole('textbox').fill('person@example.com')
     await screen.getByRole('button', { name: 'Delete permanently' }).click()
@@ -301,10 +303,10 @@ describe('account requests after an expired access token', () => {
     expect(store.isAuthenticated).toBe(false)
   })
 
-  // `/delete-account` uses Better Auth's `sensitiveSessionMiddleware`. It answers 401 for a valid
-  // token without an active session. A refresh cannot fix that, and its second 401 signs the user out.
+  // `/api/v1/account/delete` forwards credentials to Auth for authoritative session verification.
+  // A 401 means the token has no active session. A refresh cannot fix that, and its second 401 signs the user out.
   it('keeps the session without a refresh when deletion answers 401', async () => {
-    deletion.mockResolvedValue(Response.json({ code: 'UNAUTHORIZED' }, { status: 401 }))
+    deletion.mockResolvedValue(Response.json({ error: 'UNAUTHORIZED' }, { status: 401 }))
     const { screen, store } = await openDeletion()
     await screen.getByRole('dialog').getByRole('textbox').fill('person@example.com')
     await screen.getByRole('button', { name: 'Delete permanently' }).click()

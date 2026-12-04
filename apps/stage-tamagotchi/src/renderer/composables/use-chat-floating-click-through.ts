@@ -3,20 +3,11 @@ import type { MaybeRefOrGetter } from 'vue'
 import { errorMessageFrom } from '@moeru/std'
 import { electron } from '@proj-airi/electron-eventa'
 import { useElectronEventaInvoke, useElectronMouse, useElectronRelativeMouse } from '@proj-airi/electron-vueuse'
+import { paintsBackground } from '@proj-airi/stage-ui/components'
 import { useEventListener, useMutationObserver } from '@vueuse/core'
-import { parse } from 'culori'
 import { nextTick, shallowRef, toValue, watch } from 'vue'
 
 import { electronAppIsWayland } from '../../shared/eventa'
-
-function paintsBackground(style: CSSStyleDeclaration) {
-  if (style.backgroundImage !== 'none')
-    return true
-
-  // culori leaves `alpha` out of opaque colors.
-  const color = parse(style.backgroundColor)
-  return !!color && (color.alpha ?? 1) > 0
-}
 
 /**
  * Whether the page paints anything the user can see at this element.

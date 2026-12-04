@@ -519,6 +519,7 @@ describe('main-only Terminal execution protocol', () => {
       expect(result.isError).toBe(true)
       expect(result.structuredContent).toMatchObject({ executorInvoked: false, noNewDispatch: true, terminalLifecycle: 'closed' })
       expect(h.oracle).toEqual({ dispatches: 0, effects: 0 })
+      expect(h.runtime.session.getBudgetState()).toEqual({ operationsExecuted: 0, operationUnitsConsumed: 0 })
     }
     finally {
       now.mockRestore()

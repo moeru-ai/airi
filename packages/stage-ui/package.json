@@ -1,7 +1,7 @@
 {
   "name": "@proj-airi/stage-ui",
   "type": "module",
-  "version": "0.15.4",
+  "version": "0.16.0",
   "private": true,
   "description": "Shared core for stage",
   "author": {
@@ -18,7 +18,9 @@
   "exports": {
     ".": "./src/components/index.ts",
     "./components/scenarios/chat": "./src/components/scenarios/chat/index.ts",
+    "./components/scenarios/flux": "./src/components/scenarios/flux/index.ts",
     "./components/scenarios/home-assistant": "./src/components/scenarios/home-assistant/index.ts",
+    "./components/scenarios/settings/model-library": "./src/components/scenarios/settings/model-library/index.ts",
     "./components/scenarios/settings/model-settings": "./src/components/scenarios/settings/model-settings/index.ts",
     "./components/scenes": "./src/components/scenes/index.ts",
     "./components/*": "./src/components/*.ts",
@@ -225,6 +227,7 @@
     "@iconify-json/vscode-icons": "catalog:",
     "@moeru/std": "catalog:",
     "@pinia/testing": "catalog:",
+    "@proj-airi/airi-icons": "workspace:*",
     "@proj-airi/api-server": "workspace:*",
     "@proj-airi/lobe-icons": "catalog:",
     "@proj-airi/stream-kit": "workspace:*",

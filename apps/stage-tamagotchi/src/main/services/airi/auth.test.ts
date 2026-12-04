@@ -1,6 +1,8 @@
 import type { ElectronMainContextExtensions, ElectronMainEmitOptions } from '@moeru/eventa/adapters/electron/main'
 import type { BrowserWindow, IpcMainEvent } from 'electron'
 
+import type { ElectronAuthTokens } from '../../../shared/eventa'
+
 import { EventEmitter } from 'node:events'
 import { setImmediate } from 'node:timers/promises'
 
@@ -8,7 +10,13 @@ import { createContext, defineInvoke } from '@moeru/eventa'
 import { shell } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { electronAuthCallback, electronAuthCallbackError, electronAuthComplete, electronAuthGetStatus, electronAuthLogout, electronAuthStartLogin } from '../../../shared/eventa'
+import {
+  electronAuthCallbackError,
+  electronAuthGetStatus,
+  electronAuthLogout,
+  electronAuthStartLogin,
+  electronAuthStatus,
+} from '../../../shared/eventa'
 import { createAuthService } from './auth'
 
 vi.mock('electron', () => ({ shell: { openExternal: vi.fn().mockResolvedValue(undefined) } }))
@@ -24,17 +32,23 @@ describe('electron login request ownership', () => {
     vi.mocked(shell.openExternal).mockReset().mockResolvedValue(undefined)
   })
 
-  function windowLogin(id: number) {
+  function windowLogin(
+    id: number,
+    completeSignIn: (tokens: ElectronAuthTokens, clientId?: string) => Promise<boolean> = async () => true,
+  ) {
     const context = createContext<ElectronMainContextExtensions, ElectronMainEmitOptions>()
     const window = Object.assign(new EventEmitter(), { webContents: { id }, isDestroyed: () => false }) as BrowserWindow
-    createAuthService({ context, window })
+    const completeSignInSpy = vi.fn(completeSignIn)
+    createAuthService({ context, window, authManager: { completeSignIn: completeSignInSpy } })
     const options = { raw: { ipcMainEvent: { sender: { id } } as IpcMainEvent, event: undefined } }
     const start = defineInvoke(context, electronAuthStartLogin)
     const logout = defineInvoke(context, electronAuthLogout)
     const getStatus = defineInvoke(context, electronAuthGetStatus)
-    const complete = defineInvoke(context, electronAuthComplete)
-    const received = vi.fn()
-    context.on(electronAuthCallback, received)
+    const statuses: string[] = []
+    context.on(electronAuthStatus, (event) => {
+      if (event.body)
+        statuses.push(event.body.state)
+    })
     const failed = vi.fn()
     context.on(electronAuthCallbackError, failed)
     cleanups.push(async () => {
@@ -44,8 +58,8 @@ describe('electron login request ownership', () => {
       start: () => start(undefined, options),
       logout: () => logout(undefined, options),
       getStatus: () => getStatus(undefined, options),
-      complete: (result: { attemptId: string, error?: string }) => complete(result, options),
-      received,
+      completeSignIn: completeSignInSpy,
+      statuses,
       failed,
       window,
     }
@@ -58,9 +72,6 @@ describe('electron login request ownership', () => {
     expect(response.ok).toBe(true)
   }
 
-  // ROOT CAUSE:
-  // Closing the loopback does not cancel a token exchange that already started.
-  // Only the current login attempt can publish tokens or clear the active attempt.
   it('discards a token exchange after another window starts a new login', async () => {
     const exchange = Promise.withResolvers<Response>()
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockReturnValue(exchange.promise)
@@ -71,10 +82,8 @@ describe('electron login request ownership', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     await second.start()
     exchange.resolve(Response.json({ access_token: 'discarded', expires_in: 3600 }))
-    // Drain the response body and background completion microtasks.
     await setImmediate()
-    expect(first.received).not.toHaveBeenCalled()
-    // The old completion must not remove the new loopback's cleanup handle.
+    expect(first.completeSignIn).not.toHaveBeenCalled()
     await second.logout()
     const url = new URL(vi.mocked(shell.openExternal).mock.calls[1]![0])
     const port = url.searchParams.get('state')!.split(':')[0]
@@ -83,57 +92,66 @@ describe('electron login request ownership', () => {
     })
   })
 
-  it('publishes only the new login result after replacement', async () => {
+  it('confirms only the new login result after replacement', async () => {
     const first = windowLogin(5)
     const second = windowLogin(6)
     await first.start()
     await second.start()
-    // Closing the old owner must not cancel the new owner's attempt.
     first.window.emit('closed')
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ access_token: 'current', expires_in: 3600 }))
     await callback(1)
-    await vi.waitFor(() => expect(second.received).toHaveBeenCalledTimes(1))
-    expect(first.received).not.toHaveBeenCalled()
-    expect(second.received.mock.calls[0]![0].body.accessToken).toBe('current')
+    await vi.waitFor(() => expect(second.completeSignIn).toHaveBeenCalledTimes(1))
+    expect(first.completeSignIn).not.toHaveBeenCalled()
+    expect(second.completeSignIn.mock.calls[0]![0].accessToken).toBe('current')
+    expect((await second.getStatus())?.state).toBe('success')
   })
 
-  it('keeps confirmation open until the renderer reports completion', async () => {
-    const login = windowLogin(10)
+  it('keeps confirmation open until main-process session verification settles', async () => {
+    const confirmDeferred = Promise.withResolvers<boolean>()
+    const login = windowLogin(10, () => confirmDeferred.promise)
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ access_token: 'current', expires_in: 3600 }))
     await login.start()
     await callback(0)
-    await vi.waitFor(() => expect(login.received).toHaveBeenCalledTimes(1))
-    const attemptId = login.received.mock.calls[0]![0].body.attemptId as string
-    await setImmediate()
+    await vi.waitFor(() => expect(login.completeSignIn).toHaveBeenCalledTimes(1))
     expect((await login.getStatus())?.state).toBe('confirming')
-    await login.complete({ attemptId })
-    expect((await login.getStatus())?.state).toBe('success')
+    confirmDeferred.resolve(true)
+    await vi.waitFor(async () => expect((await login.getStatus())?.state).toBe('success'))
   })
 
-  it('ignores completion from a replaced login', async () => {
-    const first = windowLogin(11)
+  it('reports confirmation failure through status and callback error once', async () => {
+    const login = windowLogin(13, async () => false)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ access_token: 'unconfirmed', expires_in: 3600 }))
+    await login.start()
+    await callback(0)
+    await vi.waitFor(async () => expect((await login.getStatus())?.state).toBe('error'))
+    expect((await login.getStatus())?.error).toBe('Sign-in could not be confirmed')
+    expect(login.failed).toHaveBeenCalledTimes(1)
+    expect(login.failed.mock.calls[0]![0]).toMatchObject({
+      body: { error: 'Sign-in could not be confirmed' },
+    })
+  })
+
+  it('ignores late confirmation from a replaced login', async () => {
+    const confirmDeferred = Promise.withResolvers<boolean>()
+    const first = windowLogin(11, () => confirmDeferred.promise)
     const second = windowLogin(12)
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ access_token: 'current', expires_in: 3600 }))
     await first.start()
     await callback(0)
-    await vi.waitFor(() => expect(first.received).toHaveBeenCalledTimes(1))
-    const oldAttemptId = first.received.mock.calls[0]![0].body.attemptId as string
+    await vi.waitFor(() => expect(first.completeSignIn).toHaveBeenCalledTimes(1))
     await second.start()
-    await first.complete({ attemptId: oldAttemptId })
+    confirmDeferred.resolve(true)
+    await setImmediate()
     expect((await second.getStatus())?.state).toBe('waiting')
   })
 
-  // ROOT CAUSE:
-  // The lifecycle mutex was released before the listener became ready. An immediate
-  // browser failure could close a server that had not started listening yet.
-  // Waiting for readiness inside start keeps cancellation ordered after startup.
   it('reports browser launch failure once and closes its callback server', async () => {
     vi.mocked(shell.openExternal).mockRejectedValueOnce(new Error('browser unavailable'))
     const login = windowLogin(9)
     await login.start()
     await setImmediate()
     expect(login.failed).toHaveBeenCalledTimes(1)
-    expect(login.received).not.toHaveBeenCalled()
+    expect(login.completeSignIn).not.toHaveBeenCalled()
     const url = new URL(vi.mocked(shell.openExternal).mock.calls[0]![0])
     const port = url.searchParams.get('state')!.split(':')[0]
     await vi.waitFor(async () => {
@@ -157,7 +175,7 @@ describe('electron login request ownership', () => {
     await login.logout()
     exchange.resolve(Response.json({ access_token: 'discarded', expires_in: 3600 }))
     await setImmediate()
-    expect(login.received).not.toHaveBeenCalled()
+    expect(login.completeSignIn).not.toHaveBeenCalled()
   })
 
   it('discards a token exchange after its window closes', async () => {
@@ -169,6 +187,6 @@ describe('electron login request ownership', () => {
     login.window.emit('closed')
     exchange.resolve(Response.json({ access_token: 'discarded', expires_in: 3600 }))
     await setImmediate()
-    expect(login.received).not.toHaveBeenCalled()
+    expect(login.completeSignIn).not.toHaveBeenCalled()
   })
 })
