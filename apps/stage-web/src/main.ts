@@ -38,7 +38,6 @@ import { i18n } from './modules/i18n'
 import '@proj-airi/font-cjkfonts-allseto/index.css'
 import '@proj-airi/font-xiaolai/index.css'
 import '@unocss/reset/tailwind.css'
-import 'splitpanes/dist/splitpanes.css'
 import 'vue-sonner/style.css'
 import './styles/main.css'
 import 'uno.css'
@@ -54,10 +53,7 @@ else
   registerAuthorizationHandler(browserAuthorizationHandler)
 
 // The settings search lists only what these modules hold. Each module decides at runtime whether it is on.
-for (const [name, source] of Object.entries({
-  ...settingsSearchModules,
-  'settings:characters': { routes: ['/settings/characters'] },
-}))
+for (const [name, source] of Object.entries(settingsSearchModules))
   settingsSearch.provide(name, source)
 
 const pinia = createPinia()

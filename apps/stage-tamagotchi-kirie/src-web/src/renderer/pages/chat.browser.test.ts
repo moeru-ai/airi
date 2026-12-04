@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { render } from 'vitest-browser-vue'
 import { defineComponent } from 'vue'
 
-import ChatPageShell from './chat-page-shell.vue'
+import ChatPageShell from './components/chat-page-shell.vue'
 
 describe('desktop chat page scrolling', () => {
   it('leaves scrolling to the rendered chat history viewport', async () => {

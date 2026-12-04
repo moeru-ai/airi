@@ -12,7 +12,7 @@ import ChatSpeechMuteButton from '../components/chat-window/chat-speech-mute-but
 import ChatWindowStyleMenu from '../components/chat-window/chat-window-style-menu.vue'
 import InteractiveArea from '../components/InteractiveArea.vue'
 import WindowTitleBar from '../components/Window/TitleBar.vue'
-import ChatPageShell from './chat-page-shell.vue'
+import ChatPageShell from './components/chat-page-shell.vue'
 
 import { electronOpenSettings } from '../../shared/eventa'
 import { chatHeaderButtonClass } from '../components/chat-window/chat-header-button'

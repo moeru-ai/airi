@@ -247,14 +247,11 @@ catalog:
   '@types/nprogress': ^0.2.3
   '@types/pg': ^8.23.1
   '@types/semver': ^7.8.0
-  '@types/splitpanes': ^2.2.6
   '@types/three': ^0.187.0
   '@types/unist': ^3.0.3
   '@types/vscode': ^1.150.0
-  '@types/w3c-web-hid': ^1.0.7
   '@types/whatwg-mimetype': ^5.0.0
   '@types/ws': ^8.18.2
-  '@types/xast': ^2.0.4
   '@types/yauzl': ^3.4.0
   '@unocss/eslint-plugin': 66.7.5
   '@unocss/preset-mini': 66.7.5
@@ -425,7 +422,6 @@ catalog:
   socket.io: ^4.8.4
   socket.io-client: ^4.8.4
   speech-rule-engine: 5.0.0-rc.4
-  splitpanes: ^4.1.2
   sponsorkit: 17.1.0
   srvx: ^0.12.8
   std-env: ^4.3.0

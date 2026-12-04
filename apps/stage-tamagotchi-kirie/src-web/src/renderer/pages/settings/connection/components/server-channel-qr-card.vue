@@ -10,8 +10,8 @@ import { renderSVG } from 'uqr'
 import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { electronGetServerChannelQrPayload } from '../../../../shared/eventa'
-import { useServerChannelSettingsStore } from '../../../stores/settings/server-channel'
+import { electronGetServerChannelQrPayload } from '../../../../../shared/eventa'
+import { useServerChannelSettingsStore } from '../../../../stores/settings/server-channel'
 
 const { t } = useI18n()
 const { trackDevicePairingQrShown } = useAnalytics()
