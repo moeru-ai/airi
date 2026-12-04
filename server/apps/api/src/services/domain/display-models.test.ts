@@ -164,6 +164,51 @@ describe('displayModelService', () => {
     await expect(service.reserveUpload('owner', reserveInput(other, { requestId: 'req-3' }))).rejects.toMatchObject({ statusCode: 409 })
   })
 
+  it('publishes a new id for stored bytes without an upload and counts the bytes once', async () => {
+    const service = createService({ maxFileBytes: zipBytes.length, quotaBytes: zipBytes.length * 2 })
+    await upload(service, 'owner')
+    const pushed: string[] = []
+    service.onSyncPush(push => pushed.push(...push.event.changes.displayModels.map(model => model.id)))
+
+    const copy = await service.reserveUpload('owner', reserveInput(zipBytes, { id: 'display-model-b', requestId: 'req-2', name: 'Copy' }))
+    expect(copy.upload).toBeNull()
+    // Other devices hear of the new model at once, as after a normal upload.
+    expect(pushed).toEqual(['display-model-b'])
+    expect(await service.list('owner')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'display-model-b', name: 'Copy', revision: 1 }),
+    ]))
+    const first = await service.createDownload('owner', 'display-model-a')
+    expect((await service.createDownload('owner', 'display-model-b')).url).toBe(first.url)
+
+    // Two ids use one stored copy, so one more file still fits in the quota.
+    const other = Buffer.concat([zipBytes.subarray(0, -1), Buffer.from('X')])
+    await expect(service.reserveUpload('owner', reserveInput(other, { id: 'display-model-c', requestId: 'req-3' }))).resolves.toMatchObject({ upload: expect.anything() })
+
+    // The deletion marker of one id leaves the other id usable.
+    const [model] = (await service.list('owner')).filter(row => row.id === 'display-model-a')
+    await service.remove('owner', 'display-model-a', model.revision)
+    expect((await service.createDownload('owner', 'display-model-b')).url).toBe(first.url)
+  })
+
+  it('publishes a pending id when another id of the account stores its bytes', async () => {
+    const service = createService()
+    await service.reserveUpload('owner', reserveInput(zipBytes, { id: 'display-model-b', requestId: 'req-pending' }))
+    await upload(service, 'owner')
+
+    expect((await service.reserveUpload('owner', reserveInput(zipBytes, { id: 'display-model-b', requestId: 'req-2' }))).upload).toBeNull()
+    expect(await service.createDownload('owner', 'display-model-b')).toMatchObject({ sha256: sha256(zipBytes) })
+  })
+
+  it('does not reuse bytes from a deleted model or another account', async () => {
+    const service = createService()
+    const model = await upload(service, 'owner')
+
+    expect((await service.reserveUpload('other-owner', reserveInput())).upload).not.toBeNull()
+
+    await service.remove('owner', model.id, model.revision)
+    expect((await service.reserveUpload('owner', reserveInput(zipBytes, { id: 'display-model-b', requestId: 'req-2' }))).upload).not.toBeNull()
+  })
+
   it('enforces file size and account quota, counting pending reservations', async () => {
     const service = createService({ maxFileBytes: zipBytes.length, quotaBytes: zipBytes.length * 2 })
 
@@ -200,7 +245,10 @@ describe('displayModelService', () => {
   it('returns 402 if the file still exceeds quota without earlier targets for this model', async () => {
     const larger = Buffer.concat([zipBytes, Buffer.from('x')])
     const service = createService({ maxFileBytes: larger.length, quotaBytes: zipBytes.length * 2 })
-    await upload(service, 'owner', zipBytes, { id: 'display-model-b', requestId: 'other-model' })
+    // Other bytes of the same size. Equal bytes would publish the model at once and leave no pending upload to test.
+    const other = Buffer.from(zipBytes)
+    other[other.length - 1] ^= 0xFF
+    await upload(service, 'owner', other, { id: 'display-model-b', requestId: 'other-model' })
     await service.reserveUpload('owner', reserveInput())
 
     await expect(service.reserveUpload('owner', reserveInput(larger, { requestId: 'larger' }))).rejects.toMatchObject({
