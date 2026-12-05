@@ -6,7 +6,7 @@ import type { Database } from './db'
 import { Buffer } from 'node:buffer'
 import { timingSafeEqual } from 'node:crypto'
 
-import { isUserBannedNow } from '@proj-airi/auth-shared'
+import { isBotAccount, isUserBannedNow, toPublicAuthUser } from '@proj-airi/auth-shared'
 import { INTERNAL_SCOPES, INTERNAL_SERVICES } from '@proj-airi/backend-shared/internal-auth'
 import { eq } from 'drizzle-orm'
 import { createRemoteJWKSet, errors, jwtVerify } from 'jose'
@@ -153,11 +153,11 @@ async function resolveJWTAccessToken(
   const user = await db.query.user.findFirst({
     where: eq(authSchema.user.id, payload.sub),
   })
-  if (!user)
+  if (!user || isBotAccount(user))
     return null
 
   return {
-    user,
+    user: toPublicAuthUser(user),
     session: {
       id: payload.jti ?? payload.sub,
       token: accessToken,
@@ -271,7 +271,7 @@ async function resolveCookieSession(
   const user = await db.query.user.findFirst({
     where: eq(authSchema.user.id, parsed.output.userId),
   })
-  if (!user || isUserBannedNow(user))
+  if (!user || isUserBannedNow(user) || isBotAccount(user))
     return null
 
   const setCookies = response.headers.getSetCookie()
@@ -279,7 +279,7 @@ async function resolveCookieSession(
     options.onSetCookie(setCookies)
 
   return {
-    user,
+    user: toPublicAuthUser(user),
     session: {
       id: parsed.output.sessionId,
       token: '',
