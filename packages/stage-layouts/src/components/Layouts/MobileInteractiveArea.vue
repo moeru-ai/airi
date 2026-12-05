@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ChatHistoryReplyPayload } from '@proj-airi/stage-ui/components/scenarios/chat'
+import type { AnnouncementClient } from '@proj-airi/stage-ui/composables/announcements'
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
@@ -38,6 +39,11 @@ import { useMobileInteractiveAreaLayout } from '../../composables/use-mobile-int
 import { useChatToolCallRerun } from '../../composables/useChatToolCallRerun'
 import { useStopSpeakingButton } from '../../composables/useStopSpeakingButton'
 import { useStageChatComposerStore } from '../../stores/chat-composer'
+
+const props = defineProps<{
+  /** Enables Cloud announcements inside the mobile menu drawer when set by the host. */
+  announcementsClient?: AnnouncementClient
+}>()
 
 const emit = defineEmits<{
   /** Reports the stable height and offset that keep the Stage in the same screen position. */
@@ -403,6 +409,7 @@ onUnmounted(() => {
         <MobileSettingsDrawer
           v-model:character-voice-enabled="characterVoiceEnabled"
           :view-controls-available="viewControlsAvailable"
+          :announcements-client="props.announcementsClient"
           @open-view-controls="openViewControls"
         />
       </div>

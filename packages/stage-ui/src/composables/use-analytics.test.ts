@@ -733,4 +733,23 @@ describe('useAnalytics conversation product events', () => {
     expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(8, 'mcp_connection_test_run', { success: false })
     expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(9, 'device_pairing_qr_shown', {})
   })
+
+  it('emits Cloud announcement funnel events with low-cardinality fields', () => {
+    const analytics = useAnalytics()
+
+    analytics.trackAnnouncementViewed({ announcement_id: 'rel-16', client: 'web', surface: 'modal', trigger: 'manual' })
+    analytics.trackAnnouncementActionClicked({ announcement_id: 'rel-16', client: 'web', surface: 'modal' })
+
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(1, 'announcement_viewed', {
+      announcement_id: 'rel-16',
+      client: 'web',
+      surface: 'modal',
+      trigger: 'manual',
+    })
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(2, 'announcement_action_clicked', {
+      announcement_id: 'rel-16',
+      client: 'web',
+      surface: 'modal',
+    })
+  })
 })

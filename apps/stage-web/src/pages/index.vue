@@ -150,13 +150,10 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
     <Teleport to="body">
       <MobileInteractiveArea
         v-if="isMobile"
+        :announcements-client="announcementsEnabled ? 'web' : undefined"
         @settings-open="handleSettingsOpen"
         @stage-viewport-change="stageViewport = $event"
-      >
-        <template #header-actions>
-          <StageAnnouncements v-if="announcementsEnabled" client="web" presentation="drawer" />
-        </template>
-      </MobileInteractiveArea>
+      />
     </Teleport>
   </BackgroundProvider>
 </template>
