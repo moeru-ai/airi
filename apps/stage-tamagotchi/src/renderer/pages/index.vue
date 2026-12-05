@@ -150,6 +150,10 @@ const isTransparent = computed(() => {
   if (stageModelRenderer.value === 'vrm')
     return shouldUseThreeTransparencyHitTest.value ? isTransparentByThree.value : true
 
+  // A WebGPU canvas gives no pixels to read, so a Catchlight model answers from its meshes.
+  if (stageModelRenderer.value === 'catchlight')
+    return widgetStageRef.value?.isModelAtClientPoint(relativeMouseX.value, relativeMouseY.value, 25) !== true
+
   return isTransparentByPixels.value
 })
 /**
@@ -187,6 +191,10 @@ const isTransparentForMouseEvents = computed(() => {
 
   if (stageModelRenderer.value === 'vrm')
     return shouldUseThreeTransparencyHitTest.value ? isTransparentByThreeExact.value : false
+
+  // A model that still loads gives no answer, and then the window keeps the pointer.
+  if (stageModelRenderer.value === 'catchlight')
+    return widgetStageRef.value?.isModelAtClientPoint(relativeMouseX.value, relativeMouseY.value, 0) === false
 
   return isTransparentByPixelsExact.value
 })
@@ -274,6 +282,20 @@ const modelSettingsRuntimeSnapshot = computed<ModelSettingsRuntimeSnapshot>(() =
     return createEmptyModelSettingsRuntimeSnapshot({
       ownerInstanceId: modelSettingsRuntimeOwnerInstanceId,
       renderer: 'tachie',
+      phase,
+      controlsLocked: hasModel ? phase !== 'mounted' : false,
+      previewAvailable: hasModel,
+      canCapturePreview: false,
+      updatedAt: Date.now(),
+    })
+  }
+
+  if (stageModelRenderer.value === 'catchlight') {
+    const phase = resolveComponentStateToRuntimePhase(componentStateStage.value, { hasModel })
+
+    return createEmptyModelSettingsRuntimeSnapshot({
+      ownerInstanceId: modelSettingsRuntimeOwnerInstanceId,
+      renderer: 'catchlight',
       phase,
       controlsLocked: hasModel ? phase !== 'mounted' : false,
       previewAvailable: hasModel,

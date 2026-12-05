@@ -99,6 +99,28 @@ describe('settings stage model store', () => {
     expect(resetLegacyModelIdentity).toHaveBeenCalledWith()
   })
 
+  it('routes Catchlight models to the Catchlight renderer', async () => {
+    const catchlightModel: DisplayModelURL = {
+      id: 'catchlight-model',
+      format: DisplayModelFormat.Catchlight,
+      type: 'url',
+      url: 'https://example.com/character.clm',
+      name: 'Catchlight character',
+      importedAt: 1,
+    }
+    const displayModelsStore = useDisplayModelsStore()
+    vi.spyOn(displayModelsStore, 'ensureDisplayModelAvailable').mockResolvedValue(catchlightModel)
+
+    vi.stubGlobal('window', {})
+    const store = useSettingsStageModel()
+    store.stageModelSelected = catchlightModel.id
+
+    await store.initializeStageModel()
+
+    expect(store.stageModelSelectedUrl).toBe(catchlightModel.url)
+    expect(store.stageModelRenderer).toBe('catchlight')
+  })
+
   it('resets the legacy model identity before publishing the startup model', async () => {
     const vrmModel: DisplayModelURL = {
       id: 'vrm-model',

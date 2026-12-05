@@ -1,0 +1,5 @@
+export { default as CatchlightScene } from './components/scenes/catchlight.vue'
+export * from './stores'
+export * from './utils/catchlight-idle'
+export * from './utils/catchlight-model'
+export * from './utils/catchlight-preview'

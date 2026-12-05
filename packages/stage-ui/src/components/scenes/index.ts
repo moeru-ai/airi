@@ -1,5 +1,6 @@
 export { default as WidgetStage } from './Stage.vue'
 export { default as ViewControlSlider } from './ViewControlSlider.vue'
+export { CatchlightScene as SceneCatchlight } from '@proj-airi/stage-ui-catchlight/components/scenes'
 export {
   Live2DCanvas,
   Live2DModel,

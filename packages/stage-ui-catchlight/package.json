@@ -1,0 +1,46 @@
+{
+  "name": "@proj-airi/stage-ui-catchlight",
+  "type": "module",
+  "private": true,
+  "description": "Catchlight scene components and stores for Project AIRI",
+  "author": {
+    "name": "Moeru AI Project AIRI Team",
+    "email": "airi@moeru.ai",
+    "url": "https://github.com/moeru-ai"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/moeru-ai/airi.git",
+    "directory": "packages/stage-ui-catchlight"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./components/scenes": "./src/components/scenes/index.ts",
+    "./components/scenes/Catchlight.vue": "./src/components/scenes/catchlight.vue",
+    "./stores": "./src/stores/index.ts",
+    "./stores/catchlight": "./src/stores/catchlight.ts",
+    "./utils/catchlight-idle": "./src/utils/catchlight-idle.ts",
+    "./utils/catchlight-model": "./src/utils/catchlight-model.ts",
+    "./utils/catchlight-preview": "./src/utils/catchlight-preview.ts"
+  },
+  "scripts": {
+    "test:run": "vitest run",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@catchlight/player": "catalog:",
+    "@proj-airi/stage-shared": "workspace:^",
+    "@proj-airi/ui": "workspace:^",
+    "@vueuse/core": "catalog:",
+    "culori": "catalog:",
+    "es-toolkit": "catalog:",
+    "pinia": "catalog:",
+    "vue": "catalog:"
+  },
+  "devDependencies": {
+    "@types/culori": "catalog:",
+    "vitest": "catalog:vitest",
+    "vue-tsc": "catalog:"
+  }
+}
