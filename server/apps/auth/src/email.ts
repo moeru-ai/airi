@@ -4,6 +4,7 @@ import type { EmailMetrics } from './otel'
 
 import { useLogger } from '@guiiai/logg'
 import { errorMessageFrom } from '@moeru/std'
+import { isBotEmailAddress } from '@proj-airi/auth-shared'
 import { ApiError } from '@proj-airi/backend-shared/http'
 import { Resend } from 'resend'
 
@@ -120,6 +121,14 @@ export function createEmailService(config: EmailConfig, logger: Logger = useLogg
   const from = formatFrom(config)
 
   async function send(payload: EmailPayload, template: string = 'unknown'): Promise<void> {
+    // Internal bot accounts use a non-routable placeholder domain. Skip delivery
+    // without calling Resend so bounces never harm sender reputation and callers
+    // cannot distinguish internal bot addresses from regular emails.
+    if (isBotEmailAddress(payload.to)) {
+      logger.withFields({ template }).warn('Skipped outbound email to internal bot address')
+      return
+    }
+
     const startedAt = Date.now()
     try {
       const { error } = await getClient().emails.send({

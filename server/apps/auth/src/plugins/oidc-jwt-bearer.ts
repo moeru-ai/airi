@@ -6,10 +6,10 @@ import type { AuthEnv } from '../env'
 
 import { createHmac } from 'node:crypto'
 
-import { isUserBannedNow } from '@proj-airi/auth-shared'
+import { isBotAccount, isUserBannedNow, toPublicAuthUser, USER_ACCOUNT_TYPES } from '@proj-airi/auth-shared'
 import { APIError } from 'better-auth'
 import { createAuthMiddleware } from 'better-auth/api'
-import { array, boolean, date, jwsCompact, looseObject, nonEmpty, nullable, object, optional, parse, pipe, safeParse, string, transform } from 'valibot'
+import { array, boolean, date, jwsCompact, looseObject, nonEmpty, nullable, object, optional, parse, picklist, pipe, safeParse, string, transform } from 'valibot'
 
 import { createOidcAccessTokenVerifier } from '../oidc-access-token'
 
@@ -40,6 +40,7 @@ const ResolvedUserSchema = object({
   banned: optional(nullable(boolean())),
   banReason: optional(nullable(string())),
   banExpires: optional(nullable(date())),
+  accountType: optional(nullable(picklist(USER_ACCOUNT_TYPES))),
   lastSeenAt: optional(nullable(date())),
   createdAt: date(),
   updatedAt: date(),
@@ -205,6 +206,13 @@ export function oidcJwtBearer(env: AuthEnv): BetterAuthPlugin {
                 message: 'This account has been banned',
               })
             }
+            if (isBotAccount(resolvedUser)) {
+              throw APIError.from('FORBIDDEN', {
+                code: 'BOT_ACCOUNT_SIGN_IN_DISABLED',
+                message: 'Sign-in is not allowed for this account',
+              })
+            }
+            const publicUser = toPublicAuthUser(resolvedUser)
 
             const persistedSessionResult = sessionId
               ? await c.context.adapter.findOne({
@@ -251,7 +259,7 @@ export function oidcJwtBearer(env: AuthEnv): BetterAuthPlugin {
               // `context.session` lands on the endpoint context, which session
               // middleware never reads.
               // Source: better-auth/dist/api/routes/session.mjs, getSessionFromCtx.
-              c.context.session = { session: requestSession, user: resolvedUser }
+              c.context.session = { session: requestSession, user: publicUser }
               return
             }
 

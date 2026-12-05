@@ -34,6 +34,8 @@ const testUser = {
   banned: false,
   banReason: null,
   banExpires: null,
+  accountType: 'user',
+  metadata: { batchId: 'internal-only' },
   lastSeenAt: null,
   createdAt: new Date('2026-01-01T00:00:00.000Z'),
   updatedAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -110,6 +112,44 @@ describe('oidc token auth routes', () => {
     expect(jwtVerify).toHaveBeenCalledTimes(1)
     expect(getJwks).toHaveBeenCalledTimes(1)
     expect(findFirst).toHaveBeenCalledTimes(1)
+    expect(getSession).not.toHaveBeenCalled()
+  })
+
+  it('omits internal accountType and metadata fields from /api/auth/get-session responses', async () => {
+    const { app } = await buildRoutes()
+
+    const response = await app.request('/api/auth/get-session', {
+      headers: { Authorization: `Bearer ${SIGNED_JWT}` },
+    })
+
+    expect(response.status).toBe(200)
+    const body = await response.json() as { user: Record<string, unknown> }
+    expect(body.user.id).toBe(testUser.id)
+    expect(body.user).not.toHaveProperty('accountType')
+    expect(body.user).not.toHaveProperty('metadata')
+  })
+
+  it('rejects JWT access tokens that resolve to an internal bot account without falling back to Better Auth', async () => {
+    const { app, findFirst, getSession } = await buildRoutes()
+    findFirst.mockResolvedValueOnce({ ...testUser, accountType: 'bot' })
+    getSession.mockResolvedValueOnce({
+      user: testUser,
+      session: {
+        id: 'fallback-session',
+        token: 'fallback-token',
+        userId: testUser.id,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    } as never)
+
+    const response = await app.request('/api/auth/get-session', {
+      headers: { Authorization: `Bearer ${SIGNED_JWT}` },
+    })
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toBeNull()
     expect(getSession).not.toHaveBeenCalled()
   })
 
