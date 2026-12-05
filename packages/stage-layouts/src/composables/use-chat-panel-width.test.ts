@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { effectScope, nextTick } from 'vue'
+import { effectScope, nextTick, ref } from 'vue'
 
 import {
   CHAT_PANEL_WIDTH_DEFAULTS,
@@ -16,7 +16,7 @@ function setViewportWidth(width: number) {
   window.dispatchEvent(new Event('resize'))
 }
 
-function createPointerEvent(type: string, options: { clientX: number, button?: number, buttons?: number, pointerId?: number }) {
+function createPointerEvent(type: string, options: { clientX: number, button?: number, buttons?: number }) {
   const event = new MouseEvent(type, {
     bubbles: true,
     cancelable: true,
@@ -24,7 +24,11 @@ function createPointerEvent(type: string, options: { clientX: number, button?: n
     button: options.button ?? 0,
     buttons: options.buttons ?? 1,
   }) as PointerEvent
-  return Object.assign(event, { pointerId: options.pointerId ?? 1 })
+  return Object.assign(event, { pointerType: 'mouse' })
+}
+
+function hasDragCursorStyleTag() {
+  return [...document.head.querySelectorAll('style')].some(el => el.textContent?.includes('cursor: col-resize'))
 }
 
 describe('chat panel width calculations', () => {
@@ -71,15 +75,11 @@ describe('chat panel width calculations', () => {
 describe('useChatPanelWidth', () => {
   beforeEach(() => {
     localStorage.clear()
-    document.documentElement.style.cursor = ''
-    document.documentElement.style.userSelect = ''
     setViewportWidth(1440)
   })
 
   afterEach(() => {
     localStorage.clear()
-    document.documentElement.style.cursor = ''
-    document.documentElement.style.userSelect = ''
   })
 
   it('ignores corrupt persisted values and falls back to the responsive default', () => {
@@ -91,29 +91,28 @@ describe('useChatPanelWidth', () => {
     scope.stop()
   })
 
-  it('drags the left edge to resize, persists the width, and resets on double-click reset', async () => {
-    const scope = effectScope()
-    const state = scope.run(() => useChatPanelWidth())!
+  it('drags the handle to resize via VueUse, persists the width, and resets on double-click', async () => {
     const handle = document.createElement('div')
-    handle.addEventListener('pointerdown', event => state.onHandlePointerDown(event as PointerEvent))
-    handle.addEventListener('pointermove', event => state.onHandlePointerMove(event as PointerEvent))
-    handle.addEventListener('pointerup', () => state.onHandlePointerUp())
+    document.body.append(handle)
+    const handleRef = ref<HTMLElement | null>(handle)
+
+    const scope = effectScope()
+    const state = scope.run(() => useChatPanelWidth(handleRef))!
 
     handle.dispatchEvent(createPointerEvent('pointerdown', { clientX: 900, button: 0, buttons: 1 }))
-
+    await nextTick()
     expect(state.resizing.value).toBe(true)
-    expect(document.documentElement.style.cursor).toBe('col-resize')
-    expect(document.documentElement.style.userSelect).toBe('none')
+    expect(hasDragCursorStyleTag()).toBe(true)
 
-    handle.dispatchEvent(createPointerEvent('pointermove', { clientX: 780, buttons: 1 }))
+    window.dispatchEvent(createPointerEvent('pointermove', { clientX: 780, buttons: 1 }))
     await nextTick()
     expect(state.panelWidth.value).toBe(660)
     expect(localStorage.getItem(STORAGE_KEY)).toBe('660')
 
-    handle.dispatchEvent(createPointerEvent('pointerup', { clientX: 780, buttons: 0 }))
+    window.dispatchEvent(createPointerEvent('pointerup', { clientX: 780, buttons: 0 }))
+    await nextTick()
     expect(state.resizing.value).toBe(false)
-    expect(document.documentElement.style.cursor).toBe('')
-    expect(document.documentElement.style.userSelect).toBe('')
+    expect(hasDragCursorStyleTag()).toBe(false)
 
     // Shrinking the viewport clamps the rendered width without erasing the saved desktop preference.
     setViewportWidth(1024)
@@ -125,58 +124,73 @@ describe('useChatPanelWidth', () => {
     await nextTick()
     expect(state.panelWidth.value).toBe(660)
 
-    state.resetWidth()
+    handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     await nextTick()
     expect(state.panelWidth.value).toBe(540)
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
 
     scope.stop()
+    handle.remove()
   })
 
-  it('ignores secondary mouse buttons and ends a drag on blur or scope disposal', () => {
-    const scope = effectScope()
-    const state = scope.run(() => useChatPanelWidth())!
+  it('ignores secondary buttons, respects enabled=false, and cleans up the cursor style tag on dispose', async () => {
     const handle = document.createElement('div')
-    handle.addEventListener('pointerdown', event => state.onHandlePointerDown(event as PointerEvent))
+    document.body.append(handle)
+    const handleRef = ref<HTMLElement | null>(handle)
+    const enabled = ref(false)
+
+    const scope = effectScope()
+    const state = scope.run(() => useChatPanelWidth(handleRef, { enabled }))!
+
+    handle.dispatchEvent(createPointerEvent('pointerdown', { clientX: 900, button: 0, buttons: 1 }))
+    await nextTick()
+    expect(state.resizing.value).toBe(false)
+
+    enabled.value = true
+    await nextTick()
 
     handle.dispatchEvent(createPointerEvent('pointerdown', { clientX: 900, button: 2, buttons: 2 }))
+    await nextTick()
     expect(state.resizing.value).toBe(false)
 
     handle.dispatchEvent(createPointerEvent('pointerdown', { clientX: 900, button: 0, buttons: 1 }))
+    await nextTick()
     expect(state.resizing.value).toBe(true)
+    expect(hasDragCursorStyleTag()).toBe(true)
 
-    window.dispatchEvent(new Event('blur'))
-    expect(state.resizing.value).toBe(false)
-    expect(document.documentElement.style.cursor).toBe('')
-
-    handle.dispatchEvent(createPointerEvent('pointerdown', { clientX: 900, button: 0, buttons: 1 }))
     scope.stop()
-    expect(document.documentElement.style.cursor).toBe('')
-    expect(document.documentElement.style.userSelect).toBe('')
+    expect(hasDragCursorStyleTag()).toBe(false)
+    handle.remove()
   })
 
-  it('supports keyboard separator resizing and reset', () => {
-    const scope = effectScope()
-    const state = scope.run(() => useChatPanelWidth())!
+  it('supports keyboard separator resizing and reset via onKeyStroke', async () => {
+    const handle = document.createElement('div')
+    document.body.append(handle)
+    const handleRef = ref<HTMLElement | null>(handle)
 
-    state.onHandleKeyDown(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))
+    const scope = effectScope()
+    const state = scope.run(() => useChatPanelWidth(handleRef))!
+
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
     expect(state.panelWidth.value).toBe(556)
 
-    state.onHandleKeyDown(new KeyboardEvent('keydown', { key: 'ArrowLeft', shiftKey: true }))
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', shiftKey: true, bubbles: true }))
     expect(state.panelWidth.value).toBe(620)
 
-    state.onHandleKeyDown(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
     expect(state.panelWidth.value).toBe(604)
 
-    state.onHandleKeyDown(new KeyboardEvent('keydown', { key: 'Home' }))
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
     expect(state.panelWidth.value).toBe(360)
 
-    state.onHandleKeyDown(new KeyboardEvent('keydown', { key: 'End' }))
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
     expect(state.panelWidth.value).toBe(860)
 
-    state.onHandleKeyDown(new KeyboardEvent('keydown', { key: 'Enter' }))
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await nextTick()
     expect(state.panelWidth.value).toBe(540)
 
     scope.stop()
+    handle.remove()
   })
 })

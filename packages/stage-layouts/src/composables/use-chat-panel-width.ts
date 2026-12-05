@@ -1,10 +1,12 @@
-import { useEventListener, useLocalStorage, useWindowSize } from '@vueuse/core'
-import { computed, onScopeDispose, shallowRef } from 'vue'
+import type { MaybeRefOrGetter } from 'vue'
+
+import { onKeyStroke, useDraggable, useEventListener, useLocalStorage, useStyleTag, useWindowSize } from '@vueuse/core'
+import { computed, toValue, watch } from 'vue'
 
 /**
  * Width constraints for the wide stage chat panel, in CSS pixels.
  *
- * The panel floats on the right side of the stage with the character rail beside its left edge.
+ * The panel sits on the right side of the stage with the character rail beside its left edge.
  * Bounds keep enough width for the composer and leave room on the left for the character stage.
  */
 export const CHAT_PANEL_WIDTH_DEFAULTS = {
@@ -33,6 +35,7 @@ export interface ChatPanelWidthBounds {
 }
 
 const STORAGE_KEY = 'ui/stage/chat-panel-width'
+const RESIZE_KEYS = ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', '0']
 
 function parseStoredWidth(raw: string): number | null {
   if (!raw)
@@ -66,7 +69,7 @@ export function getChatPanelWidthBounds(viewportWidth: number): ChatPanelWidthBo
   const maxFromStageRoom = Math.floor(viewportWidth - minStageWidth - railAndMarginWidth)
   const maxFromViewportRatio = Math.floor(viewportWidth * maxViewportRatio)
   const max = Math.max(minWidth, Math.min(maxWidth, maxFromStageRoom, maxFromViewportRatio))
-  // Keep the default right-side cluster (rail + gap + panel + margin) clear of the viewport center.
+  // Keep the default right-side cluster (rail + gap + panel + margin) within the right half of the viewport.
   const defaultClearOfCenter = Math.floor(viewportWidth * 0.5) - railAndMarginWidth
   const responsiveDefault = Math.max(
     minWidth,
@@ -104,18 +107,15 @@ export function resizeChatPanelWidth(startWidth: number, deltaX: number, viewpor
   return Math.round(clampWidth(startWidth - deltaX, bounds.min, bounds.max))
 }
 
-interface ActiveDrag {
-  element: HTMLElement
-  pointerId: number
-  startX: number
-  startWidth: number
-}
-
 /**
- * Manages the resizable width of the wide stage chat panel with local persistence, pointer drag,
- * double-click reset, and keyboard separator controls.
+ * Manages the resizable width of the wide stage chat panel with VueUse (`useDraggable`,
+ * `useLocalStorage`, `useWindowSize`, `useStyleTag`, and `onKeyStroke`).
  */
-export function useChatPanelWidth() {
+export function useChatPanelWidth(
+  handle?: MaybeRefOrGetter<HTMLElement | null | undefined>,
+  options?: { enabled?: MaybeRefOrGetter<boolean> },
+) {
+  const enabled = computed(() => toValue(options?.enabled) ?? true)
   const { width: viewportWidth } = useWindowSize()
   const storedWidth = useLocalStorage<number | null>(STORAGE_KEY, null, {
     serializer: {
@@ -128,109 +128,62 @@ export function useChatPanelWidth() {
   const panelWidth = computed(() => resolveChatPanelWidth(storedWidth.value, viewportWidth.value))
   const minWidth = computed(() => bounds.value.min)
   const maxWidth = computed(() => bounds.value.max)
-  const resizing = shallowRef(false)
-
-  let activeDrag: ActiveDrag | undefined
-  let previousCursor: string | undefined
-  let previousUserSelect: string | undefined
-
-  function restoreDocumentDragStyles() {
-    if (typeof document === 'undefined')
-      return
-    if (previousCursor !== undefined) {
-      document.documentElement.style.cursor = previousCursor
-      previousCursor = undefined
-    }
-    if (previousUserSelect !== undefined) {
-      document.documentElement.style.userSelect = previousUserSelect
-      previousUserSelect = undefined
-    }
-  }
-
-  function endResize() {
-    if (activeDrag?.element.hasPointerCapture?.(activeDrag.pointerId))
-      activeDrag.element.releasePointerCapture(activeDrag.pointerId)
-    activeDrag = undefined
-    resizing.value = false
-    restoreDocumentDragStyles()
-  }
 
   function resetWidth() {
     storedWidth.value = null
   }
 
-  function onHandlePointerDown(event: PointerEvent) {
-    if (event.button !== 0)
-      return
-    const element = event.currentTarget
-    if (!(element instanceof HTMLElement))
-      return
+  let dragStartX = 0
+  let dragStartWidth = 0
 
+  const { isDragging: resizing } = useDraggable(handle ?? null, {
+    axis: 'x',
+    buttons: [0],
+    preventDefault: true,
+    disabled: () => !enabled.value,
+    onStart(_position, event) {
+      dragStartX = event.clientX
+      dragStartWidth = panelWidth.value
+    },
+    onMove(_position, event) {
+      storedWidth.value = resizeChatPanelWidth(
+        dragStartWidth,
+        event.clientX - dragStartX,
+        viewportWidth.value,
+      )
+    },
+  })
+
+  const { load: lockDragCursor, unload: unlockDragCursor } = useStyleTag(
+    ':root, :root * { cursor: col-resize !important; user-select: none !important; }',
+    { immediate: false },
+  )
+  watch(resizing, active => active ? lockDragCursor() : unlockDragCursor())
+
+  useEventListener(handle, 'dblclick', () => {
+    if (enabled.value)
+      resetWidth()
+  })
+
+  onKeyStroke(RESIZE_KEYS, (event) => {
+    if (!enabled.value)
+      return
     event.preventDefault()
-    element.setPointerCapture?.(event.pointerId)
-    activeDrag = {
-      element,
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startWidth: panelWidth.value,
-    }
-    resizing.value = true
 
-    if (typeof document !== 'undefined') {
-      if (previousCursor === undefined)
-        previousCursor = document.documentElement.style.cursor
-      if (previousUserSelect === undefined)
-        previousUserSelect = document.documentElement.style.userSelect
-      document.documentElement.style.cursor = 'col-resize'
-      document.documentElement.style.userSelect = 'none'
-    }
-  }
-
-  function onHandlePointerMove(event: PointerEvent) {
-    if (!activeDrag || event.pointerId !== activeDrag.pointerId)
-      return
-    // Stop dragging if the button was released outside this window.
-    if (event.buttons === 0) {
-      endResize()
-      return
-    }
-    storedWidth.value = resizeChatPanelWidth(
-      activeDrag.startWidth,
-      event.clientX - activeDrag.startX,
-      viewportWidth.value,
-    )
-  }
-
-  function onHandleKeyDown(event: KeyboardEvent) {
     const step = CHAT_PANEL_WIDTH_DEFAULTS.keyboardStep
       * (event.shiftKey ? CHAT_PANEL_WIDTH_DEFAULTS.keyboardShiftMultiplier : 1)
 
-    if (event.key === 'ArrowLeft') {
-      event.preventDefault()
+    if (event.key === 'ArrowLeft')
       storedWidth.value = resizeChatPanelWidth(panelWidth.value, -step, viewportWidth.value)
-    }
-    else if (event.key === 'ArrowRight') {
-      event.preventDefault()
+    else if (event.key === 'ArrowRight')
       storedWidth.value = resizeChatPanelWidth(panelWidth.value, step, viewportWidth.value)
-    }
-    else if (event.key === 'Home') {
-      event.preventDefault()
+    else if (event.key === 'Home')
       storedWidth.value = bounds.value.min
-    }
-    else if (event.key === 'End') {
-      event.preventDefault()
+    else if (event.key === 'End')
       storedWidth.value = bounds.value.max
-    }
-    else if (event.key === 'Enter' || event.key === '0') {
-      event.preventDefault()
+    else
       resetWidth()
-    }
-  }
-
-  if (typeof window !== 'undefined')
-    useEventListener(window, 'blur', endResize)
-
-  onScopeDispose(endResize)
+  }, { target: handle })
 
   return {
     panelWidth,
@@ -238,9 +191,5 @@ export function useChatPanelWidth() {
     maxWidth,
     resizing,
     resetWidth,
-    onHandlePointerDown,
-    onHandlePointerMove,
-    onHandlePointerUp: endResize,
-    onHandleKeyDown,
   }
 }

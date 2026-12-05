@@ -32,17 +32,13 @@ const props = withDefaults(defineProps<{
 })
 
 const { t } = useI18n()
+const resizeHandle = useTemplateRef<HTMLElement>('resize-handle')
 const {
   panelWidth,
   minWidth,
   maxWidth,
   resizing,
-  resetWidth,
-  onHandlePointerDown,
-  onHandlePointerMove,
-  onHandlePointerUp,
-  onHandleKeyDown,
-} = useChatPanelWidth()
+} = useChatPanelWidth(resizeHandle, { enabled: () => props.resizable })
 const panelStyle = computed(() => props.resizable ? { width: `${panelWidth.value}px` } : undefined)
 
 const { isReady } = useDeferredMount()
@@ -138,6 +134,7 @@ defineExpose({ selectCharacter })
     <div :class="['relative min-h-0 flex-1']">
       <div
         v-if="props.resizable"
+        ref="resize-handle"
         role="separator"
         aria-orientation="vertical"
         tabindex="0"
@@ -151,13 +148,6 @@ defineExpose({ selectCharacter })
           'group/resize absolute -left-2.5 bottom-3 top-3 z-20 w-3 cursor-col-resize touch-none',
           'flex items-center justify-center outline-none',
         ]"
-        @pointerdown="onHandlePointerDown"
-        @pointermove="onHandlePointerMove"
-        @pointerup="onHandlePointerUp"
-        @pointercancel="onHandlePointerUp"
-        @lostpointercapture="onHandlePointerUp"
-        @dblclick="resetWidth"
-        @keydown="onHandleKeyDown"
       >
         <div
           aria-hidden="true"
