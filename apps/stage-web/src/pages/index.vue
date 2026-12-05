@@ -10,6 +10,8 @@ import { CharacterRail, StageAnnouncements } from '@proj-airi/stage-ui/component
 import { ViewControlSlider, WidgetStage } from '@proj-airi/stage-ui/components/scenes'
 import { useVoiceHoldKey } from '@proj-airi/stage-ui/composables/voice-hold'
 import { useVoiceListening, useVoicePushToTalk } from '@proj-airi/stage-ui/composables/voice-input-mode'
+import { CLOUD_ANNOUNCEMENTS_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
+import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useStartupResourcesStore } from '@proj-airi/stage-ui/stores/startup-resources'
 import { breakpointsTailwind, useBreakpoints, useMouse } from '@vueuse/core'
@@ -82,6 +84,8 @@ const cursorPosition = computed(() => ({
 }))
 
 const router = useRouter()
+const featureFlagsStore = useFeatureFlagsStore()
+const announcementsEnabled = computed(() => featureFlagsStore.isEnabled(CLOUD_ANNOUNCEMENTS_FLAG.key))
 /** The chat panel opens its list and the last chat of a picked character. See `useCharacterPick`. */
 const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('interactive-area')
 </script>
@@ -141,7 +145,7 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
         <!-- A fixed width keeps the chat panel narrow on wide screens. A percentage minimum overrode the maximum there. -->
         <InteractiveArea v-if="!isMobile" ref="interactive-area" :class="['absolute bottom-4 right-4 top-0 w-[min(440px,45%)]']" />
       </div>
-      <StageAnnouncements v-if="!isMobile" client="web" />
+      <StageAnnouncements v-if="!isMobile && announcementsEnabled" client="web" />
     </div>
     <Teleport to="body">
       <MobileInteractiveArea
@@ -150,7 +154,7 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
         @stage-viewport-change="stageViewport = $event"
       >
         <template #header-actions>
-          <StageAnnouncements client="web" presentation="drawer" />
+          <StageAnnouncements v-if="announcementsEnabled" client="web" presentation="drawer" />
         </template>
       </MobileInteractiveArea>
     </Teleport>
