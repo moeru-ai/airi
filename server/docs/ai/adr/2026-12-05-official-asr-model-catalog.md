@@ -24,7 +24,9 @@ The `asr` capability aliases already hold the curation state. The operator enabl
   - The first record is the default model.
   - An empty list hides the official transcription provider, unconfigures it, and clears a hearing selection that uses it.
   - A failed request keeps the last known state, so a network error cannot hide the provider.
-- Authentication defaults read the list before they select official transcription. A delisted provider is not selected.
+- Authentication defaults decide with the last known list and do not wait for the network. A delisted provider is not selected.
+  - After login setup, the client loads the list outside the authentication queue. When the server answers in the same session, the defaults run again.
+  - A selected official model that the list no longer holds becomes the server default.
 
 ## Scope
 
@@ -60,6 +62,7 @@ server/apps/api/src/
 packages/stage-ui/src/
 ├── libs/providers/providers/official/index.ts     catalog and model query
 ├── stores/modules/default.ts                      skip and clear a delisted provider
+├── stores/modules/airi-card.ts                    load the list outside the authentication queue
 └── stores/modules/hearing.ts                      availability from the catalog
 packages/stage-pages/src/pages/settings/providers/transcription/official-provider-transcription.vue
 ```
@@ -71,10 +74,12 @@ sequenceDiagram
   participant C as Client
   participant A as API
   participant P as ProviderCatalogService
-  C->>A: GET /api/v1/audio/transcriptions/models
+  C->>C: login setup with the last known list
+  C->>A: GET /api/v1/audio/transcriptions/models (outside the authentication queue)
   A->>P: listEnabledAliases('asr')
   P-->>A: enabled aliases with an enabled route
   A-->>C: { records }
+  C->>C: run the defaults again if the session did not change
   alt records is empty
     C->>C: hide and unconfigure official transcription, clear hearing selection
   else records exist
@@ -88,4 +93,4 @@ sequenceDiagram
 
 - API route tests: the list returns enabled aliases, and an empty catalog returns no records.
 - Stream route tests: the `model` query selects the alias, and an empty `model` returns `400`.
-- Client tests: the provider parses the list and sends the `model` query. Authentication defaults do not select a delisted provider, clear an existing selection, and use the server default model.
+- Client tests: the provider parses the list and sends the `model` query. Authentication defaults do not request the list, do not select a delisted provider, clear an existing selection, replace a delisted model, and keep the state after a failed request. Login setup finishes before a stalled list request answers.
