@@ -3,6 +3,7 @@ import type { InferOutput } from 'valibot'
 
 import type { RevenuecatSubscriberClient } from '../../../services/adapters/revenuecat-subscriber'
 import type { RevenuecatSubscriptionSync } from '../../../services/adapters/revenuecat-subscriptions'
+import type { ProductEventInput, ProductEventService } from '../../../services/domain/product-events'
 
 import { Buffer } from 'node:buffer'
 import { createHmac, timingSafeEqual } from 'node:crypto'
@@ -10,6 +11,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { useLogger } from '@guiiai/logg'
 import { createBadRequestError, createServiceUnavailableError, createUnauthorizedError } from '@proj-airi/backend-shared/http'
 import { array, nonEmpty, number, object, optional, picklist, pipe, safeParse, string } from 'valibot'
+
+import { majorToMinorCurrencyUnit } from '../../../services/domain/product-events'
 
 const logger = useLogger('revenuecat')
 
@@ -19,6 +22,11 @@ const webhookSchema = object({
     type: string(),
     id: string(),
     app_user_id: optional(string()),
+    product_id: optional(string()),
+    environment: optional(picklist(['PRODUCTION', 'SANDBOX'])),
+    currency: optional(string()),
+    price_in_purchased_currency: optional(number()),
+    cancel_reason: optional(string()),
     // TRANSFER names its users here and omits `app_user_id`.
     transferred_from: optional(array(string())),
     transferred_to: optional(array(string())),
@@ -175,11 +183,63 @@ function countsForDeployment(
  * The retry repeats the reconciliation, which is idempotent, and publishes the same `id` again.
  * Cloud deduplicates on that `id`.
  */
+function productEventFrom(
+  event: InferOutput<typeof webhookSchema>['event'],
+  subscriber: Pick<RevenuecatSubscriberClient, 'countsFor'>,
+): ProductEventInput | null {
+  if (event.type !== 'INITIAL_PURCHASE' && event.type !== 'RENEWAL' && event.type !== 'CANCELLATION')
+    return null
+  if (!event.app_user_id || !event.id)
+    return null
+
+  const environment = event.environment ?? 'PRODUCTION'
+  if (!countsForDeployment({ id: event.id, app_user_id: event.app_user_id, environment }, subscriber))
+    return null
+
+  if (event.type === 'CANCELLATION') {
+    return {
+      userId: event.app_user_id,
+      feature: 'billing',
+      action: 'subscription_cancelled',
+      status: 'succeeded',
+      source: 'revenuecat.webhook',
+      eventId: `revenuecat:${event.id}`,
+      metadata: {
+        processor: 'revenuecat',
+        ...(event.product_id && { product_id: event.product_id }),
+        ...(event.cancel_reason && { cancel_reason: event.cancel_reason }),
+      },
+    }
+  }
+
+  const currency = event.currency ? event.currency.toLowerCase() : null
+  const amountTotal = currency && event.price_in_purchased_currency != null && Number.isFinite(event.price_in_purchased_currency)
+    ? majorToMinorCurrencyUnit(event.price_in_purchased_currency, currency)
+    : null
+
+  return {
+    userId: event.app_user_id,
+    feature: 'billing',
+    action: 'payment_completed',
+    status: 'succeeded',
+    source: 'revenuecat.webhook',
+    eventId: `revenuecat:${event.id}`,
+    metadata: {
+      processor: 'revenuecat',
+      billing_type: event.type === 'INITIAL_PURCHASE' ? 'initial' : 'renewal',
+      ...(event.product_id && { product_id: event.product_id }),
+      ...(currency && { currency }),
+      ...(amountTotal != null && { amount_total: amountTotal }),
+    },
+  }
+}
+
 export function createWebhookOperation(
   subscriptionSync: RevenuecatSubscriptionSync,
   accountEvents: Pick<AccountEventPublisher, 'publish'>,
   subscriber: Pick<RevenuecatSubscriberClient, 'countsFor'>,
   secrets: RevenuecatWebhookSecrets,
+  productEventService: Pick<ProductEventService, 'track'> | null = null,
 ) {
   return async (
     rawBody: string,
@@ -214,6 +274,7 @@ export function createWebhookOperation(
 
     // Map before the reconciliation, so an invalid event changes nothing.
     const publishAccountEvent = accountEventPublishFrom(body, event.type, subscriber, accountEvents)
+    const productEvent = productEventFrom(event, subscriber)
 
     const userIds = new Set([
       ...(event.app_user_id ? [event.app_user_id] : []),
@@ -225,6 +286,8 @@ export function createWebhookOperation(
 
     if (publishAccountEvent)
       await publishAccountEvent()
+    if (productEvent)
+      void productEventService?.track(productEvent)
     return { received: true }
   }
 }
