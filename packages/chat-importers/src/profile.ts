@@ -171,8 +171,9 @@ function afterLabel(line: string, labels: readonly string[]): string | undefined
   const label = labels.find(item => text.toLowerCase().startsWith(item))
   if (!label)
     return undefined
-  const rest = text.slice(label.length).replace(/^[*_]+/, '').trimStart()
-  return rest.startsWith(':') || rest.startsWith('：') ? rest.slice(1).trim() : undefined
+  // A model writes the label in bold as `**Evidence:**` or as `**Evidence**:`.
+  const rest = text.slice(label.length).replace(/^[*_\s]+/, '')
+  return rest.startsWith(':') || rest.startsWith('：') ? rest.slice(1).replace(/^[*_\s]+/, '').trim() : undefined
 }
 
 /**
