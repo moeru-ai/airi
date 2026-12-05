@@ -126,6 +126,7 @@ function handleActionClick(item: AnnouncementContent) {
     <BottomDrawer
       v-model="open"
       :title="t('stage.announcements.title')"
+      minimum-height="half"
       hide-title
       @after-close="emit('afterClose')"
     >
@@ -219,7 +220,7 @@ function handleActionClick(item: AnnouncementContent) {
               'flex flex-col overflow-hidden rounded-[24px] outline-none',
               announcements.length > 1
                 ? 'h-[min(560px,calc(100dvh-4rem))] w-[min(860px,calc(100vw-3rem))]'
-                : 'max-h-[min(600px,calc(100dvh-4rem))] w-[min(580px,calc(100vw-3rem))]',
+                : 'min-h-[min(340px,calc(100dvh-4rem))] max-h-[min(600px,calc(100dvh-4rem))] w-[min(580px,calc(100vw-3rem))]',
               'bg-white/88 text-neutral-900 shadow-[0_24px_64px_rgba(15,23,42,0.16)] ring-1 ring-white/75 backdrop-blur-2xl',
               'dark:bg-neutral-900/86 dark:text-neutral-100 dark:shadow-[0_24px_64px_rgba(0,0,0,0.55)] dark:ring-white/10',
               'data-[state=closed]:animate-contentHide data-[state=open]:animate-contentShow motion-reduce:animate-none',

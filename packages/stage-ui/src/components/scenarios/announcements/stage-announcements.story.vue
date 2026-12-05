@@ -76,7 +76,7 @@ const unreadSample = new Set(['winter-event', 'maintenance'])
       </div>
     </Variant>
     <Variant title="Desktop modal (single item)">
-      <div :class="['max-h-[560px] w-[580px] max-w-full flex flex-col overflow-hidden rounded-[24px] bg-white/88 shadow-xl ring-1 ring-white/75 backdrop-blur-2xl dark:bg-neutral-900/86 dark:ring-white/10']">
+      <div :class="['min-h-[340px] max-h-[560px] w-[580px] max-w-full flex flex-col overflow-hidden rounded-[24px] bg-white/88 shadow-xl ring-1 ring-white/75 backdrop-blur-2xl dark:bg-neutral-900/86 dark:ring-white/10']">
         <header :class="['flex shrink-0 items-center justify-between px-6 py-4 bg-neutral-950/[0.025] dark:bg-white/[0.03]']">
           <div :class="['flex items-center gap-2.5']">
             <span aria-hidden="true" :class="['i-solar:document-text-outline size-5 text-primary-500 dark:text-primary-400']" />
