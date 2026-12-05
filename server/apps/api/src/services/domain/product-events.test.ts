@@ -2,7 +2,7 @@ import type { ProductCaptureInput } from '../adapters/product-analytics'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { createProductEventService } from './product-events'
+import { createProductEventService, majorToMinorCurrencyUnit, milliToMinorCurrencyUnit } from './product-events'
 
 describe('productEventService', () => {
   it('routes confirmed product facts to the sink with stable AIRI user ids', async () => {
@@ -74,5 +74,37 @@ describe('productEventService', () => {
     })
     const service = createProductEventService({ capture })
     await expect(service.track({ userId: 'user-1', feature: 'billing', action: 'payment_completed', status: 'succeeded' })).resolves.toBeUndefined()
+  })
+
+  it('forwards subscription_cancelled, account_deleted, and daily_checkin_completed anchors', async () => {
+    const capture = vi.fn<(input: ProductCaptureInput) => Promise<void>>().mockResolvedValue(undefined)
+    const service = createProductEventService({ capture })
+
+    await service.track({ userId: 'user-1', feature: 'billing', action: 'subscription_cancelled', status: 'succeeded', eventId: 'rc:1' })
+    await service.track({ userId: 'user-2', feature: 'auth', action: 'account_deleted', status: 'succeeded', eventId: 'user-deletion:user-2' })
+    await service.track({
+      userId: 'user-3',
+      feature: 'retention',
+      action: 'daily_checkin_completed',
+      status: 'succeeded',
+      eventId: 'daily-checkin:user-3:2026-12-06',
+      metadata: { day: '2026-12-06', granted_flux: 5, reward_flux: 5 },
+    })
+
+    expect(capture).toHaveBeenNthCalledWith(1, expect.objectContaining({ userId: 'user-1', event: 'subscription_cancelled', eventId: 'rc:1' }))
+    expect(capture).toHaveBeenNthCalledWith(2, expect.objectContaining({ userId: 'user-2', event: 'account_deleted', eventId: 'user-deletion:user-2' }))
+    expect(capture).toHaveBeenNthCalledWith(3, expect.objectContaining({
+      userId: 'user-3',
+      event: 'daily_checkin_completed',
+      eventId: 'daily-checkin:user-3:2026-12-06',
+      properties: expect.objectContaining({ day: '2026-12-06', granted_flux: 5, reward_flux: 5 }),
+    }))
+  })
+
+  it('converts major and milliunit amounts to minor currency units', () => {
+    expect(majorToMinorCurrencyUnit(9.99, 'USD')).toBe(999)
+    expect(majorToMinorCurrencyUnit(1500, 'JPY')).toBe(1500)
+    expect(milliToMinorCurrencyUnit(9990, 'USD')).toBe(999)
+    expect(milliToMinorCurrencyUnit(1500000, 'JPY')).toBe(1500)
   })
 })

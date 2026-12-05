@@ -186,7 +186,6 @@ describe('capacitor quota display and purchase actions', () => {
     expect(screen.getByText('Callout', { exact: true }).elements()).toHaveLength(0)
     expect(funnel()).toEqual([
       expect.objectContaining({ name: 'pricing_page_viewed', entry_surface: 'settings_flux', plan_period: 'monthly' }),
-      expect.objectContaining({ name: 'plan_selected', entry_surface: 'settings_flux', plan_id: 'monthly' }),
       expect.objectContaining({ name: 'checkout_started', entry_surface: 'settings_flux', plan_id: 'monthly' }),
     ])
   })

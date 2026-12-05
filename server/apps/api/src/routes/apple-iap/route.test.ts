@@ -1,6 +1,7 @@
 import type { Database } from '../../libs/db'
 import type { ConfigDefinitions, ConfigKVService } from '../../services/adapters/config-kv'
 import type { PaymentService } from '../../services/domain/payment'
+import type { ProductEventService } from '../../services/domain/product-events'
 import type { HonoEnv } from '../../types/hono'
 import type { Verifier } from './verifier'
 
@@ -90,8 +91,9 @@ function createTestApp(
   db: Database,
   configKV: ConfigKVService = createPacksConfigKV(),
   sandboxUserIds: readonly string[] = [],
+  productEventService: Pick<ProductEventService, 'track'> | null = null,
 ) {
-  const routes = createAppleIapRoutes(payment, db, verifier, configKV, null, sandboxUserIds)
+  const routes = createAppleIapRoutes(payment, db, verifier, configKV, null, sandboxUserIds, productEventService)
   const app = new Hono<HonoEnv>()
 
   app.onError((err, c) => {
@@ -439,5 +441,51 @@ describe('apple-iap routes', () => {
 
     expect(res.status).toBe(400)
     expect(payment.settle).not.toHaveBeenCalled()
+  })
+
+  it('tracks payment_completed once when Apple IAP transaction is newly applied', async () => {
+    await seedAppleAccount(testUser.id)
+    const track = vi.fn(async () => {})
+    verifier = createMockVerifier({
+      verifyTransaction: vi.fn(async () => ({
+        ...verifiedTransaction,
+        currency: 'USD',
+        price: 4990,
+      })),
+    })
+    const app = createTestApp(payment, verifier, db, createPacksConfigKV(), [], { track })
+    const res = await post(app, '/transactions', { signedTransaction: 'jws' }, testUser)
+
+    expect(res.status).toBe(200)
+    expect(track).toHaveBeenCalledTimes(1)
+    expect(track).toHaveBeenCalledWith({
+      userId: testUser.id,
+      feature: 'billing',
+      action: 'payment_completed',
+      status: 'succeeded',
+      source: 'apple_iap.transactions',
+      eventId: 'apple_iap:txn_1',
+      metadata: {
+        processor: 'apple_iap',
+        billing_type: 'one_time',
+        product_id: 'ai.moeru.airi.flux.500',
+        flux_amount: 500,
+        currency: 'usd',
+        amount_total: 499,
+      },
+    })
+  })
+
+  it('does not track payment_completed when Apple IAP settlement is a replay', async () => {
+    await seedAppleAccount(testUser.id)
+    const track = vi.fn(async () => {})
+    const replayPayment = createMockPayment({
+      settle: vi.fn(async () => ({ applied: false as const })),
+    })
+    const app = createTestApp(replayPayment, verifier, db, createPacksConfigKV(), [], { track })
+    const res = await post(app, '/notifications', { signedPayload: 'notify-jws' })
+
+    expect(res.status).toBe(200)
+    expect(track).not.toHaveBeenCalled()
   })
 })

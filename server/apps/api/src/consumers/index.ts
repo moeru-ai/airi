@@ -7,6 +7,7 @@ import type { UserDeletionExecutor } from '../services/domain/user-deletion'
 import {
   accountEventsStream,
   authEventsStream,
+  cloudEventsStream,
   createStreamConsumer,
 } from '@proj-airi/backend-shared/redis-stream'
 
@@ -14,6 +15,8 @@ export const API_USER_DELETION_GROUP = 'api-user-deletion'
 export const API_USER_DELETION_DLQ = 'account-events:api-user-deletion:dead'
 export const API_AUTH_EVENTS_GROUP = 'api-auth-events'
 export const API_AUTH_EVENTS_DLQ = 'auth-events:api-auth-events:dead'
+export const API_CLOUD_EVENTS_GROUP = 'api-cloud-events'
+export const API_CLOUD_EVENTS_DLQ = 'cloud-events:api-cloud-events:dead'
 
 export interface ApiStreamConsumersInput {
   redis: Redis
@@ -28,6 +31,7 @@ export interface ApiStreamConsumersInput {
 export interface ApiStreamConsumers {
   userDeletionConsumer: StreamConsumer
   authEventsConsumer: StreamConsumer
+  cloudEventsConsumer: StreamConsumer
   start: () => Promise<void>
   stop: () => Promise<void>
 }
@@ -45,6 +49,14 @@ export function createApiStreamConsumers(input: ApiStreamConsumersInput): ApiStr
         await input.userDeletionService.softDeleteAll({
           userId: entry.payload.userId,
           reason: 'user-requested',
+        })
+        await input.productEventService.track({
+          userId: entry.payload.userId,
+          feature: 'auth',
+          action: 'account_deleted',
+          status: 'succeeded',
+          source: 'account-events',
+          eventId: entry.id,
         })
       },
     },
@@ -79,9 +91,38 @@ export function createApiStreamConsumers(input: ApiStreamConsumersInput): ApiStr
     },
   )
 
+  const cloudEventsConsumer = createStreamConsumer(
+    input.redis,
+    cloudEventsStream,
+    {
+      'daily_checkin.completed': async (entry) => {
+        await input.productEventService.track({
+          userId: entry.payload.userId,
+          feature: 'retention',
+          action: 'daily_checkin_completed',
+          status: 'succeeded',
+          source: 'cloud.checkin',
+          eventId: entry.id,
+          metadata: {
+            day: entry.payload.day,
+            granted_flux: entry.payload.grantedFlux,
+            reward_flux: entry.payload.rewardFlux,
+          },
+        })
+      },
+    },
+    {
+      group: API_CLOUD_EVENTS_GROUP,
+      consumer: input.consumerName,
+      deadLetterKey: API_CLOUD_EVENTS_DLQ,
+      ...input.timing,
+    },
+  )
+
   return {
     userDeletionConsumer,
     authEventsConsumer,
+    cloudEventsConsumer,
     async start() {
       await userDeletionConsumer.start()
       try {
@@ -91,11 +132,22 @@ export function createApiStreamConsumers(input: ApiStreamConsumersInput): ApiStr
         await userDeletionConsumer.stop()
         throw error
       }
+      try {
+        await cloudEventsConsumer.start()
+      }
+      catch (error) {
+        await Promise.all([
+          authEventsConsumer.stop(),
+          userDeletionConsumer.stop(),
+        ])
+        throw error
+      }
     },
     async stop() {
       await Promise.all([
         userDeletionConsumer.stop(),
         authEventsConsumer.stop(),
+        cloudEventsConsumer.stop(),
       ])
     },
   }
