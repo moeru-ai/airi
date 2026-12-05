@@ -83,7 +83,9 @@ The trigger shows an unread dot until the user views every active announcement.
 An active announcement with `autoOpen: true` opens automatically once until the user views or closes it.
 `useAnnouncementReadState` syncs read IDs through Cloud (`GET` and `POST /v1/announcements/reads`) for signed-in accounts and falls back to local storage for guests.
 Stage Web mounts `StageAnnouncements` only while the `cloud-announcements` Cloud feature flag is enabled, so disabled clients do not poll Cloud.
-Desktop Web uses a translucent bottom-left floating popover. Mobile Web uses `presentation="drawer"` with `BottomDrawer` from the mobile header action slot.
+
+Desktop Web opens a centered translucent dialog with a sidebar list for multiple entries and a single column for one entry.
+Mobile Web uses `presentation="drawer"` with `BottomDrawer` and a horizontal title switcher from the mobile header action slot.
 
 ## Message times
 
