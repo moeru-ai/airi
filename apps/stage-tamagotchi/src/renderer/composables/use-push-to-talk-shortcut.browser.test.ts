@@ -1,33 +1,61 @@
 import type { createContext } from '@moeru/eventa'
 import type { ShortcutBinding, ShortcutRegistrationResult } from '@proj-airi/stage-shared/global-shortcut'
 
+import type { ElectronWindowLifecycleState } from '../../shared/eventa'
+
+import { defineInvokeHandler } from '@moeru/eventa'
+import { createContext as createBroadcastChannelContext } from '@moeru/eventa/adapters/broadcast-channel'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { useVoiceStore } from '@proj-airi/stage-ui/stores/voice'
+import { addMilliseconds, subSeconds } from 'date-fns'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
-import { defineComponent } from 'vue'
+import { defineComponent, ref } from 'vue'
 import { createI18n } from 'vue-i18n'
 
-import { electronShortcutList, electronShortcutRegister, electronShortcutTriggered } from '../../shared/eventa'
+import {
+  electronGetWindowLifecycleState,
+  electronShortcutList,
+  electronShortcutRegister,
+  electronShortcutTriggered,
+  electronWindowLifecycleChanged,
+  shownChatSessionChanged,
+} from '../../shared/eventa'
 import { PUSH_TO_TALK_TRY_SHORTCUT_ID, usePushToTalkShortcut, usePushToTalkShortcutSettings, usePushToTalkTry } from './use-push-to-talk-shortcut'
+import { SHOWN_CHAT_SESSION_LEASE_MS, useShownChatSessionReport } from './use-shown-chat-session'
 
 const mocks = vi.hoisted(() => ({
-  context: undefined as ReturnType<typeof createContext> | undefined,
+  context: undefined as ReturnType<typeof createContext<unknown, { raw?: unknown }>> | undefined,
+  chatWindowBus: undefined as ReturnType<typeof createBroadcastChannelContext>['context'] | undefined,
   register: vi.fn<(binding: ShortcutBinding) => Promise<ShortcutRegistrationResult>>(),
   unregister: vi.fn<(payload: { id: string }) => Promise<void>>(),
   list: vi.fn<() => Promise<ShortcutBinding[]>>(),
+  /** The native state that the main process gives a chat window that asks. */
+  windowVisible: true,
 }))
 
+/** The channel name of the speech bus in `@proj-airi/stage-ui/services/speech/bus`. */
+const SPEECH_BUS_CHANNEL = 'proj-airi:pipelines:outputs:speech'
+
 // NOTICE:
-// The shortcut service runs in the Electron main process. The doubles answer for it: an in-memory Eventa context
-// carries trigger events, and the register and unregister invokes are recorded.
+// A chat window is another renderer, so it has its own speech bus context on the same BroadcastChannel name.
+// One test page has one bus context, so a chat that mounts while `chatWindowBus` is set takes that context instead.
+// Removal condition: browser tests that run several Electron renderers.
+vi.mock('@proj-airi/stage-ui/services/speech/bus', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@proj-airi/stage-ui/services/speech/bus')>()
+  return { ...original, getSpeechBusContext: () => mocks.chatWindowBus ?? original.getSpeechBusContext() }
+})
+
+// NOTICE:
+// The shortcut and window services run in the Electron main process. The doubles answer for them: an in-memory Eventa
+// context carries trigger and window lifecycle events, and the register and unregister invokes are recorded.
 // Removal condition: browser tests running inside an Electron renderer.
 vi.mock('@proj-airi/electron-vueuse', async () => {
   const { createContext } = await import('@moeru/eventa')
-  mocks.context = createContext()
+  mocks.context = createContext<unknown, { raw?: unknown }>()
   return {
     getElectronEventaContext: () => mocks.context,
     useElectronEventaInvoke: (event: unknown) => {
@@ -38,7 +66,15 @@ vi.mock('@proj-airi/electron-vueuse', async () => {
   }
 })
 
+function windowLifecycleState(visible: boolean, reason: ElectronWindowLifecycleState['reason']): ElectronWindowLifecycleState {
+  return { focused: visible, minimized: false, reason, updatedAt: Date.now(), visible }
+}
+
+// The window service of the main process answers the native state of the window.
+defineInvokeHandler(mocks.context!, electronGetWindowLifecycleState, () => windowLifecycleState(mocks.windowVisible, 'snapshot'))
+
 beforeEach(() => {
+  mocks.windowVisible = true
   mocks.register.mockImplementation(async binding => ({ id: binding.id, ok: true }))
   mocks.unregister.mockResolvedValue(undefined)
   mocks.list.mockResolvedValue([])
@@ -76,6 +112,43 @@ async function mountShortcut() {
 
 function trigger(phase: 'down' | 'up', id = 'voice-push-to-talk') {
   mocks.context!.emit(electronShortcutTriggered, { id, phase })
+}
+
+function wait(ms: number) {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+/** Holds the shortcut longer than the 300 ms tap limit, after the messages of other windows arrive. */
+async function holdAndRelease() {
+  await wait(50)
+  trigger('down')
+  await wait(350)
+  trigger('up')
+}
+
+/** Opens a chat window: a chat that reports `sessionId` from its own speech bus context. */
+async function openChatWindow(sessionId: () => string) {
+  const channel = new BroadcastChannel(SPEECH_BUS_CHANNEL)
+  const bus = createBroadcastChannelContext(channel).context
+  mocks.chatWindowBus = bus
+  const screen = await render(defineComponent({
+    setup() {
+      useShownChatSessionReport(sessionId)
+      return () => null
+    },
+  }))
+  mocks.chatWindowBus = undefined
+
+  let open = true
+  function close() {
+    if (!open)
+      return
+    open = false
+    screen.unmount()
+    channel.close()
+  }
+  onTestFinished(close)
+  return { bus, close }
 }
 
 describe('usePushToTalkShortcut', () => {
@@ -153,6 +226,138 @@ describe('usePushToTalkShortcut', () => {
     trigger('down')
 
     expect(beginManual).not.toHaveBeenCalled()
+  })
+
+  // https://github.com/moeru-ai/airi/issues/3655
+  // ROOT CAUSE:
+  //
+  // If a chat window shows another session, the stage window's shortcut used its own session:
+  //
+  //   sessionId: () => sessions.activeSessionId
+  //
+  // Chat composers now report their shown session on the speech bus. The shortcut uses the newest report:
+  //
+  //   sessionId: () => shownSessionId() ?? sessions.activeSessionId
+  it('records speech for the session that a chat window shows (Issue #3655)', async () => {
+    const chatSession = ref('bob')
+    // The chat window opened before the stage window, so it reports when the stage window asks.
+    const chatWindow = await openChatWindow(() => chatSession.value)
+    const { devices, hearing, beginManual } = await mountShortcut()
+    devices.enabled = true
+    hearing.inputMode = 'push-to-talk'
+
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('bob')
+
+    // The user switches to, or creates, another session in the chat window.
+    chatSession.value = 'carol'
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('carol')
+
+    chatWindow.close()
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('alice')
+  })
+
+  it('records speech for the stage session while a fullscreen chat hides behind another surface (Issue #3655)', async () => {
+    const chatInFront = ref(true)
+    // The separate workspace window keeps its fullscreen chat mounted behind another surface, such as Settings.
+    await openChatWindow(() => chatInFront.value ? 'bob' : '')
+    const { devices, hearing, beginManual } = await mountShortcut()
+    devices.enabled = true
+    hearing.inputMode = 'push-to-talk'
+
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('bob')
+
+    chatInFront.value = false
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('alice')
+
+    chatInFront.value = true
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('bob')
+  })
+
+  // https://github.com/moeru-ai/airi/issues/3655
+  // ROOT CAUSE:
+  //
+  // A `show: false` window that Electron did not show yet can have a visible document:
+  //
+  //   visibility.value === 'visible' ? sessionId() : ''
+  //
+  // The report now also needs the native window state:
+  //
+  //   visibility.value === 'visible' && windowShown.value ? sessionId() : ''
+  it('records speech for the stage session while the native chat window is not shown yet (Issue #3655)', async () => {
+    // The floating chat loads in a window created with `show: false`. While the stage covers the display, the window
+    // stays hidden, but Electron can still report a visible document for it.
+    mocks.windowVisible = false
+    await openChatWindow(() => 'bob')
+    const { devices, hearing, beginManual } = await mountShortcut()
+    devices.enabled = true
+    hearing.inputMode = 'push-to-talk'
+
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('alice')
+
+    mocks.context!.emit(electronWindowLifecycleChanged, windowLifecycleState(true, 'show'))
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('bob')
+
+    mocks.context!.emit(electronWindowLifecycleChanged, windowLifecycleState(false, 'hide'))
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('alice')
+  })
+
+  it('records speech for the stage session after the report of a destroyed chat window ends (Issue #3655)', async () => {
+    const { devices, hearing, beginManual } = await mountShortcut()
+    devices.enabled = true
+    hearing.inputMode = 'push-to-talk'
+    const channel = new BroadcastChannel(SPEECH_BUS_CHANNEL)
+    onTestFinished(() => channel.close())
+
+    // A destroyed window sends no last report. Its last renewal holds until its lease ends.
+    createBroadcastChannelContext(channel).context.emit(shownChatSessionChanged, {
+      originId: 'destroyed-window',
+      sessionId: 'bob',
+      changedAt: Date.now(),
+      until: addMilliseconds(Date.now(), 600).getTime(),
+    })
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('bob')
+
+    await wait(300)
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('alice')
+  })
+
+  it('records speech for the chat whose session changed last when the reports arrive out of order (Issue #3655)', async () => {
+    const { devices, hearing, beginManual } = await mountShortcut()
+    devices.enabled = true
+    hearing.inputMode = 'push-to-talk'
+    const channel = new BroadcastChannel(SPEECH_BUS_CHANNEL)
+    onTestFinished(() => channel.close())
+    const bus = createBroadcastChannelContext(channel).context
+    const until = addMilliseconds(Date.now(), SHOWN_CHAT_SESSION_LEASE_MS).getTime()
+
+    // After a reload of the stage window, two chat windows answer its request in any order.
+    // The chat that changed its session last answers first here.
+    bus.emit(shownChatSessionChanged, { originId: 'newer-chat', sessionId: 'carol', changedAt: subSeconds(Date.now(), 1).getTime(), until })
+    bus.emit(shownChatSessionChanged, { originId: 'older-chat', sessionId: 'bob', changedAt: subSeconds(Date.now(), 10).getTime(), until })
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('carol')
+  })
+
+  it('keeps recording for a shown chat after its first lease ends (Issue #3655)', { timeout: 10_000 }, async () => {
+    await openChatWindow(() => 'bob')
+    const { devices, hearing, beginManual } = await mountShortcut()
+    devices.enabled = true
+    hearing.inputMode = 'push-to-talk'
+
+    await wait(SHOWN_CHAT_SESSION_LEASE_MS + 500)
+    await holdAndRelease()
+    expect(beginManual).toHaveBeenLastCalledWith('bob')
   })
 })
 

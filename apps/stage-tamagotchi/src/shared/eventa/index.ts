@@ -859,6 +859,25 @@ export const electronShortcutTriggered = defineEventa<ElectronShortcutTriggerPay
 
 // <- Global shortcut
 
+/**
+ * The chat session that the chat composer of one window shows. The stage window records Push to Talk for it.
+ * These events go between renderers on the speech bus of `@proj-airi/stage-ui`, not through the main process.
+ */
+export interface ShownChatSessionPayload {
+  /** Keeps the reports of different windows separate. */
+  originId: string
+  /** An empty string means that the window shows no chat now: it is hidden, or its chat closed. */
+  sessionId: string
+  /** When the shown session last changed, in milliseconds since the epoch. The newest change wins. Renewals keep it. */
+  changedAt: number
+  /** The report ends at this time, in milliseconds since the epoch, unless a renewal comes first. */
+  until: number
+}
+
+export const shownChatSessionChanged = defineEventa<ShownChatSessionPayload>('eventa:event:chat:shown-session-changed')
+/** The stage window asks every chat composer to report its session again, for example after a reload. */
+export const shownChatSessionRequest = defineEventa('eventa:event:chat:shown-session-request')
+
 export type StageThreeRuntimeTraceEnvelope
   = | { type: 'three-render-info', payload: ThreeSceneRenderInfoTracePayload }
     | { type: 'three-hit-test-read', payload: ThreeHitTestReadTracePayload }
