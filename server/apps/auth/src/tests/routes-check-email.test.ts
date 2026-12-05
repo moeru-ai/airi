@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createAuthRoutes } from '../routes'
 
 /** Replaces database I/O while exercising the public discovery route and its validation. */
-async function buildRoute(rows: Array<Array<{ id: string, emailVerified?: unknown }>>) {
+async function buildRoute(rows: Array<Array<{ id: string, emailVerified?: unknown, accountType?: string }>>) {
   const limit = vi.fn()
   for (const result of rows)
     limit.mockResolvedValueOnce(result)
@@ -53,7 +53,19 @@ describe('email verification discovery', () => {
     })
     expect(response.status).toBe(200)
     expect(await response.json()).toEqual({ exists: true, hasPassword, emailVerified })
-    expect(select).toHaveBeenNthCalledWith(1, { id: user.id, emailVerified: user.emailVerified })
+    expect(select).toHaveBeenNthCalledWith(1, { id: user.id, emailVerified: user.emailVerified, accountType: user.accountType })
+  })
+
+  it('hides internal bot accounts without reading credential accounts', async () => {
+    const { app, select } = await buildRoute([[{ id: 'bot-1', emailVerified: true, accountType: 'bot' }]])
+    const response = await app.request('/api/auth/check-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'bot-1@bot.airi.internal' }),
+    })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ exists: false, hasPassword: false, emailVerified: false })
+    expect(select).toHaveBeenCalledOnce()
   })
 
   // Report: https://github.com/moeru-ai/airi/pull/2893#discussion_r4236517844

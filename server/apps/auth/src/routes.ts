@@ -10,7 +10,7 @@ import type { SocialAuthorizationRevoker } from './social-authorization'
 
 import { createHash } from 'node:crypto'
 
-import { account, isUserBannedNow, user } from '@proj-airi/auth-shared'
+import { account, isBotAccount, isUserBannedNow, toPublicAuthUser, user } from '@proj-airi/auth-shared'
 import { createBadRequestError, createForbiddenError, createInternalError, createUnauthorizedError, ok } from '@proj-airi/backend-shared/http'
 import { createInternalAuthMiddleware, INTERNAL_SCOPES } from '@proj-airi/backend-shared/internal-auth'
 import { and, eq } from 'drizzle-orm'
@@ -104,12 +104,12 @@ async function resolveJwtAccessToken(
   const resolvedUser = await db.query.user.findFirst({
     where: eq(user.id, claims.sub),
   })
-  if (!resolvedUser)
+  if (!resolvedUser || isBotAccount(resolvedUser))
     return null
 
   const issuedAt = new Date(claims.iat * 1000)
   return {
-    user: resolvedUser,
+    user: toPublicAuthUser(resolvedUser),
     session: {
       id: claims.jti ?? claims.sub,
       token: accessToken,
@@ -195,8 +195,12 @@ async function checkEmailIdentifier(db: AuthDatabase, body: unknown) {
   if (!parsed.success)
     throw createBadRequestError('Invalid email', 'INVALID_EMAIL')
 
-  const [matched] = await db.select({ id: user.id, emailVerified: user.emailVerified }).from(user).where(eq(user.email, parsed.output.email)).limit(1)
-  if (!matched)
+  const [matched] = await db
+    .select({ id: user.id, emailVerified: user.emailVerified, accountType: user.accountType })
+    .from(user)
+    .where(eq(user.email, parsed.output.email))
+    .limit(1)
+  if (!matched || isBotAccount(matched))
     return { exists: false, hasPassword: false, emailVerified: false }
 
   const [credential] = await db

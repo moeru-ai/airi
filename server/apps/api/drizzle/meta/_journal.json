@@ -267,6 +267,13 @@
       "when": 1796063984517,
       "tag": "0037_better_auth_1_7",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796515200000,
+      "tag": "0038_user_account_type_metadata",
+      "breakpoints": true
     }
   ]
 }
