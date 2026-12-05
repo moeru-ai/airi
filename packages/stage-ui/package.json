@@ -92,6 +92,7 @@
     "@proj-airi/agents": "workspace:^",
     "@proj-airi/audio": "workspace:^",
     "@proj-airi/ccc": "workspace:^",
+    "@proj-airi/chat-importers": "workspace:^",
     "@proj-airi/chromatic": "catalog:",
     "@proj-airi/cloud-client": "workspace:^",
     "@proj-airi/core-agent": "workspace:^",

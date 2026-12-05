@@ -735,6 +735,62 @@ pages:
   data:
     title: Data
     description: Manage stored AIRI data, exports, and resets
+    migrate:
+      title: Move from another AI app
+      description: Bring chats, memory, and a character from ChatGPT or Claude.
+      unavailable: This feature is not available for your account yet.
+      chats:
+        title: Chats
+        description: Export your data in ChatGPT (Settings, Data controls) or in Claude (Settings, Privacy). Then select the .zip file here. AIRI imports the text of each chat, and the chats stay on this device.
+        choose: Select export file
+        replace: Select another file
+        reading: Reading the file…
+        summary: '{source} · Chats: {chats} · Messages: {messages}'
+        empty: 'Chats without text that are left out: {count}'
+        errors:
+          unknown: This file is not a ChatGPT or Claude export.
+          too-large: The file is larger than 512 MB. Unpack it, then select conversations.json.
+          read: AIRI could not read this file.
+      groups:
+        title: Projects and custom GPTs
+        description: Each item that you turn on becomes its own character.
+        chats: 'Chats: {count}'
+        claude-note: Claude does not export the project of a chat, so every chat goes to the character below.
+        unnamed-gpt: 'Custom GPT {index}'
+        unnamed-project: 'Project {index}'
+      profile:
+        title: Memory
+        description: Copy this prompt into ChatGPT or Claude. Then paste the reply below.
+        copy: Copy prompt
+        copied: Copied
+        reply: Reply
+        reply-placeholder: Paste the reply here
+        facts: 'General memories that every character reads: {count}'
+        remove-fact: 'Remove: {fact}'
+        persona: A new character talks like this
+        export-memory: Import the memory from the export file
+        export-memory-description: The memory of the account becomes a general memory. The memory of a project goes to the character of that project.
+        memory-label: 'What {source} remembered'
+        memory-label-part: 'What {source} remembered, part {part}'
+      character:
+        title: Character
+        description: The imported chats belong to this character.
+        select: Character
+        new: New character
+        name: Name
+      actions:
+        import: Import
+        progress: 'Chats imported: {done} of {total}'
+      result:
+        done: 'Import complete. Chats: {chats} · Memories: {memories} · New characters: {characters}'
+        failed: The import stopped. You can delete the part that it added in the list below.
+      batches:
+        title: Past imports
+        empty: No imports on this device.
+        pasted: Pasted reply
+        summary: 'Chats: {chats} · Memories: {memories} · Characters: {characters}'
+        delete: Delete
+        deleted: Import deleted.
     actions:
       export: Export
       import: Import
@@ -751,6 +807,7 @@ pages:
         description: Export or import saved chat sessions.
         export: Export chats
         import: Import chats
+        migrate: Import from ChatGPT or Claude
         delete: Delete all chat sessions
       models:
         title: Models
@@ -2693,6 +2750,12 @@ pages:
         global: Available to signed-in accounts
         account: Available to your account
       features:
+        chat_migration:
+          title: Move from another AI app
+          description: Import chats, memory, and a character from ChatGPT or Claude in Settings, Data.
+        cloud_announcements:
+          title: Cloud announcements
+          description: Show public announcements from AIRI Cloud on the stage.
         conversation_compact:
           title: Conversation compaction
           description: Off by default. When a chat gets long, AIRI summarizes its older replies and images.

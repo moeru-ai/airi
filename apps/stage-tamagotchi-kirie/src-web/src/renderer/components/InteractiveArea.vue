@@ -10,7 +10,6 @@ import { useHostEventaInvoke } from '@proj-airi/stage-host-context'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
 import { ChatBackgroundTasks, ChatHistory, JournalPreviewModal } from '@proj-airi/stage-ui/components'
 import { ChatArchivedSessionCallout, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
-import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
@@ -138,10 +137,6 @@ const toolCallRenderers = {
 const toolCallWidgets = {
   [WEATHER_TOOL_NAME]: weatherToolCallWidget,
 } satisfies ChatToolCallWidgetRegistry
-const {
-  trackChatMessageDeleted,
-  trackChatMessageRetried,
-} = useAnalytics()
 const latestImageEntries = computed(() => {
   if (!activeCardId.value)
     return []
@@ -238,10 +233,6 @@ async function handleDeleteMessage(payload: { message: ChatHistoryItem, index: n
     sessionId: chatSession.activeSessionId,
     index,
   })
-  trackChatMessageDeleted({
-    source: 'history',
-    message_role: message?.role ?? 'unknown',
-  })
   clearReplyForMessage(message)
 }
 
@@ -268,9 +259,6 @@ async function handleRetryMessage(index: number) {
     sessionId: chatSession.activeSessionId,
     index,
     tools: widgetToolReferences,
-  })
-  trackChatMessageRetried({
-    source: 'history',
   })
 }
 

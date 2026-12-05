@@ -62,6 +62,7 @@ import { composeRecipeSpacePrompt, composeSystemPrompt } from './chat/prompt-rec
 import { staysLocal } from './chat/session-locality'
 import { useChatSessionStore } from './chat/session-store'
 import { useChatStreamStore } from './chat/stream-store'
+import { useCheckInStore } from './checkin'
 import { useContextObservabilityStore } from './devtools/context-observability'
 import { useFeatureFlagsStore } from './feature-flags'
 import { useMemoryStore } from './memory'
@@ -1559,6 +1560,12 @@ export const useChatStore = defineStore('chat', () => {
     // The active-selection readiness check does not cover the session character's selection.
     if (!isChatSelectionReady(providerId, modelId))
       throw new Error('No chat provider or model configured for this character')
+
+    // Credit daily check-in Flux before an official-provider turn so zero-balance accounts can send their first message.
+    if (getProviderMode(providerId) === 'official') {
+      await useCheckInStore().claimBeforeOfficialChat()
+      signal.throwIfAborted()
+    }
 
     const stickers = await stickersStore.selectCatalogForReply()
     signal.throwIfAborted()

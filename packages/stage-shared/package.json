@@ -29,6 +29,7 @@
     "./godot-stage": "./src/godot-stage/index.ts",
     "./model-assets": "./src/model-assets/index.ts",
     "./plugin-host": "./src/plugin-host.ts",
+    "./request-timeout": "./src/request-timeout.ts",
     "./screen-ambient-light": "./src/screen-ambient-light/index.ts",
     "./server-channel-qr": "./src/server-channel-qr.ts",
     "./settings-search": "./src/settings-search/index.ts",

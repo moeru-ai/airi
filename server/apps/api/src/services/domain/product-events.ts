@@ -16,7 +16,7 @@ const RESERVED_PRODUCT_METADATA_KEYS = new Set([
   'status',
 ])
 
-export type ProductFeature = 'auth' | 'billing'
+export type ProductFeature = 'auth' | 'billing' | 'retention'
 
 export type ProductEventStatus = 'succeeded'
 
@@ -24,8 +24,11 @@ export type ProductEventMetadata = Record<string, string | number | boolean | nu
 
 export type ProductAction
   = | 'user_signed_up'
+    | 'account_deleted'
     | 'checkout_started'
     | 'payment_completed'
+    | 'subscription_cancelled'
+    | 'daily_checkin_completed'
 
 /** Product funnel fact forwarded to the product analytics providers from the server. */
 export interface ProductEventInput {
@@ -55,8 +58,44 @@ export interface ProductEventInput {
  */
 const FORWARDED_ACTIONS: Partial<Record<ProductAction, string>> = {
   user_signed_up: 'signup_completed',
+  account_deleted: 'account_deleted',
   checkout_started: 'checkout_created',
   payment_completed: 'payment_completed',
+  subscription_cancelled: 'subscription_cancelled',
+  daily_checkin_completed: 'daily_checkin_completed',
+}
+
+const ZERO_DECIMAL_CURRENCIES = new Set([
+  'bif',
+  'clp',
+  'djf',
+  'gnf',
+  'jpy',
+  'kmf',
+  'krw',
+  'mga',
+  'pyg',
+  'rwf',
+  'ugx',
+  'vnd',
+  'vuv',
+  'xaf',
+  'xof',
+  'xpf',
+])
+
+/** Converts a major-unit price (for example 9.99 USD or 1500 JPY) to currency minor units. */
+export function majorToMinorCurrencyUnit(amount: number, currency: string): number {
+  return ZERO_DECIMAL_CURRENCIES.has(currency.toLowerCase())
+    ? Math.round(amount)
+    : Math.round(amount * 100)
+}
+
+/** Converts an Apple StoreKit 2 milliunit price (thousandths of a currency unit) to currency minor units. */
+export function milliToMinorCurrencyUnit(amountMilli: number, currency: string): number {
+  return ZERO_DECIMAL_CURRENCIES.has(currency.toLowerCase())
+    ? Math.round(amountMilli / 1000)
+    : Math.round(amountMilli / 10)
 }
 
 function stringMetadata(input: ProductEventInput, key: string): string | undefined {

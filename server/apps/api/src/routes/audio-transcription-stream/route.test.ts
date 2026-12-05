@@ -238,13 +238,14 @@ describe('resolveOfficialDashScopeFunAsrCredentials', () => {
 })
 
 describe('createAudioTranscriptionStreamHandler', () => {
-  function mockContext() {
+  function mockContext(url = 'http://localhost/api/v1/audio/transcriptions/stream') {
     return Object.assign({} as Context, {
       req: {
-        raw: new Request('http://localhost/api/v1/audio/transcriptions/stream', {
+        raw: new Request(url, {
           method: 'POST',
           body: new Uint8Array([1, 2, 3]),
         }),
+        query: (key: string) => new URL(url).searchParams.get(key) ?? undefined,
       },
     })
   }
@@ -293,6 +294,57 @@ describe('createAudioTranscriptionStreamHandler', () => {
       'http.response.status_code': 502,
       'error.type': 'token_error',
     })
+  })
+
+  it('routes the requested ASR alias from the model query', async () => {
+    const envelope = createEnvelopeCrypto({ masterKey: Buffer.alloc(32, 7) })
+    const ciphertext = envelope.encryptKey('secret', { modelName: 'aliyun/asr-primary', keyEntryId: 'nls-1' })
+    const routerConfig = createRouterConfig({
+      asr: {
+        models: {
+          'aliyun/asr-primary': {
+            provider: 'aliyun-nls',
+            upstreams: [{
+              keys: [{ id: 'nls-1', ciphertext }],
+              adapterParams: { accessKeyId: 'ak', appKey: 'app', region: 'cn-shanghai' },
+            }],
+          },
+        },
+      },
+    })
+    const providerCatalogService = createProviderCatalogService('aliyun/asr-primary')
+    const handler = createAudioTranscriptionStreamHandler({
+      db: {} as Database,
+      env: {} as Env,
+      configKV: { getOptional: vi.fn(async () => routerConfig) } as never,
+      envelopeCrypto: envelope,
+      providerCatalogService,
+      resolveAuth,
+      createAliyunToken: async () => {
+        throw new Error('stop after routing')
+      },
+    })
+
+    await expect(handler(mockContext('http://localhost/api/v1/audio/transcriptions/stream?model=fast'))).rejects.toMatchObject({ statusCode: 502 })
+    expect(providerCatalogService.resolveEnabledAlias).toHaveBeenCalledWith('asr', 'fast')
+  })
+
+  it('rejects an empty model query', async () => {
+    const providerCatalogService = createProviderCatalogService()
+    const handler = createAudioTranscriptionStreamHandler({
+      db: {} as Database,
+      env: {} as Env,
+      configKV: { getOptional: vi.fn(async () => createRouterConfig()) } as never,
+      envelopeCrypto: createEnvelopeCrypto({ masterKey: Buffer.alloc(32, 7) }),
+      providerCatalogService,
+      resolveAuth,
+    })
+
+    await expect(handler(mockContext('http://localhost/api/v1/audio/transcriptions/stream?model='))).rejects.toMatchObject({
+      statusCode: 400,
+      errorCode: 'INVALID_ASR_MODEL',
+    })
+    expect(providerCatalogService.resolveEnabledAlias).not.toHaveBeenCalled()
   })
 
   it('throws 503 and records config_not_set when ASR is not configured', async () => {

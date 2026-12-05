@@ -56,6 +56,10 @@ chat:
     description: This chat is archived. Restore it to continue.
     restore: Restore
     restore-failed: The chat could not be restored
+  daily-check-in:
+    granted: 'Daily check-in · +{amount} Flux'
+    dont-show-again: Don't show again
+    dismiss: Dismiss
   voice-message:
     recording: Recording
     starting: Starting microphone
@@ -305,6 +309,8 @@ chat:
     searching: Searching chats…
     search-failed: Some chats could not be searched
     save-failed: The change could not be saved
+  panel:
+    resize: Drag to resize the chat panel. Double-click to reset.
 avatar-model-missing:
   title: No model selected
   unavailable-title: This model is not on this device
@@ -385,48 +391,6 @@ profile-switcher:
   save-as-new: Save as New Profile
   new-profile-name: Character name
   manage: Manage characters
-promo-banner:
-  items:
-    signin:
-      watermark: Moon
-      fallbackLabel: Moon Gift
-      title: 7-Day Sign-In
-      eventName: Sign in to claim stardust, avatar frames, and launch gifts.
-      date: 03/28 - 04/10
-      reward: Up to 120 Stardust
-      cta: Sign In
-    build:
-      watermark: Build
-      fallbackLabel: Build Bonus
-      title: Supply Box Bonus
-      eventName: Finish construction tasks to earn bonus vouchers and double materials.
-      date: 03/30 - 04/12
-      reward: 5 Supply Vouchers + Upgrade Materials
-      cta: View Tasks
-    spring:
-      watermark: Spring
-      fallbackLabel: Spring Draw
-      title: Capsule Carnival
-      eventName: Join the spring draw to unlock bubbles, charms, and themed furniture.
-      date: 04/01 - 04/18
-      reward: Half-Price First Pull + Rare Charm
-      cta: Draw Now
-    coupon:
-      watermark: Talk
-      fallbackLabel: Coupon
-      title: Top-Up Coupon
-      eventName: Finish chat interactions to claim coupons for expansion and voice packs.
-      date: 04/02 - 04/20
-      reward: Save 6 on 30 / Save 15 on 68
-      cta: Claim Coupon
-    home:
-      watermark: Home
-      fallbackLabel: Room Theme
-      title: Spring Theme Update
-      eventName: Unlock window, desk, and night-lamp themes to refresh your room.
-      date: 04/05 - 04/22
-      reward: Free Theme Draw Ticket on Sign-in
-      cta: View Theme
 waiting: Waiting
 websocket-status:
   connected: Connected
@@ -477,3 +441,9 @@ notifications:
       title: Renewal payment failed
       body: We will retry on {retryAt}. Update your payment method to keep {plan}.
       body-no-retry: Update your payment method to keep {plan}.
+
+announcements:
+  cover: Announcement cover
+  title: Announcements
+  open: Open announcements
+  close: Close announcements

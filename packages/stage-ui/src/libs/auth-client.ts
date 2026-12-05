@@ -1,3 +1,4 @@
+import { DEFAULT_RESPONSE_TIMEOUT_MS, fetchWithResponseTimeout } from '@proj-airi/stage-shared/request-timeout'
 import { createAuthClient } from 'better-auth/vue'
 
 import { getAuthSessionBackend } from './auth-backend'
@@ -12,6 +13,9 @@ export const authClient = createAuthClient({
   baseURL: SERVER_URL,
   plugins: [steamClient()],
   fetchOptions: {
+    // Auth requests get the same response timeout as `authedFetch`. A call that passes its own
+    // `customFetchImpl`, for example `authedFetch`, replaces this one.
+    customFetchImpl: (input, init) => fetchWithResponseTimeout(globalThis.fetch, input, init, DEFAULT_RESPONSE_TIMEOUT_MS),
     // NOTICE: better-auth sets `credentials: "include"` by default.
     // Token-mode runtimes use Bearer authentication and omit cookies.
     // Cookie-mode Web BFF overrides credentials to `include` per request.
