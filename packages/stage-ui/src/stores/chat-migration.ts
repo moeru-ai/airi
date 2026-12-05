@@ -109,12 +109,15 @@ export const useChatMigrationStore = defineStore('chat-migration', () => {
       }
     }
 
-    batch.memoryIds = await memory.addEntries(plan.memories.map(entry => ({
+    // The batch records the memory ids before the write, so the deletion of a failed import removes each stored entry.
+    await memory.addEntries(plan.memories.map(entry => ({
       description: entry.description,
       body: entry.body,
       persona: entry.character ? characterIds.get(entry.character) : undefined,
-    })))
-    saveBatch(batch)
+    })), (ids) => {
+      batch.memoryIds = ids
+      saveBatch(batch)
+    })
     return batch
   }
 

@@ -107,8 +107,11 @@ export const useMemoryStore = defineStore('memory', () => {
   /**
    * Adds facts that the owner brings from another AI app. A fact with a `persona` belongs to that card.
    * A fact without one is general. Resolves to the new ids. A fact with an empty body is left out.
+   *
+   * `onIds` gets the new ids before the first write. The writes are separate, so a failure can leave some entries
+   * stored. A caller that must remove them later records the ids there.
    */
-  async function addEntries(inputs: Array<Pick<MemoryEntry, 'description' | 'body' | 'persona'>>) {
+  async function addEntries(inputs: Array<Pick<MemoryEntry, 'description' | 'body' | 'persona'>>, onIds?: (ids: string[]) => void) {
     const updatedAt = Date.now()
     const added = inputs
       .filter(input => input.body.trim())
@@ -121,9 +124,9 @@ export const useMemoryStore = defineStore('memory', () => {
       }))
     if (!added.length)
       return []
-    await memoryRepo.add(added)
     const ids = added.map(entry => entry.id)
-    await publish(ids)
+    onIds?.(ids)
+    await memoryRepo.add(added).finally(() => publish(ids))
     return ids
   }
 
