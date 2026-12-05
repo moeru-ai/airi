@@ -54,9 +54,16 @@ const profile = computed(() => parseProfileReply(reply.value))
 const facts = computed(() => profile.value.facts.filter(fact => !removedFacts.value.has(fact.text)))
 /** The order of the prompt. A reply without headings gives only `other`. */
 const categories: ProfileCategory[] = ['demographics', 'interests', 'relationships', 'events', 'instructions', 'other']
+/** A reply can hold some hundred facts. A category shows this many until the owner opens it. */
+const collapsedFactCount = 4
+const openCategories = ref(new Set<ProfileCategory>())
 const factGroups = computed(() => categories
-  .map(category => ({ category, facts: facts.value.filter(fact => fact.category === category) }))
-  .filter(group => group.facts.length > 0))
+  .map((category) => {
+    const all = facts.value.filter(fact => fact.category === category)
+    const open = openCategories.value.has(category) || all.length <= collapsedFactCount
+    return { category, count: all.length, open, facts: open ? all : all.slice(0, collapsedFactCount) }
+  })
+  .filter(group => group.count > 0))
 const messageCount = computed(() => exported.value?.chats.reduce((count, chat) => count + chat.messages.length, 0) ?? 0)
 const hasExportMemory = computed(() => Boolean(exported.value?.memory || exported.value?.groups.some(group => group.memory)))
 
@@ -113,7 +120,10 @@ watch(exported, (next) => {
   characterGroupIds.value = new Set(next?.groups.filter(group => group.name && group.instructions).map(group => group.id))
 })
 
-watch(reply, () => removedFacts.value.clear())
+watch(reply, () => {
+  removedFacts.value.clear()
+  openCategories.value.clear()
+})
 
 async function selectFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -305,7 +315,9 @@ function batchTitle(batch: MigrationBatch) {
         v-model="reply"
         :label="t(`${KEY}.profile.reply`)"
         :placeholder="t(`${KEY}.profile.reply-placeholder`)"
+        :required="false"
         :rows="5"
+        textarea-class="max-h-48 overflow-y-auto !text-wrap"
       />
 
       <div v-if="profile.facts.length" :class="['flex flex-col', 'gap-2']">
@@ -314,8 +326,9 @@ function batchTitle(batch: MigrationBatch) {
         </span>
         <div v-for="group in factGroups" :key="group.category" :class="['flex flex-col', 'gap-2']">
           <div :class="['flex items-center', 'gap-2']">
-            <h3 :class="['min-w-0 flex-1', 'text-sm font-medium']">
+            <h3 :class="['min-w-0 flex-1', 'flex items-baseline', 'gap-2', 'text-sm font-medium']">
               {{ t(`${KEY}.profile.categories.${group.category}`) }}
+              <span :class="['text-xs font-normal', 'text-neutral-400 dark:text-neutral-500']">{{ group.count }}</span>
             </h3>
             <GhostButton size="sm" @click="removeFacts(group.category)">
               {{ t(`${KEY}.profile.remove-category`) }}
@@ -344,6 +357,11 @@ function batchTitle(batch: MigrationBatch) {
               />
             </li>
           </ul>
+          <div v-if="!group.open">
+            <GhostButton size="sm" icon="i-solar:alt-arrow-down-linear" @click="openCategories.add(group.category)">
+              {{ t(`${KEY}.profile.show-all`, { count: group.count }) }}
+            </GhostButton>
+          </div>
         </div>
       </div>
 

@@ -729,6 +729,7 @@ pages:
           instructions: 指令
           other: 其他
         remove-category: 全部移除
+        show-all: '显示全部 {count} 条'
         remove-fact: '移除：{fact}'
         persona: 新角色会这样说话
         export-memory: 导入导出文件里的记忆

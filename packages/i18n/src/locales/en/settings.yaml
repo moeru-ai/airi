@@ -774,6 +774,7 @@ pages:
           instructions: Instructions
           other: Other
         remove-category: Remove all
+        show-all: 'Show all {count}'
         remove-fact: 'Remove: {fact}'
         persona: A new character talks like this
         export-memory: Import the memory from the export file
