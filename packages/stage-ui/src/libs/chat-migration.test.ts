@@ -106,10 +106,10 @@ describe('planMigration', () => {
 })
 
 describe('planMigration with evidence', () => {
-  it('keeps the fact as the index line and adds its evidence to the body', () => {
+  it('keeps the fact as the index line and its evidence as the body', () => {
     const [entry] = planMigration(choicesOf({ facts: [{ text: 'The user is Lin.', evidence: 'The user said "call me Lin". Date: [2026-03-01].' }] })).memories
 
-    expect(entry).toEqual({ description: 'The user is Lin.', body: 'The user is Lin.\nThe user said "call me Lin". Date: [2026-03-01].' })
+    expect(entry).toEqual({ description: 'The user is Lin.', body: 'The user said "call me Lin". Date: [2026-03-01].' })
   })
 })
 

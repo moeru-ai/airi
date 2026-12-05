@@ -17,7 +17,7 @@ export interface MigrationChoices {
   persona: string
   /**
    * Facts about the owner, from the pasted reply. Each one becomes a general memory: the fact is the index line, and
-   * the fact with its evidence is the body.
+   * its evidence is the body.
    */
   facts: ReadonlyArray<Pick<ProfileFact, 'text' | 'evidence'>>
   /** Whether the memory text of the export becomes memory entries. */
@@ -132,7 +132,9 @@ export function planMigration(choices: MigrationChoices): MigrationPlan {
     const text = fact.text.trim()
     if (!text)
       continue
-    const body = [text, fact.evidence?.trim()].filter(Boolean).join('\n').slice(0, memoryBodyLength)
+    // A run always sees the index line, and it reads the body for details. So the body holds only what the index line
+    // does not say. An entry needs a body, so a fact without evidence repeats there.
+    const body = (fact.evidence?.trim() || text).slice(0, memoryBodyLength)
     plan.memories.push({ description: text.slice(0, memoryDescriptionLength), body })
   }
 

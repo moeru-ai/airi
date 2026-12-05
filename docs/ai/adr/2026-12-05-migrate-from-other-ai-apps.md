@@ -68,7 +68,7 @@ An import does not keep images, files, tool calls, system messages, or other bra
 - The prompt also asks for a description of the assistant, and for a last line that names the source.
 - The prompt has an English and a Chinese text. The language of the interface selects one.
 - The device splits the reply without a model call. The preview groups the facts by category. The user removes one fact or one category before the import.
-- Facts about the user become general memory entries. The fact is the index line, and the evidence joins the body. Every character reads them.
+- Facts about the user become general memory entries. The fact is the index line, and the evidence is the body. A fact without evidence repeats in the body, because an entry needs one, and the memory list shows such an entry one time. Every character reads them.
 - The memory text of a Claude export becomes one general entry. The memory of a project becomes an entry of the character of that project.
 
 ### Imported chats stay on the device
