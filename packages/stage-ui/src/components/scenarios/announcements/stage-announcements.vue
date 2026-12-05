@@ -17,7 +17,7 @@ const props = withDefaults(defineProps<{
   client?: AnnouncementClient
   /** Drawer mode opens a mobile bottom sheet. Modal mode opens a centered desktop dialog. @default 'modal' */
   presentation?: 'modal' | 'drawer'
-  /** Hides the built-in trigger button when a parent menu owns opening the drawer. @default false */
+  /** Hides the built-in trigger button when a parent menu owns opening the drawer or modal. @default false */
   hideTrigger?: boolean
   /** Displays a back button in the drawer header to return to the calling menu. @default false */
   showBack?: boolean
@@ -178,10 +178,10 @@ function handleActionClick(item: AnnouncementContent) {
     </BottomDrawer>
   </div>
 
-  <!-- Desktop Web: translucent frosted-glass trigger and centered announcement dialog. -->
-  <Teleport v-else-if="announcements.length" to="body">
-    <div :class="['pointer-events-auto fixed bottom-10 left-6 z-50']">
-      <DialogRoot v-model:open="open">
+  <!-- Desktop Web: centered announcement dialog, with an optional floating trigger when no parent menu owns it. -->
+  <DialogRoot v-else-if="announcements.length" v-model:open="open">
+    <Teleport v-if="!hideTrigger" to="body">
+      <div :class="['pointer-events-auto fixed bottom-10 left-6 z-50']">
         <DialogTrigger as-child>
           <BasicButton
             size="unset"
@@ -205,74 +205,74 @@ function handleActionClick(item: AnnouncementContent) {
             />
           </BasicButton>
         </DialogTrigger>
-        <DialogPortal>
-          <DialogOverlay
-            :class="[
-              'fixed inset-0 z-[9999] bg-black/40 backdrop-blur-sm',
-              'data-[state=closed]:animate-fadeOut data-[state=open]:animate-fadeIn motion-reduce:animate-none',
-            ]"
-          />
-          <DialogContent
-            data-testid="announcements-modal"
-            :aria-describedby="undefined"
-            :class="[
-              'fixed left-1/2 top-1/2 z-[9999] -translate-x-1/2 -translate-y-1/2',
-              'flex flex-col overflow-hidden rounded-[24px] outline-none',
-              announcements.length > 1
-                ? 'h-[min(560px,calc(100dvh-4rem))] w-[min(860px,calc(100vw-3rem))]'
-                : 'min-h-[min(340px,calc(100dvh-4rem))] max-h-[min(600px,calc(100dvh-4rem))] w-[min(580px,calc(100vw-3rem))]',
-              'bg-white/88 text-neutral-900 shadow-[0_24px_64px_rgba(15,23,42,0.16)] ring-1 ring-white/75 backdrop-blur-2xl',
-              'dark:bg-neutral-900/86 dark:text-neutral-100 dark:shadow-[0_24px_64px_rgba(0,0,0,0.55)] dark:ring-white/10',
-              'data-[state=closed]:animate-contentHide data-[state=open]:animate-contentShow motion-reduce:animate-none',
-            ]"
-          >
-            <div
-              aria-hidden="true"
+      </div>
+    </Teleport>
+    <DialogPortal>
+      <DialogOverlay
+        :class="[
+          'fixed inset-0 z-[9999] bg-black/40 backdrop-blur-sm',
+          'data-[state=closed]:animate-fadeOut data-[state=open]:animate-fadeIn motion-reduce:animate-none',
+        ]"
+      />
+      <DialogContent
+        data-testid="announcements-modal"
+        :aria-describedby="undefined"
+        :class="[
+          'fixed left-1/2 top-1/2 z-[9999] -translate-x-1/2 -translate-y-1/2',
+          'flex flex-col overflow-hidden rounded-[24px] outline-none',
+          announcements.length > 1
+            ? 'h-[min(560px,calc(100dvh-4rem))] w-[min(860px,calc(100vw-3rem))]'
+            : 'min-h-[min(340px,calc(100dvh-4rem))] max-h-[min(600px,calc(100dvh-4rem))] w-[min(580px,calc(100vw-3rem))]',
+          'bg-white/88 text-neutral-900 shadow-[0_24px_64px_rgba(15,23,42,0.16)] ring-1 ring-white/75 backdrop-blur-2xl',
+          'dark:bg-neutral-900/86 dark:text-neutral-100 dark:shadow-[0_24px_64px_rgba(0,0,0,0.55)] dark:ring-white/10',
+          'data-[state=closed]:animate-contentHide data-[state=open]:animate-contentShow motion-reduce:animate-none',
+        ]"
+      >
+        <div
+          aria-hidden="true"
+          :class="[
+            'pointer-events-none absolute inset-0',
+            'bg-gradient-to-br from-primary-300/14 via-transparent to-transparent',
+            'dark:from-primary-500/12',
+          ]"
+        />
+        <header
+          :class="[
+            'relative z-1 flex shrink-0 items-center justify-between gap-4 px-6 py-4',
+            'bg-neutral-950/[0.025] dark:bg-white/[0.03]',
+          ]"
+        >
+          <div :class="['flex items-center gap-2.5']">
+            <span aria-hidden="true" :class="['i-solar:document-text-outline size-5 text-primary-500 dark:text-primary-400']" />
+            <DialogTitle :class="['text-base font-semibold tracking-tight text-neutral-900 dark:text-neutral-50']">
+              {{ t('stage.announcements.title') }}
+            </DialogTitle>
+          </div>
+          <DialogClose as-child>
+            <IconButton
+              :aria-label="t('stage.announcements.close')"
+              :title="t('stage.announcements.close')"
               :class="[
-                'pointer-events-none absolute inset-0',
-                'bg-gradient-to-br from-primary-300/14 via-transparent to-transparent',
-                'dark:from-primary-500/12',
-              ]"
-            />
-            <header
-              :class="[
-                'relative z-1 flex shrink-0 items-center justify-between gap-4 px-6 py-4',
-                'bg-neutral-950/[0.025] dark:bg-white/[0.03]',
+                'size-8 rounded-full',
+                'bg-neutral-900/5 text-neutral-500 hover:bg-neutral-900/10 hover:text-neutral-900',
+                'dark:bg-white/8 dark:text-neutral-400 dark:hover:bg-white/14 dark:hover:text-white',
+                'focus-visible:outline-2 focus-visible:outline-primary-500',
               ]"
             >
-              <div :class="['flex items-center gap-2.5']">
-                <span aria-hidden="true" :class="['i-solar:document-text-outline size-5 text-primary-500 dark:text-primary-400']" />
-                <DialogTitle :class="['text-base font-semibold tracking-tight text-neutral-900 dark:text-neutral-50']">
-                  {{ t('stage.announcements.title') }}
-                </DialogTitle>
-              </div>
-              <DialogClose as-child>
-                <IconButton
-                  :aria-label="t('stage.announcements.close')"
-                  :title="t('stage.announcements.close')"
-                  :class="[
-                    'size-8 rounded-full',
-                    'bg-neutral-900/5 text-neutral-500 hover:bg-neutral-900/10 hover:text-neutral-900',
-                    'dark:bg-white/8 dark:text-neutral-400 dark:hover:bg-white/14 dark:hover:text-white',
-                    'focus-visible:outline-2 focus-visible:outline-primary-500',
-                  ]"
-                >
-                  <span aria-hidden="true" :class="['i-solar:close-circle-linear size-5']" />
-                </IconButton>
-              </DialogClose>
-            </header>
-            <div :class="['relative z-1 min-h-0 flex flex-1 flex-col overflow-hidden']">
-              <AnnouncementBoard
-                v-model:selected-id="selectedId"
-                :items="announcements"
-                :unread-ids="unreadIds"
-                surface="modal"
-                @action-click="handleActionClick"
-              />
-            </div>
-          </DialogContent>
-        </DialogPortal>
-      </DialogRoot>
-    </div>
-  </Teleport>
+              <span aria-hidden="true" :class="['i-solar:close-circle-linear size-5']" />
+            </IconButton>
+          </DialogClose>
+        </header>
+        <div :class="['relative z-1 min-h-0 flex flex-1 flex-col overflow-hidden']">
+          <AnnouncementBoard
+            v-model:selected-id="selectedId"
+            :items="announcements"
+            :unread-ids="unreadIds"
+            surface="modal"
+            @action-click="handleActionClick"
+          />
+        </div>
+      </DialogContent>
+    </DialogPortal>
+  </DialogRoot>
 </template>
