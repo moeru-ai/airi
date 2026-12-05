@@ -738,6 +738,7 @@ pages:
     migrate:
       title: Move from another AI app
       description: Bring chats, memory, and a character from ChatGPT or Claude.
+      unavailable: This feature is not available for your account yet.
       chats:
         title: Chats
         description: Export your data in ChatGPT (Settings, Data controls) or in Claude (Settings, Privacy). Then select the .zip file here. AIRI imports the text of each chat, and the chats stay on this device.
@@ -2749,6 +2750,9 @@ pages:
         global: Available to signed-in accounts
         account: Available to your account
       features:
+        chat_migration:
+          title: Move from another AI app
+          description: Import chats, memory, and a character from ChatGPT or Claude in Settings, Data.
         cloud_announcements:
           title: Cloud announcements
           description: Show public announcements from AIRI Cloud on the stage.

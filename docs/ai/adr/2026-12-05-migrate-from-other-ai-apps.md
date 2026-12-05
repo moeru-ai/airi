@@ -86,6 +86,10 @@ A new leader action, `addImportedSessions`, writes the records of some sessions 
 
 The function is a settings page, `/settings/data/migrate`. The chat section of the data page links to it. The page is in `packages/stage-pages`, so web, desktop, and phone get it.
 
+### Rollout
+
+The Cloud feature flag `chat-migration` gates the entry and the page. It is off until Cloud grants it to an account or to everyone. No real export file verified the readers, so the first accounts verify them.
+
 ### Limits
 
 - A file larger than 512 MB is refused with a message. JSZip holds the whole file in memory.

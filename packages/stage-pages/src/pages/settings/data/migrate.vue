@@ -7,7 +7,9 @@ import { parseProfileReply, profilePrompt, readExport, UnknownExportError } from
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { isEmptyPlan, planMigration } from '@proj-airi/stage-ui/libs/chat-migration'
 import { ExportFileTooLargeError, openExportFile } from '@proj-airi/stage-ui/libs/chat-migration-file'
+import { CHAT_MIGRATION_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { useChatMigrationStore } from '@proj-airi/stage-ui/stores/chat-migration'
+import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { Alert, Button, DoubleCheckButton, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, GhostButton, Progress } from '@proj-airi/ui'
 import { useClipboard } from '@vueuse/core'
@@ -23,6 +25,9 @@ const NEW_CHARACTER = ':new'
 const { t, locale } = useI18n()
 const { trackDataAction } = useAnalytics()
 const migration = useChatMigrationStore()
+const featureFlags = useFeatureFlagsStore()
+// A user can open this route by its address, so the page checks the rollout flag itself.
+const enabled = computed(() => featureFlags.isEnabled(CHAT_MIGRATION_FLAG.key))
 const { cards } = storeToRefs(useAiriCardStore())
 const { copy, copied } = useClipboard({ legacy: true })
 
@@ -186,7 +191,10 @@ function batchTitle(batch: MigrationBatch) {
 </script>
 
 <template>
-  <div :class="['flex flex-col', 'gap-4 pb-4']">
+  <Alert v-if="!enabled" tone="info">
+    {{ t(`${KEY}.unavailable`) }}
+  </Alert>
+  <div v-else :class="['flex flex-col', 'gap-4 pb-4']">
     <p :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
       {{ t(`${KEY}.description`) }}
     </p>

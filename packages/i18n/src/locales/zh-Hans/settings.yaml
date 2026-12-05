@@ -693,6 +693,7 @@ pages:
     migrate:
       title: 从其他 AI 迁移
       description: 把 ChatGPT 或 Claude 里的聊天、记忆和角色带过来。
+      unavailable: 你的账号还不能使用这个功能。
       chats:
         title: 聊天记录
         description: 先在 ChatGPT（设置，数据管理）或 Claude（设置，隐私）里导出数据，再在这里选择 .zip 文件。AIRI 导入每个聊天的文字，这些聊天只保存在这台设备上。
@@ -2516,6 +2517,9 @@ pages:
         global: 已向登录账户开放
         account: 已向你的账户开放
       features:
+        chat_migration:
+          title: 从其他 AI 迁移
+          description: 在「设置 - 数据」里从 ChatGPT 或 Claude 导入聊天、记忆和角色。
         cloud_announcements:
           title: 云端公告
           description: 在舞台页面显示来自 AIRI Cloud 的公共公告。
