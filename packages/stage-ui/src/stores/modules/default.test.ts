@@ -5,7 +5,7 @@ import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, OFF
 import { useProviderConfigStore } from '../providers/config'
 import { useProviderStore } from '../providers/provider'
 import { useConsciousnessStore } from './consciousness'
-import { configureAsDefaultsIfEmpty, unconfigureAuthenticationProviders } from './default'
+import { configureAsDefaultsIfEmpty, refreshOfficialTranscriptionCatalog, unconfigureAuthenticationProviders } from './default'
 import { useHearingStore } from './hearing'
 import { useSpeechStore } from './speech'
 import { useVisionStore } from './vision'
@@ -398,8 +398,22 @@ describe('official provider module defaults', () => {
         : { recommended: {}, voices: [] })))
     }
 
+    async function loadCatalog(records: Array<{ id: string, name: string }>) {
+      stubTranscriptionCatalog(records)
+      await expect(refreshOfficialTranscriptionCatalog()).resolves.toBe(true)
+    }
+
+    it('does not request the catalog while it applies defaults', async () => {
+      const fetchMock = vi.fn(async () => Response.json({ recommended: {}, voices: [] }))
+      vi.stubGlobal('fetch', fetchMock)
+
+      await configureAsDefaultsIfEmpty()
+
+      expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/audio/transcriptions/models'))).toBe(false)
+    })
+
     it('does not configure or select official transcription', async () => {
-      stubTranscriptionCatalog([])
+      await loadCatalog([])
       const hearingStore = useHearingStore()
       const providerStore = useProviderStore()
       const providerConfigStore = useProviderConfigStore()
@@ -413,13 +427,13 @@ describe('official provider module defaults', () => {
     })
 
     it('clears an existing official transcription selection', async () => {
-      stubTranscriptionCatalog([{ id: 'auto', name: 'Auto' }])
+      await loadCatalog([{ id: 'auto', name: 'Auto' }])
       const hearingStore = useHearingStore()
       const providerConfigStore = useProviderConfigStore()
       await configureAsDefaultsIfEmpty()
       expect(hearingStore.activeTranscriptionProvider).toBe(OFFICIAL_TRANSCRIPTION_PROVIDER_ID)
 
-      stubTranscriptionCatalog([])
+      await loadCatalog([])
       await expect(configureAsDefaultsIfEmpty()).resolves.toBe(true)
 
       expect(hearingStore.activeTranscriptionProvider).toBe('')
@@ -428,33 +442,35 @@ describe('official provider module defaults', () => {
     })
 
     it('replaces a selected model that the server no longer lists', async () => {
-      stubTranscriptionCatalog([{ id: 'auto', name: 'Auto' }, { id: 'fast', name: 'Fast' }])
+      await loadCatalog([{ id: 'auto', name: 'Auto' }, { id: 'fast', name: 'Fast' }])
       const hearingStore = useHearingStore()
       await configureAsDefaultsIfEmpty()
       expect(hearingStore.activeTranscriptionModel).toBe('auto')
 
-      stubTranscriptionCatalog([{ id: 'fast', name: 'Fast' }])
+      await loadCatalog([{ id: 'fast', name: 'Fast' }])
       await expect(configureAsDefaultsIfEmpty()).resolves.toBe(true)
 
       expect(hearingStore.activeTranscriptionProvider).toBe(OFFICIAL_TRANSCRIPTION_PROVIDER_ID)
       expect(hearingStore.activeTranscriptionModel).toBe('fast')
     })
 
-    it('keeps the selected model when the catalog request fails', async () => {
-      stubTranscriptionCatalog([{ id: 'fast', name: 'Fast' }])
+    it('keeps the selection and availability when the catalog request fails', async () => {
       const hearingStore = useHearingStore()
+      const providerStore = useProviderStore()
       await configureAsDefaultsIfEmpty()
-      hearingStore.activeTranscriptionModel = 'retired'
+      hearingStore.activeTranscriptionModel = 'custom-alias'
 
       vi.stubGlobal('fetch', vi.fn(async () => new Response('unavailable', { status: 503 })))
+      await expect(refreshOfficialTranscriptionCatalog()).resolves.toBe(false)
       await configureAsDefaultsIfEmpty()
 
+      expect(providerStore.providerAvailabilityOverrides[OFFICIAL_TRANSCRIPTION_PROVIDER_ID]).toBeUndefined()
       expect(hearingStore.activeTranscriptionProvider).toBe(OFFICIAL_TRANSCRIPTION_PROVIDER_ID)
-      expect(hearingStore.activeTranscriptionModel).toBe('retired')
+      expect(hearingStore.activeTranscriptionModel).toBe('custom-alias')
     })
 
     it('selects the server default model when the server lists it again', async () => {
-      stubTranscriptionCatalog([{ id: 'fast', name: 'Fast' }])
+      await loadCatalog([{ id: 'fast', name: 'Fast' }])
       const hearingStore = useHearingStore()
       const providerStore = useProviderStore()
 

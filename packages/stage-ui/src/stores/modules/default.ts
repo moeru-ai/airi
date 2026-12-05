@@ -15,33 +15,47 @@ const officialModuleDefaults = {
 } as const
 
 /**
- * Reads the official transcription catalog from the server.
+ * Reads the last known official transcription catalog.
  *
  * Use when:
  * - Authentication defaults decide whether official transcription can be configured and selected.
+ *   The decision must not wait for the network. {@link refreshOfficialTranscriptionCatalog} updates the state later.
  *
  * Returns:
- * - `listed: false` only when the server answered with no models, that is, the operator delisted it.
- *   A failed request keeps the last known availability.
- * - The server default model and the listed model ids, or `null` for both when the request failed.
+ * - `listed: false` only after the server answered with no models, that is, the operator delisted it.
+ * - The server default model and the listed model ids, or `null` for both before a catalog loaded.
  */
-async function readOfficialTranscriptionListing(): Promise<{ listed: boolean, defaultModel: string | null, modelIds: string[] | null }> {
+function readOfficialTranscriptionListing(): { listed: boolean, defaultModel: string | null, modelIds: string[] | null } {
+  const providerStore = useProviderStore()
+  const listed = providerStore.providerAvailabilityOverrides[OFFICIAL_TRANSCRIPTION_PROVIDER_ID] !== false
+  const models = providerStore.getModelsForProvider(OFFICIAL_TRANSCRIPTION_PROVIDER_ID)
+  if (models.length === 0)
+    return { listed, defaultModel: null, modelIds: null }
+
+  return {
+    listed,
+    defaultModel: providerStore.getDefaultModelForProvider(OFFICIAL_TRANSCRIPTION_PROVIDER_ID),
+    modelIds: models.map(model => model.id),
+  }
+}
+
+/**
+ * Loads the official transcription catalog from the server and stores its availability.
+ *
+ * Use when:
+ * - A signed-in session starts. Run it outside the authentication queue, then apply the defaults again.
+ *
+ * Returns:
+ * - `true` when the server answered. A failed request returns `false` and keeps the last known state.
+ */
+export async function refreshOfficialTranscriptionCatalog(): Promise<boolean> {
   const providerStore = useProviderStore()
   const catalog = await providerStore.fetchModelsForProvider(OFFICIAL_TRANSCRIPTION_PROVIDER_ID)
-  if (catalog.available === undefined) {
-    return {
-      listed: providerStore.providerAvailabilityOverrides[OFFICIAL_TRANSCRIPTION_PROVIDER_ID] !== false,
-      defaultModel: null,
-      modelIds: null,
-    }
-  }
+  if (catalog.available === undefined)
+    return false
 
   await providerStore.setProviderAvailabilityOverride(OFFICIAL_TRANSCRIPTION_PROVIDER_ID, catalog.available)
-  return {
-    listed: catalog.available,
-    defaultModel: catalog.defaultModel ?? null,
-    modelIds: catalog.models.map(model => model.id),
-  }
+  return true
 }
 
 /**
@@ -73,7 +87,7 @@ export async function configureAsDefaultsIfEmpty(): Promise<boolean> {
   const providerStore = useProviderStore()
   const providerConfigStore = useProviderConfigStore()
   const managedOfficialProviders = new Set<string>(Object.values(officialModuleDefaults).map(module => module.provider))
-  const officialTranscription = await readOfficialTranscriptionListing()
+  const officialTranscription = readOfficialTranscriptionListing()
   const hearingDefaultModel = officialTranscription.defaultModel ?? officialModuleDefaults.hearing.model
 
   let changed = false
@@ -121,7 +135,7 @@ export async function configureAsDefaultsIfEmpty(): Promise<boolean> {
     changed = true
   }
   // A model that the server no longer lists is replaced with the server default.
-  // A failed request gives no model ids, so the selection stays.
+  // Before a catalog loads, there are no model ids, so the selection stays.
   else if (officialTranscription.listed && usesOfficialHearing && (
     !hearingStore.activeTranscriptionModel
     || (officialTranscription.modelIds !== null && !officialTranscription.modelIds.includes(hearingStore.activeTranscriptionModel))
