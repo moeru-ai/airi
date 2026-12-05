@@ -70,4 +70,19 @@ describe('fetchWithResponseTimeout', () => {
 
     expect(fetcher).toHaveBeenCalledWith('https://example.com/api', { method: 'POST' })
   })
+
+  it('starts the deadline when startAfter settles', async () => {
+    let endUpload: () => void = () => {}
+    const uploadEnded = new Promise<void>(resolve => endUpload = resolve)
+    let settled = false
+    const pending = fetchWithResponseTimeout(stalledFetch(), 'https://example.com/api', undefined, 1_000, { startAfter: uploadEnded })
+    void pending.catch(() => {}).finally(() => settled = true)
+
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(settled).toBe(false)
+
+    endUpload()
+    await vi.advanceTimersByTimeAsync(1_000)
+    await expect(pending).rejects.toMatchObject({ name: 'TimeoutError' })
+  })
 })

@@ -91,4 +91,43 @@ describe('official provider withCredentials', () => {
     expect(fetchMock).not.toHaveBeenCalled()
     expect(response.status).toBe(401)
   })
+
+  // Chromium answers a half-duplex upload only after the body ends, so a live microphone
+  // upload longer than the response limit must not be aborted.
+  it('starts the response deadline of a streaming upload when the upload ends', async () => {
+    vi.useFakeTimers()
+    try {
+      let sendChunk: (chunk: Uint8Array) => void = () => {}
+      let endUpload: () => void = () => {}
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          sendChunk = chunk => controller.enqueue(chunk)
+          endUpload = () => controller.close()
+        },
+      })
+      let signal: AbortSignal | undefined
+      fetchMock.mockImplementation(async (_input, init) => {
+        signal = init?.signal ?? undefined
+        // Read the upload like the browser does, then wait like a server that answers after the body ends.
+        const reader = (init?.body as ReadableStream<Uint8Array>).getReader()
+        while (!(await reader.read()).done) {}
+        return await new Promise<Response>((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(signal?.reason), { once: true })
+        })
+      })
+
+      const pending = withCredentials()('https://api.example/audio/transcriptions/stream', { method: 'POST', body })
+      void pending.catch(() => {})
+      sendChunk(new Uint8Array([1]))
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(signal?.aborted).toBe(false)
+
+      endUpload()
+      await vi.advanceTimersByTimeAsync(75_000)
+      await expect(pending).rejects.toMatchObject({ name: 'TimeoutError' })
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
 })

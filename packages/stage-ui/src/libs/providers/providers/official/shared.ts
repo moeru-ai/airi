@@ -13,6 +13,37 @@ import { AIRI_CHAT_SESSION_ID_HEADER } from '../../../product-signals/headers'
 
 export const OFFICIAL_ICON = 'i-solar:star-bold-duotone'
 
+/** Passes a request body through and resolves `ended` when the body ends, fails, or is cancelled. */
+function trackUploadEnd(body: ReadableStream<Uint8Array>): { body: ReadableStream<Uint8Array>, ended: Promise<void> } {
+  let markEnded: () => void = () => {}
+  const ended = new Promise<void>(resolve => markEnded = resolve)
+  const reader = body.getReader()
+  return {
+    ended,
+    body: new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read()
+          if (done) {
+            controller.close()
+            markEnded()
+            return
+          }
+          controller.enqueue(value)
+        }
+        catch (error) {
+          controller.error(error)
+          markEnded()
+        }
+      },
+      async cancel(reason) {
+        markEnded()
+        await reader.cancel(reason)
+      },
+    }),
+  }
+}
+
 /**
  * Builds the fetch of the official generation providers: chat, speech, and transcription.
  *
@@ -36,9 +67,16 @@ export function withCredentials() {
     if (init?.body instanceof ReadableStream) {
       const backend = getAuthSessionBackend()
       requestInit.duplex = 'half'
+      const body = init.body
+      // Chromium answers a half-duplex upload only after the body ends. A live microphone upload can last
+      // minutes, so the response deadline starts when the upload ends.
+      const sendUpload = () => {
+        const upload = trackUploadEnd(body)
+        return fetchWithResponseTimeout(globalThis.fetch, input, { ...requestInit, body: upload.body }, GENERATION_RESPONSE_TIMEOUT_MS, { startAfter: upload.ended })
+      }
       if (backend?.mode === 'cookie') {
         requestInit.credentials = 'include'
-        return fetchWithResponseTimeout(globalThis.fetch, input, requestInit, GENERATION_RESPONSE_TIMEOUT_MS)
+        return sendUpload()
       }
       // ReadableStream bodies cannot be replayed on 401, so refresh an expired token before sending.
       const authStore = activePinia ? useAuthStore() : null
@@ -65,7 +103,7 @@ export function withCredentials() {
       }
       if (token)
         headers.set('Authorization', `Bearer ${token}`)
-      return fetchWithResponseTimeout(globalThis.fetch, input, requestInit, GENERATION_RESPONSE_TIMEOUT_MS)
+      return sendUpload()
     }
 
     if (activePinia)
