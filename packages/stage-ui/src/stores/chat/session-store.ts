@@ -741,10 +741,29 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       characterIndex.activeSessionId = records.reduce((newest, record) => record.meta.updatedAt > newest.meta.updatedAt ? record : newest).meta.sessionId
     index.value.characters[characterId] = characterIndex
 
-    await enqueuePersist(async () => {
-      for (const record of records)
-        await chatSessionsRepo.saveSession(record.meta.sessionId, cloneDeep(record))
-    })
+    // A write can fail in the middle of the batch, for example on a full device. The sessions without a record then
+    // leave the state, and the index still saves, so the owner can delete each stored record with its import.
+    const stored = new Set<string>()
+    try {
+      await enqueuePersist(async () => {
+        for (const record of records) {
+          await chatSessionsRepo.saveSession(record.meta.sessionId, cloneDeep(record))
+          stored.add(record.meta.sessionId)
+        }
+      })
+    }
+    catch (error) {
+      for (const { meta } of records) {
+        if (stored.has(meta.sessionId))
+          continue
+        delete sessionMetas.value[meta.sessionId]
+        delete characterIndex.sessions[meta.sessionId]
+        if (characterIndex.activeSessionId === meta.sessionId)
+          characterIndex.activeSessionId = ''
+      }
+      await persistIndex()
+      throw error
+    }
     await persistIndex()
 
     return records.map(record => record.meta.sessionId)

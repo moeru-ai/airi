@@ -308,6 +308,29 @@ describe('chat session synchronization', () => {
     expect(saved[1][1].messages.every(message => typeof message.id === 'string')).toBe(true)
   })
 
+  it('keeps the stored chats of an import in the index when a later write of the batch fails', async () => {
+    const namespace = `chat-import-fail:${crypto.randomUUID()}`
+    const leaderContext = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leaderContext.runtime.isLeader()).toBe(true))
+    const store = useChatSessionStore(leaderContext.pinia)
+    await store.initialize()
+    const sessionCount = Object.keys(store.sessionMetas).length
+    vi.mocked(chatSessionsRepo.saveSession).mockClear()
+    vi.mocked(chatSessionsRepo.saveSession).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('The storage is full'))
+    vi.mocked(chatSessionsRepo.saveIndex).mockClear()
+
+    await expect(store.addImportedSessions('background-character', { source: 'chatgpt', batchId: 'batch-3' }, [
+      { title: 'Stored', messages: [{ role: 'user', content: 'First', createdAt: 1000 }] },
+      { title: 'Not stored', messages: [{ role: 'user', content: 'Second', createdAt: 2000 }] },
+    ])).rejects.toThrow('The storage is full')
+
+    const imported = Object.values(store.sessionMetas).filter(meta => meta.imported?.batchId === 'batch-3')
+    expect(imported.map(meta => meta.title)).toEqual(['Stored'])
+    expect(Object.keys(store.sessionMetas)).toHaveLength(sessionCount + 1)
+    expect(Object.keys(store.index?.characters['background-character']?.sessions ?? {})).toEqual([imported[0].sessionId])
+    expect(vi.mocked(chatSessionsRepo.saveIndex)).toHaveBeenCalled()
+  })
+
   it('deletes the imported chats of a character without a new empty session when the caller removes the character', async () => {
     const namespace = `chat-import-delete:${crypto.randomUUID()}`
     const leaderContext = createSyncedContext(namespace, 'leader-only')

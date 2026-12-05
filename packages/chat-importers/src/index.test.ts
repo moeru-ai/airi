@@ -53,6 +53,28 @@ describe('readExport with a ChatGPT export', () => {
     ])
   })
 
+  it('keeps thoughts between two parts of a reply on that reply', async () => {
+    const result = await readExport(filesOf({ 'conversations.json': [{
+      conversation_id: 'chat-4',
+      current_node: 'next-answer',
+      mapping: {
+        'question': node('question', null, ['part-1'], chatGptMessage('user', ['Is it prime?'])),
+        'part-1': node('part-1', 'question', ['thoughts'], chatGptMessage('assistant', ['I will check.'])),
+        'thoughts': node('thoughts', 'part-1', ['part-2'], { author: { role: 'assistant' }, content: { content_type: 'thoughts', thoughts: [{ content: 'Try small divisors.' }] } }),
+        'part-2': node('part-2', 'thoughts', ['next-question'], chatGptMessage('assistant', ['Yes, 97 is prime.'])),
+        'next-question': node('next-question', 'part-2', ['next-answer'], chatGptMessage('user', ['Thanks.'])),
+        'next-answer': node('next-answer', 'next-question', [], chatGptMessage('assistant', ['Any time.'])),
+      },
+    }] }))
+
+    expect(result.chats[0].messages.map(message => [message.text, message.reasoning])).toEqual([
+      ['Is it prime?', undefined],
+      ['I will check.\n\nYes, 97 is prime.', 'Try small divisors.'],
+      ['Thanks.', undefined],
+      ['Any time.', undefined],
+    ])
+  })
+
   it('lists each custom GPT and project one time', async () => {
     const result = await readExport(filesOf({ 'conversations.json': [chat, { ...chat, conversation_id: 'chat-2' }, { ...chat, conversation_id: 'chat-3', gizmo_id: 'g-p-123' }] }))
 

@@ -114,6 +114,10 @@ function messagesOf(chat: Chat): ImportedMessage[] {
     // One reply can be several nodes, with tool calls between them. They show as one reply.
     if (last && last.role === role && role === 'assistant') {
       last.text = `${last.text}\n\n${text}`
+      // Thoughts between two parts of one reply belong to that reply, not to the next one.
+      if (reasoning)
+        last.reasoning = [last.reasoning, reasoning].filter(Boolean).join('\n\n')
+      reasoning = ''
       continue
     }
     messages.push({
