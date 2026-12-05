@@ -17,7 +17,7 @@ export function createCharacterRoutes(characterService: CharacterService) {
       const all = c.req.query('all') === 'true'
 
       const characters = all
-        ? await characterService.findAll()
+        ? await characterService.findAll(user.id)
         : await characterService.findByOwnerId(user.id)
       // eslint-disable-next-line no-restricted-syntax -- Known deviation in 2026-10-19-http-response-conventions.md: clients read a bare array.
       return c.json(characters)
@@ -25,7 +25,7 @@ export function createCharacterRoutes(characterService: CharacterService) {
 
     .get('/:id', async (c) => {
       const id = c.req.param('id')
-      const character = await characterService.findById(id)
+      const character = await characterService.findById(id, c.get('user')!.id)
       if (!character)
         throw createNotFoundError()
 
