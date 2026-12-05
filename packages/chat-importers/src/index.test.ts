@@ -231,6 +231,24 @@ describe('parseProfileReply', () => {
     ])
   })
 
+  it('reads a bold heading after its number, and keeps the facts under an unknown heading', () => {
+    const reply = [
+      'Here is the summary.',
+      '## 0. Profile',
+      '* The user has a cat.',
+      '    * Evidence: The user said "my cat".',
+      '## 1. **Demographics**',
+      '* The user is Lin.',
+      '## 6. __About you__',
+      'You answer briefly.',
+    ].join('\n')
+
+    expect(parseProfileReply(reply)).toEqual({
+      facts: [{ category: 'other', text: 'The user has a cat.' }, { category: 'demographics', text: 'The user is Lin.' }],
+      persona: 'You answer briefly.',
+    })
+  })
+
   it('reads a reply without headings as facts of no category', () => {
     expect(parseProfileReply('Here is what I know:\n1. The user writes Rust.\n2) The user has a cat.\n1. The user writes Rust.')).toEqual({
       facts: [{ category: 'other', text: 'The user writes Rust.' }, { category: 'other', text: 'The user has a cat.' }],

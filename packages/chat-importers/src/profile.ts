@@ -181,7 +181,8 @@ function afterLabel(line: string, labels: readonly string[]): string | undefined
  * `## 1. Demographics`, `**Demographics**`, or `1) Demographics:`.
  */
 function sectionOf(line: string): Section | undefined {
-  const title = line.trim().replace(/^[#*\s]+/, '').replace(/^\d+[.)、]\s*/, '').replace(/[*:：\s]+$/, '').toLowerCase()
+  // Emphasis can stand before the number or after it: `**1. Demographics**` or `1. **Demographics**`.
+  const title = line.trim().replace(/^[#*\s]+/, '').replace(/^\d+[.)、]\s*/, '').replace(/^[*_\s]+/, '').replace(/[*_:：\s]+$/, '').toLowerCase()
   return sectionsByHeading.get(title)
 }
 
@@ -245,11 +246,11 @@ export function parseProfileReply(reply: string): ProfileReply {
     entryIndent = indent
   }
 
-  // Text before the first heading counts only when the reply has no known heading at all. Otherwise it is an opening line.
-  if (section === undefined) {
-    const lines = loose.some(line => line.listed) ? loose.filter(line => line.listed) : loose
-    facts.push(...lines.filter(line => line.text).map((line): ProfileFact => ({ category: 'other', text: line.text })))
-  }
+  // Lines before the first known heading. In a reply without a known heading, they are the facts. In a reply with one,
+  // a plain line is an opening sentence, and a list line is a fact under a heading that the reader does not know.
+  const hasList = loose.some(line => line.listed)
+  const stray = loose.filter(line => line.text && (section === undefined ? line.listed || !hasList : line.listed && afterLabel(line.text, evidenceLabels) === undefined))
+  facts.unshift(...stray.map((line): ProfileFact => ({ category: 'other', text: line.text })))
 
   const seen = new Set<string>()
   return {
