@@ -6,6 +6,9 @@ tags:
   - name: AnnouncementService
     description: AnnouncementService exposes public, active announcements without
       operator metadata.
+  - name: AnnouncementReadService
+    description: AnnouncementReadService synchronizes per-account announcement read
+      state across devices.
   - name: CheckInService
     description: CheckInService exposes the authenticated owner's daily Flux check-in
       status and claim action.
@@ -55,6 +58,39 @@ paths:
           format: int32
       tags:
         - AnnouncementService
+  /v1/announcements/reads:
+    get:
+      operationId: AnnouncementReadService_GetAnnouncementReads
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1GetAnnouncementReadsResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      tags:
+        - AnnouncementReadService
+    post:
+      operationId: AnnouncementReadService_MarkAnnouncementsRead
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1MarkAnnouncementsReadResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/v1MarkAnnouncementsReadRequest'
+      tags:
+        - AnnouncementReadService
   /v1/checkin/claim:
     post:
       operationId: CheckInService_ClaimDailyCheckIn
@@ -272,6 +308,10 @@ definitions:
         type: string
         description: 'Operator-selected template: portrait shows text beside the cover;
           landscape reveals text on hover.'
+      autoOpen:
+        type: boolean
+        description: When true, clients open this announcement automatically until
+          the user has seen it.
   v1ClaimDailyCheckInRequest:
     type: object
   v1ClaimDailyCheckInResponse:
@@ -322,6 +362,15 @@ definitions:
       budgetRemaining:
         type: boolean
         description: True when today's global daily budget can still fund a claim.
+  v1GetAnnouncementReadsResponse:
+    type: object
+    properties:
+      announcementIds:
+        type: array
+        items:
+          type: string
+        description: Newest-first announcement IDs marked as read by the authenticated
+          user.
   v1InboxMessage:
     type: object
     properties:
@@ -380,6 +429,22 @@ definitions:
       marked:
         type: integer
         format: int32
+  v1MarkAnnouncementsReadRequest:
+    type: object
+    properties:
+      announcementIds:
+        type: array
+        items:
+          type: string
+        description: Between 1 and 100 announcement IDs to mark as read.
+  v1MarkAnnouncementsReadResponse:
+    type: object
+    properties:
+      announcementIds:
+        type: array
+        items:
+          type: string
+        description: Deduplicated announcement IDs recorded as read.
   v1MarkInboxMessageReadResponse:
     type: object
   v1Wallet:
