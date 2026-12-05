@@ -1,3 +1,5 @@
+import type { LanguageModelExpected } from 'xsai-chromium-prompt'
+
 import { errorMessageFrom } from '@moeru/std'
 import { checkPromptAvailability, createChatProvider } from 'xsai-chromium-prompt'
 import { z } from 'zod'
@@ -28,7 +30,8 @@ export const providerPromptAPICompatible = defineProvider<OpenAICompatibleConfig
   requiresCredentials: false,
   createProviderConfig: () => openAICompatibleConfigSchema,
   createProvider() {
-    return createChatProvider()
+    const expectedInputs: LanguageModelExpected[] = [{ type: 'image' }]
+    return createChatProvider({ expectedInputs })
   },
   validationRequiredWhen: () => true,
   validators: {
