@@ -27,15 +27,14 @@ const { visible, subscribed, low, valueLabel, icon, checkInDeltaLabel } = useFlu
   >
     <div :class="[icon, 'size-4 shrink-0']" />
     <span :class="['tabular-nums']">{{ valueLabel }}</span>
-    <span
-      v-if="checkInDeltaLabel"
-      data-testid="header-flux-delta"
-      :class="[
-        'rounded-full bg-primary-500/15 px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums',
-        'text-primary-600 dark:bg-primary-400/20 dark:text-primary-200',
-      ]"
-    >
-      {{ checkInDeltaLabel }}
-    </span>
+    <Transition name="fade">
+      <span
+        v-if="checkInDeltaLabel"
+        data-testid="header-flux-delta"
+        :class="['text-xs font-semibold leading-none tabular-nums text-primary-500/80 dark:text-primary-300/85']"
+      >
+        {{ checkInDeltaLabel }}
+      </span>
+    </Transition>
   </RouterLink>
 </template>

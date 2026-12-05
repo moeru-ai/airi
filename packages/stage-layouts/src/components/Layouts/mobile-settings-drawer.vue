@@ -204,13 +204,15 @@ const characterVoiceIcon = computed(() => {
             <span :class="['flex-1']">{{ t('settings.pages.flux.title') }}</span>
             <span :class="['flex items-center gap-1.5 text-sm text-primary-600 font-medium tabular-nums dark:text-primary-400']">
               <span>{{ fluxValue }}</span>
-              <span
-                v-if="fluxDelta"
-                data-testid="mobile-flux-delta"
-                :class="['rounded-full bg-primary-500/15 px-1.5 py-0.5 text-[11px] font-semibold leading-none dark:bg-primary-400/20 dark:text-primary-200']"
-              >
-                {{ fluxDelta }}
-              </span>
+              <Transition name="fade">
+                <span
+                  v-if="fluxDelta"
+                  data-testid="mobile-flux-delta"
+                  :class="['text-xs font-semibold leading-none tabular-nums text-primary-500/80 dark:text-primary-300/85']"
+                >
+                  {{ fluxDelta }}
+                </span>
+              </Transition>
             </span>
             <span aria-hidden="true" :class="['i-solar:alt-arrow-right-outline size-4 text-neutral-400']" />
           </RouterLink>
