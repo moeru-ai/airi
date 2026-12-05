@@ -154,7 +154,7 @@ describe('official transcription provider', () => {
    * GET /api/v1/audio/transcriptions/models -> { records: [{ id: 'auto', name: 'Auto' }] }
    */
   it('lists the models that the server offers', async () => {
-    const fetchMock = vi.fn(async () => Response.json({ records: [{ id: 'auto', name: 'Auto' }, { id: 'fast', name: 'Fast' }] }))
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => Response.json({ records: [{ id: 'auto', name: 'Auto' }, { id: 'fast', name: 'Fast' }] }))
     vi.stubGlobal('fetch', fetchMock)
     const provider = await providerOfficialTranscription.createProvider({})
 
