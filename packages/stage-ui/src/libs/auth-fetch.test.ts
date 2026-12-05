@@ -69,6 +69,19 @@ describe('authedFetch', () => {
     expect((headers as Headers).get('x-posthog-session-id')).toBeNull()
   })
 
+  it('returns a 401 without a refresh when the caller turns the refresh off', async () => {
+    const auth = useAuthStore()
+    const refresh = vi.spyOn(auth, 'refreshTokenNow').mockResolvedValue('renewed-access-token')
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(async () => new Response(null, { status: 401 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const response = await authedFetch('https://api.example.test/api/v1/account/delete', { method: 'POST' }, { refreshOn401: false })
+
+    expect(response.status).toBe(401)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
   describe('response timeout', () => {
     function stallUntilAbort() {
       vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => await new Promise<Response>((_resolve, reject) => {

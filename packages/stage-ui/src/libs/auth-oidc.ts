@@ -1,6 +1,6 @@
 import { generateCodeChallenge, generateCodeVerifier, generateState } from '@proj-airi/stage-shared/auth'
+import { DEFAULT_RESPONSE_TIMEOUT_MS, fetchWithResponseTimeout } from '@proj-airi/stage-shared/request-timeout'
 
-import { DEFAULT_RESPONSE_TIMEOUT_MS, fetchWithResponseTimeout } from './request-timeout'
 import { SERVER_URL } from './server'
 
 // OIDC Authorization Code + PKCE client for all platforms.
