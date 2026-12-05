@@ -78,12 +78,15 @@ The composable validates each entry and resolves relative cover paths against th
 It polls every minute and filters expired entries every second.
 Locale or client changes abort in-flight requests and clear previous entries. Refresh failures clear stale entries.
 
-`StageAnnouncements` shows a bell trigger only while active announcements exist.
+`StageAnnouncements` shows a document icon trigger only while active announcements exist.
 The trigger shows an unread dot until the user views every active announcement.
 An active announcement with `autoOpen: true` opens automatically once until the user views or closes it.
 `useAnnouncementReadState` syncs read IDs through Cloud (`GET` and `POST /v1/announcements/reads`) for signed-in accounts and falls back to local storage for guests.
 Stage Web mounts `StageAnnouncements` only while the `cloud-announcements` Cloud feature flag is enabled, so disabled clients do not poll Cloud.
-Desktop Web uses a translucent bottom-left floating popover. Mobile Web uses `presentation="drawer"` with `BottomDrawer` from the mobile header action slot.
+
+Desktop Web opens a centered translucent dialog with a sidebar list for multiple entries and a single column for one entry.
+Mobile Web places the announcement entry inside the mobile menu drawer with `presentation="drawer"` and `hide-trigger`, so the stage header stays uncluttered.
+`StageAnnouncements` emits `announcement_viewed` (with `trigger: 'auto' | 'manual' | 'switch'`) and `announcement_action_clicked` through `useAnalytics()`. Reach denominators come from existing `app_loaded` events instead of passive delivery events.
 
 ## Message times
 
