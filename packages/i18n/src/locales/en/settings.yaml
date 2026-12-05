@@ -1432,7 +1432,9 @@ pages:
             loading: Loading Voice Packs...
             title: Voice Pack
           provider-voice-selection:
+            cost_multiplier: Uses {multiplier}× Flux
             load_error: Cannot load voices
+            streaming_model_description: Low-latency streaming speech
             custom_model_placeholder: Enter custom model name...
             custom_voice_placeholder: Enter custom voice ID...
             description: Select the default speech provider. A character uses it unless it has its own.
@@ -2747,6 +2749,9 @@ pages:
         global: Available to signed-in accounts
         account: Available to your account
       features:
+        cloud_announcements:
+          title: Cloud announcements
+          description: Show public announcements from AIRI Cloud on the stage.
         conversation_compact:
           title: Conversation compaction
           description: Off by default. When a chat gets long, AIRI summarizes its older replies and images.

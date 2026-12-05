@@ -4,7 +4,7 @@ import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { CharacterRail, ChatBackgroundTasks, ChatHistory, Swipeable } from '@proj-airi/stage-ui/components'
-import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerNotices, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { ModelPlacementPanel, ModelPlacementSurface } from '@proj-airi/stage-ui/components/scenarios/settings/model-settings'
 import { useAnalytics, useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
@@ -398,11 +398,14 @@ onUnmounted(() => {
           {{ activeChatName ?? t('stage.chat.sessions.new-chat-fallback') }}
         </span>
       </div>
-      <MobileSettingsDrawer
-        v-model:character-voice-enabled="characterVoiceEnabled"
-        :view-controls-available="viewControlsAvailable"
-        @open-view-controls="openViewControls"
-      />
+      <div :class="['flex shrink-0 items-center gap-2']">
+        <slot name="header-actions" />
+        <MobileSettingsDrawer
+          v-model:character-voice-enabled="characterVoiceEnabled"
+          :view-controls-available="viewControlsAvailable"
+          @open-view-controls="openViewControls"
+        />
+      </div>
     </MobileHeader>
     <MobileHeader v-else>
       <BasicButton
@@ -506,6 +509,9 @@ onUnmounted(() => {
       <!-- Speech and drafts show above the composer, also during a call. The call itself is the capsule at the top. -->
       <div :class="['flex justify-center px-3 pb-1 empty:hidden']">
         <VoicePresence />
+      </div>
+      <div :class="['px-3 pb-1 empty:hidden']">
+        <ChatComposerNotices />
       </div>
       <ChatProviderSetupCallout
         v-if="!chatReady"

@@ -123,6 +123,18 @@ Use pnpm workspace filters to limit a command to one workspace. Replace `<packag
 - If a compatibility fallback is permanent, document it as supported policy. Do not call it legacy.
 - A nested `AGENTS.md` can override this rule for a public contract. It must name the root rule that it overrides.
 
+### Rollout Feature Flags
+
+- If a new user-facing feature needs staged rollout or live account verification, gate it behind a Cloud feature flag.
+  - This rule applies to new stage surfaces, billing or account flows, external integrations, and Cloud-backed modules.
+- Do not add a feature flag for bug fixes, copy or style updates, or internal refactors with unchanged behavior.
+- Register each flag in `packages/stage-ui/src/libs/feature-flags.ts` with `availability: 'cloud'` and `defaultEnabled: false`.
+- Read the flag through `useFeatureFlagsStore().isEnabled(key)`.
+- Gate the component with the flag so disabled clients do not poll Cloud endpoints.
+- Keep Cloud authorization checks on the server. A client flag controls exposure, not access security.
+- After global rollout runs cleanly for one to two weeks, remove temporary rollout flags in a cleanup PR.
+- Keep only long-lived opt-in experiments in Settings.
+
 ### Errors, Dates, and Units
 
 These rules name the standard implementation for common helpers. The [`enforce-rules-for-typescript`](.agents/skills/enforce-rules-for-typescript/SKILL.md) skill gives the details.

@@ -4,7 +4,7 @@ import { computed } from 'vue'
 
 const cjkLocalePrefixes = ['zh', 'ja', 'ko']
 
-export function usePromoBannerLayout(locale: Ref<string>) {
+export function useAnnouncementLayout(locale: Ref<string>) {
   const isCjkLocale = computed(() =>
     cjkLocalePrefixes.some(prefix => locale.value.startsWith(prefix)),
   )
@@ -33,18 +33,11 @@ export function usePromoBannerLayout(locale: Ref<string>) {
       : 'font-sans text-[12px] font-600 tracking-normal',
   )
 
-  const watermarkClass = computed(() =>
-    isCjkLocale.value
-      ? 'text-5xl font-600'
-      : 'font-sans text-[44px] font-500 tracking-[0.08em]',
-  )
-
   return {
     buttonClass,
     descriptionClass,
     isCjkLocale,
     metaClass,
     titleClass,
-    watermarkClass,
   }
 }

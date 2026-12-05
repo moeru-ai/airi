@@ -3,6 +3,7 @@ import type { ChatRequestOptions, GenerationRequest } from '@proj-airi/provider-
 import type { ModelInfo, ProviderModelCatalog, VoiceInfo } from '../../types'
 
 import { generationProtocolOptions, openAIProtocols } from '@proj-airi/provider-inference'
+import { array, object, parse, string } from 'valibot'
 import { z } from 'zod'
 
 import { authedFetch } from '../../../../libs/auth-fetch'
@@ -11,7 +12,7 @@ import { defineProvider } from '../registry'
 import { OFFICIAL_CHAT_PROVIDER_ID, OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, OFFICIAL_TRANSCRIPTION_PROVIDER_ID } from './constants'
 import { createOfficialAudioProvider, createOfficialOpenAIProvider, OFFICIAL_ICON, withCredentials } from './shared'
 
-export { OFFICIAL_CHAT_PROVIDER_ID, OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, OFFICIAL_TRANSCRIPTION_PROVIDER_ID, OFFICIAL_VISION_PROVIDER_ID } from './constants'
+export { OFFICIAL_CHAT_PROVIDER_ID, OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, OFFICIAL_TRANSCRIPTION_PROVIDER_ID, OFFICIAL_VISION_PROVIDER_ID, OFFICIAL_VOICE_PACK_MODEL_ID } from './constants'
 
 const officialConfigSchema = z.object({})
 const officialChatConfigSchema = z.object({
@@ -106,6 +107,36 @@ export const providerOfficialChat = defineProvider<OfficialChatConfig, typeof OF
   },
 })
 
+const transcriptionModelsResponseSchema = object({
+  records: array(object({
+    id: string(),
+    name: string(),
+  })),
+})
+
+/**
+ * Lists the official ASR models that the server offers.
+ *
+ * Returns:
+ * - `available: false` when the operator delisted every model. The client then hides the provider.
+ */
+async function listTranscriptionModelCatalog(): Promise<ProviderModelCatalog> {
+  const res = await authedFetch(`${SERVER_URL}/api/v1/audio/transcriptions/models`, { headers: { Accept: 'application/json' } })
+  if (!res.ok)
+    throw new Error(`transcription models upstream ${res.status}: ${await res.text().catch(() => '')}`.slice(0, 256))
+
+  const { records } = parse(transcriptionModelsResponseSchema, await res.json())
+  return {
+    available: records.length > 0,
+    defaultModel: records[0]?.id ?? null,
+    models: records.map(record => ({
+      id: record.id,
+      name: record.name,
+      provider: OFFICIAL_TRANSCRIPTION_PROVIDER_ID,
+    })),
+  }
+}
+
 export const providerOfficialSpeech = defineProvider({
   id: OFFICIAL_SPEECH_PROVIDER_ID,
   order: -1,
@@ -141,7 +172,7 @@ export const providerOfficialSpeech = defineProvider({
       if (!res.ok)
         throw new Error(`audio models upstream ${res.status}: ${await res.text().catch(() => '')}`.slice(0, 256))
 
-      const data = await res.json() as { models?: { id: string, name: string, description?: string }[], default?: string | null }
+      const data = await res.json() as { models?: { id: string, name: string, description?: string, costMultiplier?: number }[], default?: string | null }
       if (!Array.isArray(data.models))
         throw new Error('audio models upstream returned malformed body')
 
@@ -152,6 +183,7 @@ export const providerOfficialSpeech = defineProvider({
           id: m.id,
           name: m.name,
           description: m.description,
+          costMultiplier: m.costMultiplier,
           provider: OFFICIAL_SPEECH_PROVIDER_ID,
         })),
       }
@@ -177,6 +209,7 @@ export const providerOfficialSpeech = defineProvider({
           id: string
           name: string
           description?: string
+          cost_multiplier?: number
           labels?: Record<string, unknown>
           tags?: string[]
           languages?: { code: string, title: string }[]
@@ -202,6 +235,7 @@ export const providerOfficialSpeech = defineProvider({
           name: v.name,
           provider: OFFICIAL_SPEECH_PROVIDER_ID,
           description: v.description || undefined,
+          costMultiplier: v.cost_multiplier,
           gender: rawGender?.toLowerCase() || undefined,
           previewURL: v.preview_audio_url || undefined,
           // NOTICE: deliberately dropping `compatible_models`. The official
@@ -347,23 +381,23 @@ export const providerOfficialTranscription = defineProvider({
   createProviderConfig: () => officialConfigSchema,
   createProvider(_config) {
     return {
-      transcription: (model: string) => ({
-        baseURL: new URL(`${SERVER_URL}/api/v1/audio/transcriptions/stream`),
-        fetch: withCredentials(),
-        model,
-      }),
+      transcription: (model: string) => {
+        // The stream body is raw audio, so the model alias travels in the query.
+        const baseURL = new URL(`${SERVER_URL}/api/v1/audio/transcriptions/stream`)
+        if (model)
+          baseURL.searchParams.set('model', model)
+        return {
+          baseURL,
+          fetch: withCredentials(),
+          model,
+        }
+      },
     }
   },
   validationRequiredWhen: () => false,
   extraMethods: {
-    listModels: async (): Promise<ModelInfo[]> => [
-      {
-        id: 'auto',
-        name: 'Auto',
-        provider: OFFICIAL_TRANSCRIPTION_PROVIDER_ID,
-        description: 'Realtime transcription routed by AIRI',
-      },
-    ],
+    listModelCatalog: listTranscriptionModelCatalog,
+    listModels: async (): Promise<ModelInfo[]> => (await listTranscriptionModelCatalog()).models,
   },
 })
 

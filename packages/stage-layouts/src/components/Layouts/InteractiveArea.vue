@@ -2,7 +2,7 @@
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import { ChatBackgroundTasks, ChatHistory, useSwipeBack } from '@proj-airi/stage-ui/components'
-import { ChatSessionsDrawer, VoiceCallCapsule } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatComposerNotices, ChatSessionsDrawer, VoiceCallCapsule } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-pick'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
@@ -184,6 +184,9 @@ defineExpose({ selectCharacter })
           />
         </div>
         <ChatBackgroundTasks :tasks="backgroundTasks" @stop="task => chatOrchestrator.stopBackgroundTask(task.sessionId)" @dismiss="task => chatOrchestrator.dismissBackgroundTask(task.sessionId)" />
+        <div :class="['px-2 pb-1 empty:hidden']">
+          <ChatComposerNotices />
+        </div>
         <ChatArea ref="chat-area" :composer="composer" :generating="isActiveSessionSending" />
       </div>
     </ChatContainer>

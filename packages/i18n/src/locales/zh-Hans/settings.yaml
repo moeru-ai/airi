@@ -1338,7 +1338,9 @@ pages:
             loading: 正在加载语音包...
             title: 语音包
           provider-voice-selection:
+            cost_multiplier: 消耗 {multiplier} 倍 Flux 电量
             load_error: 无法加载音色
+            streaming_model_description: 低延迟流式语音合成
             custom_model_placeholder: 输入指定模型名称...
             custom_voice_placeholder: 输入指定声线 ID...
             description: 选择默认的语音服务来源。角色没有单独设置时使用它。
@@ -2514,6 +2516,9 @@ pages:
         global: 已向登录账户开放
         account: 已向你的账户开放
       features:
+        cloud_announcements:
+          title: 云端公告
+          description: 在舞台页面显示来自 AIRI Cloud 的公共公告。
         conversation_compact:
           title: 对话压缩
           description: 默认关闭。对话变长时，AIRI 会把较早的回复和图片压缩成摘要。

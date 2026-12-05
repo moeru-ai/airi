@@ -79,8 +79,17 @@ export const CONVERSATION_COMPACT_FLAG: FeatureFlag = {
   },
 }
 
+/** Public Cloud announcements on the stage surface. This feature starts disabled until Cloud grants rollout access. */
+export const CLOUD_ANNOUNCEMENTS_FLAG: FeatureFlag = {
+  key: 'cloud-announcements',
+  titleKey: 'settings.pages.system.experimental.features.cloud_announcements.title',
+  descriptionKey: 'settings.pages.system.experimental.features.cloud_announcements.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
+
 /** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
-export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG]
+export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG]
 
 /** The variant of a feature: the saved one while the feature still offers it, otherwise the first one. */
 export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: string | undefined): string | undefined {
