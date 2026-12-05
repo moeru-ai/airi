@@ -404,7 +404,7 @@ describe('official provider module defaults', () => {
     }
 
     it('does not request the catalog while it applies defaults', async () => {
-      const fetchMock = vi.fn(async () => Response.json({ recommended: {}, voices: [] }))
+      const fetchMock = vi.fn(async (_input: RequestInfo | URL) => Response.json({ recommended: {}, voices: [] }))
       vi.stubGlobal('fetch', fetchMock)
 
       await configureAsDefaultsIfEmpty()
