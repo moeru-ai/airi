@@ -46,7 +46,7 @@ import { useSettingsStageModel } from '../settings/stage-model'
 import { useSyncPreferencesStore } from '../sync-preferences'
 import { useArtistryStore } from './artistry'
 import { useConsciousnessStore } from './consciousness'
-import { configureAsDefaultsIfEmpty, unconfigureAuthenticationProviders } from './default'
+import { configureAsDefaultsIfEmpty, refreshOfficialTranscriptionCatalog, unconfigureAuthenticationProviders } from './default'
 import { useSpeechStore } from './speech'
 import { useVisionStore } from './vision'
 
@@ -291,6 +291,26 @@ export const useAiriCardStore = defineStore('airi-card', () => {
    * The synchronization leader owns provider setup, persistence, and reapplication.
    */
   async function configureForAuthentication(authenticated: boolean) {
+    await queueAuthenticationDefaults(authenticated, () => {
+      // Voice discovery is owned by the speech action. It must not hold the
+      // authentication queue, card edits, or logout cleanup open on network IO.
+      void loadAuthenticatedSpeechVoices().catch((error) => {
+        console.error('Failed to refresh authenticated speech voices:', errorMessageFrom(error))
+      })
+      // The official transcription catalog follows the same rule. When the server answers,
+      // the defaults run again with the new state, unless the session changed meanwhile.
+      const sessionVersion = authStore.sessionVersion
+      void refreshOfficialTranscriptionCatalog().then(async (answered) => {
+        if (answered && authStore.isAuthenticated && authStore.sessionVersion === sessionVersion)
+          await queueAuthenticationDefaults(true)
+      }).catch((error) => {
+        console.error('Failed to refresh the official transcription catalog:', errorMessageFrom(error))
+      })
+    })
+  }
+
+  /** Runs authentication defaults in order with earlier auth events. `onAuthenticated` starts network work outside the queue. */
+  async function queueAuthenticationDefaults(authenticated: boolean, onAuthenticated?: () => void) {
     const previous = pendingAuthenticationSetup
     const operation = (async () => {
       // A failed setup is reported to its caller. The next auth event must
@@ -298,13 +318,8 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       if (previous)
         await previous.catch(() => {})
       await applyAuthenticationDefaults(authenticated)
-      if (authenticated) {
-        // Voice discovery is owned by the speech action. It must not hold the
-        // authentication queue, card edits, or logout cleanup open on network IO.
-        void loadAuthenticatedSpeechVoices().catch((error) => {
-          console.error('Failed to refresh authenticated speech voices:', errorMessageFrom(error))
-        })
-      }
+      if (authenticated)
+        onAuthenticated?.()
     })()
     pendingAuthenticationSetup = operation
     try {
