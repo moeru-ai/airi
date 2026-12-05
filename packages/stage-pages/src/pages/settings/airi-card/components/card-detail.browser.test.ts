@@ -78,7 +78,7 @@ describe('card detail history', () => {
   it('shows the past revisions of a card and restores one', async () => {
     const { screen, cardId } = await renderDetail()
     signIn(useAuthStore(pinia))
-    useSyncPreferencesStore(pinia).setEnabled('character-cards', true)
+    useSyncPreferencesStore(pinia).setEnabled('characters', true)
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes(`/${encodeURIComponent(cardId)}/history/1`)) {
@@ -115,7 +115,7 @@ describe('card detail history', () => {
   it('does not offer history for a signed-in user who turned cloud sync off', async () => {
     const { screen, cardId } = await renderDetail()
 
-    useSyncPreferencesStore(pinia).setEnabled('character-cards', false)
+    useSyncPreferencesStore(pinia).setEnabled('characters', false)
     signIn(useAuthStore(pinia))
     await screen.rerender({ cardId })
 
