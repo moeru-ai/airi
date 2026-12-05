@@ -140,7 +140,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   }
 
   function getCurrentCharacterId() {
-    return activeCardId.value || 'default'
+    return activeCardId.value
   }
 
   /** The ids of the characters that are members of a session. See {@link characterMembersOfMeta}. */
@@ -1047,6 +1047,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     ensureActivePromise = (async () => {
       const currentUserId = getCurrentUserId()
       const characterId = getCurrentCharacterId()
+      // The card store selects a character in `initialize`. Before that, no conversation is open.
+      if (!characterId)
+        return ''
 
       if (!index.value || index.value.userId !== currentUserId)
         await loadIndexForUser(currentUserId)
@@ -1375,14 +1378,15 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       // adopt: remote-only chats become empty local sessions. Messages get
       // pulled the first time the user opens them via `loadSession`.
       for (const remote of plan.adopt) {
-        if (sessionMetas.value[remote.id])
+        // A local session holds one character. A chat with no character or with many stays on the server.
+        const characterId = characterIdOfRemoteChat(remote)
+        if (!characterId || sessionMetas.value[remote.id])
           continue
         const now = Date.now()
         const adoptedMeta: ChatSessionMeta = {
           sessionId: remote.id,
           userId: currentUserId,
-          // A chat without one character member stays under the built-in character.
-          characterId: characterIdOfRemoteChat(remote) ?? 'default',
+          characterId,
           title: remote.title ?? undefined,
           createdAt: new Date(remote.createdAt).getTime() || now,
           updatedAt: new Date(remote.updatedAt).getTime() || now,

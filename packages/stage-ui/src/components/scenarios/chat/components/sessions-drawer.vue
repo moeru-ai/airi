@@ -64,7 +64,7 @@ const isCreatingSession = ref(false)
 
 const effectiveUserId = computed(() => userId.value || 'local')
 
-const currentCharacterId = computed(() => activeCardId.value || 'default')
+const currentCharacterId = computed(() => activeCardId.value)
 /** The current character, for the title, the new-chat button, and the empty state of the list. */
 const currentCharacter = computed(() => {
   const card = cards.value.get(currentCharacterId.value)

@@ -111,8 +111,28 @@ describe('onboarding public links', () => {
 })
 
 describe('onboarding language choice', () => {
-  /** Renders the welcome step in English, in an app that creates the built-in card as a first start does. */
-  async function renderWithBuiltInCard() {
+  const nativeFetch = globalThis.fetch
+
+  /** Answers the starter template request. Without a template, the server is unreachable. Other requests reach the browser. */
+  function stubStarterTemplate(description?: string) {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href)
+      if (!url.pathname.endsWith('/api/v1/character-templates/starter'))
+        return nativeFetch(input, init)
+      if (!description)
+        throw new TypeError('Failed to fetch')
+      return Response.json({ id: 'starter', revision: 1, card: { name: 'Iru', version: '1.0.0', description: `${description} (${url.searchParams.get('language')})` } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  /** Renders the welcome step in English, in an app that creates the starter card as a first start does. */
+  async function renderWithStarterCard() {
     const pinia = createPinia()
     const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-Hans': zhHans }, ...createFallbackOptions(console.warn) })
     const App = defineComponent({
@@ -129,30 +149,43 @@ describe('onboarding language choice', () => {
       },
     })
     const cardStore = useAiriCardStore(pinia)
-    await expect.poll(() => cardStore.getCard('default')).toBeDefined()
+    await expect.poll(() => cardStore.activeCard).toBeDefined()
     return { cardStore, i18n }
   }
 
-  it('gives the built-in card the description of the chosen language', async () => {
-    const { cardStore, i18n } = await renderWithBuiltInCard()
+  it('gives the starter card the bundled description of the chosen language without the server', async () => {
+    stubStarterTemplate()
+    const { cardStore, i18n } = await renderWithStarterCard()
     const english = cardStore.builtInCard.description
-    expect(cardStore.getCard('default')?.description).toBe(english)
+    expect(cardStore.activeCard?.description).toBe(english)
 
     i18n.global.locale.value = 'zh-Hans'
 
-    await expect.poll(() => cardStore.getCard('default')?.description).not.toBe(english)
-    expect(cardStore.getCard('default')?.description).toBe(cardStore.builtInCard.description)
+    await expect.poll(() => cardStore.activeCard?.description).not.toBe(english)
+    expect(cardStore.activeCard?.description).toBe(cardStore.builtInCard.description)
+  })
+
+  it('gives the starter card the template of the server in the chosen language', async () => {
+    stubStarterTemplate('Server template')
+    const { cardStore, i18n } = await renderWithStarterCard()
+    await expect.poll(() => cardStore.activeCard?.description).toBe('Server template (en)')
+
+    i18n.global.locale.value = 'zh-Hans'
+
+    await expect.poll(() => cardStore.activeCard?.description).toBe('Server template (zh-Hans)')
   })
 
   it('keeps a description that the user edited', async () => {
-    const { cardStore, i18n } = await renderWithBuiltInCard()
-    const english = cardStore.builtInCard.description
-    await cardStore.updateCard('default', { ...cardStore.builtInCard, description: 'My own persona' })
+    const fetchMock = stubStarterTemplate('Server template')
+    const { cardStore, i18n } = await renderWithStarterCard()
+    await expect.poll(() => cardStore.activeCard?.description).toBe('Server template (en)')
+    await cardStore.updateCard(cardStore.activeCardId, { ...cardStore.activeCard!, description: 'My own persona' })
+    const requests = fetchMock.mock.calls.filter(([input]) => String(input).includes('/character-templates/')).length
 
     i18n.global.locale.value = 'zh-Hans'
     await nextTick()
 
-    expect(cardStore.builtInCard.description).not.toBe(english)
-    expect(cardStore.getCard('default')?.description).toBe('My own persona')
+    expect(cardStore.activeCard?.description).toBe('My own persona')
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).includes('/character-templates/')).length).toBe(requests)
   })
 })

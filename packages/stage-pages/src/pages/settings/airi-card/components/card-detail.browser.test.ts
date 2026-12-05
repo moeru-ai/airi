@@ -99,7 +99,7 @@ describe('card detail history', () => {
     })
     await screen.rerender({ cardId })
 
-    await expect.element(screen.getByText('Current')).toBeVisible()
+    await expect.element(screen.getByText('Current', { exact: true })).toBeVisible()
     await expect.element(screen.getByText('Changed').first()).toBeVisible()
     await expect.element(screen.getByText('Name').first()).toBeVisible()
 

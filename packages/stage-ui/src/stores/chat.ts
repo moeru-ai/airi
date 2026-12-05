@@ -301,7 +301,7 @@ export const useChatStore = defineStore('chat', () => {
   /** The persona of a session. A session without one uses the selected card. */
   function personaOf(sessionId: string) {
     const [characterId] = chatSession.characterMembersOf(sessionId)
-    return characterId || cardStore.activeCardId || 'default'
+    return characterId || cardStore.activeCardId
   }
 
   /**

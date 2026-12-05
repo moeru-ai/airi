@@ -42,7 +42,7 @@ const cardStore = useAiriCardStore()
 const backgroundStore = useBackgroundStore()
 const displayModelsStore = useDisplayModelsStore()
 
-const { activeCardId, cardSyncStates, cloudSyncEnabled } = storeToRefs(cardStore)
+const { activeCardId, cards, cardSyncStates, cloudSyncEnabled } = storeToRefs(cardStore)
 const { isAuthenticated } = storeToRefs(useAuthStore())
 
 const selectedCard = computed<AiriCard | undefined>(() => cardStore.getCard(props.cardId))
@@ -427,7 +427,7 @@ const proseClasses = [
               @click="handleExportCard"
             />
             <Button
-              v-if="cardId !== 'default'"
+              v-if="cards.size > 1"
               shape="circle"
               icon="i-solar:trash-bin-trash-linear"
               :aria-label="t('settings.pages.card.delete')"

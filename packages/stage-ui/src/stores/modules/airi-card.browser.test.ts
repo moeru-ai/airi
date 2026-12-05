@@ -61,7 +61,8 @@ describe('airi card Live2D control synchronization', () => {
     setActivePinia(followerContext.pinia)
     const followerStore = useAiriCardStore()
     await vi.waitFor(() => expect(followerContext.runtime.getLeaderId()).toBe(leaderContext.runtime.participantId))
-    await vi.waitFor(() => expect(followerStore.cards.has('default')).toBe(true))
+    const cardId = leaderStore.activeCardId
+    await vi.waitFor(() => expect(followerStore.cards.has(cardId)).toBe(true))
 
     let leaderActions = 0
     let followerActions = 0
@@ -78,7 +79,7 @@ describe('airi card Live2D control synchronization', () => {
       disabledExpressions: ['sad'],
       disabledMotions: ['idle.motion3.json'],
     }
-    await followerStore.updateLive2DControlPolicy('default', 'default-live2d-avatar-model', policy)
+    await followerStore.updateLive2DControlPolicy(cardId, 'default-live2d-avatar-model', policy)
 
     await vi.waitFor(() => {
       expect(followerStore.selectedAvatarModel?.type).toBe('live2d')
@@ -141,7 +142,7 @@ describe('pr #2458 migrates the global Stage model of v0.12.0-beta.5 and earlier
 
     const { cardStore, stageModelStore } = await launch()
 
-    expect(defaultDisplayModelId(cardStore.cards.get('default'))).toBe('preset-vrm-2')
+    expect(defaultDisplayModelId(cardStore.activeCard)).toBe('preset-vrm-2')
     expect(stageModelStore.stageModelSelected).toBe('preset-vrm-2')
     expect(localStorage.getItem(legacyStageModelKey)).toBeNull()
   })
@@ -154,7 +155,7 @@ describe('pr #2458 migrates the global Stage model of v0.12.0-beta.5 and earlier
 
     const { cardStore, stageModelStore } = await launch()
 
-    expect(defaultDisplayModelId(cardStore.cards.get('default'))).toBe('preset-vrm-1')
+    expect(defaultDisplayModelId(cardStore.activeCard)).toBe('preset-vrm-1')
     expect(stageModelStore.stageModelSelected).toBe('preset-vrm-1')
     expect(localStorage.getItem(legacyStageModelKey)).toBeNull()
   })
@@ -165,7 +166,7 @@ describe('pr #2458 migrates the global Stage model of v0.12.0-beta.5 and earlier
 
     const { cardStore, stageModelStore } = await launch()
 
-    expect(defaultDisplayModelId(cardStore.cards.get('default'))).toBe('preset-live2d-1')
+    expect(defaultDisplayModelId(cardStore.activeCard)).toBe('preset-live2d-1')
     expect(stageModelStore.stageModelSelected).toBe('preset-live2d-1')
     expect(localStorage.getItem('airi-cards')).toBe(storedCards)
   })
@@ -180,7 +181,7 @@ describe('pr #2458 migrates the global Stage model of v0.12.0-beta.5 and earlier
 
     const { cardStore, stageModelStore } = await launch()
 
-    expect(defaultDisplayModelId(cardStore.cards.get('default'))).toBe('preset-live2d-1')
+    expect(defaultDisplayModelId(cardStore.activeCard)).toBe('preset-live2d-1')
     expect(stageModelStore.stageModelSelected).toBe('preset-live2d-1')
   })
 })
@@ -235,34 +236,45 @@ describe('issue #3124 restores the active Character after a restart', () => {
     expect(secondRun.activeCard?.name).toBe('Second Character')
   })
 
-  it('starts from the built-in Character when nothing is stored', async () => {
+  it('starts from the starter Character when nothing is stored', async () => {
     const cardStore = await launch()
 
-    expect(cardStore.activeCardId).toBe('default')
-    expect(localStorage.getItem(activeCardIdKey)).toBe('default')
+    expect(cardStore.activeCard?.name).toBe('Iru')
+    expect(localStorage.getItem(activeCardIdKey)).toBe(cardStore.activeCardId)
   })
 
-  it('falls back to the built-in Character when the stored selection is gone', async () => {
+  it('creates the starter Character once', async () => {
+    const firstRun = await launch()
+
+    const secondRun = await launch()
+
+    expect([...secondRun.cards.keys()]).toEqual([firstRun.activeCardId])
+  })
+
+  it('falls back to the first Character when the stored selection is gone', async () => {
+    const firstRun = await launch()
+    const starterCardId = firstRun.activeCardId
     localStorage.setItem(activeCardIdKey, 'deleted-card')
 
     const cardStore = await launch()
 
-    expect(cardStore.activeCardId).toBe('default')
-    expect(localStorage.getItem(activeCardIdKey)).toBe('default')
+    expect(cardStore.activeCardId).toBe(starterCardId)
+    expect(localStorage.getItem(activeCardIdKey)).toBe(starterCardId)
   })
 
-  it('records the built-in Character after the active card is deleted', async () => {
+  it('records the first Character after the active card is deleted', async () => {
     const firstRun = await launch()
+    const starterCardId = firstRun.activeCardId
     const cardId = await firstRun.addCard({ name: 'Temporary', version: '1.0.0', description: 'Removed again.' }, 'scratch')
     await firstRun.activateCard(cardId)
 
     await firstRun.removeCard(cardId)
 
-    expect(localStorage.getItem(activeCardIdKey)).toBe('default')
+    expect(localStorage.getItem(activeCardIdKey)).toBe(starterCardId)
 
     const secondRun = await launch()
 
-    expect(secondRun.activeCardId).toBe('default')
+    expect(secondRun.activeCardId).toBe(starterCardId)
   })
 
   it('forgets the selection when all data is reset', async () => {
@@ -308,7 +320,7 @@ describe('airi card store keeps to its own Pinia', () => {
     setActivePinia(stale)
 
     await expect(initialized).resolves.toBeUndefined()
-    expect(cardStore.cards.has('default')).toBe(true)
+    expect(cardStore.cards.has(cardStore.activeCardId)).toBe(true)
     disposePinia(pinia)
   })
 })
