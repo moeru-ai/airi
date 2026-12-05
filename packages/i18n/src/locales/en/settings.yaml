@@ -2693,6 +2693,9 @@ pages:
         global: Available to signed-in accounts
         account: Available to your account
       features:
+        cloud_announcements:
+          title: Cloud announcements
+          description: Show public announcements from AIRI Cloud on the stage.
         conversation_compact:
           title: Conversation compaction
           description: Off by default. When a chat gets long, AIRI summarizes its older replies and images.

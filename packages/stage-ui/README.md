@@ -77,7 +77,9 @@ Announcements are public Cloud messages for all users on a stage surface.
 The composable validates each entry and resolves relative cover paths against the Cloud base URL, including the Web BFF `/cloud` prefix.
 It polls every minute and filters expired entries every second.
 Locale or client changes abort in-flight requests and clear previous entries. Refresh failures clear stale entries.
+
 `StageAnnouncements` shows a bell trigger only while active announcements exist.
+Stage Web mounts `StageAnnouncements` only while the `cloud-announcements` Cloud feature flag is enabled, so disabled clients do not poll Cloud.
 Desktop Web uses a translucent bottom-left floating popover. Mobile Web uses `presentation="drawer"` with `BottomDrawer` from the mobile header action slot.
 
 ## Message times
