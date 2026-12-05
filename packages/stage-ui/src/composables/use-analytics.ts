@@ -934,6 +934,50 @@ export function useAnalytics() {
     captureAnalyticsEvent('device_channel_connected', properties)
   }
 
+  // ─── Cloud announcements funnel ──────────────────────────────────────
+
+  function trackAnnouncementDelivered(properties: {
+    announcement_id: string
+    client: 'web' | 'desktop' | 'mobile'
+    auto_open: boolean
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('announcement_delivered', properties)
+  }
+
+  function trackAnnouncementOpened(properties: {
+    announcement_id: string
+    client: 'web' | 'desktop' | 'mobile'
+    surface: 'modal' | 'drawer'
+    trigger: 'auto' | 'manual'
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('announcement_opened', properties)
+  }
+
+  function trackAnnouncementViewed(properties: {
+    announcement_id: string
+    client: 'web' | 'desktop' | 'mobile'
+    surface: 'modal' | 'drawer'
+    layout: 'portrait' | 'landscape'
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('announcement_viewed', properties)
+  }
+
+  function trackAnnouncementActionClicked(properties: {
+    announcement_id: string
+    client: 'web' | 'desktop' | 'mobile'
+    surface: 'modal' | 'drawer'
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('announcement_action_clicked', properties)
+  }
+
   return {
     privacyPolicyUrl,
     trackProviderConfigured,
@@ -1023,5 +1067,9 @@ export function useAnalytics() {
     trackMcpServerRemoved,
     trackMcpConnectionTestRun,
     trackDevicePairingQrShown,
+    trackAnnouncementDelivered,
+    trackAnnouncementOpened,
+    trackAnnouncementViewed,
+    trackAnnouncementActionClicked,
   }
 }

@@ -18,6 +18,11 @@ const props = withDefaults(defineProps<{
   unreadIds?: ReadonlySet<string>
 }>(), { surface: 'modal' })
 
+const emit = defineEmits<{
+  /** Fired when the user clicks an announcement's external call-to-action link. */
+  actionClick: [item: AnnouncementContent]
+}>()
+
 const { locale, t } = useI18n()
 
 const isDrawer = computed(() => props.surface === 'drawer')
@@ -75,9 +80,12 @@ function formatFullDate(startsAt: string): string {
     :class="['flex flex-col text-neutral-900 dark:text-neutral-100']"
   >
     <div :class="['mb-3 flex items-center justify-between gap-3']">
-      <span :class="['text-base font-semibold tracking-tight text-neutral-900 dark:text-neutral-100']">
-        {{ t('stage.announcements.title') }}
-      </span>
+      <div :class="['flex items-center gap-1.5']">
+        <slot name="leading" />
+        <span :class="['text-base font-semibold tracking-tight text-neutral-900 dark:text-neutral-100']">
+          {{ t('stage.announcements.title') }}
+        </span>
+      </div>
       <span
         v-if="hasMultiple"
         :class="['text-xs font-medium tabular-nums text-neutral-500 dark:text-neutral-400']"
@@ -150,6 +158,7 @@ function formatFullDate(startsAt: string): string {
                 'dark:bg-primary-400/18 dark:text-primary-200 dark:hover:bg-primary-400/28',
                 'focus-visible:outline-2 focus-visible:outline-primary-500',
               ]"
+              @click="emit('actionClick', selectedItem)"
             >
               <span>{{ selectedItem.actionLabel }}</span>
               <span aria-hidden="true" :class="['i-solar:arrow-right-up-linear size-4']" />
@@ -204,6 +213,7 @@ function formatFullDate(startsAt: string): string {
                 'dark:bg-primary-400/18 dark:text-primary-200 dark:hover:bg-primary-400/28',
                 'focus-visible:outline-2 focus-visible:outline-primary-500',
               ]"
+              @click="emit('actionClick', selectedItem)"
             >
               <span>{{ selectedItem.actionLabel }}</span>
               <span aria-hidden="true" :class="['i-solar:arrow-right-up-linear size-4']" />
@@ -351,6 +361,7 @@ function formatFullDate(startsAt: string): string {
                 'dark:bg-primary-400/18 dark:text-primary-200 dark:hover:bg-primary-400/28',
                 'focus-visible:outline-2 focus-visible:outline-primary-500',
               ]"
+              @click="emit('actionClick', item)"
             >
               <span>{{ item.actionLabel }}</span>
               <span aria-hidden="true" :class="['i-solar:arrow-right-up-linear size-4']" />
@@ -425,6 +436,7 @@ function formatFullDate(startsAt: string): string {
             'dark:bg-primary-400/18 dark:text-primary-200 dark:hover:bg-primary-400/28',
             'focus-visible:outline-2 focus-visible:outline-primary-500',
           ]"
+          @click="emit('actionClick', selectedItem)"
         >
           <span>{{ selectedItem.actionLabel }}</span>
           <span aria-hidden="true" :class="['i-solar:arrow-right-up-linear size-4']" />
