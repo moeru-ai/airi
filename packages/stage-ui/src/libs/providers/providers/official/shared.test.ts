@@ -110,7 +110,9 @@ describe('official provider withCredentials', () => {
         signal = init?.signal ?? undefined
         // Read the upload like the browser does, then wait like a server that answers after the body ends.
         const reader = (init?.body as ReadableStream<Uint8Array>).getReader()
-        while (!(await reader.read()).done) {}
+        let chunk = await reader.read()
+        while (!chunk.done)
+          chunk = await reader.read()
         return await new Promise<Response>((_resolve, reject) => {
           signal?.addEventListener('abort', () => reject(signal?.reason), { once: true })
         })
