@@ -9,7 +9,7 @@ import { chatAssetsRepo } from '../../database/repos/chat-assets.repo'
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
 import { authedFetch } from '../../libs/auth-fetch'
 import { readChatAsset } from '../../libs/chat-assets'
-import { pendingCloudThumbnails } from '../../libs/chat-sync/image-thumbnail'
+import { cloudImageThumbnails } from '../../libs/chat-sync/image-thumbnail'
 import { useAuthStore } from '../auth'
 import { useAiriCardStore } from '../modules/airi-card'
 
@@ -738,7 +738,7 @@ describe('chat-session-store · cloud reconciliation', () => {
       const store = await reconcileWith(meta, remoteChat(null))
       const restoredMessage = () => store.getSessionMessages(meta.sessionId).find(entry => entry.id === message.id)
       expect(restoredMessage()).toMatchObject({ content: 'look' })
-      expect(pendingCloudThumbnails.get(message.id)).toEqual([attachment.thumbnail])
+      expect(cloudImageThumbnails.get(message.id)).toEqual([attachment.thumbnail])
       expect(store.sessionMetas[meta.sessionId]?.cloudMaxSeq).toBeUndefined()
 
       original.resolve(new Response('test'))
@@ -747,7 +747,6 @@ describe('chat-session-store · cloud reconciliation', () => {
         { type: 'text', text: 'look' },
         { type: 'image_url', image_url: { url: assetRef } },
       ]))
-      expect(pendingCloudThumbnails.get(message.id)).toBeUndefined()
       expect(store.sessionMetas[meta.sessionId]?.cloudMaxSeq).toBe(1)
       expect((await readChatAsset(assetRef)).owners).toContain(meta.sessionId)
       expect(fetchMock.mock.calls.filter(([request]) => request === originalUrl)).toHaveLength(1)

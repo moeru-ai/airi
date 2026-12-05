@@ -4,8 +4,8 @@ import { decodeBase64, encodeBase64 } from '@moeru/std/base64'
 import { rgbaToThumbHash, thumbHashToDataURL } from 'thumbhash'
 import { shallowReactive } from 'vue'
 
-/** Transient ThumbHash previews for incoming cloud messages whose originals are still downloading. */
-export const pendingCloudThumbnails = shallowReactive(new Map<string, (ImageThumbnail | undefined)[]>())
+/** In-memory ThumbHash previews for synced cloud image messages during the current session. */
+export const cloudImageThumbnails = shallowReactive(new Map<string, (ImageThumbnail | undefined)[]>())
 
 export async function createImageThumbnail(blob: Blob): Promise<ImageThumbnail | undefined> {
   const image = await createImageBitmap(blob)

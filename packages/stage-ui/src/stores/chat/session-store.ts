@@ -27,7 +27,7 @@ import {
   wireMessageToLocal,
 } from '../../libs/chat-sync'
 import { downloadCloudMessageAttachments, imageAttachmentRefsOf, uploadCloudAttachment } from '../../libs/chat-sync/attachments'
-import { pendingCloudThumbnails } from '../../libs/chat-sync/image-thumbnail'
+import { cloudImageThumbnails } from '../../libs/chat-sync/image-thumbnail'
 import { captureAnalyticsEvent } from '../../libs/product-signals'
 import { SERVER_URL } from '../../libs/server'
 import { useAuthStore } from '../auth'
@@ -133,6 +133,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   let reconcileEpoch = 0
   const cloudMergeTasks = new Map<string, Promise<void>>()
   const pendingCloudMessageIds = new Set<string>()
+  const ownedCloudThumbnailIds = new Set<string>()
   // Single-flight guard for outbox drain so concurrent `reconcile end` +
   // `pushMessageToCloud post-enqueue` triggers don't double-send.
   let outboxDrainTask: Promise<void> | undefined
@@ -1010,10 +1011,13 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     return undefined
   }
 
-  function clearPendingCloudMessages(ids: Iterable<string>) {
+  function clearPendingCloudMessages(ids: Iterable<string>, removeThumbnails = false) {
     for (const id of ids) {
       pendingCloudMessageIds.delete(id)
-      pendingCloudThumbnails.delete(id)
+      if (removeThumbnails) {
+        ownedCloudThumbnailIds.delete(id)
+        cloudImageThumbnails.delete(id)
+      }
     }
   }
 
@@ -1061,8 +1065,10 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       pendingCloudMessageIds.add(id)
     for (const message of withImages) {
       const thumbnails = message.attachments!.map(attachment => attachment.thumbnail)
-      if (thumbnails.some(Boolean))
-        pendingCloudThumbnails.set(message.id, thumbnails)
+      if (thumbnails.some(Boolean)) {
+        ownedCloudThumbnailIds.add(message.id)
+        cloudImageThumbnails.set(message.id, thumbnails)
+      }
     }
     sessionMessages.value[sessionId] = merged.messages
     onPreviewReady?.()
@@ -1072,7 +1078,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       attachmentRefs = await downloadCloudMessageAttachments(withImages, sessionId, cloudAttachmentOptions)
     }
     catch (error) {
-      clearPendingCloudMessages(speculativeIds)
+      clearPendingCloudMessages(speculativeIds, true)
       if (mergeEpoch === reconcileEpoch) {
         if (sessionMessages.value[sessionId])
           sessionMessages.value[sessionId] = sessionMessages.value[sessionId].filter(message => !message.id || !speculativeIds.has(message.id))
@@ -1503,7 +1509,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   function disposeCloudWsClient() {
     cloudReconcileTask = undefined
     cloudMergeTasks.clear()
-    clearPendingCloudMessages([...pendingCloudMessageIds])
+    clearPendingCloudMessages([...pendingCloudMessageIds, ...ownedCloudThumbnailIds], true)
     pendingReconcile = false
     // Invalidate any in-flight reconcile IIFE so its post-await mutations
     // do not land on the next user's state.
@@ -1536,7 +1542,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     sessionMessages.value = {}
     sessionMetas.value = {}
     sessionGenerations.value = {}
-    clearPendingCloudMessages([...pendingCloudMessageIds])
+    clearPendingCloudMessages([...pendingCloudMessageIds, ...ownedCloudThumbnailIds], true)
     loadedSessions.clear()
     staleSessions.clear()
     cloudHydratedSessions.clear()
@@ -2027,7 +2033,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     sessionMessages.value = {}
     sessionMetas.value = {}
     sessionGenerations.value = {}
-    clearPendingCloudMessages([...pendingCloudMessageIds])
+    clearPendingCloudMessages([...pendingCloudMessageIds, ...ownedCloudThumbnailIds], true)
     loadedSessions.clear()
     staleSessions.clear()
     cloudHydratedSessions.clear()
@@ -2191,7 +2197,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     sessionMessages.value = {}
     sessionMetas.value = {}
     sessionGenerations.value = {}
-    clearPendingCloudMessages([...pendingCloudMessageIds])
+    clearPendingCloudMessages([...pendingCloudMessageIds, ...ownedCloudThumbnailIds], true)
     loadedSessions.clear()
     staleSessions.clear()
     cloudHydratedSessions.clear()

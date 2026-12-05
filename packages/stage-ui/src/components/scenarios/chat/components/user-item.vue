@@ -3,7 +3,7 @@ import type { ChatHistoryItem } from '../../../../types/chat'
 import type { ChatHistoryReplyPayload } from '../reply'
 
 import { isStageCapacitor, isStageWeb } from '@proj-airi/stage-shared'
-import { computed, shallowReactive, shallowRef, watch } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import InvokedSkills from './invoked-skills.vue'
@@ -12,7 +12,7 @@ import VoiceMessagePlayer from './voice-message-player.vue'
 
 import { useChatAssetUrls } from '../../../../composables/use-chat-asset-urls'
 import { chatAssetIdFrom } from '../../../../libs/chat-assets'
-import { decodeImageThumbnail, pendingCloudThumbnails } from '../../../../libs/chat-sync/image-thumbnail'
+import { cloudImageThumbnails, decodeImageThumbnail } from '../../../../libs/chat-sync/image-thumbnail'
 import { useVoiceControlsStore } from '../../../../stores/voice-controls'
 import { MarkdownRenderer } from '../../../markdown'
 import { ChatActionMenu } from '../components/action-menu'
@@ -60,52 +60,22 @@ const content = computed(() => {
   return ''
 })
 
-interface DecodedThumbnail {
-  url: string
-  width: number
-  height: number
-}
-
 const emptySources: readonly string[] = Object.freeze([])
-const emptyThumbnails: readonly (DecodedThumbnail | undefined)[] = Object.freeze([])
 /** Stored messages reference their images and recordings. A message from before asset references holds the bytes. */
 const images = useChatAssetUrls(() => typeof props.message.content === 'string'
   ? emptySources
   : props.message.content.filter(part => part.type === 'image_url').map(part => part.image_url.url))
-// Latch pending previews locally so the ThumbHash backdrop stays visible across
-// IndexedDB read and image decode while the downloaded original fades in.
-const latchedThumbnails = shallowRef<readonly (DecodedThumbnail | undefined)[]>(emptyThumbnails)
-const decodedImages = shallowReactive(new Set<string>())
+const thumbnails = computed(() => {
+  const list = props.message.id ? cloudImageThumbnails.get(props.message.id) : undefined
+  return list?.map(item => item && { ...item, url: decodeImageThumbnail(item.hash) })
+})
 
-watch(
-  () => [props.message.id, props.message.id ? pendingCloudThumbnails.get(props.message.id) : undefined] as const,
-  ([id, pending], previous) => {
-    if (id !== previous?.[0]) {
-      latchedThumbnails.value = emptyThumbnails
-      decodedImages.clear()
-    }
-    if (!pending?.length)
-      return
-
-    const decoded = pending.map((thumbnail) => {
-      const url = thumbnail ? decodeImageThumbnail(thumbnail.hash) : undefined
-      return thumbnail && url ? { url, width: thumbnail.width, height: thumbnail.height } : undefined
-    })
-    if (decoded.some(Boolean))
-      latchedThumbnails.value = decoded
-  },
-  { immediate: true },
-)
-
-function markImageDecoded(src: string, event: Event) {
+function revealImage(event: Event) {
   const image = event.currentTarget
-  const messageId = props.message.id
   if (!(image instanceof HTMLImageElement))
     return
-
   void image.decode().catch(() => undefined).then(() => {
-    if (props.message.id === messageId)
-      decodedImages.add(src)
+    image.dataset.loaded = ''
   })
 }
 const voiceControls = useVoiceControlsStore()
@@ -123,7 +93,7 @@ const audio = computed(() => audioSources.value.map((source, index) => ({
 })))
 
 /** A message that only holds recordings is a voice message. Its bubble fits the player instead of a text block. */
-const voiceOnly = computed(() => audio.value.length > 0 && !images.value.length && !latchedThumbnails.value.length && !content.value.trim() && !props.replyTarget)
+const voiceOnly = computed(() => audio.value.length > 0 && !images.value.length && !thumbnails.value?.length && !content.value.trim() && !props.replyTarget)
 
 const containerClasses = computed(() => [
   'flex',
@@ -178,41 +148,22 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message))
             <div v-if="variant === 'mobile'">
               <span :class="['inline <sm:hidden text-sm font-normal', 'text-black/60 dark:text-white/65']">{{ label }}</span>
             </div>
-            <div v-if="latchedThumbnails.length" :class="['flex flex-wrap gap-2 py-2']">
-              <template v-for="(preview, index) in latchedThumbnails" :key="index">
-                <div
-                  v-if="preview"
-                  :role="!images[index] ? 'img' : undefined"
-                  :aria-label="!images[index] ? t('stage.chat.images.description') : undefined"
-                  :style="{
-                    aspectRatio: `${preview.width} / ${preview.height}`,
-                    width: `min(${preview.width}px, ${16 * preview.width / preview.height}rem)`,
-                    backgroundImage: `url(${preview.url})`,
-                  }"
-                  :class="[
-                    'max-h-64 max-w-full overflow-hidden rounded-xl',
-                    'bg-cover bg-center bg-no-repeat',
-                  ]"
-                >
-                  <img
-                    v-if="images[index]"
-                    :src="images[index]"
-                    :alt="t('stage.chat.images.description')"
-                    :class="[
-                      'block size-full object-contain',
-                      'transition-opacity duration-200 ease-out motion-reduce:transition-none',
-                      decodedImages.has(images[index]!) ? 'opacity-100' : 'opacity-0',
-                    ]"
-                    @load="markImageDecoded(images[index]!, $event)"
-                  >
-                </div>
+            <div v-if="thumbnails?.length" :class="['flex flex-wrap gap-2 py-2']">
+              <div
+                v-for="(thumb, index) in thumbnails"
+                :key="index"
+                :style="thumb?.url && { aspectRatio: `${thumb.width} / ${thumb.height}`, width: `min(${thumb.width}px, ${16 * thumb.width / thumb.height}rem)`, backgroundImage: `url(${thumb.url})` }"
+                :class="['max-h-64 max-w-full overflow-hidden rounded-xl bg-cover bg-center bg-no-repeat']"
+              >
                 <img
-                  v-else-if="images[index]"
+                  v-if="images[index]"
+                  :key="images[index]"
                   :src="images[index]"
                   :alt="t('stage.chat.images.description')"
-                  :class="['max-h-64 max-w-full rounded-xl object-contain']"
+                  :class="['block size-full object-contain transition-opacity duration-200 ease-out motion-reduce:transition-none', thumb?.url && 'opacity-0 data-[loaded]:opacity-100']"
+                  @load="thumb?.url && revealImage($event)"
                 >
-              </template>
+              </div>
             </div>
             <div v-else-if="images.length" :class="['flex flex-wrap gap-2 py-2']">
               <img v-for="(image, index) in images" :key="index" :src="image" :alt="t('stage.chat.images.description')" :class="['max-h-64 max-w-full rounded-xl object-contain']">
