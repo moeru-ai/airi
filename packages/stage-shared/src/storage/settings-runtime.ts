@@ -571,7 +571,7 @@ const avatarModelSettingKey = defineProfileSettingFamily('avatar-model', { syncG
 /** The value that a display model setting starts from before a model is active, for example `avatar-default.live2d.scale`. */
 const avatarDefaultSettingKey = defineProfileSettingFamily('avatar-default', { syncGroup: 'characters' })
 
-export type DisplayModelSettingsScope = 'live2d' | 'three' | 'mmd' | 'spine' | 'tachie'
+export type DisplayModelSettingsScope = 'live2d' | 'three' | 'mmd' | 'spine' | 'tachie' | 'catchlight'
 
 interface ModelScopedSettingRegistration {
   scope: DisplayModelSettingsScope
@@ -585,6 +585,7 @@ const activeModelIds = reactive<Record<DisplayModelSettingsScope, string>>({
   mmd: '',
   spine: '',
   tachie: '',
+  catchlight: '',
 })
 const modelRegistrations: ModelScopedSettingRegistration[] = []
 

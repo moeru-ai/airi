@@ -249,6 +249,9 @@ catalogs:
     '@capacitor/local-notifications':
       specifier: ^8.3.2
       version: 8.3.2
+    '@catchlight/player':
+      specifier: ^0.8.0
+      version: 0.8.0
     '@cortex-js/compute-engine':
       specifier: ^0.228.0
       version: 0.228.0
@@ -5283,6 +5286,9 @@ importers:
       '@proj-airi/stage-shared':
         specifier: workspace:^
         version: link:../stage-shared
+      '@proj-airi/stage-ui-catchlight':
+        specifier: workspace:^
+        version: link:../stage-ui-catchlight
       '@proj-airi/stage-ui-live2d':
         specifier: workspace:^
         version: link:../stage-ui-live2d
@@ -5698,6 +5704,43 @@ importers:
       ws:
         specifier: 'catalog:'
         version: 8.23.4
+
+  packages/stage-ui-catchlight:
+    dependencies:
+      '@catchlight/player':
+        specifier: 'catalog:'
+        version: 0.8.0
+      '@proj-airi/stage-shared':
+        specifier: workspace:^
+        version: link:../stage-shared
+      '@proj-airi/ui':
+        specifier: workspace:^
+        version: link:../ui
+      '@vueuse/core':
+        specifier: 'catalog:'
+        version: 15.1.0(vue@3.5.48(typescript@6.0.3))
+      culori:
+        specifier: 'catalog:'
+        version: 4.0.2
+      es-toolkit:
+        specifier: 'catalog:'
+        version: 1.54.0
+      pinia:
+        specifier: 'catalog:'
+        version: 4.1.1(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.48(typescript@6.0.3))
+      vue:
+        specifier: 'catalog:'
+        version: 3.5.48(typescript@6.0.3)
+    devDependencies:
+      '@types/culori':
+        specifier: 'catalog:'
+        version: 4.0.1
+      vitest:
+        specifier: catalog:vitest
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/browser-playwright@4.1.12)(@vitest/browser@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@30.1.3(@noble/hashes@2.3.0)(canvas@3.2.5))(msw@2.15.0(@types/node@26.6.12)(typescript@6.0.3))(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.16)(yaml@2.9.1))
+      vue-tsc:
+        specifier: 'catalog:'
+        version: 3.4.3(typescript@6.0.3)
 
   packages/stage-ui-live2d:
     dependencies:
@@ -8074,6 +8117,9 @@ packages:
     resolution: {integrity: sha512-hTb0meLMTqsIzGRNAnA3m5Vg6DDZnIw6sYpVH30BvicYrWsfSmmxMnvprasL6n3D120aCOOx+dhON0vPLAQPsA==}
     peerDependencies:
       '@capacitor/core': '>=8.0.0'
+
+  '@catchlight/player@0.8.0':
+    resolution: {integrity: sha512-zgDbnLmkVLUXwOdktWvFPA6fuZsfvB34MqzAiYjn6a44D4rND9kFVQVygON2sK+R9Q+38RFB5YTS7vRlYOczgA==}
 
   '@chevrotain/cst-dts-gen@12.0.0':
     resolution: {integrity: sha512-fSL4KXjTl7cDgf0B5Rip9Q05BOrYvkJV/RrBTE/bKDN096E4hN/ySpcBK5B24T76dlQ2i32Zc3PAE27jFnFrKg==}
@@ -23207,6 +23253,8 @@ snapshots:
   '@capacitor/local-notifications@8.3.2(@capacitor/core@8.7.1)':
     dependencies:
       '@capacitor/core': 8.7.1
+
+  '@catchlight/player@0.8.0': {}
 
   '@chevrotain/cst-dts-gen@12.0.0':
     dependencies:

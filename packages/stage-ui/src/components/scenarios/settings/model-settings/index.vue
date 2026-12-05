@@ -17,6 +17,7 @@ withDefaults(defineProps<{
   vrmSceneClass?: string | string[]
   spineSceneClass?: string | string[]
   tachieSceneClass?: string | string[]
+  catchlightSceneClass?: string | string[]
   mmdSceneClass?: string | string[]
 }>(), {
   allowExtractColors: true,
@@ -61,6 +62,7 @@ defineExpose({
     :vrm-scene-class="vrmSceneClass"
     :spine-scene-class="spineSceneClass"
     :tachie-scene-class="tachieSceneClass"
+    :catchlight-scene-class="catchlightSceneClass"
     :mmd-scene-class="mmdSceneClass"
     @runtime-snapshot-changed="handleRuntimeSnapshotChanged"
   />

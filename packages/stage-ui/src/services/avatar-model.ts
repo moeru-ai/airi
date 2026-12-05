@@ -21,6 +21,9 @@ export function createAvatarModelReference(displayModelId: string, format: Displ
     case DisplayModelFormat.TachieZip:
       type = 'tachie'
       break
+    case DisplayModelFormat.Catchlight:
+      type = 'catchlight'
+      break
     case DisplayModelFormat.PMXDirectory:
     case DisplayModelFormat.PMXZip:
     case DisplayModelFormat.PMD:

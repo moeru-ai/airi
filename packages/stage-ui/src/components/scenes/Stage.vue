@@ -9,6 +9,7 @@ import { errorMessageFrom, sleep } from '@moeru/std'
 import { BrowserPlayback } from '@proj-airi/audio/browser'
 import { normalizeActPayload, Playback, tokenAct } from '@proj-airi/pipelines-audio'
 import { presenceBubbleIdle, presenceBubbleThinking } from '@proj-airi/stage-shared'
+import { CatchlightScene } from '@proj-airi/stage-ui-catchlight'
 import { createLive2D, Live2DScene, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
 import { MMDScene } from '@proj-airi/stage-ui-mmd'
 import { SpineScene } from '@proj-airi/stage-ui-spine'
@@ -87,6 +88,7 @@ const vrmViewerRef = ref<InstanceType<typeof ThreeScene>>()
 const live2dSceneRef = ref<InstanceType<typeof Live2DScene>>()
 const spineSceneRef = ref<InstanceType<typeof SpineScene>>()
 const tachieSceneRef = ref<InstanceType<typeof TachieScene>>()
+const catchlightSceneRef = ref<InstanceType<typeof CatchlightScene>>()
 const mmdSceneRef = ref<InstanceType<typeof MMDScene>>()
 
 const settingsStore = useSettings()
@@ -298,6 +300,9 @@ const emotionsQueue = createQueue<EmotionPayload>({
       }
       else if (stageModelRenderer.value === 'tachie') {
         tachieSceneRef.value?.setEmotion(ctx.data.name, ctx.data.intensity)
+      }
+      else if (stageModelRenderer.value === 'catchlight') {
+        catchlightSceneRef.value?.setEmotion(ctx.data.name, ctx.data.intensity)
       }
       else if (stageModelRenderer.value === 'mmd') {
         mmdSceneRef.value?.setEmotion(ctx.data.name, ctx.data.intensity)
@@ -608,6 +613,9 @@ function canvasElement() {
   else if (stageModelRenderer.value === 'tachie')
     return tachieSceneRef.value?.canvasElement()
 
+  else if (stageModelRenderer.value === 'catchlight')
+    return catchlightSceneRef.value?.canvasElement()
+
   else if (stageModelRenderer.value === 'mmd')
     return mmdSceneRef.value?.canvasElement()
 }
@@ -619,6 +627,14 @@ function readRenderTargetRegionAtClientPoint(clientX: number, clientY: number, r
   return vrmViewerRef.value?.readRenderTargetRegionAtClientPoint?.(clientX, clientY, radius) ?? null
 }
 
+/** Only a Catchlight model answers. Each other renderer gives `undefined`. */
+function isModelAtClientPoint(clientX: number, clientY: number, radius: number) {
+  if (stageModelRenderer.value !== 'catchlight')
+    return undefined
+
+  return catchlightSceneRef.value?.isModelAtClientPoint(clientX, clientY, radius)
+}
+
 async function captureCharacterFrame() {
   if (stageModelRenderer.value === 'live2d')
     return live2dSceneRef.value?.captureFrame()
@@ -628,6 +644,8 @@ async function captureCharacterFrame() {
     return spineSceneRef.value?.captureFrame()
   if (stageModelRenderer.value === 'tachie')
     return tachieSceneRef.value?.captureFrame()
+  if (stageModelRenderer.value === 'catchlight')
+    return catchlightSceneRef.value?.captureFrame()
   if (stageModelRenderer.value === 'mmd')
     return mmdSceneRef.value?.captureFrame()
 }
@@ -652,6 +670,7 @@ defineExpose({
    */
   captureFrame: captureCharacterFrame,
   readRenderTargetRegionAtClientPoint,
+  isModelAtClientPoint,
   setExpression: async (expression: string, intensity = 1) => {
     if (stageModelRenderer.value === 'vrm') {
       await vrmViewerRef.value?.setExpression(expression, intensity)
@@ -750,6 +769,25 @@ defineExpose({
         :theme-colors-hue="themeColorsHue"
         :theme-colors-hue-dynamic="themeColorsHueDynamic"
         @error="reportStageRenderError"
+      />
+      <CatchlightScene
+        v-if="stageModelRenderer === 'catchlight' && showStage"
+        ref="catchlightSceneRef"
+        v-model:state="componentState"
+        :presence="presenceBubble"
+        :background-url="activeBackgroundUrl"
+        :class="[
+          'h-full min-w-50% w-full',
+          'flex-1',
+          '<lg:min-w-full',
+        ]"
+        :model-src="stageModelSelectedUrl"
+        :paused="paused"
+        :cursor-position="cursorPosition"
+        :audio-context="audioContext"
+        :connect-speech="connectSpeech"
+        @error="reportStageRenderError"
+        @touch="avatarTouchAggregator.record"
       />
       <MMDScene
         v-if="stageModelRenderer === 'mmd' && showStage"

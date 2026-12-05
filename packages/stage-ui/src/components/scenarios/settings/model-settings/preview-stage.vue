@@ -3,6 +3,7 @@ import type { Live2DContext } from '@proj-airi/stage-ui-live2d'
 
 import type { ModelSettingsRuntimeSnapshot } from './runtime'
 
+import { CatchlightScene } from '@proj-airi/stage-ui-catchlight'
 import { Live2DScene, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
 import { MMDScene } from '@proj-airi/stage-ui-mmd'
 import { SpineScene } from '@proj-airi/stage-ui-spine'
@@ -27,6 +28,7 @@ const props = defineProps<{
   vrmSceneClass?: string | string[]
   spineSceneClass?: string | string[]
   tachieSceneClass?: string | string[]
+  catchlightSceneClass?: string | string[]
   mmdSceneClass?: string | string[]
 }>()
 
@@ -43,10 +45,12 @@ const vrmSceneRef = ref<{ canvasElement: () => HTMLCanvasElement | undefined }>(
 const spineSceneRef = ref<{ canvasElement: () => HTMLCanvasElement | undefined }>()
 const tachieSceneRef = ref<{ canvasElement: () => HTMLCanvasElement | undefined }>()
 const mmdSceneRef = ref<{ canvasElement: () => HTMLCanvasElement | undefined }>()
+const catchlightSceneRef = ref<InstanceType<typeof CatchlightScene>>()
 const live2dComponentState = ref<'pending' | 'loading' | 'mounted'>('pending')
 const spineComponentState = ref<'pending' | 'loading' | 'mounted'>('pending')
 const tachieComponentState = ref<'pending' | 'loading' | 'mounted'>('pending')
 const mmdComponentState = ref<'pending' | 'loading' | 'mounted'>('pending')
+const catchlightComponentState = ref<'pending' | 'loading' | 'mounted'>('pending')
 const vrmPreviewStageInstanceId = `model-settings-preview-stage:${Math.random().toString(36).slice(2, 10)}`
 
 const {
@@ -77,6 +81,7 @@ const vrmSceneClassList = computed(() => normalizeClassList(props.vrmSceneClass)
 const spineSceneClassList = computed(() => normalizeClassList(props.spineSceneClass))
 const tachieSceneClassList = computed(() => normalizeClassList(props.tachieSceneClass))
 const mmdSceneClassList = computed(() => normalizeClassList(props.mmdSceneClass))
+const catchlightSceneClassList = computed(() => normalizeClassList(props.catchlightSceneClass))
 
 function normalizeClassList(value?: string | string[]) {
   if (!value)
@@ -109,6 +114,10 @@ async function capturePreviewFrame() {
 
   if (stageModelRenderer.value === 'mmd')
     return captureCanvasFrame(mmdSceneRef.value?.canvasElement())
+
+  // A WebGPU canvas gives no pixels to read.
+  if (stageModelRenderer.value === 'catchlight')
+    return await catchlightSceneRef.value?.captureFrame() ?? undefined
 
   return undefined
 }
@@ -180,6 +189,20 @@ const runtimeSnapshot = computed<ModelSettingsRuntimeSnapshot>(() => {
       controlsLocked: hasModel ? phase !== 'mounted' : false,
       previewAvailable: hasModel,
       canCapturePreview: !!mmdSceneRef.value?.canvasElement(),
+      updatedAt: Date.now(),
+    })
+  }
+
+  if (stageModelRenderer.value === 'catchlight') {
+    const phase = resolveComponentStateToRuntimePhase(catchlightComponentState.value, { hasModel })
+
+    return createEmptyModelSettingsRuntimeSnapshot({
+      ownerInstanceId: vrmPreviewStageInstanceId,
+      renderer: 'catchlight',
+      phase,
+      controlsLocked: hasModel ? phase !== 'mounted' : false,
+      previewAvailable: hasModel,
+      canCapturePreview: phase === 'mounted',
       updatedAt: Date.now(),
     })
   }
@@ -259,6 +282,16 @@ const cursorPosition = computed(() => ({
         :model-id="stageModelSelected"
         :cursor-position="cursorPosition"
         :enable-orbit-controls="true"
+      />
+    </div>
+  </template>
+  <template v-if="stageModelRenderer === 'catchlight'">
+    <div :class="catchlightSceneClassList">
+      <CatchlightScene
+        ref="catchlightSceneRef"
+        v-model:state="catchlightComponentState"
+        :model-src="stageModelSelectedUrl"
+        :cursor-position="cursorPosition"
       />
     </div>
   </template>

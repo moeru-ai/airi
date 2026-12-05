@@ -1,3 +1,4 @@
+import { useCatchlight } from '@proj-airi/stage-ui-catchlight'
 import { useTachie } from '@proj-airi/stage-ui-tachie'
 import { defineStore, storeToRefs } from 'pinia'
 
@@ -36,6 +37,7 @@ export const useSettings = defineStore('settings', () => {
   const spine = useSettingsSpine()
   const theme = useSettingsTheme()
   const tachie = useTachie()
+  const catchlight = useCatchlight()
   const controlsIsland = useSettingsControlsIsland()
   const developer = useSettingsDeveloper()
 
@@ -45,6 +47,7 @@ export const useSettings = defineStore('settings', () => {
     general.resetState()
     spine.resetState()
     tachie.resetState()
+    catchlight.resetState()
     theme.resetState()
     controlsIsland.resetState()
     developer.resetState()

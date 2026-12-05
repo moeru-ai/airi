@@ -189,6 +189,45 @@ describe('airi card package import/export', () => {
     expect(airiFrom(imported).avatarModels[0]).toMatchObject({ displayModelId: 'imported-tachie', type: 'tachie' })
     expect(airiFrom(imported).defaultAvatarModelId).toBe(airiFrom(imported).avatarModels[0].id)
   })
+
+  it('exports and imports a Catchlight model', async () => {
+    const displayModelsStore = useDisplayModelsStore()
+    vi.spyOn(displayModelsStore, 'getDisplayModel').mockResolvedValue({
+      id: 'catchlight-model',
+      format: DisplayModelFormat.Catchlight,
+      type: 'file',
+      file: new File(['catchlight-model'], 'character.clm'),
+      name: 'character.clm',
+      importedAt: 1,
+    })
+    mockAddDisplayModel(displayModelsStore, 'imported-catchlight')
+
+    const exported = await exportAiriCardPackage({
+      card: createCard('catchlight-model'),
+      displayModelsStore,
+    })
+    const zip = await JSZip.loadAsync(await exported.arrayBuffer())
+    const imported = await importAiriCardPackage({
+      file: new File([exported], 'card.zip'),
+      displayModelsStore,
+    })
+
+    expect(await readJson(zip, 'manifest.json')).toMatchObject({
+      resources: {
+        displayModel: {
+          path: 'models/body-model.clm',
+          format: DisplayModelFormat.Catchlight,
+          name: 'character.clm',
+        },
+      },
+    })
+    expect(await zip.file('models/body-model.clm')?.async('string')).toBe('catchlight-model')
+    expect(displayModelsStore.addDisplayModel).toHaveBeenCalledWith(
+      DisplayModelFormat.Catchlight,
+      expect.objectContaining({ name: 'character.clm' }),
+    )
+    expect(airiFrom(imported).avatarModels[0]).toMatchObject({ displayModelId: 'imported-catchlight', type: 'catchlight' })
+  })
 })
 
 function mockAddDisplayModel(store: ReturnType<typeof useDisplayModelsStore>, id = 'unused') {
@@ -214,7 +253,7 @@ function createCard(displayModelId = 'preset-vrm-1'): AiriCard {
     extensions: {
       airi: {
         contextWindow: 42,
-        avatarModels: [{ id: 'selected-avatar-model', displayModelId, type: displayModelId === 'tachie-model' ? 'tachie' : 'vrm', config: {} }],
+        avatarModels: [{ id: 'selected-avatar-model', displayModelId, type: displayModelId === 'tachie-model' ? 'tachie' : displayModelId === 'catchlight-model' ? 'catchlight' : 'vrm', config: {} }],
         defaultAvatarModelId: 'selected-avatar-model',
         modules: {
           consciousness: { provider: 'openai', model: 'gpt-4o' },
