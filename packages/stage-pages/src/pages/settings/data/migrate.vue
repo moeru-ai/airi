@@ -1,0 +1,413 @@
+<script setup lang="ts">
+import type { ChatSource, ImportedExport, ImportedGroup } from '@proj-airi/chat-importers'
+import type { MigrationBatch, MigrationProgress } from '@proj-airi/stage-ui/stores/chat-migration'
+
+import { errorMessageFrom } from '@moeru/std'
+import { parseProfileReply, profilePrompt, readExport, UnknownExportError } from '@proj-airi/chat-importers'
+import { isEmptyPlan, planMigration } from '@proj-airi/stage-ui/libs/chat-migration'
+import { ExportFileTooLargeError, openExportFile } from '@proj-airi/stage-ui/libs/chat-migration-file'
+import { CHAT_MIGRATION_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
+import { useChatMigrationStore } from '@proj-airi/stage-ui/stores/chat-migration'
+import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
+import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
+import { Alert, Button, DoubleCheckButton, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, GhostButton, Progress } from '@proj-airi/ui'
+import { useClipboard } from '@vueuse/core'
+import { intlFormat } from 'date-fns'
+import { storeToRefs } from 'pinia'
+import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+const KEY = 'settings.pages.data.migrate'
+/** The value of the character select that creates a character. A character id is a nanoid, so it never equals this value. */
+const NEW_CHARACTER = ':new'
+
+const { t, locale } = useI18n()
+const migration = useChatMigrationStore()
+const featureFlags = useFeatureFlagsStore()
+// A user can open this route by its address, so the page checks the rollout flag itself.
+const enabled = computed(() => featureFlags.isEnabled(CHAT_MIGRATION_FLAG.key))
+const { cards } = storeToRefs(useAiriCardStore())
+const { copy, copied } = useClipboard({ legacy: true })
+
+/** The product names of the sources. They are the same in every language. */
+const sourceNames: Record<ChatSource, string> = { chatgpt: 'ChatGPT', claude: 'Claude' }
+
+const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
+const fileName = shallowRef('')
+const fileState = shallowRef<'idle' | 'reading' | 'ready'>('idle')
+const fileError = shallowRef('')
+const exported = shallowRef<ImportedExport>()
+
+const reply = shallowRef('')
+const removedFacts = ref(new Set<string>())
+const includeExportMemory = shallowRef(true)
+const characterGroupIds = ref(new Set<string>())
+
+const targetId = shallowRef(NEW_CHARACTER)
+const newName = shallowRef('')
+
+const progress = shallowRef<MigrationProgress>()
+const result = shallowRef<{ tone: 'success' | 'danger', text: string }>()
+
+const profile = computed(() => parseProfileReply(reply.value))
+const facts = computed(() => profile.value.facts.filter(fact => !removedFacts.value.has(fact)))
+const messageCount = computed(() => exported.value?.chats.reduce((count, chat) => count + chat.messages.length, 0) ?? 0)
+const hasExportMemory = computed(() => Boolean(exported.value?.memory || exported.value?.groups.some(group => group.memory)))
+
+/** A group shows only when it can become a character: it has chats, or the export gives it a name. */
+const groups = computed(() => {
+  let unnamed = 0
+  return (exported.value?.groups ?? []).map((group) => {
+    const chats = exported.value?.chats.filter(chat => chat.groupId === group.id).length ?? 0
+    return { group, chats, name: group.name || unnamedGroupName(group, ++unnamed) }
+  }).filter(item => item.chats > 0 || item.group.name)
+})
+
+const characterOptions = computed(() => [
+  { label: t(`${KEY}.character.new`), value: NEW_CHARACTER, icon: 'i-solar:add-circle-linear' },
+  ...[...cards.value].map(([id, card]) => ({ label: card.name || id, value: id })),
+])
+
+const plan = computed(() => planMigration({
+  export: exported.value,
+  target: targetId.value === NEW_CHARACTER
+    ? { kind: 'new', name: newName.value }
+    : { kind: 'existing', characterId: targetId.value },
+  characterGroupIds: [...characterGroupIds.value],
+  persona: profile.value.persona,
+  facts: facts.value,
+  includeExportMemory: includeExportMemory.value,
+  labels: {
+    unnamedGroup: unnamedGroupName,
+    exportMemory: (part) => {
+      const source = exported.value ? sourceNames[exported.value.source] : ''
+      return part ? t(`${KEY}.profile.memory-label-part`, { source, part }) : t(`${KEY}.profile.memory-label`, { source })
+    },
+  },
+}))
+
+const needsNewName = computed(() => plan.value.characters.some(character => character.key === 'main'))
+const canImport = computed(() => !progress.value && !isEmptyPlan(plan.value) && (!needsNewName.value || newName.value.trim().length > 0))
+const progressPercentage = computed(() => progress.value?.total ? Math.round(progress.value.done / progress.value.total * 100) : 0)
+
+function unnamedGroupName(group: ImportedGroup, index: number) {
+  return t(group.kind === 'gpt' ? `${KEY}.groups.unnamed-gpt` : `${KEY}.groups.unnamed-project`, { index })
+}
+
+// A new export suggests its source as the name of the new character, until the owner writes a name.
+watch(exported, (next, previous) => {
+  const suggested = previous ? sourceNames[previous.source] : ''
+  if (next && (!newName.value.trim() || newName.value === suggested))
+    newName.value = sourceNames[next.source]
+  // The project of a Claude export has a name and instructions, so it becomes a character by default.
+  characterGroupIds.value = new Set(next?.groups.filter(group => group.name && group.instructions).map(group => group.id))
+})
+
+watch(reply, () => removedFacts.value.clear())
+
+async function selectFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file)
+    return
+
+  fileState.value = 'reading'
+  fileError.value = ''
+  result.value = undefined
+  try {
+    exported.value = await readExport(await openExportFile(file))
+    fileName.value = file.name
+    fileState.value = 'ready'
+  }
+  catch (error) {
+    exported.value = undefined
+    fileName.value = ''
+    fileState.value = 'idle'
+    if (error instanceof UnknownExportError)
+      fileError.value = t(`${KEY}.chats.errors.unknown`)
+    else if (error instanceof ExportFileTooLargeError)
+      fileError.value = t(`${KEY}.chats.errors.too-large`)
+    else
+      fileError.value = t(`${KEY}.chats.errors.read`)
+    console.warn('[chat-migration] Failed to read the export file:', errorMessageFrom(error))
+  }
+}
+
+function toggleGroup(id: string, selected: boolean) {
+  if (selected)
+    characterGroupIds.value.add(id)
+  else
+    characterGroupIds.value.delete(id)
+}
+
+async function runImport() {
+  const current = plan.value
+  result.value = undefined
+  progress.value = { done: 0, total: current.chats.length }
+  try {
+    const batch = await migration.run(
+      current,
+      { source: exported.value?.source ?? 'paste', ...(fileName.value ? { fileName: fileName.value } : {}) },
+      next => progress.value = next,
+    )
+    result.value = {
+      tone: 'success',
+      text: t(`${KEY}.result.done`, { chats: current.chats.length, memories: batch.memoryIds.length, characters: batch.characterIds.length }),
+    }
+    exported.value = undefined
+    fileName.value = ''
+    fileState.value = 'idle'
+    reply.value = ''
+  }
+  catch (error) {
+    result.value = { tone: 'danger', text: t(`${KEY}.result.failed`) }
+    console.error('[chat-migration] The import failed:', errorMessageFrom(error))
+  }
+  finally {
+    progress.value = undefined
+  }
+}
+
+async function removeBatch(batch: MigrationBatch) {
+  try {
+    await migration.remove(batch.id)
+    result.value = { tone: 'success', text: t(`${KEY}.batches.deleted`) }
+  }
+  catch (error) {
+    result.value = { tone: 'danger', text: t('settings.pages.data.status.action_error') }
+    console.error('[chat-migration] Failed to delete the import:', errorMessageFrom(error))
+  }
+}
+
+function batchTitle(batch: MigrationBatch) {
+  const source = batch.source === 'paste' ? t(`${KEY}.batches.pasted`) : sourceNames[batch.source]
+  const time = intlFormat(batch.importedAt, { dateStyle: 'medium', timeStyle: 'short' }, { locale: locale.value })
+  return [source, batch.fileName, time].filter(Boolean).join(' · ')
+}
+</script>
+
+<template>
+  <Alert v-if="!enabled" tone="info">
+    {{ t(`${KEY}.unavailable`) }}
+  </Alert>
+  <div v-else :class="['flex flex-col', 'gap-4 pb-4']">
+    <p :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
+      {{ t(`${KEY}.description`) }}
+    </p>
+
+    <section :class="['flex flex-col', 'gap-3', 'rounded-xl', 'bg-neutral-50 dark:bg-neutral-800/60', 'p-4']">
+      <div :class="['flex flex-col', 'gap-1']">
+        <h2 :class="['flex items-center', 'gap-2', 'text-sm font-medium']">
+          <span :class="['i-solar:chat-round-dots-bold-duotone', 'text-lg', 'text-primary-500 dark:text-primary-400']" aria-hidden="true" />
+          {{ t(`${KEY}.chats.title`) }}
+        </h2>
+        <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t(`${KEY}.chats.description`) }}
+        </p>
+      </div>
+
+      <div :class="['flex flex-wrap items-center', 'gap-3']">
+        <Button :loading="fileState === 'reading'" :disabled="Boolean(progress)" @click="fileInput?.click()">
+          {{ fileState === 'ready' ? t(`${KEY}.chats.replace`) : t(`${KEY}.chats.choose`) }}
+        </Button>
+        <span v-if="fileState === 'reading'" :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t(`${KEY}.chats.reading`) }}
+        </span>
+        <span v-else-if="fileName" :class="['min-w-0', 'truncate', 'text-sm', 'text-neutral-500 dark:text-neutral-400']">
+          {{ fileName }}
+        </span>
+      </div>
+      <input ref="fileInput" type="file" accept=".zip,.json,application/zip,application/json" :class="['hidden']" @change="selectFile">
+
+      <Alert v-if="fileError" tone="danger">
+        {{ fileError }}
+      </Alert>
+
+      <div v-if="exported" :class="['flex flex-col', 'gap-1', 'rounded-lg', 'bg-white dark:bg-neutral-900/60', 'px-3 py-2.5']">
+        <span :class="['text-sm font-medium']">
+          {{ t(`${KEY}.chats.summary`, { source: sourceNames[exported.source], chats: exported.chats.length, messages: messageCount }) }}
+        </span>
+        <span v-if="exported.emptyChats > 0" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t(`${KEY}.chats.empty`, { count: exported.emptyChats }) }}
+        </span>
+      </div>
+
+      <div v-if="groups.length" :class="['flex flex-col', 'gap-2']">
+        <div :class="['flex flex-col', 'gap-1']">
+          <h3 :class="['text-sm font-medium']">
+            {{ t(`${KEY}.groups.title`) }}
+          </h3>
+          <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+            {{ t(`${KEY}.groups.description`) }}
+            <template v-if="exported?.source === 'claude'">
+              {{ t(`${KEY}.groups.claude-note`) }}
+            </template>
+          </p>
+        </div>
+        <div
+          v-for="item in groups"
+          :key="item.group.id"
+          :class="['rounded-lg', 'bg-white dark:bg-neutral-900/60', 'px-3 py-2.5']"
+        >
+          <FieldCheckbox
+            :model-value="characterGroupIds.has(item.group.id)"
+            :label="item.name"
+            :description="item.chats > 0 ? t(`${KEY}.groups.chats`, { count: item.chats }) : undefined"
+            @update:model-value="toggleGroup(item.group.id, $event)"
+          />
+        </div>
+      </div>
+    </section>
+
+    <section :class="['flex flex-col', 'gap-3', 'rounded-xl', 'bg-neutral-50 dark:bg-neutral-800/60', 'p-4']">
+      <div :class="['flex flex-col', 'gap-1']">
+        <h2 :class="['flex items-center', 'gap-2', 'text-sm font-medium']">
+          <span :class="['i-solar:leaf-bold-duotone', 'text-lg', 'text-primary-500 dark:text-primary-400']" aria-hidden="true" />
+          {{ t(`${KEY}.profile.title`) }}
+        </h2>
+        <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t(`${KEY}.profile.description`) }}
+        </p>
+      </div>
+
+      <div :class="['flex flex-col', 'gap-2', 'rounded-lg', 'bg-white dark:bg-neutral-900/60', 'p-3']">
+        <pre :class="['max-h-40 overflow-y-auto', 'whitespace-pre-wrap break-words', 'font-mono text-xs', 'text-neutral-600 dark:text-neutral-300']">{{ profilePrompt }}</pre>
+        <div>
+          <Button size="sm" :icon="copied ? 'i-solar:check-circle-linear' : 'i-solar:copy-linear'" @click="copy(profilePrompt)">
+            {{ copied ? t(`${KEY}.profile.copied`) : t(`${KEY}.profile.copy`) }}
+          </Button>
+        </div>
+      </div>
+
+      <FieldTextArea
+        v-model="reply"
+        :label="t(`${KEY}.profile.reply`)"
+        :placeholder="t(`${KEY}.profile.reply-placeholder`)"
+        :rows="5"
+      />
+
+      <div v-if="profile.facts.length" :class="['flex flex-col', 'gap-2']">
+        <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t(`${KEY}.profile.facts`, { count: facts.length }) }}
+        </span>
+        <ul :class="['flex flex-col', 'gap-2']">
+          <li
+            v-for="fact in facts"
+            :key="fact"
+            :class="['flex items-start', 'gap-3', 'rounded-lg', 'bg-white dark:bg-neutral-900/60', 'px-3 py-2']"
+          >
+            <p :class="['min-w-0 flex-1', 'text-sm', 'whitespace-pre-wrap break-words']">
+              {{ fact }}
+            </p>
+            <GhostButton
+              size="sm"
+              icon="i-solar:trash-bin-minimalistic-linear"
+              :aria-label="t(`${KEY}.profile.remove-fact`, { fact })"
+              :title="t(`${KEY}.profile.remove-fact`, { fact })"
+              @click="removedFacts.add(fact)"
+            />
+          </li>
+        </ul>
+      </div>
+
+      <div v-if="profile.persona && needsNewName" :class="['flex flex-col', 'gap-1', 'rounded-lg', 'bg-white dark:bg-neutral-900/60', 'px-3 py-2.5']">
+        <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t(`${KEY}.profile.persona`) }}
+        </span>
+        <p :class="['text-sm', 'whitespace-pre-wrap break-words']">
+          {{ profile.persona }}
+        </p>
+      </div>
+
+      <FieldCheckbox
+        v-if="hasExportMemory"
+        v-model="includeExportMemory"
+        :label="t(`${KEY}.profile.export-memory`)"
+        :description="t(`${KEY}.profile.export-memory-description`)"
+      />
+    </section>
+
+    <section :class="['flex flex-col', 'gap-3', 'rounded-xl', 'bg-neutral-50 dark:bg-neutral-800/60', 'p-4']">
+      <div :class="['flex flex-col', 'gap-1']">
+        <h2 :class="['flex items-center', 'gap-2', 'text-sm font-medium']">
+          <span :class="['i-solar:user-rounded-bold-duotone', 'text-lg', 'text-primary-500 dark:text-primary-400']" aria-hidden="true" />
+          {{ t(`${KEY}.character.title`) }}
+        </h2>
+        <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t(`${KEY}.character.description`) }}
+        </p>
+      </div>
+      <FieldSelect
+        v-model="targetId"
+        :label="t(`${KEY}.character.select`)"
+        :options="characterOptions"
+      />
+      <FieldInput
+        v-if="targetId === NEW_CHARACTER"
+        v-model="newName"
+        :label="t(`${KEY}.character.name`)"
+        :required="needsNewName"
+      />
+    </section>
+
+    <div :class="['flex flex-col', 'gap-2']">
+      <div>
+        <Button color="primary" variant="primary" :disabled="!canImport" :loading="Boolean(progress)" @click="runImport">
+          {{ t(`${KEY}.actions.import`) }}
+        </Button>
+      </div>
+      <template v-if="progress && progress.total > 0">
+        <Progress :progress="progressPercentage" />
+        <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t(`${KEY}.actions.progress`, { done: progress.done, total: progress.total }) }}
+        </span>
+      </template>
+      <Alert v-if="result" :tone="result.tone" live="polite">
+        {{ result.text }}
+      </Alert>
+    </div>
+
+    <section :class="['flex flex-col', 'gap-2', 'rounded-xl', 'bg-neutral-50 dark:bg-neutral-800/60', 'p-4']">
+      <h2 :class="['flex items-center', 'gap-2', 'text-sm font-medium']">
+        <span :class="['i-solar:history-bold-duotone', 'text-lg', 'text-primary-500 dark:text-primary-400']" aria-hidden="true" />
+        {{ t(`${KEY}.batches.title`) }}
+      </h2>
+      <ul v-if="migration.batches.length" :class="['flex flex-col', 'gap-2']">
+        <li
+          v-for="batch in migration.batches"
+          :key="batch.id"
+          :class="['flex flex-wrap items-center', 'gap-3', 'rounded-lg', 'bg-white dark:bg-neutral-900/60', 'px-3 py-2.5']"
+        >
+          <div :class="['min-w-0 flex-1', 'flex flex-col', 'gap-0.5']">
+            <span :class="['text-sm font-medium', 'break-words']">{{ batchTitle(batch) }}</span>
+            <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+              {{ t(`${KEY}.batches.summary`, { chats: migration.sessionCounts[batch.id] ?? 0, memories: batch.memoryIds.length, characters: batch.characterIds.length }) }}
+            </span>
+          </div>
+          <DoubleCheckButton size="sm" :disabled="Boolean(progress)" @confirm="removeBatch(batch)">
+            {{ t(`${KEY}.batches.delete`) }}
+            <template #confirm>
+              {{ t('settings.pages.data.confirmations.yes') }}
+            </template>
+            <template #cancel>
+              {{ t('settings.pages.card.cancel') }}
+            </template>
+          </DoubleCheckButton>
+        </li>
+      </ul>
+      <p v-else :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+        {{ t(`${KEY}.batches.empty`) }}
+      </p>
+    </section>
+  </div>
+</template>
+
+<route lang="yaml">
+meta:
+  layout: settings
+  titleKey: settings.pages.data.migrate.title
+  subtitleKey: settings.pages.data.title
+  stageTransition:
+    name: slide
+</route>

@@ -45,6 +45,27 @@ describe('memory store', () => {
     expect(memory.indexFor('airi')).toBe(`Your own:\n- ${other.id}: What the owner plays.\n- ${game.id}: What the owner plays now.`)
   })
 
+  it('adds the facts of an import as general or card memories, and removes them by id', async () => {
+    const memory = createStore()
+    // The caller gets the ids before the first write, so it can remove the entries of a write that failed.
+    const planned: string[] = []
+    const ids = await memory.addEntries([
+      { description: ' The owner writes Rust. ', body: ' The owner writes Rust. ' },
+      { description: 'Notes of the novel project.', body: 'The novel has two parts.', persona: 'novel' },
+      { description: 'An empty fact.', body: '  ' },
+    ], ids => planned.push(...ids))
+
+    expect(ids).toHaveLength(2)
+    expect(planned).toEqual(ids)
+    expect(memory.indexFor('airi')).toBe(`General:\n- ${ids[0]}: The owner writes Rust.`)
+    expect(memory.read(ids[1], 'novel')?.body).toBe('The novel has two parts.')
+    expect(memory.read(ids[1], 'airi')).toBeUndefined()
+
+    await memory.removeEntries(ids)
+
+    expect(memory.entries).toEqual([])
+  })
+
   // A card keeps its own memories. Only the owner makes one general, and then every card reads it.
   it('keeps memories on their card until the owner makes one general', async () => {
     const memory = createStore()
