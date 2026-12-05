@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { BasicButton, IconButton } from '@proj-airi/ui'
+
 export type ChatComposerNoticeTone = 'primary' | 'neutral' | 'warning'
 
 const props = withDefaults(defineProps<{
@@ -25,16 +27,16 @@ const emit = defineEmits<{
 
 const toneSurfaceClasses: Record<ChatComposerNoticeTone, string[]> = {
   primary: [
-    'border-primary-200/70 bg-primary-50/90 text-primary-700',
-    'dark:border-primary-800/60 dark:bg-primary-950/85 dark:text-primary-200',
+    'bg-primary-50/90 text-primary-700',
+    'dark:bg-primary-950/85 dark:text-primary-200',
   ],
   neutral: [
-    'border-neutral-200/80 bg-neutral-50/90 text-neutral-700',
-    'dark:border-neutral-700/70 dark:bg-neutral-900/85 dark:text-neutral-200',
+    'bg-neutral-100/85 text-neutral-700',
+    'dark:bg-neutral-800/85 dark:text-neutral-200',
   ],
   warning: [
-    'border-orange-200/80 bg-orange-50/90 text-orange-700',
-    'dark:border-orange-800/60 dark:bg-orange-950/85 dark:text-orange-200',
+    'bg-orange-50/90 text-orange-700',
+    'dark:bg-orange-950/85 dark:text-orange-200',
   ],
 }
 
@@ -65,7 +67,7 @@ const toneDismissHoverClasses: Record<ChatComposerNoticeTone, string> = {
       aria-live="polite"
       :data-testid="props.noticeTestId"
       :class="[
-        'flex items-center justify-between gap-2 rounded-full border px-3 py-1.5 text-xs shadow-sm backdrop-blur-md',
+        'flex items-center justify-between gap-2 rounded-full px-3 py-1.5 text-xs shadow-sm backdrop-blur-md',
         ...toneSurfaceClasses[props.tone],
       ]"
     >
@@ -83,27 +85,25 @@ const toneDismissHoverClasses: Record<ChatComposerNoticeTone, string> = {
         v-if="props.actionLabel || props.dismissible"
         :class="['flex shrink-0 items-center gap-1.5']"
       >
-        <button
+        <BasicButton
           v-if="props.actionLabel"
-          type="button"
+          size="unset"
+          :label="props.actionLabel"
           :data-testid="props.actionTestId"
           :class="[
-            'cursor-pointer rounded-full px-1.5 py-0.5 text-[11px] font-normal opacity-80 transition-opacity hover:opacity-100',
+            'rounded-full px-1.5 py-0.5 text-[11px] font-normal opacity-80 transition-opacity hover:opacity-100',
             'focus-visible:outline-2',
             toneFocusClasses[props.tone],
           ]"
           @click="emit('action')"
-        >
-          {{ props.actionLabel }}
-        </button>
-        <button
+        />
+        <IconButton
           v-if="props.dismissible"
-          type="button"
           :data-testid="props.dismissTestId"
           :aria-label="props.dismissLabel"
           :title="props.dismissLabel"
           :class="[
-            'flex size-5 cursor-pointer items-center justify-center rounded-full opacity-70 transition-opacity hover:opacity-100',
+            'size-5 rounded-full opacity-70 transition-opacity hover:opacity-100',
             'focus-visible:outline-2',
             toneFocusClasses[props.tone],
             toneDismissHoverClasses[props.tone],
@@ -111,7 +111,7 @@ const toneDismissHoverClasses: Record<ChatComposerNoticeTone, string> = {
           @click="emit('dismiss')"
         >
           <span aria-hidden="true" :class="['i-solar:close-circle-outline size-3.5']" />
-        </button>
+        </IconButton>
       </span>
     </div>
   </Transition>
