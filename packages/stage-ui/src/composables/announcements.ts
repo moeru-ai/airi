@@ -311,10 +311,36 @@ export function useAnnouncementReadState(
     return `${scope}:${id}`
   }
 
+  async function flushPendingMarks(requestGeneration: number) {
+    if (!isSignedIn.value || pendingMarks.size === 0)
+      return
+    const batch = [...pendingMarks]
+    try {
+      await announcementReadServiceMarkAnnouncementsRead({
+        baseUrl,
+        fetch: authedFetch,
+        body: { announcementIds: batch },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        throwOnError: true,
+      })
+      if (requestGeneration !== generation)
+        return
+      for (const id of batch)
+        pendingMarks.delete(id)
+    }
+    catch {
+      // Keep failed marks in pendingMarks so the next focus refresh retries them.
+    }
+  }
+
   async function refreshServerReads() {
     if (!isSignedIn.value)
       return
     const requestGeneration = generation
+    if (pendingMarks.size > 0)
+      await flushPendingMarks(requestGeneration)
+    if (disposed || requestGeneration !== generation)
+      return
     controller?.abort()
     const request = new AbortController()
     controller = request
@@ -329,7 +355,9 @@ export function useAnnouncementReadState(
         return
       const parsed = safeParse(readsResponseSchema, data ?? {})
       const remoteIds = parsed.success ? parsed.output.announcementIds : []
-      serverSeenIds.value = appendUniqueIds(remoteIds, [...pendingMarks])
+      // Announcement reads are monotonic per account, so merge remote IDs with any reads
+      // recorded locally while the GET request was in flight.
+      serverSeenIds.value = appendUniqueIds(serverSeenIds.value, [...remoteIds, ...pendingMarks])
       serverReadsLoaded.value = true
     }
     catch {

@@ -388,4 +388,43 @@ describe('useAnnouncementReadState', () => {
 
     scope.stop()
   })
+
+  it('retries failed read writes on refresh and preserves local reads against stale GET responses', async () => {
+    let resolveStaleGet!: (value: unknown) => void
+    mockGetAnnouncementReads
+      .mockResolvedValueOnce({ data: { announcementIds: [] } })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveStaleGet = resolve }))
+      .mockResolvedValueOnce({ data: { announcementIds: ['auto-1'] } })
+    mockMarkAnnouncementsRead
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ data: { announcementIds: ['auto-1'] } })
+
+    const storage = createMemoryStorage()
+    const list = ref(parseAnnouncements({
+      announcements: [createAnnouncement({ id: 'auto-1', autoOpen: true })],
+    }, 'https://cloud.example.test'))
+
+    const scope = effectScope()
+    const state = scope.run(() => useAnnouncementReadState(list, { signedIn: true, accountId: 'user-a', storage }))!
+    await Promise.resolve()
+    await nextTick()
+
+    // Initial write fails offline, then a subsequent refresh retries the pending mark.
+    state.markSeen('auto-1')
+    await Promise.resolve()
+    await nextTick()
+    expect(state.hasUnread.value).toBe(false)
+
+    const staleRefresh = state.refreshServerReads()
+    await Promise.resolve()
+    await nextTick()
+    expect(mockMarkAnnouncementsRead).toHaveBeenCalledTimes(2)
+
+    // Even if the GET captured an older empty snapshot, local monotonic read state stays read.
+    resolveStaleGet({ data: { announcementIds: [] } })
+    await staleRefresh
+    expect(state.hasUnread.value).toBe(false)
+
+    scope.stop()
+  })
 })
