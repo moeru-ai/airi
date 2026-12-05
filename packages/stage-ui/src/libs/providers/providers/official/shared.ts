@@ -5,6 +5,7 @@ import { getActivePinia } from 'pinia'
 import { getAuthToken } from '../../../../libs/auth'
 import { getAuthSessionBackend } from '../../../../libs/auth-backend'
 import { authedFetch } from '../../../../libs/auth-fetch'
+import { fetchWithResponseTimeout, GENERATION_RESPONSE_TIMEOUT_MS } from '../../../../libs/request-timeout'
 import { SERVER_URL } from '../../../../libs/server'
 import { useAuthStore } from '../../../../stores/auth'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
@@ -12,6 +13,11 @@ import { AIRI_CHAT_SESSION_ID_HEADER } from '../../../product-signals/headers'
 
 export const OFFICIAL_ICON = 'i-solar:star-bold-duotone'
 
+/**
+ * Builds the fetch of the official generation providers: chat, speech, and transcription.
+ *
+ * Each request waits {@link GENERATION_RESPONSE_TIMEOUT_MS} for the response headers. A streamed body has no limit.
+ */
 export function withCredentials() {
   return async (input: RequestInfo | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers)
@@ -32,7 +38,7 @@ export function withCredentials() {
       requestInit.duplex = 'half'
       if (backend?.mode === 'cookie') {
         requestInit.credentials = 'include'
-        return globalThis.fetch(input, requestInit)
+        return fetchWithResponseTimeout(globalThis.fetch, input, requestInit, GENERATION_RESPONSE_TIMEOUT_MS)
       }
       // ReadableStream bodies cannot be replayed on 401, so refresh an expired token before sending.
       const authStore = activePinia ? useAuthStore() : null
@@ -59,16 +65,16 @@ export function withCredentials() {
       }
       if (token)
         headers.set('Authorization', `Bearer ${token}`)
-      return globalThis.fetch(input, requestInit)
+      return fetchWithResponseTimeout(globalThis.fetch, input, requestInit, GENERATION_RESPONSE_TIMEOUT_MS)
     }
 
     if (activePinia)
-      return authedFetch(input, requestInit)
+      return authedFetch(input, requestInit, { responseTimeoutMs: GENERATION_RESPONSE_TIMEOUT_MS })
 
     const token = getAuthToken()
     if (token)
       headers.set('Authorization', `Bearer ${token}`)
-    return globalThis.fetch(input, requestInit)
+    return fetchWithResponseTimeout(globalThis.fetch, input, requestInit, GENERATION_RESPONSE_TIMEOUT_MS)
   }
 }
 

@@ -1,6 +1,9 @@
+import type { ResponseTimeoutOptions } from './request-timeout'
+
 import { useAuthStore } from '../stores/auth'
 import { getAuthSessionBackend } from './auth-backend'
 import { getAnalyticsIdentityHeaders } from './product-signals'
+import { DEFAULT_RESPONSE_TIMEOUT_MS, fetchWithResponseTimeout } from './request-timeout'
 import { SERVER_URL } from './server'
 
 /**
@@ -12,13 +15,18 @@ import { SERVER_URL } from './server'
  *
  * Request headers apply unless `init.headers` replaces them. Each attempt clones
  * the Request so its body stays available for the retry.
+ *
+ * Each attempt fails with a `TimeoutError` when the response headers do not arrive
+ * within `options.responseTimeoutMs`. The default is {@link DEFAULT_RESPONSE_TIMEOUT_MS}.
  */
 export async function authedFetch(
   input: RequestInfo | URL,
   init?: RequestInit,
+  options?: ResponseTimeoutOptions,
 ): Promise<Response> {
   const backend = getAuthSessionBackend()
   const request = input instanceof Request ? input : undefined
+  const timeoutMs = options?.responseTimeoutMs === undefined ? DEFAULT_RESPONSE_TIMEOUT_MS : options.responseTimeoutMs
 
   if (backend?.mode === 'cookie') {
     const apiTarget = isApiRequest(input)
@@ -28,11 +36,11 @@ export async function authedFetch(
       for (const [name, value] of Object.entries(identityHeaders))
         headers.set(name, value)
     }
-    const response = await fetch(request ? request.clone() : input, {
+    const response = await fetchWithResponseTimeout(fetch, request ? request.clone() : input, {
       ...init,
       headers,
       credentials: apiTarget ? 'include' : 'omit',
-    })
+    }, timeoutMs)
     if (response.status === 401 && apiTarget)
       void backend.fetchSession()
     return response
@@ -50,7 +58,7 @@ export async function authedFetch(
       for (const [name, value] of Object.entries(identityHeaders))
         headers.set(name, value)
     }
-    return fetch(request ? request.clone() : input, { ...init, headers, credentials: 'omit' })
+    return fetchWithResponseTimeout(fetch, request ? request.clone() : input, { ...init, headers, credentials: 'omit' }, timeoutMs)
   }
 
   const attemptedToken = backend
