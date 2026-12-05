@@ -883,6 +883,9 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     return cardId
   }
 
+  /** Counts the starter template refreshes, so an older answer cannot replace a newer one. */
+  let starterRefreshGeneration = 0
+
   /** The starter card of this device while the user has not edited it. */
   function uneditedStarterSeed() {
     const seed = starterSeed.value
@@ -929,7 +932,11 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   }
 
   /** Removes the starter card that the cards of the account replace. The card never reached the server. */
-  async function removeReplacedStarterCard(cardId: string) {
+  async function removeReplacedStarterCard(cardId: string, ownerId: string) {
+    // The user can talk to the card or it can remember something while the run waits for the server.
+    // A used card stays, and the next run uploads it. Check first, so no `await` runs between the checks and the removal.
+    if (await isCardUsed(cardId, ['local', ownerId]))
+      return
     // The user can edit the card during the run. An edited card stays and the next run uploads it.
     // A card of the account that this device cannot read gives no replacement, so the starter card stays.
     if (uneditedStarterSeed()?.cardId !== cardId || cards.value.size <= 1)
@@ -955,6 +962,8 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     if (!uneditedStarterSeed())
       return false
 
+    // A language change during a request starts another refresh. Only the latest one writes the card.
+    const generation = ++starterRefreshGeneration
     let template = builtInCard.value
     try {
       template = newAiriCard(parse(synchronizedCardSchema, await fetchStarterTemplate(SERVER_URL, locale.value)))
@@ -962,6 +971,8 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     catch (error) {
       console.warn('[airi-card] Kept the bundled starter template:', errorMessageFrom(error))
     }
+    if (generation !== starterRefreshGeneration)
+      return false
 
     // The user can edit the card during the request. Read the record again after it.
     const seed = uneditedStarterSeed()
@@ -1146,7 +1157,11 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     if (userId.value !== ownerId)
       return
     if (replacedStarterCardId)
-      await removeReplacedStarterCard(replacedStarterCardId)
+      await removeReplacedStarterCard(replacedStarterCardId, ownerId)
+    // A starter card that an account accepted belongs to that account. Another account must not replace it, because
+    // its chats and memory live in that account, and the removal would sync back there as a deletion.
+    if (starterSeed.value && state.documents[starterSeed.value.cardId])
+      starterSeed.value = null
     // A new object changes the store even when its content is equal. The leader
     // then publishes the whole store, each follower writes a new cards Map, and
     // the deep cards watcher requests another run. Keep the objects when nothing changed.

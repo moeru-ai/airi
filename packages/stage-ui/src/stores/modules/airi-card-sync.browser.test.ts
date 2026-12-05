@@ -324,6 +324,9 @@ describe('card synchronization across windows', () => {
 
       await expect.poll(() => server.documents.get(starterCardId)?.fields.get('/name')?.value, { timeout: 8000 }).toBe('Iru')
       expect(leader.cards.activeCardId).toBe(starterCardId)
+      // Found in the review of https://github.com/moeru-ai/airi/pull/3702
+      // An account owns the card now. A later account must not replace it, because the removal would sync back.
+      await expect.poll(() => localStorage.getItem('airi-card-starter-seed')).toBe('null')
     })
   })
 

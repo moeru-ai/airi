@@ -1053,6 +1053,29 @@ describe('airi-card store', () => {
       await expect(cardStore.refreshStarterCard()).resolves.toBe(false)
     })
 
+    // Found in the review of https://github.com/moeru-ai/airi/pull/3702
+    // ROOT CAUSE:
+    //
+    // Each language change starts a refresh. An older request that answered last replaced the newer template.
+    //
+    // We fixed this by counting the refreshes and keeping only the answer of the latest one.
+    it('keeps the template of the latest refresh when an older request answers last', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      const older = Promise.withResolvers<Response>()
+      let calls = 0
+      vi.stubGlobal('fetch', vi.fn(async () => ++calls === 1
+        ? older.promise
+        : Response.json({ id: 'starter', revision: 1, card: { ...serverTemplate, description: 'The newer template' } })))
+
+      const first = cardStore.refreshStarterCard()
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(true)
+      older.resolve(Response.json({ id: 'starter', revision: 1, card: { ...serverTemplate, description: 'The older template' } }))
+
+      await expect(first).resolves.toBe(false)
+      expect(cardStore.activeCard?.description).toBe('The newer template')
+    })
+
     it('keeps a starter card that the user edited', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()
