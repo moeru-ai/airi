@@ -1,11 +1,12 @@
 import type { BetterAuthPlugin } from 'better-auth'
 
-import { isBotAccount } from '@proj-airi/auth-shared'
+import { isBotAccount, USER_ACCOUNT_TYPES } from '@proj-airi/auth-shared'
 import { APIError } from 'better-auth'
+import { object, picklist, safeParse } from 'valibot'
 
-interface BotAccountState {
-  accountType?: string | null
-}
+const BotAccountStateSchema = object({
+  accountType: picklist(USER_ACCOUNT_TYPES),
+})
 
 /**
  * Keeps management-owned account classification and metadata in the generated
@@ -47,8 +48,15 @@ export function botAccountGuard(): BetterAuthPlugin {
                   if (!context)
                     return
 
-                  const user = await context.context.internalAdapter.findUserById(session.userId) as BotAccountState | null
-                  if (!isBotAccount(user ?? {}))
+                  const rawUser = await context.context.internalAdapter.findUserById(session.userId)
+                  const parsed = safeParse(BotAccountStateSchema, rawUser)
+                  if (!parsed.success) {
+                    throw APIError.from('FORBIDDEN', {
+                      code: 'INVALID_ACCOUNT_TYPE',
+                      message: 'Sign-in is not allowed for this account',
+                    })
+                  }
+                  if (!isBotAccount(parsed.output))
                     return
 
                   throw APIError.from('FORBIDDEN', {

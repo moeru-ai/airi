@@ -91,34 +91,44 @@ function readBearerToken(headers: Headers): string | null {
   return token.success ? token.output : null
 }
 
+type JwtAccessTokenResolution
+  = | { status: 'ok', session: AuthSession }
+    | { status: 'rejected' }
+    | { status: 'none' }
+
 async function resolveJwtAccessToken(
   db: AuthDatabase,
   verifyAccessToken: ReturnType<typeof createOidcAccessTokenVerifier>,
   loadJwks: Parameters<ReturnType<typeof createOidcAccessTokenVerifier>>[1],
   accessToken: string,
-): Promise<AuthSession | null> {
+): Promise<JwtAccessTokenResolution> {
   const claims = await verifyAccessToken(accessToken, loadJwks)
   if (!claims)
-    return null
+    return { status: 'none' }
 
   const resolvedUser = await db.query.user.findFirst({
     where: eq(user.id, claims.sub),
   })
-  if (!resolvedUser || isBotAccount(resolvedUser))
-    return null
+  if (!resolvedUser)
+    return { status: 'none' }
+  if (isBotAccount(resolvedUser))
+    return { status: 'rejected' }
 
   const issuedAt = new Date(claims.iat * 1000)
   return {
-    user: toPublicAuthUser(resolvedUser),
+    status: 'ok',
     session: {
-      id: claims.jti ?? claims.sub,
-      token: accessToken,
-      userId: claims.sub,
-      createdAt: issuedAt,
-      updatedAt: issuedAt,
-      expiresAt: new Date(claims.exp * 1000),
-      ipAddress: null,
-      userAgent: null,
+      user: toPublicAuthUser(resolvedUser),
+      session: {
+        id: claims.jti ?? claims.sub,
+        token: accessToken,
+        userId: claims.sub,
+        createdAt: issuedAt,
+        updatedAt: issuedAt,
+        expiresAt: new Date(claims.exp * 1000),
+        ipAddress: null,
+        userAgent: null,
+      },
     },
   }
 }
@@ -131,14 +141,16 @@ async function resolveSessionIgnoringBan(
 ): Promise<AuthSession | null> {
   const accessToken = readBearerToken(headers)
   if (accessToken) {
-    const jwtSession = await resolveJwtAccessToken(
+    const jwtResult = await resolveJwtAccessToken(
       db,
       verifyAccessToken,
       () => auth.api.getJwks(),
       accessToken,
     )
-    if (jwtSession)
-      return jwtSession
+    if (jwtResult.status === 'ok')
+      return jwtResult.session
+    if (jwtResult.status === 'rejected')
+      return null
   }
 
   const session = await auth.api.getSession({ headers })

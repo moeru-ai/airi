@@ -358,4 +358,14 @@ describe('oidcJwtBearer', () => {
 
     expect(result?.context?.headers?.get('cookie')).toContain('persisted-session-token')
   })
+
+  it('rejects JWT access tokens for internal bot accounts', async () => {
+    const { context, findUserById } = createContext(null)
+    findUserById.mockResolvedValueOnce({ ...user, accountType: 'bot' })
+
+    await expect(runBeforeHook(context)).rejects.toMatchObject({
+      statusCode: 403,
+      body: { code: 'BOT_ACCOUNT_SIGN_IN_DISABLED' },
+    })
+  })
 })
