@@ -508,6 +508,7 @@ export async function buildApp(deps: AppDeps) {
       deps.revenuecatSubscriber,
       deps.env,
       deps.otel?.rateLimit ?? null,
+      deps.productEventService,
     ))
 
     /**
@@ -520,6 +521,7 @@ export async function buildApp(deps: AppDeps) {
       deps.configKV,
       deps.otel?.rateLimit ?? null,
       deps.env.APPLE_IAP_SANDBOX_USER_IDS,
+      deps.productEventService,
     ))
 
     /**
