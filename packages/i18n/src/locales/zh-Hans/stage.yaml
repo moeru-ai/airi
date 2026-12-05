@@ -314,6 +314,8 @@ chat:
     searching: 正在搜索对话…
     search-failed: 部分对话无法搜索
     save-failed: 这次修改没能保存
+  panel:
+    resize: 拖拽调节聊天面板宽度，双击恢复默认宽度
 avatar-model-missing:
   title: 还没有选择模型
   unavailable-title: 这台设备上没有这个模型
