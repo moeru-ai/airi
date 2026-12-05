@@ -39,7 +39,7 @@ export const memoryRepo = {
       .filter((record): record is MemoryEntry => !('deleted' in record))
     return entries.sort((left, right) => left.updatedAt - right.updatedAt)
   },
-  /** Adds entries as they are, with their ids. Only the move from localStorage uses it. */
+  /** Adds entries as they are, with their ids. The move from localStorage and the import from another AI app use it. */
   async add(entries: MemoryEntry[]) {
     await write(() => Promise.all(entries.map(entry => records.setItemRaw<MemoryEntry>(entry.id, entry))))
   },

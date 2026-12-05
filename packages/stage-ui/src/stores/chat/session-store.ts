@@ -4,7 +4,7 @@ import type {} from 'pinia-plugin-synced'
 import type { ChatSendOutboxEntry } from '../../database/repos/chat-sessions.repo'
 import type { ChatWsClient, CloudChatMapper } from '../../libs/chat-sync'
 import type { ChatHistoryItem } from '../../types/chat'
-import type { ChatSessionMeta, ChatSessionRecord, ChatSessionsExport, ChatSessionsIndex, ChatSessionTask, StoredVoiceInterruption } from '../../types/chat-session'
+import type { ChatSessionImportOrigin, ChatSessionMeta, ChatSessionRecord, ChatSessionsExport, ChatSessionsIndex, ChatSessionTask, StoredVoiceInterruption } from '../../types/chat-session'
 
 import { errorMessageFrom } from '@moeru/std'
 import { cloneDeep } from 'es-toolkit'
@@ -690,6 +690,85 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     return sessionId
   }
 
+  /**
+   * Adds the chats of an import from another AI app as sessions of `characterId`. Resolves to the new session ids.
+   *
+   * The call writes the records and the metadata. It does not keep the messages in memory, so an import of a long
+   * history does not hold every message. `loadSession` reads a session when the user opens it. The call selects no
+   * session. A character without sessions gets the newest chat of the call as its index session.
+   *
+   * A session keeps the times of the other app. A message without an id gets one.
+   */
+  async function addImportedSessions(
+    characterId: string,
+    origin: ChatSessionImportOrigin,
+    chats: Array<{ title?: string, createdAt?: number, updatedAt?: number, messages: ChatHistoryItem[] }>,
+  ) {
+    if (!ready.value)
+      await initialize()
+
+    const currentUserId = getCurrentUserId()
+    const now = Date.now()
+    if (!index.value)
+      index.value = { userId: currentUserId, characters: {} }
+    const characterIndex = index.value.characters[characterId] ?? { activeSessionId: '', sessions: {} }
+
+    const records: ChatSessionRecord[] = chats.map((chat) => {
+      const messages = chat.messages.map(message => message.id ? message : { ...message, id: nanoid() })
+      const summary = summarizeSessionMessages(messages)
+      const createdAt = chat.createdAt ?? messages.find(message => message.createdAt !== undefined)?.createdAt ?? now
+      return {
+        meta: {
+          sessionId: nanoid(),
+          userId: currentUserId,
+          characterId,
+          title: chat.title,
+          createdAt,
+          updatedAt: chat.updatedAt ?? summary.lastAt ?? createdAt,
+          summary,
+          imported: { ...origin },
+        },
+        messages,
+      }
+    })
+
+    for (const { meta } of records) {
+      sessionMetas.value[meta.sessionId] = meta
+      characterIndex.sessions[meta.sessionId] = meta
+      ensureGeneration(meta.sessionId)
+    }
+    if (!characterIndex.activeSessionId && records.length)
+      characterIndex.activeSessionId = records.reduce((newest, record) => record.meta.updatedAt > newest.meta.updatedAt ? record : newest).meta.sessionId
+    index.value.characters[characterId] = characterIndex
+
+    // A write can fail in the middle of the batch, for example on a full device. The sessions without a record then
+    // leave the state, and the index still saves, so the owner can delete each stored record with its import.
+    const stored = new Set<string>()
+    try {
+      await enqueuePersist(async () => {
+        for (const record of records) {
+          await chatSessionsRepo.saveSession(record.meta.sessionId, cloneDeep(record))
+          stored.add(record.meta.sessionId)
+        }
+      })
+    }
+    catch (error) {
+      for (const { meta } of records) {
+        if (stored.has(meta.sessionId))
+          continue
+        delete sessionMetas.value[meta.sessionId]
+        delete characterIndex.sessions[meta.sessionId]
+        if (characterIndex.activeSessionId === meta.sessionId)
+          characterIndex.activeSessionId = ''
+      }
+      await persistIndex()
+      throw error
+    }
+    await persistIndex()
+
+    return records.map(record => record.meta.sessionId)
+  }
+
   /** Updates a session title locally and mirrors it to the cloud when mapped. */
   async function renameSession(sessionId: string, title: string): Promise<boolean> {
     const meta = sessionMetas.value[sessionId]
@@ -825,8 +904,11 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * batch never loads or creates a session that a later id in it removes.
    * Cloud failures are logged but do not restore the local sessions. A
    * tombstone prevents the next reconcile from importing them again.
+   *
+   * By default, a character that loses its last session gets a new empty one. With `leaveEmpty`, it gets none.
+   * A caller that removes the character after its sessions uses this option.
    */
-  async function deleteSessions(sessionIds: string[]) {
+  async function deleteSessions(sessionIds: string[], options?: { leaveEmpty?: boolean }) {
     const currentUserId = getCurrentUserId()
     const isCloudUser = currentUserId !== 'local'
     const removed: Array<{ sessionId: string, cloudChatId?: string }> = []
@@ -926,6 +1008,12 @@ export const useChatSessionStore = defineStore('chat-session', () => {
           activeSessionId.value = fallbackId
           await loadSession(fallbackId)
         }
+        await persistIndex()
+        continue
+      }
+      if (options?.leaveEmpty) {
+        if (characterIndex && Object.keys(characterIndex.sessions).length === 0)
+          delete index.value?.characters[characterId]
         await persistIndex()
         continue
       }
@@ -2251,6 +2339,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     forkSession,
     exportSessions,
     importSessions,
+    addImportedSessions,
     createSession,
     ensureBoundSession,
     setSessionTask,
@@ -2275,6 +2364,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   synced: {
     actions: [
       'activateCurrentUser',
+      'addImportedSessions',
       'applySyncPreference',
       'clearSessionMessages',
       'commitUserMessage',

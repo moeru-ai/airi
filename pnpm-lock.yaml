@@ -4158,6 +4158,15 @@ importers:
         specifier: 'catalog:'
         version: 1.5.0(typescript@6.0.3)
 
+  packages/chat-importers:
+    dependencies:
+      date-fns:
+        specifier: 'catalog:'
+        version: 4.4.0
+      valibot:
+        specifier: 'catalog:'
+        version: 1.5.0(typescript@6.0.3)
+
   packages/cloud-client:
     devDependencies:
       '@hey-api/openapi-ts':
@@ -4940,6 +4949,9 @@ importers:
       '@proj-airi/ccc':
         specifier: workspace:*
         version: link:../ccc
+      '@proj-airi/chat-importers':
+        specifier: workspace:^
+        version: link:../chat-importers
       '@proj-airi/core-agent':
         specifier: workspace:^
         version: link:../core-agent
@@ -5170,6 +5182,9 @@ importers:
       '@proj-airi/ccc':
         specifier: workspace:^
         version: link:../ccc
+      '@proj-airi/chat-importers':
+        specifier: workspace:^
+        version: link:../chat-importers
       '@proj-airi/chromatic':
         specifier: 'catalog:'
         version: 2.0.1
