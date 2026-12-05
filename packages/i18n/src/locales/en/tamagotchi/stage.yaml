@@ -251,6 +251,7 @@ about:
       open-download-page: Open download page
       download: Download Update
       download-short: Download
+      stop-download: Stop download
       confirm-download: Confirm Download
       check-for-updates: Check for updates
       checking: Checking...
