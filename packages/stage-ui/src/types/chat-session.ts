@@ -19,6 +19,14 @@ export interface ChatSessionTask {
   endedAt?: number
 }
 
+/** The import that added a session from another AI app. See `docs/ai/adr/2026-12-05-migrate-from-other-ai-apps.md`. */
+export interface ChatSessionImportOrigin {
+  /** The app that the chat comes from, for example `chatgpt`. */
+  source: string
+  /** The import. Its deletion removes each session with this id. */
+  batchId: string
+}
+
 export interface ChatSessionMeta {
   sessionId: string
   userId: string
@@ -63,6 +71,8 @@ export interface ChatSessionMeta {
   summary?: ChatSessionSummary
   /** When the owner archived the conversation. The conversation list moves it to its archive. This device only. */
   archivedAt?: number
+  /** Set on a session that an import from another AI app added. Such a session stays on this device. */
+  imported?: ChatSessionImportOrigin
 }
 
 /**

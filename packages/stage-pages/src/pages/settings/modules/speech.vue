@@ -56,9 +56,6 @@ const {
 } = storeToRefs(speechStore)
 
 const {
-  trackOfficialTtsExposed,
-  trackOfficialTtsPreviewStarted,
-  trackOfficialTtsPreviewSucceeded,
   trackTtsProviderSelected,
   trackVoicePreviewPlayed,
   trackVoiceSelected,
@@ -72,7 +69,6 @@ const isGenerating = ref(false)
 const audioUrl = ref('')
 const audioPlayer = ref<HTMLAudioElement | null>(null)
 const errorMessage = ref('')
-let lastOfficialTtsExposureKey = ''
 let previewCancellation = new AbortController()
 
 watch(() => speechStore.enabled, (enabled) => {
@@ -353,25 +349,6 @@ async function selectSpeechModel(modelOptionId: string) {
   await speechStore.selectProviderModel(nextProvider, nextModel)
 }
 
-/**
- * Tracks that the settings page has shown an official TTS route to the user.
- */
-function trackOfficialTtsExposure(providerId = activeSpeechProvider.value, modelId = currentTtsModelId()) {
-  if (!providerId || !isOfficialTtsProvider(providerId))
-    return
-
-  const exposureKey = `${providerId}:${modelId}`
-  if (lastOfficialTtsExposureKey === exposureKey)
-    return
-
-  lastOfficialTtsExposureKey = exposureKey
-  trackOfficialTtsExposed({
-    tts_provider_id: providerId,
-    tts_model_id: modelId,
-    source: 'settings',
-  })
-}
-
 /** Applies provider defaults in the leader without a follower state proposal. */
 async function syncOpenAICompatibleSettings() {
   if (!speechStore.enabled || activeSpeechProvider.value !== 'openai-compatible-audio-speech')
@@ -391,7 +368,6 @@ onMounted(async () => {
     await providersStore.loadModelsForConfiguredProviders()
     await speechStore.loadVoicesForProvider(activeSpeechProvider.value, activeSpeechModel.value || undefined)
     await syncOpenAICompatibleSettings()
-    trackOfficialTtsExposure()
   }
   catch (error) {
     // Closing a renderer rejects pending RPCs even after its page unmounts.
@@ -410,7 +386,6 @@ watch(activeSpeechProvider, async (newProvider) => {
     await speechStore.loadVoicesForProvider(newProvider, activeSpeechModel.value || undefined)
     if (newProvider !== activeSpeechProvider.value)
       return
-    trackOfficialTtsExposure(newProvider, currentTtsModelId())
 
     await syncOpenAICompatibleSettings()
   }
@@ -419,13 +394,6 @@ watch(activeSpeechProvider, async (newProvider) => {
     if (newProvider === activeSpeechProvider.value)
       errorMessage.value = errorMessageFrom(error) ?? 'An unknown error occurred'
   }
-})
-
-watch(activeSpeechModel, () => {
-  if (!activeSpeechProvider.value)
-    return
-
-  trackOfficialTtsExposure(activeSpeechProvider.value, currentTtsModelId())
 })
 
 // Function to generate speech
@@ -511,15 +479,6 @@ async function generateTestSpeech() {
           supportsSSML: speechStore.supportsSSML,
         })
 
-    if (isOfficialTtsProvider(previewProvider)) {
-      trackOfficialTtsPreviewStarted({
-        tts_provider_id: previewProvider,
-        tts_model_id: previewModel,
-        ...previewAnalytics,
-        source: 'manual_preview',
-      })
-    }
-
     const response = await generateSpeech({
       ...provider.speech(
         model,
@@ -534,15 +493,7 @@ async function generateTestSpeech() {
 
     // Convert the response to a blob and create an object URL
     audioUrl.value = URL.createObjectURL(new Blob([response]))
-    if (isOfficialTtsProvider(previewProvider)) {
-      trackOfficialTtsPreviewSucceeded({
-        tts_provider_id: previewProvider,
-        tts_model_id: previewModel,
-        ...previewAnalytics,
-        source: 'manual_preview',
-        duration_ms: Math.round(performance.now() - previewStartedAt),
-      })
-    }
+    const previewDurationMs = Math.round(performance.now() - previewStartedAt)
 
     // Play the audio
     setTimeout(() => {
@@ -554,6 +505,8 @@ async function generateTestSpeech() {
               tts_model_id: previewModel,
               ...previewAnalytics,
               source: 'manual_preview',
+              is_official: isOfficialTtsProvider(previewProvider),
+              duration_ms: previewDurationMs,
             })
           })
           .catch(() => {})

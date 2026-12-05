@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { ChatHistoryReplyPayload } from '@proj-airi/stage-ui/components/scenarios/chat'
+import type { AnnouncementClient } from '@proj-airi/stage-ui/composables/announcements'
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { CharacterRail, ChatBackgroundTasks, ChatHistory, Swipeable } from '@proj-airi/stage-ui/components'
-import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerNotices, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { ModelPlacementPanel, ModelPlacementSurface } from '@proj-airi/stage-ui/components/scenarios/settings/model-settings'
-import { useAnalytics, useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
+import { useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
 import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-pick'
 import { useCharacterPreviews } from '@proj-airi/stage-ui/composables/use-character-previews'
@@ -39,6 +40,11 @@ import { useChatToolCallRerun } from '../../composables/useChatToolCallRerun'
 import { useStopSpeakingButton } from '../../composables/useStopSpeakingButton'
 import { useStageChatComposerStore } from '../../stores/chat-composer'
 
+const props = defineProps<{
+  /** Enables Cloud announcements inside the mobile menu drawer when set by the host. */
+  announcementsClient?: AnnouncementClient
+}>()
+
 const emit = defineEmits<{
   /** Reports the stable height and offset that keep the Stage in the same screen position. */
   stageViewportChange: [viewport: { height: number, offsetTop: number }]
@@ -58,7 +64,6 @@ const isActiveSessionSending = computed(() => (
   || isReceivingRemoteStream.value
 ))
 const visibleStreamingMessage = streamingMessage
-const { trackChatMessageDeleted } = useAnalytics()
 const { rerunToolCall } = useChatToolCallRerun()
 const { composer } = useStageChatComposerStore()
 const {
@@ -104,10 +109,6 @@ async function handleDeleteMessage(payload: { message: ChatHistoryItem, index: n
     sessionId: activeSessionId.value,
     messageId: message?.id,
     index,
-  })
-  trackChatMessageDeleted({
-    source: 'history',
-    message_role: message?.role ?? 'unknown',
   })
   clearReplyForMessage(message)
 }
@@ -398,11 +399,15 @@ onUnmounted(() => {
           {{ activeChatName ?? t('stage.chat.sessions.new-chat-fallback') }}
         </span>
       </div>
-      <MobileSettingsDrawer
-        v-model:character-voice-enabled="characterVoiceEnabled"
-        :view-controls-available="viewControlsAvailable"
-        @open-view-controls="openViewControls"
-      />
+      <div :class="['flex shrink-0 items-center gap-2']">
+        <slot name="header-actions" />
+        <MobileSettingsDrawer
+          v-model:character-voice-enabled="characterVoiceEnabled"
+          :view-controls-available="viewControlsAvailable"
+          :announcements-client="props.announcementsClient"
+          @open-view-controls="openViewControls"
+        />
+      </div>
     </MobileHeader>
     <MobileHeader v-else>
       <BasicButton
@@ -506,6 +511,9 @@ onUnmounted(() => {
       <!-- Speech and drafts show above the composer, also during a call. The call itself is the capsule at the top. -->
       <div :class="['flex justify-center px-3 pb-1 empty:hidden']">
         <VoicePresence />
+      </div>
+      <div :class="['px-3 pb-1 empty:hidden']">
+        <ChatComposerNotices />
       </div>
       <ChatProviderSetupCallout
         v-if="!chatReady"
