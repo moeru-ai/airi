@@ -107,6 +107,8 @@ export const providerOfficialChat = defineProvider<OfficialChatConfig, typeof OF
   },
 })
 
+const TRANSCRIPTION_CATALOG_TIMEOUT_MS = 5_000
+
 const transcriptionModelsResponseSchema = object({
   records: array(object({
     id: string(),
@@ -121,7 +123,11 @@ const transcriptionModelsResponseSchema = object({
  * - `available: false` when the operator delisted every model. The client then hides the provider.
  */
 async function listTranscriptionModelCatalog(): Promise<ProviderModelCatalog> {
-  const res = await authedFetch(`${SERVER_URL}/api/v1/audio/transcriptions/models`, { headers: { Accept: 'application/json' } })
+  // Authentication setup waits for this list. The timeout bounds that wait. A timeout keeps the last known state.
+  const res = await authedFetch(`${SERVER_URL}/api/v1/audio/transcriptions/models`, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(TRANSCRIPTION_CATALOG_TIMEOUT_MS),
+  })
   if (!res.ok)
     throw new Error(`transcription models upstream ${res.status}: ${await res.text().catch(() => '')}`.slice(0, 256))
 

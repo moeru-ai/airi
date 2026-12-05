@@ -23,20 +23,25 @@ const officialModuleDefaults = {
  * Returns:
  * - `listed: false` only when the server answered with no models, that is, the operator delisted it.
  *   A failed request keeps the last known availability.
- * - The server default model, or `null` when the request failed.
+ * - The server default model and the listed model ids, or `null` for both when the request failed.
  */
-async function readOfficialTranscriptionListing(): Promise<{ listed: boolean, defaultModel: string | null }> {
+async function readOfficialTranscriptionListing(): Promise<{ listed: boolean, defaultModel: string | null, modelIds: string[] | null }> {
   const providerStore = useProviderStore()
   const catalog = await providerStore.fetchModelsForProvider(OFFICIAL_TRANSCRIPTION_PROVIDER_ID)
   if (catalog.available === undefined) {
     return {
       listed: providerStore.providerAvailabilityOverrides[OFFICIAL_TRANSCRIPTION_PROVIDER_ID] !== false,
       defaultModel: null,
+      modelIds: null,
     }
   }
 
   await providerStore.setProviderAvailabilityOverride(OFFICIAL_TRANSCRIPTION_PROVIDER_ID, catalog.available)
-  return { listed: catalog.available, defaultModel: catalog.defaultModel ?? null }
+  return {
+    listed: catalog.available,
+    defaultModel: catalog.defaultModel ?? null,
+    modelIds: catalog.models.map(model => model.id),
+  }
 }
 
 /**
@@ -115,7 +120,12 @@ export async function configureAsDefaultsIfEmpty(): Promise<boolean> {
     hearingStore.activeTranscriptionModel = hearingDefaultModel
     changed = true
   }
-  else if (officialTranscription.listed && usesOfficialHearing && !hearingStore.activeTranscriptionModel) {
+  // A model that the server no longer lists is replaced with the server default.
+  // A failed request gives no model ids, so the selection stays.
+  else if (officialTranscription.listed && usesOfficialHearing && (
+    !hearingStore.activeTranscriptionModel
+    || (officialTranscription.modelIds !== null && !officialTranscription.modelIds.includes(hearingStore.activeTranscriptionModel))
+  )) {
     hearingStore.activeCustomModelName = ''
     hearingStore.activeTranscriptionModel = hearingDefaultModel
     changed = true
