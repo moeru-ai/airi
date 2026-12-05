@@ -91,8 +91,8 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
         <Header :class="['hidden md:flex']" />
       </div>
       <!-- page -->
-      <div :class="['relative min-h-0', 'flex flex-1 flex-row gap-x-2 gap-y-0 <md:flex-col']">
-        <div :class="['relative min-h-0 min-w-1/2 flex-1']">
+      <div :class="['relative min-h-0 flex flex-1 flex-row <md:flex-col']">
+        <div :class="['relative min-h-0 min-w-0 flex-1']">
           <div
             v-if="!isMobile || stageModelRenderer !== 'live2d'"
             :class="[
@@ -115,16 +115,16 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
             @select-avatar-model="router.push('/settings/models')"
           />
         </div>
-        <!-- Keep the character rail beside the chat panel, and clear the home indicator at the bottom. -->
+        <!-- Keep the character rail and chat panel in the flex row so the stage centers the character in the remaining width. -->
         <div
           v-if="!isMobile"
-          :class="['pointer-events-none absolute right-4 top-0 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-16 flex items-stretch gap-3']"
+          :class="['z-16 flex shrink-0 items-stretch gap-3 pr-4 pb-[calc(1rem+env(safe-area-inset-bottom))]']"
         >
           <CharacterRail
             variant="island"
             tooltip-side="left"
             editable
-            :class="['pointer-events-auto max-h-[calc(100%-3rem)] self-start']"
+            :class="['max-h-[calc(100%-3rem)] self-start']"
             @select="characterId => interactiveArea?.selectCharacter(characterId)"
             @edit="characterId => router.push(`/settings/airi-card/${encodeURIComponent(characterId)}`)"
             @manage="router.push('/settings/airi-card')"
@@ -132,7 +132,7 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
           <InteractiveArea
             ref="interactive-area"
             resizable
-            :class="['pointer-events-auto h-full']"
+            :class="['h-full']"
           />
         </div>
       </div>
