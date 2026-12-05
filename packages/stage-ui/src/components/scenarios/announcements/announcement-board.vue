@@ -3,7 +3,7 @@ import type { AnnouncementContent } from '../../../composables/announcements'
 
 import { intlFormat, parseISO } from 'date-fns'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const props = withDefaults(defineProps<{
@@ -44,6 +44,11 @@ const activeId = computed({
 const currentIndex = computed(() => Math.max(0, props.items.findIndex(item => item.id === activeId.value)))
 const selectedItem = computed(() => props.items[currentIndex.value])
 const failedCovers = ref(new Set<string>())
+const readingPane = useTemplateRef<HTMLElement>('readingPane')
+
+watch(activeId, () => {
+  readingPane.value?.scrollTo({ top: 0 })
+})
 
 watch(() => props.items.map(item => item.id), (ids) => {
   if (!ids.includes(selectedId.value))
@@ -295,7 +300,7 @@ function formatFullDate(startsAt: string): string {
       </TabsTrigger>
     </TabsList>
 
-    <div :class="['min-w-0 flex-1 overflow-y-auto overscroll-contain']">
+    <div ref="readingPane" :class="['min-w-0 flex-1 overflow-y-auto overscroll-contain']">
       <TabsContent
         v-for="item in items"
         :key="item.id"

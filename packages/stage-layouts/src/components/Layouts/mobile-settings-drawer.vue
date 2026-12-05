@@ -10,7 +10,7 @@ import { useSpeechOutputControlStore } from '@proj-airi/stage-ui/stores/speech-o
 import { Avatar, Badge, BasicButton, BottomDrawer, GhostButton, RoundRange, SelectTab, useTheme } from '@proj-airi/ui'
 import { useEventListener } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
 
@@ -49,7 +49,19 @@ const announcementsOpenedFromMenu = shallowRef(false)
 const announcementsCount = shallowRef(0)
 const announcementsHasUnread = shallowRef(false)
 const returnToMenuFromAnnouncements = shallowRef(false)
-const hasMenuUnread = computed(() => (isAuthenticated.value && unread.value > 0) || announcementsHasUnread.value)
+const hasAnnouncements = computed(() => Boolean(props.announcementsClient) && announcementsCount.value > 0)
+const hasUnreadAnnouncements = computed(() => Boolean(props.announcementsClient) && announcementsHasUnread.value)
+const hasMenuUnread = computed(() => (isAuthenticated.value && unread.value > 0) || hasUnreadAnnouncements.value)
+
+watch(() => props.announcementsClient, (client) => {
+  if (client)
+    return
+  announcementsCount.value = 0
+  announcementsHasUnread.value = false
+  announcementsOpen.value = false
+  announcementsOpenedFromMenu.value = false
+  returnToMenuFromAnnouncements.value = false
+})
 const menuLabel = computed(() => isAuthenticated.value && unread.value > 0
   ? t('stage.mobile-tools.menu-unread', { count: unread.value })
   : t('stage.mobile-tools.menu'))
@@ -221,7 +233,7 @@ const characterVoiceIcon = computed(() => {
             <span aria-hidden="true" :class="['i-solar:alt-arrow-right-outline size-4 text-neutral-400']" />
           </GhostButton>
         </template>
-        <template v-if="announcementsCount > 0">
+        <template v-if="hasAnnouncements">
           <div :class="['mx-4 border-t border-neutral-100 dark:border-neutral-700/50']" />
           <GhostButton
             block size="unset"
@@ -232,7 +244,7 @@ const characterVoiceIcon = computed(() => {
           >
             <span aria-hidden="true" :class="['i-solar:document-text-outline size-5 shrink-0 text-neutral-400']" />
             <span :class="['flex-1 text-left text-sm']">{{ t('stage.announcements.title') }}</span>
-            <Badge v-if="announcementsHasUnread" dot data-testid="mobile-announcements-unread-dot" />
+            <Badge v-if="hasUnreadAnnouncements" dot data-testid="mobile-announcements-unread-dot" />
             <span aria-hidden="true" :class="['i-solar:alt-arrow-right-outline size-4 text-neutral-400']" />
           </GhostButton>
         </template>
