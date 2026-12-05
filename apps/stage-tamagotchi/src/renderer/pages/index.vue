@@ -13,7 +13,6 @@ import {
   useElectronRelativeMouse,
 } from '@proj-airi/electron-vueuse'
 import { useModelStore, useThreeSceneIsTransparentAtPoint } from '@proj-airi/stage-ui-three'
-import { HoloCoupon } from '@proj-airi/stage-ui/components'
 import {
   createEmptyModelSettingsRuntimeSnapshot,
   resolveComponentStateToRuntimePhase,
@@ -735,8 +734,7 @@ const cursorPosition = computed(() => ({
           so that the screen sampler does not read AIRI's own colors as desktop
           light. ResourceStatusIsland marks its pill itself, because its root
           spans the whole stage width. Tooltips and dialogs need none: reka-ui
-          portals them to the body and the mask finds them there. HoloCoupon
-          never renders (v-if="false").
+          portals them to the body and the mask finds them there.
         -->
         <!-- These islands have no single root element for v-show, so a wrapper hides them while settings show. -->
         <div v-show="!fullscreenActive">
@@ -753,7 +751,6 @@ const cursorPosition = computed(() => ({
           @reset="handleStageReset"
           @select-avatar-model="openSettings({ route: '/settings/models' })"
         />
-        <HoloCoupon />
         <!--
           The line of the chat magnet runs over the character and under the Controls Island. It has no opaque marker: the
           marker covers the whole box of an element, and this box is the whole window.
