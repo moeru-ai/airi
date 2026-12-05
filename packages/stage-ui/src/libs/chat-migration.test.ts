@@ -74,13 +74,13 @@ describe('planMigration', () => {
   })
 
   it('leaves the memory of the export out when the owner does not want it', () => {
-    const plan = planMigration(choicesOf({ export: claudeExport, characterGroupIds: ['p1'], includeExportMemory: false, facts: [' The user writes Rust. ', ''] }))
+    const plan = planMigration(choicesOf({ export: claudeExport, characterGroupIds: ['p1'], includeExportMemory: false, facts: [{ text: ' The user writes Rust. ' }, { text: '' }] }))
 
     expect(plan.memories).toEqual([{ description: 'The user writes Rust.', body: 'The user writes Rust.' }])
   })
 
   it('creates no character for facts alone', () => {
-    const plan = planMigration(choicesOf({ facts: ['The user writes Rust.'] }))
+    const plan = planMigration(choicesOf({ facts: [{ text: 'The user writes Rust.' }] }))
 
     expect(plan.characters).toEqual([])
     expect(plan.existingTargetId).toBeUndefined()
@@ -98,10 +98,18 @@ describe('planMigration', () => {
 
   it('cuts the index line of a long fact to 150 characters and keeps the whole fact as the body', () => {
     const fact = 'y'.repeat(200)
-    const [entry] = planMigration(choicesOf({ facts: [fact] })).memories
+    const [entry] = planMigration(choicesOf({ facts: [{ text: fact }] })).memories
 
     expect(entry.description).toHaveLength(150)
     expect(entry.body).toBe(fact)
+  })
+})
+
+describe('planMigration with evidence', () => {
+  it('keeps the fact as the index line and adds its evidence to the body', () => {
+    const [entry] = planMigration(choicesOf({ facts: [{ text: 'The user is Lin.', evidence: 'The user said "call me Lin". Date: [2026-03-01].' }] })).memories
+
+    expect(entry).toEqual({ description: 'The user is Lin.', body: 'The user is Lin.\nThe user said "call me Lin". Date: [2026-03-01].' })
   })
 })
 

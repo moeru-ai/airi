@@ -766,6 +766,14 @@ pages:
         reply: Reply
         reply-placeholder: Paste the reply here
         facts: 'General memories that every character reads: {count}'
+        categories:
+          demographics: About the user
+          interests: Interests and preferences
+          relationships: Relationships
+          events: Events, projects, and plans
+          instructions: Instructions
+          other: Other
+        remove-category: Remove all
         remove-fact: 'Remove: {fact}'
         persona: A new character talks like this
         export-memory: Import the memory from the export file

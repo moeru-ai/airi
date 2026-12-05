@@ -2,7 +2,7 @@ import type { ExportFiles } from './types'
 
 import { describe, expect, it } from 'vitest'
 
-import { parseProfileReply, profilePrompt, readExport, UnknownExportError } from './index'
+import { parseProfileReply, profilePromptFor, readExport, UnknownExportError } from './index'
 
 function filesOf(contents: Record<string, unknown>): ExportFiles {
   return {
@@ -160,24 +160,83 @@ describe('readExport with other files', () => {
 })
 
 describe('parseProfileReply', () => {
-  it('splits the two parts that the prompt asks for', () => {
-    expect(profilePrompt).toContain('## About me')
-    expect(profilePrompt).toContain('## About you')
-
-    const reply = '```markdown\n## About me\n- The user writes Rust.\n- The user lives in Tokyo.\n- The user writes Rust.\n\n## About You\nYou answer in short sentences.\nYou use dry humor.\n```'
+  it('reads the categories, the evidence, the part about the assistant, and the source', () => {
+    const reply = [
+      '```markdown',
+      '## 1. Demographics',
+      '* The name of the user is Lin.',
+      '    * Evidence: The user said "call me Lin". Date: [2026-03-01].',
+      '* The user writes Rust.',
+      '## 2. Interests and preferences',
+      '- The user likes long walks.',
+      '  - **Evidence:** The user said "I walk each morning".',
+      '  - Date: [2026-04-02].',
+      '**5. Instructions**',
+      '* The assistant must answer with code first.',
+      '## 6. About You',
+      'You answer in short sentences.',
+      'You use dry humor.',
+      '',
+      'Import source: ChatGPT.',
+      '```',
+    ].join('\n')
 
     expect(parseProfileReply(reply)).toEqual({
-      facts: ['The user writes Rust.', 'The user lives in Tokyo.'],
+      facts: [
+        { category: 'demographics', text: 'The name of the user is Lin.', evidence: 'The user said "call me Lin". Date: [2026-03-01].' },
+        { category: 'demographics', text: 'The user writes Rust.' },
+        { category: 'interests', text: 'The user likes long walks.', evidence: 'The user said "I walk each morning".\nDate: [2026-04-02].' },
+        { category: 'instructions', text: 'The assistant must answer with code first.' },
+      ],
       persona: 'You answer in short sentences.\nYou use dry humor.',
+      source: 'ChatGPT',
     })
   })
 
-  it('reads a reply without headings as facts', () => {
-    expect(parseProfileReply('Here is what I know:\n1. The user writes Rust.\n2) The user has a cat.')).toEqual({
-      facts: ['The user writes Rust.', 'The user has a cat.'],
+  it('reads a reply to the Chinese prompt', () => {
+    const reply = [
+      '好的，以下是整理的信息：',
+      '## 1. 人口统计信息',
+      '* 用户的名字是小林。',
+      '    * 依据：用户说“叫我小林”。日期：[2026-03-01]。',
+      '## 3. 人际关系',
+      '* 用户有一只叫年糕的猫。',
+      '## 6. 关于你',
+      '你说话简短直接。',
+      '导入来源：Claude',
+    ].join('\n')
+
+    expect(parseProfileReply(reply)).toEqual({
+      facts: [
+        { category: 'demographics', text: '用户的名字是小林。', evidence: '用户说“叫我小林”。日期：[2026-03-01]。' },
+        { category: 'relationships', text: '用户有一只叫年糕的猫。' },
+      ],
+      persona: '你说话简短直接。',
+      source: 'Claude',
+    })
+  })
+
+  it('writes each prompt with the headings and the labels that the reader knows', () => {
+    const english = profilePromptFor('en')
+    const chinese = profilePromptFor('zh-Hans')
+
+    expect(english).toContain('## 1. Demographics')
+    expect(english).toContain('Import source: <name>')
+    expect(chinese).toContain('## 5. 指令')
+    expect(chinese).toContain('导入来源：<name>')
+    expect(profilePromptFor('ja')).toBe(english)
+    // The example entry of each prompt reads as one fact with its evidence.
+    expect(parseProfileReply(`## 1. Demographics\n${english.slice(english.indexOf('* The name'), english.indexOf('Output only'))}`).facts).toEqual([
+      { category: 'demographics', text: 'The name of the user is <name>.', evidence: 'The user said "call me <name>". Date: [YYYY-MM-DD].' },
+    ])
+  })
+
+  it('reads a reply without headings as facts of no category', () => {
+    expect(parseProfileReply('Here is what I know:\n1. The user writes Rust.\n2) The user has a cat.\n1. The user writes Rust.')).toEqual({
+      facts: [{ category: 'other', text: 'The user writes Rust.' }, { category: 'other', text: 'The user has a cat.' }],
       persona: '',
     })
-    expect(parseProfileReply('The user writes Rust.\nThe user has a cat.').facts).toEqual(['The user writes Rust.', 'The user has a cat.'])
+    expect(parseProfileReply('The user writes Rust.\nThe user has a cat.').facts.map(fact => fact.text)).toEqual(['The user writes Rust.', 'The user has a cat.'])
     expect(parseProfileReply('  \n')).toEqual({ facts: [], persona: '' })
   })
 })

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { ChatSource, ImportedExport, ImportedGroup } from '@proj-airi/chat-importers'
+import type { ChatSource, ImportedExport, ImportedGroup, ProfileCategory } from '@proj-airi/chat-importers'
 import type { MigrationBatch, MigrationProgress } from '@proj-airi/stage-ui/stores/chat-migration'
 
 import { errorMessageFrom } from '@moeru/std'
-import { parseProfileReply, profilePrompt, readExport, UnknownExportError } from '@proj-airi/chat-importers'
+import { parseProfileReply, profilePromptFor, readExport, UnknownExportError } from '@proj-airi/chat-importers'
 import { isEmptyPlan, planMigration } from '@proj-airi/stage-ui/libs/chat-migration'
 import { ExportFileTooLargeError, openExportFile } from '@proj-airi/stage-ui/libs/chat-migration-file'
 import { CHAT_MIGRATION_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
@@ -49,8 +49,14 @@ const newName = shallowRef('')
 const progress = shallowRef<MigrationProgress>()
 const result = shallowRef<{ tone: 'success' | 'danger', text: string }>()
 
+const profilePrompt = computed(() => profilePromptFor(locale.value))
 const profile = computed(() => parseProfileReply(reply.value))
-const facts = computed(() => profile.value.facts.filter(fact => !removedFacts.value.has(fact)))
+const facts = computed(() => profile.value.facts.filter(fact => !removedFacts.value.has(fact.text)))
+/** The order of the prompt. A reply without headings gives only `other`. */
+const categories: ProfileCategory[] = ['demographics', 'interests', 'relationships', 'events', 'instructions', 'other']
+const factGroups = computed(() => categories
+  .map(category => ({ category, facts: facts.value.filter(fact => fact.category === category) }))
+  .filter(group => group.facts.length > 0))
 const messageCount = computed(() => exported.value?.chats.reduce((count, chat) => count + chat.messages.length, 0) ?? 0)
 const hasExportMemory = computed(() => Boolean(exported.value?.memory || exported.value?.groups.some(group => group.memory)))
 
@@ -94,11 +100,15 @@ function unnamedGroupName(group: ImportedGroup, index: number) {
   return t(group.kind === 'gpt' ? `${KEY}.groups.unnamed-gpt` : `${KEY}.groups.unnamed-project`, { index })
 }
 
-// A new export suggests its source as the name of the new character, until the owner writes a name.
-watch(exported, (next, previous) => {
-  const suggested = previous ? sourceNames[previous.source] : ''
-  if (next && (!newName.value.trim() || newName.value === suggested))
-    newName.value = sourceNames[next.source]
+// The source suggests the name of the new character, until the owner writes a name. The export gives the source.
+// Without an export, the last line of the pasted reply gives it.
+const suggestedName = computed(() => exported.value ? sourceNames[exported.value.source] : profile.value.source ?? '')
+watch(suggestedName, (next, previous) => {
+  if (next && (!newName.value.trim() || newName.value === previous))
+    newName.value = next
+})
+
+watch(exported, (next) => {
   // The project of a Claude export has a name and instructions, so it becomes a character by default.
   characterGroupIds.value = new Set(next?.groups.filter(group => group.name && group.instructions).map(group => group.id))
 })
@@ -134,6 +144,13 @@ async function selectFile(event: Event) {
   }
 }
 
+function removeFacts(category: ProfileCategory) {
+  for (const fact of facts.value) {
+    if (fact.category === category)
+      removedFacts.value.add(fact.text)
+  }
+}
+
 function toggleGroup(id: string, selected: boolean) {
   if (selected)
     characterGroupIds.value.add(id)
@@ -148,7 +165,11 @@ async function runImport() {
   try {
     const batch = await migration.run(
       current,
-      { source: exported.value?.source ?? 'paste', ...(fileName.value ? { fileName: fileName.value } : {}) },
+      {
+        source: exported.value?.source ?? 'paste',
+        ...(!exported.value && profile.value.source ? { sourceName: profile.value.source } : {}),
+        ...(fileName.value ? { fileName: fileName.value } : {}),
+      },
       next => progress.value = next,
     )
     result.value = {
@@ -181,7 +202,7 @@ async function removeBatch(batch: MigrationBatch) {
 }
 
 function batchTitle(batch: MigrationBatch) {
-  const source = batch.source === 'paste' ? t(`${KEY}.batches.pasted`) : sourceNames[batch.source]
+  const source = batch.source === 'paste' ? batch.sourceName ?? t(`${KEY}.batches.pasted`) : sourceNames[batch.source]
   const time = intlFormat(batch.importedAt, { dateStyle: 'medium', timeStyle: 'short' }, { locale: locale.value })
   return [source, batch.fileName, time].filter(Boolean).join(' · ')
 }
@@ -291,24 +312,39 @@ function batchTitle(batch: MigrationBatch) {
         <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
           {{ t(`${KEY}.profile.facts`, { count: facts.length }) }}
         </span>
-        <ul :class="['flex flex-col', 'gap-2']">
-          <li
-            v-for="fact in facts"
-            :key="fact"
-            :class="['flex items-start', 'gap-3', 'rounded-lg', 'bg-white dark:bg-neutral-900/60', 'px-3 py-2']"
-          >
-            <p :class="['min-w-0 flex-1', 'text-sm', 'whitespace-pre-wrap break-words']">
-              {{ fact }}
-            </p>
-            <GhostButton
-              size="sm"
-              icon="i-solar:trash-bin-minimalistic-linear"
-              :aria-label="t(`${KEY}.profile.remove-fact`, { fact })"
-              :title="t(`${KEY}.profile.remove-fact`, { fact })"
-              @click="removedFacts.add(fact)"
-            />
-          </li>
-        </ul>
+        <div v-for="group in factGroups" :key="group.category" :class="['flex flex-col', 'gap-2']">
+          <div :class="['flex items-center', 'gap-2']">
+            <h3 :class="['min-w-0 flex-1', 'text-sm font-medium']">
+              {{ t(`${KEY}.profile.categories.${group.category}`) }}
+            </h3>
+            <GhostButton size="sm" @click="removeFacts(group.category)">
+              {{ t(`${KEY}.profile.remove-category`) }}
+            </GhostButton>
+          </div>
+          <ul :class="['flex flex-col', 'gap-2']">
+            <li
+              v-for="fact in group.facts"
+              :key="fact.text"
+              :class="['flex items-start', 'gap-3', 'rounded-lg', 'bg-white dark:bg-neutral-900/60', 'px-3 py-2']"
+            >
+              <div :class="['min-w-0 flex-1', 'flex flex-col', 'gap-0.5']">
+                <p :class="['text-sm', 'whitespace-pre-wrap break-words']">
+                  {{ fact.text }}
+                </p>
+                <p v-if="fact.evidence" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400', 'whitespace-pre-wrap break-words']">
+                  {{ fact.evidence }}
+                </p>
+              </div>
+              <GhostButton
+                size="sm"
+                icon="i-solar:trash-bin-minimalistic-linear"
+                :aria-label="t(`${KEY}.profile.remove-fact`, { fact: fact.text })"
+                :title="t(`${KEY}.profile.remove-fact`, { fact: fact.text })"
+                @click="removedFacts.add(fact.text)"
+              />
+            </li>
+          </ul>
+        </div>
       </div>
 
       <div v-if="profile.persona && needsNewName" :class="['flex flex-col', 'gap-1', 'rounded-lg', 'bg-white dark:bg-neutral-900/60', 'px-3 py-2.5']">

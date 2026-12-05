@@ -63,9 +63,12 @@ An import does not keep images, files, tool calls, system messages, or other bra
 ### Memory comes from a prompt or from the file
 
 - The settings page shows a prompt. The user pastes it into the other app and pastes the reply into AIRI.
-- The prompt asks for two parts with fixed headings: facts about the user, one for each line, and a description of the assistant.
-- The device splits the reply without a model call. The user edits the facts before the import.
-- Facts about the user become general memory entries. Every character reads them.
+- The prompt follows the import prompt of Gemini. It asks for five categories of facts about the user: demographics, interests, relationships, dated events, and instructions.
+- Each fact has the words of the user as evidence, with a date. The prompt asks for stable facts only.
+- The prompt also asks for a description of the assistant, and for a last line that names the source.
+- The prompt has an English and a Chinese text. The language of the interface selects one.
+- The device splits the reply without a model call. The preview groups the facts by category. The user removes one fact or one category before the import.
+- Facts about the user become general memory entries. The fact is the index line, and the evidence joins the body. Every character reads them.
 - The memory text of a Claude export becomes one general entry. The memory of a project becomes an entry of the character of that project.
 
 ### Imported chats stay on the device

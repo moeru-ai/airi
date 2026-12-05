@@ -1,4 +1,4 @@
-import type { ImportedChat, ImportedExport, ImportedGroup } from '@proj-airi/chat-importers'
+import type { ImportedChat, ImportedExport, ImportedGroup, ProfileFact } from '@proj-airi/chat-importers'
 
 import type { ChatHistoryItem } from '../types/chat'
 
@@ -15,8 +15,11 @@ export interface MigrationChoices {
   characterGroupIds: readonly string[]
   /** How the other assistant talks, from the pasted reply. It becomes the description of a new target character. */
   persona: string
-  /** Facts about the owner, from the pasted reply. Each one becomes a general memory. */
-  facts: readonly string[]
+  /**
+   * Facts about the owner, from the pasted reply. Each one becomes a general memory: the fact is the index line, and
+   * the fact with its evidence is the body.
+   */
+  facts: ReadonlyArray<Pick<ProfileFact, 'text' | 'evidence'>>
   /** Whether the memory text of the export becomes memory entries. */
   includeExportMemory: boolean
   /** Text in the language of the owner, for names and memory index lines that the export does not give. */
@@ -125,8 +128,13 @@ export function planMigration(choices: MigrationChoices): MigrationPlan {
     characters.unshift({ key: 'main', name: choices.target.name.trim(), ...(persona ? { description: persona } : {}) })
   }
 
-  for (const fact of choices.facts.map(item => item.trim()).filter(Boolean))
-    plan.memories.push({ description: fact.slice(0, memoryDescriptionLength), body: fact })
+  for (const fact of choices.facts) {
+    const text = fact.text.trim()
+    if (!text)
+      continue
+    const body = [text, fact.evidence?.trim()].filter(Boolean).join('\n').slice(0, memoryBodyLength)
+    plan.memories.push({ description: text.slice(0, memoryDescriptionLength), body })
+  }
 
   if (choices.includeExportMemory) {
     plan.memories.push(...memoriesOfText(choices.export?.memory, choices.labels.exportMemory))
