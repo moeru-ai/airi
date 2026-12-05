@@ -121,6 +121,13 @@ describe('planMigration with a long fact', () => {
     expect(entry.description).toHaveLength(150)
     expect(entry.body).toBe(`${fact}\nThe user said it. Date: [2026-03-01].`)
   })
+
+  it('keeps a fact and its evidence whole when they are longer than a body that a model writes', () => {
+    const fact = 'z'.repeat(2500)
+    const [entry] = planMigration(choicesOf({ facts: [{ text: fact, evidence: 'The user said it.' }] })).memories
+
+    expect(entry.body).toBe(`${fact}\nThe user said it.`)
+  })
 })
 
 describe('historyItemsOf', () => {

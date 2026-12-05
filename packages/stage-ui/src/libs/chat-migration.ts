@@ -137,7 +137,8 @@ export function planMigration(choices: MigrationChoices): MigrationPlan {
     // A long fact does not fit in the index line. Its body then holds the whole fact before the evidence.
     const evidence = fact.evidence?.trim()
     const fits = text.length <= memoryDescriptionLength
-    const body = (fits && evidence ? evidence : [text, evidence].filter(Boolean).join('\n')).slice(0, memoryBodyLength)
+    // The body keeps its whole text. Only the memory tool limits the length of a body that a model writes.
+    const body = fits && evidence ? evidence : [text, evidence].filter(Boolean).join('\n')
     plan.memories.push({ description: text.slice(0, memoryDescriptionLength), body })
   }
 

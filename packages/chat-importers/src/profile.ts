@@ -240,6 +240,14 @@ export function parseProfileReply(reply: string): ProfileReply {
       last.evidence = [last.evidence, evidence ?? text].filter(Boolean).join('\n')
       continue
     }
+    // A long line of the reply can wrap onto a deeper line without a list marker. It continues the last line.
+    if (last?.category === section && !listed && indent > entryIndent) {
+      if (last.evidence)
+        last.evidence = `${last.evidence} ${text}`
+      else
+        last.text = `${last.text} ${text}`
+      continue
+    }
     if (!text)
       continue
     facts.push({ category: section, text })

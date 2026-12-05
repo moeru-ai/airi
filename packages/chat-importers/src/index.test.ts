@@ -249,6 +249,22 @@ describe('parseProfileReply', () => {
     })
   })
 
+  it('joins a wrapped line to the line that it continues', () => {
+    const reply = [
+      '## 2. Interests and preferences',
+      '* The user writes Rust',
+      '  for embedded devices.',
+      '    * Evidence: The user said "I write Rust',
+      '      for embedded devices". Date: [2026-03-01].',
+      '* The user has a cat.',
+    ].join('\n')
+
+    expect(parseProfileReply(reply).facts).toEqual([
+      { category: 'interests', text: 'The user writes Rust for embedded devices.', evidence: 'The user said "I write Rust for embedded devices". Date: [2026-03-01].' },
+      { category: 'interests', text: 'The user has a cat.' },
+    ])
+  })
+
   it('reads a reply without headings as facts of no category', () => {
     expect(parseProfileReply('Here is what I know:\n1. The user writes Rust.\n2) The user has a cat.\n1. The user writes Rust.')).toEqual({
       facts: [{ category: 'other', text: 'The user writes Rust.' }, { category: 'other', text: 'The user has a cat.' }],
