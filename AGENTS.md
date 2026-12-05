@@ -138,9 +138,10 @@ Use pnpm workspace filters to limit a command to one workspace. Replace `<packag
 ### Product Analytics
 
 - Do not add new analytics events without user confirmation.
-- After you finish a user-facing feature, propose minimal non-derivable events and ask the user which ones to add.
-- Obey the [`enforce-rules-for-analytics`](.agents/skills/enforce-rules-for-analytics/SKILL.md) skill to avoid passive, redundant, or derivable events.
-- Route approved events through `useAnalytics()` with stable low-cardinality IDs and enums only. Never send user text, URLs, or private data.
+- Follow the three-tier model in [`enforce-rules-for-analytics`](.agents/skills/enforce-rules-for-analytics/SKILL.md): client interactions, server funnel anchors, and read-only reporting.
+- After you finish a user-facing feature, propose minimal events with their tier and ask the user which ones to add.
+- Route approved client events through `useAnalytics()` and approved server funnel anchors through `productEventService`.
+- Send stable low-cardinality IDs and enums only. Never send user text, URLs, or private data.
 
 ### Errors, Dates, and Units
 

@@ -28,6 +28,7 @@
     "@pinia/colada": "catalog:",
     "@proj-airi/audio": "workspace:^",
     "@proj-airi/ccc": "workspace:*",
+    "@proj-airi/chat-importers": "workspace:^",
     "@proj-airi/core-agent": "workspace:^",
     "@proj-airi/i18n": "workspace:*",
     "@proj-airi/provider-inference": "workspace:^",
