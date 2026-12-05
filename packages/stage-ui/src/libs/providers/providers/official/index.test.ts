@@ -118,11 +118,20 @@ describe('official speech provider', () => {
 })
 
 describe('official transcription provider', () => {
+  // The provider reads the auth token from the auth store.
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   /**
    * @example
    * provider.transcription('auto')
    */
-  it('builds an authenticated streaming transcription request for the server audio surface', async () => {
+  it('sends the model alias in the query of the streaming transcription request', async () => {
     const provider = await providerOfficialTranscription.createProvider({}) as {
       transcription: (model: string) => {
         baseURL: URL
@@ -136,25 +145,43 @@ describe('official transcription provider', () => {
     expect(OFFICIAL_TRANSCRIPTION_PROVIDER_ID).toBe('official-provider-transcription')
     expect(request.model).toBe('auto')
     expect(request.baseURL.pathname).toBe('/api/v1/audio/transcriptions/stream')
+    expect(request.baseURL.searchParams.get('model')).toBe('auto')
     expect(request.fetch).toBeTypeOf('function')
   })
 
   /**
    * @example
-   * providerOfficialTranscription.extraMethods.listModels()
+   * GET /api/v1/audio/transcriptions/models -> { records: [{ id: 'auto', name: 'Auto' }] }
    */
-  it('lists the auto realtime model without calling a provider credential flow', async () => {
+  it('lists the models that the server offers', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => Response.json({ records: [{ id: 'auto', name: 'Auto' }, { id: 'fast', name: 'Fast' }] }))
+    vi.stubGlobal('fetch', fetchMock)
     const provider = await providerOfficialTranscription.createProvider({})
-    const models = await providerOfficialTranscription.extraMethods?.listModels?.({}, provider)
 
-    expect(models).toEqual([
-      {
-        id: 'auto',
-        name: 'Auto',
-        provider: OFFICIAL_TRANSCRIPTION_PROVIDER_ID,
-        description: 'Realtime transcription routed by AIRI',
-      },
-    ])
+    const catalog = await providerOfficialTranscription.extraMethods?.listModelCatalog?.({}, provider)
+
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/api/v1/audio/transcriptions/models')
+    expect(catalog).toEqual({
+      available: true,
+      defaultModel: 'auto',
+      models: [
+        { id: 'auto', name: 'Auto', provider: OFFICIAL_TRANSCRIPTION_PROVIDER_ID },
+        { id: 'fast', name: 'Fast', provider: OFFICIAL_TRANSCRIPTION_PROVIDER_ID },
+      ],
+    })
+  })
+
+  /**
+   * @example
+   * GET /api/v1/audio/transcriptions/models -> { records: [] }
+   */
+  it('reports the provider unavailable when the server delists every model', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ records: [] })))
+    const provider = await providerOfficialTranscription.createProvider({})
+
+    const catalog = await providerOfficialTranscription.extraMethods?.listModelCatalog?.({}, provider)
+
+    expect(catalog).toEqual({ available: false, defaultModel: null, models: [] })
   })
 })
 
