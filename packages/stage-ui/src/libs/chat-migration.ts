@@ -134,7 +134,10 @@ export function planMigration(choices: MigrationChoices): MigrationPlan {
       continue
     // A run always sees the index line, and it reads the body for details. So the body holds only what the index line
     // does not say. An entry needs a body, so a fact without evidence repeats there.
-    const body = (fact.evidence?.trim() || text).slice(0, memoryBodyLength)
+    // A long fact does not fit in the index line. Its body then holds the whole fact before the evidence.
+    const evidence = fact.evidence?.trim()
+    const fits = text.length <= memoryDescriptionLength
+    const body = (fits && evidence ? evidence : [text, evidence].filter(Boolean).join('\n')).slice(0, memoryBodyLength)
     plan.memories.push({ description: text.slice(0, memoryDescriptionLength), body })
   }
 

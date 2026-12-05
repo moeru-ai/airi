@@ -113,6 +113,16 @@ describe('planMigration with evidence', () => {
   })
 })
 
+describe('planMigration with a long fact', () => {
+  it('keeps the whole fact in the body when the index line cuts it', () => {
+    const fact = 'z'.repeat(200)
+    const [entry] = planMigration(choicesOf({ facts: [{ text: fact, evidence: 'The user said it. Date: [2026-03-01].' }] })).memories
+
+    expect(entry.description).toHaveLength(150)
+    expect(entry.body).toBe(`${fact}\nThe user said it. Date: [2026-03-01].`)
+  })
+})
+
 describe('historyItemsOf', () => {
   it('keeps the time of each message and the thinking text of a reply', () => {
     const items = historyItemsOf({
