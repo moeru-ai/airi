@@ -137,11 +137,10 @@ Use pnpm workspace filters to limit a command to one workspace. Replace `<packag
 
 ### Product Analytics
 
-- If you add a new user-facing feature, add core funnel events in `packages/stage-ui/src/composables/use-analytics.ts`.
-  - Measure reach or entry, the main user action, and the outcome or failure.
-- Send only stable low-cardinality identifiers and enums in event payloads. Never send user text, URLs, or private data.
-- Route every event through `useAnalytics()` so user consent and build switches control capture.
-- Do not add new analytics events for bug fixes, copy or style updates, or internal refactors with unchanged behavior.
+- Do not add new analytics events without user confirmation.
+- After you finish a user-facing feature, propose minimal non-derivable events and ask the user which ones to add.
+- Obey the [`enforce-rules-for-analytics`](.agents/skills/enforce-rules-for-analytics/SKILL.md) skill to avoid passive, redundant, or derivable events.
+- Route approved events through `useAnalytics()` with stable low-cardinality IDs and enums only. Never send user text, URLs, or private data.
 
 ### Errors, Dates, and Units
 
@@ -207,6 +206,7 @@ Skills are in `.agents/skills/<name>/SKILL.md`. Read the listed file before you 
 | --- | --- |
 | Design, change, or review UI appearance and interaction | [AIRI Design Guide](DESIGN.md) |
 | Write, refactor, or review TypeScript or Vue code, including date, time, and unit helpers | [`enforce-rules-for-typescript`](.agents/skills/enforce-rules-for-typescript/SKILL.md) |
+| Plan, add, or review product analytics events | [`enforce-rules-for-analytics`](.agents/skills/enforce-rules-for-analytics/SKILL.md) |
 | Write or debug tests, reproduce a bug, add mocks, or fix test import boundaries | [`enforce-rules-for-vitest`](.agents/skills/enforce-rules-for-vitest/SKILL.md) |
 | Add, change, or plan tests or verification for a Vue page, component, or UI flow | [`enforce-rules-for-ui-tests`](.agents/skills/enforce-rules-for-ui-tests/SKILL.md) |
 | Change UnoCSS, Vue styles, UI components, animations, icons, or color mode | [`enforce-rules-for-unocss`](.agents/skills/enforce-rules-for-unocss/SKILL.md) |
