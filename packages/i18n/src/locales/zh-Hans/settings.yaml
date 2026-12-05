@@ -721,6 +721,15 @@ pages:
         reply: 回复
         reply-placeholder: 把回复粘贴到这里
         facts: '所有角色都能读到的通用记忆：{count} 条'
+        categories:
+          demographics: 基本信息
+          interests: 兴趣和偏好
+          relationships: 人际关系
+          events: 事件、项目和计划
+          instructions: 指令
+          other: 其他
+        remove-category: 全部移除
+        show-all: '显示全部 {count} 条'
         remove-fact: '移除：{fact}'
         persona: 新角色会这样说话
         export-memory: 导入导出文件里的记忆

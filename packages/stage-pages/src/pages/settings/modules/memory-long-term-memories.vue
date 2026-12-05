@@ -61,7 +61,8 @@ function remove(entry: MemoryEntry) {
         >
           <div :class="['min-w-0 flex-1', 'flex flex-col', 'gap-0.5']">
             <span v-if="entry.description" :class="['text-sm font-medium', 'break-words']">{{ entry.description }}</span>
-            <p :class="['pt-1', 'text-sm', 'whitespace-pre-wrap break-words']">
+            <!-- A fact that fits in its index line has the same text as its body. The row then shows it one time. -->
+            <p v-if="entry.body !== entry.description" :class="['pt-1', 'text-sm', 'whitespace-pre-wrap break-words']">
               {{ entry.body }}
             </p>
           </div>

@@ -18,7 +18,7 @@ OpenAI and Anthropic publish no schema for these files. Each reader names its fi
 ## Use this package
 
 ```ts
-import { parseProfileReply, profilePrompt, readExport } from '@proj-airi/chat-importers'
+import { parseProfileReply, profilePromptFor, readExport } from '@proj-airi/chat-importers'
 
 const result = await readExport({
   paths: archive.paths,
@@ -26,10 +26,14 @@ const result = await readExport({
 })
 // result.source === 'chatgpt' | 'claude'
 
-const { facts, persona } = parseProfileReply(replyOfTheOtherApp)
+const prompt = profilePromptFor('zh-Hans') // The user pastes it into the other app.
+const { facts, persona, source } = parseProfileReply(replyOfTheOtherApp)
+// facts[0] => { category: 'demographics', text: '…', evidence: '…' }
 ```
 
 `readExport` throws `UnknownExportError` when no reader knows the files.
+
+The prompt has an English and a Chinese text. It asks for five categories of facts with evidence, a description of the assistant, and a last line that names the source. `parseProfileReply` reads the headings of both languages, and it accepts a reply without them.
 
 To add a source, add a module in `src/sources` that resolves to `undefined` for the files of other apps. Then add it to `readers` in `src/index.ts`.
 
