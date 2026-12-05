@@ -4,7 +4,6 @@ import type { MigrationBatch, MigrationProgress } from '@proj-airi/stage-ui/stor
 
 import { errorMessageFrom } from '@moeru/std'
 import { parseProfileReply, profilePrompt, readExport, UnknownExportError } from '@proj-airi/chat-importers'
-import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { isEmptyPlan, planMigration } from '@proj-airi/stage-ui/libs/chat-migration'
 import { ExportFileTooLargeError, openExportFile } from '@proj-airi/stage-ui/libs/chat-migration-file'
 import { CHAT_MIGRATION_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
@@ -23,7 +22,6 @@ const KEY = 'settings.pages.data.migrate'
 const NEW_CHARACTER = ':new'
 
 const { t, locale } = useI18n()
-const { trackDataAction } = useAnalytics()
 const migration = useChatMigrationStore()
 const featureFlags = useFeatureFlagsStore()
 // A user can open this route by its address, so the page checks the rollout flag itself.
@@ -153,7 +151,6 @@ async function runImport() {
       { source: exported.value?.source ?? 'paste', ...(fileName.value ? { fileName: fileName.value } : {}) },
       next => progress.value = next,
     )
-    trackDataAction({ action: 'chats_migrated' })
     result.value = {
       tone: 'success',
       text: t(`${KEY}.result.done`, { chats: current.chats.length, memories: batch.memoryIds.length, characters: batch.characterIds.length }),
