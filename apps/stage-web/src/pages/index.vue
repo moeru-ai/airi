@@ -115,23 +115,12 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
           <div
             v-if="!isMobile || stageModelRenderer !== 'live2d'"
             :class="[
-              'absolute z-15 px-3',
-              isMobile ? 'left-0' : 'left-18',
+              'absolute left-0 z-15 px-3',
               stageModelRenderer === 'live2d' ? 'top-0 h-full py-[20vh]' : 'top-1/2 -translate-y-1/2',
             ]"
           >
             <ViewControlSlider />
           </div>
-          <!-- The island of the floating chat: avatars only, with the names in tooltips. A right click edits a character. -->
-          <CharacterRail
-            v-if="!isMobile"
-            variant="island"
-            editable
-            :class="['absolute left-3 top-1/2 z-16 -translate-y-1/2']"
-            @select="characterId => interactiveArea?.selectCharacter(characterId)"
-            @edit="characterId => router.push(`/settings/airi-card/${encodeURIComponent(characterId)}`)"
-            @manage="router.push('/settings/airi-card')"
-          />
           <WidgetStage
             v-model:state="modelRenderState"
             :class="['h-full w-full']"
@@ -142,8 +131,26 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
             @select-avatar-model="router.push('/settings/models')"
           />
         </div>
-        <!-- A fixed width keeps the chat panel narrow on wide screens. A percentage minimum overrode the maximum there. -->
-        <InteractiveArea v-if="!isMobile" ref="interactive-area" :class="['absolute bottom-4 right-4 top-0 w-[min(440px,45%)]']" />
+        <!-- Keep the character rail beside the chat panel so switching characters and picking a chat stay in one zone. -->
+        <div
+          v-if="!isMobile"
+          :class="['pointer-events-none absolute bottom-4 right-4 top-0 z-16 flex items-stretch gap-3']"
+        >
+          <CharacterRail
+            variant="island"
+            tooltip-side="left"
+            editable
+            :class="['pointer-events-auto max-h-[calc(100%-3rem)] self-start']"
+            @select="characterId => interactiveArea?.selectCharacter(characterId)"
+            @edit="characterId => router.push(`/settings/airi-card/${encodeURIComponent(characterId)}`)"
+            @manage="router.push('/settings/airi-card')"
+          />
+          <InteractiveArea
+            ref="interactive-area"
+            resizable
+            :class="['pointer-events-auto h-full']"
+          />
+        </div>
       </div>
       <StageAnnouncements v-if="!isMobile && announcementsEnabled" client="web" />
     </div>
