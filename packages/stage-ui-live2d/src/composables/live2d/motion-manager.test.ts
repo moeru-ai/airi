@@ -14,6 +14,7 @@ import {
   useMotionUpdatePluginBreathControl,
   useMotionUpdatePluginIdleDisable,
   useMotionUpdatePluginLightSquint,
+  useMotionUpdatePluginLipSync,
   useMotionUpdatePluginManualControl,
   useMotionUpdatePluginsBeatSync,
   useMotionUpdatePluginTouchReaction,
@@ -81,6 +82,110 @@ function createContext(overrides: Partial<MotionManagerPluginContext> = {}): Mot
 }
 
 describe('live2d motion manager plugins', () => {
+  it('applies and smooths both speech parameters across active and silent speech frames', () => {
+    const context = createContext({ timeDelta: 0.016 })
+    const mouthOpen = ref(0.6)
+    const mouthForm = ref(-0.8)
+    const plugin = useMotionUpdatePluginLipSync(mouthOpen, mouthForm, ref(true))
+
+    plugin(context)
+    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBe(0.6)
+    expect(context.model.getParameterValueById('ParamMouthForm')).toBe(-0.8)
+
+    mouthOpen.value = 0
+    mouthForm.value = 0
+    plugin(context)
+    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBeGreaterThan(0.1)
+    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBeLessThan(0.3)
+    expect(context.model.getParameterValueById('ParamMouthForm')).toBeLessThan(-0.2)
+    expect(context.model.getParameterValueById('ParamMouthForm')).toBeGreaterThan(-0.5)
+
+    for (let i = 0; i < 8; i++)
+      plugin(context)
+    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBeCloseTo(0, 2)
+    expect(context.model.getParameterValueById('ParamMouthForm')).toBeCloseTo(0, 2)
+  })
+
+  it('blends to the current motion and holds only the jaw closed after release', () => {
+    const context = createContext({ timeDelta: 0.1 })
+    const speaking = ref(true)
+    const plugin = useMotionUpdatePluginLipSync(ref(0.6), ref(-0.8), speaking)
+    plugin(context)
+
+    speaking.value = false
+    context.model.setParameterValueById('ParamMouthOpenY', 0.2)
+    context.model.setParameterValueById('ParamMouthForm', 0.4)
+    plugin(context)
+    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBeCloseTo(0.4)
+    expect(context.model.getParameterValueById('ParamMouthForm')).toBeCloseTo(-0.2)
+
+    context.model.setParameterValueById('ParamMouthOpenY', 0.3)
+    context.model.setParameterValueById('ParamMouthForm', 0.6)
+    plugin(context)
+    expect(context.model.getParameterValueById('ParamMouthForm')).toBeCloseTo(0.6)
+
+    context.model.setParameterValueById('ParamMouthOpenY', 0.3)
+    context.model.setParameterValueById('ParamMouthForm', -0.25)
+    vi.mocked(context.model.setParameterValueById).mockClear()
+    plugin(context)
+    expect(context.model.setParameterValueById).toHaveBeenCalledExactlyOnceWith('ParamMouthOpenY', 0)
+    expect(context.model.getParameterValueById('ParamMouthForm')).toBe(-0.25)
+  })
+
+  it('restores the resting mouth form when no earlier plugin rewrites it after release', () => {
+    const f32Values = new Map<string, number>([
+      ['ParamMouthOpenY', 0],
+      ['ParamMouthForm', Math.fround(0.3)],
+    ])
+    const context = createContext({ timeDelta: 0.016 })
+    context.model.getParameterValueById = vi.fn((id: string) => f32Values.get(id) ?? 0)
+    context.model.setParameterValueById = vi.fn((id: string, value: number) => {
+      // Cubism Core stores parameters in Float32 precision.
+      f32Values.set(id, Math.fround(value))
+    })
+
+    const mouthForm = ref(-0.8)
+    const speaking = ref(true)
+    const plugin = useMotionUpdatePluginLipSync(ref(0.6), mouthForm, speaking)
+
+    plugin(context)
+    mouthForm.value = -0.35
+    plugin(context)
+    expect(context.model.getParameterValueById('ParamMouthForm')).not.toBeCloseTo(0.3, 2)
+
+    speaking.value = false
+    context.timeDelta = 0.1
+    plugin(context)
+    const midRelease = context.model.getParameterValueById('ParamMouthForm')
+    expect(midRelease).toBeGreaterThan(-0.6)
+    expect(midRelease).toBeLessThan(0.3)
+
+    plugin(context)
+    expect(context.model.getParameterValueById('ParamMouthForm')).toBeCloseTo(0.3)
+
+    for (let i = 0; i < 6; i++)
+      plugin(context)
+    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBe(0)
+    expect(context.model.getParameterValueById('ParamMouthForm')).toBeCloseTo(0.3)
+  })
+
+  it('adopts a new upstream mouth form written during speech on release', () => {
+    const context = createContext({ timeDelta: 0.1 })
+    context.model.setParameterValueById('ParamMouthForm', 0.3)
+
+    const speaking = ref(true)
+    const plugin = useMotionUpdatePluginLipSync(ref(0.6), ref(-0.8), speaking)
+
+    plugin(context)
+    context.model.setParameterValueById('ParamMouthForm', 0.55)
+    plugin(context)
+
+    speaking.value = false
+    plugin(context)
+    plugin(context)
+    expect(context.model.getParameterValueById('ParamMouthForm')).toBeCloseTo(0.55)
+  })
+
   it('keeps SDK breath from changing AIRI-owned idle parameters', () => {
     const updateParameters = vi.fn()
     const internalModel = {

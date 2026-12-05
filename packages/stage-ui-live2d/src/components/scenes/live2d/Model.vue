@@ -64,6 +64,7 @@ const props = withDefaults(defineProps<{
 
   app?: Application
   mouthOpenSize?: number
+  mouthForm?: number
   nowSpeaking?: boolean
   width: number
   height: number
@@ -90,6 +91,7 @@ const props = withDefaults(defineProps<{
   screenAmbientLightSquint?: number
 }>(), {
   mouthOpenSize: 0,
+  mouthForm: 0,
   nowSpeaking: false,
   paused: false,
   focusAt: () => ({ x: 0, y: 0 }),
@@ -152,6 +154,7 @@ const model = shallowRef<Live2DModel<PixiLive2DInternalModel>>()
 const initialModelWidth = ref<number>(0)
 const initialModelHeight = ref<number>(0)
 const mouthOpenSize = computed(() => Math.max(0, Math.min(100, props.mouthOpenSize)))
+const mouthForm = computed(() => Math.max(-1, Math.min(1, props.mouthForm)))
 const nowSpeaking = toRef(() => props.nowSpeaking)
 const lastUpdateTime = ref(0)
 
@@ -502,7 +505,7 @@ async function performModelLoad() {
       target: focusBiasTarget,
     }), 'final')
     motionManagerUpdate.register(beatSyncPlugins.layer, 'final')
-    motionManagerUpdate.register(useMotionUpdatePluginLipSync(mouthOpenSize, nowSpeaking), 'final')
+    motionManagerUpdate.register(useMotionUpdatePluginLipSync(mouthOpenSize, mouthForm, nowSpeaking), 'final')
     motionManagerUpdate.register(useMotionUpdatePluginBreathControl(manualBreathControl), 'final')
     motionManagerUpdate.register(useMotionUpdatePluginTouchReaction(touchReaction.sample), 'final')
 

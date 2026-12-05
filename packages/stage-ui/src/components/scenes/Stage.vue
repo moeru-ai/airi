@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import type { Live2DLipSync, Live2DLipSyncOptions } from '@proj-airi/model-driver-lipsync'
-import type { Profile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
+import type { Live2DLipSync } from '@proj-airi/model-driver-lipsync'
 import type { CaptionChannelEvent, PresenceBubbleState } from '@proj-airi/stage-shared'
 import type { VrmInteractionTarget } from '@proj-airi/stage-ui-three'
 
@@ -10,7 +9,6 @@ import { defineInvokeHandler } from '@moeru/eventa'
 import { errorMessageFrom, sleep } from '@moeru/std'
 import { BrowserPlayback } from '@proj-airi/audio/browser'
 import { createLive2DLipSync } from '@proj-airi/model-driver-lipsync'
-import { wlipsyncProfile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
 import { normalizeActPayload, Playback } from '@proj-airi/pipelines-audio'
 import { presenceBubbleIdle, presenceBubbleThinking } from '@proj-airi/stage-shared'
 import { createLive2D, Live2DScene, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
@@ -107,6 +105,7 @@ const {
   spineRenderScale,
 } = storeToRefs(settingsStore)
 const { mouthOpenSize, nowSpeaking } = storeToRefs(useSpeakingStore())
+const mouthForm = shallowRef(0)
 /** `voicing` of `SpeechOutputPlaybackState` in the speech bus. The voice output below keeps it. */
 const speechVoicing = shallowRef(false)
 const disposePlaybackStateHandler = defineInvokeHandler(
@@ -203,14 +202,16 @@ viewUpdateCleanups.push(live2dStore.onShouldUpdateView(async () => {
 const audioAnalyser = ref<AnalyserNode>()
 const lipSyncStarted = ref(false)
 const lipSyncLoopId = ref<number>()
-const live2dLipSync = ref<Live2DLipSync>()
-const live2dLipSyncOptions: Live2DLipSyncOptions = { mouthUpdateIntervalMs: 50, mouthLerpWindowMs: 50 }
+const live2dLipSync = shallowRef<Live2DLipSync>()
+let live2dLipSyncSetup: Promise<void> | undefined
+let live2dLipSyncGeneration = 0
 let playingCount = 0
 
 function resetAssistantSpeechSurface(source: string) {
   if (playingCount === 0)
     nowSpeaking.value = false
   mouthOpenSize.value = 0
+  mouthForm.value = 0
   assistantCaption.value = ''
 
   try {
@@ -399,6 +400,7 @@ const playback = new Playback(new BrowserPlayback(audioContext, { destination: s
 function resetSpeakingState() {
   nowSpeaking.value = false
   mouthOpenSize.value = 0
+  mouthForm.value = 0
 }
 
 // A response leaves the active turns after its playback drains, or at once
@@ -466,13 +468,10 @@ function startLipSyncLoop() {
   if (lipSyncLoopId.value)
     return
 
-  const tick = () => {
-    if (!nowSpeaking.value || !live2dLipSync.value) {
-      mouthOpenSize.value = 0
-    }
-    else {
-      mouthOpenSize.value = live2dLipSync.value.getMouthOpen()
-    }
+  const tick = (frameAtMs: number) => {
+    const mouth = nowSpeaking.value ? live2dLipSync.value?.getMouth(frameAtMs) : undefined
+    mouthOpenSize.value = mouth?.mouthOpen ?? 0
+    mouthForm.value = mouth?.mouthForm ?? 0
     lipSyncLoopId.value = requestAnimationFrame(tick)
   }
 
@@ -486,13 +485,17 @@ function stopLipSyncLoop() {
   }
 
   mouthOpenSize.value = 0
+  mouthForm.value = 0
 }
 
 function resetLive2dLipSync() {
+  live2dLipSyncGeneration++
+  live2dLipSyncSetup = undefined
   stopLipSyncLoop()
 
   disconnectLipSync?.()
   disconnectLipSync = undefined
+  void live2dLipSync.value?.dispose()
   live2dLipSync.value = undefined
   lipSyncStarted.value = false
 }
@@ -506,7 +509,7 @@ function syncLipSyncLoop() {
   stopLipSyncLoop()
 }
 
-async function setupLipSync() {
+function setupLipSync() {
   if (stageModelRenderer.value !== 'live2d') {
     resetLive2dLipSync()
     return
@@ -515,17 +518,35 @@ async function setupLipSync() {
   if (lipSyncStarted.value)
     return
 
+  live2dLipSyncSetup ??= initializeLive2dLipSync(live2dLipSyncGeneration)
+  return live2dLipSyncSetup
+}
+
+async function initializeLive2dLipSync(generation: number) {
   try {
-    const lipSync = await createLive2DLipSync(audioContext, wlipsyncProfile as Profile, live2dLipSyncOptions)
+    const lipSync = await createLive2DLipSync(audioContext)
+    if (generation !== live2dLipSyncGeneration) {
+      await lipSync.dispose()
+      return
+    }
     live2dLipSync.value = lipSync
     disconnectLipSync = connectSpeech(lipSync.node)
     await audioContext.resume()
+    if (generation !== live2dLipSyncGeneration)
+      return
+
     lipSyncStarted.value = true
     syncLipSyncLoop()
   }
   catch (error) {
-    resetLive2dLipSync()
-    console.error('Failed to setup Live2D lip sync', error)
+    if (generation === live2dLipSyncGeneration) {
+      resetLive2dLipSync()
+      console.error('Failed to initialize Live2D lip sync.', error)
+    }
+  }
+  finally {
+    if (generation === live2dLipSyncGeneration)
+      live2dLipSyncSetup = undefined
   }
 }
 
@@ -622,6 +643,8 @@ watch([stageModelRenderer, () => props.paused], ([renderer]) => {
   }
 
   syncLipSyncLoop()
+  if (!props.paused && nowSpeaking.value)
+    void setupLipSync()
 }, { immediate: true })
 
 function canvasElement() {
@@ -706,6 +729,7 @@ defineExpose({
         :background-url="activeBackgroundUrl"
         :cursor-position="cursorPosition"
         :mouth-open-size="mouthOpenSize"
+        :mouth-form="mouthForm"
         :now-speaking="nowSpeaking"
         :paused="paused"
         :theme-colors-hue="themeColorsHue"

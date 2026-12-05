@@ -1,6 +1,5 @@
 import type { SerializableDesktopCapturerSource } from '@proj-airi/electron-screen-capture'
 import type { Live2DLipSync } from '@proj-airi/model-driver-lipsync'
-import type { Profile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
 import type {
   SystemAudioLipSyncCallbacks,
   SystemAudioLipSyncDriver,
@@ -11,7 +10,6 @@ import type {
 import { setupElectronScreenCapture } from '@proj-airi/electron-screen-capture/renderer'
 import { getElectronEventaContext } from '@proj-airi/electron-vueuse'
 import { createLive2DLipSync } from '@proj-airi/model-driver-lipsync'
-import { wlipsyncProfile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
 import { clamp } from 'es-toolkit'
 
 const inputAnalyserFFTSize = 1024
@@ -145,48 +143,37 @@ class Live2DLipSyncProcessor {
   private frequencies: Uint8Array<ArrayBuffer> | undefined
   private lipSync: Live2DLipSync | undefined
   private outputFrameId = 0
-  private mouthGateOpen = false
-  private outputMouthOpen = 0
-  private lastMouthOutputMs = 0
-  private highMouthStartedMs = 0
-  private highMouthDurationMs = 0
-  private forcedMouthCloseUntilMs = 0
-  private options: SystemAudioLipSyncOptions = {
-    inputVolumeThreshold: 0.08,
-    randomCloseDelayMs: 300,
-    randomCloseProbability: 1,
-  }
+  private inputVolumeThreshold = 0.08
 
   constructor(private readonly emitOutput: (output: SystemAudioLipSyncOutput) => void) {}
 
   async start(stream: MediaStream): Promise<void> {
     this.stop()
 
+    const context = new AudioContext()
+    this.context = context
     try {
-      this.context = new AudioContext()
-      this.source = this.context.createMediaStreamSource(stream)
-      this.analyser = this.context.createAnalyser()
+      const source = context.createMediaStreamSource(stream)
+      this.source = source
+      this.analyser = context.createAnalyser()
       this.analyser.fftSize = inputAnalyserFFTSize
       this.analyser.smoothingTimeConstant = 0.8
       this.frequencies = new Uint8Array(this.analyser.frequencyBinCount)
-      this.source.connect(this.analyser)
+      source.connect(this.analyser)
 
-      this.lipSync = await createLive2DLipSync(
-        this.context,
-        wlipsyncProfile as Profile,
-        {
-          cap: 1,
-          volumeScale: 1.1,
-          volumeExponent: 0.6,
-          mouthUpdateIntervalMs: 20,
-          mouthLerpWindowMs: 0,
-        },
-      )
-      this.lipSync.connectSource(this.source)
-      this.updateOutput()
+      const lipSync = await createLive2DLipSync(context, { cap: 1 })
+      if (this.context !== context) {
+        await lipSync.dispose()
+        return
+      }
+
+      this.lipSync = lipSync
+      source.connect(lipSync.node)
+      this.outputFrameId = requestAnimationFrame(this.updateOutput)
     }
     catch (error) {
-      this.stop()
+      if (this.context === context)
+        this.stop()
       throw error
     }
   }
@@ -194,7 +181,7 @@ class Live2DLipSyncProcessor {
   stop(): void {
     cancelAnimationFrame(this.outputFrameId)
     this.outputFrameId = 0
-    this.lipSync?.node.disconnect()
+    void this.lipSync?.dispose()
     this.lipSync = undefined
     this.analyser?.disconnect()
     this.analyser = undefined
@@ -203,21 +190,14 @@ class Live2DLipSyncProcessor {
     this.source = undefined
     void this.context?.close()
     this.context = undefined
-    this.resetMouthOutput()
-    this.emitOutput({ inputLevel: 0, mouthOpen: 0 })
+    this.emitOutput({ inputLevel: 0, mouthOpen: 0, mouthForm: 0 })
   }
 
   updateOptions(options: SystemAudioLipSyncOptions): void {
-    this.options = {
-      inputVolumeThreshold: clamp(options.inputVolumeThreshold, 0, 1),
-      randomCloseDelayMs: clamp(options.randomCloseDelayMs, 100, 1000),
-      randomCloseProbability: clamp(options.randomCloseProbability, 0, 1),
-    }
-    this.highMouthStartedMs = 0
-    this.highMouthDurationMs = 0
+    this.inputVolumeThreshold = clamp(options.inputVolumeThreshold, 0, 1)
   }
 
-  private updateOutput = (): void => {
+  private updateOutput = (frameAtMs: number): void => {
     if (!this.analyser || !this.frequencies)
       return
 
@@ -225,101 +205,8 @@ class Live2DLipSyncProcessor {
     const inputLevel = this.frequencies.length
       ? this.frequencies.reduce((peak, value) => Math.max(peak, value), 0) / 255
       : 0
-    const timestamp = performance.now()
-    const rawMouthOpen = inputLevel >= this.options.inputVolumeThreshold
-      ? this.lipSync?.getMouthOpen() ?? 0
-      : 0
-    const mouthOpen = this.smoothMouthClose(
-      this.applySustainedMouthClosure(
-        this.shapeMouthOpen(rawMouthOpen),
-        timestamp,
-      ),
-      timestamp,
-    )
-    this.emitOutput({ inputLevel, mouthOpen })
+    const mouth = inputLevel >= this.inputVolumeThreshold ? this.lipSync?.getMouth(frameAtMs) : undefined
+    this.emitOutput({ inputLevel, mouthOpen: mouth?.mouthOpen ?? 0, mouthForm: mouth?.mouthForm ?? 0 })
     this.outputFrameId = requestAnimationFrame(this.updateOutput)
-  }
-
-  private shapeMouthOpen(rawMouthOpen: number): number {
-    if (this.mouthGateOpen) {
-      if (rawMouthOpen <= 0.035)
-        this.mouthGateOpen = false
-    }
-    else if (rawMouthOpen >= 0.08) {
-      this.mouthGateOpen = true
-    }
-
-    if (!this.mouthGateOpen)
-      return 0
-
-    const normalized = clamp((rawMouthOpen - 0.035) / (1 - 0.035), 0, 1)
-    const emphasized = clamp(normalized ** 0.72 * 1.65, 0, 1)
-    return (Math.sign(emphasized * 2 - 1) * Math.abs(emphasized * 2 - 1) ** 0.85 + 1) / 2
-  }
-
-  // NOTICE:
-  // This deliberate short closure breaks up unnaturally sustained system-audio mouth openings.
-  // The current analyzer can hold a high value across several spoken words without a visible consonant closure.
-  // This workaround is local to the Live2D lipsync processor and does not change phoneme detection.
-  // Remove it when the lipsync analyzer provides reliable short-term mouth-closure timing.
-  private applySustainedMouthClosure(mouthOpen: number, timestamp: number): number {
-    if (timestamp < this.forcedMouthCloseUntilMs)
-      return 0
-
-    if (mouthOpen < 0.72) {
-      this.highMouthStartedMs = 0
-      this.highMouthDurationMs = 0
-      return mouthOpen
-    }
-
-    if (this.highMouthStartedMs === 0) {
-      this.highMouthStartedMs = timestamp
-      this.highMouthDurationMs = this.randomDuration(this.options.randomCloseDelayMs / 2, this.options.randomCloseDelayMs)
-      return mouthOpen
-    }
-
-    if (timestamp - this.highMouthStartedMs < this.highMouthDurationMs)
-      return mouthOpen
-
-    if (Math.random() > this.options.randomCloseProbability) {
-      this.highMouthStartedMs = timestamp
-      this.highMouthDurationMs = this.randomDuration(this.options.randomCloseDelayMs / 2, this.options.randomCloseDelayMs)
-      return mouthOpen
-    }
-
-    this.forcedMouthCloseUntilMs = timestamp + this.randomDuration(40, 100)
-    this.highMouthStartedMs = 0
-    this.highMouthDurationMs = 0
-    return 0
-  }
-
-  private smoothMouthClose(target: number, timestamp: number): number {
-    if (this.lastMouthOutputMs === 0 || target >= this.outputMouthOpen) {
-      this.outputMouthOpen = target
-      this.lastMouthOutputMs = timestamp
-      return this.outputMouthOpen
-    }
-
-    const alpha = 1 - Math.exp(-(timestamp - this.lastMouthOutputMs) / 18)
-    this.outputMouthOpen += (target - this.outputMouthOpen) * alpha
-    this.lastMouthOutputMs = timestamp
-
-    if (this.outputMouthOpen < 0.01)
-      this.outputMouthOpen = target
-
-    return this.outputMouthOpen
-  }
-
-  private resetMouthOutput(): void {
-    this.mouthGateOpen = false
-    this.outputMouthOpen = 0
-    this.lastMouthOutputMs = 0
-    this.highMouthStartedMs = 0
-    this.highMouthDurationMs = 0
-    this.forcedMouthCloseUntilMs = 0
-  }
-
-  private randomDuration(minimumMs: number, maximumMs: number): number {
-    return minimumMs + Math.random() * (maximumMs - minimumMs)
   }
 }

@@ -6,9 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./live2d": "./src/live2d/index.ts",
-    "./runtime/wlipsync": "./src/runtime/wlipsync/index.ts",
-    "./shared/wlipsync": "./src/shared/wlipsync/index.ts",
-    "./shared/wlipsync/profile.json": "./src/shared/wlipsync/profile.json"
+    "./runtime": "./src/runtime/index.ts",
+    "./shared": "./src/shared/index.ts"
   },
   "scripts": {
     "test:run": "vitest run --config vitest.config.ts",
@@ -16,9 +15,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "wlipsync": "catalog:"
+    "pyoko-web": "catalog:"
   },
   "devDependencies": {
+    "@vitest/browser-playwright": "catalog:vitest",
+    "vite": "catalog:",
     "vitest": "catalog:vitest"
   }
 }
