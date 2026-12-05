@@ -8,7 +8,8 @@ import { useI18n } from 'vue-i18n'
 
 import AnnouncementCarousel from './announcement-carousel.vue'
 
-import { useAnnouncements } from '../../../composables/announcements'
+import { useAnnouncementReadState, useAnnouncements } from '../../../composables/announcements'
+import { useAuthStore } from '../../../stores/auth'
 
 const props = withDefaults(defineProps<{
   /** Target client surface queried from Cloud. @default 'web' */
@@ -18,7 +19,12 @@ const props = withDefaults(defineProps<{
 }>(), { client: 'web', presentation: 'popover' })
 
 const { locale, t } = useI18n()
+const auth = useAuthStore()
 const { announcements } = useAnnouncements(() => props.client, locale)
+const { hasUnread, nextAutoOpenAnnouncement, markSeen, markAutoOpenDismissed } = useAnnouncementReadState(announcements, {
+  signedIn: () => auth.isAuthenticated && auth.hasCredentials,
+  accountId: () => auth.user?.id ?? '',
+})
 const open = defineModel<boolean>('open', { default: false })
 const selectedId = ref('')
 // Keep a keyboard-opened reading session paused, including focus on the close button.
@@ -30,6 +36,26 @@ watch(announcements, (items) => {
     selectedId.value = ''
   }
 })
+
+watch(nextAutoOpenAnnouncement, (candidate) => {
+  if (!candidate || open.value)
+    return
+  selectedId.value = candidate.id
+  open.value = true
+}, { immediate: true })
+
+watch([open, selectedId, announcements], ([isOpen, currentId, items], previous) => {
+  const wasOpen = previous?.[0] ?? false
+  if (isOpen) {
+    const visible = items.find(item => item.id === currentId) ?? items[0]
+    if (visible)
+      markSeen(visible.id)
+    return
+  }
+  if (wasOpen) {
+    markAutoOpenDismissed(items.filter(item => item.autoOpen).map(item => item.id))
+  }
+}, { immediate: true })
 </script>
 
 <template>
@@ -43,12 +69,18 @@ watch(announcements, (items) => {
           :aria-label="t('stage.announcements.open')"
           :title="t('stage.announcements.open')"
           :class="[
-            'size-11 shrink-0 rounded-full backdrop-blur-md',
+            'relative size-11 shrink-0 rounded-full backdrop-blur-md',
             'bg-neutral-50/70 text-neutral-600 dark:bg-neutral-900/70 dark:text-neutral-300',
             'focus-visible:outline-2 focus-visible:outline-primary-500',
           ]"
         >
           <span aria-hidden="true" :class="['i-solar:bell-outline size-6']" />
+          <span
+            v-if="hasUnread"
+            data-testid="announcements-unread-dot"
+            aria-hidden="true"
+            :class="['absolute right-2.5 top-2.5 size-2 rounded-full bg-primary-500 ring-2 ring-white/90 dark:bg-primary-400 dark:ring-neutral-900/90']"
+          />
         </BasicButton>
       </template>
       <AnnouncementCarousel
@@ -70,7 +102,7 @@ watch(announcements, (items) => {
             :aria-label="t('stage.announcements.open')"
             :title="t('stage.announcements.open')"
             :class="[
-              'announcement-trigger size-11 rounded-full shadow-sm backdrop-blur-xl',
+              'announcement-trigger relative size-11 rounded-full shadow-sm backdrop-blur-xl',
               'bg-white/75 text-neutral-700 hover:bg-white/90',
               'dark:bg-neutral-900/75 dark:text-neutral-200 dark:hover:bg-neutral-900/90',
               'ring-1 ring-white/60 dark:ring-white/10',
@@ -78,6 +110,12 @@ watch(announcements, (items) => {
             ]"
           >
             <span aria-hidden="true" :class="['i-solar:bell-outline size-5']" />
+            <span
+              v-if="hasUnread"
+              data-testid="announcements-unread-dot"
+              aria-hidden="true"
+              :class="['absolute right-2.5 top-2.5 size-2 rounded-full bg-primary-500 ring-2 ring-white/90 dark:bg-primary-400 dark:ring-neutral-900/90']"
+            />
           </BasicButton>
         </PopoverTrigger>
         <PopoverPortal>

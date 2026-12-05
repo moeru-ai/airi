@@ -79,6 +79,9 @@ It polls every minute and filters expired entries every second.
 Locale or client changes abort in-flight requests and clear previous entries. Refresh failures clear stale entries.
 
 `StageAnnouncements` shows a bell trigger only while active announcements exist.
+The trigger shows an unread dot until the user views every active announcement.
+An active announcement with `autoOpen: true` opens automatically once until the user views or closes it.
+`useAnnouncementReadState` syncs read IDs through Cloud (`GET` and `POST /v1/announcements/reads`) for signed-in accounts and falls back to local storage for guests.
 Stage Web mounts `StageAnnouncements` only while the `cloud-announcements` Cloud feature flag is enabled, so disabled clients do not poll Cloud.
 Desktop Web uses a translucent bottom-left floating popover. Mobile Web uses `presentation="drawer"` with `BottomDrawer` from the mobile header action slot.
 

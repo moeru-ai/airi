@@ -57,6 +57,10 @@ export type V1Announcement = {
      * Operator-selected template: portrait shows text beside the cover; landscape reveals text on hover.
      */
     layout?: string;
+    /**
+     * When true, clients open this announcement automatically until the user has seen it.
+     */
+    autoOpen?: boolean;
 };
 
 export type V1ClaimDailyCheckInRequest = {
@@ -107,6 +111,13 @@ export type V1DailyCheckInStatus = {
     budgetRemaining?: boolean;
 };
 
+export type V1GetAnnouncementReadsResponse = {
+    /**
+     * Newest-first announcement IDs marked as read by the authenticated user.
+     */
+    announcementIds?: Array<string>;
+};
+
 export type V1InboxMessage = {
     id?: string;
     /**
@@ -149,6 +160,20 @@ export type V1ListWalletTransactionsResponse = {
 
 export type V1MarkAllInboxMessagesReadResponse = {
     marked?: number;
+};
+
+export type V1MarkAnnouncementsReadRequest = {
+    /**
+     * Between 1 and 100 announcement IDs to mark as read.
+     */
+    announcementIds?: Array<string>;
+};
+
+export type V1MarkAnnouncementsReadResponse = {
+    /**
+     * Deduplicated announcement IDs recorded as read.
+     */
+    announcementIds?: Array<string>;
 };
 
 export type V1MarkInboxMessageReadResponse = {
@@ -209,6 +234,56 @@ export type AnnouncementServiceListAnnouncementsResponses = {
 };
 
 export type AnnouncementServiceListAnnouncementsResponse = AnnouncementServiceListAnnouncementsResponses[keyof AnnouncementServiceListAnnouncementsResponses];
+
+export type AnnouncementReadServiceGetAnnouncementReadsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/announcements/reads';
+};
+
+export type AnnouncementReadServiceGetAnnouncementReadsErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type AnnouncementReadServiceGetAnnouncementReadsError = AnnouncementReadServiceGetAnnouncementReadsErrors[keyof AnnouncementReadServiceGetAnnouncementReadsErrors];
+
+export type AnnouncementReadServiceGetAnnouncementReadsResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1GetAnnouncementReadsResponse;
+};
+
+export type AnnouncementReadServiceGetAnnouncementReadsResponse = AnnouncementReadServiceGetAnnouncementReadsResponses[keyof AnnouncementReadServiceGetAnnouncementReadsResponses];
+
+export type AnnouncementReadServiceMarkAnnouncementsReadData = {
+    body: V1MarkAnnouncementsReadRequest;
+    path?: never;
+    query?: never;
+    url: '/v1/announcements/reads';
+};
+
+export type AnnouncementReadServiceMarkAnnouncementsReadErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type AnnouncementReadServiceMarkAnnouncementsReadError = AnnouncementReadServiceMarkAnnouncementsReadErrors[keyof AnnouncementReadServiceMarkAnnouncementsReadErrors];
+
+export type AnnouncementReadServiceMarkAnnouncementsReadResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1MarkAnnouncementsReadResponse;
+};
+
+export type AnnouncementReadServiceMarkAnnouncementsReadResponse = AnnouncementReadServiceMarkAnnouncementsReadResponses[keyof AnnouncementReadServiceMarkAnnouncementsReadResponses];
 
 export type CheckInServiceClaimDailyCheckInData = {
     body: V1ClaimDailyCheckInRequest;

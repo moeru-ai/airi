@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AnnouncementServiceListAnnouncementsData, AnnouncementServiceListAnnouncementsErrors, AnnouncementServiceListAnnouncementsResponses, CheckInServiceClaimDailyCheckInData, CheckInServiceClaimDailyCheckInErrors, CheckInServiceClaimDailyCheckInResponses, CheckInServiceGetDailyCheckInStatusData, CheckInServiceGetDailyCheckInStatusErrors, CheckInServiceGetDailyCheckInStatusResponses, InboxServiceGetInboxUnreadCountData, InboxServiceGetInboxUnreadCountErrors, InboxServiceGetInboxUnreadCountResponses, InboxServiceListInboxMessagesData, InboxServiceListInboxMessagesErrors, InboxServiceListInboxMessagesResponses, InboxServiceMarkAllInboxMessagesReadData, InboxServiceMarkAllInboxMessagesReadErrors, InboxServiceMarkAllInboxMessagesReadResponses, InboxServiceMarkInboxMessageReadData, InboxServiceMarkInboxMessageReadErrors, InboxServiceMarkInboxMessageReadResponses, WalletServiceGetWalletData, WalletServiceGetWalletErrors, WalletServiceGetWalletResponses, WalletServiceListWalletTransactionsData, WalletServiceListWalletTransactionsErrors, WalletServiceListWalletTransactionsResponses } from './types.gen';
+import type { AnnouncementReadServiceGetAnnouncementReadsData, AnnouncementReadServiceGetAnnouncementReadsErrors, AnnouncementReadServiceGetAnnouncementReadsResponses, AnnouncementReadServiceMarkAnnouncementsReadData, AnnouncementReadServiceMarkAnnouncementsReadErrors, AnnouncementReadServiceMarkAnnouncementsReadResponses, AnnouncementServiceListAnnouncementsData, AnnouncementServiceListAnnouncementsErrors, AnnouncementServiceListAnnouncementsResponses, CheckInServiceClaimDailyCheckInData, CheckInServiceClaimDailyCheckInErrors, CheckInServiceClaimDailyCheckInResponses, CheckInServiceGetDailyCheckInStatusData, CheckInServiceGetDailyCheckInStatusErrors, CheckInServiceGetDailyCheckInStatusResponses, InboxServiceGetInboxUnreadCountData, InboxServiceGetInboxUnreadCountErrors, InboxServiceGetInboxUnreadCountResponses, InboxServiceListInboxMessagesData, InboxServiceListInboxMessagesErrors, InboxServiceListInboxMessagesResponses, InboxServiceMarkAllInboxMessagesReadData, InboxServiceMarkAllInboxMessagesReadErrors, InboxServiceMarkAllInboxMessagesReadResponses, InboxServiceMarkInboxMessageReadData, InboxServiceMarkInboxMessageReadErrors, InboxServiceMarkInboxMessageReadResponses, WalletServiceGetWalletData, WalletServiceGetWalletErrors, WalletServiceGetWalletResponses, WalletServiceListWalletTransactionsData, WalletServiceListWalletTransactionsErrors, WalletServiceListWalletTransactionsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -19,6 +19,17 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 };
 
 export const announcementServiceListAnnouncements = <ThrowOnError extends boolean = false>(options?: Options<AnnouncementServiceListAnnouncementsData, ThrowOnError>): RequestResult<AnnouncementServiceListAnnouncementsResponses, AnnouncementServiceListAnnouncementsErrors, ThrowOnError> => (options?.client ?? client).get<AnnouncementServiceListAnnouncementsResponses, AnnouncementServiceListAnnouncementsErrors, ThrowOnError>({ url: '/v1/announcements', ...options });
+
+export const announcementReadServiceGetAnnouncementReads = <ThrowOnError extends boolean = false>(options?: Options<AnnouncementReadServiceGetAnnouncementReadsData, ThrowOnError>): RequestResult<AnnouncementReadServiceGetAnnouncementReadsResponses, AnnouncementReadServiceGetAnnouncementReadsErrors, ThrowOnError> => (options?.client ?? client).get<AnnouncementReadServiceGetAnnouncementReadsResponses, AnnouncementReadServiceGetAnnouncementReadsErrors, ThrowOnError>({ url: '/v1/announcements/reads', ...options });
+
+export const announcementReadServiceMarkAnnouncementsRead = <ThrowOnError extends boolean = false>(options: Options<AnnouncementReadServiceMarkAnnouncementsReadData, ThrowOnError>): RequestResult<AnnouncementReadServiceMarkAnnouncementsReadResponses, AnnouncementReadServiceMarkAnnouncementsReadErrors, ThrowOnError> => (options.client ?? client).post<AnnouncementReadServiceMarkAnnouncementsReadResponses, AnnouncementReadServiceMarkAnnouncementsReadErrors, ThrowOnError>({
+    url: '/v1/announcements/reads',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 export const checkInServiceClaimDailyCheckIn = <ThrowOnError extends boolean = false>(options: Options<CheckInServiceClaimDailyCheckInData, ThrowOnError>): RequestResult<CheckInServiceClaimDailyCheckInResponses, CheckInServiceClaimDailyCheckInErrors, ThrowOnError> => (options.client ?? client).post<CheckInServiceClaimDailyCheckInResponses, CheckInServiceClaimDailyCheckInErrors, ThrowOnError>({
     url: '/v1/checkin/claim',

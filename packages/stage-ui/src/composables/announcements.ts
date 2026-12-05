@@ -1,11 +1,18 @@
+import type { StorageLike } from '@vueuse/core'
 import type { InferOutput } from 'valibot'
 import type { MaybeRefOrGetter } from 'vue'
 
-import { announcementServiceListAnnouncements } from '@proj-airi/cloud-client'
+import {
+  announcementReadServiceGetAnnouncementReads,
+  announcementReadServiceMarkAnnouncementsRead,
+  announcementServiceListAnnouncements,
+} from '@proj-airi/cloud-client'
+import { useStorage, useWindowFocus } from '@vueuse/core'
 import { isAfter, parseISO } from 'date-fns'
-import { array, isoTimestamp, nonEmpty, object, optional, parse, picklist, pipe, safeParse, string, unknown } from 'valibot'
+import { array, boolean, isoTimestamp, nonEmpty, object, optional, parse, picklist, pipe, safeParse, string, unknown } from 'valibot'
 import { computed, onScopeDispose, shallowRef, toValue, watch } from 'vue'
 
+import { authedFetch } from '../libs/auth-fetch'
 import { getCloudUrl } from '../libs/server'
 
 /** Cloud accepts one concrete client surface per announcement query. */
@@ -18,6 +25,18 @@ const EXPIRY_TICK_MS = 1_000
 /** Upper bound for a single Cloud announcement request. */
 const REQUEST_TIMEOUT_MS = 10_000
 
+/** Maximum number of announcement IDs retained in local read history. */
+const MAX_STORED_IDS = 100
+/** LocalStorage key tracking announcements the user has viewed. */
+export const SEEN_ANNOUNCEMENTS_STORAGE_KEY = 'airi:announcements:seen-ids'
+/** LocalStorage key tracking auto-open announcements already dismissed by the user. */
+export const DISMISSED_AUTO_OPEN_STORAGE_KEY = 'airi:announcements:dismissed-auto-open-ids'
+
+const storedIdsSchema = array(pipe(string(), nonEmpty()))
+const readsResponseSchema = object({
+  announcementIds: optional(array(pipe(string(), nonEmpty())), []),
+})
+
 const envelopeSchema = object({
   announcements: optional(array(unknown()), []),
 })
@@ -26,6 +45,7 @@ const contentSchema = object({
   id: pipe(string(), nonEmpty()),
   locale: pipe(string(), nonEmpty()),
   layout: picklist(['portrait', 'landscape']),
+  autoOpen: optional(boolean(), false),
   title: pipe(string(), nonEmpty()),
   body: pipe(string(), nonEmpty()),
   coverUrl: optional(string(), ''),
@@ -218,5 +238,192 @@ export function useAnnouncements(
     announcements,
     error,
     refresh,
+  }
+}
+
+function readStoredIds(raw: string): string[] {
+  try {
+    const parsed = safeParse(storedIdsSchema, JSON.parse(raw))
+    return parsed.success ? parsed.output.slice(-MAX_STORED_IDS) : []
+  }
+  catch {
+    return []
+  }
+}
+
+function appendUniqueIds(current: readonly string[], incoming: readonly string[]): string[] {
+  const next = [...current]
+  let changed = false
+  for (const id of incoming) {
+    if (!id || next.includes(id))
+      continue
+    next.push(id)
+    changed = true
+  }
+  if (!changed)
+    return current as string[]
+  return next.slice(-MAX_STORED_IDS)
+}
+
+export interface AnnouncementReadStateOptions {
+  /** Whether the user is signed in with Cloud credentials. Defaults to false (guest local storage). */
+  signedIn?: MaybeRefOrGetter<boolean>
+  /** Current account ID used to isolate dismissal state per account. */
+  accountId?: MaybeRefOrGetter<string>
+  /** Override local storage backend (defaults to browser `localStorage`). */
+  storage?: StorageLike
+}
+
+/**
+ * Tracks read announcements and auto-open dismissal state across signed-in devices and guests.
+ *
+ * State model:
+ * - Signed-in accounts synchronize read IDs through Cloud (`GET`/`POST /v1/announcements/reads`),
+ *   waiting for the initial read fetch before auto-opening so read announcements never flash open on a new device.
+ * - Signed-out guests fall back to local storage (`SEEN_ANNOUNCEMENTS_STORAGE_KEY`).
+ * - Closing the panel records `dismissedAutoOpenIds` locally (scoped by account) so closing stops
+ *   re-opening while keeping the unread dot accurate for unviewed slides.
+ */
+export function useAnnouncementReadState(
+  announcements: MaybeRefOrGetter<readonly AnnouncementContent[]>,
+  options: AnnouncementReadStateOptions = {},
+) {
+  const baseUrl = getCloudUrl()
+  const isSignedIn = computed(() => Boolean(toValue(options.signedIn)))
+  const currentAccountId = computed(() => toValue(options.accountId) ?? '')
+
+  const serializer = {
+    read: readStoredIds,
+    write: (value: string[]) => JSON.stringify(value.slice(-MAX_STORED_IDS)),
+  }
+  const guestSeenIds = useStorage<string[]>(SEEN_ANNOUNCEMENTS_STORAGE_KEY, [], options.storage, { flush: 'sync', serializer })
+  const dismissedAutoOpenIds = useStorage<string[]>(DISMISSED_AUTO_OPEN_STORAGE_KEY, [], options.storage, { flush: 'sync', serializer })
+
+  const serverSeenIds = shallowRef<string[]>([])
+  const serverReadsLoaded = shallowRef(false)
+  let generation = 0
+  let pendingMarks = new Set<string>()
+  let controller: AbortController | undefined
+  let disposed = false
+
+  function dismissalKey(id: string): string {
+    const scope = isSignedIn.value && currentAccountId.value ? currentAccountId.value : 'guest'
+    return `${scope}:${id}`
+  }
+
+  async function refreshServerReads() {
+    if (!isSignedIn.value)
+      return
+    const requestGeneration = generation
+    controller?.abort()
+    const request = new AbortController()
+    controller = request
+    try {
+      const { data } = await announcementReadServiceGetAnnouncementReads({
+        baseUrl,
+        fetch: authedFetch,
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+        throwOnError: true,
+      })
+      if (disposed || request.signal.aborted || requestGeneration !== generation)
+        return
+      const parsed = safeParse(readsResponseSchema, data ?? {})
+      const remoteIds = parsed.success ? parsed.output.announcementIds : []
+      serverSeenIds.value = appendUniqueIds(remoteIds, [...pendingMarks])
+      serverReadsLoaded.value = true
+    }
+    catch {
+      if (disposed || request.signal.aborted || requestGeneration !== generation)
+        return
+      // Fail open so a transient Cloud read failure does not permanently suppress auto-open.
+      serverReadsLoaded.value = true
+    }
+  }
+
+  watch([isSignedIn, currentAccountId], ([signedIn]) => {
+    generation++
+    controller?.abort()
+    pendingMarks = new Set()
+    serverSeenIds.value = []
+    serverReadsLoaded.value = !signedIn
+    if (signedIn)
+      void refreshServerReads()
+  }, { immediate: true })
+
+  const windowFocused = useWindowFocus()
+  watch(windowFocused, (focused) => {
+    if (focused && isSignedIn.value)
+      void refreshServerReads()
+  })
+
+  onScopeDispose(() => {
+    disposed = true
+    controller?.abort()
+  })
+
+  const readsReady = computed(() => !isSignedIn.value || serverReadsLoaded.value)
+  const seenIds = computed(() => isSignedIn.value ? serverSeenIds.value : guestSeenIds.value)
+  const seenSet = computed(() => new Set(seenIds.value))
+  const dismissedAutoOpenSet = computed(() => new Set(dismissedAutoOpenIds.value))
+
+  const unreadAnnouncements = computed(() => {
+    if (!readsReady.value)
+      return []
+    return toValue(announcements).filter(item => !seenSet.value.has(item.id))
+  })
+  const hasUnread = computed(() => unreadAnnouncements.value.length > 0)
+  const nextAutoOpenAnnouncement = computed(() => {
+    if (!readsReady.value)
+      return undefined
+    return toValue(announcements).find(item =>
+      item.autoOpen
+      && !seenSet.value.has(item.id)
+      && !dismissedAutoOpenSet.value.has(dismissalKey(item.id)),
+    )
+  })
+
+  function markSeen(id: string) {
+    if (!id || seenSet.value.has(id))
+      return
+    if (isSignedIn.value) {
+      const requestGeneration = generation
+      pendingMarks.add(id)
+      serverSeenIds.value = appendUniqueIds(serverSeenIds.value, [id])
+      void announcementReadServiceMarkAnnouncementsRead({
+        baseUrl,
+        fetch: authedFetch,
+        body: { announcementIds: [id] },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        throwOnError: true,
+      }).then(() => {
+        if (requestGeneration === generation)
+          pendingMarks.delete(id)
+      }).catch(() => {
+        // Keep optimistic read state for this session; next focus or reload reconciles with Cloud.
+      })
+      return
+    }
+    guestSeenIds.value = appendUniqueIds(guestSeenIds.value, [id])
+  }
+
+  function markAutoOpenDismissed(ids: readonly string[]) {
+    if (ids.length === 0)
+      return
+    const keys = ids.map(id => dismissalKey(id))
+    const next = appendUniqueIds(dismissedAutoOpenIds.value, keys)
+    if (next !== dismissedAutoOpenIds.value)
+      dismissedAutoOpenIds.value = next
+  }
+
+  return {
+    seenIds,
+    dismissedAutoOpenIds,
+    readsReady,
+    unreadAnnouncements,
+    hasUnread,
+    nextAutoOpenAnnouncement,
+    markSeen,
+    markAutoOpenDismissed,
+    refreshServerReads,
   }
 }
