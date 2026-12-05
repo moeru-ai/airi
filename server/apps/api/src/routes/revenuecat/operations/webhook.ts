@@ -10,7 +10,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 
 import { useLogger } from '@guiiai/logg'
 import { createBadRequestError, createServiceUnavailableError, createUnauthorizedError } from '@proj-airi/backend-shared/http'
-import { array, nonEmpty, number, object, optional, picklist, pipe, safeParse, string } from 'valibot'
+import { array, nonEmpty, nullish, number, object, picklist, pipe, safeParse, string } from 'valibot'
 
 import { majorToMinorCurrencyUnit } from '../../../services/domain/product-events'
 
@@ -21,15 +21,15 @@ const webhookSchema = object({
   event: object({
     type: string(),
     id: string(),
-    app_user_id: optional(string()),
-    product_id: optional(string()),
-    environment: optional(picklist(['PRODUCTION', 'SANDBOX'])),
-    currency: optional(string()),
-    price_in_purchased_currency: optional(number()),
-    cancel_reason: optional(string()),
+    app_user_id: nullish(string()),
+    product_id: nullish(string()),
+    environment: nullish(picklist(['PRODUCTION', 'SANDBOX'])),
+    currency: nullish(string()),
+    price_in_purchased_currency: nullish(number()),
+    cancel_reason: nullish(string()),
     // TRANSFER names its users here and omits `app_user_id`.
-    transferred_from: optional(array(string())),
-    transferred_to: optional(array(string())),
+    transferred_from: nullish(array(string())),
+    transferred_to: nullish(array(string())),
   }),
 })
 

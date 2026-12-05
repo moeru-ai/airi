@@ -537,4 +537,56 @@ describe('revenuecat routes', () => {
     expect(res.status).toBe(200)
     expect(track).not.toHaveBeenCalled()
   })
+
+  it('accepts null optional fields from RevenueCat webhooks and omits unavailable analytics properties', async () => {
+    const { app, track } = await setup()
+    entitlements['user-1'] = [goEntitlement]
+
+    const purchaseRes = await postWebhook(app, webhookBody({
+      type: 'INITIAL_PURCHASE',
+      id: 'rc-null-fields-1',
+      product_id: 'rc_go_monthly',
+      environment: 'PRODUCTION',
+      currency: null,
+      price_in_purchased_currency: null,
+      cancel_reason: null,
+    }))
+    expect(purchaseRes.status).toBe(200)
+    expect(await readWallet('user-1')).toMatchObject({ capacitorFlux: 2000, capacitorQuota: 2000 })
+    expect(track).toHaveBeenCalledWith({
+      userId: 'user-1',
+      feature: 'billing',
+      action: 'payment_completed',
+      status: 'succeeded',
+      source: 'revenuecat.webhook',
+      eventId: 'revenuecat:rc-null-fields-1',
+      metadata: {
+        processor: 'revenuecat',
+        billing_type: 'initial',
+        product_id: 'rc_go_monthly',
+      },
+    })
+
+    const cancelRes = await postWebhook(app, webhookBody({
+      type: 'CANCELLATION',
+      id: 'rc-null-fields-2',
+      product_id: null,
+      environment: 'PRODUCTION',
+      currency: null,
+      price_in_purchased_currency: null,
+      cancel_reason: null,
+    }))
+    expect(cancelRes.status).toBe(200)
+    expect(track).toHaveBeenCalledWith({
+      userId: 'user-1',
+      feature: 'billing',
+      action: 'subscription_cancelled',
+      status: 'succeeded',
+      source: 'revenuecat.webhook',
+      eventId: 'revenuecat:rc-null-fields-2',
+      metadata: {
+        processor: 'revenuecat',
+      },
+    })
+  })
 })
