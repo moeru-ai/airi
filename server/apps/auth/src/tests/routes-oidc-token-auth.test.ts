@@ -129,9 +129,20 @@ describe('oidc token auth routes', () => {
     expect(body.user).not.toHaveProperty('metadata')
   })
 
-  it('rejects JWT access tokens that resolve to an internal bot account', async () => {
-    const { app, findFirst } = await buildRoutes()
+  it('rejects JWT access tokens that resolve to an internal bot account without falling back to Better Auth', async () => {
+    const { app, findFirst, getSession } = await buildRoutes()
     findFirst.mockResolvedValueOnce({ ...testUser, accountType: 'bot' })
+    getSession.mockResolvedValueOnce({
+      user: testUser,
+      session: {
+        id: 'fallback-session',
+        token: 'fallback-token',
+        userId: testUser.id,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    } as never)
 
     const response = await app.request('/api/auth/get-session', {
       headers: { Authorization: `Bearer ${SIGNED_JWT}` },
@@ -139,6 +150,7 @@ describe('oidc token auth routes', () => {
 
     expect(response.status).toBe(200)
     expect(await response.json()).toBeNull()
+    expect(getSession).not.toHaveBeenCalled()
   })
 
   it('falls back to Better Auth when JWT verification fails', async () => {

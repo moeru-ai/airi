@@ -80,4 +80,15 @@ describe('botAccountGuard', () => {
       },
     })
   })
+
+  it.each([null, {}, { accountType: 'unknown' }])('fails closed when adapter user classification is invalid: %j', async (rawUser) => {
+    const before = await getSessionCreateHook()
+    const context = createContext(rawUser as { accountType?: string | null } | null)
+
+    await expect(before(createSession('user-invalid'), context)).rejects.toMatchObject({
+      body: {
+        code: 'INVALID_ACCOUNT_TYPE',
+      },
+    })
+  })
 })
