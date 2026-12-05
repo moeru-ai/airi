@@ -135,6 +135,14 @@ Use pnpm workspace filters to limit a command to one workspace. Replace `<packag
 - After global rollout runs cleanly for one to two weeks, remove temporary rollout flags in a cleanup PR.
 - Keep only long-lived opt-in experiments in Settings.
 
+### Product Analytics
+
+- If you add a new user-facing feature, add core funnel events in `packages/stage-ui/src/composables/use-analytics.ts`.
+  - Measure reach or entry, the main user action, and the outcome or failure.
+- Send only stable low-cardinality identifiers and enums in event payloads. Never send user text, URLs, or private data.
+- Route every event through `useAnalytics()` so user consent and build switches control capture.
+- Do not add new analytics events for bug fixes, copy or style updates, or internal refactors with unchanged behavior.
+
 ### Errors, Dates, and Units
 
 These rules name the standard implementation for common helpers. The [`enforce-rules-for-typescript`](.agents/skills/enforce-rules-for-typescript/SKILL.md) skill gives the details.
