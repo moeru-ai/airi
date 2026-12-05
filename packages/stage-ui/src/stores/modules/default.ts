@@ -15,6 +15,31 @@ const officialModuleDefaults = {
 } as const
 
 /**
+ * Reads the official transcription catalog from the server.
+ *
+ * Use when:
+ * - Authentication defaults decide whether official transcription can be configured and selected.
+ *
+ * Returns:
+ * - `listed: false` only when the server answered with no models, that is, the operator delisted it.
+ *   A failed request keeps the last known availability.
+ * - The server default model, or `null` when the request failed.
+ */
+async function readOfficialTranscriptionListing(): Promise<{ listed: boolean, defaultModel: string | null }> {
+  const providerStore = useProviderStore()
+  const catalog = await providerStore.fetchModelsForProvider(OFFICIAL_TRANSCRIPTION_PROVIDER_ID)
+  if (catalog.available === undefined) {
+    return {
+      listed: providerStore.providerAvailabilityOverrides[OFFICIAL_TRANSCRIPTION_PROVIDER_ID] !== false,
+      defaultModel: null,
+    }
+  }
+
+  await providerStore.setProviderAvailabilityOverride(OFFICIAL_TRANSCRIPTION_PROVIDER_ID, catalog.available)
+  return { listed: catalog.available, defaultModel: catalog.defaultModel ?? null }
+}
+
+/**
  * Applies official defaults to empty inference modules.
  *
  * The caller must own synchronized Pinia leadership. This command keeps the
@@ -43,8 +68,25 @@ export async function configureAsDefaultsIfEmpty(): Promise<boolean> {
   const providerStore = useProviderStore()
   const providerConfigStore = useProviderConfigStore()
   const managedOfficialProviders = new Set<string>(Object.values(officialModuleDefaults).map(module => module.provider))
+  const officialTranscription = await readOfficialTranscriptionListing()
+  const hearingDefaultModel = officialTranscription.defaultModel ?? officialModuleDefaults.hearing.model
 
   let changed = false
+  // The server can delist official transcription. Then it is neither configured nor selected.
+  if (!officialTranscription.listed) {
+    managedOfficialProviders.delete(OFFICIAL_TRANSCRIPTION_PROVIDER_ID)
+    if (providerConfigStore.configuredProviders[OFFICIAL_TRANSCRIPTION_PROVIDER_ID] || providerConfigStore.addedProviders[OFFICIAL_TRANSCRIPTION_PROVIDER_ID]) {
+      await providerStore.setProviderUnconfigured(OFFICIAL_TRANSCRIPTION_PROVIDER_ID)
+      changed = true
+    }
+    if (usesOfficialHearing) {
+      hearingStore.activeTranscriptionProvider = ''
+      hearingStore.activeTranscriptionModel = ''
+      hearingStore.activeCustomModelName = ''
+      changed = true
+    }
+  }
+
   for (const provider of managedOfficialProviders) {
     if (providerConfigStore.configuredProviders[provider] && providerConfigStore.addedProviders[provider])
       continue
@@ -66,15 +108,16 @@ export async function configureAsDefaultsIfEmpty(): Promise<boolean> {
     changed = true
   }
 
-  if (needsHearingDefault) {
+  // A delisted provider gets no default. The hearing selection stays empty.
+  if (officialTranscription.listed && needsHearingDefault) {
     hearingStore.activeCustomModelName = ''
     hearingStore.activeTranscriptionProvider = officialModuleDefaults.hearing.provider
-    hearingStore.activeTranscriptionModel = officialModuleDefaults.hearing.model
+    hearingStore.activeTranscriptionModel = hearingDefaultModel
     changed = true
   }
-  else if (usesOfficialHearing && !hearingStore.activeTranscriptionModel) {
+  else if (officialTranscription.listed && usesOfficialHearing && !hearingStore.activeTranscriptionModel) {
     hearingStore.activeCustomModelName = ''
-    hearingStore.activeTranscriptionModel = officialModuleDefaults.hearing.model
+    hearingStore.activeTranscriptionModel = hearingDefaultModel
     changed = true
   }
 

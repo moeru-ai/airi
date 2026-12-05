@@ -351,6 +351,7 @@ function createMockProviderCatalogService(impl?: Partial<ProviderCatalogService>
       syncedVoicesByModel.set(routerModelId, syncedVoices)
       return syncedVoices
     }),
+    listEnabledAliases: vi.fn(async () => []),
     listTtsVoices: vi.fn(async () => []),
     listEnabledTtsVoices: vi.fn(async routerModelId => syncedVoicesByModel.get(routerModelId) ?? []),
     getTtsVoiceWithModel: vi.fn(async () => null),
@@ -1974,6 +1975,56 @@ describe('v1CompletionsRoutes', () => {
 
       const res = await app.request('/api/v1/audio/models', { method: 'GET' })
       expect(res.status).toBe(401)
+    })
+  })
+
+  describe('gET /api/v1/audio/transcriptions/models', () => {
+    function createAsrAlias(aliasId: string, displayName: string) {
+      return {
+        id: `alias-${aliasId}`,
+        surface: 'asr' as const,
+        aliasId,
+        displayName,
+        enabled: true,
+        displayOrder: 0,
+        fallbackEnabled: true,
+        loadBalancingEnabled: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }
+    }
+
+    it('lists the enabled ASR capability aliases', async () => {
+      const providerCatalogService = createMockProviderCatalogService({
+        listEnabledAliases: vi.fn(async () => [createAsrAlias('auto', 'Auto'), createAsrAlias('fast', 'Fast')]),
+      })
+      const app = createTestApp(createMockFluxService(), createMockConfigKV(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, providerCatalogService)
+
+      const res = await app.fetch(
+        new Request('http://localhost/api/v1/audio/transcriptions/models', { method: 'GET' }),
+        { user: testUser } as any,
+      )
+
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({
+        records: [
+          { id: 'auto', name: 'Auto' },
+          { id: 'fast', name: 'Fast' },
+        ],
+      })
+      expect(providerCatalogService.listEnabledAliases).toHaveBeenCalledWith('asr')
+    })
+
+    it('returns no records when the operator delists every ASR alias', async () => {
+      const app = createTestApp(createMockFluxService(), createMockConfigKV())
+
+      const res = await app.fetch(
+        new Request('http://localhost/api/v1/audio/transcriptions/models', { method: 'GET' }),
+        { user: testUser } as any,
+      )
+
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ records: [] })
     })
   })
 

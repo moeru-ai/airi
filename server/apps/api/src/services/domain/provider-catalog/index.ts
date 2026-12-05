@@ -222,6 +222,34 @@ export function createProviderCatalogService(db: Database) {
       }))
     },
 
+    /**
+     * Lists the aliases that clients can request on one surface.
+     *
+     * Returns:
+     * - Enabled aliases with at least one enabled route, in display order.
+     *   An operator delists an alias by disabling it or all of its routes.
+     */
+    async listEnabledAliases(surface: CapabilityAliasSurface): Promise<CapabilityAlias[]> {
+      const aliases = await db.query.capabilityAliases.findMany({
+        where: and(
+          eq(capabilityAliases.surface, surface),
+          eq(capabilityAliases.enabled, true),
+        ),
+        orderBy: [asc(capabilityAliases.displayOrder), asc(capabilityAliases.aliasId)],
+      })
+      if (aliases.length === 0)
+        return []
+
+      const routes = await db.query.capabilityAliasRoutes.findMany({
+        where: and(
+          inArray(capabilityAliasRoutes.aliasId, aliases.map(alias => alias.id)),
+          eq(capabilityAliasRoutes.enabled, true),
+        ),
+      })
+      const routedAliasIds = new Set(routes.map(route => route.aliasId))
+      return aliases.filter(alias => routedAliasIds.has(alias.id))
+    },
+
     async updateAlias(id: string, input: CapabilityAliasUpdateInput): Promise<CapabilityAlias | null> {
       const [updated] = await db.update(capabilityAliases)
         .set({ ...input, updatedAt: new Date() })
