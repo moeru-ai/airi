@@ -76,6 +76,13 @@ useEventListener('pointerdown', () => {
 
 // Finish closing settings before opening a sibling modal, so focus and scroll locks have one owner.
 const nextPanel = shallowRef<'background' | 'about' | 'account' | 'view' | 'notifications' | 'announcements'>()
+const suppressAnnouncementAutoOpen = computed(() =>
+  settingsOpen.value
+  || Boolean(nextPanel.value)
+  || notificationsOpen.value
+  || backgroundDialogOpen.value
+  || aboutOpen.value,
+)
 
 function openPanel(panel: 'background' | 'about' | 'account' | 'view' | 'notifications' | 'announcements') {
   nextPanel.value = panel
@@ -415,7 +422,7 @@ const characterVoiceIcon = computed(() => {
     presentation="drawer"
     hide-trigger
     :show-back="announcementsOpenedFromMenu"
-    :suppress-auto-open="settingsOpen"
+    :suppress-auto-open="suppressAnnouncementAutoOpen"
     @back="backToMenuFromAnnouncements"
     @after-close="finishAnnouncementsClose"
     @state-change="handleAnnouncementsState"

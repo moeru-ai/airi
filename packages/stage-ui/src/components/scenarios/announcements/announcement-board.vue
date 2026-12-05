@@ -380,9 +380,9 @@ function formatFullDate(startsAt: string): string {
   <!-- Desktop centered modal: single-column reading view when only one announcement is active. -->
   <div
     v-else-if="selectedItem"
-    :class="['min-h-0 flex-1 overflow-y-auto overscroll-contain px-7 py-6 text-neutral-900 dark:text-neutral-100']"
+    :class="['min-h-0 flex flex-1 flex-col overflow-y-auto overscroll-contain px-7 py-6 text-neutral-900 dark:text-neutral-100']"
   >
-    <article :aria-label="selectedItem.title" :class="['min-w-0 break-words']">
+    <article :aria-label="selectedItem.title" :class="['min-w-0 flex flex-1 flex-col break-words']">
       <h2 :class="['text-xl font-semibold leading-snug tracking-tight text-neutral-900 dark:text-neutral-50']">
         {{ selectedItem.title }}
       </h2>
@@ -430,7 +430,7 @@ function formatFullDate(startsAt: string): string {
         </p>
       </template>
 
-      <div v-if="selectedItem.actionUrl && selectedItem.actionLabel" :class="['mt-6']">
+      <div v-if="selectedItem.actionUrl && selectedItem.actionLabel" :class="['mt-auto pt-6']">
         <a
           :href="selectedItem.actionUrl"
           target="_blank"
