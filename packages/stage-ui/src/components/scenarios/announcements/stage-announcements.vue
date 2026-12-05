@@ -43,8 +43,6 @@ const emit = defineEmits<{
 const { locale, t } = useI18n()
 const auth = useAuthStore()
 const {
-  trackAnnouncementDelivered,
-  trackAnnouncementOpened,
   trackAnnouncementViewed,
   trackAnnouncementActionClicked,
 } = useAnalytics()
@@ -57,7 +55,6 @@ const open = defineModel<boolean>('open', { default: false })
 const selectedId = ref('')
 const unreadIds = computed(() => new Set(unreadAnnouncements.value.map(item => item.id)))
 
-const deliveredIds = new Set<string>()
 const viewedInSession = new Set<string>()
 let pendingOpenTrigger: 'auto' | 'manual' = 'manual'
 
@@ -66,21 +63,11 @@ watch([() => announcements.value.length, hasUnread], ([count, unread]) => {
 }, { immediate: true })
 
 watch(announcements, (items) => {
-  for (const item of items) {
-    if (deliveredIds.has(item.id))
-      continue
-    deliveredIds.add(item.id)
-    trackAnnouncementDelivered({
-      announcement_id: item.id,
-      client: props.client,
-      auto_open: item.autoOpen,
-    })
-  }
   if (items.length === 0) {
     open.value = false
     selectedId.value = ''
   }
-}, { immediate: true })
+})
 
 watch([nextAutoOpenAnnouncement, () => props.suppressAutoOpen], ([candidate, suppressed]) => {
   if (!candidate || suppressed || open.value)
@@ -96,14 +83,10 @@ watch([open, selectedId, announcements], ([isOpen, currentId, items], previous) 
     const visible = items.find(item => item.id === currentId) ?? items[0]
     if (!visible)
       return
+    let trigger: 'auto' | 'manual' | 'switch' = 'switch'
     if (!wasOpen) {
       viewedInSession.clear()
-      trackAnnouncementOpened({
-        announcement_id: visible.id,
-        client: props.client,
-        surface: props.presentation,
-        trigger: pendingOpenTrigger,
-      })
+      trigger = pendingOpenTrigger
       pendingOpenTrigger = 'manual'
     }
     markSeen(visible.id)
@@ -113,7 +96,7 @@ watch([open, selectedId, announcements], ([isOpen, currentId, items], previous) 
         announcement_id: visible.id,
         client: props.client,
         surface: props.presentation,
-        layout: visible.layout,
+        trigger,
       })
     }
     return

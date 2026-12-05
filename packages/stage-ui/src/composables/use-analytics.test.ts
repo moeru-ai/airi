@@ -737,29 +737,16 @@ describe('useAnalytics conversation product events', () => {
   it('emits Cloud announcement funnel events with low-cardinality fields', () => {
     const analytics = useAnalytics()
 
-    analytics.trackAnnouncementDelivered({ announcement_id: 'rel-16', client: 'web', auto_open: true })
-    analytics.trackAnnouncementOpened({ announcement_id: 'rel-16', client: 'web', surface: 'modal', trigger: 'manual' })
-    analytics.trackAnnouncementViewed({ announcement_id: 'rel-16', client: 'web', surface: 'modal', layout: 'landscape' })
+    analytics.trackAnnouncementViewed({ announcement_id: 'rel-16', client: 'web', surface: 'modal', trigger: 'manual' })
     analytics.trackAnnouncementActionClicked({ announcement_id: 'rel-16', client: 'web', surface: 'modal' })
 
-    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(1, 'announcement_delivered', {
-      announcement_id: 'rel-16',
-      client: 'web',
-      auto_open: true,
-    })
-    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(2, 'announcement_opened', {
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(1, 'announcement_viewed', {
       announcement_id: 'rel-16',
       client: 'web',
       surface: 'modal',
       trigger: 'manual',
     })
-    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(3, 'announcement_viewed', {
-      announcement_id: 'rel-16',
-      client: 'web',
-      surface: 'modal',
-      layout: 'landscape',
-    })
-    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(4, 'announcement_action_clicked', {
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(2, 'announcement_action_clicked', {
       announcement_id: 'rel-16',
       client: 'web',
       surface: 'modal',

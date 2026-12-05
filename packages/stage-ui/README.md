@@ -86,7 +86,7 @@ Stage Web mounts `StageAnnouncements` only while the `cloud-announcements` Cloud
 
 Desktop Web opens a centered translucent dialog with a sidebar list for multiple entries and a single column for one entry.
 Mobile Web places the announcement entry inside the mobile menu drawer with `presentation="drawer"` and `hide-trigger`, so the stage header stays uncluttered.
-`StageAnnouncements` emits `announcement_delivered`, `announcement_opened`, `announcement_viewed`, and `announcement_action_clicked` through `useAnalytics()`.
+`StageAnnouncements` emits `announcement_viewed` (with `trigger: 'auto' | 'manual' | 'switch'`) and `announcement_action_clicked` through `useAnalytics()`. Reach denominators come from existing `app_loaded` events instead of passive delivery events.
 
 ## Message times
 

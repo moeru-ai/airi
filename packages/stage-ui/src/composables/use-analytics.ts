@@ -936,32 +936,11 @@ export function useAnalytics() {
 
   // ─── Cloud announcements funnel ──────────────────────────────────────
 
-  function trackAnnouncementDelivered(properties: {
-    announcement_id: string
-    client: 'web' | 'desktop' | 'mobile'
-    auto_open: boolean
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('announcement_delivered', properties)
-  }
-
-  function trackAnnouncementOpened(properties: {
-    announcement_id: string
-    client: 'web' | 'desktop' | 'mobile'
-    surface: 'modal' | 'drawer'
-    trigger: 'auto' | 'manual'
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('announcement_opened', properties)
-  }
-
   function trackAnnouncementViewed(properties: {
     announcement_id: string
     client: 'web' | 'desktop' | 'mobile'
     surface: 'modal' | 'drawer'
-    layout: 'portrait' | 'landscape'
+    trigger: 'auto' | 'manual' | 'switch'
   }) {
     if (!canCapture())
       return
@@ -1067,8 +1046,6 @@ export function useAnalytics() {
     trackMcpServerRemoved,
     trackMcpConnectionTestRun,
     trackDevicePairingQrShown,
-    trackAnnouncementDelivered,
-    trackAnnouncementOpened,
     trackAnnouncementViewed,
     trackAnnouncementActionClicked,
   }
