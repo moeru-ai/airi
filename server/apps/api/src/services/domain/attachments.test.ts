@@ -50,9 +50,10 @@ describe('attachment service', () => {
     expect(objectStore.createUploadTarget).toHaveBeenCalledWith({
       Key: 'attachments/attachment-1/original',
       ContentType: 'image/png',
+      ContentLength: 4,
       ChecksumSHA256: checksum,
       IfNoneMatch: '*',
-    })
+    }, undefined)
 
     await expect(service.finalizeUpload('owner-1', 'attachment-1')).resolves.toEqual({
       id: 'attachment-1',
