@@ -457,18 +457,12 @@ pages:
       description: Choose the data that this device syncs to your account. Your choices apply only to this device.
       off_note: When you turn off a sync, your data stays on this device and in your account. Changes from this device sync when you turn it on again.
       items:
-        chats:
-          title: Chats
-          description: The text of your chats and their titles. Images and stickers stay on this device.
+        characters:
+          title: Characters and chats
+          description: Your characters with their chats and the Live2D and VRM models you import. A deleted character stays restorable for 30 days. Images in chats sync too. Stickers stay on this device.
         providers:
           title: Providers
           description: Your provider settings, with their API keys. The server keeps them encrypted.
-        character_cards:
-          title: Characters
-          description: Your characters. A character that you delete stays restorable for 30 days.
-        display_models:
-          title: Models
-          description: The Live2D and VRM models that you import. Large files use your account storage and network data.
     security:
       tab: Security
       title: Security

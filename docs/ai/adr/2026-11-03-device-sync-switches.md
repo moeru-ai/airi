@@ -28,6 +28,16 @@ The two experiments are ready to release. The user had no way to see or stop the
   - Providers: a changed provider stays dirty, and a deletion stays in `pendingDeletes`.
   - Character cards and models: the next sync compares the device and the account again.
 
+## One switch for a character
+
+Status: accepted on 2026-12-06. It replaces the switches for chats, character cards, and models.
+
+A character is one whole: its card, its chats, and the models that it shows. A device that syncs a card without its chats shows the character with an empty history on the other device. So these three kinds of data share one switch, `characters`. Memory joins it when memory syncs.
+
+- `syncCategories` is `characters` and `providers`. Providers stay separate. They hold API keys and belong to the account, not to a character.
+- A device that turned off the old switch for chats, cards, or models keeps `characters` off. The check reads the old keys until the user changes the new switch, which then removes them.
+- The rules above for a switch that is off apply unchanged.
+
 ## Scope and non-goals
 
 - Out of scope: a switch that follows the account, a deletion of the account copy of one kind of data, and a sync status for each kind of data.
@@ -36,7 +46,7 @@ The two experiments are ready to release. The user had no way to see or stop the
 
 ## Test plan
 
-- `stores/sync-preferences.test.ts`: the defaults, and the copy of the experiment choices.
+- `stores/sync-preferences.test.ts`: the defaults, the copy of the experiment choices, and the old switches that keep `characters` off.
 - `stores/providers/config.test.ts`: no request while the provider switch is off, and a sync when it is on again.
 - The existing card and model sync tests set the new switches.
 - The account settings browser test shows the Sync section and saves a switch.
