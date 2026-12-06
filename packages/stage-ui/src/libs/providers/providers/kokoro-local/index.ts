@@ -73,8 +73,10 @@ function isLoadedModelMatching(
   modelId: string,
   model: { quantization: string, platform: string },
 ) {
-  if (adapter.state !== 'ready' && adapter.state !== 'running')
+  if (adapter.state !== 'ready' && adapter.state !== 'running') {
+    loadedModelIds.delete(adapter)
     return false
+  }
 
   const manifest = adapter.manifest
   if (!manifest || manifest.quantization !== model.quantization)

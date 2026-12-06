@@ -1,180 +1,152 @@
-import type { KokoroAdapter } from '../../../inference/adapters/kokoro'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { providerKokoroLocal } from '.'
 
-let currentAdapter: KokoroAdapter
+const mocks = vi.hoisted(() => ({
+  adapter: {
+    state: 'idle' as string,
+    manifest: null as { quantization: string, device: string } | null,
+    loadModel: vi.fn(),
+    generate: vi.fn(),
+    getVoices: vi.fn(),
+  },
+}))
 
 vi.mock('@proj-airi/stage-shared/webgpu', () => ({
   getCachedWebGPUCapabilities: () => ({ supported: true, fp16Supported: true }),
 }))
 
 vi.mock('../../../inference/adapters/kokoro', () => ({
-  getKokoroAdapter: vi.fn(async () => currentAdapter),
+  getKokoroAdapter: async () => mocks.adapter,
 }))
 
-function createFakeAdapter(
-  initial: {
-    state?: KokoroAdapter['state']
-    manifest?: { quantization: string, device: string } | null
-    loadImpl?: (quantization: string, device: string) => { quantization: string, device: string }
-  } = {},
-) {
-  let state: KokoroAdapter['state'] = initial.state ?? 'idle'
-  let manifest: { quantization: string, device: string } | null = initial.manifest ?? null
-  const loads: Array<{ quantization: string, device: string }> = []
-  const generated: Array<{ quantization: string, device: string } | null> = []
-
-  const adapter: KokoroAdapter = {
-    get state() {
-      return state
-    },
-    get manifest() {
-      return manifest
-    },
-    get deviceLossCount() {
-      return 0
-    },
-    loadModel: vi.fn(async (quantization: string, device: string) => {
-      loads.push({ quantization, device })
-      manifest = initial.loadImpl ? initial.loadImpl(quantization, device) : { quantization, device }
-      state = 'ready'
-      return { af_heart: { name: 'Heart', language: 'en-us', gender: 'Female' } } as any
-    }),
-    getVoices: vi.fn(() => ({ af_heart: { name: 'Heart', language: 'en-us', gender: 'Female' } } as any)),
-    generate: vi.fn(async () => {
-      generated.push(manifest ? { ...manifest } : null)
-      return new ArrayBuffer(0)
-    }),
-    terminate: vi.fn(() => {
-      state = 'terminated'
-    }),
-  }
-
-  return {
-    adapter,
-    loads,
-    generated,
-    setState(next: KokoroAdapter['state']) {
-      state = next
-    },
-    setManifest(next: { quantization: string, device: string } | null) {
-      manifest = next
-    },
-  }
+function markLoaded(quantization: string, device: string) {
+  mocks.adapter.state = 'ready'
+  mocks.adapter.manifest = { quantization, device }
 }
 
-async function fetchSpeech(model: string) {
-  const { providerKokoroLocal } = await import('./index')
-  const instance = await providerKokoroLocal.createProvider({ model, voiceId: 'af_heart' } as any) as {
-    speech: () => { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> }
-  }
-  return instance.speech().fetch('http://kokoro-local/v1/audio/speech', {
+async function requestSpeech(model: string) {
+  const provider = await providerKokoroLocal.createProvider({ model, voiceId: 'af_heart' })
+  if (!('speech' in provider))
+    throw new Error('Kokoro provider does not expose speech')
+
+  const fetchSpeech = provider.speech('kokoro-82m').fetch as typeof globalThis.fetch
+  return fetchSpeech('http://kokoro-local/v1/audio/speech', {
+    method: 'POST',
     body: JSON.stringify({ input: 'Hello', voice: 'af_heart' }),
   })
 }
 
-describe('kokoro-local provider backend selection (#3649)', () => {
-  beforeEach(() => {
+describe('kokoro local speech provider', () => {
+  afterEach(() => {
+    mocks.adapter.state = 'idle'
+    mocks.adapter.manifest = null
     vi.clearAllMocks()
   })
 
-  it('reloads FP32 on WASM instead of reusing an already-loaded WebGPU FP32 model', async () => {
-    const fake = createFakeAdapter({
-      state: 'ready',
-      manifest: { quantization: 'fp32', device: 'webgpu' },
-    })
-    currentAdapter = fake.adapter
+  it('issue #2942: loads the configured model before generating in a window that has not loaded it', async () => {
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: {} })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
 
-    await fetchSpeech('fp32')
+    const response = await requestSpeech('q8')
 
-    expect(fake.loads).toEqual([{ quantization: 'fp32', device: 'wasm' }])
-    expect(fake.generated).toEqual([{ quantization: 'fp32', device: 'wasm' }])
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('q8', 'wasm')
+    expect(mocks.adapter.generate).toHaveBeenCalledWith('Hello', 'af_heart')
+    expect(response.status).toBe(200)
   })
 
-  it('reloads FP32 on WebGPU instead of reusing an already-loaded WASM FP32 model', async () => {
-    const fake = createFakeAdapter({
-      state: 'ready',
-      manifest: { quantization: 'fp32', device: 'wasm' },
-    })
-    currentAdapter = fake.adapter
+  it('reuses the loaded model when it matches the configured model', async () => {
+    markLoaded('q8', 'wasm')
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: {} })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
 
-    await fetchSpeech('fp32-webgpu')
+    await requestSpeech('q8')
 
-    expect(fake.loads).toEqual([{ quantization: 'fp32', device: 'webgpu' }])
-    expect(fake.generated).toEqual([{ quantization: 'fp32', device: 'webgpu' }])
+    expect(mocks.adapter.loadModel).not.toHaveBeenCalled()
+    expect(mocks.adapter.generate).toHaveBeenCalledWith('Hello', 'af_heart')
   })
 
-  it('reuses the loaded model when both quantization and backend match', async () => {
-    const fake = createFakeAdapter({
-      state: 'ready',
-      manifest: { quantization: 'fp32', device: 'wasm' },
-    })
-    currentAdapter = fake.adapter
+  it('reloads when the configured model differs from the loaded model', async () => {
+    markLoaded('q4', 'wasm')
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: {} })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
 
-    await fetchSpeech('fp32')
-    await fetchSpeech('fp32')
+    await requestSpeech('q8')
 
-    expect(fake.loads).toEqual([])
-    expect(fake.generated).toEqual([
-      { quantization: 'fp32', device: 'wasm' },
-      { quantization: 'fp32', device: 'wasm' },
-    ])
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('q8', 'wasm')
   })
 
-  it('preserves deliberate adapter WebGPU-to-WASM fallback for the same requested model id', async () => {
-    const fake = createFakeAdapter({
-      state: 'idle',
-      manifest: null,
-      // Simulate adapter falling back to WASM when WebGPU load is requested.
-      loadImpl: quantization => ({ quantization, device: 'wasm' }),
-    })
-    currentAdapter = fake.adapter
+  it('issue #3649: reloads FP32 on WASM instead of reusing an already-loaded WebGPU FP32 model', async () => {
+    markLoaded('fp32', 'webgpu')
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: {} })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
 
-    await fetchSpeech('fp32-webgpu')
-    await fetchSpeech('fp32-webgpu')
+    await requestSpeech('fp32')
 
-    expect(fake.loads).toEqual([{ quantization: 'fp32', device: 'webgpu' }])
-    expect(fake.generated).toEqual([
-      { quantization: 'fp32', device: 'wasm' },
-      { quantization: 'fp32', device: 'wasm' },
-    ])
-
-    // Switching to a different quantization still triggers a reload.
-    await fetchSpeech('fp16-webgpu')
-    expect(fake.loads).toEqual([
-      { quantization: 'fp32', device: 'webgpu' },
-      { quantization: 'fp16', device: 'webgpu' },
-    ])
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'wasm')
+    expect(mocks.adapter.manifest).toEqual({ quantization: 'fp32', device: 'wasm' })
   })
 
-  it('keeps extraMethods.loadModel and listVoices synchronized with speech fetch', async () => {
-    const { providerKokoroLocal } = await import('./index')
-    const fake = createFakeAdapter({ state: 'idle', manifest: null })
-    currentAdapter = fake.adapter
+  it('issue #3649: reloads FP32 on WebGPU instead of reusing an already-loaded WASM FP32 model', async () => {
+    markLoaded('fp32', 'wasm')
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: {} })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
 
-    await providerKokoroLocal.extraMethods!.loadModel!({ model: 'fp32-webgpu', voiceId: '' } as any, {} as any)
-    await providerKokoroLocal.extraMethods!.listVoices!({ model: 'fp32-webgpu', voiceId: '' } as any, {} as any)
-    await fetchSpeech('fp32-webgpu')
+    await requestSpeech('fp32-webgpu')
 
-    expect(fake.loads).toEqual([{ quantization: 'fp32', device: 'webgpu' }])
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu')
+    expect(mocks.adapter.manifest).toEqual({ quantization: 'fp32', device: 'webgpu' })
+  })
 
-    // Switching to FP32 WASM through speech fetch reloads onto WASM.
-    await fetchSpeech('fp32')
-    expect(fake.loads).toEqual([
-      { quantization: 'fp32', device: 'webgpu' },
-      { quantization: 'fp32', device: 'wasm' },
-    ])
+  it('issue #3649: preserves deliberate adapter WebGPU-to-WASM fallback for the same requested model id', async () => {
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string) => markLoaded(quantization, 'wasm'))
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: {} })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
+
+    await requestSpeech('fp32-webgpu')
+    await requestSpeech('fp32-webgpu')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu')
+
+    await requestSpeech('fp16-webgpu')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(2)
+    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp16', 'webgpu')
+  })
+
+  it('issue #3649: keeps extraMethods.loadModel and listVoices synchronized with speech fetch', async () => {
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: { name: 'Heart', language: 'en-us', gender: 'Female' } })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
+
+    const provider = await providerKokoroLocal.createProvider({ model: 'fp32-webgpu', voiceId: '' })
+    await providerKokoroLocal.extraMethods!.loadModel!({ model: 'fp32-webgpu', voiceId: '' }, provider)
+    await providerKokoroLocal.extraMethods!.listVoices!({ model: 'fp32-webgpu', voiceId: '' }, provider)
+    await requestSpeech('fp32-webgpu')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu', { onProgress: undefined })
+
+    await requestSpeech('fp32')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(2)
+    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp32', 'wasm')
   })
 
   it('reloads when adapter state is not ready or running despite a previous manifest', async () => {
-    const fake = createFakeAdapter({
-      state: 'error',
-      manifest: { quantization: 'fp32', device: 'wasm' },
-    })
-    currentAdapter = fake.adapter
+    mocks.adapter.state = 'error'
+    mocks.adapter.manifest = { quantization: 'fp32', device: 'wasm' }
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: {} })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
 
-    await fetchSpeech('fp32')
+    await requestSpeech('fp32')
 
-    expect(fake.loads).toEqual([{ quantization: 'fp32', device: 'wasm' }])
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'wasm')
   })
 })
