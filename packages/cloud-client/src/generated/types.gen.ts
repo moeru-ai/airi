@@ -4,6 +4,29 @@ export type ClientOptions = {
     baseUrl: string;
 };
 
+export type MarketUserServiceReportMarketItemBody = {
+    /**
+     * copyright, sexual, harassment, spam, or other.
+     */
+    reason?: string;
+    detail?: string;
+};
+
+export type MarketUserServiceUpdateMarketItemBody = {
+    title?: string;
+    summary?: string;
+    tags?: Array<string>;
+    coverUrl?: string;
+    remixable?: boolean;
+    /**
+     * The content of the next version.
+     */
+    content?: {
+        [key: string]: unknown;
+    };
+    notes?: string;
+};
+
 export type ProtobufAny = {
     '@type'?: string;
     [key: string]: unknown;
@@ -153,6 +176,19 @@ export type V1ListInboxMessagesResponse = {
     nextCursor?: string;
 };
 
+export type V1ListMarketAcquisitionsResponse = {
+    acquisitions?: Array<V1MarketAcquisition>;
+    hasMore?: boolean;
+};
+
+export type V1ListMarketItemsResponse = {
+    items?: Array<V1MarketItem>;
+    /**
+     * True when another page exists.
+     */
+    hasMore?: boolean;
+};
+
 export type V1ListWalletTransactionsResponse = {
     entries?: Array<V1WalletTransaction>;
     hasMore?: boolean;
@@ -177,6 +213,91 @@ export type V1MarkAnnouncementsReadResponse = {
 };
 
 export type V1MarkInboxMessageReadResponse = {
+    [key: string]: unknown;
+};
+
+export type V1MarketAcquisition = {
+    item?: V1MarketItem;
+    version?: V1MarketItemVersion;
+    acquiredAt?: string;
+};
+
+export type V1MarketDefault = {
+    /**
+     * The language of the setting that answered. It differs from the request after a fallback.
+     */
+    locale?: string;
+    detail?: V1MarketItemDetail;
+};
+
+export type V1MarketItem = {
+    id?: string;
+    /**
+     * character, model, background, or voice.
+     */
+    kind?: string;
+    authorId?: string;
+    title?: string;
+    summary?: string;
+    tags?: Array<string>;
+    /**
+     * Empty or an HTTPS URL.
+     */
+    coverUrl?: string;
+    /**
+     * Other users can copy a remixable character and change the copy.
+     */
+    remixable?: boolean;
+    /**
+     * listed, paused, or delisted. Public reads return only listed items.
+     */
+    status?: string;
+    latestVersion?: number;
+    favoriteCount?: number;
+    acquireCount?: number;
+    createdAt?: string;
+    updatedAt?: string;
+};
+
+export type V1MarketItemDetail = {
+    item?: V1MarketItem;
+    latest?: V1MarketItemVersion;
+};
+
+export type V1MarketItemVersion = {
+    version?: number;
+    /**
+     * The shape depends on the kind. docs/market.md lists the required keys.
+     */
+    content?: {
+        [key: string]: unknown;
+    };
+    notes?: string;
+    createdAt?: string;
+};
+
+export type V1MarketItemViewerState = {
+    favorited?: boolean;
+    /**
+     * Zero when the user has not acquired the item.
+     */
+    acquiredVersion?: number;
+};
+
+export type V1PublishMarketItemRequest = {
+    kind?: string;
+    title?: string;
+    summary?: string;
+    tags?: Array<string>;
+    coverUrl?: string;
+    remixable?: boolean;
+    content?: {
+        [key: string]: unknown;
+    };
+    notes?: string;
+};
+
+export type V1ReportMarketItemResponse = {
     [key: string]: unknown;
 };
 
@@ -445,6 +566,413 @@ export type InboxServiceMarkInboxMessageReadResponses = {
 };
 
 export type InboxServiceMarkInboxMessageReadResponse = InboxServiceMarkInboxMessageReadResponses[keyof InboxServiceMarkInboxMessageReadResponses];
+
+export type MarketUserServiceListMarketAcquisitionsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        limit?: number;
+        offset?: number;
+    };
+    url: '/v1/market/acquisitions';
+};
+
+export type MarketUserServiceListMarketAcquisitionsErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type MarketUserServiceListMarketAcquisitionsError = MarketUserServiceListMarketAcquisitionsErrors[keyof MarketUserServiceListMarketAcquisitionsErrors];
+
+export type MarketUserServiceListMarketAcquisitionsResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1ListMarketAcquisitionsResponse;
+};
+
+export type MarketUserServiceListMarketAcquisitionsResponse = MarketUserServiceListMarketAcquisitionsResponses[keyof MarketUserServiceListMarketAcquisitionsResponses];
+
+export type MarketServiceGetMarketDefaultData = {
+    body?: never;
+    path: {
+        /**
+         * One of character, model, background, voice.
+         */
+        kind: string;
+    };
+    query?: {
+        /**
+         * A BCP 47 tag of the client language, for example zh-Hans.
+         */
+        locale?: string;
+    };
+    url: '/v1/market/defaults/{kind}';
+};
+
+export type MarketServiceGetMarketDefaultErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type MarketServiceGetMarketDefaultError = MarketServiceGetMarketDefaultErrors[keyof MarketServiceGetMarketDefaultErrors];
+
+export type MarketServiceGetMarketDefaultResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1MarketDefault;
+};
+
+export type MarketServiceGetMarketDefaultResponse = MarketServiceGetMarketDefaultResponses[keyof MarketServiceGetMarketDefaultResponses];
+
+export type MarketUserServiceListMarketFavoritesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        limit?: number;
+        offset?: number;
+    };
+    url: '/v1/market/favorites';
+};
+
+export type MarketUserServiceListMarketFavoritesErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type MarketUserServiceListMarketFavoritesError = MarketUserServiceListMarketFavoritesErrors[keyof MarketUserServiceListMarketFavoritesErrors];
+
+export type MarketUserServiceListMarketFavoritesResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1ListMarketItemsResponse;
+};
+
+export type MarketUserServiceListMarketFavoritesResponse = MarketUserServiceListMarketFavoritesResponses[keyof MarketUserServiceListMarketFavoritesResponses];
+
+export type MarketServiceListMarketItemsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Empty returns every kind.
+         */
+        kind?: string;
+        /**
+         * Matches the title and the summary, ignoring case.
+         */
+        q?: string;
+        /**
+         * Returns items that have this tag.
+         */
+        tag?: string;
+        /**
+         * popular (default) or newest.
+         */
+        sort?: string;
+        /**
+         * Zero uses 24. Maximum 100.
+         */
+        limit?: number;
+        offset?: number;
+    };
+    url: '/v1/market/items';
+};
+
+export type MarketServiceListMarketItemsErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type MarketServiceListMarketItemsError = MarketServiceListMarketItemsErrors[keyof MarketServiceListMarketItemsErrors];
+
+export type MarketServiceListMarketItemsResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1ListMarketItemsResponse;
+};
+
+export type MarketServiceListMarketItemsResponse = MarketServiceListMarketItemsResponses[keyof MarketServiceListMarketItemsResponses];
+
+export type MarketUserServicePublishMarketItemData = {
+    body: V1PublishMarketItemRequest;
+    path?: never;
+    query?: never;
+    url: '/v1/market/items';
+};
+
+export type MarketUserServicePublishMarketItemErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type MarketUserServicePublishMarketItemError = MarketUserServicePublishMarketItemErrors[keyof MarketUserServicePublishMarketItemErrors];
+
+export type MarketUserServicePublishMarketItemResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1MarketItemDetail;
+};
+
+export type MarketUserServicePublishMarketItemResponse = MarketUserServicePublishMarketItemResponses[keyof MarketUserServicePublishMarketItemResponses];
+
+export type MarketServiceGetMarketItemData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/market/items/{id}';
+};
+
+export type MarketServiceGetMarketItemErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type MarketServiceGetMarketItemError = MarketServiceGetMarketItemErrors[keyof MarketServiceGetMarketItemErrors];
+
+export type MarketServiceGetMarketItemResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1MarketItemDetail;
+};
+
+export type MarketServiceGetMarketItemResponse = MarketServiceGetMarketItemResponses[keyof MarketServiceGetMarketItemResponses];
+
+export type MarketUserServiceUpdateMarketItemData = {
+    body: MarketUserServiceUpdateMarketItemBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/market/items/{id}';
+};
+
+export type MarketUserServiceUpdateMarketItemErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type MarketUserServiceUpdateMarketItemError = MarketUserServiceUpdateMarketItemErrors[keyof MarketUserServiceUpdateMarketItemErrors];
+
+export type MarketUserServiceUpdateMarketItemResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1MarketItemDetail;
+};
+
+export type MarketUserServiceUpdateMarketItemResponse = MarketUserServiceUpdateMarketItemResponses[keyof MarketUserServiceUpdateMarketItemResponses];
+
+export type MarketUserServiceAcquireMarketItemData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/market/items/{id}/acquire';
+};
+
+export type MarketUserServiceAcquireMarketItemErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type MarketUserServiceAcquireMarketItemError = MarketUserServiceAcquireMarketItemErrors[keyof MarketUserServiceAcquireMarketItemErrors];
+
+export type MarketUserServiceAcquireMarketItemResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1MarketAcquisition;
+};
+
+export type MarketUserServiceAcquireMarketItemResponse = MarketUserServiceAcquireMarketItemResponses[keyof MarketUserServiceAcquireMarketItemResponses];
+
+export type MarketUserServiceDelistMarketItemData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/market/items/{id}/delist';
+};
+
+export type MarketUserServiceDelistMarketItemErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type MarketUserServiceDelistMarketItemError = MarketUserServiceDelistMarketItemErrors[keyof MarketUserServiceDelistMarketItemErrors];
+
+export type MarketUserServiceDelistMarketItemResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1MarketItem;
+};
+
+export type MarketUserServiceDelistMarketItemResponse = MarketUserServiceDelistMarketItemResponses[keyof MarketUserServiceDelistMarketItemResponses];
+
+export type MarketUserServiceUnfavoriteMarketItemData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/market/items/{id}/favorite';
+};
+
+export type MarketUserServiceUnfavoriteMarketItemErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type MarketUserServiceUnfavoriteMarketItemError = MarketUserServiceUnfavoriteMarketItemErrors[keyof MarketUserServiceUnfavoriteMarketItemErrors];
+
+export type MarketUserServiceUnfavoriteMarketItemResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1MarketItemViewerState;
+};
+
+export type MarketUserServiceUnfavoriteMarketItemResponse = MarketUserServiceUnfavoriteMarketItemResponses[keyof MarketUserServiceUnfavoriteMarketItemResponses];
+
+export type MarketUserServiceFavoriteMarketItemData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/market/items/{id}/favorite';
+};
+
+export type MarketUserServiceFavoriteMarketItemErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type MarketUserServiceFavoriteMarketItemError = MarketUserServiceFavoriteMarketItemErrors[keyof MarketUserServiceFavoriteMarketItemErrors];
+
+export type MarketUserServiceFavoriteMarketItemResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1MarketItemViewerState;
+};
+
+export type MarketUserServiceFavoriteMarketItemResponse = MarketUserServiceFavoriteMarketItemResponses[keyof MarketUserServiceFavoriteMarketItemResponses];
+
+export type MarketUserServiceReportMarketItemData = {
+    body: MarketUserServiceReportMarketItemBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/market/items/{id}/reports';
+};
+
+export type MarketUserServiceReportMarketItemErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type MarketUserServiceReportMarketItemError = MarketUserServiceReportMarketItemErrors[keyof MarketUserServiceReportMarketItemErrors];
+
+export type MarketUserServiceReportMarketItemResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1ReportMarketItemResponse;
+};
+
+export type MarketUserServiceReportMarketItemResponse = MarketUserServiceReportMarketItemResponses[keyof MarketUserServiceReportMarketItemResponses];
+
+export type MarketUserServiceGetMarketItemViewerStateData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/market/items/{id}/viewer';
+};
+
+export type MarketUserServiceGetMarketItemViewerStateErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type MarketUserServiceGetMarketItemViewerStateError = MarketUserServiceGetMarketItemViewerStateErrors[keyof MarketUserServiceGetMarketItemViewerStateErrors];
+
+export type MarketUserServiceGetMarketItemViewerStateResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1MarketItemViewerState;
+};
+
+export type MarketUserServiceGetMarketItemViewerStateResponse = MarketUserServiceGetMarketItemViewerStateResponses[keyof MarketUserServiceGetMarketItemViewerStateResponses];
+
+export type MarketUserServiceListMyMarketItemsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        limit?: number;
+        offset?: number;
+    };
+    url: '/v1/market/me/items';
+};
+
+export type MarketUserServiceListMyMarketItemsErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type MarketUserServiceListMyMarketItemsError = MarketUserServiceListMyMarketItemsErrors[keyof MarketUserServiceListMyMarketItemsErrors];
+
+export type MarketUserServiceListMyMarketItemsResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1ListMarketItemsResponse;
+};
+
+export type MarketUserServiceListMyMarketItemsResponse = MarketUserServiceListMyMarketItemsResponses[keyof MarketUserServiceListMyMarketItemsResponses];
 
 export type WalletServiceGetWalletData = {
     body?: never;

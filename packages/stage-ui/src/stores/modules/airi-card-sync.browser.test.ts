@@ -7,6 +7,9 @@ import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
 
+import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
+import { memoryRepo } from '../../database/repos/memory.repo'
+import { storage } from '../../database/storage'
 import { useAuthStore } from '../auth'
 import { useSyncPreferencesStore } from '../sync-preferences'
 import { useAiriCardStore } from './airi-card'
@@ -203,6 +206,9 @@ describe('card synchronization across windows', () => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     localStorage.clear()
+    // The starter card tests write chats and memory, which the first run of an account reads.
+    await storage.clear('memory')
+    await storage.clear('local:chat')
   })
 
   async function createWindows() {
@@ -253,6 +259,128 @@ describe('card synchronization across windows', () => {
 
     await expect.poll(() => server.documents.get(cardId)?.fields.get('/name')?.value, { timeout: 8000 }).toBe('Luna')
     expect(onError).not.toHaveBeenCalled()
+  })
+
+  // A new device creates a starter card before the user signs in. An account that already
+  // has characters must not get a second copy of the starter character from it.
+  describe('the starter card on the first run of an account', () => {
+    it('gives way to the cards of the account', async () => {
+      const { leader, follower, onError } = await createWindows()
+      const starterCardId = leader.cards.activeCardId
+      server.seed('luna', { '/name': 'Luna', '/version': '1.0.0' })
+
+      signIn(leader.auth, accountId())
+
+      await expect.poll(() => leader.cards.cards.has(starterCardId), { timeout: 8000 }).toBe(false)
+      expect([...leader.cards.cards.keys()]).toEqual(['luna'])
+      expect(leader.cards.activeCardId).toBe('luna')
+      await expect.poll(() => follower.cards.activeCardId).toBe('luna')
+      expect(server.documents.has(starterCardId)).toBe(false)
+      expect(onError).not.toHaveBeenCalled()
+    })
+
+    // Found in the review of https://github.com/moeru-ai/airi/pull/3702
+    it('gives way to the cards of the account after a first run that failed during the upload', async () => {
+      const { leader, onError } = await createWindows()
+      const starterCardId = leader.cards.activeCardId
+      const ownCardId = await leader.cards.addCard({ name: 'Mira', version: '1.0.0', description: 'Bright' }, 'scratch')
+      server.seed('luna', { '/name': 'Luna', '/version': '1.0.0' })
+      // The first run saves the cards of the account, then the upload of the own card fails once.
+      let failedUploads = 0
+      stubServerFetch((input, init) => {
+        const url = input instanceof Request ? input.url : String(input)
+        if (init?.method === 'PUT' && url.includes(ownCardId) && failedUploads === 0) {
+          failedUploads += 1
+          return Promise.resolve(new Response(null, { status: 503 }))
+        }
+        return server.fetchCards(input, init)
+      })
+
+      signIn(leader.auth, accountId())
+      await expect.poll(() => failedUploads, { timeout: 8000 }).toBe(1)
+      await leader.cards.synchronizeCards()
+
+      await expect.poll(() => server.documents.get(ownCardId)?.fields.get('/name')?.value, { timeout: 8000 }).toBe('Mira')
+      expect(leader.cards.cards.has(starterCardId)).toBe(false)
+      expect(server.documents.has(starterCardId)).toBe(false)
+      expect(onError).not.toHaveBeenCalled()
+    })
+
+    // Found in the review of https://github.com/moeru-ai/airi/pull/3702
+    it('keeps a starter card that an earlier run uploaded before another upload failed', async () => {
+      const { leader, onError } = await createWindows()
+      const starterCardId = leader.cards.activeCardId
+      const ownCardId = await leader.cards.addCard({ name: 'Mira', version: '1.0.0', description: 'Bright' }, 'scratch')
+      // The account has no cards. The first run uploads the starter card, then the upload of the own card fails once.
+      let failedUploads = 0
+      stubServerFetch((input, init) => {
+        const url = input instanceof Request ? input.url : String(input)
+        if (init?.method === 'PUT' && url.includes(ownCardId) && failedUploads === 0) {
+          failedUploads += 1
+          return Promise.resolve(new Response(null, { status: 503 }))
+        }
+        return server.fetchCards(input, init)
+      })
+
+      signIn(leader.auth, accountId())
+      await expect.poll(() => failedUploads, { timeout: 8000 }).toBe(1)
+      await leader.cards.synchronizeCards()
+
+      await expect.poll(() => server.documents.get(ownCardId)?.fields.get('/name')?.value, { timeout: 8000 }).toBe('Mira')
+      expect(leader.cards.cards.has(starterCardId)).toBe(true)
+      expect(server.documents.get(starterCardId)?.deletedAt).toBeNull()
+      expect(onError).not.toHaveBeenCalled()
+    })
+
+    it('uploads a starter card that the user edited', async () => {
+      const { leader } = await createWindows()
+      const starterCardId = leader.cards.activeCardId
+      await leader.cards.updateCard(starterCardId, { ...leader.cards.activeCard!, description: 'My own persona' })
+      server.seed('luna', { '/name': 'Luna', '/version': '1.0.0' })
+
+      signIn(leader.auth, accountId())
+
+      await expect.poll(() => server.documents.get(starterCardId)?.fields.get('/description')?.value, { timeout: 8000 }).toBe('My own persona')
+      expect([...leader.cards.cards.keys()].sort()).toEqual([starterCardId, 'luna'].sort())
+    })
+
+    it('keeps a starter card that remembers something, because a deletion takes its memory', async () => {
+      const { leader } = await createWindows()
+      const starterCardId = leader.cards.activeCardId
+      await memoryRepo.write({ description: 'Favorite drink', body: 'Likes oolong tea.' }, starterCardId, 1)
+      server.seed('luna', { '/name': 'Luna', '/version': '1.0.0' })
+
+      signIn(leader.auth, accountId())
+
+      await expect.poll(() => server.documents.get(starterCardId)?.fields.get('/name')?.value, { timeout: 8000 }).toBe('Iru')
+      expect([...leader.cards.cards.keys()].sort()).toEqual([starterCardId, 'luna'].sort())
+    })
+
+    it('keeps a starter card that the user talked to before the sign-in', async () => {
+      const { leader } = await createWindows()
+      const starterCardId = leader.cards.activeCardId
+      await chatSessionsRepo.saveIndex({ userId: 'local', characters: { [starterCardId]: { activeSessionId: 'session-a', sessions: { 'session-a': { sessionId: 'session-a', userId: 'local', characterId: starterCardId, createdAt: 1, updatedAt: 1 } } } } })
+      await chatSessionsRepo.saveSession('session-a', { meta: { sessionId: 'session-a', userId: 'local', characterId: starterCardId, createdAt: 1, updatedAt: 1 }, messages: [{ role: 'user', content: 'Hello', createdAt: 1, id: 'message-a' }] })
+      server.seed('luna', { '/name': 'Luna', '/version': '1.0.0' })
+
+      signIn(leader.auth, accountId())
+
+      await expect.poll(() => server.documents.get(starterCardId)?.fields.get('/name')?.value, { timeout: 8000 }).toBe('Iru')
+      expect([...leader.cards.cards.keys()].sort()).toEqual([starterCardId, 'luna'].sort())
+    })
+
+    it('uploads the starter card to an account without cards', async () => {
+      const { leader } = await createWindows()
+      const starterCardId = leader.cards.activeCardId
+
+      signIn(leader.auth, accountId())
+
+      await expect.poll(() => server.documents.get(starterCardId)?.fields.get('/name')?.value, { timeout: 8000 }).toBe('Iru')
+      expect(leader.cards.activeCardId).toBe(starterCardId)
+      // Found in the review of https://github.com/moeru-ai/airi/pull/3702
+      // An account owns the card now. A later account must not replace it, because the removal would sync back.
+      await expect.poll(() => localStorage.getItem('airi-card-starter-seed')).toBeNull()
+    })
   })
 
   // Found in the review of https://github.com/moeru-ai/airi/pull/3287
@@ -321,8 +449,13 @@ describe('card synchronization across windows', () => {
 
   it('pushes a card once when both windows request a run at the same time', async () => {
     const { leader, follower, onError } = await createWindows()
+    const starterCardId = leader.cards.activeCardId
     signIn(leader.auth, accountId())
     await expect.poll(() => follower.auth.userId).toBe(leader.auth.userId)
+    // The first run sends the starter card to the empty account.
+    await expect.poll(() => server.documents.has(starterCardId), { timeout: 8000 }).toBe(true)
+    await leader.cards.synchronizeCards()
+    const pushesBefore = server.requests.push
     const cardId = await leader.cards.addCard({ name: 'Luna', version: '1.0.0' }, 'scratch')
     await expect.poll(() => follower.cards.cards.has(cardId)).toBe(true)
 
@@ -336,7 +469,7 @@ describe('card synchronization across windows', () => {
     // The second window must wait for the active run. A second run that
     // pushes the same card would show a second push to the card.
     await expect.poll(() => server.documents.has(cardId)).toBe(true)
-    expect(server.requests.push).toBe(1)
+    expect(server.requests.push).toBe(pushesBefore + 1)
     expect(onError).not.toHaveBeenCalled()
   })
 
@@ -382,6 +515,7 @@ describe('card synchronization across windows', () => {
 
   it('shows the cloud state of each card in every window', async () => {
     const { leader, follower } = await createWindows()
+    const starterCardId = leader.cards.activeCardId
     expect(follower.cards.cardSyncStates).toEqual({})
     signIn(leader.auth, accountId())
     await expect.poll(() => follower.auth.userId).toBe(leader.auth.userId)
@@ -389,8 +523,8 @@ describe('card synchronization across windows', () => {
     const cardId = await follower.cards.addCard({ name: 'Luna', version: '1.0.0' }, 'scratch')
     await expect.poll(() => follower.cards.cardSyncStates[cardId]).toBe('pending')
     await expect.poll(() => follower.cards.cardSyncStates[cardId], { timeout: 8000 }).toBe('synced')
-    // The built-in card has no edit, so it has nothing to send.
-    expect(follower.cards.cardSyncStates.default).toBe('synced')
+    // The first run sent the starter card to the empty account.
+    await expect.poll(() => follower.cards.cardSyncStates[starterCardId], { timeout: 8000 }).toBe('synced')
 
     await follower.cards.updateCard(cardId, { ...follower.cards.cards.get(cardId)!, name: 'Nova' })
     await expect.poll(() => follower.cards.cardSyncStates[cardId]).toBe('pending')
@@ -473,6 +607,46 @@ describe('card synchronization across windows', () => {
     expect(restored).toBe(true)
     expect(leader.cards.cards.get('remote')?.name).toBe('Remote')
     expect(onError).not.toHaveBeenCalled()
+  })
+
+  // Found in the review of https://github.com/moeru-ai/airi/pull/3702
+  describe('a device that loses its last card to another device', () => {
+    async function deleteLastCardElsewhere() {
+      const { leader, onError } = await createWindows()
+      const cardId = leader.cards.activeCardId
+      signIn(leader.auth, accountId())
+      await expect.poll(() => server.documents.get(cardId)?.fields.get('/name')?.value, { timeout: 8000 }).toBe('Iru')
+      expect(leader.cards.selectedAvatarModelId).toBeDefined()
+
+      // Another device deletes the card. The server keeps its content in the history.
+      const document = server.documents.get(cardId)!
+      document.revision += 1
+      for (const key of document.fields.keys())
+        document.history.push({ revision: document.revision, key, value: null })
+      document.fields.clear()
+      document.deletedAt = new Date(0).toISOString()
+      await leader.cards.synchronizeCards()
+      await expect.poll(() => leader.cards.cards.size, { timeout: 8000 }).toBe(0)
+      return { leader, cardId, onError }
+    }
+
+    it('clears the Stage model', async () => {
+      const { leader, onError } = await deleteLastCardElsewhere()
+
+      expect(leader.cards.activeCard).toBeUndefined()
+      await expect.poll(() => leader.cards.selectedAvatarModelId).toBeUndefined()
+      expect(onError).not.toHaveBeenCalled()
+    })
+
+    it('activates the card with its model when the user restores it', async () => {
+      const { leader, cardId, onError } = await deleteLastCardElsewhere()
+
+      expect(await leader.cards.restoreDeletedCard(cardId)).toBe(true)
+
+      expect(leader.cards.activeCardId).toBe(cardId)
+      expect(leader.cards.selectedAvatarModelId).toBeDefined()
+      expect(onError).not.toHaveBeenCalled()
+    })
   })
 
   it('returns false when restoring a card the server does not report as deleted', async () => {

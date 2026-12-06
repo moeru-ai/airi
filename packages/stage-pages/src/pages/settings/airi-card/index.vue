@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { SettingsSearchField } from '@proj-airi/stage-ui/components'
+import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
 import { CHAT_MIGRATION_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { getAiriCardEditorModuleSettings } from '@proj-airi/stage-ui/services/airi-card-editor'
 import { AiriCardPackageError, importAiriCardPackage } from '@proj-airi/stage-ui/services/airi-card-import-export'
@@ -373,17 +374,11 @@ async function handleRestoreDeletedCard(card: DeletedCard) {
           :sync-state="cardSyncStates[item.id]"
         />
 
-        <div
+        <NoCharacterState
           v-if="cards.size === 0"
-          :class="[
-            'col-span-full rounded-xl p-8 text-center',
-            'border border-neutral-200/50 dark:border-neutral-700/30',
-            'bg-neutral-50/50 dark:bg-neutral-900/50',
-          ]"
-        >
-          <div :class="['i-solar:card-search-broken mx-auto mb-3 text-6xl text-neutral-400']" />
-          <p>{{ t('settings.pages.card.no_cards') }}</p>
-        </div>
+          :show-manage="false"
+          :class="['col-span-full rounded-xl', 'bg-neutral-50 dark:bg-neutral-900']"
+        />
 
         <Alert v-if="searchQuery && sortedFilteredCards.length === 0" tone="warning" :title="t('settings.pages.card.no_results')" :class="['col-span-full']">
           {{ t('settings.pages.card.try_different_search') }}

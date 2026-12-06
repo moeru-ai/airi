@@ -2524,6 +2524,9 @@ pages:
         global: 已向登录账户开放
         account: 已向你的账户开放
       features:
+        market_character_template:
+          title: 使用市场的角色模板
+          description: 新设备在线时，会用市场为它的语言提供的角色开始。离线时使用应用内置的角色。
         chat_migration:
           title: 从其他 AI 迁移
           description: 在「设置 - 数据」里从 ChatGPT 或 Claude 导入聊天、记忆和角色。
