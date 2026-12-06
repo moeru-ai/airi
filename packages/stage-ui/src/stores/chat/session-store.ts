@@ -805,6 +805,14 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       // The request uses the token of the account that is signed in when it starts. After an account change, the
       // records that this run read belong to the account before, so the run must end before the next request.
       const isCurrentAccount = () => epoch === reconcileEpoch && getCurrentUserId() === userId
+      // An image upload reads the asset and makes a thumbnail before its requests. Each request checks the account
+      // again, so an image of this account does not go to the account that signs in during that time.
+      const apiFetchOfAccount: typeof fetch = async (input, init) => {
+        if (!isCurrentAccount())
+          throw new Error('The account changed during the upload')
+        return cloudAttachmentOptions.apiFetch(input, init)
+      }
+      const attachmentOptions = { ...cloudAttachmentOptions, apiFetch: apiFetchOfAccount }
 
       // An import calls `addImportedSessions` many times while one run is active. Each round reads the pending
       // sessions again, so sessions that arrive during the run also upload. A session enters one round only.
@@ -843,10 +851,12 @@ export const useChatSessionStore = defineStore('chat-session', () => {
                 return
               try {
                 mediaIds = await Promise.all(imageRefs.map(async (ref, index) =>
-                  uploadCloudAttachment(await cloudAttachmentIdOf(userId, messageId, index, ref), ref, cloudAttachmentOptions),
+                  uploadCloudAttachment(await cloudAttachmentIdOf(userId, messageId, index, ref), ref, attachmentOptions),
                 ))
               }
               catch (error) {
+                if (!isCurrentAccount())
+                  return
                 console.warn('[chat-sync] an image of an imported chat did not upload, the outbox sends its message:', errorMessageFrom(error))
                 continue
               }

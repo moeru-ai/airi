@@ -6,6 +6,7 @@ import type { BatchWriteChatsInput } from '../../routes/chats/schema'
 
 import { useLogger } from '@guiiai/logg'
 import { createBadRequestError, createConflictError, createForbiddenError, createNotFoundError } from '@proj-airi/backend-shared/http'
+import { min, parseISO } from 'date-fns'
 import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 import { groupBy, isEqual } from 'es-toolkit'
 
@@ -150,10 +151,7 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
 
         const now = new Date()
         // A time after the server time would keep a chat above every later chat.
-        const timeOf = (value: string) => {
-          const time = new Date(value)
-          return time > now ? now : time
-        }
+        const timeOf = (value: string) => min([parseISO(value), now])
         const results: Array<{ id: string, maxSeq: number, newCount: number }> = []
 
         for (const chat of chats) {
