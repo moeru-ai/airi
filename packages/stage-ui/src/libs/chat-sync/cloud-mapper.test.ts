@@ -391,7 +391,7 @@ describe('createCloudChatMapper.importChats', () => {
   })
 
   it('throws when the server does not have the route yet', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({ error: 'NOT_FOUND', message: 'Not Found' }, 404))
+    const fetchMock = vi.fn(async () => jsonResponse({ error: 'NOT_FOUND', message: 'Not Found' }, { status: 404, statusText: 'Not Found' }))
     const mapper = createCloudChatMapper({ serverUrl: 'https://api.example.com', fetch: fetchMock as unknown as typeof fetch })
 
     await expect(mapper.importChats([])).rejects.toThrow('HTTP 404')
