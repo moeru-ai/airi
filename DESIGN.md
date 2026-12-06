@@ -215,6 +215,14 @@ Prefer the corresponding `Field*` component for labels and descriptions. Busines
 - The component supplies a visible title and internal scroll region. It has no built-in close button.
 - When another modal follows, use `afterClose` and `closeAutoFocus` to coordinate focus.
 
+### Modal
+
+[Modal](./packages/ui/src/components/layouts/modal.vue) is the centered dialog for wide screens. Use `BottomDrawer` on narrow screens.
+
+- The overlay uses `bg-black/40` and a small blur. The card uses 24px corners, a translucent neutral surface, `backdrop-blur-2xl`, and a soft shadow. Both use `z-[9999]`.
+- The header holds an optional icon, the title, and a close button. The caller passes the close label in the user's language.
+- The caller owns opening and sizes the card with `contentClass`.
+
 `Select` popup content uses `z-[10010]`. These are current component values, not a complete global layer scale.
 
 ### Callout, Alert, and SwipeActions

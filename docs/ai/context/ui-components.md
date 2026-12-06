@@ -224,6 +224,25 @@ Line-clamped content container that expands and collapses when the overflowing c
 
 ## Misc
 
+### Modal
+
+Centered desktop dialog on Reka Dialog: a dimmed and blurred backdrop, a glass card with 24px corners, a header with
+an optional icon, the title, and a close button, a body, and an optional footer. The caller owns opening through
+`v-model:open`. Attributes such as `data-testid` go to the card. Use `BottomDrawer` on narrow screens.
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `title` | `string` | *(required)* | Visible heading and accessible name |
+| `description` | `string?` | — | Line under the title. It also describes the dialog |
+| `icon` | `string?` | — | Iconify class before the title |
+| `closeLabel` | `string` | *(required)* | Accessible name of the close button, in the user's language |
+| `contentClass` | `string \| string[]?` | — | Size classes for the card. They replace the default width and maximum height |
+| `accent` | `boolean?` | `false` | Faint primary tint in the top-left corner |
+
+**v-model**: `open: boolean`
+**Slots**: `default` (body), `footer`
+**Emits**: `afterClose` (the close animation ended)
+
 ### BottomDrawer
 
 Mobile modal surface built on Vaul Vue. It owns the drag handle, overlay,
@@ -310,6 +329,21 @@ Includes all `BasicButton` props, plus:
 | `color` | `'neutral' \| 'primary' \| 'cyan' \| 'blue' \| 'green' \| 'lime' \| 'amber' \| 'red' \| 'orange' \| 'purple' \| 'pink'` | `'neutral'` | Wind3 color family; `primary` follows the configured theme hue |
 | `variant` | `'primary' \| 'secondary'` | `'secondary'` | Solid high-emphasis or subtle low-emphasis treatment |
 | `outline` | `boolean?` | `true` | Show the offset outline on hover and keyboard focus |
+
+### ListItemButton
+
+Selectable list row: a title of up to two lines, an optional secondary line, and a trailing mark. Selection shows a
+raised surface and a primary accent bar. It is a plain `<button>` that forwards attributes, so a Reka trigger can wrap
+it with `as-child`, for example `<TabsTrigger as-child>`. Use it when a row needs more than one line. `GhostButton`
+keeps its label on one centered line.
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `title` | `string` | *(required)* | Main text, at most two lines |
+| `description` | `string?` | — | Secondary line, for example a date |
+| `selected` | `boolean?` | `false` | Selected surface and accent bar |
+
+**Slots**: `trailing` (for example a `Badge` dot), `description` (replaces the prop, for example a `<time>`), `background` (decoration under the text, without pointer events)
 
 ### GhostButton
 
