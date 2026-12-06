@@ -170,7 +170,7 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
     // A message that the account holds and the device no longer has is one that the user deleted.
     for (const messageId of Object.keys(state.messages)) {
       if (!(messageId in nextState.messages))
-        messages.push({ id: messageId, role: 'user', content: '', deleted: true })
+        messages.push({ id: messageId, deleted: true })
     }
 
     return { sessionId: meta.sessionId, revision: meta.syncDirty, chat: { ...fields, messages }, nextState }
@@ -307,6 +307,10 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
 
     // The chat fields. A local value that the account does not have stays, and the next push sends it.
     let chatFields: Partial<ChatSessionMeta> | undefined
+    /** The compared fields of the session that the plan read, to find a local rename, pin, or archive during the downloads. */
+    const comparedChatFields = (meta: ChatSessionMeta | undefined) => stableStringify(meta && { title: meta.title, pinnedAt: meta.pinnedAt, archivedAt: meta.archivedAt, imported: meta.imported })
+    const expectedChatFields = comparedChatFields(record?.meta)
+    let chatConflicted = false
     if (remoteChat) {
       const remoteHash = await hashOfRemoteChat(remoteChat)
       const localHash = record ? (await projectChat(record.meta)).hash : undefined
@@ -380,8 +384,10 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
       await host.updateSession(chatId, (current) => {
         if (!current && !remoteChat)
           return undefined
+        // A rename, a pin, or an archive on the device since the plan stays. The next push sends it.
+        chatConflicted = Boolean(chatFields) && comparedChatFields(current?.meta) !== expectedChatFields
         const meta: ChatSessionMeta = current
-          ? { ...current.meta, ...chatFields }
+          ? { ...current.meta, ...(chatConflicted ? {} : chatFields) }
           : {
               sessionId: chatId,
               userId: context.userId,
@@ -430,7 +436,7 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
     for (const id of conflicted)
       nextState.messages[id] = state.messages[id]
     await states.saveChatState(context.userId, chatId, nextState)
-    if (localDiffers || conflicted.length > 0)
+    if (localDiffers || chatConflicted || conflicted.length > 0)
       await host.markChanged(chatId)
   }
 

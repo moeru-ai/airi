@@ -962,7 +962,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   async function deleteSessions(sessionIds: string[], options?: { leaveEmpty?: boolean, fromAccount?: boolean }) {
     const currentUserId = getCurrentUserId()
     const isCloudUser = currentUserId !== 'local'
-    const removed: Array<{ sessionId: string, cloudChatId?: string }> = []
+    const removed: Array<{ sessionId: string, cloudChatId?: string, staysOnDevice: boolean }> = []
     // Each character that lost a session. The value is true when this window displayed one of the removed sessions.
     const affectedCharacters = new Map<string, boolean>()
 
@@ -989,7 +989,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
       const wasActive = activeSessionId.value === sessionId
       affectedCharacters.set(meta.characterId, (affectedCharacters.get(meta.characterId) ?? false) || wasActive)
-      removed.push({ sessionId, cloudChatId: meta.cloudChatId })
+      removed.push({ sessionId, cloudChatId: meta.cloudChatId, staysOnDevice: staysOnDevice(meta) })
 
       // Every in-memory and index mutation happens before the first await.
       // A `persistSession` that runs during a later await then writes an index
@@ -1024,10 +1024,11 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     await refreshOutboxPendingCount()
 
     if (isCloudUser && accountSyncEnabled.value) {
-      // The account sync sends each deletion from this list. A session that the account never got has nothing to delete.
-      for (const { cloudChatId } of removed) {
-        if (cloudChatId && !options?.fromAccount)
-          await enqueuePersist(() => chatSessionsRepo.addTombstone(currentUserId, cloudChatId))
+      // The account sync sends each deletion from this list. A session without a cloud chat is in it too: its first
+      // push can be in flight. The account ignores the deletion of a chat that it never got.
+      for (const { sessionId, cloudChatId, staysOnDevice: local } of removed) {
+        if (!local && !options?.fromAccount)
+          await enqueuePersist(() => chatSessionsRepo.addTombstone(currentUserId, cloudChatId ?? sessionId))
       }
     }
     else if (isCloudUser) {
@@ -2139,8 +2140,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   })
 
   // NOTICE:
-  // The sync from before the account sync kept unsent messages in an outbox and an unsent title in the session.
-  // The account sync sends what is marked, so each such session gets a mark, and the outbox is emptied.
+  // The sync from before kept unsent messages in an outbox and an unsent title in the session.
+  // The account sync sends marked sessions, so each such session gets a mark, and the outbox is emptied.
   // Source: docs/ai/adr/2026-12-06-account-sync.md, section 3.
   // Removal condition: the removal of the `account-sync` flag and of the outbox.
   async function adoptUnsentChanges() {

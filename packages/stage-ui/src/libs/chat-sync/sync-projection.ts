@@ -14,6 +14,8 @@ import { imageAttachmentRefsOf } from './attachments'
 import { extractMessageText, wireMessageToLocal } from './wire-message'
 
 export type ChatBatchMessage = ChatBatchInput['messages'][number]
+/** A message that the batch route adds or changes. The other form of a batch message is a deletion. */
+export type ChatBatchStoredMessage = Extract<ChatBatchMessage, { role: string }>
 
 /** A local message that the account can hold. */
 export type AccountSyncableMessage = Extract<ChatHistoryItem, { role: 'user' | 'assistant' }> & { id: string }
@@ -103,7 +105,7 @@ function comparedMessageParts(message: { role: string, content: string, mediaIds
 
 export interface ProjectedMessage {
   /** The message as the batch route takes it. */
-  batch: ChatBatchMessage
+  batch: ChatBatchStoredMessage
   /** The images of the message, in the order of `batch.mediaIds`. The sender uploads them before the request. */
   imageRefs: string[]
   /** Equal for a local message and for the account message that holds the same content. */
@@ -125,7 +127,7 @@ export async function projectMessage(userId: string, message: AccountSyncableMes
     return undefined
 
   const mediaIds = await Promise.all(imageRefs.map((ref, index) => cloudAttachmentIdOf(userId, message.id, index, ref)))
-  const batch: ChatBatchMessage = {
+  const batch: ChatBatchStoredMessage = {
     id: message.id,
     role: message.role,
     content,

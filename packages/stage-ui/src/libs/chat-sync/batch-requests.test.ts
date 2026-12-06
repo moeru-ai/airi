@@ -59,7 +59,7 @@ describe('splitBatchRequests', () => {
 
   it('leaves out a message that is larger than one request, and reports its id', () => {
     const chat = chatOf('a', 3)
-    chat.messages[1].content = 'x'.repeat(5000)
+    chat.messages[1] = { ...chat.messages[1], content: 'x'.repeat(5000) }
     const { requests, skippedMessageIds } = splitBatchRequests([chat], { chats: 50, messages: 5000, bytes: 2000 })
 
     expect(requests.flat().flatMap(item => item.messages.map(message => message.id))).toEqual(['a-0', 'a-2'])

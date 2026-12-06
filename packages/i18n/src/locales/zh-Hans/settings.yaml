@@ -421,9 +421,9 @@ pages:
         synced: 全部已同步
         last_synced: '上次同步：{when}'
         syncing: 正在同步
-        syncing_count: '正在同步 {count} 个聊天'
+        syncing_count: '正在同步 {count} 个聊天 | 正在同步 {count} 个聊天'
         retry: 重试
-        refused: '账号没有接受 {count} 个聊天，它们保留在这台设备上。'
+        refused: '账号没有接受 {count} 个聊天，它保留在这台设备上。 | 账号没有接受 {count} 个聊天，它们保留在这台设备上。'
         failed:
           offline: 等待网络连接后同步
           unauthorized: 重新登录后才能同步

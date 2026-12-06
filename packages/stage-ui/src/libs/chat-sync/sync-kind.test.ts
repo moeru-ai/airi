@@ -47,10 +47,15 @@ function setup(records: ChatSessionRecord[] = []) {
   const refuse = new Map<string, number>()
   const removed: string[] = []
   let enabled = true
+  const hooks: { afterRead?: () => void } = {}
 
   const host: ChatSyncHost = {
     sessionMetas: userId => [...sessions.values()].map(record => record.meta).filter(meta => meta.userId === userId),
-    readSession: async sessionId => structuredClone(sessions.get(sessionId)),
+    async readSession(sessionId) {
+      const record = structuredClone(sessions.get(sessionId))
+      hooks.afterRead?.()
+      return record
+    },
     async updateSession(sessionId, change) {
       const next = change(structuredClone(sessions.get(sessionId)))
       if (next)
@@ -116,7 +121,7 @@ function setup(records: ChatSessionRecord[] = []) {
     record.meta.syncDirty = (record.meta.syncDirty ?? 0) + 1
   }
 
-  return { kind, sessions, chatStates, deletedChats, requests, refuse, removed, fetchMock, edit, setEnabled: (value: boolean) => enabled = value }
+  return { kind, sessions, chatStates, deletedChats, requests, refuse, removed, fetchMock, hooks, edit, setEnabled: (value: boolean) => enabled = value }
 }
 
 describe('chat sync push', () => {
@@ -158,7 +163,7 @@ describe('chat sync push', () => {
 
     expect(requests[1].chats[0].messages).toEqual([
       { id: 'm1', role: 'user', content: 'One, edited', createdAt: new Date(1000).toISOString() },
-      { id: 'm2', role: 'user', content: '', deleted: true },
+      { id: 'm2', deleted: true },
     ])
   })
 
@@ -294,6 +299,22 @@ describe('chat sync apply', () => {
     expect(sessions.get('c1')!.messages[0]).toMatchObject({ categorization: { reasoning: 'Asked for weather' } })
     await kind.push(context)
     expect(requests[0].chats[0].messages).toMatchObject([{ id: 'a1', extra: { reasoning: 'Asked for weather' } }])
+  })
+
+  it('keeps a rename that the user made between the plan and the write of an account change', async () => {
+    const { kind, sessions, requests, hooks, edit } = setup([{ meta: metaOf('c1', { title: 'Before' }), messages: [] }])
+    await kind.push(context)
+    // The rename lands after the sync read the session, for example while an image downloads.
+    hooks.afterRead = () => {
+      hooks.afterRead = undefined
+      edit('c1', record => record.meta.title = 'Renamed here')
+    }
+
+    await kind.apply({ chats: [remoteChat('c1', { title: 'Renamed there' })], messages: [] }, context)
+
+    expect(sessions.get('c1')!.meta.title).toBe('Renamed here')
+    await kind.push(context)
+    expect(requests.at(-1)!.chats[0]).toMatchObject({ title: 'Renamed here' })
   })
 
   it('removes the session of a chat that another device deleted, and leaves no deletion to send', async () => {

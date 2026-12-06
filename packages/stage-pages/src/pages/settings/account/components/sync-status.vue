@@ -38,7 +38,7 @@ const title = computed(() => {
   if (view.value === 'failed')
     return t(`settings.pages.account.sync.status.failed.${failure.value ?? 'server'}`)
   if (view.value === 'syncing')
-    return pending.value > 0 ? t('settings.pages.account.sync.status.syncing_count', { count: pending.value }) : t('settings.pages.account.sync.status.syncing')
+    return pending.value > 0 ? t('settings.pages.account.sync.status.syncing_count', { count: pending.value }, pending.value) : t('settings.pages.account.sync.status.syncing')
   return t('settings.pages.account.sync.status.synced')
 })
 
@@ -78,7 +78,7 @@ const detail = computed(() => {
       />
     </div>
     <p v-if="refused.length > 0" :class="['text-xs text-amber-700 dark:text-amber-400']">
-      {{ t('settings.pages.account.sync.status.refused', { count: refused.length }) }}
+      {{ t('settings.pages.account.sync.status.refused', { count: refused.length }, refused.length) }}
     </p>
   </div>
 </template>

@@ -180,7 +180,7 @@ describe('chat sessions with the account sync', () => {
     expect(await store.accountSyncHost.readSession('remote-1')).toMatchObject({ messages: [{ id: 'm1' }] })
   })
 
-  it('keeps the deletion of a synced chat for the account sync, and none for a chat that the account never got or deleted itself', async () => {
+  it('keeps the deletion of a chat for the account sync, also before its first push is confirmed, and none for a chat that the account deleted', async () => {
     const store = await signedInStore()
     const never = await store.createSession('default', { setActive: false })
     const synced = await store.createSession('default', { setActive: false })
@@ -191,7 +191,8 @@ describe('chat sessions with the account sync', () => {
     await store.deleteSessions([never, synced])
     await store.accountSyncHost.removeSession(remote)
 
-    expect(await store.accountSyncHost.deletedChatIds('owner')).toEqual([synced])
+    // The first push of `never` can be in flight, so its deletion waits too. The account ignores it for a chat that it never got.
+    expect(await store.accountSyncHost.deletedChatIds('owner')).toEqual([never, synced])
     // The request of the sync from before is not sent.
     expect(deleteCloudChatMock).not.toHaveBeenCalled()
     expect(store.sessionMetas[remote]).toBeUndefined()
