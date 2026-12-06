@@ -228,7 +228,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   const { userId } = storeToRefs(authStore)
   const syncPreferences = useSyncPreferencesStore()
   /** Cloud sync is a device choice, on by default. The sync section of the account settings owns it. */
-  const cloudSyncEnabled = computed(() => syncPreferences.isEnabled('character-cards'))
+  const cloudSyncEnabled = computed(() => syncPreferences.isEnabled('characters'))
   const displayModels = useDisplayModelsStore()
 
   const cards = useLocalStorageManualReset<Map<string, AiriCard>>('airi-cards', new Map(), { listenToStorageChanges: false })

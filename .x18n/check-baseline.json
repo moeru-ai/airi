@@ -372,6 +372,13 @@
       "count": 1
     },
     {
+      "path": "packages/i18n/src/locales/en/base.yaml",
+      "code": "unused-key",
+      "key": "base.toaster.pwaUpdateReady.message",
+      "message": "\"base.toaster.pwaUpdateReady.message\" is not used.",
+      "count": 1
+    },
+    {
       "path": "packages/i18n/src/locales/en/server/auth.yaml",
       "code": "unused-key",
       "key": "server.auth.electronCallback.hint.closeTabManually",

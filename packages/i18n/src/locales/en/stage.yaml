@@ -454,3 +454,7 @@ announcements:
   title: Announcements
   open: Open announcements
   close: Close announcements
+  loading: Loading announcements
+  empty: No announcements right now.
+  error: Could not load announcements.
+  retry: Try again

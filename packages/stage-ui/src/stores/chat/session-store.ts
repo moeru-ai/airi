@@ -24,8 +24,10 @@ import {
   isCloudSyncableMessage,
   mergeCloudMessagesIntoLocal,
   reconcileLocalAndRemote,
+  wireMessageToLocal,
 } from '../../libs/chat-sync'
 import { downloadCloudMessageAttachments, imageAttachmentRefsOf, uploadCloudAttachment } from '../../libs/chat-sync/attachments'
+import { cloudImageThumbnails } from '../../libs/chat-sync/image-thumbnail'
 import { captureAnalyticsEvent } from '../../libs/product-signals'
 import { SERVER_URL } from '../../libs/server'
 import { useAuthStore } from '../auth'
@@ -76,7 +78,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   const { userId, token: authToken, authMode, isAuthenticated } = storeToRefs(useAuthStore())
   const syncPreferences = useSyncPreferencesStore()
   /** Chats sync only while this switch is on. While it is off, the outbox and the tombstones keep the changes for a later sync. */
-  const chatSyncEnabled = computed(() => syncPreferences.isEnabled('chats'))
+  const chatSyncEnabled = computed(() => syncPreferences.isEnabled('characters'))
   const cards = useAiriCardStore()
   const { activeCardId } = storeToRefs(cards)
 
@@ -130,6 +132,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   // so account-A mutations cannot land on account-B state after a sign-out.
   let reconcileEpoch = 0
   const cloudMergeTasks = new Map<string, Promise<void>>()
+  const pendingCloudMessageIds = new Set<string>()
+  const ownedCloudThumbnailIds = new Set<string>()
   // Single-flight guard for outbox drain so concurrent `reconcile end` +
   // `pushMessageToCloud post-enqueue` triggers don't double-send.
   let outboxDrainTask: Promise<void> | undefined
@@ -288,6 +292,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
         return
 
       const messages = snapshotMessages(ensureSessionMessageIds(sessionId))
+        .filter(message => !message.id || !pendingCloudMessageIds.has(message.id))
       const now = Date.now()
       // Nested meta fields, such as the bindings, are reactive proxies. IndexedDB cannot clone them, so the record stores a plain copy.
       // The summary changes with the messages, so each save of the messages writes it.
@@ -1100,41 +1105,104 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     return undefined
   }
 
+  function clearPendingCloudMessages(ids: Iterable<string>, removeThumbnails = false) {
+    for (const id of ids) {
+      pendingCloudMessageIds.delete(id)
+      if (removeThumbnails) {
+        ownedCloudThumbnailIds.delete(id)
+        cloudImageThumbnails.delete(id)
+      }
+    }
+  }
+
   /**
    * Merge cloud-sourced messages into a local session, deduping by id and
    * advancing `cloudMaxSeq`. Locally-authored versions of the same id are
    * preserved (their slices / tool calls carry richer content than the wire
    * format) — only truly new ids are appended.
    *
-   * Persistence is queued through the existing `persistSession` pipeline.
+   * Messages with image attachments show ThumbHash previews in memory while
+   * their originals download, without advancing `cloudMaxSeq` or saving to
+   * IndexedDB until the originals are stored locally.
    */
-  async function applyCloudMessagesToSession(sessionId: string, payload: CloudMergePayload, mergeEpoch: number) {
-    if (mergeEpoch !== reconcileEpoch || !sessionMetas.value[sessionId])
+  async function applyCloudMessagesToSession(
+    sessionId: string,
+    payload: CloudMergePayload,
+    mergeEpoch: number,
+    onPreviewReady?: () => void,
+  ) {
+    const initialMeta = sessionMetas.value[sessionId]
+    if (mergeEpoch !== reconcileEpoch || !initialMeta) {
+      onPreviewReady?.()
       return
+    }
 
-    const knownIds = new Set(sessionMessages.value[sessionId]?.map(message => message.id))
+    const current = sessionMessages.value[sessionId] ?? []
+    const knownIds = new Set(current.map(message => message.id))
     const incoming = payload.messages.filter(message => !knownIds.has(message.id))
-    const attachmentRefs = await downloadCloudMessageAttachments(incoming, sessionId, cloudAttachmentOptions)
+    const withImages = incoming.filter(message => message.attachments?.length)
+    const merged = mergeCloudMessagesIntoLocal(current, initialMeta.cloudMaxSeq ?? 0, payload)
+
+    if (withImages.length === 0) {
+      onPreviewReady?.()
+      if (!merged.dirty)
+        return
+
+      sessionMessages.value[sessionId] = merged.messages
+      sessionMetas.value[sessionId] = { ...initialMeta, cloudMaxSeq: merged.maxSeq }
+      void persistSession(sessionId)
+      return
+    }
+
+    const speculativeIds = new Set(incoming.map(message => message.id))
+    for (const id of speculativeIds)
+      pendingCloudMessageIds.add(id)
+    for (const message of withImages) {
+      const thumbnails = message.attachments!.map(attachment => attachment.thumbnail)
+      if (thumbnails.some(Boolean)) {
+        ownedCloudThumbnailIds.add(message.id)
+        cloudImageThumbnails.set(message.id, thumbnails)
+      }
+    }
+    sessionMessages.value[sessionId] = merged.messages
+    onPreviewReady?.()
+
+    let attachmentRefs: Map<string, string>
+    try {
+      attachmentRefs = await downloadCloudMessageAttachments(withImages, sessionId, cloudAttachmentOptions)
+    }
+    catch (error) {
+      clearPendingCloudMessages(speculativeIds, true)
+      if (mergeEpoch === reconcileEpoch) {
+        if (sessionMessages.value[sessionId])
+          sessionMessages.value[sessionId] = sessionMessages.value[sessionId].filter(message => !message.id || !speculativeIds.has(message.id))
+        cloudHydratedSessions.delete(sessionId)
+      }
+      throw error
+    }
+
+    clearPendingCloudMessages(speculativeIds)
     const meta = sessionMetas.value[sessionId]
     if (mergeEpoch !== reconcileEpoch || !meta)
       return
 
-    const current = sessionMessages.value[sessionId] ?? []
-    const merged = mergeCloudMessagesIntoLocal(current, meta.cloudMaxSeq ?? 0, payload, attachmentRefs)
-    if (!merged.dirty)
-      return
-
-    sessionMessages.value[sessionId] = merged.messages
-    sessionMetas.value[sessionId] = { ...meta, cloudMaxSeq: merged.maxSeq }
+    const hydratedById = new Map(withImages.map(wire => [wire.id, wireMessageToLocal(wire, attachmentRefs)]))
+    const latest = sessionMessages.value[sessionId] ?? []
+    sessionMessages.value[sessionId] = latest.map(message => (message.id ? hydratedById.get(message.id) : undefined) ?? message)
+    sessionMetas.value[sessionId] = { ...meta, cloudMaxSeq: Math.max(meta.cloudMaxSeq ?? 0, merged.maxSeq) }
     void persistSession(sessionId)
   }
 
-  function mergeCloudMessagesIntoSession(sessionId: string, payload: CloudMergePayload): Promise<void> {
+  function mergeCloudMessagesIntoSession(
+    sessionId: string,
+    payload: CloudMergePayload,
+    onPreviewReady?: () => void,
+  ): Promise<void> {
     const mergeEpoch = reconcileEpoch
     const previous = cloudMergeTasks.get(sessionId) ?? Promise.resolve()
     const task = previous
       .catch(() => undefined)
-      .then(() => applyCloudMessagesToSession(sessionId, payload, mergeEpoch))
+      .then(() => applyCloudMessagesToSession(sessionId, payload, mergeEpoch, onPreviewReady))
       .finally(() => {
         if (cloudMergeTasks.get(sessionId) === task)
           cloudMergeTasks.delete(sessionId)
@@ -1159,10 +1227,22 @@ export const useChatSessionStore = defineStore('chat-session', () => {
         chatId: meta.cloudChatId,
         afterSeq: meta.cloudMaxSeq ?? 0,
       })
-      await mergeCloudMessagesIntoSession(sessionId, {
+      const payload = {
         messages: result.messages,
         toSeq: result.seq,
-      })
+      }
+      if (!result.messages.some(message => message.attachments?.length)) {
+        await mergeCloudMessagesIntoSession(sessionId, payload)
+      }
+      else {
+        const previewReady = Promise.withResolvers<void>()
+        const mergeTask = mergeCloudMessagesIntoSession(sessionId, payload, () => previewReady.resolve())
+        void mergeTask.catch((err) => {
+          previewReady.resolve()
+          console.warn('[chat-sync] message merge failed for', sessionId, errorMessageFrom(err))
+        })
+        await previewReady.promise
+      }
       cloudHydratedSessions.add(sessionId)
     }
     catch (err) {
@@ -1524,6 +1604,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   function disposeCloudWsClient() {
     cloudReconcileTask = undefined
     cloudMergeTasks.clear()
+    clearPendingCloudMessages([...pendingCloudMessageIds, ...ownedCloudThumbnailIds], true)
     pendingReconcile = false
     // Invalidate any in-flight reconcile IIFE so its post-await mutations
     // do not land on the next user's state.
@@ -1556,6 +1637,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     sessionMessages.value = {}
     sessionMetas.value = {}
     sessionGenerations.value = {}
+    clearPendingCloudMessages([...pendingCloudMessageIds, ...ownedCloudThumbnailIds], true)
     loadedSessions.clear()
     staleSessions.clear()
     cloudHydratedSessions.clear()
@@ -2046,6 +2128,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     sessionMessages.value = {}
     sessionMetas.value = {}
     sessionGenerations.value = {}
+    clearPendingCloudMessages([...pendingCloudMessageIds, ...ownedCloudThumbnailIds], true)
     loadedSessions.clear()
     staleSessions.clear()
     cloudHydratedSessions.clear()
@@ -2214,6 +2297,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     sessionMessages.value = {}
     sessionMetas.value = {}
     sessionGenerations.value = {}
+    clearPendingCloudMessages([...pendingCloudMessageIds, ...ownedCloudThumbnailIds], true)
     loadedSessions.clear()
     staleSessions.clear()
     cloudHydratedSessions.clear()

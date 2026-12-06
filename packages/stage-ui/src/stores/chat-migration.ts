@@ -21,6 +21,8 @@ export interface MigrationBatch {
   id: string
   /** The app of the export. `paste` is an import of a pasted reply without a file. */
   source: ChatSource | 'paste'
+  /** The product name that a pasted reply gives for itself, for example `Grok`. */
+  sourceName?: string
   fileName?: string
   importedAt: number
   /** The characters that the import created. */
@@ -73,7 +75,7 @@ export const useChatMigrationStore = defineStore('chat-migration', () => {
    * The batch is recorded before the first write, and again after each step. When a step fails, the error
    * goes to the caller, and the batch lists what the import added until then. The owner can delete that batch.
    */
-  async function run(plan: MigrationPlan, origin: Pick<MigrationBatch, 'source' | 'fileName'>, onProgress?: (progress: MigrationProgress) => void) {
+  async function run(plan: MigrationPlan, origin: Pick<MigrationBatch, 'source' | 'sourceName' | 'fileName'>, onProgress?: (progress: MigrationProgress) => void) {
     const batch: MigrationBatch = { id: nanoid(), ...origin, importedAt: Date.now(), characterIds: [], memoryIds: [] }
     saveBatch(batch)
 
