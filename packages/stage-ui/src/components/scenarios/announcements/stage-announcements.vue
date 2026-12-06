@@ -167,8 +167,9 @@ const modalSizeClass = computed(() => (
       >
         <template v-if="showBack" #leading>
           <IconButton
-            :aria-label="t('stage.announcements.back')"
-            :title="t('stage.announcements.back')"
+            data-testid="announcements-back"
+            :aria-label="t('stage.mobile-tools.menu')"
+            :title="t('stage.mobile-tools.menu')"
             :class="[
               '-ml-1.5 size-8 rounded-full text-neutral-500',
               'hover:bg-neutral-200/70 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white',
