@@ -1,24 +1,37 @@
 import type { TrashItem, TrashKind } from '../../types/trash'
 
+import { defineEventa } from '@moeru/eventa'
+import { createContext as createBroadcastChannelContext } from '@moeru/eventa/adapters/broadcast-channel'
 import { prefixStorage } from 'unstorage'
 
 import { listRawItems, storage } from '../storage'
 
 const records = prefixStorage(storage, 'trash')
 
+/** The recycle bin changed in another window. Each window then reads it again. */
+export const trashChangedEvent = defineEventa('eventa:trash:changed')
+
 const listeners = new Set<() => void>()
-// Other windows of the app share the recycle bin. A channel tells them about each change.
-const channel = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel('airi:trash')
-channel?.addEventListener('message', () => listeners.forEach(listener => listener()))
+let context: ReturnType<typeof createBroadcastChannelContext>['context'] | undefined
+
+/** Other windows of the app share the recycle bin. The channel exists only where the runtime has `BroadcastChannel`. */
+function getContext() {
+  if (!context && typeof BroadcastChannel !== 'undefined') {
+    context = createBroadcastChannelContext(new BroadcastChannel('proj-airi:trash')).context
+    context.on(trashChangedEvent, () => listeners.forEach(listener => listener()))
+  }
+  return context
+}
 
 /** Tells the listeners of this window and the other windows that the recycle bin changed. */
 function changed() {
   listeners.forEach(listener => listener())
-  channel?.postMessage('changed')
+  getContext()?.emit(trashChangedEvent, undefined)
 }
 
 /** Calls `listener` after each change of the recycle bin, in this window or another one. Returns the unsubscribe. */
 export function onTrashChanged(listener: () => void) {
+  getContext()
   listeners.add(listener)
   return () => listeners.delete(listener)
 }

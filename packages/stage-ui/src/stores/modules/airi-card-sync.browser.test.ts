@@ -626,6 +626,22 @@ describe('card synchronization across windows', () => {
       expect(onError).not.toHaveBeenCalled()
     })
 
+    // Found in the review of https://github.com/moeru-ai/airi/pull/3723
+    it('holds the card when the recycle bin write fails, and stores it on the next run', async () => {
+      const put = vi.spyOn(trashRepo, 'put').mockRejectedValueOnce(new Error('QuotaExceededError'))
+      const { leader, cardId } = await deleteLastCardElsewhere()
+
+      await vi.waitFor(() => expect(put).toHaveBeenCalled())
+      expect(await trashRepo.get('character', cardId)).toBeUndefined()
+      expect(localStorage.getItem('airi-card-trash-held')).toContain(cardId)
+
+      await leader.cards.synchronizeCards()
+
+      await expect.poll(async () => (await trashRepo.get('character', cardId))?.name, { timeout: 8000 }).toBe('Iru')
+      expect(localStorage.getItem('airi-card-trash-held')).toBeNull()
+      put.mockRestore()
+    })
+
     it('activates the card with its model when the user restores it, and uploads it again', async () => {
       const { leader, cardId, onError } = await deleteLastCardElsewhere()
       await expect.poll(async () => await trashRepo.get('character', cardId), { timeout: 8000 }).toBeDefined()

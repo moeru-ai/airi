@@ -82,6 +82,14 @@ const LEGACY_BUILT_IN_CARD_ID = 'default'
 
 /** The local storage key of the card that this device created from the starter template, with its parts at that time. */
 const STARTER_SEED_STORAGE_KEY = 'airi-card-starter-seed'
+/** Cards that another device deleted, held until the recycle bin stores them. */
+const HELD_CARDS_STORAGE_KEY = 'airi-card-trash-held'
+
+interface HeldCard {
+  id: string
+  card: AiriCard
+  deletedAt: number
+}
 /** The local storage key that records that this device created its starter card once. */
 const STARTER_CREATED_STORAGE_KEY = 'airi-card-starter-created'
 /** The card that this device created from the starter template. A card whose parts still equal `fields` has no edit by the user. */
@@ -1173,6 +1181,8 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     const sessionVersion = authStore.sessionVersion
 
     await migratePreIruCard()
+    // An earlier run can have failed to write the recycle bin. Its copies wait here.
+    await moveHeldCardsToTrash()
 
     syncClient ??= createDocumentSyncClient({ serverUrl: SERVER_URL, path: CARDS_PATH, fetch: authedFetch })
     // The cloud state of the earlier account does not describe this account.
@@ -1201,12 +1211,11 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       readLocal: () => Object.fromEntries([...toRaw(cards.value)].filter(([id]) => id !== replacedStarterCardId).map(([id, card]) => [id, splitCardForSync(id, card)])),
       async applyLocal(changes) {
         // Another device deleted these cards. Keep this device's copy, so the owner can restore the card here too.
-        const removedCards = changes.removals.flatMap((id) => {
-          const card = toRaw(cards.value.get(id))
-          return card ? [{ id, card }] : []
-        })
+        // The copy is written synchronously before the removal, so no local edit lands between the comparison and the write.
+        holdRemovedCards(changes.removals)
         const { activeCardChanged, rejected } = applySynchronizedCards(changes)
-        await keepRemovedCardsInTrash(removedCards, Object.keys(changes.upserts))
+        await moveHeldCardsToTrash()
+        await dropReturnedCardsFromTrash(Object.keys(changes.upserts))
         if (changes.conflictCopies.length > 0)
           toast.warning(t('settings.pages.card.sync.conflict_notice'))
         if (activeCardChanged) {
@@ -1277,16 +1286,49 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     return true
   }
 
+  function readHeldCards(): HeldCard[] {
+    const stored = globalThis.localStorage?.getItem(HELD_CARDS_STORAGE_KEY)
+    return stored ? JSON.parse(stored) as HeldCard[] : []
+  }
+
+  function writeHeldCards(held: HeldCard[]) {
+    if (held.length)
+      globalThis.localStorage?.setItem(HELD_CARDS_STORAGE_KEY, JSON.stringify(held))
+    else
+      globalThis.localStorage?.removeItem(HELD_CARDS_STORAGE_KEY)
+  }
+
   /**
-   * Updates the recycle bin after a synchronization run. A card that another device deleted goes in. A card that came
-   * back, because another device restored it, leaves it, and its chats and memories show again.
+   * Keeps a copy of the cards that another device deleted, before the run removes them. localStorage writes
+   * synchronously, so a full storage fails the run before any card leaves this device.
    */
-  async function keepRemovedCardsInTrash(removedCards: Array<{ id: string, card: AiriCard }>, upsertedIds: string[]) {
+  function holdRemovedCards(removedIds: string[]) {
     const deletedAt = Date.now()
-    for (const { id, card } of removedCards) {
+    const removed = removedIds.flatMap((id) => {
+      const card = toRaw(cards.value.get(id))
+      return card ? [{ id, card, deletedAt }] : []
+    })
+    if (removed.length)
+      writeHeldCards([...readHeldCards(), ...removed])
+  }
+
+  /**
+   * Moves the held copies to the recycle bin. A failed write keeps them held, and the next run tries again.
+   * A card that came back in the meantime needs no copy.
+   */
+  async function moveHeldCardsToTrash() {
+    const held = readHeldCards()
+    if (!held.length)
+      return
+    for (const { id, card, deletedAt } of held) {
       if (!cards.value.has(id))
         await trashRepo.put({ kind: 'character', itemId: id, name: card.name, deletedAt, payload: card })
     }
+    writeHeldCards(readHeldCards().filter(entry => !held.some(done => done.id === entry.id && done.deletedAt === entry.deletedAt)))
+  }
+
+  /** A card that came back, because another device restored it, leaves the recycle bin. Its chats and memories show again. */
+  async function dropReturnedCardsFromTrash(upsertedIds: string[]) {
     for (const id of upsertedIds) {
       if (cards.value.has(id))
         await trashRepo.remove('character', id)
@@ -1671,6 +1713,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     selectedAvatarModelId.value = undefined
     clearPersistedActiveCardId()
     starterSeed.value = null
+    globalThis.localStorage?.removeItem(HELD_CARDS_STORAGE_KEY)
     // A data reset starts the device over, so the next start creates the first character again.
     starterCreated.value = false
   }
