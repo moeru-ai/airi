@@ -45,6 +45,7 @@ vi.mock('../../libs/auth-fetch', () => ({
 
 vi.mock('../../libs/server', () => ({
   SERVER_URL: 'http://test',
+  getCloudUrl: () => 'http://test-cloud',
 }))
 
 const chatSyncMocks = vi.hoisted(() => ({

@@ -86,6 +86,7 @@ vi.mock('../../libs/auth-fetch', () => ({
 
 vi.mock('../../libs/server', () => ({
   SERVER_URL: 'http://test',
+  getCloudUrl: () => 'http://test-cloud',
 }))
 
 // Keep reconciliation and message merging real. Only cloud HTTP and WebSocket adapters are replaced.
