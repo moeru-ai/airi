@@ -89,4 +89,20 @@ describe('cloud attachments', () => {
       serverUrl: 'https://api.test',
     })).rejects.toThrow('checksum')
   })
+
+  it('includes a ThumbHash and the original dimensions when it reserves a valid image', async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 200
+    canvas.height = 120
+    canvas.getContext('2d')!.fillRect(0, 0, canvas.width, canvas.height)
+    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(result => result ? resolve(result) : reject(new Error('PNG encoding failed'))))
+    const ref = await storeChatAsset(new Uint8Array(await blob.arrayBuffer()), blob.type, 'session-1')
+    const apiFetch = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ attachment: image, upload: null }))
+
+    await uploadCloudAttachment(image.id, ref, { apiFetch, serverUrl: 'https://api.test' })
+
+    expect(JSON.parse(String(apiFetch.mock.calls[0]?.[1]?.body))).toMatchObject({
+      thumbnail: { width: 200, height: 120, hash: expect.stringMatching(/^[\w+/]+={0,2}$/) },
+    })
+  })
 })

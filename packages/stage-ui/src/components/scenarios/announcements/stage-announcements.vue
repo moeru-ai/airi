@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import type { AnnouncementClient, AnnouncementContent } from '../../../composables/announcements'
 
-import { BasicButton, BottomDrawer, IconButton } from '@proj-airi/ui'
-import { DialogClose, DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, DialogTrigger } from 'reka-ui'
+import { Badge, BasicButton, Button, GhostButton, IconButton, ResponsiveDialog } from '@proj-airi/ui'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -17,7 +16,7 @@ const props = withDefaults(defineProps<{
   client?: AnnouncementClient
   /** Drawer mode opens a mobile bottom sheet. Modal mode opens a centered desktop dialog. @default 'modal' */
   presentation?: 'modal' | 'drawer'
-  /** Hides the built-in trigger button when a parent menu owns opening the drawer. @default false */
+  /** Hides the built-in trigger button when a parent menu owns opening the drawer or modal. @default false */
   hideTrigger?: boolean
   /** Displays a back button in the drawer header to return to the calling menu. @default false */
   showBack?: boolean
@@ -115,17 +114,25 @@ function handleActionClick(item: AnnouncementContent) {
     surface: props.presentation,
   })
 }
+
+const modalSizeClass = computed(() => (
+  announcements.value.length > 1
+    ? 'h-[min(560px,calc(100dvh-4rem))] w-[min(860px,calc(100vw-3rem))]'
+    : 'min-h-[min(340px,calc(100dvh-4rem))] max-h-[min(600px,calc(100dvh-4rem))] w-[min(580px,calc(100vw-3rem))]'
+))
 </script>
 
 <template>
-  <!-- Mobile Web: native BottomDrawer so the character stays visible above. -->
+  <!-- Mobile Web: native BottomDrawer via ResponsiveDialog so the character stays visible above. -->
   <div
     v-if="announcements.length && presentation === 'drawer'"
     :class="hideTrigger ? undefined : ['pointer-events-auto inline-flex']"
   >
-    <BottomDrawer
+    <ResponsiveDialog
       v-model="open"
+      presentation="drawer"
       :title="t('stage.announcements.title')"
+      drawer-minimum-height="half"
       hide-title
       @after-close="emit('afterClose')"
     >
@@ -136,17 +143,18 @@ function handleActionClick(item: AnnouncementContent) {
           :aria-label="t('stage.announcements.open')"
           :title="t('stage.announcements.open')"
           :class="[
-            'relative size-11 shrink-0 rounded-full backdrop-blur-md',
-            'bg-neutral-50/70 text-neutral-600 dark:bg-neutral-900/70 dark:text-neutral-300',
+            'relative size-10 rounded-full shadow-sm backdrop-blur-md',
+            'bg-neutral-50/80 text-neutral-700 hover:bg-neutral-100/90 hover:text-primary-600',
+            'dark:bg-neutral-800/80 dark:text-neutral-200 dark:hover:bg-neutral-800 dark:hover:text-primary-300',
             'focus-visible:outline-2 focus-visible:outline-primary-500',
           ]"
         >
-          <span aria-hidden="true" :class="['i-solar:document-text-outline size-6']" />
-          <span
+          <span aria-hidden="true" :class="['i-mingcute:announcement-line size-5']" />
+          <Badge
             v-if="hasUnread"
+            dot
             data-testid="announcements-unread-dot"
-            aria-hidden="true"
-            :class="['absolute right-2.5 top-2.5 size-2 rounded-full bg-primary-500 ring-2 ring-white/90 dark:bg-primary-400 dark:ring-neutral-900/90']"
+            :class="['pointer-events-none absolute right-2 top-2 ring-2 ring-white/90 dark:ring-neutral-900/90']"
           />
         </BasicButton>
       </template>
@@ -163,115 +171,92 @@ function handleActionClick(item: AnnouncementContent) {
             :aria-label="t('stage.mobile-tools.menu')"
             :title="t('stage.mobile-tools.menu')"
             :class="[
-              '-ml-2 size-8 rounded-full outline-none',
-              'text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900',
-              'dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white',
+              '-ml-1.5 size-8 rounded-full text-neutral-500',
+              'hover:bg-neutral-200/70 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white',
               'focus-visible:outline-2 focus-visible:outline-primary-400',
             ]"
             @click="emit('back')"
           >
-            <span aria-hidden="true" :class="['i-solar:alt-arrow-left-linear size-5']" />
+            <span aria-hidden="true" :class="['i-mingcute:left-line size-5']" />
           </IconButton>
         </template>
       </AnnouncementBoard>
-    </BottomDrawer>
+    </ResponsiveDialog>
   </div>
 
-  <!-- Desktop Web: translucent frosted-glass trigger and centered announcement dialog. -->
-  <Teleport v-else-if="announcements.length" to="body">
-    <div :class="['pointer-events-auto fixed bottom-10 left-6 z-50']">
-      <DialogRoot v-model:open="open">
-        <DialogTrigger as-child>
-          <BasicButton
-            size="unset"
-            data-testid="announcements-trigger"
-            :aria-label="t('stage.announcements.open')"
-            :title="t('stage.announcements.open')"
-            :class="[
-              'relative size-11 rounded-full shadow-sm backdrop-blur-xl',
-              'bg-white/75 text-neutral-700 hover:bg-white/90',
-              'dark:bg-neutral-900/75 dark:text-neutral-200 dark:hover:bg-neutral-900/90',
-              'ring-1 ring-white/60 dark:ring-white/10',
-              'focus-visible:outline-2 focus-visible:outline-primary-500',
-            ]"
-          >
-            <span aria-hidden="true" :class="['i-solar:document-text-outline size-5']" />
-            <span
-              v-if="hasUnread"
-              data-testid="announcements-unread-dot"
-              aria-hidden="true"
-              :class="['absolute right-2.5 top-2.5 size-2 rounded-full bg-primary-500 ring-2 ring-white/90 dark:bg-primary-400 dark:ring-neutral-900/90']"
-            />
-          </BasicButton>
-        </DialogTrigger>
-        <DialogPortal>
-          <DialogOverlay
-            :class="[
-              'fixed inset-0 z-[9999] bg-black/40 backdrop-blur-sm',
-              'data-[state=closed]:animate-fadeOut data-[state=open]:animate-fadeIn motion-reduce:animate-none',
-            ]"
+  <!-- Desktop Web: airy ResponsiveDialog, with an optional floating trigger when no parent menu owns it. -->
+  <template v-else-if="announcements.length">
+    <Teleport v-if="!hideTrigger" to="body">
+      <div :class="['pointer-events-auto fixed bottom-10 left-6 z-50']">
+        <Button
+          shape="circle"
+          color="neutral"
+          variant="secondary"
+          size="unset"
+          data-testid="announcements-trigger"
+          :aria-label="t('stage.announcements.open')"
+          :title="t('stage.announcements.open')"
+          :class="[
+            'relative size-11 shadow-sm backdrop-blur-md',
+            'bg-neutral-50/80 text-neutral-700 hover:bg-neutral-100/90 hover:text-primary-600',
+            'dark:bg-neutral-800/80 dark:text-neutral-200 dark:hover:bg-neutral-800 dark:hover:text-primary-300',
+          ]"
+          @click="open = true"
+        >
+          <span aria-hidden="true" :class="['i-mingcute:announcement-line size-5']" />
+          <Badge
+            v-if="hasUnread"
+            dot
+            data-testid="announcements-unread-dot"
+            :class="['pointer-events-none absolute right-2 top-2 ring-2 ring-white/90 dark:ring-neutral-900/90']"
           />
-          <DialogContent
-            data-testid="announcements-modal"
-            :aria-describedby="undefined"
-            :class="[
-              'fixed left-1/2 top-1/2 z-[9999] -translate-x-1/2 -translate-y-1/2',
-              'flex flex-col overflow-hidden rounded-[24px] outline-none',
-              announcements.length > 1
-                ? 'h-[min(560px,calc(100dvh-4rem))] w-[min(860px,calc(100vw-3rem))]'
-                : 'max-h-[min(600px,calc(100dvh-4rem))] w-[min(580px,calc(100vw-3rem))]',
-              'bg-white/88 text-neutral-900 shadow-[0_24px_64px_rgba(15,23,42,0.16)] ring-1 ring-white/75 backdrop-blur-2xl',
-              'dark:bg-neutral-900/86 dark:text-neutral-100 dark:shadow-[0_24px_64px_rgba(0,0,0,0.55)] dark:ring-white/10',
-              'data-[state=closed]:animate-contentHide data-[state=open]:animate-contentShow motion-reduce:animate-none',
-            ]"
-          >
-            <div
-              aria-hidden="true"
-              :class="[
-                'pointer-events-none absolute inset-0',
-                'bg-gradient-to-br from-primary-300/14 via-transparent to-transparent',
-                'dark:from-primary-500/12',
-              ]"
-            />
-            <header
-              :class="[
-                'relative z-1 flex shrink-0 items-center justify-between gap-4 px-6 py-4',
-                'bg-neutral-950/[0.025] dark:bg-white/[0.03]',
-              ]"
-            >
-              <div :class="['flex items-center gap-2.5']">
-                <span aria-hidden="true" :class="['i-solar:document-text-outline size-5 text-primary-500 dark:text-primary-400']" />
-                <DialogTitle :class="['text-base font-semibold tracking-tight text-neutral-900 dark:text-neutral-50']">
-                  {{ t('stage.announcements.title') }}
-                </DialogTitle>
-              </div>
-              <DialogClose as-child>
-                <IconButton
-                  :aria-label="t('stage.announcements.close')"
-                  :title="t('stage.announcements.close')"
-                  :class="[
-                    'size-8 rounded-full',
-                    'bg-neutral-900/5 text-neutral-500 hover:bg-neutral-900/10 hover:text-neutral-900',
-                    'dark:bg-white/8 dark:text-neutral-400 dark:hover:bg-white/14 dark:hover:text-white',
-                    'focus-visible:outline-2 focus-visible:outline-primary-500',
-                  ]"
-                >
-                  <span aria-hidden="true" :class="['i-solar:close-circle-linear size-5']" />
-                </IconButton>
-              </DialogClose>
-            </header>
-            <div :class="['relative z-1 min-h-0 flex flex-1 flex-col overflow-hidden']">
-              <AnnouncementBoard
-                v-model:selected-id="selectedId"
-                :items="announcements"
-                :unread-ids="unreadIds"
-                surface="modal"
-                @action-click="handleActionClick"
-              />
-            </div>
-          </DialogContent>
-        </DialogPortal>
-      </DialogRoot>
-    </div>
-  </Teleport>
+        </Button>
+      </div>
+    </Teleport>
+
+    <ResponsiveDialog
+      v-model="open"
+      presentation="dialog"
+      :title="t('stage.announcements.title')"
+      size="unset"
+      surface="airy"
+      :padding="false"
+      content-test-id="announcements-modal"
+      :content-class="modalSizeClass"
+    >
+      <!-- Oversized faded watermark icon anchored in the bottom-left corner, matching AIRI's card motif. -->
+      <span
+        aria-hidden="true"
+        :class="[
+          'i-mingcute:announcement-line pointer-events-none absolute -bottom-8 -left-4 z-0 size-40 -rotate-12',
+          'text-neutral-900/[0.045] dark:text-white/[0.04]',
+        ]"
+      />
+
+      <header :class="['relative z-1 flex shrink-0 items-center justify-between gap-4 px-4 pt-3.5 pb-2']">
+        <span :class="['pl-2.5 font-sans-rounded text-base font-semibold tracking-tight text-neutral-900 dark:text-neutral-50']">
+          {{ t('stage.announcements.title') }}
+        </span>
+        <GhostButton
+          size="sm"
+          :aria-label="t('stage.announcements.close')"
+          :title="t('stage.announcements.close')"
+          :class="['size-7 rounded-full']"
+          @click="open = false"
+        >
+          <span aria-hidden="true" :class="['i-mingcute:close-line size-4']" />
+        </GhostButton>
+      </header>
+
+      <div :class="['relative z-1 min-h-0 flex flex-1 flex-col overflow-hidden']">
+        <AnnouncementBoard
+          v-model:selected-id="selectedId"
+          :items="announcements"
+          :unread-ids="unreadIds"
+          surface="modal"
+          @action-click="handleActionClick"
+        />
+      </div>
+    </ResponsiveDialog>
+  </template>
 </template>

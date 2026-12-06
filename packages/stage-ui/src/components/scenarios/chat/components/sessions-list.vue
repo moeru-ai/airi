@@ -7,6 +7,7 @@ import { useEventListener, useResizeObserver, watchDebounced } from '@vueuse/cor
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import NoCharacterState from '../../characters/no-character-state.vue'
 import SessionRowItem from './session-row.vue'
 import SessionsListHeader from './sessions-list-header.vue'
 import SessionsSearchField from './sessions-search-field.vue'
@@ -177,6 +178,9 @@ const batchButtonClasses = computed(() => [
   props.compact ? 'h-9 text-sm' : 'h-11 text-base',
   'focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-[-2px]',
 ])
+
+/** The owner passes an empty id on a device without characters. Nothing can start a chat there. */
+const noCharacter = computed(() => props.characterId === '')
 
 const emptyState = computed(() => {
   if (searchActive.value && props.searching)
@@ -408,7 +412,7 @@ const { holdLeavingItem } = useListReorderMotion({
               @select-place="setPlace"
               @open-character="emit('openCharacter')"
             />
-            <Dock variant="blurry" size="md" :class="['shrink-0']">
+            <Dock v-if="!noCharacter" variant="blurry" size="md" :class="['shrink-0']">
               <DockButton icon="i-mingcute:edit-line" :label="newSessionLabel" :loading="isCreatingSession" @click="emit('newSession')" />
             </Dock>
           </div>
@@ -497,7 +501,7 @@ const { holdLeavingItem } = useListReorderMotion({
       Outside selection, the row creates a conversation and starts selection. While selecting, it shows the select-all
       control with the count, in the column of the row checks, and Done. The actions on the selection are at the bottom.
     -->
-    <div v-if="!props.islands" :class="['flex shrink-0 items-center', props.compact ? 'min-h-9' : 'min-h-12', props.fill ? 'pr-2' : '']">
+    <div v-if="!props.islands && !noCharacter" :class="['flex shrink-0 items-center', props.compact ? 'min-h-9' : 'min-h-12', props.fill ? 'pr-2' : '']">
       <Transition name="session-action-swap" mode="out-in">
         <div v-if="!selecting" key="actions" :class="['min-w-0 flex flex-1 items-center']">
           <component
@@ -587,8 +591,11 @@ const { holdLeavingItem } = useListReorderMotion({
               :class="['relative m-0 list-none p-0']"
               @before-leave="holdLeavingItem"
             >
+              <li v-if="noCharacter" key="no-character">
+                <NoCharacterState :size="props.compact ? 'compact' : 'default'" @manage="emit('openCharacter')" />
+              </li>
               <li
-                v-if="visibleRows.length === 0"
+                v-else-if="visibleRows.length === 0"
                 key="empty"
                 :class="props.compact
                   ? ['flex items-center gap-2.5 px-2 py-2.5 text-xs leading-5 text-neutral-500 dark:text-neutral-400']

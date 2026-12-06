@@ -1,12 +1,12 @@
-# Product analytics on OpenPanel and PostHog in parallel
+# Product analytics on PostHog
 
-Status: proposed
+Status: accepted
 
 ## Context
 
 moeru-ai/airi #2480 moved product analytics from PostHog Cloud to a self-hosted OpenPanel project in 2026-09. The main reason was the PostHog bill.
 
-OpenPanel does not have several functions that AIRI needs, for example feature flags, experiments, and SQL queries. The self-hosted stack also needs operation work: backups, snapshots, and image upgrades.
+OpenPanel does not have several functions that AIRI needs, for example feature flags, experiments, native identity merging, and SQL queries. The self-hosted stack also needs operation work: backups, snapshots, and image upgrades.
 
 The old PostHog bill came mostly from the configuration, not from the business events:
 
@@ -14,21 +14,20 @@ The old PostHog bill came mostly from the configuration, not from the business e
 - The docs site sent anonymous traffic into the same project.
 - The API sent one `$ai_generation` event for each model call.
 
-A direct move back to PostHog has a risk. Nobody has compared the two data sets for the same traffic yet.
+To migrate safely, AIRI first ran OpenPanel and PostHog in parallel and compared both data sets. On 2026-12-06 the alignment audit confirmed parity across web, desktop, mobile (after unblocking Capacitor origins on `t.airi.build`), and server funnel anchors, and all downstream consumers (`proj-airi/backend` `admininsights`, `proj-airi/ops-daily-report`, and `proj-airi/admin-dashboard`) migrated to PostHog.
 
 ## Decision
 
-All clients and the API send each product event to OpenPanel and to PostHog in parallel. A later decision removes one provider after the data sets are compared.
+All clients and the API send product events to PostHog only. OpenPanel dual-write adapters, dependencies (`@openpanel/web`, `@openpanel/sdk`), identity headers, and server environment variables are removed.
 
 ### Clients
 
-`packages/stage-ui/src/libs/product-signals/providers.ts` loads both adapters and sends each call to both:
+`packages/stage-ui/src/libs/product-signals/providers.ts` loads the PostHog adapter:
 
-- A content blocker can reject one provider module. The other provider still runs. Analytics stays off only when no provider loads.
-- One provider that throws does not stop the call for the other provider.
-- Each adapter returns its own identity headers. `auth-fetch` sends the joined headers to the API origin only.
+- A content blocker can reject the provider module; callers degrade to a no-op.
+- The adapter returns PostHog identity headers (`x-posthog-distinct-id`, `x-posthog-session-id`). `auth-fetch` sends them to the API origin only.
 
-The auth UI (`apps/ui-server-auth/src/modules/analytics-adapters/index.ts`) does the same for its two adapters.
+The auth UI (`apps/ui-server-auth/src/modules/analytics-adapters/index.ts`) loads only its PostHog adapter as well.
 
 The PostHog project settings decide which PostHog capture products run, for example autocapture, exception capture, web vitals, heatmaps, and session replay. posthog-js reads them from the remote config. `packages/stage-shared/src/analytics/posthog.ts` therefore does not set these switches. It sets only these options:
 
@@ -45,45 +44,37 @@ A project setting cannot turn off the two privacy rules, because client options 
 
 The stage adapter adds two options for the installed apps:
 
-- `before_send` also runs `reportAppLocation` on the desktop and mobile apps. A desktop page is a `file:` URL, and `$pathname` is a directory of the user's computer. Every `$` URL, pathname, and host property is reported under the app origin of `stage-shared/analytics/app-origins.ts`, the same origin that OpenPanel uses.
+- `before_send` also runs `reportAppLocation` on the desktop and mobile apps. A desktop page is a `file:` URL, and `$pathname` is a directory of the user's computer. Every `$` URL, pathname, and host property is reported under the app origin of `stage-shared/analytics/app-origins.ts`.
 - The desktop app uses hash routes, so `capture_pageview` also follows the hash there.
 
 On 2026-11-15 the project settings turned off exception capture, web vitals, performance capture, and heatmaps. Autocapture and session replay were already off. Sentry receives the error reports.
 
 ### Product events
 
-Each sent message is one `message_round` or one `message_round_failed`. `message_round` now carries `provider_type` and `provider_name`, so `message_sent` is removed. These events are also removed, because they add volume and no product decision:
+Each sent message is one `message_round` or one `message_round_failed`. `message_round` carries `provider_type` and `provider_name`, so `message_sent` is removed. These events are also removed, because they add volume and no product decision:
 
 - `voice_input_started` and `stt_succeeded`. A voice round is a `message_round` with `trigger_method: voice`. `stt_failed` stays.
 - `provider_card_clicked`. `provider_configured` replaces it. It is sent once, when a provider first passes its settings check.
 - `chat_session_deleted`. It duplicated `conversation_deleted`.
 - The `expand_controls` and `collapse_controls` controls island actions.
 
-The stage PostHog adapter keeps the behavior of the OpenPanel adapter:
+The stage PostHog adapter enforces consent and identity isolation:
 
 - The app consent setting wins over the consent that PostHog stores.
 - Logout and a consent change start a new device identity with `reset(true)`. `reset` also clears the stored consent and the super properties, so the adapter sets them again.
 - An event before a navigation uses `sendBeacon`.
 
-PostHog stores the device id in local storage and a cookie. Its anonymous visitor count is therefore persistent across tabs. The OpenPanel device id is only for one tab session. Compare visitor counts with this difference in mind.
+PostHog stores the device id in local storage and a cookie, so anonymous visitors persist across tabs and merge into the signed-in person on `$identify`.
 
 ### API
 
-`services/adapters/product-analytics.ts` owns the sink contract and `createFanoutSink`. The fan-out sends each confirmed funnel fact (`signup_completed`, `checkout_created`, `payment_completed`) to every configured provider at the same time. Each provider gets one attempt. A failed provider does not stop the others.
+`services/adapters/product-analytics.ts` owns the sink contract (`ProductCaptureInput`, `ProductAnalyticsSink`), and `app.ts` wires `posthogSink` directly into `createProductEventService`. Confirmed server funnel and retention anchors (`signup_completed`, `account_deleted`, `checkout_created`, `payment_completed`, `subscription_cancelled`, `daily_checkin_completed`) are delivered to PostHog when `POSTHOG_PROJECT_KEY` is configured (`POSTHOG_API_HOST` defaults to `https://t.airi.build`).
 
-Each provider is on when its environment variables are set:
-
-- OpenPanel: `OPENPANEL_API_URL`, `OPENPANEL_CLIENT_ID`, `OPENPANEL_CLIENT_SECRET`.
-- PostHog: `POSTHOG_PROJECT_KEY`. `POSTHOG_API_HOST` defaults to `https://t.airi.build`.
-
-A checkout carries the browser identity of each provider in its own headers:
+A checkout carries the browser PostHog identity in its request headers:
 
 | Provider | Headers | Stripe metadata | Product event metadata |
 | --- | --- | --- | --- |
-| OpenPanel | `x-openpanel-device-id`, `x-openpanel-session-id` | `openpanelDeviceId`, `openpanelSessionId` | `openpanel_device_id`, `openpanel_session_id` |
 | PostHog | `x-posthog-distinct-id`, `x-posthog-session-id` | `posthogDistinctId`, `posthogSessionId` | `posthog_distinct_id`, `posthog_session_id` |
-
-The OpenPanel names do not change, so a Checkout Session from an older client keeps its OpenPanel attribution.
 
 `services/adapters/posthog.ts` sends each fact with `posthog-node`:
 
@@ -98,49 +89,38 @@ The billing transaction still suppresses replayed payment webhooks. The domain s
 ```mermaid
 flowchart LR
   sharedPosthog[stage-shared analytics/posthog] --> stagePosthog[stage-ui product-signals/posthog]
-  sharedOpenpanel[stage-shared analytics/openpanel] --> stageOpenpanel[stage-ui product-signals/openpanel]
   stagePosthog --> providers[stage-ui product-signals/providers]
-  stageOpenpanel --> providers
   apps[stage-web, stage-tamagotchi, stage-pocket, kirie] --> providers
   apps --> client[stage-ui product-signals/client]
   authFetch[stage-ui auth-fetch] --> client
   sharedPosthog --> authPosthog[ui-server-auth analytics-adapters/posthog]
-  sharedOpenpanel --> authOpenpanel[ui-server-auth analytics-adapters/openpanel]
   authPosthog --> authProviders[ui-server-auth analytics-adapters/index]
-  authOpenpanel --> authProviders
   checkout[stripe checkout] --> productEvents[domain product-events]
   webhook[stripe webhook] --> productEvents
   internalAuth[internal-auth signup hook] --> productEvents
-  productEvents --> fanout[adapters/product-analytics]
-  fanout --> openpanelSink[adapters/openpanel]
-  fanout --> posthogSink[adapters/posthog]
+  productEvents --> sinkContract[adapters/product-analytics]
+  sinkContract --> posthogSink[adapters/posthog]
 ```
 
 ### Affected files
 
 ```text
-packages/stage-shared/src/analytics/posthog.ts                   (new)
-packages/stage-shared/src/analytics/app-origins.ts               (moved from openpanel.ts)
+packages/stage-shared/src/analytics/posthog.ts
+packages/stage-shared/src/analytics/app-origins.ts
 packages/stage-ui/src/libs/product-signals/utils/reported-location.ts
-packages/stage-ui/src/libs/product-signals/events/chat/            (message_sent removed)
-packages/stage-ui/src/composables/{use-analytics,use-provider-validation}.ts
-packages/stage-ui/src/stores/{chat,chat/session-store,modules/hearing}.ts
-packages/core-agent/src/runtime/chat-orchestrator-runtime.ts      (provider on onMessageRound)
-packages/stage-pages/src/pages/settings/{modules,providers}/       (card click events removed)
-packages/stage-ui/src/libs/product-signals/posthog.ts             (new)
-packages/stage-ui/src/libs/product-signals/providers.ts           (new, client fan-out)
+packages/stage-ui/src/libs/product-signals/posthog.ts
+packages/stage-ui/src/libs/product-signals/providers.ts           (PostHog-only loader)
 packages/stage-ui/src/libs/product-signals/client.ts              (identity headers)
-packages/stage-ui/src/libs/product-signals/openpanel.ts           (identity headers)
 packages/stage-ui/src/libs/auth-fetch.ts
 apps/ui-server-auth/src/modules/analytics-adapters/{index,posthog}.ts
 apps/{stage-web,stage-tamagotchi,stage-pocket,stage-tamagotchi-kirie}/.../main.ts
 apps/{stage-web,ui-server-auth}/vite.config.ts                    (neutral chunk names)
-server/apps/api/src/services/adapters/product-analytics.ts        (new, sink contract and fan-out)
-server/apps/api/src/services/adapters/{openpanel,posthog}.ts
+server/apps/api/src/services/adapters/product-analytics.ts        (PostHog sink contract)
+server/apps/api/src/services/adapters/posthog.ts
 server/apps/api/src/services/domain/product-events.ts
 server/apps/api/src/routes/stripe/operations/{checkout,webhook}.ts
-server/apps/api/src/libs/env.ts
-server/apps/api/src/app.ts
+server/apps/api/src/libs/env.ts                                   (OpenPanel env removed)
+server/apps/api/src/app.ts                                        (direct PostHog sink wiring)
 ```
 
 ### Checkout attribution sequence
@@ -150,32 +130,23 @@ sequenceDiagram
   participant B as Browser
   participant A as API
   participant S as Stripe
-  participant O as OpenPanel
   participant P as PostHog
-  B->>O: checkout_started (device id O1)
   B->>P: checkout_started (distinct id D, sendBeacon)
-  B->>A: POST checkout (x-openpanel-device-id: O1, x-posthog-distinct-id: D)
-  A->>S: Create Checkout Session (metadata openpanelDeviceId, posthogDistinctId)
-  par fan-out
-    A->>O: checkout_created (profile = user id, __deviceId: O1)
-    A->>P: checkout_created (distinct id = user id)
-  end
+  B->>A: POST checkout (x-posthog-distinct-id: D, x-posthog-session-id: S1)
+  A->>S: Create Checkout Session (metadata posthogDistinctId, posthogSessionId)
+  A->>P: checkout_created (distinct id = user id)
   S->>A: checkout.session.completed webhook
   A->>A: Billing transaction credits Flux once
-  par fan-out
-    A->>O: payment_completed (profile = user id)
-    A->>P: $identify (user id, $anon_distinct_id: D)
-    A->>P: payment_completed (user id, uuid from the session id)
-  end
+  A->>P: $identify (user id, $anon_distinct_id: D)
+  A->>P: payment_completed (user id, uuid from the session id)
 ```
 
 ## Scope and non-goals
 
-- Out of scope: the copy of the OpenPanel events since 2026-09-09 into PostHog. A one-time script outside the repository does it.
-- Out of scope: the removal of one provider. It needs its own decision after the comparison.
+- Out of scope: decommissioning the self-hosted OpenPanel server or archiving its historical data. That is handled separately after the transition window.
 - Out of scope: the PostHog project settings and billing limits. The PostHog project owner keeps them.
 - Out of scope: per-generation events. Generation data stays in `llm_request_log`.
-- Out of scope: the docs site.
+- Out of scope: the docs site (`moeru-ai/airi-docs`), which uses its own separate PostHog project.
 
 ## Test plan
 
@@ -183,9 +154,8 @@ sequenceDiagram
 - `packages/stage-ui/src/libs/product-signals/posthog.browser.test.ts`: with the real SDK, consent drops events, logout gives a new device id, super properties stay after a reset, and no `$opt_in` event is sent.
 - `packages/stage-ui/src/libs/product-signals/utils/reported-location.test.ts`: no app page property keeps a local directory, and product properties do not change.
 - `packages/stage-ui/src/libs/product-signals/events/chat/runtime.test.ts`, `stores/chat.contract.test.ts`: `message_round` carries the provider and the round correlation, and no `message_sent` hook exists.
-- `packages/stage-ui/src/libs/product-signals/providers.browser.test.ts`: one event reaches both SDKs, the identity headers of both providers are joined, and consent off stops both.
-- `server/apps/api/src/services/adapters/product-analytics.test.ts`: the fan-out reaches every provider, and one failure does not stop the others.
+- `packages/stage-ui/src/libs/product-signals/providers.browser.test.ts`: events reach PostHog without calling OpenPanel, only PostHog identity headers are exposed, and consent off stops capture.
 - `server/apps/api/src/services/adapters/posthog.test.ts`: `$identify` comes before the fact, replays have the same uuid, and a rejected request has one attempt and does not throw.
-- `server/apps/api/src/services/domain/product-events.test.ts`, `routes/stripe/checkout.test.ts`, `routes/stripe/route.test.ts`: the identity of each provider reaches Stripe metadata and the sink.
-- `packages/stage-ui/src/libs/auth-fetch.test.ts`: the identity headers go only to the API origin.
-- Before the release: set `POSTHOG_PROJECT_KEY` on the API deployment. Send one marked browser event and one server event, and confirm them in both providers.
+- `server/apps/api/src/services/domain/product-events.test.ts`, `routes/stripe/checkout.test.ts`, `routes/stripe/route.test.ts`: PostHog browser identity reaches Stripe metadata and the sink.
+- `packages/stage-ui/src/libs/auth-fetch.test.ts`: PostHog identity headers go only to the API origin.
+- Release verification: verify `POSTHOG_PROJECT_KEY` stays set on `ts-api`, remove `OPENPANEL_*` variables from `ts-api`, and confirm live browser and server events land in PostHog with no OpenPanel requests from new deployments.

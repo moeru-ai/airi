@@ -1,11 +1,10 @@
 import type { ControlsIslandAction } from '../libs/product-signals/events/controls-island'
 import type { AnalyticsSurface } from '../libs/product-signals/surface'
-import type { SpeechOutputStopReason } from '../stores/speech-output-control'
 
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { captureAnalyticsEvent, enableAnalytics, getAnalytics, getAnalyticsPrivacyPolicyUrl, isAnalyticsAvailableInBuild } from '../libs/product-signals'
+import { captureAnalyticsEvent, enableAnalytics, getAnalyticsPrivacyPolicyUrl, isAnalyticsAvailableInBuild } from '../libs/product-signals'
 import { captureTrackButtonEvent } from '../libs/product-signals/events/interaction'
 import { analyticsSurface } from '../libs/product-signals/surface'
 import { useSettingsAnalytics } from '../stores/settings/analytics'
@@ -16,26 +15,12 @@ import { useSettingsGeneral } from '../stores/settings/general'
  */
 export type ConversationAnalyticsSurface = AnalyticsSurface
 
-/**
- * Low-cardinality source names for conversation action events.
- */
-export type ConversationAnalyticsSource = 'chat_controls' | 'history' | 'sessions_drawer'
-
 export type ProviderMode = 'official' | 'custom' | 'unknown'
-export type ChatActivationFailureStage = 'provider_config' | 'model_list' | 'message_send' | 'llm_response' | 'tts'
 export type VoiceType = 'official_default' | 'official_selected' | 'custom_configured' | 'voice_pack' | 'unknown'
 export type VoiceAnalyticsSource = 'settings' | 'onboarding' | 'chat_auto_tts' | 'manual_preview'
-export type OfficialTtsExposureSource = 'settings' | 'onboarding' | 'post_first_chat' | 'chat_controls'
 export type FluxBalanceBucket = 'zero' | '1_100' | '101_1000' | '1001_10000' | '10000_plus' | 'unknown'
-export type FeedbackSource = 'app' | 'discord' | 'qq' | 'github' | 'email' | 'other'
-export type FeedbackCategory = 'provider_config' | 'model_list' | 'chat_activation' | 'tts' | 'voice_input' | 'performance' | 'payment' | 'ui_ux' | 'crash' | 'update' | 'live2d' | 'desktop_window' | 'mobile' | 'unknown'
-export type FeedbackSeverity = 'blocker' | 'major' | 'minor' | 'suggestion'
-export type FeedbackUserType = 'new_user' | 'paid_user' | 'overseas_user' | 'developer_user' | 'role_chat_user' | 'unknown'
-export type FeedbackDescriptionLengthBucket = 'empty' | 'short' | 'medium' | 'long'
+export type PricingViewReason = 'manual_topup' | 'insufficient_balance' | 'checkout_recovery' | 'unknown'
 export type ProductAnalyticsEntry = 'app_start' | 'onboarding' | 'settings' | 'chat' | 'pricing' | 'quota_banner' | 'unknown'
-export type MessageInputMode = 'text' | 'voice'
-export type ConversationEventSource = 'new_session' | 'fork' | 'history' | 'share_button' | 'unknown'
-export type AiUsageSource = 'reported' | 'estimated' | 'unavailable'
 /** Stable, low-cardinality actions emitted by the Electron controls island. */
 export type { ControlsIslandAction } from '../libs/product-signals/events/controls-island'
 
@@ -53,22 +38,10 @@ export type OauthCallbackFailureStage
     | 'parse'
     | 'relay_unreachable'
 
-interface ChatRoundCorrelationProperties {
-  conversation_id: string
-  round_id: string
-  turn_index: number
-}
-
 interface TtsVoiceBaseProperties {
   tts_provider_id: string
   tts_model_id: string
   source: VoiceAnalyticsSource
-}
-
-interface OfficialTtsBaseProperties {
-  tts_provider_id: string
-  tts_model_id: string
-  source: OfficialTtsExposureSource
 }
 
 interface VoiceInputBaseProperties {
@@ -79,14 +52,6 @@ interface VoiceInputBaseProperties {
 interface ProviderConnectionTestProperties {
   provider_id: string
   provider_mode: ProviderMode
-}
-
-interface FeedbackBaseProperties {
-  source: FeedbackSource
-  category: FeedbackCategory
-  severity: FeedbackSeverity
-  user_type: FeedbackUserType
-  entrypoint: string
 }
 
 interface OnboardingProviderProperties {
@@ -100,7 +65,6 @@ export function getConversationAnalyticsSurface(): ConversationAnalyticsSurface 
 }
 
 export function useAnalytics() {
-  const analytics = getAnalytics()
   const settingsAnalytics = useSettingsAnalytics()
   const settingsGeneral = useSettingsGeneral()
   const { locale } = useI18n()
@@ -131,35 +95,32 @@ export function useAnalytics() {
     })
   }
 
-  function trackFirstMessage() {
-    if (!canCapture())
-      return
-
-    analytics.recordFirstMessage()
-  }
-
   /**
    * Pricing funnel — step 1.
-   *
-   * Use when:
-   * - Any UI surface that shows Flux packages / subscription plans renders.
-   *   Current surfaces: `settings_flux` (in-app billing settings). Future
-   *   surfaces (a public pricing landing page, an upsell modal) just pass a
-   *   different `entry_surface` so the funnel split stays clean.
-   *
-   * Expects:
-   * - `entry_surface` is a stable identifier — don't rename without coordinating
-   *   OpenPanel funnel definitions in `docs/ai-context/metrics-ownership.md`.
+   * Folds paywall context (`reason`, `flux_balance_bucket`) into properties so
+   * entering a billing surface emits one event instead of concurrent duplicates.
    */
-  function trackPricingViewed(entrySurface: string, planPeriod?: 'monthly' | 'annual' | 'one_time') {
+  function trackPricingViewed(
+    entrySurface: string,
+    planPeriod?: 'monthly' | 'annual' | 'one_time',
+    context?: {
+      reason?: PricingViewReason
+      flux_balance_bucket?: FluxBalanceBucket
+    },
+  ) {
     if (!canCapture())
       return
-    captureAnalyticsEvent('pricing_page_viewed', { entry_surface: entrySurface, ...(planPeriod && { plan_period: planPeriod }) })
+    captureAnalyticsEvent('pricing_page_viewed', {
+      entry_surface: entrySurface,
+      ...(planPeriod && { plan_period: planPeriod }),
+      ...(context?.reason && { reason: context.reason }),
+      ...(context?.flux_balance_bucket && { flux_balance_bucket: context.flux_balance_bucket }),
+    })
   }
 
   /**
-   * Pricing funnel — step 2. Fires when the user picks a plan/package but
-   * hasn't yet kicked off the Stripe checkout redirect.
+   * Pricing funnel — step 2. Fires when the user selects a plan before
+   * server-side `checkout_created` and `payment_completed` complete the funnel.
    */
   function trackPlanSelected(planId: string, properties: { entry_surface: string, price_minor_unit?: number, currency?: string }) {
     if (!canCapture())
@@ -168,18 +129,8 @@ export function useAnalytics() {
   }
 
   /**
-   * Pricing funnel — step 3. Fires right before redirecting to Stripe
-   * checkout (i.e. the SPA has the `checkout_session_id` and is about to
-   * `window.location.href = data.url`).
-   *
-   * Expects:
-   * - Caller awaits or fire-and-forgets this call immediately before
-   *   `window.location.href = ...`. `beforeNavigation` lets the installed
-   *   adapter choose a delivery mechanism that survives document unload.
-   *
-   * The funnel terminator `payment_completed` is forwarded to OpenPanel
-   * server-side by the product-events service, keyed by the Better Auth
-   * user id.
+   * Client-initiated checkout start for flows without a server checkout route
+   * (for example RevenueCat web checkout). Server webhooks emit `payment_completed`.
    */
   function trackCheckoutStarted(planId: string, properties: { entry_surface: string, checkout_session_id?: string, price_minor_unit?: number, currency?: string }) {
     if (!canCapture())
@@ -189,21 +140,6 @@ export function useAnalytics() {
       { plan_id: planId, ...properties },
       { beforeNavigation: true },
     )
-  }
-
-  function trackPaywallSeen(properties: {
-    entry_surface: string
-    reason: 'manual_topup' | 'insufficient_balance' | 'checkout_recovery' | 'unknown'
-    flux_balance_bucket: FluxBalanceBucket
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('paywall_seen', {
-      entry_surface: properties.entry_surface,
-      app_surface: getConversationAnalyticsSurface(),
-      reason: properties.reason,
-      flux_balance_bucket: properties.flux_balance_bucket,
-    })
   }
 
   /**
@@ -222,8 +158,7 @@ export function useAnalytics() {
     })
   }
 
-  // ─── Account lifecycle (same event names as apps/ui-server-auth's
-  // analytics module — both surfaces feed one OpenPanel series) ───────────
+  // ─── Account lifecycle (shared with apps/ui-server-auth) ─────────────
 
   function trackPasswordChanged() {
     if (!canCapture())
@@ -240,9 +175,6 @@ export function useAnalytics() {
   function trackOauthProviderLinkStarted(properties: { provider: string }) {
     if (!canCapture())
       return
-    // The only caller (`useLinkedAccounts.link`) navigates to the OAuth
-    // consent page right after this hook — the batched queue would race
-    // the unload and drop the event, same as `trackCheckoutStarted`.
     captureAnalyticsEvent(
       'oauth_provider_link_started',
       {
@@ -285,6 +217,12 @@ export function useAnalytics() {
     })
   }
 
+  function trackOnboardingStepCompleted(step: string) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('onboarding_step_completed', { step })
+  }
+
   function trackOnboardingCompleted(properties: OnboardingProviderProperties) {
     if (!canCapture())
       return
@@ -301,18 +239,6 @@ export function useAnalytics() {
     captureAnalyticsEvent('character_created', properties)
   }
 
-  /** Feature adoption — voice mode is a candidate retention lever; cohort comparisons live in OpenPanel. */
-  function trackVoiceModeActivated(characterId?: string) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('voice_mode_activated', characterId ? { character_id: characterId } : {})
-  }
-
-  /**
-   * Feature adoption — model switching frequency tells us whether
-   * routing/auto-pick changes are needed. Reason discriminates manual UI
-   * switch vs future auto-routing decisions.
-   */
   function trackModelSwitched(fromModel: string, toModel: string, reason: 'manual' | 'auto' = 'manual') {
     if (!canCapture())
       return
@@ -323,59 +249,6 @@ export function useAnalytics() {
       app_surface: getConversationAnalyticsSurface(),
       trigger_method: reason === 'manual' ? 'selection' : 'automatic',
       trigger_type: reason === 'manual' ? 'user_action' : 'user_flow_result',
-    })
-  }
-
-  /**
-   * Retention cohort denominator — every chat session start. Pair with
-   * `payment_completed` cohort to compute "active paying user" retention
-   * curves in OpenPanel.
-   */
-  function trackChatSessionStarted(modelId: string, sessionIndex?: number) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('chat_session_started', { model_id: modelId, ...(sessionIndex != null && { session_index: sessionIndex }) })
-  }
-
-  /** Closing event for one full message round (user send → assistant render). */
-  function trackMessageRound(properties: ChatRoundCorrelationProperties & {
-    duration_ms: number
-    has_voice: boolean
-    model: string
-    input_tokens?: number
-    output_tokens?: number
-    total_tokens?: number
-    usage_source?: AiUsageSource
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('message_round', properties)
-  }
-
-  /** Canonical failure event for every user-to-assistant round, including post-activation turns. */
-  function trackMessageRoundFailed(properties: ChatRoundCorrelationProperties & {
-    provider_id: string
-    model_id: string
-    source: 'text' | 'voice'
-    error_code: string
-    failure_stage: ChatActivationFailureStage
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('message_round_failed', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  function trackProviderConnectionTestStarted(properties: ProviderConnectionTestProperties) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('provider_connection_test_started', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-      trigger_method: 'button',
-      trigger_type: 'user_action',
     })
   }
 
@@ -394,28 +267,7 @@ export function useAnalytics() {
     })
   }
 
-  // ─── Conversation action events ─────────────────────────────────────
-
-  function trackTtsStopClicked(properties: { reason: SpeechOutputStopReason }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('tts_stop_clicked', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  function trackSpeechMuteToggled(properties: {
-    muted: boolean
-    was_speaking: boolean
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('speech_mute_toggled', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
+  // ─── Conversation & speech events ────────────────────────────────────
 
   function trackChatSessionSelected(properties: { source: 'sessions_drawer', message_count: number, cloud_synced: boolean }) {
     if (!canCapture())
@@ -425,86 +277,6 @@ export function useAnalytics() {
       app_surface: getConversationAnalyticsSurface(),
     })
   }
-
-  function trackChatMessageDeleted(properties: { source: 'history', message_role: string }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('chat_message_deleted', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  function trackChatMessagesCleared(properties: { source: 'chat_controls', message_count: number }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('chat_messages_cleared', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  function trackChatMessageRetried(properties: { source: 'history' }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('chat_message_retried', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  function trackConversationCreated(properties: {
-    conversation_id: string
-    source: ConversationEventSource
-    character_id?: string
-    cloud_synced: boolean
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('conversation_created', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  function trackConversationRenamed(properties: {
-    conversation_id: string
-    source: 'history' | 'sessions_drawer' | 'unknown'
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('conversation_renamed', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  function trackConversationShared(properties: {
-    conversation_id: string
-    source: ConversationEventSource
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('conversation_shared', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  function trackConversationDeleted(properties: {
-    conversation_id: string
-    message_count: number
-    cloud_synced: boolean
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('conversation_deleted', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  // ─── STT events ──────────────────────────────────────────────────────
 
   function trackSttFailed(properties: { provider: string, error_code?: string }) {
     if (!canCapture())
@@ -522,60 +294,6 @@ export function useAnalytics() {
       trigger_type: 'user_flow_result',
     })
   }
-
-  function trackVoiceInputCancelled(properties: VoiceInputBaseProperties) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('voice_input_cancelled', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-      trigger_method: 'voice',
-      trigger_type: 'user_flow_result',
-    })
-  }
-
-  // ─── Feedback and community triage events ────────────────────────────
-
-  function trackBugReportSubmitted(properties: FeedbackBaseProperties & {
-    description_length_bucket: FeedbackDescriptionLengthBucket
-    include_triage_context: boolean
-    screenshot_attached: boolean
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('bug_report_submitted', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  function trackFeedbackSubmitted(properties: FeedbackBaseProperties) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('feedback_submitted', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  // ─── PTT events ──────────────────────────────────────────────────────
-
-  function trackPttPressed() {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('ptt_pressed', {})
-  }
-
-  function trackPttReleased(holdMs: number) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('ptt_released', { hold_ms: holdMs })
-  }
-
-  // ─── TTS selection events ────────────────────────────────────────────
-  // Selection events use catalog `voice_id` values for adoption analysis.
-  // Custom voices must pass `voice_id = custom` from the callsite when the
-  // raw provider value is user supplied.
 
   function trackTtsProviderSelected(properties: TtsVoiceBaseProperties) {
     if (!canCapture())
@@ -605,87 +323,12 @@ export function useAnalytics() {
     voice_id: string
     voice_type: VoiceType
     voice_pack_id?: string
+    is_official?: boolean
+    duration_ms?: number
   }) {
     if (!canCapture())
       return
     captureAnalyticsEvent('voice_preview_played', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  function trackVoicePackBound(properties: TtsVoiceBaseProperties & {
-    voice_id: string
-    voice_pack_id: string
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('voice_pack_bound', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  function trackAttachmentUploaded(properties: {
-    attachment_type: 'image' | 'audio' | 'document' | 'unknown'
-    size_bytes?: number
-    source: ProductAnalyticsEntry
-    success: boolean
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('attachment_uploaded', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  function trackOfficialTtsExposed(properties: OfficialTtsBaseProperties) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('official_tts_exposed', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  function trackPresetUsed(properties: {
-    preset_id: string
-    preset_type: 'character' | 'stage_model' | 'voice' | 'background' | 'unknown'
-    source: ProductAnalyticsEntry
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('preset_used', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  function trackOfficialTtsPreviewStarted(properties: Omit<TtsVoiceBaseProperties, 'source'> & {
-    voice_id: string
-    voice_type: VoiceType
-    voice_pack_id?: string
-    source: Extract<VoiceAnalyticsSource, 'manual_preview'>
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('official_tts_preview_started', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  function trackOfficialTtsPreviewSucceeded(properties: Omit<TtsVoiceBaseProperties, 'source'> & {
-    voice_id: string
-    voice_type: VoiceType
-    voice_pack_id?: string
-    source: Extract<VoiceAnalyticsSource, 'manual_preview'>
-    duration_ms: number
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('official_tts_preview_succeeded', {
       ...properties,
       app_surface: getConversationAnalyticsSurface(),
     })
@@ -705,33 +348,7 @@ export function useAnalytics() {
     })
   }
 
-  function trackSupportContacted(properties: {
-    channel: FeedbackSource
-    source: ProductAnalyticsEntry
-    category?: FeedbackCategory
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('support_contacted', {
-      ...properties,
-      app_surface: getConversationAnalyticsSurface(),
-    })
-  }
-
-  // ─── Autonomous LLM path (artistry-autonomous bypasses chat orchestrator) ─
-
-  function trackAutonomousGenerateText(properties: { model: string, reason?: string }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('autonomous_generate_text', properties)
-  }
-
-  // ─── AIRI card (ccv3 character card) events ──────────────────────────
-  // `card_created` is emitted store-side (`stores/modules/airi-card.ts`)
-  // because creation has three entry points; edit has exactly one
-  // user-driven entry (the creation dialog in edit mode), so it lives
-  // here. Background card writes (autonomous artistry, image journal,
-  // scene background) intentionally do NOT count as edits.
+  // ─── AIRI card & character events ────────────────────────────────────
 
   function trackCardEdited(properties: { card_id: string }) {
     if (!canCapture())
@@ -758,73 +375,10 @@ export function useAnalytics() {
     captureAnalyticsEvent('character_updated', properties)
   }
 
-  // ─── App lifecycle ───────────────────────────────────────────────────
-
-  function trackAppLoaded(properties: { platform: 'web' | 'desktop' | 'mobile', version: string, cold_start_ms?: number }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('app_loaded', properties)
-  }
-
-  // ─── Feature usage / retention ───────────────────────────────────────
-
   function trackCharacterDeleted(properties: { character_id: string }) {
     if (!canCapture())
       return
     captureAnalyticsEvent('character_deleted', properties)
-  }
-
-  function trackCharacterSwitched(properties: { from_character_id?: string, to_character_id: string }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('character_switched', properties)
-  }
-
-  function trackOnboardingStepCompleted(step: string) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('onboarding_step_completed', { step })
-  }
-
-  function trackOnboardingSkipped(at_step: string) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('onboarding_skipped', { at_step })
-  }
-
-  // ─── Monetization (client side) ──────────────────────────────────────
-
-  function trackFluxLowWarningShown(properties: { balance: number, threshold: number }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('flux_low_warning_shown', properties)
-  }
-
-  function trackFluxTopupClicked(properties: { balance: number, entry_surface: string }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('flux_topup_clicked', properties)
-  }
-
-  function trackQuotaLimitReached(properties: {
-    limit_type: 'flux' | 'rate_limit' | 'subscription'
-    current_usage: number
-    limit_value?: number
-    entry: ProductAnalyticsEntry
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('quota_limit_reached', properties)
-  }
-
-  function trackUpgradeClicked(properties: {
-    source_page: string
-    current_plan?: string
-    trigger: 'quota_limit' | 'pricing_page' | 'manual_topup' | 'feature_gate'
-  }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('upgrade_clicked', properties)
   }
 
   function trackFeatureUsed(properties: {
@@ -843,12 +397,6 @@ export function useAnalytics() {
 
   // ─── Data maintenance (churn-precursor signals) ──────────────────────
 
-  /**
-   * One event for every destructive/exporting action on the data settings
-   * page. Wipes and exports often precede churn, so cohorts built on this
-   * event feed the at-risk-user list. Fires only after the action
-   * succeeded — a failed wipe is not a churn signal.
-   */
   function trackDataAction(properties: {
     action: 'chats_exported' | 'chats_imported' | 'chats_cleared' | 'app_data_cleared' | 'models_cache_cleared' | 'modules_settings_reset' | 'provider_settings_reset' | 'desktop_state_reset'
   }) {
@@ -861,10 +409,6 @@ export function useAnalytics() {
   }
 
   // ─── Desktop (Electron / Tamagotchi) differentiators ─────────────────
-  // These measure whether the desktop-only surfaces earn their upkeep:
-  // spotlight quick-input, floating widgets, the in-app updater, MCP
-  // server management. Input text never leaves the device — events carry
-  // counts and low-cardinality ids only.
 
   function trackControlsIslandAction(properties: { action: ControlsIslandAction }) {
     captureTrackButtonEvent({ name: 'controls_island_action', ...properties })
@@ -882,10 +426,6 @@ export function useAnalytics() {
     captureAnalyticsEvent('widget_opened', properties)
   }
 
-  function trackUpdateCheckClicked(properties: { channel: string }) {
-    captureTrackButtonEvent({ name: 'update_check_clicked', ...properties })
-  }
-
   function trackUpdateDownloaded(properties: { channel: string, version?: string }) {
     if (!canCapture())
       return
@@ -895,10 +435,6 @@ export function useAnalytics() {
   /** User confirmed restart-and-install; the app quits right after. */
   function trackUpdateInstallClicked(properties: { channel: string, version?: string }) {
     captureTrackButtonEvent({ name: 'update_install_clicked', ...properties })
-  }
-
-  function trackMcpServerAdded() {
-    captureTrackButtonEvent({ name: 'mcp_server_updated', action: 'add' })
   }
 
   function trackMcpServerRemoved() {
@@ -911,27 +447,10 @@ export function useAnalytics() {
     captureAnalyticsEvent('mcp_connection_test_run', properties)
   }
 
-  /** Pairing QR revealed — the funnel start for `device_channel_connected`. */
   function trackDevicePairingQrShown() {
     if (!canCapture())
       return
     captureAnalyticsEvent('device_pairing_qr_shown', {})
-  }
-
-  // ─── Voice clone (custom TTS voice) ──────────────────────────────────
-
-  function trackVoiceCloneCreated(properties: { provider: string }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('voice_clone_created', properties)
-  }
-
-  // ─── Device pairing / channel (Electron / Tamagotchi) ─────────────────
-
-  function trackDeviceChannelConnected(properties: { channel: string }) {
-    if (!canCapture())
-      return
-    captureAnalyticsEvent('device_channel_connected', properties)
   }
 
   // ─── Cloud announcements funnel ──────────────────────────────────────
@@ -960,11 +479,9 @@ export function useAnalytics() {
   return {
     privacyPolicyUrl,
     trackProviderConfigured,
-    trackFirstMessage,
     trackPricingViewed,
     trackPlanSelected,
     trackCheckoutStarted,
-    trackPaywallSeen,
     trackOauthCallbackFailed,
     trackPasswordChanged,
     trackPasswordResetRequested,
@@ -973,76 +490,29 @@ export function useAnalytics() {
     trackAccountDeletionRequested,
     trackAccountDeletionCompleted,
     trackOnboardingStarted,
+    trackOnboardingStepCompleted,
     trackOnboardingCompleted,
     trackCharacterCreated,
-    trackVoiceModeActivated,
+    trackCharacterUpdated,
+    trackCharacterDeleted,
     trackModelSwitched,
-    trackChatSessionStarted,
-
-    trackMessageRound,
-    trackMessageRoundFailed,
-    trackProviderConnectionTestStarted,
     trackProviderConnectionTestCompleted,
-    trackTtsStopClicked,
-    trackSpeechMuteToggled,
     trackChatSessionSelected,
-    trackChatMessageDeleted,
-    trackChatMessagesCleared,
-    trackChatMessageRetried,
-    trackConversationCreated,
-    trackConversationRenamed,
-    trackConversationShared,
-    trackConversationDeleted,
-
     trackSttFailed,
     trackMicrophonePermissionDenied,
-    trackVoiceInputCancelled,
-    trackBugReportSubmitted,
-    trackFeedbackSubmitted,
-
-    trackPttPressed,
-    trackPttReleased,
-
     trackTtsProviderSelected,
     trackVoiceSelected,
     trackVoicePreviewPlayed,
-    trackVoicePackBound,
-    trackAttachmentUploaded,
-    trackPresetUsed,
     trackSettingsChanged,
-    trackSupportContacted,
-    trackOfficialTtsExposed,
-    trackOfficialTtsPreviewStarted,
-    trackOfficialTtsPreviewSucceeded,
-
-    trackAutonomousGenerateText,
-
-    trackAppLoaded,
-
     trackCardEdited,
     trackSceneBackgroundSet,
-    trackCharacterUpdated,
-    trackCharacterDeleted,
-    trackCharacterSwitched,
-    trackOnboardingStepCompleted,
-    trackOnboardingSkipped,
-
-    trackFluxLowWarningShown,
-    trackFluxTopupClicked,
-    trackQuotaLimitReached,
-    trackUpgradeClicked,
     trackFeatureUsed,
-    trackVoiceCloneCreated,
-    trackDeviceChannelConnected,
-
     trackDataAction,
     trackControlsIslandAction,
     trackSpotlightUsed,
     trackWidgetOpened,
-    trackUpdateCheckClicked,
     trackUpdateDownloaded,
     trackUpdateInstallClicked,
-    trackMcpServerAdded,
     trackMcpServerRemoved,
     trackMcpConnectionTestRun,
     trackDevicePairingQrShown,
