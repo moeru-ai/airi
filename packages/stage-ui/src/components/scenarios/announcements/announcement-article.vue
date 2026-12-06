@@ -61,8 +61,8 @@ function openAction() {
         :alt="t('stage.announcements.cover')"
         referrerpolicy="no-referrer"
         :class="[
-          'w-full rounded-2xl object-contain bg-neutral-950/[0.03] dark:bg-white/[0.04]',
-          variant === 'reading' ? 'max-h-56' : 'max-h-44',
+          'h-auto w-full rounded-2xl object-cover',
+          variant === 'reading' ? 'max-h-72' : 'max-h-56',
         ]"
         @error="emit('coverError', item.coverUrl)"
       >
@@ -94,8 +94,8 @@ function openAction() {
         :alt="t('stage.announcements.cover')"
         referrerpolicy="no-referrer"
         :class="[
-          'h-auto shrink-0 rounded-2xl object-contain bg-neutral-950/[0.03] dark:bg-white/[0.04]',
-          variant === 'reading' ? 'w-40' : 'w-26',
+          'h-auto shrink-0 rounded-2xl object-cover',
+          variant === 'reading' ? 'max-h-72 w-40' : 'max-h-44 w-26',
         ]"
         @error="emit('coverError', item.coverUrl)"
       >
@@ -108,6 +108,7 @@ function openAction() {
         variant="secondary"
         :size="variant === 'reading' ? 'md' : 'sm'"
         icon="i-solar:arrow-right-up-linear"
+        icon-position="end"
         :label="item.actionLabel"
         data-testid="announcement-action"
         @click="openAction"

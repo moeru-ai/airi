@@ -583,6 +583,7 @@ async function handleSubscribe(pkg: CapacitorPackage) {
                 :variant="action === 'downgrade' ? 'secondary' : 'primary'"
                 :color="action === 'downgrade' ? 'neutral' : 'primary'"
                 :icon="action === 'buy' ? undefined : 'i-solar:arrow-right-up-linear'"
+                icon-position="end"
                 :label="t(ACTION_LABEL[action], { name: pkg.name ?? pkg.productId })"
                 :loading="subscription.purchasingPackageId.value === pkg.packageId"
                 :disabled="actionDisabled(pkg)"

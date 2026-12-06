@@ -263,6 +263,7 @@ surface, border, shape, or color styling.
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | `icon` | `string?` | — | UnoCSS/Iconify icon class |
+| `iconPosition` | `'start' \| 'end'` | `'start'` | Side of the label for the icon and the loading spinner. Use `end` for an onward arrow, such as an external link |
 | `label` | `string?` | — | Button text |
 | `disabled` | `boolean?` | `false` | Disabled state |
 | `loading` | `boolean?` | `false` | Loading state |

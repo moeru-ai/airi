@@ -10,6 +10,7 @@ const props = withDefaults(defineProps<BasicButtonProps>(), {
   loading: false,
   size: 'md',
   block: false,
+  iconPosition: 'start',
 })
 
 const disabled = computed(() => props.disabled || props.loading)
@@ -33,7 +34,12 @@ const sizeClasses: Record<ButtonSize, string> = {
       block && 'w-full',
     ]"
   >
-    <span class="basic-button-content inline-flex items-center justify-center gap-2">
+    <span
+      :class="[
+        'basic-button-content inline-flex items-center justify-center gap-2',
+        iconPosition === 'end' && 'flex-row-reverse',
+      ]"
+    >
       <TransitionBidirectional
         from-class="opacity-0 mr-0! w-0!"
         active-class="transition-[width,margin] ease-in-out overflow-hidden transition-100"
