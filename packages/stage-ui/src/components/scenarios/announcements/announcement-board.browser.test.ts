@@ -41,10 +41,9 @@ describe('announcement board', () => {
     await expect.element(action).toBeInTheDocument()
     await action.click()
 
-    // The onward arrow sits after the label, as for any external link.
-    const label = [...action.element().querySelectorAll('span')].find(span => span.textContent === 'Open survey')!
-    const icon = action.element().querySelector('.i-solar\\:arrow-right-up-linear')!
-    expect(icon.getBoundingClientRect().left).toBeGreaterThan(label.getBoundingClientRect().left)
+    // The onward arrow sits after the label, as for any external link. The test page has no UnoCSS, so the check
+    // reads the class that puts the icon at the end instead of a measured position.
+    expect(action.element().querySelector('.basic-button-content')?.classList.contains('flex-row-reverse')).toBe(true)
 
     expect(open).toHaveBeenCalledWith('https://example.com/survey', '_blank', 'noopener,noreferrer')
     expect(screen.emitted('actionClick')?.[0]).toEqual([item])
