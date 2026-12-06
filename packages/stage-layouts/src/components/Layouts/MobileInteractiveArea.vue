@@ -384,7 +384,8 @@ onUnmounted(() => {
           :class="['block size-10 rounded-full bg-neutral-200/70 text-neutral-600 dark:bg-neutral-700/70 dark:text-neutral-300', '[&_[data-avatar-image]]:object-top']"
         >
           <template #fallback>
-            <span :class="['text-base font-semibold']">{{ activeCharacterName.slice(0, 1) }}</span>
+            <span v-if="noCharacter" aria-hidden="true" :class="['i-solar:user-plus-linear size-5']" />
+            <span v-else :class="['text-base font-semibold']">{{ activeCharacterName.slice(0, 1) }}</span>
           </template>
         </Avatar>
       </BasicButton>
@@ -394,6 +395,7 @@ onUnmounted(() => {
           {{ activeCharacterName }}
         </span>
         <span
+          v-if="!noCharacter"
           data-testid="active-chat-title"
           :class="[
             'max-w-full truncate text-xs',
