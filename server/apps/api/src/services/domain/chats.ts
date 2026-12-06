@@ -73,6 +73,23 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
     return chat
   }
 
+  /** Throws unless each attachment id is a ready attachment of the user. */
+  async function verifyAttachments(tx: Parameters<Parameters<Database['transaction']>[0]>[0], userId: string, mediaIds: string[]) {
+    const attachmentIds = [...new Set(mediaIds)]
+    if (attachmentIds.length === 0)
+      return
+    const ownedAttachments = await tx
+      .select({ id: attachments.id })
+      .from(attachments)
+      .where(and(
+        inArray(attachments.id, attachmentIds),
+        eq(attachments.ownerId, userId),
+        eq(attachments.state, 'ready'),
+      ))
+    if (ownedAttachments.length !== attachmentIds.length)
+      throw createBadRequestError('Messages can reference only ready attachments owned by the sender')
+  }
+
   // ---- public API ---------------------------------------------------------
 
   return {
@@ -129,6 +146,8 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
      */
     async batchWriteChats(userId: string, chats: BatchWriteChatsInput['chats']) {
       const records = await db.transaction(async (tx) => {
+        await verifyAttachments(tx, userId, chats.flatMap(chat => chat.messages.flatMap(message => message.mediaIds ?? [])))
+
         const now = new Date()
         // A time after the server time would keep a chat above every later chat.
         const timeOf = (value: string) => {
@@ -191,7 +210,7 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
                 role: message.role,
                 seq: ++seq,
                 content: message.content,
-                mediaIds: [] as string[],
+                mediaIds: message.mediaIds ?? [],
                 stickerIds: [] as string[],
                 createdAt,
                 updatedAt: createdAt,
@@ -340,19 +359,7 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
         if (!chatRow)
           throw createNotFoundError('Chat not found')
 
-        const attachmentIds = [...new Set(messages.flatMap(message => message.mediaIds ?? []))]
-        if (attachmentIds.length > 0) {
-          const ownedAttachments = await tx
-            .select({ id: attachments.id })
-            .from(attachments)
-            .where(and(
-              inArray(attachments.id, attachmentIds),
-              eq(attachments.ownerId, userId),
-              eq(attachments.state, 'ready'),
-            ))
-          if (ownedAttachments.length !== attachmentIds.length)
-            throw createBadRequestError('Messages can reference only ready attachments owned by the sender')
-        }
+        await verifyAttachments(tx, userId, messages.flatMap(message => message.mediaIds ?? []))
 
         // Get current max seq for this chat
         const [{ maxSeq }] = await tx

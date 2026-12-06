@@ -15,6 +15,8 @@ export interface ChatBatchInput {
     id: string
     role: 'user' | 'assistant'
     content: string
+    /** The ids of the uploaded images of the message. The server accepts at most four. */
+    mediaIds?: string[]
     /** ISO 8601 time. */
     createdAt: string
   }>

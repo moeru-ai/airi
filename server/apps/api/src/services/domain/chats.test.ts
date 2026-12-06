@@ -419,6 +419,28 @@ describe('batchWriteChats', () => {
     expect(pulled.seq).toBe(2)
   })
 
+  it('stores the attachments of a message, and refuses an attachment of another user', async () => {
+    await db.insert(attachments).values([
+      { id: 'photo', ownerId: 'owner', objectKey: 'attachments/photo/original', mimeType: 'image/png', size: 4, sha256: 'a'.repeat(64), state: 'ready' },
+      { id: 'foreign', ownerId: 'stranger', objectKey: 'attachments/foreign/original', mimeType: 'image/png', size: 4, sha256: 'b'.repeat(64), state: 'ready' },
+    ])
+    const service = createChatService(db)
+    const withPhoto = { ...kyoto, messages: [{ ...kyoto.messages[0], content: '', mediaIds: ['photo'] }, kyoto.messages[1]] }
+
+    await service.batchWriteChats('owner', [withPhoto])
+
+    const pulled = await service.pullMessages('owner', 'kyoto', 0)
+    // The message with the image keeps its place before the reply.
+    expect(pulled.messages.map(message => [message.id, message.attachments?.map(attachment => attachment.id)])).toEqual([
+      ['kyoto-1', ['photo']],
+      ['kyoto-2', []],
+    ])
+
+    const withForeign = { ...kyoto, id: 'other', messages: [{ ...kyoto.messages[0], id: 'other-1', mediaIds: ['foreign'] }] }
+    await expect(service.batchWriteChats('owner', [withForeign])).rejects.toMatchObject({ statusCode: 400 })
+    expect(await db.select().from(schema.chats).where(eq(schema.chats.id, 'other'))).toEqual([])
+  })
+
   it('writes nothing for the same request a second time', async () => {
     const service = createChatService(db)
     await service.batchWriteChats('owner', [kyoto])

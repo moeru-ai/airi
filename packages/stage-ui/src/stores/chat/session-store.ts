@@ -27,6 +27,7 @@ import {
   splitBatchRequests,
   wireMessageToLocal,
 } from '../../libs/chat-sync'
+import { cloudAttachmentIdOf } from '../../libs/chat-sync/attachment-id'
 import { downloadCloudMessageAttachments, imageAttachmentRefsOf, uploadCloudAttachment } from '../../libs/chat-sync/attachments'
 import { cloudImageThumbnails } from '../../libs/chat-sync/image-thumbnail'
 import { captureAnalyticsEvent } from '../../libs/product-signals'
@@ -784,7 +785,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   let importedUploadTask: Promise<void> | undefined
 
   /**
-   * Sends the imported sessions that the cloud does not have to the batch import route, with their original times.
+   * Sends the imported sessions that the cloud does not have to the batch route, with their original times.
    * A stored session gets its cloud chat id and the highest `seq` of the server, so the later pull has nothing to
    * read, and from then on it syncs like each other session.
    *
@@ -820,27 +821,48 @@ export const useChatSessionStore = defineStore('chat-session', () => {
           const meta = sessionMetas.value[sessionId]
           if (!stored || !meta)
             continue
+          const messages: ChatBatchInput['messages'] = []
+          for (const message of stored.messages) {
+            const messageId = message.id
+            const content = extractMessageText(message)
+            const imageRefs = imageAttachmentRefsOf(message)
+            if (!messageId || (!content && !imageRefs.length) || !isCloudSyncableMessage(message))
+              continue
+            // An import has text only. A message with an image is one that the owner wrote in AIRI before the upload.
+            // Its images upload first, so the message keeps its place among the others in the request. A message whose
+            // image does not upload, or that the route does not accept, is left out and goes to the outbox afterwards.
+            // The server refuses a request that has a message with more than four images.
+            if (imageRefs.length > 4)
+              continue
+            let mediaIds: string[] | undefined
+            if (imageRefs.length) {
+              if (!isCurrentAccount())
+                return
+              try {
+                mediaIds = await Promise.all(imageRefs.map(async (ref, index) =>
+                  uploadCloudAttachment(await cloudAttachmentIdOf(userId, messageId, index, ref), ref, cloudAttachmentOptions),
+                ))
+              }
+              catch (error) {
+                console.warn('[chat-sync] an image of an imported chat did not upload, the outbox sends its message:', errorMessageFrom(error))
+                continue
+              }
+            }
+            messages.push({
+              id: messageId,
+              role: message.role as CloudSyncableRole,
+              content,
+              ...(mediaIds ? { mediaIds } : {}),
+              createdAt: new Date(message.createdAt ?? meta.createdAt).toISOString(),
+            })
+          }
           chats.push({
             id: sessionId,
             ...(meta.title ? { title: meta.title } : {}),
             createdAt: new Date(meta.createdAt).toISOString(),
             updatedAt: new Date(meta.updatedAt).toISOString(),
             characterId: meta.characterId,
-            messages: stored.messages.flatMap((message) => {
-              const content = extractMessageText(message)
-              if (!message.id || !content || !isCloudSyncableMessage(message))
-                return []
-              // An import has text only. A message with an image is one that the owner wrote in AIRI before the
-              // upload. The import route takes no attachment, so such a message goes to the outbox after the request.
-              if (imageAttachmentRefsOf(message).length)
-                return []
-              return [{
-                id: message.id,
-                role: message.role as CloudSyncableRole,
-                content,
-                createdAt: new Date(message.createdAt ?? meta.createdAt).toISOString(),
-              }]
-            }),
+            messages,
           })
         }
 

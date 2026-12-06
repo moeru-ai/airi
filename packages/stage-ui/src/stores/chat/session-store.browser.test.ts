@@ -9,6 +9,7 @@ import { createApp, defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
+import { chatAssetRef } from '../../libs/chat-assets'
 import { useAuthStore } from '../auth'
 import { useAiriCardStore } from '../modules/airi-card'
 import { useSyncPreferencesStore } from '../sync-preferences'
@@ -53,6 +54,11 @@ const chatSyncMocks = vi.hoisted(() => ({
     destroy: ReturnType<typeof vi.fn>
   }>,
   batchWriteChats: vi.fn(),
+}))
+
+vi.mock('../../libs/chat-sync/attachments', async importOriginal => ({
+  ...await importOriginal<typeof import('../../libs/chat-sync/attachments')>(),
+  uploadCloudAttachment: vi.fn(async (_attachmentId: string, assetRef: string) => `uploaded:${assetRef}`),
 }))
 
 vi.mock('../../libs/chat-sync', async importOriginal => ({
@@ -383,6 +389,22 @@ describe('chat session synchronization', () => {
       ])
       await vi.waitFor(() => expect(chatSyncMocks.batchWriteChats).toHaveBeenCalledOnce())
       expect(store.sessionMetas[local]?.cloudChatId).toBeUndefined()
+
+      // A message with an image goes in the request at its place, with the ids of its uploaded images.
+      chatSyncMocks.batchWriteChats.mockClear()
+      const imageRef = chatAssetRef('image-1')
+      const [withImage] = await store.addImportedSessions('background-character', { source: 'chatgpt', batchId: 'batch-7' }, [{
+        messages: [
+          { role: 'user', content: [{ type: 'text', text: 'Look' }, { type: 'image_url', image_url: { url: imageRef } }], createdAt: 7000 },
+          { role: 'assistant', content: 'A cat', slices: [], tool_results: [], createdAt: 7500 },
+        ],
+      }])
+      await vi.waitFor(() => expect(store.sessionMetas[withImage]?.cloudChatId).toBe(withImage))
+      const imageChat = chatSyncMocks.batchWriteChats.mock.calls.flatMap(([chats]) => chats).find((chat: { id: string }) => chat.id === withImage)
+      expect(imageChat.messages.map((message: { content: string, mediaIds?: string[] }) => [message.content, message.mediaIds])).toEqual([
+        ['Look', [`uploaded:${imageRef}`]],
+        ['A cat', undefined],
+      ])
     }
     finally {
       vi.mocked(chatSessionsRepo.saveSession).mockReset().mockResolvedValue(undefined)

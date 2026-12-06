@@ -1,5 +1,6 @@
 import type { InferOutput } from 'valibot'
 
+import { MediaIdsSchema } from '@proj-airi/server-sdk-shared'
 import { array, check, isoTimestamp, literal, maxLength, minLength, object, optional, pipe, string, union } from 'valibot'
 
 const ChatTypeSchema = union([
@@ -46,6 +47,7 @@ export const BatchWriteChatsSchema = pipe(
           id: pipe(string(), minLength(1), maxLength(64)),
           role: union([literal('user'), literal('assistant')]),
           content: string(),
+          mediaIds: optional(MediaIdsSchema),
           createdAt: pipe(string(), isoTimestamp()),
         })),
       })),

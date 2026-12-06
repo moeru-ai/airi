@@ -27,7 +27,7 @@ Facts that limit the design:
 
 The route is a general batch write. It has no rule for an imported chat, and the server does not know that a chat is imported. The import is its first caller.
 
-`POST /api/v1/chats/batch` takes a list of chats. Each chat has its id, its title, its times, its character, and its messages. Each message has its id, its role, its text, and its time.
+`POST /api/v1/chats/batch` takes a list of chats. Each chat has its id, its title, its times, its character, and its messages. Each message has its id, its role, its text, its time, and optionally the ids of its attachments (`mediaIds`).
 
 ```json
 {
@@ -77,9 +77,15 @@ The route does not publish the imported messages to other connected devices. Ano
 - The route, its schema, and `batchWriteChats` in the chat service.
 - The client calls the route in `packages/stage-ui`. `docs/ai/adr/2026-12-05-migrate-from-other-ai-apps.md` describes that side.
 
+### A message can carry attachments
+
+- A message takes `mediaIds` with the same schema as `chat:send`: at most four ids, each one time.
+- The client uploads each image through `POST /api/v1/attachments` first. The request holds only the ids.
+- The service checks all ids of the request before the first write. Each id must be a ready attachment of the user, as in `pushMessages`. Otherwise the request fails with `400`, and nothing is stored.
+- So a message with an image keeps its place among the messages of its chat. It does not arrive later through another path.
+
 ## Non-goals
 
-- Attachments of imported messages. An import has text only.
 - A mark on the server for an imported chat.
 - A change of `POST /api/v1/chats` or of `chat:send`.
 - A quota for imported history.

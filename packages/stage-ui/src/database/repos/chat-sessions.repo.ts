@@ -1,7 +1,7 @@
 import type { ChatSessionRecord, ChatSessionsIndex } from '../../types/chat-session'
 
 import { chatAssetIdsOf, extractInlineChatAssets } from '../../libs/chat-assets'
-import { sha256Hex } from '../../libs/file-transfer/transfer'
+import { cloudAttachmentIdOf } from '../../libs/chat-sync/attachment-id'
 import { storage } from '../storage'
 import { chatAssetsRepo } from './chat-assets.repo'
 
@@ -155,10 +155,9 @@ export const chatSessionsRepo = {
   },
 
   async enqueueOutbox(userId: string, { imageRefs, ...message }: ChatSendOutboxMessage) {
-    const attachments = imageRefs && await Promise.all(imageRefs.map(async (ref, index) => {
-      const identity = JSON.stringify([userId, message.messageId, index, ref])
-      return { id: await sha256Hex(new Blob([identity])), ref }
-    }))
+    const attachments = imageRefs && await Promise.all(imageRefs.map(async (ref, index) => (
+      { id: await cloudAttachmentIdOf(userId, message.messageId, index, ref), ref }
+    )))
     const entry: ChatSendOutboxEntry = { ...message, attachments }
     const current = await this.getOutbox(userId)
     // Idempotent on messageId — re-queue overwrites in place rather than
