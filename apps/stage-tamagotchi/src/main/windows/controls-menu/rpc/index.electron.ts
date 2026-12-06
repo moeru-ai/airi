@@ -53,5 +53,5 @@ export async function setupControlsMenuWindowInvokes(params: {
   defineInvokeHandler(context, electronControlsMenuNotificationsRead, () => params.onNotificationsRead())
   defineInvokeHandler(context, electronOpenSettings, payload => params.settingsWindow.openWindow(payload?.route))
   defineInvokeHandler(context, noticeWindowEventa.openWindow, payload => params.noticeWindow.open(payload))
-  defineInvokeHandler(context, electronOpenAnnouncements, () => params.openAnnouncementsWindow())
+  defineInvokeHandler(context, electronOpenAnnouncements, payload => params.openAnnouncementsWindow(payload?.announcementId))
 }
