@@ -15,15 +15,21 @@ const props = withDefaults(defineProps<{
   overlayBlur?: boolean
   /** Skips open and close animations when true. @default false */
   instantOpen?: boolean
+  /** Scales the background viewport while the drawer is open. @default false */
+  scaleBackground?: boolean
   /** Extra classes merged onto the drawer content surface. */
   contentClass?: string | string[]
+  /** Optional test id on the drawer content element. */
+  contentTestId?: string
 }>(), {
   minimumHeight: 'content',
   hideTitle: false,
   overlayDim: true,
   overlayBlur: false,
   instantOpen: false,
+  scaleBackground: false,
   contentClass: undefined,
+  contentTestId: undefined,
 })
 
 const emit = defineEmits<{
@@ -54,7 +60,7 @@ function finishAnimation(value: boolean) {
 
 <template>
   <!-- Only the handle owns drag gestures; menu actions and scrolling keep native pointer behavior. -->
-  <DrawerRoot v-model:open="open" handle-only @animation-end="finishAnimation">
+  <DrawerRoot v-model:open="open" handle-only :should-scale-background="props.scaleBackground" @animation-end="finishAnimation">
     <DrawerTrigger v-if="$slots.trigger" as-child>
       <slot name="trigger" />
     </DrawerTrigger>
@@ -69,6 +75,7 @@ function finishAnimation(value: boolean) {
       />
       <DrawerContent
         :aria-describedby="undefined"
+        :data-testid="props.contentTestId"
         :data-vaul-animate="props.instantOpen ? 'false' : undefined"
         :class="[
           'pointer-events-auto fixed inset-x-0 bottom-0 z-[9999] mx-auto max-w-lg',

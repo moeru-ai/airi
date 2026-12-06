@@ -15,6 +15,8 @@ export interface ResponsiveDialogProps extends DialogProps {
   presentation?: 'responsive' | 'dialog' | 'drawer'
   /** Minimum height of the mobile bottom drawer. @default 'content' */
   drawerMinimumHeight?: 'content' | 'half'
+  /** Scales the background viewport while the mobile bottom drawer is open. @default false */
+  drawerScaleBackground?: boolean
 }
 
 const props = withDefaults(defineProps<ResponsiveDialogProps>(), {
@@ -30,6 +32,7 @@ const props = withDefaults(defineProps<ResponsiveDialogProps>(), {
   contentTestId: undefined,
   presentation: 'responsive',
   drawerMinimumHeight: 'content',
+  drawerScaleBackground: false,
 })
 
 const emit = defineEmits<{
@@ -86,7 +89,9 @@ const useDialog = computed(() => {
     :overlay-dim="props.overlayDim"
     :overlay-blur="props.overlayBlur"
     :instant-open="props.instantOpen"
+    :scale-background="props.drawerScaleBackground"
     :content-class="props.contentClass"
+    :content-test-id="props.contentTestId"
     @after-close="emit('afterClose')"
     @close-auto-focus="emit('closeAutoFocus', $event)"
     @open-auto-focus="emit('openAutoFocus', $event)"
