@@ -1032,19 +1032,6 @@ describe('airi-card store', () => {
     expect(cardStore.activeCard).toBeUndefined()
   })
 
-  it('does not create the starter card again after the user deleted every card', async () => {
-    const cardStore = useAiriCardStore()
-    await cardStore.initialize()
-    await cardStore.removeCard(cardStore.activeCardId)
-
-    setActivePinia(createPinia())
-    const restarted = useAiriCardStore()
-    await restarted.initialize()
-
-    expect(restarted.cards.size).toBe(0)
-    expect(restarted.activeCardId).toBe('')
-  })
-
   it('activates the first character that a device without characters gets', async () => {
     const cardStore = useAiriCardStore()
     await cardStore.initialize()

@@ -48,6 +48,25 @@ describe('airi card Live2D control synchronization', () => {
     localStorage.clear()
   })
 
+  it('does not create the starter card again after the user deleted every card', async () => {
+    const first = createSyncedContext(`airi-card-starter:${crypto.randomUUID()}`, 'leader-only')
+    await vi.waitFor(() => expect(first.runtime.isLeader()).toBe(true))
+    setActivePinia(first.pinia)
+    const cardStore = useAiriCardStore()
+    await cardStore.initialize()
+    expect(await cardStore.removeCard(cardStore.activeCardId)).toBe(true)
+
+    // A restart reads the cards and the record of the first start from the local storage.
+    const restarted = createSyncedContext(`airi-card-starter:${crypto.randomUUID()}`, 'leader-only')
+    await vi.waitFor(() => expect(restarted.runtime.isLeader()).toBe(true))
+    setActivePinia(restarted.pinia)
+    const restartedStore = useAiriCardStore()
+    await restartedStore.initialize()
+
+    expect(restartedStore.cards.size).toBe(0)
+    expect(restartedStore.activeCardId).toBe('')
+  })
+
   it('routes a follower policy update through the leader once', async () => {
     const namespace = `airi-card-controls:${crypto.randomUUID()}`
     const leaderContext = createSyncedContext(namespace, 'leader-only')
