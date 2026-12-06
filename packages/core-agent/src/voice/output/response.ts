@@ -46,7 +46,8 @@ export type SpeechOutput = {
   /** BCP 47 code of the voice. The words around a formula or a price select its language first. */
   readonly language?: string
 } & ({
-  readonly synthesize: SpeechPipelineOptions<Blob>['tts']
+  /** The provider synthesizes each text segment. A PCM stream starts playback before the segment audio is complete. */
+  readonly synthesize: SpeechPipelineOptions<SpeechAudio['audio']>['tts']
 } | {
   /** The provider consumes text and emits audio parts concurrently. Its adapter owns decoding and source coordinates. */
   readonly stream: (text: ReadableStream<string>, signal: AbortSignal) => Promise<ReadableStream<SpeechAudio>>
@@ -164,13 +165,13 @@ export class SpeechStream {
     }
 
     const listeners = {
-      start: new Set<SpeechPipelineEvents<Blob>['onPlaybackStart']>(),
-      end: new Set<SpeechPipelineEvents<Blob>['onPlaybackEnd']>(),
-      interrupt: new Set<SpeechPipelineEvents<Blob>['onPlaybackInterrupt']>(),
+      start: new Set<SpeechPipelineEvents<SpeechAudio['audio']>['onPlaybackStart']>(),
+      end: new Set<SpeechPipelineEvents<SpeechAudio['audio']>['onPlaybackEnd']>(),
+      interrupt: new Set<SpeechPipelineEvents<SpeechAudio['audio']>['onPlaybackInterrupt']>(),
     }
-    const pending = new Set<PlaybackItem<Blob>>()
+    const pending = new Set<PlaybackItem<SpeechAudio['audio']>>()
 
-    const pipeline = createSpeechPipeline<Blob>({
+    const pipeline = createSpeechPipeline<SpeechAudio['audio']>({
       tts: async (request, signal) => {
         const { segmentId } = request
         response.emit({ type: 'tts-request', segmentId, text: request.text, reason: request.reason })
