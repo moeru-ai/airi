@@ -14,7 +14,7 @@ const emit = defineEmits<{
 <template>
   <li :class="['relative']">
     <!--
-      Opening a message marks it read. A message has no actions of its own.
+      Opening a message marks it read. Only an operator message can carry a link, which sits below this button.
       This stays a plain button: BasicButton centers its content and scales on press,
       which suits a compact action but not a full-width, two-line list row.
     -->
@@ -41,10 +41,34 @@ const emit = defineEmits<{
           {{ age }}
         </span>
       </span>
-      <span :class="['line-clamp-2 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400']">
+      <span
+        :class="[
+          'text-xs leading-relaxed text-neutral-500 dark:text-neutral-400',
+          message.fullBody ? 'whitespace-pre-wrap break-words' : 'line-clamp-2',
+        ]"
+      >
         {{ message.body }}
       </span>
     </button>
+    <!-- A link cannot sit inside the row button, so it follows it. Following the link also marks the message read. -->
+    <div v-if="message.action" :class="['px-4 pb-3']">
+      <a
+        :href="message.action.url"
+        target="_blank"
+        rel="noopener noreferrer"
+        data-testid="inbox-message-action"
+        :class="[
+          'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+          'bg-primary-500/12 text-primary-700 hover:bg-primary-500/20',
+          'dark:bg-primary-400/18 dark:text-primary-200 dark:hover:bg-primary-400/28',
+          'focus-visible:outline-2 focus-visible:outline-primary-500',
+        ]"
+        @click="emit('open')"
+      >
+        <span>{{ message.action.label }}</span>
+        <span aria-hidden="true" :class="['i-solar:arrow-right-up-linear size-3.5']" />
+      </a>
+    </div>
     <!-- The unread mark of a row. It uses the theme color like Badge, but stays smaller than the trigger dot, so it does not compete with the title. -->
     <span
       v-if="message.unread"

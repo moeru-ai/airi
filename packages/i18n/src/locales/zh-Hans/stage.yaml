@@ -447,3 +447,7 @@ announcements:
   title: 公告
   open: 打开公告
   close: 关闭公告
+  loading: 正在加载公告
+  empty: 现在没有公告。
+  error: 公告加载失败。
+  retry: 重试

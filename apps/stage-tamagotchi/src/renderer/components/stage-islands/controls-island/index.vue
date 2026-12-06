@@ -90,7 +90,8 @@ watch(() => nextAutoOpenAnnouncement.value?.id, async (id) => {
     return
   markAutoOpenDismissed([id])
   try {
-    await openAnnouncementsWindow()
+    // The window selects the announcement that opened it, which is not always the first in the list.
+    await openAnnouncementsWindow({ announcementId: id })
   }
   catch (error) {
     console.error('Failed to open the announcements window:', errorMessageFrom(error))

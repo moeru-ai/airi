@@ -43,8 +43,13 @@ export const electronOpenMainDevtools = defineInvokeEventa('eventa:invoke:electr
 export const electronCenterMainWindow = defineInvokeEventa<Rectangle>('eventa:invoke:electron:windows:main:center')
 export const electronOpenEditor = defineInvokeEventa<void>('eventa:invoke:electron:windows:editor:open')
 export const electronOpenSettings = defineInvokeEventa<void, { route?: string }>('eventa:invoke:electron:windows:settings:open')
-/** Opens the Cloud announcements in a window of their own. Desktop never opens them by itself. */
-export const electronOpenAnnouncements = defineInvokeEventa<void>('eventa:invoke:electron:windows:announcements:open')
+/**
+ * Opens the Cloud announcements in a window of their own. `announcementId` selects one, for example the
+ * announcement that an operator marked to open by itself on desktop.
+ */
+export const electronOpenAnnouncements = defineInvokeEventa<void, { announcementId?: string } | undefined>('eventa:invoke:electron:windows:announcements:open')
+/** Selects one announcement in the announcements window that is already open. */
+export const electronAnnouncementsSelect = defineEventa<{ announcementId: string }>('eventa:event:electron:windows:announcements:select')
 /**
  * What the fullscreen mode shows on the right, in either window that hosts it.
  *

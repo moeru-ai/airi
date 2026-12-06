@@ -101,7 +101,7 @@ export async function setupMainWindowElectronInvokes(params: {
       inlay.showInactive()
   })
   defineInvokeHandler(context, electronOpenSettings, payload => params.settingsWindow.openWindow(payload?.route))
-  defineInvokeHandler(context, electronOpenAnnouncements, () => params.openAnnouncementsWindow())
+  defineInvokeHandler(context, electronOpenAnnouncements, payload => params.openAnnouncementsWindow(payload?.announcementId))
   defineInvokeHandler(context, electronOpenChat, () => params.chatWindow.toggle())
   defineInvokeHandler(context, electronGetChatButtonState, () => params.chatWindow.getButtonState())
   const stopChatButtonState = params.chatWindow.onButtonStateChange(state => context.emit(electronChatButtonStateChanged, state))

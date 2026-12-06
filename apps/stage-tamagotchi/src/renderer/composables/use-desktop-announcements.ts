@@ -10,6 +10,9 @@ import { useI18n } from 'vue-i18n'
 
 interface AnnouncementsSource {
   announcements: Readonly<{ value: readonly AnnouncementContent[] }>
+  loading: Readonly<{ value: boolean }>
+  error: Readonly<{ value: unknown }>
+  refresh: () => Promise<void>
   unreadIds: Readonly<{ value: ReadonlySet<string> }>
   nextAutoOpenAnnouncement: Readonly<{ value: AnnouncementContent | undefined }>
   markSeen: (id: string) => void
@@ -52,13 +55,13 @@ export function useDesktopAnnouncements() {
 
     scope = effectScope()
     source.value = scope.run(() => {
-      const { announcements } = useAnnouncements('desktop', locale)
+      const { announcements, loading, error, refresh } = useAnnouncements('desktop', locale)
       const { unreadAnnouncements, nextAutoOpenAnnouncement, markSeen, markAutoOpenDismissed } = useAnnouncementReadState(announcements, {
         signedIn: () => auth.isAuthenticated && auth.hasCredentials,
         accountId: () => auth.user?.id ?? '',
       })
       const unreadIds = computed(() => new Set(unreadAnnouncements.value.map(item => item.id)))
-      return { announcements, unreadIds, nextAutoOpenAnnouncement, markSeen, markAutoOpenDismissed }
+      return { announcements, loading, error, refresh, unreadIds, nextAutoOpenAnnouncement, markSeen, markAutoOpenDismissed }
     })
   }, { immediate: true })
 
@@ -68,6 +71,10 @@ export function useDesktopAnnouncements() {
   const unreadIds = computed<ReadonlySet<string>>(() => source.value?.unreadIds.value ?? new Set())
   const hasUnread = computed(() => unreadIds.value.size > 0)
   const nextAutoOpenAnnouncement = computed(() => source.value?.nextAutoOpenAnnouncement.value)
+  /** True while the first Cloud read runs. False while the flag is off, because nothing loads. */
+  const loading = computed(() => source.value?.loading.value ?? false)
+  /** The first read failed, or the last refresh failed and cleared the list. */
+  const failed = computed(() => Boolean(source.value?.error.value))
 
   function markSeen(id: string) {
     source.value?.markSeen(id)
@@ -77,5 +84,9 @@ export function useDesktopAnnouncements() {
     source.value?.markAutoOpenDismissed(ids)
   }
 
-  return { enabled, announcements, unreadIds, hasUnread, nextAutoOpenAnnouncement, markSeen, markAutoOpenDismissed }
+  async function refresh() {
+    await source.value?.refresh()
+  }
+
+  return { enabled, announcements, loading, failed, refresh, unreadIds, hasUnread, nextAutoOpenAnnouncement, markSeen, markAutoOpenDismissed }
 }

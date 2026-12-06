@@ -25,6 +25,9 @@ vi.mock('@proj-airi/stage-ui/composables/announcements', () => ({
     pollingScopes.started++
     onScopeDispose(() => pollingScopes.stopped++)
     return {
+      loading: shallowRef(false),
+      error: shallowRef(null),
+      refresh: async () => {},
       announcements: shallowRef([
         { id: 'a-1', title: 'First' },
         { id: 'a-2', title: 'Second', autoOpen: true },
@@ -66,6 +69,9 @@ describe('useDesktopAnnouncements', () => {
     expect(state.announcements.value).toEqual([])
     expect(state.hasUnread.value).toBe(false)
     expect(state.nextAutoOpenAnnouncement.value).toBeUndefined()
+    // Nothing loads while the flag is off, so the window shows no spinner.
+    expect(state.loading.value).toBe(false)
+    expect(state.failed.value).toBe(false)
 
     flagOn.value = true
     await nextTick()
