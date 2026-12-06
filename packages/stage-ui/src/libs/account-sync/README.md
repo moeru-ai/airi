@@ -1,0 +1,38 @@
+# account-sync
+
+Exchanges the changes of each kind of data with the account of the user. It decides when and in which order. Each kind decides what it exchanges.
+
+## What it does
+
+- `SyncEngine.run` reads the change feed of the account (`GET /api/v1/sync/changes`) after the stored cursor. It gives each page to the kinds, and saves the cursor after the device stored the page. Then each kind sends its local changes.
+- `SyncEngine.handleEvent` takes a `sync:changes` event of the socket. An event that follows the stored cursor is applied without a request. An event with a gap, or without content, returns `false`, and the caller starts a run.
+- A cursor that the account refuses makes each kind forget the account state, and the read starts from `0`.
+- The engine reports `syncing`, `idle`, or `failed` with a reason. `stores/account-sync.ts` shows the report.
+
+## When to use it
+
+- A kind of data of the signed-in account syncs between devices, and the API records its changes in the account change feed.
+
+## When not to use it
+
+- The API has no change feed for the data. Character cards, display models, and providers still use `libs/document-sync` and `libs/sync-runner` until the feed has their categories.
+- The data is a file. Use `libs/file-transfer`, and let a kind start or retry the transfers.
+
+## How to add a kind
+
+1. Add the category to the feed of the API. See `server/docs/ai/adr/2026-12-06-account-change-feed.md`.
+2. Write a `SyncKind`:
+   - `push` sends the local changes in batch requests with client-made ids. It throws for a failure that can pass, and returns the items that the account refused.
+   - `apply` writes account changes to the device. An item can arrive in an event and in a page, so a second arrival must change nothing.
+   - `reset` forgets what the device knows about the account state of the kind.
+3. Add the kind to the engine in `stores/account-sync.ts`.
+
+`libs/chat-sync/sync-kind.ts` is the reference use.
+
+## Rules for a kind
+
+- Read the current local state at the start of each step. Do not keep a queue in memory.
+- Call `context.isCurrent()` before each request and before each write. After an account change, a request carries the token of the new account.
+- A local change that the account does not have wins over an account change of the same item. Mark the item, and let the next push send it.
+
+The design record is `docs/ai/adr/2026-12-06-account-sync.md`.

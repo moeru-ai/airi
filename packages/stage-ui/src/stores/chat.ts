@@ -49,6 +49,7 @@ import { createProposeRecipeTool } from '../tools/propose-recipe'
 import { createSearchIconsTool } from '../tools/search-icons'
 import { createUseRecipeTool } from '../tools/use-recipe'
 import { createWakeWordTool } from '../tools/wake-words'
+import { useAccountSyncStore } from './account-sync'
 import { useLLM } from './ai/chat-llm/llm'
 import { resolveLlmTools } from './ai/chat-llm/tool-resolver'
 import { useLlmToolsStore } from './ai/chat-llm/tools'
@@ -397,6 +398,8 @@ export const useChatStore = defineStore('chat', () => {
     })
 
     await chatSession.initialize()
+    // The account sync reads the sessions, so its triggers start after they load. Without the feature it does nothing.
+    useAccountSyncStore().start()
     // The leadership callback can run before the session index loads, so the leader checks again once it has loaded.
     if (syncedPinia.isLeader()) {
       await interruptOrphanedTasks()

@@ -1,10 +1,10 @@
-import type { NewMessagesPayload, PullMessagesRequest, PullMessagesResponse, SendMessagesRequest, SendMessagesResponse } from '@proj-airi/server-sdk-shared/v2'
+import type { NewMessagesPayload, PullMessagesRequest, PullMessagesResponse, SendMessagesRequest, SendMessagesResponse, SyncChangesEvent } from '@proj-airi/server-sdk-shared/v2'
 import type { ComputedRef, Ref } from 'vue'
 
 import { defineInvoke } from '@moeru/eventa'
 import { createContext as createWsContext, wsErrorEvent } from '@moeru/eventa/adapters/websocket/native'
 import { errorMessageFrom } from '@moeru/std'
-import { authenticate, newMessages, NewMessagesPayloadSchema, parseAuthenticateResponse, pullMessages, sendMessages } from '@proj-airi/server-sdk-shared/v2'
+import { authenticate, newMessages, NewMessagesPayloadSchema, parseAuthenticateResponse, pullMessages, sendMessages, subscribeSync, syncChanges, SyncChangesEventSchema } from '@proj-airi/server-sdk-shared/v2'
 import { useWebSocket } from '@vueuse/core'
 import { computed, ref, shallowRef, watch } from 'vue'
 
@@ -91,6 +91,13 @@ export interface ChatWsClient {
   onNewMessages: (handler: (payload: NewMessagesPayload) => void) => ChatWsUnsubscribe
   /** Subscribe to status transitions for UI / catchup orchestration. */
   onStatusChange: (handler: (status: ChatWsStatus) => void) => ChatWsUnsubscribe
+  /**
+   * RPC: asks the server to send `sync:changes` to this connection in place of `chat:new-messages`.
+   * A connection needs it again after each reconnect. Rejects if disconnected mid-flight.
+   */
+  subscribeSync: () => Promise<void>
+  /** Subscribe to the `sync:changes` events of the account change feed. */
+  onSyncChanges: (handler: (event: SyncChangesEvent) => void) => ChatWsUnsubscribe
 }
 
 /**
@@ -232,6 +239,7 @@ export function createChatWsClient(options: CreateChatWsClientOptions): ChatWsCl
   const contextDisposers: Array<() => void> = []
   const newMessagesHandlers = new Set<(payload: NewMessagesPayload) => void>()
   const statusHandlers = new Set<(status: ChatWsStatus) => void>()
+  const syncChangesHandlers = new Set<(event: SyncChangesEvent) => void>()
 
   function notifyStatus(next: ChatWsStatus) {
     // Surface every transition in console so v1 reconnect / reconcile traces
@@ -278,6 +286,22 @@ export function createChatWsClient(options: CreateChatWsClientOptions): ChatWsCl
           // Same isolation principle as notifyStatus: one bad listener should
           // not silently drop messages for the rest.
           console.warn('[chat-ws] newMessages handler threw:', errorMessageFrom(err))
+        }
+      }
+    }))
+
+    contextDisposers.push(ctx.on(syncChanges, (event) => {
+      const result = v.safeParse(SyncChangesEventSchema, event.body)
+      if (!result.success) {
+        console.warn('[chat-ws] dropped malformed sync:changes payload:', result.issues[0]?.message)
+        return
+      }
+      for (const handler of syncChangesHandlers) {
+        try {
+          handler(result.output)
+        }
+        catch (err) {
+          console.warn('[chat-ws] sync:changes handler threw:', errorMessageFrom(err))
         }
       }
     }))
@@ -427,6 +451,7 @@ export function createChatWsClient(options: CreateChatWsClientOptions): ChatWsCl
   // a response arrives rejects with a real Error instead of hanging.
   const invokeSendMessages = defineInvoke(getContext, sendMessages)
   const invokePullMessages = defineInvoke(getContext, pullMessages)
+  const invokeSubscribeSync = defineInvoke(getContext, subscribeSync)
 
   return {
     status: () => mapStatus(ws.status.value, enabled.value, authenticated.value),
@@ -470,6 +495,15 @@ export function createChatWsClient(options: CreateChatWsClientOptions): ChatWsCl
       statusHandlers.add(handler)
       return () => {
         statusHandlers.delete(handler)
+      }
+    },
+    async subscribeSync() {
+      await invokeSubscribeSync({})
+    },
+    onSyncChanges(handler) {
+      syncChangesHandlers.add(handler)
+      return () => {
+        syncChangesHandlers.delete(handler)
       }
     },
   }

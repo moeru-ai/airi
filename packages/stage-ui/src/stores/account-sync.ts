@@ -1,0 +1,244 @@
+import type {} from 'pinia-plugin-synced'
+
+import type { SyncEngineReport, SyncFailure, SyncRefusedItem } from '../libs/account-sync'
+import type { ChatWsClient } from '../libs/chat-sync'
+
+import { errorMessageFrom } from '@moeru/std'
+import { useIntervalFn } from '@vueuse/core'
+import { defineStore, getActivePinia, storeToRefs } from 'pinia'
+import { computed, effectScope, onScopeDispose, ref } from 'vue'
+
+import { accountSyncRepo } from '../database/repos/account-sync.repo'
+import { createAccountSyncClient, SyncEngine } from '../libs/account-sync'
+import { authedFetch } from '../libs/auth-fetch'
+import { createChatWsClient } from '../libs/chat-sync'
+import { createChatSyncKind } from '../libs/chat-sync/sync-kind'
+import { ACCOUNT_SYNC_FLAG } from '../libs/feature-flags'
+import { SERVER_URL } from '../libs/server'
+import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
+import { useAuthStore } from './auth'
+import { useChatSessionStore } from './chat/session-store'
+import { useFeatureFlagsStore } from './feature-flags'
+import { useSyncPreferencesStore } from './sync-preferences'
+
+/** Without a socket, a change of another device arrives at most this much later. */
+const POLL_WITHOUT_SOCKET_MS = 60_000
+/** With an open socket, the feed is still read at this interval, in case an event was lost without a later one. */
+const POLL_WITH_SOCKET_MS = 10 * 60_000
+
+/**
+ * What the interface shows of the account sync.
+ *
+ * - `off`: nothing syncs: no account, the feature is off, or the user keeps the data on this device.
+ * - `idle`: the last run reached the end.
+ * - `syncing`: a run is in progress.
+ * - `failed`: the last run stopped. `failure` gives the reason, and the runner tries again.
+ */
+export type AccountSyncState = 'off' | 'idle' | 'syncing' | 'failed'
+
+/**
+ * The account sync of this device: one engine for each kind of data, and one status for the interface.
+ *
+ * The leader window owns the engine and the socket. Each window observes the triggers and reads the status.
+ * A run reads the change feed of the account over REST, then sends the local changes in batch requests. The socket
+ * delivers each change of another device with its content, and a missed event is read from the feed.
+ * See `docs/ai/adr/2026-12-06-account-sync.md`.
+ */
+export const useAccountSyncStore = defineStore('account-sync', () => {
+  const pinia = getActivePinia()
+  const auth = useAuthStore()
+  const { token: authToken, authMode, isAuthenticated } = storeToRefs(auth)
+  const featureFlags = useFeatureFlagsStore()
+  const syncPreferences = useSyncPreferencesStore()
+
+  // Synchronized state. Only the leader writes it.
+  const state = ref<AccountSyncState>('off')
+  const failure = ref<SyncFailure>()
+  /** The items that the account refused. They stay on this device. */
+  const refused = ref<Array<SyncRefusedItem & { kind: string }>>([])
+  const lastSyncedAt = ref<number>()
+  const socketOpen = ref(false)
+
+  const available = computed(() => featureFlags.isEnabled(ACCOUNT_SYNC_FLAG.key))
+  /**
+   * The account that the sync runs for. Undefined without an account, while the feature is off, and during a sign-in,
+   * when a request can carry the token of another account.
+   */
+  const ownerId = computed(() => available.value && auth.isAuthenticated && auth.isSessionVerified && auth.userId !== 'local' ? auth.userId : undefined)
+  const charactersEnabled = computed(() => syncPreferences.isEnabled('characters'))
+  /** The local changes that wait for the account. Each window derives it from the synchronized sessions. */
+  const pending = computed(() => ownerId.value && charactersEnabled.value ? useChatSessionStore(pinia).accountSyncPending : 0)
+
+  let engine: SyncEngine | undefined
+  let socket: ChatWsClient | undefined
+  let socketOwnerId: string | undefined
+  let lastRunAt = 0
+  let disposed = false
+
+  function contextOf(userId: string) {
+    const sessionVersion = auth.sessionVersion
+    return { userId, isCurrent: () => !disposed && ownerId.value === userId && auth.sessionVersion === sessionVersion }
+  }
+
+  function applyReport(report: SyncEngineReport) {
+    if (state.value !== report.state)
+      state.value = report.state
+    if (failure.value !== report.failure)
+      failure.value = report.failure
+    if (report.kinds) {
+      const kinds = Object.entries(report.kinds)
+      const nextRefused = kinds.flatMap(([kind, result]) => result.refused.map(item => ({ ...item, kind })))
+      // A new array sends a snapshot to each window, so write it only for a change.
+      if (JSON.stringify(nextRefused) !== JSON.stringify(refused.value))
+        refused.value = nextRefused
+    }
+    if (report.lastSyncedAt !== undefined)
+      lastSyncedAt.value = report.lastSyncedAt
+  }
+
+  function ensureEngine() {
+    engine ??= new SyncEngine({
+      client: createAccountSyncClient({ serverUrl: SERVER_URL, fetch: authedFetch }),
+      kinds: [
+        createChatSyncKind({
+          host: useChatSessionStore(pinia).accountSyncHost,
+          states: accountSyncRepo,
+          serverUrl: SERVER_URL,
+          fetch: authedFetch,
+          isEnabled: () => charactersEnabled.value,
+        }),
+      ],
+      loadCursor: accountSyncRepo.getCursor,
+      saveCursor: accountSyncRepo.saveCursor,
+      report: applyReport,
+    })
+    return engine
+  }
+
+  // `runOnce` is a function declaration, so the runner can name it before its text.
+  const runner = new SyncRunner(runOnce, {
+    onError: error => console.error('[account-sync] Run failed:', errorMessageFrom(error)),
+  })
+  function closeSocket() {
+    socket?.destroy()
+    socket = undefined
+    socketOwnerId = undefined
+    if (socketOpen.value)
+      socketOpen.value = false
+  }
+
+  /** Opens the socket of the account in this window. It delivers the changes of other devices as they happen. */
+  function ensureSocket(userId: string) {
+    if (socket && socketOwnerId === userId)
+      return
+    closeSocket()
+    socketOwnerId = userId
+    const client = createChatWsClient({
+      serverUrl: SERVER_URL,
+      getToken: () => authToken.value,
+      getAuthMode: () => authMode.value,
+      isAuthenticated: () => isAuthenticated.value,
+    })
+    socket = client
+
+    client.onSyncChanges((event) => {
+      // An event with a gap, or without content, leaves the feed to read.
+      void ensureEngine().handleEvent(event, contextOf(userId)).then(upToDate => upToDate ? undefined : runner.request()).catch(error => console.warn('[account-sync] A pushed change was not applied:', errorMessageFrom(error)))
+    })
+    client.onStatusChange((status) => {
+      if (socket !== client)
+        return
+      const open = status === 'open'
+      if (socketOpen.value !== open)
+        socketOpen.value = open
+      if (!open)
+        return
+      // The server sends `sync:changes` only to a connection that asks, and each reconnect is a new connection.
+      // The run after it reads what the device missed while it had no socket.
+      void client.subscribeSync().then(() => runner.request()).catch(error => console.warn('[account-sync] The socket did not subscribe:', errorMessageFrom(error)))
+    })
+    client.connect()
+  }
+
+  async function runOnce() {
+    const userId = ownerId.value
+    if (!userId || !charactersEnabled.value) {
+      closeSocket()
+      applyReport({ state: 'idle' })
+      state.value = 'off'
+      return
+    }
+
+    lastRunAt = Date.now()
+    ensureSocket(userId)
+    // A settings window can ask for a run before a chat window loaded the sessions.
+    const chatSession = useChatSessionStore(pinia)
+    await chatSession.initialize()
+    await chatSession.adoptUnsentChanges()
+    await ensureEngine().run(contextOf(userId))
+  }
+
+  onScopeDispose(() => {
+    disposed = true
+    runner.dispose()
+    closeSocket()
+  })
+
+  /** Starts a run, or queues one after the run in progress. The plugin routes it to the leader window. */
+  async function synchronize() {
+    await runner.request()
+  }
+
+  async function requestRun() {
+    try {
+      await useAccountSyncStore(pinia).synchronize()
+    }
+    catch (error) {
+      console.error('[account-sync] Failed to request a run:', errorMessageFrom(error))
+    }
+  }
+
+  let triggers: ReturnType<typeof effectScope> | undefined
+  /**
+   * Starts the triggers of this window. A second call changes nothing.
+   * Each window with chats calls it, and each request goes to the leader.
+   */
+  function start() {
+    if (triggers || disposed)
+      return
+    triggers = effectScope(true)
+    triggers.run(() => {
+      const chatSession = useChatSessionStore(pinia)
+      watchSyncTriggers(requestRun, {
+        sources: [ownerId, charactersEnabled],
+        changes: () => chatSession.accountSyncPending,
+      })
+      // The poll replaces the socket where no socket opens, and covers a lost event where one is open.
+      useIntervalFn(() => {
+        if (!ownerId.value || !charactersEnabled.value)
+          return
+        if (Date.now() - lastRunAt >= (socketOpen.value ? POLL_WITH_SOCKET_MS : POLL_WITHOUT_SOCKET_MS))
+          void requestRun()
+      }, POLL_WITHOUT_SOCKET_MS)
+    })
+  }
+  onScopeDispose(() => triggers?.stop())
+
+  return {
+    state,
+    failure,
+    pending,
+    refused,
+    lastSyncedAt,
+    socketOpen,
+    available,
+
+    start,
+    synchronize,
+  }
+}, {
+  synced: {
+    actions: ['synchronize'],
+    state: true,
+  },
+})

@@ -62,17 +62,23 @@ export interface ChatSessionMeta {
    * @default undefined
    */
   cloudMaxSeq?: number
-  /** When the owner pinned the conversation. The conversation list shows pinned conversations first. This device only. */
+  /** When the owner pinned the conversation. The conversation list shows pinned conversations first. */
   pinnedAt?: number
   /**
    * The text of the conversation for its row in the list. The session store writes it with each save of the messages,
    * so the list needs no message records. This device only.
    */
   summary?: ChatSessionSummary
-  /** When the owner archived the conversation. The conversation list moves it to its archive. This device only. */
+  /** When the owner archived the conversation. The conversation list moves it to its archive. */
   archivedAt?: number
-  /** Set on a session that an import from another AI app added. Such a session stays on this device. */
+  /** Set on a session that an import from another AI app added. The account stores it as client metadata of the chat. */
   imported?: ChatSessionImportOrigin
+  /**
+   * Set while the session has a local change that the account sync has not sent. Each local save of the session
+   * increases it. A push clears it when the session did not change during the push.
+   * See `docs/ai/adr/2026-12-06-account-sync.md`.
+   */
+  syncDirty?: number
 }
 
 /**

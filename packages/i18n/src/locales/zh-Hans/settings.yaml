@@ -417,6 +417,17 @@ pages:
       title: 同步
       description: 选择这台设备要同步到账号的数据。这些选择只对这台设备生效。
       off_note: 关闭某项同步后，这台设备和账号里的数据都会保留。重新打开后，这台设备上的改动会继续同步。
+      status:
+        synced: 全部已同步
+        last_synced: '上次同步：{when}'
+        syncing: 正在同步
+        syncing_count: '正在同步 {count} 个聊天'
+        retry: 重试
+        refused: '账号没有接受 {count} 个聊天，它们保留在这台设备上。'
+        failed:
+          offline: 等待网络连接后同步
+          unauthorized: 重新登录后才能同步
+          server: 同步失败，AIRI 稍后会重试。
       items:
         characters:
           title: 角色和聊天
@@ -2532,6 +2543,9 @@ pages:
         chat_migration:
           title: 从其他 AI 迁移
           description: 在「设置 - 数据」里从 ChatGPT 或 Claude 导入聊天、记忆和角色。
+        account_sync:
+          title: 账号同步
+          description: 没有实时连接也能同步聊天，并同步删除的消息、置顶、归档和导入的聊天。
         cloud_announcements:
           title: 云端公告
           description: 在舞台页面显示来自 AIRI Cloud 的公共公告。

@@ -456,6 +456,17 @@ pages:
       title: Sync
       description: Choose the data that this device syncs to your account. Your choices apply only to this device.
       off_note: When you turn off a sync, your data stays on this device and in your account. Changes from this device sync when you turn it on again.
+      status:
+        synced: Everything is synced
+        last_synced: 'Last synced {when}'
+        syncing: Syncing
+        syncing_count: 'Syncing {count} chat | Syncing {count} chats'
+        retry: Try again
+        refused: 'Your account did not accept {count} chat. It stays on this device. | Your account did not accept {count} chats. They stay on this device.'
+        failed:
+          offline: Sync is waiting for a connection
+          unauthorized: Sign in again to sync
+          server: Sync failed. AIRI tries again in a moment.
       items:
         characters:
           title: Characters and chats
@@ -2765,6 +2776,9 @@ pages:
         chat_migration:
           title: Move from another AI app
           description: Import chats, memory, and a character from ChatGPT or Claude in Settings, Data.
+        account_sync:
+          title: Account sync
+          description: Sync chats without a live connection, with deleted messages, pins, archives, and imported chats.
         cloud_announcements:
           title: Cloud announcements
           description: Show public announcements from AIRI Cloud on the stage.

@@ -1,0 +1,223 @@
+import type { ChatSessionRecord, ChatSessionsIndex } from '../../types/chat-session'
+
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createApp, defineComponent, h } from 'vue'
+import { createI18n } from 'vue-i18n'
+
+import { useAuthStore } from '../auth'
+import { useAiriCardStore } from '../modules/airi-card'
+
+const repo = vi.hoisted(() => ({
+  sessions: new Map<string, unknown>(),
+  tombstones: [] as string[],
+  outbox: [] as Array<{ messageId: string, sessionId: string }>,
+}))
+const flags = vi.hoisted(() => ({ accountSync: true }))
+const wsClients = vi.hoisted(() => ({ created: 0 }))
+const deleteCloudChatMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+
+vi.mock('../../database/repos/chat-sessions.repo', () => ({
+  chatSessionsRepo: {
+    getIndex: vi.fn<() => Promise<ChatSessionsIndex | null>>().mockResolvedValue(null),
+    saveIndex: vi.fn().mockResolvedValue(undefined),
+    getSession: async (id: string) => structuredClone(repo.sessions.get(id)) ?? null,
+    saveSession: async (id: string, record: ChatSessionRecord) => void repo.sessions.set(id, structuredClone(record)),
+    deleteSession: async (id: string) => void repo.sessions.delete(id),
+    releaseAssets: vi.fn().mockResolvedValue(undefined),
+    getOutbox: async () => [...repo.outbox],
+    enqueueOutbox: vi.fn().mockResolvedValue(undefined),
+    dequeueOutbox: async (_userId: string, ids: string[]) => void (repo.outbox = repo.outbox.filter(entry => !ids.includes(entry.messageId))),
+    updateOutboxEntries: vi.fn().mockResolvedValue(undefined),
+    dropOutboxForSession: vi.fn().mockResolvedValue(undefined),
+    getTombstones: async () => [...repo.tombstones],
+    addTombstone: async (_userId: string, id: string) => void repo.tombstones.push(id),
+    removeTombstones: async (_userId: string, ids: string[]) => void (repo.tombstones = repo.tombstones.filter(id => !ids.includes(id))),
+  },
+}))
+
+vi.mock('../feature-flags', () => ({
+  useFeatureFlagsStore: () => ({ isEnabled: (key: string) => key === 'account-sync' && flags.accountSync }),
+}))
+
+vi.mock('../../libs/product-signals', () => ({
+  captureAnalyticsEvent: vi.fn(),
+  enableAnalytics: vi.fn(() => false),
+  getAnalytics: vi.fn(),
+  getAnalyticsPrivacyPolicyUrl: vi.fn(),
+  isAnalyticsAvailableInBuild: vi.fn(() => false),
+}))
+
+vi.mock('../../libs/auth-fetch', () => ({ authedFetch: vi.fn() }))
+vi.mock('../../libs/server', () => ({ SERVER_URL: 'http://test', getCloudUrl: () => 'http://test-cloud' }))
+
+vi.mock('../../libs/chat-sync', async importOriginal => ({
+  ...await importOriginal<typeof import('../../libs/chat-sync')>(),
+  createCloudChatMapper: () => ({
+    listChats: vi.fn().mockResolvedValue([]),
+    deleteChat: deleteCloudChatMock,
+    updateChat: vi.fn().mockResolvedValue(undefined),
+    createChat: vi.fn(),
+  }),
+  createChatWsClient: () => {
+    wsClients.created += 1
+    return { status: () => 'idle', connect: vi.fn(), disconnect: vi.fn(), destroy: vi.fn(), sendMessages: vi.fn(), pullMessages: vi.fn(), onNewMessages: () => () => {}, onStatusChange: () => () => {} }
+  },
+}))
+
+const { useChatSessionStore } = await import('./session-store')
+
+let pinia: ReturnType<typeof createPinia>
+let app: ReturnType<typeof createApp>
+let container: HTMLDivElement
+
+async function signedInStore() {
+  useAuthStore(pinia).user = { id: 'owner', name: 'owner', email: 'user@example.com', emailVerified: true, createdAt: new Date(0), updatedAt: new Date(0) }
+  const store = useChatSessionStore()
+  await store.initialize()
+  return store
+}
+
+beforeEach(() => {
+  pinia = createPinia()
+  setActivePinia(pinia)
+  localStorage.clear()
+  repo.sessions.clear()
+  repo.tombstones = []
+  repo.outbox = []
+  flags.accountSync = true
+  wsClients.created = 0
+  deleteCloudChatMock.mockClear()
+  app = createApp(defineComponent({ setup() {
+    useAuthStore()
+    const cards = useAiriCardStore()
+    cards.cards.set('default', {
+      name: 'Test character',
+      version: '1.0',
+      extensions: { airi: { avatarModels: [], agents: {}, modules: {
+        consciousness: { provider: '', model: '' },
+        vision: { provider: '', model: '' },
+        speech: { provider: '', model: '', voice_id: '' },
+      } } },
+    })
+    cards.activeCardId = 'default'
+    return () => h('div')
+  } }))
+  app.use(pinia).use(createI18n({ legacy: false, locale: 'en', messages: { en: {} }, missingWarn: false, fallbackWarn: false }))
+  container = document.createElement('div')
+  document.body.append(container)
+  app.mount(container)
+})
+
+afterEach(() => {
+  app.unmount()
+  container.remove()
+})
+
+describe('chat sessions with the account sync', () => {
+  it('opens no socket of the sync from before, and counts a session that the account never got as waiting', async () => {
+    const store = await signedInStore()
+
+    expect(wsClients.created).toBe(0)
+    // The first session of the character has no cloud chat yet.
+    expect(store.accountSyncPending).toBe(1)
+  })
+
+  it('marks a session at each local save, and not at a write of the sync', async () => {
+    const store = await signedInStore()
+    const sessionId = store.activeSessionId
+    await store.accountSyncHost.markPushed(sessionId, undefined)
+    expect(store.accountSyncPending).toBe(0)
+    expect(store.sessionMetas[sessionId].cloudChatId).toBe(sessionId)
+
+    await store.commitUserMessage(sessionId, { id: 'u1', role: 'user', content: 'Hello', createdAt: 1000 })
+    expect(store.sessionMetas[sessionId].syncDirty).toBe(1)
+    await store.setSessionPinned(sessionId, true)
+    expect(store.sessionMetas[sessionId].syncDirty).toBe(2)
+    await store.renameSession(sessionId, 'Greetings')
+    expect(store.sessionMetas[sessionId]).toMatchObject({ syncDirty: 3, title: 'Greetings' })
+    // The account sync sends the title with the session. Nothing waits for the title request of the sync from before.
+    expect(store.sessionMetas[sessionId].cloudTitlePending).toBeUndefined()
+
+    const updatedAt = store.sessionMetas[sessionId].updatedAt
+    await store.accountSyncHost.updateSession(sessionId, current => ({
+      meta: { ...current!.meta, title: 'From another device' },
+      messages: [...current!.messages, { id: 'a1', role: 'assistant', content: 'Hi', slices: [{ type: 'text', text: 'Hi' }], tool_results: [], createdAt: 2000 }],
+    }))
+
+    expect(store.sessionMetas[sessionId]).toMatchObject({ syncDirty: 3, title: 'From another device', updatedAt })
+    expect(store.sessionMessages[sessionId].map(message => message.id)).toEqual(['u1', 'a1'])
+    expect((repo.sessions.get(sessionId) as ChatSessionRecord).messages.map(message => message.id)).toEqual(['u1', 'a1'])
+    // The row of the conversation list follows the new last message.
+    expect(store.sessionMetas[sessionId].summary?.lastText).toBe('Hi')
+  })
+
+  it('clears the mark after a push only when the session did not change during the push', async () => {
+    const store = await signedInStore()
+    const sessionId = store.activeSessionId
+    await store.commitUserMessage(sessionId, { id: 'u1', role: 'user', content: 'One', createdAt: 1000 })
+    const revision = store.sessionMetas[sessionId].syncDirty
+
+    await store.commitUserMessage(sessionId, { id: 'u2', role: 'user', content: 'Two', createdAt: 1100 })
+    await store.accountSyncHost.markPushed(sessionId, revision)
+    expect(store.sessionMetas[sessionId].syncDirty).toBe(2)
+
+    await store.accountSyncHost.markPushed(sessionId, 2)
+    expect(store.sessionMetas[sessionId].syncDirty).toBeUndefined()
+    expect(store.accountSyncPending).toBe(0)
+  })
+
+  it('creates the session of another device in the index of its character, without a mark', async () => {
+    const store = await signedInStore()
+
+    await store.accountSyncHost.updateSession('remote-1', () => ({
+      meta: { sessionId: 'remote-1', userId: 'owner', characterId: 'default', title: 'Kyoto', createdAt: 1000, updatedAt: 2000, cloudChatId: 'remote-1' },
+      messages: [{ id: 'm1', role: 'user', content: 'Plan Kyoto', createdAt: 1000 }],
+    }))
+
+    expect(store.index?.characters.default.sessions['remote-1']).toMatchObject({ title: 'Kyoto', updatedAt: 2000 })
+    expect(store.sessionMetas['remote-1'].syncDirty).toBeUndefined()
+    expect(await store.accountSyncHost.readSession('remote-1')).toMatchObject({ messages: [{ id: 'm1' }] })
+  })
+
+  it('keeps the deletion of a synced chat for the account sync, and none for a chat that the account never got or deleted itself', async () => {
+    const store = await signedInStore()
+    const never = await store.createSession('default', { setActive: false })
+    const synced = await store.createSession('default', { setActive: false })
+    const remote = await store.createSession('default', { setActive: false })
+    await store.accountSyncHost.markPushed(synced, undefined)
+    await store.accountSyncHost.markPushed(remote, undefined)
+
+    await store.deleteSessions([never, synced])
+    await store.accountSyncHost.removeSession(remote)
+
+    expect(await store.accountSyncHost.deletedChatIds('owner')).toEqual([synced])
+    // The request of the sync from before is not sent.
+    expect(deleteCloudChatMock).not.toHaveBeenCalled()
+    expect(store.sessionMetas[remote]).toBeUndefined()
+  })
+
+  it('marks the sessions with unsent changes of the sync from before, and empties its outbox', async () => {
+    const store = await signedInStore()
+    const sessionId = store.activeSessionId
+    await store.accountSyncHost.markPushed(sessionId, undefined)
+    repo.outbox = [{ messageId: 'u1', sessionId }]
+
+    await store.adoptUnsentChanges()
+
+    expect(store.sessionMetas[sessionId].syncDirty).toBe(1)
+    expect(repo.outbox).toEqual([])
+  })
+
+  it('keeps the sync from before while the feature is off', async () => {
+    flags.accountSync = false
+    const store = await signedInStore()
+    const sessionId = store.activeSessionId
+
+    await store.commitUserMessage(sessionId, { id: 'u1', role: 'user', content: 'Hello', createdAt: 1000 })
+
+    expect(wsClients.created).toBe(1)
+    expect(store.sessionMetas[sessionId].syncDirty).toBeUndefined()
+    expect(store.accountSyncPending).toBe(0)
+  })
+})
