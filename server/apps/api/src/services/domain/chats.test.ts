@@ -662,7 +662,18 @@ describe('change records of the socket and chat routes', () => {
     // The guest read the feed before the chat existed for them, so no later read gives old items a change row.
     await feed.readChanges('guest', { since: 0 })
 
+    const outcomes: ChatSyncOutcome[] = []
+    const stop = service.onSyncOutcome(outcome => outcomes.push(outcome))
     await service.addMember('owner', 'shared', { type: 'user', userId: 'guest' })
+    stop()
+
+    // Only the new member gets the history. The owner has it, and gets one change for the chat row.
+    const ownerPush = outcomes[0].pushes.find(push => push.userId === 'owner')
+    const guestPush = outcomes[0].pushes.find(push => push.userId === 'guest')
+    expect(ownerPush?.event.cursor).toBe(ownerPush!.event.fromCursor + 1)
+    expect(ownerPush?.event.changes.messages).toEqual([])
+    // The history can be long, so the event of the new member has no content, and its devices read the feed.
+    expect(guestPush?.withoutContent).toBe(true)
 
     const { changes } = await feed.readChanges('guest', { since: 0 })
     expect(changes.chats.map(chat => chat.id)).toEqual(['shared'])

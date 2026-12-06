@@ -25,8 +25,8 @@ export function boundSyncChangesEvent(event: Required<SyncChangesEvent>, maxByte
  * A lost event loses no data. A client finds the gap at its next event, or reads the feed on its timer.
  */
 export function publishChatSyncOutcome(runtime: ChatWsRuntime, outcome: ChatSyncOutcome) {
-  for (const { userId, event } of outcome.pushes) {
-    const bounded = boundSyncChangesEvent(event)
+  for (const { userId, event, withoutContent } of outcome.pushes) {
+    const bounded = withoutContent ? { fromCursor: event.fromCursor, cursor: event.cursor } : boundSyncChangesEvent(event)
     runtime.registry.emitSyncChanges(userId, bounded)
     runtime.broadcast.publishSyncChanges(userId, bounded)
   }

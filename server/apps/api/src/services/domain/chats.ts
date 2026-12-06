@@ -41,6 +41,17 @@ export const MAX_CHAT_MEMBERS = 50
 export interface ChatSyncPush {
   userId: string
   event: Required<SyncChangesEvent>
+  /** The event goes out with its cursors only, and the devices read the feed. For changes that are too many to send. */
+  withoutContent?: boolean
+}
+
+/** Changes of one write that concern one account only, for example the account that joins or leaves a chat. */
+interface AccountOnlyChanges {
+  userId: string
+  changes: AccountChange[]
+  /** The chats to send to that account. */
+  chats?: SyncChat[]
+  withoutContent?: boolean
 }
 
 /** What a committed chat write gives to the socket layer. */
@@ -209,9 +220,9 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
    * Records the changes of one write for each user member of the changed chats, and builds the event for each of them.
    * Call it as the last step of the write transaction, so the events hold what the transaction stored.
    */
-  async function recordChatChanges(tx: Transaction, changes: ChatWriteChange[]): Promise<ChatSyncPush[]> {
+  async function recordChatChanges(tx: Transaction, changes: ChatWriteChange[], accountOnly: AccountOnlyChanges[] = []): Promise<ChatSyncPush[]> {
     const effective = changes.filter(change => change.chatChanged || change.messageIds.length > 0)
-    if (effective.length === 0)
+    if (effective.length === 0 && accountOnly.length === 0)
       return []
 
     const members = await tx
@@ -233,22 +244,25 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
     const chats = await readSyncChats(tx, effective.filter(change => change.chatChanged).map(change => change.chatId))
     const messages = await readSyncMessages(tx, effective.flatMap(change => change.messageIds))
 
+    const accountOnlyByUserId = new Map(accountOnly.map(item => [item.userId, item]))
     const pushes: ChatSyncPush[] = []
     // One order of the account locks for each write, so two writes with the same users cannot wait for each other.
-    for (const userId of [...changesByUserId.keys()].sort()) {
-      const own = changesByUserId.get(userId)!
+    // The accounts with changes of their own are in the same order.
+    for (const userId of [...new Set([...changesByUserId.keys(), ...accountOnlyByUserId.keys()])].sort()) {
+      const own = changesByUserId.get(userId) ?? []
+      const only = accountOnlyByUserId.get(userId)
       const chatIds = new Set(own.filter(change => change.chatChanged).map(change => change.chatId))
       const messageIds = new Set(own.flatMap(change => change.messageIds))
       const ownChanges: AccountChange[] = [
         ...own.filter(change => change.chatChanged).map(change => ({ category: 'chat' as const, entityId: change.chatId })),
         ...own.flatMap(change => change.messageIds.map(id => ({ category: 'message' as const, entityId: id, parentId: change.chatId }))),
       ]
-      const recorded = await recordChanges(tx, userId, ownChanges)
+      const recorded = await recordChanges(tx, userId, [...ownChanges, ...only?.changes ?? []])
       const changeSet: SyncChangeSet = {
-        chats: chats.filter(chat => chatIds.has(chat.id)),
+        chats: [...chats.filter(chat => chatIds.has(chat.id)), ...only?.chats ?? []],
         messages: messages.filter(message => messageIds.has(message.id)),
       }
-      pushes.push({ userId, event: { ...recorded, changes: changeSet } })
+      pushes.push({ userId, event: { ...recorded, changes: changeSet }, ...(only?.withoutContent ? { withoutContent: true } : {}) })
     }
     return pushes
   }
@@ -653,12 +667,19 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
         }).returning()
 
         // A new user member has no change rows for the messages from before. Without them, the feed of that user
-        // returns the chat and none of its history.
-        const messageRows = member.type === 'user'
-          ? await tx.select({ id: schema.messages.id }).from(schema.messages).where(eq(schema.messages.chatId, chatId))
-          : []
+        // returns the chat and none of its history. Only that account gets them: the other members have the history.
+        // The event of that account carries no content, because the history can be long. Its devices read the feed.
+        const accountOnly: AccountOnlyChanges[] = []
+        if (member.type === 'user' && member.userId) {
+          const messageRows = await tx.select({ id: schema.messages.id }).from(schema.messages).where(eq(schema.messages.chatId, chatId))
+          accountOnly.push({
+            userId: member.userId,
+            changes: messageRows.map(row => ({ category: 'message' as const, entityId: row.id, parentId: chatId })),
+            withoutContent: messageRows.length > 0,
+          })
+        }
 
-        return { result: added, pushes: await recordChatChanges(tx, [{ chatId, chatChanged: true, messageIds: messageRows.map(row => row.id) }]) }
+        return { result: added, pushes: await recordChatChanges(tx, [{ chatId, chatChanged: true, messageIds: [] }], accountOnly) }
       }).then(publishAndReturn)
     },
 
@@ -681,15 +702,12 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
 
         if (!removed)
           throw createNotFoundError('Member not found')
-        const pushes = await recordChatChanges(tx, [{ chatId, chatChanged: true, messageIds: [] }])
-
-        // The removed user is no member now, so the changes above do not reach that account. Its devices learn of the
-        // removal as a deletion of the chat, without the content of the chat.
-        if (removed.memberType === 'user' && removed.userId) {
-          const recorded = await recordChanges(tx, removed.userId, [{ category: 'chat', entityId: chatId }])
-          pushes.push({ userId: removed.userId, event: { ...recorded, changes: { chats: [revokedSyncChat(chatId, new Date())], messages: [] } } })
-        }
-        return { result: removed, pushes }
+        // The removed user is no member now, so the changes of the chat do not reach that account. Its devices learn of
+        // the removal as a deletion of the chat, without the content of the chat.
+        const accountOnly: AccountOnlyChanges[] = removed.memberType === 'user' && removed.userId
+          ? [{ userId: removed.userId, changes: [{ category: 'chat', entityId: chatId }], chats: [revokedSyncChat(chatId, new Date())] }]
+          : []
+        return { result: removed, pushes: await recordChatChanges(tx, [{ chatId, chatChanged: true, messageIds: [] }], accountOnly) }
       }).then(publishAndReturn)
     },
 

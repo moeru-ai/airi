@@ -44,6 +44,17 @@ describe('sync push', () => {
     expect(runtime.published).toEqual([['sync', 'owner', event], ['new-messages', 'owner', payload]])
   })
 
+  it('sends only the cursors of a push that is marked as too long to send', () => {
+    const registry = createChatConnectionRegistry()
+    const client = { newMessages: vi.fn(), syncChanges: vi.fn() }
+    registry.add('guest', 'feed', client)
+    registry.subscribeSync('guest', 'feed')
+
+    publishChatSyncOutcome(runtimeWith(registry), { pushes: [{ userId: 'guest', event, withoutContent: true }], newMessages: [] })
+
+    expect(client.syncChanges).toHaveBeenCalledExactlyOnceWith({ fromCursor: 1, cursor: 2 })
+  })
+
   it('leaves the content out of an event over the limit and keeps its cursors', () => {
     const large: Required<SyncChangesEvent> = {
       fromCursor: 5,
