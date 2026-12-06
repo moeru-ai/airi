@@ -134,7 +134,8 @@ export function useModulesList() {
       name: t('settings.pages.modules.memory-long-term.title'),
       description: t('settings.pages.modules.memory-long-term.description'),
       icon: 'i-solar:book-bookmark-bold-duotone',
-      to: '/settings/modules/memory-long-term',
+      // Long-term memory has its own entry in the settings. This module row opens that page.
+      to: '/settings/memory',
       configured: memoryStore.enabled,
       category: 'essential',
     },
