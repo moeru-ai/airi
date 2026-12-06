@@ -103,6 +103,42 @@ surface treatments.
 
 ## Layout
 
+### Dialog
+
+Centered desktop modal built on Reka UI and `AnimatedContent`. It owns the backdrop overlay, subtle neutral border (`border-neutral-100/80 dark:border-neutral-800/60`), elevation, focus boundary, and accessible title.
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `title` | `string` | *(required)* | Accessible dialog title (visible when `hideTitle` is false) |
+| `hideTitle` | `boolean?` | `true` | Hides the title visually while keeping the accessible name |
+| `size` | `'sm' \| 'md' \| 'lg' \| 'xl' \| '2xl' \| '5xl' \| 'unset'` | `'2xl'` | Width preset |
+| `padding` | `boolean?` | `true` | Standard `p-6` padding; set `false` for full-bleed layouts |
+| `overlayDim` | `boolean?` | `true` | Dims the backdrop |
+| `overlayBlur` | `boolean?` | `true` | Blurs the backdrop |
+| `instantOpen` | `boolean?` | `false` | Disables open/close animations |
+| `lazyPortal` | `boolean?` | `false` | Mounts portal content only while open |
+| `contentClass` | `string \| string[]?` | — | Extra classes for the content surface |
+| `contentTestId` | `string?` | — | `data-testid` for the content surface |
+
+**v-model**: `boolean`, defaults to `false`.
+**Slots**: `trigger` (optional), `default`.
+**Emits**: `closeAutoFocus(event)`, `openAutoFocus(event)`.
+
+### ResponsiveDialog
+
+Switches between `Dialog` on desktop (`md` and up) and `BottomDrawer` on mobile. Pass `presentation="dialog"` or `presentation="drawer"` to pin one surface when the caller already owns responsive switching.
+
+Includes all `Dialog` props, plus:
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `presentation` | `'responsive' \| 'dialog' \| 'drawer'` | `'responsive'` | Surface mode |
+| `drawerMinimumHeight` | `'content' \| 'half'` | `'content'` | Passed to `BottomDrawer` `minimumHeight` |
+
+**v-model**: `boolean`, defaults to `false`.
+**Slots**: `trigger` (optional), `default`.
+**Emits**: `afterClose()`, `closeAutoFocus(event)`, `openAutoFocus(event)`.
+
 ### Collapsible
 
 Expandable/collapsible container with trigger button and vertical animation.
