@@ -62,7 +62,7 @@ function openAction() {
         referrerpolicy="no-referrer"
         :class="[
           'h-auto w-full rounded-2xl object-cover',
-          variant === 'reading' ? 'max-h-72' : 'max-h-56',
+          variant === 'reading' ? 'max-h-56' : 'max-h-48',
         ]"
         @error="emit('coverError', item.coverUrl)"
       >
