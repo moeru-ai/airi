@@ -1,4 +1,6 @@
-import { array, literal, maxLength, minLength, object, optional, pipe, string, union } from 'valibot'
+import type { InferOutput } from 'valibot'
+
+import { array, check, isoTimestamp, literal, maxLength, minLength, object, optional, pipe, string, union } from 'valibot'
 
 const ChatTypeSchema = union([
   literal('private'),
@@ -26,6 +28,35 @@ export const CreateChatSchema = object({
     characterId: optional(string()),
   }))),
 })
+
+/**
+ * A batch of chats from another AI app, with the times of that app.
+ * See `server/docs/ai/adr/2026-12-06-chat-import.md`.
+ */
+export const ImportChatsSchema = pipe(
+  object({
+    chats: pipe(
+      array(object({
+        id: pipe(string(), minLength(1), maxLength(30)),
+        title: optional(string()),
+        createdAt: pipe(string(), isoTimestamp()),
+        updatedAt: pipe(string(), isoTimestamp()),
+        characterId: optional(pipe(string(), minLength(1))),
+        messages: array(object({
+          id: pipe(string(), minLength(1), maxLength(64)),
+          role: union([literal('user'), literal('assistant')]),
+          content: string(),
+          createdAt: pipe(string(), isoTimestamp()),
+        })),
+      })),
+      minLength(1),
+      maxLength(50),
+    ),
+  }),
+  check(input => input.chats.reduce((count, chat) => count + chat.messages.length, 0) <= 5000, 'A request holds at most 5000 messages'),
+)
+
+export type ImportChatsInput = InferOutput<typeof ImportChatsSchema>
 
 export const UpdateChatSchema = object({
   title: optional(string()),

@@ -741,7 +741,7 @@ pages:
       unavailable: This feature is not available for your account yet.
       chats:
         title: Chats
-        description: Export your data in ChatGPT (Settings, Data controls) or in Claude (Settings, Privacy). Then select the .zip file here. AIRI imports the text of each chat, and the chats stay on this device.
+        description: Export your data in ChatGPT (Settings, Data controls) or in Claude (Settings, Privacy). Then select the .zip file here. AIRI imports the text of each chat.
         choose: Select export file
         replace: Select another file
         reading: Reading the file…

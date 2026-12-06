@@ -52,6 +52,7 @@ const chatSyncMocks = vi.hoisted(() => ({
     connect: ReturnType<typeof vi.fn>
     destroy: ReturnType<typeof vi.fn>
   }>,
+  importChats: vi.fn(),
 }))
 
 vi.mock('../../libs/chat-sync', async importOriginal => ({
@@ -61,6 +62,7 @@ vi.mock('../../libs/chat-sync', async importOriginal => ({
     updateChat: vi.fn().mockResolvedValue(undefined),
     createChat: async (options: { id: string }) => ({ id: options.id, type: 'bot', title: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }),
     listChats: vi.fn().mockResolvedValue([]),
+    importChats: chatSyncMocks.importChats,
   }),
   createChatWsClient: () => {
     const client = {
@@ -126,6 +128,7 @@ afterEach(() => {
     disposePinia(context.pinia)
   }
   chatSyncMocks.clients.length = 0
+  chatSyncMocks.importChats.mockReset()
   localStorage.clear()
 })
 
@@ -306,6 +309,62 @@ describe('chat session synchronization', () => {
     const saved = vi.mocked(chatSessionsRepo.saveSession).mock.calls.filter(([sessionId]) => sessionId === older || sessionId === newer)
     expect(saved).toHaveLength(2)
     expect(saved[1][1].messages.every(message => typeof message.id === 'string')).toBe(true)
+  })
+
+  it('uploads imported chats with their times in one batch, and keeps a failed upload on the device', async () => {
+    const namespace = `chat-import-upload:${crypto.randomUUID()}`
+    const leaderContext = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leaderContext.runtime.isLeader()).toBe(true))
+    setActivePinia(leaderContext.pinia)
+    const authStore = useAuthStore()
+    authStore.user = { id: 'cloud-user', name: 'User', email: 'user@example.test', emailVerified: true, createdAt: new Date(0), updatedAt: new Date(0) }
+    authStore.token = 'cloud-token'
+    const store = useChatSessionStore()
+    await store.initialize()
+
+    // The upload reads the stored records, because the messages of an import are not in memory.
+    const records = new Map<string, Parameters<typeof chatSessionsRepo.saveSession>[1]>()
+    vi.mocked(chatSessionsRepo.saveSession).mockImplementation(async (sessionId, record) => {
+      records.set(sessionId, record)
+    })
+    vi.mocked(chatSessionsRepo.getSession).mockImplementation(async sessionId => records.get(sessionId) ?? null)
+    chatSyncMocks.importChats.mockImplementation(async (chats: Array<{ id: string, messages: unknown[] }>) => chats.map(chat => ({ id: chat.id, maxSeq: chat.messages.length })))
+
+    try {
+      const [uploaded] = await store.addImportedSessions('background-character', { source: 'chatgpt', batchId: 'batch-4' }, [{
+        title: 'Old chat',
+        createdAt: 1000,
+        updatedAt: 2000,
+        messages: [
+          { role: 'user', content: 'An old question', createdAt: 1000 },
+          { role: 'assistant', content: 'An old reply', slices: [], tool_results: [], createdAt: 1500 },
+        ],
+      }])
+      await vi.waitFor(() => expect(store.sessionMetas[uploaded]?.cloudChatId).toBe(uploaded))
+
+      expect(chatSyncMocks.importChats).toHaveBeenCalledOnce()
+      const [[request]] = chatSyncMocks.importChats.mock.calls
+      expect(request).toHaveLength(1)
+      expect(request[0]).toMatchObject({ id: uploaded, title: 'Old chat', createdAt: '1970-01-01T00:00:01.000Z', updatedAt: '1970-01-01T00:00:02.000Z', characterId: 'background-character' })
+      expect(request[0].messages.map((message: { role: string, content: string, createdAt: string }) => [message.role, message.content, message.createdAt])).toEqual([
+        ['user', 'An old question', '1970-01-01T00:00:01.000Z'],
+        ['assistant', 'An old reply', '1970-01-01T00:00:01.500Z'],
+      ])
+      // The session keeps its time, so the upload does not move it in the list.
+      expect(store.sessionMetas[uploaded]).toMatchObject({ cloudMaxSeq: 2, updatedAt: 2000 })
+      expect(records.get(uploaded)?.meta.cloudChatId).toBe(uploaded)
+
+      chatSyncMocks.importChats.mockRejectedValueOnce(new Error('HTTP 404: Not Found'))
+      const [local] = await store.addImportedSessions('background-character', { source: 'chatgpt', batchId: 'batch-5' }, [
+        { messages: [{ role: 'user', content: 'A question', createdAt: 3000 }] },
+      ])
+      await vi.waitFor(() => expect(chatSyncMocks.importChats).toHaveBeenCalledTimes(2))
+      expect(store.sessionMetas[local]?.cloudChatId).toBeUndefined()
+    }
+    finally {
+      vi.mocked(chatSessionsRepo.saveSession).mockReset().mockResolvedValue(undefined)
+      vi.mocked(chatSessionsRepo.getSession).mockReset().mockResolvedValue(null)
+    }
   })
 
   it('keeps the stored chats of an import in the index when a later write of the batch fails', async () => {

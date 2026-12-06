@@ -375,3 +375,97 @@ describe('listChats', () => {
     expect(await service.listChats('owner')).toEqual([])
   })
 })
+
+describe('importChats', () => {
+  let db: Database
+
+  beforeEach(async () => {
+    db = await mockDB({ ...schema, attachments })
+  })
+
+  const kyoto = {
+    id: 'kyoto',
+    title: 'Three days in Kyoto',
+    createdAt: '2026-10-01T09:00:00.000Z',
+    updatedAt: '2026-10-01T09:10:00.000Z',
+    characterId: 'luna',
+    messages: [
+      { id: 'kyoto-1', role: 'user' as const, content: 'Plan three days in Kyoto.', createdAt: '2026-10-01T09:00:00.000Z' },
+      { id: 'kyoto-2', role: 'assistant' as const, content: 'Day one: Fushimi Inari.', createdAt: '2026-10-01T09:01:00.000Z' },
+    ],
+  }
+
+  it('creates chats with the times of the request, the members, and messages in order', async () => {
+    const service = createChatService(db)
+
+    const records = await service.importChats('owner', [kyoto, { ...kyoto, id: 'empty', characterId: undefined, messages: [] }])
+
+    expect(records).toEqual([{ id: 'kyoto', maxSeq: 2 }, { id: 'empty', maxSeq: 0 }])
+    const [chat] = await db.select().from(schema.chats).where(eq(schema.chats.id, 'kyoto'))
+    expect(chat.type).toBe('bot')
+    expect(chat.title).toBe('Three days in Kyoto')
+    expect(chat.createdAt.toISOString()).toBe('2026-10-01T09:00:00.000Z')
+    expect(chat.updatedAt.toISOString()).toBe('2026-10-01T09:10:00.000Z')
+
+    const listed = await service.listChats('owner')
+    expect(listed.find(item => item.id === 'kyoto')?.members.map(member => [member.memberType, member.characterId])).toEqual([['user', null], ['character', 'luna']])
+    expect(listed.find(item => item.id === 'empty')?.members.map(member => member.memberType)).toEqual(['user'])
+
+    const pulled = await service.pullMessages('owner', 'kyoto', 0)
+    expect(pulled.messages.map(message => [message.id, message.role, message.content, message.createdAt])).toEqual([
+      ['kyoto-1', 'user', 'Plan three days in Kyoto.', Date.parse('2026-10-01T09:00:00.000Z')],
+      ['kyoto-2', 'assistant', 'Day one: Fushimi Inari.', Date.parse('2026-10-01T09:01:00.000Z')],
+    ])
+    expect(pulled.seq).toBe(2)
+  })
+
+  it('writes nothing for the same request a second time', async () => {
+    const service = createChatService(db)
+    await service.importChats('owner', [kyoto])
+
+    const records = await service.importChats('owner', [{ ...kyoto, title: 'Another title' }])
+
+    expect(records).toEqual([{ id: 'kyoto', maxSeq: 2 }])
+    const [chat] = await db.select().from(schema.chats).where(eq(schema.chats.id, 'kyoto'))
+    expect(chat.title).toBe('Three days in Kyoto')
+    expect(await db.select().from(schema.messages)).toHaveLength(2)
+  })
+
+  it('adds only the new messages of a second request for a chat, with the next seq values', async () => {
+    const service = createChatService(db)
+    await service.importChats('owner', [kyoto])
+
+    const records = await service.importChats('owner', [{
+      ...kyoto,
+      messages: [kyoto.messages[1], { id: 'kyoto-3', role: 'user' as const, content: 'And day two?', createdAt: '2026-10-01T09:02:00.000Z' }],
+    }])
+
+    expect(records).toEqual([{ id: 'kyoto', maxSeq: 3 }])
+    const pulled = await service.pullMessages('owner', 'kyoto', 2)
+    expect(pulled.messages.map(message => message.id)).toEqual(['kyoto-3'])
+  })
+
+  it('stores the server time for a time after it', async () => {
+    const service = createChatService(db)
+    const before = Date.now()
+
+    await service.importChats('owner', [{ ...kyoto, updatedAt: '2999-01-01T00:00:00.000Z' }])
+
+    const [chat] = await db.select().from(schema.chats).where(eq(schema.chats.id, 'kyoto'))
+    expect(chat.updatedAt.getTime()).toBeGreaterThanOrEqual(before)
+    expect(chat.updatedAt.getTime()).toBeLessThanOrEqual(Date.now())
+  })
+
+  it('rejects a chat of another user, a deleted chat, and a message id of another chat', async () => {
+    const service = createChatService(db)
+    await service.importChats('stranger', [kyoto])
+
+    await expect(service.importChats('owner', [kyoto])).rejects.toMatchObject({ statusCode: 403 })
+    await expect(service.importChats('owner', [{ ...kyoto, id: 'copy' }])).rejects.toMatchObject({ statusCode: 409 })
+    // The failed request wrote nothing: the transaction also holds the chat row of `copy`.
+    expect(await db.select().from(schema.chats).where(eq(schema.chats.id, 'copy'))).toEqual([])
+
+    await service.deleteChat('stranger', 'kyoto')
+    await expect(service.importChats('stranger', [kyoto])).rejects.toMatchObject({ statusCode: 409 })
+  })
+})

@@ -13,6 +13,9 @@ export {
   reconcileLocalAndRemote,
 } from './cloud-mapper'
 
+export type { ImportChatInput, ImportRequestLimits } from './import-requests'
+export { importRequestLimits, splitImportRequests } from './import-requests'
+
 export type { CloudMergeResult } from './wire-message'
 export {
   extractMessageText,

@@ -2,6 +2,7 @@ import type { MessageRole, SendMessagesRequest, WireMessage } from '@proj-airi/s
 
 import type { Database } from '../../libs/db'
 import type { EngagementMetrics } from '../../otel'
+import type { ImportChatsInput } from '../../routes/chats/schema'
 
 import { useLogger } from '@guiiai/logg'
 import { createBadRequestError, createConflictError, createForbiddenError, createNotFoundError } from '@proj-airi/backend-shared/http'
@@ -116,6 +117,99 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
 
         return { id: chatId, type: payload.type ?? 'group', title: payload.title ?? null, createdAt: now, updatedAt: now }
       })
+    },
+
+    /**
+     * Writes a batch of chats from another AI app, with their messages and the times of that app, in one transaction.
+     * Resolves to the id and the highest `seq` of each chat, in the order of the input.
+     *
+     * A chat that exists gets only the messages whose ids are new, and its row does not change. So the caller can
+     * send a large chat in several requests, and a retry of a stored request writes nothing.
+     * See `server/docs/ai/adr/2026-12-06-chat-import.md`.
+     */
+    async importChats(userId: string, chats: ImportChatsInput['chats']) {
+      const records = await db.transaction(async (tx) => {
+        const now = new Date()
+        // A time after the server time would keep an imported chat above every later chat.
+        const timeOf = (value: string) => {
+          const time = new Date(value)
+          return time > now ? now : time
+        }
+        const results: Array<{ id: string, maxSeq: number, newCount: number }> = []
+
+        for (const chat of chats) {
+          const [existingChat] = await tx
+            .select({ id: schema.chats.id, deletedAt: schema.chats.deletedAt })
+            .from(schema.chats)
+            .where(eq(schema.chats.id, chat.id))
+            .for('update')
+
+          if (existingChat?.deletedAt)
+            throw createConflictError('Chat is deleted')
+          if (existingChat) {
+            await verifyMembership(tx, chat.id, userId)
+          }
+          else {
+            await tx.insert(schema.chats).values({
+              id: chat.id,
+              type: 'bot',
+              title: chat.title ?? null,
+              createdAt: timeOf(chat.createdAt),
+              updatedAt: timeOf(chat.updatedAt),
+            })
+            await tx.insert(schema.chatMembers).values([
+              { chatId: chat.id, memberType: 'user' as const, userId, characterId: null },
+              ...(chat.characterId ? [{ chatId: chat.id, memberType: 'character' as const, userId: null, characterId: chat.characterId }] : []),
+            ])
+          }
+
+          const [{ maxSeq }] = await tx
+            .select({ maxSeq: sql<number>`coalesce(max(${schema.messages.seq}), 0)` })
+            .from(schema.messages)
+            .where(eq(schema.messages.chatId, chat.id))
+
+          const messageIds = chat.messages.map(message => message.id)
+          const storedMessages = messageIds.length > 0
+            ? await tx
+                .select({ id: schema.messages.id, chatId: schema.messages.chatId })
+                .from(schema.messages)
+                .where(inArray(schema.messages.id, messageIds))
+            : []
+          if (storedMessages.some(message => message.chatId !== chat.id))
+            throw createConflictError('Message already belongs to another chat')
+
+          const storedIds = new Set(storedMessages.map(message => message.id))
+          let seq = Number(maxSeq)
+          const values = chat.messages
+            .filter(message => !storedIds.has(message.id))
+            .map((message) => {
+              const createdAt = timeOf(message.createdAt)
+              return {
+                id: message.id,
+                chatId: chat.id,
+                senderId: resolveSenderId(message.role, userId),
+                role: message.role,
+                seq: ++seq,
+                content: message.content,
+                mediaIds: [] as string[],
+                stickerIds: [] as string[],
+                createdAt,
+                updatedAt: createdAt,
+              }
+            })
+          if (values.length > 0)
+            await tx.insert(schema.messages).values(values)
+
+          results.push({ id: chat.id, maxSeq: seq, newCount: values.length })
+        }
+        return results
+      })
+
+      const newCount = records.reduce((count, record) => count + record.newCount, 0)
+      if (newCount > 0)
+        metrics?.chatMessages.add(newCount)
+
+      return records.map(({ id, maxSeq }) => ({ id, maxSeq }))
     },
 
     async getChat(userId: string, chatId: string) {

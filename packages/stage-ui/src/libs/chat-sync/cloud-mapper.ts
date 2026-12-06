@@ -1,4 +1,5 @@
 import type { ChatSessionMeta } from '../../types/chat-session'
+import type { ImportChatInput } from './import-requests'
 
 import { errorMessageFrom } from '@moeru/std'
 
@@ -26,6 +27,13 @@ const ListedRemoteChatSchema = v.object({
 
 const ListChatsResponseSchema = v.object({
   chats: v.array(ListedRemoteChatSchema),
+})
+
+const ImportChatsResponseSchema = v.object({
+  records: v.array(v.object({
+    id: v.pipe(v.string(), v.minLength(1)),
+    maxSeq: v.number(),
+  })),
 })
 
 /** A chat as `POST /api/v1/chats` returns it. The response does not include the members. */
@@ -86,6 +94,12 @@ export interface CloudChatMapper {
    * harmlessly until the user manually closes that session.
    */
   deleteChat: (chatId: string) => Promise<void>
+  /**
+   * POST /api/v1/chats/import — writes chats from another AI app with their messages and their original times.
+   * One call is one request: split a large import with `splitImportRequests` first. A retry is safe, because the
+   * server adds only the messages that it does not have. Resolves to the highest `seq` of each chat.
+   */
+  importChats: (chats: ImportChatInput[]) => Promise<Array<{ id: string, maxSeq: number }>>
 }
 
 /**
@@ -176,6 +190,16 @@ export function createCloudChatMapper(options: CreateCloudChatMapperOptions): Cl
         signal: timeoutSignal(),
       })
       await throwOnError(res)
+    },
+    async importChats(chats) {
+      const res = await fetchImpl(endpoint('/api/v1/chats/import'), {
+        method: 'POST',
+        headers: jsonHeaders(),
+        body: JSON.stringify({ chats }),
+        // One request writes up to 5000 messages in one transaction, so it gets more time than a single chat call.
+        signal: AbortSignal.timeout(requestTimeoutMs * 6),
+      })
+      return (await readJsonOrThrow(res, ImportChatsResponseSchema)).records
     },
   }
 }
