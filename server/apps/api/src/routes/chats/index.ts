@@ -6,7 +6,7 @@ import { Hono } from 'hono'
 import { safeParse } from 'valibot'
 
 import { authGuard } from '../../middlewares/auth'
-import { AddMemberSchema, CreateChatSchema, ImportChatsSchema, UpdateChatSchema } from './schema'
+import { AddMemberSchema, BatchWriteChatsSchema, CreateChatSchema, UpdateChatSchema } from './schema'
 
 export function createChatRoutes(chatService: ChatService) {
   return new Hono<HonoEnv>()
@@ -20,12 +20,12 @@ export function createChatRoutes(chatService: ChatService) {
       const chat = await chatService.createChat(user.id, result.output)
       return created(c, chat)
     })
-    .post('/import', async (c) => {
+    .post('/batch', async (c) => {
       const user = c.get('user')!
-      const result = safeParse(ImportChatsSchema, await c.req.json())
+      const result = safeParse(BatchWriteChatsSchema, await c.req.json())
       if (!result.success)
         throw createBadRequestError('Invalid Request', 'INVALID_REQUEST', result.issues)
-      return list(c, await chatService.importChats(user.id, result.output.chats))
+      return list(c, await chatService.batchWriteChats(user.id, result.output.chats))
     })
     .get('/', async (c) => {
       const user = c.get('user')!

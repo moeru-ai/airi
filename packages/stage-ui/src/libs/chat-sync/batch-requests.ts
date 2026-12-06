@@ -1,8 +1,8 @@
 /**
- * One chat of `POST /api/v1/chats/import`: a chat from another AI app, with the times of that app.
- * See `server/docs/ai/adr/2026-12-06-chat-import.md`.
+ * One chat of `POST /api/v1/chats/batch`, with its own times and its messages.
+ * See `server/docs/ai/adr/2026-12-06-chat-batch-write.md`.
  */
-export interface ImportChatInput {
+export interface ChatBatchInput {
   /** The id of the local session. The server uses it as the id of the cloud chat. */
   id: string
   title?: string
@@ -21,16 +21,16 @@ export interface ImportChatInput {
 }
 
 /**
- * The limits of one import request. The server accepts 50 chats, 5000 messages, and a body of 1 MB.
+ * The limits of one batch request. The server accepts 50 chats, 5000 messages, and a body of 1 MB.
  * The byte limit here leaves room for the JSON of the chat fields and for multi-byte text.
  */
-export interface ImportRequestLimits {
+export interface BatchRequestLimits {
   chats: number
   messages: number
   bytes: number
 }
 
-export const importRequestLimits: ImportRequestLimits = { chats: 50, messages: 5000, bytes: 600_000 }
+export const batchRequestLimits: BatchRequestLimits = { chats: 50, messages: 5000, bytes: 600_000 }
 
 const encoder = new TextEncoder()
 
@@ -39,16 +39,16 @@ function byteLengthOf(value: unknown) {
 }
 
 /**
- * Splits imported chats into requests that the server accepts.
+ * Splits chats into requests that the server accepts.
  *
  * A chat that does not fit in one request continues in the next request, with the same chat fields and its next
  * messages. The server adds the messages of such a part to the chat that the earlier part created. A message that is
  * larger than one request on its own is left out, and its id is in `skippedMessageIds`.
  */
-export function splitImportRequests(chats: readonly ImportChatInput[], limits: ImportRequestLimits = importRequestLimits) {
-  const requests: ImportChatInput[][] = []
+export function splitBatchRequests(chats: readonly ChatBatchInput[], limits: BatchRequestLimits = batchRequestLimits) {
+  const requests: ChatBatchInput[][] = []
   const skippedMessageIds: string[] = []
-  let current: ImportChatInput[] = []
+  let current: ChatBatchInput[] = []
   let bytes = 0
   let messages = 0
 
@@ -64,7 +64,7 @@ export function splitImportRequests(chats: readonly ImportChatInput[], limits: I
     const { messages: chatMessages, ...fields } = chat
     const fieldBytes = byteLengthOf({ ...fields, messages: [] })
     // Starts a part of this chat in the current request, or in a new request when the current one is full.
-    const startPart = (): ImportChatInput => {
+    const startPart = (): ChatBatchInput => {
       if (current.length >= limits.chats || bytes + fieldBytes > limits.bytes)
         flush()
       const started = { ...fields, messages: [] }

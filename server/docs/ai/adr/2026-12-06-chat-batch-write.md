@@ -1,4 +1,4 @@
-# Batch import of chats with their original times
+# Batch write of chats with their own times
 
 Status: proposed
 
@@ -25,7 +25,9 @@ Facts that limit the design:
 
 ### One route writes many chats with their messages
 
-`POST /api/v1/chats/import` takes a list of chats. Each chat has its id, its title, its times, its character, and its messages. Each message has its id, its role, its text, and its time.
+The route is a general batch write. It has no rule for an imported chat, and the server does not know that a chat is imported. The import is its first caller.
+
+`POST /api/v1/chats/batch` takes a list of chats. Each chat has its id, its title, its times, its character, and its messages. Each message has its id, its role, its text, and its time.
 
 ```json
 {
@@ -72,7 +74,7 @@ The route does not publish the imported messages to other connected devices. Ano
 
 ## Scope
 
-- The route, its schema, and `importChats` in the chat service.
+- The route, its schema, and `batchWriteChats` in the chat service.
 - The client calls the route in `packages/stage-ui`. `docs/ai/adr/2026-12-05-migrate-from-other-ai-apps.md` describes that side.
 
 ## Non-goals
@@ -86,9 +88,9 @@ The route does not publish the imported messages to other connected devices. Ano
 
 ```mermaid
 flowchart LR
-  Client[stage-ui chat sync] -->|POST /api/v1/chats/import| Route[routes/chats]
-  Route -->|ImportChatsSchema| Schema[routes/chats/schema]
-  Route -->|importChats| Service[services/domain/chats]
+  Client[stage-ui chat sync] -->|POST /api/v1/chats/batch| Route[routes/chats]
+  Route -->|BatchWriteChatsSchema| Schema[routes/chats/schema]
+  Route -->|batchWriteChats| Service[services/domain/chats]
   Service -->|one transaction| DB[(chats, chat_members, messages)]
 ```
 
@@ -97,13 +99,13 @@ flowchart LR
 ```text
 server/apps/api/src/
 ├── routes/chats/
-│   ├── index.ts          # POST /import
-│   └── schema.ts         # ImportChatsSchema
+│   ├── index.ts          # POST /batch
+│   └── schema.ts         # BatchWriteChatsSchema
 └── services/domain/
-    ├── chats.ts          # importChats
-    └── chats.test.ts     # importChats cases
+    ├── chats.ts          # batchWriteChats
+    └── chats.test.ts     # batchWriteChats cases
 packages/stage-ui/src/
-├── libs/chat-sync/cloud-mapper.ts     # importChats, request split by size
+├── libs/chat-sync/cloud-mapper.ts     # batchWriteChats, request split by size
 └── stores/chat/session-store.ts       # upload of imported sessions, retry at reconcile
 ```
 
@@ -115,9 +117,9 @@ sequenceDiagram
   participant R as routes/chats
   participant S as chat service
   participant D as Postgres
-  C->>R: POST /api/v1/chats/import (chats 1..50)
-  R->>R: authGuard, ImportChatsSchema
-  R->>S: importChats(userId, chats)
+  C->>R: POST /api/v1/chats/batch (chats 1..50)
+  R->>R: authGuard, BatchWriteChatsSchema
+  R->>S: batchWriteChats(userId, chats)
   S->>D: BEGIN
   loop each chat
     S->>D: SELECT chat FOR UPDATE

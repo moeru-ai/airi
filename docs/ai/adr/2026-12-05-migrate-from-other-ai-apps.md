@@ -73,7 +73,7 @@ An import does not keep images, files, tool calls, system messages, or other bra
 
 ### Imported chats sync through a batch route
 
-- A signed-in device with chat sync on sends the imported sessions to `POST /api/v1/chats/import`, with the time of each chat and of each message. `server/docs/ai/adr/2026-12-06-chat-import.md` describes the route.
+- A signed-in device with chat sync on sends the imported sessions to `POST /api/v1/chats/batch`, with the time of each chat and of each message. `server/docs/ai/adr/2026-12-06-chat-batch-write.md` describes the route.
 - The device splits an import into requests of at most 50 chats, 5000 messages, and 600 KB.
 - A session that the server stored gets its cloud chat id and the highest `seq` of the server. From then on it syncs like each other session: new messages, a new title, and its deletion.
 - A session that is not stored stays on the device (`staysLocal`). The normal sync does not take it, because that path stamps each message with the upload time. Each reconcile tries the upload again.

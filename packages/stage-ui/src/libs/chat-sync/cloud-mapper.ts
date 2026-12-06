@@ -1,5 +1,5 @@
 import type { ChatSessionMeta } from '../../types/chat-session'
-import type { ImportChatInput } from './import-requests'
+import type { ChatBatchInput } from './batch-requests'
 
 import { errorMessageFrom } from '@moeru/std'
 
@@ -29,7 +29,7 @@ const ListChatsResponseSchema = v.object({
   chats: v.array(ListedRemoteChatSchema),
 })
 
-const ImportChatsResponseSchema = v.object({
+const BatchWriteChatsResponseSchema = v.object({
   records: v.array(v.object({
     id: v.pipe(v.string(), v.minLength(1)),
     maxSeq: v.number(),
@@ -100,11 +100,11 @@ export interface CloudChatMapper {
    */
   deleteChat: (chatId: string) => Promise<void>
   /**
-   * POST /api/v1/chats/import — writes chats from another AI app with their messages and their original times.
-   * One call is one request: split a large import with `splitImportRequests` first. A retry is safe, because the
+   * POST /api/v1/chats/batch — writes chats with their messages, and keeps the times of the request.
+   * One call is one request: split a large batch with `splitBatchRequests` first. A retry is safe, because the
    * server adds only the messages that it does not have. Resolves to the highest `seq` of each chat.
    */
-  importChats: (chats: ImportChatInput[]) => Promise<Array<{ id: string, maxSeq: number }>>
+  batchWriteChats: (chats: ChatBatchInput[]) => Promise<Array<{ id: string, maxSeq: number }>>
 }
 
 /**
@@ -196,16 +196,16 @@ export function createCloudChatMapper(options: CreateCloudChatMapperOptions): Cl
       })
       await throwOnError(res)
     },
-    async importChats(chats) {
+    async batchWriteChats(chats) {
       // One request writes up to 5000 messages in one transaction, so it gets more time than a single chat call.
       const importTimeoutMs = requestTimeoutMs * 6
-      const res = await fetchImpl(endpoint('/api/v1/chats/import'), {
+      const res = await fetchImpl(endpoint('/api/v1/chats/batch'), {
         method: 'POST',
         headers: jsonHeaders(),
         body: JSON.stringify({ chats }),
         signal: AbortSignal.timeout(importTimeoutMs),
       }, { responseTimeoutMs: importTimeoutMs })
-      return (await readJsonOrThrow(res, ImportChatsResponseSchema)).records
+      return (await readJsonOrThrow(res, BatchWriteChatsResponseSchema)).records
     },
   }
 }

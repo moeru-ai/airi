@@ -1,3 +1,6 @@
+export type { BatchRequestLimits, ChatBatchInput } from './batch-requests'
+export { batchRequestLimits, splitBatchRequests } from './batch-requests'
+
 export type {
   CloudChatMapper,
   CreateCloudChatMapperOptions,
@@ -12,9 +15,6 @@ export {
   createCloudChatMapper,
   reconcileLocalAndRemote,
 } from './cloud-mapper'
-
-export type { ImportChatInput, ImportRequestLimits } from './import-requests'
-export { importRequestLimits, splitImportRequests } from './import-requests'
 
 export type { CloudMergeResult } from './wire-message'
 export {

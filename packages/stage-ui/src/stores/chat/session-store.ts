@@ -2,7 +2,7 @@ import type { MessageRole, NewMessagesPayload } from '@proj-airi/server-sdk-shar
 import type {} from 'pinia-plugin-synced'
 
 import type { ChatSendOutboxEntry } from '../../database/repos/chat-sessions.repo'
-import type { ChatWsClient, CloudChatMapper, ImportChatInput } from '../../libs/chat-sync'
+import type { ChatBatchInput, ChatWsClient, CloudChatMapper } from '../../libs/chat-sync'
 import type { ChatHistoryItem } from '../../types/chat'
 import type { ChatSessionImportOrigin, ChatSessionMeta, ChatSessionRecord, ChatSessionsExport, ChatSessionsIndex, ChatSessionTask, StoredVoiceInterruption } from '../../types/chat-session'
 
@@ -24,7 +24,7 @@ import {
   isCloudSyncableMessage,
   mergeCloudMessagesIntoLocal,
   reconcileLocalAndRemote,
-  splitImportRequests,
+  splitBatchRequests,
   wireMessageToLocal,
 } from '../../libs/chat-sync'
 import { downloadCloudMessageAttachments, imageAttachmentRefsOf, uploadCloudAttachment } from '../../libs/chat-sync/attachments'
@@ -813,7 +813,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
         if (sessionIds.length === 0)
           return
 
-        const chats: ImportChatInput[] = []
+        const chats: ChatBatchInput[] = []
         for (const sessionId of sessionIds) {
           attempted.add(sessionId)
           const stored = await chatSessionsRepo.getSession(sessionId)
@@ -844,7 +844,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
           })
         }
 
-        const { requests, skippedMessageIds } = splitImportRequests(chats)
+        const { requests, skippedMessageIds } = splitBatchRequests(chats)
         if (skippedMessageIds.length)
           console.warn('[chat-sync] imported messages larger than one request stay on this device:', skippedMessageIds.length)
 
@@ -852,7 +852,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
         for (const request of requests) {
           if (!isCurrentAccount())
             return
-          for (const record of await getCloudMapper().importChats(request))
+          for (const record of await getCloudMapper().batchWriteChats(request))
             maxSeqs.set(record.id, record.maxSeq)
         }
         if (!isCurrentAccount())

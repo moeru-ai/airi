@@ -376,7 +376,7 @@ describe('listChats', () => {
   })
 })
 
-describe('importChats', () => {
+describe('batchWriteChats', () => {
   let db: Database
 
   beforeEach(async () => {
@@ -398,7 +398,7 @@ describe('importChats', () => {
   it('creates chats with the times of the request, the members, and messages in order', async () => {
     const service = createChatService(db)
 
-    const records = await service.importChats('owner', [kyoto, { ...kyoto, id: 'empty', characterId: undefined, messages: [] }])
+    const records = await service.batchWriteChats('owner', [kyoto, { ...kyoto, id: 'empty', characterId: undefined, messages: [] }])
 
     expect(records).toEqual([{ id: 'kyoto', maxSeq: 2 }, { id: 'empty', maxSeq: 0 }])
     const [chat] = await db.select().from(schema.chats).where(eq(schema.chats.id, 'kyoto'))
@@ -421,9 +421,9 @@ describe('importChats', () => {
 
   it('writes nothing for the same request a second time', async () => {
     const service = createChatService(db)
-    await service.importChats('owner', [kyoto])
+    await service.batchWriteChats('owner', [kyoto])
 
-    const records = await service.importChats('owner', [{ ...kyoto, title: 'Another title' }])
+    const records = await service.batchWriteChats('owner', [{ ...kyoto, title: 'Another title' }])
 
     expect(records).toEqual([{ id: 'kyoto', maxSeq: 2 }])
     const [chat] = await db.select().from(schema.chats).where(eq(schema.chats.id, 'kyoto'))
@@ -433,9 +433,9 @@ describe('importChats', () => {
 
   it('adds only the new messages of a second request for a chat, with the next seq values', async () => {
     const service = createChatService(db)
-    await service.importChats('owner', [kyoto])
+    await service.batchWriteChats('owner', [kyoto])
 
-    const records = await service.importChats('owner', [{
+    const records = await service.batchWriteChats('owner', [{
       ...kyoto,
       messages: [kyoto.messages[1], { id: 'kyoto-3', role: 'user' as const, content: 'And day two?', createdAt: '2026-10-01T09:02:00.000Z' }],
     }])
@@ -449,7 +449,7 @@ describe('importChats', () => {
     const service = createChatService(db)
     const before = Date.now()
 
-    await service.importChats('owner', [{ ...kyoto, updatedAt: '2999-01-01T00:00:00.000Z' }])
+    await service.batchWriteChats('owner', [{ ...kyoto, updatedAt: '2999-01-01T00:00:00.000Z' }])
 
     const [chat] = await db.select().from(schema.chats).where(eq(schema.chats.id, 'kyoto'))
     expect(chat.updatedAt.getTime()).toBeGreaterThanOrEqual(before)
@@ -458,14 +458,14 @@ describe('importChats', () => {
 
   it('rejects a chat of another user, a deleted chat, and a message id of another chat', async () => {
     const service = createChatService(db)
-    await service.importChats('stranger', [kyoto])
+    await service.batchWriteChats('stranger', [kyoto])
 
-    await expect(service.importChats('owner', [kyoto])).rejects.toMatchObject({ statusCode: 403 })
-    await expect(service.importChats('owner', [{ ...kyoto, id: 'copy' }])).rejects.toMatchObject({ statusCode: 409 })
+    await expect(service.batchWriteChats('owner', [kyoto])).rejects.toMatchObject({ statusCode: 403 })
+    await expect(service.batchWriteChats('owner', [{ ...kyoto, id: 'copy' }])).rejects.toMatchObject({ statusCode: 409 })
     // The failed request wrote nothing: the transaction also holds the chat row of `copy`.
     expect(await db.select().from(schema.chats).where(eq(schema.chats.id, 'copy'))).toEqual([])
 
     await service.deleteChat('stranger', 'kyoto')
-    await expect(service.importChats('stranger', [kyoto])).rejects.toMatchObject({ statusCode: 409 })
+    await expect(service.batchWriteChats('stranger', [kyoto])).rejects.toMatchObject({ statusCode: 409 })
   })
 })

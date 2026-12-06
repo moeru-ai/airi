@@ -30,10 +30,10 @@ export const CreateChatSchema = object({
 })
 
 /**
- * A batch of chats from another AI app, with the times of that app.
- * See `server/docs/ai/adr/2026-12-06-chat-import.md`.
+ * A batch of chats with their messages. Each chat and each message carries its own time.
+ * See `server/docs/ai/adr/2026-12-06-chat-batch-write.md`.
  */
-export const ImportChatsSchema = pipe(
+export const BatchWriteChatsSchema = pipe(
   object({
     chats: pipe(
       array(object({
@@ -56,7 +56,7 @@ export const ImportChatsSchema = pipe(
   check(input => input.chats.reduce((count, chat) => count + chat.messages.length, 0) <= 5000, 'A request holds at most 5000 messages'),
 )
 
-export type ImportChatsInput = InferOutput<typeof ImportChatsSchema>
+export type BatchWriteChatsInput = InferOutput<typeof BatchWriteChatsSchema>
 
 export const UpdateChatSchema = object({
   title: optional(string()),

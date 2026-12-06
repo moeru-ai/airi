@@ -2,7 +2,7 @@ import type { MessageRole, SendMessagesRequest, WireMessage } from '@proj-airi/s
 
 import type { Database } from '../../libs/db'
 import type { EngagementMetrics } from '../../otel'
-import type { ImportChatsInput } from '../../routes/chats/schema'
+import type { BatchWriteChatsInput } from '../../routes/chats/schema'
 
 import { useLogger } from '@guiiai/logg'
 import { createBadRequestError, createConflictError, createForbiddenError, createNotFoundError } from '@proj-airi/backend-shared/http'
@@ -120,17 +120,17 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
     },
 
     /**
-     * Writes a batch of chats from another AI app, with their messages and the times of that app, in one transaction.
+     * Writes a batch of chats with their messages in one transaction, and keeps the times of the request.
      * Resolves to the id and the highest `seq` of each chat, in the order of the input.
      *
      * A chat that exists gets only the messages whose ids are new, and its row does not change. So the caller can
      * send a large chat in several requests, and a retry of a stored request writes nothing.
-     * See `server/docs/ai/adr/2026-12-06-chat-import.md`.
+     * See `server/docs/ai/adr/2026-12-06-chat-batch-write.md`.
      */
-    async importChats(userId: string, chats: ImportChatsInput['chats']) {
+    async batchWriteChats(userId: string, chats: BatchWriteChatsInput['chats']) {
       const records = await db.transaction(async (tx) => {
         const now = new Date()
-        // A time after the server time would keep an imported chat above every later chat.
+        // A time after the server time would keep a chat above every later chat.
         const timeOf = (value: string) => {
           const time = new Date(value)
           return time > now ? now : time
