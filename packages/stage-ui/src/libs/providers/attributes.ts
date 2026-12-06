@@ -43,6 +43,7 @@ const providerAttributesById = {
   'alibaba-cloud-model-studio': paidCloud,
   'aliyun-nls-transcription': paidCloud,
   'amazon-bedrock': paidCloud,
+  'aniwaffle': paidCloud,
   'anthropic': paidCloud,
   'anthropic-compatible': false,
   'app-local-audio-speech': freeLocal,
