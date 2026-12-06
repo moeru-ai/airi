@@ -23,6 +23,13 @@ character-switcher:
   empty: No characters yet
   failed: Could not switch characters. Try again.
   edit: Edit character
+no-character:
+  title: No character yet
+  description: Create a character to chat and to see it on the Stage.
+  create: Create from template
+  creating: Creating…
+  manage: Create or import
+  failed: Could not create the character. Try again.
 mobile-tools:
   sign-in: Sign in to AIRI
   account-description: Account and preferences
@@ -447,3 +454,7 @@ announcements:
   title: Announcements
   open: Open announcements
   close: Close announcements
+  loading: Loading announcements
+  empty: No announcements right now.
+  error: Could not load announcements.
+  retry: Try again

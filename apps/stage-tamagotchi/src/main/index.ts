@@ -71,6 +71,7 @@ import { setupPermissionHandlers } from './services/electron/media-permissions'
 import { setupSherpawModelAssets } from './services/electron/sherpaw-model-assets'
 import { setupTray } from './tray'
 import { setupAboutWindowReusable } from './windows/about'
+import { setupAnnouncementsWindowReusable } from './windows/announcements'
 import { setupBeatSync } from './windows/beat-sync'
 import { setupCaptionWindowManager } from './windows/caption'
 import { setupChatWindowManager } from './windows/chat'
@@ -543,8 +544,13 @@ app.whenReady().then(async () => {
     },
   })
 
+  const announcementsWindow = injeca.provide('windows:announcements', {
+    dependsOn: { i18n, serverChannel },
+    build: ({ dependsOn }) => setupAnnouncementsWindowReusable(dependsOn),
+  })
+
   const controlsMenuWindow = injeca.provide('windows:controls-menu', {
-    dependsOn: { serverChannel, i18n, settingsWindow, noticeWindow },
+    dependsOn: { serverChannel, i18n, settingsWindow, noticeWindow, openAnnouncementsWindow: announcementsWindow },
     build: ({ dependsOn }) => setupControlsMenuWindowManager({
       ...dependsOn,
       // NOTICE:
@@ -557,7 +563,7 @@ app.whenReady().then(async () => {
   })
 
   const mainWindow = injeca.provide('windows:main', {
-    dependsOn: { controlsMenuWindow, editorWindow, settingsWindow, workspaceWindow, chatWindow, widgetsManager, noticeWindow, beatSync, autoUpdater, serverChannel, godotStageManager, mcpManager, i18n, onboardingWindowManager, inlayWindow, appleSpeechTranscription, appleVision, ioTraceRecording, globalShortcut, spotlightWindow, devtoolsWindow: devtoolsMarkdownStressWindow },
+    dependsOn: { openAnnouncementsWindow: announcementsWindow, controlsMenuWindow, editorWindow, settingsWindow, workspaceWindow, chatWindow, widgetsManager, noticeWindow, beatSync, autoUpdater, serverChannel, godotStageManager, mcpManager, i18n, onboardingWindowManager, inlayWindow, appleSpeechTranscription, appleVision, ioTraceRecording, globalShortcut, spotlightWindow, devtoolsWindow: devtoolsMarkdownStressWindow },
     build: async ({ dependsOn }) => setupMainWindow({
       ...dependsOn,
       onWindowCreated: (window) => {

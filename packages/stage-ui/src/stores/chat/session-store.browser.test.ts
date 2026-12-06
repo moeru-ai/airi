@@ -45,6 +45,7 @@ vi.mock('../../libs/auth-fetch', () => ({
 
 vi.mock('../../libs/server', () => ({
   SERVER_URL: 'http://test',
+  getCloudUrl: () => 'http://test-cloud',
 }))
 
 const chatSyncMocks = vi.hoisted(() => ({
@@ -105,6 +106,8 @@ function createSyncedContext(namespace: string, leadership: LeadershipMode) {
     } } },
   }
   localStorage.setItem('airi-cards', JSON.stringify([['default', card], ['background-character', card]]))
+  // A returning device opens the chat of its stored selection before the card store initializes.
+  localStorage.setItem('airi-card-active-id', 'default')
   const app = createApp(defineComponent({ setup() {
     useAuthStore()
     useAiriCardStore()
@@ -347,6 +350,29 @@ describe('chat session synchronization', () => {
 
     expect(Object.keys(store.sessionMetas)).toHaveLength(sessionCount - 1)
     expect(store.index?.characters['background-character']).toBeUndefined()
+  })
+
+  // Found in the review of https://github.com/moeru-ai/airi/pull/3723
+  it('deletes the stored chats of a deleted character before the index of this window loads', async () => {
+    const namespace = `chat-character-delete:${crypto.randomUUID()}`
+    const leaderContext = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leaderContext.runtime.isLeader()).toBe(true))
+    const meta = (sessionId: string, characterId: string): ChatSessionMeta => ({ sessionId, userId: 'local', characterId, createdAt: 1, updatedAt: 1 })
+    vi.mocked(chatSessionsRepo.getIndex).mockResolvedValueOnce({
+      userId: 'local',
+      characters: {
+        gone: { activeSessionId: 'gone-1', sessions: { 'gone-1': meta('gone-1', 'gone'), 'gone-2': meta('gone-2', 'gone') } },
+        default: { activeSessionId: 'kept', sessions: { kept: meta('kept', 'default') } },
+      },
+    })
+    vi.mocked(chatSessionsRepo.deleteSession).mockClear()
+    const store = useChatSessionStore(leaderContext.pinia)
+
+    expect(await store.deleteCharacterSessions('gone')).toBe(2)
+
+    expect(vi.mocked(chatSessionsRepo.deleteSession).mock.calls.map(([id]) => id).sort()).toEqual(['gone-1', 'gone-2'])
+    expect(store.index?.characters.gone).toBeUndefined()
+    expect(store.sessionMetas.kept).toBeDefined()
   })
 
   it('keeps forks in their scene and recovers a scene only into its root session', async () => {
@@ -818,11 +844,11 @@ describe('chat session synchronization', () => {
     await vi.waitFor(() => expect(followerContext.runtime.getLeaderId()).toBe(leaderContext.runtime.participantId))
     const followerSyncPreferences = useSyncPreferencesStore(followerContext.pinia)
 
-    followerSyncPreferences.setEnabled('chats', false)
+    followerSyncPreferences.setEnabled('characters', false)
     await vi.waitFor(() => expect(chatSyncMocks.clients[0]?.destroy).toHaveBeenCalledOnce())
     expect(chatSyncMocks.clients).toHaveLength(1)
 
-    followerSyncPreferences.setEnabled('chats', true)
+    followerSyncPreferences.setEnabled('characters', true)
     await vi.waitFor(() => expect(chatSyncMocks.clients).toHaveLength(2))
     expect(chatSyncMocks.clients[1]?.connect).toHaveBeenCalledOnce()
   })

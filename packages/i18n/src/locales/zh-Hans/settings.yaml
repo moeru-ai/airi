@@ -418,18 +418,12 @@ pages:
       description: 选择这台设备要同步到账号的数据。这些选择只对这台设备生效。
       off_note: 关闭某项同步后，这台设备和账号里的数据都会保留。重新打开后，这台设备上的改动会继续同步。
       items:
-        chats:
-          title: 聊天记录
-          description: 聊天的文字内容和标题。图片和贴纸只保存在这台设备上。
+        characters:
+          title: 角色和聊天
+          description: 你的角色，以及它们的聊天记录和你导入的 Live2D、VRM 模型。删除的角色可以在 30 天内恢复。聊天里的图片也会同步，贴纸只保存在这台设备上。
         providers:
           title: 服务来源
           description: 服务来源的配置，包括 API Key。服务器会加密保存。
-        character_cards:
-          title: 角色
-          description: 你的角色。删除的角色可以在 30 天内恢复。
-        display_models:
-          title: 模型
-          description: 你导入的 Live2D 和 VRM 模型。文件较大，会占用账号存储空间和网络流量。
     security:
       tab: 安全
       title: 安全
@@ -487,7 +481,7 @@ pages:
       description: 两个角色使用了相同的发音。选择角色之前，没有角色会回应它。
       action: 选择回应的角色
     sync:
-      notice: 角色会同步到账号。删除的角色可在 30 天内恢复。
+      notice: 角色会同步到账号。
       state:
         synced: 已同步到账号
         pending: 等待上传
@@ -538,6 +532,7 @@ pages:
         restore_failed: 无法恢复到此版本，服务端可能已不再保留它。
       deleted:
         title: 最近删除
+        description: 删除的角色会连同聊天和记忆在这里保留 {days} 天，之后在这台设备上彻底删除。
         empty: 没有最近删除的角色。
         loading: 正在加载最近删除的角色……
         load_failed: 无法加载最近删除的角色。
@@ -545,7 +540,7 @@ pages:
         days_left: '还可恢复，剩余 {days} 天'
         restore: 恢复
         restore_success: 已恢复 {name}。
-        restore_failed: 无法恢复这个角色，服务端可能已不再保留它的内容。
+        restore_failed: 无法恢复这个角色，它已不在最近删除里。
     activate: 激活
     active: 已激活
     active_badge: 当前使用中
@@ -569,6 +564,7 @@ pages:
     delete: 删除
     delete_card: 删除角色
     delete_confirmation: 确定要删除这个角色吗？
+    delete_cascade_notice: 它的聊天和记忆会一起删除。{days} 天内可以在「最近删除」里连同它们一起恢复。
     description: 管理你的角色
     description_label: 描述
     drop_here: 松手以上传文件
@@ -721,6 +717,15 @@ pages:
         reply: 回复
         reply-placeholder: 把回复粘贴到这里
         facts: '所有角色都能读到的通用记忆：{count} 条'
+        categories:
+          demographics: 基本信息
+          interests: 兴趣和偏好
+          relationships: 人际关系
+          events: 事件、项目和计划
+          instructions: 指令
+          other: 其他
+        remove-category: 全部移除
+        show-all: '显示全部 {count} 条'
         remove-fact: '移除：{fact}'
         persona: 新角色会这样说话
         export-memory: 导入导出文件里的记忆
@@ -740,6 +745,8 @@ pages:
         done: '导入完成。聊天 {chats} 个 · 记忆 {memories} 条 · 新角色 {characters} 个'
         failed: 导入中断了。已经写入的部分可以在下面的列表里删除。
       batches:
+        view-memories: 查看记忆
+        chats-with: '聊天在 {names} 名下'
         title: 导入记录
         empty: 这台设备上还没有导入记录。
         pasted: 粘贴的回复
@@ -1224,10 +1231,13 @@ pages:
             verbose-json-unsupported: >-
               如果您的提供商没有返回 verbose_json 结果。置信度阈值将不会影响转录。
     memory-long-term:
-      description: 长期记忆
       enable: 使用长期记忆
       enable-description: 角色会记住聊过的事。关掉后，它什么都不记得。
       memories:
+        said-on: '说于 {date}'
+        saved-on: '记于 {date}'
+        import-filter: '这次导入的记忆：{count} 条'
+        show-all: 显示全部
         title: 记忆
         description: 这是每个角色自己记下的小秘密，彼此看不到。共享后所有角色都会知道，而且收不回来哦。你可以删掉任何一条，但不能改写。
         empty: 还没有记忆。
@@ -1309,7 +1319,6 @@ pages:
           label: 允许角色提议配方
           description: 你让角色建配方时，它会先存成提议，你批准后才生效。
         model_flow: 每次做什么由角色决定
-      title: 长期记忆
     memory-short-term:
       description: 短期记忆
       title: 短期记忆
@@ -2517,6 +2526,9 @@ pages:
         global: 已向登录账户开放
         account: 已向你的账户开放
       features:
+        market_character_template:
+          title: 使用市场的角色模板
+          description: 新设备在线时，会用市场为它的语言提供的角色开始。离线时使用应用内置的角色。
         chat_migration:
           title: 从其他 AI 迁移
           description: 在「设置 - 数据」里从 ChatGPT 或 Claude 导入聊天、记忆和角色。

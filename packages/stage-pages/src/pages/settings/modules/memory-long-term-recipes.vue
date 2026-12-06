@@ -244,7 +244,7 @@ async function removeRecipe(id: string) {
 meta:
   layout: settings
   titleKey: settings.pages.modules.memory-long-term.recipes.title
-  subtitleKey: settings.pages.modules.memory-long-term.title
+  subtitleKey: settings.pages.memory.title
   stageTransition:
     name: slide
 </route>

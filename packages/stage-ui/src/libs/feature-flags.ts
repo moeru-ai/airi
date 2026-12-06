@@ -100,8 +100,20 @@ export const CHAT_MIGRATION_FLAG: FeatureFlag = {
   availability: 'cloud',
 }
 
+/**
+ * The character template of the market for a new device that is online, in its language. Without the flag, a new
+ * device keeps the template built into the app, and the card store makes no Cloud request for it.
+ */
+export const MARKET_CHARACTER_TEMPLATE_FLAG: FeatureFlag = {
+  key: 'market-character-template',
+  titleKey: 'settings.pages.system.experimental.features.market_character_template.title',
+  descriptionKey: 'settings.pages.system.experimental.features.market_character_template.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
+
 /** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
-export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG]
+export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG]
 
 /** The variant of a feature: the saved one while the feature still offers it, otherwise the first one. */
 export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: string | undefined): string | undefined {

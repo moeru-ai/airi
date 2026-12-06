@@ -14,6 +14,12 @@ tags:
       status and claim action.
   - name: InboxService
     description: InboxService exposes the authenticated owner's private messages.
+  - name: MarketService
+    description: MarketService serves public market reads. It needs no token, so the
+      site can render pages on the server.
+  - name: MarketUserService
+    description: MarketUserService serves the authenticated user. The token subject
+      is the only source of the user ID.
   - name: WalletService
     description: WalletService exposes the authenticated owner's immutable Flux ledger.
 consumes:
@@ -199,6 +205,335 @@ paths:
           type: string
       tags:
         - InboxService
+  /v1/market/acquisitions:
+    get:
+      operationId: MarketUserService_ListMarketAcquisitions
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1ListMarketAcquisitionsResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          type: integer
+          format: int32
+        - name: offset
+          in: query
+          required: false
+          type: integer
+          format: int32
+      tags:
+        - MarketUserService
+  /v1/market/defaults/{kind}:
+    get:
+      summary: |-
+        GetMarketDefault returns the listed item that an operator chose for a kind and a language, with its latest version.
+        A client without its own content of that kind, for example without any character, reads it.
+        The lookup tries the exact language, then its base language, then English. No default returns 404.
+      operationId: MarketService_GetMarketDefault
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1MarketDefault'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: kind
+          description: One of character, model, background, voice.
+          in: path
+          required: true
+          type: string
+        - name: locale
+          description: A BCP 47 tag of the client language, for example zh-Hans.
+          in: query
+          required: false
+          type: string
+      tags:
+        - MarketService
+  /v1/market/favorites:
+    get:
+      operationId: MarketUserService_ListMarketFavorites
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1ListMarketItemsResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          type: integer
+          format: int32
+        - name: offset
+          in: query
+          required: false
+          type: integer
+          format: int32
+      tags:
+        - MarketUserService
+  /v1/market/items:
+    get:
+      operationId: MarketService_ListMarketItems
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1ListMarketItemsResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: kind
+          description: Empty returns every kind.
+          in: query
+          required: false
+          type: string
+        - name: q
+          description: Matches the title and the summary, ignoring case.
+          in: query
+          required: false
+          type: string
+        - name: tag
+          description: Returns items that have this tag.
+          in: query
+          required: false
+          type: string
+        - name: sort
+          description: popular (default) or newest.
+          in: query
+          required: false
+          type: string
+        - name: limit
+          description: Zero uses 24. Maximum 100.
+          in: query
+          required: false
+          type: integer
+          format: int32
+        - name: offset
+          in: query
+          required: false
+          type: integer
+          format: int32
+      tags:
+        - MarketService
+    post:
+      operationId: MarketUserService_PublishMarketItem
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1MarketItemDetail'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/v1PublishMarketItemRequest'
+      tags:
+        - MarketUserService
+  /v1/market/items/{id}:
+    get:
+      operationId: MarketService_GetMarketItem
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1MarketItemDetail'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          type: string
+      tags:
+        - MarketService
+    put:
+      operationId: MarketUserService_UpdateMarketItem
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1MarketItemDetail'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/MarketUserServiceUpdateMarketItemBody'
+      tags:
+        - MarketUserService
+  /v1/market/items/{id}/acquire:
+    post:
+      operationId: MarketUserService_AcquireMarketItem
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1MarketAcquisition'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          type: string
+      tags:
+        - MarketUserService
+  /v1/market/items/{id}/delist:
+    post:
+      operationId: MarketUserService_DelistMarketItem
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1MarketItem'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          type: string
+      tags:
+        - MarketUserService
+  /v1/market/items/{id}/favorite:
+    delete:
+      operationId: MarketUserService_UnfavoriteMarketItem
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1MarketItemViewerState'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          type: string
+      tags:
+        - MarketUserService
+    put:
+      operationId: MarketUserService_FavoriteMarketItem
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1MarketItemViewerState'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          type: string
+      tags:
+        - MarketUserService
+  /v1/market/items/{id}/reports:
+    post:
+      operationId: MarketUserService_ReportMarketItem
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1ReportMarketItemResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          type: string
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/MarketUserServiceReportMarketItemBody'
+      tags:
+        - MarketUserService
+  /v1/market/items/{id}/viewer:
+    get:
+      operationId: MarketUserService_GetMarketItemViewerState
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1MarketItemViewerState'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: id
+          in: path
+          required: true
+          type: string
+      tags:
+        - MarketUserService
+  /v1/market/me/items:
+    get:
+      operationId: MarketUserService_ListMyMarketItems
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1ListMarketItemsResponse'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          type: integer
+          format: int32
+        - name: offset
+          in: query
+          required: false
+          type: integer
+          format: int32
+      tags:
+        - MarketUserService
   /v1/wallet:
     get:
       operationId: WalletService_GetWallet
@@ -239,6 +574,34 @@ paths:
       tags:
         - WalletService
 definitions:
+  MarketUserServiceReportMarketItemBody:
+    type: object
+    properties:
+      reason:
+        type: string
+        description: copyright, sexual, harassment, spam, or other.
+      detail:
+        type: string
+  MarketUserServiceUpdateMarketItemBody:
+    type: object
+    properties:
+      title:
+        type: string
+      summary:
+        type: string
+      tags:
+        type: array
+        items:
+          type: string
+      coverUrl:
+        type: string
+      remixable:
+        type: boolean
+      content:
+        type: object
+        description: The content of the next version.
+      notes:
+        type: string
   protobufAny:
     type: object
     properties:
@@ -413,6 +776,27 @@ definitions:
       nextCursor:
         type: string
         description: Empty on the last page.
+  v1ListMarketAcquisitionsResponse:
+    type: object
+    properties:
+      acquisitions:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1MarketAcquisition'
+      hasMore:
+        type: boolean
+  v1ListMarketItemsResponse:
+    type: object
+    properties:
+      items:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1MarketItem'
+      hasMore:
+        type: boolean
+        description: True when another page exists.
   v1ListWalletTransactionsResponse:
     type: object
     properties:
@@ -446,6 +830,120 @@ definitions:
           type: string
         description: Deduplicated announcement IDs recorded as read.
   v1MarkInboxMessageReadResponse:
+    type: object
+  v1MarketAcquisition:
+    type: object
+    properties:
+      item:
+        $ref: '#/definitions/v1MarketItem'
+      version:
+        $ref: '#/definitions/v1MarketItemVersion'
+        description: The version that the user got. It stays after the item is paused
+          or delisted.
+      acquiredAt:
+        type: string
+  v1MarketDefault:
+    type: object
+    properties:
+      locale:
+        type: string
+        description: The language of the setting that answered. It differs from the
+          request after a fallback.
+      detail:
+        $ref: '#/definitions/v1MarketItemDetail'
+  v1MarketItem:
+    type: object
+    properties:
+      id:
+        type: string
+      kind:
+        type: string
+        description: character, model, background, or voice.
+      authorId:
+        type: string
+      title:
+        type: string
+      summary:
+        type: string
+      tags:
+        type: array
+        items:
+          type: string
+      coverUrl:
+        type: string
+        description: Empty or an HTTPS URL.
+      remixable:
+        type: boolean
+        description: Other users can copy a remixable character and change the copy.
+      status:
+        type: string
+        description: listed, paused, or delisted. Public reads return only listed
+          items.
+      latestVersion:
+        type: integer
+        format: int32
+      favoriteCount:
+        type: integer
+        format: int32
+      acquireCount:
+        type: integer
+        format: int32
+      createdAt:
+        type: string
+      updatedAt:
+        type: string
+  v1MarketItemDetail:
+    type: object
+    properties:
+      item:
+        $ref: '#/definitions/v1MarketItem'
+      latest:
+        $ref: '#/definitions/v1MarketItemVersion'
+  v1MarketItemVersion:
+    type: object
+    properties:
+      version:
+        type: integer
+        format: int32
+      content:
+        type: object
+        description: The shape depends on the kind. docs/market.md lists the required
+          keys.
+      notes:
+        type: string
+      createdAt:
+        type: string
+  v1MarketItemViewerState:
+    type: object
+    properties:
+      favorited:
+        type: boolean
+      acquiredVersion:
+        type: integer
+        format: int32
+        description: Zero when the user has not acquired the item.
+  v1PublishMarketItemRequest:
+    type: object
+    properties:
+      kind:
+        type: string
+      title:
+        type: string
+      summary:
+        type: string
+      tags:
+        type: array
+        items:
+          type: string
+      coverUrl:
+        type: string
+      remixable:
+        type: boolean
+      content:
+        type: object
+      notes:
+        type: string
+  v1ReportMarketItemResponse:
     type: object
   v1Wallet:
     type: object

@@ -6,7 +6,7 @@ import MobileInteractiveArea from '@proj-airi/stage-layouts/components/Layouts/M
 import { BackgroundProvider } from '@proj-airi/stage-layouts/components/Backgrounds'
 import { useBackgroundThemeColor } from '@proj-airi/stage-layouts/composables/theme-color'
 import { useBackgroundStore } from '@proj-airi/stage-layouts/stores/background'
-import { CharacterRail, StageAnnouncements } from '@proj-airi/stage-ui/components'
+import { CharacterRail } from '@proj-airi/stage-ui/components'
 import { ViewControlSlider, WidgetStage } from '@proj-airi/stage-ui/components/scenes'
 import { useVoiceHoldKey } from '@proj-airi/stage-ui/composables/voice-hold'
 import { useVoiceListening, useVoicePushToTalk } from '@proj-airi/stage-ui/composables/voice-input-mode'
@@ -107,7 +107,10 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
     >
       <!-- header -->
       <div :class="['w-full gap-2 px-0 py-1 md:px-3 md:py-3']">
-        <Header :class="['hidden md:flex']" />
+        <Header
+          :class="['hidden md:flex']"
+          :announcements-client="!isMobile && announcementsEnabled ? 'web' : undefined"
+        />
       </div>
       <!-- page -->
       <div :class="['relative min-h-0 flex flex-1 flex-row <md:flex-col']">
@@ -127,6 +130,7 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
             :cursor-position="cursorPosition"
             :enable-orbit-controls="!isMobile"
             :paused="paused"
+            :no-character-state="false"
             @error="markModelFailed"
             @select-avatar-model="router.push('/settings/models')"
           />
@@ -152,7 +156,6 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
           />
         </div>
       </div>
-      <StageAnnouncements v-if="!isMobile && announcementsEnabled" client="web" />
     </div>
     <Teleport to="body">
       <MobileInteractiveArea

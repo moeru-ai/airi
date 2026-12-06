@@ -3,8 +3,8 @@ import type { ExportFiles, ImportedExport } from './types'
 import { readChatGptExport } from './sources/chatgpt'
 import { readClaudeExport } from './sources/claude'
 
-export { parseProfileReply, profilePrompt } from './profile'
-export type { ProfileReply } from './profile'
+export { parseProfileReply, profilePromptFor } from './profile'
+export type { ProfileCategory, ProfileFact, ProfileLanguage, ProfileReply } from './profile'
 export type { ChatSource, ExportFiles, ImportedChat, ImportedExport, ImportedGroup, ImportedMessage } from './types'
 
 /** The files are not an export of an app that this package reads. */
