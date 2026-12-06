@@ -12,6 +12,10 @@ const mocks = vi.hoisted(() => ({
   },
 }))
 
+vi.mock('@proj-airi/stage-shared/webgpu', () => ({
+  getCachedWebGPUCapabilities: () => ({ supported: true, fp16Supported: true }),
+}))
+
 vi.mock('../../../inference/adapters/kokoro', () => ({
   getKokoroAdapter: async () => mocks.adapter,
 }))
@@ -72,5 +76,122 @@ describe('kokoro local speech provider', () => {
     await requestSpeech('q8')
 
     expect(mocks.adapter.loadModel).toHaveBeenCalledWith('q8', 'wasm')
+  })
+
+  it('issue #3649: reloads FP32 on WASM instead of reusing an already-loaded WebGPU FP32 model', async () => {
+    markLoaded('fp32', 'webgpu')
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: {} })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
+
+    await requestSpeech('fp32')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'wasm')
+    expect(mocks.adapter.manifest).toEqual({ quantization: 'fp32', device: 'wasm' })
+  })
+
+  it('issue #3649: reloads FP32 on WebGPU instead of reusing an already-loaded WASM FP32 model', async () => {
+    markLoaded('fp32', 'wasm')
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: {} })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
+
+    await requestSpeech('fp32-webgpu')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu')
+    expect(mocks.adapter.manifest).toEqual({ quantization: 'fp32', device: 'webgpu' })
+  })
+
+  it('issue #3649: preserves deliberate adapter WebGPU-to-WASM fallback for the same requested model id', async () => {
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string) => markLoaded(quantization, 'wasm'))
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: {} })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
+
+    await requestSpeech('fp32-webgpu')
+    await requestSpeech('fp32-webgpu')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu')
+
+    await requestSpeech('fp16-webgpu')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(2)
+    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp16', 'webgpu')
+  })
+
+  it('issue #3649: keeps extraMethods.loadModel and listVoices synchronized with speech fetch', async () => {
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: { name: 'Heart', language: 'en-us', gender: 'Female' } })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
+
+    const provider = await providerKokoroLocal.createProvider({ model: 'fp32-webgpu', voiceId: '' })
+    await providerKokoroLocal.extraMethods!.loadModel!({ model: 'fp32-webgpu', voiceId: '' }, provider)
+    await providerKokoroLocal.extraMethods!.listVoices!({ model: 'fp32-webgpu', voiceId: '' }, provider)
+    await requestSpeech('fp32-webgpu')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu', { onProgress: undefined })
+
+    await requestSpeech('fp32')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(2)
+    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp32', 'wasm')
+  })
+
+  it('reloads when adapter state is not ready or running despite a previous manifest', async () => {
+    mocks.adapter.state = 'error'
+    mocks.adapter.manifest = { quantization: 'fp32', device: 'wasm' }
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: {} })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
+
+    await requestSpeech('fp32')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'wasm')
+  })
+
+  it('waits for an in-flight load before listing voices instead of returning early', async () => {
+    mocks.adapter.state = 'loading'
+    mocks.adapter.getVoices.mockImplementation(() => {
+      if (mocks.adapter.state !== 'ready')
+        throw new Error('Model not loaded. Call loadModel() first.')
+      return { af_heart: { name: 'Heart', language: 'en-us', gender: 'Female' } }
+    })
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
+
+    const provider = await providerKokoroLocal.createProvider({ model: 'fp32', voiceId: '' })
+    const voices = await providerKokoroLocal.extraMethods!.listVoices!({ model: 'fp32', voiceId: '' }, provider)
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'wasm')
+    expect(voices).toHaveLength(1)
+    expect(voices[0].id).toBe('af_heart')
+  })
+
+  it('shares an in-flight provider load with concurrent listVoices calls for the same model', async () => {
+    let resolveLoad!: () => void
+    const deferredLoad = new Promise<void>(resolve => (resolveLoad = resolve))
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => {
+      mocks.adapter.state = 'loading'
+      await deferredLoad
+      markLoaded(quantization, device)
+    })
+    mocks.adapter.getVoices.mockImplementation(() => {
+      if (mocks.adapter.state !== 'ready')
+        throw new Error('Model not loaded. Call loadModel() first.')
+      return { af_heart: { name: 'Heart', language: 'en-us', gender: 'Female' } }
+    })
+
+    const provider = await providerKokoroLocal.createProvider({ model: 'fp32', voiceId: '' })
+    const loadPromise = providerKokoroLocal.extraMethods!.loadModel!({ model: 'fp32', voiceId: '' }, provider)
+    const voicesPromise = providerKokoroLocal.extraMethods!.listVoices!({ model: 'fp32', voiceId: '' }, provider)
+
+    await Promise.resolve()
+    resolveLoad()
+    await loadPromise
+    const voices = await voicesPromise
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+    expect(voices).toHaveLength(1)
+    expect(voices[0].id).toBe('af_heart')
   })
 })
