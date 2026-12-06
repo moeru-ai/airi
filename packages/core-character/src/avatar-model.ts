@@ -5,6 +5,7 @@ export const avatarModelTypes = [
   'mmd',
   'spine',
   'tachie',
+  'layer2d',
 ] as const
 
 /** Identifies the configuration family of an avatar model. */

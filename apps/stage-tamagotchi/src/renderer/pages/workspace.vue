@@ -82,6 +82,7 @@ onMounted(async () => {
         :spine-scene-class="SCENE_CLASS"
         :tachie-scene-class="SCENE_CLASS"
         :mmd-scene-class="SCENE_CLASS"
+        :layer2d-scene-class="SCENE_CLASS"
       />
     </div>
     <div :class="['pointer-events-none absolute inset-0 z-3']">
