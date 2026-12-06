@@ -370,6 +370,34 @@ describe('createCloudChatMapper.updateChat', () => {
   })
 })
 
+describe('createCloudChatMapper.importChats', () => {
+  it('posts the chats in one request and returns the highest seq of each chat', async () => {
+    const chats = [{
+      id: 'abc',
+      title: 'Trip plan',
+      createdAt: '2026-10-01T09:00:00.000Z',
+      updatedAt: '2026-10-01T09:10:00.000Z',
+      characterId: 'luna',
+      messages: [{ id: 'm1', role: 'user' as const, content: 'Plan a trip.', createdAt: '2026-10-01T09:00:00.000Z' }],
+    }]
+    const fetchMock = vi.fn(async () => jsonResponse({ records: [{ id: 'abc', maxSeq: 1 }] }))
+    const mapper = createCloudChatMapper({ serverUrl: 'https://api.example.com', fetch: fetchMock as unknown as typeof fetch })
+
+    await expect(mapper.importChats(chats)).resolves.toEqual([{ id: 'abc', maxSeq: 1 }])
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.example.com/api/v1/chats/import',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ chats }) }),
+    )
+  })
+
+  it('throws when the server does not have the route yet', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ error: 'NOT_FOUND', message: 'Not Found' }, 404))
+    const mapper = createCloudChatMapper({ serverUrl: 'https://api.example.com', fetch: fetchMock as unknown as typeof fetch })
+
+    await expect(mapper.importChats([])).rejects.toThrow('HTTP 404')
+  })
+})
+
 describe('createCloudChatMapper.deleteChat', () => {
   /**
    * @example
@@ -423,6 +451,7 @@ describe('applyCreateActions', () => {
       createChat: async input => ({ id: input.id!, type: 'bot', title: null, createdAt: '', updatedAt: '' }),
       updateChat: async () => ({ id: '', type: 'bot', title: null, createdAt: '', updatedAt: '' }),
       deleteChat: async () => {},
+      importChats: async () => [],
     }
     const results = await applyCreateActions(mapper, [
       { sessionId: 's1', characterId: 'c1' },
@@ -447,6 +476,7 @@ describe('applyCreateActions', () => {
       createChat,
       updateChat: async () => ({ id: '', type: 'bot', title: null, createdAt: '', updatedAt: '' }),
       deleteChat: async () => {},
+      importChats: async () => [],
     }
 
     await expect(applyCreateActions(mapper, [{ sessionId: 's1', characterId: 'c1', title: 'Project notes' }])).resolves.toEqual([
@@ -471,6 +501,7 @@ describe('applyCreateActions', () => {
       },
       updateChat: async () => ({ id: '', type: 'bot', title: null, createdAt: '', updatedAt: '' }),
       deleteChat: async () => {},
+      importChats: async () => [],
     }
     const results = await applyCreateActions(mapper, [
       { sessionId: 's1', characterId: 'c1' },
@@ -495,6 +526,7 @@ describe('applyCreateActions', () => {
       createChat: createChat as unknown as CloudChatMapper['createChat'],
       updateChat: async () => ({ id: '', type: 'bot', title: null, createdAt: '', updatedAt: '' }),
       deleteChat: async () => {},
+      importChats: async () => [],
     }
     expect(await applyCreateActions(mapper, [])).toEqual([])
     expect(createChat).not.toHaveBeenCalled()
