@@ -79,7 +79,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   const { userId, token: authToken, authMode, isAuthenticated } = storeToRefs(useAuthStore())
   const syncPreferences = useSyncPreferencesStore()
   /** Chats sync only while this switch is on. While it is off, the outbox and the tombstones keep the changes for a later sync. */
-  const chatSyncEnabled = computed(() => syncPreferences.isEnabled('chats'))
+  const chatSyncEnabled = computed(() => syncPreferences.isEnabled('characters'))
   const cards = useAiriCardStore()
   const { activeCardId } = storeToRefs(cards)
 

@@ -1,35 +1,65 @@
 <script setup lang="ts">
 import type { MemoryEntry } from '@proj-airi/stage-ui/types/memory'
 
+import { useChatMigrationStore } from '@proj-airi/stage-ui/stores/chat-migration'
 import { useMemoryStore } from '@proj-airi/stage-ui/stores/memory'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { GhostButton } from '@proj-airi/ui'
+import { intlFormat, parseISO } from 'date-fns'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 
 import { memorySearchKey } from './memory-long-term-memories.search'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const route = useRoute()
+const router = useRouter()
 const memory = useMemoryStore()
 const { cards } = storeToRefs(useAiriCardStore())
 
 const KEY = 'settings.pages.modules.memory-long-term.memories'
+
+/**
+ * The entries of one import from another AI app, when the address names it with `?import=<id>`. The page of the import
+ * links here with it. The import store starts only for such an address, because it also starts the chat session store.
+ */
+const importedIds = computed(() => {
+  const id = route.query.import
+  if (typeof id !== 'string')
+    return undefined
+  return new Set(useChatMigrationStore().batches.find(batch => batch.id === id)?.memoryIds)
+})
+const entries = computed(() => importedIds.value ? memory.entries.filter(entry => importedIds.value?.has(entry.id)) : memory.entries)
 
 /** General memories first, then each character card, and any other card id that kept a memory. */
 const groups = computed(() => {
   const personas = new Map<string, string>()
   for (const [id, card] of cards.value)
     personas.set(id, card.name || id)
-  for (const entry of memory.entries) {
+  for (const entry of entries.value) {
     if (entry.persona && !personas.has(entry.persona))
       personas.set(entry.persona, entry.persona)
   }
-  return [
-    { key: 'general', title: t(`${KEY}.general`), icon: 'i-solar:global-bold-duotone', entries: memory.entries.filter(entry => !entry.persona) },
-    ...[...personas].map(([id, name]) => ({ key: id, title: name, icon: 'i-solar:user-rounded-bold-duotone', entries: memory.entries.filter(entry => entry.persona === id) })),
+  const all = [
+    { key: 'general', title: t(`${KEY}.general`), icon: 'i-solar:global-bold-duotone', entries: entries.value.filter(entry => !entry.persona) },
+    ...[...personas].map(([id, name]) => ({ key: id, title: name, icon: 'i-solar:user-rounded-bold-duotone', entries: entries.value.filter(entry => entry.persona === id) })),
   ]
+  // The view of one import leaves out the groups that the import did not write to.
+  return importedIds.value ? all.filter(group => group.entries.length > 0) : all
 })
+
+/**
+ * The time under an entry. An imported fact has the day when the owner said it. Each other entry has only the time
+ * of its last change.
+ */
+function timeOf(entry: MemoryEntry) {
+  const format = (value: Date | number) => intlFormat(value, { dateStyle: 'medium' }, { locale: locale.value })
+  return entry.date
+    ? t(`${KEY}.said-on`, { date: format(parseISO(entry.date)) })
+    : t(`${KEY}.saved-on`, { date: format(entry.updatedAt) })
+}
 
 function remove(entry: MemoryEntry) {
   void memory.remove(entry)
@@ -41,6 +71,13 @@ function remove(entry: MemoryEntry) {
     <p :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
       {{ t(`${KEY}.description`) }}
     </p>
+
+    <div v-if="importedIds" :class="['flex flex-wrap items-center', 'gap-2', 'rounded-xl', 'bg-primary-50 dark:bg-primary-900/20', 'px-4 py-2.5', 'text-sm']">
+      <span :class="['min-w-0 flex-1']">{{ t(`${KEY}.import-filter`, { count: entries.length }) }}</span>
+      <GhostButton size="sm" @click="router.replace({ query: {} })">
+        {{ t(`${KEY}.show-all`) }}
+      </GhostButton>
+    </div>
 
     <section
       v-for="group in groups"
@@ -65,6 +102,7 @@ function remove(entry: MemoryEntry) {
             <p v-if="entry.body !== entry.description" :class="['pt-1', 'text-sm', 'whitespace-pre-wrap break-words']">
               {{ entry.body }}
             </p>
+            <span :class="['pt-0.5', 'text-xs', 'text-neutral-400 dark:text-neutral-500']">{{ timeOf(entry) }}</span>
           </div>
           <GhostButton
             v-if="entry.persona"
@@ -88,7 +126,7 @@ function remove(entry: MemoryEntry) {
 meta:
   layout: settings
   titleKey: settings.pages.modules.memory-long-term.memories.title
-  subtitleKey: settings.pages.modules.memory-long-term.title
+  subtitleKey: settings.pages.memory.title
   stageTransition:
     name: slide
 </route>

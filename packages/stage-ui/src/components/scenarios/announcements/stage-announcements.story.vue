@@ -59,33 +59,30 @@ const unreadSample = new Set(['winter-event', 'maintenance'])
 <template>
   <Story title="Announcements / Board" group="scenarios" :layout="{ type: 'grid', width: 900 }">
     <Variant title="Desktop modal (multiple items)">
-      <div :class="['h-[540px] w-[860px] max-w-full flex flex-col overflow-hidden rounded-[24px] bg-white/88 shadow-xl ring-1 ring-white/75 backdrop-blur-2xl dark:bg-neutral-900/86 dark:ring-white/10']">
-        <header :class="['flex shrink-0 items-center justify-between px-6 py-4 bg-neutral-950/[0.025] dark:bg-white/[0.03]']">
-          <div :class="['flex items-center gap-2.5']">
-            <span aria-hidden="true" :class="['i-solar:document-text-outline size-5 text-primary-500 dark:text-primary-400']" />
-            <span :class="['text-base font-semibold tracking-tight text-neutral-900 dark:text-neutral-50']">
-              Announcements
-            </span>
-          </div>
+      <div :class="['relative h-[540px] w-[860px] max-w-full flex flex-col overflow-hidden rounded-2xl border border-white/70 bg-white/92 shadow-xl backdrop-blur-2xl dark:border-white/[0.08] dark:bg-neutral-900/84']">
+        <span aria-hidden="true" :class="['i-mingcute:announcement-line pointer-events-none absolute -bottom-8 -left-4 z-0 size-40 -rotate-12 text-neutral-400/18 dark:text-neutral-500/16']" />
+        <header :class="['relative z-1 flex shrink-0 items-center justify-between px-3.5 pb-2 pt-3.5']">
+          <span :class="['pl-2.5 font-sans-rounded text-base font-semibold leading-5 tracking-tight text-neutral-900 dark:text-neutral-50']">
+            Announcements
+          </span>
         </header>
         <AnnouncementBoard
           :items="[releaseItem, portraitItem, textOnlyItem]"
           :unread-ids="unreadSample"
           surface="modal"
+          :class="['relative z-1']"
         />
       </div>
     </Variant>
     <Variant title="Desktop modal (single item)">
-      <div :class="['min-h-[340px] max-h-[560px] w-[580px] max-w-full flex flex-col overflow-hidden rounded-[24px] bg-white/88 shadow-xl ring-1 ring-white/75 backdrop-blur-2xl dark:bg-neutral-900/86 dark:ring-white/10']">
-        <header :class="['flex shrink-0 items-center justify-between px-6 py-4 bg-neutral-950/[0.025] dark:bg-white/[0.03]']">
-          <div :class="['flex items-center gap-2.5']">
-            <span aria-hidden="true" :class="['i-solar:document-text-outline size-5 text-primary-500 dark:text-primary-400']" />
-            <span :class="['text-base font-semibold tracking-tight text-neutral-900 dark:text-neutral-50']">
-              Announcements
-            </span>
-          </div>
+      <div :class="['relative min-h-[340px] max-h-[560px] w-[580px] max-w-full flex flex-col overflow-hidden rounded-2xl border border-white/70 bg-white/92 shadow-xl backdrop-blur-2xl dark:border-white/[0.08] dark:bg-neutral-900/84']">
+        <span aria-hidden="true" :class="['i-mingcute:announcement-line pointer-events-none absolute -bottom-8 -left-4 z-0 size-40 -rotate-12 text-neutral-400/18 dark:text-neutral-500/16']" />
+        <header :class="['relative z-1 flex shrink-0 items-center justify-between px-3.5 pb-2 pt-3.5']">
+          <span :class="['pl-2.5 font-sans-rounded text-base font-semibold leading-5 tracking-tight text-neutral-900 dark:text-neutral-50']">
+            Announcements
+          </span>
         </header>
-        <AnnouncementBoard :items="[releaseItem]" surface="modal" />
+        <AnnouncementBoard :items="[releaseItem]" surface="modal" :class="['relative z-1']" />
       </div>
     </Variant>
     <Variant title="Mobile drawer (multiple items)">
