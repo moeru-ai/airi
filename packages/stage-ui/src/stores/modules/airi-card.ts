@@ -593,6 +593,9 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
   async function setActiveCardDefaultAvatarModel(displayModelId: string | undefined) {
     await pendingAuthenticationSetup
+    // A model belongs to a character. Without one, a picked model would show and then be lost.
+    if (!activeCard.value)
+      return false
     const avatarModelId = await setCharacterDefaultAvatarModelFromDisplayModel(activeCardId.value, displayModelId ?? '')
     if (displayModelId && !avatarModelId)
       return false
