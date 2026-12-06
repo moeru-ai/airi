@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { InboxMessageView } from './inbox-presentation'
 
-defineProps<{
+import { Button } from '@proj-airi/ui'
+
+const props = defineProps<{
   message: InboxMessageView
   age: string
 }>()
@@ -9,6 +11,13 @@ defineProps<{
 const emit = defineEmits<{
   open: []
 }>()
+
+// The action is an external HTTPS link. A new browsing context opens it: the system browser on Desktop and Pocket.
+function openAction() {
+  if (props.message.action)
+    window.open(props.message.action.url, '_blank', 'noopener,noreferrer')
+  emit('open')
+}
 </script>
 
 <template>
@@ -52,22 +61,17 @@ const emit = defineEmits<{
     </button>
     <!-- A link cannot sit inside the row button, so it follows it. Following the link also marks the message read. -->
     <div v-if="message.action" :class="['px-4 pb-3']">
-      <a
-        :href="message.action.url"
-        target="_blank"
-        rel="noopener noreferrer"
+      <Button
+        shape="rounded"
+        color="primary"
+        variant="secondary"
+        size="sm"
+        icon="i-solar:arrow-right-up-linear"
+        icon-position="end"
+        :label="message.action.label"
         data-testid="inbox-message-action"
-        :class="[
-          'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
-          'bg-primary-500/12 text-primary-700 hover:bg-primary-500/20',
-          'dark:bg-primary-400/18 dark:text-primary-200 dark:hover:bg-primary-400/28',
-          'focus-visible:outline-2 focus-visible:outline-primary-500',
-        ]"
-        @click="emit('open')"
-      >
-        <span>{{ message.action.label }}</span>
-        <span aria-hidden="true" :class="['i-solar:arrow-right-up-linear size-3.5']" />
-      </a>
+        @click="openAction"
+      />
     </div>
     <!-- The unread mark of a row. It uses the theme color like Badge, but stays smaller than the trigger dot, so it does not compete with the title. -->
     <span
