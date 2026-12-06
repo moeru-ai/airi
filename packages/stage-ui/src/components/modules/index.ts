@@ -1,3 +1,4 @@
+export { default as Composio } from './composio.vue'
 export { default as GamingFactorio } from './GamingFactorio.vue'
 export { default as GamingMinecraft } from './GamingMinecraft.vue'
 export { default as MessagingPhoton } from './messaging-photon.vue'

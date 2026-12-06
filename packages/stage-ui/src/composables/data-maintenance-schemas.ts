@@ -121,6 +121,14 @@ export const moduleSettingsSchemas = {
   }),
   consciousnessSettings: v.strictObject({ reasoning: v.boolean(), temperatureEnabled: v.boolean(), topPEnabled: v.boolean() }),
   webSearch: v.strictObject({ enabled: v.boolean(), apiKey: v.string() }),
+  composio: v.strictObject({
+    enabled: v.boolean(),
+    preferredSource: v.picklist(['cloud', 'local']),
+    localApiKey: v.string(),
+    localBaseUrl: v.string(),
+    toolkitSourceOverrides: v.record(v.string(), v.picklist(['cloud', 'local'])),
+    disabledToolkits: v.array(v.string()),
+  }),
   discord: v.strictObject({ enabled: v.boolean(), token: v.string() }),
   factorio: v.strictObject({ enabled: v.boolean(), serverAddress: v.string(), serverPort: v.nullable(finiteNumber), username: v.string() }),
 }

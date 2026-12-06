@@ -298,6 +298,12 @@ vi.mock('./modules/web-search', () => ({
   useWebSearchStore: () => ({}),
 }))
 
+// Tool resolution reads the Composio store to check whether its tools are mounted;
+// stub it for the same reason so it does not invoke the real toolset-prompt watcher.
+vi.mock('./modules/composio', () => ({
+  useComposioStore: () => ({ configured: false }),
+}))
+
 const provider: GenerationProvider = {
   generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/' } }),
 }
