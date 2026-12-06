@@ -5,7 +5,14 @@ import { cwd } from 'node:process'
 import { defineConfig } from 'bumpp'
 import { x } from 'tinyexec'
 
-const androidVersionFile = join(cwd(), 'apps/stage-pocket/android/app-version.properties')
+import {
+  findTagBuildNumbers,
+  parsePositiveBuildNumber,
+  resolveNextBuildNumber,
+} from './.github/scripts/mobile-build-version'
+
+const androidVersionRepoPath = 'apps/stage-pocket/android/app-version.properties'
+const androidVersionFile = join(cwd(), androidVersionRepoPath)
 
 const androidVersionCodePattern = /^AIRI_VERSION_CODE=(\d+)$/m
 
@@ -17,20 +24,20 @@ async function syncAndroidVersion(version: string) {
     throw new TypeError('Android version file does not contain a valid AIRI_VERSION_CODE')
   }
 
-  const currentVersionCode = Number.parseInt(currentVersionCodeMatch[1], 10)
-
-  if (!Number.isSafeInteger(currentVersionCode) || currentVersionCode < 1) {
-    throw new TypeError(`Android AIRI_VERSION_CODE is invalid: ${currentVersionCodeMatch[1]}`)
-  }
-
-  const nextVersionCode = currentVersionCode + 1
+  const currentVersionCode = parsePositiveBuildNumber(currentVersionCodeMatch[1], 'Android AIRI_VERSION_CODE')
+  const tagBuildNumbers = await findTagBuildNumbers({
+    filePath: androidVersionRepoPath,
+    pattern: androidVersionCodePattern,
+  })
+  const nextVersionCode = resolveNextBuildNumber(currentVersionCode, tagBuildNumbers)
   const nextAndroidVersionContent = `AIRI_VERSION_NAME=${version}\nAIRI_VERSION_CODE=${nextVersionCode}\n`
 
   await writeFile(androidVersionFile, nextAndroidVersionContent)
   console.info(`Bumping Android version to ${version} (${currentVersionCode} -> ${nextVersionCode})`)
 }
 
-const iOSProjectFile = join(cwd(), 'apps/stage-pocket/ios/App/App.xcodeproj/project.pbxproj')
+const iOSProjectRepoPath = 'apps/stage-pocket/ios/App/App.xcodeproj/project.pbxproj'
+const iOSProjectFile = join(cwd(), iOSProjectRepoPath)
 
 const iOSMarketingVersionPattern = /MARKETING_VERSION = .*?;/g
 const iOSMarketingVersionTrimPattern = /-.+$/g
@@ -44,12 +51,12 @@ async function syncIOSVersion(version: string) {
     throw new TypeError('iOS project file does not contain a valid CURRENT_PROJECT_VERSION')
   }
 
-  const currentBuildNumber = Number.parseInt(currentVersionMatch[1], 10)
-  if (!Number.isSafeInteger(currentBuildNumber) || currentBuildNumber < 1) {
-    throw new TypeError(`iOS CURRENT_PROJECT_VERSION is invalid: ${currentVersionMatch[1]}`)
-  }
-
-  const nextBuildNumber = currentBuildNumber + 1
+  const currentBuildNumber = parsePositiveBuildNumber(currentVersionMatch[1], 'iOS CURRENT_PROJECT_VERSION')
+  const tagBuildNumbers = await findTagBuildNumbers({
+    filePath: iOSProjectRepoPath,
+    pattern: iOSProjectVersionPattern,
+  })
+  const nextBuildNumber = resolveNextBuildNumber(currentBuildNumber, tagBuildNumbers)
   const strictVersion = version.replace(iOSMarketingVersionTrimPattern, '')
   const updatedPbxproj = pbxproj
     .replace(iOSMarketingVersionPattern, `MARKETING_VERSION = ${strictVersion};`)
