@@ -86,7 +86,7 @@ function formatShortDate(startsAt: string): string {
     <div :class="['mb-3 flex items-center justify-between gap-3']">
       <div :class="['flex items-center gap-1.5']">
         <slot name="leading" />
-        <span :class="['text-base font-semibold tracking-tight text-neutral-900 dark:text-neutral-100']">
+        <span :class="['font-sans-rounded text-base font-semibold tracking-tight text-neutral-900 dark:text-neutral-100']">
           {{ t('stage.announcements.title') }}
         </span>
       </div>
@@ -127,7 +127,7 @@ function formatShortDate(startsAt: string): string {
     />
   </div>
 
-  <!-- Desktop centered modal: two-column sidebar + reading pane when multiple announcements exist. -->
+  <!-- Desktop centered modal: inset sidebar list + reading pane when multiple announcements exist. -->
   <TabsRoot
     v-else-if="hasMultiple"
     v-model="activeId"
@@ -141,8 +141,8 @@ function formatShortDate(startsAt: string): string {
     <TabsList
       :aria-label="t('stage.announcements.title')"
       :class="[
-        'w-66 shrink-0 flex flex-col gap-1.5 overflow-y-auto overscroll-contain p-3',
-        'bg-neutral-950/[0.03] dark:bg-black/22',
+        'm-2.5 mr-0 w-62 shrink-0 flex flex-col gap-1 overflow-y-auto overscroll-contain rounded-xl p-1.5',
+        'bg-neutral-200/55 dark:bg-neutral-800/60',
       ]"
     >
       <TabsTrigger
@@ -150,18 +150,17 @@ function formatShortDate(startsAt: string): string {
         :key="item.id"
         :value="item.id"
         :class="[
-          'group relative w-full overflow-hidden rounded-xl px-3.5 py-2.5 text-left transition-colors duration-150',
-          'text-neutral-600 hover:bg-neutral-900/5 hover:text-neutral-900',
-          'dark:text-neutral-300 dark:hover:bg-white/6 dark:hover:text-neutral-50',
-          'data-[state=active]:bg-white/95 data-[state=active]:text-neutral-900 data-[state=active]:shadow-sm',
-          'dark:data-[state=active]:bg-primary-500/20 dark:data-[state=active]:text-neutral-50',
+          'group relative w-full overflow-hidden rounded-lg px-3 py-2 text-left transition-colors duration-150',
           'focus-visible:outline-2 focus-visible:outline-primary-500',
+          item.id === activeId
+            ? 'bg-white text-neutral-900 shadow-sm dark:bg-neutral-700/70 dark:text-neutral-50'
+            : 'text-neutral-600 hover:bg-neutral-900/5 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-white/6 dark:hover:text-neutral-50',
         ]"
       >
         <span
           v-if="item.id === activeId"
           aria-hidden="true"
-          :class="['absolute inset-y-2.5 left-1.5 z-2 w-1 rounded-full bg-primary-500 dark:bg-primary-400']"
+          :class="['absolute inset-y-2 left-1 z-2 w-1 rounded-full bg-primary-500 dark:bg-primary-400']"
         />
         <img
           v-if="item.id === activeId && hasCover(item)"
@@ -188,7 +187,7 @@ function formatShortDate(startsAt: string): string {
             :class="[
               'mt-1 block text-xs tabular-nums',
               item.id === activeId
-                ? 'text-neutral-500 dark:text-primary-200/80'
+                ? 'text-neutral-500 dark:text-neutral-300'
                 : 'text-neutral-400 dark:text-neutral-500',
             ]"
           >
@@ -203,7 +202,7 @@ function formatShortDate(startsAt: string): string {
         v-for="item in items"
         :key="item.id"
         :value="item.id"
-        :class="['flex min-h-full flex-col px-7 py-6 outline-none']"
+        :class="['flex min-h-full flex-col px-6 py-4 outline-none']"
       >
         <AnnouncementArticle
           :item="item"
@@ -222,7 +221,7 @@ function formatShortDate(startsAt: string): string {
     content-as-child
     :class="['min-h-0 flex-1 text-neutral-900 dark:text-neutral-100']"
   >
-    <div :class="['flex min-h-full flex-col px-7 py-6']">
+    <div :class="['flex min-h-full flex-col px-6 py-4']">
       <AnnouncementArticle
         :item="selectedItem"
         variant="reading"
