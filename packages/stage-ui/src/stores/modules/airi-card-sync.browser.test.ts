@@ -27,7 +27,7 @@ function createContext(runtime: SyncedPiniaRuntime) {
   piniaInstances.push(pinia)
   // Cloud sync is off by default. Most of these tests exercise the sync
   // itself, so turn it on for this window the same way a user would.
-  useSyncPreferencesStore(pinia).setEnabled('character-cards', true)
+  useSyncPreferencesStore(pinia).setEnabled('characters', true)
   return { pinia, auth: useAuthStore(pinia), cards: useAiriCardStore(pinia) }
 }
 
@@ -486,7 +486,7 @@ describe('card synchronization across windows', () => {
 
   it('sends nothing while cloud sync is off, the default, even for a signed-in user', async () => {
     const { leader, onError } = await createWindows()
-    useSyncPreferencesStore(leader.pinia).setEnabled('character-cards', false)
+    useSyncPreferencesStore(leader.pinia).setEnabled('characters', false)
     signIn(leader.auth, accountId())
     await leader.cards.addCard({ name: 'Luna', version: '1.0.0' }, 'scratch')
 
@@ -499,12 +499,12 @@ describe('card synchronization across windows', () => {
 
   it('starts a run as soon as a signed-in user turns cloud sync on', async () => {
     const { leader, onError } = await createWindows()
-    useSyncPreferencesStore(leader.pinia).setEnabled('character-cards', false)
+    useSyncPreferencesStore(leader.pinia).setEnabled('characters', false)
     signIn(leader.auth, accountId())
     const cardId = await leader.cards.addCard({ name: 'Luna', version: '1.0.0' }, 'scratch')
     expect(cardRequestsOf(server.fetchCards)).toEqual([])
 
-    useSyncPreferencesStore(leader.pinia).setEnabled('character-cards', true)
+    useSyncPreferencesStore(leader.pinia).setEnabled('characters', true)
 
     await expect.poll(() => server.documents.get(cardId)?.fields.get('/name')?.value).toBe('Luna')
     expect(onError).not.toHaveBeenCalled()
