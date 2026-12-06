@@ -109,8 +109,8 @@ catalogs:
       specifier: ^3.1.1
       version: 3.1.1
     '@ergosphere-it/electron':
-      specifier: ^0.0.16
-      version: 0.0.16
+      specifier: ^0.0.17
+      version: 0.0.17
     '@esotericsoftware/spine-webgl':
       specifier: ~4.2.0
       version: 4.2.119
@@ -1935,7 +1935,7 @@ importers:
         version: 0.0.43
       '@ergosphere-it/electron':
         specifier: 'catalog:'
-        version: 0.0.16(electron-updater@6.8.9(supports-color@10.2.2))(electron-vite@6.0.0(supports-color@10.2.2)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1)))(electron@43.8.4(supports-color@10.2.2))(typescript@6.0.3)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
+        version: 0.0.17(electron-updater@6.8.9(supports-color@10.2.2))(electron-vite@6.0.0(supports-color@10.2.2)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1)))(electron@43.8.4(supports-color@10.2.2))(typescript@6.0.3)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
       '@proj-airi/electron-native-backdrop':
         specifier: workspace:^
         version: link:../../packages/electron-native-backdrop
@@ -8332,16 +8332,16 @@ packages:
   '@emnapi/wasi-threads@2.2.0':
     resolution: {integrity: sha512-JP7OYH38Q7+pyTAe14raZHLQIK7BDKbdwji+Xi3pcd/6QkJYQH3SX4wu6EplGrGJWRepoNzedfm0G3B9Z4e9Rw==}
 
-  '@ergosphere-it/client@0.0.16':
-    resolution: {integrity: sha512-juS6AR/9Cq9Mm0KqLnaVlY7o6msCjm5/NGfP3vMAbiscSDQ7HeSh5CM5bMs+tiG0bWYQ7XLq+5vZHg4n0HJQPw==}
-    engines: {node: '>=24'}
+  '@ergosphere-it/client@0.0.17':
+    resolution: {integrity: sha512-kJEw8sLf0UZDlVEhM101ihyLB8g5mk0gacAF3OzuMAbDIuDB0WpHaYtIy4YVXQEIiRLO39FO6HIVQcUH3SpxFw==}
+    engines: {node: ^24.22.1 || >=26.12.1}
 
-  '@ergosphere-it/electron@0.0.16':
-    resolution: {integrity: sha512-YH3bQ2PgQlzO+ksZqoq/T9mnv/adWez9HKkdwuyVdELqz6gN1NbZu2UXb2bUfV0036fF5DYMKWhzdlkRvMXqnA==}
-    engines: {node: '>=24'}
+  '@ergosphere-it/electron@0.0.17':
+    resolution: {integrity: sha512-aeSR4DcDA7PIlYv5ITxVoHJmMZkciDICGf+RDDAZu5orU7IqN+1G+oSCkxE15n+pEBsP/s3sgiCE/MF33C2LzQ==}
+    engines: {node: ^24.22.1 || >=26.12.1}
     hasBin: true
     peerDependencies:
-      electron: '>=38'
+      electron: ^43.8.4 || ^44.10.0 || >=45.1.0
       electron-sparkle-updater: ^0.5.3
       electron-updater: ^6.8.9
       electron-vite: ^6.0.0
@@ -8356,13 +8356,13 @@ packages:
       vite:
         optional: true
 
-  '@ergosphere-it/protocol@0.0.16':
-    resolution: {integrity: sha512-lVky31oAO72tatheHKy0upekYDxfdSQjhnhADDCXFrb/zUNiKBVjJswXDiqKiNVaN4xdRRtaqf9EiHyYkzLlLg==}
-    engines: {node: '>=24'}
+  '@ergosphere-it/protocol@0.0.17':
+    resolution: {integrity: sha512-R/5FyNgiRY8ohsHmsPsJmo6XXerCEKGtND2Ub31w1M/ZqzYG6euyPXZt9VdLR4mAVdwFP0WH7sTGKshSUcThMw==}
+    engines: {node: ^24.22.1 || >=26.12.1}
 
-  '@ergosphere-it/publish@0.0.16':
-    resolution: {integrity: sha512-ToA3lApk/RN9o1i6bMNoI0zqkc7LYqHe/MiUNNThOYZywCwofQumUf25yt/vQIYPOT3OB2ChmKb+u6SnR2XXnw==}
-    engines: {node: '>=24'}
+  '@ergosphere-it/publish@0.0.17':
+    resolution: {integrity: sha512-w0W72+k9rTVWA8lKnO8tTc1zmBBIJsv0C/3CE/tMS4WamvyyVTPjzkcXErEukia2xoq9dF19OYXWlEXmKKwGBg==}
+    engines: {node: ^24.22.1 || >=26.12.1}
 
   '@es-joy/jsdoccomment@0.86.0':
     resolution: {integrity: sha512-ukZmRQ81WiTpDWO6D/cTBM7XbrNtutHKvAVnZN/8pldAwLoJArGOvkNyxPTBGsPjsoaQBJxlH+tE2TNA/92Qgw==}
@@ -23866,9 +23866,9 @@ snapshots:
       tslib: 2.9.1
     optional: true
 
-  '@ergosphere-it/client@0.0.16(typescript@6.0.3)':
+  '@ergosphere-it/client@0.0.17(typescript@6.0.3)':
     dependencies:
-      '@ergosphere-it/protocol': 0.0.16(typescript@6.0.3)
+      '@ergosphere-it/protocol': 0.0.17(typescript@6.0.3)
       '@henrygd/queue': 1.2.0
       '@moeru/std': 0.1.0-beta.20
       es-toolkit: 1.53.2
@@ -23876,11 +23876,11 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@ergosphere-it/electron@0.0.16(electron-updater@6.8.9(supports-color@10.2.2))(electron-vite@6.0.0(supports-color@10.2.2)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1)))(electron@43.8.4(supports-color@10.2.2))(typescript@6.0.3)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))':
+  '@ergosphere-it/electron@0.0.17(electron-updater@6.8.9(supports-color@10.2.2))(electron-vite@6.0.0(supports-color@10.2.2)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1)))(electron@43.8.4(supports-color@10.2.2))(typescript@6.0.3)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:
-      '@ergosphere-it/client': 0.0.16(typescript@6.0.3)
-      '@ergosphere-it/protocol': 0.0.16(typescript@6.0.3)
-      '@ergosphere-it/publish': 0.0.16(typescript@6.0.3)
+      '@ergosphere-it/client': 0.0.17(typescript@6.0.3)
+      '@ergosphere-it/protocol': 0.0.17(typescript@6.0.3)
+      '@ergosphere-it/publish': 0.0.17(typescript@6.0.3)
       '@henrygd/queue': 1.2.0
       '@moeru/std': 0.1.0-beta.20
       electron: 43.8.4(supports-color@10.2.2)
@@ -23893,16 +23893,16 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@ergosphere-it/protocol@0.0.16(typescript@6.0.3)':
+  '@ergosphere-it/protocol@0.0.17(typescript@6.0.3)':
     dependencies:
       canonicalize: 5.1.0
       valibot: 1.5.0(typescript@6.0.3)
     transitivePeerDependencies:
       - typescript
 
-  '@ergosphere-it/publish@0.0.16(typescript@6.0.3)':
+  '@ergosphere-it/publish@0.0.17(typescript@6.0.3)':
     dependencies:
-      '@ergosphere-it/protocol': 0.0.16(typescript@6.0.3)
+      '@ergosphere-it/protocol': 0.0.17(typescript@6.0.3)
       es-toolkit: 1.53.2
     transitivePeerDependencies:
       - typescript
