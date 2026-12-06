@@ -1020,60 +1020,13 @@ describe('airi-card store', () => {
   })
 
   describe('refreshStarterCard', () => {
-    const serverTemplate = { name: 'Iru', version: '1.0.0', description: 'The template of the server' }
-
-    afterEach(() => {
-      vi.unstubAllGlobals()
-    })
-
-    /** Answers each request with a new response, because a response body can be read once. */
-    function stubTemplateResponse(respond: () => Response | Error) {
-      const fetchMock = vi.fn(async (_input: RequestInfo | URL) => {
-        const response = respond()
-        if (response instanceof Error)
-          throw response
-        return response
-      })
-      vi.stubGlobal('fetch', fetchMock)
-      return fetchMock
-    }
-
-    it('gives the unedited starter card the template of the server in the current language', async () => {
+    it('changes nothing while the starter card holds the template of the current language', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()
-      const cardId = cardStore.activeCardId
-      const fetchMock = stubTemplateResponse(() => Response.json({ id: 'starter', revision: 1, card: serverTemplate }))
 
-      await expect(cardStore.refreshStarterCard()).resolves.toBe(true)
-
-      expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/api/v1/character-templates/starter?language=en')
-      expect(cardStore.activeCardId).toBe(cardId)
-      expect(cardStore.activeCard?.description).toBe('The template of the server')
-      // A second call finds no difference and changes nothing.
       await expect(cardStore.refreshStarterCard()).resolves.toBe(false)
-    })
 
-    // Found in the review of https://github.com/moeru-ai/airi/pull/3702
-    // ROOT CAUSE:
-    //
-    // Each language change starts a refresh. An older request that answered last replaced the newer template.
-    //
-    // We fixed this by counting the refreshes and keeping only the answer of the latest one.
-    it('keeps the template of the latest refresh when an older request answers last', async () => {
-      const cardStore = useAiriCardStore()
-      await cardStore.initialize()
-      const older = Promise.withResolvers<Response>()
-      let calls = 0
-      vi.stubGlobal('fetch', vi.fn(async () => ++calls === 1
-        ? older.promise
-        : Response.json({ id: 'starter', revision: 1, card: { ...serverTemplate, description: 'The newer template' } })))
-
-      const first = cardStore.refreshStarterCard()
-      await expect(cardStore.refreshStarterCard()).resolves.toBe(true)
-      older.resolve(Response.json({ id: 'starter', revision: 1, card: { ...serverTemplate, description: 'The older template' } }))
-
-      await expect(first).resolves.toBe(false)
-      expect(cardStore.activeCard?.description).toBe('The newer template')
+      expect(cardStore.activeCard).toEqual(cardStore.builtInCard)
     })
 
     it('keeps a starter card that the user edited', async () => {
@@ -1081,22 +1034,10 @@ describe('airi-card store', () => {
       await cardStore.initialize()
       const cardId = cardStore.activeCardId
       await cardStore.updateCard(cardId, { ...cardStore.activeCard!, description: 'My own persona' })
-      const fetchMock = stubTemplateResponse(() => Response.json({ id: 'starter', revision: 1, card: serverTemplate }))
 
       await expect(cardStore.refreshStarterCard()).resolves.toBe(false)
 
-      expect(fetchMock).not.toHaveBeenCalled()
       expect(cardStore.activeCard?.description).toBe('My own persona')
-    })
-
-    it('keeps the bundled template when the server does not answer', async () => {
-      const cardStore = useAiriCardStore()
-      await cardStore.initialize()
-      stubTemplateResponse(() => new TypeError('Failed to fetch'))
-
-      await expect(cardStore.refreshStarterCard()).resolves.toBe(false)
-
-      expect(cardStore.activeCard).toEqual(cardStore.builtInCard)
     })
   })
 

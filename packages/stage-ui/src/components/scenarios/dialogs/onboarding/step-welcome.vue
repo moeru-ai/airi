@@ -32,7 +32,7 @@ const languages = computed(() => {
 })
 
 // A new device starts with the bundled starter template. While the user has not edited that card, it takes the
-// template of the server, in the language that the user chooses here. The bundled template follows the locale.
+// template in the language that the user chooses here.
 watch(() => [cardStore.ready, cardStore.builtInCard.description] as const, async ([ready]) => {
   if (ready)
     await cardStore.refreshStarterCard()

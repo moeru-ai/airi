@@ -34,7 +34,6 @@ import { documentSyncRepo } from '../../database/repos/document-sync.repo'
 import { memoryRepo } from '../../database/repos/memory.repo'
 import { authedFetch } from '../../libs/auth-fetch'
 import { joinCard, splitCard } from '../../libs/character-card-sync'
-import { fetchStarterTemplate } from '../../libs/character-templates'
 import { createDocumentSyncClient, syncedValues, synchronize } from '../../libs/document-sync'
 import { captureAnalyticsEvent } from '../../libs/product-signals'
 import { SERVER_URL } from '../../libs/server'
@@ -221,7 +220,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   // A watcher or an await runs outside the setup of this store. The active
   // Pinia can then be another one, so keep the Pinia that owns this store.
   const pinia = getActivePinia()
-  const { t, locale } = useI18n()
+  const { t } = useI18n()
   const authStore = useAuthStore()
   const { userId } = storeToRefs(authStore)
   const syncPreferences = useSyncPreferencesStore()
@@ -883,9 +882,6 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     return cardId
   }
 
-  /** Counts the starter template refreshes, so an older answer cannot replace a newer one. */
-  let starterRefreshGeneration = 0
-
   /** The starter card of this device while the user has not edited it. */
   function uneditedStarterSeed() {
     const seed = starterSeed.value
@@ -949,35 +945,21 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   }
 
   /**
-   * Replaces the unedited starter card with the starter template of the server,
-   * in the current language. Without an answer from the server, the bundled
-   * template in the current language replaces it.
+   * Replaces the unedited starter card with the bundled starter template in the current language.
    *
-   * Onboarding calls it at the first start and when the user selects another
-   * language there. The Stage starts with the bundled template before it.
+   * Onboarding calls it at the first start and when the user selects another language there. A card that the user
+   * edited, or that an account accepted, keeps its content, so a synchronized card never changes with a language.
    *
    * @returns `true` when the content of the starter card changed.
    */
   async function refreshStarterCard() {
-    if (!uneditedStarterSeed())
-      return false
-
-    // A language change during a request starts another refresh. Only the latest one writes the card.
-    const generation = ++starterRefreshGeneration
-    let template = builtInCard.value
-    try {
-      template = newAiriCard(parse(synchronizedCardSchema, await fetchStarterTemplate(SERVER_URL, locale.value)))
-    }
-    catch (error) {
-      console.warn('[airi-card] Kept the bundled starter template:', errorMessageFrom(error))
-    }
-    if (generation !== starterRefreshGeneration)
-      return false
-
-    // The user can edit the card during the request. Read the record again after it.
     const seed = uneditedStarterSeed()
+    if (!seed)
+      return false
+
+    const template = builtInCard.value
     const fields = splitCard(toRaw(template))
-    if (!seed || isEqual(fields, seed.fields))
+    if (isEqual(fields, seed.fields))
       return false
 
     cards.value.set(seed.cardId, structuredClone(toRaw(template)))

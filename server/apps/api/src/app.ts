@@ -66,7 +66,6 @@ import { createAttachmentRoutes } from './routes/attachments'
 import { createAudioSpeechWsHandlers } from './routes/audio-speech-ws'
 import { createAudioTranscriptionStreamHandler } from './routes/audio-transcription-stream/route'
 import { createCharacterCardRoutes } from './routes/character-cards'
-import { createCharacterTemplateRoutes } from './routes/character-templates'
 import { createCharacterRoutes } from './routes/characters'
 import { createChatWsRuntime } from './routes/chat-ws/runtime'
 import { createChatWsV1Handlers } from './routes/chat-ws/v1'
@@ -447,11 +446,6 @@ export async function buildApp(deps: AppDeps) {
      * Character card routes synchronize the cards of a user between devices.
      */
     .route('/api/v1/character-cards', createCharacterCardRoutes(deps.characterCardService))
-
-    /**
-     * Character template routes give the first character of a new device. They need no sign-in.
-     */
-    .route('/api/v1/character-templates', createCharacterTemplateRoutes())
 
     /**
      * Display model routes sync imported Live2D and VRM originals through private object storage.
