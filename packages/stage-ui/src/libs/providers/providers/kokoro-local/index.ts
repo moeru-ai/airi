@@ -62,15 +62,43 @@ function progressInfo(progress: { file?: string, percent: number, loaded?: numbe
   }
 }
 
-async function ensureModelLoaded(adapter: KokoroAdapter, modelId: string) {
-  const model = assertModelSupported(modelId)
-  if (adapter.state === 'loading' || adapter.manifest?.quantization === model.quantization)
-    return
+// Track the last requested model id per adapter instance so deliberate adapter
+// fallbacks (e.g. WebGPU -> WASM) are preserved without silently reusing a
+// different backend when the caller switches configurations sharing a
+// quantization (e.g. `fp32-webgpu` -> `fp32`).
+const loadedModelIds = new WeakMap<KokoroAdapter, string>()
 
-  await adapter.loadModel(model.quantization, model.platform)
+function isLoadedModelMatching(
+  adapter: KokoroAdapter,
+  modelId: string,
+  model: { quantization: string, platform: string },
+) {
+  if (adapter.state !== 'ready' && adapter.state !== 'running')
+    return false
+
+  const manifest = adapter.manifest
+  if (!manifest || manifest.quantization !== model.quantization)
+    return false
+
+  if (manifest.device === model.platform)
+    return true
+
+  return loadedModelIds.get(adapter) === modelId
 }
 
-let lastLoadedModelId: string | null = null
+async function ensureModelLoaded(adapter: KokoroAdapter, modelId: string) {
+  const model = assertModelSupported(modelId)
+  if (adapter.state === 'loading')
+    return
+
+  if (isLoadedModelMatching(adapter, modelId, model)) {
+    loadedModelIds.set(adapter, modelId)
+    return
+  }
+
+  await adapter.loadModel(model.quantization, model.platform)
+  loadedModelIds.set(adapter, modelId)
+}
 
 export const providerKokoroLocal = defineProvider({
   id: 'kokoro-local',
@@ -156,6 +184,7 @@ export const providerKokoroLocal = defineProvider({
         await adapter.loadModel(model.quantization, model.platform, {
           onProgress: hooks?.onProgress ? progress => hooks.onProgress?.(progressInfo(progress)) : undefined,
         })
+        loadedModelIds.set(adapter, config.model)
       }
       catch (error) {
         console.error('Failed to load Kokoro model:', error)
@@ -166,11 +195,7 @@ export const providerKokoroLocal = defineProvider({
     listVoices: async (config) => {
       try {
         const adapter = await getKokoroAdapter()
-        if (adapter.state !== 'ready' || config.model !== lastLoadedModelId) {
-          const model = assertModelSupported(config.model)
-          await adapter.loadModel(model.quantization, model.platform)
-          lastLoadedModelId = config.model
-        }
+        await ensureModelLoaded(adapter, config.model)
 
         return Object.entries(adapter.getVoices() as Record<string, KokoroVoice>).map(([id, voice]) => {
           const languageCode = voice.language.toLowerCase()
