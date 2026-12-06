@@ -72,7 +72,7 @@ A row names an item. It does not hold content. The feed reads the content from t
 
 The `UPDATE` locks the row of the account until the transaction commits. Two writes of one account then commit in the order of their numbers. A reader never sees number 8 before number 7 exists. A global Postgres sequence does not give this guarantee, because a transaction with a lower number can commit later.
 
-A chat with more than one user member records one change for each member. A chat has at most 50 members, so one write records a bounded count of changes and sends a bounded count of events. A user that joins a chat gets a change row for each message from before. The service locks the cursor rows in the order of `owner_id`, so two such writes cannot deadlock.
+A chat with more than one user member records one change for each member. A chat has at most 50 members, so one write records a bounded count of changes and sends a bounded count of events. A user that joins a chat gets a change row for each message from before. A user that leaves a chat gets one change for the chat. The feed returns it as a deleted chat with no content, so the devices of that user drop the chat. The service locks the cursor rows in the order of `owner_id`, so two such writes cannot deadlock.
 
 **Rejected: a `change_seq` column on each domain table.** It needs a migration of six tables, and a message in a chat with two users needs two numbers.
 
@@ -208,7 +208,7 @@ The events travel between instances on their own Pub/Sub channel for each user. 
 
 Released desktop and phone apps call `chat:send`, `chat:pull`, and listen for `newMessages`.
 
-- `chat:send` and `chat:pull` stay and call the same service. `pushMessages` records changes, so a new client sees the messages of an old client.
+- `chat:send` and `chat:pull` stay and call the same service. `chat:pull-messages` leaves out a deleted message, because its reply has no mark for a deletion. `pushMessages` records changes, so a new client sees the messages of an old client.
 - A write through `POST /api/v1/chats/batch` also publishes `newMessages` for old clients.
 - This is a compatibility path with an end. Removal condition: the share of sync requests from clients before the first REST release is under 1 % for two weeks. `/ws/chat` (version one) goes at the same time.
 

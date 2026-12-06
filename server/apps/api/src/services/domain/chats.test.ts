@@ -112,7 +112,8 @@ describe('pushMessages', () => {
 
     await db.update(schema.messages).set({ deletedAt: new Date() })
     const afterDeletion = await service.pullMessages('member', 'group', 0)
-    expect(afterDeletion.messages[0]?.attachments).toEqual([])
+    // A deleted message is not returned, so neither its attachments nor its text reach a client.
+    expect(afterDeletion.messages).toEqual([])
   })
 
   it.each([
@@ -670,6 +671,41 @@ describe('change records of the socket and chat routes', () => {
     for (let count = 2; count < 50; count += 1)
       await service.addMember('owner', 'shared', { type: 'character', characterId: `character-${count}` })
     await expect(service.addMember('owner', 'shared', { type: 'character', characterId: 'one-too-many' })).rejects.toMatchObject({ statusCode: 400 })
+  })
+
+  it('tells the devices of a removed user to drop the chat, and gives them nothing of it', async () => {
+    const service = createChatService(db)
+    const feed = createSyncFeedService(db, service)
+    await service.createChat('owner', { id: 'shared', type: 'group', title: 'Plans', members: [{ type: 'user', userId: 'guest' }] })
+    await service.pushMessages('owner', 'shared', [{ id: 'm1', role: 'user', content: 'Hello' }])
+    const { cursor } = await feed.readChanges('guest', { since: 0 })
+    const [guestMember] = (await service.getMembers('shared')).filter(member => member.userId === 'guest')
+    const outcomes: ChatSyncOutcome[] = []
+    service.onSyncOutcome(outcome => outcomes.push(outcome))
+
+    await service.removeMember('owner', 'shared', guestMember.id)
+
+    const guestPush = outcomes[0].pushes.find(push => push.userId === 'guest')
+    expect(guestPush?.event.changes.chats).toMatchObject([{ id: 'shared', title: null, members: [] }])
+    expect(guestPush?.event.changes.chats[0].deletedAt).not.toBeNull()
+    const { changes } = await feed.readChanges('guest', { since: cursor })
+    expect(changes.chats).toMatchObject([{ id: 'shared', title: null, members: [] }])
+    expect(changes.chats[0].deletedAt).not.toBeNull()
+    expect(changes.messages).toEqual([])
+    // A later write of the chat does not reach the removed user.
+    await service.pushMessages('owner', 'shared', [{ id: 'm2', role: 'user', content: 'Still here' }])
+    expect((await feed.readChanges('guest', { since: 0 })).changes.messages).toEqual([])
+  })
+
+  it('does not return a deleted message to a client from before the change feed', async () => {
+    const service = createChatService(db)
+    await service.batchWriteChats('owner', [{ id: 'c1', messages: [{ id: 'm1', role: 'user', content: 'Secret' }, { id: 'm2', role: 'user', content: 'Kept' }] }])
+    await service.batchWriteChats('owner', [{ id: 'c1', messages: [{ id: 'm1', deleted: true }] }])
+
+    const pulled = await service.pullMessages('owner', 'c1', 0)
+
+    expect(pulled.messages.map(message => [message.id, message.content])).toEqual([['m2', 'Kept']])
+    expect(pulled.seq).toBe(2)
   })
 
   it('records a change for each user member of a chat', async () => {

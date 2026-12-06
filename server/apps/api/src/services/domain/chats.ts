@@ -71,6 +71,15 @@ export function clampLimit(limit?: number): number {
   return Math.min(limit, 500)
 }
 
+/**
+ * What the change feed returns for a chat that the account can no longer read, for example after the removal of the
+ * user. It tells a device to drop the chat, and holds nothing of the chat.
+ */
+export function revokedSyncChat(chatId: string, at: Date): SyncChat {
+  const time = at.toISOString()
+  return { id: chatId, type: 'group', title: null, members: [], pinnedAt: null, archivedAt: null, metadata: null, createdAt: time, updatedAt: time, deletedAt: time }
+}
+
 export function resolveSenderId(role: string, userId: string): string | null {
   if (role === 'user' || role === 'assistant')
     return userId
@@ -672,7 +681,15 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
 
         if (!removed)
           throw createNotFoundError('Member not found')
-        return { result: removed, pushes: await recordChatChanges(tx, [{ chatId, chatChanged: true, messageIds: [] }]) }
+        const pushes = await recordChatChanges(tx, [{ chatId, chatChanged: true, messageIds: [] }])
+
+        // The removed user is no member now, so the changes above do not reach that account. Its devices learn of the
+        // removal as a deletion of the chat, without the content of the chat.
+        if (removed.memberType === 'user' && removed.userId) {
+          const recorded = await recordChanges(tx, removed.userId, [{ category: 'chat', entityId: chatId }])
+          pushes.push({ userId: removed.userId, event: { ...recorded, changes: { chats: [revokedSyncChat(chatId, new Date())], messages: [] } } })
+        }
+        return { result: removed, pushes }
       }).then(publishAndReturn)
     },
 
@@ -942,6 +959,8 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
           .where(and(
             eq(schema.messages.chatId, chatId),
             gt(schema.messages.seq, afterSeq),
+            // This reply has no mark for a deleted message, so a client from before the change feed would show its text.
+            isNull(schema.messages.deletedAt),
           ))
           .orderBy(schema.messages.seq)
           .limit(clamped)

@@ -11,6 +11,7 @@ import { and, eq, inArray } from 'drizzle-orm'
 import { accountSyncCursors } from '../../schemas/account-changes'
 import { chatMembers } from '../../schemas/chats'
 import { readChanges } from './account-changes'
+import { revokedSyncChat } from './chats'
 
 /** A response stops before this size, so it stays near the 1 MB that a request body can have. */
 const FEED_MAX_RESPONSE_BYTES = 900 * 1024
@@ -60,7 +61,7 @@ export function createSyncFeedService(db: Database, chatService: ChatService) {
         const rows = await readChanges(tx, userId, { since: options.since, upTo, limit: limit + 1, categories: options.categories })
         const page = rows.slice(0, limit)
 
-        // A chat that the user left is not readable, although its change rows stay.
+        // The content of a chat that the user left is not readable, although its change rows stay.
         const chatIds = [...new Set(page.map(row => row.category === 'chat' ? row.entityId : row.parentId).filter(id => id !== null))]
         const memberships = chatIds.length > 0
           ? await tx
@@ -73,6 +74,12 @@ export function createSyncFeedService(db: Database, chatService: ChatService) {
         const chats = await chatService.readSyncChats(tx, page.filter(row => row.category === 'chat' && readableChatIds.has(row.entityId)).map(row => row.entityId))
         const messages = await chatService.readSyncMessages(tx, page.filter(row => row.category === 'message' && row.parentId !== null && readableChatIds.has(row.parentId)).map(row => row.entityId))
         const chatsById = new Map(chats.map(chat => [chat.id, chat]))
+        // A chat that the user left has a change row and no membership. The device drops it.
+        const readAt = new Date()
+        for (const row of page) {
+          if (row.category === 'chat' && !readableChatIds.has(row.entityId))
+            chatsById.set(row.entityId, revokedSyncChat(row.entityId, readAt))
+        }
         const messagesById = new Map(messages.map(message => [message.id, message]))
 
         const changes: { chats: SyncChat[], messages: SyncMessage[] } = { chats: [], messages: [] }
