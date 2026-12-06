@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 
+import { addMilliseconds, addSeconds, parseISO, subMilliseconds } from 'date-fns'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createS3ObjectStore } from './object-store'
@@ -19,16 +20,57 @@ describe('s3 object store', () => {
     vi.stubEnv('AWS_PROFILE', undefined)
   })
 
-  afterEach(() => vi.unstubAllEnvs())
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.useRealTimers()
+  })
 
   it('signs the checksum and write-once headers for a direct upload', async () => {
     const store = createS3ObjectStore(config)
     try {
       const checksum = Buffer.alloc(32, 1).toString('base64')
-      const target = await store.createUploadTarget({ Key: 'models/one', ChecksumSHA256: checksum, IfNoneMatch: '*' })
+      const target = await store.createUploadTarget({ Key: 'models/one', ContentLength: 4, ChecksumSHA256: checksum, IfNoneMatch: '*' })
       const url = new URL(target.url)
       expect(target.headers).toEqual({ 'x-amz-checksum-sha256': checksum, 'if-none-match': '*' })
-      expect(url.searchParams.get('X-Amz-SignedHeaders')?.split(';')).toEqual(['host', 'if-none-match', 'x-amz-checksum-sha256'])
+      expect(url.searchParams.get('X-Amz-SignedHeaders')?.split(';')).toEqual(['content-length', 'host', 'if-none-match', 'x-amz-checksum-sha256'])
+    }
+    finally {
+      store.dispose()
+    }
+  })
+
+  // ROOT CAUSE: The signed capability bound a checksum but not the reserved size.
+  // Content-Length must participate in SigV4 so a larger body changes the signature.
+  it('codex Security binds exact byte length into the upload signature', async () => {
+    const store = createS3ObjectStore(config)
+    try {
+      const first = await store.createUploadTarget({ Key: 'models/limited', ContentLength: 1 })
+      const larger = await store.createUploadTarget({ Key: 'models/limited', ContentLength: 2 })
+      const firstUrl = new URL(first.url)
+      expect(firstUrl.searchParams.get('X-Amz-SignedHeaders')?.split(';')).toContain('content-length')
+      expect(firstUrl.searchParams.get('X-Amz-Signature')).not.toBe(new URL(larger.url).searchParams.get('X-Amz-Signature'))
+    }
+    finally {
+      store.dispose()
+    }
+  })
+
+  it('never signs beyond the absolute upload reservation deadline', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const signingDate = parseISO('2026-11-10T00:00:00.999Z')
+    vi.setSystemTime(signingDate)
+    const store = createS3ObjectStore(config)
+    try {
+      const input = { Key: 'models/late', ContentLength: 1 }
+      const target = await store.createUploadTarget(input, { expiresAt: addMilliseconds(signingDate, 2999) })
+      const url = new URL(target.url)
+      expect(url.searchParams.get('X-Amz-Date')).toBe('20261110T000000Z')
+      expect(url.searchParams.get('X-Amz-Expires')).toBe('2')
+
+      const minimum = await store.createUploadTarget(input, { expiresAt: addSeconds(signingDate, 1) })
+      expect(new URL(minimum.url).searchParams.get('X-Amz-Expires')).toBe('1')
+      await expect(store.createUploadTarget(input, { expiresAt: addMilliseconds(signingDate, 999) })).rejects.toThrow('expiry')
+      await expect(store.createUploadTarget(input, { expiresAt: subMilliseconds(signingDate, 1) })).rejects.toThrow('expiry')
     }
     finally {
       store.dispose()
@@ -38,14 +80,14 @@ describe('s3 object store', () => {
   it('signs the content type and metadata headers for a direct upload', async () => {
     const store = createS3ObjectStore({ ...config, S3_ENDPOINT: 'https://objects.example.com', S3_FORCE_PATH_STYLE: true })
     try {
-      const target = await store.createUploadTarget({ Key: 'attachments/image one/original', ContentType: 'image/png', Metadata: { sha256: 'a'.repeat(64) } })
+      const target = await store.createUploadTarget({ Key: 'attachments/image one/original', ContentLength: 4, ContentType: 'image/png', Metadata: { sha256: 'a'.repeat(64) } })
       const url = new URL(target.url)
       expect(url.origin).toBe('https://objects.example.com')
       expect(url.pathname).toBe('/private-bucket/attachments/image%20one/original')
       expect(url.searchParams.get('X-Amz-Algorithm')).toBe('AWS4-HMAC-SHA256')
       expect(url.searchParams.get('X-Amz-Expires')).toBe('900')
       expect(url.searchParams.get('X-Amz-Credential')).toMatch(/^test-access\//)
-      expect(url.searchParams.get('X-Amz-SignedHeaders')?.split(';')).toEqual(['content-type', 'host', 'x-amz-meta-sha256'])
+      expect(url.searchParams.get('X-Amz-SignedHeaders')?.split(';')).toEqual(['content-length', 'content-type', 'host', 'x-amz-meta-sha256'])
       expect(url.searchParams.has('x-amz-meta-sha256')).toBe(false)
       expect(url.searchParams.has('x-amz-checksum-crc32')).toBe(false)
       expect(target.headers).toEqual({ 'content-type': 'image/png', 'x-amz-meta-sha256': 'a'.repeat(64) })
