@@ -78,6 +78,8 @@ const LEGACY_BUILT_IN_CARD_ID = 'default'
 
 /** The local storage key of the card that this device created from the starter template, with its parts at that time. */
 const STARTER_SEED_STORAGE_KEY = 'airi-card-starter-seed'
+/** The local storage key that records that this device created its starter card once. */
+const STARTER_CREATED_STORAGE_KEY = 'airi-card-starter-created'
 /** The card that this device created from the starter template. A card whose parts still equal `fields` has no edit by the user. */
 const starterSeedSchema = object({ cardId: string(), fields: record(string(), unknown()) })
 type StarterSeed = InferOutput<typeof starterSeedSchema>
@@ -232,6 +234,8 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   // Only the synchronization leader writes it, so the store does not return it.
   // Another window reads its storage events, so it has the record when it becomes the leader.
   const starterSeed = useLocalStorage<StarterSeed | null>(STARTER_SEED_STORAGE_KEY, null, { serializer: starterSeedSerializer })
+  /** Whether this device created a starter card once. A data reset clears it, so a fresh start creates one again. */
+  const starterCreated = useLocalStorage<boolean>(STARTER_CREATED_STORAGE_KEY, false)
   const activeCardId = shallowRef(readPersistedActiveCardId())
   // The active Avatar Model is runtime state. Pinia replicates it between
   // windows, but the Character configuration remains its only durable owner.
@@ -426,16 +430,17 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     if (displayModelId)
       await setCharacterDefaultAvatarModelFromDisplayModel(newCardId, displayModelId)
 
+    // The first character of a device without characters becomes the active one, so the chat and the Stage can use it.
+    if (!cards.value.has(activeCardId.value))
+      await activateCard(newCardId)
+
     captureAnalyticsEvent('card_created', { card_id: newCardId, source })
     return newCardId
   }
 
   const removeCard = async (id: string) => {
     await pendingAuthenticationSetup
-    // The Stage and the chat always need a character, so the last card stays.
-    if (cards.value.size <= 1)
-      return false
-
+    // A device can have no character. The chat and the Stage then show that no character exists yet.
     const removed = cards.value.delete(id)
     if (!removed)
       return false
@@ -877,6 +882,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     const card = structuredClone(toRaw(builtInCard.value))
     cards.value.set(cardId, card)
     starterSeed.value = { cardId, fields: splitCard(card) }
+    starterCreated.value = true
     activeCardId.value = cardId
     persistActiveCardId(cardId)
     return cardId
@@ -1064,9 +1070,6 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     for (const id of changes.removals)
       cards.value.delete(id)
-    // Two devices can each delete a card that the other kept.
-    if (cards.value.size === 0)
-      seedStarterCard()
 
     if (!cards.value.has(activeCardId.value))
       activeCardId.value = firstCardId()
@@ -1354,9 +1357,12 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     for (const [id, displayModelId] of legacyDisplayModelIds)
       await setCharacterDefaultAvatarModelFromDisplayModel(id, displayModelId)
 
-    // A new device, or a device after a data reset, has no cards.
-    if (cards.value.size === 0)
+    // A new device, or a device after a data reset, has no cards and never created a starter card.
+    // A user who deleted every card keeps a device without characters.
+    if (cards.value.size === 0 && !starterCreated.value)
       seedStarterCard()
+    else if (cards.value.size > 0)
+      starterCreated.value = true
 
     // The active id and card map are persisted separately. Older versions
     // could delete the selected card without repairing its stored id.
@@ -1561,8 +1567,12 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     artistry.resetToGlobal()
 
-    if (!newCard)
+    // Without a character, the Stage shows no model. A model from a deleted character must not stay.
+    if (!newCard) {
+      selectedAvatarModelId.value = undefined
+      await applyActiveAvatarModel()
       return
+    }
 
     // TODO: Minecraft Agent, etc
     const extension = resolveAiriExtension(newCard)
