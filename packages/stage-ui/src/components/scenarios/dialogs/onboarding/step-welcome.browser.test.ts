@@ -21,6 +21,16 @@ const { cloudDefault } = vi.hoisted(() => ({
   }),
 }))
 
+// The market template rolls out behind a Cloud flag. These tests run with it on.
+// NOTICE:
+// A factory that awaits importOriginal for this store never resolves in browser mode, and the whole file hangs.
+// Only useFeatureFlagsStore is imported from this module by the stores that onboarding loads.
+// Seen in rc with vitest 4.1.12 browser mode on 2026-12-06.
+// Remove when the factory can load the original module, or when the test sets the flag through the real store.
+vi.mock('../../../../stores/feature-flags', () => ({
+  useFeatureFlagsStore: () => ({ isEnabled: (key: string) => key === 'market-character-template' }),
+}))
+
 vi.mock('@proj-airi/cloud-client', async importOriginal => ({
   ...await importOriginal<typeof import('@proj-airi/cloud-client')>(),
   marketServiceGetMarketDefault: cloudDefault,

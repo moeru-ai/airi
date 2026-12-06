@@ -35,6 +35,7 @@ import { memoryRepo } from '../../database/repos/memory.repo'
 import { authedFetch } from '../../libs/auth-fetch'
 import { joinCard, splitCard } from '../../libs/character-card-sync'
 import { fetchCloudCharacterTemplate, servesDeviceLanguage } from '../../libs/character-templates'
+import { MARKET_CHARACTER_TEMPLATE_FLAG } from '../../libs/feature-flags'
 import { createDocumentSyncClient, syncedValues, synchronize } from '../../libs/document-sync'
 import { captureAnalyticsEvent } from '../../libs/product-signals'
 import { getCloudUrl, SERVER_URL } from '../../libs/server'
@@ -45,6 +46,7 @@ import { createAvatarModelReference } from '../../services/avatar-model'
 import { normalizeContextWindow } from '../../types/airiCard'
 import { useAuthStore } from '../auth'
 import { useDisplayModelsStore } from '../display-models'
+import { useFeatureFlagsStore } from '../feature-flags'
 import { useProviderConfigStore } from '../providers/config'
 import { useProviderStore } from '../providers/provider'
 import { useSettingsStageModel } from '../settings/stage-model'
@@ -964,6 +966,9 @@ export const useAiriCardStore = defineStore('airi-card', () => {
    * bundled template, which follows the locale.
    */
   async function resolveCharacterTemplate() {
+    // The market template rolls out behind a Cloud flag. Without it, no request leaves the device.
+    if (!useFeatureFlagsStore(pinia).isEnabled(MARKET_CHARACTER_TEMPLATE_FLAG.key))
+      return builtInCard.value
     const cloud = await fetchCloudCharacterTemplate(getCloudUrl(), locale.value)
     if (cloud && servesDeviceLanguage(cloud.locale, locale.value)) {
       const parsed = safeParse(synchronizedCardSchema, cloud.card)
@@ -1178,8 +1183,13 @@ export const useAiriCardStore = defineStore('airi-card', () => {
         const { activeCardChanged, rejected } = applySynchronizedCards(changes)
         if (changes.conflictCopies.length > 0)
           toast.warning(t('settings.pages.card.sync.conflict_notice'))
-        if (activeCardChanged)
-          await activateCard(activeCardId.value)
+        if (activeCardChanged) {
+          // Another device deleted the last character. `activateCard('')` does nothing, so clear the Stage here.
+          if (cards.value.has(activeCardId.value))
+            await activateCard(activeCardId.value)
+          else
+            await applyActiveCardSettings(undefined)
+        }
         return { rejected }
       },
     })
@@ -1268,9 +1278,9 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     const card = parse(synchronizedCardSchema, joinCard(fieldsOfSnapshot(snapshot), builtInFor(id)))
     cards.value.set(id, newAiriCard(card))
+    // A device without characters takes the restored card as its active character, with its settings.
     if (!cards.value.has(activeCardId.value))
-      activeCardId.value = firstCardId()
-    persistActiveCardId(activeCardId.value)
+      await activateCard(id)
     return true
   }
 
@@ -1653,6 +1663,8 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     selectedAvatarModelId.value = undefined
     clearPersistedActiveCardId()
     starterSeed.value = null
+    // A data reset starts the device over, so the next start creates the first character again.
+    starterCreated.value = false
   }
 
   return {

@@ -85,8 +85,10 @@ vi.mock('./vision', async () => {
   }
 })
 
-const { i18nLocale, cloudDefault } = vi.hoisted(() => ({
+const { i18nLocale, cloudDefault, templateFlag } = vi.hoisted(() => ({
   i18nLocale: { value: 'en' },
+  /** The Cloud rollout flag of the market template. */
+  templateFlag: { enabled: true },
   // Cloud has no template unless a test answers. The card store must never reach the real Cloud in a test.
   cloudDefault: vi.fn(async (_options: unknown): Promise<unknown> => {
     throw new Error('No cloud template')
@@ -102,6 +104,10 @@ vi.mock('vue-i18n', () => ({
 
 vi.mock('@proj-airi/cloud-client', () => ({
   marketServiceGetMarketDefault: cloudDefault,
+}))
+
+vi.mock('../feature-flags', () => ({
+  useFeatureFlagsStore: () => ({ isEnabled: (key: string) => key === 'market-character-template' && templateFlag.enabled }),
 }))
 
 describe('airi-card store', () => {
@@ -1046,6 +1052,7 @@ describe('airi-card store', () => {
   describe('refreshStarterCard', () => {
     afterEach(() => {
       i18nLocale.value = 'en'
+      templateFlag.enabled = true
       cloudDefault.mockReset()
       cloudDefault.mockRejectedValue(new Error('No cloud template'))
     })
@@ -1077,6 +1084,18 @@ describe('airi-card store', () => {
       await expect(cardStore.refreshStarterCard()).resolves.toBe(false)
 
       expect(cardStore.activeCard?.description).toBe(bundled)
+    })
+
+    it('keeps the bundled template and asks Cloud nothing while the rollout flag is off', async () => {
+      templateFlag.enabled = false
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      answerCloudTemplate('en', 'The template of the market')
+
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(false)
+
+      expect(cloudDefault).not.toHaveBeenCalled()
+      expect(cardStore.activeCard).toEqual(cardStore.builtInCard)
     })
 
     it('keeps the bundled template offline', async () => {
