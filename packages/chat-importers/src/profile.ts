@@ -1,3 +1,5 @@
+import { isValid, parseISO } from 'date-fns'
+
 /**
  * The kinds of facts that the prompt asks for, in the order of the reply.
  *
@@ -151,24 +153,29 @@ export interface ProfileReply {
 
 type Section = ProfileCategory | 'assistant'
 
-/** The prompt asks for the date of the evidence as `[YYYY-MM-DD]`. A model can leave the brackets out. */
-const evidenceDate = /\b(\d{4})-(\d{2})-(\d{2})\b/
+/** A day as the prompt asks for it. The check of the calendar day is in {@link dateOf}. */
+const dayPattern = /\d{4}-\d{2}-\d{2}/g
+/** The labels that a reply puts before the date of the evidence, in each language of the prompt, in lower case. */
+const dateLabels = ['date:', 'date：', '日期:', '日期：']
 
 /**
- * The day in a line of evidence, when the line holds a real calendar date.
+ * The day when the user said the evidence. The prompt asks for it after a label, as `Date: [YYYY-MM-DD]`.
+ *
+ * The quoted words of the user can hold other dates, so the day after the last label counts. A label with the
+ * placeholder of the prompt gives no day. Evidence without a label gives its last day.
  *
  * @example
- * dateOf('The user said "call me Lin". Date: [2026-03-01].')
- * // => '2026-03-01'
+ * dateOf('The user said "my trip starts on 2027-06-01". Date: [2026-04-12].')
+ * // => '2026-04-12'
  */
 function dateOf(evidence: string | undefined): string | undefined {
-  const match = evidence ? evidenceDate.exec(evidence) : null
-  if (!match)
+  if (!evidence)
     return undefined
-  const [day, year, month, date] = match
-  // `Date.UTC` moves an impossible day, for example month 13, to another date. Such a value is not a date of the reply.
-  const time = new Date(Date.UTC(Number(year), Number(month) - 1, Number(date)))
-  return time.toISOString().startsWith(day) ? day : undefined
+  const lower = evidence.toLowerCase()
+  const labelAt = Math.max(...dateLabels.map(label => lower.lastIndexOf(label)))
+  const days = (labelAt >= 0 ? evidence.slice(labelAt) : evidence).match(dayPattern)
+  const day = labelAt >= 0 ? days?.[0] : days?.at(-1)
+  return day && isValid(parseISO(day)) ? day : undefined
 }
 
 const listMarker = /^\s*(?:[-*•]|\d+[.)])\s+/

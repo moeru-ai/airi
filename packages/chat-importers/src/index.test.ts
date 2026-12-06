@@ -279,6 +279,22 @@ describe('parseProfileReply', () => {
     expect(parseProfileReply(reply).facts.map(fact => fact.date)).toEqual(['2026-04-12', undefined, undefined])
   })
 
+  it('takes the day after the date label, not a day inside the quoted words', () => {
+    const reply = [
+      '## 4. Dated events, projects, and plans',
+      '* The user plans a trip.',
+      '    * Evidence: The user said "my trip starts on 2027-06-01". Date: [2026-04-12].',
+      '* The user has a deadline.',
+      '    * Evidence: The user said "the update is due on 2027-01-15". Date: [YYYY-MM-DD].',
+      '* 用户要搬家。',
+      '    * 依据：用户说“2027-03-01 搬家”。日期：[2026-05-20]。',
+      '* The user moved.',
+      '    * Evidence: The user said "I moved on 2025-11-02" on 2026-01-03.',
+    ].join('\n')
+
+    expect(parseProfileReply(reply).facts.map(fact => fact.date)).toEqual(['2026-04-12', undefined, '2026-05-20', '2026-01-03'])
+  })
+
   it('reads a reply without headings as facts of no category', () => {
     expect(parseProfileReply('Here is what I know:\n1. The user writes Rust.\n2) The user has a cat.\n1. The user writes Rust.')).toEqual({
       facts: [{ category: 'other', text: 'The user writes Rust.' }, { category: 'other', text: 'The user has a cat.' }],
