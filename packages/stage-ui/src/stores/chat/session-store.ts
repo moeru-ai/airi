@@ -798,15 +798,24 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       const epoch = reconcileEpoch
       if (userId === 'local' || !chatSyncEnabled.value)
         return
+      // The request uses the token of the account that is signed in when it starts. After an account change, the
+      // records that this run read belong to the account before, so the run must end before the next request.
+      const isCurrentAccount = () => epoch === reconcileEpoch && getCurrentUserId() === userId
 
-      const pending = Object.values(sessionMetas.value)
-        .filter(meta => meta.userId === userId && meta.imported && !meta.cloudChatId && !meta.hidden)
-        .map(meta => meta.sessionId)
+      // An import calls `addImportedSessions` many times while one run is active. Each round reads the pending
+      // sessions again, so sessions that arrive during the run also upload. A session enters one round only.
+      const attempted = new Set<string>()
+      while (true) {
+        const sessionIds = Object.values(sessionMetas.value)
+          .filter(meta => meta.userId === userId && meta.imported && !meta.cloudChatId && !meta.hidden && !attempted.has(meta.sessionId))
+          .slice(0, importedSessionsPerUpload)
+          .map(meta => meta.sessionId)
+        if (sessionIds.length === 0)
+          return
 
-      for (let start = 0; start < pending.length; start += importedSessionsPerUpload) {
-        const sessionIds = pending.slice(start, start + importedSessionsPerUpload)
         const chats: ImportChatInput[] = []
         for (const sessionId of sessionIds) {
+          attempted.add(sessionId)
           const stored = await chatSessionsRepo.getSession(sessionId)
           const meta = sessionMetas.value[sessionId]
           if (!stored || !meta)
@@ -837,13 +846,15 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
         const maxSeqs = new Map<string, number>()
         for (const request of requests) {
+          if (!isCurrentAccount())
+            return
           for (const record of await getCloudMapper().importChats(request))
             maxSeqs.set(record.id, record.maxSeq)
-          // An account change during the request makes the result belong to another user.
-          if (epoch !== reconcileEpoch || getCurrentUserId() !== userId)
-            return
         }
+        if (!isCurrentAccount())
+          return
 
+        const sentMessageIds = new Map(chats.map(chat => [chat.id, new Set(chat.messages.map(message => message.id))]))
         // The metadata saves keep `updatedAt`, so an upload does not move a chat in the list.
         await enqueuePersist(async () => {
           for (const [sessionId, cloudMaxSeq] of maxSeqs) {
@@ -856,11 +867,36 @@ export const useChatSessionStore = defineStore('chat-session', () => {
             if (characterIndex)
               characterIndex.sessions[sessionId] = synced
             const stored = await chatSessionsRepo.getSession(sessionId)
-            if (stored)
-              await chatSessionsRepo.saveSession(sessionId, { meta: synced, messages: stored.messages })
+            if (!stored)
+              continue
+            await chatSessionsRepo.saveSession(sessionId, { meta: synced, messages: stored.messages })
+
+            // The owner can continue an imported chat while its request is in flight. Such a message had no cloud
+            // chat, so the send path did not queue it. It goes to the outbox now, as for a chat that reconcile creates.
+            for (const message of stored.messages) {
+              const messageId = message.id
+              if (!messageId || sentMessageIds.get(sessionId)?.has(messageId) || !isCloudSyncableMessage(message))
+                continue
+              const content = extractMessageText(message)
+              const imageRefs = imageAttachmentRefsOf(message)
+              if (!content && !imageRefs.length)
+                continue
+              await chatSessionsRepo.enqueueOutbox(userId, {
+                messageId,
+                sessionId,
+                cloudChatId: sessionId,
+                role: message.role as CloudSyncableRole,
+                content,
+                imageRefs,
+                replyToMessageId: message.replyToMessageId,
+                attempts: 0,
+                queuedAt: Date.now(),
+              })
+            }
           }
         })
         await persistIndex()
+        void drainOutbox()
       }
     })()
       .catch(error => console.warn('[chat-sync] upload of imported sessions failed; the next reconcile tries again:', errorMessageFrom(error)))

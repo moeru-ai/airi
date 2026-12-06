@@ -354,11 +354,34 @@ describe('chat session synchronization', () => {
       expect(store.sessionMetas[uploaded]).toMatchObject({ cloudMaxSeq: 2, updatedAt: 2000 })
       expect(records.get(uploaded)?.meta.cloudChatId).toBe(uploaded)
 
+      // A session that arrives while a request is in flight uploads in the same run. A message that the owner adds
+      // to a session of that request goes to the outbox after the request.
+      const release = Promise.withResolvers<void>()
+      chatSyncMocks.importChats.mockImplementationOnce(async (chats: Array<{ id: string, messages: unknown[] }>) => {
+        await release.promise
+        return chats.map(chat => ({ id: chat.id, maxSeq: chat.messages.length }))
+      })
+      const [first] = await store.addImportedSessions('background-character', { source: 'chatgpt', batchId: 'batch-6' }, [
+        { messages: [{ role: 'user', content: 'First', createdAt: 4000 }] },
+      ])
+      await vi.waitFor(() => expect(chatSyncMocks.importChats).toHaveBeenCalledTimes(2))
+      const [second] = await store.addImportedSessions('background-character', { source: 'chatgpt', batchId: 'batch-6' }, [
+        { messages: [{ role: 'user', content: 'Second', createdAt: 5000 }] },
+      ])
+      const firstRecord = records.get(first)!
+      records.set(first, { ...firstRecord, messages: [...firstRecord.messages, { id: 'later-message', role: 'user', content: 'Written during the upload', createdAt: 6000 }] })
+      vi.mocked(chatSessionsRepo.enqueueOutbox).mockClear()
+      release.resolve()
+      await vi.waitFor(() => expect(store.sessionMetas[second]?.cloudChatId).toBe(second))
+      expect(store.sessionMetas[first]?.cloudChatId).toBe(first)
+      expect(vi.mocked(chatSessionsRepo.enqueueOutbox).mock.calls.map(([, entry]) => [entry.messageId, entry.cloudChatId, entry.content])).toEqual([['later-message', first, 'Written during the upload']])
+      chatSyncMocks.importChats.mockClear()
+
       chatSyncMocks.importChats.mockRejectedValueOnce(new Error('HTTP 404: Not Found'))
       const [local] = await store.addImportedSessions('background-character', { source: 'chatgpt', batchId: 'batch-5' }, [
         { messages: [{ role: 'user', content: 'A question', createdAt: 3000 }] },
       ])
-      await vi.waitFor(() => expect(chatSyncMocks.importChats).toHaveBeenCalledTimes(2))
+      await vi.waitFor(() => expect(chatSyncMocks.importChats).toHaveBeenCalledOnce())
       expect(store.sessionMetas[local]?.cloudChatId).toBeUndefined()
     }
     finally {
