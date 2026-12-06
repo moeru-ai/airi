@@ -65,6 +65,19 @@ export const useChatMigrationStore = defineStore('chat-migration', () => {
     return counts
   })
 
+  /** The ids of the characters that hold the sessions of each import, so a page can tell where the chats are. */
+  const chatCharacterIds = computed(() => {
+    const ids: Record<string, string[]> = {}
+    for (const meta of Object.values(sessions.sessionMetas)) {
+      if (!meta.imported)
+        continue
+      const list = ids[meta.imported.batchId] ??= []
+      if (!list.includes(meta.characterId))
+        list.push(meta.characterId)
+    }
+    return ids
+  })
+
   function saveBatch(batch: MigrationBatch) {
     batches.value = [...batches.value.filter(item => item.id !== batch.id), { ...batch }]
   }
@@ -116,6 +129,7 @@ export const useChatMigrationStore = defineStore('chat-migration', () => {
       description: entry.description,
       body: entry.body,
       persona: entry.character ? characterIds.get(entry.character) : undefined,
+      date: entry.date,
     })), (ids) => {
       batch.memoryIds = ids
       saveBatch(batch)
@@ -162,6 +176,7 @@ export const useChatMigrationStore = defineStore('chat-migration', () => {
   return {
     batches: computed(() => [...batches.value].sort((left, right) => right.importedAt - left.importedAt)),
     sessionCounts,
+    chatCharacterIds,
     run,
     remove,
   }

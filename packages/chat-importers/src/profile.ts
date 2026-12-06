@@ -1,3 +1,5 @@
+import { isValid, parseISO } from 'date-fns'
+
 /**
  * The kinds of facts that the prompt asks for, in the order of the reply.
  *
@@ -135,6 +137,8 @@ export interface ProfileFact {
   text: string
   /** The words of the user that support the fact, and their date. Missing when the reply gives none. */
   evidence?: string
+  /** The day of the evidence, as `YYYY-MM-DD`. Missing when the reply gives no full date. */
+  date?: string
 }
 
 /** What {@link parseProfileReply} reads from a reply to the prompt. */
@@ -148,6 +152,31 @@ export interface ProfileReply {
 }
 
 type Section = ProfileCategory | 'assistant'
+
+/** A day as the prompt asks for it. The check of the calendar day is in {@link dateOf}. */
+const dayPattern = /\d{4}-\d{2}-\d{2}/g
+/** The labels that a reply puts before the date of the evidence, in each language of the prompt, in lower case. */
+const dateLabels = ['date:', 'date：', '日期:', '日期：']
+
+/**
+ * The day when the user said the evidence. The prompt asks for it after a label, as `Date: [YYYY-MM-DD]`.
+ *
+ * The quoted words of the user can hold other dates, so the day after the last label counts. A label with the
+ * placeholder of the prompt gives no day. Evidence without a label gives its last day.
+ *
+ * @example
+ * dateOf('The user said "my trip starts on 2027-06-01". Date: [2026-04-12].')
+ * // => '2026-04-12'
+ */
+function dateOf(evidence: string | undefined): string | undefined {
+  if (!evidence)
+    return undefined
+  const lower = evidence.toLowerCase()
+  const labelAt = Math.max(...dateLabels.map(label => lower.lastIndexOf(label)))
+  const days = (labelAt >= 0 ? evidence.slice(labelAt) : evidence).match(dayPattern)
+  const day = labelAt >= 0 ? days?.[0] : days?.at(-1)
+  return day && isValid(parseISO(day)) ? day : undefined
+}
 
 const listMarker = /^\s*(?:[-*•]|\d+[.)])\s+/
 const leadingSpace = /^\s*/
@@ -259,6 +288,12 @@ export function parseProfileReply(reply: string): ProfileReply {
   const hasList = loose.some(line => line.listed)
   const stray = loose.filter(line => line.text && (section === undefined ? line.listed || !hasList : line.listed && afterLabel(line.text, evidenceLabels) === undefined))
   facts.unshift(...stray.map((line): ProfileFact => ({ category: 'other', text: line.text })))
+
+  for (const fact of facts) {
+    const date = dateOf(fact.evidence)
+    if (date)
+      fact.date = date
+  }
 
   const seen = new Set<string>()
   return {
