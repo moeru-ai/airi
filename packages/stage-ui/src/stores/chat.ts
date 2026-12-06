@@ -1900,8 +1900,11 @@ export const useChatStore = defineStore('chat', () => {
    */
   function chatReadyFor(sessionId: string) {
     const [characterId] = chatSession.characterMembersOf(sessionId)
-    if (!cardStore.ready || !characterId || !cardStore.getCard(characterId))
+    if (!cardStore.ready)
       return consciousnessStore.chatReady
+    // No chat, or a chat whose character was deleted, has nobody to answer. A device without characters cannot send.
+    if (!characterId || !cardStore.getCard(characterId))
+      return false
 
     const { provider, model } = cardStore.getModules(characterId).consciousness
     return isChatSelectionReady(provider, model)

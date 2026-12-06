@@ -629,6 +629,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     recipeId?: string
     task?: ChatSessionTask
   }) {
+    // A chat belongs to one character. A device without characters has no chat to open.
+    if (!characterId)
+      throw new Error('A chat session needs a character')
     const currentUserId = getCurrentUserId()
     const sessionId = nanoid()
     const now = Date.now()
@@ -2053,7 +2056,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       characters: {},
     }
 
-    await createSession(characterId)
+    // A device without characters keeps no conversation after the reset.
+    if (characterId)
+      await createSession(characterId)
   }
 
   /** Returns the messages of a session. It does not write, because the store can be synchronized from another context. */
@@ -2094,6 +2099,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
     const currentUserId = getCurrentUserId()
     const characterId = getCurrentCharacterId()
+    // An external input has no character to talk to on a device without characters.
+    if (!characterId)
+      throw new Error('No character can take this input')
     const existing = Object.values(sessionMetas.value)
       .filter(meta => meta.userId === currentUserId && meta.characterId === characterId && !meta.parentSessionId
         && meta.bindings?.includes(binding))
@@ -2266,6 +2274,11 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   watch(activeCardId, async () => {
     if (!ready.value)
       return
+    // The last character is gone. The window must not keep the chat of a deleted character open.
+    if (!getCurrentCharacterId()) {
+      activeSessionId.value = ''
+      return
+    }
     // This window already shows a chat of the new active character. Its user selected that chat, and the selection
     // activated the character. Keep the chat. Every other window moves to the index session of the character.
     if (characterMembersOf(activeSessionId.value).includes(getCurrentCharacterId()))
