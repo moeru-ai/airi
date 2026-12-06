@@ -36,7 +36,8 @@ const sizeClasses: Record<ButtonSize, string> = {
   >
     <span
       :class="[
-        'basic-button-content inline-flex items-center justify-center gap-2',
+        // min-w-0 lets a truncated label shrink when the caller caps the button width.
+        'basic-button-content inline-flex min-w-0 max-w-full items-center justify-center gap-2',
         iconPosition === 'end' && 'flex-row-reverse',
       ]"
     >
