@@ -1214,8 +1214,6 @@ export const useAiriCardStore = defineStore('airi-card', () => {
         // The copy is written synchronously before the removal, so no local edit lands between the comparison and the write.
         holdRemovedCards(changes.removals)
         const { activeCardChanged, rejected } = applySynchronizedCards(changes)
-        await moveHeldCardsToTrash()
-        await dropReturnedCardsFromTrash(Object.keys(changes.upserts))
         if (changes.conflictCopies.length > 0)
           toast.warning(t('settings.pages.card.sync.conflict_notice'))
         if (activeCardChanged) {
@@ -1225,6 +1223,10 @@ export const useAiriCardStore = defineStore('airi-card', () => {
           else
             await applyActiveCardSettings(undefined)
         }
+        // The Stage follows the removal first. A failed recycle bin write below keeps the copy held for the next run,
+        // and that run finds no change of the active card to apply again.
+        await moveHeldCardsToTrash()
+        await dropReturnedCardsFromTrash(Object.keys(changes.upserts))
         return { rejected }
       },
     })
