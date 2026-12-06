@@ -133,15 +133,13 @@ export function createProductEventService(sink?: ProductAnalyticsSink | null) {
         return
       }
 
-      // The checkout route stores each browser identity in the metadata. Each sink reads its own field.
-      const openpanelDeviceId = stringMetadata(input, 'openpanel_device_id')
+      // The checkout route stores the browser PostHog identity in the metadata.
       const posthogDistinctId = stringMetadata(input, 'posthog_distinct_id')
       const posthogSessionId = stringMetadata(input, 'posthog_session_id')
 
       try {
         await sink.capture({
           userId: input.userId,
-          ...(openpanelDeviceId && { openpanelDeviceId }),
           ...(posthogDistinctId && { posthogDistinctId }),
           ...(posthogSessionId && { posthogSessionId }),
           ...(input.eventId && { eventId: input.eventId }),

@@ -182,6 +182,8 @@ export function useAnnouncements(
   const entries = shallowRef<AnnouncementContent[]>([])
   const now = shallowRef(new Date())
   const error = shallowRef<unknown>(null)
+  /** True until the first response, or failure, for the current client and locale. Background refreshes keep it false. */
+  const loading = shallowRef(true)
 
   let controller: AbortController | undefined
   let disposed = false
@@ -203,6 +205,7 @@ export function useAnnouncements(
         return
       entries.value = parseAnnouncements(data, baseUrl)
       error.value = null
+      loading.value = false
     }
     catch (caught) {
       if (disposed || request.signal.aborted)
@@ -210,11 +213,13 @@ export function useAnnouncements(
       // Announcements are optional. Hide stale entries when publication status cannot be verified.
       entries.value = []
       error.value = caught
+      loading.value = false
     }
   }
 
   watch([() => toValue(client), () => toValue(locale)], () => {
     entries.value = []
+    loading.value = true
     void refresh()
   }, { immediate: true })
 
@@ -237,6 +242,7 @@ export function useAnnouncements(
   return {
     announcements,
     error,
+    loading,
     refresh,
   }
 }

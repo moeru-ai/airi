@@ -21,6 +21,8 @@ export interface MigrationBatch {
   id: string
   /** The app of the export. `paste` is an import of a pasted reply without a file. */
   source: ChatSource | 'paste'
+  /** The product name that a pasted reply gives for itself, for example `Grok`. */
+  sourceName?: string
   fileName?: string
   importedAt: number
   /** The characters that the import created. */
@@ -63,6 +65,19 @@ export const useChatMigrationStore = defineStore('chat-migration', () => {
     return counts
   })
 
+  /** The ids of the characters that hold the sessions of each import, so a page can tell where the chats are. */
+  const chatCharacterIds = computed(() => {
+    const ids: Record<string, string[]> = {}
+    for (const meta of Object.values(sessions.sessionMetas)) {
+      if (!meta.imported)
+        continue
+      const list = ids[meta.imported.batchId] ??= []
+      if (!list.includes(meta.characterId))
+        list.push(meta.characterId)
+    }
+    return ids
+  })
+
   function saveBatch(batch: MigrationBatch) {
     batches.value = [...batches.value.filter(item => item.id !== batch.id), { ...batch }]
   }
@@ -73,7 +88,7 @@ export const useChatMigrationStore = defineStore('chat-migration', () => {
    * The batch is recorded before the first write, and again after each step. When a step fails, the error
    * goes to the caller, and the batch lists what the import added until then. The owner can delete that batch.
    */
-  async function run(plan: MigrationPlan, origin: Pick<MigrationBatch, 'source' | 'fileName'>, onProgress?: (progress: MigrationProgress) => void) {
+  async function run(plan: MigrationPlan, origin: Pick<MigrationBatch, 'source' | 'sourceName' | 'fileName'>, onProgress?: (progress: MigrationProgress) => void) {
     const batch: MigrationBatch = { id: nanoid(), ...origin, importedAt: Date.now(), characterIds: [], memoryIds: [] }
     saveBatch(batch)
 
@@ -114,6 +129,7 @@ export const useChatMigrationStore = defineStore('chat-migration', () => {
       description: entry.description,
       body: entry.body,
       persona: entry.character ? characterIds.get(entry.character) : undefined,
+      date: entry.date,
     })), (ids) => {
       batch.memoryIds = ids
       saveBatch(batch)
@@ -143,8 +159,9 @@ export const useChatMigrationStore = defineStore('chat-migration', () => {
     if (others.length)
       await sessions.deleteSessions(others)
 
+    // The undo of an import deletes its characters for good. Their chats are gone already, so the recycle bin keeps nothing.
     for (const characterId of emptyCharacterIds)
-      await cards.removeCard(characterId)
+      await cards.removeCard(characterId, { permanent: true })
 
     const memoryIds = new Set(batch?.memoryIds)
     // A character that goes away can also hold entries that it wrote after the import.
@@ -160,6 +177,7 @@ export const useChatMigrationStore = defineStore('chat-migration', () => {
   return {
     batches: computed(() => [...batches.value].sort((left, right) => right.importedAt - left.importedAt)),
     sessionCounts,
+    chatCharacterIds,
     run,
     remove,
   }

@@ -5,14 +5,19 @@ import { boolean, parse, record, string } from 'valibot'
 /**
  * The kinds of data that sync to the signed-in account. Each kind has its own switch.
  *
- * - `chats`: the text of chat messages and the chat titles.
- * - `providers`: the provider configurations, with their API keys.
- * - `character-cards`: the character cards.
- * - `display-models`: the imported Live2D and VRM model files.
+ * - `characters`: a character and everything it owns, as one whole. That is the character cards, the chats,
+ *   and the imported Live2D and VRM model files.
+ * - `providers`: the provider configurations, with their API keys. They are account settings, not character data.
  */
-export const syncCategories = ['chats', 'providers', 'character-cards', 'display-models'] as const
+export const syncCategories = ['characters', 'providers'] as const
 
 export type SyncCategory = typeof syncCategories[number]
+
+/**
+ * The switches that `characters` replaced. A device that turned one of them off keeps `characters` off.
+ * The order has no meaning.
+ */
+const replacedCharacterKeys = ['chats', 'character-cards', 'display-models'] as const
 
 const preferencesSchema = record(string(), boolean())
 const preferencesSerializer = {
@@ -25,13 +30,13 @@ const preferencesSerializer = {
 // The first sync preferences copy them, so a device that turned a sync off keeps it off.
 // Key format: `preferenceKey` in `stores/feature-flags.ts`.
 // Removal condition: two stable releases after this store ships.
-const experimentKeys: Readonly<Record<string, SyncCategory>> = {
+const experimentKeys: Readonly<Record<string, typeof replacedCharacterKeys[number]>> = {
   'character-card-sync': 'character-cards',
   'display-model-sync': 'display-models',
 }
 
-function experimentChoicesOf(flagPreferences: Record<string, boolean>): Partial<Record<SyncCategory, boolean>> {
-  const choices: Partial<Record<SyncCategory, boolean>> = {}
+function experimentChoicesOf(flagPreferences: Record<string, boolean>): Record<string, boolean> {
+  const choices: Record<string, boolean> = {}
   for (const [flagKey, category] of Object.entries(experimentKeys)) {
     const choice = flagPreferences[JSON.stringify([flagKey, null])]
     if (choice !== undefined)
@@ -65,13 +70,29 @@ export const useSyncPreferencesStore = defineStore('sync-preferences', () => {
   })
 
   function isEnabled(category: SyncCategory): boolean {
-    return preferences.value[category] ?? true
+    const choice = preferences.value[category]
+    if (choice !== undefined)
+      return choice
+    // NOTICE:
+    // Before 2026-12, chats, character cards, and models had one switch each. `characters` replaced them.
+    // A device that turned one of them off keeps the whole character sync off, so no data that the user kept back leaves the device.
+    // Source: docs/ai/adr/2026-11-03-device-sync-switches.md, section "One switch for a character".
+    // Removal condition: two stable releases after the release that ships the `characters` switch.
+    if (category === 'characters' && replacedCharacterKeys.some(key => preferences.value[key] === false))
+      return false
+    return true
   }
 
   function setEnabled(category: SyncCategory, enabled: boolean) {
     if (preferences.value[category] === enabled)
       return
-    preferences.value = { ...preferences.value, [category]: enabled }
+    const next = { ...preferences.value, [category]: enabled }
+    // The new choice decides from now on. The replaced switches would only repeat it.
+    if (category === 'characters') {
+      for (const key of replacedCharacterKeys)
+        Reflect.deleteProperty(next, key)
+    }
+    preferences.value = next
   }
 
   return {

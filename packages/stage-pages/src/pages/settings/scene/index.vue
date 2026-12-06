@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { Section } from '@proj-airi/stage-ui/components'
+import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useAiriCardStore, useBackgroundStore } from '@proj-airi/stage-ui/stores'
 import { Button, Callout } from '@proj-airi/ui'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 
 import { isSceneBackground, sceneBackgroundSearchKey } from './index.search'
 
@@ -12,6 +14,9 @@ const { t } = useI18n()
 const { trackSceneBackgroundSet } = useAnalytics()
 const backgroundStore = useBackgroundStore()
 const cardStore = useAiriCardStore()
+const router = useRouter()
+/** The scene belongs to a character. A device without characters shows how to create one in place of the picker. */
+const noCharacter = computed(() => cardStore.ready && !cardStore.activeCard)
 
 const fileInputRef = ref<HTMLInputElement>()
 
@@ -86,7 +91,13 @@ function clearDefault() {
       </div>
     </Callout>
 
+    <NoCharacterState
+      v-if="noCharacter"
+      :class="['rounded-2xl', 'bg-white/80 dark:bg-black/75']"
+      @manage="router.push('/settings/airi-card')"
+    />
     <Section
+      v-else
       :title="t('settings.pages.scene.background_image.title')"
       icon="i-solar:gallery-bold-duotone"
       :class="['rounded-2xl', 'bg-white/80 dark:bg-black/75', 'backdrop-blur-lg']"

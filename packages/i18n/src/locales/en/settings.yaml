@@ -457,18 +457,12 @@ pages:
       description: Choose the data that this device syncs to your account. Your choices apply only to this device.
       off_note: When you turn off a sync, your data stays on this device and in your account. Changes from this device sync when you turn it on again.
       items:
-        chats:
-          title: Chats
-          description: The text of your chats and their titles. Images and stickers stay on this device.
+        characters:
+          title: Characters and chats
+          description: Your characters with their chats and the Live2D and VRM models you import. A deleted character stays restorable for 30 days. Images in chats sync too. Stickers stay on this device.
         providers:
           title: Providers
           description: Your provider settings, with their API keys. The server keeps them encrypted.
-        character_cards:
-          title: Characters
-          description: Your characters. A character that you delete stays restorable for 30 days.
-        display_models:
-          title: Models
-          description: The Live2D and VRM models that you import. Large files use your account storage and network data.
     security:
       tab: Security
       title: Security
@@ -527,7 +521,7 @@ pages:
       description: Two characters use the same pronunciation. No character answers it until you choose one.
       action: Choose who answers
     sync:
-      notice: Characters sync to your account. A deleted character stays restorable for 30 days.
+      notice: Characters sync to your account.
       state:
         synced: Synced to your account
         pending: Waiting to upload
@@ -578,14 +572,15 @@ pages:
         restore_failed: Could not restore this version. The server may no longer have it.
       deleted:
         title: Recently deleted
-        empty: No recently deleted cards.
-        loading: Loading recently deleted cards…
-        load_failed: Could not load recently deleted cards.
+        description: A deleted character stays here for {days} days with its chats and memories. Then this device deletes them for good.
+        empty: No recently deleted characters.
+        loading: Loading recently deleted characters…
+        load_failed: Could not load recently deleted characters.
         deleted_when: 'Deleted {when}'
         days_left: '{days} days left to restore'
         restore: Restore
         restore_success: Restored {name}.
-        restore_failed: Could not restore this character. The server may no longer have its content.
+        restore_failed: Could not restore this character. It is no longer in Recently deleted.
     activate: Activate
     active: Active
     active_badge: Currently Active
@@ -609,6 +604,7 @@ pages:
     delete: Delete
     delete_card: Delete character
     delete_confirmation: Are you sure you want to delete this character?
+    delete_cascade_notice: Its chats and memories are deleted with it. You can restore all of them from Recently deleted within {days} days.
     description: Manage your characters
     description_label: Description
     drop_here: Drop to upload
@@ -766,6 +762,15 @@ pages:
         reply: Reply
         reply-placeholder: Paste the reply here
         facts: 'General memories that every character reads: {count}'
+        categories:
+          demographics: About the user
+          interests: Interests and preferences
+          relationships: Relationships
+          events: Events, projects, and plans
+          instructions: Instructions
+          other: Other
+        remove-category: Remove all
+        show-all: 'Show all {count}'
         remove-fact: 'Remove: {fact}'
         persona: A new character talks like this
         export-memory: Import the memory from the export file
@@ -785,6 +790,8 @@ pages:
         done: 'Import complete. Chats: {chats} · Memories: {memories} · New characters: {characters}'
         failed: The import stopped. You can delete the part that it added in the list below.
       batches:
+        view-memories: View memories
+        chats-with: 'Chats are with {names}'
         title: Past imports
         empty: No imports on this device.
         pasted: Pasted reply
@@ -1303,10 +1310,13 @@ pages:
               Your provider did not return verbose_json segments. Confidence
               filtering had no effect on the last transcription.
     memory-long-term:
-      description: Long-term memory specific settings and management
       enable: Use long-term memory
       enable-description: The character remembers what you talk about. When this is off, it remembers nothing.
       memories:
+        said-on: 'Said on {date}'
+        saved-on: 'Saved on {date}'
+        import-filter: 'Memories of one import: {count}'
+        show-all: Show all
         title: Memories
         description: Each character keeps its own secrets, and the others cannot see them. After you share a secret, every character knows it, and you cannot take it back. You can delete any secret, but you cannot rewrite one.
         empty: No memories yet.
@@ -1388,7 +1398,6 @@ pages:
           label: Let the character propose recipes
           description: A recipe that you ask for is saved as a proposal. It works only after you approve it.
         model_flow: The character decides what each run does
-      title: Long-Term Memory
     memory-short-term:
       description: Short-term memory specific settings and management
       title: Short-Term Memory
@@ -2750,6 +2759,9 @@ pages:
         global: Available to signed-in accounts
         account: Available to your account
       features:
+        market_character_template:
+          title: Character template from the market
+          description: A new device that is online starts with the character that the market offers for its language. Offline, it uses the character built into the app.
         chat_migration:
           title: Move from another AI app
           description: Import chats, memory, and a character from ChatGPT or Claude in Settings, Data.

@@ -111,7 +111,7 @@ export const useMemoryStore = defineStore('memory', () => {
    * `onIds` gets the new ids before the first write. The writes are separate, so a failure can leave some entries
    * stored. A caller that must remove them later records the ids there.
    */
-  async function addEntries(inputs: Array<Pick<MemoryEntry, 'description' | 'body' | 'persona'>>, onIds?: (ids: string[]) => void) {
+  async function addEntries(inputs: Array<Pick<MemoryEntry, 'description' | 'body' | 'persona' | 'date'>>, onIds?: (ids: string[]) => void) {
     const updatedAt = Date.now()
     const added = inputs
       .filter(input => input.body.trim())
@@ -120,6 +120,7 @@ export const useMemoryStore = defineStore('memory', () => {
         description: input.description.trim(),
         body: input.body.trim(),
         ...(input.persona ? { persona: input.persona } : {}),
+        ...(input.date ? { date: input.date } : {}),
         updatedAt,
       }))
     if (!added.length)

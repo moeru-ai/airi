@@ -408,6 +408,7 @@ const cursorPosition = computed(() => ({
           @error="handleStageRenderError"
           @reset="handleStageReset"
           @select-avatar-model="openSettings({ route: '/settings/models' })"
+          @manage-characters="openSettings({ route: '/settings/airi-card' })"
         />
         <ControlsIslandRoot :frozen="controlsIslandInteractionActive">
           <ControlsIsland

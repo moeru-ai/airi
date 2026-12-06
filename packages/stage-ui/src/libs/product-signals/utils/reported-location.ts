@@ -1,5 +1,5 @@
 /**
- * Reduces a page URL to the address that OpenPanel stores as the page of an event.
+ * Reduces a page URL to the address that analytics stores as the page of an event.
  *
  * Without `appOrigin`, the page keeps its origin and path. With `appOrigin`, the result is that origin and the route of
  * the page. An installed app loads its pages from `file:`, `capacitor:`, or `https://localhost`, and a `file:` URL
