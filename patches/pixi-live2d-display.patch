@@ -11,7 +11,7 @@ diff --git a/cubism/.vscode/tasks.json b/cubism/.vscode/tasks.json
 deleted file mode 100644
 index 7cd3fffed85da69d5af154f63480bce8766a038f..0000000000000000000000000000000000000000
 diff --git a/dist/cubism2.es.js b/dist/cubism2.es.js
-index 0d40d5d40533881d154e3c2cdda9b360c57eaaa6..8dbdb1b36e2da42da264dc3533523e61745102f7 100644
+index 0d40d5d40533881d154e3c2cdda9b360c57eaaa6..70e0d63a88a9605ed02330621004d4b6be6cfd6b 100644
 --- a/dist/cubism2.es.js
 +++ b/dist/cubism2.es.js
 @@ -1373,7 +1373,7 @@ const _FileLoader = class {
@@ -42,7 +42,7 @@ index 0d40d5d40533881d154e3c2cdda9b360c57eaaa6..8dbdb1b36e2da42da264dc3533523e61
          throw new Error("Settings file not found");
        }
 diff --git a/dist/cubism2.js b/dist/cubism2.js
-index c3db490f8dbfdd63ad40648fe0e0325604f22e95..4b452db0b109ba7deaddf397ef351ae7bcfe145c 100644
+index c3db490f8dbfdd63ad40648fe0e0325604f22e95..3d49392617b92fcb3be29033bcabc2cd53e64a1c 100644
 --- a/dist/cubism2.js
 +++ b/dist/cubism2.js
 @@ -1373,7 +1373,7 @@ var __async = (__this, __arguments, generator) => {
@@ -73,10 +73,321 @@ index c3db490f8dbfdd63ad40648fe0e0325604f22e95..4b452db0b109ba7deaddf397ef351ae7
            throw new Error("Settings file not found");
          }
 diff --git a/dist/cubism4.es.js b/dist/cubism4.es.js
-index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89faee3294435 100644
+index f21619f5794c00542bb2a9df340e50d4453a0367..2115679354aa03ae4ba70b8c8b5b072ef0359c71 100644
 --- a/dist/cubism4.es.js
 +++ b/dist/cubism4.es.js
-@@ -3186,7 +3186,7 @@ class CubismShader_WebGL {
+@@ -2792,34 +2792,56 @@ const shaderCount = 10;
+ let s_instance;
+ let s_viewport;
+ let s_fbo;
++// NOTICE:
++// One mask texture holds 64 masks: 4 color channels with 16 masks each. More masks left
++// `_layoutChannelNo` unset, and each frame threw `colorChannel is undefined`.
++// Root cause: this bundled Cubism 4 framework has one mask texture. The Cubism 5 SDK supports several.
++// This patch adds one more mask texture for each 64 masks, and draws a context without a layout unmasked.
++// Source: patches/pixi-live2d-display.patch, packages/stage-ui-live2d/src/utils/cubism4-clipping-masks.test.ts
++// Remove when AIRI moves to a Live2D renderer that supports more than one mask texture.
+ class CubismClippingManager_WebGL {
+   getChannelFlagAsColor(channelNo) {
+     return this._channelColors[channelNo];
+   }
+-  getMaskRenderTexture() {
+-    let ret = 0;
+-    if (this._maskTexture && this._maskTexture.texture != 0) {
+-      this._maskTexture.frameNo = this._currentFrameNo;
+-      ret = this._maskTexture.texture;
+-    }
+-    if (ret == 0) {
++  getMaskRenderTextures(renderTextureCount) {
++    const ret = [];
++    for (let bufferIndex = 0; bufferIndex < renderTextureCount; bufferIndex++) {
++      const maskTexture = this._maskTextures[bufferIndex];
++      if (maskTexture && maskTexture.texture != 0) {
++        maskTexture.frameNo = this._currentFrameNo;
++        ret.push(maskTexture.texture);
++        continue;
++      }
+       const size = this._clippingMaskBufferSize;
+-      this._colorBuffer = this.gl.createTexture();
+-      this.gl.bindTexture(this.gl.TEXTURE_2D, this._colorBuffer);
++      const colorBuffer = this.gl.createTexture();
++      this.gl.bindTexture(this.gl.TEXTURE_2D, colorBuffer);
+       this.gl.texImage2D(this.gl.TEXTURE_2D, 0, this.gl.RGBA, size, size, 0, this.gl.RGBA, this.gl.UNSIGNED_BYTE, null);
+       this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_S, this.gl.CLAMP_TO_EDGE);
+       this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE);
+       this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR);
+       this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR);
+       this.gl.bindTexture(this.gl.TEXTURE_2D, null);
+-      ret = this.gl.createFramebuffer();
+-      this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, ret);
+-      this.gl.framebufferTexture2D(this.gl.FRAMEBUFFER, this.gl.COLOR_ATTACHMENT0, this.gl.TEXTURE_2D, this._colorBuffer, 0);
++      const framebuffer = this.gl.createFramebuffer();
++      this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, framebuffer);
++      this.gl.framebufferTexture2D(this.gl.FRAMEBUFFER, this.gl.COLOR_ATTACHMENT0, this.gl.TEXTURE_2D, colorBuffer, 0);
+       this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, s_fbo);
+-      this._maskTexture = new CubismRenderTextureResource(this._currentFrameNo, ret);
++      this._colorBuffers[bufferIndex] = colorBuffer;
++      this._maskTextures[bufferIndex] = new CubismRenderTextureResource(this._currentFrameNo, framebuffer);
++      ret.push(framebuffer);
+     }
+     return ret;
+   }
++  hasMaskLayout(clippingContext) {
++    const bufferIndex = clippingContext._bufferIndex;
++    if (this._channelColors[clippingContext._layoutChannelNo] && bufferIndex >= 0 && bufferIndex < this._maskRenderTextures.length) {
++      return true;
++    }
++    if (!this._missingMaskLayoutLogged) {
++      this._missingMaskLayoutLogged = true;
++      CubismLogError("clipping context has no mask layout. It is drawn without its mask.");
++    }
++    return false;
++  }
+   setGL(gl) {
+     this.gl = gl;
+   }
+@@ -2887,8 +2909,10 @@ class CubismClippingManager_WebGL {
+     }
+   }
+   constructor() {
+-    this._maskRenderTexture = null;
+-    this._colorBuffer = null;
++    this._maskRenderTextures = [];
++    this._maskTextures = [];
++    this._colorBuffers = [];
++    this._missingMaskLayoutLogged = false;
+     this._currentFrameNo = 0;
+     this._clippingMaskBufferSize = 256;
+     this._clippingContextListForMask = [];
+@@ -2933,13 +2957,16 @@ class CubismClippingManager_WebGL {
+     }
+     self._clippingContextListForMask = void 0;
+     self._clippingContextListForDraw = void 0;
+-    if (this._maskTexture) {
+-      (_b = this.gl) == null ? void 0 : _b.deleteFramebuffer(this._maskTexture.texture);
+-      self._maskTexture = void 0;
++    for (let i = 0; i < this._maskTextures.length; i++) {
++      (_b = this.gl) == null ? void 0 : _b.deleteFramebuffer(this._maskTextures[i].texture);
+     }
++    self._maskTextures = [];
++    self._maskRenderTextures = [];
+     self._channelColors = void 0;
+-    (_c = this.gl) == null ? void 0 : _c.deleteTexture(this._colorBuffer);
+-    this._colorBuffer = null;
++    for (let i = 0; i < this._colorBuffers.length; i++) {
++      (_c = this.gl) == null ? void 0 : _c.deleteTexture(this._colorBuffers[i]);
++    }
++    this._colorBuffers = [];
+   }
+   initialize(model, drawableCount, drawableMasks, drawableMaskCounts) {
+     for (let i = 0; i < drawableCount; i++) {
+@@ -2968,15 +2995,26 @@ class CubismClippingManager_WebGL {
+     }
+     if (usingClipCount > 0) {
+       this.gl.viewport(0, 0, this._clippingMaskBufferSize, this._clippingMaskBufferSize);
+-      this._maskRenderTexture = this.getMaskRenderTexture();
++      const renderTextureCount = this.getRenderTextureCount(usingClipCount);
++      this._maskRenderTextures = this.getMaskRenderTextures(renderTextureCount);
+       renderer.getMvpMatrix();
+       renderer.preDraw();
+       this.setupLayoutBounds(usingClipCount);
+-      this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, this._maskRenderTexture);
+-      this.gl.clearColor(1, 1, 1, 1);
+-      this.gl.clear(this.gl.COLOR_BUFFER_BIT);
++      for (let bufferIndex = 0; bufferIndex < renderTextureCount; bufferIndex++) {
++        this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, this._maskRenderTextures[bufferIndex]);
++        this.gl.clearColor(1, 1, 1, 1);
++        this.gl.clear(this.gl.COLOR_BUFFER_BIT);
++      }
++      let boundBufferIndex = renderTextureCount - 1;
+       for (let clipIndex = 0; clipIndex < this._clippingContextListForMask.length; clipIndex++) {
+         const clipContext = this._clippingContextListForMask[clipIndex];
++        if (!this.hasMaskLayout(clipContext)) {
++          continue;
++        }
++        if (clipContext._bufferIndex !== boundBufferIndex) {
++          boundBufferIndex = clipContext._bufferIndex;
++          this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, this._maskRenderTextures[boundBufferIndex]);
++        }
+         const allClipedDrawRect = clipContext._allClippedDrawRect;
+         const layoutBoundsOnTex01 = clipContext._layoutBounds;
+         const MARGIN = 0.05;
+@@ -3047,80 +3085,97 @@ class CubismClippingManager_WebGL {
+     }
+     return null;
+   }
++  getRenderTextureCount(usingClipCount) {
++    const maxCountPerChannel = CubismConfig.supportMoreMaskDivisions ? 16 : 9;
++    return Math.max(1, Math.ceil(usingClipCount / (ColorChannelCount * maxCountPerChannel)));
++  }
+   setupLayoutBounds(usingClipCount) {
+-    let div = usingClipCount / ColorChannelCount;
+-    let mod = usingClipCount % ColorChannelCount;
+-    div = ~~div;
+-    mod = ~~mod;
++    const renderTextureCount = this.getRenderTextureCount(usingClipCount);
++    let divPerTexture = usingClipCount / renderTextureCount;
++    const modPerTexture = usingClipCount % renderTextureCount;
++    divPerTexture = ~~divPerTexture;
+     let curClipIndex = 0;
+-    for (let channelNo = 0; channelNo < ColorChannelCount; channelNo++) {
+-      const layoutCount = div + (channelNo < mod ? 1 : 0);
+-      if (layoutCount == 0)
+-        ;
+-      else if (layoutCount == 1) {
+-        const clipContext = this._clippingContextListForMask[curClipIndex++];
+-        clipContext._layoutChannelNo = channelNo;
+-        clipContext._layoutBounds.x = 0;
+-        clipContext._layoutBounds.y = 0;
+-        clipContext._layoutBounds.width = 1;
+-        clipContext._layoutBounds.height = 1;
+-      } else if (layoutCount == 2) {
+-        for (let i = 0; i < layoutCount; i++) {
+-          let xpos = i % 2;
+-          xpos = ~~xpos;
+-          const cc = this._clippingContextListForMask[curClipIndex++];
+-          cc._layoutChannelNo = channelNo;
+-          cc._layoutBounds.x = xpos * 0.5;
+-          cc._layoutBounds.y = 0;
+-          cc._layoutBounds.width = 0.5;
+-          cc._layoutBounds.height = 1;
+-        }
+-      } else if (layoutCount <= 4) {
+-        for (let i = 0; i < layoutCount; i++) {
+-          let xpos = i % 2;
+-          let ypos = i / 2;
+-          xpos = ~~xpos;
+-          ypos = ~~ypos;
+-          const cc = this._clippingContextListForMask[curClipIndex++];
+-          cc._layoutChannelNo = channelNo;
+-          cc._layoutBounds.x = xpos * 0.5;
+-          cc._layoutBounds.y = ypos * 0.5;
+-          cc._layoutBounds.width = 0.5;
+-          cc._layoutBounds.height = 0.5;
+-        }
+-      } else if (layoutCount <= 9) {
+-        for (let i = 0; i < layoutCount; i++) {
+-          let xpos = i % 3;
+-          let ypos = i / 3;
+-          xpos = ~~xpos;
+-          ypos = ~~ypos;
+-          const cc = this._clippingContextListForMask[curClipIndex++];
+-          cc._layoutChannelNo = channelNo;
+-          cc._layoutBounds.x = xpos / 3;
+-          cc._layoutBounds.y = ypos / 3;
+-          cc._layoutBounds.width = 1 / 3;
+-          cc._layoutBounds.height = 1 / 3;
+-        }
+-      } else if (CubismConfig.supportMoreMaskDivisions && layoutCount <= 16) {
+-        for (let i = 0; i < layoutCount; i++) {
+-          let xpos = i % 4;
+-          let ypos = i / 4;
+-          xpos = ~~xpos;
+-          ypos = ~~ypos;
+-          const cc = this._clippingContextListForMask[curClipIndex++];
+-          cc._layoutChannelNo = channelNo;
+-          cc._layoutBounds.x = xpos / 4;
+-          cc._layoutBounds.y = ypos / 4;
+-          cc._layoutBounds.width = 1 / 4;
+-          cc._layoutBounds.height = 1 / 4;
++    for (let bufferIndex = 0; bufferIndex < renderTextureCount; bufferIndex++) {
++      const clipCountOnTexture = divPerTexture + (bufferIndex < modPerTexture ? 1 : 0);
++      let div = clipCountOnTexture / ColorChannelCount;
++      let mod = clipCountOnTexture % ColorChannelCount;
++      div = ~~div;
++      mod = ~~mod;
++      for (let channelNo = 0; channelNo < ColorChannelCount; channelNo++) {
++        const layoutCount = div + (channelNo < mod ? 1 : 0);
++        if (layoutCount == 0)
++          ;
++        else if (layoutCount == 1) {
++          const clipContext = this._clippingContextListForMask[curClipIndex++];
++          clipContext._layoutChannelNo = channelNo;
++          clipContext._bufferIndex = bufferIndex;
++          clipContext._layoutBounds.x = 0;
++          clipContext._layoutBounds.y = 0;
++          clipContext._layoutBounds.width = 1;
++          clipContext._layoutBounds.height = 1;
++        } else if (layoutCount == 2) {
++          for (let i = 0; i < layoutCount; i++) {
++            let xpos = i % 2;
++            xpos = ~~xpos;
++            const cc = this._clippingContextListForMask[curClipIndex++];
++            cc._layoutChannelNo = channelNo;
++            cc._bufferIndex = bufferIndex;
++            cc._layoutBounds.x = xpos * 0.5;
++            cc._layoutBounds.y = 0;
++            cc._layoutBounds.width = 0.5;
++            cc._layoutBounds.height = 1;
++          }
++        } else if (layoutCount <= 4) {
++          for (let i = 0; i < layoutCount; i++) {
++            let xpos = i % 2;
++            let ypos = i / 2;
++            xpos = ~~xpos;
++            ypos = ~~ypos;
++            const cc = this._clippingContextListForMask[curClipIndex++];
++            cc._layoutChannelNo = channelNo;
++            cc._bufferIndex = bufferIndex;
++            cc._layoutBounds.x = xpos * 0.5;
++            cc._layoutBounds.y = ypos * 0.5;
++            cc._layoutBounds.width = 0.5;
++            cc._layoutBounds.height = 0.5;
++          }
++        } else if (layoutCount <= 9) {
++          for (let i = 0; i < layoutCount; i++) {
++            let xpos = i % 3;
++            let ypos = i / 3;
++            xpos = ~~xpos;
++            ypos = ~~ypos;
++            const cc = this._clippingContextListForMask[curClipIndex++];
++            cc._layoutChannelNo = channelNo;
++            cc._bufferIndex = bufferIndex;
++            cc._layoutBounds.x = xpos / 3;
++            cc._layoutBounds.y = ypos / 3;
++            cc._layoutBounds.width = 1 / 3;
++            cc._layoutBounds.height = 1 / 3;
++          }
++        } else if (CubismConfig.supportMoreMaskDivisions && layoutCount <= 16) {
++          for (let i = 0; i < layoutCount; i++) {
++            let xpos = i % 4;
++            let ypos = i / 4;
++            xpos = ~~xpos;
++            ypos = ~~ypos;
++            const cc = this._clippingContextListForMask[curClipIndex++];
++            cc._layoutChannelNo = channelNo;
++            cc._bufferIndex = bufferIndex;
++            cc._layoutBounds.x = xpos / 4;
++            cc._layoutBounds.y = ypos / 4;
++            cc._layoutBounds.width = 1 / 4;
++            cc._layoutBounds.height = 1 / 4;
++          }
++        } else {
++          CubismLogError("not supported mask count : {0}", layoutCount);
+         }
+-      } else {
+-        CubismLogError("not supported mask count : {0}", layoutCount);
+       }
+     }
++    return renderTextureCount;
+   }
+-  getColorBuffer() {
+-    return this._colorBuffer;
++  getColorBuffer(bufferIndex = 0) {
++    return this._colorBuffers[bufferIndex] ?? null;
+   }
+   getClippingContextListForDraw() {
+     return this._clippingContextListForDraw;
+@@ -3147,6 +3202,8 @@ class CubismClippingContext {
+     this._allClippedDrawRect = new csmRect();
+     this._layoutBounds = new csmRect();
+     this._clippedDrawableIndexList = [];
++    this._layoutChannelNo = void 0;
++    this._bufferIndex = void 0;
+     this._matrixForMask = new CubismMatrix44();
+     this._matrixForDraw = new CubismMatrix44();
+   }
+@@ -3186,7 +3243,7 @@ class CubismShader_WebGL {
    release() {
      this.releaseShaderProgram();
    }
@@ -85,7 +396,28 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89fae
      if (!isPremultipliedAlpha) {
        CubismLogError("NoPremultipliedAlpha is not allowed");
      }
-@@ -3287,6 +3287,10 @@ class CubismShader_WebGL {
+@@ -3229,7 +3286,10 @@ class CubismShader_WebGL {
+       SRC_ALPHA = this.gl.ZERO;
+       DST_ALPHA = this.gl.ONE_MINUS_SRC_ALPHA;
+     } else {
+-      const clippingContextBufferForDraw = renderer.getClippingContextBufferForDraw();
++      let clippingContextBufferForDraw = renderer.getClippingContextBufferForDraw();
++      if (clippingContextBufferForDraw != null && !clippingContextBufferForDraw.getClippingManager().hasMaskLayout(clippingContextBufferForDraw)) {
++        clippingContextBufferForDraw = null;
++      }
+       const masked = clippingContextBufferForDraw != null;
+       const offset = masked ? invertedMask ? 2 : 1 : 0;
+       let shaderSet;
+@@ -3274,7 +3334,7 @@ class CubismShader_WebGL {
+       this.gl.vertexAttribPointer(shaderSet.attributeTexCoordLocation, 2, this.gl.FLOAT, false, 0, 0);
+       if (clippingContextBufferForDraw != null) {
+         this.gl.activeTexture(this.gl.TEXTURE1);
+-        const tex = clippingContextBufferForDraw.getClippingManager().getColorBuffer();
++        const tex = clippingContextBufferForDraw.getClippingManager().getColorBuffer(clippingContextBufferForDraw._bufferIndex);
+         this.gl.bindTexture(this.gl.TEXTURE_2D, tex);
+         this.gl.uniform1i(shaderSet.samplerTexture1Location, 1);
+         this.gl.uniformMatrix4fv(shaderSet.uniformClipMatrixLocation, false, clippingContextBufferForDraw._matrixForDraw.getArray());
+@@ -3287,6 +3347,10 @@ class CubismShader_WebGL {
        this.gl.uniform1i(shaderSet.samplerTexture0Location, 0);
        this.gl.uniformMatrix4fv(shaderSet.uniformMatrixLocation, false, matrix4x4.getArray());
        this.gl.uniform4f(shaderSet.uniformBaseColorLocation, baseColor.R, baseColor.G, baseColor.B, baseColor.A);
@@ -96,7 +428,7 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89fae
      }
      if (bufferData.index == null) {
        bufferData.index = this.gl.createBuffer();
-@@ -3385,6 +3389,11 @@ class CubismShader_WebGL {
+@@ -3385,6 +3449,11 @@ class CubismShader_WebGL {
      this._shaderSets[9].uniformClipMatrixLocation = this.gl.getUniformLocation(this._shaderSets[9].shaderProgram, "u_clipMatrix");
      this._shaderSets[9].uniformChannelFlagLocation = this.gl.getUniformLocation(this._shaderSets[9].shaderProgram, "u_channelFlag");
      this._shaderSets[9].uniformBaseColorLocation = this.gl.getUniformLocation(this._shaderSets[9].shaderProgram, "u_baseColor");
@@ -108,7 +440,7 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89fae
    }
    loadShaderProgram(vertexShaderSource, fragmentShaderSource) {
      let shaderProgram = this.gl.createProgram();
-@@ -3452,9 +3461,9 @@ const vertexShaderSrcSetupMask = "attribute vec4     a_position;attribute vec2
+@@ -3452,9 +3521,9 @@ const vertexShaderSrcSetupMask = "attribute vec4     a_position;attribute vec2
  const fragmentShaderSrcsetupMask = "precision mediump float;varying vec2       v_texCoord;varying vec4       v_myPos;uniform vec4       u_baseColor;uniform vec4       u_channelFlag;uniform sampler2D  s_texture0;void main(){   float isInside =        step(u_baseColor.x, v_myPos.x/v_myPos.w)       * step(u_baseColor.y, v_myPos.y/v_myPos.w)       * step(v_myPos.x/v_myPos.w, u_baseColor.z)       * step(v_myPos.y/v_myPos.w, u_baseColor.w);   gl_FragColor = u_channelFlag * texture2D(s_texture0, v_texCoord).a * isInside;}";
  const vertexShaderSrc = "attribute vec4     a_position;attribute vec2     a_texCoord;varying vec2       v_texCoord;uniform mat4       u_matrix;void main(){   gl_Position = u_matrix * a_position;   v_texCoord = a_texCoord;   v_texCoord.y = 1.0 - v_texCoord.y;}";
  const vertexShaderSrcMasked = "attribute vec4     a_position;attribute vec2     a_texCoord;varying vec2       v_texCoord;varying vec4       v_clipPos;uniform mat4       u_matrix;uniform mat4       u_clipMatrix;void main(){   gl_Position = u_matrix * a_position;   v_clipPos = u_clipMatrix * a_position;   v_texCoord = a_texCoord;   v_texCoord.y = 1.0 - v_texCoord.y;}";
@@ -121,7 +453,7 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89fae
  class CubismRenderer_WebGL extends CubismRenderer {
    constructor() {
      super();
-@@ -3527,10 +3536,10 @@ class CubismRenderer_WebGL extends CubismRenderer {
+@@ -3527,10 +3596,10 @@ class CubismRenderer_WebGL extends CubismRenderer {
        }
        this.setClippingContextBufferForDraw(this._clippingManager != null ? this._clippingManager.getClippingContextListForDraw()[drawableIndex] : null);
        this.setIsCulling(this.getModel().getDrawableCulling(drawableIndex));
@@ -134,7 +466,7 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89fae
      if (this.isCulling()) {
        this.gl.enable(this.gl.CULL_FACE);
      } else {
-@@ -3550,7 +3559,7 @@ class CubismRenderer_WebGL extends CubismRenderer {
+@@ -3550,7 +3619,7 @@ class CubismRenderer_WebGL extends CubismRenderer {
      if (this._textures[textureNo] != null) {
        drawtexture = this._textures[textureNo];
      }
@@ -143,7 +475,7 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89fae
      this.gl.drawElements(this.gl.TRIANGLES, indexCount, this.gl.UNSIGNED_SHORT, 0);
      this.gl.useProgram(null);
      this.setClippingContextBufferForDraw(null);
-@@ -5012,7 +5021,7 @@ const _FileLoader = class {
+@@ -5012,7 +5081,7 @@ const _FileLoader = class {
    }
    static createSettings(files) {
      return __async(this, null, function* () {
@@ -152,7 +484,7 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89fae
        if (!settingsFile) {
          throw new TypeError("Settings file not found");
        }
-@@ -5050,7 +5059,7 @@ FileLoader.factory = (context, next) => __async(void 0, null, function* () {
+@@ -5050,7 +5119,7 @@ FileLoader.factory = (context, next) => __async(void 0, null, function* () {
      } else if (!settings._objectURL) {
        throw new Error('"_objectURL" must be specified in ModelSettings');
      }
@@ -161,7 +493,7 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89fae
      yield _FileLoader.upload(files, settings);
      settings.resolveURL = function(url2) {
        return _FileLoader.resolveURL(this._objectURL, url2);
-@@ -5097,7 +5106,7 @@ const _ZipLoader = class {
+@@ -5097,7 +5166,7 @@ const _ZipLoader = class {
    static createSettings(reader) {
      return __async(this, null, function* () {
        const filePaths = yield _ZipLoader.getFilePaths(reader);
@@ -170,8 +502,19 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89fae
        if (!settingsFilePath) {
          throw new Error("Settings file not found");
        }
+@@ -5377,7 +5446,9 @@ class Cubism4InternalModel extends InternalModel {
+     };
+     this.renderer.startUp(gl);
+     this.renderer._clippingManager._currentFrameNo = glContextID;
+-    this.renderer._clippingManager._maskTexture = void 0;
++    this.renderer._clippingManager._maskTextures = [];
++    this.renderer._clippingManager._colorBuffers = [];
++    this.renderer._clippingManager._maskRenderTextures = [];
+     CubismShader_WebGL.getInstance()._shaderSets = [];
+   }
+   bindTexture(index, texture) {
 diff --git a/dist/cubism4.js b/dist/cubism4.js
-index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..99fc587e3ca7e6f433099e13f33e0e480a10c25a 100644
+index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..5f30dd3c47f522d20b32403dc54f9bd35bd80982 100644
 --- a/dist/cubism4.js
 +++ b/dist/cubism4.js
 @@ -5012,7 +5012,7 @@ var __async = (__this, __arguments, generator) => {
@@ -202,7 +545,7 @@ index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..99fc587e3ca7e6f433099e13f33e0e48
            throw new Error("Settings file not found");
          }
 diff --git a/dist/index.es.js b/dist/index.es.js
-index f969d304f346c4e420b6798dbd4dec81b902a5e4..7e6b4d3ef53f1ea0648030899de9debd291fc551 100644
+index f969d304f346c4e420b6798dbd4dec81b902a5e4..22e714552a57a83dd2e81b85b3eedc58ec49eb49 100644
 --- a/dist/index.es.js
 +++ b/dist/index.es.js
 @@ -1373,7 +1373,7 @@ const _FileLoader = class {
@@ -233,7 +576,7 @@ index f969d304f346c4e420b6798dbd4dec81b902a5e4..7e6b4d3ef53f1ea0648030899de9debd
          throw new Error("Settings file not found");
        }
 diff --git a/dist/index.js b/dist/index.js
-index bc3d800c45889979190175cc88cdd8251feb9b5e..d1a660708ff81e1379f173709a32c6f4aa16696a 100644
+index bc3d800c45889979190175cc88cdd8251feb9b5e..1f4e1f41be7c606e1ef01393eb06af35497a47c7 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -1373,7 +1373,7 @@ var __async = (__this, __arguments, generator) => {
@@ -263,3 +606,71 @@ index bc3d800c45889979190175cc88cdd8251feb9b5e..d1a660708ff81e1379f173709a32c6f4
          if (!settingsFilePath) {
            throw new Error("Settings file not found");
          }
+diff --git a/types/index.d.ts b/types/index.d.ts
+index dff08ce9cdd9adefd15841a750c556fc3203c750..3243881712bdfab62ed74576fc6d10f698f87699 100644
+--- a/types/index.d.ts
++++ b/types/index.d.ts
+@@ -4396,12 +4396,19 @@ declare class CubismClippingManager_WebGL {
+ 	 */
+ 	getChannelFlagAsColor(channelNo: number): CubismTextureColor;
+ 	/**
+-	 * テンポラリのレンダーテクスチャのアドレスを取得する
+-	 * FrameBufferObjectが存在しない場合、新しく生成する
+-	 *
+-	 * @return レンダーテクスチャのアドレス
++	 * Gets the framebuffers of the first `renderTextureCount` mask textures.
++	 * Creates a mask texture and its framebuffer when one does not exist yet.
++	 */
++	getMaskRenderTextures(renderTextureCount: number): WebGLFramebuffer[];
++	/**
++	 * Tells if the clipping context has a channel and a mask texture in the current frame.
++	 * Logs an error one time when it does not.
++	 */
++	hasMaskLayout(clippingContext: CubismClippingContext): boolean;
++	/**
++	 * Gets the number of mask textures that `usingClipCount` masks need. One mask texture holds 64 masks.
+ 	 */
+-	getMaskRenderTexture(): WebGLFramebuffer | null;
++	getRenderTextureCount(usingClipCount: number): number;
+ 	/**
+ 	 * WebGLレンダリングコンテキストを設定する
+ 	 * @param gl WebGLレンダリングコンテキスト
+@@ -4452,12 +4459,12 @@ declare class CubismClippingManager_WebGL {
+ 	 *
+ 	 * @param usingClipCount 配置するクリッピングコンテキストの数
+ 	 */
+-	setupLayoutBounds(usingClipCount: number): void;
++	setupLayoutBounds(usingClipCount: number): number;
+ 	/**
+ 	 * カラーバッファを取得する
+ 	 * @return カラーバッファ
+ 	 */
+-	getColorBuffer(): WebGLTexture | null;
++	getColorBuffer(bufferIndex?: number): WebGLTexture | null;
+ 	/**
+ 	 * 画面描画に使用するクリッピングマスクのリストを取得する
+ 	 * @return 画面描画に使用するクリッピングマスクのリスト
+@@ -4473,11 +4480,12 @@ declare class CubismClippingManager_WebGL {
+ 	 * @return クリッピングマスクバッファのサイズ
+ 	 */
+ 	getClippingMaskBufferSize(): number;
+-	_maskRenderTexture: WebGLFramebuffer | null;
+-	_colorBuffer: WebGLTexture | null;
++	_maskRenderTextures: WebGLFramebuffer[];
++	_colorBuffers: WebGLTexture[];
++	_missingMaskLayoutLogged: boolean;
+ 	_currentFrameNo: number;
+ 	_channelColors: CubismTextureColor[];
+-	_maskTexture?: CubismRenderTextureResource;
++	_maskTextures: CubismRenderTextureResource[];
+ 	_clippingContextListForMask: CubismClippingContext[];
+ 	_clippingContextListForDraw: (CubismClippingContext | null)[];
+ 	_clippingMaskBufferSize: number;
+@@ -4522,6 +4530,7 @@ declare class CubismClippingContext {
+ 	readonly _clippingIdList: Int32Array;
+ 	_clippingIdCount: number;
+ 	_layoutChannelNo: number;
++	_bufferIndex: number;
+ 	_layoutBounds: csmRect;
+ 	_allClippedDrawRect: csmRect;
+ 	_matrixForMask: CubismMatrix44;
