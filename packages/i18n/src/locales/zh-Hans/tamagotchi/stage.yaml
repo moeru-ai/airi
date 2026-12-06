@@ -243,6 +243,7 @@ about:
       open-download-page: 打开下载页面
       download: 下载更新
       download-short: 下载
+      stop-download: 停止下载
       confirm-download: 确认下载
       check-for-updates: 检查更新
       checking: 正在检查...
