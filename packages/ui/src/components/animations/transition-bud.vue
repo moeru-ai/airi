@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { usePreferredReducedMotion } from '@vueuse/core'
 
+import { springEasing } from './spring'
+
 /**
  * Buds an element off a neighbor, such as an island off its dock, and merges it back under the neighbor when it leaves.
  *
@@ -19,34 +21,6 @@ const props = withDefaults(defineProps<{
   gap: 8,
   delay: 0,
 })
-
-/**
- * Samples a spring into a CSS `linear()` easing. The spring has the model of SwiftUI and anime.js: a perceived duration
- * and a bounce from 0 (no overshoot) to 1. The easing runs until the spring rests, so its duration is longer than the
- * perceived one.
- *
- * @example
- * springEasing(0.45, 520)
- * // => { easing: 'linear(0.0000, …, 1.0000)', duration: 1300 }
- */
-function springEasing(bounce: number, perceivedMs: number) {
-  const zeta = 1 - bounce
-  const omega = (2 * Math.PI) / (perceivedMs / 1000)
-  const damped = omega * Math.sqrt(1 - zeta * zeta)
-  const position = (seconds: number) => 1 - Math.exp(-zeta * omega * seconds)
-    * (Math.cos(damped * seconds) + (zeta * omega / damped) * Math.sin(damped * seconds))
-
-  // The spring rests once it stays within 0.0005 of its place for 200ms, in steps of 20ms. The curve keeps that rest at
-  // its end, as anime.js does, so both run for the same time.
-  let seconds = 0
-  let restSteps = 0
-  for (let time = 0; restSteps <= 10; time += 0.02) {
-    restSteps = Math.abs(1 - position(time)) < 0.0005 ? restSteps + 1 : 0
-    seconds = time
-  }
-  const samples = Array.from({ length: 61 }, (_, index) => index === 60 ? 1 : position(seconds * index / 60))
-  return { easing: `linear(${samples.map(sample => sample.toFixed(4)).join(', ')})`, duration: Math.round(seconds * 1000) }
-}
 
 /** The spring carries the element a little past its place and lets it settle, like a bubble. */
 const BUD_SPRING = springEasing(0.45, 520)
