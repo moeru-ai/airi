@@ -1167,9 +1167,13 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     }
 
     const storedState = await documentSyncRepo.getState(SYNC_STATE_NAME, ownerId)
-    // The first run of an account on this device. An account that already has characters
-    // replaces the unedited starter card, so a new device does not add a second copy of it.
-    const replacedStarterCardId = storedState ? undefined : await findReplaceableStarterCard(syncClient, ownerId)
+    // An account that already has characters replaces the unedited starter card, so a new device does not add a
+    // second copy of it. Check on each run until the account accepts the card or the device removes it: a first run
+    // can save the downloaded cards and then fail, and its retry must not upload the starter card.
+    const pendingStarterCardId = starterSeed.value?.cardId
+    const replacedStarterCardId = pendingStarterCardId && !storedState?.documents[pendingStarterCardId]
+      ? await findReplaceableStarterCard(syncClient, ownerId)
+      : undefined
 
     const { state, refused } = await synchronize({
       client: syncClient,
