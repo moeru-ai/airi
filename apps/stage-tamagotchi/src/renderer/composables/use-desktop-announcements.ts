@@ -11,7 +11,9 @@ import { useI18n } from 'vue-i18n'
 interface AnnouncementsSource {
   announcements: Readonly<{ value: readonly AnnouncementContent[] }>
   unreadIds: Readonly<{ value: ReadonlySet<string> }>
+  nextAutoOpenAnnouncement: Readonly<{ value: AnnouncementContent | undefined }>
   markSeen: (id: string) => void
+  markAutoOpenDismissed: (ids: string[]) => void
 }
 
 /**
@@ -25,8 +27,10 @@ interface AnnouncementsSource {
  *
  * Returns:
  * - `enabled`, the announcements, the unread IDs, `hasUnread`, and `markSeen`.
+ * - `nextAutoOpenAnnouncement` and `markAutoOpenDismissed` for the one window that opens announcements by itself.
  *
- * Desktop never opens announcements by itself. The user opens them from the app menu, so this has no auto-open state.
+ * Desktop opens an announcement by itself only when an operator turned on its desktop auto-open switch. Cloud then
+ * sends `autoOpen` as true for the desktop client. Otherwise the user opens announcements from the app menu.
  * Guests keep read IDs in local storage, which every window of the app shares. Accounts sync them through Cloud.
  */
 export function useDesktopAnnouncements() {
@@ -49,12 +53,12 @@ export function useDesktopAnnouncements() {
     scope = effectScope()
     source.value = scope.run(() => {
       const { announcements } = useAnnouncements('desktop', locale)
-      const { unreadAnnouncements, markSeen } = useAnnouncementReadState(announcements, {
+      const { unreadAnnouncements, nextAutoOpenAnnouncement, markSeen, markAutoOpenDismissed } = useAnnouncementReadState(announcements, {
         signedIn: () => auth.isAuthenticated && auth.hasCredentials,
         accountId: () => auth.user?.id ?? '',
       })
       const unreadIds = computed(() => new Set(unreadAnnouncements.value.map(item => item.id)))
-      return { announcements, unreadIds, markSeen }
+      return { announcements, unreadIds, nextAutoOpenAnnouncement, markSeen, markAutoOpenDismissed }
     })
   }, { immediate: true })
 
@@ -63,10 +67,15 @@ export function useDesktopAnnouncements() {
   const announcements = computed<AnnouncementContent[]>(() => [...(source.value?.announcements.value ?? [])])
   const unreadIds = computed<ReadonlySet<string>>(() => source.value?.unreadIds.value ?? new Set())
   const hasUnread = computed(() => unreadIds.value.size > 0)
+  const nextAutoOpenAnnouncement = computed(() => source.value?.nextAutoOpenAnnouncement.value)
 
   function markSeen(id: string) {
     source.value?.markSeen(id)
   }
 
-  return { enabled, announcements, unreadIds, hasUnread, markSeen }
+  function markAutoOpenDismissed(ids: string[]) {
+    source.value?.markAutoOpenDismissed(ids)
+  }
+
+  return { enabled, announcements, unreadIds, hasUnread, nextAutoOpenAnnouncement, markSeen, markAutoOpenDismissed }
 }

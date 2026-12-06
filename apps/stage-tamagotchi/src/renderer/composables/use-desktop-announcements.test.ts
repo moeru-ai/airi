@@ -27,16 +27,22 @@ vi.mock('@proj-airi/stage-ui/composables/announcements', () => ({
     return {
       announcements: shallowRef([
         { id: 'a-1', title: 'First' },
-        { id: 'a-2', title: 'Second' },
+        { id: 'a-2', title: 'Second', autoOpen: true },
       ]),
     }
   },
-  useAnnouncementReadState: (announcements: { value: Array<{ id: string }> }) => {
+  useAnnouncementReadState: (announcements: { value: Array<{ id: string, autoOpen?: boolean }> }) => {
     const seen = ref<string[]>([])
+    const dismissed = ref<string[]>([])
     return {
       unreadAnnouncements: computed(() => announcements.value.filter(item => !seen.value.includes(item.id))),
+      nextAutoOpenAnnouncement: computed(() => announcements.value.find(item =>
+        item.autoOpen && !seen.value.includes(item.id) && !dismissed.value.includes(item.id))),
       markSeen: (id: string) => {
         seen.value = [...seen.value, id]
+      },
+      markAutoOpenDismissed: (ids: string[]) => {
+        dismissed.value = [...dismissed.value, ...ids]
       },
     }
   },
@@ -59,6 +65,7 @@ describe('useDesktopAnnouncements', () => {
     expect(state.enabled.value).toBe(false)
     expect(state.announcements.value).toEqual([])
     expect(state.hasUnread.value).toBe(false)
+    expect(state.nextAutoOpenAnnouncement.value).toBeUndefined()
 
     flagOn.value = true
     await nextTick()
@@ -66,6 +73,11 @@ describe('useDesktopAnnouncements', () => {
     expect(announcementsCalls).toEqual(['desktop'])
     expect(state.announcements.value.map(item => item.id)).toEqual(['a-1', 'a-2'])
     expect(state.hasUnread.value).toBe(true)
+
+    // Cloud marks a-2 to open by itself on desktop. Once the window opened it, it does not open again.
+    expect(state.nextAutoOpenAnnouncement.value?.id).toBe('a-2')
+    state.markAutoOpenDismissed(['a-2'])
+    expect(state.nextAutoOpenAnnouncement.value).toBeUndefined()
 
     state.markSeen('a-1')
     expect([...state.unreadIds.value]).toEqual(['a-2'])

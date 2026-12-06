@@ -7,6 +7,7 @@ import type { IOTraceRecordingService } from '../../../services/airi/io-trace-re
 import type { McpManager } from '../../../services/airi/mcp-servers'
 import type { AutoUpdater } from '../../../services/electron/auto-updater'
 import type { GlobalShortcutService } from '../../../services/electron/global-shortcut'
+import type { OpenAnnouncementsWindow } from '../../announcements'
 import type { ChatWindowManager } from '../../chat'
 import type { ControlsMenuWindowManager } from '../../controls-menu'
 import type { EditorWindowManager } from '../../editor'
@@ -30,6 +31,7 @@ import {
   electronOpenChat,
   electronOpenEditor,
   electronOpenInlay,
+  electronOpenAnnouncements,
   electronOpenMainDevtools,
   electronOpenSettings,
   noticeWindowEventa,
@@ -62,6 +64,8 @@ export async function setupMainWindowElectronInvokes(params: {
   ioTraceRecording: IOTraceRecordingService
   inlayWindow: () => Promise<BrowserWindow>
   globalShortcut: GlobalShortcutService
+  /** Opens the announcements window, when an operator marked an unread announcement to open by itself on desktop. */
+  openAnnouncementsWindow: OpenAnnouncementsWindow
   /** Owns the main window's pin, which fullscreen mode overrides. */
   setPinned: (pinned: boolean) => void
   /** Centers the main window on its display, and returns its new bounds. Fullscreen mode centers the bounds it returns to. */
@@ -97,6 +101,7 @@ export async function setupMainWindowElectronInvokes(params: {
       inlay.showInactive()
   })
   defineInvokeHandler(context, electronOpenSettings, payload => params.settingsWindow.openWindow(payload?.route))
+  defineInvokeHandler(context, electronOpenAnnouncements, () => params.openAnnouncementsWindow())
   defineInvokeHandler(context, electronOpenChat, () => params.chatWindow.toggle())
   defineInvokeHandler(context, electronGetChatButtonState, () => params.chatWindow.getButtonState())
   const stopChatButtonState = params.chatWindow.onButtonStateChange(state => context.emit(electronChatButtonStateChanged, state))

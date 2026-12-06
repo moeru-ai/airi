@@ -23,6 +23,7 @@ import {
   electronCenterMainWindow,
   electronControlsMenuOpen,
   electronMainWindowRefreshUnread,
+  electronOpenAnnouncements,
   electronStartDraggingWindow,
   electronWindowSetAlwaysOnTop,
 } from '../../../../shared/eventa'
@@ -79,7 +80,22 @@ const { signingIn, signIn } = useControlsIslandSignIn()
 // Unread Notifications and unread announcements are in the menu. The dot on the more button tells the user to open it.
 const inbox = useInboxStore()
 const { unread } = storeToRefs(inbox)
-const { hasUnread: announcementsUnread } = useDesktopAnnouncements()
+const { hasUnread: announcementsUnread, nextAutoOpenAnnouncement, markAutoOpenDismissed } = useDesktopAnnouncements()
+
+// An operator can mark an urgent announcement to open by itself on desktop. The main window opens it once, and records
+// that it did, so a later read refresh or restart does not open it again. Other announcements wait for the app menu.
+const openAnnouncementsWindow = useElectronEventaInvoke(electronOpenAnnouncements)
+watch(() => nextAutoOpenAnnouncement.value?.id, async (id) => {
+  if (!id)
+    return
+  markAutoOpenDismissed([id])
+  try {
+    await openAnnouncementsWindow()
+  }
+  catch (error) {
+    console.error('Failed to open the announcements window:', errorMessageFrom(error))
+  }
+}, { immediate: true })
 
 async function openAppMenu() {
   const button = islandElement.value?.querySelector<HTMLElement>('[aria-haspopup="menu"]')
