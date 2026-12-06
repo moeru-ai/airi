@@ -977,8 +977,8 @@ export const useAiriCardStore = defineStore('airi-card', () => {
    * Replaces the starter card with the character template in the current language, while the user has not edited it,
    * talked to it, or let an account accept it. Then the card never changes under a user who already uses it.
    *
-   * The card store calls it after it creates the starter card, and onboarding calls it when the user selects a
-   * language. A card that an account accepted keeps its content, so a synchronized card never changes with a language.
+   * Onboarding calls it at the first start and when the user selects a language. The card store makes no request
+   * itself, so it starts and works offline. A card that an account accepted keeps its content, so a synchronized card never changes with a language.
    *
    * @returns `true` when the content of the starter card changed.
    */
@@ -1404,8 +1404,9 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     // A new device, or a device after a data reset, has no cards and never created a starter card.
     // A user who deleted every card keeps a device without characters.
-    const seededStarterCard = cards.value.size === 0 && !starterCreated.value
-    if (seededStarterCard)
+    // The card exists before any request, so the device works offline. Onboarding then asks the market for the
+    // template in the user's language. See `refreshStarterCard`.
+    if (cards.value.size === 0 && !starterCreated.value)
       seedStarterCard()
     else if (cards.value.size > 0)
       starterCreated.value = true
@@ -1416,11 +1417,6 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       activeCardId.value = firstCardId()
     persistActiveCardId(activeCardId.value)
 
-    // The starter card exists before any request, so the device works offline. Online, the template of the market
-    // can replace it in the background while the user has not used it.
-    if (seededStarterCard) {
-      void refreshStarterCard().catch(error => console.warn('[airi-card] Kept the bundled starter template:', errorMessageFrom(error)))
-    }
 
     // NOTICE:
     // The built-in card stored before PR #2458 has no Avatar Model. Give it the
