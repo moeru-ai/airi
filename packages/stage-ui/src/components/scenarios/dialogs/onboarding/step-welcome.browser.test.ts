@@ -14,6 +14,18 @@ import { AIRI_FLUX_URL, AIRI_TERMS_URL } from '../../../../constants/public-link
 import { useAuthStore } from '../../../../stores/auth'
 import { useAiriCardStore } from '../../../../stores/modules/airi-card'
 
+const { cloudDefault } = vi.hoisted(() => ({
+  // Onboarding asks Cloud for the template. A test never reaches the real Cloud, so it answers like an offline device.
+  cloudDefault: vi.fn(async (): Promise<unknown> => {
+    throw new Error('No cloud template')
+  }),
+}))
+
+vi.mock('@proj-airi/cloud-client', async importOriginal => ({
+  ...await importOriginal<typeof import('@proj-airi/cloud-client')>(),
+  marketServiceGetMarketDefault: cloudDefault,
+}))
+
 afterEach(() => {
   vi.unstubAllEnvs()
   // The card store keeps its cards in the local storage.
@@ -142,6 +154,21 @@ describe('onboarding language choice', () => {
 
     await expect.poll(() => cardStore.activeCard?.description).not.toBe(english)
     expect(cardStore.activeCard?.description).toBe(cardStore.builtInCard.description)
+  })
+
+  it('gives the unedited starter card the cloud template of the chosen language', async () => {
+    cloudDefault.mockImplementation(async (options: unknown) => {
+      const locale = (options as { query: { locale: string } }).query.locale
+      return { data: { locale, detail: { latest: { content: { card: { name: 'Iru', version: '2.0.0', description: `Market template (${locale})` } } } } } }
+    })
+    const { cardStore, i18n } = await renderWithStarterCard()
+    await expect.poll(() => cardStore.activeCard?.description).toBe('Market template (en)')
+
+    i18n.global.locale.value = 'zh-Hans'
+
+    await expect.poll(() => cardStore.activeCard?.description).toBe('Market template (zh-Hans)')
+    cloudDefault.mockReset()
+    cloudDefault.mockRejectedValue(new Error('No cloud template'))
   })
 
   it('keeps a description that the user edited', async () => {
