@@ -114,6 +114,7 @@ const surfaceClasses: Record<DialogSurface, string[]> = {
             'fixed left-1/2 top-1/2 z-[9999] [translate:-50%_-50%]',
             'max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden rounded-2xl outline-none',
             '[&>.animated-content__inner]:min-h-0 [&>.animated-content__inner]:flex [&>.animated-content__inner]:flex-1 [&>.animated-content__inner]:flex-col',
+            props.instantOpen ? 'animate-none! [&>.animated-content__inner]:animate-none!' : undefined,
             surfaceClasses[props.surface],
             sizeClasses[props.size],
             props.padding ? 'p-6' : 'p-0',

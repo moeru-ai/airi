@@ -271,6 +271,10 @@ starts only on the handle, so action buttons and scrolling do not dismiss it.
 | `title` | `string` | required | Visible and accessible title |
 | `hideTitle` | `boolean` | `false` | Hides the heading visually and preserves the accessible dialog name |
 | `minimumHeight` | `'content' \| 'half'` | `'content'` | Uses content height or at least half of the viewport height |
+| `overlayDim` | `boolean` | `true` | Dims the backdrop behind the drawer |
+| `overlayBlur` | `boolean` | `false` | Blurs the backdrop behind the drawer |
+| `instantOpen` | `boolean` | `false` | Disables open and close animations |
+| `contentClass` | `string \| string[]?` | — | Extra classes merged onto the drawer content surface |
 
 Dismiss with the handle, overlay, or Escape. There is no close button.
 
