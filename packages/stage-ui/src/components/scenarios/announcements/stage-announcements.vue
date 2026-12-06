@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { AnnouncementClient, AnnouncementContent } from '../../../composables/announcements'
 
-import { Badge, BasicButton, BottomDrawer, IconButton, Modal } from '@proj-airi/ui'
+import { Badge, BasicButton, BottomDrawer, Dialog, IconButton } from '@proj-airi/ui'
+import { DialogClose } from 'reka-ui'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -51,6 +52,24 @@ const { unreadAnnouncements, hasUnread, nextAutoOpenAnnouncement, markSeen, mark
   accountId: () => auth.user?.id ?? '',
 })
 const open = defineModel<boolean>('open', { default: false })
+
+// The dialog opens from the floating button, from a menu, or by itself, never through a Reka trigger. Reka then has
+// no element to give focus back to, so the dialog remembers what had focus when it opened.
+let focusBeforeOpen: HTMLElement | null = null
+watch(open, (value) => {
+  if (!value)
+    return
+  const active = document.activeElement
+  focusBeforeOpen = active instanceof HTMLElement && active !== document.body ? active : null
+}, { flush: 'sync' })
+
+function restoreFocus(event: Event) {
+  if (focusBeforeOpen?.isConnected) {
+    event.preventDefault()
+    focusBeforeOpen.focus()
+  }
+  focusBeforeOpen = null
+}
 const selectedId = ref('')
 const unreadIds = computed(() => new Set(unreadAnnouncements.value.map(item => item.id)))
 
@@ -206,25 +225,63 @@ function handleActionClick(item: AnnouncementContent) {
         </BasicButton>
       </div>
     </Teleport>
-    <Modal
-      v-model:open="open"
-      data-testid="announcements-modal"
+    <Dialog
+      v-model="open"
       :title="t('stage.announcements.title')"
-      :close-label="t('stage.announcements.close')"
-      icon="i-solar:document-text-outline"
-      accent
+      size="unset"
+      surface="airy"
+      :padding="false"
+      content-test-id="announcements-modal"
       :content-class="announcements.length > 1
         ? 'h-[min(560px,calc(100dvh-4rem))] w-[min(860px,calc(100vw-3rem))]'
         : 'min-h-[min(340px,calc(100dvh-4rem))] max-h-[min(600px,calc(100dvh-4rem))] w-[min(580px,calc(100vw-3rem))]'"
-      @after-close="emit('afterClose')"
+      @close-auto-focus="restoreFocus"
     >
-      <AnnouncementBoard
-        v-model:selected-id="selectedId"
-        :items="announcements"
-        :unread-ids="unreadIds"
-        surface="modal"
-        @action-click="handleActionClick"
+      <div
+        aria-hidden="true"
+        :class="[
+          'pointer-events-none absolute inset-0',
+          'bg-gradient-to-br from-primary-300/14 via-transparent to-transparent',
+          'dark:from-primary-500/12',
+        ]"
       />
-    </Modal>
+      <!-- The dialog keeps its accessible title hidden. This header shows it with the icon and the close button. -->
+      <header
+        :class="[
+          'relative z-1 flex shrink-0 items-center justify-between gap-4 px-6 py-4',
+          'bg-neutral-950/[0.025] dark:bg-white/[0.03]',
+        ]"
+      >
+        <div aria-hidden="true" :class="['flex items-center gap-2.5']">
+          <span :class="['i-solar:document-text-outline size-5 text-primary-500 dark:text-primary-400']" />
+          <span :class="['text-base font-semibold tracking-tight text-neutral-900 dark:text-neutral-50']">
+            {{ t('stage.announcements.title') }}
+          </span>
+        </div>
+        <DialogClose as-child>
+          <IconButton
+            :aria-label="t('stage.announcements.close')"
+            :title="t('stage.announcements.close')"
+            :class="[
+              'size-8 rounded-full',
+              'bg-neutral-900/5 text-neutral-500 hover:bg-neutral-900/10 hover:text-neutral-900',
+              'dark:bg-white/8 dark:text-neutral-400 dark:hover:bg-white/14 dark:hover:text-white',
+              'focus-visible:outline-2 focus-visible:outline-primary-500',
+            ]"
+          >
+            <span aria-hidden="true" :class="['i-solar:close-circle-linear size-5']" />
+          </IconButton>
+        </DialogClose>
+      </header>
+      <div :class="['relative z-1 min-h-0 flex flex-1 flex-col overflow-hidden']">
+        <AnnouncementBoard
+          v-model:selected-id="selectedId"
+          :items="announcements"
+          :unread-ids="unreadIds"
+          surface="modal"
+          @action-click="handleActionClick"
+        />
+      </div>
+    </Dialog>
   </template>
 </template>

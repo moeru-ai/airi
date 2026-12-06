@@ -262,27 +262,6 @@ Line-clamped content container that expands and collapses when the overflowing c
 
 ## Misc
 
-### Modal
-
-Centered desktop dialog on Reka Dialog: a dimmed and blurred backdrop, a glass card with 24px corners, a header with
-an optional icon, the title, and a close button, a body, and an optional footer. The caller owns opening through
-`v-model:open`. Attributes such as `data-testid` go to the card. Use `BottomDrawer` on narrow screens.
-
-| Prop | Type | Default | Description |
-|------|------|---------|-------------|
-| `title` | `string` | *(required)* | Visible heading and accessible name |
-| `description` | `string?` | — | Line under the title. It also describes the dialog |
-| `icon` | `string?` | — | Iconify class before the title |
-| `closeLabel` | `string` | *(required)* | Accessible name of the close button, in the user's language |
-| `contentClass` | `string \| string[]?` | — | Size classes for the card. They replace the default width and maximum height |
-| `accent` | `boolean?` | `false` | Faint primary tint in the top-left corner |
-
-**v-model**: `open: boolean`
-**Slots**: `default` (body), `footer`
-**Emits**: `afterClose` (the close finished, also with reduced motion)
-
-On close, focus returns to the element that had focus when the dialog opened.
-
 ### BottomDrawer
 
 Mobile modal surface built on Vaul Vue. It owns the drag handle, overlay,
