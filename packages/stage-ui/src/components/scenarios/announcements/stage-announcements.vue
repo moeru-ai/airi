@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AnnouncementClient, AnnouncementContent } from '../../../composables/announcements'
 
-import { BasicButton, BottomDrawer, IconButton } from '@proj-airi/ui'
+import { Badge, BasicButton, BottomDrawer, IconButton } from '@proj-airi/ui'
 import { DialogClose, DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, DialogTrigger } from 'reka-ui'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -143,11 +143,11 @@ function handleActionClick(item: AnnouncementContent) {
           ]"
         >
           <span aria-hidden="true" :class="['i-solar:document-text-outline size-6']" />
-          <span
+          <Badge
             v-if="hasUnread"
+            dot
             data-testid="announcements-unread-dot"
-            aria-hidden="true"
-            :class="['absolute right-2.5 top-2.5 size-2 rounded-full bg-primary-500 ring-2 ring-white/90 dark:bg-primary-400 dark:ring-neutral-900/90']"
+            :class="['pointer-events-none absolute right-2.5 top-2.5 ring-2 ring-white/90 dark:ring-neutral-900/90']"
           />
         </BasicButton>
       </template>
@@ -197,11 +197,11 @@ function handleActionClick(item: AnnouncementContent) {
             ]"
           >
             <span aria-hidden="true" :class="['i-solar:document-text-outline size-5']" />
-            <span
+            <Badge
               v-if="hasUnread"
+              dot
               data-testid="announcements-unread-dot"
-              aria-hidden="true"
-              :class="['absolute right-2.5 top-2.5 size-2 rounded-full bg-primary-500 ring-2 ring-white/90 dark:bg-primary-400 dark:ring-neutral-900/90']"
+              :class="['pointer-events-none absolute right-2.5 top-2.5 ring-2 ring-white/90 dark:ring-neutral-900/90']"
             />
           </BasicButton>
         </DialogTrigger>
