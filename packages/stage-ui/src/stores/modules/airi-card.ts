@@ -34,9 +34,10 @@ import { documentSyncRepo } from '../../database/repos/document-sync.repo'
 import { memoryRepo } from '../../database/repos/memory.repo'
 import { authedFetch } from '../../libs/auth-fetch'
 import { joinCard, splitCard } from '../../libs/character-card-sync'
+import { fetchCloudCharacterTemplate, servesDeviceLanguage } from '../../libs/character-templates'
 import { createDocumentSyncClient, syncedValues, synchronize } from '../../libs/document-sync'
 import { captureAnalyticsEvent } from '../../libs/product-signals'
-import { SERVER_URL } from '../../libs/server'
+import { getCloudUrl, SERVER_URL } from '../../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../../libs/sync-runner'
 import { wakeWordSchema } from '../../libs/voice/wake-words'
 import { clearModuleSelections, normalizeCardSpeech, resolveModuleSelection } from '../../services/airi-card-modules'
@@ -222,7 +223,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   // A watcher or an await runs outside the setup of this store. The active
   // Pinia can then be another one, so keep the Pinia that owns this store.
   const pinia = getActivePinia()
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const authStore = useAuthStore()
   const { userId } = storeToRefs(authStore)
   const syncPreferences = useSyncPreferencesStore()
@@ -419,10 +420,11 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   /**
    * `source` feeds the `card_created` analytics event: `scratch` = built in
    * the creation dialog, `import` = ccv3 JSON upload, `duplicate` = cloned
-   * from an existing card (profile switcher). Required so a new call site
+   * from an existing card (profile switcher), `template` = created from the
+   * character template on a device without characters. Required so a new call site
    * can't silently degrade creation attribution.
    */
-  const addCard = async (card: AiriCard | Card | ccv3.CharacterCardV3, source: 'scratch' | 'import' | 'duplicate', displayModelId?: string) => {
+  const addCard = async (card: AiriCard | Card | ccv3.CharacterCardV3, source: 'scratch' | 'import' | 'duplicate' | 'template', displayModelId?: string) => {
     const newCardId = nanoid()
     const newCard = newAiriCard(toRaw(card))
     cards.value.set(newCardId, newCard)
@@ -950,20 +952,49 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       await activateCard(firstCardId())
   }
 
+  /** Counts the starter template refreshes, so an older answer cannot replace a newer one. */
+  let starterRefreshGeneration = 0
+
   /**
-   * Replaces the unedited starter card with the bundled starter template in the current language.
+   * The character template in the current language. Online, it is the template that the market admin panel chose
+   * for this language. Offline, without a cloud template, or when Cloud only has another language, it is the
+   * bundled template, which follows the locale.
+   */
+  async function resolveCharacterTemplate() {
+    const cloud = await fetchCloudCharacterTemplate(getCloudUrl(), locale.value)
+    if (cloud && servesDeviceLanguage(cloud.locale, locale.value)) {
+      const parsed = safeParse(synchronizedCardSchema, cloud.card)
+      if (parsed.success)
+        return newAiriCard(parsed.output)
+    }
+    return builtInCard.value
+  }
+
+  /**
+   * Replaces the starter card with the character template in the current language, while the user has not edited it,
+   * talked to it, or let an account accept it. Then the card never changes under a user who already uses it.
    *
-   * Onboarding calls it at the first start and when the user selects another language there. A card that the user
-   * edited, or that an account accepted, keeps its content, so a synchronized card never changes with a language.
+   * The card store calls it after it creates the starter card, and onboarding calls it when the user selects a
+   * language. A card that an account accepted keeps its content, so a synchronized card never changes with a language.
    *
    * @returns `true` when the content of the starter card changed.
    */
   async function refreshStarterCard() {
-    const seed = uneditedStarterSeed()
-    if (!seed)
+    if (!uneditedStarterSeed())
       return false
 
-    const template = builtInCard.value
+    // A language change during a request starts another refresh. Only the latest one writes the card.
+    const generation = ++starterRefreshGeneration
+    const template = await resolveCharacterTemplate()
+    if (generation !== starterRefreshGeneration)
+      return false
+
+    // The user can edit the card or talk to it during the request. Read the record and the usage again after it.
+    const seed = uneditedStarterSeed()
+    if (!seed || await isCardUsed(seed.cardId, ['local', userId.value]))
+      return false
+    if (generation !== starterRefreshGeneration || uneditedStarterSeed()?.cardId !== seed.cardId)
+      return false
     const fields = splitCard(toRaw(template))
     if (isEqual(fields, seed.fields))
       return false
@@ -973,6 +1004,17 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     if (activeCardId.value === seed.cardId)
       await activateCard(seed.cardId)
     return true
+  }
+
+  /**
+   * Creates a character from the character template in the current language and activates it when the device has no
+   * active character. A device without characters offers it, for example after the user deleted every character.
+   *
+   * @returns The id of the new card.
+   */
+  async function createCharacterFromTemplate() {
+    const template = await resolveCharacterTemplate()
+    return addCard(structuredClone(toRaw(template)), 'template')
   }
 
   // The leader writes these after each run. Every window reads them to show the cloud state of a card.
@@ -1359,7 +1401,8 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     // A new device, or a device after a data reset, has no cards and never created a starter card.
     // A user who deleted every card keeps a device without characters.
-    if (cards.value.size === 0 && !starterCreated.value)
+    const seededStarterCard = cards.value.size === 0 && !starterCreated.value
+    if (seededStarterCard)
       seedStarterCard()
     else if (cards.value.size > 0)
       starterCreated.value = true
@@ -1369,6 +1412,12 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     if (!cards.value.has(activeCardId.value))
       activeCardId.value = firstCardId()
     persistActiveCardId(activeCardId.value)
+
+    // The starter card exists before any request, so the device works offline. Online, the template of the market
+    // can replace it in the background while the user has not used it.
+    if (seededStarterCard) {
+      void refreshStarterCard().catch(error => console.warn('[airi-card] Kept the bundled starter template:', errorMessageFrom(error)))
+    }
 
     // NOTICE:
     // The built-in card stored before PR #2458 has no Avatar Model. Give it the
@@ -1633,6 +1682,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     restoreCardVersion,
     restoreDeletedCard,
     refreshStarterCard,
+    createCharacterFromTemplate,
     cardHistory,
     deletedCards,
     setActiveCardDefaultAvatarModel,
@@ -1672,6 +1722,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       'restoreCardVersion',
       'restoreDeletedCard',
       'refreshStarterCard',
+      'createCharacterFromTemplate',
       'synchronizeCards',
       'updateLive2DControlPolicy',
     ],
