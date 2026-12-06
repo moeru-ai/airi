@@ -143,6 +143,27 @@ describe('trash store', () => {
     expect(await trashRepo.get('character', 'luna')).toBeUndefined()
   })
 
+  // Found in the review of https://github.com/moeru-ai/airi/pull/3723
+  it('refuses a restore that comes while the purge of the same character runs', async () => {
+    const now = new Date(10 * DAY)
+    await trashCharacter('luna', now.getTime() - 8 * DAY)
+    let finishChats!: () => void
+    deleteCharacterSessions.mockImplementationOnce(() => new Promise((resolve) => {
+      finishChats = () => resolve(1)
+    }))
+    const trash = useTrashStore()
+
+    const purge = trash.purgeExpired(now)
+    await vi.waitFor(() => expect(deleteCharacterSessions).toHaveBeenCalled())
+    const restore = trash.restore({ kind: 'character', itemId: 'luna' })
+    finishChats()
+
+    await purge
+    expect(await restore).toBe(false)
+    expect(restoreCardFromTrash).not.toHaveBeenCalled()
+    expect(cards.has('luna')).toBe(false)
+  })
+
   it('empties the recycle bin when all data is deleted', async () => {
     await trashCharacter('luna', 1000)
     const trash = useTrashStore()

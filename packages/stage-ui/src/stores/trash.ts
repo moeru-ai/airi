@@ -5,7 +5,7 @@ import { isAfter } from 'date-fns'
 import { defineStore, storeToRefs } from 'pinia'
 import { computed, onScopeDispose, ref } from 'vue'
 
-import { onTrashChanged, trashRepo } from '../database/repos/trash.repo'
+import { onTrashChanged, trashRepo, withTrashItemLock } from '../database/repos/trash.repo'
 import { trashExpiresAt } from '../libs/trash-retention'
 import { useAuthStore } from './auth'
 import { useChatSessionStore } from './chat/session-store'
@@ -56,7 +56,9 @@ export const useTrashStore = defineStore('trash', () => {
     try {
       switch (item.kind) {
         case 'character':
-          return await cardStore.restoreCardFromTrash(item.itemId)
+          // A purge of the same character that already started finishes first. The restore then finds no record.
+          return await withTrashItemLock('character', item.itemId, async () =>
+            !!await trashRepo.get('character', item.itemId) && await cardStore.restoreCardFromTrash(item.itemId))
       }
     }
     finally {
@@ -69,17 +71,23 @@ export const useTrashStore = defineStore('trash', () => {
    * A card that came back in the meantime, for example from another device, keeps its chats and memories.
    */
   async function purgeCharacter(characterId: string) {
-    if (!cardStore.cards.has(characterId)) {
-      // Only a purge needs the chats and memories. Pages that list the recycle bin must not start the chat sessions.
-      const chatSessions = useChatSessionStore()
-      const memory = useMemoryStore()
-      await chatSessions.deleteCharacterSessions(characterId)
+    // A restore of the same character waits until the purge ends, so it cannot bring back a card without its data.
+    await withTrashItemLock('character', characterId, async () => {
+      // A restore can have finished while this purge waited for the lock.
+      if (!await trashRepo.get('character', characterId))
+        return
+      if (!cardStore.cards.has(characterId)) {
+        // Only a purge needs the chats and memories. Pages that list the recycle bin must not start the chat sessions.
+        const chatSessions = useChatSessionStore()
+        const memory = useMemoryStore()
+        await chatSessions.deleteCharacterSessions(characterId)
 
-      await memory.ready()
-      const memoryIds = memory.entries.filter(entry => entry.persona === characterId).map(entry => entry.id)
-      await memory.removeEntries(memoryIds)
-    }
-    await trashRepo.remove('character', characterId)
+        await memory.ready()
+        const memoryIds = memory.entries.filter(entry => entry.persona === characterId).map(entry => entry.id)
+        await memory.removeEntries(memoryIds)
+      }
+      await trashRepo.remove('character', characterId)
+    })
   }
 
   let purging: Promise<void> | undefined

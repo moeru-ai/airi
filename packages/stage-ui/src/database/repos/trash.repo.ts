@@ -29,6 +29,25 @@ function changed() {
   getContext()?.emit(trashChangedEvent, undefined)
 }
 
+const localLocks = new Map<string, Promise<unknown>>()
+
+/**
+ * Runs `run` while no other restore or purge of the same item runs, in any window. Without Web Locks, for example in
+ * Node tests, the lock covers this module only.
+ */
+export function withTrashItemLock<T>(kind: TrashKind, itemId: string, run: () => Promise<T>): Promise<T> {
+  const name = `airi:trash:${keyOf(kind, itemId)}`
+  if (globalThis.navigator?.locks)
+    return globalThis.navigator.locks.request(name, run)
+  const previous = localLocks.get(name) ?? Promise.resolve()
+  const next = previous.catch(() => {}).then(run)
+  localLocks.set(name, next)
+  return next.finally(() => {
+    if (localLocks.get(name) === next)
+      localLocks.delete(name)
+  })
+}
+
 /** Calls `listener` after each change of the recycle bin, in this window or another one. Returns the unsubscribe. */
 export function onTrashChanged(listener: () => void) {
   getContext()
