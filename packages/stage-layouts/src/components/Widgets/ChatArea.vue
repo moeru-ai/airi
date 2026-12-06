@@ -5,6 +5,7 @@ import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerVoiceInput
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
+import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useVoiceCallStore } from '@proj-airi/stage-ui/stores/voice-call'
 import { BasicButton, BasicTextarea } from '@proj-airi/ui'
@@ -49,6 +50,9 @@ const lastEnterTime = ref(0)
 
 const { themeColorsHueDynamic } = storeToRefs(useSettings())
 const { activeChatReady: chatReady, activeChatArchived: chatArchived } = storeToRefs(useChatStore())
+const cardStore = useAiriCardStore()
+// Without a character the history shows the empty state. A provider callout would point at the wrong fix.
+const noCharacter = computed(() => cardStore.ready && !cardStore.activeCard)
 const authStore = useAuthStore()
 
 const replyTarget = props.composer.replyTarget
@@ -167,7 +171,7 @@ watch(replyTarget, async (target) => {
     </VoicePresence>
   </div>
   <div
-    v-if="!chatReady"
+    v-if="!chatReady && !noCharacter"
     :class="[
       'mb-1 px-2',
       // The callout takes the panel width. Its content must not widen the panel.

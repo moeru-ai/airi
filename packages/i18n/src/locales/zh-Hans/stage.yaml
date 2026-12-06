@@ -23,6 +23,13 @@ character-switcher:
   empty: 暂无角色
   failed: 无法切换角色，请重试。
   edit: 编辑角色卡
+no-character:
+  title: 还没有角色
+  description: 创建一个角色，就可以聊天，也能在舞台上看到它。
+  create: 从模板创建
+  creating: 正在创建…
+  manage: 新建或导入
+  failed: 角色没有创建成功，请重试。
 mobile-tools:
   sign-in: 登录 AIRI
   account-description: 账户与偏好

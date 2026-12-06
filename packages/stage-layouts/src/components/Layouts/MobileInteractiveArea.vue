@@ -5,6 +5,7 @@ import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { CharacterRail, ChatBackgroundTasks, ChatHistory, Swipeable } from '@proj-airi/stage-ui/components'
+import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
 import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerNotices, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { ModelPlacementPanel, ModelPlacementSurface } from '@proj-airi/stage-ui/components/scenarios/settings/model-settings'
 import { useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
@@ -193,6 +194,9 @@ const contactsOpen = shallowRef(false)
 const { activeCard, activeCardId } = storeToRefs(useAiriCardStore())
 const characterPreviews = useCharacterPreviews()
 const activeCharacterName = computed(() => activeCard.value?.name ?? t('stage.character-switcher.empty'))
+const cardsReady = computed(() => useAiriCardStore().ready)
+/** A device without characters shows how to create one in place of the history. */
+const noCharacter = computed(() => cardsReady.value && !activeCard.value)
 /** The second line of the title names the open chat, as its row does, so the user knows where they are without the drawer. */
 const activeChatName = useActiveChatName()
 /** A pick on the rail of the drawer opens the last chat of the character, as the panel of a wide screen does. See `useCharacterPick`. */
@@ -435,10 +439,15 @@ onUnmounted(() => {
       ]"
       @commit="contactsOpen = true"
     >
+      <NoCharacterState
+        v-if="noCharacter && !viewControlsEnabled"
+        :class="['mx-3 mb-3 rounded-2xl', 'bg-white/90 dark:bg-neutral-900/90']"
+        @manage="router.push('/settings/airi-card')"
+      />
       <KeepAlive>
         <Transition name="fade">
           <ChatHistory
-            v-if="!viewControlsEnabled"
+            v-if="!viewControlsEnabled && !noCharacter"
             variant="mobile"
             :messages="historyMessages"
             :sending="isActiveSessionSending"
@@ -516,7 +525,7 @@ onUnmounted(() => {
         <ChatComposerNotices />
       </div>
       <ChatProviderSetupCallout
-        v-if="!chatReady"
+        v-if="!chatReady && !noCharacter"
         :class="['mx-3']"
         @configure="router.push('/settings/providers')"
         @sign-in="authStore.requestLogin()"

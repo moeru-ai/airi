@@ -11,6 +11,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
 import { ChatBackgroundTasks, ChatHistory, JournalPreviewModal } from '@proj-airi/stage-ui/components'
+import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
 import { ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
@@ -145,6 +146,8 @@ const { activeSessionId, messages } = storeToRefs(chatSession)
 const { streamingMessage } = storeToRefs(chatStream)
 const { activeTurns, backgroundTasks } = storeToRefs(chatStore)
 const { activeCard, activeCardId } = storeToRefs(airiCardStore)
+/** A device without characters shows how to create one in place of the history. */
+const noCharacter = computed(() => airiCardStore.ready && !activeCard.value)
 const { activeChatReady: chatReady, activeChatArchived: chatArchived } = storeToRefs(chatStore)
 const { t } = useI18n()
 const openSettings = useElectronEventaInvoke(electronOpenSettings)
@@ -490,7 +493,14 @@ defineExpose({
     :head-inset="props.headInset"
   >
     <template #history="{ tailInset }">
+      <div v-if="noCharacter" :class="['h-full flex items-center justify-center px-3']">
+        <NoCharacterState
+          :class="['rounded-2xl', solidSurfaces ? 'bg-white dark:bg-neutral-900' : 'bg-white/90 dark:bg-neutral-900/90']"
+          @manage="openSettings({ route: '/settings/airi-card' })"
+        />
+      </div>
       <ChatHistory
+        v-else
         :messages="historyMessages"
         :assistant-label="assistantLabel"
         :sending="isActiveSessionSending"
@@ -533,7 +543,7 @@ defineExpose({
         </button>
       </Transition>
       <ChatProviderSetupCallout
-        v-if="!chatReady"
+        v-if="!chatReady && !noCharacter"
         :class="['mx-2 mb-1']"
         @configure="openSettings({ route: '/settings/providers' })"
         @sign-in="startLogin()"

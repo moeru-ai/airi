@@ -427,7 +427,7 @@ const proseClasses = [
               @click="handleExportCard"
             />
             <Button
-              v-if="cards.size > 1"
+              v-if="cards.has(props.cardId)"
               shape="circle"
               icon="i-solar:trash-bin-trash-linear"
               :aria-label="t('settings.pages.card.delete')"

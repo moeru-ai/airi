@@ -2,10 +2,12 @@
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import { ChatBackgroundTasks, ChatHistory, useSwipeBack } from '@proj-airi/stage-ui/components'
+import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
 import { ChatComposerNotices, ChatSessionsDrawer, VoiceCallCapsule } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-pick'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
+import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
 import { useContextBridgeStore } from '@proj-airi/stage-ui/stores/mods/api/context-bridge'
 import { useDeferredMount } from '@proj-airi/ui'
@@ -73,6 +75,9 @@ async function handleRetryMessage(index: number) {
 }
 
 const router = useRouter()
+const cardStore = useAiriCardStore()
+/** A device without characters shows how to create one in place of the history. */
+const noCharacter = computed(() => cardStore.ready && !cardStore.activeCard)
 
 /**
  * The panel has two levels: the conversations of the character on the stage, and the open conversation. As in the
@@ -214,8 +219,13 @@ defineExpose({ selectCharacter })
               '<md:max-h-[60%]',
             ]"
           >
+            <NoCharacterState
+              v-if="noCharacter"
+              :class="['my-auto']"
+              @manage="router.push('/settings/airi-card')"
+            />
             <ChatHistory
-              v-if="isReady"
+              v-else-if="isReady"
               :messages="historyMessages"
               :sending="isActiveSessionSending"
               :streaming-message="visibleStreamingMessage"
