@@ -23,12 +23,15 @@ export interface PWAUpdateLifecycleOptions {
   onHidePrompt: () => void
 }
 
+export type PWAUpdateErrorSource = 'install' | 'activate'
+
 export interface PWAUpdateLifecycleController {
   readonly status: () => PWAUpdateStatus
+  readonly errorSource: () => PWAUpdateErrorSource | null
   attachRegistration: (registration: ServiceWorkerRegistrationLike) => void
   markReady: () => void
   markUpdating: () => void
-  markError: () => void
+  markError: (source?: PWAUpdateErrorSource) => void
   dismiss: () => void
   resetForRetry: () => void
   recheckPromptVisibility: () => void
@@ -40,6 +43,7 @@ export function createPWAUpdateLifecycle(options: PWAUpdateLifecycleOptions): PW
   const hasController = options.hasController ?? (() => typeof navigator !== 'undefined' && Boolean(navigator.serviceWorker?.controller))
 
   let currentStatus: PWAUpdateStatus = 'idle'
+  let currentErrorSource: PWAUpdateErrorSource | null = null
   let readyDismissedAt = 0
   let downloadingDismissed = false
   const cleanups: (() => void)[] = []
@@ -87,6 +91,7 @@ export function createPWAUpdateLifecycle(options: PWAUpdateLifecycleOptions): PW
         }
       }
       else if (worker.state === 'redundant' && currentStatus === 'downloading') {
+        currentErrorSource = 'install'
         setStatus('error')
         showIfAllowed('error')
       }
@@ -117,16 +122,19 @@ export function createPWAUpdateLifecycle(options: PWAUpdateLifecycleOptions): PW
   }
 
   function markReady() {
+    currentErrorSource = null
     setStatus('ready')
     showIfAllowed('ready')
   }
 
   function markUpdating() {
+    currentErrorSource = null
     setStatus('updating')
     options.onShowPrompt('updating')
   }
 
-  function markError() {
+  function markError(source: PWAUpdateErrorSource = 'install') {
+    currentErrorSource = source
     setStatus('error')
     showIfAllowed('error')
   }
@@ -143,12 +151,14 @@ export function createPWAUpdateLifecycle(options: PWAUpdateLifecycleOptions): PW
       return
     }
     if (currentStatus === 'error') {
+      currentErrorSource = null
       setStatus('idle')
       options.onHidePrompt()
     }
   }
 
   function resetForRetry() {
+    currentErrorSource = null
     readyDismissedAt = 0
     downloadingDismissed = false
     trackedInstalling = null
@@ -172,6 +182,7 @@ export function createPWAUpdateLifecycle(options: PWAUpdateLifecycleOptions): PW
 
   return {
     status: () => currentStatus,
+    errorSource: () => currentErrorSource,
     attachRegistration,
     markReady,
     markUpdating,

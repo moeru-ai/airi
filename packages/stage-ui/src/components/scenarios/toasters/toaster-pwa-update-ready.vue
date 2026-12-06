@@ -155,7 +155,6 @@ function handleDismiss() {
     role="status"
     aria-live="polite"
     :variant="props.islandVariant"
-    :morph-key="`${props.status}-${clampedProgress !== undefined}`"
     :collapse-on-outside-click="props.collapseOnOutsideClick"
     :data-pwa-status="props.status"
     data-pwa-layout="mobile"

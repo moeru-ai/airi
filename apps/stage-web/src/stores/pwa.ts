@@ -102,7 +102,7 @@ export const usePWAStore = defineStore('pwa', () => {
     lifecycle.markUpdating()
     void updateSW(true).catch((err) => {
       console.warn('[pwa] failed to activate waiting service worker', err)
-      lifecycle.markError()
+      lifecycle.markError('activate')
     })
   }
 
@@ -112,6 +112,11 @@ export const usePWAStore = defineStore('pwa', () => {
   }
 
   retryUpdate = () => {
+    if (lifecycle.errorSource() === 'activate') {
+      console.info('[pwa] retrying waiting service worker activation')
+      acceptUpdate()
+      return
+    }
     console.info('[pwa] retrying update check')
     lifecycle.resetForRetry()
     void checkForUpdate('retry')

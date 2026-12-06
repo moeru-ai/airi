@@ -180,7 +180,14 @@ describe('createPWAUpdateLifecycle', () => {
     installing.setState('redundant')
 
     expect(lifecycle.status()).toBe('error')
+    expect(lifecycle.errorSource()).toBe('install')
     expect(onShowPrompt).toHaveBeenLastCalledWith('error')
+
+    lifecycle.markError('activate')
+    expect(lifecycle.errorSource()).toBe('activate')
+
+    lifecycle.resetForRetry()
+    expect(lifecycle.errorSource()).toBeNull()
   })
 
   it('respects remindAfterMs after dismissing ready prompt and resets on retry', () => {
