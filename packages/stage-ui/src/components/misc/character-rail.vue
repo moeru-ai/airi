@@ -133,14 +133,15 @@ function labelOf(entry: { name: string, onStage: boolean }) {
 // rail opens, so only the names fade in. The row is a pill: its round ends share their center with the corners of the
 // floating rail, as the buttons of a `Dock` share it with the dock.
 const rowClasses = [
-  'h-10 w-full shrink-0 rounded-full p-1 outline-none justify-start! gap-2.5',
+  'group h-10 w-full shrink-0 rounded-full p-1 outline-none justify-start! gap-2.5',
+  'transition-colors duration-150 motion-reduce:transition-none',
   '[&_.basic-button-content]:w-full [&_.basic-button-content]:min-w-0 [&_.basic-button-content]:justify-start',
   'focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-1',
 ]
-// An avatar is a solid picture, heavier than an icon, so the island draws no fill around it. Its states are rings
-// around the avatar. The square of the row is 12px round, the island radius 20px less its 8px padding.
+// The square of the row is 12px round, concentric with the island radius (20px) minus its 8px padding.
 const islandRowClasses = [
   'group size-10 shrink-0 rounded-xl p-1 outline-none',
+  'transition-colors duration-150 motion-reduce:transition-none',
   'focus-visible:outline-2 focus-visible:outline-primary-500',
 ]
 const labelClasses = computed(() => [
@@ -150,27 +151,13 @@ const labelClasses = computed(() => [
 ])
 
 /**
- * The marks of an avatar. A closed rail shows the avatars of the other characters fainter. The island rings the
- * character on the stage in the theme color, and the avatar under the pointer in a neutral color. The other rails ring
- * the character on the stage while they are closed. The open rail marks it by its row and its bold name instead.
+ * The active character is marked by its elevated row surface without solid avatar rings.
+ * Inactive avatars sit slightly dimmer in closed rails and brighten on hover or while their menu is open.
  */
 function avatarStateClasses(onStage: boolean, menuShown: boolean) {
-  const faint = !onStage && !open.value ? 'opacity-70' : ''
-  if (island.value) {
-    return [
-      'ring-offset-1 ring-offset-neutral-50 transition-[box-shadow,opacity] duration-150 motion-reduce:transition-none dark:ring-offset-neutral-800',
-      onStage
-        ? 'ring-2 ring-primary-500'
-        : menuShown
-          ? 'ring-2 ring-neutral-400/40 dark:ring-neutral-500/50'
-          : 'group-hover:ring-2 group-hover:ring-neutral-400/40 dark:group-hover:ring-neutral-500/50',
-      faint,
-    ]
-  }
   return [
-    'transition-opacity duration-300 ease-in-out motion-reduce:transition-none',
-    onStage && !open.value ? 'ring-2 ring-primary-500 ring-offset-1 ring-offset-white dark:ring-offset-neutral-900' : '',
-    faint,
+    'transition-opacity duration-150 ease-in-out motion-reduce:transition-none',
+    !onStage && !open.value && !menuShown ? 'opacity-70 group-hover:opacity-100' : '',
   ]
 }
 </script>
@@ -222,10 +209,7 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
         :side="props.tooltipSide"
         :disabled="floating"
       >
-        <!--
-          The fill of the row marks the character on the stage, in the open rail and in the docked rail. A ring marks it
-          too, except in the open rail, where its name is bold. The island marks it with the ring only.
-        -->
+        <!-- The elevated rounded surface marks the active character across all rail variants without solid avatar rings. -->
         <BasicButton
           size="unset"
           data-testid="character-rail-item"
@@ -233,14 +217,14 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
           :aria-label="labelOf(entry)"
           :aria-pressed="entry.onStage"
           :title="floating && !open ? labelOf(entry) : undefined"
-          :class="island
-            ? islandRowClasses
-            : [
-              rowClasses,
-              open || variant === 'docked' ? 'hover:bg-neutral-500/10' : '',
-              (open || variant === 'docked') && entry.onStage ? 'bg-neutral-500/15' : '',
-              variant === 'docked' && !entry.onStage && menuCharacterId === entry.id ? 'bg-neutral-500/10' : '',
-            ]"
+          :class="[
+            island ? islandRowClasses : rowClasses,
+            entry.onStage
+              ? 'bg-primary-500/15 shadow-sm dark:bg-primary-400/20'
+              : menuCharacterId === entry.id
+                ? 'bg-neutral-500/10'
+                : 'hover:bg-neutral-500/10',
+          ]"
           @click="emit('select', entry.id)"
           @contextmenu="openMenu($event, entry.id)"
         >
