@@ -19,8 +19,11 @@ import { useAiriCardStore } from '../../../stores/modules/airi-card'
 withDefaults(defineProps<{
   /** `compact` fits a narrow menu or rail: no description and small buttons. */
   size?: 'default' | 'compact'
+  /** `false` hides "Create or import" on a page that already offers both, such as the character settings. */
+  showManage?: boolean
 }>(), {
   size: 'default',
+  showManage: true,
 })
 
 const emit = defineEmits<{
@@ -75,6 +78,7 @@ async function createFromTemplate() {
         @click="createFromTemplate"
       />
       <Button
+        v-if="showManage"
         :size="size === 'compact' ? 'sm' : 'md'"
         :label="t('stage.no-character.manage')"
         @click="emit('manage')"
