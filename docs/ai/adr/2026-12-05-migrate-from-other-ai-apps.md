@@ -71,9 +71,13 @@ An import does not keep images, files, tool calls, system messages, or other bra
 - Facts about the user become general memory entries. The fact is the index line, and the evidence is the body. A fact without evidence repeats in the body, because an entry needs one, and the memory list shows such an entry one time. Every character reads them.
 - The memory text of a Claude export becomes one general entry. The memory of a project becomes an entry of the character of that project.
 
-### Imported chats stay on the device
+### Imported chats sync through a batch route
 
-`staysLocal` returns true for an imported session, so it does not reach the cloud. The characters and the memory entries of an import follow their normal rules.
+- A signed-in device with chat sync on sends the imported sessions to `POST /api/v1/chats/batch`, with the time of each chat and of each message. `server/docs/ai/adr/2026-12-06-chat-batch-write.md` describes the route.
+- The device splits an import into requests of at most 50 chats, 5000 messages, and 600 KB.
+- A session that the server stored gets its cloud chat id and the highest `seq` of the server. From then on it syncs like each other session: new messages, a new title, and its deletion.
+- A session that is not stored stays on the device (`staysLocal`). The normal sync does not take it, because that path stamps each message with the upload time. Each reconcile tries the upload again.
+- An anonymous device, and a device with chat sync off, keep imported sessions local.
 
 ### The session store writes a batch
 
@@ -99,7 +103,6 @@ The Cloud feature flag `chat-migration` gates the entry and the page. It is off 
 
 ## Not decided
 
-- Synchronization of imported chats with the account. It needs a batch endpoint and the original message times.
 - A streaming reader for large `.zip` files. A new library needs a choice of the user.
 - Gemini as a source. It waits for a real export file.
 - A mark for imported chats in the chat list.
@@ -114,5 +117,5 @@ The Cloud feature flag `chat-migration` gates the entry and the page. It is off 
 
 - A reply in an imported chat that the other assistant wrote shows as a reply of the AIRI character.
 - The character continues with its own persona and chat model, not with those of the other app.
-- A second device of the same account does not show imported chats.
+- A second device of the same account shows imported chats after the upload, with their original times. It does not show the thinking text of a reply, and it does not know that a chat came from an import.
 - When a source changes its export format, only its module in `packages/chat-importers` changes.

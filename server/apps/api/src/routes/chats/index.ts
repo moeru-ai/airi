@@ -1,12 +1,12 @@
 import type { ChatService } from '../../services/domain/chats'
 import type { HonoEnv } from '../../types/hono'
 
-import { createBadRequestError, created, ok } from '@proj-airi/backend-shared/http'
+import { createBadRequestError, created, list, ok } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 import { safeParse } from 'valibot'
 
 import { authGuard } from '../../middlewares/auth'
-import { AddMemberSchema, CreateChatSchema, UpdateChatSchema } from './schema'
+import { AddMemberSchema, BatchWriteChatsSchema, CreateChatSchema, UpdateChatSchema } from './schema'
 
 export function createChatRoutes(chatService: ChatService) {
   return new Hono<HonoEnv>()
@@ -19,6 +19,13 @@ export function createChatRoutes(chatService: ChatService) {
         throw createBadRequestError('Invalid Request', 'INVALID_REQUEST', result.issues)
       const chat = await chatService.createChat(user.id, result.output)
       return created(c, chat)
+    })
+    .post('/batch', async (c) => {
+      const user = c.get('user')!
+      const result = safeParse(BatchWriteChatsSchema, await c.req.json())
+      if (!result.success)
+        throw createBadRequestError('Invalid Request', 'INVALID_REQUEST', result.issues)
+      return list(c, await chatService.batchWriteChats(user.id, result.output.chats))
     })
     .get('/', async (c) => {
       const user = c.get('user')!

@@ -24,6 +24,7 @@ export {
   CreateAttachmentResponseSchema,
   DownloadAttachmentResponseSchema,
   ImageThumbnailSchema,
+  MediaIdsSchema,
   NewMessagesPayloadSchema,
   parsePullMessagesRequest,
   parseSendMessagesRequest,

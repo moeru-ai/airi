@@ -2,7 +2,7 @@ import type { MessageRole, NewMessagesPayload } from '@proj-airi/server-sdk-shar
 import type {} from 'pinia-plugin-synced'
 
 import type { ChatSendOutboxEntry } from '../../database/repos/chat-sessions.repo'
-import type { ChatWsClient, CloudChatMapper } from '../../libs/chat-sync'
+import type { ChatBatchInput, ChatWsClient, CloudChatMapper } from '../../libs/chat-sync'
 import type { ChatHistoryItem } from '../../types/chat'
 import type { ChatSessionImportOrigin, ChatSessionMeta, ChatSessionRecord, ChatSessionsExport, ChatSessionsIndex, ChatSessionTask, StoredVoiceInterruption } from '../../types/chat-session'
 
@@ -24,8 +24,10 @@ import {
   isCloudSyncableMessage,
   mergeCloudMessagesIntoLocal,
   reconcileLocalAndRemote,
+  splitBatchRequests,
   wireMessageToLocal,
 } from '../../libs/chat-sync'
+import { cloudAttachmentIdOf } from '../../libs/chat-sync/attachment-id'
 import { downloadCloudMessageAttachments, imageAttachmentRefsOf, uploadCloudAttachment } from '../../libs/chat-sync/attachments'
 import { cloudImageThumbnails } from '../../libs/chat-sync/image-thumbnail'
 import { captureAnalyticsEvent } from '../../libs/product-signals'
@@ -774,7 +776,171 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     }
     await persistIndex()
 
+    // The upload runs after the local write, and the caller does not wait for it. A failure leaves the sessions on
+    // this device, and the next reconcile tries again.
+    void uploadImportedSessions()
+
     return records.map(record => record.meta.sessionId)
+  }
+
+  /** The count of sessions whose records one upload step reads, so a long import does not hold every message. */
+  const importedSessionsPerUpload = 50
+  let importedUploadTask: Promise<void> | undefined
+
+  /**
+   * Sends the imported sessions that the cloud does not have to the batch route, with their original times.
+   * A stored session gets its cloud chat id and the highest `seq` of the server, so the later pull has nothing to
+   * read, and from then on it syncs like each other session.
+   *
+   * It does nothing for an anonymous user and while chat sync is off. One run is shared by concurrent callers.
+   * A request that fails ends the run. The sessions without a cloud chat id stay local for the next run. The server
+   * adds only messages that it does not have, so a run after a lost response writes nothing twice.
+   */
+  function uploadImportedSessions(): Promise<void> {
+    importedUploadTask ??= (async () => {
+      const userId = getCurrentUserId()
+      const epoch = reconcileEpoch
+      if (userId === 'local' || !chatSyncEnabled.value)
+        return
+      // The request uses the token of the account that is signed in when it starts. After an account change, the
+      // records that this run read belong to the account before, so the run must end before the next request.
+      const isCurrentAccount = () => epoch === reconcileEpoch && getCurrentUserId() === userId
+      // An image upload reads the asset and makes a thumbnail before its requests. Each request checks the account
+      // again, so an image of this account does not go to the account that signs in during that time.
+      const apiFetchOfAccount: typeof fetch = async (input, init) => {
+        if (!isCurrentAccount())
+          throw new Error('The account changed during the upload')
+        return cloudAttachmentOptions.apiFetch(input, init)
+      }
+      const attachmentOptions = { ...cloudAttachmentOptions, apiFetch: apiFetchOfAccount }
+
+      // An import calls `addImportedSessions` many times while one run is active. Each round reads the pending
+      // sessions again, so sessions that arrive during the run also upload. A session enters one round only.
+      const attempted = new Set<string>()
+      while (true) {
+        const sessionIds = Object.values(sessionMetas.value)
+          .filter(meta => meta.userId === userId && meta.imported && !meta.cloudChatId && !meta.hidden && !attempted.has(meta.sessionId))
+          .slice(0, importedSessionsPerUpload)
+          .map(meta => meta.sessionId)
+        if (sessionIds.length === 0)
+          return
+
+        const chats: ChatBatchInput[] = []
+        for (const sessionId of sessionIds) {
+          attempted.add(sessionId)
+          const stored = await chatSessionsRepo.getSession(sessionId)
+          const meta = sessionMetas.value[sessionId]
+          if (!stored || !meta)
+            continue
+          const messages: ChatBatchInput['messages'] = []
+          for (const message of stored.messages) {
+            const messageId = message.id
+            const content = extractMessageText(message)
+            const imageRefs = imageAttachmentRefsOf(message)
+            if (!messageId || (!content && !imageRefs.length) || !isCloudSyncableMessage(message))
+              continue
+            // An import has text only. A message with an image is one that the owner wrote in AIRI before the upload.
+            // Its images upload first, so the message keeps its place among the others in the request. A message whose
+            // image does not upload, or that the route does not accept, is left out and goes to the outbox afterwards.
+            // The server refuses a request that has a message with more than four images.
+            if (imageRefs.length > 4)
+              continue
+            let mediaIds: string[] | undefined
+            if (imageRefs.length) {
+              if (!isCurrentAccount())
+                return
+              try {
+                mediaIds = await Promise.all(imageRefs.map(async (ref, index) =>
+                  uploadCloudAttachment(await cloudAttachmentIdOf(userId, messageId, index, ref), ref, attachmentOptions),
+                ))
+              }
+              catch (error) {
+                if (!isCurrentAccount())
+                  return
+                console.warn('[chat-sync] an image of an imported chat did not upload, the outbox sends its message:', errorMessageFrom(error))
+                continue
+              }
+            }
+            messages.push({
+              id: messageId,
+              role: message.role as CloudSyncableRole,
+              content,
+              ...(mediaIds ? { mediaIds } : {}),
+              createdAt: new Date(message.createdAt ?? meta.createdAt).toISOString(),
+            })
+          }
+          chats.push({
+            id: sessionId,
+            ...(meta.title ? { title: meta.title } : {}),
+            createdAt: new Date(meta.createdAt).toISOString(),
+            updatedAt: new Date(meta.updatedAt).toISOString(),
+            characterId: meta.characterId,
+            messages,
+          })
+        }
+
+        const { requests, skippedMessageIds } = splitBatchRequests(chats)
+        if (skippedMessageIds.length)
+          console.warn('[chat-sync] imported messages larger than one request stay on this device:', skippedMessageIds.length)
+
+        const maxSeqs = new Map<string, number>()
+        for (const request of requests) {
+          if (!isCurrentAccount())
+            return
+          for (const record of await getCloudMapper().batchWriteChats(request))
+            maxSeqs.set(record.id, record.maxSeq)
+        }
+        if (!isCurrentAccount())
+          return
+
+        const sentMessageIds = new Map(chats.map(chat => [chat.id, new Set(chat.messages.map(message => message.id))]))
+        // The metadata saves keep `updatedAt`, so an upload does not move a chat in the list.
+        await enqueuePersist(async () => {
+          for (const [sessionId, cloudMaxSeq] of maxSeqs) {
+            const meta = sessionMetas.value[sessionId]
+            if (!meta)
+              continue
+            const synced = { ...cloneDeep(toRaw(meta)), cloudChatId: sessionId, cloudMaxSeq }
+            sessionMetas.value[sessionId] = synced
+            const characterIndex = index.value?.characters[meta.characterId]
+            if (characterIndex)
+              characterIndex.sessions[sessionId] = synced
+            const stored = await chatSessionsRepo.getSession(sessionId)
+            if (!stored)
+              continue
+            await chatSessionsRepo.saveSession(sessionId, { meta: synced, messages: stored.messages })
+
+            // The owner can continue an imported chat while its request is in flight. Such a message had no cloud
+            // chat, so the send path did not queue it. It goes to the outbox now, as for a chat that reconcile creates.
+            for (const message of stored.messages) {
+              const messageId = message.id
+              if (!messageId || sentMessageIds.get(sessionId)?.has(messageId) || !isCloudSyncableMessage(message))
+                continue
+              const content = extractMessageText(message)
+              const imageRefs = imageAttachmentRefsOf(message)
+              if (!content && !imageRefs.length)
+                continue
+              await chatSessionsRepo.enqueueOutbox(userId, {
+                messageId,
+                sessionId,
+                cloudChatId: sessionId,
+                role: message.role as CloudSyncableRole,
+                content,
+                imageRefs,
+                replyToMessageId: message.replyToMessageId,
+                attempts: 0,
+                queuedAt: Date.now(),
+              })
+            }
+          }
+        })
+        await persistIndex()
+        void drainOutbox()
+      }
+    })()
+      .catch(error => console.warn('[chat-sync] upload of imported sessions failed; the next reconcile tries again:', errorMessageFrom(error)))
+      .finally(() => importedUploadTask = undefined)
+    return importedUploadTask
   }
 
   /** Updates a session title locally and mirrors it to the cloud when mapped. */
@@ -1521,6 +1687,11 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       // both directions. drainOutbox + drainTombstones are independent so
       // run in parallel; both are best-effort and log their own failures.
       await Promise.all([drainOutbox(), drainTombstones()])
+      if (isStaleEpoch())
+        return
+
+      // Imported sessions that an earlier upload did not store, for example while the device was offline.
+      await uploadImportedSessions()
       if (isStaleEpoch())
         return
 

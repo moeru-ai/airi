@@ -1,4 +1,5 @@
 import type { ChatSessionMeta } from '../../types/chat-session'
+import type { ChatBatchInput } from './batch-requests'
 
 import { errorMessageFrom } from '@moeru/std'
 
@@ -26,6 +27,13 @@ const ListedRemoteChatSchema = v.object({
 
 const ListChatsResponseSchema = v.object({
   chats: v.array(ListedRemoteChatSchema),
+})
+
+const BatchWriteChatsResponseSchema = v.object({
+  records: v.array(v.object({
+    id: v.pipe(v.string(), v.minLength(1)),
+    maxSeq: v.number(),
+  })),
 })
 
 /** A chat as `POST /api/v1/chats` returns it. The response does not include the members. */
@@ -56,9 +64,14 @@ export interface CreateCloudChatMapperOptions {
    * environments (Node) don't pull `auth-fetch` (which transitively reads
    * `window.location`).
    *
+   * The third argument carries the response timeout of one call. `authedFetch`
+   * has its own timeout for each response, which is shorter than the timeout
+   * of an import request, so the import passes its own value there. The
+   * global `fetch` ignores the argument.
+   *
    * @default globalThis.fetch
    */
-  fetch?: typeof fetch
+  fetch?: (input: RequestInfo | URL, init?: RequestInit, options?: { responseTimeoutMs?: number }) => Promise<Response>
   /**
    * Per-request timeout in ms. A hung `listChats` would otherwise hold the
    * reconcile reentrance guard forever (`cloudReconcileTask` never settles).
@@ -86,6 +99,12 @@ export interface CloudChatMapper {
    * harmlessly until the user manually closes that session.
    */
   deleteChat: (chatId: string) => Promise<void>
+  /**
+   * POST /api/v1/chats/batch — writes chats with their messages, and keeps the times of the request.
+   * One call is one request: split a large batch with `splitBatchRequests` first. A retry is safe, because the
+   * server adds only the messages that it does not have. Resolves to the highest `seq` of each chat.
+   */
+  batchWriteChats: (chats: ChatBatchInput[]) => Promise<Array<{ id: string, maxSeq: number }>>
 }
 
 /**
@@ -176,6 +195,17 @@ export function createCloudChatMapper(options: CreateCloudChatMapperOptions): Cl
         signal: timeoutSignal(),
       })
       await throwOnError(res)
+    },
+    async batchWriteChats(chats) {
+      // One request writes up to 5000 messages in one transaction, so it gets more time than a single chat call.
+      const importTimeoutMs = requestTimeoutMs * 6
+      const res = await fetchImpl(endpoint('/api/v1/chats/batch'), {
+        method: 'POST',
+        headers: jsonHeaders(),
+        body: JSON.stringify({ chats }),
+        signal: AbortSignal.timeout(importTimeoutMs),
+      }, { responseTimeoutMs: importTimeoutMs })
+      return (await readJsonOrThrow(res, BatchWriteChatsResponseSchema)).records
     },
   }
 }

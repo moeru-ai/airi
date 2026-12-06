@@ -1,3 +1,6 @@
+export type { BatchRequestLimits, ChatBatchInput } from './batch-requests'
+export { batchRequestLimits, splitBatchRequests } from './batch-requests'
+
 export type {
   CloudChatMapper,
   CreateCloudChatMapperOptions,

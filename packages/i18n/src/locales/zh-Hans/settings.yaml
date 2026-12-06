@@ -690,7 +690,7 @@ pages:
       unavailable: 你的账号还不能使用这个功能。
       chats:
         title: 聊天记录
-        description: 先在 ChatGPT（设置，数据管理）或 Claude（设置，隐私）里导出数据，再在这里选择 .zip 文件。AIRI 导入每个聊天的文字，这些聊天只保存在这台设备上。
+        description: 先在 ChatGPT（设置，数据管理）或 Claude（设置，隐私）里导出数据，再在这里选择 .zip 文件。AIRI 导入每个聊天的文字。
         choose: 选择导出文件
         replace: 换一个文件
         reading: 正在读取文件…
