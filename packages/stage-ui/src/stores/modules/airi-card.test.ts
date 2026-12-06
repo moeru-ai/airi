@@ -85,10 +85,29 @@ vi.mock('./vision', async () => {
   }
 })
 
+const { i18nLocale, cloudDefault, templateFlag } = vi.hoisted(() => ({
+  i18nLocale: { value: 'en' },
+  /** The Cloud rollout flag of the market template. */
+  templateFlag: { enabled: true },
+  // Cloud has no template unless a test answers. The card store must never reach the real Cloud in a test.
+  cloudDefault: vi.fn(async (_options: unknown): Promise<unknown> => {
+    throw new Error('No cloud template')
+  }),
+}))
+
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
     t: (key: string) => key,
+    locale: i18nLocale,
   }),
+}))
+
+vi.mock('@proj-airi/cloud-client', () => ({
+  marketServiceGetMarketDefault: cloudDefault,
+}))
+
+vi.mock('../feature-flags', () => ({
+  useFeatureFlagsStore: () => ({ isEnabled: (key: string) => key === 'market-character-template' && templateFlag.enabled }),
 }))
 
 describe('airi-card store', () => {
@@ -166,7 +185,7 @@ describe('airi-card store', () => {
     visionStore.activeProvider = 'vision-official-provider'
     visionStore.activeModel = 'auto'
 
-    await cardStore.activateCard('default')
+    await cardStore.activateCard(cardStore.activeCardId)
 
     expect(cardStore.activeCard?.extensions.airi.modules.consciousness).toEqual({
       provider: '',
@@ -423,7 +442,7 @@ describe('airi-card store', () => {
     async function restartWithLegacyCards(legacy: Array<[id: string, displayModelId: string]>) {
       const firstRun = useAiriCardStore()
       await firstRun.initialize()
-      const template = structuredClone(toRaw(firstRun.cards.get('default')!))
+      const template = structuredClone(toRaw(firstRun.activeCard!))
 
       const cards = new Map<string, AiriCard>()
       for (const [id, displayModelId] of legacy) {
@@ -496,6 +515,7 @@ describe('airi-card store', () => {
   it('pr #2458 repoints Character defaults after imported models are deleted', async () => {
     const cardStore = useAiriCardStore()
     await cardStore.initialize()
+    const starterCardId = cardStore.activeCardId
 
     const cardId = await cardStore.addCard({
       name: 'Imported model Character',
@@ -526,7 +546,7 @@ describe('airi-card store', () => {
     expect(cardStore.selectedAvatarModel?.displayModelId).toBe('preset-live2d-1')
     expect(cardStore.activeCard?.extensions.airi.defaultAvatarModelId).toBe(cardStore.selectedAvatarModelId)
 
-    await cardStore.activateCard('default')
+    await cardStore.activateCard(starterCardId)
     await cardStore.activateCard(cardId)
     expect(useSettingsStageModel(testPinia).stageModelSelected).toBe('preset-live2d-1')
   })
@@ -717,7 +737,7 @@ describe('airi-card store', () => {
     const avatarModelId = cardStore.selectedAvatarModelId
     expect(avatarModelId).toBe('default-live2d-avatar-model')
 
-    await expect(cardStore.updateLive2DControlPolicy('default', avatarModelId!, {
+    await expect(cardStore.updateLive2DControlPolicy(cardStore.activeCardId, avatarModelId!, {
       disabledExpressions: ['05_Angry'],
       disabledMotions: ['motions/哭哭.motion3.json'],
     })).resolves.toBe(true)
@@ -953,7 +973,7 @@ describe('airi-card store', () => {
         { fileName: 'motions/疑惑.motion3.json', group: 'AIRI', index: 1 },
       ],
     }
-    await cardStore.updateLive2DControlPolicy('default', cardStore.selectedAvatarModelId!, {
+    await cardStore.updateLive2DControlPolicy(cardStore.activeCardId, cardStore.selectedAvatarModelId!, {
       disabledExpressions: ['05_Angry'],
       disabledMotions: ['motions/哭哭.motion3.json'],
     })
@@ -966,9 +986,10 @@ describe('airi-card store', () => {
     expect(cardStore.systemPrompt).not.toContain('"motions/哭哭.motion3.json"')
   })
 
-  it('falls back to the default card when the active custom card is deleted', async () => {
+  it('falls back to the first card when the active card is deleted', async () => {
     const cardStore = useAiriCardStore()
     await cardStore.initialize()
+    const starterCardId = cardStore.activeCardId
 
     const cardId = await cardStore.addCard({
       name: 'Custom card',
@@ -980,17 +1001,143 @@ describe('airi-card store', () => {
     await cardStore.removeCard(cardId)
 
     expect(cardStore.cards.has(cardId)).toBe(false)
-    expect(cardStore.activeCardId).toBe('default')
+    expect(cardStore.activeCardId).toBe(starterCardId)
     expect(cardStore.activeCard?.name).toBe('Iru')
   })
 
-  it('keeps the built-in fallback card when deletion is requested directly', async () => {
+  it('creates the first card of a device from the starter template', async () => {
     const cardStore = useAiriCardStore()
+
     await cardStore.initialize()
 
-    expect(await cardStore.removeCard('default')).toBe(false)
-    expect(cardStore.cards.has('default')).toBe(true)
-    expect(cardStore.activeCardId).toBe('default')
+    expect(cardStore.cards.size).toBe(1)
+    expect(cardStore.cards.has('default')).toBe(false)
+    expect(cardStore.activeCard).toEqual(cardStore.builtInCard)
+  })
+
+  it('deletes the starter card like any other card', async () => {
+    const cardStore = useAiriCardStore()
+    await cardStore.initialize()
+    const starterCardId = cardStore.activeCardId
+    const cardId = await cardStore.addCard({ name: 'Luna', version: '1.0.0' }, 'scratch')
+
+    expect(await cardStore.removeCard(starterCardId)).toBe(true)
+
+    expect([...cardStore.cards.keys()]).toEqual([cardId])
+    expect(cardStore.activeCardId).toBe(cardId)
+  })
+
+  it('deletes the last card and leaves the device without a character', async () => {
+    const cardStore = useAiriCardStore()
+    await cardStore.initialize()
+    const cardId = cardStore.activeCardId
+
+    expect(await cardStore.removeCard(cardId)).toBe(true)
+    expect(cardStore.cards.size).toBe(0)
+    expect(cardStore.activeCardId).toBe('')
+    expect(cardStore.activeCard).toBeUndefined()
+  })
+
+  it('activates the first character that a device without characters gets', async () => {
+    const cardStore = useAiriCardStore()
+    await cardStore.initialize()
+    await cardStore.removeCard(cardStore.activeCardId)
+
+    const cardId = await cardStore.addCard({ name: 'Luna', version: '1.0.0' }, 'scratch')
+
+    expect(cardStore.activeCardId).toBe(cardId)
+    expect(cardStore.activeCard?.name).toBe('Luna')
+  })
+
+  describe('refreshStarterCard', () => {
+    afterEach(() => {
+      i18nLocale.value = 'en'
+      templateFlag.enabled = true
+      cloudDefault.mockReset()
+      cloudDefault.mockRejectedValue(new Error('No cloud template'))
+    })
+
+    function answerCloudTemplate(locale: string, description: string) {
+      cloudDefault.mockResolvedValue({ data: { locale, detail: { latest: { content: { card: { name: 'Iru', version: '2.0.0', description } } } } } })
+    }
+
+    it('gives the unedited starter card the cloud template of its language', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      const cardId = cardStore.activeCardId
+      answerCloudTemplate('en', 'The template of the market')
+
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(true)
+
+      expect(cloudDefault).toHaveBeenCalledWith(expect.objectContaining({ path: { kind: 'character' }, query: { locale: 'en' } }))
+      expect(cardStore.activeCardId).toBe(cardId)
+      expect(cardStore.activeCard?.description).toBe('The template of the market')
+    })
+
+    it('keeps the bundled template when Cloud only answers in another language', async () => {
+      i18nLocale.value = 'zh-Hans'
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      const bundled = cardStore.activeCard?.description
+      answerCloudTemplate('en', 'The English template of the market')
+
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(false)
+
+      expect(cardStore.activeCard?.description).toBe(bundled)
+    })
+
+    it('keeps the bundled template and asks Cloud nothing while the rollout flag is off', async () => {
+      templateFlag.enabled = false
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      answerCloudTemplate('en', 'The template of the market')
+
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(false)
+
+      expect(cloudDefault).not.toHaveBeenCalled()
+      expect(cardStore.activeCard).toEqual(cardStore.builtInCard)
+    })
+
+    it('keeps the bundled template offline', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(false)
+
+      expect(cardStore.activeCard).toEqual(cardStore.builtInCard)
+    })
+
+    it('creates a character from the template on a device without characters', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      await cardStore.removeCard(cardStore.activeCardId)
+      answerCloudTemplate('en', 'The template of the market')
+
+      const cardId = await cardStore.createCharacterFromTemplate()
+
+      expect(cardStore.activeCardId).toBe(cardId)
+      expect(cardStore.activeCard?.description).toBe('The template of the market')
+    })
+
+    it('changes nothing while the starter card holds the template of the current language', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(false)
+
+      expect(cardStore.activeCard).toEqual(cardStore.builtInCard)
+    })
+
+    it('keeps a starter card that the user edited', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      const cardId = cardStore.activeCardId
+      await cardStore.updateCard(cardId, { ...cardStore.activeCard!, description: 'My own persona' })
+
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(false)
+
+      expect(cardStore.activeCard?.description).toBe('My own persona')
+    })
   })
 
   it('preserves a valid runtime Character selection during initialization', async () => {
@@ -1010,12 +1157,13 @@ describe('airi-card store', () => {
 
   it('repairs a dangling runtime Character selection during initialization', async () => {
     const cardStore = useAiriCardStore()
+    const cardId = await cardStore.addCard({ name: 'Luna', version: '1.0.0' }, 'scratch')
     cardStore.activeCardId = 'missing-card'
 
     await cardStore.initialize()
 
-    expect(cardStore.activeCardId).toBe('default')
-    expect(cardStore.activeCard?.name).toBe('Iru')
+    expect(cardStore.activeCardId).toBe(cardId)
+    expect(cardStore.activeCard?.name).toBe('Luna')
   })
 
   // The built-in character was ReLU, and its description said "Your name is AIRI".
@@ -1112,25 +1260,39 @@ describe('airi-card store', () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()
       const parts = splitCard({ ...cardStore.builtInCard, name: 'Luna' })
+      const cardId = cardStore.activeCardId
 
-      const { activeCardChanged } = cardStore.applySynchronizedCards({ ...noChanges, upserts: { default: parts } })
+      const { activeCardChanged } = cardStore.applySynchronizedCards({ ...noChanges, upserts: { [cardId]: parts } })
 
       expect(activeCardChanged).toBe(true)
-      expect(cardStore.activeCardId).toBe('default')
+      expect(cardStore.activeCardId).toBe(cardId)
     })
 
-    it('selects the built-in card when another device deleted the selected card', async () => {
+    it('selects the first card when another device deleted the selected card', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()
+      const starterCardId = cardStore.activeCardId
       const cardId = await cardStore.addCard({ name: 'Luna', version: '1.0.0' }, 'scratch')
       await cardStore.activateCard(cardId)
 
-      const { activeCardChanged } = cardStore.applySynchronizedCards({ ...noChanges, removals: [cardId, 'default'] })
+      const { activeCardChanged } = cardStore.applySynchronizedCards({ ...noChanges, removals: [cardId] })
 
       expect(activeCardChanged).toBe(true)
       expect(cardStore.cards.has(cardId)).toBe(false)
-      expect(cardStore.cards.has('default')).toBe(true)
-      expect(cardStore.activeCardId).toBe('default')
+      expect(cardStore.activeCardId).toBe(starterCardId)
+    })
+
+    // Two devices can each delete the card that the other kept.
+    it('leaves the device without a character when other devices deleted every card', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      const cardId = cardStore.activeCardId
+
+      const { activeCardChanged } = cardStore.applySynchronizedCards({ ...noChanges, removals: [cardId] })
+
+      expect(activeCardChanged).toBe(true)
+      expect(cardStore.cards.size).toBe(0)
+      expect(cardStore.activeCardId).toBe('')
     })
 
     it('keeps a conflict copy as a new card', async () => {
@@ -1140,7 +1302,8 @@ describe('airi-card store', () => {
 
       cardStore.applySynchronizedCards({ ...noChanges, conflictCopies: [{ documentId: 'luna', fields }] })
 
-      const copies = [...cardStore.cards].filter(([id]) => id !== 'default')
+      const starterCardId = cardStore.activeCardId
+      const copies = [...cardStore.cards].filter(([id]) => id !== starterCardId)
       expect(copies).toHaveLength(1)
       expect(copies[0][1].description).toBe('Local version')
       expect(copies[0][1].name).toBe('settings.pages.card.sync.conflict_copy_name')
@@ -1173,6 +1336,7 @@ describe('airi-card store', () => {
     it('creates no conflict copy for a card that it rejects', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()
+      const starterCardId = cardStore.activeCardId
       const cardId = await cardStore.addCard({ name: 'Luna', version: '1.0.0', description: 'Local version' }, 'scratch')
       const localFields = splitCard(cardStore.cards.get(cardId)!)
 
@@ -1183,7 +1347,7 @@ describe('airi-card store', () => {
       })
 
       expect(rejected).toEqual([cardId])
-      expect([...cardStore.cards.keys()]).toEqual(['default', cardId])
+      expect([...cardStore.cards.keys()]).toEqual([starterCardId, cardId])
       expect(cardStore.cards.get(cardId)?.description).toBe('Local version')
     })
 
@@ -1197,6 +1361,7 @@ describe('airi-card store', () => {
     it('keeps the local card when its conflict copy cannot be read', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()
+      const starterCardId = cardStore.activeCardId
       const cardId = await cardStore.addCard({ name: 'Luna', version: '1.0.0', description: 'Local version' }, 'scratch')
       const remoteFields = splitCard({ ...cardStore.cards.get(cardId)!, description: 'Remote version' })
 
@@ -1207,16 +1372,17 @@ describe('airi-card store', () => {
       })
 
       expect(rejected).toEqual([cardId])
-      expect([...cardStore.cards.keys()]).toEqual(['default', cardId])
+      expect([...cardStore.cards.keys()]).toEqual([starterCardId, cardId])
       expect(cardStore.cards.get(cardId)?.description).toBe('Local version')
     })
 
-    // Each device creates the built-in card in its own language. Only the edits travel between devices.
-    describe('the built-in card', () => {
+    // Older clients create the legacy built-in card `default` on each device, in its own language.
+    // Only the edits of that card travel between devices.
+    describe('the legacy built-in card', () => {
       it('shows the built-in parts that the remote edits do not replace', async () => {
         const cardStore = useAiriCardStore()
         await cardStore.initialize()
-        const builtInDescription = cardStore.cards.get('default')?.description
+        const builtInDescription = cardStore.builtInCard.description
 
         const { rejected } = cardStore.applySynchronizedCards({ ...noChanges, upserts: { default: { '/systemPrompt': 'Be kind' } } })
 
@@ -1228,6 +1394,8 @@ describe('airi-card store', () => {
       it('sends no parts for the preset Avatar Model of an unedited built-in card', async () => {
         const cardStore = useAiriCardStore()
         await cardStore.initialize()
+
+        cardStore.applySynchronizedCards({ ...noChanges, upserts: { default: {} } })
 
         expect(splitCard(cardStore.cards.get('default')!, [cardStore.builtInCard])).toEqual({})
       })
@@ -1258,10 +1426,11 @@ describe('airi-card store', () => {
         const cardStore = useAiriCardStore()
         await cardStore.initialize()
 
+        const starterCardId = cardStore.activeCardId
         cardStore.applySynchronizedCards({ ...noChanges, conflictCopies: [{ documentId: 'default', fields: { '/systemPrompt': 'Mine' } }] })
 
-        const [copy] = [...cardStore.cards].filter(([id]) => id !== 'default')
-        expect(copy[1]).toMatchObject({ description: cardStore.cards.get('default')?.description, systemPrompt: 'Mine' })
+        const [copy] = [...cardStore.cards].filter(([id]) => id !== starterCardId)
+        expect(copy[1]).toMatchObject({ description: cardStore.builtInCard.description, systemPrompt: 'Mine' })
       })
     })
   })

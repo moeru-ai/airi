@@ -2757,6 +2757,9 @@ pages:
         global: Available to signed-in accounts
         account: Available to your account
       features:
+        market_character_template:
+          title: Character template from the market
+          description: A new device that is online starts with the character that the market offers for its language. Offline, it uses the character built into the app.
         chat_migration:
           title: Move from another AI app
           description: Import chats, memory, and a character from ChatGPT or Claude in Settings, Data.

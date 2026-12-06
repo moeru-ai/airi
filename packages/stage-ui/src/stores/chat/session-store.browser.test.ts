@@ -45,6 +45,7 @@ vi.mock('../../libs/auth-fetch', () => ({
 
 vi.mock('../../libs/server', () => ({
   SERVER_URL: 'http://test',
+  getCloudUrl: () => 'http://test-cloud',
 }))
 
 const chatSyncMocks = vi.hoisted(() => ({
@@ -105,6 +106,8 @@ function createSyncedContext(namespace: string, leadership: LeadershipMode) {
     } } },
   }
   localStorage.setItem('airi-cards', JSON.stringify([['default', card], ['background-character', card]]))
+  // A returning device opens the chat of its stored selection before the card store initializes.
+  localStorage.setItem('airi-card-active-id', 'default')
   const app = createApp(defineComponent({ setup() {
     useAuthStore()
     useAiriCardStore()

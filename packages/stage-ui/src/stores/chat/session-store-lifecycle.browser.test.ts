@@ -86,6 +86,7 @@ vi.mock('../../libs/auth-fetch', () => ({
 
 vi.mock('../../libs/server', () => ({
   SERVER_URL: 'http://test',
+  getCloudUrl: () => 'http://test-cloud',
 }))
 
 // Keep reconciliation and message merging real. Only cloud HTTP and WebSocket adapters are replaced.
@@ -535,7 +536,8 @@ describe('chat-session-store · cloud placeholder hydration', () => {
       title: null,
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
-      members: [],
+      // A chat with no character member stays on the server, so the chat names its character.
+      members: [{ memberType: 'character' as const, characterId: 'default' }],
     }
     userIdRef.value = 'cloud-user'
     getIndexMock.mockResolvedValue({

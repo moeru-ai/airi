@@ -128,8 +128,8 @@ describe('store character-orchestrator', () => {
     const airiCardStore = useAiriCardStore(pinia)
     // @ts-expect-error - testing purpose
     airiCardStore.systemPrompt = 'You are a brave adventurer in Minecraft.'
-    // @ts-expect-error - testing purpose
-    airiCardStore.activeCard = {
+    // Spark notifications need an active character, so the test stores one and selects it.
+    const heroCard = {
       name: 'Hero',
       version: '1.0',
       extensions: {
@@ -154,6 +154,8 @@ describe('store character-orchestrator', () => {
         },
       },
     } satisfies AiriCard
+    airiCardStore.cards.set('hero', heroCard)
+    airiCardStore.activeCardId = 'hero'
   })
 
   it('handles immediate spark:notify with reaction and commands', async () => {

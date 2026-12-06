@@ -1,5 +1,6 @@
 export * from './about'
 export * from './announcements'
+export * from './characters'
 export * from './chat'
 export * from './connection'
 export * from './dialogs'
