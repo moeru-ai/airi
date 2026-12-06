@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AnnouncementContent } from '../../../composables/announcements'
 
-import { Badge, GhostButton, ScrollableArea } from '@proj-airi/ui'
+import { Badge, GhostButton, ListItemButton, ScrollableArea } from '@proj-airi/ui'
 import { intlFormat, parseISO } from 'date-fns'
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { computed, ref, useTemplateRef, watch } from 'vue'
@@ -134,10 +134,6 @@ function formatShortDate(startsAt: string): string {
     orientation="vertical"
     :class="['min-h-0 flex flex-1 overflow-hidden text-neutral-900 dark:text-neutral-100']"
   >
-    <!--
-      Each row has a two-line title, a date, and the cover as a faded background. GhostButton keeps its label on one
-      centered line and scales on press, so it does not fit a list row. The rows stay Reka tab triggers.
-    -->
     <TabsList
       :aria-label="t('stage.announcements.title')"
       :class="[
@@ -145,55 +141,28 @@ function formatShortDate(startsAt: string): string {
         'bg-neutral-200/55 dark:bg-neutral-800/60',
       ]"
     >
-      <TabsTrigger
-        v-for="item in items"
-        :key="item.id"
-        :value="item.id"
-        :class="[
-          'group relative w-full overflow-hidden rounded-lg px-3 py-2 text-left transition-colors duration-150',
-          'focus-visible:outline-2 focus-visible:outline-primary-500',
-          item.id === activeId
-            ? 'bg-white text-neutral-900 shadow-sm dark:bg-neutral-700/70 dark:text-neutral-50'
-            : 'text-neutral-600 hover:bg-neutral-900/5 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-white/6 dark:hover:text-neutral-50',
-        ]"
-      >
-        <span
-          v-if="item.id === activeId"
-          aria-hidden="true"
-          :class="['absolute inset-y-2 left-1 z-2 w-1 rounded-full bg-primary-500 dark:bg-primary-400']"
-        />
-        <img
-          v-if="item.id === activeId && hasCover(item)"
-          :src="item.coverUrl"
-          alt=""
-          aria-hidden="true"
-          referrerpolicy="no-referrer"
-          :class="[
-            'pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20 dark:opacity-25',
-            '[-webkit-mask-image:linear-gradient(to_right,transparent_0%,rgba(0,0,0,0.45)_55%,black_100%)]',
-            '[mask-image:linear-gradient(to_right,transparent_0%,rgba(0,0,0,0.45)_55%,black_100%)]',
-          ]"
-          @error="markCoverFailed(item.coverUrl)"
-        >
-        <div :class="['relative z-1 pl-2']">
-          <div :class="['flex items-start justify-between gap-2']">
-            <span :class="['line-clamp-2 text-sm font-medium leading-snug']">
-              {{ item.title }}
-            </span>
-            <Badge v-if="isUnread(item.id)" dot :class="['mt-1.5 shrink-0']" />
-          </div>
-          <time
-            :datetime="item.startsAt"
-            :class="[
-              'mt-1 block text-xs tabular-nums',
-              item.id === activeId
-                ? 'text-neutral-500 dark:text-neutral-300'
-                : 'text-neutral-400 dark:text-neutral-500',
-            ]"
-          >
-            {{ formatShortDate(item.startsAt) }}
-          </time>
-        </div>
+      <TabsTrigger v-for="item in items" :key="item.id" :value="item.id" as-child>
+        <ListItemButton :title="item.title" :selected="item.id === activeId">
+          <template v-if="item.id === activeId && hasCover(item)" #background>
+            <img
+              :src="item.coverUrl"
+              alt=""
+              referrerpolicy="no-referrer"
+              :class="[
+                'h-full w-full object-cover opacity-20 dark:opacity-25',
+                '[-webkit-mask-image:linear-gradient(to_right,transparent_0%,rgba(0,0,0,0.45)_55%,black_100%)]',
+                '[mask-image:linear-gradient(to_right,transparent_0%,rgba(0,0,0,0.45)_55%,black_100%)]',
+              ]"
+              @error="markCoverFailed(item.coverUrl)"
+            >
+          </template>
+          <template v-if="isUnread(item.id)" #trailing>
+            <Badge dot />
+          </template>
+          <template #description>
+            <time :datetime="item.startsAt">{{ formatShortDate(item.startsAt) }}</time>
+          </template>
+        </ListItemButton>
       </TabsTrigger>
     </TabsList>
 

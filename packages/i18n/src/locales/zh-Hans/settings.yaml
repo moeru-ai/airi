@@ -1229,7 +1229,6 @@ pages:
             verbose-json-unsupported: >-
               如果您的提供商没有返回 verbose_json 结果。置信度阈值将不会影响转录。
     memory-long-term:
-      description: 长期记忆
       enable: 使用长期记忆
       enable-description: 角色会记住聊过的事。关掉后，它什么都不记得。
       memories:
@@ -1318,7 +1317,6 @@ pages:
           label: 允许角色提议配方
           description: 你让角色建配方时，它会先存成提议，你批准后才生效。
         model_flow: 每次做什么由角色决定
-      title: 长期记忆
     memory-short-term:
       description: 短期记忆
       title: 短期记忆
