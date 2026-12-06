@@ -9,6 +9,7 @@ import type { IOTraceRecordingService } from '../../services/airi/io-trace-recor
 import type { McpManager } from '../../services/airi/mcp-servers'
 import type { AutoUpdater } from '../../services/electron/auto-updater'
 import type { GlobalShortcutService } from '../../services/electron/global-shortcut'
+import type { OpenAnnouncementsWindow } from '../announcements'
 import type { ChatWindowManager } from '../chat'
 import type { ControlsMenuWindowManager } from '../controls-menu'
 import type { DevtoolsWindowManager } from '../devtools'
@@ -78,6 +79,8 @@ export async function setupMainWindow(params: {
   ioTraceRecording: IOTraceRecordingService
   globalShortcut: GlobalShortcutService
   inlayWindow: () => Promise<BrowserWindow>
+  /** Opens the announcements window. The stage opens it by itself only for an announcement marked to open on desktop. */
+  openAnnouncementsWindow: OpenAnnouncementsWindow
   devtoolsWindow: DevtoolsWindowManager
   spotlightWindow: SpotlightWindowManager
   /**
@@ -254,6 +257,7 @@ export async function setupMainWindow(params: {
     ioTraceRecording: params.ioTraceRecording,
     inlayWindow: params.inlayWindow,
     globalShortcut: params.globalShortcut,
+    openAnnouncementsWindow: params.openAnnouncementsWindow,
     setPinned,
     center: centerWindow,
   })

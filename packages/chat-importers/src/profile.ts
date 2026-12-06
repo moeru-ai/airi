@@ -1,80 +1,269 @@
 /**
- * The two headings of the reply. They stay in English in every language, because {@link parseProfileReply}
- * finds the two parts by them.
+ * The kinds of facts that the prompt asks for, in the order of the reply.
+ *
+ * - `demographics`: the name, the work, the education, and the place of the user.
+ * - `interests`: what the user cares about for a long time.
+ * - `relationships`: the stable relations of the user.
+ * - `events`: dated events, projects, and plans.
+ * - `instructions`: rules that the user gave the assistant for all later chats.
+ * - `other`: a fact under no known heading. The prompt does not ask for it.
  */
-const aboutUserHeading = 'About me'
-const aboutAssistantHeading = 'About you'
+export type ProfileCategory = 'demographics' | 'interests' | 'relationships' | 'events' | 'instructions' | 'other'
+
+/** The languages of the prompt. A reply can use the headings of each language. */
+export type ProfileLanguage = 'en' | 'zh'
+
+interface ProfileText {
+  /** The headings of the five categories and of the part about the assistant. {@link parseProfileReply} finds the parts by them. */
+  headings: Record<Exclude<ProfileCategory, 'other'> | 'assistant', string>
+  /** The label of the line that gives the words of the user and their date. */
+  evidence: string
+  /** The label of the last line, which names the app that wrote the reply. */
+  source: string
+  prompt: (text: ProfileText) => string
+}
+
+const texts: Record<ProfileLanguage, ProfileText> = {
+  en: {
+    headings: {
+      demographics: 'Demographics',
+      interests: 'Interests and preferences',
+      relationships: 'Relationships',
+      events: 'Dated events, projects, and plans',
+      instructions: 'Instructions',
+      assistant: 'About you',
+    },
+    evidence: 'Evidence',
+    source: 'Import source',
+    prompt: text => `Help me move the context of one AI assistant to another AI assistant. Go through our past chats and your memory, and sum up what you know about me.
+
+Do not use first-person or second-person pronouns in sections 1 to 5. Call the person "the user", or write in a neutral form.
+
+Keep the words of the user where you can, most of all for instructions and preferences. Do not invent facts.
+
+Sections, in this order, each with its heading exactly as written:
+
+## 1. ${text.headings.demographics}
+The preferred name, the work, the education, and the place where the user lives.
+
+## 2. ${text.headings.interests}
+What the user cares about for a long time. Leave out a single purchase or a thing that the user only owns.
+
+## 3. ${text.headings.relationships}
+Confirmed and stable relations of the user.
+
+## 4. ${text.headings.events}
+Recent events, projects, and plans that matter.
+
+## 5. ${text.headings.instructions}
+Rules that the user told you to obey in all later chats, for example "always do X" or "never do Y", and corrections of your behavior. Include only rules from your stored memory, not rules for one chat.
+
+## 6. ${text.headings.assistant}
+One short paragraph, addressed to an assistant as "you". Describe the tone, the style, and the role that you take with this user.
+
+Format of each entry in sections 1 to 5. Quote the words of the user as evidence where you can:
+* The name of the user is <name>.
+    * ${text.evidence}: The user said "call me <name>". Date: [YYYY-MM-DD].
+
+Output only this information. Add no opening and no closing sentence.
+
+End the reply with the line "${text.source}: <name>", where <name> is your product name, for example ChatGPT, Claude, or Grok.`,
+  },
+  zh: {
+    headings: {
+      demographics: '人口统计信息',
+      interests: '兴趣和偏好',
+      relationships: '人际关系',
+      events: '标注日期的事件、项目和计划',
+      instructions: '指令',
+      assistant: '关于你',
+    },
+    evidence: '依据',
+    source: '导入来源',
+    prompt: text => `你需要协助我把一个 AI 助理中的上下文导入到另一个 AI 助理中。请梳理我们的过往对话和你的记忆，汇总已获取到的关于我的信息。
+
+在第 1 到第 5 部分中，请避免使用第一人称代词（我、我的）和第二人称代词（你、你的）。统一使用“用户”指代记录的对象，或采用中性表述。
+
+尽可能保留用户的原话，尤其是指令和偏好方面的内容。不要编造信息。
+
+按以下顺序输出各部分，标题必须与下面完全一致：
+
+## 1. ${text.headings.demographics}
+首选称呼、职业、教育程度和常住地。
+
+## 2. ${text.headings.interests}
+长期、持续关注的内容。不包含一次性购买或单纯持有的物品。
+
+## 3. ${text.headings.relationships}
+已确认、稳定存在的社会关系。
+
+## 4. ${text.headings.events}
+近期重要的事件、项目和计划。
+
+## 5. ${text.headings.instructions}
+用户明确要求今后遵循的规则，例如“始终执行 X”“严禁执行 Y”，以及对模型行为的修正。仅包含存储的记忆中的规则，不包含某次对话中的临时规则。
+
+## 6. ${text.headings.assistant}
+一小段话，以“你”称呼一个助理。描述面对这位用户时的语气、风格和扮演的角色。
+
+第 1 到第 5 部分的每个条目采用如下结构，尽量引用用户的原话作为依据：
+* 用户的名字是<name>。
+    * ${text.evidence}：用户说“叫我<name>”。日期：[YYYY-MM-DD]。
+
+仅输出要求提供的信息。不要添加任何过渡句、开场白或结束语。
+
+最后以“${text.source}：<name>”这一行结尾，其中 <name> 替换为你的产品名称，例如 ChatGPT、Claude、Grok。`,
+  },
+}
 
 /**
- * The prompt that the user pastes into another AI app. The reply holds what that app knows about the user,
- * and how it talks to the user. {@link parseProfileReply} reads the reply.
+ * The prompt that the user pastes into another AI app, in the language of the user. The reply holds what that app
+ * knows about the user, and how it talks to the user. {@link parseProfileReply} reads the reply.
+ *
+ * @param locale A locale of the interface, for example `zh-Hans`. A Chinese locale gives the Chinese prompt. Each
+ * other locale gives the English prompt.
  */
-export const profilePrompt = `I am moving to another AI app. Write down what you know about me, so that I can take it with me.
+export function profilePromptFor(locale: string): string {
+  const text = texts[locale.toLowerCase().startsWith('zh') ? 'zh' : 'en']
+  return text.prompt(text)
+}
 
-Reply with exactly two sections and nothing else. Keep the two headings in English, exactly as written. Write the content in the language that I use with you.
+/** One fact about the user from a reply to the prompt. */
+export interface ProfileFact {
+  category: ProfileCategory
+  /** The fact as one sentence. */
+  text: string
+  /** The words of the user that support the fact, and their date. Missing when the reply gives none. */
+  evidence?: string
+}
 
-## ${aboutUserHeading}
-One fact on each line, and each line starts with "- ". Write each fact as a full sentence about "the user", so that it is clear without the other lines. Include my name, my work, my projects, my preferences, my habits, the people and things that I talk about, and how I want you to answer. Use your memory, my custom instructions, and our past chats. Do not invent facts.
-
-## ${aboutAssistantHeading}
-One short paragraph, addressed to an assistant as "you". Describe the tone, the style, and the role that you take when you talk with me.`
-
-/** What {@link parseProfileReply} reads from a reply to {@link profilePrompt}. */
+/** What {@link parseProfileReply} reads from a reply to the prompt. */
 export interface ProfileReply {
-  /** One fact about the user for each entry. */
-  facts: string[]
+  /** The facts about the user, in the order of the reply. */
+  facts: ProfileFact[]
   /** How the other assistant talks to the user. Empty when the reply has no such part. */
   persona: string
+  /** The product name that the reply gives in its last line, for example `ChatGPT`. */
+  source?: string
 }
 
-/**
- * The section that a line starts, when the line is one of the two headings. A model writes a heading as
- * `## About me`, `**About me**`, or `About me:`.
- */
-function headingOf(line: string): 'user' | 'assistant' | undefined {
-  const title = line.trim().replace(/^[#*]+/, '').replace(/[*:]+$/, '').trim().toLowerCase()
-  if (title === aboutUserHeading.toLowerCase())
-    return 'user'
-  if (title === aboutAssistantHeading.toLowerCase())
-    return 'assistant'
-  return undefined
-}
+type Section = ProfileCategory | 'assistant'
+
 const listMarker = /^\s*(?:[-*•]|\d+[.)])\s+/
+const leadingSpace = /^\s*/
+
+/** The headings of each language, in lower case, with the section of each. */
+const sectionsByHeading = new Map(Object.values(texts).flatMap(text =>
+  Object.entries(text.headings).map(([section, heading]) => [heading.toLowerCase(), section as Section] as const),
+))
+const evidenceLabels = Object.values(texts).map(text => text.evidence.toLowerCase())
+const sourceLabels = Object.values(texts).map(text => text.source.toLowerCase())
 
 /**
- * Splits a reply to {@link profilePrompt} into facts about the user and a description of the assistant.
- * A reply without the headings reads as facts only: each list line is one fact, or each line when there is no list.
+ * The text after a label and its colon, when the line starts with one of the labels.
  *
  * @example
- * parseProfileReply('## About me\n- The user writes Rust.\n\n## About you\nYou answer in short sentences.')
- * // => { facts: ['The user writes Rust.'], persona: 'You answer in short sentences.' }
+ * afterLabel('依据：用户说“叫我小林”。', ['evidence', '依据'])
+ * // => '用户说“叫我小林”。'
+ */
+function afterLabel(line: string, labels: readonly string[]): string | undefined {
+  const text = line.replace(/^[*_]+/, '')
+  const label = labels.find(item => text.toLowerCase().startsWith(item))
+  if (!label)
+    return undefined
+  // A model writes the label in bold as `**Evidence:**` or as `**Evidence**:`.
+  const rest = text.slice(label.length).replace(/^[*_\s]+/, '')
+  return rest.startsWith(':') || rest.startsWith('：') ? rest.slice(1).replace(/^[*_\s]+/, '').trim() : undefined
+}
+
+/**
+ * The section that a line starts, when the line is one of the headings. A model writes a heading as
+ * `## 1. Demographics`, `**Demographics**`, or `1) Demographics:`.
+ */
+function sectionOf(line: string): Section | undefined {
+  // Emphasis can stand before the number or after it: `**1. Demographics**` or `1. **Demographics**`.
+  const title = line.trim().replace(/^[#*\s]+/, '').replace(/^\d+[.)、]\s*/, '').replace(/^[*_\s]+/, '').replace(/[*_:：\s]+$/, '').toLowerCase()
+  return sectionsByHeading.get(title)
+}
+
+/**
+ * Splits a reply to the prompt into facts about the user, a description of the assistant, and the source.
+ *
+ * The reader accepts loose output. An entry without evidence keeps its text. A reply without headings reads as
+ * facts of the category `other`: each list line is one fact, or each line when the reply has no list.
+ *
+ * @example
+ * parseProfileReply('## 1. Demographics\n* The user is Lin.\n    * Evidence: The user said "call me Lin".\n\n## 6. About you\nYou answer briefly.\n\nImport source: ChatGPT')
+ * // => { facts: [{ category: 'demographics', text: 'The user is Lin.', evidence: 'The user said "call me Lin".' }], persona: 'You answer briefly.', source: 'ChatGPT' }
  */
 export function parseProfileReply(reply: string): ProfileReply {
-  const sections = { user: [] as string[], assistant: [] as string[], none: [] as string[] }
-  let current: keyof typeof sections = 'none'
+  const facts: ProfileFact[] = []
+  const persona: string[] = []
+  const loose: Array<{ text: string, listed: boolean }> = []
+  let source: string | undefined
+  let section: Section | undefined
+  // The indentation of the last entry. A deeper list line under it is its evidence.
+  let entryIndent = 0
 
   for (const line of reply.split(/\r?\n/)) {
     // A model often puts its reply in a code block.
-    if (/^\s*```/.test(line))
+    if (!line.trim() || line.trim().startsWith('```'))
       continue
-    const heading = headingOf(line)
+
+    const heading = sectionOf(line)
     if (heading) {
-      current = heading
+      section = heading
       continue
     }
-    if (line.trim())
-      sections[current].push(line)
+
+    const listed = listMarker.test(line)
+    const text = line.replace(listMarker, '').trim()
+    const named = afterLabel(text, sourceLabels)
+    if (named !== undefined) {
+      source = named.replace(/^[<"“]+/, '').replace(/[>"”.。]+$/, '').trim() || undefined
+      continue
+    }
+    if (section === 'assistant') {
+      persona.push(text)
+      continue
+    }
+    if (section === undefined) {
+      loose.push({ text, listed })
+      continue
+    }
+
+    const indent = leadingSpace.exec(line)?.[0].length ?? 0
+    const last = facts.at(-1)
+    const evidence = afterLabel(text, evidenceLabels)
+    const belongsToLast = last?.category === section && (evidence !== undefined || (listed && indent > entryIndent))
+    if (last && belongsToLast) {
+      last.evidence = [last.evidence, evidence ?? text].filter(Boolean).join('\n')
+      continue
+    }
+    // A long line of the reply can wrap onto a deeper line without a list marker. It continues the last line.
+    if (last?.category === section && !listed && indent > entryIndent) {
+      if (last.evidence)
+        last.evidence = `${last.evidence} ${text}`
+      else
+        last.text = `${last.text} ${text}`
+      continue
+    }
+    if (!text)
+      continue
+    facts.push({ category: section, text })
+    entryIndent = indent
   }
 
-  const hasHeadings = sections.user.length > 0 || sections.assistant.length > 0
-  const factLines = hasHeadings ? sections.user : sections.none
-  const listLines = factLines.filter(line => listMarker.test(line))
-  const facts = (listLines.length ? listLines : factLines)
-    .map(line => line.replace(listMarker, '').trim())
-    .filter(Boolean)
+  // Lines before the first known heading. In a reply without a known heading, they are the facts. In a reply with one,
+  // a plain line is an opening sentence, and a list line is a fact under a heading that the reader does not know.
+  const hasList = loose.some(line => line.listed)
+  const stray = loose.filter(line => line.text && (section === undefined ? line.listed || !hasList : line.listed && afterLabel(line.text, evidenceLabels) === undefined))
+  facts.unshift(...stray.map((line): ProfileFact => ({ category: 'other', text: line.text })))
 
+  const seen = new Set<string>()
   return {
-    facts: [...new Set(facts)],
-    persona: sections.assistant.map(line => line.trim()).join('\n'),
+    facts: facts.filter(fact => !seen.has(fact.text) && seen.add(fact.text)),
+    persona: persona.join('\n'),
+    ...(source ? { source } : {}),
   }
 }

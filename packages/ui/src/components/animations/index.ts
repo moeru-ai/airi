@@ -1,5 +1,6 @@
 export { default as AnimatedContent, type AnimatedContentProps } from './animated-content.vue'
 export { default as AnimatedHeight } from './animated-height.vue'
+export { springEasing } from './spring'
 export { default as TransitionBidirectional } from './transition-bidirectional.vue'
 export {
   /**
