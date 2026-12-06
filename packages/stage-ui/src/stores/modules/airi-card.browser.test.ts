@@ -67,6 +67,26 @@ describe('airi card Live2D control synchronization', () => {
     expect(restartedStore.activeCardId).toBe('')
   })
 
+  // Found in the review of https://github.com/moeru-ai/airi/pull/3702
+  it('creates the starter card again after a data reset', async () => {
+    const first = createSyncedContext(`airi-card-starter:${crypto.randomUUID()}`, 'leader-only')
+    await vi.waitFor(() => expect(first.runtime.isLeader()).toBe(true))
+    setActivePinia(first.pinia)
+    const cardStore = useAiriCardStore()
+    await cardStore.initialize()
+    expect(await cardStore.removeCard(cardStore.activeCardId)).toBe(true)
+    cardStore.resetState()
+
+    const restarted = createSyncedContext(`airi-card-starter:${crypto.randomUUID()}`, 'leader-only')
+    await vi.waitFor(() => expect(restarted.runtime.isLeader()).toBe(true))
+    setActivePinia(restarted.pinia)
+    const restartedStore = useAiriCardStore()
+    await restartedStore.initialize()
+
+    expect(restartedStore.cards.size).toBe(1)
+    expect(restartedStore.activeCard).toBeDefined()
+  })
+
   it('routes a follower policy update through the leader once', async () => {
     const namespace = `airi-card-controls:${crypto.randomUUID()}`
     const leaderContext = createSyncedContext(namespace, 'leader-only')

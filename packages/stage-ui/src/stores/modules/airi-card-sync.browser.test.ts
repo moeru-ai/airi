@@ -556,6 +556,46 @@ describe('card synchronization across windows', () => {
     expect(onError).not.toHaveBeenCalled()
   })
 
+  // Found in the review of https://github.com/moeru-ai/airi/pull/3702
+  describe('a device that loses its last card to another device', () => {
+    async function deleteLastCardElsewhere() {
+      const { leader, onError } = await createWindows()
+      const cardId = leader.cards.activeCardId
+      signIn(leader.auth, accountId())
+      await expect.poll(() => server.documents.get(cardId)?.fields.get('/name')?.value, { timeout: 8000 }).toBe('Iru')
+      expect(leader.cards.selectedAvatarModelId).toBeDefined()
+
+      // Another device deletes the card. The server keeps its content in the history.
+      const document = server.documents.get(cardId)!
+      document.revision += 1
+      for (const key of document.fields.keys())
+        document.history.push({ revision: document.revision, key, value: null })
+      document.fields.clear()
+      document.deletedAt = new Date(0).toISOString()
+      await leader.cards.synchronizeCards()
+      await expect.poll(() => leader.cards.cards.size, { timeout: 8000 }).toBe(0)
+      return { leader, cardId, onError }
+    }
+
+    it('clears the Stage model', async () => {
+      const { leader, onError } = await deleteLastCardElsewhere()
+
+      expect(leader.cards.activeCard).toBeUndefined()
+      await expect.poll(() => leader.cards.selectedAvatarModelId).toBeUndefined()
+      expect(onError).not.toHaveBeenCalled()
+    })
+
+    it('activates the card with its model when the user restores it', async () => {
+      const { leader, cardId, onError } = await deleteLastCardElsewhere()
+
+      expect(await leader.cards.restoreDeletedCard(cardId)).toBe(true)
+
+      expect(leader.cards.activeCardId).toBe(cardId)
+      expect(leader.cards.selectedAvatarModelId).toBeDefined()
+      expect(onError).not.toHaveBeenCalled()
+    })
+  })
+
   it('returns false when restoring a card the server does not report as deleted', async () => {
     const { leader, onError } = await createWindows()
     server.seed('remote', { '/name': 'Remote', '/version': '1.0.0' })
