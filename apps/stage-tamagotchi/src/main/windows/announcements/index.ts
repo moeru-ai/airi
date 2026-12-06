@@ -67,13 +67,21 @@ export function setupAnnouncementsWindowReusable(params: {
     return window
   })
 
-  /** Shows the window in front, and creates it first when it is closed. `announcementId` selects one announcement. */
+  /**
+   * Shows the window in front, and creates it first when it is closed. `announcementId` selects one announcement.
+   *
+   * A window that starts loading now reads the selection from its URL. A window that is open, or that another call
+   * is still creating, gets it by event once `getWindow` resolves, after its page loaded.
+   */
   return async function openAnnouncementsWindow(announcementId?: string) {
-    if (announcementId && reusable.getOpenWindow() && windowContext)
-      windowContext.emit(electronAnnouncementsSelect, { announcementId })
-    else if (announcementId)
+    if (announcementId)
       pendingSelection = announcementId
-    focusWindow(await reusable.getWindow())
+    const window = await reusable.getWindow()
+    if (announcementId && pendingSelection === announcementId) {
+      pendingSelection = undefined
+      windowContext?.emit(electronAnnouncementsSelect, { announcementId })
+    }
+    focusWindow(window)
   }
 }
 
