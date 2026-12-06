@@ -111,9 +111,9 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
               x: positionCursor.x.value,
               y: positionCursor.y.value,
             }"
+            :no-character-state="false"
             @error="markModelFailed"
             @select-avatar-model="router.push('/settings/models')"
-            :no-character-state="false"
           />
         </div>
         <!-- Keep the character rail and chat panel in the flex row so the stage centers the character in the remaining width. -->
