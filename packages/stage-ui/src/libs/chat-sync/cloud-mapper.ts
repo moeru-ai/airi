@@ -64,9 +64,14 @@ export interface CreateCloudChatMapperOptions {
    * environments (Node) don't pull `auth-fetch` (which transitively reads
    * `window.location`).
    *
+   * The third argument carries the response timeout of one call. `authedFetch`
+   * has its own timeout for each response, which is shorter than the timeout
+   * of an import request, so the import passes its own value there. The
+   * global `fetch` ignores the argument.
+   *
    * @default globalThis.fetch
    */
-  fetch?: typeof fetch
+  fetch?: (input: RequestInfo | URL, init?: RequestInit, options?: { responseTimeoutMs?: number }) => Promise<Response>
   /**
    * Per-request timeout in ms. A hung `listChats` would otherwise hold the
    * reconcile reentrance guard forever (`cloudReconcileTask` never settles).
@@ -192,13 +197,14 @@ export function createCloudChatMapper(options: CreateCloudChatMapperOptions): Cl
       await throwOnError(res)
     },
     async importChats(chats) {
+      // One request writes up to 5000 messages in one transaction, so it gets more time than a single chat call.
+      const importTimeoutMs = requestTimeoutMs * 6
       const res = await fetchImpl(endpoint('/api/v1/chats/import'), {
         method: 'POST',
         headers: jsonHeaders(),
         body: JSON.stringify({ chats }),
-        // One request writes up to 5000 messages in one transaction, so it gets more time than a single chat call.
-        signal: AbortSignal.timeout(requestTimeoutMs * 6),
-      })
+        signal: AbortSignal.timeout(importTimeoutMs),
+      }, { responseTimeoutMs: importTimeoutMs })
       return (await readJsonOrThrow(res, ImportChatsResponseSchema)).records
     },
   }

@@ -387,6 +387,8 @@ describe('createCloudChatMapper.importChats', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       'https://api.example.com/api/v1/chats/import',
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ chats }) }),
+      // The authenticated fetch has a shorter timeout of its own, so the import passes its timeout to it.
+      { responseTimeoutMs: 60_000 },
     )
   })
 
