@@ -306,6 +306,32 @@ describe('card synchronization across windows', () => {
       expect(onError).not.toHaveBeenCalled()
     })
 
+    // Found in the review of https://github.com/moeru-ai/airi/pull/3702
+    it('keeps a starter card that an earlier run uploaded before another upload failed', async () => {
+      const { leader, onError } = await createWindows()
+      const starterCardId = leader.cards.activeCardId
+      const ownCardId = await leader.cards.addCard({ name: 'Mira', version: '1.0.0', description: 'Bright' }, 'scratch')
+      // The account has no cards. The first run uploads the starter card, then the upload of the own card fails once.
+      let failedUploads = 0
+      stubServerFetch((input, init) => {
+        const url = input instanceof Request ? input.url : String(input)
+        if (init?.method === 'PUT' && url.includes(ownCardId) && failedUploads === 0) {
+          failedUploads += 1
+          return Promise.resolve(new Response(null, { status: 503 }))
+        }
+        return server.fetchCards(input, init)
+      })
+
+      signIn(leader.auth, accountId())
+      await expect.poll(() => failedUploads, { timeout: 8000 }).toBe(1)
+      await leader.cards.synchronizeCards()
+
+      await expect.poll(() => server.documents.get(ownCardId)?.fields.get('/name')?.value, { timeout: 8000 }).toBe('Mira')
+      expect(leader.cards.cards.has(starterCardId)).toBe(true)
+      expect(server.documents.get(starterCardId)?.deletedAt).toBeNull()
+      expect(onError).not.toHaveBeenCalled()
+    })
+
     it('uploads a starter card that the user edited', async () => {
       const { leader } = await createWindows()
       const starterCardId = leader.cards.activeCardId

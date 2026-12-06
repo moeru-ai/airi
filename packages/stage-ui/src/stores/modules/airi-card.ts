@@ -932,6 +932,10 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     if (!seed)
       return
     const { documents } = await client.list()
+    // An earlier run can upload the starter card and then fail on another card. The account owns that card now,
+    // and a removal here would sync back to the account as a deletion.
+    if (documents.some(document => document.id === seed.cardId))
+      return
     if (!documents.some(document => document.deletedAt === null))
       return
     // Chats from before the sign-in belong to the local user.
