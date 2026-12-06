@@ -8,6 +8,7 @@ import { mockDB } from '../../libs/mock-db'
 import { accountChanges, accountSyncCursors } from '../../schemas/account-changes'
 import { attachments } from '../../schemas/attachments'
 import { clampLimit, createChatService, resolveSenderId } from './chats'
+import { createSyncFeedService } from './sync-feed'
 
 import * as schema from '../../schemas/chats'
 
@@ -536,7 +537,7 @@ describe('batchWriteChats', () => {
       id: 'kyoto',
       messages: [
         { ...kyoto.messages[0], content: 'Plan four days in Kyoto.', extra: { reasoning: 'The user wants one more day.' } },
-        { id: 'kyoto-2', role: 'assistant' as const, content: '', deleted: true as const },
+        { id: 'kyoto-2', deleted: true as const },
       ],
     }])
 
@@ -650,6 +651,25 @@ describe('change records of the socket and chat routes', () => {
     expect(rows.map(row => [row.category, row.entityId, row.parentId])).toEqual([['message', 'm1', 'c1'], ['chat', 'c1', null]])
     expect(outcomes.map(outcome => [outcome.pushes[0].event.fromCursor, outcome.pushes[0].event.cursor])).toEqual([[0, 1], [1, 3], [3, 4], [4, 5]])
     expect(outcomes.at(-1)?.pushes[0].event.changes.chats[0].deletedAt).not.toBeNull()
+  })
+
+  it('gives a new user member the messages from before, and refuses a member over the limit', async () => {
+    const service = createChatService(db)
+    await service.createChat('owner', { id: 'shared', type: 'group' })
+    await service.pushMessages('owner', 'shared', [{ id: 'm1', role: 'user', content: 'Hello' }])
+    const feed = createSyncFeedService(db, service)
+    // The guest read the feed before the chat existed for them, so no later read gives old items a change row.
+    await feed.readChanges('guest', { since: 0 })
+
+    await service.addMember('owner', 'shared', { type: 'user', userId: 'guest' })
+
+    const { changes } = await feed.readChanges('guest', { since: 0 })
+    expect(changes.chats.map(chat => chat.id)).toEqual(['shared'])
+    expect(changes.messages.map(message => message.id)).toEqual(['m1'])
+
+    for (let count = 2; count < 50; count += 1)
+      await service.addMember('owner', 'shared', { type: 'character', characterId: `character-${count}` })
+    await expect(service.addMember('owner', 'shared', { type: 'character', characterId: 'one-too-many' })).rejects.toMatchObject({ statusCode: 400 })
   })
 
   it('records a change for each user member of a chat', async () => {

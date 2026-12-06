@@ -51,7 +51,7 @@ describe('sync feed', () => {
     await chats.batchWriteChats('owner', [chatOf('a', 1), chatOf('b', 1)])
     const { cursor } = await feed.readChanges('owner', { since: 0 })
 
-    await chats.batchWriteChats('owner', [{ id: 'a', deleted: true, messages: [] }, { id: 'b', messages: [{ id: 'b-1', role: 'user', content: '', deleted: true }] }])
+    await chats.batchWriteChats('owner', [{ id: 'a', deleted: true, messages: [] }, { id: 'b', messages: [{ id: 'b-1', deleted: true }] }])
 
     const { changes } = await feed.readChanges('owner', { since: cursor })
     expect(changes.chats.map(chat => [chat.id, chat.deletedAt !== null])).toEqual([['a', true]])

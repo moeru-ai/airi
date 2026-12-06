@@ -44,8 +44,17 @@ const BatchMediaIdsSchema = v.pipe(
   v.check(mediaIds => new Set(mediaIds).size === mediaIds.length, 'mediaIds must not contain duplicates'),
 )
 
-const BatchMessageSchema = v.object({
-  id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+const BatchMessageIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(64))
+
+/** Removes a message. A message that never arrived, or that is already deleted, changes nothing. */
+const BatchDeletedMessageSchema = v.object({
+  id: BatchMessageIdSchema,
+  deleted: v.literal(true),
+})
+
+/** Adds a message, or changes the stored message with the same id. */
+const BatchStoredMessageSchema = v.object({
+  id: BatchMessageIdSchema,
   role: v.picklist(['user', 'assistant']),
   content: v.string(),
   mediaIds: v.optional(BatchMediaIdsSchema),
@@ -53,9 +62,10 @@ const BatchMessageSchema = v.object({
   extra: v.optional(MessageExtraSchema),
   /** When the user or the model wrote the message. A time after the server time becomes the server time. */
   createdAt: v.optional(IsoTimeSchema),
-  /** Removes the message. The other fields are not read then, except `id`. */
-  deleted: v.optional(v.literal(true)),
 })
+
+// The deletion comes first: an object with `deleted` is a deletion, whatever else it holds.
+const BatchMessageSchema = v.union([BatchDeletedMessageSchema, BatchStoredMessageSchema])
 
 const BatchChatSchema = v.object({
   id: v.pipe(v.string(), v.minLength(1), v.maxLength(30)),

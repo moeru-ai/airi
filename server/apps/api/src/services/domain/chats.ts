@@ -31,6 +31,12 @@ interface CreateChatPayload {
 
 type PushMessage = SendMessagesRequest['messages'][number]
 
+/**
+ * The highest count of members of one chat, with its creator. Each user member gets a change record and an event for
+ * each write of the chat, so the count has a limit.
+ */
+export const MAX_CHAT_MEMBERS = 50
+
 /** What one committed write sends to the devices of one user. */
 export interface ChatSyncPush {
   userId: string
@@ -354,7 +360,7 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
      */
     async batchWriteChats(userId: string, chats: BatchWriteChatsRequest['chats']) {
       const written = await db.transaction(async (tx) => {
-        await verifyAttachments(tx, userId, chats.flatMap(chat => chat.deleted ? [] : chat.messages.flatMap(message => message.deleted ? [] : message.mediaIds ?? [])))
+        await verifyAttachments(tx, userId, chats.flatMap(chat => chat.deleted ? [] : chat.messages.flatMap(message => 'deleted' in message ? [] : message.mediaIds ?? [])))
 
         const now = new Date()
         // A time after the server time would keep an item above every later item.
@@ -461,11 +467,11 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
 
             const storedMessage = storedById.get(message.id)
             // A deleted message stays deleted, and the deletion of a message that never arrived has nothing to remove.
-            if (storedMessage?.deletedAt || (message.deleted && !storedMessage))
+            if (storedMessage?.deletedAt || ('deleted' in message && !storedMessage))
               continue
 
             if (storedMessage) {
-              const next = message.deleted
+              const next = 'deleted' in message
                 ? undefined
                 : { content: message.content, mediaIds: message.mediaIds ?? [], replyToMessageId: message.replyToMessageId ?? null, extra: message.extra ?? null }
               if (next
@@ -486,6 +492,9 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
               continue
             }
 
+            // A deletion of a message that never arrived left the loop above.
+            if ('deleted' in message)
+              continue
             const createdAt = timeOf(message.createdAt)
             values.push({
               id: message.id,
@@ -618,6 +627,15 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
       return db.transaction(async (tx) => {
         await verifyMembership(tx, chatId, userId)
 
+        // The chat row lock makes two additions count the members one after the other.
+        await tx.select({ id: schema.chats.id }).from(schema.chats).where(eq(schema.chats.id, chatId)).for('update')
+        const [{ memberCount }] = await tx
+          .select({ memberCount: sql<number>`count(*)` })
+          .from(schema.chatMembers)
+          .where(eq(schema.chatMembers.chatId, chatId))
+        if (Number(memberCount) >= MAX_CHAT_MEMBERS)
+          throw createBadRequestError(`A chat has at most ${MAX_CHAT_MEMBERS} members`, 'CHAT_MEMBER_LIMIT')
+
         const [added] = await tx.insert(schema.chatMembers).values({
           chatId,
           memberType: member.type,
@@ -625,7 +643,13 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
           characterId: member.type !== 'user' ? (member.characterId ?? null) : null,
         }).returning()
 
-        return { result: added, pushes: await recordChatChanges(tx, [{ chatId, chatChanged: true, messageIds: [] }]) }
+        // A new user member has no change rows for the messages from before. Without them, the feed of that user
+        // returns the chat and none of its history.
+        const messageRows = member.type === 'user'
+          ? await tx.select({ id: schema.messages.id }).from(schema.messages).where(eq(schema.messages.chatId, chatId))
+          : []
+
+        return { result: added, pushes: await recordChatChanges(tx, [{ chatId, chatChanged: true, messageIds: messageRows.map(row => row.id) }]) }
       }).then(publishAndReturn)
     },
 

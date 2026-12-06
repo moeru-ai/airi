@@ -1,5 +1,5 @@
 import { SyncCategorySchema } from '@proj-airi/server-sdk-shared'
-import { array, digits, integer, maxValue, minValue, number, object, optional, parse, pipe, safeInteger, string, transform } from 'valibot'
+import { array, digits, integer, maxValue, minValue, number, object, optional, pipe, safeInteger, string, transform } from 'valibot'
 
 import { FEED_MAX_LIMIT } from '../../services/domain/sync-feed'
 
@@ -13,6 +13,7 @@ export const SyncChangesQuerySchema = object({
   /** A list of categories with commas between them. Without it, the response has each category. */
   categories: optional(pipe(
     string(),
-    transform(value => parse(array(SyncCategorySchema), value.split(','))),
+    transform(value => value.split(',')),
+    array(SyncCategorySchema),
   )),
 })
