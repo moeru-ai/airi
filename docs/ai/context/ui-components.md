@@ -79,6 +79,27 @@ Smooth vertical expand/collapse with height animation and opacity control.
 
 **Slots**: `default`
 
+### MorphIsland
+
+Dynamic Island-style floating container that morphs a single compact pill into an
+expanded card inside a fixed-width outer slot using damped spring transitions
+(`contain: layout style`, `content-visibility: hidden` when collapsed, zero
+horizontal centering drift). Supports translucent `glass` and solid dark `liquid`
+surface treatments.
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `expanded` | `boolean?` | `false` | Whether the island is expanded (`v-model:expanded`) |
+| `variant` | `'glass' \| 'liquid'` | `'glass'` | Surface and spring treatment |
+| `radius` | `number?` | `20` | Constant outer corner radius in pixels |
+| `morphKey` | `string \| number?` | — | Optional key for state-change transitions |
+| `collapseOnOutsideClick` | `boolean?` | `true` | Collapse when clicking outside while expanded |
+| `collapseOnEscape` | `boolean?` | `true` | Collapse when pressing Escape while expanded |
+
+**Slots**: `trigger`, `default`
+
+**Emits**: `update:expanded`, `collapse`
+
 ---
 
 ## Layout
