@@ -259,4 +259,39 @@ describe('daily check-in store', () => {
 
     await vi.waitFor(() => expect(followerCheckIn.fluxDeltaLabel).toBeNull())
   })
+
+  it('shows the notice of a leader claim in a follower chat window and syncs its dismissal back', async () => {
+    const namespace = `daily-checkin-notice:${crypto.randomUUID()}`
+    const day = currentUtcDay()
+    routes['POST /v1/checkin/claim'] = () => Response.json({
+      status: 'claimed',
+      day,
+      rewardFlux: '5',
+      grantedFlux: '5',
+      balance: '5',
+    })
+
+    // On Desktop, the leader runs the chat turn and the claim. The follower chat window shows the composer.
+    const leader = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leader.runtime.isLeader()).toBe(true))
+    const follower = createSyncedContext(namespace, 'follower-only')
+
+    await signIn('user-electron', leader.pinia)
+    await signIn('user-electron', follower.pinia)
+
+    const leaderCheckIn = useCheckInStore(leader.pinia)
+    const followerCheckIn = useCheckInStore(follower.pinia)
+    expect(followerCheckIn.noticeVisible).toBe(false)
+
+    await leaderCheckIn.claimBeforeOfficialChat()
+
+    await vi.waitFor(() => expect(followerCheckIn.noticeVisible).toBe(true))
+    expect(followerCheckIn.recentReward).toEqual({ amount: 5, day })
+
+    followerCheckIn.dismissNotice()
+
+    await vi.waitFor(() => expect(leaderCheckIn.noticeVisible).toBe(false))
+    expect(followerCheckIn.noticeVisible).toBe(false)
+    expect(leaderCheckIn.fluxDeltaLabel).toBe('+5')
+  })
 })
