@@ -5,6 +5,7 @@ import type { TurnRef } from '../turn'
 
 import { createSpeechPipeline } from '@proj-airi/pipelines-audio'
 import { createPushStream } from '@proj-airi/stream-kit'
+import { Semaphore } from 'es-toolkit'
 import { nanoid } from 'nanoid/non-secure'
 
 import { errorFromCause, errorMessageFromValue } from '../../utils/error'
@@ -58,6 +59,54 @@ export type SpeechOutput = {
  * It is a Unicode private use character. Model text does not contain it, and producer text is stripped of it.
  */
 const controlMarker = '\uE000'
+
+/** The synthesis requests that one speech stream runs at the same time. A streamed segment holds its slot until its audio ends. */
+const SYNTHESIS_SLOTS = 4
+
+/**
+ * Holds a synthesis slot while playback reads a streamed segment, and ends the segment early when its source fails.
+ *
+ * A server can send the response headers before it finishes synthesis, so the slot stays held until the body ends.
+ * When a body fails after some audio, the played part stays and the next segments still play.
+ */
+function holdStreamedAudio(audio: ReadableStream<PcmBlock>, signal: AbortSignal, release: () => void, onError: (cause: unknown) => void): ReadableStream<PcmBlock> {
+  const reader = audio.getReader()
+  let released = false
+  const end = () => {
+    if (released)
+      return
+    released = true
+    signal.removeEventListener('abort', end)
+    release()
+  }
+  // Playback can discard a stream without reading it. The abort of the response then frees the slot.
+  signal.addEventListener('abort', end, { once: true })
+  if (signal.aborted)
+    end()
+  return new ReadableStream<PcmBlock>({
+    async pull(controller) {
+      try {
+        const result = await reader.read()
+        if (result.done) {
+          end()
+          controller.close()
+          return
+        }
+        controller.enqueue(result.value)
+      }
+      catch (cause) {
+        end()
+        if (!signal.aborted)
+          onError(cause)
+        controller.close()
+      }
+    },
+    cancel(reason) {
+      end()
+      return reader.cancel(reason).catch(() => {})
+    },
+  })
+}
 
 /**
  * What happens to the speech of one response, in order. Output plugins receive these events.
@@ -171,17 +220,29 @@ export class SpeechStream {
     }
     const pending = new Set<PlaybackItem<SpeechAudio['audio']>>()
 
+    const slots = new Semaphore(SYNTHESIS_SLOTS)
     const pipeline = createSpeechPipeline<SpeechAudio['audio']>({
+      ttsMaxConcurrent: SYNTHESIS_SLOTS,
       tts: async (request, signal) => {
         const { segmentId } = request
         response.emit({ type: 'tts-request', segmentId, text: request.text, reason: request.reason })
+        const synthesisSignal = AbortSignal.any([signal, this.signal, response.signal])
+        await slots.acquire()
+        let held = false
         try {
-          const audio = await output.synthesize(request, AbortSignal.any([signal, this.signal, response.signal]))
+          const audio = await output.synthesize(request, synthesisSignal)
           const aborted = signal.aborted || this.signal.aborted || response.signal.aborted
           response.emit({ type: 'tts-result', segmentId, status: aborted ? 'cancelled' : audio ? 'audio' : 'no-audio' })
+          if (aborted && audio instanceof ReadableStream)
+            void audio.cancel('Speech synthesis cancelled').catch(() => {})
           if (!aborted && audio)
             this.synthesized = true
-          return aborted ? null : audio
+          if (aborted || !(audio instanceof ReadableStream))
+            return aborted ? null : audio
+          held = true
+          return holdStreamedAudio(audio, synthesisSignal, () => slots.release(), (cause) => {
+            console.warn('[VoiceResponse] Streamed speech failed, ending one segment early:', errorFromCause(cause, 'Streamed speech failed').message)
+          })
         }
         catch (cause) {
           const error = errorFromCause(cause, 'Speech synthesis failed')
@@ -201,6 +262,10 @@ export class SpeechStream {
           console.warn('[VoiceResponse] Speech synthesis failed, skipping one segment:', error.message)
           this.synthesisError ??= error
           return null
+        }
+        finally {
+          if (!held)
+            slots.release()
         }
       },
       playback: {

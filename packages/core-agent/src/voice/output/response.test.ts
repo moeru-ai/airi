@@ -1,4 +1,4 @@
-import type { TtsRequest } from '@proj-airi/pipelines-audio'
+import type { PcmBlock, TtsRequest } from '@proj-airi/pipelines-audio'
 
 import type { SpeechAudio, StreamingTranscriber, TranscriptionEvent } from '../../index'
 
@@ -109,6 +109,90 @@ describe('voiceController output', () => {
     expect(played.join(' ')).not.toContain('Two.')
     expect(warn).toHaveBeenCalled()
     warn.mockRestore()
+    await controller.close()
+  })
+
+  it('keeps the played part of a failed streamed segment and plays the rest of the speech stream', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const played: string[] = []
+    const block = (sourceId: string) => ({ range: { sourceId, startFrame: 0, endFrame: 1 }, sampleRate: 24000, channels: [new Float32Array(1)] })
+    const playback = new Playback({ nowMs: () => 0, play: clip => ({
+      done: (async () => {
+        const reader = (clip.audio as ReadableStream<PcmBlock>).getReader()
+        let blocks = 0
+        let sourceId = ''
+        for (let result = await reader.read(); !result.done; result = await reader.read()) {
+          blocks += 1
+          sourceId = result.value.range.sourceId
+        }
+        played.push(`${sourceId}:${blocks}`)
+        return { throughMs: 1 }
+      })(),
+      stop: async () => ({ throughMs: 0 }),
+    }) })
+    const controller = new VoiceController({ speech: () => ({ playback, synthesize: async (request) => {
+      const text = request.text.trim()
+      let sent = false
+      // The second read fails for "Two.", after its first block played, as a connection that resets mid-body.
+      return new ReadableStream<PcmBlock>({ pull(output) {
+        if (!sent) {
+          sent = true
+          output.enqueue(block(text))
+        }
+        else if (text === 'Two.') {
+          output.error(new Error('Connection reset'))
+        }
+        else {
+          output.close()
+        }
+      } }, { highWaterMark: 0 })
+    } }) })
+    const response = controller.openResponse({ sessionId: 'alice', turnId: 'stream-failed' })
+    const speech = response.openSpeech({ purpose: 'answer' })
+    await speech.write('One.\n\nTwo.\n\nThree.\n\n')
+    speech.end()
+    expect((await speech.done).status).toBe('finished')
+    expect(await response.finish()).toBe('finished')
+    expect(played).toEqual(['One.:1', 'Two.:1', 'Three.:1'])
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+    await controller.close()
+  })
+
+  it('holds a synthesis slot until playback reads the streamed segment to its end', async () => {
+    const requested: string[] = []
+    const sources: ReadableStreamDefaultController<PcmBlock>[] = []
+    const playback = new Playback({ nowMs: () => 0, play: clip => ({
+      done: (async () => {
+        const reader = (clip.audio as ReadableStream<PcmBlock>).getReader()
+        let result = await reader.read()
+        while (!result.done)
+          result = await reader.read()
+        return { throughMs: 1 }
+      })(),
+      stop: async () => ({ throughMs: 0 }),
+    }) })
+    const controller = new VoiceController({ speech: () => ({ playback, synthesize: async (request) => {
+      requested.push(request.text.trim())
+      return new ReadableStream<PcmBlock>({ start(output) {
+        sources.push(output)
+      } })
+    } }) })
+    const response = controller.openResponse({ sessionId: 'alice', turnId: 'stream-slots' })
+    const speech = response.openSpeech({ purpose: 'answer' })
+    await speech.write('One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.\n\nSix.\n\n')
+    speech.end()
+    await expect.poll(() => requested.length).toBe(4)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(requested).toHaveLength(4)
+    sources[0]!.close()
+    await expect.poll(() => requested).toContain('Five.')
+    for (let index = 1; index < 6; index++) {
+      await expect.poll(() => sources.length).toBeGreaterThan(index)
+      sources[index]!.close()
+    }
+    expect((await speech.done).status).toBe('finished')
+    expect(await response.finish()).toBe('finished')
     await controller.close()
   })
 
