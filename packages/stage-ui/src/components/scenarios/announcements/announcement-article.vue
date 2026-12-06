@@ -43,11 +43,26 @@ function openAction() {
 <template>
   <article :aria-label="item.title" :class="['min-w-0 flex flex-1 flex-col break-words']">
     <template v-if="variant === 'reading'">
-      <h2 :class="['text-xl font-semibold leading-snug tracking-tight text-neutral-900 dark:text-neutral-50']">
-        {{ item.title }}
-      </h2>
+      <div :class="['flex items-start justify-between gap-4']">
+        <h2 :class="['text-xl font-semibold leading-snug tracking-tight text-neutral-900 dark:text-neutral-50']">
+          {{ item.title }}
+        </h2>
+        <Button
+          v-if="hasAction"
+          shape="rounded"
+          color="primary"
+          variant="secondary"
+          size="sm"
+          icon="i-mingcute:arrow-right-up-line"
+          icon-position="end"
+          :label="item.actionLabel"
+          data-testid="announcement-action"
+          :class="['shrink-0']"
+          @click="openAction"
+        />
+      </div>
       <div :class="['mt-2 flex items-center gap-1.5 text-xs font-medium tabular-nums text-neutral-500 dark:text-neutral-400']">
-        <span aria-hidden="true" :class="['i-solar:calendar-mark-bold-duotone size-3.5 text-primary-500 dark:text-primary-400']" />
+        <span aria-hidden="true" :class="['i-mingcute:calendar-line size-3.5 text-primary-500 dark:text-primary-400']" />
         <time :datetime="item.startsAt">{{ date }}</time>
       </div>
       <div :class="['my-4 h-px bg-neutral-900/6 dark:bg-white/8']" />
@@ -70,7 +85,7 @@ function openAction() {
       <div :class="['min-w-0 flex flex-1 flex-col gap-1.5']">
         <template v-if="variant === 'compact'">
           <div :class="['flex items-center gap-1.5 text-xs font-medium tabular-nums text-neutral-500 dark:text-neutral-400']">
-            <span aria-hidden="true" :class="['i-solar:calendar-mark-bold-duotone size-3.5 text-primary-500 dark:text-primary-400']" />
+            <span aria-hidden="true" :class="['i-mingcute:calendar-line size-3.5 text-primary-500 dark:text-primary-400']" />
             <time :datetime="item.startsAt">{{ date }}</time>
           </div>
           <h2 :class="['text-lg font-semibold leading-snug text-neutral-900 dark:text-neutral-50']">
@@ -101,13 +116,13 @@ function openAction() {
       >
     </div>
 
-    <div v-if="hasAction" :class="[variant === 'reading' ? 'mt-auto pt-6' : 'pt-4']">
+    <div v-if="hasAction && variant === 'compact'" :class="['pt-4']">
       <Button
         shape="rounded"
         color="primary"
         variant="secondary"
-        :size="variant === 'reading' ? 'md' : 'sm'"
-        icon="i-solar:arrow-right-up-linear"
+        size="sm"
+        icon="i-mingcute:arrow-right-up-line"
         icon-position="end"
         :label="item.actionLabel"
         data-testid="announcement-action"

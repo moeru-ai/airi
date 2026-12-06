@@ -27,10 +27,10 @@ const props = withDefaults(defineProps<{
     type="button"
     :data-selected="props.selected ? '' : undefined"
     :class="[
-      'group relative w-full overflow-hidden rounded-xl px-3.5 py-2.5 text-left outline-none transition-colors duration-150',
+      'group relative w-full overflow-hidden rounded-lg px-3 py-2 text-left outline-none transition-colors duration-150',
       'focus-visible:outline-2 focus-visible:outline-primary-500',
       props.selected
-        ? 'bg-white/95 text-neutral-900 shadow-sm dark:bg-primary-500/20 dark:text-neutral-50'
+        ? 'bg-white text-neutral-900 shadow-sm dark:bg-neutral-700/70 dark:text-neutral-50'
         : 'text-neutral-600 hover:bg-neutral-900/5 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-white/6 dark:hover:text-neutral-50',
     ]"
   >
@@ -41,7 +41,7 @@ const props = withDefaults(defineProps<{
     <span
       v-if="props.selected"
       aria-hidden="true"
-      :class="['absolute inset-y-2.5 left-1.5 z-2 w-1 rounded-full bg-primary-500 dark:bg-primary-400']"
+      :class="['absolute inset-y-2 left-1 z-2 w-1 rounded-full bg-primary-500 dark:bg-primary-400']"
     />
     <span :class="['relative z-1 block pl-2']">
       <span :class="['flex items-start justify-between gap-2']">
@@ -54,7 +54,7 @@ const props = withDefaults(defineProps<{
         v-if="props.description || $slots.description"
         :class="[
           'mt-1 block text-xs tabular-nums',
-          props.selected ? 'text-neutral-500 dark:text-primary-200/80' : 'text-neutral-400 dark:text-neutral-500',
+          props.selected ? 'text-neutral-500 dark:text-neutral-300' : 'text-neutral-400 dark:text-neutral-500',
         ]"
       >
         <slot name="description">{{ props.description }}</slot>

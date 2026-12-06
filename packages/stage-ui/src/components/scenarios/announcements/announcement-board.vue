@@ -86,7 +86,7 @@ function formatShortDate(startsAt: string): string {
     <div :class="['mb-3 flex items-center justify-between gap-3']">
       <div :class="['flex items-center gap-1.5']">
         <slot name="leading" />
-        <span :class="['text-base font-semibold tracking-tight text-neutral-900 dark:text-neutral-100']">
+        <span :class="['font-sans-rounded text-base font-semibold tracking-tight text-neutral-900 dark:text-neutral-100']">
           {{ t('stage.announcements.title') }}
         </span>
       </div>
@@ -127,7 +127,7 @@ function formatShortDate(startsAt: string): string {
     />
   </div>
 
-  <!-- Desktop centered modal: two-column sidebar + reading pane when multiple announcements exist. -->
+  <!-- Desktop centered modal: inset sidebar list + reading pane when multiple announcements exist. -->
   <TabsRoot
     v-else-if="hasMultiple"
     v-model="activeId"
@@ -137,8 +137,8 @@ function formatShortDate(startsAt: string): string {
     <TabsList
       :aria-label="t('stage.announcements.title')"
       :class="[
-        'w-66 shrink-0 flex flex-col gap-1.5 overflow-y-auto overscroll-contain p-3',
-        'bg-neutral-950/[0.03] dark:bg-black/22',
+        'm-2.5 mr-0 w-62 shrink-0 flex flex-col gap-1 overflow-y-auto overscroll-contain rounded-xl p-1.5',
+        'bg-neutral-200/55 dark:bg-neutral-800/60',
       ]"
     >
       <TabsTrigger v-for="item in items" :key="item.id" :value="item.id" as-child>
@@ -171,7 +171,7 @@ function formatShortDate(startsAt: string): string {
         v-for="item in items"
         :key="item.id"
         :value="item.id"
-        :class="['flex min-h-full flex-col px-7 py-6 outline-none']"
+        :class="['flex min-h-full flex-col px-6 py-4 outline-none']"
       >
         <AnnouncementArticle
           :item="item"
@@ -190,7 +190,7 @@ function formatShortDate(startsAt: string): string {
     content-as-child
     :class="['min-h-0 flex-1 text-neutral-900 dark:text-neutral-100']"
   >
-    <div :class="['flex min-h-full flex-col px-7 py-6']">
+    <div :class="['flex min-h-full flex-col px-6 py-4']">
       <AnnouncementArticle
         :item="selectedItem"
         variant="reading"
