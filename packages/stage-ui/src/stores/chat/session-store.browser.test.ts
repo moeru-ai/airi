@@ -818,11 +818,11 @@ describe('chat session synchronization', () => {
     await vi.waitFor(() => expect(followerContext.runtime.getLeaderId()).toBe(leaderContext.runtime.participantId))
     const followerSyncPreferences = useSyncPreferencesStore(followerContext.pinia)
 
-    followerSyncPreferences.setEnabled('chats', false)
+    followerSyncPreferences.setEnabled('characters', false)
     await vi.waitFor(() => expect(chatSyncMocks.clients[0]?.destroy).toHaveBeenCalledOnce())
     expect(chatSyncMocks.clients).toHaveLength(1)
 
-    followerSyncPreferences.setEnabled('chats', true)
+    followerSyncPreferences.setEnabled('characters', true)
     await vi.waitFor(() => expect(chatSyncMocks.clients).toHaveLength(2))
     expect(chatSyncMocks.clients[1]?.connect).toHaveBeenCalledOnce()
   })

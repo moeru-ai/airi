@@ -457,18 +457,12 @@ pages:
       description: Choose the data that this device syncs to your account. Your choices apply only to this device.
       off_note: When you turn off a sync, your data stays on this device and in your account. Changes from this device sync when you turn it on again.
       items:
-        chats:
-          title: Chats
-          description: The text of your chats and their titles. Images and stickers stay on this device.
+        characters:
+          title: Characters and chats
+          description: Your characters with their chats and the Live2D and VRM models you import. A deleted character stays restorable for 30 days. Images in chats sync too. Stickers stay on this device.
         providers:
           title: Providers
           description: Your provider settings, with their API keys. The server keeps them encrypted.
-        character_cards:
-          title: Characters
-          description: Your characters. A character that you delete stays restorable for 30 days.
-        display_models:
-          title: Models
-          description: The Live2D and VRM models that you import. Large files use your account storage and network data.
     security:
       tab: Security
       title: Security
@@ -794,6 +788,8 @@ pages:
         done: 'Import complete. Chats: {chats} · Memories: {memories} · New characters: {characters}'
         failed: The import stopped. You can delete the part that it added in the list below.
       batches:
+        view-memories: View memories
+        chats-with: 'Chats are with {names}'
         title: Past imports
         empty: No imports on this device.
         pasted: Pasted reply
@@ -1316,6 +1312,10 @@ pages:
       enable: Use long-term memory
       enable-description: The character remembers what you talk about. When this is off, it remembers nothing.
       memories:
+        said-on: 'Said on {date}'
+        saved-on: 'Saved on {date}'
+        import-filter: 'Memories of one import: {count}'
+        show-all: Show all
         title: Memories
         description: Each character keeps its own secrets, and the others cannot see them. After you share a secret, every character knows it, and you cannot take it back. You can delete any secret, but you cannot rewrite one.
         empty: No memories yet.
