@@ -361,6 +361,7 @@ catalog:
   knip: ^6.56.2
   kokoro-js: ^1.2.1
   kysely: 0.29.5
+  layer2d-player: ^0.1.0
   less: ^4.9.1
   libsodium-wrappers: ^0.8.4
   localforage: ^1.10.0
