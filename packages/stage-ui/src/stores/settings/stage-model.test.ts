@@ -99,6 +99,28 @@ describe('settings stage model store', () => {
     expect(resetLegacyModelIdentity).toHaveBeenCalledWith()
   })
 
+  it('routes Layer2D models to the Layer2D renderer', async () => {
+    const layer2dModel: DisplayModelURL = {
+      id: 'layer2d-model',
+      format: DisplayModelFormat.Layer2D,
+      type: 'url',
+      url: 'https://example.com/character.l2d',
+      name: 'Layer2D character',
+      importedAt: 1,
+    }
+    const displayModelsStore = useDisplayModelsStore()
+    vi.spyOn(displayModelsStore, 'ensureDisplayModelAvailable').mockResolvedValue(layer2dModel)
+
+    vi.stubGlobal('window', {})
+    const store = useSettingsStageModel()
+    store.stageModelSelected = layer2dModel.id
+
+    await store.initializeStageModel()
+
+    expect(store.stageModelSelectedUrl).toBe(layer2dModel.url)
+    expect(store.stageModelRenderer).toBe('layer2d')
+  })
+
   it('resets the legacy model identity before publishing the startup model', async () => {
     const vrmModel: DisplayModelURL = {
       id: 'vrm-model',

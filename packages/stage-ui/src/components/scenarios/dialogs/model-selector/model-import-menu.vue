@@ -2,6 +2,7 @@
 import type { Live2DValidationReport } from '@proj-airi/stage-ui-live2d'
 import type { TachieValidationReport } from '@proj-airi/stage-ui-tachie'
 
+import { assertLayer2DModel, LAYER2D_MODEL_EXTENSION } from '@proj-airi/stage-ui-layer2d/utils/layer2d-model'
 import { validateLive2DZip } from '@proj-airi/stage-ui-live2d'
 import { TACHIE_ARCHIVE_SUFFIX, validateTachieZip } from '@proj-airi/stage-ui-tachie'
 import { useFileDialog } from '@vueuse/core'
@@ -153,17 +154,41 @@ async function handleAddMMDModel(file: FileList | null) {
   }
 }
 
+async function handleAddLayer2DModel(file: FileList | null) {
+  if (file === null || file.length === 0)
+    return
+
+  const picked = file[0]
+  if (!picked.name.toLowerCase().endsWith(LAYER2D_MODEL_EXTENSION))
+    return
+
+  // NOTICE:
+  // Keep this await for the same import-then-pick race as the other formats.
+  // Source/context: model selector import flow -> settings model pick -> settings-stage-model.getDisplayModel().
+  // Removal condition: addDisplayModel becomes a synchronous transaction or pick is blocked by explicit import state.
+  try {
+    await assertLayer2DModel(picked)
+    const displayModel = await displayModelStore.addDisplayModel(DisplayModelFormat.Layer2D, picked)
+    emit('imported', displayModel.id)
+  }
+  catch (err) {
+    console.error('[model-selector] failed to import Layer2D model:', err)
+  }
+}
+
 const live2dDialog = useFileDialog({ accept: '.zip', multiple: false, reset: true })
 const vrmDialog = useFileDialog({ accept: '.vrm', multiple: false, reset: true })
 const spineDialog = useFileDialog({ accept: '.zip', multiple: false, reset: true })
 const tachieDialog = useFileDialog({ accept: TACHIE_ARCHIVE_SUFFIX, multiple: false, reset: true })
 const mmdDialog = useFileDialog({ accept: '.zip,.pmx,.pmd', multiple: false, reset: true })
+const layer2dDialog = useFileDialog({ accept: LAYER2D_MODEL_EXTENSION, multiple: false, reset: true })
 
 live2dDialog.onChange(handleAddLive2DModel)
 vrmDialog.onChange(handleAddVRMModel)
 spineDialog.onChange(handleAddSpineModel)
 tachieDialog.onChange(handleAddTachieModel)
 mmdDialog.onChange(handleAddMMDModel)
+layer2dDialog.onChange(handleAddLayer2DModel)
 </script>
 
 <template>
@@ -208,6 +233,18 @@ mmdDialog.onChange(handleAddMMDModel)
           @click="live2dDialog.open()"
         >
           Live2D
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          :class="[
+            'data-[disabled]:text-mauve8 relative flex cursor-pointer select-none items-center rounded-md px-3 py-2 leading-none outline-none data-[disabled]:pointer-events-none',
+            'text-base sm:text-sm',
+            'data-[highlighted]:bg-primary-300/20 dark:data-[highlighted]:bg-primary-100/20',
+            'data-[highlighted]:text-primary-400 dark:data-[highlighted]:text-primary-200',
+          ]"
+          transition="colors duration-200 ease-in-out"
+          @click="layer2dDialog.open()"
+        >
+          Layer2D
         </DropdownMenuItem>
         <DropdownMenuItem
           :class="[

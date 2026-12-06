@@ -15,6 +15,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import Godot from './godot.vue'
+import Layer2D from './layer2d.vue'
 import Live2D from './live2d.vue'
 import MMD from './mmd.vue'
 import Spine from './spine.vue'
@@ -149,6 +150,13 @@ async function handleModelPick(selectedModel: DisplayModel | undefined) {
         :view-error="godotViewError"
         :view-controls-locked="godotViewControlsLocked"
         @patch-view-state="emit('patchGodotViewState', $event)"
+      />
+      <Layer2D
+        v-if="effectiveRenderer === 'layer2d'"
+        :allow-extract-colors="allowExtractColors"
+        :palette="palette"
+        :runtime-snapshot="runtimeSnapshot"
+        @extract-colors-from-model="emit('extractColorsFromModel')"
       />
     </div>
   </ScrollableArea>
