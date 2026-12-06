@@ -531,7 +531,9 @@ onUnmounted(() => {
         @sign-in="authStore.requestLogin()"
       />
       <ChatArchivedSessionCallout v-else-if="chatArchived" :class="['mx-3']" />
+      <!-- A device without characters has nobody to write to. The history shows how to create one instead. -->
       <div
+        v-show="!noCharacter"
         ref="messageComposer"
         data-testid="mobile-message-composer"
         :class="[

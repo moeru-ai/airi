@@ -187,7 +187,8 @@ watch(replyTarget, async (target) => {
     The composer keeps a 0.5rem inset from the panel edges, like the chat history above it.
     The corner radius is the `rounded-xl` of ChatContainer minus this inset, so the two corners stay concentric.
   -->
-  <div ref="composer" :class="['flex gap-2 px-2 pb-2 <md:h-full', 'ph-no-capture']">
+  <!-- A device without characters has nobody to write to. The history shows how to create one instead. -->
+  <div v-show="!noCharacter" ref="composer" :class="['flex gap-2 px-2 pb-2 <md:h-full', 'ph-no-capture']">
     <div
       :class="[
         'relative w-full overflow-hidden rounded',

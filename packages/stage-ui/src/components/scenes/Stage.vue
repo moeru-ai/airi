@@ -57,9 +57,15 @@ const props = withDefaults(defineProps<{
   cursorPosition?: { x: number, y: number }
   enableOrbitControls?: boolean
   paused?: boolean
+  /**
+   * Shows how to create a character when the device has none. A host whose chat panel already shows it passes
+   * `false`, so the empty state does not appear twice.
+   */
+  noCharacterState?: boolean
 }>(), {
   enableOrbitControls: true,
   paused: false,
+  noCharacterState: true,
 })
 
 const emit = defineEmits<{
@@ -811,7 +817,7 @@ defineExpose({
       </div>
 
       <div
-        v-if="cardsReady && !activeCard && !stageRenderError"
+        v-if="props.noCharacterState && cardsReady && !activeCard && !stageRenderError"
         :class="['absolute inset-0 flex items-center justify-center p-4']"
       >
         <NoCharacterState

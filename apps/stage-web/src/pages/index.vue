@@ -132,7 +132,7 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
             :paused="paused"
             @error="markModelFailed"
             @select-avatar-model="router.push('/settings/models')"
-            @manage-characters="router.push('/settings/airi-card')"
+            :no-character-state="false"
           />
         </div>
         <!-- Keep the character rail and chat panel in the flex row so the stage centers the character in the remaining width. -->
