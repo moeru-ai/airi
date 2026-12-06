@@ -352,6 +352,29 @@ describe('chat session synchronization', () => {
     expect(store.index?.characters['background-character']).toBeUndefined()
   })
 
+  // Found in the review of https://github.com/moeru-ai/airi/pull/3723
+  it('deletes the stored chats of a deleted character before the index of this window loads', async () => {
+    const namespace = `chat-character-delete:${crypto.randomUUID()}`
+    const leaderContext = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leaderContext.runtime.isLeader()).toBe(true))
+    const meta = (sessionId: string, characterId: string): ChatSessionMeta => ({ sessionId, userId: 'local', characterId, createdAt: 1, updatedAt: 1 })
+    vi.mocked(chatSessionsRepo.getIndex).mockResolvedValueOnce({
+      userId: 'local',
+      characters: {
+        gone: { activeSessionId: 'gone-1', sessions: { 'gone-1': meta('gone-1', 'gone'), 'gone-2': meta('gone-2', 'gone') } },
+        default: { activeSessionId: 'kept', sessions: { kept: meta('kept', 'default') } },
+      },
+    })
+    vi.mocked(chatSessionsRepo.deleteSession).mockClear()
+    const store = useChatSessionStore(leaderContext.pinia)
+
+    expect(await store.deleteCharacterSessions('gone')).toBe(2)
+
+    expect(vi.mocked(chatSessionsRepo.deleteSession).mock.calls.map(([id]) => id).sort()).toEqual(['gone-1', 'gone-2'])
+    expect(store.index?.characters.gone).toBeUndefined()
+    expect(store.sessionMetas.kept).toBeDefined()
+  })
+
   it('keeps forks in their scene and recovers a scene only into its root session', async () => {
     const namespace = `chat-binding:${crypto.randomUUID()}`
     const leaderContext = createSyncedContext(namespace, 'leader-only')

@@ -29,13 +29,13 @@ const restoreCardFromTrash = vi.fn(async (id: string) => {
   return true
 })
 const sessionMetas = reactive<Record<string, ChatSessionMeta>>({})
-const deleteSessions = vi.fn(async (_ids: string[], _options?: { leaveEmpty?: boolean }) => {})
+const deleteCharacterSessions = vi.fn(async (_characterId: string) => 0)
 const entries = ref<MemoryEntry[]>([])
 const removeEntries = vi.fn(async (_ids: string[]) => {})
 
 vi.mock('./auth', () => ({ useAuthStore: () => ({ userId }) }))
 vi.mock('./modules/airi-card', () => ({ useAiriCardStore: () => ({ cards, synchronizeCards, restoreCardFromTrash }) }))
-vi.mock('./chat/session-store', () => ({ useChatSessionStore: () => ({ sessionMetas, deleteSessions }) }))
+vi.mock('./chat/session-store', () => ({ useChatSessionStore: () => ({ sessionMetas, deleteCharacterSessions }) }))
 // A store unwraps its refs, so the mock gives `entries` as a plain array.
 vi.mock('./memory', () => ({
   useMemoryStore: () => ({
@@ -103,8 +103,8 @@ describe('trash store', () => {
 
     await trash.purgeExpired(now)
 
-    expect(deleteSessions).toHaveBeenCalledTimes(1)
-    expect(deleteSessions).toHaveBeenCalledWith(['luna-1', 'luna-2'], { leaveEmpty: true })
+    expect(deleteCharacterSessions).toHaveBeenCalledTimes(1)
+    expect(deleteCharacterSessions).toHaveBeenCalledWith('luna')
     expect(removeEntries).toHaveBeenCalledWith(['luna-fact'])
     expect(await trashRepo.get('character', 'luna')).toBeUndefined()
     // Without an account nothing is synchronized first.
@@ -119,7 +119,7 @@ describe('trash store', () => {
 
     await trash.purgeExpired(now)
 
-    expect(deleteSessions).not.toHaveBeenCalled()
+    expect(deleteCharacterSessions).not.toHaveBeenCalled()
     expect(await trashRepo.get('character', 'luna')).toBeDefined()
   })
 
@@ -138,24 +138,9 @@ describe('trash store', () => {
     await trash.purgeExpired(now)
 
     expect(synchronizeCards).toHaveBeenCalledTimes(1)
-    expect(deleteSessions).not.toHaveBeenCalled()
+    expect(deleteCharacterSessions).not.toHaveBeenCalled()
     expect(removeEntries).not.toHaveBeenCalled()
     expect(await trashRepo.get('character', 'luna')).toBeUndefined()
-  })
-
-  it('deletes only the chats of the current account', async () => {
-    userId.value = 'user-1'
-    const now = new Date(10 * DAY)
-    await trashCharacter('luna', now.getTime() - 8 * DAY)
-    Object.assign(sessionMetas, {
-      'luna-account': meta('luna-account', 'luna', 'user-1'),
-      'luna-local': meta('luna-local', 'luna', 'local'),
-    })
-    const trash = useTrashStore()
-
-    await trash.purgeExpired(now)
-
-    expect(deleteSessions).toHaveBeenCalledWith(['luna-account'], { leaveEmpty: true })
   })
 
   it('empties the recycle bin when all data is deleted', async () => {

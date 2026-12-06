@@ -3,9 +3,9 @@ import type { TrashItem } from '../types/trash'
 import { errorMessageFrom } from '@moeru/std'
 import { isAfter } from 'date-fns'
 import { defineStore, storeToRefs } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
 
-import { trashRepo } from '../database/repos/trash.repo'
+import { onTrashChanged, trashRepo } from '../database/repos/trash.repo'
 import { trashExpiresAt } from '../libs/trash-retention'
 import { useAuthStore } from './auth'
 import { useChatSessionStore } from './chat/session-store'
@@ -73,12 +73,7 @@ export const useTrashStore = defineStore('trash', () => {
       // Only a purge needs the chats and memories. Pages that list the recycle bin must not start the chat sessions.
       const chatSessions = useChatSessionStore()
       const memory = useMemoryStore()
-      const currentUserId = signedInUserId() ?? 'local'
-      const sessionIds = Object.values(chatSessions.sessionMetas)
-        .filter(meta => meta.userId === currentUserId && meta.characterId === characterId)
-        .map(meta => meta.sessionId)
-      if (sessionIds.length)
-        await chatSessions.deleteSessions(sessionIds, { leaveEmpty: true })
+      await chatSessions.deleteCharacterSessions(characterId)
 
       await memory.ready()
       const memoryIds = memory.entries.filter(entry => entry.persona === characterId).map(entry => entry.id)
@@ -128,7 +123,12 @@ export const useTrashStore = defineStore('trash', () => {
     await load()
   }
 
-  void load().catch(error => console.warn('[trash] Failed to read the recycle bin:', errorMessageFrom(error)))
+  function reload() {
+    void load().catch(error => console.warn('[trash] Failed to read the recycle bin:', errorMessageFrom(error)))
+  }
+  // A synchronization run or another window can change the recycle bin. Read it again after each change.
+  onScopeDispose(onTrashChanged(reload))
+  reload()
 
   return {
     items: computed(() => items.value),
