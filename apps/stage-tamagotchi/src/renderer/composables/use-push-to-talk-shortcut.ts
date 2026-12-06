@@ -5,6 +5,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { getElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { isSameKeyCombination, ShortcutFailureReasons } from '@proj-airi/stage-shared/global-shortcut'
 import { useVoicePushToTalk } from '@proj-airi/stage-ui/composables/voice-input-mode'
+import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useLocalStorage } from '@vueuse/core'
 import { isMacOS } from 'std-env'
 import { onScopeDispose, watch } from 'vue'
@@ -13,6 +14,7 @@ import { toast } from 'vue-sonner'
 
 import { electronShortcutList, electronShortcutRegister, electronShortcutTriggered, electronShortcutUnregister } from '../../shared/eventa'
 import { isSafeSpotlightAccelerator } from '../../shared/spotlight-shortcut'
+import { useShownChatSession } from './use-shown-chat-session'
 
 /** Stable binding ID. A changed accelerator keeps this ID, so the main process replaces the earlier binding. */
 export const PUSH_TO_TALK_SHORTCUT_ID = 'voice-push-to-talk'
@@ -48,7 +50,8 @@ export function usePushToTalkShortcutSettings() {
 /**
  * Registers the global Push to Talk hold shortcut while the Hearing input mode is `push-to-talk`, and drives the voice host with it.
  *
- * Call it once in the stage window, which owns the voice host. Key down begins a speech input for the active session.
+ * Call it once in the stage window, which owns the voice host. Key down begins a speech input for the session of the
+ * chat that showed last, in any window. While no window shows a chat, it uses the active session of the stage window.
  * Key up ends it. The uiohook driver in the main process delivers both phases and suppresses key repeats.
  * Scope disposal cancels a running hold and removes the registration.
  */
@@ -57,8 +60,11 @@ export function usePushToTalkShortcut() {
   const { accelerator, registrationError } = usePushToTalkShortcutSettings()
   const register = useElectronEventaInvoke(electronShortcutRegister)
   const unregister = useElectronEventaInvoke(electronShortcutUnregister)
+  const sessions = useChatSessionStore()
+  const shownSessionId = useShownChatSession()
   const hold = useVoicePushToTalk({
     onUnconfigured: () => toast(t('stage.chat.voice-composer.configure-title'), { description: t('stage.chat.voice-composer.configure-description') }),
+    sessionId: () => shownSessionId() ?? sessions.activeSessionId,
   })
   let disposed = false
   /** Registration changes run in order. Two concurrent registrations for one ID would fail with `duplicate-id`. */
