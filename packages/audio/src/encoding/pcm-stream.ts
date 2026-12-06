@@ -1,7 +1,45 @@
 import type { create } from '@alexanderolsen/libsamplerate-js'
 import type { PcmBlock } from '@proj-airi/pipelines-audio'
 
-import { toPCM16FromFloat32 } from './wav'
+import { nanoid } from 'nanoid/non-secure'
+
+import { toFloat32FromPCM16, toPCM16FromFloat32 } from './wav'
+
+/**
+ * Converts mono little-endian PCM16 bytes to PCM blocks as the bytes arrive.
+ *
+ * A sample that a chunk boundary splits waits for its second byte. A last odd byte is half a sample, so it is dropped.
+ *
+ * @example
+ * const frames = decodePcm16(response.body!, { sampleRate: 24000 })
+ */
+export function decodePcm16(bytes: ReadableStream<Uint8Array>, options: { sampleRate: number }): ReadableStream<PcmBlock> {
+  if (!Number.isFinite(options.sampleRate) || options.sampleRate <= 0)
+    throw new Error('PCM input sample rate must be positive')
+  const sourceId = nanoid()
+  let frame = 0
+  let carry: number | undefined
+  return bytes.pipeThrough(new TransformStream<Uint8Array, PcmBlock>({
+    transform(chunk, output) {
+      let input = chunk
+      if (carry !== undefined) {
+        input = new Uint8Array(chunk.byteLength + 1)
+        input[0] = carry
+        input.set(chunk, 1)
+        carry = undefined
+      }
+      if (input.byteLength % 2 !== 0) {
+        carry = input[input.byteLength - 1]
+        input = input.subarray(0, input.byteLength - 1)
+      }
+      if (!input.byteLength)
+        return
+      const samples = toFloat32FromPCM16(input)
+      output.enqueue({ range: { sourceId, startFrame: frame, endFrame: frame + samples.length }, sampleRate: options.sampleRate, channels: [samples] })
+      frame += samples.length
+    },
+  }))
+}
 
 /** Converts accepted PCM to mono PCM16 bytes. Each reader pull advances conversion without collecting the complete recording. */
 export class Pcm16Encoder {
