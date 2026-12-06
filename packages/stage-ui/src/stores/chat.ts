@@ -75,6 +75,7 @@ import { useWebSearchStore } from './modules/web-search'
 import { useRecipesStore } from './recipes'
 import { executeToolCallRerun } from './tool-call-rerun'
 import { useToolCardsStore } from './tool-cards'
+import { useTrashStore } from './trash'
 import { useWakeWordsStore } from './wake-words'
 
 interface ForkOptions {
@@ -397,8 +398,11 @@ export const useChatStore = defineStore('chat', () => {
 
     await chatSession.initialize()
     // The leadership callback can run before the session index loads, so the leader checks again once it has loaded.
-    if (syncedPinia.isLeader())
+    if (syncedPinia.isLeader()) {
       await interruptOrphanedTasks()
+      // A character deleted 7 days ago goes for good now, with its chats and memories. The purge needs the sessions loaded.
+      void useTrashStore().purgeExpired()
+    }
   }
 
   /** Stops chat consumers that belong to this window. */

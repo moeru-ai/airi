@@ -9,6 +9,7 @@ import { createApp } from 'vue'
 
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
 import { memoryRepo } from '../../database/repos/memory.repo'
+import { trashRepo } from '../../database/repos/trash.repo'
 import { storage } from '../../database/storage'
 import { useAuthStore } from '../auth'
 import { useSyncPreferencesStore } from '../sync-preferences'
@@ -138,14 +139,6 @@ function createFakeCardServer() {
         fields: new Map(Object.entries(fields).map(([key, value]) => [key, { revision: 1, value }])),
         history: Object.entries(fields).map(([key, value]) => ({ revision: 1, key, value })),
       })
-    },
-    /** Stores a card and then deletes it, as another device would. The content stays in its history. */
-    seedDeleted(id: string, fields: Record<string, unknown>) {
-      const history = Object.entries(fields).map(([key, value]) => ({ revision: 1, key, value }))
-      const deletedRevision = 2
-      for (const key of Object.keys(fields))
-        history.push({ revision: deletedRevision, key, value: null })
-      documents.set(id, { revision: deletedRevision, deletedAt: new Date(0).toISOString(), fields: new Map(), history })
     },
   }
 }
@@ -597,18 +590,6 @@ describe('card synchronization across windows', () => {
     expect(onError).not.toHaveBeenCalled()
   })
 
-  it('restores a card that another device deleted, from the content before the deletion', async () => {
-    const { leader, onError } = await createWindows()
-    server.seedDeleted('remote', { '/name': 'Remote', '/version': '1.0.0' })
-    signIn(leader.auth, accountId())
-
-    const restored = await leader.cards.restoreDeletedCard('remote')
-
-    expect(restored).toBe(true)
-    expect(leader.cards.cards.get('remote')?.name).toBe('Remote')
-    expect(onError).not.toHaveBeenCalled()
-  })
-
   // Found in the review of https://github.com/moeru-ai/airi/pull/3702
   describe('a device that loses its last card to another device', () => {
     async function deleteLastCardElsewhere() {
@@ -638,24 +619,27 @@ describe('card synchronization across windows', () => {
       expect(onError).not.toHaveBeenCalled()
     })
 
-    it('activates the card with its model when the user restores it', async () => {
-      const { leader, cardId, onError } = await deleteLastCardElsewhere()
+    it('keeps the card in the recycle bin of this device', async () => {
+      const { cardId, onError } = await deleteLastCardElsewhere()
 
-      expect(await leader.cards.restoreDeletedCard(cardId)).toBe(true)
+      await expect.poll(async () => (await trashRepo.get('character', cardId))?.name, { timeout: 8000 }).toBe('Iru')
+      expect(onError).not.toHaveBeenCalled()
+    })
+
+    it('activates the card with its model when the user restores it, and uploads it again', async () => {
+      const { leader, cardId, onError } = await deleteLastCardElsewhere()
+      await expect.poll(async () => await trashRepo.get('character', cardId), { timeout: 8000 }).toBeDefined()
+
+      expect(await leader.cards.restoreCardFromTrash(cardId)).toBe(true)
 
       expect(leader.cards.activeCardId).toBe(cardId)
       expect(leader.cards.selectedAvatarModelId).toBeDefined()
+      // The next run sends the whole card, and the server restores its deleted record.
+      await expect.poll(() => server.documents.get(cardId)?.deletedAt, { timeout: 8000 }).toBeNull()
+      expect(server.documents.get(cardId)?.fields.get('/name')?.value).toBe('Iru')
+      expect(await trashRepo.get('character', cardId)).toBeUndefined()
       expect(onError).not.toHaveBeenCalled()
     })
-  })
-
-  it('returns false when restoring a card the server does not report as deleted', async () => {
-    const { leader, onError } = await createWindows()
-    server.seed('remote', { '/name': 'Remote', '/version': '1.0.0' })
-    signIn(leader.auth, accountId())
-
-    expect(await leader.cards.restoreDeletedCard('remote')).toBe(false)
-    expect(onError).not.toHaveBeenCalled()
   })
 
   it('sends nothing while cloud sync is off, the default, even for a signed-in user', async () => {

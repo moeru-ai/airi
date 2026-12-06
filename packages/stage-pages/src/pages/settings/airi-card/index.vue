@@ -1,17 +1,21 @@
 <script setup lang="ts">
+import type { TrashItem } from '@proj-airi/stage-ui/types/trash'
+
 import { SettingsSearchField } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
 import { CHAT_MIGRATION_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
+import { TRASH_RETENTION_DAYS, trashDaysLeft } from '@proj-airi/stage-ui/libs/trash-retention'
 import { getAiriCardEditorModuleSettings } from '@proj-airi/stage-ui/services/airi-card-editor'
 import { AiriCardPackageError, importAiriCardPackage } from '@proj-airi/stage-ui/services/airi-card-import-export'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
 import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
+import { useTrashStore } from '@proj-airi/stage-ui/stores/trash'
 import { Alert, Button } from '@proj-airi/ui'
 import { ComboboxSelect } from '@proj-airi/ui/components/form'
 import { storeToRefs } from 'pinia'
-import { computed, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, onMounted, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
@@ -165,38 +169,31 @@ watch(() => [route.query.cardId, route.query.tab], ([cardId, tab]) => {
   })
 }, { immediate: true })
 
-interface DeletedCard {
-  id: string
-  name: string
-  deletedAt: string
-}
+const trashStore = useTrashStore()
+const deletedCharacters = computed(() => trashStore.items.filter((item): item is TrashItem<'character'> => item.kind === 'character'))
+// A character deleted on its detail page goes to the recycle bin while this page is closed, so read it again on open.
+onMounted(() => {
+  void trashStore.load().catch(error => console.error('Error loading recently deleted characters:', error))
+})
 
-const showDeletedPanel = shallowRef(false)
-const deletedCardsList = shallowRef<DeletedCard[]>([])
-const isLoadingDeleted = shallowRef(false)
-const deletedLoadFailed = shallowRef(false)
-const restoringDeletedId = shallowRef<string | null>(null)
-
-// The server keeps the content of a deleted card for 30 days.
-const DELETED_CARD_RETENTION_DAYS = 30
-
-function formatDeletedRelative(deletedAt: string) {
+function formatDeletedRelative(deletedAt: number) {
   return formatRelativeTime(deletedAt, locale.value)
 }
 
-function restorableDays(deletedAt: string) {
-  const elapsed = Math.floor((Date.now() - new Date(deletedAt).getTime()) / (24 * 60 * 60 * 1000))
-  return Math.max(0, DELETED_CARD_RETENTION_DAYS - elapsed)
-}
+const showDeletedPanel = shallowRef(false)
+const isLoadingDeleted = shallowRef(false)
+const deletedLoadFailed = shallowRef(false)
+const restoringDeletedId = shallowRef<string | null>(null)
 
 async function loadDeletedCards() {
   isLoadingDeleted.value = true
   deletedLoadFailed.value = false
   try {
-    deletedCardsList.value = await cardStore.deletedCards()
+    await trashStore.purgeExpired()
+    await trashStore.load()
   }
   catch (error) {
-    console.error('Error loading recently deleted cards:', error)
+    console.error('Error loading recently deleted characters:', error)
     deletedLoadFailed.value = true
   }
   finally {
@@ -210,17 +207,15 @@ async function toggleDeletedPanel() {
     await loadDeletedCards()
 }
 
-async function handleRestoreDeletedCard(card: DeletedCard) {
-  restoringDeletedId.value = card.id
+async function handleRestoreDeletedCard(item: TrashItem<'character'>) {
+  restoringDeletedId.value = item.itemId
   try {
-    const restored = await cardStore.restoreDeletedCard(card.id)
-    toast(t(restored ? 'settings.pages.card.sync.deleted.restore_success' : 'settings.pages.card.sync.deleted.restore_failed', { name: card.name }))
-    if (restored)
-      await loadDeletedCards()
+    const restored = await trashStore.restore(item)
+    toast(t(restored ? 'settings.pages.card.sync.deleted.restore_success' : 'settings.pages.card.sync.deleted.restore_failed', { name: item.name }))
   }
   catch (error) {
-    console.error('Error restoring a deleted card:', error)
-    toast(t('settings.pages.card.sync.deleted.restore_failed', { name: card.name }))
+    console.error('Error restoring a deleted character:', error)
+    toast(t('settings.pages.card.sync.deleted.restore_failed', { name: item.name }))
   }
   finally {
     restoringDeletedId.value = null
@@ -232,79 +227,18 @@ async function handleRestoreDeletedCard(card: DeletedCard) {
   <div :class="['flex flex-col gap-6 rounded-xl p-4 sm:p-6']">
     <WakeWordConflictAlert />
 
-    <div
+    <p
       v-if="isAuthenticated && cloudSyncEnabled"
       :class="[
-        'flex flex-col gap-3 rounded-xl px-4 py-3',
+        'flex items-center gap-2 rounded-xl px-4 py-3 text-sm',
         'border border-primary-200/60 dark:border-primary-800/40',
         'bg-primary-50/50 dark:bg-primary-950/30',
+        'text-neutral-600 dark:text-neutral-300',
       ]"
     >
-      <div :class="['flex flex-row flex-wrap items-center justify-between gap-2']">
-        <p :class="['flex items-center gap-2 text-sm', 'text-neutral-600 dark:text-neutral-300']">
-          <span :class="['i-solar:cloud-check-outline shrink-0', 'text-primary-500 dark:text-primary-400']" />
-          {{ t('settings.pages.card.sync.notice') }}
-        </p>
-        <button
-          type="button"
-          :class="[
-            'flex shrink-0 items-center gap-1 text-sm',
-            'text-primary-600 dark:text-primary-400',
-            'hover:underline',
-          ]"
-          @click="toggleDeletedPanel"
-        >
-          <span class="i-solar:trash-bin-minimalistic-linear" />
-          {{ t('settings.pages.card.sync.deleted.title') }}
-          <span :class="showDeletedPanel ? 'i-solar:alt-arrow-up-linear' : 'i-solar:alt-arrow-down-linear'" />
-        </button>
-      </div>
-
-      <div
-        v-if="showDeletedPanel"
-        :class="[
-          'flex flex-col gap-2 rounded-lg p-3',
-          'bg-white/60 dark:bg-black/30',
-          'border border-neutral-200/50 dark:border-neutral-700/30',
-        ]"
-      >
-        <div v-if="isLoadingDeleted" :class="['py-4 text-center text-sm', 'text-neutral-500 dark:text-neutral-400']">
-          {{ t('settings.pages.card.sync.deleted.loading') }}
-        </div>
-        <div v-else-if="deletedLoadFailed" :class="['py-4 text-center text-sm', 'text-red-500 dark:text-red-400']">
-          {{ t('settings.pages.card.sync.deleted.load_failed') }}
-        </div>
-        <div v-else-if="deletedCardsList.length === 0" :class="['py-4 text-center text-sm', 'text-neutral-500 dark:text-neutral-400']">
-          {{ t('settings.pages.card.sync.deleted.empty') }}
-        </div>
-        <div
-          v-for="card in deletedCardsList"
-          :key="card.id"
-          :class="[
-            'flex flex-row items-center justify-between gap-3 rounded-lg p-3',
-            'bg-white dark:bg-neutral-900',
-            'border border-neutral-200/50 dark:border-neutral-700/30',
-          ]"
-        >
-          <div :class="['flex min-w-0 flex-col gap-0.5']">
-            <span :class="['truncate text-sm font-medium']">{{ card.name }}</span>
-            <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']" :title="new Date(card.deletedAt).toLocaleString(locale)">
-              {{ t('settings.pages.card.sync.deleted.deleted_when', { when: formatDeletedRelative(card.deletedAt) }) }}
-              ·
-              {{ t('settings.pages.card.sync.deleted.days_left', { days: restorableDays(card.deletedAt) }) }}
-            </span>
-          </div>
-          <Button
-            size="sm"
-            :class="['shrink-0']"
-            icon="i-solar:restart-line-duotone"
-            :label="t('settings.pages.card.sync.deleted.restore')"
-            :disabled="restoringDeletedId === card.id"
-            @click="handleRestoreDeletedCard(card)"
-          />
-        </div>
-      </div>
-    </div>
+      <span :class="['i-solar:cloud-check-outline shrink-0', 'text-primary-500 dark:text-primary-400']" />
+      {{ t('settings.pages.card.sync.notice') }}
+    </p>
 
     <div :class="['flex flex-wrap items-center gap-3']">
       <SettingsSearchField
@@ -400,6 +334,72 @@ async function handleRestoreDeletedCard(card: DeletedCard) {
         </p>
       </div>
     </div>
+
+    <section v-if="deletedCharacters.length > 0" :class="['flex flex-col gap-2']">
+      <button
+        type="button"
+        :class="[
+          'flex items-center gap-1 self-start text-sm',
+          'text-neutral-500 dark:text-neutral-400',
+          'hover:text-neutral-700 dark:hover:text-neutral-200',
+        ]"
+        :aria-expanded="showDeletedPanel"
+        @click="toggleDeletedPanel"
+      >
+        <span class="i-solar:trash-bin-minimalistic-linear" />
+        {{ t('settings.pages.card.sync.deleted.title') }}
+        <span :class="['text-xs']">{{ deletedCharacters.length }}</span>
+        <span :class="showDeletedPanel ? 'i-solar:alt-arrow-up-linear' : 'i-solar:alt-arrow-down-linear'" />
+      </button>
+
+      <div
+        v-if="showDeletedPanel"
+        :class="[
+          'flex flex-col gap-2 rounded-lg p-3',
+          'bg-neutral-50 dark:bg-neutral-900',
+          'border border-neutral-200/50 dark:border-neutral-700/30',
+        ]"
+      >
+        <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t('settings.pages.card.sync.deleted.description', { days: TRASH_RETENTION_DAYS }) }}
+        </p>
+        <div v-if="isLoadingDeleted" :class="['py-4 text-center text-sm', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t('settings.pages.card.sync.deleted.loading') }}
+        </div>
+        <div v-else-if="deletedLoadFailed" :class="['py-4 text-center text-sm', 'text-red-500 dark:text-red-400']">
+          {{ t('settings.pages.card.sync.deleted.load_failed') }}
+        </div>
+        <div v-else-if="deletedCharacters.length === 0" :class="['py-4 text-center text-sm', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t('settings.pages.card.sync.deleted.empty') }}
+        </div>
+        <div
+          v-for="item in deletedCharacters"
+          :key="item.itemId"
+          :class="[
+            'flex flex-row items-center justify-between gap-3 rounded-lg p-3',
+            'bg-white dark:bg-neutral-800',
+            'border border-neutral-200/50 dark:border-neutral-700/30',
+          ]"
+        >
+          <div :class="['flex min-w-0 flex-col gap-0.5']">
+            <span :class="['truncate text-sm font-medium']">{{ item.name || item.itemId }}</span>
+            <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']" :title="new Date(item.deletedAt).toLocaleString(locale)">
+              {{ t('settings.pages.card.sync.deleted.deleted_when', { when: formatDeletedRelative(item.deletedAt) }) }}
+              ·
+              {{ t('settings.pages.card.sync.deleted.days_left', { days: trashDaysLeft(item) }) }}
+            </span>
+          </div>
+          <Button
+            size="sm"
+            :class="['shrink-0']"
+            icon="i-solar:restart-line-duotone"
+            :label="t('settings.pages.card.sync.deleted.restore')"
+            :disabled="restoringDeletedId === item.itemId"
+            @click="handleRestoreDeletedCard(item)"
+          />
+        </div>
+      </div>
+    </section>
   </div>
 </template>
 

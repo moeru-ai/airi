@@ -32,6 +32,7 @@ import { formatLive2DActPrompt } from '../../constants/prompts/live2d-act'
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
 import { documentSyncRepo } from '../../database/repos/document-sync.repo'
 import { memoryRepo } from '../../database/repos/memory.repo'
+import { trashRepo } from '../../database/repos/trash.repo'
 import { authedFetch } from '../../libs/auth-fetch'
 import { joinCard, splitCard } from '../../libs/character-card-sync'
 import { fetchCloudCharacterTemplate, servesDeviceLanguage } from '../../libs/character-templates'
@@ -442,8 +443,19 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     return newCardId
   }
 
-  const removeCard = async (id: string) => {
+  /**
+   * Deletes a card. By default the card goes to the recycle bin of this device, and its chats and memories stay
+   * hidden until the owner restores it or the recycle bin purges it. With `permanent`, nothing is kept. The undo of
+   * a chat import uses it, because it removes the chats and memories of the card itself.
+   */
+  const removeCard = async (id: string, options?: { permanent?: boolean }) => {
     await pendingAuthenticationSetup
+    const card = toRaw(cards.value.get(id))
+    if (!card)
+      return false
+    // Keep the card before it leaves the map, so a failed write deletes nothing.
+    if (!options?.permanent)
+      await trashRepo.put({ kind: 'character', itemId: id, name: card.name, deletedAt: Date.now(), payload: card })
     // A device can have no character. The chat and the Stage then show that no character exists yet.
     const removed = cards.value.delete(id)
     if (!removed)
@@ -1188,7 +1200,13 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       // A starter card that the account replaces does not leave this device.
       readLocal: () => Object.fromEntries([...toRaw(cards.value)].filter(([id]) => id !== replacedStarterCardId).map(([id, card]) => [id, splitCardForSync(id, card)])),
       async applyLocal(changes) {
+        // Another device deleted these cards. Keep this device's copy, so the owner can restore the card here too.
+        const removedCards = changes.removals.flatMap((id) => {
+          const card = toRaw(cards.value.get(id))
+          return card ? [{ id, card }] : []
+        })
         const { activeCardChanged, rejected } = applySynchronizedCards(changes)
+        await keepRemovedCardsInTrash(removedCards, Object.keys(changes.upserts))
         if (changes.conflictCopies.length > 0)
           toast.warning(t('settings.pages.card.sync.conflict_notice'))
         if (activeCardChanged) {
@@ -1260,32 +1278,37 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   }
 
   /**
-   * Brings back a card that synchronization removed from this device because
-   * another device deleted it. The content comes from the server's record of
-   * the card just before that deletion.
-   *
-   * The device has no synchronized state for this id anymore, so the next
-   * run treats the restored card as new and uploads all of its content.
-   *
-   * @returns `false` when the account has no cloud history, the card is not
-   * deleted on the server, or the content before the deletion is gone.
+   * Updates the recycle bin after a synchronization run. A card that another device deleted goes in. A card that came
+   * back, because another device restored it, leaves it, and its chats and memories show again.
    */
-  async function restoreDeletedCard(id: string) {
-    if (userId.value === 'local' || !cloudSyncEnabled.value)
+  async function keepRemovedCardsInTrash(removedCards: Array<{ id: string, card: AiriCard }>, upsertedIds: string[]) {
+    const deletedAt = Date.now()
+    for (const { id, card } of removedCards) {
+      if (!cards.value.has(id))
+        await trashRepo.put({ kind: 'character', itemId: id, name: card.name, deletedAt, payload: card })
+    }
+    for (const id of upsertedIds) {
+      if (cards.value.has(id))
+        await trashRepo.remove('character', id)
+    }
+  }
+
+  /**
+   * Brings back a card from the recycle bin of this device, with the same id. Its chats and memories show again,
+   * because they stayed in their stores.
+   *
+   * With an account, the next synchronization run uploads the card. The server then restores its deleted record.
+   *
+   * @returns `false` when the recycle bin has no such card.
+   */
+  async function restoreCardFromTrash(id: string) {
+    const item = await trashRepo.get('character', id)
+    if (!item)
       return false
 
-    syncClient ??= createDocumentSyncClient({ serverUrl: SERVER_URL, path: CARDS_PATH, fetch: authedFetch })
-    const { documents } = await syncClient.list()
-    const deleted = documents.find(document => document.id === id && document.deletedAt !== null)
-    if (!deleted)
-      return false
-
-    const snapshot = await syncClient.snapshot(id, deleted.revision - 1)
-    if (!snapshot)
-      return false
-
-    const card = parse(synchronizedCardSchema, joinCard(fieldsOfSnapshot(snapshot), builtInFor(id)))
-    cards.value.set(id, newAiriCard(card))
+    if (!cards.value.has(id))
+      cards.value.set(id, newAiriCard(item.payload))
+    await trashRepo.remove('character', id)
     // A device without characters takes the restored card as its active character, with its settings.
     if (!cards.value.has(activeCardId.value))
       await activateCard(id)
@@ -1306,29 +1329,6 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     syncClient ??= createDocumentSyncClient({ serverUrl: SERVER_URL, path: CARDS_PATH, fetch: authedFetch })
     return syncClient.history(id, options)
-  }
-
-  /**
-   * Lists the cards that the server has as deleted for this account, each
-   * with the name it had just before the deletion, for a "recently deleted" view.
-   *
-   * This reads only, the same as {@link cardHistory}.
-   */
-  async function deletedCards() {
-    if (userId.value === 'local' || !cloudSyncEnabled.value)
-      return []
-
-    syncClient ??= createDocumentSyncClient({ serverUrl: SERVER_URL, path: CARDS_PATH, fetch: authedFetch })
-    const client = syncClient
-    const { documents } = await client.list()
-    // The panel shows only the most recent deletions, so an account with a long history makes few requests.
-    const deleted = documents.filter(document => document.deletedAt !== null).slice(0, 20)
-
-    return Promise.all(deleted.map(async (document) => {
-      const snapshot = await client.snapshot(document.id, document.revision - 1)
-      const name = snapshot?.fields.find(field => field.key === '/name')?.value
-      return { id: document.id, name: typeof name === 'string' ? name : document.id, deletedAt: document.deletedAt! }
-    }))
   }
 
   async function requestCardSynchronization() {
@@ -1698,11 +1698,10 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     removeCard,
     updateCard,
     restoreCardVersion,
-    restoreDeletedCard,
+    restoreCardFromTrash,
     refreshStarterCard,
     createCharacterFromTemplate,
     cardHistory,
-    deletedCards,
     setActiveCardDefaultAvatarModel,
     removeDeletedAvatarModels,
     getCard,
@@ -1738,7 +1737,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       'removeDeletedAvatarModels',
       'updateCard',
       'restoreCardVersion',
-      'restoreDeletedCard',
+      'restoreCardFromTrash',
       'refreshStarterCard',
       'createCharacterFromTemplate',
       'synchronizeCards',

@@ -4,6 +4,10 @@ import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toRaw } from 'vue'
 
+import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
+import { memoryRepo } from '../../database/repos/memory.repo'
+import { trashRepo } from '../../database/repos/trash.repo'
+import { storage } from '../../database/storage'
 import { splitCard } from '../../libs/character-card-sync'
 import { useDisplayModelCloudStore } from '../display-model-cloud'
 import { useDisplayModelsStore } from '../display-models'
@@ -1432,6 +1436,74 @@ describe('airi-card store', () => {
         const [copy] = [...cardStore.cards].filter(([id]) => id !== starterCardId)
         expect(copy[1]).toMatchObject({ description: cardStore.builtInCard.description, systemPrompt: 'Mine' })
       })
+    })
+  })
+
+  describe('recycle bin', () => {
+    /** Gives the card a chat and a memory, the way the chat and the memory stores keep them on a device without an account. */
+    async function useCard(cardId: string, sessionId: string, memoryId: string) {
+      await chatSessionsRepo.saveIndex({ userId: 'local', characters: { [cardId]: { activeSessionId: sessionId, sessions: { [sessionId]: { sessionId, userId: 'local', characterId: cardId, createdAt: 1, updatedAt: 1 } } } } })
+      await chatSessionsRepo.saveSession(sessionId, { meta: { sessionId, userId: 'local', characterId: cardId, createdAt: 1, updatedAt: 1 }, messages: [{ role: 'user', content: 'Hello', createdAt: 1, id: 'message-1' }] })
+      await storage.setItemRaw(`memory:${memoryId}`, { id: memoryId, description: 'Likes tea', body: 'Likes tea', persona: cardId, updatedAt: 1 })
+    }
+
+    it('keeps a deleted card in the recycle bin and leaves its chats and memories stored', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      const cardId = await cardStore.addCard({ name: 'Luna', version: '1.0.0', description: 'Moon' }, 'scratch')
+      await useCard(cardId, 'session-luna', 'memory-luna')
+
+      expect(await cardStore.removeCard(cardId)).toBe(true)
+
+      expect(cardStore.cards.has(cardId)).toBe(false)
+      expect(await trashRepo.get('character', cardId)).toMatchObject({ kind: 'character', itemId: cardId, name: 'Luna', payload: { name: 'Luna', description: 'Moon' } })
+      // The chats and memories stay until the card is restored or purged.
+      expect((await chatSessionsRepo.getIndex('local'))?.characters[cardId]?.sessions['session-luna']).toBeDefined()
+      expect((await memoryRepo.list()).some(entry => entry.id === 'memory-luna')).toBe(true)
+    })
+
+    it('restores a card on a device without an account, with the same id and content', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      const cardId = await cardStore.addCard({ name: 'Nova', version: '1.0.0', description: 'Star' }, 'scratch')
+      await useCard(cardId, 'session-nova', 'memory-nova')
+      await cardStore.removeCard(cardId)
+
+      expect(await cardStore.restoreCardFromTrash(cardId)).toBe(true)
+
+      expect(cardStore.cards.get(cardId)).toMatchObject({ name: 'Nova', description: 'Star' })
+      expect(await trashRepo.get('character', cardId)).toBeUndefined()
+      expect((await chatSessionsRepo.getIndex('local'))?.characters[cardId]?.sessions['session-nova']).toBeDefined()
+      expect((await memoryRepo.list()).some(entry => entry.id === 'memory-nova')).toBe(true)
+    })
+
+    it('activates the restored card on a device without characters', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      const cardId = cardStore.activeCardId
+      await cardStore.removeCard(cardId)
+      expect(cardStore.cards.size).toBe(0)
+
+      expect(await cardStore.restoreCardFromTrash(cardId)).toBe(true)
+
+      expect(cardStore.activeCardId).toBe(cardId)
+    })
+
+    it('returns false for a card that is not in the recycle bin', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+
+      expect(await cardStore.restoreCardFromTrash('missing')).toBe(false)
+    })
+
+    it('keeps nothing when the deletion is permanent', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      const cardId = await cardStore.addCard({ name: 'Imported', version: '1.0.0' }, 'import')
+
+      expect(await cardStore.removeCard(cardId, { permanent: true })).toBe(true)
+
+      expect(await trashRepo.get('character', cardId)).toBeUndefined()
     })
   })
 })
