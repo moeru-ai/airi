@@ -634,6 +634,9 @@ describe('card synchronization across windows', () => {
       await vi.waitFor(() => expect(put).toHaveBeenCalled())
       expect(await trashRepo.get('character', cardId)).toBeUndefined()
       expect(localStorage.getItem('airi-card-trash-held')).toContain(cardId)
+      // The Stage left the removed card although the recycle bin write failed.
+      // Found in the review of https://github.com/moeru-ai/airi/pull/3723
+      await expect.poll(() => leader.cards.selectedAvatarModelId).toBeUndefined()
 
       await leader.cards.synchronizeCards()
 
