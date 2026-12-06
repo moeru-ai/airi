@@ -9,7 +9,7 @@ import type { AuthEnv } from './env'
 import type { createOidcAccessTokenVerifier } from './oidc-access-token'
 import type { SocialAuthorizationRevoker } from './social-authorization'
 
-import { isUserBannedNow, session as sessionTable, user as userTable } from '@proj-airi/auth-shared'
+import { isBotAccount, isUserBannedNow, session as sessionTable, toPublicAuthUser, user as userTable } from '@proj-airi/auth-shared'
 import { ApiError, createBadRequestError, createForbiddenError, createUnauthorizedError, ok } from '@proj-airi/backend-shared/http'
 import { getCookies } from 'better-auth/cookies'
 import { and, eq } from 'drizzle-orm'
@@ -102,10 +102,10 @@ async function resolveAuthoritativeSession(
       .from(userTable)
       .where(eq(userTable.id, claims.sub))
       .limit(1)
-    if (!resolvedUser || isUserBannedNow(resolvedUser))
+    if (!resolvedUser || isUserBannedNow(resolvedUser) || isBotAccount(resolvedUser))
       return null
 
-    return { user: resolvedUser, session: persistedSession }
+    return { user: toPublicAuthUser(resolvedUser), session: persistedSession }
   }
 
   if (!headers.get('cookie'))

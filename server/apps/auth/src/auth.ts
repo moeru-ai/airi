@@ -27,6 +27,7 @@ import { googleClientIds } from './google-client-ids'
 import { getAuthTrustedOrigins, getTrustedOrigin } from './origin'
 import { banGuard } from './plugins/ban-guard'
 import { bffSessionExchange } from './plugins/bff-session-exchange'
+import { botAccountGuard } from './plugins/bot-account-guard'
 import { oidcJwtBearer } from './plugins/oidc-jwt-bearer'
 import { steam } from './plugins/steam'
 import { createAppleClientSecret } from './social-authorization'
@@ -478,6 +479,7 @@ export function createAuth(
       bearer(),
       jwt(),
       banGuard(),
+      botAccountGuard(),
       // NOTICE:
       // Resolves OIDC JWT access tokens into request-scoped identity for
       // Better Auth. Must run after bearer() so HMAC session tokens retain
