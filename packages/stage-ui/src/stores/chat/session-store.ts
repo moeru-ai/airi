@@ -898,6 +898,33 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   }
 
   /**
+   * Permanently removes every session of a character, with their cloud copies. The recycle bin calls it when a
+   * deleted character's retention ends.
+   *
+   * It reads the stored index first. A device without a selected character does not load the index at start, and
+   * the sessions of the character must still go.
+   *
+   * @returns The number of removed sessions.
+   */
+  async function deleteCharacterSessions(characterId: string) {
+    const currentUserId = getCurrentUserId()
+    if (!index.value || index.value.userId !== currentUserId)
+      await loadIndexForUser(currentUserId)
+    const sessionIds = new Set(Object.keys(index.value?.characters[characterId]?.sessions ?? {}))
+    for (const meta of Object.values(sessionMetas.value)) {
+      if (meta.userId === currentUserId && meta.characterId === characterId)
+        sessionIds.add(meta.sessionId)
+    }
+    if (sessionIds.size > 0)
+      await deleteSessions([...sessionIds], { leaveEmpty: true })
+    if (index.value?.characters[characterId]) {
+      delete index.value.characters[characterId]
+      await persistIndex()
+    }
+    return sessionIds.size
+  }
+
+  /**
    * Permanently removes one session locally and tombstones its cloud identity.
    * See {@link deleteSessions}.
    */
@@ -2452,6 +2479,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     setSessionsArchived,
     deleteSession,
     deleteSessions,
+    deleteCharacterSessions,
     activateCurrentUser,
     applySyncPreference,
     ensureCurrentSession,
@@ -2477,6 +2505,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       'deleteMessage',
       'deleteSession',
       'deleteSessions',
+      'deleteCharacterSessions',
       'ensureCurrentSession',
       'ensureBoundSession',
       'ensureCharacterSession',

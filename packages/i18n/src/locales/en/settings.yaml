@@ -521,7 +521,7 @@ pages:
       description: Two characters use the same pronunciation. No character answers it until you choose one.
       action: Choose who answers
     sync:
-      notice: Characters sync to your account. A deleted character stays restorable for 30 days.
+      notice: Characters sync to your account.
       state:
         synced: Synced to your account
         pending: Waiting to upload
@@ -572,14 +572,15 @@ pages:
         restore_failed: Could not restore this version. The server may no longer have it.
       deleted:
         title: Recently deleted
-        empty: No recently deleted cards.
-        loading: Loading recently deleted cards…
-        load_failed: Could not load recently deleted cards.
+        description: A deleted character stays here for {days} days with its chats and memories. Then this device deletes them for good.
+        empty: No recently deleted characters.
+        loading: Loading recently deleted characters…
+        load_failed: Could not load recently deleted characters.
         deleted_when: 'Deleted {when}'
         days_left: '{days} days left to restore'
         restore: Restore
         restore_success: Restored {name}.
-        restore_failed: Could not restore this character. The server may no longer have its content.
+        restore_failed: Could not restore this character. It is no longer in Recently deleted.
     activate: Activate
     active: Active
     active_badge: Currently Active
@@ -603,6 +604,7 @@ pages:
     delete: Delete
     delete_card: Delete character
     delete_confirmation: Are you sure you want to delete this character?
+    delete_cascade_notice: Its chats and memories are deleted with it. You can restore all of them from Recently deleted within {days} days.
     description: Manage your characters
     description_label: Description
     drop_here: Drop to upload

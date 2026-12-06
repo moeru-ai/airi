@@ -481,7 +481,7 @@ pages:
       description: 两个角色使用了相同的发音。选择角色之前，没有角色会回应它。
       action: 选择回应的角色
     sync:
-      notice: 角色会同步到账号。删除的角色可在 30 天内恢复。
+      notice: 角色会同步到账号。
       state:
         synced: 已同步到账号
         pending: 等待上传
@@ -532,6 +532,7 @@ pages:
         restore_failed: 无法恢复到此版本，服务端可能已不再保留它。
       deleted:
         title: 最近删除
+        description: 删除的角色会连同聊天和记忆在这里保留 {days} 天，之后在这台设备上彻底删除。
         empty: 没有最近删除的角色。
         loading: 正在加载最近删除的角色……
         load_failed: 无法加载最近删除的角色。
@@ -539,7 +540,7 @@ pages:
         days_left: '还可恢复，剩余 {days} 天'
         restore: 恢复
         restore_success: 已恢复 {name}。
-        restore_failed: 无法恢复这个角色，服务端可能已不再保留它的内容。
+        restore_failed: 无法恢复这个角色，它已不在最近删除里。
     activate: 激活
     active: 已激活
     active_badge: 当前使用中
@@ -563,6 +564,7 @@ pages:
     delete: 删除
     delete_card: 删除角色
     delete_confirmation: 确定要删除这个角色吗？
+    delete_cascade_notice: 它的聊天和记忆会一起删除。{days} 天内可以在「最近删除」里连同它们一起恢复。
     description: 管理你的角色
     description_label: 描述
     drop_here: 松手以上传文件

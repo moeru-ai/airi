@@ -34,6 +34,7 @@ import { useOnboardingStore } from '../stores/onboarding'
 import { useProviderStore } from '../stores/providers/provider'
 import { useRecipesStore } from '../stores/recipes'
 import { useSettings, useSettingsAudioDevice } from '../stores/settings'
+import { useTrashStore } from '../stores/trash'
 import { useVoiceprintStore } from '../stores/voiceprint'
 import { moduleSettingsSchema, moduleSettingsSchemas } from './data-maintenance-schemas'
 
@@ -122,6 +123,7 @@ export function useDataMaintenance() {
   const memoryStore = useMemoryStore()
   const recipesStore = useRecipesStore()
   const voiceprintStore = useVoiceprintStore()
+  const trashStore = useTrashStore()
 
   async function deleteAllModels() {
     await displayModelsStore.resetDisplayModels()
@@ -184,6 +186,7 @@ export function useDataMaintenance() {
     await resetModulesSettings()
     await deleteAllChatSessions()
     await resetSettingsState()
+    await trashStore.resetState()
     await clearSherpawModelAssets()
   }
 

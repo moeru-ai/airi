@@ -159,8 +159,9 @@ export const useChatMigrationStore = defineStore('chat-migration', () => {
     if (others.length)
       await sessions.deleteSessions(others)
 
+    // The undo of an import deletes its characters for good. Their chats are gone already, so the recycle bin keeps nothing.
     for (const characterId of emptyCharacterIds)
-      await cards.removeCard(characterId)
+      await cards.removeCard(characterId, { permanent: true })
 
     const memoryIds = new Set(batch?.memoryIds)
     // A character that goes away can also hold entries that it wrote after the import.
