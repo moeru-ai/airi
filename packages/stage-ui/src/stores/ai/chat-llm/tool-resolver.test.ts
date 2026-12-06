@@ -3,6 +3,7 @@ import type { Tool } from '@xsai/shared-chat'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { useComposioStore } from '../../modules/composio'
 import { useWebSearchStore } from '../../modules/web-search'
 import { resolveLlmTools, toolNameFrom } from './tool-resolver'
 
@@ -145,6 +146,7 @@ describe('resolveLlmTools', () => {
 
     afterEach(() => {
       disposePinia(pinia)
+      setActivePinia(undefined)
       vi.unstubAllGlobals()
     })
 
@@ -199,6 +201,7 @@ describe('resolveLlmTools', () => {
         builtInTools: [],
         debugTools: [],
         webSearchTools: [],
+        composioTools: [],
         customTools: [],
         activeTools: [],
       })
@@ -255,6 +258,7 @@ describe('resolveLlmTools', () => {
       debugTools: [],
       sparkCommandTools: [],
       webSearchTools: [],
+      composioTools: [],
       customTools: [mockTool],
       activeTools: [],
       attribution: {
@@ -275,6 +279,47 @@ describe('resolveLlmTools', () => {
         turnId: 'round-turn-456',
         toolCallId: 'call_model_789',
       },
+    })
+  })
+
+  describe('default composio branch (module store gate)', () => {
+    let pinia: ReturnType<typeof createPinia>
+
+    beforeEach(() => {
+      pinia = createPinia()
+      setActivePinia(pinia)
+    })
+
+    afterEach(() => {
+      disposePinia(pinia)
+      setActivePinia(undefined)
+    })
+
+    it('mounts Composio tools only when enabled with at least one configured source', async () => {
+      const store = useComposioStore()
+      expect(await resolveLlmTools({
+        builtInTools: [],
+        debugTools: [],
+        sparkCommandTools: [],
+        webSearchTools: [],
+        activeTools: [],
+      })).toEqual([])
+
+      store.enabled = true
+      store.localApiKey = 'ak_local_test'
+
+      const tools = await resolveLlmTools({
+        builtInTools: [],
+        debugTools: [],
+        sparkCommandTools: [],
+        webSearchTools: [],
+        activeTools: [],
+      })
+      expect(tools.map(toolNameFrom)).toEqual([
+        'composio_list_apps',
+        'composio_search_tools',
+        'composio_execute_tool',
+      ])
     })
   })
 })

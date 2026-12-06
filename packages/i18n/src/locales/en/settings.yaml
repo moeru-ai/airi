@@ -469,6 +469,9 @@ pages:
         display_models:
           title: Models
           description: The Live2D and VRM models that you import. Large files use your account storage and network data.
+        composio:
+          title: Composio
+          description: Your Composio preferences, app source priorities, and local API key. The server keeps them encrypted.
     security:
       tab: Security
       title: Security
@@ -1783,6 +1786,52 @@ pages:
       api-key-description: Web search is powered by Tavily. Get a free API key at tavily.com.
       api-key-placeholder: Enter your Tavily API key
       configured: Web search is ready to use!
+    composio:
+      title: Composio Apps
+      description: Connect Gmail, Calendar, Notion, GitHub, and other external apps
+      enable: Enable Composio apps
+      enable-description: Allow AIRI to search and run actions across your connected apps during chat
+      preferred-source: Default source
+      preferred-source-description: Choose which connection runs when an app is connected on both AIRI Cloud and your local key
+      source:
+        cloud: AIRI Cloud
+        local: Local API key
+        both: Cloud and Local
+      cloud:
+        title: AIRI Cloud
+        ready: Connected to AIRI Cloud. Authorized apps sync across your devices.
+        unavailable: AIRI Cloud Composio is not enabled on this server. You can still use a local API key below.
+        signed-out: Sign in to AIRI to use cloud-hosted app connections across devices, or enter a local Composio API key below to use it without signing in.
+      local:
+        title: Local API key (no sign-in required)
+        description: Use your own Composio API key directly from this device. Works without signing in to AIRI.
+        api-key: Composio API Key
+        api-key-placeholder: Enter your Composio API key
+        base-url: API Base URL
+        base-url-placeholder: https://backend.composio.dev
+        mcp-hint: On desktop, you can also connect Composio Connect directly in MCP settings with URL {url}.
+      migration:
+        title: Move local apps to AIRI Cloud
+        description: These apps are connected with your local key only. Authorize them on AIRI Cloud to use them across devices. Local connections stay active until you switch.
+        action: Authorize on Cloud
+      apps:
+        title: External apps
+        search-placeholder: Search apps (for example Gmail, Notion, GitHub)
+        clear-search: Clear search
+        filter-all: All
+        filter-connected: Connected
+        refresh: Refresh
+        empty-unconfigured: Turn on Composio and sign in to AIRI Cloud or enter a local API key to browse apps.
+        empty-no-results: No apps matched this filter.
+        retry: Retry
+        connect-cloud: Connect on Cloud
+        connect-local: Connect locally
+        disconnect: Disconnect
+        confirm-disconnect: Click again to disconnect
+        enable-for-chat: Enabled for chat
+        disabled-for-chat: Paused for chat
+        open-auth-popup: Complete sign-in in the opened browser tab, then click Refresh.
+      configured: Composio is ready to use.
     mcp-server:
       title: MCP servers
       terminal:

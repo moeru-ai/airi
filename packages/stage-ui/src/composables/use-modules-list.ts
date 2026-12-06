@@ -8,6 +8,7 @@ import factorioIcon from '../assets/factorio-simple.png'
 
 import { useMemoryStore } from '../stores/memory'
 import { useArtistryStore } from '../stores/modules/artistry'
+import { useComposioStore } from '../stores/modules/composio'
 import { useConsciousnessStore } from '../stores/modules/consciousness'
 import { useDiscordStore } from '../stores/modules/discord'
 import { useFactorioStore } from '../stores/modules/gaming-factorio'
@@ -45,6 +46,7 @@ export function useModulesList() {
   const discordStore = useDiscordStore()
   const photonStore = usePhotonStore()
   const webSearchStore = useWebSearchStore()
+  const composioStore = useComposioStore()
   const minecraftStore = useMinecraftStore()
   const factorioStore = useFactorioStore()
   const homeAssistantStore = useHomeAssistantStore()
@@ -109,6 +111,15 @@ export function useModulesList() {
       icon: 'i-solar:magnifer-bold-duotone',
       to: '/settings/modules/web-search',
       configured: webSearchStore.configured,
+      category: 'essential',
+    },
+    {
+      id: 'composio',
+      name: t('settings.pages.modules.composio.title'),
+      description: t('settings.pages.modules.composio.description'),
+      icon: 'i-solar:widget-add-bold-duotone',
+      to: '/settings/modules/composio',
+      configured: composioStore.configured,
       category: 'essential',
     },
     {

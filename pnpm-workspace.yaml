@@ -101,6 +101,7 @@ catalog:
   '@capacitor/ios': ^8.6.0
   '@capacitor/keyboard': ^8.0.5
   '@capacitor/local-notifications': ^8.3.1
+  '@composio/core': ^0.33.0
   '@cortex-js/compute-engine': ^0.153.0
   '@date-fns/utc': ^2.1.1
   '@discordjs/voice': ^0.19.2

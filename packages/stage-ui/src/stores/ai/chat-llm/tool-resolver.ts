@@ -7,9 +7,11 @@ import type { DescribeToolImage } from './tool-images'
 
 import { createSparkCommandTool } from '@proj-airi/core-agent/agents/spark-command'
 import { uniqBy } from 'es-toolkit'
+import { getActivePinia } from 'pinia'
 
-import { createWebSearchTools, debug, mcp } from '../../../tools'
+import { createComposioTools, createWebSearchTools, debug, mcp } from '../../../tools'
 import { useModsServerChannelStore } from '../../mods/api/channel-server'
+import { useComposioStore } from '../../modules/composio'
 import { useWebSearchStore } from '../../modules/web-search'
 import { withCallSummary } from './tool-call-summary'
 import { withDescribedImages } from './tool-images'
@@ -51,6 +53,14 @@ export interface ResolveLlmToolsOptions {
    * @default gated on useWebSearchStore().configured
    */
   webSearchTools?: ToolSource
+  /**
+   * Composio personal assistant tools. Supplying this also avoids reading the
+   * Composio module store. By default tools mount only when Composio is enabled
+   * and at least one source (AIRI Cloud or local BYOK) is ready.
+   *
+   * @default gated on useComposioStore().configured
+   */
+  composioTools?: ToolSource
   /**
    * Request-scoped tools from {@link StreamOptions.tools}. These are ordered
    * before active runtime tools so runtime registrations can intentionally
@@ -147,6 +157,26 @@ async function resolveWebSearchTools(webSearchTools?: ToolSource): Promise<Tool[
   return createWebSearchTools({ provider: webSearchStore.provider, apiKey: webSearchStore.activeApiKey.trim() })
 }
 
+async function resolveComposioTools(composioTools?: ToolSource): Promise<Tool[]> {
+  if (composioTools != null)
+    return resolveToolSource(composioTools)
+
+  // Standalone callers without an active Pinia (for example focused unit tests)
+  // have no configured Composio module state.
+  if (!getActivePinia())
+    return []
+
+  const composioStore = useComposioStore()
+  if (!composioStore.configured)
+    return []
+
+  return createComposioTools({
+    listConnectedApps: search => composioStore.listConnectedAppsForAgent(search),
+    searchTools: (params, signal) => composioStore.searchTools(params, signal),
+    executeTool: (params, signal) => composioStore.executeTool(params, signal),
+  })
+}
+
 /**
  * Binds request-level provenance (sessionId, turnId) into the tool's execution closure,
  * merging the actual model toolCallId from execution options at runtime.
@@ -188,12 +218,14 @@ export async function resolveLlmTools(options: ResolveLlmToolsOptions = {}): Pro
     debugTools,
     sparkCommandTools,
     webSearchTools,
+    composioTools,
     customTools,
   ] = await Promise.all([
     resolveToolSource(options.builtInTools ?? mcp),
     resolveToolSource(options.debugTools ?? debug),
     resolveSparkCommandTools(options.sparkCommandTools),
     resolveWebSearchTools(options.webSearchTools),
+    resolveComposioTools(options.composioTools),
     resolveCustomTools(options.customTools),
   ])
 
@@ -203,6 +235,7 @@ export async function resolveLlmTools(options: ResolveLlmToolsOptions = {}): Pro
       ...debugTools,
       ...sparkCommandTools,
       ...webSearchTools,
+      ...composioTools,
       ...customTools,
       ...activeTools,
     ].toReversed(),

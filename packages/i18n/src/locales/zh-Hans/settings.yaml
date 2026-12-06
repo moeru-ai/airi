@@ -430,6 +430,9 @@ pages:
         display_models:
           title: 模型
           description: 你导入的 Live2D 和 VRM 模型。文件较大，会占用账号存储空间和网络流量。
+        composio:
+          title: Composio
+          description: 你的 Composio 偏好设置、应用来源优先级和本地 API Key。服务器会加密保存。
     security:
       tab: 安全
       title: 安全
@@ -1684,6 +1687,52 @@ pages:
       api-key-description: 网络搜索由 Tavily 提供支持，可在 tavily.com 免费获取 API 密钥。
       api-key-placeholder: 输入您的 Tavily API 密钥
       configured: 网络搜索已就绪！
+    composio:
+      title: Composio 应用
+      description: 连接 Gmail、日历、Notion、GitHub 等外部应用
+      enable: 启用 Composio 应用
+      enable-description: 允许 AIRI 在对话中检索并调用已连接的外部应用
+      preferred-source: 默认来源
+      preferred-source-description: 同一应用同时连了 AIRI 云端和本地密钥时，优先使用哪一侧
+      source:
+        cloud: AIRI 云端
+        local: 本地密钥
+        both: 云端与本地
+      cloud:
+        title: AIRI 云端托管
+        ready: 已接入 AIRI 云端。授权的应用会在不同设备间通用。
+        unavailable: 当前服务器未开启 Composio 云端托管。你仍可在下方填入本地 API Key 使用。
+        signed-out: 登录 AIRI 即可跨设备使用云端托管应用，或在下方填入个人 Composio API Key 免登录直接使用。
+      local:
+        title: 本地密钥（免登录可用）
+        description: 在当前设备直接使用你的个人 Composio API Key，无需登录 AIRI。
+        api-key: Composio API Key
+        api-key-placeholder: 输入你的 Composio API Key
+        base-url: API 地址
+        base-url-placeholder: https://backend.composio.dev
+        mcp-hint: 在桌面端，你也可以在 MCP 设置中直接连接 Composio Connect 地址 {url}。
+      migration:
+        title: 将本地应用切到 AIRI 云端
+        description: 以下应用目前仅绑定在本地密钥下。在 AIRI 云端完成授权后即可跨设备使用，切换前本地连接会继续生效。
+        action: 授权到云端
+      apps:
+        title: 外部应用
+        search-placeholder: 搜索应用（例如 Gmail、Notion、GitHub）
+        clear-search: 清空搜索
+        filter-all: 全部
+        filter-connected: 已连接
+        refresh: 刷新
+        empty-unconfigured: 开启 Composio 并登录 AIRI 云端或填写本地 API Key 后，即可浏览并连接应用。
+        empty-no-results: 没有匹配的应用。
+        retry: 重试
+        connect-cloud: 云端连接
+        connect-local: 本地连接
+        disconnect: 断开连接
+        confirm-disconnect: 再次点击确认断开
+        enable-for-chat: 对话已启用
+        disabled-for-chat: 对话已暂停
+        open-auth-popup: 请在新打开的浏览器页面完成授权，然后点击刷新。
+      configured: Composio 已就绪。
     mcp-server:
       title: MCP 集成
       terminal:
