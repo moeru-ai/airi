@@ -26,6 +26,7 @@ import {
   electronStartDraggingWindow,
   electronWindowSetAlwaysOnTop,
 } from '../../../../shared/eventa'
+import { useDesktopAnnouncements } from '../../../composables/use-desktop-announcements'
 import { isControlsIslandConcealed } from './controls-island-visibility'
 import { useControlsIslandPlacement } from './use-controls-island-placement'
 import { useControlsIslandSignIn } from './use-controls-island-sign-in'
@@ -75,9 +76,10 @@ const openMenuWindow = useElectronEventaInvoke(electronControlsMenuOpen)
 const centerMainWindow = useElectronEventaInvoke(electronCenterMainWindow)
 const { signingIn, signIn } = useControlsIslandSignIn()
 
-// Unread Notifications are in the menu. The dot on the more button tells the user to open it.
+// Unread Notifications and unread announcements are in the menu. The dot on the more button tells the user to open it.
 const inbox = useInboxStore()
 const { unread } = storeToRefs(inbox)
+const { hasUnread: announcementsUnread } = useDesktopAnnouncements()
 
 async function openAppMenu() {
   const button = islandElement.value?.querySelector<HTMLElement>('[aria-haspopup="menu"]')
@@ -349,7 +351,7 @@ const startDraggingWindow = linuxWindow ? undefined : defineInvoke(context.value
       >
         <span :class="['i-mingcute:more-1-line', iconClass]" />
         <Badge
-          v-if="unread > 0"
+          v-if="unread > 0 || announcementsUnread"
           dot
           data-testid="controls-island-notifications-dot"
           :class="['pointer-events-none absolute right-1 top-1 ring-2 ring-neutral-50 dark:ring-neutral-800']"

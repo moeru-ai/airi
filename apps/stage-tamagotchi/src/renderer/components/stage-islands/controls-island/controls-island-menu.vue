@@ -21,10 +21,12 @@ import { useI18n } from 'vue-i18n'
 
 import {
   electronAppQuit,
+  electronOpenAnnouncements,
   electronOpenSettings,
   noticeWindowEventa,
 } from '../../../../shared/eventa'
 import { createPlaybackSpeakingReader } from '../../../composables/playback-speaking-reader'
+import { useDesktopAnnouncements } from '../../../composables/use-desktop-announcements'
 import { useControlsIslandStore } from '../../../stores/controls-island'
 
 const props = defineProps<{
@@ -79,6 +81,11 @@ async function markAllRead() {
   await inbox.markAllRead()
   emit('notificationsRead')
 }
+
+// Announcements open in a window of their own, only on request. A dot marks unread ones. Guests see them too.
+const openAnnouncementsWindow = useElectronEventaInvoke(electronOpenAnnouncements)
+const { enabled: announcementsEnabled, announcements, hasUnread: announcementsUnread } = useDesktopAnnouncements()
+const showAnnouncements = computed(() => announcementsEnabled.value && announcements.value.length > 0)
 
 // Character
 const cardStore = useAiriCardStore()
@@ -281,6 +288,10 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
         </DropdownMenuSubContent>
       </DropdownMenuPortal>
     </DropdownMenuSub>
+    <MenuItem v-if="showAnnouncements" data-testid="controls-island-announcements" @select="openAnnouncementsWindow()">
+      <span :class="['flex-1']">{{ t('stage.announcements.title') }}</span>
+      <Badge v-if="announcementsUnread" dot data-testid="controls-island-announcements-dot" />
+    </MenuItem>
     <MenuSeparator />
 
     <!-- Character -->
