@@ -62,11 +62,11 @@ function progressInfo(progress: { file?: string, percent: number, loaded?: numbe
   }
 }
 
-// Track the last requested model id per adapter instance so deliberate adapter
-// fallbacks (e.g. WebGPU -> WASM) are preserved without silently reusing a
-// different backend when the caller switches configurations sharing a
-// quantization (e.g. `fp32-webgpu` -> `fp32`).
+// Track each adapter's requested model id and in-flight load so WebGPU->WASM
+// fallbacks stay cached while backend switches reload and concurrent callers
+// wait for readiness.
 const loadedModelIds = new WeakMap<KokoroAdapter, string>()
+const pendingLoads = new WeakMap<KokoroAdapter, { modelId: string, promise: Promise<void> }>()
 
 function isLoadedModelMatching(
   adapter: KokoroAdapter,
@@ -88,18 +88,54 @@ function isLoadedModelMatching(
   return loadedModelIds.get(adapter) === modelId
 }
 
+async function loadAdapterModel(
+  adapter: KokoroAdapter,
+  modelId: string,
+  model: { quantization: string, platform: string },
+  options?: Parameters<KokoroAdapter['loadModel']>[2],
+) {
+  const loadPromise = (async () => {
+    if (options)
+      await adapter.loadModel(model.quantization, model.platform, options)
+    else
+      await adapter.loadModel(model.quantization, model.platform)
+    loadedModelIds.set(adapter, modelId)
+  })()
+
+  const entry = { modelId, promise: loadPromise }
+  pendingLoads.set(adapter, entry)
+  try {
+    await loadPromise
+  }
+  finally {
+    if (pendingLoads.get(adapter) === entry)
+      pendingLoads.delete(adapter)
+  }
+}
+
 async function ensureModelLoaded(adapter: KokoroAdapter, modelId: string) {
   const model = assertModelSupported(modelId)
-  if (adapter.state === 'loading')
-    return
+
+  const pending = pendingLoads.get(adapter)
+  if (pending) {
+    if (pending.modelId === modelId) {
+      await pending.promise
+      if (isLoadedModelMatching(adapter, modelId, model)) {
+        loadedModelIds.set(adapter, modelId)
+        return
+      }
+    }
+    else {
+      await pending.promise.catch(() => {})
+    }
+  }
 
   if (isLoadedModelMatching(adapter, modelId, model)) {
     loadedModelIds.set(adapter, modelId)
     return
   }
 
-  await adapter.loadModel(model.quantization, model.platform)
-  loadedModelIds.set(adapter, modelId)
+  await loadAdapterModel(adapter, modelId, model)
 }
 
 export const providerKokoroLocal = defineProvider({
@@ -183,10 +219,9 @@ export const providerKokoroLocal = defineProvider({
       const model = assertModelSupported(config.model)
       try {
         const adapter = await getKokoroAdapter()
-        await adapter.loadModel(model.quantization, model.platform, {
+        await loadAdapterModel(adapter, config.model, model, {
           onProgress: hooks?.onProgress ? progress => hooks.onProgress?.(progressInfo(progress)) : undefined,
         })
-        loadedModelIds.set(adapter, config.model)
       }
       catch (error) {
         console.error('Failed to load Kokoro model:', error)

@@ -149,4 +149,49 @@ describe('kokoro local speech provider', () => {
 
     expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'wasm')
   })
+
+  it('waits for an in-flight load before listing voices instead of returning early', async () => {
+    mocks.adapter.state = 'loading'
+    mocks.adapter.getVoices.mockImplementation(() => {
+      if (mocks.adapter.state !== 'ready')
+        throw new Error('Model not loaded. Call loadModel() first.')
+      return { af_heart: { name: 'Heart', language: 'en-us', gender: 'Female' } }
+    })
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
+
+    const provider = await providerKokoroLocal.createProvider({ model: 'fp32', voiceId: '' })
+    const voices = await providerKokoroLocal.extraMethods!.listVoices!({ model: 'fp32', voiceId: '' }, provider)
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'wasm')
+    expect(voices).toHaveLength(1)
+    expect(voices[0].id).toBe('af_heart')
+  })
+
+  it('shares an in-flight provider load with concurrent listVoices calls for the same model', async () => {
+    let resolveLoad!: () => void
+    const deferredLoad = new Promise<void>(resolve => (resolveLoad = resolve))
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => {
+      mocks.adapter.state = 'loading'
+      await deferredLoad
+      markLoaded(quantization, device)
+    })
+    mocks.adapter.getVoices.mockImplementation(() => {
+      if (mocks.adapter.state !== 'ready')
+        throw new Error('Model not loaded. Call loadModel() first.')
+      return { af_heart: { name: 'Heart', language: 'en-us', gender: 'Female' } }
+    })
+
+    const provider = await providerKokoroLocal.createProvider({ model: 'fp32', voiceId: '' })
+    const loadPromise = providerKokoroLocal.extraMethods!.loadModel!({ model: 'fp32', voiceId: '' }, provider)
+    const voicesPromise = providerKokoroLocal.extraMethods!.listVoices!({ model: 'fp32', voiceId: '' }, provider)
+
+    await Promise.resolve()
+    resolveLoad()
+    await loadPromise
+    const voices = await voicesPromise
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+    expect(voices).toHaveLength(1)
+    expect(voices[0].id).toBe('af_heart')
+  })
 })
