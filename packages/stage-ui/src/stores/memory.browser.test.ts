@@ -50,13 +50,14 @@ describe('memory store', () => {
     // The caller gets the ids before the first write, so it can remove the entries of a write that failed.
     const planned: string[] = []
     const ids = await memory.addEntries([
-      { description: ' The owner writes Rust. ', body: ' The owner writes Rust. ' },
+      { description: ' The owner writes Rust. ', body: ' The owner writes Rust. ', date: '2026-03-01' },
       { description: 'Notes of the novel project.', body: 'The novel has two parts.', persona: 'novel' },
       { description: 'An empty fact.', body: '  ' },
     ], ids => planned.push(...ids))
 
     expect(ids).toHaveLength(2)
     expect(planned).toEqual(ids)
+    expect(memory.entries.map(entry => entry.date)).toEqual(['2026-03-01', undefined])
     expect(memory.indexFor('airi')).toBe(`General:\n- ${ids[0]}: The owner writes Rust.`)
     expect(memory.read(ids[1], 'novel')?.body).toBe('The novel has two parts.')
     expect(memory.read(ids[1], 'airi')).toBeUndefined()

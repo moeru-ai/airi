@@ -749,6 +749,8 @@ pages:
         done: '导入完成。聊天 {chats} 个 · 记忆 {memories} 条 · 新角色 {characters} 个'
         failed: 导入中断了。已经写入的部分可以在下面的列表里删除。
       batches:
+        view-memories: 查看记忆
+        chats-with: '聊天在 {names} 名下'
         title: 导入记录
         empty: 这台设备上还没有导入记录。
         pasted: 粘贴的回复
@@ -1237,6 +1239,10 @@ pages:
       enable: 使用长期记忆
       enable-description: 角色会记住聊过的事。关掉后，它什么都不记得。
       memories:
+        said-on: '说于 {date}'
+        saved-on: '记于 {date}'
+        import-filter: '这次导入的记忆：{count} 条'
+        show-all: 显示全部
         title: 记忆
         description: 这是每个角色自己记下的小秘密，彼此看不到。共享后所有角色都会知道，而且收不回来哦。你可以删掉任何一条，但不能改写。
         empty: 还没有记忆。

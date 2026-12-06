@@ -183,9 +183,9 @@ describe('parseProfileReply', () => {
 
     expect(parseProfileReply(reply)).toEqual({
       facts: [
-        { category: 'demographics', text: 'The name of the user is Lin.', evidence: 'The user said "call me Lin". Date: [2026-03-01].' },
+        { category: 'demographics', text: 'The name of the user is Lin.', evidence: 'The user said "call me Lin". Date: [2026-03-01].', date: '2026-03-01' },
         { category: 'demographics', text: 'The user writes Rust.' },
-        { category: 'interests', text: 'The user likes long walks.', evidence: 'The user said "I walk each morning".\nDate: [2026-04-02].' },
+        { category: 'interests', text: 'The user likes long walks.', evidence: 'The user said "I walk each morning".\nDate: [2026-04-02].', date: '2026-04-02' },
         { category: 'instructions', text: 'The assistant must answer with code first.' },
       ],
       persona: 'You answer in short sentences.\nYou use dry humor.',
@@ -208,7 +208,7 @@ describe('parseProfileReply', () => {
 
     expect(parseProfileReply(reply)).toEqual({
       facts: [
-        { category: 'demographics', text: '用户的名字是小林。', evidence: '用户说“叫我小林”。日期：[2026-03-01]。' },
+        { category: 'demographics', text: '用户的名字是小林。', evidence: '用户说“叫我小林”。日期：[2026-03-01]。', date: '2026-03-01' },
         { category: 'relationships', text: '用户有一只叫年糕的猫。' },
       ],
       persona: '你说话简短直接。',
@@ -260,9 +260,23 @@ describe('parseProfileReply', () => {
     ].join('\n')
 
     expect(parseProfileReply(reply).facts).toEqual([
-      { category: 'interests', text: 'The user writes Rust for embedded devices.', evidence: 'The user said "I write Rust for embedded devices". Date: [2026-03-01].' },
+      { category: 'interests', text: 'The user writes Rust for embedded devices.', evidence: 'The user said "I write Rust for embedded devices". Date: [2026-03-01].', date: '2026-03-01' },
       { category: 'interests', text: 'The user has a cat.' },
     ])
+  })
+
+  it('takes the day of a fact from its evidence, and no day from the placeholder or an impossible date', () => {
+    const reply = [
+      '## 4. Dated events, projects, and plans',
+      '* The user moved.',
+      '    * Evidence: The user said "I moved". Date: 2026-04-12',
+      '* The user plans a trip.',
+      '    * Evidence: The user said "next year". Date: [YYYY-MM-DD].',
+      '* The user has a deadline.',
+      '    * Evidence: The user said "soon". Date: [2026-13-40].',
+    ].join('\n')
+
+    expect(parseProfileReply(reply).facts.map(fact => fact.date)).toEqual(['2026-04-12', undefined, undefined])
   })
 
   it('reads a reply without headings as facts of no category', () => {

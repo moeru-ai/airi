@@ -135,6 +135,8 @@ export interface ProfileFact {
   text: string
   /** The words of the user that support the fact, and their date. Missing when the reply gives none. */
   evidence?: string
+  /** The day of the evidence, as `YYYY-MM-DD`. Missing when the reply gives no full date. */
+  date?: string
 }
 
 /** What {@link parseProfileReply} reads from a reply to the prompt. */
@@ -148,6 +150,26 @@ export interface ProfileReply {
 }
 
 type Section = ProfileCategory | 'assistant'
+
+/** The prompt asks for the date of the evidence as `[YYYY-MM-DD]`. A model can leave the brackets out. */
+const evidenceDate = /\b(\d{4})-(\d{2})-(\d{2})\b/
+
+/**
+ * The day in a line of evidence, when the line holds a real calendar date.
+ *
+ * @example
+ * dateOf('The user said "call me Lin". Date: [2026-03-01].')
+ * // => '2026-03-01'
+ */
+function dateOf(evidence: string | undefined): string | undefined {
+  const match = evidence ? evidenceDate.exec(evidence) : null
+  if (!match)
+    return undefined
+  const [day, year, month, date] = match
+  // `Date.UTC` moves an impossible day, for example month 13, to another date. Such a value is not a date of the reply.
+  const time = new Date(Date.UTC(Number(year), Number(month) - 1, Number(date)))
+  return time.toISOString().startsWith(day) ? day : undefined
+}
 
 const listMarker = /^\s*(?:[-*•]|\d+[.)])\s+/
 const leadingSpace = /^\s*/
@@ -259,6 +281,12 @@ export function parseProfileReply(reply: string): ProfileReply {
   const hasList = loose.some(line => line.listed)
   const stray = loose.filter(line => line.text && (section === undefined ? line.listed || !hasList : line.listed && afterLabel(line.text, evidenceLabels) === undefined))
   facts.unshift(...stray.map((line): ProfileFact => ({ category: 'other', text: line.text })))
+
+  for (const fact of facts) {
+    const date = dateOf(fact.evidence)
+    if (date)
+      fact.date = date
+  }
 
   const seen = new Set<string>()
   return {

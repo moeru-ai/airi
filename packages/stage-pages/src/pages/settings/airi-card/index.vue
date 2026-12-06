@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { SettingsSearchField } from '@proj-airi/stage-ui/components'
+import { CHAT_MIGRATION_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { getAiriCardEditorModuleSettings } from '@proj-airi/stage-ui/services/airi-card-editor'
 import { AiriCardPackageError, importAiriCardPackage } from '@proj-airi/stage-ui/services/airi-card-import-export'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
+import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { Alert, Button } from '@proj-airi/ui'
 import { ComboboxSelect } from '@proj-airi/ui/components/form'
@@ -27,6 +29,9 @@ const { isAuthenticated } = storeToRefs(useAuthStore())
 
 const route = useRoute()
 const router = useRouter()
+// The import from another AI app can create a character, so this page offers it while its rollout flag is on.
+const featureFlags = useFeatureFlagsStore()
+const migrationEnabled = computed(() => featureFlags.isEnabled(CHAT_MIGRATION_FLAG.key))
 
 const searchQuery = shallowRef('')
 const sortOption = shallowRef<'nameAsc' | 'nameDesc' | 'recent'>('nameAsc')
@@ -325,6 +330,12 @@ async function handleRestoreDeletedCard(card: DeletedCard) {
           icon="i-solar:upload-square-line-duotone"
           :label="t('settings.pages.card.upload')"
           @click="uploadInput?.click()"
+        />
+        <Button
+          v-if="migrationEnabled"
+          icon="i-solar:import-line-duotone"
+          :label="t('settings.pages.data.sections.chats.migrate')"
+          @click="router.push('/settings/data/migrate')"
         />
         <Button
           variant="primary"
