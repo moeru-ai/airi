@@ -49,14 +49,16 @@ const model = computed({
 })
 
 // The speech store requests `pcm` for chat replies when this is on. The playground keeps the complete file.
-const streamPcm = computed({
-  get: () => providers.value[providerId]?.streamPcm === true,
-  set: (value) => {
-    if (!providers.value[providerId])
-      providers.value[providerId] = {}
-    providers.value[providerId].streamPcm = value
-  },
-})
+const streamPcm = computed(() => providers.value[providerId]?.streamPcm === true)
+
+/**
+ * Triggering workflow:
+ * FieldCheckbox `update:modelValue` -> {@link setStreamPcm} -> {@link providerStore.patchProviderConfig}.
+ */
+async function setStreamPcm(value: boolean) {
+  // The leader merges only this field, so a settings window does not overwrite newer provider data.
+  await providerStore.patchProviderConfig(providerId, { streamPcm: value })
+}
 
 const voice = computed({
   get: () => {
@@ -192,9 +194,10 @@ const apiKeyPlaceholder = computedAsync(async () => {
         :max="2.0" :step="0.01"
       />
       <FieldCheckbox
-        v-model="streamPcm"
+        :model-value="streamPcm"
         :label="t('settings.pages.providers.provider.openai-compatible.fields.field.stream-pcm.label')"
         :description="t('settings.pages.providers.provider.openai-compatible.fields.field.stream-pcm.description')"
+        @update:model-value="setStreamPcm"
       />
     </template>
 

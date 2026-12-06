@@ -63,21 +63,32 @@ const controlMarker = '\uE000'
 /** The synthesis requests that one speech stream runs at the same time. A streamed segment holds its slot until its audio ends. */
 const SYNTHESIS_SLOTS = 4
 
+/** Callbacks of {@link holdStreamedAudio}. */
+interface StreamedAudioHooks {
+  /** Frees the synthesis slot. It runs once. */
+  release: () => void
+  /** Runs at the first block, when the segment has audio. */
+  onAudio: () => void
+  /** Runs when the source fails without an abort. `hadAudio` tells whether a block arrived before the failure. */
+  onError: (cause: unknown, hadAudio: boolean) => void
+}
+
 /**
  * Holds a synthesis slot while playback reads a streamed segment, and ends the segment early when its source fails.
  *
  * A server can send the response headers before it finishes synthesis, so the slot stays held until the body ends.
  * When a body fails after some audio, the played part stays and the next segments still play.
  */
-function holdStreamedAudio(audio: ReadableStream<PcmBlock>, signal: AbortSignal, release: () => void, onError: (cause: unknown) => void): ReadableStream<PcmBlock> {
+function holdStreamedAudio(audio: ReadableStream<PcmBlock>, signal: AbortSignal, hooks: StreamedAudioHooks): ReadableStream<PcmBlock> {
   const reader = audio.getReader()
   let released = false
+  let hadAudio = false
   const end = () => {
     if (released)
       return
     released = true
     signal.removeEventListener('abort', end)
-    release()
+    hooks.release()
   }
   // Playback can discard a stream without reading it. The abort of the response then frees the slot.
   signal.addEventListener('abort', end, { once: true })
@@ -92,12 +103,16 @@ function holdStreamedAudio(audio: ReadableStream<PcmBlock>, signal: AbortSignal,
           controller.close()
           return
         }
+        if (!hadAudio) {
+          hadAudio = true
+          hooks.onAudio()
+        }
         controller.enqueue(result.value)
       }
       catch (cause) {
         end()
         if (!signal.aborted)
-          onError(cause)
+          hooks.onError(cause, hadAudio)
         controller.close()
       }
     },
@@ -235,13 +250,24 @@ export class SpeechStream {
           response.emit({ type: 'tts-result', segmentId, status: aborted ? 'cancelled' : audio ? 'audio' : 'no-audio' })
           if (aborted && audio instanceof ReadableStream)
             void audio.cancel('Speech synthesis cancelled').catch(() => {})
-          if (!aborted && audio)
-            this.synthesized = true
-          if (aborted || !(audio instanceof ReadableStream))
+          if (aborted || !(audio instanceof ReadableStream)) {
+            if (!aborted && audio)
+              this.synthesized = true
             return aborted ? null : audio
+          }
           held = true
-          return holdStreamedAudio(audio, synthesisSignal, () => slots.release(), (cause) => {
-            console.warn('[VoiceResponse] Streamed speech failed, ending one segment early:', errorFromCause(cause, 'Streamed speech failed').message)
+          // A streamed segment has audio only when its first block arrives. A body can fail before that.
+          return holdStreamedAudio(audio, synthesisSignal, {
+            release: () => slots.release(),
+            onAudio: () => {
+              this.synthesized = true
+            },
+            onError: (cause, hadAudio) => {
+              const error = errorFromCause(cause, 'Streamed speech failed')
+              console.warn('[VoiceResponse] Streamed speech failed, ending one segment early:', error.message)
+              if (!hadAudio)
+                this.synthesisError ??= error
+            },
           })
         }
         catch (cause) {

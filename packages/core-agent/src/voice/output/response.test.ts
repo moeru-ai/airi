@@ -159,6 +159,30 @@ describe('voiceController output', () => {
     await controller.close()
   })
 
+  it('fails the speech when every streamed segment fails before its first block', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const playback = new Playback({ nowMs: () => 0, play: clip => ({
+      done: (async () => {
+        const reader = (clip.audio as ReadableStream<PcmBlock>).getReader()
+        let result = await reader.read()
+        while (!result.done)
+          result = await reader.read()
+        return { throughMs: 0 }
+      })(),
+      stop: async () => ({ throughMs: 0 }),
+    }) })
+    const controller = new VoiceController({ speech: () => ({ playback, synthesize: async () => new ReadableStream<PcmBlock>({ pull(output) {
+      output.error(new Error('Connection reset'))
+    } }, { highWaterMark: 0 }) }) })
+    const response = controller.openResponse({ sessionId: 'alice', turnId: 'stream-no-audio' })
+    const speech = response.openSpeech({ purpose: 'answer' })
+    await speech.write('One.\n\nTwo.\n\n')
+    speech.end()
+    expect((await speech.done).status).toBe('failed')
+    warn.mockRestore()
+    await controller.close()
+  })
+
   it('holds a synthesis slot until playback reads the streamed segment to its end', async () => {
     const requested: string[] = []
     const sources: ReadableStreamDefaultController<PcmBlock>[] = []
