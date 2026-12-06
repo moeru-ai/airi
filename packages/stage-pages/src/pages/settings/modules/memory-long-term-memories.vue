@@ -126,7 +126,7 @@ function remove(entry: MemoryEntry) {
 meta:
   layout: settings
   titleKey: settings.pages.modules.memory-long-term.memories.title
-  subtitleKey: settings.pages.modules.memory-long-term.title
+  subtitleKey: settings.pages.memory.title
   stageTransition:
     name: slide
 </route>

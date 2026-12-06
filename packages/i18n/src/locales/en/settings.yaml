@@ -1308,7 +1308,6 @@ pages:
               Your provider did not return verbose_json segments. Confidence
               filtering had no effect on the last transcription.
     memory-long-term:
-      description: Long-term memory specific settings and management
       enable: Use long-term memory
       enable-description: The character remembers what you talk about. When this is off, it remembers nothing.
       memories:
@@ -1397,7 +1396,6 @@ pages:
           label: Let the character propose recipes
           description: A recipe that you ask for is saved as a proposal. It works only after you approve it.
         model_flow: The character decides what each run does
-      title: Long-Term Memory
     memory-short-term:
       description: Short-term memory specific settings and management
       title: Short-Term Memory
