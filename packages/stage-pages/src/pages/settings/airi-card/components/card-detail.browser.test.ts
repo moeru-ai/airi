@@ -59,6 +59,8 @@ describe('card detail history', () => {
   it('offers the model editor only for the active character', async () => {
     const { screen, cardId } = await renderDetail()
     const cards = useAiriCardStore(pinia)
+    // The first card of a device without characters becomes active. Another card takes that place here.
+    await cards.activateCard(await cards.addCard({ name: 'Iru', version: '1.0.0' }, 'scratch'))
     expect(cards.activeCardId).not.toBe(cardId)
     // The editor shows the model of the active character. Another character must not open it and change the chat.
     expect(screen.getByRole('button', { name: 'Edit model' }).elements()).toHaveLength(0)

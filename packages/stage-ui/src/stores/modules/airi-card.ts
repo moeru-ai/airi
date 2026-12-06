@@ -1417,7 +1417,6 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       activeCardId.value = firstCardId()
     persistActiveCardId(activeCardId.value)
 
-
     // NOTICE:
     // The built-in card stored before PR #2458 has no Avatar Model. Give it the
     // bundled preset when the migration above found no model for it.

@@ -20,6 +20,7 @@ export const useCharacterOrchestratorStore = defineStore('character-orchestrator
   const consciousnessStore = useConsciousnessStore()
   const { activeProvider, activeModel } = storeToRefs(consciousnessStore)
   const characterStore = useCharacterStore()
+  const cardStore = useAiriCardStore()
   const notebookStore = useCharacterNotebookStore()
   const { systemPrompt } = storeToRefs(characterStore)
   const runtimePrompt = useAiriRuntimePrompt()
@@ -128,7 +129,7 @@ export const useCharacterOrchestratorStore = defineStore('character-orchestrator
       return undefined
     }
     // A device without characters has nobody to answer with.
-    if (!useAiriCardStore().activeCard) {
+    if (!cardStore.activeCard) {
       console.warn('Spark notify ignored: no active character')
       return undefined
     }

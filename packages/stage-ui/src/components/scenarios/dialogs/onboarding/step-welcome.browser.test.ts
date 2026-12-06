@@ -16,7 +16,7 @@ import { useAiriCardStore } from '../../../../stores/modules/airi-card'
 
 const { cloudDefault } = vi.hoisted(() => ({
   // Onboarding asks Cloud for the template. A test never reaches the real Cloud, so it answers like an offline device.
-  cloudDefault: vi.fn(async (): Promise<unknown> => {
+  cloudDefault: vi.fn(async (_options: unknown): Promise<unknown> => {
     throw new Error('No cloud template')
   }),
 }))

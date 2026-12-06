@@ -88,7 +88,7 @@ vi.mock('./vision', async () => {
 const { i18nLocale, cloudDefault } = vi.hoisted(() => ({
   i18nLocale: { value: 'en' },
   // Cloud has no template unless a test answers. The card store must never reach the real Cloud in a test.
-  cloudDefault: vi.fn(async (): Promise<unknown> => {
+  cloudDefault: vi.fn(async (_options: unknown): Promise<unknown> => {
     throw new Error('No cloud template')
   }),
 }))
