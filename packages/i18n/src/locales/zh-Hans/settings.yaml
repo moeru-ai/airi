@@ -420,7 +420,7 @@ pages:
       items:
         characters:
           title: 角色和聊天
-          description: 你的角色，以及它们的聊天记录和你导入的 Live2D、VRM 模型。删除的角色可以在 30 天内恢复。聊天里的图片和贴纸只保存在这台设备上。
+          description: 你的角色，以及它们的聊天记录和你导入的 Live2D、VRM 模型。删除的角色可以在 30 天内恢复。聊天里的图片也会同步，贴纸只保存在这台设备上。
         providers:
           title: 服务来源
           description: 服务来源的配置，包括 API Key。服务器会加密保存。

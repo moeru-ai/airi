@@ -459,7 +459,7 @@ pages:
       items:
         characters:
           title: Characters and chats
-          description: Your characters with their chats and the Live2D and VRM models you import. A deleted character stays restorable for 30 days. Images and stickers in chats stay on this device.
+          description: Your characters with their chats and the Live2D and VRM models you import. A deleted character stays restorable for 30 days. Images in chats sync too. Stickers stay on this device.
         providers:
           title: Providers
           description: Your provider settings, with their API keys. The server keeps them encrypted.
