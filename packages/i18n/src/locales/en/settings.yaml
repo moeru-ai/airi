@@ -788,6 +788,8 @@ pages:
         done: 'Import complete. Chats: {chats} · Memories: {memories} · New characters: {characters}'
         failed: The import stopped. You can delete the part that it added in the list below.
       batches:
+        view-memories: View memories
+        chats-with: 'Chats are with {names}'
         title: Past imports
         empty: No imports on this device.
         pasted: Pasted reply
@@ -1309,6 +1311,10 @@ pages:
       enable: Use long-term memory
       enable-description: The character remembers what you talk about. When this is off, it remembers nothing.
       memories:
+        said-on: 'Said on {date}'
+        saved-on: 'Saved on {date}'
+        import-filter: 'Memories of one import: {count}'
+        show-all: Show all
         title: Memories
         description: Each character keeps its own secrets, and the others cannot see them. After you share a secret, every character knows it, and you cannot take it back. You can delete any secret, but you cannot rewrite one.
         empty: No memories yet.

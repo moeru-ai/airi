@@ -16,12 +16,14 @@ import { intlFormat } from 'date-fns'
 import { storeToRefs } from 'pinia'
 import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 
 const KEY = 'settings.pages.data.migrate'
 /** The value of the character select that creates a character. A character id is a nanoid, so it never equals this value. */
 const NEW_CHARACTER = ':new'
 
 const { t, locale } = useI18n()
+const router = useRouter()
 const migration = useChatMigrationStore()
 const featureFlags = useFeatureFlagsStore()
 // A user can open this route by its address, so the page checks the rollout flag itself.
@@ -47,7 +49,8 @@ const targetId = shallowRef(NEW_CHARACTER)
 const newName = shallowRef('')
 
 const progress = shallowRef<MigrationProgress>()
-const result = shallowRef<{ tone: 'success' | 'danger', text: string }>()
+/** The result of the last action. `memoriesOf` names the import whose memories the result offers to show. */
+const result = shallowRef<{ tone: 'success' | 'danger', text: string, memoriesOf?: string }>()
 
 const profilePrompt = computed(() => profilePromptFor(locale.value))
 const profile = computed(() => parseProfileReply(reply.value))
@@ -185,6 +188,7 @@ async function runImport() {
     result.value = {
       tone: 'success',
       text: t(`${KEY}.result.done`, { chats: current.chats.length, memories: batch.memoryIds.length, characters: batch.characterIds.length }),
+      ...(batch.memoryIds.length ? { memoriesOf: batch.id } : {}),
     }
     exported.value = undefined
     fileName.value = ''
@@ -209,6 +213,16 @@ async function removeBatch(batch: MigrationBatch) {
     result.value = { tone: 'danger', text: t('settings.pages.data.status.action_error') }
     console.error('[chat-migration] Failed to delete the import:', errorMessageFrom(error))
   }
+}
+
+/** The address of the memory list, with only the entries of one import. */
+function memoriesRoute(batchId: string) {
+  return { path: '/settings/modules/memory-long-term-memories', query: { import: batchId } }
+}
+
+/** The names of the characters that hold the chats of an import. */
+function chatCharacterNames(batchId: string) {
+  return (migration.chatCharacterIds[batchId] ?? []).map(id => cards.value.get(id)?.name || id).join(', ')
 }
 
 function batchTitle(batch: MigrationBatch) {
@@ -419,6 +433,11 @@ function batchTitle(batch: MigrationBatch) {
       </template>
       <Alert v-if="result" :tone="result.tone" live="polite">
         {{ result.text }}
+        <template v-if="result.memoriesOf" #actions>
+          <Button size="sm" @click="router.push(memoriesRoute(result.memoriesOf))">
+            {{ t(`${KEY}.batches.view-memories`) }}
+          </Button>
+        </template>
       </Alert>
     </div>
 
@@ -438,7 +457,13 @@ function batchTitle(batch: MigrationBatch) {
             <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
               {{ t(`${KEY}.batches.summary`, { chats: migration.sessionCounts[batch.id] ?? 0, memories: batch.memoryIds.length, characters: batch.characterIds.length }) }}
             </span>
+            <span v-if="chatCharacterNames(batch.id)" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+              {{ t(`${KEY}.batches.chats-with`, { names: chatCharacterNames(batch.id) }) }}
+            </span>
           </div>
+          <Button v-if="batch.memoryIds.length" size="sm" @click="router.push(memoriesRoute(batch.id))">
+            {{ t(`${KEY}.batches.view-memories`) }}
+          </Button>
           <DoubleCheckButton size="sm" :disabled="Boolean(progress)" @confirm="removeBatch(batch)">
             {{ t(`${KEY}.batches.delete`) }}
             <template #confirm>
