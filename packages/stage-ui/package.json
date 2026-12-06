@@ -87,7 +87,6 @@
     "@iconify/utils": "catalog:",
     "@moeru/eventa": "catalog:",
     "@moeru/std": "catalog:",
-    "@openpanel/web": "catalog:",
     "@openuidev/lang-core": "catalog:",
     "@pinia/colada": "catalog:",
     "@proj-airi/agents": "workspace:^",

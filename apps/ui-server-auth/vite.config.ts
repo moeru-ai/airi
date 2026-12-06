@@ -65,7 +65,7 @@ const config = defineConfig({
         chunkFileNames: (chunkInfo) => {
           const containsAnalyticsModule = chunkInfo.moduleIds.some((moduleId) => {
             const normalizedModuleId = moduleId.replaceAll('\\', '/').toLowerCase()
-            return ['analytics', 'openpanel', 'posthog'].some(name => normalizedModuleId.includes(name))
+            return ['analytics', 'posthog'].some(name => normalizedModuleId.includes(name))
           })
 
           // Keep analytics as the source-domain name, but explicitly map its
