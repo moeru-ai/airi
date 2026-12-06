@@ -176,15 +176,15 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
           // meets the edge of the floating chat window, which would cut a shadow, so it has none. Its avatars scroll inside
           // it, and Manage stays at its end.
           'w-14 flex shrink-0 flex-col items-center gap-1 overflow-hidden rounded-[20px] py-1.5',
-          'bg-neutral-50/80 backdrop-blur-[12px] dark:bg-neutral-800/70',
+          'bg-primary-50/75 backdrop-blur-[12px] dark:bg-primary-950/75',
         ]
         : [
           // The corner radius is half the closed width, so the closed rail is a pill like a `Dock`. The open rail keeps the
           // same corners. With the 8px padding, they are concentric with the 40px rows.
           'max-h-[70dvh] flex flex-col gap-1 overflow-x-hidden overflow-y-auto rounded-[28px] p-2 [scrollbar-width:none]',
-          'border border-white/40 backdrop-blur-xl backdrop-saturate-150 dark:border-white/10',
+          'border border-primary-200/40 backdrop-blur-xl backdrop-saturate-150 dark:border-primary-400/15',
           'transition-[width,background-color,box-shadow] duration-300 ease-in-out motion-reduce:transition-none',
-          open ? 'w-48 bg-white/70 shadow-lg dark:bg-neutral-900/70' : 'w-14 bg-white/45 shadow-sm dark:bg-neutral-900/45',
+          open ? 'w-48 bg-primary-50/85 shadow-lg dark:bg-primary-950/85' : 'w-14 bg-primary-50/65 shadow-sm dark:bg-primary-950/70',
         ]"
     @focusin="trackFocus"
     @focusout="trackBlur"
@@ -220,10 +220,10 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
           :class="[
             island ? islandRowClasses : rowClasses,
             entry.onStage
-              ? 'bg-primary-500/15 shadow-sm dark:bg-primary-400/20'
+              ? 'bg-primary-200/65 shadow-sm dark:bg-primary-800/60'
               : menuCharacterId === entry.id
-                ? 'bg-neutral-500/10'
-                : 'hover:bg-neutral-500/10',
+                ? 'bg-primary-500/12 dark:bg-primary-400/15'
+                : 'hover:bg-primary-500/12 dark:hover:bg-primary-400/15',
           ]"
           @click="emit('select', entry.id)"
           @contextmenu="openMenu($event, entry.id)"
@@ -247,7 +247,7 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
             aria-hidden="true"
             :class="[
               labelClasses,
-              entry.onStage ? 'font-semibold text-neutral-900 dark:text-neutral-50' : 'font-medium text-neutral-600 dark:text-neutral-300',
+              entry.onStage ? 'font-semibold text-primary-900 dark:text-primary-50' : 'font-medium text-neutral-600 dark:text-neutral-300',
             ]"
           >
             {{ entry.name }}
@@ -272,7 +272,7 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
       </MenuItem>
     </DropdownMenu>
     <!-- The line has no fixed width, so it spans the closed rail and the open rail. The island keeps Manage at its end. -->
-    <span v-if="!island" aria-hidden="true" :class="['mx-2 my-1 h-px shrink-0 bg-neutral-400/30']" />
+    <span v-if="!island" aria-hidden="true" :class="['mx-2 my-1 h-px shrink-0 bg-primary-300/40 dark:bg-primary-400/20']" />
     <Tooltip :label="t('stage.character-switcher.manage')" :side="props.tooltipSide" :disabled="!island">
       <BasicButton
         size="unset"
@@ -280,8 +280,8 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
         :aria-label="t('stage.character-switcher.manage')"
         :title="open || island ? undefined : t('stage.character-switcher.manage')"
         :class="island
-          ? [islandRowClasses, 'mb-0.5 text-neutral-600 hover:bg-neutral-500/10 dark:text-neutral-300']
-          : [rowClasses, 'text-neutral-600 dark:text-neutral-300', 'hover:bg-neutral-500/10']"
+          ? [islandRowClasses, 'mb-0.5 text-primary-700/75 hover:bg-primary-500/12 hover:text-primary-700 dark:text-primary-200/75 dark:hover:bg-primary-400/15 dark:hover:text-primary-100']
+          : [rowClasses, 'text-primary-700/75 hover:bg-primary-500/12 hover:text-primary-700 dark:text-primary-200/75 dark:hover:bg-primary-400/15 dark:hover:text-primary-100']"
         @click="emit('manage')"
       >
         <span :class="['size-8 flex shrink-0 items-center justify-center']">
