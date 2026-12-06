@@ -72,6 +72,9 @@ catalogs:
     '@capacitor/local-notifications':
       specifier: ^8.3.1
       version: 8.3.1
+    '@composio/core':
+      specifier: ^0.33.0
+      version: 0.33.0
     '@cortex-js/compute-engine':
       specifier: ^0.153.0
       version: 0.153.0
@@ -1330,7 +1333,7 @@ importers:
     devDependencies:
       '@alint-js/cli':
         specifier: 'catalog:'
-        version: 0.6.0(bare-buffer@3.7.3)(crossws@0.4.17(srvx@1.0.8))(dotenv@17.4.2)(giget@3.3.1)(magicast@0.5.5)(supports-color@10.2.2)(typescript@6.0.3)(zod@4.6.7)
+        version: 0.6.0(@cfworker/json-schema@4.1.7)(bare-buffer@3.7.3)(crossws@0.4.17(srvx@1.0.8))(dotenv@17.4.2)(giget@3.3.1)(magicast@0.5.5)(supports-color@10.2.2)(typescript@6.0.3)(zod@4.6.7)
       '@alint-js/plugin-js':
         specifier: 'catalog:'
         version: 0.6.0
@@ -1468,7 +1471,7 @@ importers:
         version: 8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1)
       vite-plugin-inspect:
         specifier: 'catalog:'
-        version: 12.0.0-beta.1(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@nuxt/kit@3.21.11(magicast@0.5.5))(bufferutil@4.1.0)(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.68.8)(typescript@6.0.3)(utf-8-validate@5.0.10)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
+        version: 12.0.0-beta.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.6.7))(@nuxt/kit@3.21.11(magicast@0.5.5))(bufferutil@4.1.0)(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.68.8)(typescript@6.0.3)(utf-8-validate@5.0.10)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
       vitest:
         specifier: catalog:vitest
         version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@30.0.1(@noble/hashes@2.3.0)(canvas@3.2.3))(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -2017,7 +2020,7 @@ importers:
         version: 0.10.0(vue@3.5.46(typescript@6.0.3))
       '@google/genai':
         specifier: 'catalog:'
-        version: 2.30.0(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.4.3))(bufferutil@4.1.0)(supports-color@10.2.2)(utf-8-validate@5.0.10)
+        version: 2.30.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.4.3))(bufferutil@4.1.0)(supports-color@10.2.2)(utf-8-validate@5.0.10)
       '@guiiai/logg':
         specifier: 'catalog:'
         version: 1.2.12
@@ -2065,7 +2068,7 @@ importers:
         version: 11.2.5(@vue/compiler-dom@3.5.46)(eslint@10.15.0(jiti@2.7.0)(supports-color@10.2.2))(rollup@4.68.8)(supports-color@10.2.2)(typescript@6.0.3)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))(vue-i18n@11.4.9(vue@3.5.46(typescript@6.0.3)))(vue@3.5.46(typescript@6.0.3))
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
-        version: 1.32.2(supports-color@10.2.2)(zod@4.4.3)
+        version: 1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.4.3)
       '@moeru/eventa':
         specifier: 'catalog:'
         version: 1.0.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.1-rc.29(crossws@0.4.12(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
@@ -2889,7 +2892,7 @@ importers:
         version: 11.2.5(@vue/compiler-dom@3.5.46)(eslint@10.15.0(jiti@2.7.0)(supports-color@10.2.2))(rollup@4.68.8)(supports-color@10.2.2)(typescript@6.0.3)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))(vue-i18n@11.4.9(vue@3.5.46(typescript@6.0.3)))(vue@3.5.46(typescript@6.0.3))
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
-        version: 1.32.2(supports-color@10.2.2)(zod@4.4.3)
+        version: 1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.4.3)
       '@pnpm/find-workspace-dir':
         specifier: 'catalog:'
         version: 1000.1.5
@@ -3733,7 +3736,7 @@ importers:
         version: 1.2.12
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
-        version: 1.32.2(supports-color@10.2.2)(zod@4.4.3)
+        version: 1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.4.3)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -4590,7 +4593,7 @@ importers:
     dependencies:
       '@google/genai':
         specifier: 'catalog:'
-        version: 2.30.0(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.4.3))(bufferutil@4.1.0)(supports-color@10.2.2)(utf-8-validate@5.0.10)
+        version: 2.30.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.4.3))(bufferutil@4.1.0)(supports-color@10.2.2)(utf-8-validate@5.0.10)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -5169,7 +5172,7 @@ importers:
         version: 1.4.1
       '@openuidev/lang-core':
         specifier: 'catalog:'
-        version: 0.4.1(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.4.3))(zod@4.4.3)
+        version: 0.4.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.4.3))(zod@4.4.3)
       '@pinia/colada':
         specifier: 'catalog:'
         version: 1.4.2(pinia@4.0.3(@vue/devtools-api@8.2.1)(typescript@6.0.3)(vue@3.5.46(typescript@6.0.3)))(vue@3.5.46(typescript@6.0.3))
@@ -6548,6 +6551,9 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: 'catalog:'
         version: 3.1139.0
+      '@composio/core':
+        specifier: 'catalog:'
+        version: 0.33.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(ws@8.21.3(bufferutil@4.1.0)(utf-8-validate@5.0.10))(zod@4.4.3)
       '@date-fns/utc':
         specifier: 'catalog:'
         version: 2.1.1
@@ -6917,7 +6923,7 @@ importers:
         version: 0.0.43
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
-        version: 1.32.2(supports-color@10.2.2)(zod@4.4.3)
+        version: 1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.4.3)
       '@moeru/std':
         specifier: 'catalog:'
         version: 0.1.0-beta.17
@@ -8052,6 +8058,9 @@ packages:
     peerDependencies:
       '@capacitor/core': '>=8.0.0'
 
+  '@cfworker/json-schema@4.1.7':
+    resolution: {integrity: sha512-X/SpuO5UlfOsqkKSBKSlBUjp7oO22MspkhhqeaoU8aKOF6m8SR5Lue0kX/jujURN4xEvHa0ntWA2V3/DmXqN6w==}
+
   '@chevrotain/cst-dts-gen@12.0.0':
     resolution: {integrity: sha512-fSL4KXjTl7cDgf0B5Rip9Q05BOrYvkJV/RrBTE/bKDN096E4hN/ySpcBK5B24T76dlQ2i32Zc3PAE27jFnFrKg==}
 
@@ -8095,6 +8104,27 @@ packages:
 
   '@codemirror/view@6.43.9':
     resolution: {integrity: sha512-sTuUzTpPMFebRhg6dawChoKKgndIwfjmJgKVxBefPElcU2NwQ6AFroupk0SFqEerQyZOGRfDNnSN8Dw/lMAsXw==}
+
+  '@composio/client@2.1.36':
+    resolution: {integrity: sha512-wb9Z5jUvgVWmAh95RI2pzvdOLj9EjsjBttbYGsS8uhsY2n2qLXe5paeCw77lqUu7gMjMx0hUQMgytBMky7FSWA==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      effect: '*'
+    peerDependenciesMeta:
+      effect:
+        optional: true
+
+  '@composio/core@0.33.0':
+    resolution: {integrity: sha512-XlUQ1vVDx0wCQgHDH3EH0FUwZso0pADAtUb2ge0ffcakqyoKIfeHpWVVguHQ6h88nDWXnFs+MOKEWI3GiDcCVA==}
+    engines: {node: '>=22.22.3'}
+    peerDependencies:
+      zod: '>=3.25.76 <5'
+
+  '@composio/json-schema-to-zod@0.4.3':
+    resolution: {integrity: sha512-Eb2gKNPqK8+xr2IbEoHLZ3oIlQZn9BT6m/pfN+Z0yBhsWKIn8f6icG2yUbvE/dwnA++SAiW8Y/3nXlLnYCTqOQ==}
+    engines: {node: '>=22.22.3'}
+    peerDependencies:
+      zod: '>=3.25.76 <5'
 
   '@cortex-js/compute-engine@0.153.0':
     resolution: {integrity: sha512-bND48xa+p6hY1K5hJa/gELEOJpMRgWZYLLX+Np/GhwPy+b/e+MbTSFIRWbhPsmVvbGWqnAQGj8nCJqtLVNMmbA==}
@@ -17542,6 +17572,9 @@ packages:
     resolution: {integrity: sha512-SbKbANkN603Vi4jEZv49LeVJMn4yGwsbzZworEoyEiutsN3nJYdbO36zfhGJ6QEDpOZIFkDtnq5JRxmvl3jsoQ==}
     engines: {node: '>=0.10.0'}
 
+  is-fs-case-sensitive@2.0.0:
+    resolution: {integrity: sha512-JoCsyGITdYPM+pUbeMQ4IiEuQ4wjPdeWORlG7n644isewbcxiQIr+9gmF5k7UabTP/jLBRkbgydEamR7JZBKHA==}
+
   is-fullwidth-code-point@3.0.0:
     resolution: {integrity: sha512-zymm5+u+sCsSWyD9qNaejV3DFvhCKclKdizYaJUuHA83RLjb7nSuGnddCHGv0hk+KY7BMAlsWeK4Ueg6EV6XQg==}
     engines: {node: '>=8'}
@@ -18836,6 +18869,33 @@ packages:
     resolution: {integrity: sha512-7x81NCL719oNbsq/3mh+hVrAWmFuEYUqrq/Iw3kUzH8ReypT9QQ0BLoJS7/G9k6N81XjW4qHWtjWwe/9eLy1EQ==}
     engines: {node: '>=12'}
 
+  openai@7.69.0:
+    resolution: {integrity: sha512-zFuA6A69+xt/V+y2GKjDjT8hIX4Rtlem+uWvVoQQnbaUwOpWqh8dVwzF+P15ca4uG7mo73jCiSMkWEx1c2lYsg==}
+    engines: {node: '>=22.0.0'}
+    peerDependencies:
+      '@aws-sdk/credential-provider-node': '>=3.972.0 <4'
+      '@smithy/hash-node': '>=4.3.0 <5'
+      '@smithy/signature-v4': '>=5.4.0 <6'
+      google-auth-library: '>=9.15.1 <12'
+      undici: '>=5 <9'
+      ws: ^8.21.0
+      zod: ^3.25 || ^4.0
+    peerDependenciesMeta:
+      '@aws-sdk/credential-provider-node':
+        optional: true
+      '@smithy/hash-node':
+        optional: true
+      '@smithy/signature-v4':
+        optional: true
+      google-auth-library:
+        optional: true
+      undici:
+        optional: true
+      ws:
+        optional: true
+      zod:
+        optional: true
+
   optionator@0.9.4:
     resolution: {integrity: sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g==}
     engines: {node: '>= 0.8.0'}
@@ -19482,6 +19542,9 @@ packages:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
     engines: {node: '>=6'}
 
+  pusher-js@8.6.0:
+    resolution: {integrity: sha512-wShJPfCS/kYkCBVzVW67wa9cnQIgHTszEK2XHNrFkOgGruuGw081aERAxfRjfdFU+WcIt8x6dvbwkTW4iZuQ8Q==}
+
   pvtsutils@1.3.6:
     resolution: {integrity: sha512-PLgQXQ6H2FWCaeRak8vvk1GW462lMxB5s3Jm673N82zI4vqtVUPuZdffdZbPDFRoU8kAhItWFtPCWiPpp4/EDg==}
 
@@ -19557,6 +19620,10 @@ packages:
   rc@1.2.8:
     resolution: {integrity: sha512-y3bGgqKj3QBdxLbLkomlohkvsA8gdAiUQlSBJnBhfn+BPxg4bc62d8TcBW15wavDfgexCgccckhcZvywyQYPOw==}
     hasBin: true
+
+  re2js@2.10.0:
+    resolution: {integrity: sha512-/P6FNnLbHjXJMRF1dPoZoVTyHvFcuVhbDpzml9DPMlbeErYlZ18GueAaG9GhYhAm/9AN7i7Y6crmDrLX0DeJ4Q==}
+    engines: {node: '>=20.0.0'}
 
   read-binary-file-arch@1.0.6:
     resolution: {integrity: sha512-BNg9EN3DD3GsDXX7Aa8O4p92sryjkmzYYgmgTAc6CA4uGLEDzFfxOxugu21akOxpcXHiEgsYkC6nPsQvLLLmEg==}
@@ -20639,6 +20706,9 @@ packages:
     resolution: {integrity: sha512-2EZ8StW6tqaj71HGF60oUOmJrPQHidmZ5dcwv2VORofya9JthVrfZhxbzRMx/QxjPwYi754i2h5RFsZSDzpnaQ==}
     hasBin: true
 
+  tweetnacl@1.0.3:
+    resolution: {integrity: sha512-6rt+RN7aOi1nGMyC4Xa5DdYiukl2UWCbcJft7YhxReBGQD7OAM8Pbxw6YMo4r2diNEA8FEmu32YOn9rhaiE5yw==}
+
   type-check@0.4.0:
     resolution: {integrity: sha512-XleUoc9uwGXqjWwXaUTZAmzMcFZ5858QA2vvx1Ur5xIcixXIP+8LnFDgRplU30us6teqdlskFfu+ae4K79Ooew==}
     engines: {node: '>= 0.8.0'}
@@ -20768,6 +20838,10 @@ packages:
 
   undici@7.29.0:
     resolution: {integrity: sha512-IDxfleLmmbSskfWSUATiN1nfn2rDuvnMOqb5CWR92iIfojA0Ud+ulOAAEQ57LPr9rWmsreUyf5lwyao+7GNNVw==}
+    engines: {node: '>=20.18.1'}
+
+  undici@7.30.3:
+    resolution: {integrity: sha512-Zlb+QdzEW3+j3Yt5GyAycC7nFHhrGQaZhK0C65WWslTvEh11sN3G5EkBkboFt+dcNZEGSFuK3XoDSq6YqmXo5Q==}
     engines: {node: '>=20.18.1'}
 
   undici@8.13.1:
@@ -22023,11 +22097,11 @@ snapshots:
 
   '@alexanderolsen/libsamplerate-js@2.1.2': {}
 
-  '@alint-js/cli@0.6.0(bare-buffer@3.7.3)(crossws@0.4.17(srvx@1.0.8))(dotenv@17.4.2)(giget@3.3.1)(magicast@0.5.5)(supports-color@10.2.2)(typescript@6.0.3)(zod@4.6.7)':
+  '@alint-js/cli@0.6.0(@cfworker/json-schema@4.1.7)(bare-buffer@3.7.3)(crossws@0.4.17(srvx@1.0.8))(dotenv@17.4.2)(giget@3.3.1)(magicast@0.5.5)(supports-color@10.2.2)(typescript@6.0.3)(zod@4.6.7)':
     dependencies:
       '@alint-js/config': 0.6.0(bare-buffer@3.7.3)(dotenv@17.4.2)(giget@3.3.1)(magicast@0.5.5)(typescript@6.0.3)(zod@4.6.7)
       '@alint-js/core': 0.6.0(typescript@6.0.3)(zod@4.6.7)
-      '@alint-js/model-adapter-acp': 0.6.0(crossws@0.4.17(srvx@1.0.8))(supports-color@10.2.2)(typescript@6.0.3)
+      '@alint-js/model-adapter-acp': 0.6.0(@cfworker/json-schema@4.1.7)(crossws@0.4.17(srvx@1.0.8))(supports-color@10.2.2)(typescript@6.0.3)
       '@alint-js/utils': 0.6.0
       '@clack/prompts': 1.9.0
       '@moeru/std': 0.1.0-beta.20
@@ -22120,10 +22194,10 @@ snapshots:
       - zod
       - zod-to-json-schema
 
-  '@alint-js/model-adapter-acp@0.6.0(crossws@0.4.17(srvx@1.0.8))(supports-color@10.2.2)(typescript@6.0.3)':
+  '@alint-js/model-adapter-acp@0.6.0(@cfworker/json-schema@4.1.7)(crossws@0.4.17(srvx@1.0.8))(supports-color@10.2.2)(typescript@6.0.3)':
     dependencies:
       '@agentclientprotocol/sdk': 1.9.0(zod@4.6.7)
-      '@modelcontextprotocol/sdk': 1.32.2(supports-color@10.2.2)(zod@4.6.7)
+      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.6.7)
       h3: 2.0.1-rc.25(crossws@0.4.17(srvx@1.0.8))
       tinyexec: 1.3.1
       valibot: 1.5.0(typescript@6.0.3)
@@ -23489,6 +23563,8 @@ snapshots:
     dependencies:
       '@capacitor/core': 8.6.0
 
+  '@cfworker/json-schema@4.1.7': {}
+
   '@chevrotain/cst-dts-gen@12.0.0':
     dependencies:
       '@chevrotain/gast': 12.0.0
@@ -23561,6 +23637,36 @@ snapshots:
       crelt: 1.0.7
       style-mod: 4.1.3
       w3c-keyname: 2.2.8
+
+  '@composio/client@2.1.36': {}
+
+  '@composio/core@0.33.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(ws@8.21.3(bufferutil@4.1.0)(utf-8-validate@5.0.10))(zod@4.4.3)':
+    dependencies:
+      '@composio/client': 2.1.36
+      '@composio/json-schema-to-zod': 0.4.3(zod@4.4.3)
+      '@types/json-schema': 7.0.15
+      is-fs-case-sensitive: 2.0.0
+      openai: 7.69.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(undici@7.30.3)(ws@8.21.3(bufferutil@4.1.0)(utf-8-validate@5.0.10))(zod@4.4.3)
+      picocolors: 1.1.1
+      pusher-js: 8.6.0
+      semver: 7.8.6
+      undici: 7.30.3
+      zod: 4.4.3
+      zod-to-json-schema: 3.25.2(zod@4.4.3)
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-provider-node'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - effect
+      - google-auth-library
+      - ws
+
+  '@composio/json-schema-to-zod@0.4.3(zod@4.4.3)':
+    dependencies:
+      '@cfworker/json-schema': 4.1.7
+      dequal: 2.0.3
+      re2js: 2.10.0
+      zod: 4.4.3
 
   '@cortex-js/compute-engine@0.153.0':
     dependencies:
@@ -24476,14 +24582,14 @@ snapshots:
       - hono
       - web-worker
 
-  '@google/genai@2.30.0(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.4.3))(bufferutil@4.1.0)(supports-color@10.2.2)(utf-8-validate@5.0.10)':
+  '@google/genai@2.30.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.4.3))(bufferutil@4.1.0)(supports-color@10.2.2)(utf-8-validate@5.0.10)':
     dependencies:
       google-auth-library: 10.9.1(supports-color@10.2.2)
       p-retry: 4.6.2
       protobufjs: 7.6.5
       ws: 8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     optionalDependencies:
-      '@modelcontextprotocol/sdk': 1.32.2(supports-color@10.2.2)(zod@4.4.3)
+      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.4.3)
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -25228,7 +25334,7 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.4.3)':
+  '@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.4.3)':
     dependencies:
       '@hono/node-server': 2.1.11(hono@4.13.19)
       ajv: 8.20.0
@@ -25247,10 +25353,12 @@ snapshots:
       raw-body: 3.0.2
       zod: 4.4.3
       zod-to-json-schema: 3.25.2(zod@4.4.3)
+    optionalDependencies:
+      '@cfworker/json-schema': 4.1.7
     transitivePeerDependencies:
       - supports-color
 
-  '@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7)':
+  '@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.6.7)':
     dependencies:
       '@hono/node-server': 2.1.11(hono@4.13.19)
       ajv: 8.20.0
@@ -25269,6 +25377,8 @@ snapshots:
       raw-body: 3.0.2
       zod: 4.6.7
       zod-to-json-schema: 3.25.2(zod@4.6.7)
+    optionalDependencies:
+      '@cfworker/json-schema': 4.1.7
     transitivePeerDependencies:
       - supports-color
 
@@ -26295,12 +26405,12 @@ snapshots:
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/core': 2.10.0(@opentelemetry/api@1.9.1)
 
-  '@openuidev/lang-core@0.4.1(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.4.3))(zod@4.4.3)':
+  '@openuidev/lang-core@0.4.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.4.3))(zod@4.4.3)':
     dependencies:
       ci-info: 4.5.0
       zod: 4.4.3
     optionalDependencies:
-      '@modelcontextprotocol/sdk': 1.32.2(supports-color@10.2.2)(zod@4.4.3)
+      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.4.3)
 
   '@ota-meshi/ast-token-store@0.3.0': {}
 
@@ -29089,10 +29199,10 @@ snapshots:
       playwright: 1.65.1
       tsx: 4.23.15
 
-  '@vitejs/devtools-kit@0.1.24(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.68.8)(typescript@6.0.3)(utf-8-validate@5.0.10)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))':
+  '@vitejs/devtools-kit@0.1.24(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.68.8)(typescript@6.0.3)(utf-8-validate@5.0.10)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:
       birpc: 4.2.0
-      devframe: 0.2.2(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.68.8)(typescript@6.0.3)(utf-8-validate@5.0.10)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
+      devframe: 0.2.2(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.68.8)(typescript@6.0.3)(utf-8-validate@5.0.10)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
       logs-sdk: 0.0.6(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.68.8)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
       mlly: 1.8.2
       pathe: 2.0.3
@@ -31428,7 +31538,7 @@ snapshots:
 
   devalue@5.9.4: {}
 
-  devframe@0.2.2(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.68.8)(typescript@6.0.3)(utf-8-validate@5.0.10)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1)):
+  devframe@0.2.2(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.68.8)(typescript@6.0.3)(utf-8-validate@5.0.10)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1)):
     dependencies:
       '@valibot/to-json-schema': 1.8.0(valibot@1.5.0(typescript@6.0.3))
       birpc: 4.2.0
@@ -31440,7 +31550,7 @@ snapshots:
       valibot: 1.5.0(typescript@6.0.3)
       ws: 8.23.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     optionalDependencies:
-      '@modelcontextprotocol/sdk': 1.32.2(supports-color@10.2.2)(zod@4.6.7)
+      '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.6.7)
     transitivePeerDependencies:
       - '@farmfe/core'
       - '@rsbuild/core'
@@ -33556,6 +33666,8 @@ snapshots:
 
   is-extglob@2.1.1: {}
 
+  is-fs-case-sensitive@2.0.0: {}
+
   is-fullwidth-code-point@3.0.0: {}
 
   is-glob@4.0.3:
@@ -35166,6 +35278,15 @@ snapshots:
       is-docker: 2.2.1
       is-wsl: 2.2.0
 
+  openai@7.69.0(@aws-sdk/credential-provider-node@3.972.84)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(undici@7.30.3)(ws@8.21.3(bufferutil@4.1.0)(utf-8-validate@5.0.10))(zod@4.4.3):
+    optionalDependencies:
+      '@aws-sdk/credential-provider-node': 3.972.84
+      '@smithy/signature-v4': 5.7.3
+      google-auth-library: 10.9.1(supports-color@10.2.2)
+      undici: 7.30.3
+      ws: 8.21.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+      zod: 4.4.3
+
   optionator@0.9.4:
     dependencies:
       deep-is: 0.1.4
@@ -36056,6 +36177,10 @@ snapshots:
 
   punycode@2.3.1: {}
 
+  pusher-js@8.6.0:
+    dependencies:
+      tweetnacl: 1.0.3
+
   pvtsutils@1.3.6:
     dependencies:
       tslib: 2.9.1
@@ -36131,6 +36256,8 @@ snapshots:
       ini: 1.3.8
       minimist: 1.2.8
       strip-json-comments: 2.0.1
+
+  re2js@2.10.0: {}
 
   read-binary-file-arch@1.0.6(supports-color@10.2.2):
     dependencies:
@@ -37424,6 +37551,8 @@ snapshots:
       '@turbo/windows-64': 2.11.13
       '@turbo/windows-arm64': 2.11.13
 
+  tweetnacl@1.0.3: {}
+
   type-check@0.4.0:
     dependencies:
       prelude-ls: 1.2.1
@@ -37539,6 +37668,8 @@ snapshots:
 
   undici@7.29.0:
     optional: true
+
+  undici@7.30.3: {}
 
   undici@8.13.1: {}
 
@@ -38097,9 +38228,9 @@ snapshots:
     optionalDependencies:
       '@nuxt/kit': 3.21.11(magicast@0.5.5)
 
-  vite-plugin-inspect@12.0.0-beta.1(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@nuxt/kit@3.21.11(magicast@0.5.5))(bufferutil@4.1.0)(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.68.8)(typescript@6.0.3)(utf-8-validate@5.0.10)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1)):
+  vite-plugin-inspect@12.0.0-beta.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.6.7))(@nuxt/kit@3.21.11(magicast@0.5.5))(bufferutil@4.1.0)(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.68.8)(typescript@6.0.3)(utf-8-validate@5.0.10)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1)):
     dependencies:
-      '@vitejs/devtools-kit': 0.1.24(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.68.8)(typescript@6.0.3)(utf-8-validate@5.0.10)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@vitejs/devtools-kit': 0.1.24(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.7)(supports-color@10.2.2)(zod@4.6.7))(bufferutil@4.1.0)(crossws@0.4.17(srvx@1.0.8))(esbuild@0.28.2)(rolldown@1.2.19)(rollup@4.68.8)(typescript@6.0.3)(utf-8-validate@5.0.10)(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
       ansis: 4.5.0
       error-stack-parser-es: 1.0.5
       obug: 2.2.1

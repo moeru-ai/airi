@@ -9,8 +9,9 @@ import { boolean, parse, record, string } from 'valibot'
  * - `providers`: the provider configurations, with their API keys.
  * - `character-cards`: the character cards.
  * - `display-models`: the imported Live2D and VRM model files.
+ * - `composio`: Composio preferences, source overrides, and optional BYOK configuration.
  */
-export const syncCategories = ['chats', 'providers', 'character-cards', 'display-models'] as const
+export const syncCategories = ['chats', 'providers', 'character-cards', 'display-models', 'composio'] as const
 
 export type SyncCategory = typeof syncCategories[number]
 

@@ -1,3 +1,4 @@
+import { COMPOSIO_EXECUTE_TOOL_NAME, COMPOSIO_LIST_APPS_TOOL_NAME, COMPOSIO_SEARCH_TOOLS_TOOL_NAME } from './composio'
 import { JUDGE_RECIPE_TOOL_NAME } from './judge-recipe'
 import { FORGET_MEMORY_TOOL_NAME, READ_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME } from './memory'
 import { PROPOSE_RECIPE_TOOL_NAME } from './propose-recipe'
@@ -30,6 +31,8 @@ export const TOOL_ICONS = {
   search: 'i-tabler:search',
   /** Every tool that an MCP server provides. */
   mcp: 'i-tabler:server',
+  /** External SaaS apps connected through Composio. */
+  composio: 'i-tabler:plug-connected',
   /** Every tool of the skills feature that has no kind of its own. */
   skill: SKILL_ICONS.instructions,
   /** A tool that matches nothing else. */
@@ -48,6 +51,9 @@ const SEND_TOOL_ICONS: Record<string, string> = {
   [SEARCH_ICONS_TOOL_NAME]: TOOL_ICONS.search,
   builtIn_mcpListTools: TOOL_ICONS.mcp,
   builtIn_mcpCallTool: TOOL_ICONS.mcp,
+  [COMPOSIO_LIST_APPS_TOOL_NAME]: TOOL_ICONS.composio,
+  [COMPOSIO_SEARCH_TOOLS_TOOL_NAME]: TOOL_ICONS.composio,
+  [COMPOSIO_EXECUTE_TOOL_NAME]: TOOL_ICONS.composio,
   builtIn_emitSparkCommand: TOOL_ICONS.spark,
   builtIn_sparkCommand: TOOL_ICONS.spark,
   builtIn_sparkNoResponse: TOOL_ICONS.spark,
