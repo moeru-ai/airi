@@ -288,7 +288,7 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
         </DropdownMenuSubContent>
       </DropdownMenuPortal>
     </DropdownMenuSub>
-    <MenuItem v-if="showAnnouncements" data-testid="controls-island-announcements" @select="openAnnouncementsWindow()">
+    <MenuItem v-if="showAnnouncements" data-testid="controls-island-announcements" @select="openAnnouncementsWindow({})">
       <span :class="['flex-1']">{{ t('stage.announcements.title') }}</span>
       <Badge v-if="announcementsUnread" dot data-testid="controls-island-announcements-dot" />
     </MenuItem>

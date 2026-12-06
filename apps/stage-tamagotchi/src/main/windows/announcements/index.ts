@@ -3,10 +3,9 @@ import type { ServerChannel } from '../../services/airi/channel-server'
 
 import { BrowserWindow, ipcMain } from 'electron'
 
-import { electronAnnouncementsSelect } from '../../../shared/eventa'
-
 import icon from '../../../../resources/icon.png?asset'
 
+import { electronAnnouncementsSelect } from '../../../shared/eventa'
 import { focusWindow, showWindow } from '../../libs/electron/focus'
 import { baseUrl, getPreloadPath, getRendererRoot, load, withHashRoute } from '../../libs/electron/location'
 import { createWindowContext } from '../../libs/electron/window-context'
