@@ -198,6 +198,35 @@ describe('chat sessions with the account sync', () => {
     expect(store.sessionMetas[remote]).toBeUndefined()
   })
 
+  it('creates no replacement for the last chat of a character that another device deleted, unless this window shows it', async () => {
+    const store = await signedInStore()
+    const shown = store.activeSessionId
+    const other = await store.createSession('default', { setActive: false, selectInWindow: false })
+    await store.accountSyncHost.markPushed(shown, undefined)
+    await store.accountSyncHost.markPushed(other, undefined)
+
+    // The window shows `shown`. The deletion of `other` leaves one chat, so nothing is created.
+    await store.accountSyncHost.removeSession(other)
+    expect(Object.keys(store.sessionMetas)).toEqual([shown])
+
+    // The window shows the removed chat, so it gets a new one to show.
+    await store.accountSyncHost.removeSession(shown)
+    expect(Object.keys(store.sessionMetas)).toHaveLength(1)
+    expect(store.activeSessionId).not.toBe(shown)
+  })
+
+  it('creates no replacement in a window that shows another character', async () => {
+    const store = await signedInStore()
+    const cards = useAiriCardStore(pinia)
+    cards.cards.set('second', { ...cards.cards.get('default')!, name: 'Second character' })
+    const background = await store.createSession('second', { setActive: false, selectInWindow: false })
+    await store.accountSyncHost.markPushed(background, undefined)
+
+    await store.accountSyncHost.removeSession(background)
+
+    expect(Object.values(store.sessionMetas).filter(meta => meta.characterId === 'second')).toEqual([])
+  })
+
   it('marks the sessions with unsent changes of the sync from before, and empties its outbox', async () => {
     const store = await signedInStore()
     const sessionId = store.activeSessionId

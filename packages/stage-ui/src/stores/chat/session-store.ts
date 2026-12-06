@@ -1080,6 +1080,13 @@ export const useChatSessionStore = defineStore('chat-session', () => {
         continue
       }
 
+      // A deletion from another device creates no replacement here: each device would create and upload its own.
+      // The character creates a session when the user opens it. A window that shows the removed session needs one now.
+      if (options?.fromAccount && !wasActive) {
+        await persistIndex()
+        continue
+      }
+
       const replacementSessionId = await createSession(characterId, { setActive: wasActive })
       if (!wasActive) {
         // The synchronized leader may be displaying a different character, but

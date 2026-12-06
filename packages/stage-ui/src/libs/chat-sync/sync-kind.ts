@@ -105,6 +105,8 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
   const { host, states } = options
   /** The sessions that the account refused, by the revision that it refused. A new local change tries again. */
   const refusedRevisions = new Map<string, { revision: number | undefined, reason: SyncRefusalReason }>()
+  /** The sessions with a message that is larger than one request. The rest of such a session is in the account. */
+  const oversizedSessions = new Set<string>()
 
   /** Each request checks the account again, so nothing of one account goes to the account that signs in during a run. */
   function fetchOf(context: SyncRunContext): typeof fetch {
@@ -179,8 +181,6 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
   /** Sends prepared sessions. A refused request with several chats is sent again chat by chat, to find the refused one. */
   async function sendPrepared(prepared: PreparedSession[], context: SyncRunContext, refused: SyncRefusedItem[]) {
     const { requests, skippedMessageIds } = splitBatchRequests(prepared.map(item => item.chat))
-    if (skippedMessageIds.length)
-      console.warn('[chat-sync] messages larger than one request stay on this device:', skippedMessageIds.length)
 
     const refusedChatIds = new Map<string, SyncRefusalReason>()
     for (const request of requests) {
@@ -217,8 +217,15 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
         refused.push({ id: item.sessionId, reason })
         continue
       }
-      for (const messageId of skipped)
-        delete item.nextState.messages[messageId]
+      // A message that is larger than one request stays on the device. The status reports its session until a push
+      // of the session sends each message.
+      oversizedSessions.delete(item.sessionId)
+      for (const messageId of skipped) {
+        if (messageId in item.nextState.messages) {
+          delete item.nextState.messages[messageId]
+          oversizedSessions.add(item.sessionId)
+        }
+      }
       await states.saveChatState(context.userId, item.sessionId, item.nextState)
       await host.markPushed(item.sessionId, item.revision)
       refusedRevisions.delete(item.sessionId)
@@ -276,6 +283,13 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
       await sendPrepared(prepared, context, refused)
     }
 
+    const sessionIds = new Set(candidates().map(meta => meta.sessionId))
+    for (const sessionId of oversizedSessions) {
+      if (!sessionIds.has(sessionId))
+        oversizedSessions.delete(sessionId)
+      else if (!refused.some(item => item.id === sessionId))
+        refused.push({ id: sessionId, reason: 'too-large' })
+    }
     return { pending: candidates().filter(meta => needsPush(meta) && !refusedRevisions.has(meta.sessionId)).length, refused }
   }
 
@@ -379,10 +393,16 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
     if (!context.isCurrent())
       return
 
+    // The user can delete the chat during the downloads above. Its deletion then waits for the push, and the chat must
+    // not come back.
+    if ((await host.deletedChatIds(context.userId)).includes(chatId))
+      return
+
     const conflicted: string[] = []
     if (chatFields || upserts.length > 0 || removals.length > 0 || (!record && remoteChat)) {
       await host.updateSession(chatId, (current) => {
-        if (!current && !remoteChat)
+        // A session of the plan that is gone was removed on this device since the plan.
+        if (!current && (!remoteChat || record))
           return undefined
         // A rename, a pin, or an archive on the device since the plan stays. The next push sends it.
         chatConflicted = Boolean(chatFields) && comparedChatFields(current?.meta) !== expectedChatFields
@@ -464,6 +484,7 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
       // The account lost its change rows. The device keeps each chat and sends it again, so nothing of the user is lost.
       await states.clearChatStates(context.userId)
       refusedRevisions.clear()
+      oversizedSessions.clear()
       for (const meta of host.sessionMetas(context.userId)) {
         if (!host.staysLocal(meta))
           await host.markChanged(meta.sessionId)

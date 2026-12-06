@@ -217,6 +217,18 @@ describe('chat sync push', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('reports a session with a message that is larger than one request, and sends the rest of it', async () => {
+    const { kind, sessions, requests } = setup([{ meta: metaOf('c1'), messages: [userMessage('m1', 'x'.repeat(700_000), 1000), userMessage('m2', 'Fits', 1100)] }])
+
+    const result = await kind.push(context)
+
+    expect(result.refused).toEqual([{ id: 'c1', reason: 'too-large' }])
+    expect(requests[0].chats[0].messages).toMatchObject([{ id: 'm2' }])
+    expect(sessions.get('c1')!.meta.cloudChatId).toBe('c1')
+    // The status keeps the report while the message is on the device and not in the account.
+    expect((await kind.push(context)).refused).toEqual([{ id: 'c1', reason: 'too-large' }])
+  })
+
   it('throws for a failure that can pass, so the run tries again', async () => {
     const { kind, refuse, sessions } = setup([{ meta: metaOf('c1'), messages: [userMessage('m1', 'One', 1000)] }])
     refuse.set('c1', 503)
@@ -315,6 +327,19 @@ describe('chat sync apply', () => {
     expect(sessions.get('c1')!.meta.title).toBe('Renamed here')
     await kind.push(context)
     expect(requests.at(-1)!.chats[0]).toMatchObject({ title: 'Renamed here' })
+  })
+
+  it('does not bring back a chat that the user deleted while its account change was read', async () => {
+    const { kind, sessions, deletedChats, hooks } = setup([{ meta: metaOf('c1', { cloudChatId: 'c1' }), messages: [userMessage('m1', 'One', 1000)] }])
+    hooks.afterRead = () => {
+      hooks.afterRead = undefined
+      sessions.delete('c1')
+      deletedChats.push('c1')
+    }
+
+    await kind.apply({ chats: [remoteChat('c1', { title: 'Renamed there' })], messages: [remoteMessage('m2', 'Two', 1100)] }, context)
+
+    expect(sessions.has('c1')).toBe(false)
   })
 
   it('removes the session of a chat that another device deleted, and leaves no deletion to send', async () => {
