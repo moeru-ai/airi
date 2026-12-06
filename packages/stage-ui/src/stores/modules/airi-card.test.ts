@@ -85,11 +85,23 @@ vi.mock('./vision', async () => {
   }
 })
 
+const { i18nLocale, cloudDefault } = vi.hoisted(() => ({
+  i18nLocale: { value: 'en' },
+  // Cloud has no template unless a test answers. The card store must never reach the real Cloud in a test.
+  cloudDefault: vi.fn(async (): Promise<unknown> => {
+    throw new Error('No cloud template')
+  }),
+}))
+
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
     t: (key: string) => key,
-    locale: { value: 'en' },
+    locale: i18nLocale,
   }),
+}))
+
+vi.mock('@proj-airi/cloud-client', () => ({
+  marketServiceGetMarketDefault: cloudDefault,
 }))
 
 describe('airi-card store', () => {
@@ -1009,17 +1021,98 @@ describe('airi-card store', () => {
     expect(cardStore.activeCardId).toBe(cardId)
   })
 
-  it('keeps the last card', async () => {
+  it('deletes the last card and leaves the device without a character', async () => {
     const cardStore = useAiriCardStore()
     await cardStore.initialize()
     const cardId = cardStore.activeCardId
 
-    expect(await cardStore.removeCard(cardId)).toBe(false)
-    expect(cardStore.cards.has(cardId)).toBe(true)
+    expect(await cardStore.removeCard(cardId)).toBe(true)
+    expect(cardStore.cards.size).toBe(0)
+    expect(cardStore.activeCardId).toBe('')
+    expect(cardStore.activeCard).toBeUndefined()
+  })
+
+  it('does not create the starter card again after the user deleted every card', async () => {
+    const cardStore = useAiriCardStore()
+    await cardStore.initialize()
+    await cardStore.removeCard(cardStore.activeCardId)
+
+    setActivePinia(createPinia())
+    const restarted = useAiriCardStore()
+    await restarted.initialize()
+
+    expect(restarted.cards.size).toBe(0)
+    expect(restarted.activeCardId).toBe('')
+  })
+
+  it('activates the first character that a device without characters gets', async () => {
+    const cardStore = useAiriCardStore()
+    await cardStore.initialize()
+    await cardStore.removeCard(cardStore.activeCardId)
+
+    const cardId = await cardStore.addCard({ name: 'Luna', version: '1.0.0' }, 'scratch')
+
     expect(cardStore.activeCardId).toBe(cardId)
+    expect(cardStore.activeCard?.name).toBe('Luna')
   })
 
   describe('refreshStarterCard', () => {
+    afterEach(() => {
+      i18nLocale.value = 'en'
+      cloudDefault.mockReset()
+      cloudDefault.mockRejectedValue(new Error('No cloud template'))
+    })
+
+    function answerCloudTemplate(locale: string, description: string) {
+      cloudDefault.mockResolvedValue({ data: { locale, detail: { latest: { content: { card: { name: 'Iru', version: '2.0.0', description } } } } } })
+    }
+
+    it('gives the unedited starter card the cloud template of its language', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      const cardId = cardStore.activeCardId
+      answerCloudTemplate('en', 'The template of the market')
+
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(true)
+
+      expect(cloudDefault).toHaveBeenCalledWith(expect.objectContaining({ path: { kind: 'character' }, query: { locale: 'en' } }))
+      expect(cardStore.activeCardId).toBe(cardId)
+      expect(cardStore.activeCard?.description).toBe('The template of the market')
+    })
+
+    it('keeps the bundled template when Cloud only answers in another language', async () => {
+      i18nLocale.value = 'zh-Hans'
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      const bundled = cardStore.activeCard?.description
+      answerCloudTemplate('en', 'The English template of the market')
+
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(false)
+
+      expect(cardStore.activeCard?.description).toBe(bundled)
+    })
+
+    it('keeps the bundled template offline', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(false)
+
+      expect(cardStore.activeCard).toEqual(cardStore.builtInCard)
+    })
+
+    it('creates a character from the template on a device without characters', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      await cardStore.removeCard(cardStore.activeCardId)
+      answerCloudTemplate('en', 'The template of the market')
+
+      const cardId = await cardStore.createCharacterFromTemplate()
+
+      expect(cardStore.activeCardId).toBe(cardId)
+      expect(cardStore.activeCard?.description).toBe('The template of the market')
+    })
+
     it('changes nothing while the starter card holds the template of the current language', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()
@@ -1184,7 +1277,7 @@ describe('airi-card store', () => {
     })
 
     // Two devices can each delete the card that the other kept.
-    it('creates a starter card when other devices deleted every card', async () => {
+    it('leaves the device without a character when other devices deleted every card', async () => {
       const cardStore = useAiriCardStore()
       await cardStore.initialize()
       const cardId = cardStore.activeCardId
@@ -1192,9 +1285,8 @@ describe('airi-card store', () => {
       const { activeCardChanged } = cardStore.applySynchronizedCards({ ...noChanges, removals: [cardId] })
 
       expect(activeCardChanged).toBe(true)
-      expect(cardStore.cards.size).toBe(1)
-      expect(cardStore.activeCardId).not.toBe(cardId)
-      expect(cardStore.activeCard).toEqual(cardStore.builtInCard)
+      expect(cardStore.cards.size).toBe(0)
+      expect(cardStore.activeCardId).toBe('')
     })
 
     it('keeps a conflict copy as a new card', async () => {
