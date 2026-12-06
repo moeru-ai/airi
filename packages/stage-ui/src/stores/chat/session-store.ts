@@ -830,6 +830,10 @@ export const useChatSessionStore = defineStore('chat-session', () => {
               const content = extractMessageText(message)
               if (!message.id || !content || !isCloudSyncableMessage(message))
                 return []
+              // An import has text only. A message with an image is one that the owner wrote in AIRI before the
+              // upload. The import route takes no attachment, so such a message goes to the outbox after the request.
+              if (imageAttachmentRefsOf(message).length)
+                return []
               return [{
                 id: message.id,
                 role: message.role as CloudSyncableRole,
