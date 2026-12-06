@@ -75,7 +75,6 @@ function markCoverFailed(coverUrl: string) {
 function formatShortDate(startsAt: string): string {
   return intlFormat(parseISO(startsAt), { month: '2-digit', day: '2-digit' }, { locale: locale.value })
 }
-
 </script>
 
 <template>
