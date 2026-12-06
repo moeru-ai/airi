@@ -573,6 +573,25 @@ describe('batchWriteChats', () => {
     expect(messages.find(message => message.id === 'kyoto-3')?.replyToMessageId).toBe('kyoto-2')
   })
 
+  it('returns the records in the order of the request, whatever the order of the row locks', async () => {
+    const service = createChatService(db)
+
+    const { records } = await service.batchWriteChats('owner', [{ ...kyoto, id: 'zebra' }, { ...kyoto, id: 'apple', messages: [] }])
+
+    expect(records).toEqual([{ id: 'zebra', maxSeq: 2 }, { id: 'apple', maxSeq: 0 }])
+  })
+
+  it('answers a request for a chat that another request created in the same moment', async () => {
+    const service = createChatService(db)
+
+    // Both requests find no chat. The insert decides which one creates it, and the other one adds nothing.
+    const results = await Promise.all([service.batchWriteChats('owner', [kyoto]), service.batchWriteChats('owner', [kyoto])])
+
+    expect(results.map(result => result.records)).toEqual([[{ id: 'kyoto', maxSeq: 2 }], [{ id: 'kyoto', maxSeq: 2 }]])
+    expect(await db.select().from(schema.messages)).toHaveLength(2)
+    expect(await db.select().from(schema.chatMembers).where(eq(schema.chatMembers.chatId, 'kyoto'))).toHaveLength(2)
+  })
+
   it('deletes a chat, and ignores the deletion of a chat that never arrived', async () => {
     const service = createChatService(db)
     await service.batchWriteChats('owner', [kyoto])

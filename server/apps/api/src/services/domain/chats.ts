@@ -360,16 +360,35 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
         // A time after the server time would keep an item above every later item.
         const timeOf = (value: string | undefined) => value ? min([parseISO(value), now]) : now
         const sameTime = (left: Date | null, right: Date | null) => left === null || right === null ? left === right : isSameTime(left, right)
-        const records: Array<{ id: string, maxSeq: number }> = []
+        const maxSeqByChatId = new Map<string, number>()
         const changes: ChatWriteChange[] = []
         const inserted: Array<{ chatId: string, fromSeq: number, toSeq: number, messageIds: string[] }> = []
         let newCount = 0
 
-        for (const chat of chats) {
+        // Two requests with the same chats in another order would each hold a chat row that the other waits for.
+        // One order of the row locks for each request prevents that.
+        for (const chat of [...chats].sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0)) {
           const change: ChatWriteChange = { chatId: chat.id, chatChanged: false, messageIds: [] }
           changes.push(change)
 
-          const [stored] = await tx.select().from(schema.chats).where(eq(schema.chats.id, chat.id)).for('update')
+          // A retry can run while the first request has not committed. A row lock holds no missing row, so the
+          // insert itself decides which request creates the chat. The other one waits and then reads the stored chat.
+          let created = false
+          if (!chat.deleted) {
+            const createdAt = timeOf(chat.createdAt)
+            const inserted = await tx.insert(schema.chats).values({
+              id: chat.id,
+              type: 'bot',
+              title: chat.title ?? null,
+              pinnedAt: chat.pinnedAt ? timeOf(chat.pinnedAt) : null,
+              archivedAt: chat.archivedAt ? timeOf(chat.archivedAt) : null,
+              metadata: chat.metadata ?? null,
+              createdAt,
+              updatedAt: chat.updatedAt ? timeOf(chat.updatedAt) : createdAt,
+            }).onConflictDoNothing().returning({ id: schema.chats.id })
+            created = inserted.length > 0
+          }
+          const [stored] = created ? [] : await tx.select().from(schema.chats).where(eq(schema.chats.id, chat.id)).for('update')
 
           if (chat.deleted) {
             if (stored && !stored.deletedAt) {
@@ -377,7 +396,7 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
               await tx.update(schema.chats).set({ deletedAt: now, updatedAt: now }).where(eq(schema.chats.id, chat.id))
               change.chatChanged = true
             }
-            records.push({ id: chat.id, maxSeq: 0 })
+            maxSeqByChatId.set(chat.id, 0)
             continue
           }
 
@@ -410,17 +429,6 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
             }
           }
           else {
-            const createdAt = timeOf(chat.createdAt)
-            await tx.insert(schema.chats).values({
-              id: chat.id,
-              type: 'bot',
-              title: chat.title ?? null,
-              pinnedAt: chat.pinnedAt ? timeOf(chat.pinnedAt) : null,
-              archivedAt: chat.archivedAt ? timeOf(chat.archivedAt) : null,
-              metadata: chat.metadata ?? null,
-              createdAt,
-              updatedAt: chat.updatedAt ? timeOf(chat.updatedAt) : createdAt,
-            })
             await tx.insert(schema.chatMembers).values([
               { chatId: chat.id, memberType: 'user' as const, userId, characterId: null },
               ...(chat.characterId ? [{ chatId: chat.id, memberType: 'character' as const, userId: null, characterId: chat.characterId }] : []),
@@ -504,11 +512,12 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
             newCount += values.length
           }
 
-          records.push({ id: chat.id, maxSeq: seq })
+          maxSeqByChatId.set(chat.id, seq)
         }
 
         const pushes = await recordChatChanges(tx, changes)
         const { cursor } = await lockAccountCursor(tx, userId)
+        const records = chats.map(chat => ({ id: chat.id, maxSeq: maxSeqByChatId.get(chat.id) ?? 0 }))
         return { records, cursor, pushes, inserted, newCount }
       })
 
