@@ -1,15 +1,19 @@
-import type { MessageRole, SendMessagesRequest, WireMessage } from '@proj-airi/server-sdk-shared'
+import type { BatchWriteChatsRequest, MessageRole, NewMessagesPayload, SendMessagesRequest, SyncChangeSet, SyncChangesEvent, SyncChat, SyncMessage, WireMessage } from '@proj-airi/server-sdk-shared'
 
 import type { Database } from '../../libs/db'
 import type { EngagementMetrics } from '../../otel'
+import type { AccountChange, Transaction } from './account-changes'
 
 import { useLogger } from '@guiiai/logg'
 import { createBadRequestError, createConflictError, createForbiddenError, createNotFoundError } from '@proj-airi/backend-shared/http'
-import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
+import { isAfter, isEqual as isSameTime, min, parseISO } from 'date-fns'
+import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 import { groupBy, isEqual } from 'es-toolkit'
 
+import { accountChanges, accountSyncCursors } from '../../schemas/account-changes'
 import { attachments } from '../../schemas/attachments'
 import { nanoid } from '../../utils/id'
+import { deleteAccountChanges, lockAccountCursor, recordChanges } from './account-changes'
 
 import * as schema from '../../schemas/chats'
 
@@ -26,6 +30,30 @@ interface CreateChatPayload {
 }
 
 type PushMessage = SendMessagesRequest['messages'][number]
+
+/** What one committed write sends to the devices of one user. */
+export interface ChatSyncPush {
+  userId: string
+  event: Required<SyncChangesEvent>
+}
+
+/** What a committed chat write gives to the socket layer. */
+export interface ChatSyncOutcome {
+  /** One `sync:changes` event for each user that the write concerns. */
+  pushes: ChatSyncPush[]
+  /**
+   * `chat:new-messages` payloads for clients from before the change feed.
+   * `chat:send-messages` sends its own payload, so only the REST writes fill this.
+   */
+  newMessages: Array<{ userIds: string[], payload: NewMessagesPayload }>
+}
+
+/** The items that one write changed in one chat. */
+interface ChatWriteChange {
+  chatId: string
+  chatChanged: boolean
+  messageIds: string[]
+}
 
 // ---------------------------------------------------------------------------
 // Pure helpers (exported for testing)
@@ -50,7 +78,7 @@ export function resolveSenderId(role: string, userId: string): string | null {
 export function createChatService(db: Database, metrics?: EngagementMetrics | null) {
   // ---- internal helpers ---------------------------------------------------
 
-  async function verifyMembership(tx: Parameters<Parameters<Database['transaction']>[0]>[0], chatId: string, userId: string) {
+  async function verifyMembership(tx: Transaction, chatId: string, userId: string) {
     const chat = await tx.query.chats.findFirst({
       where: and(eq(schema.chats.id, chatId), isNull(schema.chats.deletedAt)),
     })
@@ -70,6 +98,183 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
     }
 
     return chat
+  }
+
+  /** Throws unless each attachment id is a ready attachment of the user. */
+  async function verifyAttachments(tx: Transaction, userId: string, mediaIds: string[]) {
+    const attachmentIds = [...new Set(mediaIds)]
+    if (attachmentIds.length === 0)
+      return
+    const ownedAttachments = await tx
+      .select({ id: attachments.id })
+      .from(attachments)
+      .where(and(
+        inArray(attachments.id, attachmentIds),
+        eq(attachments.ownerId, userId),
+        eq(attachments.state, 'ready'),
+      ))
+    if (ownedAttachments.length !== attachmentIds.length)
+      throw createBadRequestError('Messages can reference only ready attachments owned by the sender')
+  }
+
+  const outcomeListeners = new Set<(outcome: ChatSyncOutcome) => void>()
+
+  /** Sends the events of a committed write, and gives back its result. */
+  function publishAndReturn<T>({ result, pushes }: { result: T, pushes: ChatSyncPush[] }) {
+    emitOutcome({ pushes, newMessages: [] })
+    return result
+  }
+
+  function emitOutcome(outcome: ChatSyncOutcome) {
+    if (outcome.pushes.length === 0 && outcome.newMessages.length === 0)
+      return
+    for (const listener of outcomeListeners)
+      listener(outcome)
+  }
+
+  /** The chats with these ids in the shape of the change feed, deleted chats too. */
+  async function readSyncChats(tx: Transaction, chatIds: string[]): Promise<SyncChat[]> {
+    if (chatIds.length === 0)
+      return []
+    const rows = await tx.select().from(schema.chats).where(inArray(schema.chats.id, chatIds))
+    const members = await tx.select().from(schema.chatMembers).where(inArray(schema.chatMembers.chatId, chatIds))
+    const membersByChatId = groupBy(members, member => member.chatId)
+    return rows.map(row => ({
+      id: row.id,
+      type: row.type,
+      title: row.title,
+      members: (membersByChatId[row.id] ?? []).map(member => ({ memberType: member.memberType, userId: member.userId, characterId: member.characterId })),
+      pinnedAt: row.pinnedAt?.toISOString() ?? null,
+      archivedAt: row.archivedAt?.toISOString() ?? null,
+      metadata: row.metadata,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      deletedAt: row.deletedAt?.toISOString() ?? null,
+    }))
+  }
+
+  /** The descriptors of the ready attachments with these ids. */
+  async function readAttachmentDescriptors(tx: Transaction, attachmentIds: string[]) {
+    const rows = attachmentIds.length > 0
+      ? await tx
+          .select({ id: attachments.id, mimeType: attachments.mimeType, size: attachments.size, thumbnail: attachments.thumbnail })
+          .from(attachments)
+          .where(and(inArray(attachments.id, attachmentIds), eq(attachments.state, 'ready')))
+      : []
+    return new Map(rows.map(({ id, mimeType, size, thumbnail }) => [id, { id, mimeType, size, ...(thumbnail ? { thumbnail } : {}) }]))
+  }
+
+  /** The messages with these ids in the shape of the change feed. A deleted message has no content. */
+  async function readSyncMessages(tx: Transaction, messageIds: string[]): Promise<SyncMessage[]> {
+    const rows: Array<typeof schema.messages.$inferSelect> = []
+    // Postgres takes at most 65535 parameters for one statement.
+    for (let start = 0; start < messageIds.length; start += 10000)
+      rows.push(...await tx.select().from(schema.messages).where(inArray(schema.messages.id, messageIds.slice(start, start + 10000))))
+
+    const attachmentsById = await readAttachmentDescriptors(tx, [...new Set(rows.flatMap(row => row.deletedAt ? [] : row.mediaIds))])
+    return rows
+      .sort((left, right) => left.chatId.localeCompare(right.chatId) || (left.seq ?? 0) - (right.seq ?? 0))
+      .map(row => ({
+        id: row.id,
+        chatId: row.chatId,
+        senderId: row.senderId,
+        role: row.role as MessageRole,
+        content: row.deletedAt ? '' : row.content,
+        attachments: row.deletedAt ? [] : row.mediaIds.flatMap(id => attachmentsById.get(id) ?? []),
+        replyToMessageId: row.deletedAt ? null : row.replyToMessageId,
+        extra: row.deletedAt ? null : row.extra,
+        seq: row.seq ?? 0,
+        createdAt: row.createdAt.getTime(),
+        updatedAt: row.updatedAt.getTime(),
+        deletedAt: row.deletedAt?.getTime() ?? null,
+      }))
+  }
+
+  /**
+   * Records the changes of one write for each user member of the changed chats, and builds the event for each of them.
+   * Call it as the last step of the write transaction, so the events hold what the transaction stored.
+   */
+  async function recordChatChanges(tx: Transaction, changes: ChatWriteChange[]): Promise<ChatSyncPush[]> {
+    const effective = changes.filter(change => change.chatChanged || change.messageIds.length > 0)
+    if (effective.length === 0)
+      return []
+
+    const members = await tx
+      .select({ chatId: schema.chatMembers.chatId, userId: schema.chatMembers.userId })
+      .from(schema.chatMembers)
+      .where(and(inArray(schema.chatMembers.chatId, effective.map(change => change.chatId)), eq(schema.chatMembers.memberType, 'user')))
+    const userIdsByChatId = new Map<string, string[]>()
+    for (const member of members) {
+      if (member.userId)
+        userIdsByChatId.set(member.chatId, [...userIdsByChatId.get(member.chatId) ?? [], member.userId])
+    }
+
+    const changesByUserId = new Map<string, ChatWriteChange[]>()
+    for (const change of effective) {
+      for (const userId of userIdsByChatId.get(change.chatId) ?? [])
+        changesByUserId.set(userId, [...changesByUserId.get(userId) ?? [], change])
+    }
+
+    const chats = await readSyncChats(tx, effective.filter(change => change.chatChanged).map(change => change.chatId))
+    const messages = await readSyncMessages(tx, effective.flatMap(change => change.messageIds))
+
+    const pushes: ChatSyncPush[] = []
+    // One order of the account locks for each write, so two writes with the same users cannot wait for each other.
+    for (const userId of [...changesByUserId.keys()].sort()) {
+      const own = changesByUserId.get(userId)!
+      const chatIds = new Set(own.filter(change => change.chatChanged).map(change => change.chatId))
+      const messageIds = new Set(own.flatMap(change => change.messageIds))
+      const ownChanges: AccountChange[] = [
+        ...own.filter(change => change.chatChanged).map(change => ({ category: 'chat' as const, entityId: change.chatId })),
+        ...own.flatMap(change => change.messageIds.map(id => ({ category: 'message' as const, entityId: id, parentId: change.chatId }))),
+      ]
+      const recorded = await recordChanges(tx, userId, ownChanges)
+      const changeSet: SyncChangeSet = {
+        chats: chats.filter(chat => chatIds.has(chat.id)),
+        messages: messages.filter(message => messageIds.has(message.id)),
+      }
+      pushes.push({ userId, event: { ...recorded, changes: changeSet } })
+    }
+    return pushes
+  }
+
+  /**
+   * Gives a change row to each chat and message of the account from before the change feed.
+   * The first feed read of an account calls it. It runs one time for each account.
+   */
+  async function backfillAccountChanges(tx: Transaction, userId: string) {
+    const { backfilledAt } = await lockAccountCursor(tx, userId)
+    if (backfilledAt)
+      return
+
+    const chatRows = await tx
+      .select({ id: schema.chats.id })
+      .from(schema.chatMembers)
+      .innerJoin(schema.chats, eq(schema.chatMembers.chatId, schema.chats.id))
+      .where(and(eq(schema.chatMembers.memberType, 'user'), eq(schema.chatMembers.userId, userId)))
+      .orderBy(asc(schema.chats.updatedAt), asc(schema.chats.id))
+    const chatIds = chatRows.map(row => row.id)
+    const messageRows = chatIds.length > 0
+      ? await tx
+          .select({ id: schema.messages.id, chatId: schema.messages.chatId })
+          .from(schema.messages)
+          .where(inArray(schema.messages.chatId, chatIds))
+          .orderBy(asc(schema.messages.chatId), asc(schema.messages.seq))
+      : []
+
+    // A write after the deployment of the feed already recorded its items. A second row would send them again.
+    const recorded = await tx
+      .select({ category: accountChanges.category, entityId: accountChanges.entityId })
+      .from(accountChanges)
+      .where(eq(accountChanges.ownerId, userId))
+    const recordedChatIds = new Set(recorded.filter(row => row.category === 'chat').map(row => row.entityId))
+    const recordedMessageIds = new Set(recorded.filter(row => row.category === 'message').map(row => row.entityId))
+
+    await recordChanges(tx, userId, [
+      ...chatIds.filter(id => !recordedChatIds.has(id)).map(id => ({ category: 'chat' as const, entityId: id })),
+      ...messageRows.filter(row => !recordedMessageIds.has(row.id)).map(row => ({ category: 'message' as const, entityId: row.id, parentId: row.chatId })),
+    ])
+    await tx.update(accountSyncCursors).set({ backfilledAt: new Date() }).where(eq(accountSyncCursors.ownerId, userId))
   }
 
   // ---- public API ---------------------------------------------------------
@@ -114,8 +319,219 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
           }
         }
 
-        return { id: chatId, type: payload.type ?? 'group', title: payload.title ?? null, createdAt: now, updatedAt: now }
+        const pushes = await recordChatChanges(tx, [{ chatId, chatChanged: true, messageIds: [] }])
+        return { chat: { id: chatId, type: payload.type ?? 'group', title: payload.title ?? null, createdAt: now, updatedAt: now }, pushes }
+      }).then(({ chat, pushes }) => {
+        emitOutcome({ pushes, newMessages: [] })
+        return chat
       })
+    },
+
+    /** Calls `listener` after each committed write with what the socket layer must send. Returns the function that stops it. */
+    onSyncOutcome(listener: (outcome: ChatSyncOutcome) => void) {
+      outcomeListeners.add(listener)
+      return () => {
+        outcomeListeners.delete(listener)
+      }
+    },
+
+    readSyncChats,
+    readSyncMessages,
+    backfillAccountChanges,
+
+    /**
+     * Applies many chat writes in one transaction: create, rename, pin, archive, delete, and add, edit, or delete messages.
+     * Resolves to the id and the highest `seq` of each chat, in the order of the input, and to the account cursor.
+     *
+     * Each item is compared with the stored item by its id. An equal item is not written again, so a retry of a
+     * stored request writes nothing, and a large chat can arrive in several requests.
+     *
+     * - A new message takes the next `seq` of its chat and the time of the request. An edit and a deletion keep the `seq`.
+     * - The time of a chat moves only to a later `updatedAt` of the request. An upload of old messages does not move it.
+     * - A time after the server time becomes the server time.
+     *
+     * See `server/docs/ai/adr/2026-12-06-account-change-feed.md`.
+     */
+    async batchWriteChats(userId: string, chats: BatchWriteChatsRequest['chats']) {
+      const written = await db.transaction(async (tx) => {
+        await verifyAttachments(tx, userId, chats.flatMap(chat => chat.deleted ? [] : chat.messages.flatMap(message => message.deleted ? [] : message.mediaIds ?? [])))
+
+        const now = new Date()
+        // A time after the server time would keep an item above every later item.
+        const timeOf = (value: string | undefined) => value ? min([parseISO(value), now]) : now
+        const sameTime = (left: Date | null, right: Date | null) => left === null || right === null ? left === right : isSameTime(left, right)
+        const records: Array<{ id: string, maxSeq: number }> = []
+        const changes: ChatWriteChange[] = []
+        const inserted: Array<{ chatId: string, fromSeq: number, toSeq: number, messageIds: string[] }> = []
+        let newCount = 0
+
+        for (const chat of chats) {
+          const change: ChatWriteChange = { chatId: chat.id, chatChanged: false, messageIds: [] }
+          changes.push(change)
+
+          const [stored] = await tx.select().from(schema.chats).where(eq(schema.chats.id, chat.id)).for('update')
+
+          if (chat.deleted) {
+            if (stored && !stored.deletedAt) {
+              await verifyMembership(tx, chat.id, userId)
+              await tx.update(schema.chats).set({ deletedAt: now, updatedAt: now }).where(eq(schema.chats.id, chat.id))
+              change.chatChanged = true
+            }
+            records.push({ id: chat.id, maxSeq: 0 })
+            continue
+          }
+
+          if (stored?.deletedAt)
+            throw createConflictError('Chat is deleted')
+          if (stored) {
+            await verifyMembership(tx, chat.id, userId)
+
+            const updates: Partial<typeof schema.chats.$inferInsert> = {}
+            if (chat.title !== undefined && chat.title !== stored.title)
+              updates.title = chat.title
+            if (chat.pinnedAt !== undefined) {
+              const pinnedAt = chat.pinnedAt === null ? null : timeOf(chat.pinnedAt)
+              if (!sameTime(pinnedAt, stored.pinnedAt))
+                updates.pinnedAt = pinnedAt
+            }
+            if (chat.archivedAt !== undefined) {
+              const archivedAt = chat.archivedAt === null ? null : timeOf(chat.archivedAt)
+              if (!sameTime(archivedAt, stored.archivedAt))
+                updates.archivedAt = archivedAt
+            }
+            if (chat.metadata !== undefined && !isEqual(chat.metadata, stored.metadata))
+              updates.metadata = chat.metadata
+            if (chat.updatedAt !== undefined && isAfter(timeOf(chat.updatedAt), stored.updatedAt))
+              updates.updatedAt = timeOf(chat.updatedAt)
+
+            if (Object.keys(updates).length > 0) {
+              await tx.update(schema.chats).set(updates).where(eq(schema.chats.id, chat.id))
+              change.chatChanged = true
+            }
+          }
+          else {
+            const createdAt = timeOf(chat.createdAt)
+            await tx.insert(schema.chats).values({
+              id: chat.id,
+              type: 'bot',
+              title: chat.title ?? null,
+              pinnedAt: chat.pinnedAt ? timeOf(chat.pinnedAt) : null,
+              archivedAt: chat.archivedAt ? timeOf(chat.archivedAt) : null,
+              metadata: chat.metadata ?? null,
+              createdAt,
+              updatedAt: chat.updatedAt ? timeOf(chat.updatedAt) : createdAt,
+            })
+            await tx.insert(schema.chatMembers).values([
+              { chatId: chat.id, memberType: 'user' as const, userId, characterId: null },
+              ...(chat.characterId ? [{ chatId: chat.id, memberType: 'character' as const, userId: null, characterId: chat.characterId }] : []),
+            ])
+            change.chatChanged = true
+          }
+
+          const [{ maxSeq }] = await tx
+            .select({ maxSeq: sql<number>`coalesce(max(${schema.messages.seq}), 0)` })
+            .from(schema.messages)
+            .where(eq(schema.messages.chatId, chat.id))
+
+          const messageIds = chat.messages.map(message => message.id)
+          const storedMessages = messageIds.length > 0
+            ? await tx.select().from(schema.messages).where(inArray(schema.messages.id, messageIds))
+            : []
+          if (storedMessages.some(message => message.chatId !== chat.id))
+            throw createConflictError('Message already belongs to another chat')
+          const storedById = new Map(storedMessages.map(message => [message.id, message]))
+
+          let seq = Number(maxSeq)
+          const fromSeq = seq + 1
+          const values: Array<typeof schema.messages.$inferInsert> = []
+          const seen = new Set<string>()
+          for (const message of chat.messages) {
+            // A request that names a message twice applies the first entry.
+            if (seen.has(message.id))
+              continue
+            seen.add(message.id)
+
+            const storedMessage = storedById.get(message.id)
+            // A deleted message stays deleted, and the deletion of a message that never arrived has nothing to remove.
+            if (storedMessage?.deletedAt || (message.deleted && !storedMessage))
+              continue
+
+            if (storedMessage) {
+              const next = message.deleted
+                ? undefined
+                : { content: message.content, mediaIds: message.mediaIds ?? [], replyToMessageId: message.replyToMessageId ?? null, extra: message.extra ?? null }
+              if (next
+                && storedMessage.content === next.content
+                && isEqual(storedMessage.mediaIds, next.mediaIds)
+                && storedMessage.replyToMessageId === next.replyToMessageId
+                && isEqual(storedMessage.extra, next.extra)) {
+                continue
+              }
+
+              // A row from before message ownership has no sender, and cannot be attributed to a user.
+              if (storedMessage.senderId !== resolveSenderId(storedMessage.role, userId))
+                throw createForbiddenError()
+              await tx.update(schema.messages)
+                .set(next ? { ...next, updatedAt: now } : { deletedAt: now, updatedAt: now })
+                .where(eq(schema.messages.id, message.id))
+              change.messageIds.push(message.id)
+              continue
+            }
+
+            const createdAt = timeOf(message.createdAt)
+            values.push({
+              id: message.id,
+              chatId: chat.id,
+              senderId: resolveSenderId(message.role, userId),
+              role: message.role,
+              seq: ++seq,
+              content: message.content,
+              replyToMessageId: message.replyToMessageId ?? null,
+              mediaIds: message.mediaIds ?? [],
+              stickerIds: [],
+              extra: message.extra ?? null,
+              createdAt,
+              updatedAt: createdAt,
+            })
+          }
+
+          // Postgres takes at most 65535 parameters for one statement.
+          for (let start = 0; start < values.length; start += 2000)
+            await tx.insert(schema.messages).values(values.slice(start, start + 2000))
+          if (values.length > 0) {
+            change.messageIds.push(...values.map(value => value.id!))
+            inserted.push({ chatId: chat.id, fromSeq, toSeq: seq, messageIds: values.map(value => value.id!) })
+            newCount += values.length
+          }
+
+          records.push({ id: chat.id, maxSeq: seq })
+        }
+
+        const pushes = await recordChatChanges(tx, changes)
+        const { cursor } = await lockAccountCursor(tx, userId)
+        return { records, cursor, pushes, inserted, newCount }
+      })
+
+      if (written.newCount > 0)
+        metrics?.chatMessages.add(written.newCount)
+
+      // NOTICE:
+      // Clients from before the change feed listen for `chat:new-messages` and do not read `sync:changes`.
+      // They need the new messages of a REST write in the old payload.
+      // Source: server/docs/ai/adr/2026-12-06-account-change-feed.md, section 6.
+      // Removal condition: the removal of `chat:send-messages`, `chat:pull-messages`, and `chat:new-messages`.
+      const ownPush = written.pushes.find(push => push.userId === userId)
+      const pushedMessages = ownPush?.event.changes.messages ?? []
+      const newMessages = written.inserted.map(({ chatId, fromSeq, toSeq, messageIds }) => {
+        const ids = new Set(messageIds)
+        return {
+          userIds: written.pushes.filter(push => push.event.changes.messages.some(message => message.chatId === chatId)).map(push => push.userId),
+          payload: { chatId, fromSeq, toSeq, messages: pushedMessages.filter(message => ids.has(message.id)) },
+        }
+      })
+      emitOutcome({ pushes: written.pushes, newMessages })
+
+      return { records: written.records, cursor: written.cursor }
     },
 
     async getChat(userId: string, chatId: string) {
@@ -162,8 +578,8 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
           .where(eq(schema.chats.id, chatId))
           .returning()
 
-        return updated
-      })
+        return { result: updated, pushes: await recordChatChanges(tx, [{ chatId, chatChanged: true, messageIds: [] }]) }
+      }).then(publishAndReturn)
     },
 
     async deleteChat(userId: string, chatId: string) {
@@ -176,8 +592,8 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
           .where(eq(schema.chats.id, chatId))
           .returning()
 
-        return deleted
-      })
+        return { result: deleted, pushes: await recordChatChanges(tx, [{ chatId, chatChanged: true, messageIds: [] }]) }
+      }).then(publishAndReturn)
     },
 
     async addMember(userId: string, chatId: string, member: { type: ChatMemberType, userId?: string, characterId?: string }) {
@@ -200,8 +616,8 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
           characterId: member.type !== 'user' ? (member.characterId ?? null) : null,
         }).returning()
 
-        return added
-      })
+        return { result: added, pushes: await recordChatChanges(tx, [{ chatId, chatChanged: true, messageIds: [] }]) }
+      }).then(publishAndReturn)
     },
 
     async getMembers(chatId: string) {
@@ -223,8 +639,8 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
 
         if (!removed)
           throw createNotFoundError('Member not found')
-        return removed
-      })
+        return { result: removed, pushes: await recordChatChanges(tx, [{ chatId, chatChanged: true, messageIds: [] }]) }
+      }).then(publishAndReturn)
     },
 
     // -- Message sync (WS) --------------------------------------------------
@@ -246,19 +662,7 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
         if (!chatRow)
           throw createNotFoundError('Chat not found')
 
-        const attachmentIds = [...new Set(messages.flatMap(message => message.mediaIds ?? []))]
-        if (attachmentIds.length > 0) {
-          const ownedAttachments = await tx
-            .select({ id: attachments.id })
-            .from(attachments)
-            .where(and(
-              inArray(attachments.id, attachmentIds),
-              eq(attachments.ownerId, userId),
-              eq(attachments.state, 'ready'),
-            ))
-          if (ownedAttachments.length !== attachmentIds.length)
-            throw createBadRequestError('Messages can reference only ready attachments owned by the sender')
-        }
+        await verifyAttachments(tx, userId, messages.flatMap(message => message.mediaIds ?? []))
 
         // Get current max seq for this chat
         const [{ maxSeq }] = await tx
@@ -341,7 +745,11 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
           await tx.insert(schema.messages).values(values)
         }
 
-        // Update existing messages (content + updatedAt + seq bump)
+        // NOTICE:
+        // An edit through `chat:send-messages` gives the message a new `seq`. A client from before the change feed
+        // finds an edit only by `chat:pull-messages`. `batchWriteChats` keeps the `seq`.
+        // Source: server/docs/ai/adr/2026-12-06-account-change-feed.md, sections 3a and 6.
+        // Removal condition: the removal of `chat:send-messages` and `chat:pull-messages`.
         for (const m of updateMsgs) {
           currentSeq++
           await tx.update(schema.messages)
@@ -354,14 +762,24 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
           .set({ updatedAt: now })
           .where(eq(schema.chats.id, chatId))
 
+        const pushes = await recordChatChanges(tx, [{
+          chatId,
+          chatChanged: true,
+          messageIds: [...newMsgs, ...updateMsgs].map(message => message.id),
+        }])
+
         return {
           seq: currentSeq,
           fromSeq: maxSeq + 1,
           toSeq: currentSeq,
           newCount: newMsgs.length,
           totalCount: messages.length,
+          pushes,
         }
       })
+
+      // `chat:send-messages` sends its own `chat:new-messages` payload, so only the feed events go out here.
+      emitOutcome({ pushes: result.pushes, newMessages: [] })
 
       if (result.totalCount > 0) {
         metrics?.chatMessages.add(result.totalCount)
@@ -466,6 +884,9 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
           ))
         preservedSharedMessages = kept.length
       }
+
+      // The change rows name the items of the account. They have no use after the deletion.
+      await deleteAccountChanges(db, userId)
 
       logger.withFields({
         userId,

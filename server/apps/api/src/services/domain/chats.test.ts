@@ -1,9 +1,11 @@
 import type { Database } from '../../libs/db'
+import type { ChatSyncOutcome } from './chats'
 
-import { eq } from 'drizzle-orm'
+import { asc, eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { mockDB } from '../../libs/mock-db'
+import { accountChanges, accountSyncCursors } from '../../schemas/account-changes'
 import { attachments } from '../../schemas/attachments'
 import { clampLimit, createChatService, resolveSenderId } from './chats'
 
@@ -42,7 +44,7 @@ describe('pushMessages', () => {
   let db: Database
 
   beforeEach(async () => {
-    db = await mockDB({ ...schema, attachments })
+    db = await mockDB({ ...schema, attachments, accountChanges, accountSyncCursors })
   })
 
   it('persists and returns a native reply relation', async () => {
@@ -351,7 +353,7 @@ describe('listChats', () => {
   let db: Database
 
   beforeEach(async () => {
-    db = await mockDB({ ...schema, attachments })
+    db = await mockDB({ ...schema, attachments, accountChanges, accountSyncCursors })
   })
 
   it('returns the members of each chat of the user', async () => {
@@ -373,5 +375,272 @@ describe('listChats', () => {
     const service = createChatService(db)
 
     expect(await service.listChats('owner')).toEqual([])
+  })
+})
+
+describe('batchWriteChats', () => {
+  let db: Database
+
+  beforeEach(async () => {
+    db = await mockDB({ ...schema, attachments, accountChanges, accountSyncCursors })
+  })
+
+  const kyoto = {
+    id: 'kyoto',
+    title: 'Three days in Kyoto',
+    createdAt: '2026-10-01T09:00:00.000Z',
+    updatedAt: '2026-10-01T09:10:00.000Z',
+    characterId: 'luna',
+    messages: [
+      { id: 'kyoto-1', role: 'user' as const, content: 'Plan three days in Kyoto.', createdAt: '2026-10-01T09:00:00.000Z' },
+      { id: 'kyoto-2', role: 'assistant' as const, content: 'Day one: Fushimi Inari.', createdAt: '2026-10-01T09:01:00.000Z' },
+    ],
+  }
+
+  it('creates chats with the times of the request, the members, and messages in order', async () => {
+    const service = createChatService(db)
+
+    const { records, cursor } = await service.batchWriteChats('owner', [kyoto, { ...kyoto, id: 'empty', characterId: undefined, messages: [] }])
+
+    expect(records).toEqual([{ id: 'kyoto', maxSeq: 2 }, { id: 'empty', maxSeq: 0 }])
+    // Two chats and two messages changed.
+    expect(cursor).toBe(4)
+    const [chat] = await db.select().from(schema.chats).where(eq(schema.chats.id, 'kyoto'))
+    expect(chat.type).toBe('bot')
+    expect(chat.title).toBe('Three days in Kyoto')
+    expect(chat.createdAt.toISOString()).toBe('2026-10-01T09:00:00.000Z')
+    expect(chat.updatedAt.toISOString()).toBe('2026-10-01T09:10:00.000Z')
+
+    const listed = await service.listChats('owner')
+    expect(listed.find(item => item.id === 'kyoto')?.members.map(member => [member.memberType, member.characterId])).toEqual([['user', null], ['character', 'luna']])
+    expect(listed.find(item => item.id === 'empty')?.members.map(member => member.memberType)).toEqual(['user'])
+
+    const pulled = await service.pullMessages('owner', 'kyoto', 0)
+    expect(pulled.messages.map(message => [message.id, message.role, message.content, message.createdAt])).toEqual([
+      ['kyoto-1', 'user', 'Plan three days in Kyoto.', Date.parse('2026-10-01T09:00:00.000Z')],
+      ['kyoto-2', 'assistant', 'Day one: Fushimi Inari.', Date.parse('2026-10-01T09:01:00.000Z')],
+    ])
+    expect(pulled.seq).toBe(2)
+  })
+
+  it('stores the attachments of a message, and refuses an attachment of another user', async () => {
+    await db.insert(attachments).values([
+      { id: 'photo', ownerId: 'owner', objectKey: 'attachments/photo/original', mimeType: 'image/png', size: 4, sha256: 'a'.repeat(64), state: 'ready' },
+      { id: 'foreign', ownerId: 'stranger', objectKey: 'attachments/foreign/original', mimeType: 'image/png', size: 4, sha256: 'b'.repeat(64), state: 'ready' },
+    ])
+    const service = createChatService(db)
+    const withPhoto = { ...kyoto, messages: [{ ...kyoto.messages[0], content: '', mediaIds: ['photo'] }, kyoto.messages[1]] }
+
+    await service.batchWriteChats('owner', [withPhoto])
+
+    const pulled = await service.pullMessages('owner', 'kyoto', 0)
+    // The message with the image keeps its place before the reply.
+    expect(pulled.messages.map(message => [message.id, message.attachments?.map(attachment => attachment.id)])).toEqual([
+      ['kyoto-1', ['photo']],
+      ['kyoto-2', []],
+    ])
+
+    const withForeign = { ...kyoto, id: 'other', messages: [{ ...kyoto.messages[0], id: 'other-1', mediaIds: ['foreign'] }] }
+    await expect(service.batchWriteChats('owner', [withForeign])).rejects.toMatchObject({ statusCode: 400 })
+    expect(await db.select().from(schema.chats).where(eq(schema.chats.id, 'other'))).toEqual([])
+  })
+
+  it('writes nothing for the same request a second time', async () => {
+    const service = createChatService(db)
+    await service.batchWriteChats('owner', [kyoto])
+
+    const first = await db.select().from(accountChanges).orderBy(asc(accountChanges.seq))
+    const outcomes: unknown[] = []
+    service.onSyncOutcome(outcome => outcomes.push(outcome))
+
+    const { records, cursor } = await service.batchWriteChats('owner', [kyoto])
+
+    expect(records).toEqual([{ id: 'kyoto', maxSeq: 2 }])
+    expect(cursor).toBe(3)
+    expect(await db.select().from(schema.messages)).toHaveLength(2)
+    // A retry records no change and sends no event.
+    expect(await db.select().from(accountChanges).orderBy(asc(accountChanges.seq))).toEqual(first)
+    expect(outcomes).toEqual([])
+  })
+
+  it('adds only the new messages of a second request for a chat, with the next seq values', async () => {
+    const service = createChatService(db)
+    await service.batchWriteChats('owner', [kyoto])
+
+    const { records } = await service.batchWriteChats('owner', [{
+      ...kyoto,
+      messages: [kyoto.messages[1], { id: 'kyoto-3', role: 'user' as const, content: 'And day two?', createdAt: '2026-10-01T09:02:00.000Z' }],
+    }])
+
+    expect(records).toEqual([{ id: 'kyoto', maxSeq: 3 }])
+    const pulled = await service.pullMessages('owner', 'kyoto', 2)
+    expect(pulled.messages.map(message => message.id)).toEqual(['kyoto-3'])
+  })
+
+  it('stores the server time for a time after it', async () => {
+    const service = createChatService(db)
+    const before = Date.now()
+
+    await service.batchWriteChats('owner', [{ ...kyoto, updatedAt: '2999-01-01T00:00:00.000Z' }])
+
+    const [chat] = await db.select().from(schema.chats).where(eq(schema.chats.id, 'kyoto'))
+    expect(chat.updatedAt.getTime()).toBeGreaterThanOrEqual(before)
+    expect(chat.updatedAt.getTime()).toBeLessThanOrEqual(Date.now())
+  })
+
+  it('rejects a chat of another user, a deleted chat, and a message id of another chat', async () => {
+    const service = createChatService(db)
+    await service.batchWriteChats('stranger', [kyoto])
+
+    await expect(service.batchWriteChats('owner', [kyoto])).rejects.toMatchObject({ statusCode: 403 })
+    await expect(service.batchWriteChats('owner', [{ ...kyoto, id: 'copy' }])).rejects.toMatchObject({ statusCode: 409 })
+    // The failed request wrote nothing: the transaction also holds the chat row of `copy`.
+    expect(await db.select().from(schema.chats).where(eq(schema.chats.id, 'copy'))).toEqual([])
+
+    await service.deleteChat('stranger', 'kyoto')
+    await expect(service.batchWriteChats('stranger', [kyoto])).rejects.toMatchObject({ statusCode: 409 })
+  })
+  it('renames, pins, archives, and stores the client metadata of a chat, and moves its time only forward', async () => {
+    const service = createChatService(db)
+    await service.batchWriteChats('owner', [kyoto])
+
+    await service.batchWriteChats('owner', [{
+      id: 'kyoto',
+      title: 'Kyoto in autumn',
+      pinnedAt: '2026-10-02T00:00:00.000Z',
+      archivedAt: '2026-10-03T00:00:00.000Z',
+      metadata: { import: { source: 'example', batch: 'b1' } },
+      // An upload of old messages names an old time. The chat keeps its later time.
+      updatedAt: '2026-09-01T00:00:00.000Z',
+      messages: [],
+    }])
+
+    const [chat] = await db.select().from(schema.chats).where(eq(schema.chats.id, 'kyoto'))
+    expect(chat.title).toBe('Kyoto in autumn')
+    expect(chat.pinnedAt?.toISOString()).toBe('2026-10-02T00:00:00.000Z')
+    expect(chat.archivedAt?.toISOString()).toBe('2026-10-03T00:00:00.000Z')
+    expect(chat.metadata).toEqual({ import: { source: 'example', batch: 'b1' } })
+    expect(chat.updatedAt.toISOString()).toBe('2026-10-01T09:10:00.000Z')
+
+    await service.batchWriteChats('owner', [{ id: 'kyoto', pinnedAt: null, archivedAt: null, metadata: null, messages: [] }])
+    const [cleared] = await db.select().from(schema.chats).where(eq(schema.chats.id, 'kyoto'))
+    expect([cleared.pinnedAt, cleared.archivedAt, cleared.metadata]).toEqual([null, null, null])
+    expect(cleared.title).toBe('Kyoto in autumn')
+  })
+
+  it('keeps the seq of an edited message and of a deleted message, and returns no content of a deleted message', async () => {
+    const service = createChatService(db)
+    await service.batchWriteChats('owner', [kyoto])
+
+    await service.batchWriteChats('owner', [{
+      id: 'kyoto',
+      messages: [
+        { ...kyoto.messages[0], content: 'Plan four days in Kyoto.', extra: { reasoning: 'The user wants one more day.' } },
+        { id: 'kyoto-2', role: 'assistant' as const, content: '', deleted: true as const },
+      ],
+    }])
+
+    const rows = await db.select().from(schema.messages).orderBy(asc(schema.messages.seq))
+    expect(rows.map(row => [row.id, row.seq, row.content, row.deletedAt !== null])).toEqual([
+      ['kyoto-1', 1, 'Plan four days in Kyoto.', false],
+      ['kyoto-2', 2, 'Day one: Fushimi Inari.', true],
+    ])
+    expect(rows[0].extra).toEqual({ reasoning: 'The user wants one more day.' })
+    expect(rows[0].createdAt.toISOString()).toBe('2026-10-01T09:00:00.000Z')
+
+    const [edited, deleted] = await db.transaction(tx => service.readSyncMessages(tx, ['kyoto-1', 'kyoto-2']))
+    expect(edited).toMatchObject({ id: 'kyoto-1', seq: 1, content: 'Plan four days in Kyoto.', deletedAt: null })
+    expect(deleted).toMatchObject({ id: 'kyoto-2', seq: 2, content: '', attachments: [], extra: null })
+    expect(deleted.deletedAt).not.toBeNull()
+
+    // A deleted message stays deleted when an old request arrives again.
+    await service.batchWriteChats('owner', [kyoto])
+    const [again] = await db.select().from(schema.messages).where(eq(schema.messages.id, 'kyoto-2'))
+    expect(again.deletedAt).not.toBeNull()
+  })
+
+  it('stores the reply link of a message, and a late message with its own earlier time', async () => {
+    const service = createChatService(db)
+    await service.batchWriteChats('owner', [{ ...kyoto, messages: [kyoto.messages[1]] }])
+
+    // The question arrives after its reply, for example because its image uploaded slowly.
+    await service.batchWriteChats('owner', [{ id: 'kyoto', messages: [kyoto.messages[0], { id: 'kyoto-3', role: 'user' as const, content: 'Why there?', replyToMessageId: 'kyoto-2', createdAt: '2026-10-01T09:02:00.000Z' }] }])
+
+    const messages = await db.transaction(tx => service.readSyncMessages(tx, ['kyoto-1', 'kyoto-2', 'kyoto-3']))
+    // A client sorts by the time, then by `seq`. The late question then stands before its reply.
+    const ordered = [...messages].sort((left, right) => left.createdAt - right.createdAt || left.seq - right.seq)
+    expect(ordered.map(message => [message.id, message.seq])).toEqual([['kyoto-1', 2], ['kyoto-2', 1], ['kyoto-3', 3]])
+    expect(messages.find(message => message.id === 'kyoto-3')?.replyToMessageId).toBe('kyoto-2')
+  })
+
+  it('deletes a chat, and ignores the deletion of a chat that never arrived', async () => {
+    const service = createChatService(db)
+    await service.batchWriteChats('owner', [kyoto])
+
+    const { records } = await service.batchWriteChats('owner', [{ id: 'kyoto', deleted: true as const, messages: [] }, { id: 'never', deleted: true as const, messages: [] }])
+
+    expect(records).toEqual([{ id: 'kyoto', maxSeq: 0 }, { id: 'never', maxSeq: 0 }])
+    expect(await service.listChats('owner')).toEqual([])
+    const [chat] = await db.transaction(tx => service.readSyncChats(tx, ['kyoto']))
+    expect(chat.deletedAt).not.toBeNull()
+    await expect(service.batchWriteChats('stranger', [{ id: 'kyoto', deleted: true as const, messages: [] }])).resolves.toMatchObject({ records: [{ id: 'kyoto' }] })
+  })
+
+  it('sends one event with the stored items and the cursor range, and the old payload for the new messages', async () => {
+    const service = createChatService(db)
+    const outcomes: ChatSyncOutcome[] = []
+    service.onSyncOutcome(outcome => outcomes.push(outcome))
+
+    await service.batchWriteChats('owner', [kyoto])
+    await service.batchWriteChats('owner', [{ id: 'kyoto', messages: [{ id: 'kyoto-3', role: 'user' as const, content: 'And day two?' }] }])
+
+    expect(outcomes).toHaveLength(2)
+    const [first, second] = outcomes
+    expect(first.pushes).toHaveLength(1)
+    expect(first.pushes[0]).toMatchObject({ userId: 'owner', event: { fromCursor: 0, cursor: 3 } })
+    expect(first.pushes[0].event.changes.chats.map(chat => chat.id)).toEqual(['kyoto'])
+    expect(first.pushes[0].event.changes.messages.map(message => message.id)).toEqual(['kyoto-1', 'kyoto-2'])
+    expect(first.newMessages).toMatchObject([{ userIds: ['owner'], payload: { chatId: 'kyoto', fromSeq: 1, toSeq: 2 } }])
+
+    // The second event starts where the first one ended, so a client finds no gap.
+    expect(second.pushes[0]).toMatchObject({ event: { fromCursor: 3, cursor: 4 } })
+    expect(second.pushes[0].event.changes.chats).toEqual([])
+    expect(second.newMessages[0].payload.messages.map(message => message.id)).toEqual(['kyoto-3'])
+  })
+})
+
+describe('change records of the socket and chat routes', () => {
+  let db: Database
+
+  beforeEach(async () => {
+    db = await mockDB({ ...schema, attachments, accountChanges, accountSyncCursors })
+  })
+
+  it('records a message that arrives through chat:send-messages, and each change of a chat row', async () => {
+    const service = createChatService(db)
+    const outcomes: ChatSyncOutcome[] = []
+    service.onSyncOutcome(outcome => outcomes.push(outcome))
+
+    const chat = await service.createChat('owner', { id: 'c1', type: 'bot', members: [{ type: 'character', characterId: 'luna' }] })
+    await service.pushMessages('owner', chat.id, [{ id: 'm1', role: 'user', content: 'Hello' }])
+    await service.updateChat('owner', chat.id, { title: 'Greetings' })
+    await service.deleteChat('owner', chat.id)
+
+    const rows = await db.select().from(accountChanges).orderBy(asc(accountChanges.seq))
+    // One row for each item, with the number of its last change.
+    expect(rows.map(row => [row.category, row.entityId, row.parentId])).toEqual([['message', 'm1', 'c1'], ['chat', 'c1', null]])
+    expect(outcomes.map(outcome => [outcome.pushes[0].event.fromCursor, outcome.pushes[0].event.cursor])).toEqual([[0, 1], [1, 3], [3, 4], [4, 5]])
+    expect(outcomes.at(-1)?.pushes[0].event.changes.chats[0].deletedAt).not.toBeNull()
+  })
+
+  it('records a change for each user member of a chat', async () => {
+    const service = createChatService(db)
+    await service.createChat('owner', { id: 'shared', type: 'group', members: [{ type: 'user', userId: 'guest' }] })
+
+    const outcomes: ChatSyncOutcome[] = []
+    service.onSyncOutcome(outcome => outcomes.push(outcome))
+    await service.pushMessages('owner', 'shared', [{ id: 'm1', role: 'user', content: 'Hello' }])
+
+    expect(outcomes[0].pushes.map(push => push.userId)).toEqual(['guest', 'owner'])
   })
 })

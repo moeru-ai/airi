@@ -1,9 +1,10 @@
 import * as v from 'valibot'
 
 const NonEmptyStringSchema = v.pipe(v.string(), v.minLength(1))
-const AttachmentIdSchema = v.pipe(v.string(), v.regex(/^[\w-]{1,128}$/))
+export const AttachmentIdSchema = v.pipe(v.string(), v.regex(/^[\w-]{1,128}$/))
 const Sha256Schema = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/))
-const MediaIdsSchema = v.pipe(
+/** The attachment ids of one message: at most four, each one time. */
+export const MediaIdsSchema = v.pipe(
   v.array(AttachmentIdSchema),
   v.maxLength(4),
   v.check(mediaIds => new Set(mediaIds).size === mediaIds.length, 'mediaIds must not contain duplicates'),

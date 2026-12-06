@@ -1,7 +1,7 @@
 import type { InferInsertModel, InferSelectModel } from 'drizzle-orm'
 
 import { sql } from 'drizzle-orm'
-import { index, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import { index, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 
 import { nanoid } from '../utils/id'
 
@@ -48,6 +48,12 @@ export const chats = pgTable(
 
     type: text('type').notNull().$type<ChatType>(),
     title: text('title'),
+    /** When the owner pinned the chat. */
+    pinnedAt: timestamp('pinned_at'),
+    /** When the owner archived the chat. */
+    archivedAt: timestamp('archived_at'),
+    /** Data that only the client reads. No server rule reads a key of it. */
+    metadata: jsonb('metadata').$type<Record<string, unknown>>(),
 
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -89,6 +95,8 @@ export const messages = pgTable(
 
     replyToMessageId: text('reply_message_id'),
     forwardFromMessageId: text('forward_from_message_id'),
+    /** The content that plain text cannot hold. The server does not read it. */
+    extra: jsonb('extra').$type<Record<string, unknown>>(),
 
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),

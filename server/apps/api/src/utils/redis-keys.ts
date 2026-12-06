@@ -21,6 +21,11 @@ export function userChatBroadcastRedisKey(userId: string): string {
   return redisKeyFrom('user', userId, 'chat', 'broadcast')
 }
 
+/** The Pub/Sub channel that carries the `sync:changes` events of one user between API instances. */
+export function userSyncChangesRedisKey(userId: string): string {
+  return redisKeyFrom('user', userId, 'sync', 'changes')
+}
+
 /**
  * Matches every per-user chat broadcast channel currently known to Redis.
  *
