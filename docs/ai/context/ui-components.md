@@ -355,6 +355,21 @@ Includes all `BasicButton` props, plus:
 | `variant` | `'primary' \| 'secondary'` | `'secondary'` | Solid high-emphasis or subtle low-emphasis treatment |
 | `outline` | `boolean?` | `true` | Show the offset outline on hover and keyboard focus |
 
+### ListItemButton
+
+Selectable list row: a title of up to two lines, an optional secondary line, and a trailing mark. Selection shows a
+raised surface and a primary accent bar. It is a plain `<button>` that forwards attributes, so a Reka trigger can wrap
+it with `as-child`, for example `<TabsTrigger as-child>`. Use it when a row needs more than one line. `GhostButton`
+keeps its label on one centered line.
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `title` | `string` | *(required)* | Main text, at most two lines |
+| `description` | `string?` | — | Secondary line, for example a date |
+| `selected` | `boolean?` | `false` | Selected surface and accent bar |
+
+**Slots**: `trailing` (for example a `Badge` dot), `description` (replaces the prop, for example a `<time>`), `background` (decoration under the text, without pointer events)
+
 ### GhostButton
 
 Low-emphasis contextual action with a transparent default surface and compact
