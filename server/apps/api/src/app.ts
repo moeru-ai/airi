@@ -85,9 +85,7 @@ import { createAuthInternalClient } from './services/adapters/auth-internal'
 import { createConfigKVService } from './services/adapters/config-kv'
 import { createConfigKVStore } from './services/adapters/config-kv/store'
 import { createS3ObjectStore } from './services/adapters/object-store'
-import { createOpenpanelSink } from './services/adapters/openpanel'
 import { createPosthogSink } from './services/adapters/posthog'
-import { createFanoutSink } from './services/adapters/product-analytics'
 import { createRevenuecatSubscriberClient } from './services/adapters/revenuecat-subscriber'
 import { createRevenuecatSubscriptionSync } from './services/adapters/revenuecat-subscriptions'
 import { createAttachmentService } from './services/domain/attachments'
@@ -671,18 +669,6 @@ export async function createApp() {
     build: ({ dependsOn }) => createConfigKVService(createConfigKVStore(dependsOn.db, dependsOn.redis)),
   })
 
-  const openpanelSink = injeca.provide('services:openpanelSink', {
-    dependsOn: { env: parsedEnv },
-    build: ({ dependsOn }) => {
-      const { OPENPANEL_API_URL: apiUrl, OPENPANEL_CLIENT_ID: clientId, OPENPANEL_CLIENT_SECRET: clientSecret } = dependsOn.env
-      if (!apiUrl && !clientId && !clientSecret)
-        return null
-      if (!apiUrl || !clientId || !clientSecret)
-        throw new Error('OpenPanel requires API URL, client id, and client secret')
-      return createOpenpanelSink({ apiUrl, clientId, clientSecret })
-    },
-  })
-
   const posthogSink = injeca.provide('services:posthogSink', {
     dependsOn: { env: parsedEnv },
     build: ({ dependsOn, on }) => {
@@ -696,15 +682,8 @@ export async function createApp() {
   })
 
   const productEventService = injeca.provide('services:productEvents', {
-    dependsOn: { openpanelSink, posthogSink },
-    build: ({ dependsOn }) => {
-      // Each provider is on when its env is set. Both run in parallel while the data sets are compared.
-      const sinks = [
-        ...(dependsOn.openpanelSink ? [{ name: 'openpanel', sink: dependsOn.openpanelSink }] : []),
-        ...(dependsOn.posthogSink ? [{ name: 'posthog', sink: dependsOn.posthogSink }] : []),
-      ]
-      return createProductEventService(createFanoutSink(sinks))
-    },
+    dependsOn: { posthogSink },
+    build: ({ dependsOn }) => createProductEventService(dependsOn.posthogSink),
   })
 
   const attachmentService = injeca.provide('services:attachments', {

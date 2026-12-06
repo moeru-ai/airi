@@ -29,7 +29,6 @@ describe('productEventService', () => {
       status: 'succeeded',
       eventId: 'cs_123',
       metadata: {
-        openpanel_device_id: 'browser-1',
         posthog_distinct_id: 'posthog-browser-1',
         posthog_session_id: 'posthog-session-1',
         amount_total: 990,
@@ -39,13 +38,11 @@ describe('productEventService', () => {
     expect(capture).toHaveBeenCalledTimes(1)
     expect(capture).toHaveBeenCalledWith({
       userId: 'user-1',
-      openpanelDeviceId: 'browser-1',
       posthogDistinctId: 'posthog-browser-1',
       posthogSessionId: 'posthog-session-1',
       eventId: 'cs_123',
       event: 'payment_completed',
       properties: {
-        openpanel_device_id: 'browser-1',
         posthog_distinct_id: 'posthog-browser-1',
         posthog_session_id: 'posthog-session-1',
         amount_total: 990,
