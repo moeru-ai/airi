@@ -241,7 +241,9 @@ an optional icon, the title, and a close button, a body, and an optional footer.
 
 **v-model**: `open: boolean`
 **Slots**: `default` (body), `footer`
-**Emits**: `afterClose` (the close animation ended)
+**Emits**: `afterClose` (the close finished, also with reduced motion)
+
+On close, focus returns to the element that had focus when the dialog opened.
 
 ### BottomDrawer
 

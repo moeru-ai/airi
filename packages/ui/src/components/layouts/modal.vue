@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
+import { watch } from 'vue'
 
 import IconButton from '../misc/icon-button.vue'
 
@@ -40,15 +41,31 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  /** The close animation ended. A caller can open the next surface now. */
+  /** The close finished, with or without an exit animation. A caller can open the next surface now. */
   afterClose: []
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
 
-function handleAnimationEnd(event: AnimationEvent) {
-  if (event.target === event.currentTarget && !open.value)
-    emit('afterClose')
+// The caller opens the dialog from any control, without a Reka trigger, so the dialog remembers what had focus and
+// gives it back on close. A keyboard user then continues from the control that opened it.
+let returnTarget: HTMLElement | null = null
+watch(open, (value) => {
+  if (!value || typeof document === 'undefined')
+    return
+  const active = document.activeElement
+  returnTarget = active instanceof HTMLElement && active !== document.body ? active : null
+}, { flush: 'sync' })
+
+// Reka moves focus once the content has left, after the exit animation or at once with reduced motion.
+// That moment is the end of the close, so `afterClose` fires here exactly once.
+function handleCloseAutoFocus(event: Event) {
+  if (returnTarget?.isConnected) {
+    event.preventDefault()
+    returnTarget.focus()
+  }
+  returnTarget = null
+  emit('afterClose')
 }
 </script>
 
@@ -71,7 +88,7 @@ function handleAnimationEnd(event: AnimationEvent) {
           'data-[state=closed]:animate-contentHide data-[state=open]:animate-contentShow motion-reduce:animate-none',
           props.contentClass ?? 'max-h-[calc(100dvh-4rem)] w-[min(580px,calc(100vw-3rem))]',
         ]"
-        @animationend="handleAnimationEnd"
+        @close-auto-focus="handleCloseAutoFocus"
       >
         <div
           v-if="props.accent"
