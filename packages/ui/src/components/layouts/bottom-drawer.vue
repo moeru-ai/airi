@@ -72,7 +72,7 @@ function finishAnimation(value: boolean) {
         :data-vaul-animate="props.instantOpen ? 'false' : undefined"
         :class="[
           'pointer-events-auto fixed inset-x-0 bottom-0 z-[9999] mx-auto max-w-lg',
-          'max-h-[90dvh] flex flex-col rounded-t-[32px] outline-none shadow-xl',
+          'max-h-[90dvh] flex flex-col overflow-hidden! rounded-t-[32px] outline-none shadow-xl',
           'bg-neutral-50 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100',
           'pb-[max(1rem,env(safe-area-inset-bottom))]',
           'motion-reduce:animate-none motion-reduce:transition-none',

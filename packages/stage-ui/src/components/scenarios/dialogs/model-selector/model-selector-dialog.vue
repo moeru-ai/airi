@@ -20,7 +20,7 @@ const showDialog = defineModel('show', { type: Boolean, default: false, required
     title="Models"
     size="5xl"
     lazy-portal
-    content-class="overflow-y-auto scrollbar-none"
+    content-class="md:overflow-y-auto scrollbar-none"
   >
     <template v-if="$slots.default" #trigger>
       <slot />

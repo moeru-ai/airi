@@ -9,7 +9,7 @@ const showDialog = defineModel({ type: Boolean, default: false, required: false 
     v-model="showDialog"
     title="About"
     size="2xl"
-    content-class="overflow-y-auto scrollbar-none"
+    content-class="md:overflow-y-auto scrollbar-none"
   >
     <template v-if="$slots.trigger" #trigger>
       <slot name="trigger" />

@@ -25,7 +25,7 @@ const { t } = useI18n()
     :overlay-dim="props.overlayDim ?? false"
     :overlay-blur="props.overlayBlur ?? false"
     content-test-id="hearing-config-dialog"
-    content-class="overflow-y-auto"
+    content-class="md:overflow-y-auto"
   >
     <template v-if="$slots.default" #trigger>
       <slot />
