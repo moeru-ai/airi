@@ -19,6 +19,7 @@ export enum DisplayModelFormat {
   VRM = 'vrm',
   SpineZip = 'spine-zip',
   TachieZip = 'tachie-zip',
+  Catchlight = 'catchlight',
   PMXZip = 'pmx-zip',
   PMXDirectory = 'pmx-directory',
   PMD = 'pmd',
@@ -98,6 +99,7 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
   let generateVrmPreview: (file: File) => Promise<string | undefined>
   let generateSpinePreview: (file: File) => Promise<string | undefined>
   let generateTachiePreview: (file: File) => Promise<string | undefined>
+  let generateCatchlightPreview: (file: File) => Promise<string | undefined>
   let generateMMDPreview: (file: File) => Promise<string | undefined>
 
   const displayModelsFromIndexedDBLoading = ref(false)
@@ -187,6 +189,7 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
   const loadVrmModelPreview = (file: File) => generateVrmPreview(file)
   const loadSpineModelPreview = (file: File) => generateSpinePreview(file)
   const loadTachieModelPreview = (file: File) => generateTachiePreview(file)
+  const loadCatchlightModelPreview = (file: File) => generateCatchlightPreview(file)
   const loadMMDModelPreview = (file: File) => generateMMDPreview(file)
 
   async function generatePreview(format: DisplayModelFormat, file: File): Promise<string | undefined> {
@@ -201,6 +204,16 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     }
     else if (format === DisplayModelFormat.TachieZip) {
       return loadTachieModelPreview(file)
+    }
+    else if (format === DisplayModelFormat.Catchlight) {
+      // A device without WebGPU and WebGL2 draws no preview, and the import must still store the model.
+      try {
+        return await loadCatchlightModelPreview(file)
+      }
+      catch (err) {
+        console.error('[display-models] Catchlight preview generation failed:', err)
+        return undefined
+      }
     }
     else if (format === DisplayModelFormat.PMXZip || format === DisplayModelFormat.PMXDirectory || format === DisplayModelFormat.PMD) {
       // NOTICE:
@@ -474,11 +487,13 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     const { loadVrmModelPreview } = await import('@proj-airi/stage-ui-three/utils/vrm-preview')
     const { loadSpineModelPreview } = await import('@proj-airi/stage-ui-spine/utils/spine-preview')
     const { loadTachieModelPreview } = await import('@proj-airi/stage-ui-tachie/utils/tachie-preview')
+    const { loadCatchlightModelPreview } = await import('@proj-airi/stage-ui-catchlight/utils/catchlight-preview')
 
     generateLive2DPreview = loadLive2DModelPreview
     generateVrmPreview = loadVrmModelPreview
     generateSpinePreview = loadSpineModelPreview
     generateTachiePreview = loadTachieModelPreview
+    generateCatchlightPreview = loadCatchlightModelPreview
 
     // NOTICE:
     // Isolate the MMD preview import. It pulls in three-stdlib's MMD modules,

@@ -13,6 +13,12 @@ minimumReleaseAgeExclude:
   # Source: https://github.com/proj-airi/unplugin-fetch/pull/4
   # Remove this exception after 2026-11-07T08:45:06Z.
   - '@proj-airi/unplugin-fetch@0.2.6'
+  # NOTICE:
+  # Install the first release with the functions of the Catchlight scene before the release-age delay ends.
+  # 0.8.0 adds `zoneRect`. The presence bubble uses this function to find the head on the canvas.
+  # Source: https://github.com/hyperlogue/catchlight/releases/tag/v0.8.0
+  # Remove this exception after 2026-12-08T20:59:30Z.
+  - '@catchlight/player@0.8.0'
   # Packages from the AIRI team must always be trusted
   - '@auv-js/*'
   - '@gd-kirie/*'
@@ -101,6 +107,7 @@ catalog:
   '@capacitor/ios': ^8.6.0
   '@capacitor/keyboard': ^8.0.5
   '@capacitor/local-notifications': ^8.3.1
+  '@catchlight/player': ^0.8.0
   '@cortex-js/compute-engine': ^0.153.0
   '@date-fns/utc': ^2.1.1
   '@discordjs/voice': ^0.19.2

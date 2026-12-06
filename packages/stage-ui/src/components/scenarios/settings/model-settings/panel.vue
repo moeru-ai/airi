@@ -14,6 +14,7 @@ import { storeToRefs } from 'pinia'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import Catchlight from './catchlight.vue'
 import Godot from './godot.vue'
 import Live2D from './live2d.vue'
 import MMD from './mmd.vue'
@@ -137,6 +138,13 @@ async function handleModelPick(selectedModel: DisplayModel | undefined) {
       />
       <Tachie
         v-if="effectiveRenderer === 'tachie'"
+        :allow-extract-colors="allowExtractColors"
+        :palette="palette"
+        :runtime-snapshot="runtimeSnapshot"
+        @extract-colors-from-model="emit('extractColorsFromModel')"
+      />
+      <Catchlight
+        v-if="effectiveRenderer === 'catchlight'"
         :allow-extract-colors="allowExtractColors"
         :palette="palette"
         :runtime-snapshot="runtimeSnapshot"

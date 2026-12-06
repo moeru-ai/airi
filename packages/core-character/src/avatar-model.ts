@@ -5,6 +5,7 @@ export const avatarModelTypes = [
   'mmd',
   'spine',
   'tachie',
+  'catchlight',
 ] as const
 
 /** Identifies the configuration family of an avatar model. */
