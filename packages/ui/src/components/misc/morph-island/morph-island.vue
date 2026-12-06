@@ -16,7 +16,6 @@ const props = withDefaults(defineProps<MorphIslandProps>(), {
   expanded: false,
   variant: 'glass',
   radius: 20,
-  morphKey: undefined,
   collapseOnOutsideClick: true,
   collapseOnEscape: true,
 })
@@ -28,6 +27,7 @@ const emit = defineEmits<{
 
 const PILL_HEIGHT = 40
 const MAX_WIDTH = 350
+const TRIGGER_HORIZONTAL_PADDING = 28
 
 const GLASS_OPEN_SPRING = springEasing(0.18, 340)
 const LIQUID_OPEN_SPRING = springEasing(0.24, 380)
@@ -36,16 +36,28 @@ const CLOSE_SPRING = springEasing(0, 240)
 const reducedMotion = usePreferredReducedMotion()
 const slotRef = useTemplateRef<HTMLElement>('slotRef')
 const surfaceRef = useTemplateRef<HTMLElement>('surfaceRef')
-const triggerMeasureRef = useTemplateRef<HTMLElement>('triggerMeasureRef')
+const triggerInnerRef = useTemplateRef<HTMLElement>('triggerInnerRef')
 const bodyMeasureRef = useTemplateRef<HTMLElement>('bodyMeasureRef')
 
 const { width: slotWidth } = useElementSize(slotRef, undefined, { box: 'border-box' })
-const { width: measuredTriggerWidth } = useElementSize(triggerMeasureRef, undefined, { box: 'border-box' })
+const { width: measuredTriggerWidth } = useElementSize(triggerInnerRef, undefined, { box: 'border-box' })
 const { height: measuredBodyHeight } = useElementSize(bodyMeasureRef, undefined, { box: 'border-box' })
 
+const cachedPillWidth = ref(0)
 const ready = ref(false)
-watch(measuredTriggerWidth, (w) => {
-  if (!ready.value && w > 0) {
+
+// Measure the single rendered trigger slot while collapsed so stateful trigger content
+// is never mounted twice.
+watch([measuredTriggerWidth, () => props.expanded], ([w, expanded]) => {
+  if (!expanded && w > 0) {
+    cachedPillWidth.value = Math.ceil(w + TRIGGER_HORIZONTAL_PADDING)
+    if (!ready.value) {
+      requestAnimationFrame(() => {
+        ready.value = true
+      })
+    }
+  }
+  else if (expanded && !ready.value && slotWidth.value > 0) {
     requestAnimationFrame(() => {
       ready.value = true
     })
@@ -54,7 +66,7 @@ watch(measuredTriggerWidth, (w) => {
 
 const outerWidth = computed(() => Math.min(MAX_WIDTH, Math.max(240, Math.ceil(slotWidth.value || MAX_WIDTH))))
 const pillWidth = computed(() => {
-  const w = Math.ceil(measuredTriggerWidth.value)
+  const w = cachedPillWidth.value || Math.ceil(measuredTriggerWidth.value + TRIGGER_HORIZONTAL_PADDING)
   return Math.min(outerWidth.value, Math.max(PILL_HEIGHT, w || 156))
 })
 const bodyHeight = computed(() => Math.max(72, Math.ceil(measuredBodyHeight.value)))
@@ -105,15 +117,6 @@ useEventListener('keydown', (event: KeyboardEvent) => {
       'morph-island-slot relative mx-auto w-[min(350px,calc(100vw-2rem))]',
     ]"
   >
-    <!-- Hidden intrinsic width probe so pill width stays accurate even while expanded -->
-    <div
-      ref="triggerMeasureRef"
-      aria-hidden="true"
-      :class="['pointer-events-none invisible absolute left-0 top-0 w-max px-3.5']"
-    >
-      <slot name="trigger" />
-    </div>
-
     <!-- Single unified morphing pill <-> card surface -->
     <div
       ref="surfaceRef"
@@ -134,9 +137,14 @@ useEventListener('keydown', (event: KeyboardEvent) => {
           ],
       ]"
     >
-      <!-- Constant-height header that glides in lockstep with the expanding card -->
+      <!-- Single-mounted trigger slot: `w-max` when collapsed to measure intrinsic pill width -->
       <div :class="['morph-island-header flex w-full items-center px-3.5']">
-        <slot name="trigger" />
+        <div
+          ref="triggerInnerRef"
+          :class="[props.expanded ? 'w-full min-w-0' : 'w-max max-w-full']"
+        >
+          <slot name="trigger" />
+        </div>
       </div>
 
       <!-- Expandable card body (`content-visibility: hidden` when collapsed) -->

@@ -92,7 +92,6 @@ surface treatments.
 | `expanded` | `boolean?` | `false` | Whether the island is expanded (`v-model:expanded`) |
 | `variant` | `'glass' \| 'liquid'` | `'glass'` | Surface and spring treatment |
 | `radius` | `number?` | `20` | Constant outer corner radius in pixels |
-| `morphKey` | `string \| number?` | — | Optional key for state-change transitions |
 | `collapseOnOutsideClick` | `boolean?` | `true` | Collapse when clicking outside while expanded |
 | `collapseOnEscape` | `boolean?` | `true` | Collapse when pressing Escape while expanded |
 

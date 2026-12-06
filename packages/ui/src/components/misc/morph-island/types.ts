@@ -8,8 +8,8 @@ export interface MorphIslandProps {
   expanded?: boolean
   /**
    * Visual and motion treatment of the island surface.
-   * - `glass`: translucent frosted surface with GPU `clip-path` FLIP spring morphing (compatible with `backdrop-blur`).
-   * - `liquid`: high-contrast dark island with a tightly-bounded `userSpaceOnUse` SVG gooey droplet morph.
+   * - `glass`: translucent frosted surface with damped spring morphing (`backdrop-blur` safe).
+   * - `liquid`: high-contrast dark pill-to-card island with a slightly bouncier damped spring.
    * @default 'glass'
    */
   variant?: MorphIslandVariant
@@ -18,11 +18,6 @@ export interface MorphIslandProps {
    * @default 20
    */
   radius?: number
-  /**
-   * Optional reactive key that triggers a FLIP morph even while `expanded` stays unchanged,
-   * for example when a collapsed pill switches between status labels.
-   */
-  morphKey?: string | number
   /**
    * Collapses the expanded island when the user clicks outside.
    * @default true
