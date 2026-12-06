@@ -19,6 +19,7 @@ import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onScopeDispose, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import ChatAnnouncementsButton from '../components/chat-window/chat-announcements-button.vue'
 import ChatConversationButton from '../components/chat-window/chat-conversation-button.vue'
 import ChatDanmakuFeedMenu from '../components/chat-window/chat-danmaku-feed-menu.vue'
 import ChatMagnetEdge from '../components/chat-window/chat-magnet-edge.vue'
@@ -836,6 +837,7 @@ const gripListeners = {
               </div>
               <div :class="['pointer-events-auto shrink-0', dockStandIn ? 'opacity-0' : '']">
                 <Dock ref="chat-island" variant="blurry" size="md">
+                  <ChatAnnouncementsButton variant="dock" :suppress-auto-open="!contentShown" />
                   <ChatSpeechMuteButton variant="dock" />
                   <DockButton v-bind="danmakuControl" @click="toggleDanmaku" />
                   <ChatWindowStyleMenu variant="dock" />
@@ -882,6 +884,7 @@ const gripListeners = {
                   <ChatConversationButton :layout="verticalDock ? 'avatar' : 'title'" :mirrored="dockMirrored" @click="listOpen = true" />
                   <DockSeparator />
                   <div :class="['flex shrink-0 items-center', verticalDock ? 'flex-col' : dockMirrored ? 'flex-row-reverse' : '']">
+                    <ChatAnnouncementsButton variant="dock" :suppress-auto-open="!contentShown" />
                     <ChatSpeechMuteButton variant="dock" />
                     <DockButton v-bind="danmakuControl" @click="toggleDanmaku" />
                     <DockButton v-bind="pinControl" @click="togglePinned">

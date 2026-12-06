@@ -6,6 +6,7 @@ import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { storeToRefs } from 'pinia'
 import { shallowRef, useTemplateRef } from 'vue'
 
+import ChatAnnouncementsButton from '../chat-window/chat-announcements-button.vue'
 import ChatSpeechMuteButton from '../chat-window/chat-speech-mute-button.vue'
 import ChatWindowStyleMenu from '../chat-window/chat-window-style-menu.vue'
 import InteractiveArea from '../InteractiveArea.vue'
@@ -47,6 +48,7 @@ useFullscreenCarry<ChatDraftHandover>('chat', {
         <span :class="['whitespace-nowrap text-sm']">{{ activeCard?.name || 'AIRI' }}</span>
       </button>
       <div :class="['flex-1']" />
+      <ChatAnnouncementsButton />
       <ChatSpeechMuteButton />
       <ChatWindowStyleMenu />
     </div>

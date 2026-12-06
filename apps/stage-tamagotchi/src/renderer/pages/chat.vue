@@ -7,6 +7,7 @@ import { useCharacterActivation } from '@proj-airi/stage-ui/composables/use-char
 import { useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import ChatAnnouncementsButton from '../components/chat-window/chat-announcements-button.vue'
 import ChatSpeechMuteButton from '../components/chat-window/chat-speech-mute-button.vue'
 import ChatWindowStyleMenu from '../components/chat-window/chat-window-style-menu.vue'
 import InteractiveArea from '../components/InteractiveArea.vue'
@@ -38,6 +39,7 @@ useChatDraftHandover(interactiveArea)
       icon="i-mingcute:chat-2-line"
     >
       <template #actions>
+        <ChatAnnouncementsButton />
         <ChatSpeechMuteButton />
         <ChatWindowStyleMenu />
       </template>

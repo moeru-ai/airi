@@ -62,23 +62,40 @@ export function currentUtcDay(date: Date = new Date()): string {
   return format(utc(date), 'yyyy-MM-dd')
 }
 
+export interface DailyCheckInNoticeState {
+  userId: string
+  amount: number
+  day: string
+}
+
 /**
- * Replicates the transient `+N` check-in badge snapshot across Electron
- * renderers (for example `/chat` -> `/controls-menu`) via `pinia-plugin-synced`.
+ * Replicates the check-in reward across Electron renderers via `pinia-plugin-synced`.
+ *
+ * On Desktop, the chat turn and its claim run in the leader renderer, but the composer
+ * that shows the notice is in the chat window. Both the transient `+N` badge and the
+ * notice must cross that boundary.
  *
  * Kept separate from `useCheckInStore` so controllers, timers, and local
  * persistence stay outside synchronized state.
  */
 export const useCheckInBadgeStore = defineStore('daily-checkin-badge', () => {
   const badge = ref<DailyCheckInBadgeState | null>(null)
+  /** The last reward that the composer notice reports. `null` after any renderer dismisses it. */
+  const notice = ref<DailyCheckInNoticeState | null>(null)
 
   function publish(next: DailyCheckInBadgeState | null) {
     badge.value = next
   }
 
+  function publishNotice(next: DailyCheckInNoticeState | null) {
+    notice.value = next
+  }
+
   return {
     badge,
+    notice,
     publish,
+    publishNotice,
   }
 }, {
   synced: {
@@ -96,7 +113,8 @@ export const useCheckInBadgeStore = defineStore('daily-checkin-badge', () => {
  *   reports the campaign disabled, budget exhausted, or the account ineligible.
  * - `useCheckInBadgeStore` replicates the transient `+N` badge snapshot across
  *   renderer windows through `pinia-plugin-synced`.
- * - `recentReward` drives the lightweight chat bubble in the claiming renderer.
+ * - `recentReward` drives the lightweight chat bubble. It reads the synced notice
+ *   snapshot, so the chat window shows a reward that the leader renderer claimed.
  *   Dismissing or muting the bubble leaves the Flux `+N` badge intact.
  */
 export const useCheckInStore = defineStore('daily-checkin', () => {
@@ -108,14 +126,20 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
   const claimedDays = useLocalStorage<Record<string, string>>(CLAIMED_DAY_STORAGE_KEY, {}, persistenceOptions)
   const noticeMuted = useLocalStorage<boolean>(NOTICE_MUTED_STORAGE_KEY, false, persistenceOptions)
 
-  const recentReward = shallowRef<DailyCheckInReward | null>(null)
-  const noticeDismissed = shallowRef(false)
   const badgeVisible = shallowRef(false)
   const badgeAmount = shallowRef(0)
   const skippedDay = shallowRef('')
 
   const signedIn = computed(() => auth.isAuthenticated && auth.hasCredentials)
   const currentUserId = computed(() => auth.user?.id ?? '')
+
+  // A snapshot of another account never shows, so an account switch needs no write to synced state.
+  const recentReward = computed<DailyCheckInReward | null>(() => {
+    const notice = badgeStore.notice
+    if (!signedIn.value || !notice || notice.userId !== currentUserId.value)
+      return null
+    return { amount: notice.amount, day: notice.day }
+  })
 
   const fluxDeltaLabel = computed(() => {
     if (!badgeVisible.value || badgeAmount.value <= 0)
@@ -126,7 +150,6 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
   const noticeVisible = computed(() => (
     recentReward.value !== null
     && recentReward.value.amount > 0
-    && !noticeDismissed.value
     && !noticeMuted.value
   ))
 
@@ -173,8 +196,6 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
     controller = new AbortController()
     inFlight = null
     clearBadgeTimer()
-    recentReward.value = null
-    noticeDismissed.value = false
     badgeVisible.value = false
     badgeAmount.value = 0
     skippedDay.value = ''
@@ -187,8 +208,7 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
   }
 
   function showReward(userId: string, amount: number, day: string) {
-    recentReward.value = { amount, day }
-    noticeDismissed.value = false
+    badgeStore.publishNotice({ userId, amount, day })
     badgeStore.publish({
       userId,
       amount,
@@ -199,12 +219,12 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
   }
 
   function dismissNotice() {
-    noticeDismissed.value = true
+    badgeStore.publishNotice(null)
   }
 
   function muteNotice() {
     noticeMuted.value = true
-    noticeDismissed.value = true
+    badgeStore.publishNotice(null)
   }
 
   /**
