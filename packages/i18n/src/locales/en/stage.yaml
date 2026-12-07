@@ -245,6 +245,7 @@ chat:
     send: Send
     next: Next question
     send-answers: Send answers
+    review: Review
     answer-line: '{header}: {answer}'
     writing: Writing questions…
   error-details:

@@ -46,7 +46,10 @@ export interface ChatSlicesCard {
 export interface ChatSlicesChoices {
   type: 'choices'
   questions: ChatQuestion[]
-  /** The answers that the owner sent, one for each question. A question without them has no answer yet. */
+  /**
+   * The answers that the owner sent, one for each question. An empty answer is a question that the owner skipped.
+   * Questions without answers have no answers yet.
+   */
   answers?: string[]
 }
 

@@ -19,6 +19,8 @@ import { computed, onMounted, shallowRef, toValue } from 'vue'
  * Expects:
  * - The track is `flex items-start snap-x snap-mandatory overflow-x-auto overflow-y-hidden` with `height` as its height,
  *   and each page is `w-full shrink-0 snap-start`.
+ * - The parent of the track holds the strip and its controls, such as the tabs or the dots. A sideways move over it
+ *   stays in the strip.
  */
 export function useScrollStrip(track: Readonly<ShallowRef<HTMLElement | null>>, count: MaybeRefOrGetter<number>, start: MaybeRefOrGetter<number> = 0) {
   const reducedMotion = usePreferredReducedMotion()
@@ -66,6 +68,26 @@ export function useScrollStrip(track: Readonly<ShallowRef<HTMLElement | null>>, 
       return
     element.scrollTo({ left, behavior: reducedMotion.value === 'reduce' ? 'auto' : 'smooth' })
   }
+
+  // A sideways move over the strip, on its pages or on the controls around them, belongs to the strip. It does not
+  // reach the message around the strip, where a sideways swipe starts a reply. An up or down move still reaches the
+  // history.
+  const area = computed(() => track.value?.parentElement)
+  const several = () => toValue(count) > 1
+  useEventListener(area, 'wheel', (event: WheelEvent) => {
+    if (several() && Math.abs(event.deltaX) > Math.abs(event.deltaY))
+      event.stopPropagation()
+  }, { passive: true })
+  let touchStart: { x: number, y: number } | undefined
+  useEventListener(area, 'touchstart', (event: TouchEvent) => {
+    const touch = event.touches.length === 1 ? event.touches[0] : undefined
+    touchStart = touch && { x: touch.clientX, y: touch.clientY }
+  }, { passive: true })
+  useEventListener(area, 'touchmove', (event: TouchEvent) => {
+    const touch = event.touches[0]
+    if (several() && touchStart && touch && Math.abs(touch.clientX - touchStart.x) > Math.abs(touch.clientY - touchStart.y))
+      event.stopPropagation()
+  }, { passive: true })
 
   return { position, index, height, show }
 }
