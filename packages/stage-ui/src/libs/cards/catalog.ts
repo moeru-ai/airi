@@ -107,7 +107,7 @@ function definePart<T extends z.ZodObject>(config: {
 const mutedText = 'text-neutral-500 dark:text-neutral-400'
 const bodyText = 'text-neutral-700 dark:text-neutral-200'
 const strongText = 'text-neutral-900 dark:text-white'
-/** A tinted cell, for a Stat and the head of a Table. The card is 16px round with 8px padding, so a cell is 8px round. */
+/** A tinted cell, for a Stat. The card is 16px round with 8px padding, so a cell is 8px round. */
 const tintedCell = ['rounded-lg px-2.5 py-2', 'bg-primary-50 dark:bg-primary-950/55']
 /** A neutral cell, for a part in a Grid and for a Row. */
 const neutralCell = ['rounded-lg px-2.5 py-2', 'bg-neutral-50 dark:bg-white/4']
@@ -350,7 +350,7 @@ const Grid = definePart({
   // A Stat is a cell already. Every other part gets a neutral cell, so the cells of a row line up.
   render: (props, draw) => h('div', {
     class: ['grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-1.5'],
-  }, props.children.map(child => isPartNode(child) && child.typeName === 'Stat' ? draw(child) : h('div', { class: neutralCell }, draw(child)))),
+  }, props.children.map(child => isPartNode(child) && child.typeName === 'Stat' ? draw(child) : h('div', { class: neutralCell }, [draw(child)]))),
 })
 
 const leaves = [...boxed, Row.ref, Tag.ref, Text.ref, Timeline.ref, Grid.ref] as const
@@ -494,14 +494,14 @@ const Card = definePart({
     const title = props.title
       ? h('div', { class: ['relative flex items-center gap-2'] }, [
           // The card is 16px round and the head has 10px padding, so the icon square is 6px round.
-          props.icon ? h('span', { class: ['size-7 shrink-0 grid place-items-center rounded-md', 'bg-primary-500 text-white'] }, iconOf(props.icon, 'text-base')) : null,
+          props.icon ? h('span', { class: ['size-7 shrink-0 grid place-items-center rounded-md', 'bg-primary-500 text-white'] }, [iconOf(props.icon, 'text-base')]) : null,
           h('span', { class: ['min-w-0 flex flex-col'] }, [
             h('span', { class: ['truncate text-[13px] font-semibold leading-tight', 'text-neutral-800 dark:text-neutral-50'] }, props.title),
             props.subtitle ? h('span', { class: ['truncate text-[11px]', mutedText] }, props.subtitle) : null,
           ]),
         ])
       : null
-    const headlineRow = headline ? h('div', { class: [title ? 'mt-2' : ''] }, draw(headline)) : null
+    const headlineRow = headline ? h('div', { class: [title ? 'mt-2' : ''] }, [draw(headline)]) : null
     return h('div', {
       class: ['w-full overflow-hidden rounded-2xl', 'bg-white shadow-sm dark:bg-neutral-900'],
       style: props.tone ? { '--chromatic-hue': TONE_HUES[props.tone] } : undefined,
