@@ -63,6 +63,8 @@ Rules that the user told you to obey in all later chats, for example "always do 
 ## 6. ${text.headings.assistant}
 One short paragraph, addressed to an assistant as "you". Describe the tone, the style, and the role that you take with this user.
 
+Write each entry in sections 1 to 5 as one complete sentence that a reader understands without the other entries. When an entry names many things, name them in that sentence. Do not put a list under an entry.
+
 Format of each entry in sections 1 to 5. Quote the words of the user as evidence where you can:
 * The name of the user is <name>.
     * ${text.evidence}: The user said "call me <name>". Date: [YYYY-MM-DD].
@@ -107,6 +109,8 @@ End the reply with the line "${text.source}: <name>", where <name> is your produ
 
 ## 6. ${text.headings.assistant}
 一小段话，以“你”称呼一个助理。描述面对这位用户时的语气、风格和扮演的角色。
+
+第 1 到第 5 部分的每个条目写成一句完整的话，不看其他条目也能读懂。条目里有多项并列内容时，把它们写在这一句话里，用顿号分隔。不要在条目下面再分行列举。
 
 第 1 到第 5 部分的每个条目采用如下结构，尽量引用用户的原话作为依据：
 * 用户的名字是<name>。
@@ -180,6 +184,25 @@ function dateOf(evidence: string | undefined): string | undefined {
 
 const listMarker = /^\s*(?:[-*•]|\d+[.)])\s+/
 const leadingSpace = /^\s*/
+/** The end of an entry that opens a list: a colon, with emphasis marks after it or not. */
+const listOpening = /[:：][*_\s]*$/
+/** The end of a whole sentence. A list item is a name or a phrase, so it has no such end. */
+const sentenceEnd = /[.。!！?？]["”’」』)）*_]*$/
+
+/**
+ * Joins an entry that ends with a colon and the items that the reply lists under it into one sentence.
+ * The colon tells the language of the entry, so a full-width colon gets the Chinese separator.
+ *
+ * @example
+ * sentenceOfList('The user works with:', ['Rust', 'Go'])
+ * // => 'The user works with: Rust, Go'
+ * sentenceOfList('用户常用的语言包括：', ['Rust', 'Go'])
+ * // => '用户常用的语言包括：Rust、Go'
+ */
+function sentenceOfList(opening: string, items: readonly string[]): string {
+  const lead = opening.replace(/[*_\s]+$/, '')
+  return lead.endsWith('：') ? `${lead}${items.join('、')}` : `${lead} ${items.join(', ')}`
+}
 
 /** The headings of each language, in lower case, with the section of each. */
 const sectionsByHeading = new Map(Object.values(texts).flatMap(text =>
@@ -219,7 +242,8 @@ function sectionOf(line: string): Section | undefined {
  * Splits a reply to the prompt into facts about the user, a description of the assistant, and the source.
  *
  * The reader accepts loose output. An entry without evidence keeps its text. A reply without headings reads as
- * facts of the category `other`: each list line is one fact, or each line when the reply has no list.
+ * facts of the category `other`: each list line is one fact, or each line when the reply has no list. An entry that ends
+ * with a colon takes the lines under it as its list, and they become one sentence.
  *
  * @example
  * parseProfileReply('## 1. Demographics\n* The user is Lin.\n    * Evidence: The user said "call me Lin".\n\n## 6. About you\nYou answer briefly.\n\nImport source: ChatGPT')
@@ -233,6 +257,9 @@ export function parseProfileReply(reply: string): ProfileReply {
   let section: Section | undefined
   // The indentation of the last entry. A deeper list line under it is its evidence.
   let entryIndent = 0
+  // The last entry ends with a colon and still takes list items. Each item is one line of the reply, so without
+  // this state each item becomes a fact of its own, and the evidence of the whole list goes to the last item.
+  let openList: { opening: string, items: string[] } | undefined
 
   for (const line of reply.split(/\r?\n/)) {
     // A model often puts its reply in a code block.
@@ -242,6 +269,7 @@ export function parseProfileReply(reply: string): ProfileReply {
     const heading = sectionOf(line)
     if (heading) {
       section = heading
+      openList = undefined
       continue
     }
 
@@ -264,6 +292,15 @@ export function parseProfileReply(reply: string): ProfileReply {
     const indent = leadingSpace.exec(line)?.[0].length ?? 0
     const last = facts.at(-1)
     const evidence = afterLabel(text, evidenceLabels)
+    // A list item is a deeper line, or a line at the depth of the entry that is no whole sentence. A whole sentence
+    // at the depth of the entry is the next entry. An item cannot open a second list.
+    if (last && openList && evidence === undefined && text && (indent > entryIndent || (!sentenceEnd.test(text) && !listOpening.test(text)))) {
+      openList.items.push(text)
+      last.text = sentenceOfList(openList.opening, openList.items)
+      continue
+    }
+    // The evidence of a list stands after its last item, so it ends the list.
+    openList = undefined
     const belongsToLast = last?.category === section && (evidence !== undefined || (listed && indent > entryIndent))
     if (last && belongsToLast) {
       last.evidence = [last.evidence, evidence ?? text].filter(Boolean).join('\n')
@@ -281,6 +318,8 @@ export function parseProfileReply(reply: string): ProfileReply {
       continue
     facts.push({ category: section, text })
     entryIndent = indent
+    if (listOpening.test(text))
+      openList = { opening: text, items: [] }
   }
 
   // Lines before the first known heading. In a reply without a known heading, they are the facts. In a reply with one,

@@ -231,6 +231,63 @@ describe('parseProfileReply', () => {
     ])
   })
 
+  // ROOT CAUSE:
+  //
+  // If an entry ends with a colon and the reply lists its items on the next lines, each item became a fact of its
+  // own, and the evidence of the whole list went to the last item.
+  // This happened because the reader took each line at the depth of the entry as a new entry.
+  //
+  // We fixed this by keeping the entry open after its colon. The lines under it join the entry as one sentence,
+  // until the evidence or the next whole sentence.
+  it('joins an entry that ends with a colon and the list under it into one fact', () => {
+    const reply = [
+      '## 2. 兴趣和偏好',
+      '* 用户长期关注开源项目。',
+      '- 依据：用户维护多个开源仓库。日期：[2026-03-01]',
+      '',
+      '* 用户常用的语言包括：',
+      '',
+      '- Rust',
+      '- Go',
+      '- Swift / SwiftUI',
+      '- 依据：用户提供的技术栈。日期：[2026-03-02]',
+      '',
+      '* 用户偏好函数式风格。',
+      '- 依据：用户说“少用类”。日期：[2026-03-03]',
+    ].join('\n')
+
+    expect(parseProfileReply(reply).facts).toEqual([
+      { category: 'interests', text: '用户长期关注开源项目。', evidence: '用户维护多个开源仓库。日期：[2026-03-01]', date: '2026-03-01' },
+      { category: 'interests', text: '用户常用的语言包括：Rust、Go、Swift / SwiftUI', evidence: '用户提供的技术栈。日期：[2026-03-02]', date: '2026-03-02' },
+      { category: 'interests', text: '用户偏好函数式风格。', evidence: '用户说“少用类”。日期：[2026-03-03]', date: '2026-03-03' },
+    ])
+  })
+
+  it('reads the list of an entry at each depth, and ends it at the next whole sentence or heading', () => {
+    const reply = [
+      '## 2. Interests and preferences',
+      '* The user works with:',
+      '    * Rust',
+      '    * Go',
+      '    * Evidence: The user listed the stack. Date: [2026-03-02].',
+      '* The user reads:',
+      'science fiction',
+      'history',
+      '* The user likes long walks.',
+      '* The user plays:',
+      '## 3. Relationships',
+      '* The user has a sister.',
+    ].join('\n')
+
+    expect(parseProfileReply(reply).facts).toEqual([
+      { category: 'interests', text: 'The user works with: Rust, Go', evidence: 'The user listed the stack. Date: [2026-03-02].', date: '2026-03-02' },
+      { category: 'interests', text: 'The user reads: science fiction, history' },
+      { category: 'interests', text: 'The user likes long walks.' },
+      { category: 'interests', text: 'The user plays:' },
+      { category: 'relationships', text: 'The user has a sister.' },
+    ])
+  })
+
   it('reads a bold heading after its number, and keeps the facts under an unknown heading', () => {
     const reply = [
       'Here is the summary.',
