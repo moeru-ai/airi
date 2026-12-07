@@ -51,6 +51,7 @@ function startScrollBehavior({
   scope.run(() => {
     useChatHistoryScroll({
       container,
+      items: shallowRef([]),
       messages,
       getKey: message => message.id,
       scrollToIndex,

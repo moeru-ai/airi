@@ -3,7 +3,7 @@ import type { MorphIslandVariant } from '@proj-airi/ui'
 
 import type { PWAUpdateStatus, ToasterPWAUpdateLayout } from './types'
 
-import { AnimatedHeight, Button, GhostButton, MorphIsland, Progress } from '@proj-airi/ui'
+import { AnimatedHeight, Button, IconButton, MorphIsland, Progress } from '@proj-airi/ui'
 import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import { computed, inject, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -169,7 +169,7 @@ function handleDismiss() {
           'w-full flex items-center gap-2 text-left',
           'bg-transparent outline-none rounded-xl',
           'focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2',
-          canToggleExpand ? 'cursor-pointer active:scale-[0.99] transition-transform duration-150' : 'cursor-default',
+          canToggleExpand ? 'cursor-pointer' : 'cursor-default',
         ]"
         @click="handleToggleExpand"
       >
@@ -191,11 +191,13 @@ function handleDismiss() {
 
         <span
           :class="[
-            'min-w-0 flex-1 truncate text-[13px] leading-5 font-medium',
+            'relative min-w-0 flex-1 text-[13px] leading-5 font-medium',
             isLiquid ? 'text-neutral-50' : 'text-neutral-900 dark:text-neutral-50',
           ]"
         >
-          {{ titleText }}
+          <Transition name="pwa-swap">
+            <span :key="titleText" :class="['block truncate']">{{ titleText }}</span>
+          </Transition>
         </span>
 
         <span
@@ -232,111 +234,121 @@ function handleDismiss() {
     </template>
 
     <div :class="['flex flex-col gap-3 pt-1.5']">
-      <div
-        :class="[
-          'text-xs leading-4.5',
-          isLiquid ? 'text-neutral-300' : 'text-neutral-500 dark:text-neutral-400',
-        ]"
-      >
-        {{ descriptionText }}
+      <div :class="['relative']">
+        <Transition name="pwa-swap">
+          <div
+            :key="descriptionText"
+            :class="[
+              'text-xs leading-4.5',
+              isLiquid ? 'text-neutral-300' : 'text-neutral-500 dark:text-neutral-400',
+            ]"
+          >
+            {{ descriptionText }}
+          </div>
+        </Transition>
       </div>
 
-      <Progress
-        v-if="isDownloading"
-        :progress="clampedProgress ?? 0"
-        :indeterminate="clampedProgress === undefined"
-        size-class="h-1.5"
-        :bar-class="isLiquid ? 'bg-primary-400' : 'bg-primary-500 dark:bg-primary-400'"
-        :track-class="isLiquid ? 'bg-white/15' : 'bg-neutral-200/80 dark:bg-neutral-800'"
-      />
+      <!-- The controls change with their kind. Ready and updating share theirs, so the update button only turns to loading. -->
+      <div :class="['relative']">
+        <Transition name="pwa-swap">
+          <div v-if="isDownloading" key="progress" :class="['flex flex-col gap-3']">
+            <Progress
+              :progress="clampedProgress ?? 0"
+              :indeterminate="clampedProgress === undefined"
+              size-class="h-1.5"
+              :bar-class="isLiquid ? 'bg-primary-400' : 'bg-primary-500 dark:bg-primary-400'"
+              :track-class="isLiquid ? 'bg-white/15' : 'bg-neutral-200/80 dark:bg-neutral-800'"
+            />
 
-      <div
-        v-if="isDownloading"
-        :class="['flex justify-end']"
-      >
-        <Button
-          size="sm"
-          color="neutral"
-          variant="secondary"
-          :class="[
-            'min-h-8',
-            isLiquid ? 'bg-white/12! text-neutral-100! hover:bg-white/18!' : '',
-          ]"
-          @click="handleDismiss"
-        >
-          <span :class="['truncate']">
-            {{ t('base.toaster.pwaUpdateReady.action.dismiss') }}
-          </span>
-        </Button>
-      </div>
+            <div :class="['flex justify-end']">
+              <Button
+                size="sm"
+                color="neutral"
+                variant="secondary"
+                :class="[
+                  'min-h-8',
+                  isLiquid ? 'bg-white/12! text-neutral-100! hover:bg-white/18!' : '',
+                ]"
+                @click="handleDismiss"
+              >
+                <span :class="['truncate']">
+                  {{ t('base.toaster.pwaUpdateReady.action.dismiss') }}
+                </span>
+              </Button>
+            </div>
+          </div>
 
-      <div
-        v-else-if="isReady || isUpdating"
-        :class="['grid grid-cols-2 gap-2']"
-      >
-        <Button
-          size="sm"
-          color="neutral"
-          variant="secondary"
-          :disabled="isUpdating"
-          :class="[
-            'min-h-9 w-full',
-            isLiquid ? 'bg-white/12! text-neutral-100! hover:bg-white/18!' : '',
-          ]"
-          @click="handleDismiss"
-        >
-          <span :class="['truncate']">
-            {{ t('base.toaster.pwaUpdateReady.action.notNow') }}
-          </span>
-        </Button>
-        <Button
-          size="sm"
-          color="primary"
-          variant="primary"
-          :loading="isUpdating"
-          :class="['min-h-9 w-full']"
-          @click="handleUpdate"
-        >
-          <span
-            v-if="!isUpdating"
-            :class="['i-mingcute:refresh-2-line size-4 shrink-0']"
-          />
-          <span :class="['truncate']">
-            {{ isUpdating ? t('base.toaster.pwaUpdateReady.action.reloading') : t('base.toaster.pwaUpdateReady.action.ok') }}
-          </span>
-        </Button>
-      </div>
+          <div
+            v-else-if="isReady || isUpdating"
+            key="update"
+            :class="['grid grid-cols-2 gap-2']"
+          >
+            <Button
+              size="sm"
+              color="neutral"
+              variant="secondary"
+              :disabled="isUpdating"
+              :class="[
+                'min-h-9 w-full',
+                isLiquid ? 'bg-white/12! text-neutral-100! hover:bg-white/18!' : '',
+              ]"
+              @click="handleDismiss"
+            >
+              <span :class="['truncate']">
+                {{ t('base.toaster.pwaUpdateReady.action.notNow') }}
+              </span>
+            </Button>
+            <Button
+              size="sm"
+              color="primary"
+              variant="primary"
+              :loading="isUpdating"
+              :class="['min-h-9 w-full']"
+              @click="handleUpdate"
+            >
+              <span
+                v-if="!isUpdating"
+                :class="['i-mingcute:refresh-2-line size-4 shrink-0']"
+              />
+              <span :class="['truncate']">
+                {{ isUpdating ? t('base.toaster.pwaUpdateReady.action.reloading') : t('base.toaster.pwaUpdateReady.action.ok') }}
+              </span>
+            </Button>
+          </div>
 
-      <div
-        v-else-if="isError"
-        :class="['grid grid-cols-2 gap-2']"
-      >
-        <Button
-          size="sm"
-          color="neutral"
-          variant="secondary"
-          :class="[
-            'min-h-9 w-full',
-            isLiquid ? 'bg-white/12! text-neutral-100! hover:bg-white/18!' : '',
-          ]"
-          @click="handleDismiss"
-        >
-          <span :class="['truncate']">
-            {{ t('base.toaster.pwaUpdateReady.action.notNow') }}
-          </span>
-        </Button>
-        <Button
-          size="sm"
-          color="primary"
-          variant="primary"
-          :class="['min-h-9 w-full']"
-          @click="handleRetry"
-        >
-          <span :class="['i-mingcute:refresh-2-line size-4 shrink-0']" />
-          <span :class="['truncate']">
-            {{ t('base.toaster.pwaUpdateReady.action.retry') }}
-          </span>
-        </Button>
+          <div
+            v-else-if="isError"
+            key="retry"
+            :class="['grid grid-cols-2 gap-2']"
+          >
+            <Button
+              size="sm"
+              color="neutral"
+              variant="secondary"
+              :class="[
+                'min-h-9 w-full',
+                isLiquid ? 'bg-white/12! text-neutral-100! hover:bg-white/18!' : '',
+              ]"
+              @click="handleDismiss"
+            >
+              <span :class="['truncate']">
+                {{ t('base.toaster.pwaUpdateReady.action.notNow') }}
+              </span>
+            </Button>
+            <Button
+              size="sm"
+              color="primary"
+              variant="primary"
+              :class="['min-h-9 w-full']"
+              @click="handleRetry"
+            >
+              <span :class="['i-mingcute:refresh-2-line size-4 shrink-0']" />
+              <span :class="['truncate']">
+                {{ t('base.toaster.pwaUpdateReady.action.retry') }}
+              </span>
+            </Button>
+          </div>
+        </Transition>
       </div>
     </div>
   </MorphIsland>
@@ -380,8 +392,10 @@ function handleDismiss() {
 
           <div :class="['min-w-0 flex-1 flex flex-col gap-0.5']">
             <div :class="['flex items-center justify-between gap-2']">
-              <div :class="['text-sm font-medium leading-5 text-neutral-900 dark:text-neutral-50']">
-                {{ titleText }}
+              <div :class="['relative min-w-0 text-sm font-medium leading-5 text-neutral-900 dark:text-neutral-50']">
+                <Transition name="pwa-swap">
+                  <span :key="titleText" :class="['block']">{{ titleText }}</span>
+                </Transition>
               </div>
               <span
                 v-if="isDownloading && clampedProgress !== undefined"
@@ -394,96 +408,108 @@ function handleDismiss() {
               </span>
             </div>
 
-            <div :class="['text-xs leading-4.5 text-neutral-500 dark:text-neutral-400']">
-              {{ descriptionText }}
+            <div :class="['relative text-xs leading-4.5 text-neutral-500 dark:text-neutral-400']">
+              <Transition name="pwa-swap">
+                <div :key="descriptionText">
+                  {{ descriptionText }}
+                </div>
+              </Transition>
             </div>
           </div>
 
-          <GhostButton
+          <IconButton
             v-if="isDownloading"
-            size="sm"
             :aria-label="t('base.toaster.pwaUpdateReady.action.dismiss')"
+            :title="t('base.toaster.pwaUpdateReady.action.dismiss')"
             :class="[
-              '-my-0.5 -mr-1 size-6 shrink-0 rounded-lg p-0!',
-              'flex items-center justify-center',
-              'text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200',
+              '-my-0.5 -mr-1 size-6 rounded-lg',
+              'text-neutral-400 hover:bg-neutral-500/10 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200',
+              'focus-visible:outline-2 focus-visible:outline-primary-500',
             ]"
             @click="handleDismiss"
           >
-            <span :class="['i-mingcute:close-line size-4']" />
-          </GhostButton>
+            <span aria-hidden="true" :class="['i-mingcute:close-line size-4']" />
+          </IconButton>
         </div>
 
-        <Progress
-          v-if="isDownloading"
-          :progress="clampedProgress ?? 0"
-          :indeterminate="clampedProgress === undefined"
-          size-class="h-1.5"
-          bar-class="bg-primary-500 dark:bg-primary-400"
-          track-class="bg-neutral-200/80 dark:bg-neutral-800"
-        />
-
-        <div
-          v-else-if="isReady || isUpdating"
-          :class="['flex items-center justify-end gap-2']"
-        >
-          <Button
-            size="sm"
-            color="neutral"
-            variant="secondary"
-            :disabled="isUpdating"
-            :class="['min-w-18']"
-            @click="handleDismiss"
-          >
-            <span :class="['truncate']">
-              {{ t('base.toaster.pwaUpdateReady.action.notNow') }}
-            </span>
-          </Button>
-          <Button
-            size="sm"
-            color="primary"
-            variant="primary"
-            :loading="isUpdating"
-            :class="['min-w-24']"
-            @click="handleUpdate"
-          >
-            <span
-              v-if="!isUpdating"
-              :class="['i-mingcute:refresh-2-line size-4 shrink-0']"
+        <!-- The controls change with their kind. Ready and updating share theirs, so the update button only turns to loading. -->
+        <div :class="['relative']">
+          <Transition name="pwa-swap">
+            <Progress
+              v-if="isDownloading"
+              key="progress"
+              :progress="clampedProgress ?? 0"
+              :indeterminate="clampedProgress === undefined"
+              size-class="h-1.5"
+              bar-class="bg-primary-500 dark:bg-primary-400"
+              track-class="bg-neutral-200/80 dark:bg-neutral-800"
             />
-            <span :class="['truncate']">
-              {{ isUpdating ? t('base.toaster.pwaUpdateReady.action.reloading') : t('base.toaster.pwaUpdateReady.action.ok') }}
-            </span>
-          </Button>
-        </div>
 
-        <div
-          v-else-if="isError"
-          :class="['flex items-center justify-end gap-2']"
-        >
-          <Button
-            size="sm"
-            color="neutral"
-            variant="secondary"
-            :class="['min-w-18']"
-            @click="handleDismiss"
-          >
-            <span :class="['truncate']">
-              {{ t('base.toaster.pwaUpdateReady.action.notNow') }}
-            </span>
-          </Button>
-          <Button
-            size="sm"
-            color="primary"
-            variant="primary"
-            :class="['min-w-24']"
-            @click="handleRetry"
-          >
-            <span :class="['i-mingcute:refresh-2-line size-4 shrink-0']" />
-            <span :class="['truncate']">
-              {{ t('base.toaster.pwaUpdateReady.action.retry') }}
-            </span>
-          </Button>
+            <div
+              v-else-if="isReady || isUpdating"
+              key="update"
+              :class="['flex items-center justify-end gap-2']"
+            >
+              <Button
+                size="sm"
+                color="neutral"
+                variant="secondary"
+                :disabled="isUpdating"
+                :class="['min-w-18']"
+                @click="handleDismiss"
+              >
+                <span :class="['truncate']">
+                  {{ t('base.toaster.pwaUpdateReady.action.notNow') }}
+                </span>
+              </Button>
+              <Button
+                size="sm"
+                color="primary"
+                variant="primary"
+                :loading="isUpdating"
+                :class="['min-w-24']"
+                @click="handleUpdate"
+              >
+                <span
+                  v-if="!isUpdating"
+                  :class="['i-mingcute:refresh-2-line size-4 shrink-0']"
+                />
+                <span :class="['truncate']">
+                  {{ isUpdating ? t('base.toaster.pwaUpdateReady.action.reloading') : t('base.toaster.pwaUpdateReady.action.ok') }}
+                </span>
+              </Button>
+            </div>
+
+            <div
+              v-else-if="isError"
+              key="retry"
+              :class="['flex items-center justify-end gap-2']"
+            >
+              <Button
+                size="sm"
+                color="neutral"
+                variant="secondary"
+                :class="['min-w-18']"
+                @click="handleDismiss"
+              >
+                <span :class="['truncate']">
+                  {{ t('base.toaster.pwaUpdateReady.action.notNow') }}
+                </span>
+              </Button>
+              <Button
+                size="sm"
+                color="primary"
+                variant="primary"
+                :class="['min-w-24']"
+                @click="handleRetry"
+              >
+                <span :class="['i-mingcute:refresh-2-line size-4 shrink-0']" />
+                <span :class="['truncate']">
+                  {{ t('base.toaster.pwaUpdateReady.action.retry') }}
+                </span>
+              </Button>
+            </div>
+          </Transition>
         </div>
       </div>
     </AnimatedHeight>
@@ -491,8 +517,15 @@ function handleDismiss() {
 </template>
 
 <style scoped>
+/*
+ * A change of the state swaps the icon, the title, the description, and the controls with one timing. The icon
+ * scales in. The new text rises in as the old text rises out, and the old one leaves the flow, so the island and the
+ * card size to the new one in one motion.
+ */
 .pwa-icon-swap-enter-active,
-.pwa-icon-swap-leave-active {
+.pwa-icon-swap-leave-active,
+.pwa-swap-enter-active,
+.pwa-swap-leave-active {
   transition:
     opacity 180ms ease,
     transform 220ms cubic-bezier(0.22, 1.15, 0.36, 1),
@@ -506,9 +539,29 @@ function handleDismiss() {
   filter: blur(2px);
 }
 
+.pwa-swap-leave-active {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+}
+
+.pwa-swap-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+  filter: blur(2px);
+}
+
+.pwa-swap-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+  filter: blur(2px);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pwa-icon-swap-enter-active,
-  .pwa-icon-swap-leave-active {
+  .pwa-icon-swap-leave-active,
+  .pwa-swap-enter-active,
+  .pwa-swap-leave-active {
     transition: none;
   }
 }
