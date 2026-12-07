@@ -6,10 +6,11 @@ import {
   SpeechPlayground,
   SpeechProviderSettings,
 } from '@proj-airi/stage-ui/components'
+import { useProviderValidation } from '@proj-airi/stage-ui/composables/use-provider-validation'
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
-import { FieldCombobox } from '@proj-airi/ui'
+import { Alert, Button, FieldCombobox } from '@proj-airi/ui'
 import { watchDebounced } from '@vueuse/core'
 import { cloneDeep } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
@@ -62,6 +63,9 @@ const emptyVoices: VoiceInfo[] = []
 Object.freeze(emptyVoices)
 
 const availableVoices = computed(() => speechStore.availableVoices[providerId] ?? emptyVoices)
+
+// The check result shows under the key. A rejected key otherwise leaves only an empty voice list.
+const { isValidating, isValid, validationMessage, forceValid } = useProviderValidation(providerId)
 
 async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: boolean) {
   const provider = await providersStore.getProviderInstance(providerId) as SpeechProviderWithExtraOptions<string>
@@ -130,6 +134,16 @@ watchDebounced([
         :placeholder="t('settings.pages.providers.provider.aniwaffle.fields.field.model.placeholder')"
         layout="horizontal"
       />
+      <Alert v-if="!isValid && isValidating === 0 && validationMessage" tone="danger" :title="t('settings.dialogs.onboarding.validationFailed')">
+        <div :class="['whitespace-pre-wrap break-all']">
+          {{ validationMessage }}
+        </div>
+        <template #actions>
+          <Button size="sm" color="red" @click="forceValid">
+            {{ t('settings.pages.providers.common.continueAnyway') }}
+          </Button>
+        </template>
+      </Alert>
     </template>
 
     <template #playground>
