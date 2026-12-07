@@ -13,12 +13,6 @@ minimumReleaseAgeExclude:
   # Source: https://github.com/proj-airi/unplugin-fetch/pull/4
   # Remove this exception after 2026-11-07T08:45:06Z.
   - '@proj-airi/unplugin-fetch@0.2.6'
-  # NOTICE:
-  # Install the Pyoko web engine before the release-age delay ends.
-  # Version 0.5.0 provides the Web Audio API used by the model driver.
-  # Source: https://github.com/tsubaki39/pyoko/releases/tag/v0.5.0
-  # Remove this exception after 2026-12-05 11:44:26 Asia/Shanghai.
-  - pyoko-web@0.5.0
   # Packages from the AIRI team must always be trusted
   - '@auv-js/*'
   - '@gd-kirie/*'
