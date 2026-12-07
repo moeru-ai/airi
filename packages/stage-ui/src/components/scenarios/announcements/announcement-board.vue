@@ -198,7 +198,7 @@ function formatShortDate(startsAt: string): string {
       -->
       <TabsIndicator
         :style="accentBarStyle"
-        :class="['pointer-events-none absolute left-0 top-0 z-2', LIST_ITEM_ACCENT_BAR.classes, 'transition-[transform,height] motion-reduce:transition-none']"
+        :class="['pointer-events-none absolute top-0 z-2', LIST_ITEM_ACCENT_BAR.classes, 'transition-[transform,height] motion-reduce:transition-none']"
       />
     </TabsList>
 
