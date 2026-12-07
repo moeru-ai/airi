@@ -1,3 +1,4 @@
+import { errorMessageFrom } from '@moeru/std'
 import { createSpeechProvider } from '@xsai-ext/providers/utils'
 import { z } from 'zod'
 
@@ -69,7 +70,7 @@ export const providerAniwaffle = defineProvider<AniwaffleConfig, 'aniwaffle'>({
 
           return {
             errors,
-            reason: errors.map(item => (item.error as Error).message).join(', '),
+            reason: errors.map(item => errorMessageFrom(item.error) ?? 'Unknown error.').join(', '),
             reasonKey: '',
             valid: errors.length === 0,
           }
