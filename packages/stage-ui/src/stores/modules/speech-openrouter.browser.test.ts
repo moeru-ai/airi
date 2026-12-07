@@ -228,50 +228,60 @@ it('synthesizes an Issue #3456 refreshed dropdown model through the real cached 
 // ROOT CAUSE:
 // The follower's action hooks cannot see an RPC waiting for its reply. Unmount can also queue work after the initial drain.
 // Teardown must keep synchronization alive until these caller promises settle.
-it.each(['unmount', 'next tick'])('drains an Issue #3456 voice persistence RPC queued during %s before closing its follower', async (timing) => {
+it.each(['unmount', 'next tick'])('drains an Issue #3456 speech selection RPC queued during %s before closing its follower', async (timing) => {
   mockOpenRouter(() => [speechModel(fishModel)])
   const namespace = `openrouter:${crypto.randomUUID()}`
   const leader = mountRenderer(namespace, 'leader-only')
   await vi.waitFor(() => expect(leader.runtime.isLeader()).toBe(true))
+  await leader.config.ensureProvider(providerId, definitionId, config)
   const follower = mountRenderer(namespace, 'follower-only')
   await vi.waitFor(() => expect(follower.runtime.getLeaderId()).toBe(leader.runtime.participantId))
 
   const postMessage = BroadcastChannel.prototype.postMessage
   let callNumber: number | undefined
   let releaseReply: (() => void) | undefined
-  // Delay only the real card action's transport reply. The leader still executes and commits the original action.
+  // Hold the reply to this follower's selection. The leader still commits the selection.
   const transport = vi.spyOn(BroadcastChannel.prototype, 'postMessage').mockImplementation(function (this: BroadcastChannel, message) {
     if (message.name === 'onCall' && message.rest[0] === follower.runtime.participantId
-      && message.rest[2] === 'invokeAction' && message.rest[3].storeId === 'airi-card'
-      && message.rest[3].actionName === 'updateActiveCardSpeech') {
+      && message.rest[2] === 'invokeAction' && message.rest[3].storeId === 'speech'
+      && message.rest[3].actionName === 'selectProviderModel') {
       callNumber = message.rest[1]
     }
-    if (message.name === 'onReturn' && message.to === follower.runtime.participantId && message.rest[0] === callNumber) {
+    if (callNumber !== undefined && message.name === 'onReturn'
+      && message.to === follower.runtime.participantId && message.rest[0] === callNumber) {
       releaseReply = () => postMessage.call(this, message)
       return
     }
     postMessage.call(this, message)
   })
   const disposeRuntime = vi.spyOn(follower.runtime, 'dispose')
-  const persistence = Promise.withResolvers<boolean>()
+  const persistence = Promise.withResolvers<Awaited<ReturnType<typeof follower.speech.selectProviderModel>>>()
   follower.app.onUnmount(async () => {
-    if (timing === 'next tick')
-      await nextTick()
-    persistence.resolve(follower.cards.updateActiveCardSpeech({ provider: providerId, model: fishModel, voice_id: 'custom-fish-voice' }))
+    try {
+      if (timing === 'next tick')
+        await nextTick()
+      persistence.resolve(await follower.speech.selectProviderModel(providerId, fishModel, 'custom-fish-voice'))
+    }
+    catch (error) {
+      persistence.reject(error)
+    }
   })
   const closing = follower.dispose()
-  // Observe both outcomes immediately. A rejected RPC must fail the assertions, including under the broken teardown.
-  const outcomes = Promise.allSettled([closing, persistence.promise])
+  // Observe rejections even if an assertion fails before the reply is released.
+  const outcomes = vi.fn()
+  void Promise.allSettled([closing, persistence.promise]).then(outcomes)
   try {
     await vi.waitFor(() => expect(releaseReply).toBeTypeOf('function'))
+    expect(leader.speech.activeSpeechModel).toBe(fishModel)
     expect(disposeRuntime).not.toHaveBeenCalled()
   }
   finally {
     releaseReply?.()
     transport.mockRestore()
-    expect(await outcomes).toEqual([
-      { status: 'fulfilled', value: undefined },
-      { status: 'fulfilled', value: false },
-    ])
   }
+  await vi.waitFor(() => expect(outcomes).toHaveBeenCalledWith([
+    { status: 'fulfilled', value: undefined },
+    { status: 'fulfilled', value: { provider: providerId, model: fishModel } },
+  ]))
+  expect(disposeRuntime).toHaveBeenCalledOnce()
 }, 30000)
