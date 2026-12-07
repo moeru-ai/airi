@@ -150,13 +150,11 @@ function stopReview() {
 }
 onScopeDispose(stopReview)
 
+// A removed fact is known by its text, so it stays removed when the model changes other facts, and when the owner
+// shows the list with or without the repairs. Only a new reply clears the removals.
 watch(reply, () => {
   stopReview()
   usesSplit.value = false
-})
-
-// The texts of the facts change with the list that shows, and a removed fact is known by its text.
-watch(() => profile.value.facts, () => {
   removedFacts.value.clear()
   openCategories.value.clear()
 })
@@ -396,7 +394,7 @@ function batchTitle(batch: MigrationBatch) {
         textarea-class="max-h-48 overflow-y-auto !text-wrap"
       />
 
-      <div v-if="profile.facts.length" :class="['flex flex-col', 'gap-2']">
+      <div v-if="splitProfile.facts.length" :class="['flex flex-col', 'gap-2']">
         <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
           {{ t(`${KEY}.profile.facts`, { count: facts.length }) }}
         </span>
