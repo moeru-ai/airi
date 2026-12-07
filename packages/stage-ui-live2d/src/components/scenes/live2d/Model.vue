@@ -520,7 +520,9 @@ async function performModelLoad() {
 
     motionManager.on('motionFinish', () => {
       requestAnimationFrame(() => {
-        if (!motionManager.playing)
+        // The SDK can start a default idle before this callback runs.
+        const { currentPriority, reservePriority } = motionManager.state
+        if (currentPriority <= MotionPriority.IDLE && reservePriority <= MotionPriority.IDLE)
           playSelectedIdle()
       })
     })
