@@ -928,7 +928,7 @@ describe('openAI-compatible PCM speech', () => {
     })
     const output = createOpenAICompatibleOutput({ streamPcm: true }, async (_url, init) => {
       bodies.push(JSON.parse(init.body as string))
-      return new Response(body)
+      return new Response(body, { headers: { 'content-type': 'application/octet-stream' } })
     })
 
     const audio = await output.synthesize(request, new AbortController().signal)
@@ -938,6 +938,17 @@ describe('openAI-compatible PCM speech', () => {
     const block = await (audio as ReadableStream<PcmBlock>).getReader().read()
     expect(block.value?.sampleRate).toBe(24000)
     expect(Array.from(block.value!.channels[0])).toEqual([0.5, 0.5])
+  })
+
+  it('streams PCM whose first samples look like an MPEG frame header', async () => {
+    // -1 then -32 is quiet speech. Its bytes also form a valid MPEG layer I frame header.
+    const output = createOpenAICompatibleOutput({ streamPcm: true }, async () => new Response(new Uint8Array([0xFF, 0xFF, 0xE0, 0xFF]), { headers: { 'content-type': 'application/octet-stream' } }))
+
+    const audio = await output.synthesize(request, new AbortController().signal)
+
+    expect(audio).toBeInstanceOf(ReadableStream)
+    const block = await (audio as ReadableStream<PcmBlock>).getReader().read()
+    expect(block.value!.channels[0].length).toBe(2)
   })
 
   it('keeps the complete audio file when the server ignores pcm and sends MP3', async () => {

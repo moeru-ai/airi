@@ -67,19 +67,20 @@ it('drops a last half sample and cancels the byte stream when the blocks are can
   await vi.waitFor(() => expect(cancel).toHaveBeenCalledWith('playback stopped'))
 })
 
-it('names encoded audio from its first bytes and accepts raw PCM silence and speech', () => {
+it('names encoded audio from a file tag or the content type and accepts raw PCM', () => {
   const ascii = (tag: string) => new TextEncoder().encode(tag)
   expect(detectEncodedAudio(ascii('RIFF'))).toBe('wav')
   expect(detectEncodedAudio(ascii('OggS'))).toBe('ogg')
   expect(detectEncodedAudio(ascii('fLaC'))).toBe('flac')
-  expect(detectEncodedAudio(ascii('ID3\x04'))).toBe('mp3')
-  // MPEG-1 layer III at 128 kbps and 44.1 kHz, and ADTS AAC at 24 kHz.
-  expect(detectEncodedAudio(new Uint8Array([0xFF, 0xFB, 0x90, 0x64]))).toBe('mp3')
-  expect(detectEncodedAudio(new Uint8Array([0xFF, 0xF1, 0x58, 0x80]))).toBe('aac')
-  // PCM16 silence is 0x0000 or 0xffff. A start of -1 then 0 begins like an MPEG header with bitrate 0.
-  expect(detectEncodedAudio(new Uint8Array([0x00, 0x00, 0x00, 0x00]))).toBeUndefined()
-  expect(detectEncodedAudio(new Uint8Array([0xFF, 0xFF, 0xFF, 0xFF]))).toBeUndefined()
-  expect(detectEncodedAudio(new Uint8Array([0xFF, 0xFF, 0x00, 0x00]))).toBeUndefined()
+  expect(detectEncodedAudio(ascii('ID3\x04'), 'application/octet-stream')).toBe('mp3')
+  // An MPEG frame header without an ID3 tag, and ADTS AAC, are known only from the content type.
+  expect(detectEncodedAudio(new Uint8Array([0xFF, 0xFB, 0x90, 0x64]), 'audio/mpeg; charset=binary')).toBe('mp3')
+  expect(detectEncodedAudio(new Uint8Array([0xFF, 0xF1, 0x58, 0x80]), 'Audio/AAC')).toBe('aac')
+  expect(detectEncodedAudio(new Uint8Array([0x00, 0x00]), 'audio/wav')).toBe('wav')
+  // PCM16 -1 then -32 also looks like an MPEG layer I frame header.
+  expect(detectEncodedAudio(new Uint8Array([0xFF, 0xFF, 0xE0, 0xFF]), 'application/octet-stream')).toBeUndefined()
+  expect(detectEncodedAudio(new Uint8Array([0xFF, 0xFF, 0xE0, 0xFF]), 'audio/pcm')).toBeUndefined()
+  expect(detectEncodedAudio(new Uint8Array([0x00, 0x00, 0x00, 0x00]), null)).toBeUndefined()
   expect(detectEncodedAudio(ascii('RIF'))).toBeUndefined()
 })
 

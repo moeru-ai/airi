@@ -747,7 +747,7 @@ export const useSpeechStore = defineStore('speech', () => {
         const { head, bytes } = await readHead(response.body!, ENCODED_AUDIO_HEADER_BYTES)
         signal.throwIfAborted()
         // Some servers ignore `pcm` and send their default format. Played as samples, an MP3 file is loud noise.
-        const format = detectEncodedAudio(head)
+        const format = detectEncodedAudio(head, response.headers.get('content-type'))
         if (!format)
           return decodePcm16(bytes, { sampleRate: OPENAI_PCM_SAMPLE_RATE })
         if (!warnedEncodedAudio) {

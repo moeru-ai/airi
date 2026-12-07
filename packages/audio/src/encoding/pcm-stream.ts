@@ -42,43 +42,47 @@ export function decodePcm16(bytes: ReadableStream<Uint8Array>, options: { sample
 }
 
 /** Encoded audio formats that a server can send when it ignores a request for raw PCM. */
-export type EncodedAudioFormat = 'wav' | 'mp3' | 'aac' | 'ogg' | 'flac'
+export type EncodedAudioFormat = 'wav' | 'mp3' | 'aac' | 'ogg' | 'opus' | 'flac'
 
 /** {@link detectEncodedAudio} reads this many bytes. */
 export const ENCODED_AUDIO_HEADER_BYTES = 4
 
+const encodedAudioTags: Record<string, EncodedAudioFormat> = { RIFF: 'wav', OggS: 'ogg', fLaC: 'flac' }
+
+const encodedAudioTypes: Record<string, EncodedAudioFormat> = {
+  'audio/aac': 'aac',
+  'audio/flac': 'flac',
+  'audio/mp3': 'mp3',
+  'audio/mpeg': 'mp3',
+  'audio/ogg': 'ogg',
+  'audio/opus': 'opus',
+  'audio/wav': 'wav',
+  'audio/wave': 'wav',
+  'audio/x-flac': 'flac',
+  'audio/x-wav': 'wav',
+}
+
 /**
- * Names the encoded audio format that starts with `head`. Raw PCM has no header, so the result is `undefined` for it.
+ * Names the encoded audio format of a response body, or returns `undefined` for raw PCM.
  *
- * An MPEG frame header must have valid version, layer, bitrate, and sample rate fields.
- * Silence in PCM16 is `0x0000` or `0xffff`, and these checks reject both.
+ * A file tag at the start of `head` decides first. These tags are loud samples as PCM16, so speech does not start with them.
+ * Without a tag, the `Content-Type` of the response decides.
+ * An MPEG frame header is not used, because quiet PCM16 samples can match it.
  *
  * @example
- * detectEncodedAudio(new TextEncoder().encode('RIFF'))
- * // => 'wav'
+ * detectEncodedAudio(new Uint8Array([0xFF, 0xFB, 0x90, 0x64]), 'audio/mpeg; charset=binary')
+ * // => 'mp3'
  */
-export function detectEncodedAudio(head: Uint8Array): EncodedAudioFormat | undefined {
-  if (head.byteLength < ENCODED_AUDIO_HEADER_BYTES)
-    return undefined
-  const tag = String.fromCharCode(head[0], head[1], head[2], head[3])
-  if (tag === 'RIFF')
-    return 'wav'
-  if (tag === 'OggS')
-    return 'ogg'
-  if (tag === 'fLaC')
-    return 'flac'
-  if (tag.startsWith('ID3'))
-    return 'mp3'
-  if (head[0] !== 0xFF || (head[1] & 0xE0) !== 0xE0)
-    return undefined
-  const layer = (head[1] >> 1) & 0x03
-  // An ADTS header is an MPEG header with layer 0. Its sample rate index has 13 valid values.
-  if (layer === 0)
-    return (head[1] & 0x10) && ((head[2] >> 2) & 0x0F) < 13 ? 'aac' : undefined
-  const version = (head[1] >> 3) & 0x03
-  const bitrate = head[2] >> 4
-  const sampleRate = (head[2] >> 2) & 0x03
-  return version !== 1 && bitrate !== 0 && bitrate !== 0x0F && sampleRate !== 3 ? 'mp3' : undefined
+export function detectEncodedAudio(head: Uint8Array, contentType?: string | null): EncodedAudioFormat | undefined {
+  if (head.byteLength >= ENCODED_AUDIO_HEADER_BYTES) {
+    const tag = String.fromCharCode(head[0], head[1], head[2], head[3])
+    if (tag.startsWith('ID3'))
+      return 'mp3'
+    if (Object.hasOwn(encodedAudioTags, tag))
+      return encodedAudioTags[tag]
+  }
+  const mediaType = contentType?.split(';')[0].trim().toLowerCase()
+  return mediaType && Object.hasOwn(encodedAudioTypes, mediaType) ? encodedAudioTypes[mediaType] : undefined
 }
 
 /**
