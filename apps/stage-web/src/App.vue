@@ -24,8 +24,9 @@ import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage
 import { useStartupResourcesStore } from '@proj-airi/stage-ui/stores/startup-resources'
 import { ErrorBoundary, useTheme } from '@proj-airi/ui'
 import { StageTransitionGroup } from '@proj-airi/ui-transitions'
+import { useElementSize } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterView, useRouter } from 'vue-router'
 import { toast, Toaster } from 'vue-sonner'
@@ -39,8 +40,31 @@ const pwa = usePWAStore()
 const { status: pwaStatus, progress: pwaProgress, isPromptVisible: pwaPromptVisible, promptLayout: pwaPromptLayout } = storeToRefs(pwa)
 /** On the phone stage, the side drawer pushes the island with the stage. */
 const stagePush = useStagePush()
-/** The prompt slides in from the edge that it stands at, as the toasts do. */
+/** The prompt slides in from the edge that it stands at. */
 const pwaPromptOffscreen = computed(() => pwaPromptLayout.value === 'mobile' ? '-translate-y-full opacity-0' : 'translate-y-full opacity-0')
+
+/**
+ * Where the notifications stand, and the update prompt with them. The toaster gets these values too, so the two cannot
+ * drift apart. On a wide screen they stand at the bottom end corner. On a phone they stand at the top, below the safe
+ * area.
+ */
+const NOTICE_OFFSET_PX = 24
+const NOTICE_GAP_PX = 14
+const NOTICE_MOBILE_OFFSET = { top: 'calc(env(safe-area-inset-top, 0px) + 12px)', left: '16px', right: '16px' }
+/** The layer of the notifications and the update prompt, above the startup screen and the dialogs. */
+const NOTICE_LAYER = 999999999
+
+const pwaPromptElement = useTemplateRef<HTMLElement>('pwaPrompt')
+const { height: pwaPromptHeight } = useElementSize(pwaPromptElement, undefined, { box: 'border-box' })
+const pwaPromptStyle = computed(() => pwaPromptLayout.value === 'mobile'
+  ? { ...NOTICE_MOBILE_OFFSET, zIndex: NOTICE_LAYER }
+  : { right: `${NOTICE_OFFSET_PX}px`, bottom: `${NOTICE_OFFSET_PX}px`, zIndex: NOTICE_LAYER })
+/** On a wide screen the update card stays until the user answers, so the toasts stack above it and it covers none of them. */
+const toasterOffset = computed(() => {
+  const promptHeight = pwaPromptVisible.value && pwaPromptLayout.value === 'desktop' ? Math.ceil(pwaPromptHeight.value) : 0
+  const bottom = promptHeight > 0 ? NOTICE_OFFSET_PX + promptHeight + NOTICE_GAP_PX : NOTICE_OFFSET_PX
+  return { top: `${NOTICE_OFFSET_PX}px`, right: `${NOTICE_OFFSET_PX}px`, bottom: `${bottom}px`, left: `${NOTICE_OFFSET_PX}px` }
+})
 
 const contextBridgeStore = useContextBridgeStore()
 const authStore = useAuthStore()
@@ -250,14 +274,18 @@ watch(() => router.currentRoute.value.meta.onboarding, (onboarding, previous) =>
     <ToasterRoot @close="id => toast.dismiss(id)">
       <Toaster
         :theme="isDark ? 'dark' : 'light'"
-        :mobile-offset="{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)', left: '16px', right: '16px' }"
+        :offset="toasterOffset"
+        :mobile-offset="NOTICE_MOBILE_OFFSET"
+        :gap="NOTICE_GAP_PX"
+        :style="{ zIndex: NOTICE_LAYER }"
       />
     </ToasterRoot>
 
     <!--
       The update prompt stays until the user answers, and its height changes with its state, so it has a layer of its own
       instead of a toast: a toast spans the whole top of a phone and keeps its first height. It stands where the toasts
-      stand and moves in and out as they do. On a phone only the island takes the pointer, so the buttons beside it work.
+      stand, with the values that the toaster gets. On a phone only the island takes the pointer, so the buttons beside it
+      work.
     -->
     <Transition
       enter-active-class="transition-[transform,opacity] duration-400 ease-[ease] motion-reduce:transition-none"
@@ -267,10 +295,9 @@ watch(() => router.currentRoute.value.meta.onboarding, (onboarding, previous) =>
     >
       <div
         v-if="pwaPromptVisible"
-        :class="[
-          'fixed z-[999999999]',
-          pwaPromptLayout === 'mobile' ? 'pointer-events-none inset-x-4 top-[calc(env(safe-area-inset-top,0px)+12px)]' : 'bottom-6 right-6',
-        ]"
+        ref="pwaPrompt"
+        :style="pwaPromptStyle"
+        :class="['fixed', pwaPromptLayout === 'mobile' ? 'pointer-events-none' : '']"
       >
         <div :style="pwaPromptLayout === 'mobile' ? stagePush : undefined">
           <ToasterPWAUpdateReady

@@ -8,6 +8,7 @@ import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import AnnouncementArticle from './announcement-article.vue'
+import AnnouncementWatermark from './announcement-watermark.vue'
 
 const props = withDefaults(defineProps<{
   items: AnnouncementContent[]
@@ -188,19 +189,7 @@ function formatShortDate(startsAt: string): string {
     </TabsList>
 
     <div :class="isWindow ? windowCardClasses : ['min-w-0 flex-1']">
-      <!-- The watermark of the web dialog, mirrored to the end corner. It comes in from that edge when the window opens, as the marks of the settings pages do. -->
-      <div
-        v-if="isWindow"
-        v-motion
-        aria-hidden="true"
-        :class="['pointer-events-none absolute -bottom-8 -right-4 size-40', 'text-neutral-900/[0.045] dark:text-white/[0.04]']"
-        :initial="{ scale: 0.9, opacity: 0, x: 20 }"
-        :enter="{ scale: 1, opacity: 1, x: 0 }"
-        :duration="500"
-      >
-        <!-- The icon faces right, so it turns over to speak toward the article, and tilts up as the web one does. -->
-        <div :class="['i-mingcute:announcement-line size-40 -scale-x-100 rotate-12']" />
-      </div>
+      <AnnouncementWatermark v-if="isWindow" />
       <ScrollableArea ref="readingPane" :class="['h-full']">
         <TabsContent
           v-for="item in items"
@@ -226,19 +215,7 @@ function formatShortDate(startsAt: string): string {
     :class="['min-h-0 flex flex-1 text-neutral-900 dark:text-neutral-100', isWindow ? 'px-1.5 pb-1.5' : '']"
   >
     <div :class="isWindow ? windowCardClasses : ['min-w-0 flex-1']">
-      <!-- The watermark of the web dialog, mirrored to the end corner. It comes in from that edge when the window opens, as the marks of the settings pages do. -->
-      <div
-        v-if="isWindow"
-        v-motion
-        aria-hidden="true"
-        :class="['pointer-events-none absolute -bottom-8 -right-4 size-40', 'text-neutral-900/[0.045] dark:text-white/[0.04]']"
-        :initial="{ scale: 0.9, opacity: 0, x: 20 }"
-        :enter="{ scale: 1, opacity: 1, x: 0 }"
-        :duration="500"
-      >
-        <!-- The icon faces right, so it turns over to speak toward the article, and tilts up as the web one does. -->
-        <div :class="['i-mingcute:announcement-line size-40 -scale-x-100 rotate-12']" />
-      </div>
+      <AnnouncementWatermark v-if="isWindow" />
       <ScrollableArea content-as-child :class="['h-full']">
         <div :class="['flex min-h-full flex-col px-6 py-4']">
           <AnnouncementArticle
