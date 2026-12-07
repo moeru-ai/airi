@@ -86,7 +86,7 @@ describe('live2d motion manager plugins', () => {
     const context = createContext({ timeDelta: 0.016 })
     const mouthOpen = ref(0.6)
     const mouthForm = ref(-0.8)
-    const { restoreBase, layer } = useMotionUpdatePluginsLipSync(mouthOpen, mouthForm, ref(true))
+    const { restoreBase, layer } = useMotionUpdatePluginsLipSync(() => ({ mouthOpen: mouthOpen.value, mouthForm: mouthForm.value }), ref(true))
 
     restoreBase(context.model)
     layer(context)
@@ -110,10 +110,10 @@ describe('live2d motion manager plugins', () => {
     expect(context.model.getParameterValueById('ParamMouthForm')).toBeCloseTo(0, 2)
   })
 
-  it('blends to the current motion and holds only the jaw closed after release', () => {
+  it('closes the jaw on the release boundary and blends form to the current motion', () => {
     const context = createContext({ timeDelta: 0.1 })
     const speaking = ref(true)
-    const { restoreBase, layer } = useMotionUpdatePluginsLipSync(ref(0.6), ref(-0.8), speaking)
+    const { restoreBase, layer } = useMotionUpdatePluginsLipSync(() => ({ mouthOpen: 0.6, mouthForm: -0.8 }), speaking)
     restoreBase(context.model)
     layer(context)
 
@@ -122,14 +122,14 @@ describe('live2d motion manager plugins', () => {
     context.model.setParameterValueById('ParamMouthOpenY', 0.2)
     context.model.setParameterValueById('ParamMouthForm', 0.4)
     layer(context)
-    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBeCloseTo(0.4)
+    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBeCloseTo(0.3)
     expect(context.model.getParameterValueById('ParamMouthForm')).toBeCloseTo(-0.2)
 
     restoreBase(context.model)
     context.model.setParameterValueById('ParamMouthOpenY', 0.3)
     context.model.setParameterValueById('ParamMouthForm', 0.6)
     layer(context)
-    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBe(0.3)
+    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBe(0)
     expect(context.model.getParameterValueById('ParamMouthForm')).toBeCloseTo(0.6)
 
     restoreBase(context.model)
@@ -151,6 +151,27 @@ describe('live2d motion manager plugins', () => {
     expect(context.model.getParameterValueById('ParamMouthForm')).toBe(-0.25)
   })
 
+  it('continues from the rendered mouth when speech returns during release', () => {
+    const context = createContext({ timeDelta: 0.016 })
+    const speaking = ref(true)
+    const sample = vi.fn(() => ({ mouthOpen: 0.6, mouthForm: -0.8 }))
+    const { restoreBase, layer } = useMotionUpdatePluginsLipSync(sample, speaking)
+    layer(context)
+
+    speaking.value = false
+    restoreBase(context.model)
+    layer({ ...context, timeDelta: 0.1 })
+    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBeCloseTo(0.3)
+    expect(sample).toHaveBeenCalledOnce()
+
+    speaking.value = true
+    restoreBase(context.model)
+    layer(context)
+    const open = context.model.getParameterValueById('ParamMouthOpenY')
+    expect(open).toBeGreaterThan(0.3)
+    expect(open).toBeLessThan(0.6)
+  })
+
   it('restores the resting mouth form when Cubism clamps the speech parameter', () => {
     const f32Values = new Map<string, number>([
       ['ParamMouthOpenY', 0],
@@ -166,7 +187,7 @@ describe('live2d motion manager plugins', () => {
 
     const mouthForm = ref(-0.8)
     const speaking = ref(true)
-    const { restoreBase, layer } = useMotionUpdatePluginsLipSync(ref(0.6), mouthForm, speaking)
+    const { restoreBase, layer } = useMotionUpdatePluginsLipSync(() => ({ mouthOpen: 0.6, mouthForm: mouthForm.value }), speaking)
 
     restoreBase(context.model)
     layer(context)
@@ -200,7 +221,7 @@ describe('live2d motion manager plugins', () => {
     context.model.setParameterValueById('ParamMouthForm', 0.3)
 
     const speaking = ref(true)
-    const { restoreBase, layer } = useMotionUpdatePluginsLipSync(ref(0.6), ref(-0.8), speaking)
+    const { restoreBase, layer } = useMotionUpdatePluginsLipSync(() => ({ mouthOpen: 0.6, mouthForm: -0.8 }), speaking)
 
     restoreBase(context.model)
     layer(context)
@@ -219,7 +240,7 @@ describe('live2d motion manager plugins', () => {
   it('keeps mouth settings written between frames during speech', () => {
     const context = createContext({ timeDelta: 0.2 })
     const speaking = ref(true)
-    const { restoreBase, layer } = useMotionUpdatePluginsLipSync(ref(0.6), ref(-0.8), speaking)
+    const { restoreBase, layer } = useMotionUpdatePluginsLipSync(() => ({ mouthOpen: 0.6, mouthForm: -0.8 }), speaking)
     layer(context)
 
     restoreBase(context.model)
@@ -231,7 +252,7 @@ describe('live2d motion manager plugins', () => {
     speaking.value = false
     restoreBase(context.model)
     layer(context)
-    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBe(0.7)
+    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBe(0)
     expect(context.model.getParameterValueById('ParamMouthForm')).toBe(0.25)
   })
 

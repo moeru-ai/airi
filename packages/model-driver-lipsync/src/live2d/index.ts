@@ -14,7 +14,10 @@ export interface Live2DLipSync {
 }
 
 export interface Live2DLipSyncOptions {
-  /** Maximum mouth opening. The default is 0.7. */
+  /**
+   * Limits ParamMouthOpenY independently of ParamMouthForm.
+   * @default 0.7
+   */
   cap?: number
 }
 
