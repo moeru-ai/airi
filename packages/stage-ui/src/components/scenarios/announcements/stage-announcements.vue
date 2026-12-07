@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AnnouncementClient, AnnouncementContent } from '../../../composables/announcements'
 
-import { Badge, BasicButton, Button, GhostButton, IconButton, ResponsiveDialog } from '@proj-airi/ui'
+import { Badge, BasicButton, Button, IconButton, ResponsiveDialog } from '@proj-airi/ui'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -237,15 +237,18 @@ const modalSizeClass = computed(() => (
         <span :class="['pl-2.5 font-sans-rounded text-base font-semibold tracking-tight text-neutral-900 dark:text-neutral-50']">
           {{ t('stage.announcements.title') }}
         </span>
-        <GhostButton
-          size="sm"
+        <IconButton
           :aria-label="t('stage.announcements.close')"
           :title="t('stage.announcements.close')"
-          :class="['size-7 rounded-full']"
+          :class="[
+            'size-7 rounded-full text-neutral-500',
+            'hover:bg-neutral-200/70 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white',
+            'focus-visible:outline-2 focus-visible:outline-primary-400',
+          ]"
           @click="open = false"
         >
           <span aria-hidden="true" :class="['i-mingcute:close-line size-4']" />
-        </GhostButton>
+        </IconButton>
       </header>
 
       <div :class="['relative z-1 min-h-0 flex flex-1 flex-col overflow-hidden']">

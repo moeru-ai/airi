@@ -113,8 +113,11 @@ const surfaceClasses: Record<DialogSurface, string[]> = {
           :class="[
             'fixed left-1/2 top-1/2 z-[9999] [translate:-50%_-50%]',
             'max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden rounded-2xl outline-none',
-            '[&>.animated-content__inner]:min-h-0 [&>.animated-content__inner]:flex [&>.animated-content__inner]:flex-1 [&>.animated-content__inner]:flex-col',
-            props.instantOpen ? 'animate-none! [&>.animated-content__inner]:animate-none!' : undefined,
+            // The inner wrapper of `AnimatedContent` is its only `div` child. It carries the column, so the content can fill
+            // the dialog and scroll inside it. UnoCSS reads `_` in an arbitrary variant as a space, so the selector names the
+            // element, not its `animated-content__inner` class.
+            '[&>div]:min-h-0 [&>div]:flex [&>div]:flex-1 [&>div]:flex-col',
+            props.instantOpen ? 'animate-none! [&>div]:animate-none!' : undefined,
             surfaceClasses[props.surface],
             sizeClasses[props.size],
             props.padding ? 'p-6' : 'p-0',

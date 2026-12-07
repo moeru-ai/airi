@@ -3,7 +3,7 @@ import type { AnnouncementContent } from '../../../composables/announcements'
 
 import { Badge, GhostButton, ListItemButton, ScrollableArea } from '@proj-airi/ui'
 import { intlFormat, parseISO } from 'date-fns'
-import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
+import { TabsContent, TabsIndicator, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -13,10 +13,12 @@ const props = withDefaults(defineProps<{
   items: AnnouncementContent[]
   /**
    * `modal` renders a desktop reading board with a sidebar list when several announcements exist.
+   * `window` is that board in a window of the desktop app, laid out as its chat window: the list stands on the window
+   * glass, and the reading pane is one solid card 6px inside the frame.
    * `drawer` renders a frameless mobile layout with a horizontal title switcher inside `BottomDrawer`.
    * @default 'modal'
    */
-  surface?: 'modal' | 'drawer'
+  surface?: 'modal' | 'window' | 'drawer'
   /** Announcement IDs not yet read by the current user, shown as subtle indicators in the switcher. */
   unreadIds?: ReadonlySet<string>
 }>(), { surface: 'modal' })
@@ -29,6 +31,9 @@ const emit = defineEmits<{
 const { locale, t } = useI18n()
 
 const isDrawer = computed(() => props.surface === 'drawer')
+const isWindow = computed(() => props.surface === 'window')
+/** The card of the reading pane in a window, as the card of the chat window. */
+const windowCardClasses = ['relative min-w-0 flex-1 overflow-hidden rounded-lg shadow-sm', 'bg-white dark:bg-neutral-900']
 const hasMultiple = computed(() => props.items.length > 1)
 
 // Keep the selected ID owned by the host so reopening remembers the last announcement,
@@ -127,22 +132,24 @@ function formatShortDate(startsAt: string): string {
     />
   </div>
 
-  <!-- Desktop centered modal: inset sidebar list + reading pane when multiple announcements exist. -->
+  <!-- Desktop modal and window: sidebar list + reading pane when multiple announcements exist. -->
   <TabsRoot
     v-else-if="hasMultiple"
     v-model="activeId"
     orientation="vertical"
-    :class="['min-h-0 flex flex-1 overflow-hidden text-neutral-900 dark:text-neutral-100']"
+    :class="['min-h-0 flex flex-1 overflow-hidden text-neutral-900 dark:text-neutral-100', isWindow ? 'pb-1.5 pr-1.5' : '']"
   >
     <TabsList
       :aria-label="t('stage.announcements.title')"
-      :class="[
-        'm-2.5 mr-0 w-62 shrink-0 flex flex-col gap-1 overflow-y-auto overscroll-contain rounded-xl p-1.5',
-        'bg-neutral-200/55 dark:bg-neutral-800/60',
-      ]"
+      :class="isWindow
+        ? ['relative w-62 shrink-0 flex flex-col gap-1 overflow-y-auto overscroll-contain px-2 pb-2']
+        : [
+          'relative m-2.5 mr-0 w-62 shrink-0 flex flex-col gap-1 overflow-y-auto overscroll-contain rounded-xl p-1.5',
+          'bg-neutral-200/55 dark:bg-neutral-800/60',
+        ]"
     >
       <TabsTrigger v-for="item in items" :key="item.id" :value="item.id" as-child>
-        <ListItemButton :title="item.title" :selected="item.id === activeId">
+        <ListItemButton :title="item.title" :selected="item.id === activeId" :accent-bar="false">
           <template v-if="item.id === activeId && hasCover(item)" #background>
             <img
               :src="item.coverUrl"
@@ -164,40 +171,85 @@ function formatShortDate(startsAt: string): string {
           </template>
         </ListItemButton>
       </TabsTrigger>
+      <!--
+        The one accent bar of the list. It slides to the selected row in the time of the fade of that row, so the bar and
+        the surface arrive together. It stands where a row draws its own bar: 4px inside the row, 8px from its top and
+        bottom. The list scrolls it with the rows.
+      -->
+      <TabsIndicator
+        :class="[
+          'pointer-events-none absolute top-0 z-2 w-1 rounded-full',
+          isWindow ? 'left-3' : 'left-2.5',
+          'translate-y-[calc(var(--reka-tabs-indicator-position)_+_8px)] h-[calc(var(--reka-tabs-indicator-size)_-_16px)]',
+          'bg-primary-500 dark:bg-primary-400',
+          'transition-[transform,height] duration-150 motion-reduce:transition-none',
+        ]"
+      />
     </TabsList>
 
-    <ScrollableArea ref="readingPane" :class="['min-w-0 flex-1']">
-      <TabsContent
-        v-for="item in items"
-        :key="item.id"
-        :value="item.id"
-        :class="['flex min-h-full flex-col px-6 py-4 outline-none']"
+    <div :class="isWindow ? windowCardClasses : ['min-w-0 flex-1']">
+      <!-- The watermark of the web dialog, mirrored to the end corner. It comes in from that edge when the window opens, as the marks of the settings pages do. -->
+      <div
+        v-if="isWindow"
+        v-motion
+        aria-hidden="true"
+        :class="['pointer-events-none absolute -bottom-8 -right-4 size-40', 'text-neutral-900/[0.045] dark:text-white/[0.04]']"
+        :initial="{ scale: 0.9, opacity: 0, x: 20 }"
+        :enter="{ scale: 1, opacity: 1, x: 0 }"
+        :duration="500"
       >
-        <AnnouncementArticle
-          :item="item"
-          variant="reading"
-          :cover-failed="!hasCover(item)"
-          @action-click="emit('actionClick', $event)"
-          @cover-error="markCoverFailed"
-        />
-      </TabsContent>
-    </ScrollableArea>
+        <!-- The icon faces right, so it turns over to speak toward the article, and tilts up as the web one does. -->
+        <div :class="['i-mingcute:announcement-line size-40 -scale-x-100 rotate-12']" />
+      </div>
+      <ScrollableArea ref="readingPane" :class="['h-full']">
+        <TabsContent
+          v-for="item in items"
+          :key="item.id"
+          :value="item.id"
+          :class="['flex min-h-full flex-col px-6 py-4 outline-none']"
+        >
+          <AnnouncementArticle
+            :item="item"
+            variant="reading"
+            :cover-failed="!hasCover(item)"
+            @action-click="emit('actionClick', $event)"
+            @cover-error="markCoverFailed"
+          />
+        </TabsContent>
+      </ScrollableArea>
+    </div>
   </TabsRoot>
 
-  <!-- Desktop centered modal: single-column reading view when only one announcement is active. -->
-  <ScrollableArea
+  <!-- Desktop modal and window: single-column reading view when only one announcement is active. -->
+  <div
     v-else-if="selectedItem"
-    content-as-child
-    :class="['min-h-0 flex-1 text-neutral-900 dark:text-neutral-100']"
+    :class="['min-h-0 flex flex-1 text-neutral-900 dark:text-neutral-100', isWindow ? 'px-1.5 pb-1.5' : '']"
   >
-    <div :class="['flex min-h-full flex-col px-6 py-4']">
-      <AnnouncementArticle
-        :item="selectedItem"
-        variant="reading"
-        :cover-failed="!hasCover(selectedItem)"
-        @action-click="emit('actionClick', $event)"
-        @cover-error="markCoverFailed"
-      />
+    <div :class="isWindow ? windowCardClasses : ['min-w-0 flex-1']">
+      <!-- The watermark of the web dialog, mirrored to the end corner. It comes in from that edge when the window opens, as the marks of the settings pages do. -->
+      <div
+        v-if="isWindow"
+        v-motion
+        aria-hidden="true"
+        :class="['pointer-events-none absolute -bottom-8 -right-4 size-40', 'text-neutral-900/[0.045] dark:text-white/[0.04]']"
+        :initial="{ scale: 0.9, opacity: 0, x: 20 }"
+        :enter="{ scale: 1, opacity: 1, x: 0 }"
+        :duration="500"
+      >
+        <!-- The icon faces right, so it turns over to speak toward the article, and tilts up as the web one does. -->
+        <div :class="['i-mingcute:announcement-line size-40 -scale-x-100 rotate-12']" />
+      </div>
+      <ScrollableArea content-as-child :class="['h-full']">
+        <div :class="['flex min-h-full flex-col px-6 py-4']">
+          <AnnouncementArticle
+            :item="selectedItem"
+            variant="reading"
+            :cover-failed="!hasCover(selectedItem)"
+            @action-click="emit('actionClick', $event)"
+            @cover-error="markCoverFailed"
+          />
+        </div>
+      </ScrollableArea>
     </div>
-  </ScrollableArea>
+  </div>
 </template>

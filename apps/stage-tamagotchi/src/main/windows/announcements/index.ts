@@ -2,6 +2,7 @@ import type { I18n } from '../../libs/i18n'
 import type { ServerChannel } from '../../services/airi/channel-server'
 
 import { BrowserWindow, ipcMain } from 'electron'
+import { isMacOS } from 'std-env'
 
 import icon from '../../../../resources/icon.png?asset'
 
@@ -38,6 +39,8 @@ export function setupAnnouncementsWindowReusable(params: {
       maximizable: false,
       minimizable: false,
       icon,
+      // As the chat window: on macOS the window is transparent, so the page can show the window glass behind its frame.
+      ...(isMacOS ? { transparent: true, backgroundColor: '#00000000' } : {}),
       ...customTitleBarWindowConfig(),
       webPreferences: {
         preload: getPreloadPath(),
@@ -45,6 +48,8 @@ export function setupAnnouncementsWindowReusable(params: {
       },
     })
 
+    if (isMacOS)
+      window.setWindowButtonVisibility(true)
     window.on('ready-to-show', () => showWindow(window))
     protectPrivilegedWindowNavigation(window)
 

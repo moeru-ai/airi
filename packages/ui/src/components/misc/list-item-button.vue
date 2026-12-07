@@ -16,9 +16,15 @@ const props = withDefaults(defineProps<{
   description?: string
   /** Shows the selected surface and the accent bar. @default false */
   selected?: boolean
+  /**
+   * Draws the accent bar on the selected row. A list that slides one bar between its rows turns it off and draws that
+   * bar itself, for example with a Reka `TabsIndicator`. @default true
+   */
+  accentBar?: boolean
 }>(), {
   description: undefined,
   selected: false,
+  accentBar: true,
 })
 </script>
 
@@ -39,7 +45,7 @@ const props = withDefaults(defineProps<{
       <slot name="background" />
     </span>
     <span
-      v-if="props.selected"
+      v-if="props.selected && props.accentBar"
       aria-hidden="true"
       :class="['absolute inset-y-2 left-1 z-2 w-1 rounded-full bg-primary-500 dark:bg-primary-400']"
     />
