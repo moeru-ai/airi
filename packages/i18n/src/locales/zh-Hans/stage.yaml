@@ -237,6 +237,23 @@ chat:
     drawing: 正在画卡片…
     raw: 原始数据
     card: 卡片
+  card:
+    previous-page: 上一页
+    next-page: 下一页
+    page: '第 {current} 页，共 {total} 页'
+    show-all: '展开全部 {count} 行'
+    show-less: 收起
+    send: 发送
+    next-steps: 接着聊
+  reply-choices:
+    label: 问题
+    other: 或者写下你自己的回答
+    send: 发送
+    next: 下一题
+    send-answers: 发送回答
+    review: 确认
+    answer-line: '{header}：{answer}'
+    writing: 正在准备问题…
   error-details:
     show: 查看详情
     hide: 收起详情
