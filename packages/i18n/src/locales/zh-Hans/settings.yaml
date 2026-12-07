@@ -1942,6 +1942,7 @@ pages:
     upgrade: 换成 {name}
     downgrade: 换成 {name}
     manageSubscription: 管理订阅
+    refresh: 刷新用量
     fallbackToFlux: Capacitor 用完后，改用 Flux 余额
     fallbackToFluxHint: 关闭后，对话和语音会暂停，直到 Capacitor 再次充满。
     checkout:

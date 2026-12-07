@@ -167,8 +167,13 @@ const forecastLabel = computed(() => {
   })
 })
 
-async function fetchUsage(isCurrent: () => boolean) {
-  usage.value = null
+/**
+ * Reads the debits of the current window. A manual refresh keeps the curve it already draws
+ * until the new read lands, so the card does not blink on every click.
+ */
+async function fetchUsage(isCurrent: () => boolean, keepCurve = false) {
+  if (!keepCurve)
+    usage.value = null
   if (capacitorPercent.value == null)
     return
   // The curve is an addition to the percent. A failed read leaves the plain fill.
@@ -218,6 +223,32 @@ watch(() => authStore.user?.id, async (userId, _previous, onCleanup) => {
   if (subscription.packages.value.length > 0)
     trackPricingViewed(ENTRY_SURFACE, 'monthly')
 }, { immediate: true, flush: 'sync' })
+
+/**
+ * Reads the balance, the status, and the usage again, so a user who just spent Flux
+ * sees the charge without reloading the page.
+ */
+const refreshing = ref(false)
+
+async function handleRefresh() {
+  if (refreshing.value)
+    return
+  const version = identityVersion
+  refreshing.value = true
+  try {
+    await Promise.allSettled([
+      authStore.updateCredits(),
+      subscription.fetchStatus(),
+    ])
+    if (version !== identityVersion)
+      return
+    await fetchUsage(() => version === identityVersion, true)
+  }
+  finally {
+    if (version === identityVersion)
+      refreshing.value = false
+  }
+}
 
 async function savePreference(value: boolean) {
   const version = identityVersion
@@ -476,6 +507,33 @@ async function handleSubscribe(pkg: CapacitorPackage) {
             </a>
           </div>
         </div>
+
+        <!-- A manual read of the usage. The card keeps the last read until the new one lands. -->
+        <button
+          type="button"
+          data-testid="capacitor-refresh"
+          :disabled="refreshing"
+          :aria-label="t('settings.pages.capacitor.refresh')"
+          :title="t('settings.pages.capacitor.refresh')"
+          :class="[
+            'absolute right-3 top-3 z-2 flex items-center justify-center rounded-full size-8',
+            'bg-white/85 text-neutral-600 shadow-sm shadow-neutral-900/5 ring-1 ring-neutral-200/70 backdrop-blur-sm',
+            'dark:bg-neutral-900/70 dark:text-neutral-200 dark:ring-neutral-700/60',
+            'transition-colors duration-200 ease-in-out',
+            'hover:bg-white hover:text-primary-600 dark:hover:bg-neutral-900 dark:hover:text-primary-400',
+            'focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2',
+            refreshing ? 'cursor-wait' : 'cursor-pointer',
+          ]"
+          @click="handleRefresh"
+        >
+          <span
+            aria-hidden="true"
+            :class="[
+              'i-solar:refresh-linear size-4',
+              { 'animate-spin': refreshing },
+            ]"
+          />
+        </button>
       </div>
 
       <Alert v-if="capacitorEmpty" tone="warning">
