@@ -774,21 +774,17 @@ export function useMotionUpdatePluginManualControl(
   }
 }
 
-/** Apply speech mouth parameters and blend them back to the current motion when speech ends. */
-export function useMotionUpdatePluginLipSync(
+/** Restore the base mouth before other writes. Apply speech after motion and expressions. */
+export function useMotionUpdatePluginsLipSync(
   mouthOpenSize: Ref<number>,
   mouthForm: Ref<number>,
   nowSpeaking: Ref<boolean>,
-): MotionManagerPlugin {
+): { restoreBase: (model: CubismModel) => void, layer: MotionManagerPlugin } {
   // 200 ms covers a typical phoneme tail without lagging behind the next utterance.
   const RELEASE_DURATION_MS = 200
-  // After the release tail, keep forcing the mouth shut for this long before
-  // handing control back to motion/expression plugins. This guarantees the
-  // mouth actually closes even on the first idle frame, where a non-zero
-  // resting motion curve would otherwise reopen it immediately.
+  // A short hold gives the jaw time to close before an idle motion can reopen it.
   const HANDOFF_HOLD_MS = 500
-  // Pyoko's 100 Hz predictions are unsmoothed per frame; short time constants
-  // tame single-frame jitter and MessagePort frame-hold jumps without blurring speech.
+  // Short time constants smooth Pyoko's 100 Hz predictions and gaps between worklet messages.
   const MOUTH_OPEN_SMOOTHING_S = 0.015
   const MOUTH_FORM_SMOOTHING_S = 0.02
 
@@ -797,75 +793,73 @@ export function useMotionUpdatePluginLipSync(
   let handoffRemainingMs = 0
   let lastMouthOpen = 0
   let lastMouthForm = 0
-  let lastFormWrite: { base: number, written: number } | undefined
+  let baseOpen: number | undefined
+  let baseForm: number | undefined
 
-  // Smoothstep: 3t^2 - 2t^3, eases in/out with zero slope at endpoints.
+  // Smoothstep gives the release zero slope at both endpoints.
   const smoothstep = (t: number) => t * t * (3 - 2 * t)
   const stepToward = (current: number, target: number, dtSeconds: number, tauSeconds: number) => {
     if (dtSeconds <= 0)
       return current
     return current + (target - current) * (1 - Math.exp(-dtSeconds / tauSeconds))
   }
-  const resolveBaseForm = (ctx: MotionManagerPluginContext) => {
-    const current = ctx.model.getParameterValueById('ParamMouthForm') as number
-    // Cubism stores parameter values as Float32, so recognize either exact or fround matches as our own write.
-    if (
-      lastFormWrite
-      && (current === lastFormWrite.written || current === Math.fround(lastFormWrite.written))
-    ) {
-      return lastFormWrite.base
+
+  // Cubism saves the final values across frames. Restore only the parameters that speech covered.
+  function restoreBase(model: CubismModel) {
+    if (baseOpen !== undefined) {
+      model.setParameterValueById('ParamMouthOpenY', baseOpen)
+      baseOpen = undefined
     }
-    return current
+    if (baseForm !== undefined) {
+      model.setParameterValueById('ParamMouthForm', baseForm)
+      baseForm = undefined
+    }
   }
 
-  return (ctx) => {
+  const layer: MotionManagerPlugin = ({ model, timeDelta }) => {
+    const deltaSeconds = Math.max(0, timeDelta)
     if (nowSpeaking.value) {
-      const baseForm = resolveBaseForm(ctx)
       if (!wasSpeaking) {
         wasSpeaking = true
         lastMouthOpen = mouthOpenSize.value
         lastMouthForm = mouthForm.value
       }
       else {
-        const dtSeconds = Math.max(0, ctx.timeDelta)
-        lastMouthOpen = stepToward(lastMouthOpen, mouthOpenSize.value, dtSeconds, MOUTH_OPEN_SMOOTHING_S)
-        lastMouthForm = stepToward(lastMouthForm, mouthForm.value, dtSeconds, MOUTH_FORM_SMOOTHING_S)
+        lastMouthOpen = stepToward(lastMouthOpen, mouthOpenSize.value, deltaSeconds, MOUTH_OPEN_SMOOTHING_S)
+        lastMouthForm = stepToward(lastMouthForm, mouthForm.value, deltaSeconds, MOUTH_FORM_SMOOTHING_S)
       }
       releaseRemainingMs = RELEASE_DURATION_MS
       handoffRemainingMs = HANDOFF_HOLD_MS
-      ctx.model.setParameterValueById('ParamMouthOpenY', lastMouthOpen)
-      ctx.model.setParameterValueById('ParamMouthForm', lastMouthForm)
-      lastFormWrite = { base: baseForm, written: lastMouthForm }
+      baseOpen = model.getParameterValueById('ParamMouthOpenY')
+      baseForm = model.getParameterValueById('ParamMouthForm')
+      model.setParameterValueById('ParamMouthOpenY', lastMouthOpen)
+      model.setParameterValueById('ParamMouthForm', lastMouthForm)
       return
     }
 
     wasSpeaking = false
+    const deltaMs = deltaSeconds * 1000
+    if (releaseRemainingMs > 0) {
+      releaseRemainingMs = Math.max(0, releaseRemainingMs - deltaMs)
+      if (releaseRemainingMs === 0)
+        return
 
-    if (releaseRemainingMs <= 0) {
-      lastFormWrite = undefined
-      if (handoffRemainingMs > 0) {
-        // Release tail elapsed. Keep forcing the mouth shut through the handoff
-        // hold so a non-zero idle motion curve cannot reopen it on the first
-        // idle frame. After the hold we stop owning the parameter and let
-        // motion/expression plugins drive it again.
-        handoffRemainingMs = Math.max(0, handoffRemainingMs - ctx.timeDelta * 1000)
-        ctx.model.setParameterValueById('ParamMouthOpenY', 0)
-      }
+      const blend = smoothstep(1 - releaseRemainingMs / RELEASE_DURATION_MS)
+      baseOpen = model.getParameterValueById('ParamMouthOpenY')
+      baseForm = model.getParameterValueById('ParamMouthForm')
+      model.setParameterValueById('ParamMouthOpenY', lastMouthOpen * (1 - blend) + baseOpen * blend)
+      model.setParameterValueById('ParamMouthForm', lastMouthForm * (1 - blend) + baseForm * blend)
       return
     }
 
-    releaseRemainingMs = Math.max(0, releaseRemainingMs - ctx.timeDelta * 1000)
-    const blend = smoothstep(1 - releaseRemainingMs / RELEASE_DURATION_MS)
-
-    // Earlier plugins supply the current motion or expression targets.
-    const motionOpen = ctx.model.getParameterValueById('ParamMouthOpenY') as number
-    const baseForm = resolveBaseForm(ctx)
-    const writtenForm = lastMouthForm * (1 - blend) + baseForm * blend
-
-    ctx.model.setParameterValueById('ParamMouthOpenY', lastMouthOpen * (1 - blend) + motionOpen * blend)
-    ctx.model.setParameterValueById('ParamMouthForm', writtenForm)
-    lastFormWrite = releaseRemainingMs > 0 ? { base: baseForm, written: writtenForm } : undefined
+    if (handoffRemainingMs > 0) {
+      handoffRemainingMs = Math.max(0, handoffRemainingMs - deltaMs)
+      baseOpen = model.getParameterValueById('ParamMouthOpenY')
+      model.setParameterValueById('ParamMouthOpenY', 0)
+    }
   }
+
+  return { restoreBase, layer }
 }
 
 /**

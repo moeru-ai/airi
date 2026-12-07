@@ -263,14 +263,14 @@ describe('card synchronization across windows', () => {
       server.seed('luna', { '/name': 'Luna', '/version': '1.0.0' })
       // The first run saves the cards of the account, then the upload of the own card fails once.
       let failedUploads = 0
-      stubServerFetch((input, init) => {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>((input, init) => {
         const url = input instanceof Request ? input.url : String(input)
         if (init?.method === 'PUT' && url.includes(ownCardId) && failedUploads === 0) {
           failedUploads += 1
           return Promise.resolve(new Response(null, { status: 503 }))
         }
         return server.fetchCards(input, init)
-      })
+      }))
 
       signIn(leader.auth, accountId())
       await expect.poll(() => failedUploads, { timeout: 8000 }).toBe(1)
@@ -289,14 +289,14 @@ describe('card synchronization across windows', () => {
       const ownCardId = await leader.cards.addCard({ name: 'Mira', version: '1.0.0', description: 'Bright' }, 'scratch')
       // The account has no cards. The first run uploads the starter card, then the upload of the own card fails once.
       let failedUploads = 0
-      stubServerFetch((input, init) => {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>((input, init) => {
         const url = input instanceof Request ? input.url : String(input)
         if (init?.method === 'PUT' && url.includes(ownCardId) && failedUploads === 0) {
           failedUploads += 1
           return Promise.resolve(new Response(null, { status: 503 }))
         }
         return server.fetchCards(input, init)
-      })
+      }))
 
       signIn(leader.auth, accountId())
       await expect.poll(() => failedUploads, { timeout: 8000 }).toBe(1)

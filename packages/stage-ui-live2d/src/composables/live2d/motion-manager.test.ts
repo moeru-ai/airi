@@ -14,9 +14,9 @@ import {
   useMotionUpdatePluginBreathControl,
   useMotionUpdatePluginIdleDisable,
   useMotionUpdatePluginLightSquint,
-  useMotionUpdatePluginLipSync,
   useMotionUpdatePluginManualControl,
   useMotionUpdatePluginsBeatSync,
+  useMotionUpdatePluginsLipSync,
   useMotionUpdatePluginTouchReaction,
 } from './motion-manager'
 
@@ -86,22 +86,26 @@ describe('live2d motion manager plugins', () => {
     const context = createContext({ timeDelta: 0.016 })
     const mouthOpen = ref(0.6)
     const mouthForm = ref(-0.8)
-    const plugin = useMotionUpdatePluginLipSync(mouthOpen, mouthForm, ref(true))
+    const { restoreBase, layer } = useMotionUpdatePluginsLipSync(mouthOpen, mouthForm, ref(true))
 
-    plugin(context)
+    restoreBase(context.model)
+    layer(context)
     expect(context.model.getParameterValueById('ParamMouthOpenY')).toBe(0.6)
     expect(context.model.getParameterValueById('ParamMouthForm')).toBe(-0.8)
 
     mouthOpen.value = 0
     mouthForm.value = 0
-    plugin(context)
+    restoreBase(context.model)
+    layer(context)
     expect(context.model.getParameterValueById('ParamMouthOpenY')).toBeGreaterThan(0.1)
     expect(context.model.getParameterValueById('ParamMouthOpenY')).toBeLessThan(0.3)
     expect(context.model.getParameterValueById('ParamMouthForm')).toBeLessThan(-0.2)
     expect(context.model.getParameterValueById('ParamMouthForm')).toBeGreaterThan(-0.5)
 
-    for (let i = 0; i < 8; i++)
-      plugin(context)
+    for (let i = 0; i < 8; i++) {
+      restoreBase(context.model)
+      layer(context)
+    }
     expect(context.model.getParameterValueById('ParamMouthOpenY')).toBeCloseTo(0, 2)
     expect(context.model.getParameterValueById('ParamMouthForm')).toBeCloseTo(0, 2)
   })
@@ -109,30 +113,45 @@ describe('live2d motion manager plugins', () => {
   it('blends to the current motion and holds only the jaw closed after release', () => {
     const context = createContext({ timeDelta: 0.1 })
     const speaking = ref(true)
-    const plugin = useMotionUpdatePluginLipSync(ref(0.6), ref(-0.8), speaking)
-    plugin(context)
+    const { restoreBase, layer } = useMotionUpdatePluginsLipSync(ref(0.6), ref(-0.8), speaking)
+    restoreBase(context.model)
+    layer(context)
 
     speaking.value = false
+    restoreBase(context.model)
     context.model.setParameterValueById('ParamMouthOpenY', 0.2)
     context.model.setParameterValueById('ParamMouthForm', 0.4)
-    plugin(context)
+    layer(context)
     expect(context.model.getParameterValueById('ParamMouthOpenY')).toBeCloseTo(0.4)
     expect(context.model.getParameterValueById('ParamMouthForm')).toBeCloseTo(-0.2)
 
+    restoreBase(context.model)
     context.model.setParameterValueById('ParamMouthOpenY', 0.3)
     context.model.setParameterValueById('ParamMouthForm', 0.6)
-    plugin(context)
+    layer(context)
+    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBe(0.3)
     expect(context.model.getParameterValueById('ParamMouthForm')).toBeCloseTo(0.6)
 
-    context.model.setParameterValueById('ParamMouthOpenY', 0.3)
+    restoreBase(context.model)
     context.model.setParameterValueById('ParamMouthForm', -0.25)
     vi.mocked(context.model.setParameterValueById).mockClear()
-    plugin(context)
+    layer(context)
     expect(context.model.setParameterValueById).toHaveBeenCalledExactlyOnceWith('ParamMouthOpenY', 0)
+    expect(context.model.getParameterValueById('ParamMouthForm')).toBe(-0.25)
+
+    for (let i = 0; i < 4; i++) {
+      restoreBase(context.model)
+      layer(context)
+    }
+    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBe(0)
+
+    restoreBase(context.model)
+    layer(context)
+    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBe(0.3)
     expect(context.model.getParameterValueById('ParamMouthForm')).toBe(-0.25)
   })
 
-  it('restores the resting mouth form when no earlier plugin rewrites it after release', () => {
+  it('restores the resting mouth form when Cubism clamps the speech parameter', () => {
     const f32Values = new Map<string, number>([
       ['ParamMouthOpenY', 0],
       ['ParamMouthForm', Math.fround(0.3)],
@@ -140,50 +159,80 @@ describe('live2d motion manager plugins', () => {
     const context = createContext({ timeDelta: 0.016 })
     context.model.getParameterValueById = vi.fn((id: string) => f32Values.get(id) ?? 0)
     context.model.setParameterValueById = vi.fn((id: string, value: number) => {
-      // Cubism Core stores parameters in Float32 precision.
-      f32Values.set(id, Math.fround(value))
+      // Cubism clamps each parameter to the model's range before it stores the value.
+      const minimum = id === 'ParamMouthForm' ? -0.5 : 0
+      f32Values.set(id, Math.fround(Math.max(minimum, Math.min(1, value))))
     })
 
     const mouthForm = ref(-0.8)
     const speaking = ref(true)
-    const plugin = useMotionUpdatePluginLipSync(ref(0.6), mouthForm, speaking)
+    const { restoreBase, layer } = useMotionUpdatePluginsLipSync(ref(0.6), mouthForm, speaking)
 
-    plugin(context)
-    mouthForm.value = -0.35
-    plugin(context)
-    expect(context.model.getParameterValueById('ParamMouthForm')).not.toBeCloseTo(0.3, 2)
+    restoreBase(context.model)
+    layer(context)
+    mouthForm.value = -0.7
+    restoreBase(context.model)
+    layer(context)
+    expect(context.model.getParameterValueById('ParamMouthForm')).toBe(-0.5)
 
     speaking.value = false
     context.timeDelta = 0.1
-    plugin(context)
+    restoreBase(context.model)
+    layer(context)
     const midRelease = context.model.getParameterValueById('ParamMouthForm')
     expect(midRelease).toBeGreaterThan(-0.6)
     expect(midRelease).toBeLessThan(0.3)
 
-    plugin(context)
+    restoreBase(context.model)
+    layer(context)
     expect(context.model.getParameterValueById('ParamMouthForm')).toBeCloseTo(0.3)
 
-    for (let i = 0; i < 6; i++)
-      plugin(context)
+    for (let i = 0; i < 6; i++) {
+      restoreBase(context.model)
+      layer(context)
+    }
     expect(context.model.getParameterValueById('ParamMouthOpenY')).toBe(0)
     expect(context.model.getParameterValueById('ParamMouthForm')).toBeCloseTo(0.3)
   })
 
-  it('adopts a new upstream mouth form written during speech on release', () => {
+  it.each([0.55, -0.8])('restores the motion mouth form %f written during speech', (motionForm) => {
     const context = createContext({ timeDelta: 0.1 })
     context.model.setParameterValueById('ParamMouthForm', 0.3)
 
     const speaking = ref(true)
-    const plugin = useMotionUpdatePluginLipSync(ref(0.6), ref(-0.8), speaking)
+    const { restoreBase, layer } = useMotionUpdatePluginsLipSync(ref(0.6), ref(-0.8), speaking)
 
-    plugin(context)
-    context.model.setParameterValueById('ParamMouthForm', 0.55)
-    plugin(context)
+    restoreBase(context.model)
+    layer(context)
+    restoreBase(context.model)
+    context.model.setParameterValueById('ParamMouthForm', motionForm)
+    layer(context)
 
     speaking.value = false
-    plugin(context)
-    plugin(context)
-    expect(context.model.getParameterValueById('ParamMouthForm')).toBeCloseTo(0.55)
+    restoreBase(context.model)
+    layer(context)
+    restoreBase(context.model)
+    layer(context)
+    expect(context.model.getParameterValueById('ParamMouthForm')).toBeCloseTo(motionForm)
+  })
+
+  it('keeps mouth settings written between frames during speech', () => {
+    const context = createContext({ timeDelta: 0.2 })
+    const speaking = ref(true)
+    const { restoreBase, layer } = useMotionUpdatePluginsLipSync(ref(0.6), ref(-0.8), speaking)
+    layer(context)
+
+    restoreBase(context.model)
+    context.model.setParameterValueById('ParamMouthOpenY', 0.7)
+    context.model.setParameterValueById('ParamMouthForm', 0.25)
+
+    restoreBase(context.model)
+    layer(context)
+    speaking.value = false
+    restoreBase(context.model)
+    layer(context)
+    expect(context.model.getParameterValueById('ParamMouthOpenY')).toBe(0.7)
+    expect(context.model.getParameterValueById('ParamMouthForm')).toBe(0.25)
   })
 
   it('keeps SDK breath from changing AIRI-owned idle parameters', () => {
