@@ -35,28 +35,21 @@ const { configs: providers } = storeToRefs(providerStore)
 
 const apiKeyConfigured = computed(() => !!providers.value[providerId]?.apiKey)
 
-const model = computed({
-  get: () => providers.value[providerId]?.model as string | undefined || defaultModel,
-  set: (value: string) => {
-    if (!providers.value[providerId])
-      return
-    providers.value[providerId].model = value
-  },
-})
+const model = computed(() => providers.value[providerId]?.model as string | undefined || defaultModel)
+
+/** The provider config is synchronized, so edits go through the actions of its store. */
+async function setModel(value: string | number | undefined) {
+  if (typeof value !== 'string')
+    return
+  await providerStore.setProviderModel(providerId, value)
+}
 
 const modelOptions = computed(() => providersStore.getModelsForProvider(providerId)
   .map(item => ({ value: item.id, label: item.name })))
 
 // The picked voice lives in the provider config next to the model, so it
 // survives reopening the page.
-const voice = computed({
-  get: () => providers.value[providerId]?.voice as string | undefined || '',
-  set: (value: string) => {
-    if (!providers.value[providerId])
-      return
-    providers.value[providerId].voice = value
-  },
-})
+const voice = computed(() => providers.value[providerId]?.voice as string | undefined || '')
 
 // A stable empty list keeps the computed value stable while the catalog loads.
 const emptyVoices: VoiceInfo[] = []
@@ -89,7 +82,7 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
  * this provider, it also takes the voice there.
  */
 async function selectVoice(value: string) {
-  voice.value = value
+  await providerStore.patchProviderConfig(providerId, { voice: value })
   if (speechStore.activeSpeechProvider !== providerId)
     return
 
@@ -102,6 +95,8 @@ async function loadCatalogsWhenConfigured() {
   if (!(await providersStore.validateProviderConfig(providerId, configSnapshot)).valid)
     return
 
+  // The Speech module reads the model from the config, so the shown default is saved too.
+  await providerStore.setProviderModelIfUnset(providerId, defaultModel)
   await Promise.all([
     providersStore.fetchModelsForProvider(providerId),
     speechStore.loadVoicesForProvider(providerId),
@@ -127,12 +122,13 @@ watchDebounced([
   >
     <template #basic-settings>
       <FieldCombobox
-        v-model="model"
+        :model-value="model"
         :options="modelOptions"
         :label="t('settings.pages.providers.provider.aniwaffle.fields.field.model.label')"
         :description="t('settings.pages.providers.provider.aniwaffle.fields.field.model.description')"
         :placeholder="t('settings.pages.providers.provider.aniwaffle.fields.field.model.placeholder')"
         layout="horizontal"
+        @update:model-value="setModel"
       />
       <Alert v-if="!isValid && isValidating === 0 && validationMessage" tone="danger" :title="t('settings.dialogs.onboarding.validationFailed')">
         <div :class="['whitespace-pre-wrap break-all']">
