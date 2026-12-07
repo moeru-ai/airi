@@ -117,13 +117,18 @@ function partsIn(value: unknown) {
   return Array.isArray(value) ? value.filter(isPartNode) : []
 }
 
+/**
+ * A small label in the tone of the card, for a Tag and for the tags of a Row. The card is 16px round, its cells 8px, and
+ * its small parts 6px, so a tag is 6px round. The label is a bubble, so its text takes the tone too.
+ */
+const tagClasses = ['shrink-0 rounded-md px-1.5 text-[11px] leading-[18px]', 'bg-primary-50 text-primary-700 dark:bg-primary-950/55 dark:text-primary-300']
+
 const Tag = definePart({
   name: 'Tag',
-  description: 'A small neutral label, for example a state or a category. Write the state as words.',
+  description: 'A small label, for example a state or a category. Write the state as words.',
   props: z.object({ text: z.string() }),
-  render: props => h('span', {
-    class: ['shrink-0 rounded-full px-1.5 text-[10px] leading-4', 'bg-neutral-100 text-neutral-500 dark:bg-white/8 dark:text-neutral-300'],
-  }, props.text),
+  // In a column, a Tag keeps its own width.
+  render: props => h('span', { class: ['self-start', ...tagClasses] }, props.text),
 })
 
 const Row = definePart({
@@ -153,9 +158,7 @@ const Row = definePart({
       h('span', { class: ['min-w-0 flex flex-1 flex-col'] }, [
         h('span', { class: ['flex flex-wrap items-center gap-1.5'] }, [
           h('span', { class: ['min-w-0 text-xs font-medium', 'text-neutral-800 dark:text-neutral-100'] }, props.title),
-          ...(props.tags ?? []).map(tag => h('span', {
-            class: ['shrink-0 rounded-full px-1.5 text-[10px] leading-4', 'bg-neutral-100 text-neutral-500 dark:bg-white/8 dark:text-neutral-300'],
-          }, tag)),
+          ...(props.tags ?? []).map(tag => h('span', { class: tagClasses }, tag)),
         ]),
         details.length > 0
           ? h('span', { class: ['flex flex-wrap gap-x-2 text-[11px]', mutedText] }, details.map(detail => h('span', detail)))
@@ -366,12 +369,58 @@ const Stack = definePart({
 /** The parts that fill a page, a tab, or a fold. */
 const blocks = [...leaves, Stack.ref] as const
 
+const Page = definePart({
+  name: 'Page',
+  description: `One page of Pages: its short title, for example the day, its parts, and an icon for the page, a Tabler icon name that \`${SEARCH_ICONS_TOOL_NAME}\` found. Use it only inside Pages.`,
+  props: z.object({ title: z.string(), children: z.array(z.union(blocks)), icon: z.string().optional() }),
+  slots: ['children'],
+  // Pages draws its pages itself.
+  render: () => null,
+})
+
+function isPage(child: unknown): child is ElementNode {
+  return isPartNode(child) && child.typeName === 'Page'
+}
+
+/** A thin line in the tone beside the title of a page. It fades away from the title. */
+function pageTitleLine(side: 'start' | 'end') {
+  return h('span', {
+    'aria-hidden': 'true',
+    'class': ['h-px w-10 shrink-0 rounded-full', side === 'start' ? 'bg-gradient-to-l' : 'bg-gradient-to-r', 'from-primary-300 to-transparent dark:from-primary-600'],
+  })
+}
+
+/**
+ * The head of a page: its title in the middle, as the dots of the pages below, between two lines in the tone, and the
+ * icon of the page in front of the title. Only the lines and the icon take the tone. The title is plain text, so it stays
+ * neutral.
+ */
+function pageTitle(title: string, icon: string | undefined) {
+  return h('div', { class: ['flex items-center justify-center gap-2 px-1'] }, [
+    pageTitleLine('start'),
+    h('span', { class: ['min-w-0 flex items-center gap-1.5'] }, [
+      iconOf(icon, 'shrink-0 text-sm text-primary-500 dark:text-primary-400'),
+      h('span', { class: ['min-w-0 text-center text-xs font-semibold', 'text-neutral-800 dark:text-neutral-100'] }, title),
+    ]),
+    pageTitleLine('end'),
+  ])
+}
+
 const Pages = definePart({
   name: 'Pages',
-  description: 'Pages that the owner flips one at a time with a swipe or the arrows, for example one day of a forecast or one option on each page. Each child is one page. A Stack holds a page of several parts.',
-  props: z.object({ children: z.array(z.union(blocks)) }),
+  description: 'Pages that the owner flips one at a time with a swipe or the arrows, for example one day of a forecast or one option on each page. Each Page has a short title, an icon, and its parts.',
+  props: z.object({ children: z.array(z.union([...blocks, Page.ref])) }),
   slots: ['children'],
-  render: (props, draw) => h(CardPages, { pages: props.children.map(child => draw(child)) }),
+  // The title of a Page is the head of its page, so it moves with the page.
+  render: (props, draw) => h(CardPages, {
+    // A child is one of several parts, so it is read as unknown and `isPage` tells a Page apart.
+    pages: props.children.map((child: unknown) => isPage(child)
+      ? h('div', { class: ['flex flex-col gap-2'] }, [
+          pageTitle(String(child.props.title), typeof child.props.icon === 'string' ? child.props.icon : undefined),
+          ...partsIn(child.props.children).map(part => draw(part)),
+        ])
+      : draw(child)),
+  }),
 })
 
 const Tab = definePart({
@@ -530,7 +579,7 @@ const Card = definePart({
  * with them. Every program starts at `Card`.
  */
 export const cardLibrary = createLibrary<DrawPart>({
-  components: [Card, Headline, Stack, Grid, Pages, Tabs, Tab, Fold, Suggestions, Suggestion, Input, Row, Tag, Stat, Facts, Fact, Table, Col, Bars, Bar, Line, Point, Progress, Timeline, Step, Text, Code, Image],
+  components: [Card, Headline, Stack, Grid, Pages, Page, Tabs, Tab, Fold, Suggestions, Suggestion, Input, Row, Tag, Stat, Facts, Fact, Table, Col, Bars, Bar, Line, Point, Progress, Timeline, Step, Text, Code, Image],
   root: 'Card',
 })
 
