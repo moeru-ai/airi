@@ -1,6 +1,6 @@
 import type { AuthSession } from '@proj-airi/auth-shared'
-import type { InternalRequestVerifier } from '@proj-airi/internal-auth-shared'
-import type { AccountEventPublisher } from '@proj-airi/redis-stream-shared'
+import type { InternalRequestVerifier } from '@proj-airi/backend-shared/internal-auth'
+import type { AccountEventPublisher } from '@proj-airi/backend-shared/redis-stream'
 
 import type { AuthInstance } from './auth'
 import type { AuthDatabase } from './db'
@@ -11,8 +11,8 @@ import type { SocialAuthorizationRevoker } from './social-authorization'
 import { createHash } from 'node:crypto'
 
 import { account, isUserBannedNow, user } from '@proj-airi/auth-shared'
-import { createBadRequestError, createForbiddenError, createInternalError, createUnauthorizedError, ok } from '@proj-airi/http-shared'
-import { createInternalAuthMiddleware, INTERNAL_SCOPES } from '@proj-airi/internal-auth-shared'
+import { createBadRequestError, createForbiddenError, createInternalError, createUnauthorizedError, ok } from '@proj-airi/backend-shared/http'
+import { createInternalAuthMiddleware, INTERNAL_SCOPES } from '@proj-airi/backend-shared/internal-auth'
 import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { boolean, email, jwsCompact, nonEmpty, number, object, pipe, safeParse, string, transform } from 'valibot'
@@ -31,7 +31,7 @@ import {
 import { createInternalAccountDeletionHandler } from './internal-account-deletion'
 import { createOidcAccessTokenVerifier } from './oidc-access-token'
 import { getTrustedOrigin } from './origin'
-import { rateLimiter } from './rate-limit'
+import { extractVerifiedSessionRateLimitKey, rateLimiter } from './rate-limit'
 
 export {
   AUTH_UI_PUBLIC_URL_QUERY_PARAM,
@@ -439,8 +439,40 @@ export interface AuthRoutesDeps {
  * Mounted at the root level because routes span multiple prefixes
  * (`/auth/*`, `/api/auth/*`, `/.well-known/*`).
  */
+const SESSION_SCOPED_AUTH_PATHS = new Set([
+  '/api/auth/get-session',
+  '/api/auth/list-sessions',
+  '/api/auth/session-jwt',
+  '/api/auth/sign-out',
+])
+const BFF_EXCHANGE_AUTH_PATH = '/api/auth/bff/exchange'
+
 export async function createAuthRoutes(deps: AuthRoutesDeps) {
   const verifyAccessToken = createOidcAccessTokenVerifier(deps.env.PUBLIC_URL)
+  const defaultAuthRateLimiter = rateLimiter({
+    max: 20,
+    windowSec: 60,
+    // Proxy trust is a deployment boundary, not a property of the public
+    // API URL. Custom domains and private gateways must opt in explicitly.
+    trustedProxy: deps.env.RATE_LIMIT_TRUSTED_PROXY,
+    metrics: deps.rateLimitMetrics,
+    routeLabel: 'auth.api',
+  })
+  const bffExchangeRateLimiter = rateLimiter({
+    max: 120,
+    windowSec: 60,
+    trustedProxy: deps.env.RATE_LIMIT_TRUSTED_PROXY,
+    metrics: deps.rateLimitMetrics,
+    routeLabel: 'auth.bff-exchange',
+  })
+  const sessionRateLimiter = rateLimiter({
+    max: 120,
+    windowSec: 60,
+    keyGenerator: c => extractVerifiedSessionRateLimitKey(c.req.header('cookie'), deps.env.BETTER_AUTH_SECRET) ?? 'anonymous',
+    keyType: 'user',
+    metrics: deps.rateLimitMetrics,
+    routeLabel: 'auth.session',
+  })
 
   async function handleAuthRequest(request: Request): Promise<Response> {
     const response = await deps.auth.handler(request)
@@ -461,15 +493,20 @@ export async function createAuthRoutes(deps: AuthRoutesDeps) {
      * Powered by better-auth.
      * Rate limited by the Auth-owned runtime configuration.
      */
-    .use('/api/auth/*', rateLimiter({
-      max: 20,
-      windowSec: 60,
-      // Proxy trust is a deployment boundary, not a property of the public
-      // API URL. Custom domains and private gateways must opt in explicitly.
-      trustedProxy: deps.env.RATE_LIMIT_TRUSTED_PROXY,
-      metrics: deps.rateLimitMetrics,
-      routeLabel: 'auth.api',
-    }))
+    .use('/api/auth/*', async (c, next) => {
+      const normalizedPath = c.req.path.replace(/\/+$/, '') || '/'
+      if (SESSION_SCOPED_AUTH_PATHS.has(normalizedPath)) {
+        const verifiedSessionKey = extractVerifiedSessionRateLimitKey(
+          c.req.header('cookie'),
+          deps.env.BETTER_AUTH_SECRET,
+        )
+        if (verifiedSessionKey)
+          return await sessionRateLimiter(c, next)
+      }
+      if (normalizedPath === BFF_EXCHANGE_AUTH_PATH)
+        return await bffExchangeRateLimiter(c, next)
+      return await defaultAuthRateLimiter(c, next)
+    })
     .all('/api/auth/admin', c => c.notFound())
     .all('/api/auth/admin/*', c => c.notFound())
     .use('/api/auth/oauth2/authorize', async (c, next) => {

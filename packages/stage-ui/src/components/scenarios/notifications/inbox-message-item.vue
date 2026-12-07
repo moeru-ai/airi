@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { InboxMessageView } from './inbox-presentation'
 
-defineProps<{
+import { Button } from '@proj-airi/ui'
+
+const props = defineProps<{
   message: InboxMessageView
   age: string
 }>()
@@ -9,12 +11,19 @@ defineProps<{
 const emit = defineEmits<{
   open: []
 }>()
+
+// The action is an external HTTPS link. A new browsing context opens it: the system browser on Desktop and Pocket.
+function openAction() {
+  if (props.message.action)
+    window.open(props.message.action.url, '_blank', 'noopener,noreferrer')
+  emit('open')
+}
 </script>
 
 <template>
   <li :class="['relative']">
     <!--
-      Opening a message marks it read. A message has no actions of its own.
+      Opening a message marks it read. Only an operator message can carry a link, which sits below this button.
       This stays a plain button: BasicButton centers its content and scales on press,
       which suits a compact action but not a full-width, two-line list row.
     -->
@@ -41,10 +50,29 @@ const emit = defineEmits<{
           {{ age }}
         </span>
       </span>
-      <span :class="['line-clamp-2 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400']">
+      <span
+        :class="[
+          'text-xs leading-relaxed text-neutral-500 dark:text-neutral-400',
+          message.fullBody ? 'whitespace-pre-wrap break-words' : 'line-clamp-2',
+        ]"
+      >
         {{ message.body }}
       </span>
     </button>
+    <!-- A link cannot sit inside the row button, so it follows it. Following the link also marks the message read. -->
+    <div v-if="message.action" :class="['px-4 pb-3']">
+      <Button
+        shape="rounded"
+        color="primary"
+        variant="secondary"
+        size="sm"
+        icon="i-solar:arrow-right-up-linear"
+        icon-position="end"
+        :label="message.action.label"
+        data-testid="inbox-message-action"
+        @click="openAction"
+      />
+    </div>
     <!-- The unread mark of a row. It uses the theme color like Badge, but stays smaller than the trigger dot, so it does not compete with the title. -->
     <span
       v-if="message.unread"

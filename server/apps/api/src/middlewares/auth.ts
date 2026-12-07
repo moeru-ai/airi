@@ -1,11 +1,11 @@
-import type { InternalRequestSigner } from '@proj-airi/internal-auth-shared'
+import type { InternalRequestSigner } from '@proj-airi/backend-shared/internal-auth'
 import type { MiddlewareHandler } from 'hono'
 
 import type { Database } from '../libs/db'
 import type { Env } from '../libs/env'
 import type { HonoEnv } from '../types/hono'
 
-import { createUnauthorizedError } from '@proj-airi/http-shared'
+import { createUnauthorizedError } from '@proj-airi/backend-shared/http'
 
 import { resolveRequestAuth } from '../libs/request-auth'
 

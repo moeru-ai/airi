@@ -142,7 +142,7 @@ export default defineConfig({
         chunkFileNames: (chunkInfo) => {
           const containsAnalyticsModule = chunkInfo.moduleIds.some((moduleId) => {
             const normalizedModuleId = moduleId.replaceAll('\\', '/').toLowerCase()
-            return ['analytics', 'openpanel', 'posthog'].some(name => normalizedModuleId.includes(name))
+            return ['analytics', 'posthog'].some(name => normalizedModuleId.includes(name))
           })
 
           // Only analytics/provider chunks receive the manual neutral mapping;
@@ -175,8 +175,6 @@ export default defineConfig({
             const isBffPath = pathname.startsWith('/bff/')
               || pathname === '/api'
               || pathname.startsWith('/api/')
-              || pathname === '/auth'
-              || pathname.startsWith('/auth/')
               || pathname === '/cloud'
               || pathname.startsWith('/cloud/')
             if (!isBffPath || req.headers.upgrade) {
@@ -381,7 +379,6 @@ export default defineConfig({
               /^\/ui\//,
               /^\/remote-assets\//,
               /^\/api\//,
-              /^\/auth\//,
               /^\/bff\//,
               /^\/cloud\//,
               /^\/ws\//,

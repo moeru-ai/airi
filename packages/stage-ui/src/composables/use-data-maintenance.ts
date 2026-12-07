@@ -29,12 +29,12 @@ import { useHearingStore } from '../stores/modules/hearing'
 import { useHomeAssistantStore } from '../stores/modules/home-assistant'
 import { usePhotonStore } from '../stores/modules/photon'
 import { useSpeechStore } from '../stores/modules/speech'
-import { useTwitterStore } from '../stores/modules/twitter'
 import { useWebSearchStore } from '../stores/modules/web-search'
 import { useOnboardingStore } from '../stores/onboarding'
 import { useProviderStore } from '../stores/providers/provider'
 import { useRecipesStore } from '../stores/recipes'
 import { useSettings, useSettingsAudioDevice } from '../stores/settings'
+import { useTrashStore } from '../stores/trash'
 import { useVoiceprintStore } from '../stores/voiceprint'
 import { moduleSettingsSchema, moduleSettingsSchemas } from './data-maintenance-schemas'
 
@@ -68,10 +68,6 @@ function isNonEmptyString(value: unknown): boolean {
 
 function moduleBundleContainsCredentials(bundle: ExportStoreBundle): boolean {
   return [
-    bundle.twitter?.apiKey,
-    bundle.twitter?.apiSecret,
-    bundle.twitter?.accessToken,
-    bundle.twitter?.accessTokenSecret,
     bundle.webSearch?.apiKey,
     bundle.discord?.token,
   ].some(isNonEmptyString)
@@ -116,7 +112,6 @@ export function useDataMaintenance() {
   const speechStore = useSpeechStore()
   const consciousnessStore = useConsciousnessStore()
   const consciousnessSettingsStore = useConsciousnessSettingsStore()
-  const twitterStore = useTwitterStore()
   const webSearchStore = useWebSearchStore()
   const discordStore = useDiscordStore()
   const photonStore = usePhotonStore()
@@ -128,6 +123,7 @@ export function useDataMaintenance() {
   const memoryStore = useMemoryStore()
   const recipesStore = useRecipesStore()
   const voiceprintStore = useVoiceprintStore()
+  const trashStore = useTrashStore()
 
   async function deleteAllModels() {
     await displayModelsStore.resetDisplayModels()
@@ -150,7 +146,6 @@ export function useDataMaintenance() {
       () => speechStore.resetState(),
       () => consciousnessStore.resetState(),
       () => consciousnessSettingsStore.resetState(),
-      () => twitterStore.resetState(),
       () => webSearchStore.resetState(),
       () => discordStore.resetState(),
       () => photonStore.resetState(),
@@ -191,6 +186,7 @@ export function useDataMaintenance() {
     await resetModulesSettings()
     await deleteAllChatSessions()
     await resetSettingsState()
+    await trashStore.resetState()
     await clearSherpawModelAssets()
   }
 
@@ -227,7 +223,6 @@ export function useDataMaintenance() {
         await consciousnessSettingsStore.setTopPEnabled(settings.topPEnabled)
       },
     },
-    twitter: bindStoreFromSchema(twitterStore, moduleSettingsSchemas.twitter),
     webSearch: bindStoreFromSchema(webSearchStore, moduleSettingsSchemas.webSearch),
     discord: bindStoreFromSchema(discordStore, moduleSettingsSchemas.discord),
     factorio: bindStoreFromSchema(factorioStore, moduleSettingsSchemas.factorio),
@@ -295,7 +290,6 @@ export function useDataMaintenance() {
 
   function createModuleSettingsImportAdapter() {
     return createStoreImportAdapter(moduleSettingsSchema, moduleSettingsOwners, () => {
-      twitterStore.saveSettings()
       discordStore.saveSettings()
       factorioStore.saveSettings()
     })

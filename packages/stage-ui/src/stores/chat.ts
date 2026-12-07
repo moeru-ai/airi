@@ -62,6 +62,7 @@ import { composeRecipeSpacePrompt, composeSystemPrompt } from './chat/prompt-rec
 import { staysLocal } from './chat/session-locality'
 import { useChatSessionStore } from './chat/session-store'
 import { useChatStreamStore } from './chat/stream-store'
+import { useCheckInStore } from './checkin'
 import { useContextObservabilityStore } from './devtools/context-observability'
 import { useFeatureFlagsStore } from './feature-flags'
 import { useMemoryStore } from './memory'
@@ -74,6 +75,7 @@ import { useWebSearchStore } from './modules/web-search'
 import { useRecipesStore } from './recipes'
 import { executeToolCallRerun } from './tool-call-rerun'
 import { useToolCardsStore } from './tool-cards'
+import { useTrashStore } from './trash'
 import { useWakeWordsStore } from './wake-words'
 
 interface ForkOptions {
@@ -300,7 +302,7 @@ export const useChatStore = defineStore('chat', () => {
   /** The persona of a session. A session without one uses the selected card. */
   function personaOf(sessionId: string) {
     const [characterId] = chatSession.characterMembersOf(sessionId)
-    return characterId || cardStore.activeCardId || 'default'
+    return characterId || cardStore.activeCardId
   }
 
   /**
@@ -396,8 +398,11 @@ export const useChatStore = defineStore('chat', () => {
 
     await chatSession.initialize()
     // The leadership callback can run before the session index loads, so the leader checks again once it has loaded.
-    if (syncedPinia.isLeader())
+    if (syncedPinia.isLeader()) {
       await interruptOrphanedTasks()
+      // A character deleted 7 days ago goes for good now, with its chats and memories. The purge needs the sessions loaded.
+      void useTrashStore().purgeExpired()
+    }
   }
 
   /** Stops chat consumers that belong to this window. */
@@ -1561,6 +1566,12 @@ export const useChatStore = defineStore('chat', () => {
     if (!isChatSelectionReady(providerId, modelId))
       throw new Error('No chat provider or model configured for this character')
 
+    // Credit daily check-in Flux before an official-provider turn so zero-balance accounts can send their first message.
+    if (getProviderMode(providerId) === 'official') {
+      await useCheckInStore().claimBeforeOfficialChat()
+      signal.throwIfAborted()
+    }
+
     const stickers = await stickersStore.selectCatalogForReply()
     signal.throwIfAborted()
 
@@ -1893,8 +1904,11 @@ export const useChatStore = defineStore('chat', () => {
    */
   function chatReadyFor(sessionId: string) {
     const [characterId] = chatSession.characterMembersOf(sessionId)
-    if (!cardStore.ready || !characterId || !cardStore.getCard(characterId))
+    if (!cardStore.ready)
       return consciousnessStore.chatReady
+    // No chat, or a chat whose character was deleted, has nobody to answer. A device without characters cannot send.
+    if (!characterId || !cardStore.getCard(characterId))
+      return false
 
     const { provider, model } = cardStore.getModules(characterId).consciousness
     return isChatSelectionReady(provider, model)

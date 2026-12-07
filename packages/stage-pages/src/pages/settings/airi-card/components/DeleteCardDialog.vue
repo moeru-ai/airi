@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { TRASH_RETENTION_DAYS } from '@proj-airi/stage-ui/libs/trash-retention'
 import { Button } from '@proj-airi/ui'
 import {
   AlertDialogAction,
@@ -48,8 +49,9 @@ function handleConfirm() {
         <AlertDialogTitle class="mb-4 text-xl font-normal">
           {{ t('settings.pages.card.delete_card') }}
         </AlertDialogTitle>
-        <AlertDialogDescription class="mb-6">
-          {{ t('settings.pages.card.delete_confirmation') }} <b>"{{ cardName || '' }}"</b>
+        <AlertDialogDescription class="mb-6 flex flex-col gap-2">
+          <span>{{ t('settings.pages.card.delete_confirmation') }} <b>"{{ cardName || '' }}"</b></span>
+          <span class="text-sm text-neutral-500 dark:text-neutral-400">{{ t('settings.pages.card.delete_cascade_notice', { days: TRASH_RETENTION_DAYS }) }}</span>
         </AlertDialogDescription>
 
         <div class="flex flex-row justify-end gap-3">

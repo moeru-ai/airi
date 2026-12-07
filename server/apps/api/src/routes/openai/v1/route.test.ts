@@ -11,7 +11,7 @@ import type { RequestLogService } from '../../../services/domain/request-log'
 import type { VoicePackService } from '../../../services/domain/voice-packs'
 import type { HonoEnv } from '../../../types/hono'
 
-import { ApiError } from '@proj-airi/http-shared'
+import { ApiError } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -351,6 +351,7 @@ function createMockProviderCatalogService(impl?: Partial<ProviderCatalogService>
       syncedVoicesByModel.set(routerModelId, syncedVoices)
       return syncedVoices
     }),
+    listEnabledAliases: vi.fn(async () => []),
     listTtsVoices: vi.fn(async () => []),
     listEnabledTtsVoices: vi.fn(async routerModelId => syncedVoicesByModel.get(routerModelId) ?? []),
     getTtsVoiceWithModel: vi.fn(async () => null),
@@ -1939,10 +1940,10 @@ describe('v1CompletionsRoutes', () => {
         name: 'Voice Pack',
         description: 'Server-curated voices',
       })
-      // A 1x model keeps its plain name. Another price is named next to the operator description.
+      // The server sends the operator description and the multiplier as data. Clients localize the price.
       expect(data.models[1]).not.toHaveProperty('description')
       expect(data.models[1]).toMatchObject({ costMultiplier: 1 })
-      expect(data.models[2]).toMatchObject({ description: 'Faster first audio · Flux cost: 5x', costMultiplier: 5 })
+      expect(data.models[2]).toMatchObject({ description: 'Faster first audio', costMultiplier: 5 })
       expect(data.default).toBe('microsoft/v1')
       expect(providerCatalogService.syncTtsModelsFromRouterConfig).not.toHaveBeenCalled()
     })
@@ -1974,6 +1975,56 @@ describe('v1CompletionsRoutes', () => {
 
       const res = await app.request('/api/v1/audio/models', { method: 'GET' })
       expect(res.status).toBe(401)
+    })
+  })
+
+  describe('gET /api/v1/audio/transcriptions/models', () => {
+    function createAsrAlias(aliasId: string, displayName: string) {
+      return {
+        id: `alias-${aliasId}`,
+        surface: 'asr' as const,
+        aliasId,
+        displayName,
+        enabled: true,
+        displayOrder: 0,
+        fallbackEnabled: true,
+        loadBalancingEnabled: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }
+    }
+
+    it('lists the enabled ASR capability aliases', async () => {
+      const providerCatalogService = createMockProviderCatalogService({
+        listEnabledAliases: vi.fn(async () => [createAsrAlias('auto', 'Auto'), createAsrAlias('fast', 'Fast')]),
+      })
+      const app = createTestApp(createMockFluxService(), createMockConfigKV(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, providerCatalogService)
+
+      const res = await app.fetch(
+        new Request('http://localhost/api/v1/audio/transcriptions/models', { method: 'GET' }),
+        { user: testUser } as any,
+      )
+
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({
+        records: [
+          { id: 'auto', name: 'Auto' },
+          { id: 'fast', name: 'Fast' },
+        ],
+      })
+      expect(providerCatalogService.listEnabledAliases).toHaveBeenCalledWith('asr')
+    })
+
+    it('returns no records when the operator delists every ASR alias', async () => {
+      const app = createTestApp(createMockFluxService(), createMockConfigKV())
+
+      const res = await app.fetch(
+        new Request('http://localhost/api/v1/audio/transcriptions/models', { method: 'GET' }),
+        { user: testUser } as any,
+      )
+
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ records: [] })
     })
   })
 
@@ -2251,13 +2302,15 @@ describe('v1CompletionsRoutes', () => {
       expect(data.voices[0]).toMatchObject({
         id: 'narrator-alias',
         name: 'Narrator',
-        description: 'Warm voice · Flux cost: 2x',
+        description: 'Warm voice',
+        cost_multiplier: 2,
       })
       expect(data.voices[0]).not.toHaveProperty('upstreamVoiceId')
       expect(data.voices[0]).not.toHaveProperty('ttsModelId')
       // A pack whose model is disabled in the catalog cannot be requested, so the list leaves it out.
       expect(data.voices.map(voice => voice.id)).toEqual(['narrator-alias', 'other-model-alias'])
-      expect(data.voices[1]).toMatchObject({ id: 'other-model-alias', description: 'Flux cost: 1x' })
+      expect(data.voices[1]).toMatchObject({ id: 'other-model-alias', cost_multiplier: 1 })
+      expect(data.voices[1]).not.toHaveProperty('description')
       expect(llmRouter.listTtsVoices).not.toHaveBeenCalled()
     })
 

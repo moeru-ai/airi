@@ -127,6 +127,258 @@
       "count": 1
     },
     {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.build.cta",
+      "message": "\"stage.promo-banner.items.build.cta\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.build.date",
+      "message": "\"stage.promo-banner.items.build.date\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.build.eventName",
+      "message": "\"stage.promo-banner.items.build.eventName\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.build.fallbackLabel",
+      "message": "\"stage.promo-banner.items.build.fallbackLabel\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.build.reward",
+      "message": "\"stage.promo-banner.items.build.reward\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.build.title",
+      "message": "\"stage.promo-banner.items.build.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.build.watermark",
+      "message": "\"stage.promo-banner.items.build.watermark\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.coupon.cta",
+      "message": "\"stage.promo-banner.items.coupon.cta\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.coupon.date",
+      "message": "\"stage.promo-banner.items.coupon.date\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.coupon.eventName",
+      "message": "\"stage.promo-banner.items.coupon.eventName\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.coupon.fallbackLabel",
+      "message": "\"stage.promo-banner.items.coupon.fallbackLabel\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.coupon.reward",
+      "message": "\"stage.promo-banner.items.coupon.reward\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.coupon.title",
+      "message": "\"stage.promo-banner.items.coupon.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.coupon.watermark",
+      "message": "\"stage.promo-banner.items.coupon.watermark\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.home.cta",
+      "message": "\"stage.promo-banner.items.home.cta\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.home.date",
+      "message": "\"stage.promo-banner.items.home.date\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.home.eventName",
+      "message": "\"stage.promo-banner.items.home.eventName\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.home.fallbackLabel",
+      "message": "\"stage.promo-banner.items.home.fallbackLabel\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.home.reward",
+      "message": "\"stage.promo-banner.items.home.reward\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.home.title",
+      "message": "\"stage.promo-banner.items.home.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.home.watermark",
+      "message": "\"stage.promo-banner.items.home.watermark\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.signin.cta",
+      "message": "\"stage.promo-banner.items.signin.cta\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.signin.date",
+      "message": "\"stage.promo-banner.items.signin.date\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.signin.eventName",
+      "message": "\"stage.promo-banner.items.signin.eventName\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.signin.fallbackLabel",
+      "message": "\"stage.promo-banner.items.signin.fallbackLabel\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.signin.reward",
+      "message": "\"stage.promo-banner.items.signin.reward\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.signin.title",
+      "message": "\"stage.promo-banner.items.signin.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.signin.watermark",
+      "message": "\"stage.promo-banner.items.signin.watermark\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.spring.cta",
+      "message": "\"stage.promo-banner.items.spring.cta\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.spring.date",
+      "message": "\"stage.promo-banner.items.spring.date\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.spring.eventName",
+      "message": "\"stage.promo-banner.items.spring.eventName\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.spring.fallbackLabel",
+      "message": "\"stage.promo-banner.items.spring.fallbackLabel\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.spring.reward",
+      "message": "\"stage.promo-banner.items.spring.reward\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.spring.title",
+      "message": "\"stage.promo-banner.items.spring.title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": ".",
+      "code": "unused-key",
+      "key": "stage.promo-banner.items.spring.watermark",
+      "message": "\"stage.promo-banner.items.spring.watermark\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/base.yaml",
+      "code": "unused-key",
+      "key": "base.toaster.pwaUpdateReady.message",
+      "message": "\"base.toaster.pwaUpdateReady.message\" is not used.",
+      "count": 1
+    },
+    {
       "path": "packages/i18n/src/locales/en/server/auth.yaml",
       "code": "unused-key",
       "key": "server.auth.electronCallback.hint.closeTabManually",
@@ -1833,251 +2085,6 @@
       "code": "unused-key",
       "key": "stage.operations.load-models-status.ready",
       "message": "\"stage.operations.load-models-status.ready\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.build.cta",
-      "message": "\"stage.promo-banner.items.build.cta\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.build.date",
-      "message": "\"stage.promo-banner.items.build.date\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.build.eventName",
-      "message": "\"stage.promo-banner.items.build.eventName\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.build.fallbackLabel",
-      "message": "\"stage.promo-banner.items.build.fallbackLabel\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.build.reward",
-      "message": "\"stage.promo-banner.items.build.reward\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.build.title",
-      "message": "\"stage.promo-banner.items.build.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.build.watermark",
-      "message": "\"stage.promo-banner.items.build.watermark\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.coupon.cta",
-      "message": "\"stage.promo-banner.items.coupon.cta\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.coupon.date",
-      "message": "\"stage.promo-banner.items.coupon.date\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.coupon.eventName",
-      "message": "\"stage.promo-banner.items.coupon.eventName\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.coupon.fallbackLabel",
-      "message": "\"stage.promo-banner.items.coupon.fallbackLabel\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.coupon.reward",
-      "message": "\"stage.promo-banner.items.coupon.reward\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.coupon.title",
-      "message": "\"stage.promo-banner.items.coupon.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.coupon.watermark",
-      "message": "\"stage.promo-banner.items.coupon.watermark\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.home.cta",
-      "message": "\"stage.promo-banner.items.home.cta\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.home.date",
-      "message": "\"stage.promo-banner.items.home.date\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.home.eventName",
-      "message": "\"stage.promo-banner.items.home.eventName\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.home.fallbackLabel",
-      "message": "\"stage.promo-banner.items.home.fallbackLabel\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.home.reward",
-      "message": "\"stage.promo-banner.items.home.reward\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.home.title",
-      "message": "\"stage.promo-banner.items.home.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.home.watermark",
-      "message": "\"stage.promo-banner.items.home.watermark\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.signin.cta",
-      "message": "\"stage.promo-banner.items.signin.cta\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.signin.date",
-      "message": "\"stage.promo-banner.items.signin.date\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.signin.eventName",
-      "message": "\"stage.promo-banner.items.signin.eventName\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.signin.fallbackLabel",
-      "message": "\"stage.promo-banner.items.signin.fallbackLabel\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.signin.reward",
-      "message": "\"stage.promo-banner.items.signin.reward\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.signin.title",
-      "message": "\"stage.promo-banner.items.signin.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.signin.watermark",
-      "message": "\"stage.promo-banner.items.signin.watermark\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.spring.cta",
-      "message": "\"stage.promo-banner.items.spring.cta\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.spring.date",
-      "message": "\"stage.promo-banner.items.spring.date\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.spring.eventName",
-      "message": "\"stage.promo-banner.items.spring.eventName\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.spring.fallbackLabel",
-      "message": "\"stage.promo-banner.items.spring.fallbackLabel\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.spring.reward",
-      "message": "\"stage.promo-banner.items.spring.reward\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.spring.title",
-      "message": "\"stage.promo-banner.items.spring.title\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/stage.yaml",
-      "code": "unused-key",
-      "key": "stage.promo-banner.items.spring.watermark",
-      "message": "\"stage.promo-banner.items.spring.watermark\" is not used.",
       "count": 1
     },
     {

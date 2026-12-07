@@ -9,9 +9,27 @@ const props = withDefaults(defineProps<{
   hideTitle?: boolean
   /** Sets the minimum drawer height while content can still expand to the shared maximum. @default 'content' */
   minimumHeight?: 'content' | 'half'
+  /** Dims the backdrop behind the drawer. @default true */
+  overlayDim?: boolean
+  /** Blurs the backdrop behind the drawer. @default false */
+  overlayBlur?: boolean
+  /** Skips open and close animations when true. @default false */
+  instantOpen?: boolean
+  /** Scales the background viewport while the drawer is open. @default false */
+  scaleBackground?: boolean
+  /** Extra classes merged onto the drawer content surface. */
+  contentClass?: string | string[]
+  /** Optional test id on the drawer content element. */
+  contentTestId?: string
 }>(), {
   minimumHeight: 'content',
   hideTitle: false,
+  overlayDim: true,
+  overlayBlur: false,
+  instantOpen: false,
+  scaleBackground: false,
+  contentClass: undefined,
+  contentTestId: undefined,
 })
 
 const emit = defineEmits<{
@@ -42,21 +60,31 @@ function finishAnimation(value: boolean) {
 
 <template>
   <!-- Only the handle owns drag gestures; menu actions and scrolling keep native pointer behavior. -->
-  <DrawerRoot v-model:open="open" handle-only @animation-end="finishAnimation">
+  <DrawerRoot v-model:open="open" handle-only :should-scale-background="props.scaleBackground" @animation-end="finishAnimation">
     <DrawerTrigger v-if="$slots.trigger" as-child>
       <slot name="trigger" />
     </DrawerTrigger>
     <DrawerPortal>
-      <DrawerOverlay :class="['fixed inset-0 z-[9999] bg-black/35']" />
+      <DrawerOverlay
+        :style="props.instantOpen ? { animation: 'none', transition: 'none' } : undefined"
+        :class="[
+          'fixed inset-0 z-[9999]',
+          props.overlayDim ? 'bg-black/35' : 'bg-transparent',
+          props.overlayBlur ? 'backdrop-blur-sm' : '',
+        ]"
+      />
       <DrawerContent
         :aria-describedby="undefined"
+        :data-testid="props.contentTestId"
+        :data-vaul-animate="props.instantOpen ? 'false' : undefined"
         :class="[
           'pointer-events-auto fixed inset-x-0 bottom-0 z-[9999] mx-auto max-w-lg',
-          'max-h-[90dvh] flex flex-col rounded-t-[32px] outline-none shadow-xl',
+          'max-h-[90dvh] flex flex-col overflow-hidden! rounded-t-[32px] outline-none shadow-xl',
           'bg-neutral-50 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100',
           'pb-[max(1rem,env(safe-area-inset-bottom))]',
           'motion-reduce:animate-none motion-reduce:transition-none',
           props.minimumHeight === 'half' ? 'min-h-[50dvh]' : undefined,
+          props.contentClass,
         ]"
         @close-auto-focus="emit('closeAutoFocus', $event)"
         @open-auto-focus="emit('openAutoFocus', $event)"
@@ -74,7 +102,7 @@ function finishAnimation(value: boolean) {
           at the padding box, and a control sitting first or last in the slot draws its
           ring outside its own border.
         -->
-        <div :class="['min-h-0 overflow-y-auto overscroll-contain px-5 py-1']">
+        <div :class="['min-h-0 flex flex-1 flex-col overflow-y-auto overscroll-contain px-5 py-1']">
           <slot />
         </div>
       </DrawerContent>

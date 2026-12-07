@@ -14,9 +14,11 @@ export async function configureActiveCardModules(
     if (!serializedCards)
       throw new Error('The AIRI Card store is not initialized.')
 
-    // The active Character is runtime state. Audio test sessions configure the
-    // built-in startup Character before the application creates its stores.
-    const activeCardId = 'default'
+    // Audio test sessions configure the Character that the first start selected,
+    // before the application creates its stores.
+    const activeCardId = localStorage.getItem('airi-card-active-id')
+    if (!activeCardId)
+      throw new Error('The AIRI Card store has no active card.')
     const cards = JSON.parse(serializedCards) as Array<[string, AiriCard]>
     const activeCard = cards.find(([cardId]) => cardId === activeCardId)?.[1]
     if (!activeCard)

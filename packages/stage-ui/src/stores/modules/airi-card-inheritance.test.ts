@@ -8,12 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick, toRaw } from 'vue'
 
 import { DEFAULT_ARTISTRY_WIDGET_SPAWNING_PROMPT } from '../../constants/prompts/character-defaults'
-import { OFFICIAL_SPEECH_PROVIDER_ID } from '../../libs/providers/providers/official'
+import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_TRANSCRIPTION_PROVIDER_ID } from '../../libs/providers/providers/official'
 import { useAuthStore } from '../auth'
 import { useProviderStore } from '../providers/provider'
 import { useAiriCardStore } from './airi-card'
 import { useArtistryStore } from './artistry'
 import { useConsciousnessStore } from './consciousness'
+import { useHearingStore } from './hearing'
 import { useSpeechStore } from './speech'
 import { useVisionStore } from './vision'
 
@@ -30,6 +31,11 @@ vi.mock('../../database/storage', async (importOriginal) => {
     storage: createStorage({ driver: memoryDriver() }),
   }
 })
+
+/** The card that `initialize` creates first on a device without cards. */
+function starterCardId(cards: ReturnType<typeof useAiriCardStore>) {
+  return [...cards.cards.keys()][0]
+}
 
 function card(provider = '', model = ''): AiriCard {
   return {
@@ -194,7 +200,7 @@ describe('card inheritance with real module stores', () => {
     await cards.clearProviderSelections('removed-provider')
     expect(cards.moduleDefaults?.consciousness).toEqual({ provider: '', model: '' })
     expect(cards.getCard(id)?.extensions.airi.modules.consciousness).toEqual({ provider: '', model: '' })
-    await cards.activateCard('default')
+    await cards.activateCard(starterCardId(cards))
     expect(consciousness.activeProvider).toBe('')
     expect(consciousness.activeModel).toBe('')
   })
@@ -231,7 +237,7 @@ describe('card inheritance with real module stores', () => {
     const id = await cards.addCard(uploaded, 'import')
     await cards.activateCard(id)
     expect(cards.getModules(id).speech).toEqual({ provider: 'speech-provider', model: 'card-model', voice_id: '' })
-    expect(cards.getModules('default').speech).toEqual({ provider: 'speech-provider', model: 'global-model', voice_id: 'global-voice' })
+    expect(cards.getModules(starterCardId(cards)).speech).toEqual({ provider: 'speech-provider', model: 'global-model', voice_id: 'global-voice' })
     expect(speech.activeSpeechModel).toBe('global-model')
     expect(speech.activeSpeechVoiceId).toBe('global-voice')
   })
@@ -275,7 +281,7 @@ describe('card inheritance with real module stores', () => {
     expect(artistry.activeProvider).toBe('replicate')
     expect(artistry.activeModel).toBe('')
     expect(artistry.providerOptions).toBeUndefined()
-    await cards.activateCard('default')
+    await cards.activateCard(starterCardId(cards))
     expect(artistry.activeModel).toBe('global-model')
     expect(artistry.providerOptions).toEqual({ workflow: 'global-workflow' })
   })
@@ -311,9 +317,47 @@ describe('card inheritance with real module stores', () => {
     expect(updates).not.toHaveBeenCalled()
     await followerCards.initialize()
     expect(followerCards.getModules(id).consciousness).toEqual({ provider: 'card-provider', model: 'card-model' })
-    await followerCards.activateCard('default')
+    await followerCards.activateCard(starterCardId(followerCards))
     expect(followerConsciousness.activeProvider).toBe('global-provider')
     expect(followerConsciousness.activeModel).toBe('global-model')
+  })
+
+  // A stalled official ASR catalog request must not hold login setup, card edits, or logout cleanup.
+  it('finishes login setup before the official transcription catalog answers', async () => {
+    const user: User = {
+      id: 'user-1',
+      name: 'User',
+      email: 'user@example.com',
+      emailVerified: true,
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    }
+    const session: Session = {
+      id: 'session-1',
+      token: 'server-session-token',
+      userId: user.id,
+      expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    }
+    useAuthStore().$patch({ session, token: 'access-token', user })
+    let answerCatalog: (response: Response) => void = () => {}
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/audio/transcriptions/models'))
+        return await new Promise<Response>(resolve => answerCatalog = resolve)
+      return new Response(JSON.stringify({ recommended: {}, voices: [], data: [] }))
+    }))
+    const cards = useAiriCardStore()
+    await cards.initialize()
+
+    await cards.configureForAuthentication(true)
+
+    const hearing = useHearingStore()
+    expect(hearing.activeTranscriptionProvider).toBe(OFFICIAL_TRANSCRIPTION_PROVIDER_ID)
+
+    answerCatalog(Response.json({ records: [] }))
+    await vi.waitFor(() => expect(hearing.activeTranscriptionProvider).toBe(''))
+    expect(useProviderStore().providerAvailabilityOverrides[OFFICIAL_TRANSCRIPTION_PROVIDER_ID]).toBe(false)
   })
 
   it('keeps card overrides unchanged across login, logout, and another activation', async () => {
@@ -325,7 +369,7 @@ describe('card inheritance with real module stores', () => {
     expect(useConsciousnessStore().activeProvider).toBe('official-provider')
     await cards.configureForAuthentication(false)
     expect(useConsciousnessStore().activeProvider).toBe('')
-    await cards.activateCard('default')
+    await cards.activateCard(starterCardId(cards))
     await cards.activateCard(id)
     expect(useConsciousnessStore().activeProvider).toBe('')
     expect(cards.activeCard?.extensions.airi.modules.consciousness).toEqual({ provider: 'official-provider', model: 'auto' })

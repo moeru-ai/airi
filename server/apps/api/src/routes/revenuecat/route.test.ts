@@ -4,12 +4,13 @@ import type { Database } from '../../libs/db'
 import type { ConfigDefinitions, ConfigKVService } from '../../services/adapters/config-kv'
 import type { SubscriberEntitlement } from '../../services/adapters/revenuecat-subscriber'
 import type { RevenuecatSubscriptionSync } from '../../services/adapters/revenuecat-subscriptions'
+import type { ProductEventService } from '../../services/domain/product-events'
 import type { HonoEnv } from '../../types/hono'
 
 import { createHmac } from 'node:crypto'
 
-import { ApiError } from '@proj-airi/http-shared'
-import { accountEventsStream, createStreamPublisher } from '@proj-airi/redis-stream-shared'
+import { ApiError } from '@proj-airi/backend-shared/http'
+import { accountEventsStream, createStreamPublisher } from '@proj-airi/backend-shared/redis-stream'
 import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
@@ -63,8 +64,9 @@ function createTestApp(
   /** The signed-in user of each request. Null leaves the request anonymous, as RevenueCat sends it. */
   signedInUserId: string | null = null,
   redis: Redis = createTestRedis(),
+  productEventService: Pick<ProductEventService, 'track'> | null = null,
 ) {
-  const routes = createRevenuecatRoutes(subscriptionSync, createStreamPublisher(redis, accountEventsStream), subscriber, env, null)
+  const routes = createRevenuecatRoutes(subscriptionSync, createStreamPublisher(redis, accountEventsStream), subscriber, env, null, productEventService)
   const app = new Hono<HonoEnv>()
 
   app.use('*', async (c, next) => {
@@ -133,7 +135,8 @@ describe('revenuecat routes', () => {
     const fetchEntitlements = vi.fn(async (userId: string) => entitlements[userId] ?? [])
     const sync = createRevenuecatSubscriptionSync(billing, configKV, { fetchEntitlements })
     const redis = createTestRedis()
-    return { billing, fetchEntitlements, redis, app: createTestApp(sync, undefined, signedInUserId, redis) }
+    const track = vi.fn(async () => {})
+    return { billing, fetchEntitlements, redis, track, app: createTestApp(sync, undefined, signedInUserId, redis, { track }) }
   }
 
   async function readWallet(userId: string) {
@@ -469,5 +472,121 @@ describe('revenuecat routes', () => {
     const res = await app.request('/api/v1/revenuecat/catalog')
     expect(res.status).toBe(401)
     expect(fetchEntitlements).not.toHaveBeenCalled()
+  })
+
+  it('tracks payment_completed and subscription_cancelled product events for production webhooks', async () => {
+    const { app, track } = await setup()
+    entitlements['user-1'] = [goEntitlement]
+
+    const initialRes = await postWebhook(app, webhookBody({
+      type: 'INITIAL_PURCHASE',
+      id: 'rc-init-1',
+      product_id: 'rc_go_monthly',
+      environment: 'PRODUCTION',
+      currency: 'USD',
+      price_in_purchased_currency: 9.99,
+    }))
+    expect(initialRes.status).toBe(200)
+    expect(track).toHaveBeenCalledWith({
+      userId: 'user-1',
+      feature: 'billing',
+      action: 'payment_completed',
+      status: 'succeeded',
+      source: 'revenuecat.webhook',
+      eventId: 'revenuecat:rc-init-1',
+      metadata: {
+        processor: 'revenuecat',
+        billing_type: 'initial',
+        product_id: 'rc_go_monthly',
+        currency: 'usd',
+        amount_total: 999,
+      },
+    })
+
+    const cancelRes = await postWebhook(app, webhookBody({
+      type: 'CANCELLATION',
+      id: 'rc-cancel-1',
+      product_id: 'rc_go_monthly',
+      environment: 'PRODUCTION',
+      cancel_reason: 'UNSUBSCRIBE',
+    }))
+    expect(cancelRes.status).toBe(200)
+    expect(track).toHaveBeenCalledWith({
+      userId: 'user-1',
+      feature: 'billing',
+      action: 'subscription_cancelled',
+      status: 'succeeded',
+      source: 'revenuecat.webhook',
+      eventId: 'revenuecat:rc-cancel-1',
+      metadata: {
+        processor: 'revenuecat',
+        product_id: 'rc_go_monthly',
+        cancel_reason: 'UNSUBSCRIBE',
+      },
+    })
+  })
+
+  it('skips product events for sandbox webhooks from non-sandbox users', async () => {
+    const { app, track } = await setup()
+    const res = await postWebhook(app, webhookBody({
+      type: 'INITIAL_PURCHASE',
+      id: 'rc-sandbox-1',
+      product_id: 'rc_go_monthly',
+      environment: 'SANDBOX',
+    }))
+    expect(res.status).toBe(200)
+    expect(track).not.toHaveBeenCalled()
+  })
+
+  it('accepts null optional fields from RevenueCat webhooks and omits unavailable analytics properties', async () => {
+    const { app, track } = await setup()
+    entitlements['user-1'] = [goEntitlement]
+
+    const purchaseRes = await postWebhook(app, webhookBody({
+      type: 'INITIAL_PURCHASE',
+      id: 'rc-null-fields-1',
+      product_id: 'rc_go_monthly',
+      environment: 'PRODUCTION',
+      currency: null,
+      price_in_purchased_currency: null,
+      cancel_reason: null,
+    }))
+    expect(purchaseRes.status).toBe(200)
+    expect(await readWallet('user-1')).toMatchObject({ capacitorFlux: 2000, capacitorQuota: 2000 })
+    expect(track).toHaveBeenCalledWith({
+      userId: 'user-1',
+      feature: 'billing',
+      action: 'payment_completed',
+      status: 'succeeded',
+      source: 'revenuecat.webhook',
+      eventId: 'revenuecat:rc-null-fields-1',
+      metadata: {
+        processor: 'revenuecat',
+        billing_type: 'initial',
+        product_id: 'rc_go_monthly',
+      },
+    })
+
+    const cancelRes = await postWebhook(app, webhookBody({
+      type: 'CANCELLATION',
+      id: 'rc-null-fields-2',
+      product_id: null,
+      environment: 'PRODUCTION',
+      currency: null,
+      price_in_purchased_currency: null,
+      cancel_reason: null,
+    }))
+    expect(cancelRes.status).toBe(200)
+    expect(track).toHaveBeenCalledWith({
+      userId: 'user-1',
+      feature: 'billing',
+      action: 'subscription_cancelled',
+      status: 'succeeded',
+      source: 'revenuecat.webhook',
+      eventId: 'revenuecat:rc-null-fields-2',
+      metadata: {
+        processor: 'revenuecat',
+      },
+    })
   })
 })

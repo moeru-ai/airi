@@ -109,14 +109,61 @@ describe('bff session exchange plugin', () => {
   })
 
   it('rejects untrusted redirect URIs and wrong paths', async () => {
-    const url = new URL('/api/auth/bff/authorize', 'https://api.airi.build')
-    url.searchParams.set('redirect_uri', 'https://evil.example/bff/auth/callback')
-    url.searchParams.set('state', 'state-12345678')
-    url.searchParams.set('code_challenge', challenge)
-    url.searchParams.set('code_challenge_method', 'S256')
+    for (const badRedirect of [
+      'https://evil.example/api/auth/callback',
+      'https://evil.example/bff/auth/callback',
+      'https://airi.moeru.ai/api/auth/callback/google',
+      'https://airi.moeru.ai/auth/callback',
+    ]) {
+      const url = new URL('/api/auth/bff/authorize', 'https://api.airi.build')
+      url.searchParams.set('redirect_uri', badRedirect)
+      url.searchParams.set('state', 'state-12345678')
+      url.searchParams.set('code_challenge', challenge)
+      url.searchParams.set('code_challenge_method', 'S256')
 
-    const res = await auth.handler(new Request(url))
-    expect(res.status).toBe(400)
+      const res = await auth.handler(new Request(url))
+      expect(res.status).toBe(400)
+    }
+  })
+
+  it('supports canonical /api/auth/callback and rejects cross-path exchange mismatches', async () => {
+    const canonicalRedirectUri = 'https://airi.moeru.ai/api/auth/callback'
+    const cookie = `__Secure-better-auth.session_token=${signSessionCookie('sess-token-1', secret)}`
+    const authorizeUrl = new URL('/api/auth/bff/authorize', 'https://api.airi.build')
+    authorizeUrl.searchParams.set('redirect_uri', canonicalRedirectUri)
+    authorizeUrl.searchParams.set('state', 'state-12345678')
+    authorizeUrl.searchParams.set('code_challenge', challenge)
+    authorizeUrl.searchParams.set('code_challenge_method', 'S256')
+
+    const authRes = await auth.handler(new Request(authorizeUrl, { headers: { cookie } }))
+    expect(authRes.status).toBe(302)
+    const callbackUrl = new URL(authRes.headers.get('location')!)
+    expect(`${callbackUrl.origin}${callbackUrl.pathname}`).toBe(canonicalRedirectUri)
+    const code = callbackUrl.searchParams.get('code')!
+
+    const exchangeRes = await auth.handler(new Request('https://api.airi.build/api/auth/bff/exchange', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'origin': 'https://airi.moeru.ai',
+      },
+      body: JSON.stringify({ code, codeVerifier: verifier, redirectUri: canonicalRedirectUri }),
+    }))
+    expect(exchangeRes.status).toBe(200)
+    expect(exchangeRes.headers.getSetCookie().some(c => c.startsWith('__Secure-better-auth.session_token='))).toBe(true)
+
+    // Authorizing for /api/auth/callback must not exchange under /bff/auth/callback.
+    const secondAuthRes = await auth.handler(new Request(authorizeUrl, { headers: { cookie } }))
+    const code2 = new URL(secondAuthRes.headers.get('location')!).searchParams.get('code')!
+    const mismatchRes = await auth.handler(new Request('https://api.airi.build/api/auth/bff/exchange', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'origin': 'https://airi.moeru.ai',
+      },
+      body: JSON.stringify({ code: code2, codeVerifier: verifier, redirectUri }),
+    }))
+    expect(mismatchRes.status).toBe(400)
   })
 
   it('issues a single-use code for an authenticated cookie session and exchanges it for a signed session cookie', async () => {

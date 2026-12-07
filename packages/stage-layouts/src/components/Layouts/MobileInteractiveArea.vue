@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import type { ChatHistoryReplyPayload } from '@proj-airi/stage-ui/components/scenarios/chat'
+import type { AnnouncementClient } from '@proj-airi/stage-ui/composables/announcements'
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { CharacterRail, ChatBackgroundTasks, ChatHistory, Swipeable } from '@proj-airi/stage-ui/components'
-import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
+import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerNotices, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSessionsDrawer, useChatImages, useStartVoiceCall, VoiceCallCapsule, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { ModelPlacementPanel, ModelPlacementSurface } from '@proj-airi/stage-ui/components/scenarios/settings/model-settings'
-import { useAnalytics, useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
+import { useAudioAnalyzer } from '@proj-airi/stage-ui/composables'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
 import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-pick'
 import { useCharacterPreviews } from '@proj-airi/stage-ui/composables/use-character-previews'
@@ -39,6 +41,11 @@ import { useChatToolCallRerun } from '../../composables/useChatToolCallRerun'
 import { useStopSpeakingButton } from '../../composables/useStopSpeakingButton'
 import { useStageChatComposerStore } from '../../stores/chat-composer'
 
+const props = defineProps<{
+  /** Enables Cloud announcements inside the mobile menu drawer when set by the host. */
+  announcementsClient?: AnnouncementClient
+}>()
+
 const emit = defineEmits<{
   /** Reports the stable height and offset that keep the Stage in the same screen position. */
   stageViewportChange: [viewport: { height: number, offsetTop: number }]
@@ -58,7 +65,6 @@ const isActiveSessionSending = computed(() => (
   || isReceivingRemoteStream.value
 ))
 const visibleStreamingMessage = streamingMessage
-const { trackChatMessageDeleted } = useAnalytics()
 const { rerunToolCall } = useChatToolCallRerun()
 const { composer } = useStageChatComposerStore()
 const {
@@ -104,10 +110,6 @@ async function handleDeleteMessage(payload: { message: ChatHistoryItem, index: n
     sessionId: activeSessionId.value,
     messageId: message?.id,
     index,
-  })
-  trackChatMessageDeleted({
-    source: 'history',
-    message_role: message?.role ?? 'unknown',
   })
   clearReplyForMessage(message)
 }
@@ -192,6 +194,9 @@ const contactsOpen = shallowRef(false)
 const { activeCard, activeCardId } = storeToRefs(useAiriCardStore())
 const characterPreviews = useCharacterPreviews()
 const activeCharacterName = computed(() => activeCard.value?.name ?? t('stage.character-switcher.empty'))
+const cardsReady = computed(() => useAiriCardStore().ready)
+/** A device without characters shows how to create one in place of the history. */
+const noCharacter = computed(() => cardsReady.value && !activeCard.value)
 /** The second line of the title names the open chat, as its row does, so the user knows where they are without the drawer. */
 const activeChatName = useActiveChatName()
 /** A pick on the rail of the drawer opens the last chat of the character, as the panel of a wide screen does. See `useCharacterPick`. */
@@ -379,7 +384,8 @@ onUnmounted(() => {
           :class="['block size-10 rounded-full bg-neutral-200/70 text-neutral-600 dark:bg-neutral-700/70 dark:text-neutral-300', '[&_[data-avatar-image]]:object-top']"
         >
           <template #fallback>
-            <span :class="['text-base font-semibold']">{{ activeCharacterName.slice(0, 1) }}</span>
+            <span v-if="noCharacter" aria-hidden="true" :class="['i-solar:user-plus-linear size-5']" />
+            <span v-else :class="['text-base font-semibold']">{{ activeCharacterName.slice(0, 1) }}</span>
           </template>
         </Avatar>
       </BasicButton>
@@ -389,6 +395,7 @@ onUnmounted(() => {
           {{ activeCharacterName }}
         </span>
         <span
+          v-if="!noCharacter"
           data-testid="active-chat-title"
           :class="[
             'max-w-full truncate text-xs',
@@ -398,11 +405,15 @@ onUnmounted(() => {
           {{ activeChatName ?? t('stage.chat.sessions.new-chat-fallback') }}
         </span>
       </div>
-      <MobileSettingsDrawer
-        v-model:character-voice-enabled="characterVoiceEnabled"
-        :view-controls-available="viewControlsAvailable"
-        @open-view-controls="openViewControls"
-      />
+      <div :class="['flex shrink-0 items-center gap-2']">
+        <slot name="header-actions" />
+        <MobileSettingsDrawer
+          v-model:character-voice-enabled="characterVoiceEnabled"
+          :view-controls-available="viewControlsAvailable"
+          :announcements-client="props.announcementsClient"
+          @open-view-controls="openViewControls"
+        />
+      </div>
     </MobileHeader>
     <MobileHeader v-else>
       <BasicButton
@@ -430,10 +441,15 @@ onUnmounted(() => {
       ]"
       @commit="contactsOpen = true"
     >
+      <NoCharacterState
+        v-if="noCharacter && !viewControlsEnabled"
+        :class="['mx-3 mb-3 rounded-2xl', 'bg-white/90 dark:bg-neutral-900/90']"
+        @manage="router.push('/settings/airi-card')"
+      />
       <KeepAlive>
         <Transition name="fade">
           <ChatHistory
-            v-if="!viewControlsEnabled"
+            v-if="!viewControlsEnabled && !noCharacter"
             variant="mobile"
             :messages="historyMessages"
             :sending="isActiveSessionSending"
@@ -507,14 +523,19 @@ onUnmounted(() => {
       <div :class="['flex justify-center px-3 pb-1 empty:hidden']">
         <VoicePresence />
       </div>
+      <div :class="['px-3 pb-1 empty:hidden']">
+        <ChatComposerNotices />
+      </div>
       <ChatProviderSetupCallout
-        v-if="!chatReady"
+        v-if="!chatReady && !noCharacter"
         :class="['mx-3']"
         @configure="router.push('/settings/providers')"
         @sign-in="authStore.requestLogin()"
       />
       <ChatArchivedSessionCallout v-else-if="chatArchived" :class="['mx-3']" />
+      <!-- A device without characters has nobody to write to. The history shows how to create one instead. -->
       <div
+        v-show="!noCharacter"
         ref="messageComposer"
         data-testid="mobile-message-composer"
         :class="[

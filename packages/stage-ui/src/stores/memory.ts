@@ -104,6 +104,41 @@ export const useMemoryStore = defineStore('memory', () => {
     return entry
   }
 
+  /**
+   * Adds facts that the owner brings from another AI app. A fact with a `persona` belongs to that card.
+   * A fact without one is general. Resolves to the new ids. A fact with an empty body is left out.
+   *
+   * `onIds` gets the new ids before the first write. The writes are separate, so a failure can leave some entries
+   * stored. A caller that must remove them later records the ids there.
+   */
+  async function addEntries(inputs: Array<Pick<MemoryEntry, 'description' | 'body' | 'persona' | 'date'>>, onIds?: (ids: string[]) => void) {
+    const updatedAt = Date.now()
+    const added = inputs
+      .filter(input => input.body.trim())
+      .map((input): MemoryEntry => ({
+        id: uuidv7(),
+        description: input.description.trim(),
+        body: input.body.trim(),
+        ...(input.persona ? { persona: input.persona } : {}),
+        ...(input.date ? { date: input.date } : {}),
+        updatedAt,
+      }))
+    if (!added.length)
+      return []
+    const ids = added.map(entry => entry.id)
+    onIds?.(ids)
+    await memoryRepo.add(added).finally(() => publish(ids))
+    return ids
+  }
+
+  /** Removes entries by their ids, whoever owns them. Only the owner removes entries this way, in Settings. */
+  async function removeEntries(ids: string[]) {
+    if (!ids.length)
+      return
+    await memoryRepo.remove(ids, Date.now())
+    await publish(ids)
+  }
+
   /** Makes a card's memory general, so every card reads it. */
   async function makeGeneral(entry: Pick<MemoryEntry, 'id'>) {
     if (await memoryRepo.makeGeneral(entry.id, Date.now()))
@@ -150,6 +185,8 @@ export const useMemoryStore = defineStore('memory', () => {
     indexFor,
     read,
     write,
+    addEntries,
+    removeEntries,
     makeGeneral,
     forget,
     remove,

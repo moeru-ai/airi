@@ -21,10 +21,12 @@ import { useI18n } from 'vue-i18n'
 
 import {
   electronAppQuit,
+  electronOpenAnnouncements,
   electronOpenSettings,
   noticeWindowEventa,
 } from '../../../../shared/eventa'
 import { createPlaybackSpeakingReader } from '../../../composables/playback-speaking-reader'
+import { useDesktopAnnouncements } from '../../../composables/use-desktop-announcements'
 import { useControlsIslandStore } from '../../../stores/controls-island'
 
 const props = defineProps<{
@@ -56,7 +58,7 @@ const requestNotice = useElectronEventaInvoke(noticeWindowEventa.openWindow)
 // Account: one row at the top, as an app menu shows who is signed in. The main window owns sign-in.
 const { isAuthenticated, user } = storeToRefs(useAuthStore())
 // The Flux line follows the shared rule: the Capacitor percent for a subscriber, otherwise the Flux balance.
-const { subscribed, low, valueLabel: fluxValue, icon: fluxIcon } = useFluxStatus()
+const { subscribed, low, valueLabel: fluxValue, icon: fluxIcon, checkInDeltaLabel: fluxDelta } = useFluxStatus()
 
 const inbox = useInboxStore()
 const { unread, messages, loading, error, hasMore, signedIn: inboxSignedIn } = storeToRefs(inbox)
@@ -79,6 +81,11 @@ async function markAllRead() {
   await inbox.markAllRead()
   emit('notificationsRead')
 }
+
+// Announcements open in a window of their own, only on request. A dot marks unread ones. Guests see them too.
+const openAnnouncementsWindow = useElectronEventaInvoke(electronOpenAnnouncements)
+const { enabled: announcementsEnabled, announcements, hasUnread: announcementsUnread } = useDesktopAnnouncements()
+const showAnnouncements = computed(() => announcementsEnabled.value && announcements.value.length > 0)
 
 // Character
 const cardStore = useAiriCardStore()
@@ -237,6 +244,15 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
         >
           <span aria-hidden="true" :class="[fluxIcon, 'size-3.5 shrink-0']" />
           {{ subscribed ? fluxValue : `${fluxValue} Flux` }}
+          <Transition name="fade">
+            <span
+              v-if="fluxDelta"
+              data-testid="controls-island-flux-delta"
+              :class="['text-[11px] font-semibold leading-none tabular-nums text-primary-600/85 dark:text-primary-300/85']"
+            >
+              {{ fluxDelta }}
+            </span>
+          </Transition>
         </span>
       </span>
     </MenuItem>
@@ -272,6 +288,10 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
         </DropdownMenuSubContent>
       </DropdownMenuPortal>
     </DropdownMenuSub>
+    <MenuItem v-if="showAnnouncements" data-testid="controls-island-announcements" @select="openAnnouncementsWindow({})">
+      <span :class="['flex-1']">{{ t('stage.announcements.title') }}</span>
+      <Badge v-if="announcementsUnread" dot data-testid="controls-island-announcements-dot" />
+    </MenuItem>
     <MenuSeparator />
 
     <!-- Character -->

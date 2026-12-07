@@ -23,7 +23,6 @@ import { useChatSessionStore } from '../../../../stores/chat/session-store'
 import { chatNameOf, chatSummaryOf } from '../../../../stores/chat/session-summary'
 import { useChatSessionsViewStore } from '../../../../stores/chat/sessions-view-store'
 import { useAiriCardStore } from '../../../../stores/modules/airi-card'
-import { useConsciousnessStore } from '../../../../stores/modules/consciousness'
 import { formatSessionFullTime, formatSessionRowTime } from './session-time'
 
 const props = withDefaults(defineProps<{
@@ -57,8 +56,7 @@ const { activeCardId, cards } = storeToRefs(useAiriCardStore())
 // The list keeps its place in memory, so a closed and reopened list shows it again.
 const { place: listPlace } = storeToRefs(useChatSessionsViewStore())
 const { userId } = storeToRefs(useAuthStore())
-const { activeModel } = storeToRefs(useConsciousnessStore())
-const { trackChatSessionSelected, trackChatSessionStarted, trackConversationRenamed } = useAnalytics()
+const { trackChatSessionSelected } = useAnalytics()
 
 // Creating includes persistence and cloud reconciliation, so prevent a
 // second click from creating an orphan session while the first is pending.
@@ -66,7 +64,7 @@ const isCreatingSession = ref(false)
 
 const effectiveUserId = computed(() => userId.value || 'local')
 
-const currentCharacterId = computed(() => activeCardId.value || 'default')
+const currentCharacterId = computed(() => activeCardId.value)
 /** The current character, for the title, the new-chat button, and the empty state of the list. */
 const currentCharacter = computed(() => {
   const card = cards.value.get(currentCharacterId.value)
@@ -233,9 +231,6 @@ async function startNewSession() {
     // not let that stale continuation replace a newer local user selection.
     if (activeSessionId.value === selectionBeforeCreation)
       await chatSession.setActiveSession(sessionId)
-    // Store-created sessions also include restore and fork flows; only this
-    // user action belongs in the retention denominator.
-    trackChatSessionStarted(activeModel.value || 'unknown')
     showDialog.value = false
   }
   finally {
@@ -259,13 +254,7 @@ async function archiveSessions(payload: { sessionIds: string[], archived: boolea
 }
 
 async function renameSession(payload: { sessionId: string, title: string }) {
-  if (!await chatSession.renameSession(payload.sessionId, payload.title))
-    return
-
-  trackConversationRenamed({
-    conversation_id: payload.sessionId,
-    source: 'sessions_drawer',
-  })
+  await chatSession.renameSession(payload.sessionId, payload.title)
 }
 </script>
 

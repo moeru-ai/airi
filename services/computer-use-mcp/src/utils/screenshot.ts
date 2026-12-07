@@ -1,7 +1,8 @@
-import type { ExecutionTarget, ScreenshotArtifact } from '../types'
+import type { ComputerUseConfig, DesktopExecutor, ExecutionTarget, ScreenshotArtifact, ScreenshotRequest } from '../types'
 
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
+import { addAbortListener } from 'node:events'
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { platform } from 'node:process'
@@ -13,6 +14,23 @@ const placeholderPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0
 
 const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex')
 const pngEndChunk = Buffer.from('0000000049454e44ae426082', 'hex')
+
+/** Stops waiting for pixels at the deadline, including while the shared AUV Runner is starting. */
+export async function captureScreenshotWithDeadline(executor: DesktopExecutor, request: ScreenshotRequest, config: ComputerUseConfig, requestSignal?: AbortSignal) {
+  const deadline = AbortSignal.timeout(config.screenshotTimeoutMs ?? config.timeoutMs)
+  const signal = requestSignal ? AbortSignal.any([requestSignal, deadline]) : deadline
+  signal.throwIfAborted()
+
+  const aborted = Promise.withResolvers<never>()
+  const listener = addAbortListener(signal, () => aborted.reject(signal.reason))
+  try {
+    const capture = Promise.try(() => executor.takeScreenshot(request, { signal }))
+    return await Promise.race([aborted.promise, capture])
+  }
+  finally {
+    listener[Symbol.dispose]()
+  }
+}
 
 function readPngDimensions(buffer: Buffer) {
   // The signature and the complete IHDR chunk occupy 33 bytes.

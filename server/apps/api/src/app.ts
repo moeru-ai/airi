@@ -1,5 +1,5 @@
-import type { InternalRequestSigner } from '@proj-airi/internal-auth-shared'
-import type { AccountEventPublisher } from '@proj-airi/redis-stream-shared'
+import type { InternalRequestSigner } from '@proj-airi/backend-shared/internal-auth'
+import type { AccountEventPublisher } from '@proj-airi/backend-shared/redis-stream'
 
 import type { Database } from './libs/db'
 import type { Env } from './libs/env'
@@ -38,9 +38,9 @@ import Stripe from 'stripe'
 import { initLogger, LoggerFormat, LoggerLevel, setGlobalHookPostLog, useLogger } from '@guiiai/logg'
 import { createNodeWebSocket } from '@hono/node-ws'
 import { httpInstrumentationMiddleware } from '@hono/otel'
-import { createErrorHandler, createPayloadTooLargeError, ok } from '@proj-airi/http-shared'
-import { createInternalRequestSigner, INTERNAL_SERVICES } from '@proj-airi/internal-auth-shared'
-import { accountEventsStream, createStreamPublisher } from '@proj-airi/redis-stream-shared'
+import { createErrorHandler, createPayloadTooLargeError, ok } from '@proj-airi/backend-shared/http'
+import { createInternalRequestSigner, INTERNAL_SERVICES } from '@proj-airi/backend-shared/internal-auth'
+import { accountEventsStream, createStreamPublisher } from '@proj-airi/backend-shared/redis-stream'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
@@ -85,9 +85,7 @@ import { createAuthInternalClient } from './services/adapters/auth-internal'
 import { createConfigKVService } from './services/adapters/config-kv'
 import { createConfigKVStore } from './services/adapters/config-kv/store'
 import { createS3ObjectStore } from './services/adapters/object-store'
-import { createOpenpanelSink } from './services/adapters/openpanel'
 import { createPosthogSink } from './services/adapters/posthog'
-import { createFanoutSink } from './services/adapters/product-analytics'
 import { createRevenuecatSubscriberClient } from './services/adapters/revenuecat-subscriber'
 import { createRevenuecatSubscriptionSync } from './services/adapters/revenuecat-subscriptions'
 import { createAttachmentService } from './services/domain/attachments'
@@ -508,6 +506,7 @@ export async function buildApp(deps: AppDeps) {
       deps.revenuecatSubscriber,
       deps.env,
       deps.otel?.rateLimit ?? null,
+      deps.productEventService,
     ))
 
     /**
@@ -520,6 +519,7 @@ export async function buildApp(deps: AppDeps) {
       deps.configKV,
       deps.otel?.rateLimit ?? null,
       deps.env.APPLE_IAP_SANDBOX_USER_IDS,
+      deps.productEventService,
     ))
 
     /**
@@ -669,18 +669,6 @@ export async function createApp() {
     build: ({ dependsOn }) => createConfigKVService(createConfigKVStore(dependsOn.db, dependsOn.redis)),
   })
 
-  const openpanelSink = injeca.provide('services:openpanelSink', {
-    dependsOn: { env: parsedEnv },
-    build: ({ dependsOn }) => {
-      const { OPENPANEL_API_URL: apiUrl, OPENPANEL_CLIENT_ID: clientId, OPENPANEL_CLIENT_SECRET: clientSecret } = dependsOn.env
-      if (!apiUrl && !clientId && !clientSecret)
-        return null
-      if (!apiUrl || !clientId || !clientSecret)
-        throw new Error('OpenPanel requires API URL, client id, and client secret')
-      return createOpenpanelSink({ apiUrl, clientId, clientSecret })
-    },
-  })
-
   const posthogSink = injeca.provide('services:posthogSink', {
     dependsOn: { env: parsedEnv },
     build: ({ dependsOn, on }) => {
@@ -694,15 +682,8 @@ export async function createApp() {
   })
 
   const productEventService = injeca.provide('services:productEvents', {
-    dependsOn: { openpanelSink, posthogSink },
-    build: ({ dependsOn }) => {
-      // Each provider is on when its env is set. Both run in parallel while the data sets are compared.
-      const sinks = [
-        ...(dependsOn.openpanelSink ? [{ name: 'openpanel', sink: dependsOn.openpanelSink }] : []),
-        ...(dependsOn.posthogSink ? [{ name: 'posthog', sink: dependsOn.posthogSink }] : []),
-      ]
-      return createProductEventService(createFanoutSink(sinks))
-    },
+    dependsOn: { posthogSink },
+    build: ({ dependsOn }) => createProductEventService(dependsOn.posthogSink),
   })
 
   const attachmentService = injeca.provide('services:attachments', {

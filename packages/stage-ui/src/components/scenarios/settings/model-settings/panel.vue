@@ -13,7 +13,9 @@ import { Button, Callout, ScrollableArea } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 
+import NoCharacterState from '../../characters/no-character-state.vue'
 import Godot from './godot.vue'
 import Live2D from './live2d.vue'
 import MMD from './mmd.vue'
@@ -61,7 +63,13 @@ const effectiveRenderer = computed(() => resolveModelSettingsPanelRenderer({
   runtimeRenderer: props.runtimeSnapshot.renderer,
 }))
 
+const router = useRouter()
+/** A model belongs to a character. A device without characters shows how to create one in place of the picker. */
+const noCharacter = computed(() => airiCardStore.ready && !airiCardStore.activeCard)
+
 async function handleModelPick(selectedModel: DisplayModel | undefined) {
+  if (noCharacter.value)
+    return
   stageModelSelected.value = selectedModel?.id ?? ''
   await airiCardStore.setActiveCardDefaultAvatarModel(selectedModel?.id)
   await settingsStore.updateStageModel()
@@ -98,7 +106,12 @@ async function handleModelPick(selectedModel: DisplayModel | undefined) {
           {{ t('settings.tachie.archive-description') }}
         </p>
       </Callout>
-      <div :class="['flex flex-wrap items-center gap-2']">
+      <NoCharacterState
+        v-if="noCharacter"
+        :class="['rounded-xl', 'bg-neutral-100 dark:bg-neutral-800']"
+        @manage="router.push('/settings/airi-card')"
+      />
+      <div v-else :class="['flex flex-wrap items-center gap-2']">
         <ModelSelectorDialog v-model:show="modelSelectorOpen" :selected-model="stageModelSelectedDisplayModel" @pick="handleModelPick">
           <Button :data-settings-search="MODEL_PICKER_SEARCH_KEY">
             {{ t('settings.model-select.select-model.button') }}
