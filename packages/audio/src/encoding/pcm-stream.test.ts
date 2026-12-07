@@ -3,7 +3,7 @@ import type { PcmBlock } from '@proj-airi/pipelines-audio'
 import { createPushStream } from '@proj-airi/stream-kit'
 import { expect, it, vi } from 'vitest'
 
-import { decodePcm16, Pcm16Encoder } from './pcm-stream'
+import { decodePcm16, detectEncodedAudio, Pcm16Encoder, readHead } from './pcm-stream'
 
 it('converts stereo PCM incrementally and drains the resampler tail at source completion', async () => {
   const source = createPushStream<PcmBlock>()
@@ -65,4 +65,36 @@ it('drops a last half sample and cancels the byte stream when the blocks are can
   await decodePcm16(new ReadableStream<Uint8Array>({ cancel }), { sampleRate: 24000 }).cancel('playback stopped')
   // `pipeThrough` forwards the cancellation to its source after the returned promise settles.
   await vi.waitFor(() => expect(cancel).toHaveBeenCalledWith('playback stopped'))
+})
+
+it('names encoded audio from its first bytes and accepts raw PCM silence and speech', () => {
+  const ascii = (tag: string) => new TextEncoder().encode(tag)
+  expect(detectEncodedAudio(ascii('RIFF'))).toBe('wav')
+  expect(detectEncodedAudio(ascii('OggS'))).toBe('ogg')
+  expect(detectEncodedAudio(ascii('fLaC'))).toBe('flac')
+  expect(detectEncodedAudio(ascii('ID3\x04'))).toBe('mp3')
+  // MPEG-1 layer III at 128 kbps and 44.1 kHz, and ADTS AAC at 24 kHz.
+  expect(detectEncodedAudio(new Uint8Array([0xFF, 0xFB, 0x90, 0x64]))).toBe('mp3')
+  expect(detectEncodedAudio(new Uint8Array([0xFF, 0xF1, 0x58, 0x80]))).toBe('aac')
+  // PCM16 silence is 0x0000 or 0xffff. A start of -1 then 0 begins like an MPEG header with bitrate 0.
+  expect(detectEncodedAudio(new Uint8Array([0x00, 0x00, 0x00, 0x00]))).toBeUndefined()
+  expect(detectEncodedAudio(new Uint8Array([0xFF, 0xFF, 0xFF, 0xFF]))).toBeUndefined()
+  expect(detectEncodedAudio(new Uint8Array([0xFF, 0xFF, 0x00, 0x00]))).toBeUndefined()
+  expect(detectEncodedAudio(ascii('RIF'))).toBeUndefined()
+})
+
+it('reads the head of a byte stream across chunks and replays it before the rest', async () => {
+  const bytes = createPushStream<Uint8Array>()
+  bytes.write(new Uint8Array([1, 2]))
+  bytes.write(new Uint8Array([3, 4, 5]))
+  bytes.write(new Uint8Array([6]))
+  bytes.close()
+
+  const { head, bytes: replayed } = await readHead(bytes.stream, 4)
+
+  expect(Array.from(head)).toEqual([1, 2, 3, 4, 5])
+  expect(Array.from(new Uint8Array(await new Response(replayed).arrayBuffer()))).toEqual([1, 2, 3, 4, 5, 6])
+  const short = await readHead(new Response(new Uint8Array([7])).body!, 4)
+  expect(Array.from(short.head)).toEqual([7])
+  expect(Array.from(new Uint8Array(await new Response(short.bytes).arrayBuffer()))).toEqual([7])
 })

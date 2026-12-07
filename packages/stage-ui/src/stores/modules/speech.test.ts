@@ -923,7 +923,7 @@ describe('openAI-compatible PCM speech', () => {
     const body = new ReadableStream<Uint8Array>({
       start(output) {
         // 0x4000 is 0.5. The stream stays open, so the block must arrive before the complete file.
-        output.enqueue(new Uint8Array([0x00, 0x40]))
+        output.enqueue(new Uint8Array([0x00, 0x40, 0x00, 0x40]))
       },
     })
     const output = createOpenAICompatibleOutput({ streamPcm: true }, async (_url, init) => {
@@ -937,7 +937,26 @@ describe('openAI-compatible PCM speech', () => {
     expect(audio).toBeInstanceOf(ReadableStream)
     const block = await (audio as ReadableStream<PcmBlock>).getReader().read()
     expect(block.value?.sampleRate).toBe(24000)
-    expect(Array.from(block.value!.channels[0])).toEqual([0.5])
+    expect(Array.from(block.value!.channels[0])).toEqual([0.5, 0.5])
+  })
+
+  it('keeps the complete audio file when the server ignores pcm and sends MP3', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const output = createOpenAICompatibleOutput({ streamPcm: true }, async () => new Response(new ReadableStream<Uint8Array>({
+      start(output) {
+        // An ID3 tag starts this MP3 file. The tag arrives in two chunks.
+        output.enqueue(new Uint8Array([0x49, 0x44]))
+        output.enqueue(new Uint8Array([0x33, 0x04, 0x00]))
+        output.enqueue(new Uint8Array([0xFF, 0xFB]))
+        output.close()
+      },
+    })))
+
+    const audio = await output.synthesize(request, new AbortController().signal)
+
+    expect(audio).toBeInstanceOf(Blob)
+    expect(new Uint8Array(await (audio as Blob).arrayBuffer())).toEqual(new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0xFF, 0xFB]))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('sent mp3'))
   })
 
   it('keeps the complete audio file when PCM streaming is off', async () => {

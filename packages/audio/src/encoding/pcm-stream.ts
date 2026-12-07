@@ -41,6 +41,92 @@ export function decodePcm16(bytes: ReadableStream<Uint8Array>, options: { sample
   }))
 }
 
+/** Encoded audio formats that a server can send when it ignores a request for raw PCM. */
+export type EncodedAudioFormat = 'wav' | 'mp3' | 'aac' | 'ogg' | 'flac'
+
+/** {@link detectEncodedAudio} reads this many bytes. */
+export const ENCODED_AUDIO_HEADER_BYTES = 4
+
+/**
+ * Names the encoded audio format that starts with `head`. Raw PCM has no header, so the result is `undefined` for it.
+ *
+ * An MPEG frame header must have valid version, layer, bitrate, and sample rate fields.
+ * Silence in PCM16 is `0x0000` or `0xffff`, and these checks reject both.
+ *
+ * @example
+ * detectEncodedAudio(new TextEncoder().encode('RIFF'))
+ * // => 'wav'
+ */
+export function detectEncodedAudio(head: Uint8Array): EncodedAudioFormat | undefined {
+  if (head.byteLength < ENCODED_AUDIO_HEADER_BYTES)
+    return undefined
+  const tag = String.fromCharCode(head[0], head[1], head[2], head[3])
+  if (tag === 'RIFF')
+    return 'wav'
+  if (tag === 'OggS')
+    return 'ogg'
+  if (tag === 'fLaC')
+    return 'flac'
+  if (tag.startsWith('ID3'))
+    return 'mp3'
+  if (head[0] !== 0xFF || (head[1] & 0xE0) !== 0xE0)
+    return undefined
+  const layer = (head[1] >> 1) & 0x03
+  // An ADTS header is an MPEG header with layer 0. Its sample rate index has 13 valid values.
+  if (layer === 0)
+    return (head[1] & 0x10) && ((head[2] >> 2) & 0x0F) < 13 ? 'aac' : undefined
+  const version = (head[1] >> 3) & 0x03
+  const bitrate = head[2] >> 4
+  const sampleRate = (head[2] >> 2) & 0x03
+  return version !== 1 && bitrate !== 0 && bitrate !== 0x0F && sampleRate !== 3 ? 'mp3' : undefined
+}
+
+/**
+ * Reads at least `size` bytes from the start of `bytes`, or all of them when the stream is shorter.
+ *
+ * The returned stream yields the read bytes again, then the rest. Cancelling it cancels `bytes`.
+ *
+ * @example
+ * const { head, bytes } = await readHead(response.body!, ENCODED_AUDIO_HEADER_BYTES)
+ */
+export async function readHead(bytes: ReadableStream<Uint8Array>, size: number): Promise<{ head: Uint8Array, bytes: ReadableStream<Uint8Array> }> {
+  const reader = bytes.getReader()
+  const chunks: Uint8Array[] = []
+  let length = 0
+  while (length < size) {
+    const result = await reader.read()
+    if (result.done)
+      break
+    chunks.push(result.value)
+    length += result.value.byteLength
+  }
+  const head = new Uint8Array(length)
+  let offset = 0
+  for (const chunk of chunks) {
+    head.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  let replayed = !length
+  return {
+    head,
+    bytes: new ReadableStream<Uint8Array>({
+      async pull(output) {
+        if (!replayed) {
+          replayed = true
+          output.enqueue(head)
+          return
+        }
+        const result = await reader.read()
+        if (result.done)
+          output.close()
+        else
+          output.enqueue(result.value)
+      },
+      cancel: reason => reader.cancel(reason),
+    }),
+  }
+}
+
 /** Converts accepted PCM to mono PCM16 bytes. Each reader pull advances conversion without collecting the complete recording. */
 export class Pcm16Encoder {
   readonly stream: ReadableStream<Uint8Array>

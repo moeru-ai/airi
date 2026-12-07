@@ -2586,7 +2586,7 @@ pages:
         fields:
           field:
             stream-pcm:
-              description: Speech starts to play as the audio arrives. The server must support the pcm response format.
+              description: Speech starts to play as the audio arrives. The server must send pcm audio as 24 kHz, 16-bit mono samples.
               label: Stream PCM audio
         title: OpenAI Compatible
       nvidia:
