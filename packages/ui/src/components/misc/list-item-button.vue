@@ -1,19 +1,6 @@
-<script lang="ts">
-/**
- * The accent bar of a selected row, and the time in which the selected surface fades. A list that slides one bar
- * between its rows (see `accentBar`) draws that bar with these values, so it matches the bar of a row.
- */
-export const LIST_ITEM_ACCENT_BAR = {
-  /** From the start edge of the row to the bar, in px. */
-  insetX: 4,
-  /** From the top and the bottom of the row to the bar, in px. */
-  insetY: 8,
-  classes: 'w-1 rounded-full bg-primary-500 dark:bg-primary-400',
-  durationMs: 150,
-} as const
-</script>
-
 <script setup lang="ts">
+import { LIST_ITEM_ACCENT_BAR } from './list-item-button'
+
 /**
  * A selectable list row: a title of up to two lines, an optional secondary line, and a trailing mark.
  *
