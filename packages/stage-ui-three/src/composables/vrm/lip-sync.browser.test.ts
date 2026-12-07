@@ -51,10 +51,9 @@ describe('useVRMLipSync', () => {
 
       source.disconnect(mix)
       speechActive.value = false
-      for (let frame = 0; frame < 4; frame++) {
-        await new Promise(resolve => requestAnimationFrame(resolve))
-        lipSync.update({ expressionManager })
-      }
+      lipSync.update({ expressionManager }, 0.1)
+      expect(lipSync.isLipSyncActive.value).toBe(true)
+      lipSync.update({ expressionManager }, 0.1)
 
       expect(lipSync.isLipSyncActive.value).toBe(false)
       expect(setValue).toHaveBeenCalledWith('aa', 0)
@@ -162,7 +161,7 @@ describe('useVRMLipSync', () => {
       expect(lipSync.isLipSyncActive.value).toBe(true)
 
       speechActive.value = false
-      lipSync.update({ expressionManager })
+      lipSync.update({ expressionManager }, 0.2)
       expect(lipSync.isLipSyncActive.value).toBe(false)
     }
     finally {

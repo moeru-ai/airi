@@ -28,6 +28,7 @@ export async function createLipSyncAnalyzer(context: AudioContext): Promise<LipS
 
   function dispose() {
     if (!lipSync.disposed) {
+      context.removeEventListener('statechange', flushReset)
       lipSync.removeEventListener('processorerror', onProcessorError)
       lipSync.node.disconnect()
       mute.disconnect()
@@ -51,33 +52,36 @@ export async function createLipSyncAnalyzer(context: AudioContext): Promise<LipS
 
   let lastTick = 0
   let ageSeconds = 0
-  let pendingReset: Promise<void> | undefined
+  let needsReset = false
+  let resetting = false
 
-  function reset() {
-    if (lipSync.disposed || context.state === 'closed')
+  // While the context is suspended, the worklet cannot acknowledge a reset.
+  // Suppress old frames until a running context completes the queued reset.
+  function flushReset() {
+    if (!needsReset || resetting || lipSync.disposed || context.state !== 'running')
       return
 
-    const request = lipSync.reset({ preserveCmvn: true })
-    pendingReset = request
-    void request.then(() => {
-      if (pendingReset !== request)
-        return
-
+    needsReset = false
+    resetting = true
+    void lipSync.reset({ preserveCmvn: true }).then(() => {
       lastTick = 0
       ageSeconds = 0
-      pendingReset = undefined
-    }, (error) => {
-      if (pendingReset === request && !lipSync.disposed && context.state !== 'closed') {
-        console.error('[model-driver-lipsync] Failed to reset the worklet.', error)
-        void dispose()
-      }
+      resetting = false
+      flushReset()
+    }, () => {
+      // The next read can retry. A timeout does not invalidate the audio graph.
+      needsReset = true
+      resetting = false
     })
   }
+
+  context.addEventListener('statechange', flushReset)
 
   return {
     node: lipSync.node,
     read(deltaSeconds) {
-      if (pendingReset || lipSync.disposed || context.state !== 'running')
+      flushReset()
+      if (needsReset || resetting || lipSync.disposed || context.state !== 'running')
         return undefined
 
       lipSync.read(frame)
@@ -85,7 +89,10 @@ export async function createLipSyncAnalyzer(context: AudioContext): Promise<LipS
       lastTick = frame.tick
       return frame.tick > 0 && ageSeconds < frameTimeoutSeconds ? frame : undefined
     },
-    reset,
+    reset() {
+      needsReset = true
+      flushReset()
+    },
     dispose,
   }
 }
@@ -97,33 +104,78 @@ export function observeLipSync(
   onReady: (analyzer: LipSyncAnalyzer) => void,
   onError: (error: unknown) => void,
 ): () => void {
-  let cancelled = false
+  let stopped = false
+  let starting = false
+  let suspendedDuringSetup = false
   let analyzer: LipSyncAnalyzer | undefined
   let disconnect: (() => void) | undefined
 
-  void createLipSyncAnalyzer(context)
-    .then(async (result) => {
-      if (cancelled) {
+  function onStateChange() {
+    if (context.state === 'closed') {
+      stop()
+      return
+    }
+    if (context.state !== 'running') {
+      suspendedDuringSetup = starting
+      return
+    }
+    void start()
+  }
+
+  async function start() {
+    if (stopped || starting || analyzer || context.state !== 'running')
+      return
+
+    starting = true
+    suspendedDuringSetup = false
+    let retry = false
+    try {
+      const result = await createLipSyncAnalyzer(context)
+      if (stopped) {
         await result.dispose()
         return
       }
       analyzer = result
       disconnect = connect(result.node)
       onReady(result)
-    })
-    .catch((error) => {
-      void analyzer?.dispose()
-      if (!cancelled)
-        onError(error)
-    })
+    }
+    catch (error) {
+      retry = !analyzer && suspendedDuringSetup
+      if (!stopped && !retry) {
+        try {
+          stop()
+        }
+        finally {
+          onError(error)
+        }
+      }
+    }
+    finally {
+      starting = false
+    }
+    if (retry)
+      void start()
+  }
 
-  return () => {
-    cancelled = true
+  function stop() {
+    if (stopped)
+      return
+    stopped = true
+    context.removeEventListener('statechange', onStateChange)
     try {
       disconnect?.()
     }
+    catch (error) {
+      onError(error)
+    }
     finally {
       void analyzer?.dispose()
+      disconnect = undefined
+      analyzer = undefined
     }
   }
+
+  context.addEventListener('statechange', onStateChange)
+  onStateChange()
+  return stop
 }

@@ -6,7 +6,7 @@ import type { VowelSlot } from '../../constants/morphs'
 import type { MorphController } from './morph'
 
 import { observeLipSync } from '@proj-airi/model-driver-lipsync/runtime'
-import { createVowelWeights, projectVowels, vowels } from '@proj-airi/model-driver-lipsync/shared'
+import { createVowelWeights, VowelBlend, vowels } from '@proj-airi/model-driver-lipsync/shared'
 import { watch } from 'vue'
 
 const MMD_SLOT_BY_VOWEL: Record<Vowel, VowelSlot> = {
@@ -17,21 +17,25 @@ const MMD_SLOT_BY_VOWEL: Record<Vowel, VowelSlot> = {
   o: 'vowelO',
 }
 
-/** Apply vowel weights after VMD animation updates the mouth morphs. */
+/** Restore the base before VMD and emotions advance, then apply the speech layer. */
 export function useMMDLipSync(
   audioContext: Readonly<Ref<AudioContext | undefined>>,
   connectSpeech: Readonly<Ref<((node: AudioNode) => () => void) | undefined>>,
+  speechActive: Readonly<Ref<boolean>>,
 ) {
-  const weights = createVowelWeights()
+  const blend = new VowelBlend()
+  const baseWeights = createVowelWeights()
   let analyzer: LipSyncAnalyzer | undefined
   let ownedMorphs: MorphController | undefined
 
-  function clearMorphs() {
+  // VMD does not write every morph every frame. Restore the weights we covered
+  // before VMD and emotions advance, so the previous speech pose cannot become the base.
+  function restoreBase() {
     if (!ownedMorphs)
       return
 
     for (const vowel of vowels)
-      ownedMorphs.set(MMD_SLOT_BY_VOWEL[vowel], 0)
+      ownedMorphs.set(MMD_SLOT_BY_VOWEL[vowel], baseWeights[vowel])
     ownedMorphs = undefined
   }
 
@@ -45,22 +49,35 @@ export function useMMDLipSync(
 
     onCleanup(() => {
       analyzer = undefined
-      clearMorphs()
+      restoreBase()
+      blend.clear()
       stop()
     })
   }, { immediate: true })
 
-  function update(morphs: MorphController | undefined, deltaSeconds = 0.016) {
-    if (ownedMorphs !== morphs)
-      clearMorphs()
-    if (!morphs || !analyzer)
+  watch(speechActive, (active) => {
+    if (!active)
+      analyzer?.reset()
+  }, { flush: 'sync' })
+
+  function update(morphs: MorphController | undefined, deltaSeconds: number) {
+    if (!morphs)
+      return
+
+    const active = speechActive.value
+    const strength = blend.update(active, active ? analyzer?.read(deltaSeconds) : undefined, deltaSeconds)
+    if (strength === 0)
       return
 
     ownedMorphs = morphs
-    projectVowels(analyzer.read(deltaSeconds), weights)
     for (const vowel of vowels)
-      morphs.set(MMD_SLOT_BY_VOWEL[vowel], weights[vowel])
+      baseWeights[vowel] = morphs.get(MMD_SLOT_BY_VOWEL[vowel])
+
+    for (const vowel of vowels) {
+      const base = baseWeights[vowel]
+      morphs.set(MMD_SLOT_BY_VOWEL[vowel], base * (1 - strength) + blend.weights[vowel] * strength)
+    }
   }
 
-  return { update }
+  return { restoreBase, update }
 }

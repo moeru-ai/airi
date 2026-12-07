@@ -7,6 +7,7 @@ Shared Pyoko lip-sync runtime and model-neutral mouth projection helpers for AIR
 - Exposes the browser-only Pyoko `AudioWorklet` analyzer and observation helpers.
 - Projects Pyoko frames to AEIOU weights and to Live2D mouth opening and form.
 - Clears stale frames when audio playback stops or the worklet stops advancing.
+- Shares mouth smoothing and release timing across renderers.
 - Provides the Live2D lip-sync driver (`createLive2DLipSync`) with one `getMouth` read per render frame.
 
 The package does not write weights to VRM expressions or MMD morphs. Each renderer owns that mapping.
@@ -16,6 +17,7 @@ The package does not write weights to VRM expressions or MMD morphs. Each render
 - `@proj-airi/model-driver-lipsync` / `@proj-airi/model-driver-lipsync/live2d`: the Live2D lip-sync driver.
 - `@proj-airi/model-driver-lipsync/shared`: vowel types and pure `Frame` projection helpers.
 - `@proj-airi/model-driver-lipsync/runtime`: the browser-only `AudioWorklet` analyzer (`createLipSyncAnalyzer`, `observeLipSync`).
+- `@proj-airi/model-driver-lipsync/system-audio`: manages the captured audio stream and mouth meter for the Live2D devtools.
 
 The shared entry has no Web Audio side effects. Node-based tools and tests can import it safely.
 
@@ -36,6 +38,7 @@ projectVowels(analyzer.read(deltaSeconds), weights)
 ```
 
 The caller owns the `AudioContext`, the source connection, and calling `analyzer.dispose()` when done.
+Use `observeLipSync` to wait for the context to run and to release the connection when the renderer unmounts.
 
 ## When To Use It
 

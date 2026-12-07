@@ -18,7 +18,8 @@ reaching feature parity with the Live2D and VRM renderers:
   one-shot, remove them, and map AIRI emotions to gesture motions.
 - **Morph-based lip-sync** driven by Pyoko vowel weights, mapping audio
   frames to the canonical あいうえお mouth morphs, with per-slot morph
-  remapping for non-standard models.
+  remapping for non-standard models. The scene returns control to VMD and
+  emotion morphs after speech ends.
 - **Emotion expressions** via morph cross-fades.
 - **Looking-at modes** (camera / cursor / disabled) with idle saccades, plus
   procedural blink.
@@ -48,7 +49,8 @@ import { MMDScene, useMMD } from '@proj-airi/stage-ui-mmd'
   :audio-context="audioContext"
   :model-src="modelUrl"
   :cursor-position="cursorPosition"
-  :current-audio-source="audioSource"
+  :connect-speech="connectSpeech"
+  :speech-active="speechActive"
   :enable-orbit-controls="true"
   @error="onError"
 />

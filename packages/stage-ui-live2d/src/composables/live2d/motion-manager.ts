@@ -1,3 +1,4 @@
+import type { Live2DMouth } from '@proj-airi/model-driver-lipsync/shared'
 import type { Cubism4InternalModel, InternalModel } from 'pixi-live2d-display/cubism4'
 import type { Ref } from 'vue'
 
@@ -7,6 +8,8 @@ import type { BeatSyncController } from './beat-sync'
 import type { Live2DFocusBiasController, Live2DFocusTarget } from './focus-bias'
 import type { Live2DMotionSpringController } from './motion-control-spring'
 import type { Live2DTouchReactionOffsets } from './touch'
+
+import { mouthReleaseBlend, mouthReleaseSeconds, smoothMouthWeight } from '@proj-airi/model-driver-lipsync/shared'
 
 import { sampleLive2DBreath } from '../../stores/motion-control'
 import { useLive2DIdleEyeFocus } from './animation'
@@ -776,33 +779,20 @@ export function useMotionUpdatePluginManualControl(
 
 /** Restore the base mouth before other writes. Apply speech after motion and expressions. */
 export function useMotionUpdatePluginsLipSync(
-  mouthOpenSize: Ref<number>,
-  mouthForm: Ref<number>,
-  nowSpeaking: Ref<boolean>,
+  sampleMouth: (deltaSeconds: number) => Readonly<Live2DMouth> | undefined,
+  speechActive: Readonly<Ref<boolean>>,
 ): { restoreBase: (model: CubismModel) => void, layer: MotionManagerPlugin } {
-  // 200 ms covers a typical phoneme tail without lagging behind the next utterance.
-  const RELEASE_DURATION_MS = 200
-  // A short hold gives the jaw time to close before an idle motion can reopen it.
-  const HANDOFF_HOLD_MS = 500
-  // Short time constants smooth Pyoko's 100 Hz predictions and gaps between worklet messages.
-  const MOUTH_OPEN_SMOOTHING_S = 0.015
-  const MOUTH_FORM_SMOOTHING_S = 0.02
-
+  // The closed jaw holds briefly before an idle motion can reopen it.
+  const handoffHoldSeconds = 0.5
   let wasSpeaking = false
-  let releaseRemainingMs = 0
-  let handoffRemainingMs = 0
-  let lastMouthOpen = 0
-  let lastMouthForm = 0
+  let releaseRemainingSeconds = 0
+  let holdRemainingSeconds = 0
+  let speechOpen = 0
+  let speechForm = 0
+  let renderedOpen = 0
+  let renderedForm = 0
   let baseOpen: number | undefined
   let baseForm: number | undefined
-
-  // Smoothstep gives the release zero slope at both endpoints.
-  const smoothstep = (t: number) => t * t * (3 - 2 * t)
-  const stepToward = (current: number, target: number, dtSeconds: number, tauSeconds: number) => {
-    if (dtSeconds <= 0)
-      return current
-    return current + (target - current) * (1 - Math.exp(-dtSeconds / tauSeconds))
-  }
 
   // Cubism saves the final values across frames. Restore only the parameters that speech covered.
   function restoreBase(model: CubismModel) {
@@ -816,46 +806,53 @@ export function useMotionUpdatePluginsLipSync(
     }
   }
 
+  function applyMouth(model: CubismModel, open: number, form: number) {
+    renderedOpen = open
+    renderedForm = form
+    baseOpen = model.getParameterValueById('ParamMouthOpenY')
+    baseForm = model.getParameterValueById('ParamMouthForm')
+    model.setParameterValueById('ParamMouthOpenY', open)
+    model.setParameterValueById('ParamMouthForm', form)
+  }
+
   const layer: MotionManagerPlugin = ({ model, timeDelta }) => {
     const deltaSeconds = Math.max(0, timeDelta)
-    if (nowSpeaking.value) {
-      if (!wasSpeaking) {
-        wasSpeaking = true
-        lastMouthOpen = mouthOpenSize.value
-        lastMouthForm = mouthForm.value
+    const target = speechActive.value ? sampleMouth(deltaSeconds) : undefined
+    if (speechActive.value && (target || wasSpeaking)) {
+      const targetOpen = target?.mouthOpen ?? 0
+      const targetForm = target?.mouthForm ?? 0
+      if (releaseRemainingSeconds > 0 || holdRemainingSeconds > 0) {
+        speechOpen = smoothMouthWeight(renderedOpen, targetOpen, deltaSeconds)
+        speechForm = smoothMouthWeight(renderedForm, targetForm, deltaSeconds, 0.02)
       }
       else {
-        lastMouthOpen = stepToward(lastMouthOpen, mouthOpenSize.value, deltaSeconds, MOUTH_OPEN_SMOOTHING_S)
-        lastMouthForm = stepToward(lastMouthForm, mouthForm.value, deltaSeconds, MOUTH_FORM_SMOOTHING_S)
+        speechOpen = targetOpen
+        speechForm = targetForm
       }
-      releaseRemainingMs = RELEASE_DURATION_MS
-      handoffRemainingMs = HANDOFF_HOLD_MS
-      baseOpen = model.getParameterValueById('ParamMouthOpenY')
-      baseForm = model.getParameterValueById('ParamMouthForm')
-      model.setParameterValueById('ParamMouthOpenY', lastMouthOpen)
-      model.setParameterValueById('ParamMouthForm', lastMouthForm)
+
+      wasSpeaking = true
+      releaseRemainingSeconds = mouthReleaseSeconds
+      holdRemainingSeconds = handoffHoldSeconds
+      applyMouth(model, speechOpen, speechForm)
       return
     }
 
     wasSpeaking = false
-    const deltaMs = deltaSeconds * 1000
-    if (releaseRemainingMs > 0) {
-      releaseRemainingMs = Math.max(0, releaseRemainingMs - deltaMs)
-      if (releaseRemainingMs === 0)
-        return
-
-      const blend = smoothstep(1 - releaseRemainingMs / RELEASE_DURATION_MS)
-      baseOpen = model.getParameterValueById('ParamMouthOpenY')
-      baseForm = model.getParameterValueById('ParamMouthForm')
-      model.setParameterValueById('ParamMouthOpenY', lastMouthOpen * (1 - blend) + baseOpen * blend)
-      model.setParameterValueById('ParamMouthForm', lastMouthForm * (1 - blend) + baseForm * blend)
+    const holdDeltaSeconds = Math.max(0, deltaSeconds - releaseRemainingSeconds)
+    releaseRemainingSeconds = Math.max(0, releaseRemainingSeconds - deltaSeconds)
+    if (releaseRemainingSeconds > 0) {
+      const blend = mouthReleaseBlend(releaseRemainingSeconds)
+      const motionForm = model.getParameterValueById('ParamMouthForm')
+      applyMouth(model, speechOpen * (1 - blend), speechForm * (1 - blend) + motionForm * blend)
       return
     }
 
-    if (handoffRemainingMs > 0) {
-      handoffRemainingMs = Math.max(0, handoffRemainingMs - deltaMs)
+    holdRemainingSeconds = Math.max(0, holdRemainingSeconds - holdDeltaSeconds)
+    if (holdRemainingSeconds > 0) {
       baseOpen = model.getParameterValueById('ParamMouthOpenY')
-      model.setParameterValueById('ParamMouthOpenY', 0)
+      renderedOpen = 0
+      renderedForm = model.getParameterValueById('ParamMouthForm')
+      model.setParameterValueById('ParamMouthOpenY', renderedOpen)
     }
   }
 

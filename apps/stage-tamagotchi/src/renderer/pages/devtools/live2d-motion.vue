@@ -11,13 +11,13 @@ import WindowControls from '../../components/Window/window-controls.vue'
 
 import { fullscreenPanelKey } from '../../components/fullscreen/panel'
 import { useWindowControls } from '../../composables/use-window-controls'
-import { Live2DSystemAudioLipSyncDriver } from '../../features/live2d/system-audio-lipsync'
+import { createSystemAudioLipSyncDriver } from '../../features/live2d/system-audio-lipsync'
 
 const { t } = useI18n()
 const router = useRouter()
 const { snapshot: gamepad } = useStandardGamepad()
 const systemAudio = useSystemAudioLipSyncStore()
-const systemAudioDriver = new Live2DSystemAudioLipSyncDriver()
+const systemAudioDriver = createSystemAudioLipSyncDriver()
 const { reservesSystemControls } = useWindowControls()
 // The fullscreen panel of the main window frames this page itself, so the page leaves out the window buttons.
 const inFullscreenPanel = inject(fullscreenPanelKey, false)

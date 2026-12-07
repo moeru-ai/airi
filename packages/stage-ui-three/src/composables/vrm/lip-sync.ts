@@ -4,7 +4,7 @@ import type { Vowel } from '@proj-airi/model-driver-lipsync/shared'
 import type { Ref } from 'vue'
 
 import { observeLipSync } from '@proj-airi/model-driver-lipsync/runtime'
-import { createVowelWeights, projectVowels, vowels } from '@proj-airi/model-driver-lipsync/shared'
+import { VowelBlend, vowels } from '@proj-airi/model-driver-lipsync/shared'
 import { shallowRef, watch } from 'vue'
 
 const VRM_EXPRESSION_BY_VOWEL: Record<Vowel, string> = {
@@ -15,8 +15,6 @@ const VRM_EXPRESSION_BY_VOWEL: Record<Vowel, string> = {
   o: 'oh',
 }
 
-const SPEECH_ACTIVITY_THRESHOLD = 0.01
-
 /** Apply vowel weights to VRM expressions while speech owns the mouth. */
 export function useVRMLipSync(
   audioContext: Readonly<Ref<AudioContext | undefined>>,
@@ -24,7 +22,7 @@ export function useVRMLipSync(
   speechActive: Readonly<Ref<boolean | undefined>>,
 ) {
   const isLipSyncActive = shallowRef(false)
-  const weights = createVowelWeights()
+  const blend = new VowelBlend()
   let analyzer: LipSyncAnalyzer | undefined
   let ownedExpressions: VRMCore['expressionManager']
 
@@ -49,43 +47,36 @@ export function useVRMLipSync(
     onCleanup(() => {
       analyzer = undefined
       releaseVisemes()
+      blend.clear()
       stop()
     })
   }, { immediate: true })
 
   watch(speechActive, (active) => {
-    if (active === false) {
+    if (!active)
       analyzer?.reset()
-      releaseVisemes()
-    }
   }, { flush: 'sync' })
 
   function update(vrm?: Pick<VRMCore, 'expressionManager'>, deltaSeconds = 0.016) {
     const expressions = vrm?.expressionManager
-    if (!expressions || speechActive.value === false) {
-      releaseVisemes()
-      return
-    }
-
-    const frame = analyzer?.read(deltaSeconds)
-    if (!frame) {
-      releaseVisemes()
-      return
-    }
     if (ownedExpressions !== expressions)
       releaseVisemes()
-    ownedExpressions = expressions
-
-    projectVowels(frame, weights)
-    let hasActiveSignal = frame.closure > SPEECH_ACTIVITY_THRESHOLD || frame.voice > SPEECH_ACTIVITY_THRESHOLD
-    for (const vowel of vowels) {
-      const weight = weights[vowel]
-      if (weight > SPEECH_ACTIVITY_THRESHOLD)
-        hasActiveSignal = true
-      expressions.setValue(VRM_EXPRESSION_BY_VOWEL[vowel], weight)
+    if (!expressions) {
+      blend.clear()
+      return
     }
-    // Keep mouth ownership across mid-utterance closures and pauses once speech has started.
-    isLipSyncActive.value = hasActiveSignal || (speechActive.value === true && isLipSyncActive.value)
+
+    const active = speechActive.value === true
+    const strength = blend.update(active, active ? analyzer?.read(deltaSeconds) : undefined, deltaSeconds)
+    if (strength === 0) {
+      releaseVisemes()
+      return
+    }
+
+    ownedExpressions = expressions
+    for (const vowel of vowels)
+      expressions.setValue(VRM_EXPRESSION_BY_VOWEL[vowel], blend.weights[vowel] * strength)
+    isLipSyncActive.value = true
   }
 
   return { isLipSyncActive, update }

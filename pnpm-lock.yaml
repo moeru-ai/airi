@@ -2604,9 +2604,6 @@ importers:
       '@proj-airi/input-gamepad-vueuse':
         specifier: workspace:^
         version: link:../../packages/input-gamepad-vueuse
-      '@proj-airi/model-driver-lipsync':
-        specifier: workspace:^
-        version: link:../../packages/model-driver-lipsync
       '@proj-airi/pipelines-audio':
         specifier: workspace:^
         version: link:../../packages/pipelines-audio
@@ -5717,6 +5714,9 @@ importers:
       '@proj-airi/core-character':
         specifier: workspace:^
         version: link:../core-character
+      '@proj-airi/model-driver-lipsync':
+        specifier: workspace:^
+        version: link:../model-driver-lipsync
       '@proj-airi/model-driver-magic-live2d':
         specifier: workspace:^
         version: link:../model-driver-magic-live2d
