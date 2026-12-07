@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import type { ChatSource, ImportedExport, ImportedGroup, ProfileCategory } from '@proj-airi/chat-importers'
+import type { ChatSource, ImportedExport, ImportedGroup, ProfileCategory, ProfileFact } from '@proj-airi/chat-importers'
 import type { MigrationBatch, MigrationProgress } from '@proj-airi/stage-ui/stores/chat-migration'
 
 import { errorMessageFrom } from '@moeru/std'
 import { parseProfileReply, profilePromptFor, readExport, UnknownExportError } from '@proj-airi/chat-importers'
+import { useProfileFactsReview } from '@proj-airi/stage-ui/composables/profile-facts-review'
 import { isEmptyPlan, planMigration } from '@proj-airi/stage-ui/libs/chat-migration'
 import { ExportFileTooLargeError, openExportFile } from '@proj-airi/stage-ui/libs/chat-migration-file'
 import { CHAT_MIGRATION_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
@@ -11,10 +12,10 @@ import { useChatMigrationStore } from '@proj-airi/stage-ui/stores/chat-migration
 import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { Alert, Button, DoubleCheckButton, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, GhostButton, Progress } from '@proj-airi/ui'
-import { useClipboard } from '@vueuse/core'
+import { useClipboard, watchDebounced } from '@vueuse/core'
 import { intlFormat } from 'date-fns'
 import { storeToRefs } from 'pinia'
-import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -30,6 +31,7 @@ const featureFlags = useFeatureFlagsStore()
 const enabled = computed(() => featureFlags.isEnabled(CHAT_MIGRATION_FLAG.key))
 const { cards } = storeToRefs(useAiriCardStore())
 const { copy, copied } = useClipboard({ legacy: true })
+const factsReview = useProfileFactsReview()
 
 /** The product names of the sources. They are the same in every language. */
 const sourceNames: Record<ChatSource, string> = { chatgpt: 'ChatGPT', claude: 'Claude' }
@@ -53,7 +55,20 @@ const progress = shallowRef<MigrationProgress>()
 const result = shallowRef<{ tone: 'success' | 'danger', text: string, memoriesOf?: string }>()
 
 const profilePrompt = computed(() => profilePromptFor(locale.value))
-const profile = computed(() => parseProfileReply(reply.value))
+/** The reply as the reader splits it, line by line, without a model. */
+const splitProfile = computed(() => parseProfileReply(reply.value))
+/**
+ * The facts after the chat model checked the split. `of` is the reply that the model read, so the facts of an older
+ * text never show for the current one.
+ */
+const reviewed = shallowRef<{ of: string, facts: ProfileFact[], changed: number }>()
+const reviewState = shallowRef<'idle' | 'running' | 'failed'>('idle')
+/** The owner can go back to the plain split of the current reply, when the model changed a fact wrongly. */
+const usesSplit = shallowRef(false)
+const hasReview = computed(() => reviewed.value?.of === reply.value && reviewed.value.changed > 0)
+const profile = computed(() => hasReview.value && !usesSplit.value
+  ? { ...splitProfile.value, facts: reviewed.value!.facts }
+  : splitProfile.value)
 const facts = computed(() => profile.value.facts.filter(fact => !removedFacts.value.has(fact.text)))
 /** The order of the prompt. A reply without headings gives only `other`. */
 const categories: ProfileCategory[] = ['demographics', 'interests', 'relationships', 'events', 'instructions', 'other']
@@ -103,7 +118,8 @@ const plan = computed(() => planMigration({
 }))
 
 const needsNewName = computed(() => plan.value.characters.some(character => character.key === 'main'))
-const canImport = computed(() => !progress.value && !isEmptyPlan(plan.value) && (!needsNewName.value || newName.value.trim().length > 0))
+// The import waits for the model, so it never stores the facts that the model is about to repair.
+const canImport = computed(() => !progress.value && reviewState.value !== 'running' && !isEmptyPlan(plan.value) && (!needsNewName.value || newName.value.trim().length > 0))
 const progressPercentage = computed(() => progress.value?.total ? Math.round(progress.value.done / progress.value.total * 100) : 0)
 
 function unnamedGroupName(group: ImportedGroup, index: number) {
@@ -123,10 +139,56 @@ watch(exported, (next) => {
   characterGroupIds.value = new Set(next?.groups.filter(group => group.name && group.instructions).map(group => group.id))
 })
 
+/** A model that gives no answer must not block the import. Each request of some dozen facts takes seconds. */
+const reviewTimeoutMs = 120_000
+let reviewAbort: AbortController | undefined
+
+function stopReview() {
+  reviewAbort?.abort()
+  reviewAbort = undefined
+  reviewState.value = 'idle'
+}
+onScopeDispose(stopReview)
+
 watch(reply, () => {
+  stopReview()
+  usesSplit.value = false
+})
+
+// The texts of the facts change with the list that shows, and a removed fact is known by its text.
+watch(() => profile.value.facts, () => {
   removedFacts.value.clear()
   openCategories.value.clear()
 })
+
+// The owner pastes the reply in one step, but can also edit it. The model reads the text after the edits pause.
+watchDebounced(reply, async (text) => {
+  const split = splitProfile.value.facts
+  if (!split.length || !factsReview.available() || reviewed.value?.of === text)
+    return
+
+  const abort = new AbortController()
+  reviewAbort = abort
+  reviewState.value = 'running'
+  try {
+    const result = await factsReview.review(split, AbortSignal.any([abort.signal, AbortSignal.timeout(reviewTimeoutMs)]))
+    // A newer text, or the owner, stopped this review. Its facts belong to an old text.
+    if (reviewAbort !== abort)
+      return
+    reviewed.value = { of: text, ...result }
+    reviewState.value = 'idle'
+  }
+  catch (error) {
+    if (reviewAbort !== abort)
+      return
+    reviewState.value = 'failed'
+    console.warn('[chat-migration] The model did not check the facts:', errorMessageFrom(error))
+  }
+  finally {
+    if (reviewAbort === abort)
+      reviewAbort = undefined
+  }
+}, { debounce: 800 })
 
 async function selectFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -338,6 +400,26 @@ function batchTitle(batch: MigrationBatch) {
         <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
           {{ t(`${KEY}.profile.facts`, { count: facts.length }) }}
         </span>
+        <div
+          v-if="reviewState !== 'idle' || hasReview"
+          role="status"
+          :class="['flex flex-wrap items-center', 'gap-x-2 gap-y-1', 'text-xs', 'text-neutral-500 dark:text-neutral-400']"
+        >
+          <template v-if="reviewState === 'running'">
+            <span :class="['i-svg-spinners:90-ring-with-bg', 'shrink-0', 'text-sm', 'text-primary-500 dark:text-primary-400']" aria-hidden="true" />
+            <span>{{ t(`${KEY}.profile.review.running`) }}</span>
+            <GhostButton size="sm" @click="stopReview">
+              {{ t(`${KEY}.profile.review.skip`) }}
+            </GhostButton>
+          </template>
+          <span v-else-if="reviewState === 'failed'">{{ t(`${KEY}.profile.review.failed`) }}</span>
+          <template v-else>
+            <span>{{ usesSplit ? t(`${KEY}.profile.review.split`) : t(`${KEY}.profile.review.done`, { count: reviewed?.changed }) }}</span>
+            <GhostButton size="sm" @click="usesSplit = !usesSplit">
+              {{ usesSplit ? t(`${KEY}.profile.review.use-review`) : t(`${KEY}.profile.review.use-split`) }}
+            </GhostButton>
+          </template>
+        </div>
         <div v-for="group in factGroups" :key="group.category" :class="['flex flex-col', 'gap-2']">
           <div :class="['flex items-center', 'gap-2']">
             <h3 :class="['min-w-0 flex-1', 'flex items-baseline', 'gap-2', 'text-sm font-medium']">
