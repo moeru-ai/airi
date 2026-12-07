@@ -12,7 +12,6 @@ import ReplyQuestion from './reply-question.vue'
 
 import { useScrollStrip } from '../../../../composables/use-scroll-strip'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
-import { useHistoryEnd } from '../composables/use-history-end'
 import { useReplyActions } from '../composables/use-reply-actions'
 
 /**
@@ -59,8 +58,6 @@ const anyPicked = computed(() => picks.value.some(item => item.trim()))
 const track = useTemplateRef<HTMLElement>('track')
 // Questions with sent answers open on their review.
 const { position, index: page, height, show } = useScrollStrip(track, () => reviewPage.value + 1, () => sentAnswers.value ? reviewPage.value : 0)
-// The review is taller than a question, and its send button is at its end. The history keeps that end in view.
-useHistoryEnd(track)
 /** The share of the pages that the owner has reached, from the scroll: a question or the review is one share. */
 const progress = computed(() => Math.min(Math.max((position.value + 1) / (reviewPage.value + 1), 0), 1))
 // The selected header is the page that the row shows. Picking a header only scrolls the row.
