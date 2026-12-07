@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { OnboardingDialog, OnboardingStepAnalyticsNotice, StartupOverlay, ToasterRoot } from '@proj-airi/stage-ui/components'
+import { useStagePush } from '@proj-airi/stage-layouts/composables/use-stage-push'
+import { OnboardingDialog, OnboardingStepAnalyticsNotice, StartupOverlay, ToasterPWAUpdateReady, ToasterRoot } from '@proj-airi/stage-ui/components'
 import { useInferencePreload } from '@proj-airi/stage-ui/composables'
 import { useStartupResourceTimeout } from '@proj-airi/stage-ui/composables/use-startup-resource-timeout'
 import { usePiniaSynced } from '@proj-airi/stage-ui/libs/pinia'
@@ -34,7 +35,12 @@ import PerformanceOverlay from './components/Devtools/PerformanceOverlay.vue'
 import { useDevicePermissions } from './composables/device-permissions'
 import { usePWAStore } from './stores/pwa'
 
-usePWAStore()
+const pwa = usePWAStore()
+const { status: pwaStatus, progress: pwaProgress, isPromptVisible: pwaPromptVisible, promptLayout: pwaPromptLayout } = storeToRefs(pwa)
+/** On the phone stage, the side drawer pushes the island with the stage. */
+const stagePush = useStagePush()
+/** The prompt slides in from the edge that it stands at, as the toasts do. */
+const pwaPromptOffscreen = computed(() => pwaPromptLayout.value === 'mobile' ? '-translate-y-full opacity-0' : 'translate-y-full opacity-0')
 
 const contextBridgeStore = useContextBridgeStore()
 const authStore = useAuthStore()
@@ -247,6 +253,37 @@ watch(() => router.currentRoute.value.meta.onboarding, (onboarding, previous) =>
         :mobile-offset="{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)', left: '16px', right: '16px' }"
       />
     </ToasterRoot>
+
+    <!--
+      The update prompt stays until the user answers, and its height changes with its state, so it has a layer of its own
+      instead of a toast: a toast spans the whole top of a phone and keeps its first height. It stands where the toasts
+      stand and moves in and out as they do. On a phone only the island takes the pointer, so the buttons beside it work.
+    -->
+    <Transition
+      enter-active-class="transition-[transform,opacity] duration-400 ease-[ease] motion-reduce:transition-none"
+      leave-active-class="transition-[transform,opacity] duration-400 ease-[ease] motion-reduce:transition-none"
+      :enter-from-class="pwaPromptOffscreen"
+      :leave-to-class="pwaPromptOffscreen"
+    >
+      <div
+        v-if="pwaPromptVisible"
+        :class="[
+          'fixed z-[999999999]',
+          pwaPromptLayout === 'mobile' ? 'pointer-events-none inset-x-4 top-[calc(env(safe-area-inset-top,0px)+12px)]' : 'bottom-6 right-6',
+        ]"
+      >
+        <div :style="pwaPromptLayout === 'mobile' ? stagePush : undefined">
+          <ToasterPWAUpdateReady
+            :status="pwaStatus === 'idle' ? 'ready' : pwaStatus"
+            :progress="pwaProgress"
+            :layout="pwaPromptLayout"
+            @update="pwa.acceptUpdate()"
+            @dismiss="pwa.dismissPrompt()"
+            @retry="pwa.retryUpdate()"
+          />
+        </div>
+      </div>
+    </Transition>
 
     <!-- First Time Setup Dialog -->
     <OnboardingDialog
