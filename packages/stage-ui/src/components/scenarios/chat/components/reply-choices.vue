@@ -10,7 +10,7 @@ import { useI18n } from 'vue-i18n'
 import ReplyAnswerRow from './reply-answer-row.vue'
 import ReplyQuestion from './reply-question.vue'
 
-import { useScrollStrip } from '../../../../libs/cards/parts/use-scroll-strip'
+import { useScrollStrip } from '../../../../composables/use-scroll-strip'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
 import { useHistoryEnd } from '../composables/use-history-end'
 import { useReplyActions } from '../composables/use-reply-actions'
@@ -131,7 +131,7 @@ async function take(index: number, answer: string) {
       <!-- The headers in their order. A header takes the owner to its page. -->
       <TabsList :class="['flex flex-wrap items-center gap-x-1 gap-y-1']">
         <template v-for="(step, index) in steps" :key="index">
-          <span v-if="index > 0" aria-hidden="true" :class="['i-tabler:chevron-right', 'text-xs text-neutral-300 dark:text-neutral-600']" />
+          <span v-if="index > 0" aria-hidden="true" :class="['i-mingcute:right-line', 'text-xs text-neutral-300 dark:text-neutral-600']" />
           <TabsTrigger
             :value="index"
             :class="[

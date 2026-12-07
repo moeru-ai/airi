@@ -4,8 +4,8 @@ import type { VNodeChild } from 'vue'
 import { useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { useScrollStrip } from '../../../composables/use-scroll-strip'
 import { DrawnNode } from './drawn-node'
-import { useScrollStrip } from './use-scroll-strip'
 
 /**
  * Pages that the owner flips one at a time. The pages scroll with snap points, so a swipe, a trackpad, and the buttons

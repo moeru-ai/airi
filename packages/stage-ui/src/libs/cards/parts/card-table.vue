@@ -60,9 +60,10 @@ function edgeStopped(event: TransitionEvent) {
   expanded.value = false
 }
 
-// The fold edge gives way once the rows that stay measure the same height, so the edge never moves back for a frame.
-watch(innerHeight, (height) => {
-  if (foldEdge.value !== undefined && !expanded.value && Math.abs(height - foldEdge.value) < 1)
+// The fold edge gives way at the first height of the rows that stay. That height is often the edge, but a scrollbar
+// under the rows or columns that wrap anew without the long rows can change it, and the edge then moves the rest.
+watch(innerHeight, () => {
+  if (foldEdge.value !== undefined && !expanded.value)
     foldEdge.value = undefined
 })
 

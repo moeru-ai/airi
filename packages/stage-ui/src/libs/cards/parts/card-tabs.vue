@@ -4,8 +4,8 @@ import type { VNodeChild } from 'vue'
 import { TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { computed, useTemplateRef } from 'vue'
 
+import { useScrollStrip } from '../../../composables/use-scroll-strip'
 import { DrawnNode } from './drawn-node'
-import { useScrollStrip } from './use-scroll-strip'
 import { useStripIndicator } from './use-strip-indicator'
 
 /**
