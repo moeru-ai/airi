@@ -6,10 +6,12 @@ import MobileInteractiveArea from '@proj-airi/stage-layouts/components/Layouts/M
 import { BackgroundProvider } from '@proj-airi/stage-layouts/components/Backgrounds'
 import { useBackgroundThemeColor } from '@proj-airi/stage-layouts/composables/theme-color'
 import { useBackgroundStore } from '@proj-airi/stage-layouts/stores/background'
-import { HoloCoupon } from '@proj-airi/stage-ui/components'
+import { CharacterRail } from '@proj-airi/stage-ui/components'
 import { ViewControlSlider, WidgetStage } from '@proj-airi/stage-ui/components/scenes'
 import { useVoiceHoldKey } from '@proj-airi/stage-ui/composables/voice-hold'
 import { useVoiceListening, useVoicePushToTalk } from '@proj-airi/stage-ui/composables/voice-input-mode'
+import { CLOUD_ANNOUNCEMENTS_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
+import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useStartupResourcesStore } from '@proj-airi/stage-ui/stores/startup-resources'
 import { breakpointsTailwind, useBreakpoints, useMouse } from '@vueuse/core'
@@ -82,6 +84,10 @@ const cursorPosition = computed(() => ({
 }))
 
 const router = useRouter()
+const featureFlagsStore = useFeatureFlagsStore()
+const announcementsEnabled = computed(() => featureFlagsStore.isEnabled(CLOUD_ANNOUNCEMENTS_FLAG.key))
+/** The chat panel opens its list and the last chat of a picked character. See `useCharacterPick`. */
+const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('interactive-area')
 </script>
 
 <template>
@@ -101,11 +107,14 @@ const router = useRouter()
     >
       <!-- header -->
       <div :class="['w-full gap-2 px-0 py-1 md:px-3 md:py-3']">
-        <Header :class="['hidden md:flex']" />
+        <Header
+          :class="['hidden md:flex']"
+          :announcements-client="!isMobile && announcementsEnabled ? 'web' : undefined"
+        />
       </div>
       <!-- page -->
-      <div :class="['relative flex flex-1 flex-row gap-x-2 gap-y-0 <md:flex-col']">
-        <div :class="['relative min-w-1/2 flex-1']">
+      <div :class="['relative min-h-0 flex flex-1 flex-row <md:flex-col']">
+        <div :class="['relative min-h-0 min-w-0 flex-1']">
           <div
             v-if="!isMobile || stageModelRenderer !== 'live2d'"
             :class="[
@@ -121,18 +130,37 @@ const router = useRouter()
             :cursor-position="cursorPosition"
             :enable-orbit-controls="!isMobile"
             :paused="paused"
+            :no-character-state="false"
             @error="markModelFailed"
             @select-avatar-model="router.push('/settings/models')"
           />
         </div>
-        <!-- A fixed width keeps the chat panel narrow on wide screens. A percentage minimum overrode the maximum there. -->
-        <InteractiveArea v-if="!isMobile" :class="['absolute right-4 h-[85dvh] w-[min(440px,45%)] flex flex-col']" />
+        <!-- Keep the character rail and chat panel in the flex row so the stage centers the character in the remaining width. -->
+        <div
+          v-if="!isMobile"
+          :class="['z-16 flex shrink-0 items-stretch gap-3 pb-4 pr-4']"
+        >
+          <CharacterRail
+            variant="island"
+            tooltip-side="left"
+            editable
+            :class="['max-h-[calc(100%-3rem)] self-start']"
+            @select="characterId => interactiveArea?.selectCharacter(characterId)"
+            @edit="characterId => router.push(`/settings/airi-card/${encodeURIComponent(characterId)}`)"
+            @manage="router.push('/settings/airi-card')"
+          />
+          <InteractiveArea
+            ref="interactive-area"
+            resizable
+            :class="['h-full']"
+          />
+        </div>
       </div>
-      <HoloCoupon />
     </div>
     <Teleport to="body">
       <MobileInteractiveArea
         v-if="isMobile"
+        :announcements-client="announcementsEnabled ? 'web' : undefined"
         @settings-open="handleSettingsOpen"
         @stage-viewport-change="stageViewport = $event"
       />

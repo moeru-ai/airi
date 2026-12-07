@@ -5,6 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, createApp, defineComponent, h, nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
 
+import { chatAssetsRepo } from '../../database/repos/chat-assets.repo'
+import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
+import { authedFetch } from '../../libs/auth-fetch'
+import { readChatAsset } from '../../libs/chat-assets'
+import { cloudImageThumbnails } from '../../libs/chat-sync/image-thumbnail'
 import { useAuthStore } from '../auth'
 import { useAiriCardStore } from '../modules/airi-card'
 
@@ -47,6 +52,7 @@ const listChatsMock = vi.fn()
 const updateChatMock = vi.fn()
 const pullMessagesMock = vi.fn()
 const connectCloudWsMock = vi.fn()
+const sendMessagesMock = vi.fn().mockResolvedValue({ ok: true })
 let cloudWsStatus: 'idle' | 'open' = 'idle'
 let cloudStatusListener: ((status: 'idle' | 'open') => void) | undefined
 
@@ -80,6 +86,7 @@ vi.mock('../../libs/auth-fetch', () => ({
 
 vi.mock('../../libs/server', () => ({
   SERVER_URL: 'http://test',
+  getCloudUrl: () => 'http://test-cloud',
 }))
 
 // Keep reconciliation and message merging real. Only cloud HTTP and WebSocket adapters are replaced.
@@ -96,7 +103,7 @@ vi.mock('../../libs/chat-sync', async importOriginal => ({
     connect: connectCloudWsMock,
     disconnect: vi.fn(),
     destroy: vi.fn(),
-    sendMessages: vi.fn().mockResolvedValue({ ok: true }),
+    sendMessages: sendMessagesMock,
     pullMessages: (...args: unknown[]) => pullMessagesMock(...args),
     onNewMessages: () => () => {},
     onStatusChange: (listener: (status: 'idle' | 'open') => void) => {
@@ -151,6 +158,7 @@ beforeEach(() => {
   updateChatMock.mockReset().mockResolvedValue({ id: '', type: 'bot', title: null, createdAt: '', updatedAt: '' })
   pullMessagesMock.mockReset().mockResolvedValue({ messages: [], seq: 0 })
   connectCloudWsMock.mockReset()
+  sendMessagesMock.mockClear()
   cloudWsStatus = 'idle'
   cloudStatusListener = undefined
 })
@@ -528,7 +536,8 @@ describe('chat-session-store · cloud placeholder hydration', () => {
       title: null,
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
-      members: [],
+      // A chat with no character member stays on the server, so the chat names its character.
+      members: [{ memberType: 'character' as const, characterId: 'default' }],
     }
     userIdRef.value = 'cloud-user'
     getIndexMock.mockResolvedValue({
@@ -582,7 +591,7 @@ describe('chat-session-store · cloud placeholder hydration', () => {
   })
 })
 
-describe('chat-session-store · cloud title reconciliation', () => {
+describe('chat-session-store · cloud reconciliation', () => {
   function remoteChat(title: string | null) {
     return {
       id: 'cloud-session',
@@ -594,7 +603,7 @@ describe('chat-session-store · cloud title reconciliation', () => {
     }
   }
 
-  async function reconcileWith(meta: ChatSessionMeta, remote: ReturnType<typeof remoteChat> | null) {
+  async function reconcileWith(meta: ChatSessionMeta, remote: ReturnType<typeof remoteChat> | null, messages: ChatSessionRecord['messages'] = []) {
     userIdRef.value = 'cloud-user'
     getIndexMock.mockResolvedValue({
       userId: 'cloud-user',
@@ -605,7 +614,7 @@ describe('chat-session-store · cloud title reconciliation', () => {
         },
       },
     })
-    getSessionMock.mockResolvedValue({ meta, messages: [] })
+    getSessionMock.mockResolvedValue({ meta, messages })
     listChatsMock.mockResolvedValue(remote ? [remote] : [])
 
     const store = useChatSessionStore()
@@ -655,6 +664,101 @@ describe('chat-session-store · cloud title reconciliation', () => {
     await vi.waitFor(() => expect(store.sessionMetas[meta.sessionId].cloudTitlePending).toBeUndefined())
     expect(updateChatMock).toHaveBeenCalledTimes(2)
     expect(updateChatMock).toHaveBeenLastCalledWith('cloud-session', { title: 'Desired title' })
+  })
+
+  it.each(['', 'caption'])('queues an offline image with caption "%s" when its chat first syncs', async (caption) => {
+    const ref = 'airi-asset:test-image'
+    const meta = { sessionId: 'cloud-session', userId: 'cloud-user', characterId: 'default', createdAt: 1, updatedAt: 1 }
+    await reconcileWith(meta, null, [{
+      id: 'offline-image',
+      role: 'user',
+      content: [{ type: 'text', text: caption }, { type: 'image_url', image_url: { url: ref } }],
+    }])
+
+    expect(chatSessionsRepo.enqueueOutbox).toHaveBeenCalledWith('cloud-user', expect.objectContaining({
+      messageId: 'offline-image',
+      content: caption,
+      imageRefs: [ref],
+    }))
+  })
+
+  it('sends text in the same session when an image upload fails', async () => {
+    const meta = { sessionId: 'cloud-session', userId: 'cloud-user', characterId: 'default', cloudChatId: 'cloud-session', createdAt: 1, updatedAt: 1 }
+    const entry = { sessionId: meta.sessionId, role: 'user' as const, attempts: 0 }
+    getOutboxMock.mockResolvedValue([
+      { ...entry, messageId: 'image', content: 'caption', attachments: [{ id: 'attachment-1', ref: 'airi-asset:missing-image' }], queuedAt: 1 },
+      { ...entry, messageId: 'text', content: 'hello', queuedAt: 2 },
+    ])
+
+    await reconcileWith(meta, remoteChat(null))
+
+    expect(sendMessagesMock).toHaveBeenCalledWith({
+      chatId: meta.cloudChatId,
+      messages: [{ id: 'text', role: 'user', content: 'hello', mediaIds: [], replyToMessageId: undefined }],
+    })
+    expect(chatSessionsRepo.dequeueOutbox).toHaveBeenCalledWith(meta.userId, ['text'])
+    expect(chatSessionsRepo.updateOutboxEntries).toHaveBeenCalledWith(meta.userId, [
+      { messageId: 'image', attempts: 1, lastError: expect.stringContaining('Chat asset is missing') },
+    ])
+  })
+
+  it('shows the message and preview in memory while the original is still downloading', async () => {
+    const meta = { sessionId: 'cloud-session', userId: 'cloud-user', characterId: 'default', cloudChatId: 'cloud-session', createdAt: 1, updatedAt: 1 }
+    const attachment = {
+      id: 'attachment-1',
+      mimeType: 'image/png',
+      size: 4,
+      thumbnail: { hash: 'HikOLYh4eXepiHecd/d3eoaAdwh4', width: 640, height: 480 },
+    }
+    const sha256 = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'
+    const originalUrl = 'https://objects.example.com/original'
+    const message = {
+      id: 'message-1',
+      chatId: meta.cloudChatId,
+      senderId: meta.userId,
+      role: 'user',
+      seq: 1,
+      content: 'look',
+      createdAt: 1,
+      updatedAt: 1,
+      attachments: [attachment],
+    }
+    const original = Promise.withResolvers<Response>()
+    pullMessagesMock.mockResolvedValue({ messages: [message], seq: 1 })
+    const authFetchMock = vi.mocked(authedFetch)
+    const authFetchDefault = authFetchMock.getMockImplementation()!
+    authFetchMock.mockImplementation((request, init) => String(request).endsWith('/attachments/attachment-1/download')
+      ? Promise.resolve(Response.json({ attachment, sha256, url: originalUrl }))
+      : authFetchDefault(request, init))
+    const fetchUnmocked = globalThis.fetch
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((request, init) => {
+      if (request === originalUrl)
+        return original.promise
+      return fetchUnmocked(request, init)
+    })
+    try {
+      const store = await reconcileWith(meta, remoteChat(null))
+      const restoredMessage = () => store.getSessionMessages(meta.sessionId).find(entry => entry.id === message.id)
+      expect(restoredMessage()).toMatchObject({ content: 'look' })
+      expect(cloudImageThumbnails.get(message.id)).toEqual([attachment.thumbnail])
+      expect(store.sessionMetas[meta.sessionId]?.cloudMaxSeq).toBeUndefined()
+
+      original.resolve(new Response('test'))
+      const assetRef = `airi-asset:${sha256}`
+      await vi.waitFor(() => expect(restoredMessage()?.content).toEqual([
+        { type: 'text', text: 'look' },
+        { type: 'image_url', image_url: { url: assetRef } },
+      ]))
+      expect(store.sessionMetas[meta.sessionId]?.cloudMaxSeq).toBe(1)
+      expect((await readChatAsset(assetRef)).owners).toContain(meta.sessionId)
+      expect(fetchMock.mock.calls.filter(([request]) => request === originalUrl)).toHaveLength(1)
+    }
+    finally {
+      original.resolve(new Response(null, { status: 500 }))
+      authFetchMock.mockImplementation(authFetchDefault)
+      fetchMock.mockRestore()
+      await chatAssetsRepo.releaseOwner(meta.sessionId)
+    }
   })
 
   it('includes a pending title when an unmapped session is created', async () => {

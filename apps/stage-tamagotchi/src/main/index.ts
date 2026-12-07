@@ -2,7 +2,9 @@ import type { BrowserWindow } from 'electron'
 
 import type { FullscreenMode, FullscreenSurfaceId } from '../shared/eventa'
 import type { FileLoggerHandle } from './app/file-logger'
+import type { ComputerUseApprovalRequest } from './services/airi/computer-use/requests'
 import type { AutoUpdater } from './services/electron/auto-updater'
+import type { ChatWindowManager } from './windows/chat'
 import type { SettingsWindowManager } from './windows/settings'
 import type { FullscreenPlace } from './windows/shared/fullscreen'
 import type { WorkspaceWindowManager } from './windows/workspace'
@@ -44,8 +46,11 @@ import { getRendererRoot, setElectronMainDirname } from './libs/electron/locatio
 import { createI18n } from './libs/i18n'
 import { setupAppleSpeechTranscriptionService } from './services/airi/apple-speech-transcription'
 import { setupAppleVisionService } from './services/airi/apple-vision'
+import { setupElectronAuthManager } from './services/airi/auth-manager'
 import { setupServerChannel } from './services/airi/channel-server'
 import { setupComputerUse } from './services/airi/computer-use'
+import { PendingActionManager } from './services/airi/computer-use/action-manager'
+import { setupChatRequests } from './services/airi/computer-use/requests'
 import { setupGodotStageManager } from './services/airi/godot-stage'
 import { setupHomeAssistant } from './services/airi/home-assistant'
 import { setupBuiltInServer } from './services/airi/http-server'
@@ -54,6 +59,8 @@ import { registerIOTraceHub } from './services/airi/io-trace-hub/register'
 import { IOTraceRecordingService } from './services/airi/io-trace-recording'
 import { recordHubRecords } from './services/airi/io-trace-recording/hub'
 import { setupMcpManager } from './services/airi/mcp-servers'
+import { reviewAutoApproval } from './services/airi/mcp-servers/auto-review-client'
+import { deliverTerminalNotice } from './services/airi/mcp-servers/terminal-notice'
 import { setupExtensionHost } from './services/airi/plugins'
 import { createBuiltInExtensionKits } from './services/airi/plugins/kits'
 import { setupArtistryBridge } from './services/airi/widgets/artistry-bridge'
@@ -64,6 +71,7 @@ import { setupPermissionHandlers } from './services/electron/media-permissions'
 import { setupSherpawModelAssets } from './services/electron/sherpaw-model-assets'
 import { setupTray } from './tray'
 import { setupAboutWindowReusable } from './windows/about'
+import { setupAnnouncementsWindowReusable } from './windows/announcements'
 import { setupBeatSync } from './windows/beat-sync'
 import { setupCaptionWindowManager } from './windows/caption'
 import { setupChatWindowManager } from './windows/chat'
@@ -78,6 +86,7 @@ import { setupOnboardingWindowManager } from './windows/onboarding'
 import { setupSettingsWindowReusableFunc } from './windows/settings'
 import { moveFullscreen } from './windows/shared/fullscreen'
 import { setupSpotlightWindowManager } from './windows/spotlight'
+import { setupTerminalApprovalWindow } from './windows/terminal-approval'
 import { setupWidgetsWindowManager } from './windows/widgets'
 import { setupWorkspaceWindowManager } from './windows/workspace'
 
@@ -87,13 +96,6 @@ import { setupWorkspaceWindowManager } from './windows/workspace'
 ipcMain.setMaxListeners(100)
 
 setElectronMainDirname(dirname(fileURLToPath(import.meta.url)))
-protocol.registerSchemesAsPrivileged([{
-  scheme: 'airi-model',
-  privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
-}, {
-  scheme: 'airi-sherpaw',
-  privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
-}])
 setGlobalFormat(Format.Pretty)
 setGlobalLogLevel(LogLevel.Log)
 setupDebugger()
@@ -112,6 +114,20 @@ const globalAppConfig = createGlobalAppConfig()
 const errorReporting = new ErrorReporting(globalAppConfig)
 if (isEnvTruthy(import.meta.env.VITE_ENABLE_ANALYTICS))
   errorReporting.start()
+
+// NOTICE:
+// Register model schemes after error reporting starts. Each call to registerSchemesAsPrivileged
+// replaces secure, CORS and fetch privileges; Sentry's wrapper intercepts subsequent calls and
+// merges sentry-ipc so both custom schemes and error reports work.
+// Source: https://github.com/moeru-ai/airi/issues/3574
+// Removal condition: upstream Electron preserves privileged scheme registrations across multiple calls.
+protocol.registerSchemesAsPrivileged([{
+  scheme: 'airi-model',
+  privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
+}, {
+  scheme: 'airi-sherpaw',
+  privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
+}])
 
 // Thanks to [@blurymind](https://github.com/blurymind),
 //
@@ -180,6 +196,7 @@ electronApp.setAppUserModelId('ai.moeru.airi')
 // Track the real user-facing AIRI window because the process also owns hidden utility windows.
 // The second-instance handler should restore the main UI instead of accidentally surfacing internals.
 let userFacingMainWindow: BrowserWindow | undefined
+let chatWindowManager: ChatWindowManager | undefined
 let settingsWindowManager: SettingsWindowManager | undefined
 let workspaceWindowManager: WorkspaceWindowManager | undefined
 /** The fullscreen mode that the user chose, as the main window page reports it. */
@@ -266,6 +283,7 @@ app.whenReady().then(async () => {
 
   setupSherpawModelAssetsProtocol(getRendererRoot)
   setupSherpawModelAssets(createContext(ipcMain).context)
+  setupElectronAuthManager(createContext(ipcMain).context)
   defineInvokeHandler(createContext(ipcMain).context, electronErrorReportingSet, enabled => errorReporting.setEnabled(Boolean(enabled)))
   setupPermissionHandlers(session.defaultSession, hasSelectedScreenCaptureSource)
 
@@ -330,8 +348,48 @@ app.whenReady().then(async () => {
     build: ({ on }) => setupAppleVisionService({ on }),
   })
 
+  const pendingActions = injeca.provide('services:pending-actions', () => new PendingActionManager())
+  const terminalApproval = injeca.provide('windows:terminal-approval', {
+    dependsOn: { actions: pendingActions, i18n, serverChannel },
+    build: ({ dependsOn }) => setupTerminalApprovalWindow(dependsOn),
+  })
+  const approvalDispatch: { presentComputerUse?: (request: ComputerUseApprovalRequest, signal?: AbortSignal) => Promise<boolean> } = {}
+  const computerUse = injeca.provide('services:computer-use', {
+    dependsOn: { pendingActions },
+    build: ({ dependsOn }) => {
+      const { context } = createContext(ipcMain)
+      return setupComputerUse(context, { actionManager: dependsOn.pendingActions })
+    },
+  })
   const mcpManager = injeca.provide('modules:mcp-manager', {
-    build: async () => setupMcpManager(),
+    dependsOn: { pendingActions, computerUse, terminalApproval },
+    build: async ({ dependsOn }) => {
+      const manager = await setupMcpManager({
+        actions: dependsOn.pendingActions,
+        present: dependsOn.terminalApproval.present,
+        presentComputerUse: (request, signal) => approvalDispatch.presentComputerUse?.(request, signal) ?? Promise.resolve(false),
+        executeInSlot: (operation, signal) => dependsOn.computerUse.getRuntime().executeInSlot(operation, signal),
+        notify: notice => deliverTerminalNotice(dependsOn.pendingActions, notice),
+        reviewAuto: reviewAutoApproval(() => userFacingMainWindow?.webContents),
+      })
+      return manager
+    },
+  })
+  const approvalGrantHandlers = injeca.provide('services:approval-grant-handlers', {
+    dependsOn: { i18n, mcpManager, pendingActions, terminalApproval },
+    build: ({ dependsOn }) => {
+      const { context } = createContext(ipcMain)
+      const handlers = setupChatRequests(context, dependsOn.pendingActions, {
+        getRuntime: () => userFacingMainWindow?.webContents,
+        isChatWindow: window => chatWindowManager?.owns(window) === true,
+        i18n: dependsOn.i18n,
+        presentConfirmation: dependsOn.terminalApproval.confirm,
+        readCommandWorkspace: dependsOn.mcpManager.readBundledTerminalCwd,
+        readForegroundApp: dependsOn.mcpManager.readBundledForeground,
+      })
+      approvalDispatch.presentComputerUse = handlers.presentComputerUse
+      return handlers
+    },
   })
 
   const ioTraceHub = injeca.provide('services:io-trace-hub', {
@@ -434,7 +492,7 @@ app.whenReady().then(async () => {
 
   const chatWindow = injeca.provide('windows:chat', {
     dependsOn: { widgetsManager, serverChannel, mcpManager, i18n },
-    build: ({ dependsOn }) => setupChatWindowManager({
+    build: ({ dependsOn }) => chatWindowManager = setupChatWindowManager({
       ...dependsOn,
       getMainWindow: () => userFacingMainWindow,
       // NOTICE:
@@ -486,8 +544,13 @@ app.whenReady().then(async () => {
     },
   })
 
+  const announcementsWindow = injeca.provide('windows:announcements', {
+    dependsOn: { i18n, serverChannel },
+    build: ({ dependsOn }) => setupAnnouncementsWindowReusable(dependsOn),
+  })
+
   const controlsMenuWindow = injeca.provide('windows:controls-menu', {
-    dependsOn: { serverChannel, i18n, settingsWindow, noticeWindow },
+    dependsOn: { serverChannel, i18n, settingsWindow, noticeWindow, openAnnouncementsWindow: announcementsWindow },
     build: ({ dependsOn }) => setupControlsMenuWindowManager({
       ...dependsOn,
       // NOTICE:
@@ -500,7 +563,7 @@ app.whenReady().then(async () => {
   })
 
   const mainWindow = injeca.provide('windows:main', {
-    dependsOn: { controlsMenuWindow, editorWindow, settingsWindow, workspaceWindow, chatWindow, widgetsManager, noticeWindow, beatSync, autoUpdater, serverChannel, godotStageManager, mcpManager, i18n, onboardingWindowManager, inlayWindow, appleSpeechTranscription, appleVision, ioTraceRecording, globalShortcut, spotlightWindow, devtoolsWindow: devtoolsMarkdownStressWindow },
+    dependsOn: { openAnnouncementsWindow: announcementsWindow, controlsMenuWindow, editorWindow, settingsWindow, workspaceWindow, chatWindow, widgetsManager, noticeWindow, beatSync, autoUpdater, serverChannel, godotStageManager, mcpManager, i18n, onboardingWindowManager, inlayWindow, appleSpeechTranscription, appleVision, ioTraceRecording, globalShortcut, spotlightWindow, devtoolsWindow: devtoolsMarkdownStressWindow },
     build: async ({ dependsOn }) => setupMainWindow({
       ...dependsOn,
       onWindowCreated: (window) => {
@@ -541,7 +604,7 @@ app.whenReady().then(async () => {
   })
 
   const tray = injeca.provide('app:tray', {
-    dependsOn: { mainWindow, settingsWindow, captionWindow, widgetsWindow: widgetsManager, serverChannel, beatSyncBgWindow: beatSync, aboutWindow, inlayWindow, i18n, appConfig },
+    dependsOn: { mainWindow, settingsWindow, captionWindow, widgetsWindow: widgetsManager, serverChannel, beatSyncBgWindow: beatSync, aboutWindow, inlayWindow, i18n, appConfig, terminalApproval },
     build: async ({ dependsOn }) => setupTray(dependsOn),
   })
 
@@ -555,10 +618,9 @@ app.whenReady().then(async () => {
   }
 
   injeca.invoke({
-    dependsOn: { mainWindow, tray, serverChannel, airiHttpServer, godotStageManager, pluginHost, mcpManager, onboardingWindow: onboardingWindowManager, widgetsWindow: widgetsManager, spotlightWindow, artistryConfig },
+    dependsOn: { mainWindow, tray, serverChannel, airiHttpServer, godotStageManager, pluginHost, mcpManager, approvalGrantHandlers, onboardingWindow: onboardingWindowManager, widgetsWindow: widgetsManager, spotlightWindow, artistryConfig },
     callback: async (deps) => {
       const { context } = createContext(ipcMain)
-      setupComputerUse(context)
       setupHomeAssistant(context)
       await setupArtistryBridge({
         widgetsManager: deps.widgetsWindow,

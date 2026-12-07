@@ -1,6 +1,8 @@
-import type { ExecutionTarget, ScreenshotArtifact } from '../types'
+import type { ComputerUseConfig, DesktopExecutor, ExecutionTarget, ScreenshotArtifact, ScreenshotRequest } from '../types'
 
 import { Buffer } from 'node:buffer'
+import { randomUUID } from 'node:crypto'
+import { addAbortListener } from 'node:events'
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { platform } from 'node:process'
@@ -10,18 +12,59 @@ import { runProcess, sanitizeFileSegment } from './process'
 
 const placeholderPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9pP8WwAAAABJRU5ErkJggg=='
 
+const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex')
+const pngEndChunk = Buffer.from('0000000049454e44ae426082', 'hex')
+
+/** Stops waiting for pixels at the deadline, including while the shared AUV Runner is starting. */
+export async function captureScreenshotWithDeadline(executor: DesktopExecutor, request: ScreenshotRequest, config: ComputerUseConfig, requestSignal?: AbortSignal) {
+  const deadline = AbortSignal.timeout(config.screenshotTimeoutMs ?? config.timeoutMs)
+  const signal = requestSignal ? AbortSignal.any([requestSignal, deadline]) : deadline
+  signal.throwIfAborted()
+
+  const aborted = Promise.withResolvers<never>()
+  const listener = addAbortListener(signal, () => aborted.reject(signal.reason))
+  try {
+    const capture = Promise.try(() => executor.takeScreenshot(request, { signal }))
+    return await Promise.race([aborted.promise, capture])
+  }
+  finally {
+    listener[Symbol.dispose]()
+  }
+}
+
 function readPngDimensions(buffer: Buffer) {
-  if (buffer.length < 24)
+  // The signature and the complete IHDR chunk occupy 33 bytes.
+  if (buffer.length < 33)
     return {}
 
-  const signature = buffer.subarray(0, 8).toString('hex')
-  if (signature !== '89504e470d0a1a0a')
+  if (!buffer.subarray(0, 8).equals(pngSignature)
+    || buffer.readUInt32BE(8) !== 13
+    || buffer.toString('latin1', 12, 16) !== 'IHDR') {
     return {}
+  }
 
   return {
     width: buffer.readUInt32BE(16),
     height: buffer.readUInt32BE(20),
   }
+}
+
+/**
+ * Checks PNG markers and dimensions for a non-placeholder capture. Image decoding stays unverified.
+ */
+export function hasPngHeaderAndEndChunk(screenshot: ScreenshotArtifact) {
+  if (screenshot.placeholder === true || screenshot.mimeType !== 'image/png' || !screenshot.dataBase64)
+    return false
+  const buffer = Buffer.from(screenshot.dataBase64, 'base64')
+  if (!buffer.subarray(-pngEndChunk.length).equals(pngEndChunk))
+    return false
+
+  const dimensions = readPngDimensions(buffer.subarray(0, -pngEndChunk.length))
+  return (dimensions.width ?? 0) >= 2 && (dimensions.height ?? 0) >= 2
+}
+
+function screenshotPath(screenshotsDir: string, label?: string) {
+  return join(screenshotsDir, `${Date.now()}-${sanitizeFileSegment(label, 'desktop')}-${randomUUID()}.png`)
 }
 
 function buildScreenshotArtifact(params: {
@@ -32,6 +75,7 @@ function buildScreenshotArtifact(params: {
   note?: string
   placeholder?: boolean
   executionTarget?: ExecutionTarget
+  sourceWindowId?: string
 }): ScreenshotArtifact {
   const dimensions = readPngDimensions(params.buffer)
 
@@ -47,6 +91,7 @@ function buildScreenshotArtifact(params: {
     executionTargetMode: params.executionTarget?.mode,
     sourceHostName: params.executionTarget?.hostName,
     sourceDisplayId: params.executionTarget?.displayId,
+    sourceWindowId: params.sourceWindowId,
     sourceSessionTag: params.executionTarget?.sessionTag,
     ...dimensions,
   }
@@ -60,10 +105,10 @@ async function persistScreenshotBuffer(params: {
   note?: string
   placeholder?: boolean
   executionTarget?: ExecutionTarget
+  sourceWindowId?: string
 }): Promise<ScreenshotArtifact> {
   const capturedAt = new Date().toISOString()
-  const fileName = `${Date.now()}-${sanitizeFileSegment(params.label, 'desktop')}.png`
-  const outputPath = join(params.screenshotsDir, fileName)
+  const outputPath = screenshotPath(params.screenshotsDir, params.label)
 
   await writeFile(outputPath, params.buffer)
 
@@ -75,6 +120,7 @@ async function persistScreenshotBuffer(params: {
     note: params.note,
     placeholder: params.placeholder,
     executionTarget: params.executionTarget,
+    sourceWindowId: params.sourceWindowId,
   })
 }
 
@@ -85,6 +131,7 @@ export async function writeScreenshotArtifact(params: {
   publicUrl?: string
   note?: string
   executionTarget?: ExecutionTarget
+  sourceWindowId?: string
 }): Promise<ScreenshotArtifact> {
   const buffer = Buffer.from(params.dataBase64, 'base64')
 
@@ -95,6 +142,7 @@ export async function writeScreenshotArtifact(params: {
     publicUrl: params.publicUrl,
     note: params.note,
     executionTarget: params.executionTarget,
+    sourceWindowId: params.sourceWindowId,
   })
 }
 
@@ -105,8 +153,7 @@ export async function captureScreenshotArtifact(params: {
   timeoutMs: number
   executionTarget?: ExecutionTarget
 }): Promise<ScreenshotArtifact> {
-  const fileName = `${Date.now()}-${sanitizeFileSegment(params.label, 'desktop')}.png`
-  const outputPath = join(params.screenshotsDir, fileName)
+  const outputPath = screenshotPath(params.screenshotsDir, params.label)
 
   try {
     if (platform !== 'darwin') {

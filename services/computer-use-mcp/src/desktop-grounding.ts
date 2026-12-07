@@ -1,7 +1,7 @@
 /**
  * Desktop grounding layer — unified observation aggregation.
  *
- * This is the main entry point for the `desktop_observe` tool.
+ * This is the main entry point for the `computer_observe` tool.
  * It captures screenshot, window observation, AX tree, and Chrome semantics
  * in parallel when available, then merges everything into a single
  * `DesktopGroundingSnapshot` with deduplicated, ranked target candidates.
@@ -25,9 +25,12 @@ import type {
   WindowObservation,
 } from './types'
 
+import { differenceInMilliseconds } from 'date-fns'
+
 import { captureAXTree } from './accessibility'
 import { captureChromeSemantics, chromeElementsToTargetCandidates } from './chrome-semantic-adapter'
 import { boundsIoU } from './snap-resolver'
+import { captureScreenshotWithDeadline } from './utils/screenshot'
 
 /**
  * Maximum age (ms) of a sub-snapshot before it is considered stale.
@@ -51,6 +54,7 @@ let nextSnapshotId = 1
  * @param params.input - Optional capture flags from the tool request.
  * @param params.extensionBridge - Optional browser extension DOM bridge.
  * @param params.cdpBridge - Optional Chrome DevTools Protocol bridge.
+ * @param params.signal - Caller cancellation for Wayland observation. The screenshot deadline applies only to pixels.
  * @returns Unified desktop grounding snapshot
  */
 export async function captureDesktopGrounding(params: {
@@ -59,19 +63,23 @@ export async function captureDesktopGrounding(params: {
   input?: DesktopObserveInput
   extensionBridge?: BrowserDomExtensionBridge
   cdpBridge?: CdpBridge
+  signal?: AbortSignal
 }): Promise<DesktopGroundingSnapshot> {
-  const { config, executor, input, extensionBridge, cdpBridge } = params
+  const { config, executor, input, extensionBridge, cdpBridge, signal } = params
   const assemblyStart = Date.now()
+  const isWayland = config.executor === 'auv-wayland'
 
   // Phase 1: Parallel capture of all observation sources
+  const request = { label: 'desktop_observe' }
   const [screenshotResult, windowsResult, axResult] = await Promise.allSettled([
-    executor.takeScreenshot({ label: 'desktop_observe' }),
-    executor.observeWindows({ limit: 12 }),
-    captureAXTree(config),
+    isWayland ? captureScreenshotWithDeadline(executor, request, config, signal) : executor.takeScreenshot(request),
+    isWayland ? undefined : executor.observeWindows({ limit: 12 }),
+    isWayland ? undefined : captureAXTree(config),
   ])
+  signal?.throwIfAborted()
 
   const screenshot = screenshotResult.status === 'fulfilled' ? screenshotResult.value : createPlaceholderScreenshot()
-  const windowObs = windowsResult.status === 'fulfilled' ? windowsResult.value : createEmptyWindowObservation()
+  const windowObs = (windowsResult.status === 'fulfilled' ? windowsResult.value : undefined) ?? createEmptyWindowObservation()
   const axSnapshot = axResult.status === 'fulfilled' ? axResult.value : undefined
 
   // Determine foreground app
@@ -84,7 +92,7 @@ export async function captureDesktopGrounding(params: {
   // candidates from being mapped to screen coordinates.
   let chromeWindowBounds = findChromeWindowBounds(windowObs, foregroundApp)
   let chromeWindowObservation: WindowObservation | undefined
-  if (shouldCaptureChrome && !chromeWindowBounds) {
+  if (!isWayland && shouldCaptureChrome && !chromeWindowBounds) {
     try {
       chromeWindowObservation = await executor.observeWindows({
         app: foregroundApp.toLowerCase().includes('chrome') ? foregroundApp : 'Google Chrome',
@@ -110,6 +118,12 @@ export async function captureDesktopGrounding(params: {
     }
   }
 
+  if (isWayland && !chromeSemanticSnapshot && (screenshot.placeholder || !screenshot.dataBase64)) {
+    if (screenshotResult.status === 'rejected')
+      throw screenshotResult.reason
+    throw new Error('AUV Wayland returned no display screenshot.')
+  }
+
   // Phase 3: Build target candidates
   const candidates = buildTargetCandidates({
     axSnapshot,
@@ -123,6 +137,7 @@ export async function captureDesktopGrounding(params: {
   const staleFlags = computeStaleness({
     screenshot,
     axSnapshot,
+    axEnabled: !isWayland,
     chromeSemanticSnapshot: chromeSemanticSnapshot ?? undefined,
     chromeSemanticEnabled: shouldCaptureChrome,
     assemblyTimestamp: now,
@@ -216,6 +231,7 @@ export function buildTargetCandidates(params: {
  */
 export function formatGroundingForAgent(
   snapshot: DesktopGroundingSnapshot,
+  { windowsUnavailable = false } = {},
 ): string {
   const lines: string[] = []
 
@@ -241,7 +257,7 @@ export function formatGroundingForAgent(
   }
 
   // Windows summary
-  lines.push(`  Windows: ${snapshot.windows.length}`)
+  lines.push(`  Windows: ${windowsUnavailable ? 'unavailable' : snapshot.windows.length}`)
 
   // Target candidates
   if (snapshot.targetCandidates.length === 0) {
@@ -364,24 +380,24 @@ function findChromeWindowBounds(
 function computeStaleness(params: {
   screenshot: ScreenshotArtifact
   axSnapshot?: AXSnapshot
+  axEnabled: boolean
   chromeSemanticSnapshot?: ChromeSemanticSnapshot
   chromeSemanticEnabled: boolean
   assemblyTimestamp: number
 }): GroundingStalenessFlags {
-  const { screenshot, axSnapshot, chromeSemanticSnapshot, chromeSemanticEnabled, assemblyTimestamp } = params
+  const { screenshot, axSnapshot, axEnabled, chromeSemanticSnapshot, chromeSemanticEnabled, assemblyTimestamp } = params
 
   const screenshotStale = !screenshot.capturedAt
-    || (assemblyTimestamp - new Date(screenshot.capturedAt).getTime()) > STALENESS_THRESHOLD_MS
+    || differenceInMilliseconds(assemblyTimestamp, screenshot.capturedAt) > STALENESS_THRESHOLD_MS
     || screenshot.placeholder === true
 
-  const axStale = !axSnapshot
-    || !axSnapshot.capturedAt
-    || (assemblyTimestamp - new Date(axSnapshot.capturedAt).getTime()) > STALENESS_THRESHOLD_MS
+  const axStale = axEnabled && (!axSnapshot?.capturedAt
+    || differenceInMilliseconds(assemblyTimestamp, axSnapshot.capturedAt) > STALENESS_THRESHOLD_MS)
 
   const chromeStale = !chromeSemanticEnabled
     || !chromeSemanticSnapshot
     || !chromeSemanticSnapshot.capturedAt
-    || (assemblyTimestamp - new Date(chromeSemanticSnapshot.capturedAt).getTime()) > STALENESS_THRESHOLD_MS
+    || differenceInMilliseconds(assemblyTimestamp, chromeSemanticSnapshot.capturedAt) > STALENESS_THRESHOLD_MS
 
   return {
     screenshot: screenshotStale,
@@ -396,7 +412,7 @@ function createPlaceholderScreenshot(): ScreenshotArtifact {
     mimeType: 'image/png',
     path: '',
     placeholder: true,
-    note: 'screenshot capture failed during desktop_observe',
+    note: 'screenshot capture failed during computer_observe',
     capturedAt: new Date().toISOString(),
   }
 }

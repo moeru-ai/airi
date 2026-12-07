@@ -85,12 +85,11 @@ export function useVirtualizerBottomAlignment({
   const bottomOffset = shallowRef(0)
   const renderedItems = shallowRef<HTMLElement[]>([])
 
-  const { pause, resume } = useRafFn(() => {
+  function align() {
     const currentVirtualizer = virtualizer.value
     const lastIndex = itemCount.value - 1
     if (!currentVirtualizer || lastIndex < 0 || currentVirtualizer.viewportSize <= 0) {
       bottomOffset.value = 0
-      pause()
       return
     }
 
@@ -102,15 +101,26 @@ export function useVirtualizerBottomAlignment({
     // Source: node_modules/virtua/src/core/store.ts getScrollSize and src/vue/Virtualizer.ts.
     // Remove this translation when Virtua provides native short-list bottom alignment.
     bottomOffset.value = Math.max(0, currentVirtualizer.viewportSize - contentSize)
+  }
+
+  const { pause, resume } = useRafFn(() => {
+    align()
     pause()
   }, { immediate: false })
+
+  // Virtua moves the items in the frame where a size changes. A translation a frame later shows them in a wrong place
+  // once. Virtua observes the items first, so it has their new sizes here.
+  function alignBeforePaint() {
+    align()
+    resume()
+  }
 
   useMutationObserver(container, () => {
     renderedItems.value = Array.from(container.value?.querySelectorAll<HTMLElement>('.chat-message-item') ?? [])
     resume()
   }, { childList: true, subtree: true })
-  useResizeObserver(container, resume)
-  useResizeObserver(renderedItems, resume)
+  useResizeObserver(container, alignBeforePaint)
+  useResizeObserver(renderedItems, alignBeforePaint)
   watch([container, itemCount], resume, { flush: 'post', immediate: true })
 
   return {

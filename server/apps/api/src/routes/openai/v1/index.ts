@@ -3,7 +3,7 @@ import type { Context } from 'hono'
 import type { HonoEnv } from '../../../types/hono'
 import type { V1RouteDeps } from './types'
 
-import { createBadRequestError } from '@proj-airi/http-error-shared'
+import { createBadRequestError, list } from '@proj-airi/backend-shared/http'
 
 import { authGuard } from '../../../middlewares/auth'
 import { configGuard } from '../../../middlewares/config-guard'
@@ -119,6 +119,12 @@ export function createV1Routes(input: CreateV1RoutesDeps) {
     }))
     .get('/models', () => speechCatalog.listSpeechModels())
     .get('/models/streaming', () => speechCatalog.listStreamingSpeechModels())
+    // Official ASR models are the enabled `asr` capability aliases. An empty
+    // list means the operator delisted official transcription.
+    .get('/transcriptions/models', async (c: Context<HonoEnv>) => list(c, (await deps.providerCatalogService.listEnabledAliases('asr')).map(alias => ({
+      id: alias.aliasId,
+      name: alias.displayName,
+    }))))
     .route
 
   return { openaiRoutes, audioRoutes }

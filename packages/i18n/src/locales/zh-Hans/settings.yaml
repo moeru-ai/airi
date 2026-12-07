@@ -368,6 +368,8 @@ pages:
     login: 登录
     logout: 登出
     fluxBalance: Flux 电量
+    usage:
+      tab: 用量
     signedInAs: 当前账号
     profile:
       tab: 个人资料
@@ -416,18 +418,12 @@ pages:
       description: 选择这台设备要同步到账号的数据。这些选择只对这台设备生效。
       off_note: 关闭某项同步后，这台设备和账号里的数据都会保留。重新打开后，这台设备上的改动会继续同步。
       items:
-        chats:
-          title: 聊天记录
-          description: 聊天的文字内容和标题。图片和贴纸只保存在这台设备上。
+        characters:
+          title: 角色和聊天
+          description: 你的角色，以及它们的聊天记录和你导入的 Live2D、VRM 模型。删除的角色可以在 30 天内恢复。聊天里的图片也会同步，贴纸只保存在这台设备上。
         providers:
           title: 服务来源
           description: 服务来源的配置，包括 API Key。服务器会加密保存。
-        character_cards:
-          title: 角色
-          description: 你的角色。删除的角色可以在 30 天内恢复。
-        display_models:
-          title: 模型
-          description: 你导入的 Live2D 和 VRM 模型。文件较大，会占用账号存储空间和网络流量。
     security:
       tab: 安全
       title: 安全
@@ -485,7 +481,7 @@ pages:
       description: 两个角色使用了相同的发音。选择角色之前，没有角色会回应它。
       action: 选择回应的角色
     sync:
-      notice: 角色会同步到账号。删除的角色可在 30 天内恢复。
+      notice: 角色会同步到账号。
       state:
         synced: 已同步到账号
         pending: 等待上传
@@ -536,6 +532,7 @@ pages:
         restore_failed: 无法恢复到此版本，服务端可能已不再保留它。
       deleted:
         title: 最近删除
+        description: 删除的角色会连同聊天和记忆在这里保留 {days} 天，之后在这台设备上彻底删除。
         empty: 没有最近删除的角色。
         loading: 正在加载最近删除的角色……
         load_failed: 无法加载最近删除的角色。
@@ -543,7 +540,7 @@ pages:
         days_left: '还可恢复，剩余 {days} 天'
         restore: 恢复
         restore_success: 已恢复 {name}。
-        restore_failed: 无法恢复这个角色，服务端可能已不再保留它的内容。
+        restore_failed: 无法恢复这个角色，它已不在最近删除里。
     activate: 激活
     active: 已激活
     active_badge: 当前使用中
@@ -567,11 +564,13 @@ pages:
     delete: 删除
     delete_card: 删除角色
     delete_confirmation: 确定要删除这个角色吗？
+    delete_cascade_notice: 它的聊天和记忆会一起删除。{days} 天内可以在「最近删除」里连同它们一起恢复。
     description: 管理你的角色
     description_label: 描述
     drop_here: 松手以上传文件
     create_card: 创建新角色
     edit_card: 编辑角色
+    edit_model: 编辑模型
     saved: 角色已保存
     unsaved:
       badge: 未保存
@@ -687,12 +686,80 @@ pages:
   data:
     title: 数据
     description: 管理存储 AIRI 数据、导出和重置
+    migrate:
+      title: 从其他 AI 迁移
+      description: 把 ChatGPT 或 Claude 里的聊天、记忆和角色带过来。
+      unavailable: 你的账号还不能使用这个功能。
+      chats:
+        title: 聊天记录
+        description: 先在 ChatGPT（设置，数据管理）或 Claude（设置，隐私）里导出数据，再在这里选择 .zip 文件。AIRI 导入每个聊天的文字，这些聊天只保存在这台设备上。
+        choose: 选择导出文件
+        replace: 换一个文件
+        reading: 正在读取文件…
+        summary: '{source} · 聊天 {chats} 个 · 消息 {messages} 条'
+        empty: '没有文字、不会导入的聊天：{count} 个'
+        errors:
+          unknown: 这不是 ChatGPT 或 Claude 的导出文件。
+          too-large: 文件超过 512 MB。请先解压，再选择里面的 conversations.json。
+          read: AIRI 读不了这个文件。
+      groups:
+        title: 项目和自定义 GPT
+        description: 打开的每一项会成为一个单独的角色。
+        chats: '聊天 {count} 个'
+        claude-note: Claude 的导出文件不记录聊天属于哪个项目，所以聊天都归到下面选的角色。
+        unnamed-gpt: '自定义 GPT {index}'
+        unnamed-project: '项目 {index}'
+      profile:
+        title: 记忆
+        description: 把这段提示词复制到 ChatGPT 或 Claude 里发送，再把它的回复粘贴到下面。
+        copy: 复制提示词
+        copied: 已复制
+        reply: 回复
+        reply-placeholder: 把回复粘贴到这里
+        facts: '所有角色都能读到的通用记忆：{count} 条'
+        categories:
+          demographics: 基本信息
+          interests: 兴趣和偏好
+          relationships: 人际关系
+          events: 事件、项目和计划
+          instructions: 指令
+          other: 其他
+        remove-category: 全部移除
+        show-all: '显示全部 {count} 条'
+        remove-fact: '移除：{fact}'
+        persona: 新角色会这样说话
+        export-memory: 导入导出文件里的记忆
+        export-memory-description: 账号的记忆会成为通用记忆。项目的记忆归到该项目的角色。
+        memory-label: '{source} 记住的内容'
+        memory-label-part: '{source} 记住的内容（第 {part} 部分）'
+      character:
+        title: 角色
+        description: 导入的聊天归到这个角色。
+        select: 角色
+        new: 新建角色
+        name: 名字
+      actions:
+        import: 导入
+        progress: '已导入聊天：{done} / {total}'
+      result:
+        done: '导入完成。聊天 {chats} 个 · 记忆 {memories} 条 · 新角色 {characters} 个'
+        failed: 导入中断了。已经写入的部分可以在下面的列表里删除。
+      batches:
+        view-memories: 查看记忆
+        chats-with: '聊天在 {names} 名下'
+        title: 导入记录
+        empty: 这台设备上还没有导入记录。
+        pasted: 粘贴的回复
+        summary: '聊天 {chats} 个 · 记忆 {memories} 条 · 角色 {characters} 个'
+        delete: 删除
+        deleted: 已删除这次导入。
     sections:
       chats:
         title: 聊天会话
         description: 导出或导入保存的聊天会话。
         export: 导出聊天记录
         import: 导入聊天记录
+        migrate: 从 ChatGPT 或 Claude 导入
         delete: 删除所有聊天会话
       models:
         title: 模型
@@ -746,6 +813,14 @@ pages:
       desktop_window_centered: 桌面窗口已移至屏幕中央。
       desktop_reset: 桌面数据重置。
   models:
+    library:
+      loading: 正在加载模型…
+      title: 模型库
+      description: 导入、重命名和删除角色用到的模型。
+      hint: 角色用哪个模型，在角色的设置里选。这里只管理模型本身。
+      used-by: '使用中：{names}'
+      unused: 没有角色在用这个模型
+      edit: 调整这个模型
     editor:
       model:
         all-models: 全部模型
@@ -1156,10 +1231,13 @@ pages:
             verbose-json-unsupported: >-
               如果您的提供商没有返回 verbose_json 结果。置信度阈值将不会影响转录。
     memory-long-term:
-      description: 长期记忆
       enable: 使用长期记忆
       enable-description: 角色会记住聊过的事。关掉后，它什么都不记得。
       memories:
+        said-on: '说于 {date}'
+        saved-on: '记于 {date}'
+        import-filter: '这次导入的记忆：{count} 条'
+        show-all: 显示全部
         title: 记忆
         description: 这是每个角色自己记下的小秘密，彼此看不到。共享后所有角色都会知道，而且收不回来哦。你可以删掉任何一条，但不能改写。
         empty: 还没有记忆。
@@ -1241,7 +1319,6 @@ pages:
           label: 允许角色提议配方
           description: 你让角色建配方时，它会先存成提议，你批准后才生效。
         model_flow: 每次做什么由角色决定
-      title: 长期记忆
     memory-short-term:
       description: 短期记忆
       title: 短期记忆
@@ -1271,7 +1348,9 @@ pages:
             loading: 正在加载语音包...
             title: 语音包
           provider-voice-selection:
+            cost_multiplier: 消耗 {multiplier} 倍 Flux 电量
             load_error: 无法加载音色
+            streaming_model_description: 低延迟流式语音合成
             custom_model_placeholder: 输入指定模型名称...
             custom_voice_placeholder: 输入指定声线 ID...
             description: 选择默认的语音服务来源。角色没有单独设置时使用它。
@@ -1329,23 +1408,6 @@ pages:
         thinking:
           label: 思考（Ollama）
           description: '开启时，通过 Ollama 发送的视觉请求带有 `think: true`；关闭时带有 `think: false`。'
-    x:
-      description: X / Twitter 的浏览和使用
-      enable: 启用X / Twitter集成
-      enable-description: 允许AIRI与X / Twitter互动
-      api-key: API密钥
-      api-key-description: 您的X / Twitter API密钥
-      api-key-placeholder: 输入您的X / Twitter API密钥
-      api-secret: API密钥密文
-      api-secret-description: 您的X / Twitter API密钥密文
-      api-secret-placeholder: 输入您的X / Twitter API密钥密文
-      access-token: 访问令牌
-      access-token-description: 您的X / Twitter访问令牌
-      access-token-placeholder: 输入您的X / Twitter访问令牌
-      access-token-secret: 访问令牌密文
-      access-token-secret-description: 您的X / Twitter访问令牌密文
-      access-token-secret-placeholder: 输入您的X / Twitter访问令牌密文
-      configured: X / Twitter已正确配置！
     stickers:
       frequency: 表情包频率
       frequency-description: 按此比例允许回复发送表情包。角色仍会判断表情是否适合当前对话。
@@ -1426,7 +1488,7 @@ pages:
         placeholder: 粘贴 Home Assistant 个人资料里的令牌
         description: 在 Home Assistant 个人资料的「安全」里创建一个。
         saved: 已保存令牌。留空则保持不变。更改地址时需要重新填写。
-      note: 令牌只保存在这台设备上，不会同步到你的账号。
+      note: 令牌只保存在这台设备上。
       actions:
         save: 保存
         test: 测试
@@ -1438,10 +1500,10 @@ pages:
         failed: '无法连接。{message}'
         rejected-token: 请输入 Home Assistant 长期访问令牌。
         rejected-address: 地址已更改，请输入新地址对应的访问令牌。
-        failed-policy: 设备名单没能同步到运行工具的窗口，地址未更改，请重试。
-        failed-policy-edit: 改动没能同步到运行工具的窗口，模型仍在用改动前的名单，请重试。
-        failed-policy-move: 地址已更改，但设备名单没能同步到运行工具的窗口，请重试。
-        failed-policy-rollback: 保存被拒绝，设备名单也没能同步回运行工具的窗口，模型现在访问不到任何设备，请重试。
+        failed-policy: 设备名单没能生效，地址没有更改。请重试。
+        failed-policy-edit: 改动没能生效，模型还在用之前的设备名单。请重试。
+        failed-policy-move: 地址已更改，但设备名单没能生效。请重试。
+        failed-policy-rollback: 保存被拒绝，设备名单也没能生效，模型现在访问不到任何设备。请重试。
       access:
         label: 设备访问范围
         description: 选择 AIRI 可以读取和控制的设备。
@@ -1624,10 +1686,44 @@ pages:
       configured: 网络搜索已就绪！
     mcp-server:
       title: MCP 集成
+      terminal:
+        title: 随包 Terminal
+        description: 连接应用随附的 Terminal 工具。命令默认需要审批。可在聊天输入框为当前会话开启 Turbo。保存并重启后生效。
+        restore: 显示 Terminal 请求
+        approval: Terminal 审批
+        approve: 单次批准
+        reject: 拒绝
+        details: 完整执行器报告
+        pending: 等待批准。
+        scope: 此命令可以修改文件、启动应用并影响桌面。批准仅适用于这一次具体操作。
+        session: 会话
+        server: 服务器
+        tool: 工具
+        turn: 轮次
+        call: 调用
+        command: 命令
+        working-directory: 工作目录
+        directory-source: Terminal 执行器中的 {source}
+        shell: Shell
+        executor: 执行器
+        expires: 过期时间
+        expires-unlimited: 无限制
+        arguments-identity: 完整参数和请求身份
+        turn-call: '轮次 {turn} · 调用 {call}'
+        request-action: '请求 {request} · 操作 {action}'
+        unavailable: 此审批请求不可用。
+        decision-error: 无法发送审批决定。
+        result:
+          executed: 命令已完成，请继续核对目标结果。
+          failed: 命令失败，之前可能已产生副作用。再次执行前请检查执行报告。
+          unknown: 结果未知，命令可能已产生副作用。再次执行前请核对当前状态。
+          rejected: 已拒绝。
+          cancelled: 命令执行前已取消。
+          expired: 授权在命令执行前已过期。
       description: 配置其他 MCP 服务器并将能力拓展至 AIRI
       config-path: 配置文件
       runtime-title: 运行状态
-      empty: 尚无已配置的 MCP 集成 - 点击「添加服务器」来创建一个，或者通过「编辑 JSON」直接粘贴配置
+      empty: 还没有 MCP 服务器。点击「添加服务器」新建一个，或在「编辑 JSON」里粘贴配置。
       error-title: 坏了
       success-title: 完成！
       existing:
@@ -1640,6 +1736,17 @@ pages:
         pending-badge: 未保存
       status:
         unknown: 未加载
+        running: 已连接
+        stopped: 已断开
+        error: 暂不可用
+      status-refresh-error: 无法获取连接状态。
+      tools:
+        title: 公开工具
+        description: 选择 Agent 可以直接使用或通过路由器调用的 MCP 工具
+        search: 搜索工具
+        empty: 没有匹配的工具
+        enabled: 已启用
+        router-only: 仅路由器
       actions:
         open-config: 在文件管理器中查看
         apply-and-restart: 保存并重启
@@ -1747,11 +1854,54 @@ pages:
       empty: 暂无消耗记录
       loadMore: 更多信息
       delayHint: Flux 电量历史记录是缓慢更新的，可能有延迟
-      ttsRequests: 请求
+      tokenCount: '{prompt}+{completion} 个 token'
+    usage:
+      title: Flux 用量
+      details: 查看详细数据
+      loadError: 暂时无法加载用量数据，请重试。
+      retry: 重试
+      signIn: 登录账户以查看使用记录
+      empty: 还没有用量记录
+      fluxAmount: '{amount} Flux'
+      viewLabel: 用量视图
+      chartLabel: 最近 365 天的 Flux 用量
+      keyboardHint: 使用方向键查看用量。Home 和 End 选择首个和最后一个时段，Escape 隐藏详情。
+      throughDate: '截至 {date}'
+      views:
+        daily: 每日
+        weekly: 每周
+        cumulative: 累计
+      labels:
+        daily: 每日 Flux 用量
+        weekly: 每周 Flux 用量
+        cumulative: 累计 Flux 用量
+      summary:
+        peakFlux: 单日最高 Flux
+        flux: 消耗 Flux
+        longestStreak: 最长连续
+        currentStreak: 当前连续
     packages:
       title: 电量补充包
       buy: 充值
       description: 单次购买，不会过期。
+  billing:
+    receipts: Flux 充值收据
+    receiptsHint: 请在上方订阅区域管理订阅账单。
+    date: 日期
+    descriptionColumn: 购买内容
+    status: 状态
+    amount: 金额
+    receipt: 收据
+    paid: 已付款
+    topUp: Flux 充值
+    fluxTopUp: '{amount} Flux 充值'
+    viewReceipt: 查看收据
+    receiptError: 无法打开收据，请重试。
+    loadError: 无法加载收据。
+    empty: 暂无收据
+    unavailable: 暂无金额
+    retry: 重试
+    loadMore: 加载更多
   capacitor:
     name: Capacitor
     left: Capacitor 还剩 {percent}
@@ -1881,7 +2031,7 @@ pages:
                   openai-compatible-check-connectivity:
                     label: Ollama需要额外的配置
                     content: >-
-                      很抱歉，Ollama 连接检查失败。不要担心，如果是 Ollama，需要额外配置才能通过 Ollama。 您需要在启动 Olama 应用程序或 Ollama CLI 服务器时明确设置 <code>OLLAMA_HOST</code> 详情，请检查 <a href="https://airi.moeru.ai/docs/en/docs/manual/integrations/providers/chat/ollama">Ollama 集成指南</a>。
+                      Ollama 连接检查失败。Ollama 需要额外配置：启动 Ollama 应用或 Ollama CLI 服务器时，设置 <code>OLLAMA_HOST</code>。详情请看 <a href="https://airi.moeru.ai/docs/en/docs/manual/integrations/providers/chat/ollama">Ollama 集成指南</a>。
     common:
       continueAnyway: 仍然继续
       goToModelSelection: 选择模型→
@@ -2201,6 +2351,8 @@ pages:
               label: 模型选择
               description: 较小的模型加载更快，但质量可能略有下降。
         models:
+          fp16-webgpu:
+            description: 基于 WebGPU 的半精度模型 - 建议在支持 FP16 的设备上使用
           fp32-webgpu:
             description: >-
               基于 WebGPU 的全精度模型 - 建议在支持的设备上使用
@@ -2374,6 +2526,23 @@ pages:
         global: 已向登录账户开放
         account: 已向你的账户开放
       features:
+        market_character_template:
+          title: 使用市场的角色模板
+          description: 新设备在线时，会用市场为它的语言提供的角色开始。离线时使用应用内置的角色。
+        chat_migration:
+          title: 从其他 AI 迁移
+          description: 在「设置 - 数据」里从 ChatGPT 或 Claude 导入聊天、记忆和角色。
+        cloud_announcements:
+          title: 云端公告
+          description: 在舞台页面显示来自 AIRI Cloud 的公共公告。
+        conversation_compact:
+          title: 对话压缩
+          description: 默认关闭。对话变长时，AIRI 会把较早的回复和图片压缩成摘要。
+          mode:
+            title: 摘要时机
+            description: 关闭后，还没完成的摘要会被丢弃。
+            synchronous: '同步：等待摘要后再发起请求'
+            background: '后台：边聊边摘要，到大小上限时才等待'
         fullscreen_workspace:
           title: 全屏工作区
           description: 在铺满屏幕的工作区里打开设置和聊天，角色在左边。默认关闭。
@@ -2470,7 +2639,7 @@ pages:
                   bypassed: 不检查
               tool-payloads-as-json:
                 title: 以 JSON 显示工具数据
-                description: 聊天里工具调用的参数和结果显示为 JSON 树，不再格式化。回复里的卡片也会提供原始数据。
+                description: 聊天里工具调用的参数和结果显示为 JSON 树。回复里的卡片也会提供原始数据。
               plugin-host:
                 actions:
                   enable-and-load: 启用并加载

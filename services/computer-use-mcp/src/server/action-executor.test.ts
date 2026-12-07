@@ -1,11 +1,21 @@
-import type { ComputerUseConfig } from '../types'
+import type { CdpBridge } from '../browser-dom/cdp-bridge'
+import type { ComputerUseConfig, ExecutorKind } from '../types'
 import type { ComputerUseServerRuntime } from './runtime'
 
 import { describe, expect, it, vi } from 'vitest'
 
 import { RunStateManager } from '../state'
-import { createDisplayInfo, createLocalExecutionTarget, createTerminalState, createTestConfig } from '../test-fixtures'
+import {
+  createDisplayInfo,
+  createLocalExecutionTarget,
+  createRemoteExecutionTarget,
+  createTerminalState,
+  createTestConfig,
+} from '../test-fixtures'
 import { createExecuteAction } from './action-executor'
+import { resolvePendingAction } from './register-tools'
+
+import * as desktopGrounding from '../desktop-grounding'
 
 function createRuntimeForActionTest(configOverrides: Partial<ComputerUseConfig> = {}) {
   const stateManager = new RunStateManager()
@@ -26,8 +36,8 @@ function createRuntimeForActionTest(configOverrides: Partial<ComputerUseConfig> 
     setPointerPosition: vi.fn(),
   }
   const executor = {
-    kind: 'dry-run' as const,
-    describe: () => ({ kind: 'dry-run' as const, notes: [] }),
+    kind: 'dry-run' as ExecutorKind,
+    describe: () => ({ kind: 'dry-run' as ExecutorKind, notes: [] }),
     getExecutionTarget: vi.fn().mockResolvedValue(createLocalExecutionTarget()),
     getForegroundContext: vi.fn().mockResolvedValue({
       available: true,
@@ -73,9 +83,17 @@ function createRuntimeForActionTest(configOverrides: Partial<ComputerUseConfig> 
     }),
     supportsAction: vi.fn().mockReturnValue(true),
     clickSelector: vi.fn().mockResolvedValue(undefined),
+    setInputValue: vi.fn().mockResolvedValue([]),
     checkCheckbox: vi.fn().mockResolvedValue(undefined),
+    selectOption: vi.fn().mockResolvedValue([]),
+    triggerEvent: vi.fn().mockResolvedValue([]),
   }
   const cdpBridgeManager = {
+    ensureBridge: vi.fn().mockResolvedValue({}),
+    getStatus: vi.fn().mockReturnValue({
+      cdpUrl: 'http://localhost:9222',
+      connected: false,
+    }),
     probeAvailability: vi.fn().mockResolvedValue({
       endpoint: 'http://localhost:9222',
       connected: false,
@@ -98,7 +116,9 @@ function createRuntimeForActionTest(configOverrides: Partial<ComputerUseConfig> 
     stateManager,
     taskMemory: {},
     desktopSessionController,
-    chromeSessionManager: {},
+    chromeSessionManager: {
+      getSessionInfo: vi.fn().mockReturnValue(undefined),
+    },
   } as unknown as ComputerUseServerRuntime
 
   return {
@@ -155,6 +175,98 @@ function createCombinedDisplayBoundsConfig() {
 }
 
 describe('createExecuteAction', () => {
+  it('denies direct Wayland desktop mutation before probing the target', async () => {
+    const { runtime, executor } = createRuntimeForActionTest({ executor: 'auv-wayland', approvalMode: 'actions' })
+    const executeAction = createExecuteAction(runtime)
+
+    const denied = await executeAction({ kind: 'click', input: { x: 1, y: 1 } }, 'desktop_click', { skipApprovalQueue: true })
+
+    expect(denied.structuredContent).toMatchObject({ status: 'denied' })
+    expect(executor.getExecutionTarget).not.toHaveBeenCalled()
+    expect(executor.click).not.toHaveBeenCalled()
+  })
+
+  it('runs two waits together when each call has budget', async () => {
+    const { runtime, executor, session } = createRuntimeForActionTest({
+      maxOperations: 2,
+      maxOperationUnits: 2,
+    })
+    const budget = { operationsExecuted: 0, operationUnitsConsumed: 0 }
+    session.getBudgetState.mockImplementation(() => ({ ...budget }))
+    session.consumeOperation.mockImplementation((units: number) => {
+      budget.operationsExecuted += 1
+      budget.operationUnitsConsumed += units
+    })
+    let entered = 0
+    let release = () => {}
+    const hold = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const bothEntered = new Promise<void>((resolve) => {
+      executor.wait.mockImplementation(async () => {
+        entered += 1
+        if (entered === 2)
+          resolve()
+        await hold
+        return { performed: true, backend: 'dry-run', notes: [] }
+      })
+    })
+
+    const executeAction = createExecuteAction(runtime)
+    const first = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
+    const second = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
+    await bothEntered
+
+    expect(entered).toBe(2)
+    release()
+    const results = await Promise.all([first, second])
+    expect(results[0]?.isError).not.toBe(true)
+    expect(results[1]?.isError).not.toBe(true)
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3579
+  // Both calls read the same initial budget before asynchronous audit work finishes.
+  it('admits one overlapping call after both read the last operation unit', async () => {
+    const { runtime, executor, session, stateManager } = createRuntimeForActionTest({
+      maxOperations: 1,
+      maxOperationUnits: 1,
+    })
+    const budget = { operationsExecuted: 0, operationUnitsConsumed: 0 }
+    session.getBudgetState.mockImplementation(() => ({ ...budget }))
+    session.consumeOperation.mockImplementation((units: number) => {
+      budget.operationsExecuted += 1
+      budget.operationUnitsConsumed += units
+    })
+    const bothRequested = Promise.withResolvers<void>()
+    const releaseRequests = Promise.withResolvers<void>()
+    let requested = 0
+    session.record.mockImplementation(async (entry) => {
+      if (entry.event === 'requested') {
+        requested += 1
+        if (requested === 2)
+          bothRequested.resolve()
+        await releaseRequests.promise
+      }
+    })
+    executor.wait.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
+
+    const executeAction = createExecuteAction(runtime)
+    const first = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
+    const second = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
+    await bothRequested.promise
+    releaseRequests.resolve()
+    const results = await Promise.all([first, second])
+
+    expect(results.map(result => result.structuredContent?.status).sort()).toEqual(['denied', 'executed'])
+    expect(executor.wait).toHaveBeenCalledOnce()
+    expect(session.consumeOperation).toHaveBeenCalledExactlyOnceWith(1)
+    expect(stateManager.getState().lastPolicyDecision).toMatchObject({ allowed: false })
+    expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
+      event: 'denied',
+      policy: expect.objectContaining({ reasons: expect.arrayContaining(['session operation budget exhausted']) }),
+    }))
+  })
+
   it('executes desktop_click_target through the shared policy and audit pipeline', async () => {
     const { runtime, executor, session, stateManager } = createRuntimeForActionTest()
     stateManager.updateGroundingSnapshot({
@@ -193,7 +305,7 @@ describe('createExecuteAction', () => {
       button: 'left',
       clickCount: 1,
       pointerTrace: [{ x: 140, y: 215, delayMs: 0 }],
-    }))
+    }), expect.objectContaining({ signal: undefined }))
     expect(session.consumeOperation).toHaveBeenCalledWith(1)
     expect(session.setPointerPosition).toHaveBeenCalledWith({ x: 140, y: 215 })
     expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
@@ -211,7 +323,41 @@ describe('createExecuteAction', () => {
   })
 
   it('queues desktop_click_target without refocusing when approval is required', async () => {
-    const { runtime, executor, session, desktopSessionController } = createRuntimeForActionTest({ approvalMode: 'all' })
+    const { runtime, executor, session, desktopSessionController, stateManager } = createRuntimeForActionTest({ approvalMode: 'all' })
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'dg_queue',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      targetCandidates: [
+        {
+          id: 't_0',
+          source: 'ax',
+          appName: 'Google Chrome',
+          role: 'AXButton',
+          label: 'Submit',
+          bounds: { x: 100, y: 200, width: 80, height: 30 },
+          confidence: 0.95,
+          interactable: true,
+        },
+      ],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as any)
+    let capturedPending: Record<string, unknown> | undefined
+    session.createPendingAction.mockImplementation((record: Record<string, unknown>) => {
+      capturedPending = {
+        id: 'pa_1',
+        createdAt: new Date().toISOString(),
+        ...record,
+      }
+      return capturedPending
+    })
     desktopSessionController.getSession.mockReturnValue({
       id: 'ds_1',
       controlledApp: 'Google Chrome',
@@ -223,24 +369,6 @@ describe('createExecuteAction', () => {
       available: true,
       appName: 'AIRI',
       platform: 'darwin',
-    })
-    session.createPendingAction.mockReturnValue({
-      id: 'pa_1',
-      createdAt: new Date().toISOString(),
-      toolName: 'desktop_click_target',
-      action: { kind: 'desktop_click_target', input: { candidateId: 't_0' } },
-      context: {
-        available: true,
-        appName: 'Google Chrome',
-        platform: 'darwin',
-      },
-      policy: {
-        allowed: true,
-        requiresApproval: true,
-        reasons: [],
-        riskLevel: 'medium',
-        estimatedOperationUnits: 1,
-      },
     })
 
     const executeAction = createExecuteAction(runtime)
@@ -259,9 +387,284 @@ describe('createExecuteAction', () => {
       action: { kind: 'desktop_click_target', input: { candidateId: 't_0' } },
       context: expect.objectContaining({ appName: 'Google Chrome' }),
     }))
+    expect(capturedPending?.preparedGrounding).toEqual({
+      snapshotId: 'dg_queue',
+      candidateId: 't_0',
+      candidateLabel: 'Submit',
+    })
     expect(desktopSessionController.ensureControlledAppInForeground).not.toHaveBeenCalled()
     expect(executor.click).not.toHaveBeenCalled()
     expect(session.consumeOperation).not.toHaveBeenCalled()
+  })
+
+  it('refuses approved desktop_click_target when bound grounding no longer matches', async () => {
+    const { runtime, executor, stateManager, session } = createRuntimeForActionTest()
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'dg_stale',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      targetCandidates: [
+        {
+          id: 't_0',
+          source: 'ax',
+          appName: 'Google Chrome',
+          role: 'AXButton',
+          label: 'Save',
+          bounds: { x: 100, y: 200, width: 80, height: 30 },
+          confidence: 0.95,
+          interactable: true,
+        },
+      ],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as any)
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_0' } }, 'desktop_click_target', {
+      skipApprovalQueue: true,
+      boundGrounding: {
+        snapshotId: 'dg_original',
+        candidateId: 't_0',
+        candidateLabel: 'Save',
+      },
+    })
+
+    expect(result.isError).toBe(true)
+    expect(result.content.find(item => item.type === 'text')?.text).toContain('Grounding snapshot changed during approval')
+    expect(executor.click).not.toHaveBeenCalled()
+    expect(session.consumeOperation).not.toHaveBeenCalled()
+  })
+
+  it('clicks a bound target after refreshing a stale snapshot that still matches', async () => {
+    const { runtime, executor, stateManager, cdpBridgeManager } = createRuntimeForActionTest()
+    const bounds = { x: 100, y: 200, width: 80, height: 30 }
+    const cdpBridge = { getStatus: vi.fn().mockReturnValue({ connected: true }) } as unknown as CdpBridge
+    cdpBridgeManager.getStatus.mockReturnValue({ cdpUrl: 'http://localhost:9222', connected: true })
+    cdpBridgeManager.ensureBridge.mockResolvedValue(cdpBridge)
+    vi.spyOn(desktopGrounding, 'captureDesktopGrounding').mockResolvedValue({
+      snapshotId: 'dg_fresh',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      targetCandidates: [
+        {
+          id: 't_fresh',
+          source: 'ax',
+          appName: 'Google Chrome',
+          role: 'AXButton',
+          label: 'Save',
+          bounds,
+          confidence: 0.95,
+          interactable: true,
+        },
+      ],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as any)
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'dg_aged',
+      capturedAt: new Date(Date.now() - 30_000).toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      targetCandidates: [
+        {
+          id: 't_0',
+          source: 'ax',
+          appName: 'Google Chrome',
+          role: 'AXButton',
+          label: 'Save',
+          bounds: { x: 100, y: 200, width: 80, height: 30 },
+          confidence: 0.95,
+          interactable: true,
+        },
+      ],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as any)
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_0' } }, 'desktop_click_target', {
+      skipApprovalQueue: true,
+      boundGrounding: {
+        snapshotId: 'dg_aged',
+        candidateId: 't_0',
+        candidateLabel: 'Save',
+      },
+    })
+
+    expect(result.isError).not.toBe(true)
+    expect(executor.click).toHaveBeenCalledOnce()
+    expect(desktopGrounding.captureDesktopGrounding).toHaveBeenCalledOnce()
+    expect(cdpBridgeManager.ensureBridge).toHaveBeenCalledWith('http://localhost:9222')
+    expect(desktopGrounding.captureDesktopGrounding).toHaveBeenCalledWith(expect.objectContaining({ cdpBridge }))
+  })
+
+  it('refuses a stale bound click when the refreshed target moved', async () => {
+    const { runtime, executor, stateManager } = createRuntimeForActionTest()
+    vi.spyOn(desktopGrounding, 'captureDesktopGrounding').mockResolvedValue({
+      snapshotId: 'dg_moved',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      targetCandidates: [
+        {
+          id: 't_moved',
+          source: 'ax',
+          appName: 'Google Chrome',
+          role: 'AXButton',
+          label: 'Save',
+          bounds: { x: 800, y: 800, width: 20, height: 20 },
+          confidence: 0.95,
+          interactable: true,
+        },
+      ],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as any)
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'dg_aged',
+      capturedAt: new Date(Date.now() - 30_000).toISOString(),
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      targetCandidates: [
+        {
+          id: 't_0',
+          source: 'ax',
+          appName: 'Google Chrome',
+          role: 'AXButton',
+          label: 'Save',
+          bounds: { x: 100, y: 200, width: 80, height: 30 },
+          confidence: 0.95,
+          interactable: true,
+        },
+      ],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as any)
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_0' } }, 'desktop_click_target', {
+      skipApprovalQueue: true,
+      boundGrounding: {
+        snapshotId: 'dg_aged',
+        candidateId: 't_0',
+        candidateLabel: 'Save',
+      },
+    })
+
+    expect(result.isError).toBe(true)
+    expect(result.content.find(item => item.type === 'text')?.text).toContain('moved during approval')
+    expect(executor.click).not.toHaveBeenCalled()
+  })
+
+  it('refuses typed input when the approved foreground window changed', async () => {
+    const { runtime, executor } = createRuntimeForActionTest()
+    executor.getForegroundContext.mockResolvedValue({
+      available: true,
+      appName: 'Terminal',
+      windowTitle: 'Terminal',
+      platform: 'darwin',
+    })
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'type_text', input: { text: 'hello' } }, 'type_text', {
+      skipApprovalQueue: true,
+      approvedContext: {
+        available: true,
+        appName: 'Notes',
+        windowTitle: 'Notes',
+        platform: 'darwin',
+      },
+    })
+
+    expect(result.isError).toBe(true)
+    expect(result.content.find(item => item.type === 'text')?.text).toContain('foreground')
+    expect(executor.typeText).not.toHaveBeenCalled()
+  })
+
+  it('rejects an approved desktop click that has no prepared grounding', async () => {
+    const { runtime, executor, session, stateManager } = createRuntimeForActionTest()
+    const pending = {
+      id: 'pa_missing',
+      createdAt: new Date().toISOString(),
+      toolName: 'desktop_click_target',
+      action: { kind: 'desktop_click_target' as const, input: { candidateId: 't_0' } },
+      context: { available: true, appName: 'Notes', platform: 'darwin' as const },
+      policy: {
+        allowed: true,
+        requiresApproval: true,
+        reasons: [],
+        riskLevel: 'medium' as const,
+        estimatedOperationUnits: 1,
+      },
+    }
+    const pendingActions = new Map<string, typeof pending>([[pending.id, pending]])
+    Object.assign(session, {
+      getPendingAction: (id: string) => pendingActions.get(id),
+      removePendingAction: (id: string) => pendingActions.delete(id),
+      listPendingActions: () => [...pendingActions.values()],
+    })
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'dg_live',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'Notes',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      targetCandidates: [
+        {
+          id: 't_0',
+          source: 'ax',
+          appName: 'Notes',
+          role: 'AXButton',
+          label: 'Save',
+          bounds: { x: 10, y: 10, width: 20, height: 20 },
+          confidence: 0.9,
+          interactable: true,
+        },
+      ],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as any)
+
+    const result = await resolvePendingAction({
+      runtime,
+      executeAction: createExecuteAction(runtime),
+      id: pending.id,
+      decision: { type: 'approve', source: 'host-approval' },
+    })
+
+    expect(result.structuredContent).toMatchObject({
+      status: 'cancelled',
+      reason: 'Desktop click approval is missing prepared grounding.',
+    })
+    expect(executor.click).not.toHaveBeenCalled()
+    expect(pendingActions.has(pending.id)).toBe(false)
   })
 
   it('uses controlled-app context for desktop_click_target policy and refocuses only during execution', async () => {
@@ -476,7 +879,7 @@ describe('createExecuteAction', () => {
 
     expect(result.isError).not.toBe(true)
     expect(desktopSessionController.ensureControlledAppInForeground).not.toHaveBeenCalled()
-    expect(executor.focusApp).toHaveBeenCalledWith({ app: 'Google Chrome' })
+    expect(executor.focusApp).toHaveBeenCalledWith({ app: 'Google Chrome' }, expect.objectContaining({ signal: undefined }))
     expect(executor.click).toHaveBeenCalledOnce()
     expect(result.structuredContent).toMatchObject({
       status: 'executed',
@@ -585,7 +988,7 @@ describe('createExecuteAction', () => {
     expect(result.isError).toBe(true)
     expect(result.content.find(item => item.type === 'text')?.text).toContain('Chrome session unavailable')
     expect(executor.click).not.toHaveBeenCalled()
-    expect(session.consumeOperation).not.toHaveBeenCalled()
+    expect(session.consumeOperation).toHaveBeenCalledWith(1)
     expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
       event: 'failed',
       toolName: 'desktop_click_target',
@@ -601,7 +1004,7 @@ describe('createExecuteAction', () => {
     const result = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_missing' } }, 'desktop_click_target')
 
     expect(result.isError).toBe(true)
-    expect(result.content.find(item => item.type === 'text')?.text).toContain('No desktop_observe snapshot available')
+    expect(result.content.find(item => item.type === 'text')?.text).toContain('No computer_observe snapshot available')
     expect(executor.click).not.toHaveBeenCalled()
     expect(session.consumeOperation).not.toHaveBeenCalled()
     expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
@@ -688,8 +1091,8 @@ describe('createExecuteAction', () => {
       setPointerPosition: vi.fn(),
     }
     const executor = {
-      kind: 'dry-run' as const,
-      describe: () => ({ kind: 'dry-run' as const, notes: [] }),
+      kind: 'dry-run' as ExecutorKind,
+      describe: () => ({ kind: 'dry-run' as ExecutorKind, notes: [] }),
       getExecutionTarget: vi.fn().mockResolvedValue(createLocalExecutionTarget()),
       getForegroundContext: vi.fn().mockResolvedValue({
         available: true,
@@ -830,8 +1233,8 @@ describe('createExecuteAction', () => {
       setPointerPosition: vi.fn(),
     }
     const executor = {
-      kind: 'dry-run' as const,
-      describe: () => ({ kind: 'dry-run' as const, notes: [] }),
+      kind: 'dry-run' as ExecutorKind,
+      describe: () => ({ kind: 'dry-run' as ExecutorKind, notes: [] }),
       getExecutionTarget: vi.fn().mockResolvedValue(createLocalExecutionTarget()),
       getForegroundContext: vi.fn().mockResolvedValue({
         available: true,
@@ -924,7 +1327,7 @@ describe('createExecuteAction', () => {
       pointerTrace: expect.arrayContaining([
         expect.objectContaining({ x: 100, y: 50 }),
       ]),
-    }))
+    }), expect.objectContaining({ signal: undefined }))
 
     const structured = result.structuredContent as Record<string, any>
     expect(structured.backendResult.displayPoint).toMatchObject({
@@ -951,7 +1354,7 @@ describe('createExecuteAction', () => {
       pointerTrace: expect.arrayContaining([
         expect.objectContaining({ x: -100, y: -500 }),
       ]),
-    }))
+    }), expect.objectContaining({ signal: undefined }))
 
     const structured = result.structuredContent as Record<string, any>
     expect(structured.backendResult.displayPoint).toMatchObject({
@@ -994,7 +1397,7 @@ describe('createExecuteAction', () => {
     expect(executor.click).toHaveBeenCalledWith(expect.objectContaining({
       x: -100,
       y: -500,
-    }))
+    }), expect.objectContaining({ signal: undefined }))
     expect(executor.typeText).toHaveBeenCalledTimes(1)
 
     const structured = result.structuredContent as Record<string, any>
@@ -1003,5 +1406,188 @@ describe('createExecuteAction', () => {
       local: { x: 122, y: 580 },
       backingPixel: { x: 122, y: 580 },
     })
+  })
+
+  it('denies terminal_exec under linux-x11 when remote execution target is tainted', async () => {
+    const { runtime, executor } = createRuntimeForActionTest({
+      executor: 'linux-x11',
+    })
+    executor.getExecutionTarget.mockResolvedValue(createRemoteExecutionTarget({
+      tainted: true,
+      note: 'remote connection lost',
+    }))
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction(
+      { kind: 'terminal_exec', input: { command: 'ls -la' } },
+      'terminal_exec',
+    )
+
+    expect(result.isError).toBe(true)
+    const structured = result.structuredContent as Record<string, any>
+    expect(structured.status).toBe('denied')
+    expect(structured.policy.reasons).toContain('remote runner session is tainted; capture a fresh screenshot before resuming mutations')
+    expect(runtime.terminalRunner.execute).not.toHaveBeenCalled()
+  })
+
+  it('denies terminal_exec under linux-x11 when screenshot binding issue exists', async () => {
+    const { runtime, executor, session } = createRuntimeForActionTest({
+      executor: 'linux-x11',
+    })
+    executor.getExecutionTarget.mockResolvedValue(createRemoteExecutionTarget({
+      sessionTag: 'tag-1',
+    }))
+    session.getLastScreenshot.mockReturnValue({
+      path: '/tmp/old.png',
+      width: 1280,
+      height: 720,
+      capturedAt: new Date(Date.now() - 60_000).toISOString(),
+      sourceSessionTag: 'tag-different',
+    })
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction(
+      { kind: 'terminal_exec', input: { command: 'ls -la' } },
+      'terminal_exec',
+    )
+
+    expect(result.isError).toBe(true)
+    const structured = result.structuredContent as Record<string, any>
+    expect(structured.status).toBe('denied')
+    expect(runtime.terminalRunner.execute).not.toHaveBeenCalled()
+  })
+
+  it('routes browser DOM mutations through approval and avoids desktop preflight', async () => {
+    const { runtime, session } = createRuntimeForActionTest({ approvalMode: 'actions', executor: 'auv' })
+    session.createPendingAction.mockReturnValue({
+      id: 'browser-pending',
+      createdAt: new Date().toISOString(),
+      toolName: 'browser_dom_set_input_value',
+      action: { kind: 'browser_dom_set_input_value', input: { selector: '#name', value: 'AIRI' } },
+      context: { available: false, platform: 'win32' },
+      policy: { allowed: true, requiresApproval: true, reasons: [], riskLevel: 'medium', estimatedOperationUnits: 2 },
+    })
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'browser_dom_set_input_value', input: { selector: '#name', value: 'AIRI' } }, 'browser_dom_set_input_value')
+
+    expect(result.structuredContent).toMatchObject({ status: 'approval_required', pendingActionId: 'browser-pending' })
+    expect(runtime.browserDomBridge.setInputValue).not.toHaveBeenCalled()
+    expect(session.record).toHaveBeenCalledWith(expect.objectContaining({ event: 'approval_required', toolName: 'browser_dom_set_input_value' }))
+  })
+
+  it('fails a browser DOM click when the bridge reports no successful frame', async () => {
+    const { runtime, session } = createRuntimeForActionTest({ approvalMode: 'never', executor: 'auv' })
+    ;(runtime.browserDomBridge.clickSelector as any).mockResolvedValue({
+      targetFrameId: 0,
+      targetPoint: { x: 10, y: 20 },
+      clickResults: [{ frameId: 0, result: { success: false } }],
+    })
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'browser_dom_click', input: { selector: '#submit' } }, 'browser_dom_click')
+
+    expect(result.isError).toBe(true)
+    expect(result.structuredContent).toMatchObject({ status: 'failed', action: 'browser_dom_click' })
+    expect(session.record).toHaveBeenCalledWith(expect.objectContaining({ event: 'failed', toolName: 'browser_dom_click' }))
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3496
+  // ROOT CAUSE:
+  // Terminal waited for a CDP probe in the shared run state refresh.
+  // Terminal now refreshes the facts its policy checks use without probing CDP.
+  it('executes Terminal without probing CDP when the AUV desktop surface is unavailable (PR #3496)', async () => {
+    const { runtime, executor, cdpBridgeManager } = createRuntimeForActionTest({
+      executor: 'auv',
+      approvalMode: 'never',
+    })
+    executor.kind = 'auv'
+    runtime.terminalRunner.execute = vi.fn().mockResolvedValue({
+      command: 'Write-Output "windows-terminal-ok"',
+      exitCode: 0,
+      stdout: 'windows-terminal-ok',
+      stderr: '',
+      durationMs: 15,
+    })
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction(
+      { kind: 'terminal_exec', input: { command: 'Write-Output "windows-terminal-ok"' } },
+      'terminal_exec',
+    )
+
+    expect(result.isError).not.toBe(true)
+    const structured = result.structuredContent as Record<string, any>
+    expect(structured.status).toBe('executed')
+    expect(runtime.terminalRunner.execute).toHaveBeenCalledTimes(1)
+    expect(cdpBridgeManager.probeAvailability).not.toHaveBeenCalled()
+  })
+
+  it('keeps Terminal usable when a real AUV probe fails before it starts', async () => {
+    const { runtime, executor, cdpBridgeManager } = createRuntimeForActionTest({
+      executor: 'auv',
+      approvalMode: 'never',
+    })
+    executor.getExecutionTarget.mockRejectedValue(new Error('AUV daemon unavailable'))
+    executor.getForegroundContext.mockRejectedValue(new Error('AUV daemon unavailable'))
+    executor.getDisplayInfo.mockRejectedValue(new Error('AUV daemon unavailable'))
+    runtime.terminalRunner.execute = vi.fn().mockResolvedValue({
+      command: 'Write-Output "terminal-survives-auv"',
+      exitCode: 0,
+      stdout: 'terminal-survives-auv',
+      stderr: '',
+      durationMs: 3,
+      timedOut: false,
+    })
+
+    const result = await createExecuteAction(runtime)(
+      { kind: 'terminal_exec', input: { command: 'Write-Output "terminal-survives-auv"' } },
+      'terminal_exec',
+    )
+
+    expect(result.structuredContent).toMatchObject({ status: 'executed' })
+    expect(runtime.terminalRunner.execute).toHaveBeenCalledOnce()
+    expect(cdpBridgeManager.probeAvailability).not.toHaveBeenCalled()
+  })
+
+  it('records dispatch before the backend runs and reuses that id on the result', async () => {
+    const { runtime, executor, session } = createRuntimeForActionTest()
+    executor.wait.mockImplementation(async () => {
+      expect(session.record).toHaveBeenCalledWith(expect.objectContaining({ event: 'dispatching' }))
+      return { performed: true, backend: 'dry-run', notes: [] }
+    })
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
+    const dispatch = session.record.mock.calls.find(call => call[0].event === 'dispatching')?.[0]
+    const executed = session.record.mock.calls.find(call => call[0].event === 'executed')?.[0]
+
+    expect(result.isError).not.toBe(true)
+    expect(dispatch?.result.dispatchId).toEqual(expect.any(String))
+    expect(executed?.result.dispatchId).toBe(dispatch?.result.dispatchId)
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3578
+  // The audit write can finish after cancellation was received.
+  it('settles the marker without running a cancelled action', async () => {
+    const { runtime, executor, session } = createRuntimeForActionTest()
+    const controller = new AbortController()
+    session.record.mockImplementation(async (entry) => {
+      if (entry.event === 'dispatching')
+        controller.abort(new Error('Cancelled during dispatch audit'))
+    })
+
+    const result = await createExecuteAction(runtime)({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act', {
+      executionSignal: controller.signal,
+    })
+
+    const marker = session.record.mock.calls.find(([entry]) => entry.event === 'dispatching')?.[0]
+    expect(marker?.result?.dispatchId).toEqual(expect.any(String))
+    expect(executor.wait).not.toHaveBeenCalled()
+    expect(result.structuredContent).toMatchObject({ status: 'denied', execution: { dispatch: 'not_started' } })
+    expect(session.record).toHaveBeenLastCalledWith(expect.objectContaining({
+      event: 'denied',
+      result: expect.objectContaining({ dispatchId: marker?.result?.dispatchId, noNewDispatch: true }),
+    }))
   })
 })

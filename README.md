@@ -32,7 +32,7 @@
 
 <p float="left" align="center">
   <!-- readme-section:release-binary-windows -->
-  <a href="https://github.com/moeru-ai/airi/releases/download/v0.15.4/AIRI-0.15.4-windows-x64-setup.exe">
+  <a href="https://github.com/moeru-ai/airi/releases/download/v0.16.0/AIRI-0.16.0-windows-x64-setup.exe">
     <picture>
       <source
         width="33%"
@@ -48,7 +48,7 @@
     </picture>
   </a>
   <!-- readme-section:release-binary-macos -->
-  <a href="https://github.com/moeru-ai/airi/releases/download/v0.15.4/AIRI-0.15.4-darwin-arm64.dmg">
+  <a href="https://github.com/moeru-ai/airi/releases/download/v0.16.0/AIRI-0.16.0-darwin-arm64.dmg">
     <picture>
       <source
         width="33%"
@@ -244,6 +244,7 @@ Capable of
   - [ ] Co-play [Helldivers 2](https://www.playstation.com/en-hk/games/helldivers-2/pc/) (WIP)
   - [x] Chat in [Telegram](https://telegram.org)
   - [x] Chat in [Discord](https://discord.com)
+  - [x] Chat in iMessage (with the [Photon](https://photon.codes) API)
   - [ ] Memory
     - [x] Pure in-browser database support (DuckDB WASM | `pglite`)
     - [ ] Memory Alaya (WIP)

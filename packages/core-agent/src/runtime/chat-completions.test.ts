@@ -46,6 +46,37 @@ it('records real Chat SDK rounds and keeps failed tool results on their invocati
   expect(backup).toHaveBeenCalledTimes(1)
 })
 
+// https://github.com/moeru-ai/airi/pull/3580
+// A request can omit usage between two requests with equal counts.
+it('records Chat usage only for the request that reported it', async () => {
+  let requests = 0
+  const fetch: typeof globalThis.fetch = async () => {
+    requests += 1
+    const choice = requests < 3
+      ? { index: 0, delta: { tool_calls: [{ index: 0, id: `observe-${requests}`, type: 'function', function: { name: 'observe', arguments: '{}' } }] }, finish_reason: 'tool_calls' }
+      : { index: 0, delta: { content: 'Done.' }, finish_reason: 'stop' }
+    const chunks: unknown[] = [{ choices: [choice] }]
+    if (requests !== 2)
+      chunks.push({ choices: [], usage: { prompt_tokens: 100, completion_tokens: 5, total_tokens: 105 } })
+    const events = chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('')
+    return new Response(`${events}data: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+  }
+
+  let generatedTurn: AssistantTurn | undefined
+  await streamFrom({
+    model: 'fixture-model',
+    chatProvider: { generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/v1/', fetch } }) },
+    conversation: { turns: [] },
+    options: {
+      tools: [{ type: 'function', function: { name: 'observe', parameters: { type: 'object' } }, execute: () => 'ok' }],
+      onGeneratedTurn: (turn) => { generatedTurn = turn },
+    },
+  })
+
+  expect(requests).toBe(3)
+  expect(generatedTurn?.rounds.map(round => round.modelCall?.usage?.inputTokens)).toEqual([100, undefined, 100])
+})
+
 // https://github.com/moeru-ai/airi/pull/2477
 it('uses one request snapshot while tools load (PR #2477)', async () => {
   // ROOT CAUSE:
@@ -78,8 +109,8 @@ it('uses one request snapshot while tools load (PR #2477)', async () => {
 it('forces the Chat tool choice only on the first request, so the model can answer after the tool', async () => {
   // ROOT CAUSE:
   // Each request of the tool loop kept a tool choice that names one function.
-  // The model had to call it again every time, so a loop without a step limit
-  // never ended. The caller's tool choice now applies to the first request.
+  // The model had to call it again every time, so it could not finish before the step budget.
+  // The caller's tool choice now applies to the first request.
   const requests: Array<{ tool_choice?: unknown }> = []
   const execute = vi.fn(() => 'sent')
   const fetch: typeof globalThis.fetch = async (_url, init) => {

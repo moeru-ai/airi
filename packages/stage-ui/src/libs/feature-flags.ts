@@ -62,8 +62,58 @@ export const FULLSCREEN_WORKSPACE_FLAG = {
   },
 } as const satisfies FeatureFlag
 
+/** Device opt-in selects one scheduler. Disabling the experiment leaves the request byte gate active. */
+export const CONVERSATION_COMPACT_FLAG: FeatureFlag = {
+  key: 'conversation-compact',
+  titleKey: 'settings.pages.system.experimental.features.conversation_compact.title',
+  descriptionKey: 'settings.pages.system.experimental.features.conversation_compact.description',
+  defaultEnabled: false,
+  availability: 'local',
+  variants: {
+    titleKey: 'settings.pages.system.experimental.features.conversation_compact.mode.title',
+    descriptionKey: 'settings.pages.system.experimental.features.conversation_compact.mode.description',
+    options: [
+      { value: 'synchronous', titleKey: 'settings.pages.system.experimental.features.conversation_compact.mode.synchronous' },
+      { value: 'background', titleKey: 'settings.pages.system.experimental.features.conversation_compact.mode.background' },
+    ],
+  },
+}
+
+/** Public Cloud announcements on the stage surface. This feature starts disabled until Cloud grants rollout access. */
+export const CLOUD_ANNOUNCEMENTS_FLAG: FeatureFlag = {
+  key: 'cloud-announcements',
+  titleKey: 'settings.pages.system.experimental.features.cloud_announcements.title',
+  descriptionKey: 'settings.pages.system.experimental.features.cloud_announcements.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
+
+/**
+ * The import of chats, memory, and a character from another AI app, in Settings > Data. The readers of the export
+ * files have no real export as evidence yet, so the feature starts disabled until Cloud grants rollout access.
+ */
+export const CHAT_MIGRATION_FLAG: FeatureFlag = {
+  key: 'chat-migration',
+  titleKey: 'settings.pages.system.experimental.features.chat_migration.title',
+  descriptionKey: 'settings.pages.system.experimental.features.chat_migration.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
+
+/**
+ * The character template of the market for a new device that is online, in its language. Without the flag, a new
+ * device keeps the template built into the app, and the card store makes no Cloud request for it.
+ */
+export const MARKET_CHARACTER_TEMPLATE_FLAG: FeatureFlag = {
+  key: 'market-character-template',
+  titleKey: 'settings.pages.system.experimental.features.market_character_template.title',
+  descriptionKey: 'settings.pages.system.experimental.features.market_character_template.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
+
 /** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
-export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG]
+export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG]
 
 /** The variant of a feature: the saved one while the feature still offers it, otherwise the first one. */
 export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: string | undefined): string | undefined {

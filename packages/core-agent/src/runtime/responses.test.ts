@@ -7,6 +7,7 @@ import type { AssistantTurn, Conversation } from '../messages/types'
 import { getDefinedProvider } from '@proj-airi/provider-inference'
 import { describe, expect, it, vi } from 'vitest'
 
+import { createOpenAiInputTokenCounter } from '../messages/context-token-counters'
 import { readTurns } from '../messages/turns'
 import { streamFrom } from './llm-service'
 
@@ -26,6 +27,79 @@ function provider(fetch: typeof globalThis.fetch): GenerationProvider {
     generation: model => ({ protocol: 'responses', webSearch: false, config: { model, baseURL: 'https://example.test/v1/', fetch } }),
   }
 }
+
+// https://github.com/moeru-ai/airi/pull/3580
+// The count must use the tool choice and reasoning options sent to generation.
+it('uses the same Responses request fields for counting and generation', async () => {
+  const requests: Record<string, unknown>[] = []
+  const fetchImpl: typeof fetch = async (url, init) => {
+    requests.push(JSON.parse(String(init?.body)))
+    if (String(url).endsWith('/input_tokens'))
+      return new Response(JSON.stringify({ input_tokens: 10 }))
+    return sse(completed([]))
+  }
+  const config = { model: 'fixture-model', baseURL: 'https://example.com/v1/', fetch: fetchImpl, reasoning: { effort: 'low' as const } }
+  const counter = createOpenAiInputTokenCounter({ ...config, fetch: fetchImpl })
+  const chatProvider: GenerationProvider = {
+    generation: model => ({ protocol: 'responses', webSearch: false, config: { ...config, model } }),
+  }
+
+  await streamFrom({
+    model: config.model,
+    chatProvider,
+    conversation: { turns: [{ type: 'user', id: 'goal', content: [{ type: 'text', text: 'Read the state.' }] }] },
+    options: {
+      toolChoice: 'required',
+      tools: [{ type: 'function', function: { name: 'observe', parameters: { type: 'object' } }, execute: () => 'ok' }],
+      prepareConversation: async (conversation, target) => {
+        await counter.countInputTokens(target.readProjectedRequest?.(conversation))
+        return conversation
+      },
+    },
+  })
+
+  expect(requests).toHaveLength(2)
+  const [counted, generation] = requests
+  expect(counted).toEqual({
+    model: generation.model,
+    input: generation.input,
+    tools: generation.tools,
+    reasoning: { effort: 'low' },
+    tool_choice: 'required',
+  })
+  expect(generation).toMatchObject({ reasoning: counted.reasoning, tool_choice: counted.tool_choice })
+})
+
+// https://github.com/moeru-ai/airi/pull/3580
+// A request can omit usage between two requests with equal counts.
+it('records Responses usage only for the request that reported it', async () => {
+  let requests = 0
+  const fetch: typeof globalThis.fetch = async () => {
+    requests += 1
+    const output: ItemParam[] = requests < 3
+      ? [{ type: 'function_call', call_id: `observe-${requests}`, name: 'observe', arguments: '{}' }]
+      : []
+    const usage = requests === 2 ? undefined : { input_tokens: 100, output_tokens: 5, total_tokens: 105 }
+    return sse([
+      ...output.map(item => ({ type: 'response.output_item.done', item })),
+      { type: 'response.completed', response: { output, usage } },
+    ])
+  }
+
+  let generatedTurn: AssistantTurn | undefined
+  await streamFrom({
+    model: 'fixture-model',
+    chatProvider: provider(fetch),
+    conversation: { turns: [] },
+    options: {
+      tools: [{ type: 'function', function: { name: 'observe', parameters: { type: 'object' } }, execute: () => 'ok' }],
+      onGeneratedTurn: (turn) => { generatedTurn = turn },
+    },
+  })
+
+  expect(requests).toBe(3)
+  expect(generatedTurn?.rounds.map(round => round.modelCall?.usage?.inputTokens)).toEqual([100, undefined, 100])
+})
 
 it('refreshes Responses settings after a tool changes the character configuration', async () => {
   const live = { model: 'first-model', prompt: 'First prompt', baseURL: 'https://first.example/v1/', toolName: 'rename' }
@@ -459,12 +533,12 @@ describe('responses generation', () => {
   })
 })
 
-it('keeps calling tools until the model answers, with no step limit', async () => {
+it('stores a checkpoint after the default decision-step budget', async () => {
   // ROOT CAUSE:
   // The tool loop stopped after 10 steps with "Generation tool step limit
-  // reached", so a long computer-use task failed in the middle.
-  // The loop now ends only when the model answers or the request aborts.
-  const toolSteps = 15
+  // reached", before the final allowed step settled its tool calls.
+  // The new budget checkpoints after the 30th decision step settles.
+  const toolSteps = 35
   let requestCount = 0
   const execute = vi.fn(() => 'done')
   const onGeneratedTurn = vi.fn()
@@ -482,17 +556,18 @@ it('keeps calling tools until the model answers, with no step limit', async () =
       onGeneratedTurn,
     },
   })
-  expect(requestCount).toBe(toolSteps + 1)
-  expect(execute).toHaveBeenCalledTimes(toolSteps)
+  expect(requestCount).toBe(30)
+  expect(execute).toHaveBeenCalledTimes(30)
   expect(onGeneratedTurn).toHaveBeenCalledTimes(1)
-  expect(onGeneratedTurn.mock.calls[0][0].rounds).toHaveLength(toolSteps + 1)
+  expect(onGeneratedTurn.mock.calls[0][0].rounds).toHaveLength(30)
+  expect(onGeneratedTurn.mock.calls[0][0].stopReason).toEqual({ type: 'step-limit', maxSteps: 30, completedSteps: 30 })
 })
 
 it('forces the tool choice only on the first request, so the model can answer after the tool', async () => {
   // ROOT CAUSE:
   // Each request of the tool loop kept a tool choice that names one function.
-  // The model had to call it again every time, so a loop without a step limit
-  // never ended. The caller's tool choice now applies to the first request.
+  // The model had to call it again every time, so it could not finish before the step budget.
+  // The caller's tool choice now applies to the first request.
   const bodies: Array<{ tool_choice?: unknown }> = []
   const execute = vi.fn(() => 'sent')
   await streamFrom({

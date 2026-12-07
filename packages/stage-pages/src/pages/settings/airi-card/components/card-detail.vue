@@ -32,6 +32,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   back: []
   edit: [cardId: string]
+  /** The user asked for the display model editor of this character. Only the active character offers it. */
+  model: [cardId: string]
 }>()
 
 const { t, te, locale } = useI18n()
@@ -40,7 +42,7 @@ const cardStore = useAiriCardStore()
 const backgroundStore = useBackgroundStore()
 const displayModelsStore = useDisplayModelsStore()
 
-const { activeCardId, cardSyncStates, cloudSyncEnabled } = storeToRefs(cardStore)
+const { activeCardId, cards, cardSyncStates, cloudSyncEnabled } = storeToRefs(cardStore)
 const { isAuthenticated } = storeToRefs(useAuthStore())
 
 const selectedCard = computed<AiriCard | undefined>(() => cardStore.getCard(props.cardId))
@@ -410,6 +412,13 @@ const proseClasses = [
               :label="t('settings.pages.card.edit_card')"
               @click="emit('edit', cardId)"
             />
+            <!-- The model editor and its preview show the model of the active character, so only that character offers it. -->
+            <Button
+              v-if="isActive"
+              icon="i-solar:people-nearby-linear"
+              :label="t('settings.pages.card.edit_model')"
+              @click="emit('model', cardId)"
+            />
             <Button
               icon="i-solar:download-minimalistic-linear"
               :label="t('settings.pages.card.export')"
@@ -418,7 +427,7 @@ const proseClasses = [
               @click="handleExportCard"
             />
             <Button
-              v-if="cardId !== 'default'"
+              v-if="cards.has(props.cardId)"
               shape="circle"
               icon="i-solar:trash-bin-trash-linear"
               :aria-label="t('settings.pages.card.delete')"

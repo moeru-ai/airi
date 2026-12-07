@@ -2,9 +2,11 @@ import type { Database } from '../../libs/db'
 import type { RateLimitMetrics } from '../../otel'
 import type { ConfigKVService } from '../../services/adapters/config-kv'
 import type { PaymentService } from '../../services/domain/payment'
+import type { ProductEventService } from '../../services/domain/product-events'
 import type { HonoEnv } from '../../types/hono'
 import type { Verifier } from './verifier'
 
+import { ok } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 
 import { authGuard } from '../../middlewares/auth'
@@ -27,10 +29,11 @@ export function createAppleIapRoutes(
   configKV: ConfigKVService,
   rateLimitMetrics?: RateLimitMetrics | null,
   sandboxUserIds: readonly string[] = [],
+  productEventService: Pick<ProductEventService, 'track'> | null = null,
 ) {
   const accountToken = createAccountTokenOperation(db, verifier)
-  const transactions = createTransactionsOperation(payment, db, verifier, configKV, sandboxUserIds)
-  const notifications = createNotificationsOperation(payment, db, verifier, configKV, sandboxUserIds)
+  const transactions = createTransactionsOperation(payment, db, verifier, configKV, sandboxUserIds, productEventService)
+  const notifications = createNotificationsOperation(payment, db, verifier, configKV, sandboxUserIds, productEventService)
 
   return new Hono<HonoEnv>()
     .post(
@@ -38,7 +41,7 @@ export function createAppleIapRoutes(
       authGuard,
       rateLimiter({ max: 10, windowSec: 60, metrics: rateLimitMetrics, routeLabel: 'apple-iap.account-token' }),
       async (c) => {
-        return c.json(await accountToken(c.get('user')!.id))
+        return ok(c, await accountToken(c.get('user')!.id))
       },
     )
     .post(
@@ -47,13 +50,14 @@ export function createAppleIapRoutes(
       rateLimiter({ max: 10, windowSec: 60, metrics: rateLimitMetrics, routeLabel: 'apple-iap.transactions' }),
       async (c) => {
         const body = await c.req.json().catch(() => null)
-        return c.json(await transactions(c.get('user')!.id, body))
+        return ok(c, await transactions(c.get('user')!.id, body))
       },
     )
     .post(
       '/notifications',
       async (c) => {
         const body = await c.req.json().catch(() => null)
+        // eslint-disable-next-line no-restricted-syntax -- Apple owns the App Store Server Notifications response.
         return c.json(await notifications(body))
       },
     )

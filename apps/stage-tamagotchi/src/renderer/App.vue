@@ -9,7 +9,7 @@ import { ToasterRoot } from '@proj-airi/stage-ui/components'
 import { updateModelAssetStatus, useInferencePreload } from '@proj-airi/stage-ui/composables'
 import { copyArrayBuffer } from '@proj-airi/stage-ui/libs/data-transfer'
 import { usePiniaSynced } from '@proj-airi/stage-ui/libs/pinia'
-import { initializeAnalytics } from '@proj-airi/stage-ui/libs/product-signals'
+import { connectAnalytics, initializeAnalytics } from '@proj-airi/stage-ui/libs/product-signals'
 import { isSherpawModelBundled, setSherpawModelAssetHost } from '@proj-airi/stage-ui/libs/providers/providers/sherpaw/model-assets'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useCharacterOrchestratorStore } from '@proj-airi/stage-ui/stores/character'
@@ -342,7 +342,9 @@ function createFullStageRuntime() {
         token: serverChannelConfig.authToken || undefined,
         possibleEvents: ['ui:configure'],
       }).catch(err => console.error('Failed to initialize Mods Server Channel in App.vue:', err))
-      contextBridgeStore.initialize()
+      // Every full-runtime window registers as a chat-ingestion consumer, but chat turns run in the
+      // synced leader. Prefer the leader, so external input and its context updates land where the turn runs.
+      contextBridgeStore.initialize({ consumerPriority: windowContext.leadership === 'leader-only' ? 1 : 0 })
       if (!isWidgetsWindow) {
         characterOrchestratorStore.initialize(syncedPinia)
       }
@@ -373,11 +375,17 @@ function createFullStageRuntime() {
 const fullStageRuntime = windowContext.stageRuntime === 'full'
   ? createFullStageRuntime()
   : null
+// A minimal window sends events too. They must follow the account and the consent of the app.
+if (!fullStageRuntime)
+  connectAnalytics()
 // A minimal chat window shows the live reply of the turn that the main window runs.
 // The full runtime starts the whole context bridge, which includes this view.
 const chatStreamView = !fullStageRuntime && (initialRoutePath === '/chat' || isFloatingChatWindow)
   ? useContextBridgeStore()
   : null
+// The conversation list and the character switcher of a minimal chat window show character avatars from the display
+// model list. The full runtime reads that list with the rest of the stage.
+const chatWindowDisplayModels = chatStreamView ? useDisplayModelsStore() : null
 
 const { restore: restoreLocale } = useLanguage(language, getMainLocale, setLocale)
 
@@ -418,6 +426,7 @@ onMounted(async () => {
   await chatStore.initialize(syncedPinia)
 
   await fullStageRuntime?.initialize()
+  await chatWindowDisplayModels?.loadDisplayModelsFromIndexedDB()
   await chatStreamView?.initializeStreamView()
 })
 

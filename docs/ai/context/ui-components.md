@@ -19,6 +19,9 @@ finishes. It can compose with Reka UI content primitives through `as-child`, but
 does not depend on a specific menu, popover, or presence implementation. Visual
 styling remains caller-owned. The content slides 4px from its trigger. With
 `data-side="top"`, which Reka sets on content above its trigger, it slides up.
+Content with any `data-side` keeps its final height from the first frame and
+only fades and slides. Its positioning owner measures it on each frame to
+choose a side, so a growing height makes a menu near an edge flip sides.
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
@@ -76,9 +79,67 @@ Smooth vertical expand/collapse with height animation and opacity control.
 
 **Slots**: `default`
 
+### MorphIsland
+
+Dynamic Island-style floating container that morphs a single compact pill into an
+expanded card inside a fixed-width outer slot using damped spring transitions
+(`contain: layout style`, `content-visibility: hidden` when collapsed, zero
+horizontal centering drift). Supports translucent `glass` and solid dark `liquid`
+surface treatments.
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `expanded` | `boolean?` | `false` | Whether the island is expanded (`v-model:expanded`) |
+| `variant` | `'glass' \| 'liquid'` | `'glass'` | Surface and spring treatment |
+| `radius` | `number?` | `20` | Constant outer corner radius in pixels |
+| `collapseOnOutsideClick` | `boolean?` | `true` | Collapse when clicking outside while expanded |
+| `collapseOnEscape` | `boolean?` | `true` | Collapse when pressing Escape while expanded |
+
+**Slots**: `trigger`, `default`
+
+**Emits**: `update:expanded`, `collapse`
+
 ---
 
 ## Layout
+
+### Dialog
+
+Centered desktop modal built on Reka UI and `AnimatedContent`. It owns the backdrop overlay, subtle neutral border (`border-neutral-100/80 dark:border-neutral-800/60`), elevation, focus boundary, and accessible title.
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `title` | `string` | *(required)* | Accessible dialog title (visible when `hideTitle` is false) |
+| `hideTitle` | `boolean?` | `true` | Hides the title visually while keeping the accessible name |
+| `size` | `'sm' \| 'md' \| 'lg' \| 'xl' \| '2xl' \| '5xl' \| 'unset'` | `'2xl'` | Width preset |
+| `surface` | `'default' \| 'airy'` | `'default'` | Surface preset (`airy` uses a lighter translucent panel with `backdrop-blur-2xl`) |
+| `padding` | `boolean?` | `true` | Standard `p-6` padding; set `false` for full-bleed layouts |
+| `overlayDim` | `boolean?` | `true` | Dims the backdrop |
+| `overlayBlur` | `boolean?` | `true` | Blurs the backdrop |
+| `instantOpen` | `boolean?` | `false` | Disables open/close animations |
+| `lazyPortal` | `boolean?` | `false` | Mounts portal content only while open |
+| `contentClass` | `string \| string[]?` | — | Extra classes for the content surface |
+| `contentTestId` | `string?` | — | `data-testid` for the content surface |
+
+**v-model**: `boolean`, defaults to `false`.
+**Slots**: `trigger` (optional), `default`.
+**Emits**: `closeAutoFocus(event)`, `openAutoFocus(event)`.
+
+### ResponsiveDialog
+
+Switches between `Dialog` on desktop (`md` and up) and `BottomDrawer` on mobile. Pass `presentation="dialog"` or `presentation="drawer"` to pin one surface when the caller already owns responsive switching.
+
+Includes all `Dialog` props, plus:
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `presentation` | `'responsive' \| 'dialog' \| 'drawer'` | `'responsive'` | Surface mode |
+| `drawerMinimumHeight` | `'content' \| 'half'` | `'content'` | Passed to `BottomDrawer` `minimumHeight` |
+| `drawerScaleBackground` | `boolean?` | `false` | Passed to `BottomDrawer` `scaleBackground` |
+
+**v-model**: `boolean`, defaults to `false`.
+**Slots**: `trigger` (optional), `default`.
+**Emits**: `afterClose()`, `closeAutoFocus(event)`, `openAutoFocus(event)`.
 
 ### Collapsible
 
@@ -171,6 +232,22 @@ Loading placeholder with animation.
 
 **Slots**: `default`
 
+### Table
+
+Native table with horizontal scrolling, a rounded border, and shared row dividers.
+HTML attributes pass to the table element.
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `containerClass` | `string \| string[]?` | — | Classes for the scroll container |
+
+**Slots**: `header` contains header rows. `default` contains body rows.
+
+Use `TableHead` for column headings and `TableCell` for body cells.
+Both accept `align="left"` or `align="right"` and have a default slot.
+`TableHead` defaults to left alignment. `TableCell` inherits its alignment.
+Use `compact` on a `TableCell` to reduce its vertical padding.
+
 ### Truncatable
 
 Line-clamped content container that expands and collapses when the overflowing content area is clicked.
@@ -196,6 +273,12 @@ starts only on the handle, so action buttons and scrolling do not dismiss it.
 | `title` | `string` | required | Visible and accessible title |
 | `hideTitle` | `boolean` | `false` | Hides the heading visually and preserves the accessible dialog name |
 | `minimumHeight` | `'content' \| 'half'` | `'content'` | Uses content height or at least half of the viewport height |
+| `overlayDim` | `boolean` | `true` | Dims the backdrop behind the drawer |
+| `overlayBlur` | `boolean` | `false` | Blurs the backdrop behind the drawer |
+| `instantOpen` | `boolean` | `false` | Disables open and close animations |
+| `scaleBackground` | `boolean` | `false` | Scales the background viewport while the drawer is open |
+| `contentClass` | `string \| string[]?` | — | Extra classes merged onto the drawer content surface |
+| `contentTestId` | `string?` | — | `data-testid` for the drawer content surface |
 
 Dismiss with the handle, overlay, or Escape. There is no close button.
 
@@ -244,6 +327,7 @@ surface, border, shape, or color styling.
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | `icon` | `string?` | — | UnoCSS/Iconify icon class |
+| `iconPosition` | `'start' \| 'end'` | `'start'` | Side of the label for the icon and the loading spinner. Use `end` for an onward arrow, such as an external link |
 | `label` | `string?` | — | Button text |
 | `disabled` | `boolean?` | `false` | Disabled state |
 | `loading` | `boolean?` | `false` | Loading state |
@@ -270,6 +354,21 @@ Includes all `BasicButton` props, plus:
 | `color` | `'neutral' \| 'primary' \| 'cyan' \| 'blue' \| 'green' \| 'lime' \| 'amber' \| 'red' \| 'orange' \| 'purple' \| 'pink'` | `'neutral'` | Wind3 color family; `primary` follows the configured theme hue |
 | `variant` | `'primary' \| 'secondary'` | `'secondary'` | Solid high-emphasis or subtle low-emphasis treatment |
 | `outline` | `boolean?` | `true` | Show the offset outline on hover and keyboard focus |
+
+### ListItemButton
+
+Selectable list row: a title of up to two lines, an optional secondary line, and a trailing mark. Selection shows a
+raised surface and a primary accent bar. It is a plain `<button>` that forwards attributes, so a Reka trigger can wrap
+it with `as-child`, for example `<TabsTrigger as-child>`. Use it when a row needs more than one line. `GhostButton`
+keeps its label on one centered line.
+
+| Prop | Type | Default | Description |
+|------|------|---------|-------------|
+| `title` | `string` | *(required)* | Main text, at most two lines |
+| `description` | `string?` | — | Secondary line, for example a date |
+| `selected` | `boolean?` | `false` | Selected surface and accent bar |
+
+**Slots**: `trailing` (for example a `Badge` dot), `description` (replaces the prop, for example a `<time>`), `background` (decoration under the text, without pointer events)
 
 ### GhostButton
 
@@ -484,6 +583,7 @@ items and their business actions.
 
 **Models**: `open` (`boolean`, default `false`). Bind it to open the menu from code, for example after a hover delay.
 **Slots**: `trigger` (one interactive element), `default` (Reka dropdown-menu items).
+**Emits**: `closeAutoFocus(event)` when the closed menu returns focus to its trigger. Cancel it to move focus elsewhere, for example into a field that a menu item opened.
 
 ### Menu items
 

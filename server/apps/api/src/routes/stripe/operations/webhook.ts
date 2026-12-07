@@ -5,7 +5,7 @@ import type { PaymentService } from '../../../services/domain/payment'
 import type { ProductEventService } from '../../../services/domain/product-events'
 
 import { useLogger } from '@guiiai/logg'
-import { createBadRequestError, createServiceUnavailableError } from '@proj-airi/http-error-shared'
+import { createBadRequestError, createServiceUnavailableError } from '@proj-airi/backend-shared/http'
 import { parse } from 'valibot'
 
 import { errorMessageFromUnknown } from '../../../utils/error-message'
@@ -70,8 +70,6 @@ export function createWebhookOperation(
           })
         }
         if (result.applied) {
-          const openpanelDeviceId = session.metadata?.openpanelDeviceId
-          const openpanelSessionId = session.metadata?.openpanelSessionId
           const posthogDistinctId = session.metadata?.posthogDistinctId
           const posthogSessionId = session.metadata?.posthogSessionId
           void productEventService?.track({
@@ -87,8 +85,6 @@ export function createWebhookOperation(
               stripe_price_id: session.metadata?.stripePriceId ?? null,
               stripe_checkout_session_id: session.id,
               stripe_customer_id: typeof session.customer === 'string' ? session.customer : session.customer?.id ?? null,
-              ...(openpanelDeviceId && { openpanel_device_id: openpanelDeviceId }),
-              ...(openpanelSessionId && { openpanel_session_id: openpanelSessionId }),
               ...(posthogDistinctId && { posthog_distinct_id: posthogDistinctId }),
               ...(posthogSessionId && { posthog_session_id: posthogSessionId }),
             },

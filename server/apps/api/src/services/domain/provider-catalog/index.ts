@@ -10,7 +10,7 @@ import type {
   ProviderCatalogTtsVoiceLanguage,
 } from '../../../schemas/provider-catalog'
 
-import { createBadRequestError } from '@proj-airi/http-error-shared'
+import { createBadRequestError } from '@proj-airi/backend-shared/http'
 import { and, asc, eq, inArray } from 'drizzle-orm'
 
 import {
@@ -60,6 +60,8 @@ export interface CapabilityAliasRouteUpdateInput {
 
 export interface ProviderCatalogTtsModelUpdateInput {
   displayName?: string
+  description?: string | null
+  costMultiplier?: number
   enabled?: boolean
   displayOrder?: number
 }
@@ -218,6 +220,34 @@ export function createProviderCatalogService(db: Database) {
         ...alias,
         routes: routes.filter(route => route.aliasId === alias.id),
       }))
+    },
+
+    /**
+     * Lists the aliases that clients can request on one surface.
+     *
+     * Returns:
+     * - Enabled aliases with at least one enabled route, in display order.
+     *   An operator delists an alias by disabling it or all of its routes.
+     */
+    async listEnabledAliases(surface: CapabilityAliasSurface): Promise<CapabilityAlias[]> {
+      const aliases = await db.query.capabilityAliases.findMany({
+        where: and(
+          eq(capabilityAliases.surface, surface),
+          eq(capabilityAliases.enabled, true),
+        ),
+        orderBy: [asc(capabilityAliases.displayOrder), asc(capabilityAliases.aliasId)],
+      })
+      if (aliases.length === 0)
+        return []
+
+      const routes = await db.query.capabilityAliasRoutes.findMany({
+        where: and(
+          inArray(capabilityAliasRoutes.aliasId, aliases.map(alias => alias.id)),
+          eq(capabilityAliasRoutes.enabled, true),
+        ),
+      })
+      const routedAliasIds = new Set(routes.map(route => route.aliasId))
+      return aliases.filter(alias => routedAliasIds.has(alias.id))
     },
 
     async updateAlias(id: string, input: CapabilityAliasUpdateInput): Promise<CapabilityAlias | null> {

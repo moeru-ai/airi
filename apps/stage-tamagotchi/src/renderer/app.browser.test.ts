@@ -34,6 +34,7 @@ import {
   electronGetServerChannelConfig,
   electronGetWindowLifecycleState,
   electronGodotStageGetStatus,
+  electronMcpGetRuntimeStatus,
   electronMcpListTools,
   i18nGetLocale,
   i18nSetLocale,
@@ -200,6 +201,7 @@ async function renderStage(routePath: string, search: string) {
     ...payload,
   }))
   defineInvokeHandler(bridge.main, electronMcpListTools, () => [])
+  defineInvokeHandler(bridge.main, electronMcpGetRuntimeStatus, () => ({ path: 'fixture', servers: [], updatedAt: 0 }))
   defineInvokeHandler(bridge.main, homeAssistantGetConfig, () => ({ baseUrl: '', hasToken: false, tokenPreview: '' }))
   defineInvokeHandler(bridge.main, electronPluginListXsaiTools, () => ({ prompts: [], tools: [] }))
 
@@ -388,6 +390,14 @@ describe('renderer startup', () => {
   // that its Electron window passes, so startup takes the same leadership and
   // runtime branches as production.
   it('starts chat as a minimal follower', async () => {
+    // The main window initializes the cards in production. This leader does not, so the device starts with a stored
+    // card and its selection, as a returning device does.
+    localStorage.setItem('airi-cards', JSON.stringify([['default', { name: 'Character', version: '1.0', extensions: { airi: { agents: {}, avatarModels: [], modules: {
+      consciousness: { provider: '', model: '' },
+      vision: { provider: '', model: '' },
+      speech: { provider: '', model: '', voice_id: '' },
+    } } } }]]))
+    localStorage.setItem('airi-card-active-id', 'default')
     const stage = await renderStage('/chat', '?stage-runtime=minimal&synced-leader=false')
     const sessions = useChatSessionStore(stage.pinia)
     const leaderSessions = stage.leader && useChatSessionStore(stage.leader.pinia)
