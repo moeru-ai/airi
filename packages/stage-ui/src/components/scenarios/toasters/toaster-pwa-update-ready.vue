@@ -517,8 +517,15 @@ function handleDismiss() {
 </template>
 
 <style scoped>
+/*
+ * A change of the state swaps the icon, the title, the description, and the controls with one timing. The icon
+ * scales in. The new text rises in as the old text rises out, and the old one leaves the flow, so the island and the
+ * card size to the new one in one motion.
+ */
 .pwa-icon-swap-enter-active,
-.pwa-icon-swap-leave-active {
+.pwa-icon-swap-leave-active,
+.pwa-swap-enter-active,
+.pwa-swap-leave-active {
   transition:
     opacity 180ms ease,
     transform 220ms cubic-bezier(0.22, 1.15, 0.36, 1),
@@ -530,19 +537,6 @@ function handleDismiss() {
   opacity: 0;
   transform: scale(0.75);
   filter: blur(2px);
-}
-
-/*
- * A change of the state swaps the title, the description, and the controls with the timing of the icon. The new
- * text rises in as the old text rises out. The old one leaves the flow, so the island and the card size to the new
- * one in one motion.
- */
-.pwa-swap-enter-active,
-.pwa-swap-leave-active {
-  transition:
-    opacity 180ms ease,
-    transform 220ms cubic-bezier(0.22, 1.15, 0.36, 1),
-    filter 180ms ease;
 }
 
 .pwa-swap-leave-active {

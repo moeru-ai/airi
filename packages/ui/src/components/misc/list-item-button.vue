@@ -1,3 +1,18 @@
+<script lang="ts">
+/**
+ * The accent bar of a selected row, and the time in which the selected surface fades. A list that slides one bar
+ * between its rows (see `accentBar`) draws that bar with these values, so it matches the bar of a row.
+ */
+export const LIST_ITEM_ACCENT_BAR = {
+  /** From the start edge of the row to the bar, in px. */
+  insetX: 4,
+  /** From the top and the bottom of the row to the bar, in px. */
+  insetY: 8,
+  classes: 'w-1 rounded-full bg-primary-500 dark:bg-primary-400',
+  durationMs: 150,
+} as const
+</script>
+
 <script setup lang="ts">
 /**
  * A selectable list row: a title of up to two lines, an optional secondary line, and a trailing mark.
@@ -32,8 +47,9 @@ const props = withDefaults(defineProps<{
   <button
     type="button"
     :data-selected="props.selected ? '' : undefined"
+    :style="{ transitionDuration: `${LIST_ITEM_ACCENT_BAR.durationMs}ms` }"
     :class="[
-      'group relative w-full overflow-hidden rounded-lg px-3 py-2 text-left outline-none transition-colors duration-150',
+      'group relative w-full overflow-hidden rounded-lg px-3 py-2 text-left outline-none transition-colors',
       'focus-visible:outline-2 focus-visible:outline-primary-500',
       props.selected
         ? 'bg-white text-neutral-900 shadow-sm dark:bg-neutral-700/70 dark:text-neutral-50'
@@ -47,7 +63,8 @@ const props = withDefaults(defineProps<{
     <span
       v-if="props.selected && props.accentBar"
       aria-hidden="true"
-      :class="['absolute inset-y-2 left-1 z-2 w-1 rounded-full bg-primary-500 dark:bg-primary-400']"
+      :style="{ left: `${LIST_ITEM_ACCENT_BAR.insetX}px`, top: `${LIST_ITEM_ACCENT_BAR.insetY}px`, bottom: `${LIST_ITEM_ACCENT_BAR.insetY}px` }"
+      :class="['absolute z-2', LIST_ITEM_ACCENT_BAR.classes]"
     />
     <span :class="['relative z-1 block pl-2']">
       <span :class="['flex items-start justify-between gap-2']">

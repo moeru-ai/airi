@@ -2,10 +2,8 @@
 import type { AnnouncementContent } from '@proj-airi/stage-ui/composables/announcements'
 
 import { useElectronEventaContext } from '@proj-airi/electron-vueuse'
-import { isElectronWindow } from '@proj-airi/stage-shared'
 import { AnnouncementBoard } from '@proj-airi/stage-ui/components'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
-import { GhostButton } from '@proj-airi/ui'
 import { onScopeDispose, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -21,7 +19,6 @@ import { useDesktopAnnouncements } from '../composables/use-desktop-announcement
  * An announcement counts as read when it shows here.
  */
 const { t } = useI18n()
-const hasNativeControls = isElectronWindow(window) && window.platform === 'darwin'
 const { trackAnnouncementViewed, trackAnnouncementActionClicked } = useAnalytics()
 const { announcements, unreadIds, loading, failed, refresh, markSeen } = useDesktopAnnouncements()
 const selectedId = ref('')
@@ -75,42 +72,19 @@ function handleActionClick(item: AnnouncementContent) {
       <WindowTitleBar
         transparent
         :title="t('stage.announcements.title')"
-        :class="{ 'pl-20!': hasNativeControls }"
         icon="i-solar:document-text-outline"
       />
       <div :class="['h-full min-h-0 flex flex-col']">
         <AnnouncementBoard
-          v-if="announcements.length"
           v-model:selected-id="selectedId"
           :items="announcements"
           :unread-ids="unreadIds"
+          :loading="loading"
+          :failed="failed"
           surface="window"
           @action-click="handleActionClick"
+          @retry="refresh()"
         />
-        <div
-          v-else
-          :class="['mx-1.5 mb-1.5 min-h-0 flex flex-1 flex-col items-center justify-center gap-3 rounded-lg shadow-sm', 'bg-white text-sm text-neutral-500 dark:bg-neutral-900 dark:text-neutral-400']"
-        >
-          <template v-if="loading">
-            <span role="status" data-testid="desktop-announcements-loading" :class="['flex flex-col items-center gap-3']">
-              <span aria-hidden="true" :class="['i-svg-spinners:ring-resize size-6 text-primary-500']" />
-              {{ t('stage.announcements.loading') }}
-            </span>
-          </template>
-          <template v-else-if="failed">
-            <span data-testid="desktop-announcements-error" :class="['flex flex-col items-center gap-3']">
-              <span aria-hidden="true" :class="['i-solar:cloud-cross-linear size-8']" />
-              {{ t('stage.announcements.error') }}
-              <GhostButton size="sm" :label="t('stage.announcements.retry')" @click="refresh()" />
-            </span>
-          </template>
-          <template v-else>
-            <span data-testid="desktop-announcements-empty" :class="['flex flex-col items-center gap-3']">
-              <span aria-hidden="true" :class="['i-solar:document-text-outline size-8']" />
-              {{ t('stage.announcements.empty') }}
-            </span>
-          </template>
-        </div>
       </div>
     </ChatPageShell>
   </div>

@@ -40,7 +40,7 @@ const pwa = usePWAStore()
 const { status: pwaStatus, progress: pwaProgress, isPromptVisible: pwaPromptVisible, promptLayout: pwaPromptLayout } = storeToRefs(pwa)
 /** On the phone stage, the side drawer pushes the island with the stage. */
 const stagePush = useStagePush()
-/** The prompt slides in from the edge that it stands at. */
+/** The prompt slides in from the edge that it stands at. The 400 ms of its transition are its own timing. */
 const pwaPromptOffscreen = computed(() => pwaPromptLayout.value === 'mobile' ? '-translate-y-full opacity-0' : 'translate-y-full opacity-0')
 
 /**

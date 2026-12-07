@@ -121,7 +121,7 @@ function partsIn(value: unknown) {
  * A small label in the tone of the card, for a Tag and for the tags of a Row. The card is 16px round, its cells 8px, and
  * its small parts 6px, so a tag is 6px round. The label is a bubble, so its text takes the tone too.
  */
-const tagClasses = ['shrink-0 rounded-md px-1.5 text-[11px] leading-[18px]', 'bg-primary-50 text-primary-700 dark:bg-primary-950/55 dark:text-primary-300']
+const tagClasses = ['shrink-0 rounded-md px-1.5 text-[11px] leading-4.5', 'bg-primary-50 text-primary-700 dark:bg-primary-950/55 dark:text-primary-300']
 
 const Tag = definePart({
   name: 'Tag',

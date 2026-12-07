@@ -6,6 +6,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import AnnouncementBoard from './announcement-board.vue'
+import AnnouncementWatermark from './announcement-watermark.vue'
 
 import { useAnnouncementReadState, useAnnouncements } from '../../../composables/announcements'
 import { useAnalytics } from '../../../composables/use-analytics'
@@ -225,13 +226,7 @@ const modalSizeClass = computed(() => (
       :content-class="modalSizeClass"
     >
       <!-- Oversized faded watermark icon anchored in the bottom-left corner, matching AIRI's card motif. -->
-      <span
-        aria-hidden="true"
-        :class="[
-          'i-mingcute:announcement-line pointer-events-none absolute -bottom-8 -left-4 z-0 size-40 -rotate-12',
-          'text-neutral-900/[0.045] dark:text-white/[0.04]',
-        ]"
-      />
+      <AnnouncementWatermark side="start" />
 
       <header :class="['relative z-1 flex shrink-0 items-center justify-between gap-4 px-4 pt-3.5 pb-2']">
         <span :class="['pl-2.5 font-sans-rounded text-base font-semibold tracking-tight text-neutral-900 dark:text-neutral-50']">
