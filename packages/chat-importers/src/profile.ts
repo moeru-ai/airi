@@ -259,7 +259,7 @@ export function parseProfileReply(reply: string): ProfileReply {
   let entryIndent = 0
   // The last entry ends with a colon and still takes list items. Each item is one line of the reply, so without
   // this state each item becomes a fact of its own, and the evidence of the whole list goes to the last item.
-  let openList: { opening: string, items: string[] } | undefined
+  let openList: { opening: string, items: string[], itemIndent: number } | undefined
 
   for (const line of reply.split(/\r?\n/)) {
     // A model often puts its reply in a code block.
@@ -295,7 +295,14 @@ export function parseProfileReply(reply: string): ProfileReply {
     // A list item is a deeper line, or a line at the depth of the entry that is no whole sentence. A whole sentence
     // at the depth of the entry is the next entry. An item cannot open a second list.
     if (last && openList && evidence === undefined && text && (indent > entryIndent || (!sentenceEnd.test(text) && !listOpening.test(text)))) {
-      openList.items.push(text)
+      // A long item can wrap onto a deeper line without a list marker. It continues the last item.
+      if (!listed && openList.items.length > 0 && indent > openList.itemIndent) {
+        openList.items[openList.items.length - 1] += ` ${text}`
+      }
+      else {
+        openList.items.push(text)
+        openList.itemIndent = indent
+      }
       last.text = sentenceOfList(openList.opening, openList.items)
       continue
     }
@@ -319,7 +326,7 @@ export function parseProfileReply(reply: string): ProfileReply {
     facts.push({ category: section, text })
     entryIndent = indent
     if (listOpening.test(text))
-      openList = { opening: text, items: [] }
+      openList = { opening: text, items: [], itemIndent: indent }
   }
 
   // Lines before the first known heading. In a reply without a known heading, they are the facts. In a reply with one,

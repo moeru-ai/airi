@@ -267,7 +267,8 @@ describe('parseProfileReply', () => {
     const reply = [
       '## 2. Interests and preferences',
       '* The user works with:',
-      '    * Rust',
+      '    * Rust for',
+      '      services',
       '    * Go',
       '    * Evidence: The user listed the stack. Date: [2026-03-02].',
       '* The user reads:',
@@ -280,7 +281,7 @@ describe('parseProfileReply', () => {
     ].join('\n')
 
     expect(parseProfileReply(reply).facts).toEqual([
-      { category: 'interests', text: 'The user works with: Rust, Go', evidence: 'The user listed the stack. Date: [2026-03-02].', date: '2026-03-02' },
+      { category: 'interests', text: 'The user works with: Rust for services, Go', evidence: 'The user listed the stack. Date: [2026-03-02].', date: '2026-03-02' },
       { category: 'interests', text: 'The user reads: science fiction, history' },
       { category: 'interests', text: 'The user likes long walks.' },
       { category: 'interests', text: 'The user plays:' },
