@@ -231,6 +231,21 @@ chat:
     drawing: Drawing a card…
     raw: Raw data
     card: Card
+  card:
+    previous-page: Previous page
+    next-page: Next page
+    page: 'Page {current} of {total}'
+    show-all: 'Show all {count}'
+    show-less: Show less
+    send: Send
+    next-steps: Keep talking
+  reply-choices:
+    label: Questions
+    other: Or write your own answer
+    send: Send
+    next: Next question
+    send-answers: Send answers
+    answer-line: '{header}: {answer}'
   error-details:
     show: Show details
     hide: Hide details

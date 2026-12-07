@@ -38,10 +38,37 @@ export interface ChatSlicesCard {
   text: string
 }
 
-/** Content that a tool call adds to a reply in place of the call. */
-export type ChatSlicesToolContent = ChatSlicesCard
+/**
+ * Questions that the reply asks the owner, each with the answers that the owner can pick. The host shows them under the
+ * reply, and the answers go back as the next message of the owner. Places that cannot show them, such as copy and cloud
+ * sync, use the questions and the labels.
+ */
+export interface ChatSlicesChoices {
+  type: 'choices'
+  questions: ChatQuestion[]
+  /** The answers that the owner sent, one for each question. A question without them has no answer yet. */
+  answers?: string[]
+}
 
-export type ChatSlices = ChatSlicesText | ChatSlicesToolCall | ChatSlicesToolCallResult | ChatSlicesSticker | ChatSlicesCard
+/** One question of {@link ChatSlicesChoices}. */
+export interface ChatQuestion {
+  /** A short name of the question, for example "Budget". The answer of the owner goes back under it. */
+  header: string
+  question: string
+  options: ChatChoice[]
+}
+
+/** One answer of a {@link ChatQuestion}. */
+export interface ChatChoice {
+  label: string
+  /** A short gray line under the label. */
+  description?: string
+}
+
+/** Content that a tool call adds to a reply in place of the call. */
+export type ChatSlicesToolContent = ChatSlicesCard | ChatSlicesChoices
+
+export type ChatSlices = ChatSlicesText | ChatSlicesToolCall | ChatSlicesToolCallResult | ChatSlicesSticker | ChatSlicesToolContent
 
 export interface ChatAssistantMessage extends AssistantMessage {
   /** True when transport failure ended this locally preserved response before completion. */

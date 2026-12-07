@@ -441,6 +441,27 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     await persistSession(sessionId)
   }
 
+  /**
+   * Keeps the answers of the owner on the questions of one stored reply. `choicesIndex` counts the question slices of
+   * the reply. It ignores a reply that the session no longer has.
+   */
+  async function storeQuestionAnswers(sessionId: string, messageId: string, choicesIndex: number, answers: string[]) {
+    const messages = sessionMessages.value[sessionId]
+    const index = messages?.findIndex(message => message.id === messageId) ?? -1
+    const message = messages?.[index]
+    if (!messages || message?.role !== 'assistant' || !message.slices)
+      return
+    let seen = -1
+    const slices = toRaw(message.slices).map((slice) => {
+      if (slice.type !== 'choices' || ++seen !== choicesIndex)
+        return slice
+      return { ...toRaw(slice), answers: [...answers] }
+    })
+    // Spreading a reactive message copies its nested arrays as proxies, which `structuredClone` rejects later.
+    replaceSessionMessages(sessionId, toRaw(messages).with(index, { ...toRaw(message), slices }), { persist: false })
+    await persistSession(sessionId)
+  }
+
   /** Replaces the history of a loaded session. Resolves after durable storage. */
   async function replaceSessionHistory(sessionId: string, next: ChatHistoryItem[]) {
     if (!sessionMetas.value[sessionId])
@@ -2449,6 +2470,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     appendSessionMessage,
     commitUserMessage,
     storeMessage,
+    storeQuestionAnswers,
     updateUserMessage,
     replaceSessionHistory,
     recordInterruption,
@@ -2499,6 +2521,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       'commitUserMessage',
       'replaceSessionHistory',
       'storeMessage',
+      'storeQuestionAnswers',
       'updateUserMessage',
       'recordInterruption',
       'createSession',
