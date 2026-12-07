@@ -3,7 +3,7 @@ import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import { ChatBackgroundTasks, ChatHistory, useSwipeBack } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
-import { ChatComposerNotices, ChatSessionsDrawer, VoiceCallCapsule } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatComposerNotices, chatOwnerSendKey, ChatSessionsDrawer, VoiceCallCapsule } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-pick'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
@@ -12,7 +12,7 @@ import { useContextBridgeStore } from '@proj-airi/stage-ui/stores/mods/api/conte
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useDeferredMount } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -50,8 +50,10 @@ const { streamingMessage } = storeToRefs(useChatStreamStore())
 const { isReceivingRemoteStream } = storeToRefs(useContextBridgeStore())
 
 const isLoading = ref(true)
-const { composer } = useStageChatComposerStore()
+const { composer, send: sendToChat } = useStageChatComposerStore()
 const { clearReplyForMessage, selectReply } = composer
+// The actions of a reply send through the send of the composer, so they take the same path as a typed message.
+provide(chatOwnerSendKey, sendToChat)
 const historyMessages = computed(() => messages.value)
 const isActiveSessionSending = computed(() => (
   (activeTurns.value.some(turn => turn.sessionId === activeSessionId.value))

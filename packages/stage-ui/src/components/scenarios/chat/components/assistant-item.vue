@@ -118,8 +118,16 @@ function emitToolCallRerun(sliceIndex: number, payload: ToolCallRerunRequest) {
 
 const toolCallWidgets = computed<ChatToolCallWidgetRegistry>(() => ({ ...builtinToolCallWidgets, ...props.toolCallWidgets }))
 
-// The model writes a card for this reply now. Until it arrives, the reply says so, so it never looks empty.
-const drawingCard = computed(() => props.streaming && props.message.pendingContent === 'card')
+// The model writes a card or questions for this reply now. Until they arrive, the reply says so, so it never looks empty.
+const pendingLabel = computed(() => {
+  if (!props.streaming)
+    return undefined
+  if (props.message.pendingContent === 'card')
+    return t('stage.chat.reply-card.drawing')
+  if (props.message.pendingContent === 'choices')
+    return t('stage.chat.reply-choices.writing')
+  return undefined
+})
 
 // A call with its own renderer shows by itself. Every other call joins a group with the calls next to it.
 const sliceEntries = computed(() => groupToolCallSlices(resolvedSlices.value, toolName => Boolean(props.toolCallRenderers[toolName])))
@@ -201,9 +209,9 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
               <MarkdownRenderer v-else-if="entry.slice.type === 'text'" :content="entry.slice.text" :streaming="streaming" />
             </template>
             <ChatReplyChoices v-for="(choices, index) in choiceSlices" :key="`choices-${index}`" :choices="choices" :message-id="message.id" :choices-index="index" />
-            <div v-if="drawingCard" :class="['flex items-center gap-1.5 text-[11px]', 'text-neutral-500 dark:text-neutral-400']" aria-live="polite">
+            <div v-if="pendingLabel" :class="['flex items-center gap-1.5 text-[11px]', 'text-neutral-500 dark:text-neutral-400']" aria-live="polite">
               <span :class="['i-svg-spinners:ring-resize', 'text-xs', 'text-primary-500 dark:text-primary-300']" aria-hidden="true" />
-              <span>{{ t('stage.chat.reply-card.drawing') }}</span>
+              <span>{{ pendingLabel }}</span>
             </div>
           </div>
           <ResponseCitations v-if="message.citations?.length" :citations="message.citations" />

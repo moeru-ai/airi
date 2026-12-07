@@ -6,7 +6,10 @@ import { useId } from 'vue'
 
 import { DrawnNode } from './drawn-node'
 
-/** Details that stay closed under their label until the owner opens them. */
+/**
+ * Details that stay closed under their label until the owner opens them. The closed details leave the page, so the
+ * button names them as its controlled element only while they are open.
+ */
 const props = defineProps<{
   label: string
   content: VNodeChild
@@ -21,7 +24,7 @@ const id = useId()
       <button
         type="button"
         :aria-expanded="visible"
-        :aria-controls="id"
+        :aria-controls="visible ? id : undefined"
         :class="[
           'w-full flex items-center gap-1.5 rounded-lg px-1 py-1 text-left text-xs outline-none',
           'text-neutral-600 transition-colors duration-150 hover:text-primary-600',

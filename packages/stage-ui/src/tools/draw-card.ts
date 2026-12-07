@@ -80,15 +80,16 @@ function whenToDraw(frequency: ReplyCardFrequency) {
  *
  * - A model that failed with tools gets no tools, so the part applies only while the tool is in the list.
  * - Speech, copy, quotes, and cloud sync read only the text of a reply, so the text still says the answer.
+ * - `askQuestions` says whether the question tool is in the list. Without it, questions go in the text.
  */
-export function composeDrawCardPrompt(frequency: ReplyCardFrequency) {
+export function composeDrawCardPrompt(frequency: ReplyCardFrequency, options: { askQuestions: boolean }) {
   return [
     '',
     '',
     `Cards. When ${DRAW_CARD_TOOL_NAME} is in your tools, you can show cards inside your reply.`,
     whenToDraw(frequency),
     'One reply can hold several cards, one for each subject. Your text is also spoken without the cards, so it must read well alone. Do not point at a card, for example with "here it is".',
-    `When a few next steps fit a card, end it with Suggestions, so the owner takes one with a tap. When the card needs something that only the owner knows, such as a date, add an Input. Questions to the owner go in ${ASK_QUESTIONS_TOOL_NAME}, not in a card.`,
+    `When a few next steps fit a card, end it with Suggestions, so the owner takes one with a tap. When the card needs something that only the owner knows, such as a date, add an Input. ${options.askQuestions ? `Questions to the owner go in ${ASK_QUESTIONS_TOOL_NAME}, not in a card.` : 'Ask the owner questions in your text, not in a card.'}`,
     'While you have the tool, show a table as a card, not as a markdown table.',
     'When you draw a card, still say the answer itself in your text, because your text is spoken aloud and copied. Leave the details to the card instead of repeating them. This does not shorten a reply without a card, or an explanation that the user asks for.',
   ].join('\n')

@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import type { VNodeChild } from 'vue'
 
-import { usePreferredReducedMotion } from '@vueuse/core'
-import { shallowRef, useTemplateRef } from 'vue'
+import { useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { DrawnNode } from './drawn-node'
+import { useScrollStrip } from './use-scroll-strip'
 
 /**
  * Pages that the owner flips one at a time. The pages scroll with snap points, so a swipe, a trackpad, and the buttons
- * all flip them. The row is as tall as the tallest page, so the card does not jump between pages. The pages out of
- * sight are inert, so the keys never reach a link on them.
+ * all flip them. The pages out of sight are inert, so the keys never reach a link on them.
+ *
+ * The height of the row and the dot of a page follow the scroll frame by frame, so they move with the pages and not on
+ * a motion of their own.
  */
 const props = defineProps<{
   pages: VNodeChild[]
@@ -18,23 +20,12 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const KEY = 'stage.chat.card'
-const reducedMotion = usePreferredReducedMotion()
-
 const track = useTemplateRef<HTMLElement>('track')
-const current = shallowRef(0)
+const { position, index: current, height, show } = useScrollStrip(track, () => props.pages.length)
 
-function trackScrolled() {
-  const element = track.value
-  if (element && element.clientWidth > 0)
-    current.value = Math.round(element.scrollLeft / element.clientWidth)
-}
-
-function show(index: number) {
-  const element = track.value
-  if (!element)
-    return
-  const target = Math.min(Math.max(index, 0), props.pages.length - 1)
-  element.scrollTo({ left: target * element.clientWidth, behavior: reducedMotion.value === 'reduce' ? 'auto' : 'smooth' })
+/** A dot is 6px, and 16px for the page in view. Between two pages, both dots share the 10px by the scroll. */
+function dotWidth(index: number) {
+  return `${6 + 10 * Math.max(0, 1 - Math.abs(position.value - index))}px`
 }
 
 const arrowClasses = [
@@ -50,8 +41,8 @@ const arrowClasses = [
   <div :class="['flex flex-col gap-1.5']">
     <div
       ref="track"
-      :class="['flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none]']"
-      @scroll.passive="trackScrolled"
+      :style="{ height }"
+      :class="['flex items-start snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]']"
     >
       <div
         v-for="(page, index) in props.pages"
@@ -82,10 +73,8 @@ const arrowClasses = [
         @click="show(index)"
       >
         <span
-          :class="[
-            'h-1.5 rounded-full transition-[width,background-color] duration-200 motion-reduce:transition-none',
-            index === current ? 'w-4 bg-primary-500 dark:bg-primary-400' : 'w-1.5 bg-neutral-300 dark:bg-neutral-600',
-          ]"
+          :style="{ width: dotWidth(index) }"
+          :class="['h-1.5 rounded-full', index === current ? 'bg-primary-500 dark:bg-primary-400' : 'bg-neutral-300 dark:bg-neutral-600']"
         />
       </button>
       <button

@@ -2,7 +2,7 @@
 import type { ChatSlicesCard } from '../../../../types/chat'
 
 import { storeToRefs } from 'pinia'
-import { computed, provide, ref } from 'vue'
+import { provide, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CardView from '../../../../libs/cards/card-view.vue'
@@ -30,22 +30,10 @@ const broken = ref(false)
 const { showToolPayloadsAsJson } = storeToRefs(useSettingsDeveloper())
 const showProgram = ref(false)
 
-// A Suggestion or an Input of the card is an action of the reply, as the questions of a reply are.
+// A Suggestion or an Input of the card is an action of the reply, as the questions of a reply are. The reply locks all
+// of them while one sends.
 const { locked, send } = useReplyActions(() => props.messageId)
-/** True from a send until the chat stored the message. The card sends one message at a time. */
-const sending = ref(false)
-provide(cardRepliesKey, {
-  async send(text) {
-    sending.value = true
-    try {
-      return Boolean(await send(text))
-    }
-    finally {
-      sending.value = false
-    }
-  },
-  disabled: computed(() => locked.value || sending.value),
-})
+provide(cardRepliesKey, { send: async text => Boolean(await send(text)), disabled: locked })
 </script>
 
 <template>

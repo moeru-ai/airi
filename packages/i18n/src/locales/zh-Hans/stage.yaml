@@ -252,6 +252,7 @@ chat:
     next: 下一题
     send-answers: 发送回答
     answer-line: '{header}：{answer}'
+    writing: 正在准备问题…
   error-details:
     show: 查看详情
     hide: 收起详情

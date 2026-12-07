@@ -110,6 +110,9 @@ export async function problemsOfProgram(program: string, query?: { key: string, 
     if (part.typeName === 'Input' && typeof part.props.message === 'string' && part.props.message.split('{}').length !== 2)
       problems.push('Input: write {} once in the message, where the words of the owner go.')
   }
+  // The head of a card holds one figure, so a second Headline would not draw.
+  if (partsOf(root).filter(part => part.typeName === 'Headline').length > 1)
+    problems.push('Write one Headline at most. Show the other figures with Stat.')
 
   // A part draws nothing for an icon that Tabler does not have. The model can still fix the name now.
   for (const part of partsOf(root)) {

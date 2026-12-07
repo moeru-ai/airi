@@ -90,14 +90,14 @@ async function send() {
       </label>
       <span>{{ parts.lead }}</span>
       <button v-if="!parts.tail && !disabled" v-bind="sendButton">
-        <span aria-hidden="true" :class="['i-solar:arrow-up-outline', 'size-3']" />
+        <span aria-hidden="true" :class="['i-tabler:arrow-up', 'size-3']" />
       </button>
     </span>
     <span>{{ parts.middle }}</span>
     <span v-if="parts.tail" :class="['whitespace-nowrap']">
       <span>{{ parts.tail }}</span>
       <button v-if="!disabled" v-bind="sendButton">
-        <span aria-hidden="true" :class="['i-solar:arrow-up-outline', 'size-3']" />
+        <span aria-hidden="true" :class="['i-tabler:arrow-up', 'size-3']" />
       </button>
     </span>
   </form>

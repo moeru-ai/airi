@@ -1,26 +1,49 @@
-import type { MaybeRefOrGetter } from 'vue'
+import type { InjectionKey, MaybeRefOrGetter } from 'vue'
 
-import { errorMessageFrom } from '@moeru/std'
+import type { ChatSendPayload } from '../../../../stores/chat'
+
 import { nanoid } from 'nanoid'
 import { storeToRefs } from 'pinia'
-import { computed, toValue } from 'vue'
+import { computed, inject, shallowReactive, toValue, watch } from 'vue'
 
 import { useChatStore } from '../../../../stores/chat'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
 
 /**
+ * How a chat view sends a message of the owner. The view that shows the chat provides the function that its composer
+ * uses, so a message from a reply gets the same tools and the same error handling as a typed one.
+ */
+export type ChatOwnerSend = (payload: Pick<ChatSendPayload, 'sessionId' | 'text'> & { messageId: string }) => Promise<unknown>
+
+// NOTICE:
+// The key comes from the global symbol registry, so every copy of this module gives the same key.
+// In development, Vite loads a module again with a `?t=` query when a module that it imports changes. The view that
+// provides the send keeps the old copy, so a plain `Symbol()` of the new copy never matches, and every reply locks.
+// Source: the import of `use-reply-actions.ts?t=…` next to the provider of the first copy, in the dev desktop app.
+// Removal condition: when Vite keeps one instance of a module across hot updates of its dependencies.
+export const chatOwnerSendKey: InjectionKey<ChatOwnerSend> = Symbol.for('airi:chat-owner-send')
+
+/**
+ * The replies that have a message of the owner on its way, by id. A reply can hold several cards and questions, and
+ * all of them wait for that message, so one reply sends one message at a time.
+ */
+const sendingReplies = shallowReactive(new Set<string>())
+
+/**
  * What a reply lets the owner do from inside it: answer its questions, or take a next step of its card. An action sends
  * the next message of the owner in the chat that shows the reply.
  *
- * The actions lock once the owner has written after the reply, and while the chat cannot take a message, for example
- * when it is archived. So an old reply never sends into the conversation of today.
+ * The actions lock while one of them sends, once the owner has written after the reply, and while the chat cannot take a
+ * message, for example when it is archived. So an old reply never sends into the conversation of today. A view without
+ * a composer provides no send, so its replies lock too.
  *
  * @param messageId The reply. A reply that streams now is not in the history yet, so its actions stay open.
  */
 export function useReplyActions(messageId: MaybeRefOrGetter<string | undefined>) {
-  const chat = useChatStore()
-  const { activeChatArchived } = storeToRefs(chat)
-  const { activeSessionId, messages } = storeToRefs(useChatSessionStore())
+  const ownerSend = inject(chatOwnerSendKey, undefined)
+  const { activeChatArchived } = storeToRefs(useChatStore())
+  const sessions = useChatSessionStore()
+  const { activeSessionId, messages } = storeToRefs(sessions)
 
   /** Whether the owner wrote after the reply. */
   const superseded = computed(() => {
@@ -28,24 +51,40 @@ export function useReplyActions(messageId: MaybeRefOrGetter<string | undefined>)
     const index = id ? messages.value.findIndex(message => message.id === id) : -1
     return index >= 0 && messages.value.slice(index + 1).some(message => message.role === 'user')
   })
-  const locked = computed(() => activeChatArchived.value || superseded.value)
+  const locked = computed(() => {
+    const id = toValue(messageId)
+    return !ownerSend || activeChatArchived.value || superseded.value || (id !== undefined && sendingReplies.has(id))
+  })
 
   /**
    * Sends a message of the owner. Resolves the session of the message once the chat stores it, while the reply to it
-   * still streams, or undefined when the chat did not take it. The chat reports a failed reply in the chat itself.
+   * still streams, or undefined when the chat did not take it. The send of the view reports a failed reply in the chat.
    */
   async function send(text: string) {
     const sessionId = activeSessionId.value
-    if (locked.value || !text.trim())
+    if (locked.value || !ownerSend || !text.trim())
       return undefined
+    const replyId = toValue(messageId)
+    const id = nanoid()
+    const stored = () => sessions.getSessionMessages(sessionId).some(message => message.id === id)
+    // The send of the view resolves when the whole reply ends, so the message counts as sent once the chat stores it.
+    // The send reports its own failure, so this one only ends the wait.
+    const turn = ownerSend({ sessionId, text: text.trim(), messageId: id }).then(() => {}, () => {})
+    let stopWatch = () => {}
+    if (replyId !== undefined)
+      sendingReplies.add(replyId)
     try {
-      await chat.submit({ sessionId, text: text.trim(), messageId: nanoid() })
-      return sessionId
+      await new Promise<void>((resolve) => {
+        stopWatch = watch(stored, isStored => isStored && resolve())
+        void turn.then(resolve)
+      })
     }
-    catch (error) {
-      console.warn('[reply-actions] Failed to send a message of the owner:', errorMessageFrom(error))
-      return undefined
+    finally {
+      stopWatch()
+      if (replyId !== undefined)
+        sendingReplies.delete(replyId)
     }
+    return stored() ? sessionId : undefined
   }
 
   return { locked, send }

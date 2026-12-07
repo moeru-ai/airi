@@ -246,6 +246,7 @@ chat:
     next: Next question
     send-answers: Send answers
     answer-line: '{header}: {answer}'
+    writing: Writing questions…
   error-details:
     show: Show details
     hide: Hide details

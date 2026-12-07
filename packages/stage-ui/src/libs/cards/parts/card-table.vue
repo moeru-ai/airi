@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { useElementSize, usePreferredReducedMotion } from '@vueuse/core'
+import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 type Cell = string | number | boolean | null
@@ -7,6 +8,9 @@ type Cell = string | number | boolean | null
 /**
  * Rows and columns, written column by column. A table with `shown` rows shows that many first, and a button shows
  * the rest.
+ *
+ * Showing and hiding the rest moves one thing, the bottom edge of the table: it slides down over the rows and back up
+ * over them. The rows stay until the edge has passed them, so none of them vanishes or fades on its own.
  */
 const props = defineProps<{
   columns: { label: string, values: Cell[] }[]
@@ -20,6 +24,47 @@ const rowCount = computed(() => Math.max(0, ...props.columns.map(column => colum
 const expanded = shallowRef(false)
 const folds = computed(() => props.shown !== undefined && props.shown > 0 && props.shown < rowCount.value)
 const visibleRows = computed(() => folds.value && !expanded.value ? props.shown! : rowCount.value)
+
+const reducedMotion = usePreferredReducedMotion()
+const clip = useTemplateRef<HTMLElement>('clip')
+const inner = useTemplateRef<HTMLElement>('inner')
+const { height: innerHeight } = useElementSize(inner, undefined, { box: 'border-box' })
+/** Where the edge stops while the rest of the rows fold away. They leave once it is there. */
+const foldEdge = shallowRef<number>()
+// The edge always has a height in pixels: the height of the rows, or the fold edge. The chat lets `auto` heights
+// animate (`interpolate-size`), so a change between `auto` and pixels would start a second motion.
+const clipStyle = computed(() => {
+  const height = foldEdge.value ?? innerHeight.value
+  return height > 0 ? { height: `${height}px` } : undefined
+})
+
+function toggle() {
+  // Showing the rest adds the rows under the edge, and the edge follows their height down.
+  if (!expanded.value) {
+    expanded.value = true
+    return
+  }
+  const element = inner.value
+  const row = element?.querySelectorAll<HTMLElement>('tbody tr')[props.shown! - 1]
+  const edge = element && row ? row.getBoundingClientRect().bottom - element.getBoundingClientRect().top : undefined
+  if (edge === undefined || reducedMotion.value === 'reduce' || Math.abs(edge - innerHeight.value) < 1) {
+    expanded.value = false
+    return
+  }
+  foldEdge.value = edge
+}
+
+function edgeStopped(event: TransitionEvent) {
+  if (event.target !== clip.value || event.propertyName !== 'height' || foldEdge.value === undefined)
+    return
+  expanded.value = false
+}
+
+// The fold edge gives way once the rows that stay measure the same height, so the edge never moves back for a frame.
+watch(innerHeight, (height) => {
+  if (foldEdge.value !== undefined && !expanded.value && Math.abs(height - foldEdge.value) < 1)
+    foldEdge.value = undefined
+})
 
 // A column of numbers lines up on the right, so its digits line up.
 const numeric = computed(() => props.columns.map(column => column.values.every(value => value === null || typeof value === 'number')))
@@ -41,42 +86,49 @@ function cellClasses(index: number) {
 
 <template>
   <div :class="['flex flex-col gap-1']">
-    <div :class="['overflow-x-auto']">
-      <table :class="['w-full border-separate border-spacing-0 text-xs']">
-        <thead>
-          <tr>
-            <th
-              v-for="(column, index) in props.columns"
-              :key="index"
-              :class="[
-                ...cellClasses(index),
-                'whitespace-nowrap text-[11px] font-medium',
-                'bg-primary-50 text-primary-700 dark:bg-primary-950/55 dark:text-primary-300',
-              ]"
+    <div
+      ref="clip"
+      :style="clipStyle"
+      :class="['overflow-hidden transition-[height] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none']"
+      @transitionend="edgeStopped"
+    >
+      <div ref="inner" :class="['overflow-x-auto']">
+        <table :class="['w-full border-separate border-spacing-0 text-xs']">
+          <thead>
+            <tr>
+              <th
+                v-for="(column, index) in props.columns"
+                :key="index"
+                :class="[
+                  ...cellClasses(index),
+                  'whitespace-nowrap text-[11px] font-medium',
+                  'bg-primary-50 text-primary-700 dark:bg-primary-950/55 dark:text-primary-300',
+                ]"
+              >
+                {{ column.label }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="row in visibleRows"
+              :key="row"
+              :class="[row % 2 === 0 ? 'bg-neutral-50 dark:bg-white/3' : '']"
             >
-              {{ column.label }}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="row in visibleRows"
-            :key="row"
-            :class="[row % 2 === 0 ? 'bg-neutral-50 dark:bg-white/3' : '']"
-          >
-            <td
-              v-for="(column, index) in props.columns"
-              :key="index"
-              :class="[
-                ...cellClasses(index),
-                index === 0 ? 'font-medium text-neutral-900 dark:text-white' : 'text-neutral-700 dark:text-neutral-200',
-              ]"
-            >
-              {{ textOf(column.values[row - 1]) }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+              <td
+                v-for="(column, index) in props.columns"
+                :key="index"
+                :class="[
+                  ...cellClasses(index),
+                  index === 0 ? 'font-medium text-neutral-900 dark:text-white' : 'text-neutral-700 dark:text-neutral-200',
+                ]"
+              >
+                {{ textOf(column.values[row - 1]) }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
     <button
       v-if="folds"
@@ -88,7 +140,7 @@ function cellClasses(index: number) {
         'dark:text-primary-300 dark:hover:text-primary-200',
         'focus-visible:ring-2 focus-visible:ring-primary-400/60',
       ]"
-      @click="expanded = !expanded"
+      @click="toggle"
     >
       <span aria-hidden="true" :class="[expanded ? 'i-tabler:chevron-up' : 'i-tabler:chevron-down', 'text-xs']" />
       {{ expanded ? t(`${KEY}.show-less`) : t(`${KEY}.show-all`, { count: rowCount }) }}
