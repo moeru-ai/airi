@@ -26,7 +26,7 @@ import { ErrorBoundary, useTheme } from '@proj-airi/ui'
 import { StageTransitionGroup } from '@proj-airi/ui-transitions'
 import { useElementSize } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterView, useRouter } from 'vue-router'
 import { toast, Toaster } from 'vue-sonner'
@@ -44,27 +44,50 @@ const stagePush = useStagePush()
 const pwaPromptOffscreen = computed(() => pwaPromptLayout.value === 'mobile' ? '-translate-y-full opacity-0' : 'translate-y-full opacity-0')
 
 /**
- * Where the notifications stand, and the update prompt with them. The toaster gets these values too, so the two cannot
- * drift apart. On a wide screen they stand at the bottom end corner. On a phone they stand at the top, below the safe
- * area.
+ * Where the toaster stands, as its own list says: the offsets and the layer that vue-sonner gives it. The list stays in
+ * the page also without toasts. The update prompt stands where the toasts stand, so it follows the toaster and has no
+ * numbers of its own.
  */
-const NOTICE_OFFSET_PX = 24
-const NOTICE_GAP_PX = 14
-const NOTICE_MOBILE_OFFSET = { top: 'calc(env(safe-area-inset-top, 0px) + 12px)', left: '16px', right: '16px' }
-/** The layer of the notifications and the update prompt, above the startup screen and the dialogs. */
-const NOTICE_LAYER = 999999999
+const toasterPlace = shallowRef<{ right: string, bottom: string, mobileTop: string, mobileLeft: string, mobileRight: string, layer: string }>()
+function readToasterPlace() {
+  const list = document.querySelector<HTMLElement>('[data-sonner-toaster]')
+  if (!list)
+    return
+  const style = getComputedStyle(list)
+  const read = (name: string) => style.getPropertyValue(name).trim()
+  toasterPlace.value = {
+    right: read('--offset-right'),
+    bottom: read('--offset-bottom'),
+    mobileTop: read('--mobile-offset-top'),
+    mobileLeft: read('--mobile-offset-left'),
+    mobileRight: read('--mobile-offset-right'),
+    layer: style.zIndex,
+  }
+}
+onMounted(readToasterPlace)
+watch(pwaPromptVisible, (visible) => {
+  if (visible)
+    readToasterPlace()
+})
 
 const pwaPromptElement = useTemplateRef<HTMLElement>('pwaPrompt')
 const { height: pwaPromptHeight } = useElementSize(pwaPromptElement, undefined, { box: 'border-box' })
-const pwaPromptStyle = computed(() => pwaPromptLayout.value === 'mobile'
-  ? { ...NOTICE_MOBILE_OFFSET, zIndex: NOTICE_LAYER }
-  : { right: `${NOTICE_OFFSET_PX}px`, bottom: `${NOTICE_OFFSET_PX}px`, zIndex: NOTICE_LAYER })
-/** On a wide screen the update card stays until the user answers, so the toasts stack above it and it covers none of them. */
-const toasterOffset = computed(() => {
-  const promptHeight = pwaPromptVisible.value && pwaPromptLayout.value === 'desktop' ? Math.ceil(pwaPromptHeight.value) : 0
-  const bottom = promptHeight > 0 ? NOTICE_OFFSET_PX + promptHeight + NOTICE_GAP_PX : NOTICE_OFFSET_PX
-  return { top: `${NOTICE_OFFSET_PX}px`, right: `${NOTICE_OFFSET_PX}px`, bottom: `${bottom}px`, left: `${NOTICE_OFFSET_PX}px` }
+/** On a phone the island stands where a toast at the top stands. On a wide screen the card stands where the toasts stand. */
+const pwaPromptStyle = computed(() => {
+  const place = toasterPlace.value
+  if (!place)
+    return undefined
+  return pwaPromptLayout.value === 'mobile'
+    ? { top: `calc(${place.mobileTop} + max(env(safe-area-inset-top), 0px))`, left: place.mobileLeft, right: place.mobileRight, zIndex: place.layer }
+    : { right: place.right, bottom: place.bottom, zIndex: place.layer }
 })
+/**
+ * On a wide screen the update card stays until the user answers, so the toasts make room above it and it covers none of
+ * them. The toaster moves up by the height of the card and by its own gap between toasts.
+ */
+const toasterStyle = computed(() => pwaPromptVisible.value && pwaPromptLayout.value === 'desktop' && pwaPromptHeight.value > 0
+  ? { translate: `0 calc(-1 * (${Math.ceil(pwaPromptHeight.value)}px + var(--gap)))` }
+  : undefined)
 
 const contextBridgeStore = useContextBridgeStore()
 const authStore = useAuthStore()
@@ -274,18 +297,15 @@ watch(() => router.currentRoute.value.meta.onboarding, (onboarding, previous) =>
     <ToasterRoot @close="id => toast.dismiss(id)">
       <Toaster
         :theme="isDark ? 'dark' : 'light'"
-        :offset="toasterOffset"
-        :mobile-offset="NOTICE_MOBILE_OFFSET"
-        :gap="NOTICE_GAP_PX"
-        :style="{ zIndex: NOTICE_LAYER }"
+        :mobile-offset="{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)', left: '16px', right: '16px' }"
+        :style="toasterStyle"
       />
     </ToasterRoot>
 
     <!--
       The update prompt stays until the user answers, and its height changes with its state, so it has a layer of its own
       instead of a toast: a toast spans the whole top of a phone and keeps its first height. It stands where the toasts
-      stand, with the values that the toaster gets. On a phone only the island takes the pointer, so the buttons beside it
-      work.
+      stand, as the toaster reports it. On a phone only the island takes the pointer, so the buttons beside it work.
     -->
     <Transition
       enter-active-class="transition-[transform,opacity] duration-400 ease-[ease] motion-reduce:transition-none"
