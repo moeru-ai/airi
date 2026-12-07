@@ -86,14 +86,17 @@ export const askQuestionsContent: ToolContent = { kind: 'choices', contentOf: qu
 /**
  * The part of the system prompt that says when to ask with answers. A question that the model asks in text otherwise
  * leaves the owner to type the answer, and several questions take several turns.
+ *
+ * A model that failed with tools gets no tools, so the part applies only while the tool is in the list, as the part
+ * about cards does. Without the tool, the questions go in the text.
  */
 export function composeAskQuestionsPrompt() {
   return [
     '',
     '',
-    `Questions. When you need to ask the owner something that has a few likely answers, call ${ASK_QUESTIONS_TOOL_NAME}, so the owner answers with taps.`,
+    `Questions. When ${ASK_QUESTIONS_TOOL_NAME} is in your tools and you need to ask the owner something that has a few likely answers, call it, so the owner answers with taps. Without the tool, ask in your text.`,
     `Before you ask, plan your whole answer, also what you will search for it. Then ask every question that the answer depends on in one call, up to ${QUESTIONS.max} questions.`,
-    'Your text is spoken, so say in one short sentence what you want to know. The questions and their answers show under your reply, so do not repeat them in your text.',
+    'With the tool, your text says in one short sentence what you want to know, because it is spoken. The questions and their answers show under your reply, so do not repeat them in your text.',
     'When the answers come back, answer with them, also when a detail is still missing: guess it and say your guess. Do not ask a second round to make your answer more exact.',
   ].join('\n')
 }
