@@ -1,5 +1,7 @@
 import type { ChatHistoryItem } from '../../../types/chat'
 
+import { questionsText } from '../../../tools/ask-questions'
+
 function isTextPart(part: unknown): part is { type: 'text', text?: string } {
   return typeof part === 'object'
     && part !== null
@@ -27,9 +29,11 @@ export function getChatHistoryItemCopyText(message: ChatHistoryItem): string {
 
   if (message.role === 'assistant') {
     if (message.slices?.length) {
-      // A card copies as its text.
+      // A card copies as its text, and the questions of a reply copy with the labels of their answers.
       const text = message.slices
-        .flatMap(slice => slice.type === 'text' || slice.type === 'card' ? [slice.text] : [])
+        .flatMap(slice => slice.type === 'text' || slice.type === 'card'
+          ? [slice.text]
+          : slice.type === 'choices' ? [questionsText(slice)] : [])
         .map(text => text.trim())
         .filter(Boolean)
         .join('\n\n')

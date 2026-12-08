@@ -6,10 +6,13 @@ import type { DataSettingsStatusEmits } from '../status'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useDataMaintenance } from '@proj-airi/stage-ui/composables/use-data-maintenance'
 import { exportData, importData } from '@proj-airi/stage-ui/libs/data-transfer'
+import { CHAT_MIGRATION_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { createChatSessionsExportAdapter, createChatSessionsImportAdapter } from '@proj-airi/stage-ui/services/data-transfer/chat-sessions'
+import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { Button, DoubleCheckButton } from '@proj-airi/ui'
-import { shallowRef, useTemplateRef } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 
 import { createDataSettingsStatusHelpers } from '../status'
 
@@ -21,6 +24,9 @@ interface Props {
 const props = defineProps<Props>()
 const emit = defineEmits<DataSettingsStatusEmits>()
 const { t } = useI18n()
+const router = useRouter()
+const featureFlags = useFeatureFlagsStore()
+const migrationEnabled = computed(() => featureFlags.isEnabled(CHAT_MIGRATION_FLAG.key))
 const { trackDataAction } = useAnalytics()
 const importFileInput = useTemplateRef<HTMLInputElement>('importFileInput')
 const importError = shallowRef('')
@@ -101,6 +107,9 @@ async function handleImport(event: Event) {
           </Button>
           <Button @click="triggerImportPicker">
             {{ t('settings.pages.data.sections.chats.import') }}
+          </Button>
+          <Button v-if="migrationEnabled" @click="router.push('/settings/data/migrate')">
+            {{ t('settings.pages.data.sections.chats.migrate') }}
           </Button>
         </div>
         <DoubleCheckButton @confirm="deleteChats">

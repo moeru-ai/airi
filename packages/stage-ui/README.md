@@ -70,6 +70,25 @@ Entry points: the web account menu opens `InboxPopover` anchored to the account 
 The mobile menu opens `InboxDrawer` as a sub-panel with a back button. The Electron island shows `InboxPanel` in place.
 Entry points show nothing while the user is signed out. Announcements are a separate public surface.
 
+## Announcements
+
+Announcements are public Cloud messages for all users on a stage surface.
+`useAnnouncements(client, locale)` in `composables/announcements.ts` reads `GET /v1/announcements` through `getCloudUrl()` without credentials.
+The composable validates each entry and resolves relative cover paths against the Cloud base URL, including the Web BFF `/cloud` prefix.
+It polls every minute and filters expired entries every second.
+Locale or client changes abort in-flight requests and clear previous entries. Refresh failures clear stale entries.
+
+`StageAnnouncements` displays active announcements and reports active count and unread status to its host menu.
+Host menus show an unread dot until the user views every active announcement.
+An active announcement with `autoOpen: true` opens automatically once until the user views or closes it.
+`useAnnouncementReadState` syncs read IDs through Cloud (`GET` and `POST /v1/announcements/reads`) for signed-in accounts and falls back to local storage for guests.
+Stage Web mounts `StageAnnouncements` only while the `cloud-announcements` Cloud feature flag is enabled, so disabled clients do not poll Cloud.
+
+Desktop Web places the announcement entry inside the account dropdown menu (`HeaderAvatar`) with `presentation="modal"` and `hide-trigger`.
+Selecting the entry opens a centered translucent dialog with a sidebar list for multiple entries and a single column for one entry.
+Mobile Web places the announcement entry inside the mobile menu drawer (`MobileSettingsDrawer`) with `presentation="drawer"` and `hide-trigger`, so the stage header stays uncluttered.
+`StageAnnouncements` emits `announcement_viewed` (with `trigger: 'auto' | 'manual' | 'switch'`) and `announcement_action_clicked` through `useAnalytics()`. Reach denominators come from existing `app_loaded` events instead of passive delivery events.
+
 ## Message times
 
 Chat history shows a centered timestamp before the first dated message and after five minutes without a message.

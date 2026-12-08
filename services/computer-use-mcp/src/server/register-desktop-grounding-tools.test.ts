@@ -23,7 +23,7 @@ import { getRuntimePreflight } from '../preflight'
 import { RemoteRunnerClient } from '../runner/client'
 import { ComputerUseSession } from '../session'
 import { RunStateManager } from '../state'
-import { createDisplayInfo, createLocalExecutionTarget, createTerminalState, createTestConfig } from '../test-fixtures'
+import { createDisplayInfo, createLocalExecutionTarget, createTerminalState, createTestConfig, samplePngScreenshot } from '../test-fixtures'
 import { writeScreenshotArtifact } from '../utils/screenshot'
 import { createExecuteAction } from './action-executor'
 import { registerDesktopGroundingTools } from './register-desktop-grounding'
@@ -53,13 +53,13 @@ function createMockServer() {
       },
     } as unknown as McpServer,
     toolNames: () => [...handlers.keys()],
-    async invoke(name: string, args: Record<string, unknown> = {}) {
+    async invoke(name: string, args: Record<string, unknown> = {}, signal = new AbortController().signal) {
       const handler = handlers.get(name)
       if (!handler) {
         throw new Error(`Missing registered tool: ${name}`)
       }
 
-      return await handler(args, { signal: new AbortController().signal })
+      return await handler(args, { signal })
     },
   }
 }
@@ -700,12 +700,33 @@ describe('registerDesktopGroundingTools', () => {
     })
   })
 
+  // https://github.com/moeru-ai/airi/pull/3658#discussion_r4766126354
+  it('discards a completed Wayland observation when the caller cancels before publication', async () => {
+    const caller = new AbortController()
+    const { runtime, executeAction } = createRuntime(createTestConfig({ executor: 'auv-wayland' }))
+    vi.spyOn(runtime.executor, 'takeScreenshot').mockResolvedValue(samplePngScreenshot())
+    const { captureDesktopGrounding } = await vi.importActual<typeof import('../desktop-grounding')>('../desktop-grounding')
+    captureDesktopGroundingMock.mockImplementationOnce(async (params) => {
+      const snapshot = await captureDesktopGrounding(params)
+      caller.abort(new Error('Observation cancelled'))
+      return snapshot
+    })
+    const { server, invoke } = createMockServer()
+    registerDesktopGroundingTools({ server, runtime, executeAction })
+
+    const result = await invoke('computer_observe', { includeChrome: false }, caller.signal)
+    expect(result.isError).toBe(true)
+    expect(result.content).toContainEqual({ type: 'text', text: 'computer_observe failed: Observation cancelled' })
+    expect(runtime.stateManager.getState().lastGroundingSnapshot).toBeUndefined()
+    expect(runtime.session.getLastScreenshot()).toBeUndefined()
+  })
+
   // https://github.com/moeru-ai/airi/pull/3577
   // A Wayland verification previously read the last screenshot even after a capture failed.
   it('requests a Wayland screenshot and reports capture failure after an earlier success', async () => {
     const { captureDesktopGrounding } = await vi.importActual<typeof import('../desktop-grounding')>('../desktop-grounding')
     captureDesktopGroundingMock.mockImplementation(captureDesktopGrounding)
-    const config = createTestConfig({ executor: 'auv-wayland' })
+    const config = createTestConfig({ executor: 'auv-wayland', timeoutMs: 3500 })
     const { runtime, executeAction } = createRuntime()
     const screenshot = { ...samplePngScreenshot(), sourceDisplayId: 'fixture-display' }
     const takeScreenshot = vi.fn().mockResolvedValue(screenshot)
@@ -726,6 +747,7 @@ describe('registerDesktopGroundingTools', () => {
     const server = new McpServer({ name: 'desktop-grounding-fixture', version: '1.0.0' })
     const client = new Client({ name: 'wayland-fixture', version: '1.0.0' })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
 
     try {
       registerDesktopGroundingTools({ server, runtime: { ...runtime, config, executor, session: new ComputerUseSession(config) }, executeAction })
@@ -747,8 +769,11 @@ describe('registerDesktopGroundingTools', () => {
         { signal: expect.any(AbortSignal) },
       )
       expect(runtime.stateManager.getState().lastScreenshot).toBeUndefined()
+      expect(timeout).toHaveBeenCalledWith(config.timeoutMs)
 
+      timeout.mockClear()
       const observation = CallToolResultSchema.parse(await client.callTool({ name: 'computer_observe', arguments: { includeChrome: false } }))
+      expect(timeout).toHaveBeenCalledWith(config.timeoutMs)
       expect(observation.content).toContainEqual(expect.objectContaining({ type: 'image', mimeType: 'image/png' }))
       expect(observation.content[0]).toMatchObject({ type: 'text', text: expect.stringContaining('Windows: unavailable') })
       expect(observation.content[0]).not.toMatchObject({ text: expect.stringContaining('AX tree') })
@@ -777,23 +802,12 @@ describe('registerDesktopGroundingTools', () => {
       expect(executor.getExecutionTarget).not.toHaveBeenCalled()
     }
     finally {
+      timeout.mockRestore()
       await client.close()
       await server.close()
     }
   })
 })
-
-function samplePngScreenshot() {
-  return {
-    dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8DwnwGMgRQAH+4D/dJQfRoAAAAASUVORK5CYII=',
-    mimeType: 'image/png' as const,
-    path: 'verify-shot.png',
-    capturedAt: '2026-01-02T00:00:00.000Z',
-    placeholder: false,
-    width: 2,
-    height: 2,
-  }
-}
 
 function executionIdFrom(result: CallToolResult) {
   const structured = result.structuredContent

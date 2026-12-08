@@ -162,6 +162,27 @@ describe('auth store sign-in requests', () => {
     await authStore.clearAllAuthState()
   })
 
+  it('marks the session as restored after the startup request ends, for every caller', async () => {
+    storage.values.set('auth/v1/token', 'persisted-access-token')
+    let answer!: (value: null) => void
+    vi.mocked(requestAuthSession).mockReturnValueOnce(new Promise((resolve) => {
+      answer = resolve
+    }))
+    const authStore = useAuthStore()
+
+    const first = authStore.initialize()
+    const second = authStore.initialize()
+    await vi.waitFor(() => expect(requestAuthSession).toHaveBeenCalled())
+    expect(authStore.sessionRestored).toBe(false)
+
+    answer(null)
+    await second
+
+    expect(authStore.sessionRestored).toBe(true)
+    expect(requestAuthSession).toHaveBeenCalledTimes(1)
+    await first
+  })
+
   it('loads persisted credentials only when the store initializes', async () => {
     storage.values.set('auth/v1/token', 'persisted-access-token')
     storage.values.set('auth/v1/refresh-token', 'persisted-refresh-token')

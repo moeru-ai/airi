@@ -6,7 +6,7 @@ import { createParser, createStore, evaluate, evaluateElementProps } from '@open
 
 import { SEARCH_ICONS_TOOL_NAME } from '../../tools/search-icons'
 import { hasTablerIcon } from '../tabler-icons'
-import { cardLibrary, drawCard, isPartNode, partProblem } from './catalog'
+import { cardLibrary, drawCard, isPartNode, isReplyOnlyPart, partProblem } from './catalog'
 
 const programParser = createParser(cardLibrary.toJSONSchema(), 'Card')
 /** A tool name in a Query is a string literal, so it evaluates without state or references. */
@@ -49,6 +49,12 @@ export function evaluateCard(program: string, data?: unknown): EvaluatedCard {
   const problems = parsed.meta.errors.map(error => `${error.statementId ?? error.component}${error.path ? ` ${error.path}` : ''}: ${error.message}`)
   if (!parsed.root) {
     problems.push('No statement renders a Card. Start the program with `root = Card(...)`.')
+    return { parsed, problems }
+  }
+  // The parser takes the first statement as the root. Statements on one line read as one, so the first part of the line
+  // becomes the root, and the rest is lost without an error.
+  if (parsed.root.typeName !== 'Card') {
+    problems.push(`The root is a ${parsed.root.typeName}, not a Card. Write each statement on its own line, and start with \`root = Card(...)\`.`)
     return { parsed, problems }
   }
 
@@ -94,6 +100,19 @@ export async function problemsOfProgram(program: string, query?: { key: string, 
     problems.push('Remove every Query. Write every value into the program.')
   if (parsed.mutationStatements.length > 0)
     problems.push('Remove every Mutation. A card only shows a result.')
+  // A tool card shows every later call of its tool, so a button there would send the same message under every result.
+  if (query) {
+    for (const name of new Set(partsOf(root).map(part => part.typeName).filter(isReplyOnlyPart)))
+      problems.push(`Remove ${name}. Only a card in a reply can send a message.`)
+  }
+  // An Input sends a sentence of the card with the words of the owner in it, so the sentence marks their one place.
+  for (const part of partsOf(root)) {
+    if (part.typeName === 'Input' && typeof part.props.message === 'string' && part.props.message.split('{}').length !== 2)
+      problems.push('Input: write {} once in the message, where the words of the owner go.')
+  }
+  // The head of a card holds one figure, so a second Headline would not draw.
+  if (partsOf(root).filter(part => part.typeName === 'Headline').length > 1)
+    problems.push('Write one Headline at most. Show the other figures with Stat.')
 
   // A part draws nothing for an icon that Tabler does not have. The model can still fix the name now.
   for (const part of partsOf(root)) {

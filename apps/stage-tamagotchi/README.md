@@ -54,7 +54,8 @@ A new MCP config leaves the bundled Terminal off.
 On Linux with a nonblank `WAYLAND_DISPLAY`, the bundled MCP server uses AUV Wayland automatically.
 Chat can use `computer_observe` to get a full-display screenshot.
 `computer_verify` with `screenshot_ready` requests a screenshot and returns PNG metadata. AUV can reuse a frame.
-The portal can prompt for screen sharing. Terminal and PTY access do not depend on AUV startup or capture.
+The portal can prompt for screen sharing. The Host allows 130 seconds for an observation or PNG verification response.
+Terminal and PTY access do not depend on AUV startup or capture.
 The Wayland backend does not send desktop input.
 
 ## Computer use

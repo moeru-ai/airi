@@ -5,7 +5,8 @@ import type { SessionRow } from './session-row-model'
 
 import { errorMessageFrom } from '@moeru/std'
 import { useNow } from '@vueuse/core'
-import { compareDesc, max } from 'date-fns'
+import { compareDesc, max, startOfDay } from 'date-fns'
+import { isEqual } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -23,7 +24,6 @@ import { useChatSessionStore } from '../../../../stores/chat/session-store'
 import { chatNameOf, chatSummaryOf } from '../../../../stores/chat/session-summary'
 import { useChatSessionsViewStore } from '../../../../stores/chat/sessions-view-store'
 import { useAiriCardStore } from '../../../../stores/modules/airi-card'
-import { useConsciousnessStore } from '../../../../stores/modules/consciousness'
 import { formatSessionFullTime, formatSessionRowTime } from './session-time'
 
 const props = withDefaults(defineProps<{
@@ -57,8 +57,7 @@ const { activeCardId, cards } = storeToRefs(useAiriCardStore())
 // The list keeps its place in memory, so a closed and reopened list shows it again.
 const { place: listPlace } = storeToRefs(useChatSessionsViewStore())
 const { userId } = storeToRefs(useAuthStore())
-const { activeModel } = storeToRefs(useConsciousnessStore())
-const { trackChatSessionSelected, trackChatSessionStarted, trackConversationRenamed } = useAnalytics()
+const { trackChatSessionSelected } = useAnalytics()
 
 // Creating includes persistence and cloud reconciliation, so prevent a
 // second click from creating an orphan session while the first is pending.
@@ -66,7 +65,7 @@ const isCreatingSession = ref(false)
 
 const effectiveUserId = computed(() => userId.value || 'local')
 
-const currentCharacterId = computed(() => activeCardId.value || 'default')
+const currentCharacterId = computed(() => activeCardId.value)
 /** The current character, for the title, the new-chat button, and the empty state of the list. */
 const currentCharacter = computed(() => {
   const card = cards.value.get(currentCharacterId.value)
@@ -161,9 +160,38 @@ const searchMatches = computed(() => {
   }))
 })
 
-const rows = computed<SessionRow[]>(() => {
+/**
+ * The two times of each row, by the time of its last message. Most work of a row is in them, so each time is formatted
+ * once for a day and a locale. The short time depends only on the calendar day of the reference time.
+ */
+const rowTimes = new Map<number, Pick<SessionRow, 'activityAtLabel' | 'activityAtTitle'>>()
+let rowTimesFor = ''
+function rowTimesOf(activityAt: number, referenceTime: Date, localeName: string) {
+  const formatFor = `${localeName} ${startOfDay(referenceTime).getTime()}`
+  if (formatFor !== rowTimesFor) {
+    rowTimes.clear()
+    rowTimesFor = formatFor
+  }
+  let times = rowTimes.get(activityAt)
+  if (!times) {
+    times = {
+      activityAtLabel: formatSessionRowTime(activityAt, referenceTime, localeName),
+      activityAtTitle: formatSessionFullTime(activityAt, localeName),
+    }
+    rowTimes.set(activityAt, times)
+  }
+  return times
+}
+
+/**
+ * The rows of the conversations, newest first. A row that reads the same as before stays the same object, so a new
+ * message renders only the rows that it changes, also in a list of hundreds of conversations. A window that follows the
+ * leader gets new meta objects with each update, so the rows compare by value.
+ */
+const rows = computed<SessionRow[]>((previous) => {
   const referenceTime = max([now.value, Date.now()])
   const matches = searchMatches.value
+  const before = new Map(previous?.map(row => [row.meta.sessionId, row]))
   return ownedSessions.value
     .filter(meta => !matches || matches.has(meta.sessionId))
     .map((meta) => {
@@ -171,17 +199,20 @@ const rows = computed<SessionRow[]>(() => {
       return { meta, summary, activityAt: summary.lastAt ?? meta.createdAt }
     })
     .sort((first, second) => compareDesc(first.activityAt, second.activityAt))
-    .map(({ meta, summary, activityAt }) => ({
-      meta,
-      preview: previewFor(meta, summary),
-      lastMessage: lastMessageFor(summary),
-      isActive: meta.sessionId === activeSessionId.value,
-      activityAt,
-      activityAtLabel: formatSessionRowTime(activityAt, referenceTime, locale.value),
-      activityAtTitle: formatSessionFullTime(activityAt, locale.value),
-      characterName: cards.value.get(meta.characterId)?.name ?? t('stage.chat.sessions.unknown-character'),
-      match: matches?.get(meta.sessionId),
-    }))
+    .map(({ meta, summary, activityAt }) => {
+      const row: SessionRow = {
+        meta,
+        preview: previewFor(meta, summary),
+        lastMessage: lastMessageFor(summary),
+        isActive: meta.sessionId === activeSessionId.value,
+        activityAt,
+        ...rowTimesOf(activityAt, referenceTime, locale.value),
+        characterName: cards.value.get(meta.characterId)?.name ?? t('stage.chat.sessions.unknown-character'),
+        match: matches?.get(meta.sessionId),
+      }
+      const kept = before.get(meta.sessionId)
+      return kept && isEqual(kept, row) ? kept : row
+    })
 })
 
 /**
@@ -233,9 +264,6 @@ async function startNewSession() {
     // not let that stale continuation replace a newer local user selection.
     if (activeSessionId.value === selectionBeforeCreation)
       await chatSession.setActiveSession(sessionId)
-    // Store-created sessions also include restore and fork flows; only this
-    // user action belongs in the retention denominator.
-    trackChatSessionStarted(activeModel.value || 'unknown')
     showDialog.value = false
   }
   finally {
@@ -259,13 +287,7 @@ async function archiveSessions(payload: { sessionIds: string[], archived: boolea
 }
 
 async function renameSession(payload: { sessionId: string, title: string }) {
-  if (!await chatSession.renameSession(payload.sessionId, payload.title))
-    return
-
-  trackConversationRenamed({
-    conversation_id: payload.sessionId,
-    source: 'sessions_drawer',
-  })
+  await chatSession.renameSession(payload.sessionId, payload.title)
 }
 </script>
 
