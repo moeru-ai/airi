@@ -432,7 +432,7 @@ function heldFixtureStream(text: string, finish: Promise<void>, signal?: AbortSi
   }), { headers: { 'Content-Type': 'text/event-stream' } })
 }
 
-it('keeps the task foreground tool stream independent of an in-flight background summary, then applies the summary without replay', async () => {
+it('does not dispatch a background summary until the foreground tool receipt and stream have settled', async () => {
   const oldMarker = 'on-compact-old-12fd'
   const summaryText = 'on-compact-summary-082c'
   const toolRequest = 'on-compact-probe-1586'
@@ -442,6 +442,8 @@ it('keeps the task foreground tool stream independent of an in-flight background
   const finishSummary = Promise.withResolvers<void>()
   const summaryConsumed = Promise.withResolvers<void>()
   const finishForeground = Promise.withResolvers<void>()
+  const toolEntered = Promise.withResolvers<void>()
+  const settleTool = Promise.withResolvers<void>()
   let summarising = false
   let didAskForTool = false
   let foregroundDone = false
@@ -467,7 +469,11 @@ it('keeps the task foreground tool stream independent of an in-flight background
     }
     return fixtureCompletion('Fixture done.')
   } })
-  const execute = registerNoteReader(pinia, async () => receipt)
+  const execute = registerNoteReader(pinia, async () => {
+    toolEntered.resolve()
+    await settleTool.promise
+    return receipt
+  })
   const llm = useLLM(pinia)
   const stream = llm.stream
   vi.spyOn(llm, 'stream').mockImplementation(async (...args) => {
@@ -481,25 +487,31 @@ it('keeps the task foreground tool stream independent of an in-flight background
   await chat.createTaskContext('Independent dual line')
   let foreground: Promise<unknown> | undefined
   try {
-    for (let index = 0; index < 5; index++)
+    for (let index = 0; index < 3; index++)
       await chat.send({ sessionId, text: `${oldMarker}-${index}` })
-    await expect.poll(() => summarising).toBe(true)
-    expect(summaryDone).toBe(false)
+    expect(summarising).toBe(false)
 
     foreground = chat.send({ sessionId, text: toolRequest, tools: [{ name: 'fixture_read_note' }] }).then((result) => {
       foregroundDone = true
       return result
     })
+    await toolEntered.promise
+    expect(summarising).toBe(false)
+    settleTool.resolve()
     await expect.poll(() => JSON.stringify(chat.activeStreamingMessage?.content)).toContain(visible)
     expect(execute).toHaveBeenCalledTimes(1)
     expect(summaryDone).toBe(false)
     expect(foregroundDone).toBe(false)
-    finishSummary.resolve()
-    await summaryConsumed.promise
-    expect(foregroundDone).toBe(false)
+    expect(summarising).toBe(false)
 
     finishForeground.resolve()
     await foreground
+    await expect.poll(() => summarising).toBe(true)
+    expect(foregroundDone).toBe(true)
+    finishSummary.resolve()
+    await summaryConsumed.promise
+    // Let the background promise settle before another foreground request begins.
+    await new Promise<void>(resolve => setTimeout(resolve, 0))
     await chat.send({ sessionId, text: 'on-compact-follow-up-edec' })
     const projected = JSON.stringify(requests.at(-1)?.messages)
     expect(projected).toContain(summaryText)
@@ -512,6 +524,7 @@ it('keeps the task foreground tool stream independent of an in-flight background
     expect(raw).not.toContain(summaryText)
   }
   finally {
+    settleTool.resolve()
     finishSummary.resolve()
     finishForeground.resolve()
     await foreground?.catch(() => {})

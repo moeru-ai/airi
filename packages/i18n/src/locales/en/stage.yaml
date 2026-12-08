@@ -65,6 +65,13 @@ chat:
     cancel: Cancel
     update-failed: Task working sets could not be updated.
     unreadable: Task working-set state is unreadable. No task messages will be sent.
+    exact-title: Exact task references
+    exact-help: Keep the original text of a short reply when a detail must survive summarization. Use the same key with a newer reply to replace it. This is a reference, not verification or approval.
+    exact-key: Reference key
+    exact-source: Select an original reply
+    exact-pin: Keep exact reply
+    exact-revoke: Revoke
+    exact-revoked: Revoked
   audio:
     hearing-disabled: '[Audio recording: transcription is disabled.]'
     transcription-unavailable: '[Audio recording: transcription is unavailable.]'

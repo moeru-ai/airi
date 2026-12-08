@@ -521,6 +521,36 @@ background Compact can summarize older eligible observations for the selected ta
 user goals and exact text call/results stay. Provider bounds are enforced when
 there is a trusted exact count; no live-model quality or speedup is claimed.
 
+### Exact task references and foreground priority
+
+Open **Exact task references** inside the selected working set. Pick a short,
+already completed text-only assistant reply and give it a key. Compact keeps
+that original reply byte-for-byte as quoted task context, independently of
+any model summary. It is not an external fact check, an execution receipt, or
+authorization. The code does not guess which sentences are essential. A reply
+with tools, opaque continuation or a transient/interrupted execution is not a
+valid source.
+
+Use the same key with a newer reply to correct a value, or revoke it. Referenced
+source messages always remain in the original transcript, including previous
+versions. They are no longer separately copied into the task's normal prompt
+or subsequent summaries. Only the current version and revocations appear in
+the exact context block. It does not erase an unrelated mention from user
+messages or certify how a model interprets a quote. The bounded sidecar stores
+the task-local keys, ordered source pointers and hashes, not another copy of
+the replies. Reopening revalidates those pointers against the original local
+history; a stale or missing source stops the scoped request. The feature
+accepts up to eight keys, 24 changes, 2 KiB per source and 8 KiB of exact
+reference data. It does not cut an oversized exact block, and a known context
+overflow does not fall back to the shared chat.
+
+A background summary waits until foreground chat work in this runtime has
+settled, including tool follow-up streams. A new foreground send does not wait
+for that summary; it asks the client to abort an already-running summary.
+This is not GPU preemption: a provider may continue working or already have
+its own queue. Summary attempts have bounded wait/run time and remain
+disposable across restarts. Synchronous Compact keeps its existing behavior.
+
 For Windows development, build workspace packages and run the desktop Stage as
 usual. A controlled browser/provider fixture can validate isolation and local
 reload without signing in or making a live provider call. This slice does not

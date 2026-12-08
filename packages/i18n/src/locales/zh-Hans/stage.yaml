@@ -65,6 +65,13 @@ chat:
     cancel: 取消
     update-failed: 无法更新任务工作集。
     unreadable: 无法读取任务工作集，不会发送任务消息。
+    exact-title: 任务精确引用
+    exact-help: 有细节不能在摘要里丢掉时，可以保留一条短回复的原文。需要更新时，用同一个名称选择更晚的回复。引用不代表事实已核验，也不授予权限。
+    exact-key: 引用名称
+    exact-source: 选择一条原始回复
+    exact-pin: 保留回复原文
+    exact-revoke: 撤销
+    exact-revoked: 已撤销
   audio:
     hearing-disabled: '[语音录音：转写已停用。]'
   provider-configuration:

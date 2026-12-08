@@ -1,4 +1,4 @@
-import type { ChatHistoryItem, ChatOrchestratorSendOptions, TaskCompactJournal } from '@proj-airi/core-agent'
+import type { ChatHistoryItem, ChatOrchestratorSendOptions, SystemTurn, TaskCompactJournal } from '@proj-airi/core-agent'
 import type { GenerationRequest } from '@proj-airi/provider-inference'
 
 import { assertTaskRoundProvenance, TaskScopedCompact } from '@proj-airi/core-agent'
@@ -6,10 +6,11 @@ import { computed, onScopeDispose, shallowRef } from 'vue'
 import { z } from 'zod'
 
 import { assertTaskUserMedia } from './task-context-media'
+import { resolveTaskEvidence, TASK_EVIDENCE_LIMIT, taskEvidenceEventSchema, taskEvidenceKey, taskEvidenceText, taskEvidenceTurn, textDigest } from './task-evidence'
 
 const id = z.string().min(1).max(512)
 const memberSchema = z.object({ id, taskId: id, role: z.enum(['user', 'assistant']) }).strict()
-const taskSchema = z.object({ id, label: z.string().min(1).max(80), handoff: z.string().min(1).max(32768), pending: id.optional(), provider: z.string().min(1).max(2048).optional() }).strict()
+const taskSchema = z.object({ id, label: z.string().min(1).max(80), handoff: z.string().min(1).max(32768), pending: id.optional(), provider: z.string().min(1).max(2048).optional(), exactEvidence: z.array(taskEvidenceEventSchema).max(TASK_EVIDENCE_LIMIT).optional() }).strict()
 const stateSchema = z.object({
   version: z.literal(1),
   enabled: z.boolean(),
@@ -37,11 +38,15 @@ interface Ports {
 }
 
 export interface TaskContextRequest extends NonNullable<ChatOrchestratorSendOptions['contextScope']> {
+  readonly exactEvidence?: SystemTurn
+  readonly exactRevision: string
+  assertSummaryCurrent: () => void
+  assertSummaryProvider: (route: TaskProviderRoute) => Promise<void>
   assertProvider: (scope: string, route: TaskProviderRoute) => Promise<void>
   release: () => void
 }
 
-/** Persisted sidecar contains only a task index, message IDs and verified pointers, never message content or runtime authority. */
+/** Persisted sidecar contains only task metadata, ordered exact-reference source IDs and hashes, never message content or runtime authority. */
 export const TASK_CONTEXT_STORAGE_PREFIX = 'airi.experimental.task-context.v1:'
 
 interface TaskProviderRoute {
@@ -66,8 +71,7 @@ async function routeIdentity({ providerId, request, headers: overrides }: TaskPr
   new Headers(overrides).forEach((value, key) => headers.set(key, value))
   // Only a local proof tag is kept in the native scope. Raw credentials are never saved to the journal or rendered.
   const credentialInput = JSON.stringify([request.protocol, apiKey ?? null, [...headers]])
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(credentialInput))
-  const tag = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
+  const tag = await textDigest(credentialInput)
   return { providerId, endpoint: String(baseURL), model, tag }
 }
 
@@ -138,14 +142,16 @@ function validateInputs(records: Stored[], bound: Binding, state: State, task: T
   }
 }
 
-function makeLedger(binding: Binding, state: State, task: Task, selected: Stored[]): TaskScopedCompact {
+async function makeLedger(binding: Binding, state: State, task: Task, selected: Stored[]): Promise<TaskScopedCompact> {
+  // Keep old v1 pointers valid for tasks without pins; encode every append/revocation in new pointers.
+  const revision = task.exactEvidence?.length ? await textDigest(stableJson([state.incarnation, task.exactEvidence])) : state.incarnation
   const rows = new Map(selected.map(message => [message.id, message]))
   const journal: TaskCompactJournal = {
     projectId: binding.actor,
     sessionId: binding.sessionId,
     generation: JSON.stringify([binding.createdAt, state.incarnation]),
     atRequestBoundary: true,
-    tasks: [{ id: task.id, revision: state.incarnation }],
+    tasks: [{ id: task.id, revision }],
     // This is a digest input over the authoritative raw rows; these synthesized entries are never rendered to a provider.
     entries: state.members.flatMap((member, index) => {
       const message = rows.get(member.id)
@@ -182,17 +188,38 @@ export function createTaskContexts(ports: Ports) {
   const visible = computed(() => {
     const session = ports.binding(ports.activeSession())
     void version.value
-    const hidden = { available: false, enabled: false, selectedId: undefined, tasks: [] }
+    const emptyExact = { references: [] as { key: string, active: boolean }[], candidates: [] as { id: string, preview: string }[] }
+    const hidden = { available: false, enabled: false, selectedId: undefined, tasks: [], exactEvidence: emptyExact }
     if (!session)
       return hidden
     try {
       const { state, readable } = readState(session)
       if (!state?.enabled && (!readable || !globalThis.navigator?.locks))
         return hidden
-      return { available: true, enabled: Boolean(state?.enabled), selectedId: state?.selectedId, tasks: state?.tasks.map(({ id, label, pending }) => ({ id, label, incomplete: Boolean(pending) })) ?? [] }
+      const selected = state?.tasks.find(task => task.id === state?.selectedId)
+      let exactEvidence = emptyExact
+      if (state?.enabled && selected && !selected.pending) {
+        // A following window can receive storage before it loads this session's messages.
+        // The picker remains unavailable until the authoritative history is present.
+        try {
+          const entries = selected.exactEvidence ?? []
+          const used = new Set(entries.flatMap(entry => entry.source ? [entry.source.id] : []))
+          exactEvidence = {
+            references: [...new Map(entries.map(entry => [entry.key, Boolean(entry.source)]))].map(([key, active]) => ({ key, active })),
+            candidates: view(state, selected.id, ports.messages(session.sessionId)).flatMap((message) => {
+              const text = used.has(message.id) ? undefined : taskEvidenceText(message)
+              return text === undefined ? [] : [{ id: message.id, preview: text.replace(/\s+/g, ' ').slice(0, 100) }]
+            }),
+          }
+        }
+        catch {
+          // Dispatch still validates all source IDs; never fabricate displayed candidates.
+        }
+      }
+      return { available: true, enabled: Boolean(state?.enabled), selectedId: state?.selectedId, tasks: state?.tasks.map(({ id, label, pending }) => ({ id, label, incomplete: Boolean(pending) })) ?? [], exactEvidence }
     }
     catch {
-      return { available: true, enabled: true, selectedId: undefined, tasks: [], error: 'Task working-set state is unreadable.' }
+      return { available: true, enabled: true, selectedId: undefined, tasks: [], exactEvidence: emptyExact, error: 'Task working-set state is unreadable.' }
     }
   })
 
@@ -285,18 +312,20 @@ export function createTaskContexts(ports: Ports) {
     const rows = view(state, task.id, ports.messages(bound.sessionId))
     validateInputs(rows, bound, state, task)
     const expected = rows.map(evidence)
-    await makeLedger(bound, state, task, rows).restore(task.id, task.handoff)
+    const exact = await resolveTaskEvidence(task.exactEvidence ?? [], rows)
+    await (await makeLedger(bound, state, task, rows)).restore(task.id, task.handoff)
+    const handoff: { throughSeq: number, revision: string } = JSON.parse(task.handoff)
     const frontier = state.members.findLastIndex(member => member.taskId === task.id) + 1
-    if (JSON.parse(task.handoff).throughSeq !== frontier
+    if (handoff.throughSeq !== frontier
       || JSON.stringify(view(state, task.id, ports.messages(bound.sessionId)).map(evidence)) !== JSON.stringify(expected)) {
       throw new Error('Task journal changed while validating its handoff')
     }
     assertBinding(bound)
-    return expected
+    return { expected, exact, revision: handoff.revision }
   }
 
   async function checkpoint(state: State, bound: Binding, task: Task) {
-    const compact = makeLedger(bound, state, task, view(state, task.id, ports.messages(bound.sessionId)))
+    const compact = await makeLedger(bound, state, task, view(state, task.id, ports.messages(bound.sessionId)))
     compact.select(task.id)
     task.handoff = await compact.exportHandoff()
   }
@@ -319,7 +348,20 @@ export function createTaskContexts(ports: Ports) {
         throw new Error('Choose a task working set before sending')
       const scopedTask = taskIdentity(state, task.id)
       const pinnedScope = JSON.stringify([pinnedRoute.providerId, pinnedRoute.endpoint, pinnedRoute.model, bound.sessionId, scopedTask, pinnedRoute.tag])
-      let snapshot = await verify(state, bound, task)
+      const verified = await verify(state, bound, task)
+      let snapshot = verified.expected
+      // The deferred summary owns only this task's epoch and verified prefix, not the live send lock.
+      function assertSummaryCurrent() {
+        assertBinding(bound)
+        const current = readState(bound).state
+        if (!current?.enabled || current.incarnation !== state.incarnation || current.selectedId !== task!.id
+          || current.selectionEpoch !== state.selectionEpoch) {
+          throw new Error('Task changed before sending its deferred Compact summary')
+        }
+        const live = view(current, task!.id, ports.messages(bound.sessionId))
+        if (live.length < snapshot.length || snapshot.some((entry, index) => entry !== evidence(live[index]!)))
+          throw new Error('Task history changed before sending its deferred Compact summary')
+      }
       let effectPossible = false
       let requestClosed = false
       function assertCurrent() {
@@ -335,11 +377,23 @@ export function createTaskContexts(ports: Ports) {
       started.resolve({
         id: scopedTask,
         routeTag: pinnedRoute.tag,
+        exactEvidence: taskEvidenceTurn(scopedTask, verified.exact),
+        exactRevision: verified.revision,
         assertCurrent,
+        assertSummaryCurrent,
+        async assertSummaryProvider(route) {
+          assertSummaryCurrent()
+          const live = await routeIdentity(route)
+          assertSummaryCurrent()
+          if (JSON.stringify(live) !== JSON.stringify(pinnedRoute))
+            throw new Error('The provider route changed before sending its deferred Compact summary')
+        },
         onEffectPossible: () => { effectPossible = true },
         selectHistory(messages) {
           assertCurrent()
-          return view(state, task.id, messages)
+          // Record pointers remain validated against the full original journal above. A selected reply is
+          // provided once as exact context; a superseded one is never selected for normal rendering or summarizing.
+          return view(state, task.id, messages).filter(message => !verified.exact.consumed.has(message.id))
         },
         async record(message) {
           assertCurrent()
@@ -408,6 +462,30 @@ export function createTaskContexts(ports: Ports) {
       state.tasks.push(task)
       state.selectedId = task.id
       return task.id
+    }),
+    pinEvidence: (sessionId: string, label: string, sourceId: string) => alter(sessionId, async (state, bound) => {
+      const task = state.tasks.find(task => task.id === state.selectedId)
+      if (!state.enabled || !task)
+        throw new Error('Choose a task working set before retaining an exact reference')
+      await verify(state, bound, task)
+      const rows = view(state, task.id, ports.messages(sessionId))
+      const text = taskEvidenceText(rows.find(message => message.id === sourceId))
+      if (text === undefined)
+        throw new Error('Select a short, completed text-only reply from this task')
+      const next = [...(task.exactEvidence ?? []), { key: taskEvidenceKey(label), source: { id: sourceId, sha256: await textDigest(text) } }]
+      await resolveTaskEvidence(next, rows)
+      task.exactEvidence = next
+      await checkpoint(state, bound, task)
+    }),
+    revokeEvidence: (sessionId: string, label: string) => alter(sessionId, async (state, bound) => {
+      const task = state.tasks.find(task => task.id === state.selectedId)
+      if (!state.enabled || !task)
+        throw new Error('Choose a task working set before revoking an exact reference')
+      await verify(state, bound, task)
+      const next = [...(task.exactEvidence ?? []), { key: taskEvidenceKey(label), source: null }]
+      await resolveTaskEvidence(next, view(state, task.id, ports.messages(sessionId)))
+      task.exactEvidence = next
+      await checkpoint(state, bound, task)
     }),
     select: (sessionId: string, taskId: string) => alter(sessionId, async (state, bound) => {
       const task = state.tasks.find(task => task.id === taskId)
