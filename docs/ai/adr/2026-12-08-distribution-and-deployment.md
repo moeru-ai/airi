@@ -17,7 +17,7 @@ A build sets at most one value: `VITE_DISTRIBUTION`.
 | `direct` (default) | Web, desktop from the website, Android APK, self-built builds | None |
 | `steam` | Desktop on Steam | No Flux or Capacitor checkout, because Steam allows only Steam Wallet purchases. No custom providers. |
 
-`packages/stage-shared/src/distribution.ts` owns these rules. Pages call `isFluxPurchaseDisabled()`, `isCustomProvidersDisabled()`, and `isCapacitorAvailable()`. They never read the variable.
+`DISTRIBUTION_CAPABILITIES` in `packages/stage-shared/src/distribution.ts` holds one row of capabilities for each store. A new store adds one row. Pages call `isFluxPurchaseDisabled()`, `isCustomProvidersDisabled()`, and `isCapacitorAvailable()`. They never read the variable or the store name.
 
 The platform (web, desktop, mobile) comes from the runtime, as before.
 
@@ -46,5 +46,5 @@ Every product event carries `app_distribution` and `app_deployment`. The user sw
 - A release workflow sets only `VITE_DISTRIBUTION`, and only for Steam.
 - Steam builds now send product events and error reports, so reports can separate Steam users.
 - A desktop build from a manual `build_only` run counts as official.
-- A new store adds one value and its rules in `distribution.ts`.
+- A new store adds one value and one capability row in `distribution.ts`.
 - Cloud feature flags stay the tool for rollout. A store rule is not a flag, because it must hold offline and a Cloud mistake must not break it.

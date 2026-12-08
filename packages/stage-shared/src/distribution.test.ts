@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { getAppDistribution, isCapacitorAvailable, isCustomProvidersDisabled, isFluxPurchaseDisabled, resolveAppDeployment } from './distribution'
+import { getAppDistribution, getDistributionCapabilities, isCapacitorAvailable, isCustomProvidersDisabled, isFluxPurchaseDisabled, resolveAppDeployment } from './distribution'
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -20,6 +20,7 @@ describe('distribution', () => {
     vi.stubEnv('VITE_DISTRIBUTION', 'steam')
 
     expect(getAppDistribution()).toBe('steam')
+    expect(getDistributionCapabilities()).toEqual({ outsideCheckout: false, customProviders: false })
     expect(isFluxPurchaseDisabled()).toBe(true)
     expect(isCapacitorAvailable()).toBe(false)
     expect(isCustomProvidersDisabled()).toBe(true)

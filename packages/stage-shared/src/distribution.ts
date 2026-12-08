@@ -25,24 +25,47 @@ const OFFICIAL_SERVER_HOSTS: readonly string[] = ['api.airi.build']
 const STAGING_SERVER_HOSTS: readonly string[] = ['api-dev.airi.build']
 const OFFICIAL_WEB_HOSTS: readonly string[] = ['airi.moeru.ai', 'moeru-ai-airi.static.hf.space', 'accounts.airi.build']
 
+/** What the store of a build allows. Add a row to {@link DISTRIBUTION_CAPABILITIES} for each new store. */
+export interface DistributionCapabilities {
+  /** The app sells Flux and the Capacitor subscription through its own checkout. */
+  outsideCheckout: boolean
+  /** The user can add a provider with their own key or a local model. */
+  customProviders: boolean
+}
+
+/**
+ * The rules of each store. They live in code, not in Cloud flags, so they hold offline and a Cloud change cannot
+ * break them.
+ */
+export const DISTRIBUTION_CAPABILITIES: Readonly<Record<AppDistribution, Readonly<DistributionCapabilities>>> = {
+  direct: { outsideCheckout: true, customProviders: true },
+  // Steam allows in-app purchases only through the Steam Wallet, and allows no custom providers.
+  steam: { outsideCheckout: false, customProviders: false },
+}
+
 /** Reads the store of this build from `VITE_DISTRIBUTION`. */
 export function getAppDistribution(): AppDistribution {
   return import.meta.env.VITE_DISTRIBUTION === 'steam' ? 'steam' : 'direct'
 }
 
-/** Steam allows in-app purchases only through the Steam Wallet, so Steam builds hide Flux and Capacitor checkout. */
-export function isFluxPurchaseDisabled(): boolean {
-  return getAppDistribution() === 'steam'
+/** Gets what the store of this build allows. */
+export function getDistributionCapabilities(): Readonly<DistributionCapabilities> {
+  return DISTRIBUTION_CAPABILITIES[getAppDistribution()]
 }
 
-/** Steam builds offer only the official providers. */
+/** True when the store of this build forbids Flux and Capacitor checkout. */
+export function isFluxPurchaseDisabled(): boolean {
+  return !getDistributionCapabilities().outsideCheckout
+}
+
+/** True when the store of this build offers only the official providers. */
 export function isCustomProvidersDisabled(): boolean {
-  return getAppDistribution() === 'steam'
+  return !getDistributionCapabilities().customProviders
 }
 
 /** A build can sell a Capacitor subscription when its store allows outside checkout. */
 export function isCapacitorAvailable(): boolean {
-  return !isFluxPurchaseDisabled()
+  return getDistributionCapabilities().outsideCheckout
 }
 
 function hostOf(url: string): string | undefined {
