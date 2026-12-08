@@ -1462,6 +1462,13 @@ export const useChatStore = defineStore('chat', () => {
     },
   })
 
+  function assertTaskInputSupported(options: Pick<ChatOrchestratorSendOptions, 'notice' | 'background' | 'scene' | 'attachments' | 'skills' | 'input'>) {
+    if (options.notice || options.background || options.scene || options.attachments?.length || options.skills?.length
+      || (options.input && options.input.type !== 'input:text')) {
+      throw new Error('Task working sets only support typed owner text without attachments or recipes')
+    }
+  }
+
   async function submitWithTaskContext(
     text: string,
     options: ChatOrchestratorSendOptions,
@@ -1473,10 +1480,7 @@ export const useChatStore = defineStore('chat', () => {
         throw new Error('Task working sets changed while preparing this send; send again')
       return runtime.submit(text, options, sessionId)
     }
-    if (options.notice || options.background || options.scene || options.attachments?.length || options.skills?.length
-      || (options.input && options.input.type !== 'input:text')) {
-      throw new Error('Task working sets only support typed owner text without attachments or recipes')
-    }
+    assertTaskInputSupported(options)
     if (getProviderMode(options.providerId ?? activeProvider.value) === 'official'
       || options.chatProvider.generation(options.model).protocol !== 'chat-completions') {
       throw new Error('Select a stateless Chat Completions provider for task working sets')
@@ -1664,10 +1668,16 @@ export const useChatStore = defineStore('chat', () => {
    * Freeze request settings before asynchronous provider and session startup.
    * `invoked` holds the recipes that this message invoked by keyword.
    */
-  async function prepareSend(payload: ChatSendPayload, signal: AbortSignal, voice: boolean, extra: HostSendOptions = {}, invoked: readonly Recipe[] = []): Promise<ChatOrchestratorSendOptions> {
+  async function prepareSend(payload: ChatSendPayload, signal: AbortSignal, voice: boolean, extra: HostSendOptions, invoked: readonly Recipe[], scoped: boolean): Promise<ChatOrchestratorSendOptions> {
     if (!await chatSession.loadSession(payload.sessionId))
       throw new Error('Failed to load the target chat session')
-    const scoped = taskContext.isEnabled(payload.sessionId)
+    if (scoped !== taskContext.isEnabled(payload.sessionId))
+      throw new Error('Task working sets changed while preparing this send; send again')
+    if (scoped) {
+      if (voice)
+        throw new Error('Task working sets currently support typed owner text only')
+      assertTaskInputSupported({ attachments: payload.attachments, input: payload.input, ...extra })
+    }
     const reachable = scoped ? [] : reachableRecipesFor(payload, extra, invoked)
     const decisions = reachable.filter(recipe => recipe.decision)
 
@@ -1700,6 +1710,8 @@ export const useChatStore = defineStore('chat', () => {
 
     // Credit daily check-in Flux before an official-provider turn so zero-balance accounts can send their first message.
     if (getProviderMode(providerId) === 'official') {
+      if (scoped)
+        throw new Error('Select a stateless Chat Completions provider for task working sets')
       await useCheckInStore().claimBeforeOfficialChat()
       signal.throwIfAborted()
     }
@@ -1712,6 +1724,9 @@ export const useChatStore = defineStore('chat', () => {
 
     if (!chatProvider)
       throw new Error(`Failed to resolve chat provider "${providerId}"`)
+
+    if (scoped && chatProvider.generation(modelId).protocol !== 'chat-completions')
+      throw new Error('Select a stateless Chat Completions provider for task working sets')
 
     const selectedModel = (await consciousnessStore.getModelsForProvider(providerId)).find(model => model.id === modelId)
 
@@ -1794,7 +1809,7 @@ export const useChatStore = defineStore('chat', () => {
     // The recipes and the memory index come from IndexedDB, so the first send of a window waits until they are read.
     const invokedRecipes = task ? Promise.resolve([]) : Promise.all([recipes.ready(), memory.ready()]).then(() => keywordRecipesFor(payload, extra))
     const prepared = invokedRecipes
-      .then(invoked => prepareSend({ ...payload, messageId }, abort.signal, voice, { ...extra, skills: invokedSkillsOf(invoked) }, invoked))
+      .then(invoked => prepareSend({ ...payload, messageId }, abort.signal, voice, { ...extra, skills: invokedSkillsOf(invoked) }, invoked, Boolean(task)))
       .then(options => submitWithTaskContext(payload.text, options, payload.sessionId, task))
     const request = {
       accepted: prepared.then(value => value.accepted),

@@ -140,6 +140,9 @@ function getLocks() {
 /** Opt-in for one private, local Stage session; no write occurs when the experiment is off. */
 export function createTaskContexts(ports: Ports) {
   const version = shallowRef(0)
+  // Failure to access optional storage must not veto a normal chat. Once this window has seen
+  // an enabled task, a vanished record is different from a feature that was never turned on.
+  const seenEnabled = new Set<string>()
   const sync = () => {
     version.value++
   }
@@ -149,10 +152,13 @@ export function createTaskContexts(ports: Ports) {
   const visible = computed(() => {
     const session = ports.binding(ports.activeSession())
     void version.value
-    if (!session || !globalThis.window || !globalThis.localStorage || !globalThis.navigator?.locks)
-      return { available: false, enabled: false, selectedId: undefined, tasks: [] }
+    const hidden = { available: false, enabled: false, selectedId: undefined, tasks: [] }
+    if (!session)
+      return hidden
     try {
-      const state = decode(localStorage.getItem(key(session)))
+      const { state, readable } = readState(session)
+      if (!state?.enabled && (!readable || !globalThis.navigator?.locks))
+        return hidden
       return { available: true, enabled: Boolean(state?.enabled), selectedId: state?.selectedId, tasks: state?.tasks.map(({ id, label, pending }) => ({ id, label, incomplete: Boolean(pending) })) ?? [] }
     }
     catch {
@@ -173,10 +179,37 @@ export function createTaskContexts(ports: Ports) {
       throw new Error('The live task session changed')
   }
 
+  function readState(bound: Binding) {
+    const id = key(bound)
+    let raw: string | null
+    try {
+      if (!globalThis.window?.localStorage)
+        throw new Error('Local task storage is unavailable')
+      raw = window.localStorage.getItem(id)
+    }
+    catch (error) {
+      if (seenEnabled.has(id))
+        throw new Error('Cannot verify the enabled task working set on this device', { cause: error })
+      return { raw: null, state: undefined, readable: false }
+    }
+    if (raw === null && seenEnabled.has(id))
+      throw new Error('The enabled task working set lost its local state')
+    const state = decode(raw)
+    if (state?.enabled)
+      seenEnabled.add(id)
+    else if (state)
+      seenEnabled.delete(id)
+    return { raw, state, readable: true }
+  }
+
   function save(bound: Binding, state: State) {
     assertBinding(bound)
     const raw = JSON.stringify(state)
     localStorage.setItem(key(bound), raw)
+    if (state.enabled)
+      seenEnabled.add(key(bound))
+    else
+      seenEnabled.delete(key(bound))
     sync()
     return raw
   }
@@ -204,15 +237,15 @@ export function createTaskContexts(ports: Ports) {
 
   function isEnabled(sessionId: string) {
     const bound = ports.binding(sessionId)
-    return Boolean(bound && globalThis.window && globalThis.localStorage && decode(localStorage.getItem(key(bound)))?.enabled)
+    return Boolean(bound && readState(bound).state?.enabled)
   }
 
   function capture(sessionId: string) {
     const bound = ports.binding(sessionId)
-    if (!bound || !globalThis.window || !globalThis.localStorage)
+    if (!bound)
       return
-    const raw = localStorage.getItem(key(bound))
-    if (decode(raw)?.enabled)
+    const { raw, state } = readState(bound)
+    if (state?.enabled)
       return { bound, raw }
   }
 
@@ -254,8 +287,11 @@ export function createTaskContexts(ports: Ports) {
       if (!task)
         throw new Error('Choose a task working set before sending')
       let snapshot = await verify(state, bound, task)
-      let dispatched = false
+      let effectPossible = false
+      let requestClosed = false
       function assertCurrent() {
+        if (requestClosed)
+          throw new Error('The task request has already settled')
         assertBinding(bound)
         if (localStorage.getItem(key(bound)) !== expected)
           throw new Error('The selected task changed before dispatch')
@@ -266,13 +302,17 @@ export function createTaskContexts(ports: Ports) {
       started.resolve({
         id: JSON.stringify([state.incarnation, task.id]),
         assertCurrent,
-        onDispatch: () => { dispatched = true },
+        onEffectPossible: () => { effectPossible = true },
         selectHistory(messages) {
           assertCurrent()
           return view(state, task.id, messages)
         },
         async record(message) {
           assertCurrent()
+          // Keep partial output visible in raw history, but never treat it as a completed task turn.
+          // Only an actual executor entry or an untracked wire tool can leave unresolved effects.
+          if (message.role === 'assistant' && message.interrupted && !effectPossible)
+            return
           if (state.members.some(row => row.id === message.id) || (message.role === 'assistant' && !task.pending))
             throw new Error('Ambiguous identity for a task message')
           state.members.push({ id: message.id, role: message.role, taskId: task.id })
@@ -301,8 +341,9 @@ export function createTaskContexts(ports: Ports) {
         },
         release() {
           try {
-            // A failed local preflight is not a missing receipt. After any fetch attempt, retain the crash marker.
-            if (!dispatched && task.pending) {
+            // Tool schemas alone say nothing executed. A local tool that entered execution (including
+            // waiting for approval) or an untracked wire tool needs a settled transcript to clear this marker.
+            if (!effectPossible && task.pending) {
               assertCurrent()
               delete task.pending
               save(bound, state)
@@ -310,9 +351,10 @@ export function createTaskContexts(ports: Ports) {
           }
           catch (error) {
             // Failure leaves the previous durable marker, so a later send cannot assume completion.
-            console.warn('[chat] Could not clear an unstarted task marker', error)
+            console.warn('[chat] Could not clear an interrupted text-only task marker', error)
           }
           finally {
+            requestClosed = true
             released.resolve()
           }
         },

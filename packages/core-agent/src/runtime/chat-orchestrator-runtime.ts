@@ -149,7 +149,7 @@ export interface ChatOrchestratorSendOptions {
   contextScope?: {
     id: string
     assertCurrent: () => void
-    onDispatch?: () => void
+    onEffectPossible?: () => void
     selectHistory: (messages: ChatHistoryItem[]) => ChatHistoryItem[]
     record: (message: Extract<ChatHistoryItem, { role: 'user' | 'assistant' }> & { id: string }) => Promise<void>
   }
@@ -1070,7 +1070,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       })
 
       // Identity comes from the session's persona at request time. Without a host identity, the stored history keeps its own system message.
-      const systemPrompt = deps.getSystemPrompt?.(sessionId, Boolean(scope))
+      const systemPrompt = scope ? deps.getSystemPrompt?.(sessionId, true) : deps.getSystemPrompt?.(sessionId)
       const history = scope
         ? sessionMessagesForSend
         : trimConversationHistory(
@@ -1155,7 +1155,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       const resolveOwnerStep = options.resolveStep
       await waitForProvider(deps.llm.stream(options.model, options.chatProvider, context, {
         headers,
-        ...(scope ? { contextDispatch: { scope: scope.id, assertCurrent: scope.assertCurrent, onDispatch: scope.onDispatch } } : {}),
+        ...(scope ? { contextDispatch: { scope: scope.id, assertCurrent: scope.assertCurrent, onEffectPossible: scope.onEffectPossible } } : {}),
         providerId: activeProvider,
         // A resolved prompt replaces the composed system message, so it must carry the same supplement.
         resolveStep: resolveOwnerStep

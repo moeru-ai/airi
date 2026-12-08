@@ -74,7 +74,14 @@ export interface StreamOptions {
     supportsVisionInput?: boolean
   }) => Promise<Conversation>
   /** Per-request host guard for task-scoped stateless Chat Completions, including continuations and retries. */
-  contextDispatch?: { scope: string, assertCurrent: () => void, onDispatch?: () => void }
+  contextDispatch?: {
+    scope: string
+    assertCurrent: () => void
+    /** Reports actual SDK tool exposure, not whether a tool executed or whether an effect settled. */
+    onDispatch?: (toolsAvailable: boolean) => void
+    /** A local tool is entering its executor, or a wire tool's execution cannot be tracked locally. */
+    onEffectPossible?: () => void
+  }
   /** Reads the pinned character's current settings before each model request. */
   resolveStep?: () => Promise<{
     model: string

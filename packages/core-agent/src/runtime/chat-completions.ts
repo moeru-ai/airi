@@ -44,17 +44,41 @@ export function streamChatCompletions(input: {
     steps.length === 0 && !input.options?.generationRoundOffset ? input.options?.toolChoice : undefined
   let providerConfigKeys = Object.keys(input.config)
   let expectedMessages: string | undefined
+  let sdkToolsAvailable = false
   const guard = input.options?.contextDispatch
+  let localExecutors = new Set<string>()
+  function trackExecution(tools: Tool[] | undefined) {
+    if (!guard || !tools)
+      return tools
+    return tools.map((tool) => {
+      if (typeof tool.execute !== 'function')
+        return tool
+      return {
+        ...tool,
+        execute: (value, options) => {
+          input.options?.abortSignal?.throwIfAborted()
+          guard.assertCurrent()
+          guard.onEffectPossible?.()
+          return tool.execute!(value, options)
+        },
+      } satisfies Tool
+    })
+  }
+
   type ChatFetch = NonNullable<ReturnType<ChatProvider['chat']>['fetch']>
   function guardedFetch(fetcher: ChatFetch = globalThis.fetch): ChatFetch {
     return (url: URL, init: RequestInit) => {
+      input.options?.abortSignal?.throwIfAborted()
       guard?.assertCurrent()
       const payload = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
       if (!expectedMessages || !Array.isArray(payload?.messages) || JSON.stringify(payload.messages) !== expectedMessages
         || ['conversation', 'conversation_id', 'previous_response_id', 'thread_id'].some(key => Object.hasOwn(payload, key))) {
         throw new Error('Final provider payload does not match the task working set')
       }
-      guard?.onDispatch?.()
+      const tools: unknown = payload.tools
+      guard?.onDispatch?.(sdkToolsAvailable || (Array.isArray(tools) && tools.length > 0))
+      if (tools !== undefined && (!Array.isArray(tools) || tools.some(tool => tool?.type !== 'function' || !localExecutors.has(tool.function?.name))))
+        guard?.onEffectPossible?.()
       return fetcher(url, init)
     }
   }
@@ -104,7 +128,7 @@ export function streamChatCompletions(input: {
           topP: next.topP,
           maxTokens: next.maxTokens ?? input.options?.maxTokens,
           headers: mergeRequestHeaders(nextRequest.config.headers, next.headers),
-          tools: toolsSupported && next.tools?.length ? next.tools : undefined,
+          tools: toolsSupported && next.tools?.length ? trackExecution(next.tools) : undefined,
           toolChoice: undefined,
         })
         contentArraySupported = supportsContentArray(next.model, nextRequest, input.options)
@@ -154,6 +178,8 @@ export function streamChatCompletions(input: {
       if (guard) {
         guard.assertCurrent()
         expectedMessages = JSON.stringify(current)
+        sdkToolsAvailable = Boolean(requestOptions.tools?.length)
+        localExecutors = new Set(requestOptions.tools?.flatMap(tool => typeof tool.execute === 'function' ? [tool.function.name] : []))
       }
       // xsAI appends output to its original array, not the projected request array.
       scopes.push(input.scope)
@@ -170,7 +196,7 @@ export function streamChatCompletions(input: {
     streamOptions: { includeUsage: true },
     // A configured budget stops only after the current model step settles all tool calls.
     stopWhen: not(hasToolCall()),
-    tools: input.tools,
+    tools: trackExecution(input.tools),
     onEvent: async (event) => {
       const mapped = toAiriStreamEvent(event)
       if (mapped)

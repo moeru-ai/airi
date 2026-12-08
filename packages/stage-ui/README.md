@@ -473,7 +473,8 @@ or query strings, typed owner text, and settled textual tool receipts. Attachmen
 voice, cloud/scene/recipe sessions, native Responses sessions, provider changes
 inside a task, and historical retry/rerun/fork are intentionally not supported.
 Tools must be selected normally; task history and the summary cannot grant a tool
-or reuse an approval. For this slice, unrelated context registries, personalized
+or reuse an approval. Changing tasks does not change the Host's existing per-session
+approval scope. For this slice, unrelated context registries, personalized
 memory retrieval/recipe side effects and autonomous artist prompts are not fed
 into the task request. Character identity and the actual current user send remain.
 
@@ -489,8 +490,14 @@ after the foreground turn settles; there is no automatic retry. Leaving Web Lock
 unavailable disables this experiment rather than falling back unsafely.
 
 A foreground run holds a device-local writer lock. It records the pending owner
-turn before dispatch and clears the marker only after a settled assistant
-transcript is saved. The provider adapter checks the live binding and the actual
+turn before dispatch. The marker clears after a settled assistant transcript,
+or when an orderly stop/failure occurred before any local tool entered its
+executor and no untracked tool left the device. Merely advertising a local tool
+does not count as execution. Partial replies remain visible in the raw chat but
+the task does not treat them as completed turns. Once a tool enters execution
+(including waiting for pre-existing Host approval), stopping the foreground
+stream does not certify that effects or approval rolled back; its task remains
+paused without settled evidence. The provider adapter checks the live binding and the actual
 serialized messages again immediately before each fetch, including a tool
 continuation. Switching discards the old task's disposable summary cache. Existing
 background Compact can summarize older eligible observations for the selected task;
