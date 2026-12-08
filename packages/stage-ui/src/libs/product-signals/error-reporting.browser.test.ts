@@ -46,4 +46,14 @@ describe('error reporting', () => {
     setErrorReportingUser(null)
     expect(adapter.setUser).toHaveBeenLastCalledWith(null)
   })
+
+  it('does not start on a web page outside the hosted domains', () => {
+    // The test page runs on a local host, which the AIRI team does not host.
+    vi.stubEnv('DEV', false)
+    const loader = vi.fn()
+
+    startErrorReporting(createApp({}), () => true, loader)
+
+    expect(loader).not.toHaveBeenCalled()
+  })
 })
