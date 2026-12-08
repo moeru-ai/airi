@@ -533,7 +533,7 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
 
   /**
    * Loads the signed-in account's streak summary and claimed UTC days for one month (`yyyy-MM`).
-   * Returns `null` when signed out or when Cloud reports 404 (older backend without the endpoint).
+   * Returns `null` when signed out or during rollout while the calendar endpoint is not yet deployed.
    */
   async function fetchCalendar(month?: string, signal?: AbortSignal): Promise<DailyCheckInCalendarData | null> {
     if (!signedIn.value)
@@ -550,6 +550,11 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
     if (requestGeneration !== generation)
       return null
     const statusCode = response?.status
+    // NOTICE:
+    // Client releases can ship before Cloud deploys the new calendar endpoint.
+    // Treating HTTP 404 as unavailable avoids surfacing a spurious error banner during staged rollout.
+    // Source/context: proj-airi/backend#108 adds GET /v1/checkin/calendar.
+    // Removal condition: delete this 404 branch after GET /v1/checkin/calendar is deployed to production Cloud.
     if (statusCode === 404)
       return null
     if (error || !data)
