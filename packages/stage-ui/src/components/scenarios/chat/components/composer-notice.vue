@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { BasicButton, IconButton } from '@proj-airi/ui'
+import { RouterLink } from 'vue-router'
 
 export type ChatComposerNoticeTone = 'primary' | 'neutral' | 'warning'
 
@@ -8,6 +9,7 @@ const props = withDefaults(defineProps<{
   tone?: ChatComposerNoticeTone
   icon?: string
   message: string
+  to?: string
   actionLabel?: string
   actionTestId?: string
   dismissible?: boolean
@@ -71,7 +73,26 @@ const toneDismissHoverClasses: Record<ChatComposerNoticeTone, string> = {
         ...toneSurfaceClasses[props.tone],
       ]"
     >
-      <span :class="['flex min-w-0 items-center gap-1.5 font-medium']">
+      <RouterLink
+        v-if="props.to"
+        :to="props.to"
+        :class="[
+          'flex min-w-0 items-center gap-1.5 rounded-full font-medium text-inherit no-underline',
+          'hover:underline hover:underline-offset-2',
+          'focus-visible:outline-2',
+          toneFocusClasses[props.tone],
+        ]"
+      >
+        <span
+          v-if="props.icon"
+          aria-hidden="true"
+          :class="[props.icon, 'size-3.5 shrink-0', toneIconClasses[props.tone]]"
+        />
+        <span :class="['truncate tabular-nums']">
+          {{ props.message }}
+        </span>
+      </RouterLink>
+      <span v-else :class="['flex min-w-0 items-center gap-1.5 font-medium']">
         <span
           v-if="props.icon"
           aria-hidden="true"

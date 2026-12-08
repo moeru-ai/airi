@@ -65,6 +65,7 @@ chat:
     restore-failed: The chat could not be restored
   daily-check-in:
     granted: 'Daily check-in · +{amount} Flux'
+    granted-with-streak: 'Daily check-in · +{amount} Flux · {streak}-day streak'
     dont-show-again: Don't show again
     dismiss: Dismiss
   voice-message:

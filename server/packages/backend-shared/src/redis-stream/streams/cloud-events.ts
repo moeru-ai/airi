@@ -1,6 +1,6 @@
 import type { StreamPublisher } from '../stream'
 
-import { integer, minValue, nonEmpty, number, pipe, regex, strictObject, string } from 'valibot'
+import { integer, minValue, nonEmpty, number, optional, pipe, regex, strictObject, string } from 'valibot'
 
 import { defineStream } from '../stream'
 
@@ -26,6 +26,9 @@ export const cloudEventsStream = defineStream({
         day: utcDaySchema,
         grantedFlux: nonNegativeIntSchema,
         rewardFlux: nonNegativeIntSchema,
+        currentStreak: optional(nonNegativeIntSchema),
+        longestStreak: optional(nonNegativeIntSchema),
+        totalDays: optional(nonNegativeIntSchema),
       }),
     },
   },

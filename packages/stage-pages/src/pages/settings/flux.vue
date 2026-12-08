@@ -3,6 +3,7 @@ import type { FluxBalanceBucket } from '@proj-airi/stage-ui/composables/use-anal
 
 import { errorMessageFrom } from '@moeru/std'
 import { isCapacitorAvailable, isFluxPurchaseDisabled, isStageTamagotchi } from '@proj-airi/stage-shared'
+import { DailyCheckInSection } from '@proj-airi/stage-ui/components/scenarios/flux'
 import { client } from '@proj-airi/stage-ui/composables/api'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { AIRI_PRIVACY_URL, AIRI_TERMS_URL } from '@proj-airi/stage-ui/constants/public-links'
@@ -222,6 +223,9 @@ async function handleBuy(stripePriceId: string) {
 
     <!-- The subscription leads the page. The section opens on the Capacitor card. -->
     <CapacitorSection v-if="showCapacitor" data-testid="flux-subscription" />
+
+    <!-- Daily Flux check-in streak summary and monthly calendar for signed-in accounts. -->
+    <DailyCheckInSection v-if="isAuthenticated" />
 
     <!-- One-time Flux packs. A signed-in user also sees the balance of purchased Flux. -->
     <section
