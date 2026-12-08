@@ -9,6 +9,7 @@ import { defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { chatSessionsRepo } from '../database/repos/chat-sessions.repo'
+import { useLLM } from './ai/chat-llm/llm'
 import { useLlmToolsStore } from './ai/chat-llm/tools'
 import { useChatStore } from './chat'
 import { useChatSessionStore } from './chat/session-store'
@@ -23,7 +24,8 @@ interface FixtureMessage {
 
 interface FixtureRequest {
   messages: FixtureMessage[]
-  tools?: unknown[]
+  model?: string
+  tools?: Array<{ type?: string, function?: { name?: string } }>
 }
 
 const piniaCleanups = new Set<() => void>()
@@ -44,13 +46,14 @@ function latestOwnerText(request: FixtureRequest) {
   return JSON.stringify(request.messages.findLast(message => message.role === 'user')?.content)
 }
 
-async function mountChat(options: { sessionId?: string, respond?: (request: FixtureRequest, signal?: AbortSignal | null) => Promise<unknown> } = {}) {
+async function mountChat(options: { sessionId?: string, inheritModel?: boolean, respond?: (request: FixtureRequest, signal?: AbortSignal | null) => Promise<unknown> } = {}) {
   const modules = {
     consciousness: { provider: 'openai', model: 'fixture-model' },
     vision: { provider: '', model: '' },
     speech: { provider: '', model: '', voice_id: '' },
   }
-  localStorage.setItem('airi-cards', JSON.stringify([['default', { name: 'Fixture', version: '1.0', extensions: { airi: { agents: {}, modules, contextWindow: -1 } } }]]))
+  const cardModules = options.inheritModel ? { ...modules, consciousness: { provider: '', model: '' } } : modules
+  localStorage.setItem('airi-cards', JSON.stringify([['default', { name: 'Fixture', version: '1.0', extensions: { airi: { agents: {}, modules: cardModules, contextWindow: -1 } } }]]))
   localStorage.setItem('airi-card-module-defaults', JSON.stringify(modules))
   // The desktop has already selected a character before it initializes its chat index.
   localStorage.setItem('airi-card-active-id', 'default')
@@ -72,6 +75,8 @@ async function mountChat(options: { sessionId?: string, respond?: (request: Fixt
       const body = JSON.parse(String(init?.body)) as FixtureRequest
       requests.push(body)
       const chunk = options.respond ? await options.respond(body, init?.signal) : fixtureCompletion('fixture complete')
+      if (chunk instanceof Response)
+        return chunk
       return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
     },
   } }) }
@@ -345,4 +350,290 @@ it('does not reuse a background summary that finishes after switching to a sibli
   finally {
     releaseSummary.resolve()
   }
+})
+
+/** A real SDK response body that stays open after its first token until the fixture releases it. */
+function heldFixtureStream(text: string, finish: Promise<void>, signal?: AbortSignal | null) {
+  const encode = (event: object) => new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`)
+  let closed = false
+  return new Response(new ReadableStream<Uint8Array>({
+    start(controller) {
+      const abort = () => {
+        if (closed)
+          return
+        closed = true
+        controller.error(signal?.reason ?? new DOMException('Fixture stream aborted', 'AbortError'))
+      }
+      if (signal?.aborted) {
+        abort()
+        return
+      }
+      signal?.addEventListener('abort', abort, { once: true })
+      controller.enqueue(encode({ choices: [{ index: 0, delta: { content: `${text} The fixture stream is still open while these words arrive.` }, finish_reason: null }] }))
+      void finish.then(() => {
+        signal?.removeEventListener('abort', abort)
+        if (closed)
+          return
+        closed = true
+        controller.enqueue(encode(fixtureCompletion(' finished')))
+        controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'))
+        controller.close()
+      })
+    },
+    cancel() {
+      closed = true
+    },
+  }), { headers: { 'Content-Type': 'text/event-stream' } })
+}
+
+it('keeps the task foreground tool stream independent of an in-flight background summary, then applies the summary without replay', async () => {
+  const oldMarker = 'on-compact-old-12fd'
+  const summaryText = 'on-compact-summary-082c'
+  const toolRequest = 'on-compact-probe-1586'
+  const callId = 'on-compact-call-9888'
+  const receipt = 'on-compact-verified-receipt-8bda'
+  const visible = 'on-compact-visible-stream-6631'
+  const finishSummary = Promise.withResolvers<void>()
+  const summaryConsumed = Promise.withResolvers<void>()
+  const finishForeground = Promise.withResolvers<void>()
+  let summarising = false
+  let didAskForTool = false
+  let foregroundDone = false
+  let summaryDone = false
+  const { chat, sessionId, sessions, pinia, requests } = await mountChat({ respond: async (body, signal) => {
+    if (body.messages.some(message => message.role === 'system' && String(message.content).startsWith('Summarize earlier observations'))) {
+      expect(body.tools ?? []).toHaveLength(0)
+      summarising = true
+      await finishSummary.promise
+      return fixtureCompletion(summaryText)
+    }
+    const input = latestOwnerText(body)
+    if (input?.includes(oldMarker))
+      return fixtureCompletion(oldMarker + 'X'.repeat(95_000))
+    if (input?.includes(toolRequest)) {
+      expect(body.tools?.map(tool => tool.function?.name)).toContain('fixture_read_note')
+      if (!didAskForTool) {
+        didAskForTool = true
+        return fixtureToolCall(callId)
+      }
+      expect(body.messages.some(message => message.tool_call_id === callId && JSON.stringify(message.content).includes(receipt))).toBe(true)
+      return heldFixtureStream(visible, finishForeground.promise, signal)
+    }
+    return fixtureCompletion('Fixture done.')
+  } })
+  const execute = registerNoteReader(pinia, async () => receipt)
+  const llm = useLLM(pinia)
+  const stream = llm.stream
+  vi.spyOn(llm, 'stream').mockImplementation(async (...args) => {
+    await stream(...args)
+    if (args[3]?.taskTools) {
+      summaryDone = true
+      summaryConsumed.resolve()
+    }
+  })
+  await chat.enableTaskContexts()
+  await chat.createTaskContext('Independent dual line')
+  let foreground: Promise<unknown> | undefined
+  try {
+    for (let index = 0; index < 5; index++)
+      await chat.send({ sessionId, text: `${oldMarker}-${index}` })
+    await expect.poll(() => summarising).toBe(true)
+    expect(summaryDone).toBe(false)
+
+    foreground = chat.send({ sessionId, text: toolRequest, tools: [{ name: 'fixture_read_note' }] }).then((result) => {
+      foregroundDone = true
+      return result
+    })
+    await expect.poll(() => JSON.stringify(chat.activeStreamingMessage?.content)).toContain(visible)
+    expect(execute).toHaveBeenCalledTimes(1)
+    expect(summaryDone).toBe(false)
+    expect(foregroundDone).toBe(false)
+    finishSummary.resolve()
+    await summaryConsumed.promise
+    expect(foregroundDone).toBe(false)
+
+    finishForeground.resolve()
+    await foreground
+    await chat.send({ sessionId, text: 'on-compact-follow-up-edec' })
+    const projected = JSON.stringify(requests.at(-1)?.messages)
+    expect(projected).toContain(summaryText)
+    expect(projected).toContain(receipt)
+    expect(projected).toContain(callId)
+    expect(execute).toHaveBeenCalledTimes(1)
+    const raw = JSON.stringify(sessions.getSessionMessages(sessionId))
+    expect(raw).toContain('X'.repeat(95_000))
+    expect(raw).toContain(receipt)
+    expect(raw).not.toContain(summaryText)
+  }
+  finally {
+    finishSummary.resolve()
+    finishForeground.resolve()
+    await foreground?.catch(() => {})
+  }
+})
+
+it('blocks a model or endpoint change without a wire request and can resume the same task under its original configuration', async () => {
+  const { chat, sessionId, pinia, requests, provider, providerSpy } = await mountChat({ inheritModel: true })
+  const consciousness = useConsciousnessStore(pinia)
+  await chat.enableTaskContexts()
+  const id = await chat.createTaskContext('Pinned provider')
+  await chat.send({ sessionId, text: 'original-task-facts-6732' })
+  expect(requests.at(-1)?.model).toBe('fixture-model')
+
+  consciousness.activeModel = 'different-fixture-model'
+  await expect(chat.send({ sessionId, text: 'changed-model-0af9' })).rejects.toThrow(/provider configuration/i)
+  expect(requests).toHaveLength(1)
+  consciousness.activeModel = 'fixture-model'
+
+  const alternate: GenerationProvider = { generation: (model) => {
+    const request = provider.generation(model)
+    if (request.protocol !== 'chat-completions')
+      throw new Error('Unexpected fixture protocol')
+    return { ...request, config: { ...request.config, baseURL: 'https://another-compact-fixture.invalid/v1/' } }
+  } }
+  providerSpy.mockResolvedValue(alternate)
+  await expect(chat.send({ sessionId, text: 'changed-endpoint-e53b' })).rejects.toThrow(/provider configuration/i)
+  expect(requests).toHaveLength(1)
+
+  providerSpy.mockResolvedValue(provider)
+  await chat.selectTaskContext(id)
+  await chat.send({ sessionId, text: 'resume-original-792f' })
+  expect(requests).toHaveLength(2)
+  expect(requests.at(-1)?.model).toBe('fixture-model')
+  expect(JSON.stringify(requests.at(-1)?.messages)).toContain('original-task-facts-6732')
+  expect(JSON.stringify(requests.at(-1)?.messages)).toContain('resume-original-792f')
+})
+
+it('recovers after cancelling a foreground stream when offered tools did not execute', async () => {
+  const partial = 'stopped-stream-visible-6e96'
+  const finish = Promise.withResolvers<void>()
+  const turnId = 'isolated-stop-no-tools'
+  const { chat, sessions, sessionId, pinia, requests } = await mountChat({ respond: async (body, signal) => {
+    if (latestOwnerText(body)?.includes('pause-this-utterance-d10e'))
+      return heldFixtureStream(partial, finish.promise, signal)
+    return fixtureCompletion('Fixture done.')
+  } })
+  await chat.enableTaskContexts()
+  const id = await chat.createTaskContext('No tools executed')
+  const execute = registerNoteReader(pinia, async () => 'This fixture tool was not requested.')
+  const sending = chat.send({ sessionId, messageId: turnId, text: 'pause-this-utterance-d10e', tools: [{ name: 'fixture_read_note' }] }).then(() => undefined, () => undefined)
+  try {
+    await expect.poll(() => JSON.stringify(chat.activeStreamingMessage?.content)).toContain(partial)
+    expect(requests.at(-1)?.tools?.map(tool => tool.function?.name)).toContain('fixture_read_note')
+    expect(execute).not.toHaveBeenCalled()
+    await chat.cancelTurn({ sessionId, turnId })
+  }
+  finally {
+    finish.resolve()
+    await sending
+  }
+  expect(execute).not.toHaveBeenCalled()
+  expect(chat.taskContexts.tasks.find(task => task.id === id)?.incomplete).toBe(false)
+  const raw = sessions.getSessionMessages(sessionId)
+  expect(raw.some(message => message.role === 'assistant' && message.interrupted && JSON.stringify(message).includes(partial))).toBe(true)
+
+  await chat.send({ sessionId, text: 'recover-stopped-task-1567' })
+  expect(requests).toHaveLength(2)
+  const next = JSON.stringify(requests.at(-1)?.messages)
+  expect(next).toContain('recover-stopped-task-1567')
+  expect(next).not.toContain(partial)
+})
+
+it('does not guess completion or run a tool twice when cancelling an in-flight task with unsettled execution', async () => {
+  const invoked = Promise.withResolvers<void>()
+  const finish = Promise.withResolvers<void>()
+  const turnId = 'isolated-stop-pending-tool'
+  let asked = false
+  const { chat, pinia, sessionId, requests } = await mountChat({ respond: async (body) => {
+    if (latestOwnerText(body)?.includes('scope-hold-with-tool-6ddd') && !asked) {
+      asked = true
+      return fixtureToolCall('unsafe-to-guess-result-fixture')
+    }
+    return fixtureCompletion('Fixture done.')
+  } })
+  const execute = registerNoteReader(pinia, async () => {
+    invoked.resolve()
+    await finish.promise
+    return 'tool-returned-after-cancel-32ca'
+  })
+  const { a, b } = await openNamedLanes(chat)
+  await chat.selectTaskContext(a)
+  const sending = chat.send({ sessionId, messageId: turnId, text: 'scope-hold-with-tool-6ddd', tools: [{ name: 'fixture_read_note' }] }).then(() => undefined, () => undefined)
+  try {
+    await Promise.race([invoked.promise, sending.then(() => {
+      throw new Error('No fixture execution occurred')
+    })])
+    expect(execute).toHaveBeenCalledTimes(1)
+    await chat.cancelTurn({ sessionId, turnId })
+  }
+  finally {
+    finish.resolve()
+    await sending
+  }
+  expect(chat.taskContexts.tasks.find(task => task.id === a)?.incomplete).toBe(true)
+
+  await chat.selectTaskContext(b)
+  await chat.send({ sessionId, text: 'continue-sibling-after-tool-cancel-fcc7' })
+  await expect(chat.selectTaskContext(a)).rejects.toThrow(/receipt|settled/i)
+  expect(execute).toHaveBeenCalledTimes(1)
+  expect(JSON.stringify(requests.at(-1)?.messages)).not.toMatch(/scope-hold-with-tool|tool-returned-after-cancel/)
+})
+
+it('refuses scoped attachment and Responses routes before dispatch, then accepts the supported text route', async () => {
+  const { chat, sessions, sessionId, requests, provider, providerSpy } = await mountChat()
+  await chat.enableTaskContexts()
+  await chat.createTaskContext('Unsupported input check')
+  await expect(chat.send({
+    sessionId,
+    text: 'fixture-image-attempt-ff7e',
+    attachments: [{ type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' }],
+  })).rejects.toThrow(/typed owner text|attachment/i)
+  expect(requests).toHaveLength(0)
+
+  const responsesFetch = vi.fn(async () => {
+    throw new Error('Unsupported fixture request was sent')
+  })
+  providerSpy.mockResolvedValue({
+    generation: model => ({ protocol: 'responses', webSearch: false, config: { model, baseURL: 'https://compact-fixture.invalid/v1/', fetch: responsesFetch } }),
+  })
+  await expect(chat.send({ sessionId, text: 'fixture-responses-attempt-2b82' })).rejects.toThrow(/Stateless Chat Completions/i)
+  expect(responsesFetch).not.toHaveBeenCalled()
+  expect(requests).toHaveLength(0)
+
+  providerSpy.mockResolvedValue(provider)
+  await chat.send({ sessionId, text: 'fixture-supported-text-37b6' })
+  expect(requests).toHaveLength(1)
+  expect(sessions.getSessionMessages(sessionId).filter(message => message.role === 'user')).toHaveLength(1)
+})
+
+it('cancels a task send while it is queued in provider preparation and accepts a subsequent send', async () => {
+  const { chat, sessionId, sessions, requests, provider, providerSpy } = await mountChat()
+  await chat.enableTaskContexts()
+  const id = await chat.createTaskContext('Queued fixture')
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  providerSpy.mockImplementationOnce(async () => {
+    entered.resolve()
+    await release.promise
+    return provider
+  })
+  const queued = chat.send({ sessionId, text: 'canceled-while-queued-af73' }).then(() => undefined, () => undefined)
+  try {
+    await Promise.race([
+      entered.promise,
+      queued.then(() => { throw new Error('The queued send did not reach provider preparation') }),
+    ])
+    await chat.cancelPendingSends(sessionId)
+  }
+  finally {
+    release.resolve()
+    await queued
+  }
+  expect(requests).toHaveLength(0)
+  expect(chat.taskContexts.tasks.find(task => task.id === id)?.incomplete).toBe(false)
+  expect(JSON.stringify(sessions.getSessionMessages(sessionId))).not.toContain('canceled-while-queued-af73')
+
+  await chat.send({ sessionId, text: 'queued-recovery-977d' })
+  expect(requests).toHaveLength(1)
+  expect(JSON.stringify(requests[0]?.messages)).toContain('queued-recovery-977d')
 })
