@@ -432,8 +432,10 @@ function heldFixtureStream(text: string, finish: Promise<void>, signal?: AbortSi
   }), { headers: { 'Content-Type': 'text/event-stream' } })
 }
 
-it('does not dispatch a background summary until the foreground tool receipt and stream have settled', async () => {
+it('does not dispatch a background summary until foreground settles, then keeps an exact reference beside the lossy summary', async () => {
   const oldMarker = 'on-compact-old-12fd'
+  const exactSourceQuestion = 'record-project-code-without-giving-its-value'
+  const exactSource = 'ORIGIN_CODE=703D27CBAE4F8B6513ED6C2915C7B154'
   const summaryText = 'on-compact-summary-082c'
   const toolRequest = 'on-compact-probe-1586'
   const callId = 'on-compact-call-9888'
@@ -451,11 +453,14 @@ it('does not dispatch a background summary until the foreground tool receipt and
   const { chat, sessionId, sessions, pinia, requests } = await mountChat({ respond: async (body, signal) => {
     if (body.messages.some(message => message.role === 'system' && String(message.content).startsWith('Summarize earlier observations'))) {
       expect(body.tools ?? []).toHaveLength(0)
+      expect(JSON.stringify(body.messages)).not.toContain(exactSource)
       summarising = true
       await finishSummary.promise
       return fixtureCompletion(summaryText)
     }
     const input = latestOwnerText(body)
+    if (input?.includes(exactSourceQuestion))
+      return fixtureCompletion(exactSource)
     if (input?.includes(oldMarker))
       return fixtureCompletion(oldMarker + 'X'.repeat(95_000))
     if (input?.includes(toolRequest)) {
@@ -487,6 +492,10 @@ it('does not dispatch a background summary until the foreground tool receipt and
   await chat.createTaskContext('Independent dual line')
   let foreground: Promise<unknown> | undefined
   try {
+    await chat.send({ sessionId, text: exactSourceQuestion })
+    const original = sessions.getSessionMessages(sessionId).findLast(message => message.role === 'assistant')
+    expect(original?.id).toBeTruthy()
+    await chat.pinTaskEvidence('origin code', original!.id!, sessionId)
     for (let index = 0; index < 3; index++)
       await chat.send({ sessionId, text: `${oldMarker}-${index}` })
     expect(summarising).toBe(false)
@@ -515,12 +524,15 @@ it('does not dispatch a background summary until the foreground tool receipt and
     await chat.send({ sessionId, text: 'on-compact-follow-up-edec' })
     const projected = JSON.stringify(requests.at(-1)?.messages)
     expect(projected).toContain(summaryText)
+    expect(projected).toContain('Current exact task references')
+    expect(projected).toContain(exactSource)
     expect(projected).toContain(receipt)
     expect(projected).toContain(callId)
     expect(execute).toHaveBeenCalledTimes(1)
     const raw = JSON.stringify(sessions.getSessionMessages(sessionId))
     expect(raw).toContain('X'.repeat(95_000))
     expect(raw).toContain(receipt)
+    expect(raw).toContain(exactSource)
     expect(raw).not.toContain(summaryText)
   }
   finally {
