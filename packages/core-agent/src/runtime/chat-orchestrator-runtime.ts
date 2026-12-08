@@ -148,6 +148,7 @@ export interface ChatOrchestratorSendOptions {
   /** Optional host-owned, request-local task binding. Never serialized or inferred from old history. */
   contextScope?: {
     id: string
+    routeTag?: string
     assertCurrent: () => void
     onEffectPossible?: () => void
     selectHistory: (messages: ChatHistoryItem[]) => ChatHistoryItem[]
@@ -1155,7 +1156,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       const resolveOwnerStep = options.resolveStep
       await waitForProvider(deps.llm.stream(options.model, options.chatProvider, context, {
         headers,
-        ...(scope ? { contextDispatch: { scope: scope.id, assertCurrent: scope.assertCurrent, onEffectPossible: scope.onEffectPossible } } : {}),
+        ...(scope ? { contextDispatch: { scope: scope.id, routeTag: scope.routeTag, assertCurrent: scope.assertCurrent, onEffectPossible: scope.onEffectPossible } } : {}),
         providerId: activeProvider,
         // A resolved prompt replaces the composed system message, so it must carry the same supplement.
         resolveStep: resolveOwnerStep

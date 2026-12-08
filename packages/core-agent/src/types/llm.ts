@@ -73,9 +73,10 @@ export interface StreamOptions {
     /** True only when the resolved model accepts image content in this request. */
     supportsVisionInput?: boolean
   }) => Promise<Conversation>
-  /** Per-request host guard for task-scoped stateless Chat Completions, including continuations and retries. */
+  /** Per-request host guard for task-scoped stateless dispatch, including continuations and retries. */
   contextDispatch?: {
     scope: string
+    routeTag?: string
     assertCurrent: () => void
     /** Reports actual SDK tool exposure, not whether a tool executed or whether an effect settled. */
     onDispatch?: (toolsAvailable: boolean) => void

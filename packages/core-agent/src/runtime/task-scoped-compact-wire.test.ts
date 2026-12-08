@@ -60,14 +60,14 @@ it.each(['chat-completions', 'responses'] as const)('sends the chosen task throu
   expect(JSON.stringify(journal)).toBe(raw)
 })
 
-it('rejects a native response provider before any task-scoped network request', async () => {
+it('rejects Responses with provider-managed tools before any task-scoped network request', async () => {
   let dispatched = false
   const fetch: typeof globalThis.fetch = async () => {
     dispatched = true
     return new Response()
   }
   const chatProvider: GenerationProvider = {
-    generation: model => ({ protocol: 'responses', webSearch: false, config: { model, baseURL: 'https://fixture.invalid/v1/', fetch } }),
+    generation: model => ({ protocol: 'responses', webSearch: true, config: { model, baseURL: 'https://fixture.invalid/v1/', fetch } }),
   }
   const conversation = { turns: [] }
   await expect(streamFrom({
@@ -77,7 +77,7 @@ it('rejects a native response provider before any task-scoped network request', 
     options: {
       contextDispatch: { scope: 'bound-task', assertCurrent: () => {} },
     },
-  })).rejects.toThrow(/requires stateless Chat Completions/)
+  })).rejects.toThrow(/provider-managed tools/)
   expect(dispatched).toBe(false)
 })
 
