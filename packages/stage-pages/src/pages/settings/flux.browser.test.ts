@@ -108,8 +108,6 @@ describe('flux page with the Capacitor subscription', () => {
         return usage ? Response.json(usage) : new Response(null, { status: 500 })
       if (pathname.endsWith('/revenuecat/sync'))
         return Response.json({ synced: true })
-      if (pathname.endsWith('/checkin/calendar'))
-        return Response.json({ enabled: false })
       return Response.json({ flux: 1200, capacitorRechargesAt: null, fallbackToFlux: false, ...wallet })
     })
   })

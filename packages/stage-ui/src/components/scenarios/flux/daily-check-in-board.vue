@@ -18,15 +18,19 @@ export interface DailyCheckInFeedback {
   text: string
 }
 
+export type DailyCheckInBoardSurface = 'card' | 'dialog' | 'popover'
+
 const props = withDefaults(defineProps<{
   calendar: DailyCheckInCalendarData | null
   month: string
+  surface?: DailyCheckInBoardSurface
   loading?: boolean
   error?: string | null
   claiming?: boolean
   claimFeedback?: DailyCheckInFeedback | null
   noticeMuted?: boolean
 }>(), {
+  surface: 'card',
   loading: false,
   error: null,
   claiming: false,
@@ -78,6 +82,18 @@ const claimButtonLabel = computed(() => {
   return t('settings.pages.flux.checkIn.claimAction')
 })
 
+const tileSurfaceClass = computed(() => (
+  props.surface === 'card'
+    ? 'bg-white/85 dark:bg-neutral-800/70'
+    : 'bg-neutral-100/80 dark:bg-neutral-800/65'
+))
+
+const statsGridClass = computed(() => (
+  props.surface === 'popover'
+    ? 'grid grid-cols-2 gap-2'
+    : 'grid grid-cols-2 gap-2.5 sm:grid-cols-4'
+))
+
 watch(() => props.calendar?.days, (days, prevDays) => {
   if (!days || days.length === 0) {
     selectedEntry.value = null
@@ -113,18 +129,22 @@ function formatDayDetail(entry: DailyCheckInCalendarEntry): string {
   <section
     data-testid="daily-checkin-board"
     :class="[
-      'flex flex-col gap-4 rounded-2xl p-5',
-      'bg-neutral-50 dark:bg-neutral-900',
+      'flex flex-col',
+      props.surface === 'card'
+        ? 'gap-4 rounded-2xl p-5 bg-neutral-50 dark:bg-neutral-900'
+        : props.surface === 'popover'
+          ? 'gap-3 p-2.5'
+          : 'gap-3.5',
     ]"
   >
-    <div :class="['flex flex-wrap items-start justify-between gap-3']">
+    <div :class="['flex flex-wrap items-center justify-between gap-2.5']">
       <div :class="['min-w-0 flex flex-col gap-0.5']">
-        <div :class="['flex items-center gap-2']">
+        <div v-if="props.surface !== 'dialog'" :class="['flex items-center gap-2']">
           <span
             aria-hidden="true"
-            :class="['i-solar:bolt-bold-duotone size-5 shrink-0', 'text-primary-500 dark:text-primary-400']"
+            :class="['i-solar:bolt-bold-duotone size-4.5 shrink-0', 'text-primary-500 dark:text-primary-400']"
           />
-          <h2 :class="['text-lg font-medium leading-tight', 'text-neutral-900 dark:text-neutral-50']">
+          <h2 :class="['text-base font-medium leading-tight', 'text-neutral-900 dark:text-neutral-50']">
             {{ t('settings.pages.flux.checkIn.title') }}
           </h2>
         </div>
@@ -194,10 +214,10 @@ function formatDayDetail(entry: DailyCheckInCalendarEntry): string {
 
     <!-- Initial loading skeleton matches the final 4-stat grid and 7-column calendar layout. -->
     <template v-if="loading && !calendar">
-      <div :class="['grid grid-cols-2 gap-2.5 sm:grid-cols-4']" aria-busy="true">
-        <Skeleton v-for="i in 4" :key="i" :class="['h-17 rounded-xl']" />
+      <div :class="statsGridClass" aria-busy="true">
+        <Skeleton v-for="i in 4" :key="i" :class="['h-16 rounded-xl']" />
       </div>
-      <div :class="['flex flex-col gap-3 rounded-xl p-3.5', 'bg-white/85 dark:bg-neutral-800/70']" aria-busy="true">
+      <div :class="['flex flex-col gap-3 rounded-xl p-3.5', tileSurfaceClass]" aria-busy="true">
         <div :class="['flex items-center justify-between']">
           <Skeleton :class="['h-5 w-32 rounded-md']" />
           <div :class="['flex items-center gap-1.5']">
@@ -212,10 +232,10 @@ function formatDayDetail(entry: DailyCheckInCalendarEntry): string {
     </template>
 
     <template v-else-if="calendar">
-      <div :class="['grid grid-cols-2 gap-2.5 sm:grid-cols-4']">
+      <div :class="statsGridClass">
         <div
           data-testid="daily-checkin-current-streak"
-          :class="['flex flex-col gap-1 rounded-xl px-3.5 py-3', 'bg-white/85 dark:bg-neutral-800/70']"
+          :class="['flex flex-col gap-1 rounded-xl px-3 py-2.5', tileSurfaceClass]"
         >
           <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
             {{ t('settings.pages.flux.checkIn.stats.currentStreak') }}
@@ -239,7 +259,7 @@ function formatDayDetail(entry: DailyCheckInCalendarEntry): string {
 
         <div
           data-testid="daily-checkin-longest-streak"
-          :class="['flex flex-col gap-1 rounded-xl px-3.5 py-3', 'bg-white/85 dark:bg-neutral-800/70']"
+          :class="['flex flex-col gap-1 rounded-xl px-3 py-2.5', tileSurfaceClass]"
         >
           <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
             {{ t('settings.pages.flux.checkIn.stats.longestStreak') }}
@@ -256,7 +276,7 @@ function formatDayDetail(entry: DailyCheckInCalendarEntry): string {
 
         <div
           data-testid="daily-checkin-total-days"
-          :class="['flex flex-col gap-1 rounded-xl px-3.5 py-3', 'bg-white/85 dark:bg-neutral-800/70']"
+          :class="['flex flex-col gap-1 rounded-xl px-3 py-2.5', tileSurfaceClass]"
         >
           <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
             {{ t('settings.pages.flux.checkIn.stats.totalDays') }}
@@ -273,7 +293,7 @@ function formatDayDetail(entry: DailyCheckInCalendarEntry): string {
 
         <div
           data-testid="daily-checkin-total-flux"
-          :class="['flex flex-col gap-1 rounded-xl px-3.5 py-3', 'bg-white/85 dark:bg-neutral-800/70']"
+          :class="['flex flex-col gap-1 rounded-xl px-3 py-2.5', tileSurfaceClass]"
         >
           <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
             {{ t('settings.pages.flux.checkIn.stats.totalFlux') }}
@@ -291,7 +311,7 @@ function formatDayDetail(entry: DailyCheckInCalendarEntry): string {
 
       <div
         data-testid="daily-checkin-calendar"
-        :class="['flex flex-col gap-3 rounded-xl p-3.5', 'bg-white/85 dark:bg-neutral-800/70']"
+        :class="['flex flex-col gap-3 rounded-xl p-3.5', tileSurfaceClass]"
       >
         <div :class="['flex items-center justify-between gap-2']">
           <div :class="['flex items-center gap-2']">
@@ -323,7 +343,7 @@ function formatDayDetail(entry: DailyCheckInCalendarEntry): string {
               :title="t('settings.pages.flux.checkIn.previousMonth')"
               :class="[
                 'size-7 rounded-lg',
-                'text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-700/70',
+                'text-neutral-600 hover:bg-neutral-200/70 dark:text-neutral-300 dark:hover:bg-neutral-700/70',
               ]"
               @click="emit('prevMonth')"
             >
@@ -337,7 +357,7 @@ function formatDayDetail(entry: DailyCheckInCalendarEntry): string {
                 'size-7 rounded-lg',
                 isCurrentMonth
                   ? 'cursor-not-allowed opacity-35 text-neutral-400 dark:text-neutral-500'
-                  : 'text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-700/70',
+                  : 'text-neutral-600 hover:bg-neutral-200/70 dark:text-neutral-300 dark:hover:bg-neutral-700/70',
               ]"
               @click="emit('nextMonth')"
             >
@@ -404,7 +424,9 @@ function formatDayDetail(entry: DailyCheckInCalendarEntry): string {
         <div
           :class="[
             'flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs',
-            'bg-neutral-50 text-neutral-600 dark:bg-neutral-900/60 dark:text-neutral-300',
+            props.surface === 'card'
+              ? 'bg-neutral-50 text-neutral-600 dark:bg-neutral-900/60 dark:text-neutral-300'
+              : 'bg-white/75 text-neutral-600 dark:bg-neutral-900/65 dark:text-neutral-300',
           ]"
         >
           <template v-if="selectedEntry">
@@ -419,7 +441,7 @@ function formatDayDetail(entry: DailyCheckInCalendarEntry): string {
         </div>
       </div>
 
-      <div :class="['rounded-xl px-3.5 py-3', 'bg-white/85 dark:bg-neutral-800/70']">
+      <div :class="['rounded-xl px-3.5 py-3', tileSurfaceClass]">
         <FieldCheckbox
           v-model="showChatNotice"
           :label="t('settings.pages.flux.checkIn.showChatNotice')"

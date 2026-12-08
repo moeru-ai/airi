@@ -1894,6 +1894,7 @@ pages:
       description: 单次购买，不会过期。
     checkIn:
       title: 每日签到
+      streakBadge: '{streak} 天'
       resetHint: 每日 UTC 00:00 刷新
       claimedToday: 今日已签到
       claimAction: 立即签到

@@ -1995,6 +1995,7 @@ pages:
       description: One-time purchase. It does not expire.
     checkIn:
       title: Daily check-in
+      streakBadge: '{streak}d'
       resetHint: Resets daily at 00:00 UTC.
       claimedToday: Checked in today
       claimAction: Check in

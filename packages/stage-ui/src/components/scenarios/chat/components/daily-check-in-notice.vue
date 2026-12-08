@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { computed } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import DailyCheckInDialog from '../../flux/daily-check-in-dialog.vue'
 import ChatComposerNotice from './composer-notice.vue'
 
-import { AIRI_FLUX_URL } from '../../../../constants/public-links'
 import { useCheckInStore } from '../../../../stores/checkin'
 
 const { t } = useI18n()
 const checkInStore = useCheckInStore()
 const { recentReward, noticeVisible } = storeToRefs(checkInStore)
+const dialogOpen = shallowRef(false)
 
 const message = computed(() => {
   const reward = recentReward.value
@@ -28,13 +29,15 @@ const message = computed(() => {
     tone="primary"
     icon="i-solar:bolt-bold-duotone"
     :message="message"
-    :to="AIRI_FLUX_URL"
+    clickable
     :action-label="t('stage.chat.daily-check-in.dont-show-again')"
     action-test-id="daily-checkin-mute"
     :dismiss-label="t('stage.chat.daily-check-in.dismiss')"
     dismiss-test-id="daily-checkin-dismiss"
     notice-test-id="daily-checkin-notice"
+    @open="dialogOpen = true"
     @action="checkInStore.muteNotice()"
     @dismiss="checkInStore.dismissNotice()"
   />
+  <DailyCheckInDialog v-model:open="dialogOpen" presentation="responsive" />
 </template>

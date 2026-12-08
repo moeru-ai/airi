@@ -365,4 +365,28 @@ describe('daily check-in store', () => {
 
     await expect(checkIn.fetchCalendar('2026-12')).resolves.toBeNull()
   })
+
+  it('loads and caches lightweight menu status once per UTC day and resets on account switch', async () => {
+    const day = currentUtcDay()
+    routes['GET /v1/checkin/status'] = () => Response.json({
+      enabled: true,
+      day,
+      claimed: false,
+      currentStreak: 4,
+    })
+
+    const checkIn = useCheckInStore()
+    await signIn('user-status-1')
+
+    await checkIn.ensureStatusLoaded()
+    await checkIn.ensureStatusLoaded()
+    expect(calls).toHaveLength(1)
+    expect(checkIn.menuEnabled).toBe(true)
+    expect(checkIn.menuClaimedToday).toBe(false)
+    expect(checkIn.menuCurrentStreak).toBe(4)
+
+    await signIn('user-status-2')
+    expect(checkIn.menuEnabled).toBe(false)
+    expect(checkIn.menuCurrentStreak).toBe(0)
+  })
 })

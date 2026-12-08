@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { DailyCheckInCalendarData } from '../../../stores/checkin'
-import type { DailyCheckInFeedback } from './daily-check-in-board.vue'
+import type { DailyCheckInBoardSurface, DailyCheckInFeedback } from './daily-check-in-board.vue'
 
 import { errorMessageFrom } from '@moeru/std'
 import { storeToRefs } from 'pinia'
@@ -12,6 +12,15 @@ import DailyCheckInBoard from './daily-check-in-board.vue'
 import { useAuthStore } from '../../../stores/auth'
 import { useCheckInStore } from '../../../stores/checkin'
 import { currentUtcMonth, shiftUtcMonth } from '../../../utils/checkin-calendar'
+
+const props = withDefaults(defineProps<{
+  /** Defers monthly calendar requests while hosted inside a closed dialog or popover. @default true */
+  active?: boolean
+  surface?: DailyCheckInBoardSurface
+}>(), {
+  active: true,
+  surface: 'card',
+})
 
 const { t } = useI18n()
 const authStore = useAuthStore()
@@ -40,11 +49,13 @@ function abortActiveLoad() {
 }
 
 async function loadCalendar(targetMonth = month.value) {
-  if (!signedIn.value) {
+  if (!signedIn.value || !props.active) {
     abortActiveLoad()
-    calendar.value = null
-    enabled.value = false
-    error.value = null
+    if (!signedIn.value) {
+      calendar.value = null
+      enabled.value = false
+      error.value = null
+    }
     loading.value = false
     return
   }
@@ -72,7 +83,7 @@ async function loadCalendar(targetMonth = month.value) {
   catch (cause) {
     if (currentToken !== loadToken || controller.signal.aborted)
       return
-    if (enabled.value)
+    if (enabled.value || props.surface !== 'card')
       error.value = errorMessageFrom(cause) ?? t('settings.pages.flux.checkIn.loadError')
   }
   finally {
@@ -158,20 +169,29 @@ function handleJumpToday() {
   void loadCalendar(todayMonth)
 }
 
-watch([signedIn, () => authStore.user?.id], () => {
+watch([signedIn, () => authStore.user?.id, () => props.active], ([, , isActive]) => {
+  if (!isActive)
+    return
   claimFeedback.value = null
   month.value = currentUtcMonth()
   void loadCalendar(month.value)
 }, { immediate: true })
 
 onScopeDispose(abortActiveLoad)
+
+const shouldRenderBoard = computed(() => (
+  props.surface === 'card'
+    ? enabled.value
+    : loading.value || enabled.value || error.value !== null
+))
 </script>
 
 <template>
   <DailyCheckInBoard
-    v-if="enabled"
+    v-if="shouldRenderBoard"
     :calendar="calendar"
     :month="month"
+    :surface="props.surface"
     :loading="loading"
     :error="error"
     :claiming="claiming"
