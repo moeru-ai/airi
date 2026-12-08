@@ -1895,10 +1895,12 @@ pages:
     checkIn:
       title: 每日签到
       streakBadge: '{streak} 天'
-      resetHint: 每日 UTC 00:00 刷新
-      claimedToday: 今日已签到
-      claimAction: 立即签到
-      claimActionWithAmount: '立即签到 · +{amount} Flux'
+      streakHeadlineUnit: 天连签
+      summaryMeta: '最长 {longest} 天 · 累计 {total} 天 · +{flux} Flux'
+      resetHint: UTC 00:00 刷新
+      claimedToday: 今日已签
+      claimAction: 签到
+      claimActionWithAmount: '签到 +{amount} Flux'
       budgetReached: 今日配额已领完
       retry: 重试
       loadError: 无法加载签到记录，请重试。
@@ -1908,20 +1910,11 @@ pages:
       claimCapReached: 今日已记录签到，当前赠送 Flux 已达上限。
       claimUnavailable: 当前账号暂不可参与每日签到。
       claimError: 签到失败，请重试。
-      todayButton: 本月
       previousMonth: 上个月
       nextMonth: 下个月
-      emptyMonth: 本月暂无签到记录
       dayDetail: '{day} · +{amount} Flux'
       dayDetailWithStreak: '{day} · +{amount} Flux · 连续第 {streak} 天'
-      showChatNotice: 在聊天框显示每日签到提示
-      showChatNoticeHint: 每日首次签到后，在聊天输入框上方显示轻提示。
-      stats:
-        currentStreak: 当前连续
-        longestStreak: 最长连续
-        totalDays: 累计签到
-        totalFlux: 累计获得
-        daysUnit: 天
+      chatReminderLabel: 聊天提示
   billing:
     receipts: Flux 充值收据
     receiptsHint: 请在上方订阅区域管理订阅账单。

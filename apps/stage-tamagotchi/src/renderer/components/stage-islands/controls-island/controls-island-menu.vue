@@ -327,7 +327,7 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
         <span aria-hidden="true" :class="['i-mingcute:right-line size-4 shrink-0 opacity-60']" />
       </DropdownMenuSubTrigger>
       <DropdownMenuPortal>
-        <DropdownMenuSubContent :side-offset="6" :collision-padding="8" :class="[subMenuClasses, 'w-96']">
+        <DropdownMenuSubContent :side-offset="6" :collision-padding="8" :class="[subMenuClasses, 'w-84']">
           <span ref="checkInSurfaceAnchor" aria-hidden="true" :class="['hidden']" />
           <DailyCheckInSection :active="checkInOpen" surface="popover" />
         </DropdownMenuSubContent>

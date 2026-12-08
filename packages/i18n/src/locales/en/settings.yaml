@@ -1996,10 +1996,12 @@ pages:
     checkIn:
       title: Daily check-in
       streakBadge: '{streak}d'
-      resetHint: Resets daily at 00:00 UTC.
-      claimedToday: Checked in today
+      streakHeadlineUnit: day streak
+      summaryMeta: 'Best {longest}d · {total}d total · +{flux} Flux'
+      resetHint: Resets 00:00 UTC
+      claimedToday: Checked in
       claimAction: Check in
-      claimActionWithAmount: 'Check in · +{amount} Flux'
+      claimActionWithAmount: 'Check in +{amount}'
       budgetReached: Daily budget reached
       retry: Retry
       loadError: Failed to load check-in history. Try again.
@@ -2009,20 +2011,11 @@ pages:
       claimCapReached: Checked in. Bonus Flux balance cap reached.
       claimUnavailable: Daily check-in is not available for this account.
       claimError: Check-in failed. Try again.
-      todayButton: Today
       previousMonth: Previous month
       nextMonth: Next month
-      emptyMonth: No check-ins recorded this month.
       dayDetail: '{day} · +{amount} Flux'
       dayDetailWithStreak: '{day} · +{amount} Flux · Day {streak}'
-      showChatNotice: Show check-in reminder in chat
-      showChatNoticeHint: Display a short notice above the message box after a daily check-in.
-      stats:
-        currentStreak: Current streak
-        longestStreak: Longest streak
-        totalDays: Total days
-        totalFlux: Total earned
-        daysUnit: days
+      chatReminderLabel: Chat notice
   billing:
     receipts: Flux top-up receipts
     receiptsHint: Manage subscription billing in the subscription section above.

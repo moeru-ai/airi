@@ -32,7 +32,7 @@ const { t } = useI18n()
     surface="airy"
     :padding="false"
     content-test-id="daily-checkin-dialog"
-    :content-class="['w-[min(34rem,calc(100vw-2rem))] max-h-[85vh] flex flex-col overflow-hidden']"
+    :content-class="['w-[min(23.5rem,calc(100vw-2rem))] max-h-[85vh] flex flex-col overflow-hidden']"
     @after-close="emit('afterClose')"
   >
     <header

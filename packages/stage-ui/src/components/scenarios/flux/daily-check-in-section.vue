@@ -11,7 +11,7 @@ import DailyCheckInBoard from './daily-check-in-board.vue'
 
 import { useAuthStore } from '../../../stores/auth'
 import { useCheckInStore } from '../../../stores/checkin'
-import { currentUtcMonth, shiftUtcMonth } from '../../../utils/checkin-calendar'
+import { currentUtcMonth } from '../../../utils/checkin-calendar'
 
 const props = withDefaults(defineProps<{
   /** Defers monthly calendar requests while hosted inside a closed dialog or popover. @default true */
@@ -148,25 +148,12 @@ async function handleClaim() {
   }
 }
 
-function handlePrevMonth() {
-  const next = shiftUtcMonth(month.value, -1)
-  month.value = next
-  void loadCalendar(next)
-}
-
-function handleNextMonth() {
+function handleChangeMonth(nextMonth: string) {
   const todayMonth = calendar.value?.today?.slice(0, 7) || currentUtcMonth()
-  if (month.value >= todayMonth)
+  if (nextMonth > todayMonth)
     return
-  const next = shiftUtcMonth(month.value, 1)
-  month.value = next
-  void loadCalendar(next)
-}
-
-function handleJumpToday() {
-  const todayMonth = calendar.value?.today?.slice(0, 7) || currentUtcMonth()
-  month.value = todayMonth
-  void loadCalendar(todayMonth)
+  month.value = nextMonth
+  void loadCalendar(nextMonth)
 }
 
 watch([signedIn, () => authStore.user?.id, () => props.active], ([, , isActive]) => {
@@ -197,9 +184,7 @@ const shouldRenderBoard = computed(() => (
     :claiming="claiming"
     :claim-feedback="claimFeedback"
     :notice-muted="noticeMuted"
-    @prev-month="handlePrevMonth"
-    @next-month="handleNextMonth"
-    @jump-today="handleJumpToday"
+    @change-month="handleChangeMonth"
     @claim="handleClaim"
     @retry="loadCalendar(month)"
     @update:notice-muted="checkInStore.setNoticeMuted($event)"

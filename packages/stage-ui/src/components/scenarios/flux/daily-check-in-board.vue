@@ -1,17 +1,30 @@
 <script setup lang="ts">
+import type { DateValue } from 'reka-ui'
+
 import type { DailyCheckInCalendarData } from '../../../stores/checkin'
 import type { DailyCheckInCalendarEntry } from '../../../utils/checkin-calendar'
 
-import { Alert, BasicButton, Button, FieldCheckbox, IconButton, Skeleton } from '@proj-airi/ui'
+import { Alert, Button, Skeleton } from '@proj-airi/ui'
+import {
+  CalendarCell,
+  CalendarCellTrigger,
+  CalendarGrid,
+  CalendarGridBody,
+  CalendarGridHead,
+  CalendarGridRow,
+  CalendarHeadCell,
+  CalendarHeader,
+  CalendarHeading,
+  CalendarNext,
+  CalendarPrev,
+  CalendarRoot,
+  SwitchRoot,
+  SwitchThumb,
+} from 'reka-ui'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import {
-  buildCheckInCalendarGrid,
-  currentUtcMonth,
-  formatUtcMonthLabel,
-  getWeekdayShortLabels,
-} from '../../../utils/checkin-calendar'
+import { currentUtcMonth } from '../../../utils/checkin-calendar'
 
 export interface DailyCheckInFeedback {
   tone: 'success' | 'warning' | 'danger'
@@ -30,7 +43,7 @@ const props = withDefaults(defineProps<{
   claimFeedback?: DailyCheckInFeedback | null
   noticeMuted?: boolean
 }>(), {
-  surface: 'card',
+  surface: 'dialog',
   loading: false,
   error: null,
   claiming: false,
@@ -39,9 +52,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  'prevMonth': []
-  'nextMonth': []
-  'jumpToday': []
+  'changeMonth': [month: string]
   'claim': []
   'retry': []
   'update:noticeMuted': [muted: boolean]
@@ -49,25 +60,30 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n()
 
-const selectedEntry = ref<DailyCheckInCalendarEntry | null>(null)
+const placeholder = ref<DateValue>()
 
 const numberFormat = computed(() => new Intl.NumberFormat(locale.value))
 
-const activeTodayMonth = computed(() => {
-  const today = props.calendar?.today
-  return today && today.length >= 7 ? today.slice(0, 7) : currentUtcMonth()
-})
+const activeToday = computed(() => props.calendar?.today || '')
+
+const activeTodayMonth = computed(() => (
+  activeToday.value.length >= 7 ? activeToday.value.slice(0, 7) : currentUtcMonth()
+))
 
 const isCurrentMonth = computed(() => props.month >= activeTodayMonth.value)
 
-const monthLabel = computed(() => formatUtcMonthLabel(props.month, locale.value))
+const maxDateValue = computed<DateValue | undefined>(() => {
+  const base = placeholder.value
+  if (!base)
+    return undefined
+  return setDateValueIso(base, activeToday.value || `${activeTodayMonth.value}-01`)
+})
 
-const weekdayLabels = computed(() => getWeekdayShortLabels(locale.value, 1))
-
-const calendarCells = computed(() => {
-  if (!props.calendar)
-    return []
-  return buildCheckInCalendarGrid(props.month, props.calendar.today, props.calendar.days, 1)
+const claimedByDay = computed(() => {
+  const map = new Map<string, DailyCheckInCalendarEntry>()
+  for (const entry of props.calendar?.days ?? [])
+    map.set(entry.day, entry)
+  return map
 })
 
 const showChatNotice = computed({
@@ -82,35 +98,68 @@ const claimButtonLabel = computed(() => {
   return t('settings.pages.flux.checkIn.claimAction')
 })
 
-const tileSurfaceClass = computed(() => (
-  props.surface === 'card'
-    ? 'bg-white/85 dark:bg-neutral-800/70'
-    : 'bg-neutral-100/80 dark:bg-neutral-800/65'
-))
+const summaryMeta = computed(() => {
+  if (!props.calendar)
+    return ''
+  return t('settings.pages.flux.checkIn.summaryMeta', {
+    longest: numberFormat.value.format(props.calendar.longestStreak),
+    total: numberFormat.value.format(props.calendar.totalDays),
+    flux: numberFormat.value.format(props.calendar.totalGrantedFlux),
+  })
+})
 
-const statsGridClass = computed(() => (
-  props.surface === 'popover'
-    ? 'grid grid-cols-2 gap-2'
-    : 'grid grid-cols-2 gap-2.5 sm:grid-cols-4'
-))
+function formatPlaceholderMonth(value: DateValue): string {
+  return `${String(value.year).padStart(4, '0')}-${String(value.month).padStart(2, '0')}`
+}
 
-watch(() => props.calendar?.days, (days, prevDays) => {
-  if (!days || days.length === 0) {
-    selectedEntry.value = null
+function setDateValueIso(base: DateValue, isoDate: string): DateValue {
+  const [yearText, monthText, dayText] = isoDate.split('-')
+  const year = Number(yearText)
+  const month = Number(monthText)
+  const day = Number(dayText ?? '1')
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12)
+    return base
+  return base.set({ year, month, day: Number.isInteger(day) && day >= 1 && day <= 31 ? day : 1 })
+}
+
+function syncPlaceholderToMonth(targetMonth: string) {
+  const current = placeholder.value
+  if (!current || formatPlaceholderMonth(current) === targetMonth)
+    return
+  placeholder.value = setDateValueIso(current, `${targetMonth}-01`)
+}
+
+watch(() => props.month, (nextMonth) => {
+  syncPlaceholderToMonth(nextMonth)
+})
+
+function handlePlaceholderUpdate(next: DateValue) {
+  const nextMonth = formatPlaceholderMonth(next)
+  if (nextMonth > activeTodayMonth.value) {
+    syncPlaceholderToMonth(activeTodayMonth.value)
     return
   }
-  const latest = days[days.length - 1] ?? null
-  const addedNewDay = prevDays !== undefined && days.length > prevDays.length
-  if (addedNewDay) {
-    selectedEntry.value = latest
-    return
-  }
-  const existing = selectedEntry.value
-  const match = existing ? days.find(item => item.day === existing.day) : undefined
-  selectedEntry.value = match ?? latest
-}, { immediate: true })
+  placeholder.value = next
+  if (nextMonth !== props.month)
+    emit('changeMonth', nextMonth)
+}
 
-function formatDayDetail(entry: DailyCheckInCalendarEntry): string {
+function syncInitialMonthFromGrid(gridMonth: DateValue | undefined) {
+  if (!gridMonth || placeholder.value)
+    return
+  placeholder.value = formatPlaceholderMonth(gridMonth) === props.month
+    ? gridMonth
+    : setDateValueIso(gridMonth, `${props.month}-01`)
+}
+
+function dayIsoKey(date: DateValue): string {
+  return `${String(date.year).padStart(4, '0')}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`
+}
+
+function formatDayTooltip(dayKey: string): string | undefined {
+  const entry = claimedByDay.value.get(dayKey)
+  if (!entry)
+    return undefined
   if (entry.streakDays > 0) {
     return t('settings.pages.flux.checkIn.dayDetailWithStreak', {
       day: entry.day,
@@ -129,65 +178,14 @@ function formatDayDetail(entry: DailyCheckInCalendarEntry): string {
   <section
     data-testid="daily-checkin-board"
     :class="[
-      'flex flex-col',
+      'flex flex-col gap-4',
       props.surface === 'card'
-        ? 'gap-4 rounded-2xl p-5 bg-neutral-50 dark:bg-neutral-900'
+        ? 'rounded-2xl p-5 bg-neutral-50 dark:bg-neutral-900'
         : props.surface === 'popover'
-          ? 'gap-3 p-2.5'
-          : 'gap-3.5',
+          ? 'p-3'
+          : '',
     ]"
   >
-    <div :class="['flex flex-wrap items-center justify-between gap-2.5']">
-      <div :class="['min-w-0 flex flex-col gap-0.5']">
-        <div v-if="props.surface !== 'dialog'" :class="['flex items-center gap-2']">
-          <span
-            aria-hidden="true"
-            :class="['i-solar:bolt-bold-duotone size-4.5 shrink-0', 'text-primary-500 dark:text-primary-400']"
-          />
-          <h2 :class="['text-base font-medium leading-tight', 'text-neutral-900 dark:text-neutral-50']">
-            {{ t('settings.pages.flux.checkIn.title') }}
-          </h2>
-        </div>
-        <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-          {{ t('settings.pages.flux.checkIn.resetHint') }}
-        </p>
-      </div>
-
-      <div v-if="calendar" :class="['flex shrink-0 items-center gap-2']">
-        <span
-          v-if="calendar.claimedToday"
-          data-testid="daily-checkin-claimed-badge"
-          :class="[
-            'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium',
-            'bg-primary-500/12 text-primary-700 dark:bg-primary-400/15 dark:text-primary-200',
-          ]"
-        >
-          <span aria-hidden="true" :class="['i-solar:check-circle-bold size-3.5']" />
-          {{ t('settings.pages.flux.checkIn.claimedToday') }}
-        </span>
-        <Button
-          v-else-if="calendar.budgetRemaining"
-          data-testid="daily-checkin-claim-button"
-          color="primary"
-          variant="primary"
-          size="sm"
-          icon="i-solar:bolt-bold-duotone"
-          :loading="claiming"
-          :label="claimButtonLabel"
-          @click="emit('claim')"
-        />
-        <span
-          v-else
-          :class="[
-            'inline-flex items-center rounded-full px-3 py-1.5 text-xs',
-            'bg-neutral-200/70 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400',
-          ]"
-        >
-          {{ t('settings.pages.flux.checkIn.budgetReached') }}
-        </span>
-      </div>
-    </div>
-
     <Alert
       v-if="claimFeedback"
       :tone="claimFeedback.tone"
@@ -212,113 +210,119 @@ function formatDayDetail(entry: DailyCheckInCalendarEntry): string {
       </div>
     </Alert>
 
-    <!-- Initial loading skeleton matches the final 4-stat grid and 7-column calendar layout. -->
+    <!-- Initial loading skeleton matches the streak header and 7-column Reka calendar grid. -->
     <template v-if="loading && !calendar">
-      <div :class="statsGridClass" aria-busy="true">
-        <Skeleton v-for="i in 4" :key="i" :class="['h-16 rounded-xl']" />
-      </div>
-      <div :class="['flex flex-col gap-3 rounded-xl p-3.5', tileSurfaceClass]" aria-busy="true">
-        <div :class="['flex items-center justify-between']">
-          <Skeleton :class="['h-5 w-32 rounded-md']" />
-          <div :class="['flex items-center gap-1.5']">
-            <Skeleton :class="['size-7 rounded-lg']" />
-            <Skeleton :class="['size-7 rounded-lg']" />
-          </div>
+      <div :class="['flex items-center justify-between gap-3']" aria-busy="true">
+        <div :class="['flex flex-col gap-1.5']">
+          <Skeleton :class="['h-8 w-24 rounded-lg']" />
+          <Skeleton :class="['h-4 w-44 rounded-md']" />
         </div>
-        <div :class="['grid grid-cols-7 gap-1']">
-          <Skeleton v-for="i in 35" :key="i" :class="['h-9 rounded-lg']" />
+        <Skeleton :class="['h-8 w-28 rounded-lg']" />
+      </div>
+      <div :class="['flex flex-col gap-2.5']" aria-busy="true">
+        <div :class="['flex items-center justify-between']">
+          <Skeleton :class="['size-7 rounded-full']" />
+          <Skeleton :class="['h-4 w-24 rounded-md']" />
+          <Skeleton :class="['size-7 rounded-full']" />
+        </div>
+        <div :class="['grid grid-cols-7 place-items-center gap-y-1.5']">
+          <Skeleton v-for="i in 35" :key="i" :class="['size-9 rounded-full']" />
         </div>
       </div>
     </template>
 
     <template v-else-if="calendar">
-      <div :class="statsGridClass">
-        <div
-          data-testid="daily-checkin-current-streak"
-          :class="['flex flex-col gap-1 rounded-xl px-3 py-2.5', tileSurfaceClass]"
-        >
-          <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-            {{ t('settings.pages.flux.checkIn.stats.currentStreak') }}
-          </span>
-          <div :class="['flex items-baseline gap-1.5']">
+      <!-- Focal streak summary + primary check-in action. -->
+      <div :class="['flex items-center justify-between gap-3']">
+        <div :class="['min-w-0 flex flex-col gap-1']">
+          <div data-testid="daily-checkin-current-streak" :class="['flex items-baseline gap-1.5']">
             <span
               aria-hidden="true"
               :class="[
-                'i-solar:fire-bold-duotone size-4 shrink-0 self-center',
+                'i-solar:fire-bold-duotone size-5 shrink-0 self-center',
                 calendar.currentStreak > 0 ? 'text-primary-500 dark:text-primary-400' : 'text-neutral-400 dark:text-neutral-500',
               ]"
             />
-            <span :class="['text-xl font-semibold leading-none tabular-nums', 'text-neutral-900 dark:text-neutral-50']">
+            <span :class="['text-2xl font-semibold leading-none tabular-nums', 'text-neutral-900 dark:text-neutral-50']">
               {{ numberFormat.format(calendar.currentStreak) }}
             </span>
-            <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-              {{ t('settings.pages.flux.checkIn.stats.daysUnit') }}
+            <span :class="['text-xs font-medium', 'text-neutral-500 dark:text-neutral-400']">
+              {{ t('settings.pages.flux.checkIn.streakHeadlineUnit') }}
             </span>
           </div>
+          <p data-testid="daily-checkin-summary-meta" :class="['text-xs tabular-nums', 'text-neutral-500 dark:text-neutral-400']">
+            {{ summaryMeta }}
+          </p>
         </div>
 
-        <div
-          data-testid="daily-checkin-longest-streak"
-          :class="['flex flex-col gap-1 rounded-xl px-3 py-2.5', tileSurfaceClass]"
-        >
-          <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-            {{ t('settings.pages.flux.checkIn.stats.longestStreak') }}
+        <div :class="['flex shrink-0 items-center']">
+          <span
+            v-if="calendar.claimedToday"
+            data-testid="daily-checkin-claimed-badge"
+            :class="[
+              'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium',
+              'bg-primary-500/12 text-primary-700 dark:bg-primary-400/15 dark:text-primary-200',
+            ]"
+          >
+            <span aria-hidden="true" :class="['i-solar:check-circle-bold size-3.5']" />
+            {{ t('settings.pages.flux.checkIn.claimedToday') }}
           </span>
-          <div :class="['flex items-baseline gap-1.5']">
-            <span :class="['text-xl font-semibold leading-none tabular-nums', 'text-neutral-900 dark:text-neutral-50']">
-              {{ numberFormat.format(calendar.longestStreak) }}
-            </span>
-            <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-              {{ t('settings.pages.flux.checkIn.stats.daysUnit') }}
-            </span>
-          </div>
-        </div>
-
-        <div
-          data-testid="daily-checkin-total-days"
-          :class="['flex flex-col gap-1 rounded-xl px-3 py-2.5', tileSurfaceClass]"
-        >
-          <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-            {{ t('settings.pages.flux.checkIn.stats.totalDays') }}
+          <Button
+            v-else-if="calendar.budgetRemaining"
+            data-testid="daily-checkin-claim-button"
+            color="primary"
+            variant="primary"
+            size="sm"
+            shape="rounded"
+            :loading="claiming"
+            :label="claimButtonLabel"
+            @click="emit('claim')"
+          />
+          <span
+            v-else
+            :class="[
+              'inline-flex items-center rounded-full px-2.5 py-1 text-xs',
+              'bg-neutral-200/70 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-400',
+            ]"
+          >
+            {{ t('settings.pages.flux.checkIn.budgetReached') }}
           </span>
-          <div :class="['flex items-baseline gap-1.5']">
-            <span :class="['text-xl font-semibold leading-none tabular-nums', 'text-neutral-900 dark:text-neutral-50']">
-              {{ numberFormat.format(calendar.totalDays) }}
-            </span>
-            <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-              {{ t('settings.pages.flux.checkIn.stats.daysUnit') }}
-            </span>
-          </div>
-        </div>
-
-        <div
-          data-testid="daily-checkin-total-flux"
-          :class="['flex flex-col gap-1 rounded-xl px-3 py-2.5', tileSurfaceClass]"
-        >
-          <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-            {{ t('settings.pages.flux.checkIn.stats.totalFlux') }}
-          </span>
-          <div :class="['flex items-baseline gap-1.5']">
-            <span :class="['text-xl font-semibold leading-none tabular-nums', 'text-neutral-900 dark:text-neutral-50']">
-              {{ numberFormat.format(calendar.totalGrantedFlux) }}
-            </span>
-            <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-              Flux
-            </span>
-          </div>
         </div>
       </div>
 
-      <div
+      <!-- Reka UI Calendar primitive provides full keyboard navigation and accessible grid semantics. -->
+      <CalendarRoot
+        v-slot="{ grid, weekDays }"
         data-testid="daily-checkin-calendar"
-        :class="['flex flex-col gap-3 rounded-xl p-3.5', tileSurfaceClass]"
+        :placeholder="placeholder"
+        :max-value="maxDateValue"
+        :locale="locale"
+        :week-starts-on="1"
+        weekday-format="short"
+        readonly
+        fixed-weeks
+        :class="['flex flex-col gap-2.5']"
+        @update:placeholder="handlePlaceholderUpdate"
       >
-        <div :class="['flex items-center justify-between gap-2']">
-          <div :class="['flex items-center gap-2']">
-            <span aria-hidden="true" :class="['i-solar:calendar-linear size-4', 'text-neutral-500 dark:text-neutral-400']" />
-            <span data-testid="daily-checkin-month-label" :class="['text-sm font-medium', 'text-neutral-900 dark:text-neutral-100']">
-              {{ monthLabel }}
-            </span>
+        <CalendarHeader :class="['flex items-center justify-between gap-2']">
+          <CalendarPrev
+            :aria-label="t('settings.pages.flux.checkIn.previousMonth')"
+            :title="t('settings.pages.flux.checkIn.previousMonth')"
+            :class="[
+              'size-7 inline-flex items-center justify-center rounded-full transition-colors',
+              'text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900',
+              'dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100',
+              'focus-visible:outline-2 focus-visible:outline-primary-500',
+            ]"
+          >
+            <span aria-hidden="true" :class="['i-solar:alt-arrow-left-linear size-4']" />
+          </CalendarPrev>
+
+          <div :class="['flex items-center gap-1.5']">
+            <CalendarHeading
+              data-testid="daily-checkin-month-label"
+              :class="['text-sm font-medium', 'text-neutral-900 dark:text-neutral-100']"
+            />
             <span
               v-if="loading"
               aria-hidden="true"
@@ -326,127 +330,108 @@ function formatDayDetail(entry: DailyCheckInCalendarEntry): string {
             />
           </div>
 
-          <div :class="['flex items-center gap-1']">
-            <BasicButton
-              v-if="!isCurrentMonth"
-              size="unset"
-              :label="t('settings.pages.flux.checkIn.todayButton')"
-              :class="[
-                'rounded-lg px-2 py-1 text-xs font-medium',
-                'text-primary-600 hover:bg-primary-500/10 dark:text-primary-400',
-                'focus-visible:outline-2 focus-visible:outline-primary-500',
-              ]"
-              @click="emit('jumpToday')"
-            />
-            <IconButton
-              :aria-label="t('settings.pages.flux.checkIn.previousMonth')"
-              :title="t('settings.pages.flux.checkIn.previousMonth')"
-              :class="[
-                'size-7 rounded-lg',
-                'text-neutral-600 hover:bg-neutral-200/70 dark:text-neutral-300 dark:hover:bg-neutral-700/70',
-              ]"
-              @click="emit('prevMonth')"
-            >
-              <span aria-hidden="true" :class="['i-solar:alt-arrow-left-linear size-4']" />
-            </IconButton>
-            <IconButton
-              :disabled="isCurrentMonth"
-              :aria-label="t('settings.pages.flux.checkIn.nextMonth')"
-              :title="t('settings.pages.flux.checkIn.nextMonth')"
-              :class="[
-                'size-7 rounded-lg',
-                isCurrentMonth
-                  ? 'cursor-not-allowed opacity-35 text-neutral-400 dark:text-neutral-500'
-                  : 'text-neutral-600 hover:bg-neutral-200/70 dark:text-neutral-300 dark:hover:bg-neutral-700/70',
-              ]"
-              @click="emit('nextMonth')"
-            >
-              <span aria-hidden="true" :class="['i-solar:alt-arrow-right-linear size-4']" />
-            </IconButton>
-          </div>
-        </div>
+          <CalendarNext
+            :aria-label="t('settings.pages.flux.checkIn.nextMonth')"
+            :title="t('settings.pages.flux.checkIn.nextMonth')"
+            :class="[
+              'size-7 inline-flex items-center justify-center rounded-full transition-colors',
+              'focus-visible:outline-2 focus-visible:outline-primary-500',
+              isCurrentMonth
+                ? 'cursor-not-allowed opacity-30 text-neutral-400 dark:text-neutral-500'
+                : 'text-neutral-500 hover:bg-neutral-200/70 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100',
+            ]"
+          >
+            <span aria-hidden="true" :class="['i-solar:alt-arrow-right-linear size-4']" />
+          </CalendarNext>
+        </CalendarHeader>
 
-        <div :class="['grid grid-cols-7 gap-1 text-center text-[11px] font-medium', 'text-neutral-400 dark:text-neutral-500']">
-          <span v-for="(weekday, index) in weekdayLabels" :key="index">
-            {{ weekday }}
-          </span>
-        </div>
-
-        <div :class="['grid grid-cols-7 gap-1']">
-          <template v-for="cell in calendarCells" :key="cell.day">
-            <BasicButton
-              v-if="cell.inMonth && cell.claimed"
-              size="unset"
-              :title="formatDayDetail(cell.claimed)"
-              :aria-label="formatDayDetail(cell.claimed)"
-              :aria-pressed="selectedEntry?.day === cell.day"
-              :data-testid="`checkin-day-${cell.day}`"
-              :class="[
-                'h-9 w-full rounded-lg px-0! py-0! text-xs tabular-nums transition-colors',
-                'focus-visible:outline-2 focus-visible:outline-primary-500',
-                cell.isToday
-                  ? 'bg-primary-500 text-white font-semibold hover:bg-primary-600 dark:bg-primary-500 dark:hover:bg-primary-400'
-                  : selectedEntry?.day === cell.day
-                    ? 'bg-primary-500/25 text-primary-800 font-semibold dark:bg-primary-400/30 dark:text-primary-100'
-                    : 'bg-primary-500/12 text-primary-700 font-medium hover:bg-primary-500/20 dark:bg-primary-400/15 dark:text-primary-200 dark:hover:bg-primary-400/25',
-              ]"
-              @click="selectedEntry = cell.claimed"
-            >
-              <span :class="['flex flex-col items-center justify-center gap-0.5']">
-                <span :class="['leading-none']">{{ cell.dayOfMonth }}</span>
-                <span
-                  aria-hidden="true"
-                  :class="[
-                    'size-1 rounded-full',
-                    cell.isToday ? 'bg-white' : 'bg-primary-500 dark:bg-primary-300',
-                  ]"
-                />
-              </span>
-            </BasicButton>
-            <div
-              v-else
-              :class="[
-                'h-9 flex flex-col items-center justify-center rounded-lg text-xs tabular-nums select-none',
-                !cell.inMonth
-                  ? 'text-neutral-300 dark:text-neutral-600'
-                  : cell.isToday
-                    ? 'bg-neutral-200/80 text-neutral-900 font-semibold dark:bg-neutral-700/80 dark:text-neutral-50'
-                    : cell.isFuture
-                      ? 'text-neutral-400/60 dark:text-neutral-600'
-                      : 'text-neutral-600 dark:text-neutral-400',
-              ]"
-            >
-              <span :class="['leading-none']">{{ cell.dayOfMonth }}</span>
-            </div>
-          </template>
-        </div>
-
-        <div
-          :class="[
-            'flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs',
-            props.surface === 'card'
-              ? 'bg-neutral-50 text-neutral-600 dark:bg-neutral-900/60 dark:text-neutral-300'
-              : 'bg-white/75 text-neutral-600 dark:bg-neutral-900/65 dark:text-neutral-300',
-          ]"
+        <CalendarGrid
+          v-for="monthGrid in grid"
+          :key="monthGrid.value.toString()"
+          :class="['w-full border-collapse']"
+          @vue:mounted="syncInitialMonthFromGrid(monthGrid.value)"
         >
-          <template v-if="selectedEntry">
-            <span aria-hidden="true" :class="['i-solar:bolt-bold-duotone size-3.5 shrink-0', 'text-primary-500 dark:text-primary-400']" />
-            <span data-testid="daily-checkin-selected-detail" :class="['tabular-nums']">
-              {{ formatDayDetail(selectedEntry) }}
-            </span>
-          </template>
-          <span v-else :class="['text-neutral-500 dark:text-neutral-400']">
-            {{ t('settings.pages.flux.checkIn.emptyMonth') }}
-          </span>
-        </div>
-      </div>
+          <CalendarGridHead>
+            <CalendarGridRow :class="['grid grid-cols-7 pb-1']">
+              <CalendarHeadCell
+                v-for="weekday in weekDays"
+                :key="weekday"
+                :class="['text-center text-[11px] font-normal', 'text-neutral-400 dark:text-neutral-500']"
+              >
+                {{ weekday }}
+              </CalendarHeadCell>
+            </CalendarGridRow>
+          </CalendarGridHead>
 
-      <div :class="['rounded-xl px-3.5 py-3', tileSurfaceClass]">
-        <FieldCheckbox
-          v-model="showChatNotice"
-          :label="t('settings.pages.flux.checkIn.showChatNotice')"
-          :description="t('settings.pages.flux.checkIn.showChatNoticeHint')"
-        />
+          <CalendarGridBody :class="['grid gap-y-1']">
+            <CalendarGridRow
+              v-for="(weekDates, rowIndex) in monthGrid.rows"
+              :key="`week-${rowIndex}`"
+              :class="['grid grid-cols-7 place-items-center']"
+            >
+              <CalendarCell
+                v-for="weekDate in weekDates"
+                :key="weekDate.toString()"
+                :date="weekDate"
+                :class="['flex items-center justify-center']"
+              >
+                <CalendarCellTrigger
+                  :day="weekDate"
+                  :month="monthGrid.value"
+                  :title="formatDayTooltip(dayIsoKey(weekDate))"
+                  :data-testid="claimedByDay.has(dayIsoKey(weekDate)) ? `checkin-day-${dayIsoKey(weekDate)}` : undefined"
+                  :class="[
+                    'size-9 inline-flex items-center justify-center rounded-full text-xs tabular-nums transition-colors select-none',
+                    'focus-visible:outline-2 focus-visible:outline-primary-500',
+                    dayIsoKey(weekDate).slice(0, 7) !== props.month
+                      ? 'text-neutral-300 dark:text-neutral-700'
+                      : dayIsoKey(weekDate) === activeToday && claimedByDay.has(dayIsoKey(weekDate))
+                        ? 'bg-primary-500 text-white font-semibold'
+                        : claimedByDay.has(dayIsoKey(weekDate))
+                          ? 'bg-primary-500/15 text-primary-700 font-medium dark:bg-primary-400/20 dark:text-primary-200'
+                          : dayIsoKey(weekDate) === activeToday
+                            ? 'bg-neutral-200/80 text-neutral-900 font-semibold dark:bg-neutral-700/80 dark:text-neutral-50'
+                            : dayIsoKey(weekDate) > activeToday
+                              ? 'text-neutral-400/55 dark:text-neutral-600'
+                              : 'text-neutral-600 dark:text-neutral-400',
+                  ]"
+                >
+                  {{ weekDate.day }}
+                </CalendarCellTrigger>
+              </CalendarCell>
+            </CalendarGridRow>
+          </CalendarGridBody>
+        </CalendarGrid>
+      </CalendarRoot>
+
+      <!-- Quiet single-line footer: UTC reset rule + compact chat notice switch. -->
+      <div
+        :class="[
+          'flex items-center justify-between gap-3 pt-3 text-xs',
+          'border-t border-neutral-200/60 text-neutral-500 dark:border-neutral-800/70 dark:text-neutral-400',
+        ]"
+      >
+        <span>{{ t('settings.pages.flux.checkIn.resetHint') }}</span>
+        <label :class="['inline-flex cursor-pointer items-center gap-2 select-none']">
+          <span>{{ t('settings.pages.flux.checkIn.chatReminderLabel') }}</span>
+          <SwitchRoot
+            v-model="showChatNotice"
+            :aria-label="t('settings.pages.flux.checkIn.chatReminderLabel')"
+            :class="[
+              'relative h-5 w-9 inline-flex shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200',
+              'data-[state=checked]:bg-primary-500 data-[state=unchecked]:bg-neutral-300',
+              'dark:data-[state=checked]:bg-primary-500 dark:data-[state=unchecked]:bg-neutral-700',
+              'focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2',
+            ]"
+          >
+            <SwitchThumb
+              :class="[
+                'block size-4 rounded-full bg-white shadow-sm transition-transform duration-200',
+                'translate-x-0.5 data-[state=checked]:translate-x-4.5',
+              ]"
+            />
+          </SwitchRoot>
+        </label>
       </div>
     </template>
   </section>

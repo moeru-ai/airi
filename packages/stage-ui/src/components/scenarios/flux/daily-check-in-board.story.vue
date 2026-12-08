@@ -47,7 +47,7 @@ const emptyMonthData: DailyCheckInCalendarData = {
   <Story
     title="Daily Check-In Board"
     group="flux"
-    :layout="{ type: 'grid', width: 640 }"
+    :layout="{ type: 'grid', width: 400 }"
   >
     <template #controls>
       <ThemeColorsHueControl />
