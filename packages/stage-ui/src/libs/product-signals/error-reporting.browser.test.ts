@@ -12,7 +12,9 @@ afterEach(() => {
 
 describe('error reporting', () => {
   it('queues Vue errors and lifecycle values until the adapter loads, then applies them', async () => {
-    vi.stubEnv('VITE_ENABLE_ANALYTICS', 'true')
+    // Only an official release build sends error reports. An installed app on the official server is one.
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('RUNTIME_ENVIRONMENT', 'electron')
     vi.spyOn(console, 'error').mockImplementation(() => {})
     let consent = true
     let resolveAdapter!: (adapter: ErrorReportingAdapter) => void

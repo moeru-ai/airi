@@ -1,6 +1,6 @@
 import type { AboutBuildInfo } from '../../components/scenarios/about/types'
 
-import { isEnvTruthy } from '@proj-airi/stage-shared'
+import { getAppDeployment } from '@proj-airi/stage-shared'
 
 /**
  * Request headers that carry the current analytics identity of each provider to the API.
@@ -244,8 +244,12 @@ export function configureAnalyticsAdapter(loader: AnalyticsAdapterLoader): void 
   adapterLoader = loader
 }
 
+/**
+ * Dev builds and builds that talk to the staging server send nothing. Official and self-hosted deployments
+ * send events, and the `app_deployment` property tells them apart.
+ */
 export function isAnalyticsAvailableInBuild(): boolean {
-  return isEnvTruthy(import.meta.env.VITE_ENABLE_ANALYTICS)
+  return getAppDeployment() !== 'development'
 }
 
 export function enableAnalyticsCapture(): boolean {

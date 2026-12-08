@@ -40,6 +40,8 @@ describe('posthog browser adapter', () => {
       plan: 'pro',
       app_surface: 'web',
       app_version: '1.2.3',
+      app_distribution: 'direct',
+      app_deployment: 'development',
     })
 
     const originalUrl = window.location.href

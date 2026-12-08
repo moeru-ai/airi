@@ -1,0 +1,50 @@
+# One distribution value per build, and a deployment read at runtime
+
+Status: accepted
+
+## Context
+
+Release builds used to differ by several build switches: `VITE_DISABLE_FLUX_PURCHASE`, `VITE_DISABLE_CUSTOM_PROVIDERS`, `VITE_ENABLE_ANALYTICS`, and `VITE_REVENUECAT_WEB_KEY`. Each release workflow had to set the right mix. A local dev build had none of them, so it hid the subscription and could not show what users see.
+
+Other apps keep the store of a build apart from the platform and from the server. Telegram ships the same Android app through Google Play and its website, and only the payment path differs. Android channel packages, for example Meituan Walle, write one channel id into the package. Firefox partner builds carry one `distribution.id`.
+
+## Decision
+
+A build sets at most one value: `VITE_DISTRIBUTION`.
+
+| Value | Builds | Rules in code |
+| --- | --- | --- |
+| `direct` (default) | Web, desktop from the website, Android APK, self-built builds | None |
+| `steam` | Desktop on Steam | No Flux or Capacitor checkout, because Steam allows only Steam Wallet purchases. No custom providers. |
+
+`packages/stage-shared/src/distribution.ts` owns these rules. Pages call `isFluxPurchaseDisabled()`, `isCustomProvidersDisabled()`, and `isCapacitorAvailable()`. They never read the variable.
+
+The platform (web, desktop, mobile) comes from the runtime, as before.
+
+The RevenueCat Web Billing key is public, so the code holds it as `REVENUECAT_WEB_KEY`.
+
+### Deployment
+
+`getAppDeployment()` decides the deployment at runtime:
+
+| Deployment | Rule |
+| --- | --- |
+| `development` | A Vite dev build, or a build whose API server is the AIRI staging server |
+| `official` | A web page on an official AIRI domain, or an installed app that talks to the official API server |
+| `self-hosted` | Every other build or web page |
+
+| Concern | `official` | `self-hosted` | `development` |
+| --- | --- | --- | --- |
+| Product events | Sent | Sent. A web page reports a placeholder origin in place of its own domain. | Not sent |
+| Error reports | Sent | Not sent | Not sent |
+| Auth UI events | Sent | Not sent | Not sent |
+
+Every product event carries `app_distribution` and `app_deployment`. The user switch in Settings still turns product events and error reports off.
+
+## Consequences
+
+- A release workflow sets only `VITE_DISTRIBUTION`, and only for Steam.
+- Steam builds now send product events and error reports, so reports can separate Steam users.
+- A desktop build from a manual `build_only` run counts as official.
+- A new store adds one value and its rules in `distribution.ts`.
+- Cloud feature flags stay the tool for rollout. A store rule is not a flag, because it must hold offline and a Cloud mistake must not break it.

@@ -8,7 +8,7 @@ Use this setup for product events, user profiles, and conversion funnels. It doe
 
 ## Client configuration
 
-Use `VITE_ENABLE_ANALYTICS` as the build switch for app analytics. Existing user opt-out behavior remains active. The production docs site records page views separately.
+The deployment decides app analytics. Dev builds send nothing. The [distribution ADR](../../docs/ai/adr/2026-12-08-distribution-and-deployment.md) gives the rules. Existing user opt-out behavior remains active. The production docs site records page views separately.
 
 Client builds use the public API URL and write client id from `packages/stage-shared/src/analytics/openpanel.ts`.
 The stage apps and auth UI share this configuration. CI variables and Docker build arguments are not required for these values.
