@@ -51,7 +51,9 @@ describe('posthog browser adapter', () => {
     const navigation = lastEvent('navigation_metadata')!
     expect(JSON.stringify(navigation)).not.toContain('code=private')
     expect(JSON.stringify(navigation)).not.toContain('#fragment')
-    expect(navigation.properties.$current_url).toBe(originalUrl.split(/[?#]/, 1)[0])
+    // The test page is not on a hosted domain, so it reports the placeholder origin and its path.
+    expect(navigation.properties.$current_url).toBe(`https://self-hosted.airi.moeru.ai${window.location.pathname}`)
+    expect(JSON.stringify(navigation)).not.toContain(window.location.host)
 
     adapter.resetIdentity()
     const secondDevice = adapter.getIdentityHeaders()?.['x-posthog-distinct-id']

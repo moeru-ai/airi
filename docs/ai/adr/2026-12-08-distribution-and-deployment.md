@@ -37,7 +37,7 @@ The deployment is a report dimension. It does not decide whether product events 
 
 | Concern | Rule |
 | --- | --- |
-| Product events | Sent by every build except a local Vite dev build. A self-hosted web page reports a placeholder origin in place of its own domain. |
+| Product events | Sent by every build except a local Vite dev build. A web page outside the hosted domains, for example a self-hosted or staging page, reports a placeholder origin in place of its own domain. |
 | Error reports | Not sent by a local Vite dev build or a self-hosted deployment, because the reports carry page addresses and server errors |
 | Auth UI events | Sent only by `hosted`, because the auth UI reports its real page address |
 

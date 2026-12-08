@@ -90,8 +90,13 @@ export function resolveAppDeployment(input: { dev: boolean, serverUrl: string, p
   if (input.dev || (serverHost && STAGING_SERVER_HOSTS.includes(serverHost)))
     return 'development'
   if (input.pageHost !== undefined)
-    return HOSTED_WEB_HOSTS.includes(input.pageHost) ? 'hosted' : 'self-hosted'
+    return isHostedWebHost(input.pageHost) ? 'hosted' : 'self-hosted'
   return serverHost && HOSTED_SERVER_HOSTS.includes(serverHost) ? 'hosted' : 'self-hosted'
+}
+
+/** True when a web page host is a domain that the AIRI team hosts. Analytics reports other hosts as a placeholder. */
+export function isHostedWebHost(host: string): boolean {
+  return HOSTED_WEB_HOSTS.includes(host)
 }
 
 /** Gets the deployment of the running app. */

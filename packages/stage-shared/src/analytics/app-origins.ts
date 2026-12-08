@@ -13,7 +13,7 @@ export const ANALYTICS_APP_ORIGINS: Partial<Record<`${StageEnvironment}`, string
 }
 
 /**
- * Origin that a self-hosted web page reports in place of its own. The domain of a self-hosted page belongs to its
- * owner, so analytics never stores it. No server answers this host.
+ * Origin that a web page outside the hosted domains reports in place of its own, for example a self-hosted or a
+ * staging page. Analytics never stores the domain of such a page. No server answers this host.
  */
 export const ANALYTICS_SELF_HOSTED_ORIGIN = 'https://self-hosted.airi.moeru.ai'
