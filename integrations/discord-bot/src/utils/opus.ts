@@ -33,4 +33,11 @@ export class OpusDecoder extends Transform {
   _flush(callback: (...args: any[]) => void) {
     callback()
   }
+
+  // Free the WebAssembly memory of the OpusScript instance when the stream is destroyed.
+  _destroy(error: Error | null, callback: (error?: Error | null) => void) {
+    // The decoder is unset when the constructor failed before it assigned OpusScript.
+    this.decoder?.delete()
+    callback(error)
+  }
 }
