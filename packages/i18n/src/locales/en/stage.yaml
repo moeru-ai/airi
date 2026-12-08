@@ -52,7 +52,7 @@ chat:
     title: Task working sets · Experimental
     on: ' · On'
     description: New turns go to the chosen task. The original chat stays visible, and older messages are not assigned automatically.
-    limits: 'This experiment supports typed local chat with a stateless Chat Completions provider.'
+    limits: 'Use a private stateless Chat Completions or Responses provider. Images require a vision-capable model, and voice needs a completed transcript.'
     enable: Enable in this chat
     active: Active task
     choose: Select a task

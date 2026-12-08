@@ -467,11 +467,28 @@ transcript. Only new, explicitly routed turns enter a task's provider context.
 Turning the experiment off restores ordinary conversation behavior, which can
 include the full chat again. It does not merge the task indexes.
 
-This is an opt-in Stage slice, not an existing feature flag preset or automatic task
-classifier. It supports stateless Chat Completions endpoints without URL credentials
-or query strings, typed owner text, and settled textual tool receipts. Attachments,
-voice, cloud/scene/recipe sessions, native Responses sessions, provider changes
-inside a task, and historical retry/rerun/fork are intentionally not supported.
+This is an opt-in Stage slice, not an automatic task classifier. It supports private
+stateless Chat Completions and Responses endpoints (for Responses, `store: false`),
+owner text, validated image attachments, completed voice transcripts, and settled
+textual tool receipts. A task image must be a verified local asset and the selected
+request must support vision with image content; image-free fallback is not allowed.
+Voice uses the exact previously completed transcript, not raw audio or another ASR call.
+An unfinished recording can be sent after transcription finishes.
+
+To move the current task to a different model, protocol, endpoint, or credential
+configuration, select that route before submitting a **new turn**. This is a
+fresh stateless request built from the task's own portable history. Opaque
+reasoning, stored-response pointers and old provider call IDs do not move across
+routes; locally regenerated call/result correlations preserve exact arguments and
+textual receipts. Native continuation is only reused on the very same task and
+versioned route (including an identity tag for the configured credentials and
+headers). If a source round cannot be represented without its old provider,
+or the route changes once a turn is in progress, the send pauses rather than
+dropping evidence or replaying a tool.
+
+Official/cloud or scene/recipe sessions, provider-managed tools and stored
+Responses conversations, file/URL attachments, raw-audio inference, late voice
+transcription, and historical retry/rerun/fork are outside this slice.
 Tools must be selected normally; task history and the summary cannot grant a tool
 or reuse an approval. Changing tasks does not change the Host's existing per-session
 approval scope. For this slice, unrelated context registries, personalized
@@ -482,8 +499,8 @@ Only a task's fully stored, explicitly bound records enter its request. IDs and 
 v1 Handoff pointer are persisted in a separate device-local key; no tool action,
 execution state, receipt, or summary is saved in that pointer. On selection or
 reload, Stage uses the bound owner's current session records and verifies the
-whole selected prefix. Stable session identity, the bound provider and the raw
-message contents are checked; this is not a validator of repository HEAD or other
+whole selected prefix. Stable session and task identity, the explicitly selected
+request route, and the raw message contents are checked; this does not validate repository HEAD or other
 external tool state. A deleted, edited, or interrupted bound turn may pause that
 task. Raw history is never rewritten by task switching. Another task can be chosen
 after the foreground turn settles; there is no automatic retry. Leaving Web Locks
@@ -498,8 +515,8 @@ the task does not treat them as completed turns. Once a tool enters execution
 (including waiting for pre-existing Host approval), stopping the foreground
 stream does not certify that effects or approval rolled back; its task remains
 paused without settled evidence. The provider adapter checks the live binding and the actual
-serialized messages again immediately before each fetch, including a tool
-continuation. Switching discards the old task's disposable summary cache. Existing
+serialized messages or input items again immediately before each fetch, including
+a tool continuation. Switching discards the old task's disposable summary cache. Existing
 background Compact can summarize older eligible observations for the selected task;
 user goals and exact text call/results stay. Provider bounds are enforced when
 there is a trusted exact count; no live-model quality or speedup is claimed.

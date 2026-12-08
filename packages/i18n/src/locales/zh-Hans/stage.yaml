@@ -52,7 +52,7 @@ chat:
     title: 任务工作集 · 实验功能
     on: ' · 已开启'
     description: 新对话轮次只归入你选中的任务。原始聊天仍可见，旧消息不会自动归类。
-    limits: '实验仅支持本地文字聊天和无状态的 Chat Completions 供应商。'
+    limits: '使用私有、无状态的 Chat Completions 或 Responses 供应商。图片需要支持视觉的模型，语音需要已完成的转写。'
     enable: 在此聊天开启
     active: 当前任务
     choose: 选择任务

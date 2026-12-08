@@ -1,8 +1,11 @@
 import type { ChatHistoryItem, ChatOrchestratorSendOptions, TaskCompactJournal } from '@proj-airi/core-agent'
+import type { GenerationRequest } from '@proj-airi/provider-inference'
 
-import { TaskScopedCompact } from '@proj-airi/core-agent'
+import { assertTaskRoundProvenance, TaskScopedCompact } from '@proj-airi/core-agent'
 import { computed, onScopeDispose, shallowRef } from 'vue'
 import { z } from 'zod'
+
+import { assertTaskUserMedia } from './task-context-media'
 
 const id = z.string().min(1).max(512)
 const memberSchema = z.object({ id, taskId: id, role: z.enum(['user', 'assistant']) }).strict()
@@ -34,12 +37,39 @@ interface Ports {
 }
 
 export interface TaskContextRequest extends NonNullable<ChatOrchestratorSendOptions['contextScope']> {
-  assertProvider: (scope: string, baseURL: URL | string) => void
+  assertProvider: (scope: string, route: TaskProviderRoute) => Promise<void>
   release: () => void
 }
 
 /** Persisted sidecar contains only a task index, message IDs and verified pointers, never message content or runtime authority. */
 export const TASK_CONTEXT_STORAGE_PREFIX = 'airi.experimental.task-context.v1:'
+
+interface TaskProviderRoute {
+  providerId?: string
+  request: GenerationRequest
+  headers?: HeadersInit
+}
+
+function taskIdentity(state: State, taskId: string) {
+  return JSON.stringify([state.incarnation, taskId])
+}
+
+async function routeIdentity({ providerId, request, headers: overrides }: TaskProviderRoute) {
+  const { apiKey, baseURL, headers: configured, model } = request.config
+  const endpoint = new URL(baseURL)
+  if (!['https:', 'http:'].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash)
+    throw new Error('Task working sets require a stateless provider URL without embedded credentials or query')
+  if (request.protocol === 'responses' && request.webSearch)
+    throw new Error('Task-scoped Responses cannot resume provider-managed tools')
+
+  const headers = new Headers(configured)
+  new Headers(overrides).forEach((value, key) => headers.set(key, value))
+  // Only a local proof tag is kept in the native scope. Raw credentials are never saved to the journal or rendered.
+  const credentialInput = JSON.stringify([request.protocol, apiKey ?? null, [...headers]])
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(credentialInput))
+  const tag = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
+  return { providerId, endpoint: String(baseURL), model, tag }
+}
 
 function key(binding: Binding) {
   return TASK_CONTEXT_STORAGE_PREFIX + JSON.stringify([binding.actor, binding.sessionId, binding.createdAt])
@@ -58,7 +88,7 @@ function stableJson(value: unknown) {
 function evidence(message: Stored) {
   if (message.role === 'assistant')
     return stableJson([message.generationTranscript, message.interrupted, message.completedAt])
-  return stableJson([message.content, message.createdAt, message.replyToMessageId, message.notice, message.skills, message.tools])
+  return stableJson([message.content, message.createdAt, message.replyToMessageId, message.notice, message.skills, message.tools, ...(message.audioTranscripts?.length ? [message.audioTranscripts] : [])])
 }
 
 function decode(raw: string | null) {
@@ -90,20 +120,20 @@ function view(state: State, taskId: string, messages: ChatHistoryItem[]) {
   return selected
 }
 
-function validateInputs(records: Stored[], scope?: string) {
+function validateInputs(records: Stored[], bound: Binding, state: State, task: Task) {
   for (const message of records) {
     if (message.role === 'user') {
-      if (typeof message.content !== 'string' || message.notice || message.skills?.length)
-        throw new Error('Task working sets currently support typed owner text only')
+      if (message.notice || message.skills?.length)
+        throw new Error('A task working set cannot use a stored notice or recipe')
+      assertTaskUserMedia(message)
       continue
     }
     if (message.interrupted || !message.generationTranscript?.rounds.length)
       throw new Error('The previous task turn has no complete execution receipt')
     for (const round of message.generationTranscript.rounds) {
-      if (round.projectionIssues.length || (round.continuation && (round.continuation.protocol !== 'chat-completions' || round.continuation.scope !== scope))
-        || round.toolInvocations.some(call => call.execution.status === 'pending' || (('output' in call.execution) && call.execution.output.some(part => part.type !== 'text')))) {
-        throw new Error('The current provider cannot safely reuse this task’s stored rounds')
-      }
+      assertTaskRoundProvenance(round, { sessionId: bound.sessionId, taskScope: taskIdentity(state, task.id) })
+      if (round.toolInvocations.some(call => 'output' in call.execution && call.execution.output.some(part => part.type !== 'text')))
+        throw new Error('This task contains a nonportable tool receipt')
     }
   }
 }
@@ -253,7 +283,7 @@ export function createTaskContexts(ports: Ports) {
     if (task.pending)
       throw new Error('A turn in this task has no settled receipt. Choose another task or turn the experiment off.')
     const rows = view(state, task.id, ports.messages(bound.sessionId))
-    validateInputs(rows, task.provider)
+    validateInputs(rows, bound, state, task)
     const expected = rows.map(evidence)
     await makeLedger(bound, state, task, rows).restore(task.id, task.handoff)
     const frontier = state.members.findLastIndex(member => member.taskId === task.id) + 1
@@ -272,8 +302,9 @@ export function createTaskContexts(ports: Ports) {
   }
 
   /** An exclusive lock survives the full send, including any tool actions and durable message writes. */
-  async function begin(captured: NonNullable<ReturnType<typeof capture>>): Promise<TaskContextRequest> {
+  async function begin(captured: NonNullable<ReturnType<typeof capture>>, requestedRoute: TaskProviderRoute): Promise<TaskContextRequest> {
     const { bound, raw } = captured
+    const pinnedRoute = await routeIdentity(requestedRoute)
     const started = Promise.withResolvers<TaskContextRequest>()
     const released = Promise.withResolvers<void>()
     void getLocks().request(key(bound), { ifAvailable: true }, async (lease) => {
@@ -286,6 +317,8 @@ export function createTaskContexts(ports: Ports) {
       const task = state.tasks.find(task => task.id === state.selectedId)
       if (!task)
         throw new Error('Choose a task working set before sending')
+      const scopedTask = taskIdentity(state, task.id)
+      const pinnedScope = JSON.stringify([pinnedRoute.providerId, pinnedRoute.endpoint, pinnedRoute.model, bound.sessionId, scopedTask, pinnedRoute.tag])
       let snapshot = await verify(state, bound, task)
       let effectPossible = false
       let requestClosed = false
@@ -300,7 +333,8 @@ export function createTaskContexts(ports: Ports) {
       }
       assertCurrent()
       started.resolve({
-        id: JSON.stringify([state.incarnation, task.id]),
+        id: scopedTask,
+        routeTag: pinnedRoute.tag,
         assertCurrent,
         onEffectPossible: () => { effectPossible = true },
         selectHistory(messages) {
@@ -326,18 +360,12 @@ export function createTaskContexts(ports: Ports) {
           expected = save(bound, state)
           snapshot = view(state, task.id, ports.messages(bound.sessionId)).map(evidence)
         },
-        assertProvider(scope, baseURL) {
+        async assertProvider(scope, route) {
           assertCurrent()
-          const endpoint = new URL(baseURL)
-          if (endpoint.username || endpoint.password || endpoint.search || endpoint.hash)
-            throw new Error('Task working sets require a stateless provider endpoint without URL credentials or query')
-          if (task.provider && scope !== task.provider)
-            throw new Error('The task was created with a different provider configuration; select that configuration or create a new task')
-          validateInputs(view(state, task.id, ports.messages(bound.sessionId)).filter(row => row.id !== task.pending), scope)
-          if (!task.provider) {
-            task.provider = scope
-            expected = save(bound, state)
-          }
+          const live = await routeIdentity(route)
+          assertCurrent()
+          if (scope !== pinnedScope || JSON.stringify(live) !== JSON.stringify(pinnedRoute))
+            throw new Error('The provider route changed during this send; choose it before starting a new turn')
         },
         release() {
           try {
