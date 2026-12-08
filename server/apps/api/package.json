@@ -1,7 +1,7 @@
 {
   "name": "@proj-airi/api-server",
   "type": "module",
-  "version": "0.15.4",
+  "version": "0.16.0",
   "private": true,
   "exports": {
     "./app-type": "./src/app-type.ts"
@@ -30,7 +30,6 @@
     "@hono/otel": "catalog:",
     "@moeru/eventa": "catalog:",
     "@moeru/std": "catalog:",
-    "@openpanel/sdk": "catalog:",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/api-logs": "catalog:",
     "@opentelemetry/exporter-logs-otlp-proto": "catalog:",

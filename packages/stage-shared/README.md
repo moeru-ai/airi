@@ -22,6 +22,12 @@ The `speaker-model` entrypoint pins the CAM++ speaker embedding pack. The render
 import { speakerModel } from '@proj-airi/stage-shared/speaker-model'
 ```
 
+The `request-timeout` entrypoint fails a fetch when the response headers do not arrive in time. Renderer requests to the AIRI API use it through `authedFetch`. The Electron main process uses it directly:
+
+```ts
+import { DEFAULT_RESPONSE_TIMEOUT_MS, fetchWithResponseTimeout } from '@proj-airi/stage-shared/request-timeout'
+```
+
 ## Do not use this package
 
 Keep Electron IPC definitions in the Electron application. Keep UI state and actions in `@proj-airi/stage-ui`. Keep Extension runtime and manifest behavior in `@proj-airi/plugin-sdk`.

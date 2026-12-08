@@ -9,6 +9,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import ChatReplyCard from './reply-card.vue'
+import ChatReplyChoices from './reply-choices.vue'
 import ChatReplyQuote from './reply-quote.vue'
 import ResponseCitations from './response-citations.vue'
 import ChatResponsePart from './response-part.vue'
@@ -117,13 +118,23 @@ function emitToolCallRerun(sliceIndex: number, payload: ToolCallRerunRequest) {
 
 const toolCallWidgets = computed<ChatToolCallWidgetRegistry>(() => ({ ...builtinToolCallWidgets, ...props.toolCallWidgets }))
 
-// The model writes a card for this reply now. Until it arrives, the reply says so, so it never looks empty.
-const drawingCard = computed(() => props.streaming && props.message.pendingContent === 'card')
+// The model writes a card or questions for this reply now. Until they arrive, the reply says so, so it never looks empty.
+const pendingLabel = computed(() => {
+  if (!props.streaming)
+    return undefined
+  if (props.message.pendingContent === 'card')
+    return t('stage.chat.reply-card.drawing')
+  if (props.message.pendingContent === 'choices')
+    return t('stage.chat.reply-choices.writing')
+  return undefined
+})
 
 // A call with its own renderer shows by itself. Every other call joins a group with the calls next to it.
 const sliceEntries = computed(() => groupToolCallSlices(resolvedSlices.value, toolName => Boolean(props.toolCallRenderers[toolName])))
 
 const showLoader = computed(() => props.showPlaceholder && resolvedSlices.value.length === 0)
+// The answers that a reply offers close it, wherever the model called for them, so they follow the text that asks.
+const choiceSlices = computed(() => resolvedSlices.value.filter(slice => slice.type === 'choices'))
 const boxClasses = computed(() => {
   const spacing = props.variant === 'mobile' ? 'px-2 py-2 text-sm' : 'px-3 py-3'
   if (props.surface === 'opaque')
@@ -194,12 +205,13 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
                 @tool-call-rerun="emitToolCallRerun(entry.sliceIndex, $event)"
               />
               <ChatSticker v-else-if="entry.slice.type === 'sticker'" :sticker-id="entry.slice.stickerId" />
-              <ChatReplyCard v-else-if="entry.slice.type === 'card'" :card="entry.slice" />
+              <ChatReplyCard v-else-if="entry.slice.type === 'card'" :card="entry.slice" :message-id="message.id" />
               <MarkdownRenderer v-else-if="entry.slice.type === 'text'" :content="entry.slice.text" :streaming="streaming" />
             </template>
-            <div v-if="drawingCard" :class="['flex items-center gap-1.5 text-[11px]', 'text-neutral-500 dark:text-neutral-400']" aria-live="polite">
+            <ChatReplyChoices v-for="(choices, index) in choiceSlices" :key="`choices-${index}`" :choices="choices" :message-id="message.id" :choices-index="index" />
+            <div v-if="pendingLabel" :class="['flex items-center gap-1.5 text-[11px]', 'text-neutral-500 dark:text-neutral-400']" aria-live="polite">
               <span :class="['i-svg-spinners:ring-resize', 'text-xs', 'text-primary-500 dark:text-primary-300']" aria-hidden="true" />
-              <span>{{ t('stage.chat.reply-card.drawing') }}</span>
+              <span>{{ pendingLabel }}</span>
             </div>
           </div>
           <ResponseCitations v-if="message.citations?.length" :citations="message.citations" />

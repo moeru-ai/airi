@@ -47,7 +47,7 @@ const POLL_INTERVAL_MS = 10 * 60 * 1000
  */
 export function resolveCloudOwnerId(pinia?: Pinia) {
   const auth = useAuthStore(pinia)
-  return auth.isAuthenticated && auth.isSessionVerified && useSyncPreferencesStore(pinia).isEnabled('display-models') ? auth.userId : undefined
+  return auth.isAuthenticated && auth.isSessionVerified && useSyncPreferencesStore(pinia).isEnabled('characters') ? auth.userId : undefined
 }
 
 /**

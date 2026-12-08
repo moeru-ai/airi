@@ -28,6 +28,8 @@ storage.mount('memory', indexedDbDriver({ dbName: 'airi-memory', storeName: 'ent
 storage.mount('recipes', indexedDbDriver({ dbName: 'airi-recipes', storeName: 'recipes' }))
 /** The sticker library. Entries and images have their own key prefixes. */
 storage.mount('stickers', indexedDbDriver({ dbName: 'airi-sticker-library', storeName: 'records' }))
+/** Recently deleted items of this device, keyed by `<kind>/<item id>`. */
+storage.mount('trash', indexedDbDriver({ dbName: 'airi-trash', storeName: 'items' }))
 
 /**
  * Reads the raw value of each key that starts with `prefix`.

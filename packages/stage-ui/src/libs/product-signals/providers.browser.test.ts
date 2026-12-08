@@ -9,7 +9,7 @@ afterEach(() => {
 })
 
 describe('loadAnalyticsProviders', () => {
-  it('writes each event to OpenPanel and PostHog and joins their identity headers', async () => {
+  it('writes events to PostHog and exposes its identity headers without calling OpenPanel', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }))
     vi.spyOn(navigator, 'sendBeacon').mockReturnValue(true)
     // posthog-js drops events from bots. Headless Chromium matches its user agent and webdriver checks.
@@ -20,21 +20,16 @@ describe('loadAnalyticsProviders', () => {
       vi.spyOn(Navigator.prototype as Navigator & { userAgentData: unknown }, 'userAgentData', 'get').mockReturnValue(undefined)
     const posthogEvents: string[] = []
 
-    const adapter = await loadAnalyticsProviders({ enabled: true })
+    const adapter = await loadAnalyticsProviders({ enabled: true, userId: null })
     posthog.on('eventCaptured', event => posthogEvents.push(event.event))
 
     const headers = adapter.getIdentityHeaders()
-    expect(headers?.['x-openpanel-device-id']).toBeTruthy()
     expect(headers?.['x-posthog-distinct-id']).toBeTruthy()
+    expect(headers?.['x-openpanel-device-id']).toBeUndefined()
 
-    expect(adapter.capture('fanout_event', { plan: 'pro' })).toBe(true)
-    expect(posthogEvents).toContain('fanout_event')
-    await vi.waitFor(() => {
-      const openpanelBodies = fetchMock.mock.calls
-        .filter(([url]) => String(url).startsWith('https://analytics.airi.build/api/'))
-        .map(([, init]) => String(init?.body))
-      expect(openpanelBodies.some(body => body.includes('fanout_event'))).toBe(true)
-    })
+    expect(adapter.capture('product_event', { plan: 'pro' })).toBe(true)
+    expect(posthogEvents).toContain('product_event')
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('https://analytics.airi.build/'))).toBe(false)
 
     expect(adapter.setCaptureEnabled(false)).toBe(false)
     expect(adapter.getIdentityHeaders()).toBeNull()

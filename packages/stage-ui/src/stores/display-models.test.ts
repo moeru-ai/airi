@@ -79,7 +79,7 @@ function signIn(id: string) {
 /** Signs in, turns on model sync, and waits until the account directory is loaded. */
 async function startCloudSync() {
   signIn('owner-a')
-  useSyncPreferencesStore().setEnabled('display-models', true)
+  useSyncPreferencesStore().setEnabled('characters', true)
   const store = useDisplayModelsStore()
   // The preview renderers need `window` and fail to load in Node. Sync starts before they load.
   await expect(store.initialize()).rejects.toThrow('window is not defined')
@@ -223,7 +223,7 @@ describe('display models store', () => {
       records.set(modelId, record(overrides))
       vi.mocked(listCloudDisplayModels).mockResolvedValue(directory)
       signIn('owner-a')
-      useSyncPreferencesStore().setEnabled('display-models', true)
+      useSyncPreferencesStore().setEnabled('characters', true)
       const store = useDisplayModelsStore()
       await store.initialize().catch(() => {})
       await vi.waitFor(() => expect(useDisplayModelCloudStore().directoryLoaded).toBe(true))
@@ -450,7 +450,7 @@ describe('display models store', () => {
       try {
         vi.mocked(listCloudDisplayModels).mockRejectedValueOnce(new Error('offline')).mockResolvedValue([directoryEntry()])
         signIn('owner-a')
-        useSyncPreferencesStore().setEnabled('display-models', true)
+        useSyncPreferencesStore().setEnabled('characters', true)
         const store = useDisplayModelsStore()
         store.initialize().catch(() => {})
 
@@ -481,7 +481,7 @@ describe('display models store', () => {
         answerList = resolve
       }))
       signIn('owner-a')
-      useSyncPreferencesStore().setEnabled('display-models', true)
+      useSyncPreferencesStore().setEnabled('characters', true)
       const store = useDisplayModelsStore()
       store.initialize().catch(() => {})
 
