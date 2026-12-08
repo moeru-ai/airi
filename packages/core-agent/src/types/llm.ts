@@ -73,6 +73,8 @@ export interface StreamOptions {
     /** True only when the resolved model accepts image content in this request. */
     supportsVisionInput?: boolean
   }) => Promise<Conversation>
+  /** Per-request host guard for task-scoped stateless Chat Completions, including continuations and retries. */
+  contextDispatch?: { scope: string, assertCurrent: () => void, onDispatch?: () => void }
   /** Reads the pinned character's current settings before each model request. */
   resolveStep?: () => Promise<{
     model: string

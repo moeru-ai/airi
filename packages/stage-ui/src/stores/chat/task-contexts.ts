@@ -1,0 +1,350 @@
+import type { ChatHistoryItem, ChatOrchestratorSendOptions, TaskCompactJournal } from '@proj-airi/core-agent'
+
+import { TaskScopedCompact } from '@proj-airi/core-agent'
+import { computed, onScopeDispose, shallowRef } from 'vue'
+import { z } from 'zod'
+
+const id = z.string().min(1).max(512)
+const memberSchema = z.object({ id, taskId: id, role: z.enum(['user', 'assistant']) }).strict()
+const taskSchema = z.object({ id, label: z.string().min(1).max(80), handoff: z.string().min(1).max(32768), pending: id.optional(), provider: z.string().min(1).max(2048).optional() }).strict()
+const stateSchema = z.object({
+  version: z.literal(1),
+  enabled: z.boolean(),
+  incarnation: id,
+  selectionEpoch: id,
+  selectedId: id.optional(),
+  tasks: z.array(taskSchema).max(32),
+  members: z.array(memberSchema),
+}).strict()
+type State = z.infer<typeof stateSchema>
+type Task = z.infer<typeof taskSchema>
+type Stored = Extract<ChatHistoryItem, { role: 'user' | 'assistant' }> & { id: string }
+
+interface Binding {
+  sessionId: string
+  actor: string
+  createdAt: number
+  generation: number
+}
+
+interface Ports {
+  activeSession: () => string
+  binding: (sessionId: string) => Binding | undefined
+  messages: (sessionId: string) => ChatHistoryItem[]
+}
+
+export interface TaskContextRequest extends NonNullable<ChatOrchestratorSendOptions['contextScope']> {
+  assertProvider: (scope: string, baseURL: URL | string) => void
+  release: () => void
+}
+
+/** Persisted sidecar contains only a task index, message IDs and verified pointers, never message content or runtime authority. */
+export const TASK_CONTEXT_STORAGE_PREFIX = 'airi.experimental.task-context.v1:'
+
+function key(binding: Binding) {
+  return TASK_CONTEXT_STORAGE_PREFIX + JSON.stringify([binding.actor, binding.sessionId, binding.createdAt])
+}
+
+/** Compare the same JSON across reloads regardless of object insertion order in IndexedDB. */
+function stableJson(value: unknown) {
+  return JSON.stringify(value, (_name, value) => {
+    if (value && typeof value === 'object' && !Array.isArray(value))
+      return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+    return value
+  })
+}
+
+/** Fields that enter the prompt, rather than incidental UI state and statistics. */
+function evidence(message: Stored) {
+  if (message.role === 'assistant')
+    return stableJson([message.generationTranscript, message.interrupted, message.completedAt])
+  return stableJson([message.content, message.createdAt, message.replyToMessageId, message.notice, message.skills, message.tools])
+}
+
+function decode(raw: string | null) {
+  if (raw === null)
+    return undefined
+  const state = stateSchema.parse(JSON.parse(raw))
+  const ids = new Set(state.tasks.map(task => task.id))
+  if (ids.size !== state.tasks.length || (state.selectedId !== undefined && !ids.has(state.selectedId))
+    || state.members.some(row => !ids.has(row.taskId)) || new Set(state.members.map(row => row.id)).size !== state.members.length) {
+    throw new Error('Invalid task working-set index')
+  }
+  return state
+}
+
+function view(state: State, taskId: string, messages: ChatHistoryItem[]) {
+  const rows = state.members.filter(member => member.taskId === taskId)
+  const positions = new Map(rows.map((member, index) => [member.id, { role: member.role, index }]))
+  const selected: Stored[] = []
+  for (const message of messages) {
+    const position = message.id && positions.get(message.id)
+    if (!position)
+      continue
+    if (message.role !== position.role || position.index !== selected.length)
+      throw new Error('Task history was reordered or contains a duplicate identity')
+    selected.push(message as Stored)
+  }
+  if (selected.length !== rows.length)
+    throw new Error('Task history is unavailable or was edited; inspect the original chat')
+  return selected
+}
+
+function validateInputs(records: Stored[], scope?: string) {
+  for (const message of records) {
+    if (message.role === 'user') {
+      if (typeof message.content !== 'string' || message.notice || message.skills?.length)
+        throw new Error('Task working sets currently support typed owner text only')
+      continue
+    }
+    if (message.interrupted || !message.generationTranscript?.rounds.length)
+      throw new Error('The previous task turn has no complete execution receipt')
+    for (const round of message.generationTranscript.rounds) {
+      if (round.projectionIssues.length || (round.continuation && (round.continuation.protocol !== 'chat-completions' || round.continuation.scope !== scope))
+        || round.toolInvocations.some(call => call.execution.status === 'pending' || (('output' in call.execution) && call.execution.output.some(part => part.type !== 'text')))) {
+        throw new Error('The current provider cannot safely reuse this task’s stored rounds')
+      }
+    }
+  }
+}
+
+function makeLedger(binding: Binding, state: State, task: Task, selected: Stored[]): TaskScopedCompact {
+  const rows = new Map(selected.map(message => [message.id, message]))
+  const journal: TaskCompactJournal = {
+    projectId: binding.actor,
+    sessionId: binding.sessionId,
+    generation: JSON.stringify([binding.createdAt, state.incarnation]),
+    atRequestBoundary: true,
+    tasks: [{ id: task.id, revision: state.incarnation }],
+    // This is a digest input over the authoritative raw rows; these synthesized entries are never rendered to a provider.
+    entries: state.members.flatMap((member, index) => {
+      const message = rows.get(member.id)
+      return message
+        ? [{ seq: index + 1, taskId: task.id, turn: {
+            type: 'user' as const,
+            id: member.id,
+            content: [{ type: 'text' as const, text: evidence(message) }],
+          } }]
+        : []
+    }),
+  }
+  return new TaskScopedCompact(() => journal, { softLimitBytes: 1, retainRounds: 1 })
+}
+
+function getLocks() {
+  if (!globalThis.navigator?.locks)
+    throw new Error('Task working sets require single-writer locking on this device')
+  return globalThis.navigator.locks
+}
+
+/** Opt-in for one private, local Stage session; no write occurs when the experiment is off. */
+export function createTaskContexts(ports: Ports) {
+  const version = shallowRef(0)
+  const sync = () => {
+    version.value++
+  }
+  globalThis.window?.addEventListener('storage', sync)
+  onScopeDispose(() => globalThis.window?.removeEventListener('storage', sync))
+
+  const visible = computed(() => {
+    const session = ports.binding(ports.activeSession())
+    void version.value
+    if (!session || !globalThis.window || !globalThis.localStorage || !globalThis.navigator?.locks)
+      return { available: false, enabled: false, selectedId: undefined, tasks: [] }
+    try {
+      const state = decode(localStorage.getItem(key(session)))
+      return { available: true, enabled: Boolean(state?.enabled), selectedId: state?.selectedId, tasks: state?.tasks.map(({ id, label, pending }) => ({ id, label, incomplete: Boolean(pending) })) ?? [] }
+    }
+    catch {
+      return { available: true, enabled: true, selectedId: undefined, tasks: [], error: 'Task working-set state is unreadable.' }
+    }
+  })
+
+  function binding(sessionId: string) {
+    const found = ports.binding(sessionId)
+    if (!found)
+      throw new Error('Task working sets require an open, private local chat session')
+    return found
+  }
+
+  function assertBinding(bound: Binding) {
+    const live = binding(bound.sessionId)
+    if (key(live) !== key(bound) || live.generation !== bound.generation)
+      throw new Error('The live task session changed')
+  }
+
+  function save(bound: Binding, state: State) {
+    assertBinding(bound)
+    const raw = JSON.stringify(state)
+    localStorage.setItem(key(bound), raw)
+    sync()
+    return raw
+  }
+
+  async function alter<T>(sessionId: string, change: (state: State, bound: Binding) => Promise<T> | T) {
+    const bound = binding(sessionId)
+    return getLocks().request(key(bound), { ifAvailable: true }, async (lease) => {
+      if (!lease)
+        throw new Error('Wait for the task’s active request and tools to settle')
+      assertBinding(bound)
+      const state: State = decode(localStorage.getItem(key(bound))) ?? {
+        version: 1,
+        enabled: false,
+        incarnation: crypto.randomUUID(),
+        selectionEpoch: crypto.randomUUID(),
+        tasks: [],
+        members: [],
+      }
+      const result = await change(state, bound)
+      state.selectionEpoch = crypto.randomUUID()
+      save(bound, state)
+      return result
+    })
+  }
+
+  function isEnabled(sessionId: string) {
+    const bound = ports.binding(sessionId)
+    return Boolean(bound && globalThis.window && globalThis.localStorage && decode(localStorage.getItem(key(bound)))?.enabled)
+  }
+
+  function capture(sessionId: string) {
+    const bound = ports.binding(sessionId)
+    if (!bound || !globalThis.window || !globalThis.localStorage)
+      return
+    const raw = localStorage.getItem(key(bound))
+    if (decode(raw)?.enabled)
+      return { bound, raw }
+  }
+
+  async function verify(state: State, bound: Binding, task: Task) {
+    if (task.pending)
+      throw new Error('A turn in this task has no settled receipt. Choose another task or turn the experiment off.')
+    const rows = view(state, task.id, ports.messages(bound.sessionId))
+    validateInputs(rows, task.provider)
+    const expected = rows.map(evidence)
+    await makeLedger(bound, state, task, rows).restore(task.id, task.handoff)
+    const frontier = state.members.findLastIndex(member => member.taskId === task.id) + 1
+    if (JSON.parse(task.handoff).throughSeq !== frontier
+      || JSON.stringify(view(state, task.id, ports.messages(bound.sessionId)).map(evidence)) !== JSON.stringify(expected)) {
+      throw new Error('Task journal changed while validating its handoff')
+    }
+    assertBinding(bound)
+    return expected
+  }
+
+  async function checkpoint(state: State, bound: Binding, task: Task) {
+    const compact = makeLedger(bound, state, task, view(state, task.id, ports.messages(bound.sessionId)))
+    compact.select(task.id)
+    task.handoff = await compact.exportHandoff()
+  }
+
+  /** An exclusive lock survives the full send, including any tool actions and durable message writes. */
+  async function begin(captured: NonNullable<ReturnType<typeof capture>>): Promise<TaskContextRequest> {
+    const { bound, raw } = captured
+    const started = Promise.withResolvers<TaskContextRequest>()
+    const released = Promise.withResolvers<void>()
+    void getLocks().request(key(bound), { ifAvailable: true }, async (lease) => {
+      if (!lease)
+        throw new Error('Another window is already sending to this task session')
+      let expected = raw
+      if (localStorage.getItem(key(bound)) !== expected)
+        throw new Error('The selected task changed before the queued turn started')
+      const state = decode(raw)!
+      const task = state.tasks.find(task => task.id === state.selectedId)
+      if (!task)
+        throw new Error('Choose a task working set before sending')
+      let snapshot = await verify(state, bound, task)
+      let dispatched = false
+      function assertCurrent() {
+        assertBinding(bound)
+        if (localStorage.getItem(key(bound)) !== expected)
+          throw new Error('The selected task changed before dispatch')
+        if (JSON.stringify(view(state, task!.id, ports.messages(bound.sessionId)).map(evidence)) !== JSON.stringify(snapshot))
+          throw new Error('Live task history changed before dispatch')
+      }
+      assertCurrent()
+      started.resolve({
+        id: JSON.stringify([state.incarnation, task.id]),
+        assertCurrent,
+        onDispatch: () => { dispatched = true },
+        selectHistory(messages) {
+          assertCurrent()
+          return view(state, task.id, messages)
+        },
+        async record(message) {
+          assertCurrent()
+          if (state.members.some(row => row.id === message.id) || (message.role === 'assistant' && !task.pending))
+            throw new Error('Ambiguous identity for a task message')
+          state.members.push({ id: message.id, role: message.role, taskId: task.id })
+          if (message.role === 'user')
+            task.pending = message.id
+          else if (!message.interrupted && message.generationTranscript?.rounds.length)
+            delete task.pending
+          await checkpoint(state, bound, task)
+          if (localStorage.getItem(key(bound)) !== expected)
+            throw new Error('Task working-set state changed while saving')
+          expected = save(bound, state)
+          snapshot = view(state, task.id, ports.messages(bound.sessionId)).map(evidence)
+        },
+        assertProvider(scope, baseURL) {
+          assertCurrent()
+          const endpoint = new URL(baseURL)
+          if (endpoint.username || endpoint.password || endpoint.search || endpoint.hash)
+            throw new Error('Task working sets require a stateless provider endpoint without URL credentials or query')
+          if (task.provider && scope !== task.provider)
+            throw new Error('The task was created with a different provider configuration; select that configuration or create a new task')
+          validateInputs(view(state, task.id, ports.messages(bound.sessionId)).filter(row => row.id !== task.pending), scope)
+          if (!task.provider) {
+            task.provider = scope
+            expected = save(bound, state)
+          }
+        },
+        release() {
+          try {
+            // A failed local preflight is not a missing receipt. After any fetch attempt, retain the crash marker.
+            if (!dispatched && task.pending) {
+              assertCurrent()
+              delete task.pending
+              save(bound, state)
+            }
+          }
+          catch (error) {
+            // Failure leaves the previous durable marker, so a later send cannot assume completion.
+            console.warn('[chat] Could not clear an unstarted task marker', error)
+          }
+          finally {
+            released.resolve()
+          }
+        },
+      })
+      await released.promise
+    }).catch(started.reject)
+    return started.promise
+  }
+
+  return {
+    state: visible,
+    isEnabled,
+    capture,
+    begin,
+    enable: (sessionId: string) => alter(sessionId, (state) => { state.enabled = true }),
+    disable: (sessionId: string) => alter(sessionId, (state) => { state.enabled = false }),
+    create: (sessionId: string, label: string) => alter(sessionId, async (state, bound) => {
+      const name = label.trim()
+      if (!state.enabled || !name || name.length > 80 || state.tasks.length >= 32)
+        throw new Error('Enable task working sets and enter a short name (up to 32 tasks)')
+      const task = { id: crypto.randomUUID(), label: name, handoff: '' }
+      await checkpoint(state, bound, task)
+      state.tasks.push(task)
+      state.selectedId = task.id
+      return task.id
+    }),
+    select: (sessionId: string, taskId: string) => alter(sessionId, async (state, bound) => {
+      const task = state.tasks.find(task => task.id === taskId)
+      if (!state.enabled || !task)
+        throw new Error('Unknown task working set')
+      await verify(state, bound, task)
+      state.selectedId = taskId
+    }),
+  }
+}

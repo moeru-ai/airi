@@ -43,8 +43,24 @@ export function streamChatCompletions(input: {
   const callerToolChoice = (steps: readonly CompletionStep[]) =>
     steps.length === 0 && !input.options?.generationRoundOffset ? input.options?.toolChoice : undefined
   let providerConfigKeys = Object.keys(input.config)
+  let expectedMessages: string | undefined
+  const guard = input.options?.contextDispatch
+  type ChatFetch = NonNullable<ReturnType<ChatProvider['chat']>['fetch']>
+  function guardedFetch(fetcher: ChatFetch = globalThis.fetch): ChatFetch {
+    return (url: URL, init: RequestInit) => {
+      guard?.assertCurrent()
+      const payload = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
+      if (!expectedMessages || !Array.isArray(payload?.messages) || JSON.stringify(payload.messages) !== expectedMessages
+        || ['conversation', 'conversation_id', 'previous_response_id', 'thread_id'].some(key => Object.hasOwn(payload, key))) {
+        throw new Error('Final provider payload does not match the task working set')
+      }
+      guard?.onDispatch?.()
+      return fetcher(url, init)
+    }
+  }
   const requestOptions: Parameters<typeof streamText>[0] = {
     ...input.config,
+    ...(guard ? { fetch: guardedFetch(input.config.fetch) } : {}),
     prepareStep: async ({ input: current, steps }: { input: Message[], steps: CompletionStep[] }) => {
       const sdkInput = current
       const completed = generation.snapshot(current, steps)
@@ -67,6 +83,8 @@ export function streamChatCompletions(input: {
           : next.chatProvider.generation(next.model)
         const nextScope = createContinuationScope(nextRequest.config, { ...input.options, providerId: next.providerId })
         if (nextRequest.protocol !== 'chat-completions' || nextScope !== input.scope) {
+          if (guard)
+            throw new Error('Task working sets cannot change provider or model mid-turn')
           const partialTurn = await generation.complete(Promise.resolve(current), Promise.resolve(steps))
           throw new RequestSwitch(next, partialTurn)
         }
@@ -81,7 +99,7 @@ export function streamChatCompletions(input: {
         providerConfigKeys = replaceProviderConfig(requestOptions, providerConfigKeys, nextRequest.config)
         Object.assign(requestOptions, {
           apiKey: nextRequest.config.apiKey,
-          fetch: nextRequest.config.fetch,
+          fetch: guard ? guardedFetch(nextRequest.config.fetch) : nextRequest.config.fetch,
           temperature: next.temperature,
           topP: next.topP,
           maxTokens: next.maxTokens ?? input.options?.maxTokens,
@@ -132,6 +150,10 @@ export function streamChatCompletions(input: {
         }) ?? conversation
         input.options?.abortSignal?.throwIfAborted()
         current = project(conversation)
+      }
+      if (guard) {
+        guard.assertCurrent()
+        expectedMessages = JSON.stringify(current)
       }
       // xsAI appends output to its original array, not the projected request array.
       scopes.push(input.scope)

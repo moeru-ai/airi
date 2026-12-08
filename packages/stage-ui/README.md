@@ -456,3 +456,49 @@ The default pack contains twelve generated chibi reactions of AIRI's official bl
 See [artwork provenance](src/assets/stickers/README.md) for references, exact prompts, and inspection notes.
 These are static assets. No runtime image-generation dependency is included.
 The four development-only Fluent Emoji images are removed. No old-ID migration is included.
+
+## Experimental task working sets (desktop)
+
+The Windows desktop chat composer offers **Task working sets · Experimental** in a
+private local chat. It is off by default. Enable it in an existing chat, create and
+name a task, send typed text, then create or choose another task in that same chat.
+Choose the first task again to resume. The visible chat remains a single unchanged
+transcript. Only new, explicitly routed turns enter a task's provider context.
+Turning the experiment off restores ordinary conversation behavior, which can
+include the full chat again. It does not merge the task indexes.
+
+This is an opt-in Stage slice, not an existing feature flag preset or automatic task
+classifier. It supports stateless Chat Completions endpoints without URL credentials
+or query strings, typed owner text, and settled textual tool receipts. Attachments,
+voice, cloud/scene/recipe sessions, native Responses sessions, provider changes
+inside a task, and historical retry/rerun/fork are intentionally not supported.
+Tools must be selected normally; task history and the summary cannot grant a tool
+or reuse an approval. For this slice, unrelated context registries, personalized
+memory retrieval/recipe side effects and autonomous artist prompts are not fed
+into the task request. Character identity and the actual current user send remain.
+
+Only a task's fully stored, explicitly bound records enter its request. IDs and a
+v1 Handoff pointer are persisted in a separate device-local key; no tool action,
+execution state, receipt, or summary is saved in that pointer. On selection or
+reload, Stage uses the bound owner's current session records and verifies the
+whole selected prefix. Stable session identity, the bound provider and the raw
+message contents are checked; this is not a validator of repository HEAD or other
+external tool state. A deleted, edited, or interrupted bound turn may pause that
+task. Raw history is never rewritten by task switching. Another task can be chosen
+after the foreground turn settles; there is no automatic retry. Leaving Web Locks
+unavailable disables this experiment rather than falling back unsafely.
+
+A foreground run holds a device-local writer lock. It records the pending owner
+turn before dispatch and clears the marker only after a settled assistant
+transcript is saved. The provider adapter checks the live binding and the actual
+serialized messages again immediately before each fetch, including a tool
+continuation. Switching discards the old task's disposable summary cache. Existing
+background Compact can summarize older eligible observations for the selected task;
+user goals and exact text call/results stay. Provider bounds are enforced when
+there is a trusted exact count; no live-model quality or speedup is claimed.
+
+For Windows development, build workspace packages and run the desktop Stage as
+usual. A controlled browser/provider fixture can validate isolation and local
+reload without signing in or making a live provider call. This slice does not
+migrate mixed legacy history, synchronize task handoffs between devices, or
+support imported approval/workspace identity reconciliation.
