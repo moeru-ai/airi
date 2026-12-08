@@ -24,6 +24,7 @@ Define `cloudEventsStream` in `@proj-airi/backend-shared/redis-stream` under `se
 - Event type: `daily_checkin.completed` at `version: 1`.
 - Event ID: `daily-checkin:<userId>:<day>`, where `<day>` is the UTC calendar date in `YYYY-MM-DD` format.
 - Payload fields: `userId` (non-empty string), `day` (`YYYY-MM-DD`), `grantedFlux` (non-negative integer), and `rewardFlux` (non-negative integer).
+- Optional streak payload fields: `currentStreak` (non-negative integer), `longestStreak` (non-negative integer), and `totalDays` (non-negative integer). These stay optional under `version: 1` so the consumer accepts entries emitted before and after Cloud ships streak tracking.
 
 Cloud publishes `daily_checkin.completed` asynchronously after committing a check-in claim.
 Publish failures log a warning and do not roll back the user claim.
@@ -34,7 +35,7 @@ Add `cloudEventsConsumer` to `createApiStreamConsumers` in `server/apps/api/src/
 
 - Consumer group: `api-cloud-events`.
 - Dead-letter stream: `cloud-events:api-cloud-events:dead`.
-- Handler: maps `daily_checkin.completed` to `productEventService.track` with `feature: 'retention'`, `action: 'daily_checkin_completed'`, `status: 'succeeded'`, `source: 'cloud.checkin'`, `eventId: entry.id`, and metadata `{ day, granted_flux, reward_flux }`.
+- Handler: maps `daily_checkin.completed` to `productEventService.track` with `feature: 'retention'`, `action: 'daily_checkin_completed'`, `status: 'succeeded'`, `source: 'cloud.checkin'`, `eventId: entry.id`, and metadata `{ day, granted_flux, reward_flux }`. When present on the entry, it also includes `current_streak`, `longest_streak`, and `total_days` in metadata.
 - Lifecycle: `createApiStreamConsumers` starts `cloudEventsConsumer` alongside `userDeletionConsumer` and `authEventsConsumer`, stops previously started consumers if startup fails, and stops all three on graceful shutdown.
 
 ### 3. Replay and deduplication
@@ -104,11 +105,11 @@ sequenceDiagram
 
 ## Rollout
 
-1. Deploy `@proj-airi/api-server` (`ts-api`) first. On startup, `api-cloud-events` creates its consumer group on `cloud-events` with `MKSTREAM`.
+1. Deploy `@proj-airi/api-server` (`ts-api`) first. On startup, `api-cloud-events` creates its consumer group on `cloud-events` with `MKSTREAM`. Deploying the consumer before any producer schema addition also prevents strict schema validation from dead-lettering newly added optional fields such as `currentStreak`, `longestStreak`, and `totalDays`.
 2. Deploy `proj-airi/backend` (`airi-cloud`) after `ts-api` is healthy so the first published `daily_checkin.completed` entry is consumed immediately.
 
 ## Test plan
 
-- Test `cloudEventsStream` serialization, validation, and rejection of invalid `day` or negative Flux amounts in `@proj-airi/backend-shared`.
-- Test `api-cloud-events` consumption, metadata mapping, `eventId` forwarding, and graceful stop behavior in `server/apps/api/src/consumers/index.test.ts`.
+- Test `cloudEventsStream` serialization, validation, optional streak counters, and rejection of invalid `day` or negative Flux amounts in `@proj-airi/backend-shared`.
+- Test `api-cloud-events` consumption, metadata mapping (with and without streak counters), `eventId` forwarding, and graceful stop behavior in `server/apps/api/src/consumers/index.test.ts`.
 - Test Cloud stream publishing and best-effort error handling in `proj-airi/backend`.

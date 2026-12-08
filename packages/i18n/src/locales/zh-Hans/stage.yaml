@@ -64,6 +64,7 @@ chat:
     restore-failed: 没能取消归档
   daily-check-in:
     granted: '每日签到 · +{amount} Flux'
+    granted-with-streak: '每日签到 · +{amount} Flux · 已连续 {streak} 天'
     dont-show-again: 不再提示
     dismiss: 关闭
   voice-message:

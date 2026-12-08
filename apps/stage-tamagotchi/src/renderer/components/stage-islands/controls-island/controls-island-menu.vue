@@ -4,11 +4,13 @@ import type { ControlsMenuAction } from '../../../../shared/eventa'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { useStopSpeakingButton } from '@proj-airi/stage-layouts/composables/useStopSpeakingButton'
 import { InboxPanel } from '@proj-airi/stage-ui/components'
+import { DailyCheckInSection } from '@proj-airi/stage-ui/components/scenarios/flux'
 import { useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { useFluxStatus } from '@proj-airi/stage-ui/composables/use-flux-status'
 import { AIRI_FLUX_URL } from '@proj-airi/stage-ui/constants/public-links'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
+import { useCheckInStore } from '@proj-airi/stage-ui/stores/checkin'
 import { useInboxStore } from '@proj-airi/stage-ui/stores/inbox'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
@@ -62,14 +64,25 @@ const { subscribed, low, valueLabel: fluxValue, icon: fluxIcon, checkInDeltaLabe
 
 const inbox = useInboxStore()
 const { unread, messages, loading, error, hasMore, signedIn: inboxSignedIn } = storeToRefs(inbox)
+const checkInStore = useCheckInStore()
+const {
+  menuEnabled: checkInEnabled,
+  menuClaimedToday: checkInClaimedToday,
+  menuCurrentStreak: checkInStreak,
+} = storeToRefs(checkInStore)
 const now = useNow({ interval: 60_000 })
 const notificationsOpen = ref(false)
+const checkInOpen = ref(false)
 watch(notificationsOpen, (opened) => {
   if (opened) {
     trackControlsIslandAction({ action: 'open_notifications' })
     void inbox.loadFirstPage()
   }
 })
+watch([isAuthenticated, open], ([signedIn, opened]) => {
+  if (signedIn || opened)
+    void checkInStore.ensureStatusLoaded()
+}, { immediate: true })
 
 // Each read resolves after it reached the server or rolled back. The dot on the more button reads its own count, so it
 // reads again only then.
@@ -178,10 +191,13 @@ function quit() {
 
 // The menu window mounts the menu with its first request, so the menu can mount already open.
 watch(open, (opened) => {
-  if (opened)
+  if (opened) {
     trackControlsIslandAction({ action: 'open_menu' })
-  else
+  }
+  else {
     notificationsOpen.value = false
+    checkInOpen.value = false
+  }
 }, { immediate: true })
 
 const subMenuClasses = [
@@ -201,6 +217,8 @@ watch(menuSurfaceAnchor, (element, previous) => {
 }, { flush: 'post' })
 const notificationsSurfaceAnchor = useTemplateRef<HTMLElement>('notificationsSurfaceAnchor')
 useBackdropSurface(() => notificationsSurfaceAnchor.value?.closest<HTMLElement>('[role="menu"]'))
+const checkInSurfaceAnchor = useTemplateRef<HTMLElement>('checkInSurfaceAnchor')
+useBackdropSurface(() => checkInSurfaceAnchor.value?.closest<HTMLElement>('[role="menu"]'))
 const characterSurfaceAnchor = useTemplateRef<HTMLElement>('characterSurfaceAnchor')
 useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[role="menu"]'))
 </script>
@@ -292,6 +310,29 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
       <span :class="['flex-1']">{{ t('stage.announcements.title') }}</span>
       <Badge v-if="announcementsUnread" dot data-testid="controls-island-announcements-dot" />
     </MenuItem>
+    <DropdownMenuSub v-if="checkInEnabled" v-model:open="checkInOpen">
+      <DropdownMenuSubTrigger data-testid="controls-island-checkin" :class="menuItemClasses">
+        <span :class="['flex-1']">{{ t('settings.pages.flux.checkIn.title') }}</span>
+        <span
+          v-if="checkInStreak > 0"
+          data-testid="controls-island-checkin-streak"
+          :class="[
+            'rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums',
+            'bg-primary-500/12 text-primary-600 dark:bg-primary-400/15 dark:text-primary-300',
+          ]"
+        >
+          {{ t('settings.pages.flux.checkIn.streakBadge', { streak: checkInStreak }) }}
+        </span>
+        <Badge v-else-if="!checkInClaimedToday" dot data-testid="controls-island-checkin-dot" />
+        <span aria-hidden="true" :class="['i-mingcute:right-line size-4 shrink-0 opacity-60']" />
+      </DropdownMenuSubTrigger>
+      <DropdownMenuPortal>
+        <DropdownMenuSubContent :side-offset="6" :collision-padding="8" :class="[subMenuClasses, 'w-84']">
+          <span ref="checkInSurfaceAnchor" aria-hidden="true" :class="['hidden']" />
+          <DailyCheckInSection :active="checkInOpen" surface="popover" />
+        </DropdownMenuSubContent>
+      </DropdownMenuPortal>
+    </DropdownMenuSub>
     <MenuSeparator />
 
     <!-- Character -->

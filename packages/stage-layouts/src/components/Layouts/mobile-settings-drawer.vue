@@ -2,9 +2,11 @@
 import type { AnnouncementClient } from '@proj-airi/stage-ui/composables/announcements'
 
 import { InboxDrawer, StageAnnouncements } from '@proj-airi/stage-ui/components'
+import { DailyCheckInDialog } from '@proj-airi/stage-ui/components/scenarios/flux'
 import { useFluxStatus } from '@proj-airi/stage-ui/composables/use-flux-status'
 import { AIRI_FLUX_URL } from '@proj-airi/stage-ui/constants/public-links'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
+import { useCheckInStore } from '@proj-airi/stage-ui/stores/checkin'
 import { useInboxStore } from '@proj-airi/stage-ui/stores/inbox'
 import { useSpeechOutputControlStore } from '@proj-airi/stage-ui/stores/speech-output-control'
 import { Avatar, Badge, BasicButton, BottomDrawer, GhostButton, RoundRange, SelectTab, useTheme } from '@proj-airi/ui'
@@ -39,11 +41,20 @@ const settingsOpen = shallowRef(false)
 const aboutOpen = shallowRef(false)
 const keyboardNavigation = shallowRef(false)
 const { unread } = storeToRefs(useInboxStore())
+const checkInStore = useCheckInStore()
+const {
+  menuEnabled: checkInEnabled,
+  menuClaimedToday: checkInClaimedToday,
+  menuCurrentStreak: checkInStreak,
+} = storeToRefs(checkInStore)
 // The phone stage keeps its top row for the stage. Flux stays one level down, under the account.
 const { visible: fluxVisible, valueLabel: fluxValue, icon: fluxIcon, checkInDeltaLabel: fluxDelta } = useFluxStatus()
 const notificationsOpen = shallowRef(false)
 /** The Notifications drawer asked to return here. The menu reopens after that drawer closes. */
 const returnToMenu = shallowRef(false)
+const checkInOpen = shallowRef(false)
+const checkInOpenedFromMenu = shallowRef(false)
+const returnToMenuFromCheckIn = shallowRef(false)
 const announcementsOpen = shallowRef(false)
 const announcementsOpenedFromMenu = shallowRef(false)
 const announcementsCount = shallowRef(0)
@@ -74,17 +85,23 @@ useEventListener('pointerdown', () => {
   keyboardNavigation.value = false
 }, { capture: true })
 
+watch([isAuthenticated, settingsOpen], ([signedIn, opened]) => {
+  if (signedIn || opened)
+    void checkInStore.ensureStatusLoaded()
+}, { immediate: true })
+
 // Finish closing settings before opening a sibling modal, so focus and scroll locks have one owner.
-const nextPanel = shallowRef<'background' | 'about' | 'account' | 'view' | 'notifications' | 'announcements'>()
+const nextPanel = shallowRef<'background' | 'about' | 'account' | 'view' | 'notifications' | 'announcements' | 'checkin'>()
 const suppressAnnouncementAutoOpen = computed(() =>
   settingsOpen.value
   || Boolean(nextPanel.value)
   || notificationsOpen.value
+  || checkInOpen.value
   || backgroundDialogOpen.value
   || aboutOpen.value,
 )
 
-function openPanel(panel: 'background' | 'about' | 'account' | 'view' | 'notifications' | 'announcements') {
+function openPanel(panel: 'background' | 'about' | 'account' | 'view' | 'notifications' | 'announcements' | 'checkin') {
   nextPanel.value = panel
   settingsOpen.value = false
 }
@@ -118,6 +135,10 @@ function finishSettingsClose() {
     announcementsOpenedFromMenu.value = true
     announcementsOpen.value = true
   }
+  else if (nextPanel.value === 'checkin') {
+    checkInOpenedFromMenu.value = true
+    checkInOpen.value = true
+  }
   nextPanel.value = undefined
 }
 
@@ -143,6 +164,19 @@ function finishAnnouncementsClose() {
   if (!returnToMenuFromAnnouncements.value)
     return
   returnToMenuFromAnnouncements.value = false
+  settingsOpen.value = true
+}
+
+function backToMenuFromCheckIn() {
+  returnToMenuFromCheckIn.value = true
+  checkInOpen.value = false
+}
+
+function finishCheckInClose() {
+  checkInOpenedFromMenu.value = false
+  if (!returnToMenuFromCheckIn.value)
+    return
+  returnToMenuFromCheckIn.value = false
   settingsOpen.value = true
 }
 
@@ -252,6 +286,31 @@ const characterVoiceIcon = computed(() => {
             <span aria-hidden="true" :class="['i-solar:document-text-outline size-5 shrink-0 text-neutral-400']" />
             <span :class="['flex-1 text-left text-sm']">{{ t('stage.announcements.title') }}</span>
             <Badge v-if="hasUnreadAnnouncements" dot data-testid="mobile-announcements-unread-dot" />
+            <span aria-hidden="true" :class="['i-solar:alt-arrow-right-outline size-4 text-neutral-400']" />
+          </GhostButton>
+        </template>
+        <template v-if="checkInEnabled">
+          <div :class="['mx-4 border-t border-neutral-100 dark:border-neutral-700/50']" />
+          <GhostButton
+            block size="unset"
+            data-testid="mobile-checkin-row"
+            :aria-label="t('settings.pages.flux.checkIn.title')"
+            :class="['mobile-tool-row min-h-13 rounded-none px-4 py-3']"
+            @click="openPanel('checkin')"
+          >
+            <span aria-hidden="true" :class="['i-solar:calendar-mark-outline size-5 shrink-0 text-neutral-400']" />
+            <span :class="['flex-1 text-left text-sm']">{{ t('settings.pages.flux.checkIn.title') }}</span>
+            <span
+              v-if="checkInStreak > 0"
+              data-testid="mobile-checkin-streak"
+              :class="[
+                'rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums',
+                'bg-primary-500/12 text-primary-600 dark:bg-primary-400/15 dark:text-primary-300',
+              ]"
+            >
+              {{ t('settings.pages.flux.checkIn.streakBadge', { streak: checkInStreak }) }}
+            </span>
+            <Badge v-else-if="!checkInClaimedToday" dot data-testid="mobile-checkin-dot" />
             <span aria-hidden="true" :class="['i-solar:alt-arrow-right-outline size-4 text-neutral-400']" />
           </GhostButton>
         </template>
@@ -415,6 +474,14 @@ const characterVoiceIcon = computed(() => {
   <BackgroundDialogPicker v-model="backgroundDialogOpen" class="pointer-events-auto" />
   <ActionAbout v-model="aboutOpen" hide-trigger />
   <InboxDrawer v-model:open="notificationsOpen" @back="backToMenu" @after-close="finishNotificationsClose" />
+  <DailyCheckInDialog
+    v-if="isAuthenticated"
+    v-model:open="checkInOpen"
+    presentation="drawer"
+    :show-back="checkInOpenedFromMenu"
+    @back="backToMenuFromCheckIn"
+    @after-close="finishCheckInClose"
+  />
   <StageAnnouncements
     v-if="props.announcementsClient"
     v-model:open="announcementsOpen"
