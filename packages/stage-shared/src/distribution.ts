@@ -99,6 +99,11 @@ export function isHostedWebHost(host: string): boolean {
   return HOSTED_WEB_HOSTS.includes(host)
 }
 
+/** True when the running app is a web page on a domain that the AIRI team does not host, for example a self-hosted or staging page. */
+export function isUnhostedWebPage(): boolean {
+  return isStageWeb() && typeof location !== 'undefined' && !isHostedWebHost(location.hostname)
+}
+
 /** Gets the deployment of the running app. */
 export function getAppDeployment(): AppDeployment {
   return resolveAppDeployment({

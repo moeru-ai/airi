@@ -4,7 +4,7 @@ import type { AnalyticsAdapter, AnalyticsAdapterOptions } from './client'
 
 import posthog from 'posthog-js'
 
-import { getAppDeployment, getAppDistribution, getStage, isHostedWebHost, isStageTamagotchi } from '@proj-airi/stage-shared'
+import { getAppDeployment, getAppDistribution, getStage, isStageTamagotchi, isUnhostedWebPage } from '@proj-airi/stage-shared'
 import { ANALYTICS_APP_ORIGINS, ANALYTICS_SELF_HOSTED_ORIGIN } from '@proj-airi/stage-shared/analytics/app-origins'
 import { DEFAULT_POSTHOG_CONFIG, POSTHOG_PROJECT_KEY, stripPosthogUrlQueries } from '@proj-airi/stage-shared/analytics/posthog'
 
@@ -14,7 +14,7 @@ import { reportAppLocation } from './utils/reported-location'
 /** Gives the `before_send` chain of the running app. An installed app also hides the local page location. */
 function beforeSend(): BeforeSendFn | BeforeSendFn[] {
   // A web page outside the hosted domains, for example a self-hosted or staging page, keeps its domain out of reports.
-  const appOrigin = ANALYTICS_APP_ORIGINS[getStage()] ?? (isHostedWebHost(location.hostname) ? undefined : ANALYTICS_SELF_HOSTED_ORIGIN)
+  const appOrigin = ANALYTICS_APP_ORIGINS[getStage()] ?? (isUnhostedWebPage() ? ANALYTICS_SELF_HOSTED_ORIGIN : undefined)
   if (!appOrigin)
     return stripPosthogUrlQueries
 
