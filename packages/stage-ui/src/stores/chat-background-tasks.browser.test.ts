@@ -93,8 +93,9 @@ afterEach(async () => {
   await recipesRepo.clear()
 })
 
-it.each(['off', 'cleanup', 'delete', 'leadership', 'cancel'] as const)('invalidates the correct summary on %s without aborting an unrelated request', async (change) => {
+it.each(['off', 'cleanup', 'delete', 'leadership'] as const)('invalidates the correct summary on %s without aborting an unrelated request', async (change) => {
   const started = [Promise.withResolvers<AbortSignal>(), Promise.withResolvers<AbortSignal>()]
+  const prepared = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
   const summaryGate = Promise.withResolvers<void>()
   const mainGate = Promise.withResolvers<void>()
   const mainSignals: AbortSignal[] = []
@@ -106,22 +107,22 @@ it.each(['off', 'cleanup', 'delete', 'leadership', 'cancel'] as const)('invalida
     projectionIssues: [],
   })) }] }
   const { pinia, chat, sessions } = await setupChat(async (_prompt, options) => {
+    const signal = options?.abortSignal
+    if (!signal)
+      throw new Error('Missing fixture signal')
     if (options?.taskTools) {
-      const signal = options.abortSignal
-      if (!signal)
-        throw new Error('Missing summary signal')
-      started[summaries++].resolve(signal)
+      started[summaries++]!.resolve(signal)
       await summaryGate.promise
       return 'Stale fixture summary'
     }
-    if (options?.abortSignal)
-      mainSignals.push(options.abortSignal)
+    const index = mainSignals.push(signal) - 1
     await options?.prepareConversation?.(source, {
       scope: 'fixture-model',
       model: 'test-model',
       request: provider.generation('test-model'),
       measureContextBytes: context => new TextEncoder().encode(JSON.stringify(context)).byteLength,
     })
+    prepared[index]!.resolve()
     await mainGate.promise
     return 'Fixture finished'
   })
@@ -150,29 +151,41 @@ it.each(['off', 'cleanup', 'delete', 'leadership', 'cancel'] as const)('invalida
   }
   const a = sessions.activeSessionId
   const sendA = chat.send({ sessionId: a, text: 'Controlled lifecycle A' })
-  const signalA = await started[0].promise
-  const b = await sessions.createSession(sessions.sessionMetas[a]!.characterId)
-  const sendB = chat.send({ sessionId: b, text: 'Controlled lifecycle B' })
-  const signalB = await started[1].promise
-  expect(summaries).toBe(2)
+  let sendB: ReturnType<typeof chat.send> | undefined
   let cleanup: Promise<void> | undefined
   try {
+    // Queue the older snapshot first. Both foregrounds must settle before either summary can dispatch.
+    await prepared[0]!.promise
+    const b = await sessions.createSession(sessions.sessionMetas[a]!.characterId)
+    sendB = chat.send({ sessionId: b, text: 'Controlled lifecycle B' })
+    await prepared[1]!.promise
+    expect(summaries).toBe(0)
+    mainGate.resolve()
+    await Promise.all([sendA, sendB])
+    await expect.poll(() => summaries).toBe(1)
+    const signalA = await started[0]!.promise
+
     if (change === 'off')
       flags.setPreference(CONVERSATION_COMPACT_FLAG.key, false)
     if (change === 'cleanup')
       cleanup = chat.cleanup(a)
     if (change === 'delete')
       cleanup = chat.deleteSession(a)
-    if (change === 'cancel')
-      cleanup = chat.cancelPendingSends(a)
     if (change === 'leadership')
       leadershipChanged?.(false)
     expect(signalA.aborted).toBe(true)
-    expect(signalB.aborted).toBe(change === 'off' || change === 'leadership')
-    expect(mainSignals[1].aborted).toBe(false)
-    if (change === 'off' || change === 'leadership')
-      expect(mainSignals[0].aborted).toBe(false)
-    console.info(JSON.stringify({ change, summaryAAborted: signalA.aborted, summaryBAborted: signalB.aborted, unrelatedRequestAborted: mainSignals[1].aborted }))
+    expect(mainSignals.every(signal => !signal.aborted)).toBe(true)
+
+    summaryGate.resolve()
+    if (change === 'cleanup' || change === 'delete') {
+      await expect.poll(() => summaries).toBe(2)
+      expect((await started[1]!.promise).aborted).toBe(false)
+    }
+    else {
+      // Wait past the scheduler's quiet window: the second snapshot must have been discarded globally.
+      await new Promise(resolve => setTimeout(resolve, 100))
+      expect(summaries).toBe(1)
+    }
   }
   finally {
     mainGate.resolve()
