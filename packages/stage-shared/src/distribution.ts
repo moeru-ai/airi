@@ -69,7 +69,13 @@ export function isCapacitorAvailable(): boolean {
 }
 
 function hostOf(url: string): string | undefined {
-  return URL.canParse(url) ? new URL(url).hostname : undefined
+  // `URL.canParse` needs Safari 17. The mobile app supports iOS 15.
+  try {
+    return new URL(url).hostname
+  }
+  catch {
+    return undefined
+  }
 }
 
 /**
