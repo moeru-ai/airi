@@ -1,6 +1,5 @@
 import type { AboutBuildInfo } from '../../components/scenarios/about/types'
 
-
 /**
  * Request headers that carry the current analytics identity of each provider to the API.
  *
