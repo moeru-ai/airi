@@ -11,6 +11,8 @@ function setup() {
     activeSession: () => fixture.sessionId,
     binding: () => fixture,
     messages: () => [],
+    readMarker: async () => undefined,
+    writeMarker: async () => {},
   }))!
   return { scope, contexts }
 }

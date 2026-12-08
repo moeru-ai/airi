@@ -8,6 +8,8 @@ import { render } from 'vitest-browser-vue'
 import { defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 
+import { chatSessionsRepo } from '../database/repos/chat-sessions.repo'
+import { storage } from '../database/storage'
 import { useChatStore } from './chat'
 import { useChatSessionStore } from './chat/session-store'
 import { useModsServerChannelStore } from './mods/api/channel-server'
@@ -49,6 +51,7 @@ async function mountEvidenceChat(existingId?: string) {
   const consciousness = useConsciousnessStore(pinia)
   const requests: WireMessage[][] = []
   let reply = regularReply
+  let waitBeforeReply: Promise<void> | undefined
   const provider: GenerationProvider = {
     generation: model => ({ protocol: 'chat-completions', config: {
       model,
@@ -57,6 +60,7 @@ async function mountEvidenceChat(existingId?: string) {
         expect(String(url)).toBe('https://task-evidence-fixture.invalid/v1/chat/completions')
         const body = JSON.parse(String(init?.body)) as { messages: WireMessage[] }
         requests.push(body.messages)
+        await waitBeforeReply
         const chunk = { choices: [{ index: 0, delta: { content: reply }, finish_reason: 'stop' }] }
         return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
       },
@@ -65,7 +69,7 @@ async function mountEvidenceChat(existingId?: string) {
   consciousness.activeProvider = modules.consciousness.provider
   consciousness.activeModel = modules.consciousness.model
   vi.spyOn(consciousness, 'getModelsForProvider').mockResolvedValue([])
-  vi.spyOn(consciousness, 'getChatProviderInstance').mockResolvedValue(provider)
+  const getProvider = vi.spyOn(consciousness, 'getChatProviderInstance').mockResolvedValue(provider)
   function dispose() {
     if (!cleanups.delete(dispose))
       return
@@ -94,7 +98,11 @@ async function mountEvidenceChat(existingId?: string) {
     return assistant!.id!
   }
 
-  return { chat, sessions, sessionId, history, raw, requests, wire, send, dispose }
+  const holdReplies = (ready: Promise<void>) => {
+    waitBeforeReply = ready
+  }
+
+  return { chat, sessions, sessionId, history, raw, requests, wire, send, dispose, getProvider, provider, holdReplies }
 }
 
 function explicitReferences(messages: WireMessage[]) {
@@ -241,4 +249,165 @@ it('enforces the exact-reference byte budgets without deleting any original or c
   expect(text).not.toContain('é'.repeat(1025))
   expect(f.raw()).toContain(sources[3])
   expect(f.raw()).toContain('é'.repeat(1025))
+})
+
+async function taskMarker(sessionId: string) {
+  const marker = await chatSessionsRepo.getTaskScope(sessionId)
+  expect(marker).toMatchObject({ version: 1, key: expect.stringContaining('airi.experimental.task-context.v1:') })
+  return marker as { version: 1, key: string, enabled: boolean }
+}
+
+it('pauses a cold task if its local sidecar vanished, but never-enabled and explicitly disabled chats still work', async () => {
+  let f = await mountEvidenceChat()
+  const { sessionId } = f
+  await f.send('Never-enabled control remains an ordinary chat.')
+  expect(await chatSessionsRepo.getTaskScope(sessionId)).toBeNull()
+
+  await f.chat.enableTaskContexts()
+  await f.chat.createTaskContext('Selected task')
+  await f.send('ONLY-SELECTED-TASK-7731')
+  await f.chat.createTaskContext('Other task')
+  await f.send('OTHER-TASK-MUST-NOT-BE-SENT-5142')
+  await f.sessions.persistSessionMessages(sessionId)
+  const authorRows = (fixture: typeof f) => fixture.history().filter(x => x.role === 'user' || x.role === 'assistant')
+  const previous = JSON.stringify(authorRows(f))
+  const marker = await taskMarker(sessionId)
+  expect(marker.enabled).toBe(true)
+  const previousSidecar = localStorage.getItem(marker.key)!
+  expect(previousSidecar).not.toBeNull()
+  f.dispose()
+  localStorage.removeItem(marker.key)
+
+  f = await mountEvidenceChat(sessionId)
+  expect(JSON.stringify(authorRows(f))).toBe(previous)
+  await expect.poll(() => f.chat.taskContexts.error).toBeTruthy()
+  await expect(f.chat.send({ sessionId, text: 'Possibly missing scope; never send mixed history.' })).rejects.toThrow(/stored task working set is unavailable/i)
+  expect(f.requests).toHaveLength(0)
+  expect(JSON.stringify(authorRows(f))).toBe(previous)
+
+  // Restore only our exact test fixture. The authoritative On marker never moved.
+  localStorage.setItem(marker.key, previousSidecar)
+  await f.send('Resume only the original selected task.')
+  expect(f.wire()).toContain('OTHER-TASK-MUST-NOT-BE-SENT-5142')
+  expect(f.wire()).not.toContain('ONLY-SELECTED-TASK-7731')
+
+  await f.chat.disableTaskContexts()
+  await f.sessions.persistSessionMessages(sessionId)
+  expect((await taskMarker(sessionId)).enabled).toBe(false)
+  f.dispose()
+  localStorage.removeItem(marker.key)
+  f = await mountEvidenceChat(sessionId)
+  await f.send('The owner explicitly chose ordinary chat again.')
+  expect(f.requests).toHaveLength(1)
+  expect(f.wire()).toContain('OTHER-TASK-MUST-NOT-BE-SENT-5142')
+  expect(f.wire()).toContain('ONLY-SELECTED-TASK-7731')
+})
+
+it('anchors verified legacy task memberships, rejects corrupted cold state, and allows an explicit Off recovery', async () => {
+  let f = await mountEvidenceChat()
+  const { sessionId } = f
+  await f.chat.enableTaskContexts()
+  await f.chat.createTaskContext('Existing v1 working set')
+  await f.send('Keep this intact pre-marker fixture.')
+  await f.sessions.persistSessionMessages(sessionId)
+  const old = await taskMarker(sessionId)
+  f.dispose()
+  // A valid old installation can have the v1 sidecar but no durable send marker yet.
+  await storage.removeItem(`local:chat/task-scope/${sessionId}`)
+
+  f = await mountEvidenceChat(sessionId)
+  expect(await chatSessionsRepo.getTaskScope(sessionId)).toBeNull()
+  await f.send('A valid legacy scoped request learns its marker.')
+  expect((await taskMarker(sessionId)).enabled).toBe(true)
+  expect(f.wire()).toContain('Keep this intact pre-marker fixture.')
+  await f.sessions.persistSessionMessages(sessionId)
+  f.dispose()
+  localStorage.setItem(old.key, '{broken scope record')
+
+  f = await mountEvidenceChat(sessionId)
+  await expect(f.chat.send({ sessionId, text: 'Corrupt sidecar must not become ordinary chat.' })).rejects.toThrow()
+  expect(f.requests).toHaveLength(0)
+  expect((await taskMarker(sessionId)).enabled).toBe(true)
+
+  await f.chat.disableTaskContexts()
+  expect((await taskMarker(sessionId)).enabled).toBe(false)
+  await f.send('Only the explicit Off action returns to ordinary chat.')
+  expect(f.wire()).toContain('Keep this intact pre-marker fixture.')
+})
+
+it('rechecks durable scope when another window enables it during ordinary provider preparation', async () => {
+  const owner = await mountEvidenceChat()
+  const { sessionId } = owner
+  await owner.send('Raw history already stored independently of task scope.')
+  await owner.sessions.persistSessionMessages(sessionId)
+  const other = await mountEvidenceChat(sessionId)
+  const preparing = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  other.getProvider.mockImplementationOnce(async () => {
+    preparing.resolve()
+    await resume.promise
+    return other.provider
+  })
+  const turn = other.chat.send({ sessionId, text: 'Queued before the other window changed the durable scope.' })
+  // Attach the assertion before releasing the provider so no promise can reject unhandled.
+  const outcome = expect(turn).rejects.toThrow(/stored task working set is unavailable/i)
+  try {
+    await preparing.promise
+    await owner.chat.enableTaskContexts()
+    const marker = await taskMarker(sessionId)
+    expect(marker.enabled).toBe(true)
+    localStorage.removeItem(marker.key)
+  }
+  finally {
+    resume.resolve()
+  }
+  await outcome
+  expect(other.requests).toHaveLength(0)
+})
+
+it('keeps the chat paused after the durable enable succeeds but the sidecar write fails', async () => {
+  let f = await mountEvidenceChat()
+  const { sessionId } = f
+  await f.send('Stored before either scope store is changed.')
+  await f.sessions.persistSessionMessages(sessionId)
+  const originalSet = Storage.prototype.setItem
+  const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+    if (key.startsWith('airi.experimental.task-context.v1:') && key.includes(sessionId))
+      throw new DOMException('Fixture sidecar quota reached.', 'QuotaExceededError')
+    Reflect.apply(originalSet, this, [key, value])
+  })
+  try {
+    await expect(f.chat.enableTaskContexts()).rejects.toThrow('Fixture sidecar quota reached.')
+  }
+  finally {
+    write.mockRestore()
+  }
+
+  const marker = await taskMarker(sessionId)
+  expect(marker.enabled).toBe(true)
+  expect(localStorage.getItem(marker.key)).toBeNull()
+  f.dispose()
+  f = await mountEvidenceChat(sessionId)
+  await expect(f.chat.send({ sessionId, text: 'Do not fall open between storage commits.' })).rejects.toThrow(/stored task working set is unavailable/i)
+  expect(f.requests).toHaveLength(0)
+})
+
+it('does not enable working sets in another window while an ordinary wire request is unsettled', async () => {
+  const ordinary = await mountEvidenceChat()
+  const { sessionId } = ordinary
+  const other = await mountEvidenceChat(sessionId)
+  const finish = Promise.withResolvers<void>()
+  ordinary.holdReplies(finish.promise)
+  const turn = ordinary.chat.send({ sessionId, text: 'An ordinary request already left for the provider.' })
+  try {
+    await expect.poll(() => ordinary.requests.length).toBe(1)
+    await expect(other.chat.enableTaskContexts()).rejects.toThrow(/wait.*active request/i)
+    expect(await chatSessionsRepo.getTaskScope(sessionId)).toBeNull()
+  }
+  finally {
+    finish.resolve()
+    await turn
+  }
+  await other.chat.enableTaskContexts()
+  expect((await taskMarker(sessionId)).enabled).toBe(true)
 })

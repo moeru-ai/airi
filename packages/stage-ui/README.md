@@ -556,3 +556,26 @@ usual. A controlled browser/provider fixture can validate isolation and local
 reload without signing in or making a live provider call. This slice does not
 migrate mixed legacy history, synchronize task handoffs between devices, or
 support imported approval/workspace identity reconciliation.
+
+### Task scope recovery and upgrade
+
+The device also records whether scope is required in the chat IndexedDB.
+This marker contains the bound session identity and task incarnation, not
+message text. Before any ordinary dispatch, Stage checks that policy against
+the optional sidecar. If an enabled sidecar is lost, unreadable or replaced,
+the owning chat pauses, including after a cold reload; a missing record
+does not silently admit the full transcript. A confirmed Turn Off records
+the owner's choice in IndexedDB; only then can the chat use full history
+again. If a mode change is interrupted and the two stores disagree, the
+reader pauses rather than widening the request. Restore the matching local
+sidecar or confirm Turn Off if full-history projection is intended.
+
+A valid enabled prototype sidecar without a marker is anchored on its next
+verified send or explicit settings update. This cannot reconstruct a
+prototype sidecar already missing before upgrade. The marker is scoped
+to this device's actor, session creation identity and incarnation; deleting
+the local session deletes its marker. Losing both stores or restoring
+unmatched backups is not scope recovery. Do not downgrade or run a legacy
+client on an enabled chat profile: an older binary which ignores the marker
+cannot enforce this policy. Stop sends first, keep the compatible reader
+and the original records, or explicitly opt out before reusing that profile.

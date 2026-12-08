@@ -30,6 +30,7 @@ import { useAiriRuntimePrompt } from '../composables/use-airi-runtime-prompt'
 import { getTraceSink, LOCAL_AGENT_ACTOR } from '../composables/use-trace'
 import { modelDeclaresImageInput, useChatVision } from '../composables/vision/use-chat-vision'
 import { useVisionInference } from '../composables/vision/use-vision-inference'
+import { chatSessionsRepo } from '../database/repos/chat-sessions.repo'
 import { chatAssetIdFrom, inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
@@ -392,6 +393,8 @@ export const useChatStore = defineStore('chat', () => {
       }
     },
     messages: sessionId => chatSession.getSessionMessages(sessionId).map(message => toRaw(message)),
+    readMarker: sessionId => chatSessionsRepo.getTaskScope(sessionId),
+    writeMarker: (sessionId, marker) => chatSessionsRepo.saveTaskScope(sessionId, marker),
   })
   const taskContexts = taskContext.state
 
@@ -1544,11 +1547,8 @@ export const useChatStore = defineStore('chat', () => {
     sessionId: string,
     captured: ReturnType<typeof taskContext.capture>,
   ) {
-    if (!captured) {
-      if (taskContext.isEnabled(sessionId))
-        throw new Error('Task working sets changed while preparing this send; send again')
-      return runtime.submit(text, options, sessionId)
-    }
+    if (!captured)
+      return taskContext.runOrdinary(sessionId, () => runtime.submit(text, options, sessionId))
     assertTaskInputSupported(options)
     await assertTaskMediaInput(options.attachments, { sessionId, stored: true, signal: options.signal })
     const providerId = options.providerId ?? activeProvider.value
@@ -1749,8 +1749,7 @@ export const useChatStore = defineStore('chat', () => {
   async function prepareSend(payload: ChatSendPayload, signal: AbortSignal, voice: boolean, extra: HostSendOptions, invoked: readonly Recipe[], scoped: boolean): Promise<ChatOrchestratorSendOptions> {
     if (!await chatSession.loadSession(payload.sessionId))
       throw new Error('Failed to load the target chat session')
-    if (scoped !== taskContext.isEnabled(payload.sessionId))
-      throw new Error('Task working sets changed while preparing this send; send again')
+    await taskContext.assertMode(payload.sessionId, scoped)
     if (scoped) {
       assertTaskInputSupported({ input: payload.input, ...extra })
       await assertTaskMediaInput(payload.attachments, { sessionId: payload.sessionId, audioTranscriptPending: payload.audioTranscriptPending, signal })
@@ -1972,12 +1971,11 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Replaces one stored turn with a new execution of its user message. */
   async function retry(payload: ChatRetryPayload): Promise<ChatSendResult> {
-    if (taskContext.isEnabled(payload.sessionId))
-      throw new Error('Retry is not supported inside experimental task working sets')
     assertSessionOpen(payload.sessionId)
     assertChatReady(payload.sessionId)
     if (!await chatSession.loadSession(payload.sessionId))
       throw new Error('Failed to load the target chat session')
+    await taskContext.assertMode(payload.sessionId, false, 'Retry is not supported inside experimental task working sets')
 
     const currentMessages = chatSession.getSessionMessages(payload.sessionId)
     const sourceIndex = retrySourceIndexFrom(currentMessages, payload.index)
@@ -2035,14 +2033,14 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Runs one stored tool call again and replaces its stored result. */
   async function rerunToolCall(payload: ChatToolCallRerunPayload): Promise<void> {
-    if (taskContext.isEnabled(payload.sessionId))
-      throw new Error('Historical tool rerun is not supported inside experimental task working sets')
     assertSessionOpen(payload.sessionId)
     if (requiresToolSelection(payload.toolName) && !payload.tools?.some(tool => tool.name === payload.toolName))
       throw new Error('Select this tool before running it again.')
 
     if (!await chatSession.loadSession(payload.sessionId))
       throw new Error('Failed to load the target chat session')
+
+    await taskContext.assertMode(payload.sessionId, false, 'Historical tool rerun is not supported inside experimental task working sets')
 
     // NOTICE:
     // A rerun has no submission, so a Host cannot admit its tools by an earlier
@@ -2113,8 +2111,11 @@ export const useChatStore = defineStore('chat', () => {
     forkOptions?: ForkOptions,
   ) {
     const baseSessionId = forkOptions?.fromSessionId ?? activeSessionId.value
-    if (forkOptions && taskContext.isEnabled(baseSessionId))
-      throw new Error('Forking a task working set is not supported')
+    if (forkOptions) {
+      if (!await chatSession.loadSession(baseSessionId))
+        throw new Error('Failed to load the target chat session')
+      await taskContext.assertMode(baseSessionId, false, 'Forking a task working set is not supported')
+    }
     if (!forkOptions)
       return ingest(sendingMessage, options, baseSessionId)
 

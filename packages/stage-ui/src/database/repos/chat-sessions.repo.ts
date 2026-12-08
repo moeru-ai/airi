@@ -7,6 +7,15 @@ import { chatAssetsRepo } from './chat-assets.repo'
 
 const tombstoneKey = (userId: string) => `local:chat/tombstones/${userId}`
 const outboxKey = (userId: string) => `local:chat/outbox/${userId}`
+const taskScopeKey = (sessionId: string) => `local:chat/task-scope/${sessionId}`
+
+/** Device-local send policy, independently durable from the optional UI sidecar and index snapshots. */
+export interface ChatTaskScopeMarker {
+  version: 1
+  key: string
+  incarnation: string
+  enabled: boolean
+}
 
 /**
  * Pending cloud send. Persisted in IDB so a tab close / reload / offline
@@ -46,6 +55,14 @@ async function retainAssets(sessionId: string, record: ChatSessionRecord) {
 }
 
 export const chatSessionsRepo = {
+  async getTaskScope(sessionId: string) {
+    return await storage.getItemRaw<unknown>(taskScopeKey(sessionId))
+  },
+
+  async saveTaskScope(sessionId: string, marker: ChatTaskScopeMarker) {
+    await storage.setItemRaw(taskScopeKey(sessionId), marker)
+  },
+
   async getIndex(userId: string) {
     const key = `local:chat/index/${userId}`
     return await storage.getItemRaw<ChatSessionsIndex>(key)
@@ -105,6 +122,7 @@ export const chatSessionsRepo = {
   /** Assets that no other session owns are deleted with the session. */
   async deleteSession(sessionId: string) {
     await storage.removeItem(`local:chat/sessions/${sessionId}`)
+    await storage.removeItem(taskScopeKey(sessionId))
     ownedAssets.delete(sessionId)
     await chatAssetsRepo.releaseOwner(sessionId)
   },
