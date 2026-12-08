@@ -26,7 +26,7 @@ import './styles/main.css'
 import 'uno.css'
 
 // The sign-in pages of a self-hosted auth server stay out of AIRI analytics.
-if (getAppDeployment() === 'official') {
+if (getAppDeployment() === 'hosted') {
   void loadAnalyticsAdapter(async () => {
     const { loadAnalyticsProviders } = await import('./modules/analytics-adapters')
     return loadAnalyticsProviders()

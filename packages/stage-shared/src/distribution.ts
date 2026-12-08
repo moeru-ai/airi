@@ -9,21 +9,21 @@ import { isStageWeb } from './environment'
 export type AppDistribution = 'direct' | 'steam'
 
 /**
- * Who runs the server that a client talks to.
+ * Who runs the server that a client talks to. Analytics reports it as `app_deployment`.
  *
- * - `official`: an official AIRI deployment.
+ * - `hosted`: the AIRI team hosts the server and the web pages.
  * - `self-hosted`: a build or a web page that points at another server or runs on another domain.
  * - `development`: a dev server build, or a build that talks to the AIRI staging server.
  */
-export type AppDeployment = 'official' | 'self-hosted' | 'development'
+export type AppDeployment = 'hosted' | 'self-hosted' | 'development'
 
 /** The public RevenueCat Web Billing key. RevenueCat ships it in every web bundle, so it is not a secret. */
 export const REVENUECAT_WEB_KEY = 'rcb_sVbYBvgKQJLQgSUFllenLNokodZU' // cspell:disable-line
 
 const DEFAULT_SERVER_URL = 'https://api.airi.build'
-const OFFICIAL_SERVER_HOSTS: readonly string[] = ['api.airi.build']
+const HOSTED_SERVER_HOSTS: readonly string[] = ['api.airi.build']
 const STAGING_SERVER_HOSTS: readonly string[] = ['api-dev.airi.build']
-const OFFICIAL_WEB_HOSTS: readonly string[] = ['airi.moeru.ai', 'moeru-ai-airi.static.hf.space', 'accounts.airi.build']
+const HOSTED_WEB_HOSTS: readonly string[] = ['airi.moeru.ai', 'moeru-ai-airi.static.hf.space', 'accounts.airi.build']
 
 /** What the store of a build allows. Add a row to {@link DISTRIBUTION_CAPABILITIES} for each new store. */
 export interface DistributionCapabilities {
@@ -81,7 +81,7 @@ function hostOf(url: string): string | undefined {
 /**
  * Decides the deployment from the build mode, the configured API server, and the web page host.
  *
- * Use when: a web page passes its host. A web page on an official domain always talks to an official server.
+ * Use when: a web page passes its host. A web page on a hosted domain always talks to a hosted server.
  *
  * Expects: `pageHost` is undefined for the desktop and mobile apps, whose pages have no public host.
  */
@@ -90,8 +90,8 @@ export function resolveAppDeployment(input: { dev: boolean, serverUrl: string, p
   if (input.dev || (serverHost && STAGING_SERVER_HOSTS.includes(serverHost)))
     return 'development'
   if (input.pageHost !== undefined)
-    return OFFICIAL_WEB_HOSTS.includes(input.pageHost) ? 'official' : 'self-hosted'
-  return serverHost && OFFICIAL_SERVER_HOSTS.includes(serverHost) ? 'official' : 'self-hosted'
+    return HOSTED_WEB_HOSTS.includes(input.pageHost) ? 'hosted' : 'self-hosted'
+  return serverHost && HOSTED_SERVER_HOSTS.includes(serverHost) ? 'hosted' : 'self-hosted'
 }
 
 /** Gets the deployment of the running app. */

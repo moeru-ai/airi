@@ -29,7 +29,7 @@ Only errors are on. Tracing, Session Replay, logs, profiling, and user feedback 
 | --- | --- | --- |
 | App wiring | `configureAnalyticsAdapter(loader)` | `startErrorReporting(app, isEnabled, loader)` |
 | Provider contract | `AnalyticsAdapter` | `ErrorReportingAdapter`: the `captureException` and `setUser` of the SDK, and an optional `setEnabled` |
-| Deployment switch | Every deployment except `development` | Only `official` (see the [distribution ADR](./2026-12-08-distribution-and-deployment.md)) |
+| Build switch | Every build except a local Vite dev build | The same, and not a self-hosted deployment (see the [distribution ADR](./2026-12-08-distribution-and-deployment.md)) |
 | User switch | `settings/analytics/enabled` | The same, read for each event by `beforeSend` |
 | Identity | `identify` and `reset` from the auth lifecycle | `setUser({ id })` and `setUser(null)` from the same calls |
 | Loading | Own chunk, bounded queue | Own chunk, bounded queue of Vue errors |

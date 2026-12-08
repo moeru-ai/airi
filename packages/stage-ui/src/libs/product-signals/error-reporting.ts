@@ -46,8 +46,8 @@ class ErrorReporting {
   private readonly pendingErrors: Array<{ error: unknown, vue: Record<string, unknown> }> = []
 
   start(app: App, isEnabled: () => boolean, loader: ErrorReportingAdapterLoader): void {
-    // Error reports carry page addresses and server errors. Only official deployments send them.
-    if (getAppDeployment() !== 'official')
+    // Error reports carry page addresses and server errors, so a self-hosted deployment keeps them.
+    if (import.meta.env.DEV || getAppDeployment() === 'self-hosted')
       return
 
     this.installVueErrorHandler(app)

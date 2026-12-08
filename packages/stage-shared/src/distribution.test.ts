@@ -31,11 +31,11 @@ describe('resolveAppDeployment', () => {
   it.each([
     [{ dev: true, serverUrl: 'https://api.airi.build' }, 'development'],
     [{ dev: false, serverUrl: 'https://api-dev.airi.build' }, 'development'],
-    [{ dev: false, serverUrl: 'https://api.airi.build' }, 'official'],
+    [{ dev: false, serverUrl: 'https://api.airi.build' }, 'hosted'],
     [{ dev: false, serverUrl: 'https://api.example.com' }, 'self-hosted'],
     [{ dev: false, serverUrl: 'not a url' }, 'self-hosted'],
-    [{ dev: false, serverUrl: 'https://api.airi.build', pageHost: 'airi.moeru.ai' }, 'official'],
-    [{ dev: false, serverUrl: 'https://api.airi.build', pageHost: 'moeru-ai-airi.static.hf.space' }, 'official'],
+    [{ dev: false, serverUrl: 'https://api.airi.build', pageHost: 'airi.moeru.ai' }, 'hosted'],
+    [{ dev: false, serverUrl: 'https://api.airi.build', pageHost: 'moeru-ai-airi.static.hf.space' }, 'hosted'],
     [{ dev: false, serverUrl: 'https://api.airi.build', pageHost: 'airi.example.com' }, 'self-hosted'],
     [{ dev: false, serverUrl: 'https://api-dev.airi.build', pageHost: 'airi.moeru.ai' }, 'development'],
   ] as const)('reads %o as %s', (input, expected) => {

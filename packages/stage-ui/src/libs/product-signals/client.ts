@@ -1,6 +1,5 @@
 import type { AboutBuildInfo } from '../../components/scenarios/about/types'
 
-import { getAppDeployment } from '@proj-airi/stage-shared'
 
 /**
  * Request headers that carry the current analytics identity of each provider to the API.
@@ -245,11 +244,11 @@ export function configureAnalyticsAdapter(loader: AnalyticsAdapterLoader): void 
 }
 
 /**
- * Dev builds and builds that talk to the staging server send nothing. Official and self-hosted deployments
- * send events, and the `app_deployment` property tells them apart.
+ * A local dev build sends no product events. Every other build sends them, whatever its deployment.
+ * The `app_deployment` property only tells the deployments apart in reports.
  */
 export function isAnalyticsAvailableInBuild(): boolean {
-  return getAppDeployment() !== 'development'
+  return !import.meta.env.DEV
 }
 
 export function enableAnalyticsCapture(): boolean {

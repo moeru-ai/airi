@@ -112,7 +112,8 @@ if (appUserDataPath) {
 // The SDK must start before the app is ready, so that it can start the Electron crash reporter.
 const globalAppConfig = createGlobalAppConfig()
 const errorReporting = new ErrorReporting(globalAppConfig)
-if (getAppDeployment() === 'official')
+// Error reports carry server errors, so a self-hosted deployment keeps them.
+if (!import.meta.env.DEV && getAppDeployment() !== 'self-hosted')
   errorReporting.start()
 
 // NOTICE:

@@ -25,19 +25,21 @@ The RevenueCat Web Billing key is public, so the code holds it as `REVENUECAT_WE
 
 ### Deployment
 
-`getAppDeployment()` decides the deployment at runtime:
+`getAppDeployment()` decides the deployment at runtime. Analytics reports it as `app_deployment`:
 
 | Deployment | Rule |
 | --- | --- |
 | `development` | A Vite dev build, or a build whose API server is the AIRI staging server |
-| `official` | A web page on an official AIRI domain, or an installed app that talks to the official API server |
+| `hosted` | A web page on a domain that the AIRI team hosts, or an installed app that talks to the hosted API server |
 | `self-hosted` | Every other build or web page |
 
-| Concern | `official` | `self-hosted` | `development` |
-| --- | --- | --- | --- |
-| Product events | Sent | Sent. A web page reports a placeholder origin in place of its own domain. | Not sent |
-| Error reports | Sent | Not sent | Not sent |
-| Auth UI events | Sent | Not sent | Not sent |
+The deployment is a report dimension. It does not decide whether product events are sent:
+
+| Concern | Rule |
+| --- | --- |
+| Product events | Sent by every build except a local Vite dev build. A self-hosted web page reports a placeholder origin in place of its own domain. |
+| Error reports | Not sent by a local Vite dev build or a self-hosted deployment, because the reports carry page addresses and server errors |
+| Auth UI events | Sent only by `hosted`, because the auth UI reports its real page address |
 
 Every product event carries `app_distribution` and `app_deployment`. The user switch in Settings still turns product events and error reports off.
 
@@ -45,6 +47,6 @@ Every product event carries `app_distribution` and `app_deployment`. The user sw
 
 - A release workflow sets only `VITE_DISTRIBUTION`, and only for Steam.
 - Steam builds now send product events and error reports, so reports can separate Steam users.
-- A desktop build from a manual `build_only` run counts as official.
+- A desktop build from a manual `build_only` run counts as hosted and sends product events.
 - A new store adds one value and one capability row in `distribution.ts`.
 - Cloud feature flags stay the tool for rollout. A store rule is not a flag, because it must hold offline and a Cloud mistake must not break it.
