@@ -22,6 +22,7 @@ import { computed, createApp, nextTick, reactive, ref, toRaw } from 'vue'
 import { configureTraceTransport } from '../composables/use-trace'
 import { memoryRepo } from '../database/repos/memory.repo'
 import { recipesRepo } from '../database/repos/recipes.repo'
+import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
 import { getAnalytics } from '../libs/product-signals'
 import {
   AIRI_CHAT_APP_SURFACE_HEADER,
@@ -35,8 +36,10 @@ import { useChatStore } from './chat'
 import { CHAT_FORMAT_RULES } from './chat/prompt-recipe'
 import { characterMembersOfMeta } from './chat/session-members'
 import { useContextObservabilityStore } from './devtools/context-observability'
+import { useFeatureFlagsStore } from './feature-flags'
 import { useMemoryStore } from './memory'
 import { useConsciousnessSettingsStore } from './modules/consciousness-settings'
+import { useStickersStore } from './modules/stickers'
 import { useRecipesStore } from './recipes'
 
 const traceRecords: TraceRecord[] = []
@@ -68,6 +71,7 @@ const createRuntimePromptContextMock = vi.fn()
 const createMinecraftContextMock = vi.fn()
 const createUserAccountContextMock = vi.fn()
 const persistSessionMessagesMock = vi.fn()
+const persistAssistantMessageMock = vi.fn()
 const forkSessionMock = vi.fn()
 const createSessionMock = vi.fn()
 const loadSessionMock = vi.fn()
@@ -159,6 +163,8 @@ vi.mock('./chat/session-store', () => ({
     sessionMetas,
     characterMembersOf: (sessionId: string) => characterMembersOfMeta(sessionMetas[sessionId]),
     storeMessage: async (sessionId: string, message: ChatHistoryItem & { id: string }) => {
+      if (message.role === 'assistant')
+        await persistAssistantMessageMock(sessionId, message)
       const messages = sessionMessages[sessionId] ?? []
       const index = messages.findIndex(item => item.id === message.id)
       sessionMessages[sessionId] = index < 0 ? [...messages, message] : messages.with(index, message)
@@ -294,6 +300,22 @@ const provider: GenerationProvider = {
   generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/' } }),
 }
 
+function nativeCompactFixture(prefix = 'fixture'): Conversation {
+  return {
+    turns: ['old', 'retained-a', 'retained-b'].map(id => ({
+      type: 'assistant',
+      id: `${prefix}-${id}`,
+      status: 'completed',
+      rounds: [{
+        id: `${prefix}-${id}-round`,
+        content: [{ type: 'text', text: id === 'old' ? 'Earlier synthetic observation. '.repeat(9500) : id }],
+        toolInvocations: [],
+        projectionIssues: [],
+      }],
+    })),
+  }
+}
+
 /** An assistant message whose stored tool result holds an original screenshot. */
 function storedToolImageMessage(): ChatHistoryItem {
   return {
@@ -381,6 +403,7 @@ describe('chat store contract', () => {
     createMinecraftContextMock.mockReset()
     createMinecraftContextMock.mockReturnValue(undefined)
     persistSessionMessagesMock.mockReset()
+    persistAssistantMessageMock.mockReset()
     forkSessionMock.mockReset()
     loadSessionMock.mockReset().mockResolvedValue(true)
     createSessionMock.mockReset().mockImplementation(async (characterId: string, options: Partial<ChatSessionMeta>) => {
@@ -427,6 +450,235 @@ describe('chat store contract', () => {
       sessionMetas[sessionId] = { sessionId, userId: 'local', characterId, createdAt: 1, updatedAt: 1 }
 
     sessionMessages['session-1'] = [{ role: 'system', content: 'system prompt', createdAt: 1, id: 'system' }]
+  })
+
+  it('starts an existing background Compact only after the foreground tool receipt and history settle', async () => {
+    const flags = useFeatureFlagsStore()
+    flags.setVariant(CONVERSATION_COMPACT_FLAG.key, 'background')
+    flags.setPreference(CONVERSATION_COMPACT_FLAG.key, true)
+
+    const history = nativeCompactFixture()
+    const original = structuredClone(history)
+    const receiptPending = Promise.withResolvers<void>()
+    const settleReceipt = Promise.withResolvers<void>()
+    const historyWritePending = Promise.withResolvers<void>()
+    const settleHistoryWrite = Promise.withResolvers<void>()
+    let summaryRequests = 0
+    let foregroundRequests = 0
+    let nextProjection: Conversation | undefined
+    persistAssistantMessageMock.mockImplementationOnce(async () => {
+      historyWritePending.resolve()
+      await settleHistoryWrite.promise
+    })
+    llmStreamMock.mockImplementation(async (model: string, provider: GenerationProvider, _context: Conversation, options: LlmStreamOptions) => {
+      if (options.taskTools) {
+        summaryRequests++
+        await options.onStreamEvent?.({ type: 'text-delta', text: 'compact-fixture-note' })
+        return
+      }
+      const prepared = await options.prepareConversation!(history, {
+        model,
+        providerId: options.providerId,
+        request: provider.generation(model),
+        scope: 'native-compact',
+        measureContextBytes: value => new TextEncoder().encode(JSON.stringify(value)).byteLength,
+      })
+      if (++foregroundRequests === 1) {
+        await options.onStreamEvent?.({ type: 'tool-call', toolCallId: 'fixture-call', toolCallType: 'function', toolName: 'fixture', args: '{}' })
+        receiptPending.resolve()
+        await settleReceipt.promise
+        await options.onStreamEvent?.({ type: 'tool-result', toolCallId: 'fixture-call', result: 'exact local receipt' })
+      }
+      else {
+        nextProjection = prepared
+      }
+      await options.onStreamEvent?.({ type: 'text-delta', text: 'Foreground answer.' })
+      await options.onStreamEvent?.({ type: 'finish' })
+    })
+
+    const chat = useChatStore()
+    const first = chat.send({ sessionId: 'session-1', text: 'Start one ordinary chat turn.' })
+    try {
+      await receiptPending.promise
+      // Give the background scheduler its full quiet window: the unresolved receipt must still win.
+      await new Promise(resolve => setTimeout(resolve, 100))
+      expect(summaryRequests).toBe(0)
+
+      settleReceipt.resolve()
+      await historyWritePending.promise
+      await new Promise(resolve => setTimeout(resolve, 100))
+      expect(summaryRequests).toBe(0)
+
+      settleHistoryWrite.resolve()
+      await first
+      await vi.waitFor(() => expect(summaryRequests).toBe(1))
+      await chat.send({ sessionId: 'session-1', text: 'Continue from that native Compact summary.' })
+      expect(JSON.stringify(nextProjection)).toContain('compact-fixture-note')
+      expect(summaryRequests).toBe(1)
+    }
+    finally {
+      settleReceipt.resolve()
+      settleHistoryWrite.resolve()
+      await first
+      flags.setPreference(CONVERSATION_COMPACT_FLAG.key, undefined)
+    }
+
+    expect(history).toEqual(original)
+  })
+
+  it.each(['off', 'synchronous'] as const)('keeps native Compact %s with a regular ingest', async (mode) => {
+    const flags = useFeatureFlagsStore()
+    expect(flags.isEnabled(CONVERSATION_COMPACT_FLAG.key)).toBe(false)
+    if (mode === 'synchronous')
+      flags.setPreference(CONVERSATION_COMPACT_FLAG.key, true)
+    let summaries = 0
+    llmStreamMock.mockImplementation(async (model: string, provider: GenerationProvider, _context: Conversation, options: LlmStreamOptions) => {
+      if (options.taskTools) {
+        summaries++
+        await options.onStreamEvent?.({ type: 'text-delta', text: 'synchronous fixture summary' })
+        return
+      }
+      const projection = await options.prepareConversation!(nativeCompactFixture(), {
+        model,
+        request: provider.generation(model),
+        scope: 'native-mode',
+        measureContextBytes: value => new TextEncoder().encode(JSON.stringify(value)).byteLength,
+      })
+      expect(summaries).toBe(mode === 'off' ? 0 : 1)
+      expect(JSON.stringify(projection).includes('synchronous fixture summary')).toBe(mode === 'synchronous')
+      await options.onStreamEvent?.({ type: 'finish' })
+    })
+
+    try {
+      await useChatStore().ingest('Regular chat without a task flag.', { model: 'gpt-test', chatProvider: provider })
+      expect(llmStreamMock).toHaveBeenCalledTimes(mode === 'off' ? 1 : 2)
+    }
+    finally {
+      flags.setPreference(CONVERSATION_COMPACT_FLAG.key, undefined)
+    }
+  })
+
+  it('does not dispatch a cancelled summary or release another while the actual aborted stream is still open', async () => {
+    const flags = useFeatureFlagsStore()
+    flags.setVariant(CONVERSATION_COMPACT_FLAG.key, 'background')
+    flags.setPreference(CONVERSATION_COMPACT_FLAG.key, true)
+    const firstProjected = Promise.withResolvers<void>()
+    const releaseActualStream = Promise.withResolvers<void>()
+    const summaryPrompts: string[] = []
+    llmStreamMock.mockImplementation(async (model: string, provider: GenerationProvider, context: Conversation, options: LlmStreamOptions) => {
+      if (options.taskTools) {
+        summaryPrompts.push(JSON.stringify(context))
+        await options.onStreamEvent?.({ type: 'text-delta', text: 'fixture note' })
+        return
+      }
+      const session = options.requestCorrelation?.conversationId ?? ''
+      await options.prepareConversation!(nativeCompactFixture(session), {
+        model,
+        request: provider.generation(model),
+        scope: 'native-cancel',
+        measureContextBytes: value => new TextEncoder().encode(JSON.stringify(value)).byteLength,
+      })
+      if (session === 'session-1') {
+        firstProjected.resolve()
+        // This fake transport deliberately ignores cancellation until it really returns.
+        await releaseActualStream.promise
+      }
+      await options.onStreamEvent?.({ type: 'finish' })
+    })
+
+    const chat = useChatStore()
+    const sendA = chat.send({ sessionId: 'session-1', messageId: 'cancelled', text: 'Open foreground on A.' })
+    try {
+      await firstProjected.promise
+      await chat.send({ sessionId: 'session-2', text: 'Finish foreground on B.' })
+      await chat.cancelPendingSends('session-1')
+      await sendA
+      await new Promise(resolve => setTimeout(resolve, 100))
+      expect(summaryPrompts).toEqual([])
+      releaseActualStream.resolve()
+      await vi.waitFor(() => expect(summaryPrompts).toHaveLength(1))
+      expect(summaryPrompts[0]).toContain('session-2')
+      expect(summaryPrompts[0]).not.toContain('session-1')
+    }
+    finally {
+      releaseActualStream.resolve()
+      await sendA
+      flags.setPreference(CONVERSATION_COMPACT_FLAG.key, undefined)
+    }
+  })
+
+  it('frees a cancelled preparing send without waiting for its blocked session read', async () => {
+    const flags = useFeatureFlagsStore()
+    flags.setVariant(CONVERSATION_COMPACT_FLAG.key, 'background')
+    flags.setPreference(CONVERSATION_COMPACT_FLAG.key, true)
+    const readStarted = Promise.withResolvers<void>()
+    const finishRead = Promise.withResolvers<boolean>()
+    let foregrounds = 0
+    let summaries = 0
+    llmStreamMock.mockImplementation(async (model: string, provider: GenerationProvider, _context: Conversation, options: LlmStreamOptions) => {
+      if (options.taskTools) {
+        summaries++
+        await options.onStreamEvent?.({ type: 'text-delta', text: 'fixture note' })
+        return
+      }
+      foregrounds++
+      await options.prepareConversation!(nativeCompactFixture(), {
+        model,
+        request: provider.generation(model),
+        scope: 'native-paused-read',
+        measureContextBytes: value => new TextEncoder().encode(JSON.stringify(value)).byteLength,
+      })
+      await options.onStreamEvent?.({ type: 'finish' })
+    })
+
+    const chat = useChatStore()
+    await chat.send({ sessionId: 'session-1', text: 'Queue a background snapshot.' })
+    loadSessionMock.mockImplementationOnce(() => {
+      readStarted.resolve()
+      return finishRead.promise
+    })
+    const second = chat.send({ sessionId: 'session-2', text: 'A send still preparing.' }).catch(error => error)
+    try {
+      await readStarted.promise
+      await new Promise(resolve => setTimeout(resolve, 100))
+      expect(summaries).toBe(0)
+      await chat.cancelPendingSends('session-2')
+      // This assertion completes while the cancelled read is still held.
+      await vi.waitFor(() => expect(summaries).toBe(1))
+      finishRead.resolve(true)
+      expect(await second).toMatchObject({ name: 'AbortError' })
+      expect(foregrounds).toBe(1)
+    }
+    finally {
+      finishRead.resolve(true)
+      await second
+      flags.setPreference(CONVERSATION_COMPACT_FLAG.key, undefined)
+    }
+  })
+
+  it('samples direct ingest sticker eligibility before the caller can change it', async () => {
+    const chat = useChatStore()
+    const stickers = useStickersStore()
+    const prompts: string[] = []
+    llmStreamMock.mockImplementation(async (_model: string, _provider: GenerationProvider, context: Conversation, options: LlmStreamOptions) => {
+      prompts.push(JSON.stringify(context))
+      await options.onStreamEvent?.({ type: 'finish' })
+    })
+
+    stickers.enabled = false
+    stickers.frequency = 100
+    try {
+      const first = chat.ingest('Send while stickers are disabled.', { model: 'gpt-test', chatProvider: provider })
+      stickers.enabled = true
+      await first
+      await chat.ingest('Send after enabling stickers.', { model: 'gpt-test', chatProvider: provider })
+      expect(prompts).toHaveLength(2)
+      expect(prompts[0]).not.toContain('<|STICKER')
+      expect(prompts[1]).toContain('<|STICKER')
+    }
+    finally {
+      stickers.resetState()
+    }
   })
 
   it('stops a queued Host notice when its delivery signal is cancelled before storage', async () => {
