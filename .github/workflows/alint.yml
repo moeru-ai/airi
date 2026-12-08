@@ -1,0 +1,76 @@
+name: alint
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      files:
+        description: Files or directories to lint (leave empty for the whole repo)
+        required: false
+        default: ''
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  alint:
+    name: alint
+    # Fork PRs do not receive repository secrets and have read-only tokens; skip early before installing dependencies.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      checks: write
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+
+      # Root devDependencies already include @alint-js/cli and @alint-js/plugin-js.
+      - uses: ./.github/actions/setup-workspace
+        with:
+          install-args: --frozen-lockfile --filter @proj-airi/root --ignore-scripts
+
+      # Serverless GPU endpoints (e.g. Modal H200) scale to zero when idle and may take ~1-2 min to cold-start.
+      # Warm up /models before invoking alint so concurrent lint requests do not hit cold-start timeouts.
+      - id: warmup
+        name: Warm up model endpoint
+        env:
+          ALINT_PROVIDER_ENDPOINT: ${{ secrets.ALINT_PROVIDER_ENDPOINT }}
+          ALINT_API_KEY: ${{ secrets.ALINT_API_KEY }}
+        run: |
+          if [ -z "$ALINT_PROVIDER_ENDPOINT" ] || [ -z "$ALINT_API_KEY" ]; then
+            echo "::notice title=alint::Skipped. ALINT_PROVIDER_ENDPOINT or ALINT_API_KEY secret is empty."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          endpoint="${ALINT_PROVIDER_ENDPOINT%/}"
+          curl -fsSL --http1.1 --max-time 300 \
+            -H "Authorization: Bearer $ALINT_API_KEY" \
+            "$endpoint/models" > /dev/null
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - uses: alint-dev/setup@86becac58550a653f9c52bd8a79bd4e59af6f3e5 # main
+        if: steps.warmup.outputs.ready == 'true'
+        with:
+          provider-config: |
+            version = 1
+
+            [[providers]]
+            id = "ci"
+            type = "openai-compatible"
+            endpoint = "${{ secrets.ALINT_PROVIDER_ENDPOINT }}"
+
+            [providers.headers]
+            Authorization = "Bearer ${{ secrets.ALINT_API_KEY }}"
+
+            [[providers.models]]
+            id = "${{ vars.ALINT_PROVIDER_MODEL || 'qwen/qwen4-35b-a3b' }}"
+            aliases = ["default"]
+            capabilities = ["tool-call"]
+          files: ${{ github.event_name == 'workflow_dispatch' && inputs.files || '' }}
+          check-name: alint
