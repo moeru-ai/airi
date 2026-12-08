@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { errorMessageFrom } from '@moeru/std'
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 import { useChatStore } from '../../../../stores/chat'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
 
+const { t } = useI18n()
 const chat = useChatStore()
 const session = useChatSessionStore()
 const name = ref('')
@@ -19,11 +21,18 @@ async function action(run: (sessionId: string) => Promise<unknown>) {
     await run(session.activeSessionId)
   }
   catch (cause) {
-    error.value = errorMessageFrom(cause) ?? 'Task working sets could not be updated.'
+    error.value = errorMessageFrom(cause) ?? t('stage.chat.task-contexts.update-failed')
   }
   finally {
     busy.value = false
   }
+}
+
+async function choose(event: Event) {
+  const select = event.currentTarget as HTMLSelectElement
+  const taskId = select.value
+  await action(id => chat.selectTaskContext(taskId, id))
+  select.value = chat.taskContexts.selectedId ?? ''
 }
 
 function add() {
@@ -45,56 +54,56 @@ function add() {
     :open="chat.taskContexts.enabled || undefined"
   >
     <summary class="cursor-pointer font-medium">
-      Task working sets · Experimental<span v-if="chat.taskContexts.enabled"> · On</span>
+      {{ t('stage.chat.task-contexts.title') }}<span v-if="chat.taskContexts.enabled">{{ t('stage.chat.task-contexts.on') }}</span>
     </summary>
     <p class="my-2 text-neutral-500 dark:text-neutral-400">
-      New turns go to the task you choose. The original chat stays visible; older messages are not assigned to a task.
+      {{ t('stage.chat.task-contexts.description') }} {{ t('stage.chat.task-contexts.limits') }}
     </p>
 
     <button v-if="!chat.taskContexts.enabled" type="button" class="underline" :disabled="busy" data-testid="task-context-enable" @click="action(id => chat.enableTaskContexts(id))">
-      Enable in this chat
+      {{ t('stage.chat.task-contexts.enable') }}
     </button>
     <template v-else>
       <div class="flex flex-wrap items-center gap-2">
-        <label for="task-context-select">Active task</label>
+        <label for="task-context-select">{{ t('stage.chat.task-contexts.active') }}</label>
         <select
           id="task-context-select"
           class="max-w-full border border-neutral-300 rounded bg-transparent p-1 dark:border-neutral-600"
           data-testid="task-context-select"
           :value="chat.taskContexts.selectedId ?? ''"
           :disabled="busy"
-          @change="action(id => chat.selectTaskContext(($event.target as HTMLSelectElement).value, id))"
+          @change="choose"
         >
           <option value="" disabled>
-            Select a task
+            {{ t('stage.chat.task-contexts.choose') }}
           </option>
           <option v-for="task in chat.taskContexts.tasks" :key="task.id" :value="task.id" :disabled="task.incomplete">
-            {{ task.label }}{{ task.incomplete ? ' (unsettled)' : '' }}
+            {{ task.incomplete ? t('stage.chat.task-contexts.unsettled', { title: task.label }) : task.label }}
           </option>
         </select>
 
         <form class="flex items-center gap-1" @submit.prevent="add">
-          <input v-model="name" aria-label="New task name" maxlength="80" placeholder="New task name" class="min-w-0 border border-neutral-300 rounded bg-transparent p-1 dark:border-neutral-600" data-testid="task-context-name">
+          <input v-model="name" :aria-label="t('stage.chat.task-contexts.name')" maxlength="80" :placeholder="t('stage.chat.task-contexts.name')" class="min-w-0 border border-neutral-300 rounded bg-transparent p-1 dark:border-neutral-600" data-testid="task-context-name">
           <button type="submit" class="whitespace-nowrap underline" :disabled="busy || !name.trim()" data-testid="task-context-create">
-            Create task
+            {{ t('stage.chat.task-contexts.create') }}
           </button>
         </form>
       </div>
       <button v-if="!confirmingOff" type="button" class="mt-2 underline" :disabled="busy" @click="confirmingOff = true">
-        Turn off…
+        {{ t('stage.chat.task-contexts.turn-off-prompt') }}
       </button>
       <div v-else class="mt-2 flex flex-wrap gap-2">
-        <span>Ordinary chat can use the full conversation again.</span>
+        <span>{{ t('stage.chat.task-contexts.turn-off-warning') }}</span>
         <button type="button" class="underline" :disabled="busy" data-testid="task-context-disable" @click="action(async (id) => { await chat.disableTaskContexts(id); confirmingOff = false })">
-          Turn off
+          {{ t('stage.chat.task-contexts.turn-off') }}
         </button>
         <button type="button" class="underline" @click="confirmingOff = false">
-          Cancel
+          {{ t('stage.chat.task-contexts.cancel') }}
         </button>
       </div>
     </template>
     <p v-if="error || chat.taskContexts.error" role="alert" class="mt-2 text-red-600 dark:text-red-400">
-      {{ error || chat.taskContexts.error }}
+      {{ error || t('stage.chat.task-contexts.unreadable') }}
     </p>
   </details>
 </template>

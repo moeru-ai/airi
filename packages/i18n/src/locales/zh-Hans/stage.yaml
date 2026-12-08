@@ -48,6 +48,23 @@ mobile-tools:
   menu: 菜单
   menu-unread: 菜单，{count} 条未读通知
 chat:
+  task-contexts:
+    title: 任务工作集 · 实验功能
+    on: ' · 已开启'
+    description: 新对话轮次只归入你选中的任务。原始聊天仍可见，旧消息不会自动归类。
+    limits: '实验仅支持本地文字聊天和无状态的 Chat Completions 供应商。'
+    enable: 在此聊天开启
+    active: 当前任务
+    choose: 选择任务
+    unsettled: '{title}（尚未结算）'
+    name: 新任务名称
+    create: 创建任务
+    turn-off: 关闭
+    turn-off-prompt: 关闭……
+    turn-off-warning: 回到普通聊天后，模型可以再次使用完整会话历史。
+    cancel: 取消
+    update-failed: 无法更新任务工作集。
+    unreadable: 无法读取任务工作集，不会发送任务消息。
   audio:
     hearing-disabled: '[语音录音：转写已停用。]'
   provider-configuration:

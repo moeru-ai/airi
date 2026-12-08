@@ -48,6 +48,23 @@ mobile-tools:
   menu: Menu
   menu-unread: Menu, {count} unread notifications
 chat:
+  task-contexts:
+    title: Task working sets · Experimental
+    on: ' · On'
+    description: New turns go to the chosen task. The original chat stays visible, and older messages are not assigned automatically.
+    limits: 'This experiment supports typed local chat with a stateless Chat Completions provider.'
+    enable: Enable in this chat
+    active: Active task
+    choose: Select a task
+    unsettled: '{title} (unsettled)'
+    name: New task name
+    create: Create task
+    turn-off: Turn off
+    turn-off-prompt: Turn off…
+    turn-off-warning: Ordinary chat can use the full conversation again.
+    cancel: Cancel
+    update-failed: Task working sets could not be updated.
+    unreadable: Task working-set state is unreadable. No task messages will be sent.
   audio:
     hearing-disabled: '[Audio recording: transcription is disabled.]'
     transcription-unavailable: '[Audio recording: transcription is unavailable.]'
