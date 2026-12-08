@@ -39,6 +39,7 @@ import { useContextObservabilityStore } from './devtools/context-observability'
 import { useFeatureFlagsStore } from './feature-flags'
 import { useMemoryStore } from './memory'
 import { useConsciousnessSettingsStore } from './modules/consciousness-settings'
+import { useStickersStore } from './modules/stickers'
 import { useRecipesStore } from './recipes'
 
 const traceRecords: TraceRecord[] = []
@@ -652,6 +653,31 @@ describe('chat store contract', () => {
       finishRead.resolve(true)
       await second
       flags.setPreference(CONVERSATION_COMPACT_FLAG.key, undefined)
+    }
+  })
+
+  it('samples direct ingest sticker eligibility before the caller can change it', async () => {
+    const chat = useChatStore()
+    const stickers = useStickersStore()
+    const prompts: string[] = []
+    llmStreamMock.mockImplementation(async (_model: string, _provider: GenerationProvider, context: Conversation, options: LlmStreamOptions) => {
+      prompts.push(JSON.stringify(context))
+      await options.onStreamEvent?.({ type: 'finish' })
+    })
+
+    stickers.enabled = false
+    stickers.frequency = 100
+    try {
+      const first = chat.ingest('Send while stickers are disabled.', { model: 'gpt-test', chatProvider: provider })
+      stickers.enabled = true
+      await first
+      await chat.ingest('Send after enabling stickers.', { model: 'gpt-test', chatProvider: provider })
+      expect(prompts).toHaveLength(2)
+      expect(prompts[0]).not.toContain('<|STICKER')
+      expect(prompts[1]).toContain('<|STICKER')
+    }
+    finally {
+      stickers.resetState()
     }
   })
 

@@ -1403,13 +1403,14 @@ export const useChatStore = defineStore('chat', () => {
     signal.addEventListener('abort', release, { once: true })
     if (signal.aborted)
       release()
-    const prepared = Promise.resolve().then(async () => {
+    // Read synchronous preferences (such as direct-ingest sticker eligibility) on this call, not a later tick.
+    const prepared = (async () => {
       signal.throwIfAborted()
       const options = await prepare()
       signal.throwIfAborted()
       signal.removeEventListener('abort', release)
       return runtime.submit(text, options, sessionId)
-    })
+    })()
     const request = {
       accepted: prepared.then(value => value.accepted),
       done: prepared.then(value => value.done),
