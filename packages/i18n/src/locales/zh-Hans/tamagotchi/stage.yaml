@@ -79,6 +79,9 @@ docs:
   pin-chat-and-character: 置顶聊天窗和角色
   fold: 收起聊天
   conversations: 对话
+  sessions-sidebar:
+    show: 展开对话列表
+    hide: 收起对话列表
   composer:
     show: 展开输入框
     hide: 收起输入框
