@@ -402,9 +402,10 @@ const { holdLeavingItem } = useListReorderMotion({
       The floating chat puts the actions of the list in islands, as the dock of the chat. Outside selection, Select stands
       at the start and New at the end, around the title. While selecting, the select-all control with the count stands
       at the start, its check in the column of the row checks, and Done at the end. The search field stays below them.
+      The bar moves the window of the floating chat, as a title bar: a press on a blank point, or a drag from a control.
     -->
     <template v-if="props.islands">
-      <div :class="['flex min-h-10 shrink-0 items-center', props.fill ? 'pr-2' : '']">
+      <div data-window-drag :class="['flex min-h-10 shrink-0 items-center', props.fill ? 'pr-2' : '']">
         <Transition name="session-action-swap" mode="out-in">
           <div v-if="!selecting" key="actions" :class="['min-w-0 flex flex-1 items-center gap-1.5']">
             <Dock variant="blurry" size="md" :class="['shrink-0']">
