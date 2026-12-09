@@ -1,6 +1,8 @@
 import type { GenericSchema, InferOutput } from 'valibot'
 
-import { array, boolean, lazy, literal, nullish, number, object, optional, parseJson, picklist, pipe, record, safeParse, string, union } from 'valibot'
+import { defineEventa } from '@moeru/eventa'
+import { createContext as createBroadcastChannelContext } from '@moeru/eventa/adapters/broadcast-channel'
+import { array, boolean, lazy, literal, number, object, optional, parseJson, picklist, pipe, record, safeParse, string, union } from 'valibot'
 import { shallowReactive } from 'vue'
 
 /**
@@ -134,14 +136,18 @@ export type ApprovalState
  */
 export const approvalStates = shallowReactive(new Map<string, ApprovalState>())
 
-const messageSchema = union([
-  object({ type: literal('state'), id: string(), status: picklist(['waiting', 'settled']), request: requestSchema, batch: string(), decision: nullish(decisionSchema) }),
-  object({ type: literal('ask'), id: string() }),
-  object({ type: literal('decide'), id: string(), decision: decisionSchema }),
-  object({ type: literal('forget'), id: string() }),
-])
-
-type ApprovalMessage = InferOutput<typeof messageSchema>
+/** The state of a call, sent by the window that runs it. */
+export const approvalStateEvent = defineEventa<{ id: string, state: ApprovalState }>('eventa:approvals:state')
+/**
+ * A window asks for the state of a call, for a card that shows after the call started. The window that runs the call
+ * answers with a state event. It is no invoke: every window hears the ask, and only the window that runs the call has
+ * an answer, also none when no window runs it anymore.
+ */
+export const approvalAskEvent = defineEventa<{ id: string }>('eventa:approvals:ask')
+/** The owner decided on a card, in any window. */
+export const approvalDecideEvent = defineEventa<{ id: string, decision: ApprovalDecision }>('eventa:approvals:decide')
+/** The result of a call reached the message, so the windows drop its state. */
+export const approvalForgetEvent = defineEventa<{ id: string }>('eventa:approvals:forget')
 
 const resolvers = new Map<string, (decision: ApprovalDecision | undefined) => void>()
 /** The calls that this window runs. Only this window answers when another window asks for their state. */
@@ -150,44 +156,40 @@ const ownCalls = new Set<string>()
 const held = new Set<string>()
 /** The batch that new calls join. It closes when one of its calls settles. */
 let openBatch: string | undefined
-const channel = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel('airi:approvals')
-
-function post(message: ApprovalMessage) {
-  channel?.postMessage(message)
-}
-
-function postState(id: string, state: ApprovalState) {
-  post({ type: 'state', id, status: state.status, request: state.request, batch: state.batch, decision: state.status === 'settled' ? state.decision ?? null : null })
-}
 
 function drop(id: string) {
   approvalStates.delete(id)
   ownCalls.delete(id)
 }
 
-channel?.addEventListener('message', (event: MessageEvent) => {
-  const parsed = safeParse(messageSchema, event.data)
-  if (!parsed.success)
-    return
-  const message = parsed.output
-  if (message.type === 'state') {
-    approvalStates.set(message.id, message.status === 'waiting'
-      ? { status: 'waiting', request: message.request, batch: message.batch }
-      : { status: 'settled', request: message.request, batch: message.batch, decision: message.decision ?? undefined })
-  }
-  else if (message.type === 'ask') {
-    const state = ownCalls.has(message.id) ? approvalStates.get(message.id) : undefined
-    if (state)
-      postState(message.id, state)
-  }
-  else if (message.type === 'decide') {
-    resolvers.get(message.id)?.(message.decision)
-  }
-  else if (!held.has(message.id)) {
-    // A card here that still shows the call from its state drops the state itself when the result arrives here.
-    drop(message.id)
-  }
+// Every window of the app shares the calls that wait. An event also reaches the window that emits it, so each handler
+// can run twice without harm. The channel exists only where the runtime has `BroadcastChannel`.
+const context = typeof BroadcastChannel === 'undefined'
+  ? undefined
+  : createBroadcastChannelContext(new BroadcastChannel('airi:approvals')).context
+
+context?.on(approvalStateEvent, ({ body }) => {
+  if (body)
+    approvalStates.set(body.id, body.state)
 })
+context?.on(approvalAskEvent, ({ body }) => {
+  const state = body && ownCalls.has(body.id) ? approvalStates.get(body.id) : undefined
+  if (body && state)
+    void context.emit(approvalStateEvent, { id: body.id, state })
+})
+context?.on(approvalDecideEvent, ({ body }) => {
+  if (body)
+    resolvers.get(body.id)?.(body.decision)
+})
+context?.on(approvalForgetEvent, ({ body }) => {
+  // A card here that still shows the call from its state drops the state itself when the result arrives here.
+  if (body && !held.has(body.id))
+    drop(body.id)
+})
+
+function sendState(id: string, state: ApprovalState) {
+  void context?.emit(approvalStateEvent, { id, state })
+}
 
 /**
  * Shows the request on the approval card of the call, and waits for the owner's decision. Resolves undefined when the run
@@ -212,14 +214,14 @@ export function requestApproval(id: string, request: ApprovalRequest, signal?: A
         openBatch = undefined
       const state: ApprovalState = { status: 'settled', request, batch, decision }
       approvalStates.set(id, state)
-      postState(id, state)
+      sendState(id, state)
       resolve(decision)
     }
     resolvers.set(id, settle)
     ownCalls.add(id)
     const state: ApprovalState = { status: 'waiting', request, batch }
     approvalStates.set(id, state)
-    postState(id, state)
+    sendState(id, state)
     if (signal?.aborted)
       settle(undefined)
     else
@@ -251,12 +253,12 @@ export function approvalSettled(id: string, decision: ApprovalDecision | undefin
 /** Sends the owner's decision to the call, in whichever window it waits. */
 export function decideApproval(id: string, decision: ApprovalDecision) {
   resolvers.get(id)?.(decision)
-  post({ type: 'decide', id, decision })
+  void context?.emit(approvalDecideEvent, { id, decision })
 }
 
 /** Asks the window that runs a call for its state, for a card that shows after the call started. */
 export function askApproval(id: string) {
-  post({ type: 'ask', id })
+  void context?.emit(approvalAskEvent, { id })
 }
 
 /** Marks a call that a card in this window shows from its state, so another window cannot drop its state here. */
@@ -274,5 +276,5 @@ export function holdApproval(id: string, holding: boolean) {
 export function forgetApproval(id: string) {
   held.delete(id)
   drop(id)
-  post({ type: 'forget', id })
+  void context?.emit(approvalForgetEvent, { id })
 }

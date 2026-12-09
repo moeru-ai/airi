@@ -10,7 +10,7 @@ export interface ApprovalCall {
 }
 
 /**
- * The tools of stage-ui that ask the owner through the approval card. An app adds its own tools through `approvalTools`.
+ * The tools that ask the owner through the approval card. A new approval tool adds its name here.
  *
  * A call of these tools shows as an approval card once its tool sends the request with `requestApproval`, also when
  * tool cards are off. A call whose result is no approval, such as a request that does not fit, shows as a row of its

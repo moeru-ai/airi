@@ -6,6 +6,7 @@ import { useElementSize, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onScopeDispose, ref, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { cardEdgeMotionClasses, cardHeadClasses, cardIconSquareClasses, cardListLineClasses, cardSurfaceClasses, cardTitleClasses, cardTrayClasses, cardWatermarkClasses } from '../../../../libs/cards/classes'
 import { TablerIcon } from '../../../../libs/tabler-icons'
 import { approvalOutcomeOf, approvalStates, decideApproval, forgetApproval, holdApproval, keptUnits } from '../../../../tools/approval'
 import { useApprovalText } from '../composables/use-approval-text'
@@ -13,7 +14,7 @@ import { useApprovalText } from '../composables/use-approval-text'
 /**
  * Tool calls that ask the owner to allow a change, such as sharing memories with every character. They show as this
  * card: a head with the title, one row for each part of the change, and a tray with the decision. The head, its icons,
- * and the tray copy the small cards of a reply, `Card` in `libs/cards/catalog.ts` and `libs/cards/parts/card-tray.vue`.
+ * and the tray read the classes of the small cards of a reply in `libs/cards/classes.ts`.
  *
  * The card knows no kind of change. It shows the request that the tool sent with `requestApproval`:
  * - While the call waits, the request comes from the window that runs the call.
@@ -105,7 +106,12 @@ const result = computed(() => {
   return count < units.value.length ? t(`${KEY}.result.partly`, { count, total: units.value.length }) : t(`${KEY}.result.approved`)
 })
 
-// A body shows four lines. Shown in full, it scrolls inside ten lines, as the chat composer does. Only its bottom edge
+/** The lines of a body that the card shows before the owner shows all of it. */
+const FOLDED_LINES = 4
+/** The most lines that a body shown in full takes. A longer one scrolls inside them. */
+const SHOWN_LINES = 10
+
+// A body shows its folded lines. Shown in full, it scrolls inside the shown lines. Only its bottom edge
 // moves, on the curve of the table fold of the small cards. An edge that cuts text off fades over one line.
 const list = useTemplateRef<HTMLElement>('list')
 const bodies = new Map<string, HTMLElement>()
@@ -119,7 +125,7 @@ function measure() {
   const next: Record<string, { full: number, line: number }> = {}
   for (const [key, element] of bodies) {
     const line = Number.parseFloat(getComputedStyle(element).lineHeight)
-    if (line > 0 && element.scrollHeight > line * 4 + 1)
+    if (line > 0 && element.scrollHeight > line * FOLDED_LINES + 1)
       next[key] = { full: element.scrollHeight, line }
   }
   folds.value = next
@@ -138,13 +144,14 @@ function bodyRef(key: string) {
 
 function bodyStyle(key: string) {
   const fold = folds.value[key]
+  // Before the card measures a body, it keeps the body folded, so a long one never shows in full for a frame.
   if (!fold)
-    return undefined
+    return { maxHeight: `${FOLDED_LINES}lh` }
   const open = unfolded.value.includes(key)
-  const edges = open ? cut.value[key] ?? { top: false, bottom: fold.full > fold.line * 10 } : { top: false, bottom: true }
+  const edges = open ? cut.value[key] ?? { top: false, bottom: fold.full > fold.line * SHOWN_LINES } : { top: false, bottom: true }
   const mask = `linear-gradient(to bottom, transparent 0, black ${edges.top ? fold.line : 0}px, black calc(100% - ${edges.bottom ? fold.line : 0}px), transparent 100%)`
   return {
-    maxHeight: `${open ? Math.min(fold.full, fold.line * 10) : fold.line * 4}px`,
+    maxHeight: `${open ? Math.min(fold.full, fold.line * SHOWN_LINES) : fold.line * FOLDED_LINES}px`,
     maskImage: mask,
     WebkitMaskImage: mask,
   }
@@ -152,7 +159,7 @@ function bodyStyle(key: string) {
 
 function scrolls(key: string) {
   const fold = folds.value[key]
-  return Boolean(fold && unfolded.value.includes(key) && fold.full > fold.line * 10)
+  return Boolean(fold && unfolded.value.includes(key) && fold.full > fold.line * SHOWN_LINES)
 }
 
 function bodyScrolled(key: string, event: Event) {
@@ -215,17 +222,17 @@ function decide(approved: boolean) {
   <section
     v-if="labels"
     :aria-label="t(`${KEY}.label`)"
-    :class="['w-full overflow-hidden rounded-2xl', 'bg-white shadow-sm dark:bg-neutral-900']"
+    :class="cardSurfaceClasses"
   >
     <!-- The head of a small card. The shield says that the change waits for the owner. -->
-    <div :class="['relative overflow-hidden px-2.5 pb-2 pt-2.5', 'bg-gradient-to-br from-primary-100 to-primary-50 dark:from-primary-900/70 dark:to-primary-950/50']">
-      <TablerIcon name="shield" :class="['pointer-events-none absolute -right-2.5 -top-3 -rotate-8 text-[96px] text-primary-500 opacity-[.14]']" />
+    <div :class="cardHeadClasses">
+      <TablerIcon name="shield" :class="cardWatermarkClasses" />
       <div :class="['relative flex items-center gap-2']">
         <!-- The card is 16px round and the head has 10px padding, so the icon square is 6px round. -->
-        <span :class="['size-7 shrink-0 grid place-items-center rounded-md', 'bg-primary-500 text-white']">
+        <span :class="cardIconSquareClasses">
           <TablerIcon name="shield" :class="['text-base']" />
         </span>
-        <span :class="['min-w-0 truncate text-[13px] font-semibold leading-tight', 'text-neutral-800 dark:text-neutral-50']">{{ t(labels.titleKey, { count: units.length }, units.length) }}</span>
+        <span :class="cardTitleClasses">{{ t(labels.titleKey, { count: units.length }, units.length) }}</span>
       </div>
     </div>
 
@@ -238,9 +245,9 @@ function decide(approved: boolean) {
         :class="[
           'flex items-start gap-2 py-2',
           units.length > 1 && open ? 'cursor-pointer' : '',
-          'border-t border-neutral-200/70 first:border-t-0 dark:border-neutral-700/70',
+          'border-t first:border-t-0', cardListLineClasses,
           'transition-opacity duration-150',
-          units.length > 1 && !kept.includes(index) ? 'opacity-45' : '',
+          units.length > 1 && !kept.includes(index) ? 'opacity-50' : '',
         ]"
         @click="pickUnit(index, $event)"
       >
@@ -285,8 +292,8 @@ function decide(approved: boolean) {
               :class="[
                 'break-words text-xs whitespace-pre-wrap',
                 'text-neutral-700 dark:text-neutral-200',
-                'max-h-[4lh] [scrollbar-gutter:stable]',
-                'transition-[max-height] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
+                '[scrollbar-gutter:stable]',
+                'transition-[max-height]', cardEdgeMotionClasses,
                 scrolls(`${index}:${rowIndex}`) ? 'overflow-y-auto' : 'overflow-hidden',
               ]"
               @scroll="bodyScrolled(`${index}:${rowIndex}`, $event)"
@@ -318,9 +325,9 @@ function decide(approved: boolean) {
     </ul>
 
     <!-- The tray of a small card. The card is 16px round and the tray has 10px padding, so its buttons are 6px round. -->
-    <div :class="['px-2.5 pb-2.5 pt-2', 'bg-primary-50/80 dark:bg-primary-950/45']">
+    <div :class="cardTrayClasses">
       <!-- The clip leaves room for the focus rings of the buttons. -->
-      <div :style="trayStyle" :class="['-m-1 overflow-hidden transition-[height] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none']">
+      <div :style="trayStyle" :class="['-m-1 overflow-hidden transition-[height]', cardEdgeMotionClasses]">
         <div ref="trayInner" :class="['relative p-1']">
           <Transition
             enter-active-class="transition-opacity duration-150 ease-linear motion-reduce:transition-none"

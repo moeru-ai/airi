@@ -21,11 +21,16 @@ const readParameters = strictObject({
 })
 /** Forgetting an entry takes only its id. */
 const forgetParameters = strictObject({ id: idSchema })
+/** The longest index line of an entry. */
+const DESCRIPTION_LIMIT = 150
+/** The longest fact of an entry. */
+const BODY_LIMIT = 2000
+
 // Strict function calling needs every property in `required`, in nested objects too, so a new entry gives a null id.
 const entrySchema = strictObject({
   id: pipe(nullable(string()), description('The id of the entry to change, as the memory index shows it. Null for a new entry.')),
-  description: pipe(string(), maxLength(150), description('One line for the index. When the fact fits in one line, write the fact itself. Otherwise write when the fact matters.')),
-  body: pipe(string(), minLength(1), maxLength(2000), description('The fact itself, with what makes it true or when it was said.')),
+  description: pipe(string(), maxLength(DESCRIPTION_LIMIT), description('One line for the index. When the fact fits in one line, write the fact itself. Otherwise write when the fact matters.')),
+  body: pipe(string(), minLength(1), maxLength(BODY_LIMIT), description('The fact itself, with what makes it true or when it was said.')),
 })
 const writeParameters = strictObject({
   entries: pipe(array(entrySchema), minLength(1), description('Every fact to save in this turn, one entry per fact.')),
@@ -40,8 +45,8 @@ const shareParameters = strictObject({
 const generalChangeSchema = strictObject({
   action: pipe(picklist(['rewrite', 'merge', 'forget']), description('rewrite: one entry gets new text. merge: several entries become one. forget: the entries go.')),
   ids: pipe(array(idSchema), minLength(1), description('The general entries that the change replaces or removes: one to rewrite, two or more to merge.')),
-  description: pipe(nullable(pipe(string(), maxLength(150))), description('The index line of the new entry. Null to forget.')),
-  body: pipe(nullable(pipe(string(), maxLength(2000))), description('The new fact. Null to forget.')),
+  description: pipe(nullable(pipe(string(), maxLength(DESCRIPTION_LIMIT))), description('The index line of the new entry. Null to forget.')),
+  body: pipe(nullable(pipe(string(), maxLength(BODY_LIMIT))), description('The new fact. Null to forget.')),
 })
 
 const changeGeneralParameters = strictObject({

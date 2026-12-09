@@ -44,8 +44,6 @@ const props = withDefaults(defineProps<{
   toolCallRenderers?: ChatToolCallRendererRegistry
   /** Widgets that show tool results inside the unfolded rows of a tool call group. They add to the built-in widgets. */
   toolCallWidgets?: ChatToolCallWidgetRegistry
-  /** Tools of the app that ask the owner through the approval card. They add to the built-in approval tools. */
-  approvalTools?: readonly string[]
   canDelete?: boolean
   /** Whether the tool call groups offer to run a call again. */
   canRerun?: boolean
@@ -60,7 +58,6 @@ const props = withDefaults(defineProps<{
   surface: 'translucent',
   toolCallRenderers: () => ({}),
   toolCallWidgets: () => ({}),
-  approvalTools: () => [],
 })
 
 const emit = defineEmits<{
@@ -145,7 +142,7 @@ const pendingLabel = computed(() => {
 
 // A call with its own renderer shows by itself. Every other call joins a group with the calls next to it.
 // A call that asks the owner to allow a change shows as an approval card, in every chat.
-const approvalTools = computed(() => new Set([...builtinApprovalTools, ...props.approvalTools]))
+const approvalTools = new Set(builtinApprovalTools)
 
 /**
  * Whether a call of an approval tool shows as a card. A call that runs or waits does, once its tool sends the request.
@@ -153,7 +150,7 @@ const approvalTools = computed(() => new Set([...builtinApprovalTools, ...props.
  * a row of its tool call group.
  */
 function showsApproval(toolName: string, sliceIndex: number) {
-  if (!approvalTools.value.has(toolName))
+  if (!approvalTools.has(toolName))
     return false
   const result = getToolCallResult(sliceIndex)
   if (!result)
@@ -201,7 +198,7 @@ const sliceEntries = computed<AssistantEntry[]>(() => {
 // A card can show before the window that runs its calls told this window about them, for example in a window that
 // opened while the calls wait.
 watch(() => resolvedSlices.value.flatMap((slice, sliceIndex) => slice.type === 'tool-call'
-  && approvalTools.value.has(slice.toolCall.toolName)
+  && approvalTools.has(slice.toolCall.toolName)
   && !getToolCallResult(sliceIndex)
   && !approvalStates.has(slice.toolCall.toolCallId)
   ? [slice.toolCall.toolCallId]

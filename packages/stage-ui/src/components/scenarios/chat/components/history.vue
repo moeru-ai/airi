@@ -75,8 +75,6 @@ const props = withDefaults(defineProps<{
   toolCallRenderers?: ChatToolCallRendererRegistry
   /** Widgets for tool results. Each assistant message passes them to its tool call groups. */
   toolCallWidgets?: ChatToolCallWidgetRegistry
-  /** Tools of the app that ask the owner through the approval card. They add to the built-in approval tools. */
-  approvalTools?: readonly string[]
   /**
    * `true` shows the messages without the actions that change the conversation: reply, retry, delete, and the rerun of
    * a tool call. Copy stays. An archived conversation is read-only until the user restores it.
@@ -94,7 +92,6 @@ const props = withDefaults(defineProps<{
   expiredBefore: 0,
   toolCallRenderers: () => ({}),
   toolCallWidgets: () => ({}),
-  approvalTools: () => [],
   readonly: false,
 })
 
@@ -347,7 +344,6 @@ function emitToolCallRerun(
               :surface="surface"
               :tool-call-renderers="toolCallRenderers"
               :tool-call-widgets="toolCallWidgets"
-              :approval-tools="approvalTools"
               :can-delete="!readonly"
               :can-rerun="!readonly"
               @copy="emitCopyMessage(message, index)"

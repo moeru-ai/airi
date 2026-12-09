@@ -3,6 +3,8 @@ import { useElementSize, usePreferredReducedMotion } from '@vueuse/core'
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { cardEdgeMotionClasses } from '../classes'
+
 type Cell = string | number | boolean | null
 
 /**
@@ -90,7 +92,7 @@ function cellClasses(index: number) {
     <div
       ref="clip"
       :style="clipStyle"
-      :class="['overflow-hidden transition-[height] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none']"
+      :class="['overflow-hidden transition-[height]', cardEdgeMotionClasses]"
       @transitionend="edgeStopped"
     >
       <div ref="inner" :class="['overflow-x-auto']">

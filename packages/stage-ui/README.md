@@ -41,7 +41,7 @@ To add an approval to a tool:
 5. Return `approvalSettled(toolCallId, decision, done)`. The model reads the decision. The card reads the request and the decision from this result.
    Before each request, `projectApprovalHistory` reduces this result to `status`, `note`, and `decision` for the model.
    The stored result keeps the request and the batch for the card.
-6. Add the tool name to `builtinApprovalTools`. An app gives the names of its own tools to `ChatHistory` through `approvalTools`.
+6. Add the tool name to `builtinApprovalTools` in `approval-tools.ts`.
 
 The texts of a request are i18n keys with params, so a card in the history follows the locale.
 Write each key in full in a field that ends with `Key`, such as `textKey`. Then `pnpm i18n:check` finds it.
@@ -53,7 +53,7 @@ The calls of one kind that wait at the same time share one card, for example the
 A call of a later step starts a new card. Each call gets its own decision.
 A result that is not an approval, such as an older result of the tool, shows as a row of the tool call group.
 
-The card is for changes inside the app, for example memories and recipes. The decision goes between windows on a broadcast channel.
+The card is for changes inside the app, for example memories and recipes. The decision goes between windows as eventa events on a broadcast channel.
 Terminal and Computer Use keep the Desktop Host approval in `apps/stage-tamagotchi/README.md`.
 
 ## Account usage

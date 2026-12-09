@@ -1,8 +1,9 @@
 import type { ApprovalRequest } from './approval'
 
+import { createContext as createBroadcastChannelContext } from '@moeru/eventa/adapters/broadcast-channel'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { approvalSettled, approvalStates, decideApproval, forgetApproval, holdApproval, requestApproval } from './approval'
+import { approvalAskEvent, approvalDecideEvent, approvalForgetEvent, approvalSettled, approvalStateEvent, approvalStates, decideApproval, forgetApproval, holdApproval, requestApproval } from './approval'
 
 function request(kind = 'test-kind'): ApprovalRequest {
   return { kind, labels: { titleKey: 'test.title', approveKey: 'test.approve', rejectKey: 'test.reject' }, units: [{ rows: [{ text: 'A change' }] }] }
@@ -11,12 +12,21 @@ function request(kind = 'test-kind'): ApprovalRequest {
 /** Messages between windows arrive on a later task. */
 const delivered = () => new Promise(resolve => setTimeout(resolve, 30))
 
-/** Another window on the same channel. */
+/** Another window on the same channel. It records the states and the forgets that it hears. */
 function otherWindow() {
   const channel = new BroadcastChannel('airi:approvals')
-  const received: unknown[] = []
-  channel.addEventListener('message', event => received.push(event.data))
-  return { channel, received }
+  const { context, dispose } = createBroadcastChannelContext(channel)
+  const received: Array<{ event: 'state' | 'forget', body: unknown }> = []
+  context.on(approvalStateEvent, ({ body }) => received.push({ event: 'state', body }))
+  context.on(approvalForgetEvent, ({ body }) => received.push({ event: 'forget', body }))
+  return {
+    context,
+    received,
+    close: () => {
+      dispose()
+      channel.close()
+    },
+  }
 }
 
 let calls = 0
@@ -77,20 +87,20 @@ describe('approval requests', () => {
       const id = nextId()
       const waiting = requestApproval(id, request())
       await delivered()
-      expect(other.received).toContainEqual(expect.objectContaining({ type: 'state', id, status: 'waiting', batch: id }))
+      expect(other.received).toContainEqual({ event: 'state', body: { id, state: expect.objectContaining({ status: 'waiting', batch: id }) } })
 
       other.received.length = 0
-      other.channel.postMessage({ type: 'ask', id })
-      other.channel.postMessage({ type: 'ask', id: 'call-of-another-window' })
+      void other.context.emit(approvalAskEvent, { id })
+      void other.context.emit(approvalAskEvent, { id: 'call-of-another-window' })
       await delivered()
-      expect(other.received).toEqual([expect.objectContaining({ type: 'state', id, status: 'waiting' })])
+      expect(other.received).toEqual([{ event: 'state', body: { id, state: expect.objectContaining({ status: 'waiting' }) } }])
 
       // A decision from another window reaches the call that waits here.
-      other.channel.postMessage({ type: 'decide', id, decision: { approved: false } })
+      void other.context.emit(approvalDecideEvent, { id, decision: { approved: false } })
       expect(await waiting).toEqual({ approved: false })
     }
     finally {
-      other.channel.close()
+      other.close()
     }
   })
 
@@ -104,27 +114,28 @@ describe('approval requests', () => {
 
       // A card here still waits for the result, so the forget of another window keeps the state.
       holdApproval(id, true)
-      other.channel.postMessage({ type: 'forget', id })
+      void other.context.emit(approvalForgetEvent, { id })
       await delivered()
       expect(approvalStates.has(id)).toBe(true)
 
       // The result arrived here too, so the card drops it.
       forgetApproval(id)
       expect(approvalStates.has(id)).toBe(false)
+      other.received.length = 0
       await delivered()
-      expect(other.received).toContainEqual({ type: 'forget', id })
+      expect(other.received).toContainEqual({ event: 'forget', body: { id } })
 
       // Without a card that holds it, the forget of another window drops the state.
       const next = nextId()
       const waitingNext = requestApproval(next, request())
       decideApproval(next, { approved: true })
       await waitingNext
-      other.channel.postMessage({ type: 'forget', id: next })
+      void other.context.emit(approvalForgetEvent, { id: next })
       await delivered()
       expect(approvalStates.has(next)).toBe(false)
     }
     finally {
-      other.channel.close()
+      other.close()
     }
   })
 
