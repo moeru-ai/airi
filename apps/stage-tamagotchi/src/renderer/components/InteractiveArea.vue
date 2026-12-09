@@ -34,7 +34,7 @@ import JournalToolCallBlock from './chat-tool-renderers/journal-tool-call-block.
 import ChatViewportLayout from './chat-viewport-layout.vue'
 import ContextInspector from './context-inspector.vue'
 
-import { electronAuthStartLogin, electronMcpGetRuntimeStatus, electronOpenSettings } from '../../shared/eventa'
+import { electronAuthStartLogin, electronMcpGetRuntimeStatus, electronMcpListTools, electronOpenSettings } from '../../shared/eventa'
 import { COMPUTER_USE_READ_IMAGE_TOOL_NAME, COMPUTER_USE_TOOL_NAME } from '../../shared/eventa/computer-use'
 import { sessionApprovalGrant } from '../../shared/eventa/terminal-approval'
 import { useChatHistoryTurn } from '../composables/use-chat-history-turn'
@@ -162,18 +162,31 @@ const desktopAvailable = computed(() => {
     && toolIds.some(id => matchesMcpToolId(id, 'computer_act'))
 })
 const getMcpRuntimeStatus = useElectronEventaInvoke(electronMcpGetRuntimeStatus)
+const listMcpTools = useElectronEventaInvoke(electronMcpListTools)
 /**
- * Why chat has no desktop tools. Computer Use runs in the bundled Terminal, so its server state tells it:
+ * Why chat has no desktop tools. Computer Use runs in the bundled Terminal, so its server state and its tools tell it:
  * - `off`: the bundled Terminal is off in the MCP settings.
  * - `not-running`: it is on, but it failed to start or stopped.
- * - `hidden`: it runs, but its desktop tools are not open to chat.
+ * - `no-control`: the platform has no desktop input. The Wayland backend registers `computer_observe` and no `computer_act`.
+ * - `hidden`: the desktop tools run, but one of them is not open to chat.
  */
 const { state: desktopGap, execute: refreshDesktopGap } = useAsyncState(async () => {
   const server = (await getMcpRuntimeStatus()).servers.find(server => server.name === bundledTerminalServerName)
   if (!server)
     return 'off'
-  return server.state === 'running' ? 'hidden' : 'not-running'
+  if (server.state !== 'running')
+    return 'not-running'
+  const desktopTools = (await listMcpTools({})).filter(tool => tool.serverName === bundledTerminalServerName)
+  const observe = desktopTools.find(tool => tool.toolName === 'computer_observe')
+  const act = desktopTools.find(tool => tool.toolName === 'computer_act')
+  if (!act)
+    return observe ? 'no-control' : undefined
+  if (act.exposure !== 'direct' || observe?.exposure !== 'direct')
+    return 'hidden'
+  return undefined
 }, undefined, { resetOnExecute: false })
+/** The MCP settings can close every gap except a platform without desktop input. */
+const desktopGapInSettings = computed(() => !desktopAvailable.value && desktopGap.value !== undefined && desktopGap.value !== 'no-control')
 function parseGrantMode(value: unknown): ApprovalGrantMode {
   return value === 'full' || value === 'auto' || value === 'ask' ? value : 'ask'
 }
@@ -738,7 +751,7 @@ defineExpose({
             <p v-if="approvalError" :class="['px-2 py-1.5 break-words text-xs text-red-600 dark:text-red-400']" role="alert">
               {{ approvalError }}
             </p>
-            <template v-if="!desktopAvailable && desktopGap">
+            <template v-if="desktopGapInSettings">
               <MenuSeparator />
               <MenuItem data-testid="open-mcp-settings" @select="openSettings({ route: '/settings/modules/mcp' })">
                 <span :class="['flex-1']">{{ t('tamagotchi.stage.chat-window.computer-tools.open-mcp-settings') }}</span>
