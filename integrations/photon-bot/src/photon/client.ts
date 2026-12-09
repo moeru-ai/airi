@@ -249,9 +249,14 @@ export async function getMessage(connection: PhotonConnection, messageId: string
   return await response.json() as PhotonMessage
 }
 
-/** Marks one incoming message as read. Status 202 means Photon accepted it. Privacy settings can still hide it from the recipient. */
-export async function markRead(connection: PhotonConnection, messageId: string): Promise<number> {
-  const response = await fetch(`${connection.baseUrl}/v1/projects/${connection.projectId}/messages/${messageId}/read`, {
+/**
+ * Marks the space read up to now, as the agent user. Photon keeps read state per space, so this covers the message
+ * `messageId` and every message received before it. `messageId` only names the idempotency key.
+ *
+ * Status 202 or 204 means Photon accepted it. Privacy settings can still hide it from the recipient.
+ */
+export async function markSpaceRead(connection: PhotonConnection, spaceId: string, actorId: string, messageId: string): Promise<number> {
+  const response = await fetch(`${connection.baseUrl}/v1/projects/${connection.projectId}/spaces/${spaceId}/read?actorId=${encodeURIComponent(actorId)}`, {
     method: 'POST',
     headers: { 'authorization': `Bearer ${connection.apiKey}`, 'idempotency-key': `airi-read:${messageId}` },
   })
@@ -260,14 +265,18 @@ export async function markRead(connection: PhotonConnection, messageId: string):
   return response.status
 }
 
-/** Starts or refreshes (true) or stops (false) the typing indicator in a space. The caller refreshes it. */
-export async function setTyping(connection: PhotonConnection, spaceId: string, senderId: string, typing: boolean): Promise<number> {
-  const response = await fetch(`${connection.baseUrl}/v1/projects/${connection.projectId}/spaces/${spaceId}/typing`, {
+/**
+ * Starts or refreshes (true) or stops (false) the typing indicator in a space. The caller refreshes it.
+ *
+ * Photon takes typing as message content. The request has no idempotency key, so each refresh is a new signal.
+ */
+export async function setTyping(connection: PhotonConnection, spaceId: string, senderId: string, active: boolean): Promise<number> {
+  const response = await fetch(`${connection.baseUrl}/v1/projects/${connection.projectId}/messages`, {
     method: 'POST',
     headers: { 'authorization': `Bearer ${connection.apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ senderId, typing }),
+    body: JSON.stringify({ spaceId, senderId, content: { type: 'typing', active } }),
   })
   if (!response.ok)
-    throw await refusalOf(`typing=${typing}`, response)
+    throw await refusalOf(`typing=${active}`, response)
   return response.status
 }
