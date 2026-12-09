@@ -186,6 +186,20 @@ const subtitleStyle = computed(() => !open.value ? { height: '0px' } : subtitleH
 const labelPrefix = useId()
 const labelOf = (unit: number) => `${labelPrefix}-unit-${unit}`
 
+/**
+ * A press anywhere on a unit picks it, as on its checkbox. A button inside the unit, such as show all, does its own
+ * action, and a press that ends a text selection selects text.
+ */
+function pickUnit(unit: number, event: MouseEvent) {
+  if (units.value.length <= 1 || !open.value)
+    return
+  if (event.target instanceof Element && event.target.closest('button'))
+    return
+  if (globalThis.getSelection()?.toString())
+    return
+  toggle(unit)
+}
+
 function toggle(unit: number) {
   picks.value = picks.value.includes(unit)
     ? picks.value.filter(item => item !== unit)
@@ -243,10 +257,12 @@ function decide(approved: boolean) {
         :key="index"
         :class="[
           'flex items-start gap-2 py-2',
+          units.length > 1 && open ? 'cursor-pointer' : '',
           'border-t border-neutral-200/70 first:border-t-0 dark:border-neutral-700/70',
           'transition-opacity duration-150',
           units.length > 1 && !kept.includes(index) ? 'opacity-45' : '',
         ]"
+        @click="pickUnit(index, $event)"
       >
         <button
           v-if="units.length > 1 && open"
