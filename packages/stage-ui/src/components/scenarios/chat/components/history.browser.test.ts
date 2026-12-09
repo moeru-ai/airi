@@ -683,17 +683,35 @@ describe('chat history', () => {
       global: { plugins: [createEnglishI18n()] },
     })
 
-    await vi.waitFor(() => expect(screen.container.textContent).toContain('Remote sent 400 response'))
-    expect(screen.container.textContent).toContain('Remote sent 400 response')
-    expect(screen.container.textContent).not.toContain('Invalid schema for configure_wake_words')
+    // The card names the failure in plain words and keeps the service reason, but not the raw body.
+    await vi.waitFor(() => expect(screen.container.textContent).toContain('The model service rejected this request'))
+    expect(screen.container.textContent).toContain('Invalid schema for configure_wake_words')
+    expect(screen.container.textContent).not.toContain('Remote sent 400 response')
+    expect(screen.container.textContent).not.toContain('x'.repeat(50))
 
     const disclosure = screen.getByRole('button', { name: 'Show details' })
     await expect.element(disclosure).toHaveAttribute('aria-expanded', 'false')
     await disclosure.click()
     await expect.element(screen.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true')
 
-    expect(screen.container.textContent).toContain('Invalid schema for configure_wake_words')
     expect(screen.container.querySelector('pre')?.textContent).toBe(content)
+  })
+
+  it('explains a known provider error and keeps the raw text in its details', async () => {
+    const content = 'Remote sent 413 response: {"error":"PAYLOAD_TOO_LARGE","message":"Payload Too Large"}'
+    const screen = await render(ChatHistory, {
+      props: {
+        messages: [{ role: 'user', content: 'Open the browser' }, { role: 'error', content }],
+        style: 'height: 480px; width: 480px; overflow-y: auto;',
+      },
+      global: { plugins: [createEnglishI18n()] },
+    })
+
+    await vi.waitFor(() => expect(screen.container.textContent).toContain('This message is too large to send'))
+    expect(screen.container.textContent).not.toContain('PAYLOAD_TOO_LARGE')
+
+    await screen.getByRole('button', { name: 'Show details' }).click()
+    await vi.waitFor(() => expect(screen.container.querySelector('pre')?.textContent).toBe(content))
   })
 
   it('emits retry-message for an error after partial assistant output', async () => {

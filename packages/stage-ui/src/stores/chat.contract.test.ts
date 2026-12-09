@@ -2189,6 +2189,57 @@ describe('chat store contract', () => {
     ])
   })
 
+  it('asks the character to explain a request that was too large, without its images', async () => {
+    llmStreamMock.mockImplementationOnce(async () => {
+      throw new Error('Remote sent 413 response: {"error":"PAYLOAD_TOO_LARGE","message":"Payload Too Large"}')
+    })
+    llmStreamMock.mockImplementationOnce(async (_model: string, _chatProvider: GenerationProvider, _messages: Conversation, options: StreamOptions) => {
+      await options.onStreamEvent?.({ type: 'text-delta', text: 'That screenshot was too big to send.' })
+      await options.onStreamEvent?.({ type: 'finish' })
+    })
+    sessionMessages['session-1']!.push({
+      role: 'user',
+      content: [{ type: 'text', text: 'Earlier picture' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,aW1hZ2U=' } }],
+      id: 'user-image',
+    })
+
+    const store = useChatStore()
+    await expect(store.send({ sessionId: 'session-1', text: 'open the browser' })).rejects.toThrow('Remote sent 413 response')
+
+    await vi.waitFor(() => expect(sessionMessages['session-1']?.at(-1)).toMatchObject({ role: 'assistant', content: 'That screenshot was too big to send.' }))
+    expect(sessionMessages['session-1']?.some(message => message.role === 'error')).toBe(false)
+    expect(sessionMessages['session-1']?.at(-2)).toMatchObject({ role: 'user', notice: { source: 'airi:chat-error' } })
+    const recovery = llmStreamMock.mock.calls[1]![2] as Conversation
+    expect(JSON.stringify(recovery)).not.toContain('data:image')
+    expect(JSON.stringify(recovery)).toContain('Remote sent 413 response')
+  })
+
+  it('shows the error card when the explanation fails too, and asks only once', async () => {
+    const tooLarge = 'Remote sent 413 response: {"message":"Payload Too Large"}'
+    llmStreamMock.mockImplementation(async () => {
+      throw new Error(tooLarge)
+    })
+
+    const store = useChatStore()
+    await expect(store.send({ sessionId: 'session-1', text: 'open the browser' })).rejects.toThrow('Remote sent 413 response')
+
+    await vi.waitFor(() => expect(sessionMessages['session-1']?.at(-1)).toMatchObject({ role: 'error', content: tooLarge }))
+    expect(llmStreamMock).toHaveBeenCalledTimes(2)
+    expect(sessionMessages['session-1']?.filter(message => message.role === 'error')).toHaveLength(1)
+  })
+
+  it('shows an error card at once for a failure that a new request cannot fix', async () => {
+    llmStreamMock.mockImplementationOnce(async () => {
+      throw new Error('Remote sent 401 response: {"message":"Unauthorized"}')
+    })
+
+    const store = useChatStore()
+    await expect(store.send({ sessionId: 'session-1', text: 'hello' })).rejects.toThrow('Remote sent 401 response')
+
+    await vi.waitFor(() => expect(sessionMessages['session-1']?.at(-1)).toMatchObject({ role: 'error', content: 'Remote sent 401 response: {"message":"Unauthorized"}' }))
+    expect(llmStreamMock).toHaveBeenCalledTimes(1)
+  })
+
   it('rejects retry when an error follows a completed assistant turn', async () => {
     const store = useChatStore()
     sessionMessages['session-1'] = [

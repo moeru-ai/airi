@@ -6,6 +6,7 @@ import { BasicButton, IconButton } from '@proj-airi/ui'
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { summarizeChatError } from '../../../../libs/chat-error'
 import { MarkdownRenderer } from '../../../markdown'
 import { getChatHistoryItemCopyText } from '../utils'
 import { ChatActionMenu } from './action-menu'
@@ -44,7 +45,18 @@ const summary = computed(() => {
   const text = payloadStart >= 0 ? firstLine.slice(0, payloadStart) : firstLine
   return text.length > 160 ? `${text.slice(0, 157)}…` : text
 })
-const hasDetails = computed(() => props.message.content.length > 240 || props.message.content.split(/\r?\n/u).length > 4)
+// A known error shows a title and a hint in plain words. Its raw text moves behind the details toggle.
+const known = computed(() => summarizeChatError(props.message.content))
+const knownHint = computed(() => {
+  const summary = known.value
+  if (!summary)
+    return ''
+  // For a rejected request, the reason from the service tells the user more than a general hint.
+  if ((summary.kind === 'bad-request' || summary.kind === 'not-found') && summary.serviceMessage)
+    return summary.serviceMessage
+  return t(`stage.chat.error-kinds.${summary.kind}.hint`)
+})
+const hasDetails = computed(() => Boolean(known.value) || props.message.content.length > 240 || props.message.content.split(/\r?\n/u).length > 4)
 
 const boxClasses = computed(() => {
   if (props.surface === 'opaque')
@@ -96,24 +108,32 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
               <span aria-hidden="true" :class="['i-solar:danger-triangle-bold-duotone size-4 shrink-0 text-violet-500']" />
             </div>
             <div v-if="showPlaceholder" :class="['i-eos-icons:three-dots-loading']" />
+            <template v-else-if="known">
+              <p :class="['mt-1 mb-0 [overflow-wrap:anywhere] text-sm text-neutral-800 font-medium leading-relaxed dark:text-neutral-100']">
+                {{ t(`stage.chat.error-kinds.${known.kind}.title`) }}
+              </p>
+              <p :class="['mt-1 mb-0 [overflow-wrap:anywhere] text-xs text-neutral-500 leading-relaxed dark:text-neutral-400']">
+                {{ knownHint }}
+              </p>
+            </template>
             <MarkdownRenderer
               v-else-if="!hasDetails"
               :content="message.content"
-              :class="['[overflow-wrap:anywhere]', 'text-violet-500 dark:text-violet-300']"
+              :class="['[overflow-wrap:anywhere]', 'text-sm text-neutral-800 font-medium dark:text-neutral-100']"
             />
             <template v-else>
               <p :class="['mt-1 mb-0 [overflow-wrap:anywhere] text-sm text-neutral-800 font-medium leading-relaxed dark:text-neutral-100']">
                 {{ summary }}
               </p>
-              <pre
-                v-if="hasDetails && detailsOpen"
-                :class="[
-                  'mt-3 mb-0 max-h-48 max-w-full overflow-auto',
-                  'whitespace-pre-wrap break-all font-mono text-xs',
-                  'text-neutral-700 dark:text-neutral-200',
-                ]"
-              >{{ message.content }}</pre>
             </template>
+            <pre
+              v-if="hasDetails && detailsOpen && !showPlaceholder"
+              :class="[
+                'mt-3 mb-0 max-h-48 max-w-full overflow-auto',
+                'whitespace-pre-wrap break-all font-mono text-xs',
+                'text-neutral-700 dark:text-neutral-200',
+              ]"
+            >{{ message.content }}</pre>
           </div>
           <BasicButton
             v-if="hasDetails && !showPlaceholder"

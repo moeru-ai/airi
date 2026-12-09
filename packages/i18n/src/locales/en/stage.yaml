@@ -156,6 +156,7 @@ chat:
     configure-description: Select a transcription provider and model in Hearing to start a voice call.
   notice:
     label: 'Background report from {name}'
+    chat-error: The last reply did not go through
   background-tasks:
     label: Background tasks
     stop: 'Stop {name}'
@@ -249,6 +250,31 @@ chat:
     review: Review
     answer-line: '{header}: {answer}'
     writing: Writing questions…
+  error-kinds:
+    too-large:
+      title: This message is too large to send
+      hint: A screenshot or an attachment in this turn is over the size limit of the service. Retry with less content.
+    auth:
+      title: The model service refused the sign-in
+      hint: Check the API key in the provider settings, or sign in again.
+    rate-limit:
+      title: Too many requests right now
+      hint: Wait a moment, then retry.
+    not-found:
+      title: The model or the address was not found
+      hint: Check the model name and the base URL in the provider settings.
+    bad-request:
+      title: The model service rejected this request
+      hint: Open the details to see the reason from the service.
+    server:
+      title: The model service has a problem
+      hint: The problem is on the service side. Retry later.
+    timeout:
+      title: The service did not answer in time
+      hint: Retry. If it happens again, check your network.
+    network:
+      title: Cannot reach the service
+      hint: Check your network connection, then retry.
   error-details:
     show: Show details
     hide: Hide details

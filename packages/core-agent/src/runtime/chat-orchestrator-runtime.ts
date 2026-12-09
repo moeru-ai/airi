@@ -12,6 +12,7 @@ import { createQueue } from '@proj-airi/stream-kit'
 
 import { chatMessagesToTurns } from '../messages/chat-completions'
 import { formatTimePrefix } from '../messages/datetime-prefix'
+import { omitImages } from '../messages/omit-images'
 import { renderConversationPreview } from '../messages/preview'
 import { createChatHooks } from './agent-hooks'
 import { useLlmmarkerParser } from './llm-marker-parser'
@@ -187,6 +188,11 @@ export interface ChatOrchestratorSendOptions {
     /** What sent the notice, for the reply's trace. */
     source: string
   }
+  /**
+   * Leaves every image of the history out of this request, for example after the service rejected the last request as
+   * too large. The stored history keeps its images.
+   */
+  omitImages?: boolean
 }
 
 interface QueuedSend {
@@ -1051,7 +1057,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         deps.getSystemPrompt ? sessionMessagesForSend.filter(message => message.role !== 'system') : sessionMessagesForSend,
         deps.getContextWindow?.(sessionId),
       )
-      const context = buildContext(history)
+      const context = options.omitImages ? omitImages(buildContext(history)) : buildContext(history)
       // The stored notice ends the history. Only this request tells the model that it can stay quiet about it.
       if (options.notice) {
         const lastTurn = context.turns.at(-1)

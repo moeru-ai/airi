@@ -251,6 +251,14 @@ const errorMessages = ref<ChatHistoryItem[]>([
     role: 'error',
     content: 'Deployment failed: upstream gateway timed out. Please try again in a minute.',
   },
+  {
+    role: 'user',
+    content: 'Open the browser and read the trending list.',
+  },
+  {
+    role: 'error',
+    content: 'Remote sent 413 response: {"error":"PAYLOAD_TOO_LARGE","message":"Payload Too Large"}',
+  },
 ])
 
 const interruptedResponseMessages = ref<ChatHistoryItem[]>([
