@@ -7,7 +7,7 @@ import type {
   NormalizedRectangle,
   ScreenAmbientLightMode,
 } from '@proj-airi/stage-shared/screen-ambient-light'
-import type { Cubism4ModelSettings } from 'pixi-live2d-display/cubism4'
+import type { Cubism4ModelSettings, Cubism4MotionManager } from 'pixi-live2d-display/cubism4'
 
 import type { Live2DFocusTarget, Live2DTouch, PixiLive2DInternalModel } from '../../../composables/live2d'
 import type { Live2DExpressionControl } from '../../../controls/manifest'
@@ -22,7 +22,7 @@ import { formatHex } from 'culori'
 import { Mutex } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
 import { DropShadowFilter } from 'pixi-filters'
-import { Live2DFactory, Live2DModel, MotionPriority } from 'pixi-live2d-display/cubism4'
+import { CubismConfig, Live2DFactory, Live2DModel, MotionPriority } from 'pixi-live2d-display/cubism4'
 import { computed, onMounted, onUnmounted, ref, shallowRef, toRef, watch } from 'vue'
 
 import Live2DExpression from '../../live2d/expression.vue'
@@ -38,6 +38,7 @@ import {
   isPointInLive2DMesh,
   live2DCanvasRectToParent,
   live2DFocusTargetFromModelPoint,
+  readSelectedIdleMotion,
   resolveLive2DFocusTargetMode,
   resolveLive2DTouchRegion,
   useLive2DMotionManagerUpdate,
@@ -53,6 +54,7 @@ import {
   useMotionUpdatePluginTouchReaction,
 } from '../../../composables/live2d'
 import { useFitModel } from '../../../composables/live2d/fit-model'
+import { IdleMotionPose } from '../../../composables/live2d/idle-motion-pose'
 import { Emotion, EmotionNeutralMotionName } from '../../../constants/emotions'
 import { useLive2D } from '../../../contexts/live2d'
 import { ScreenAmbientLightFilter } from '../../../filters/screen-ambient-light'
@@ -420,33 +422,14 @@ async function performModelLoad() {
       play: motion => setMotion(motion.group, motion.index),
     })
 
-    // Check if user has selected a runtime motion to play as idle
-    const selectedMotionGroup = localStorage.getItem('selected-runtime-motion-group')
-    const selectedMotionIndex = localStorage.getItem('selected-runtime-motion-index')
-
-    // Configure the selected motion to loop
-    if (selectedMotionGroup !== null && selectedMotionIndex) {
-      const groupIndex = (motionManager.groups as Record<string, any>)[selectedMotionGroup]
-      if (groupIndex !== undefined && motionManager.motionGroups[groupIndex]) {
-        const motionIndex = Number.parseInt(selectedMotionIndex)
-        const motion = motionManager.motionGroups[groupIndex][motionIndex]
-        if (motion && motion._looper) {
-          // Force the motion to loop
-          motion._looper.loopDuration = 0 // 0 means infinite loop
-          console.info('Configured motion to loop infinitely:', selectedMotionGroup, motionIndex)
-        }
-      }
+    function playSelectedIdle() {
+      const selected = readSelectedIdleMotion()
+      if (model.value === live2DModel && live2dIdleAnimationEnabled.value && selected)
+        currentMotion.value = selected
     }
 
-    if (selectedMotionGroup !== null && selectedMotionIndex && live2dIdleAnimationEnabled.value) {
-      setTimeout(() => {
-        console.info('Playing selected runtime motion:', selectedMotionGroup, selectedMotionIndex)
-        currentMotion.value = {
-          group: selectedMotionGroup,
-          index: Number.parseInt(selectedMotionIndex),
-        }
-      }, 300)
-    }
+    if (readSelectedIdleMotion() && live2dIdleAnimationEnabled.value)
+      setTimeout(playSelectedIdle, 300)
 
     // Remove eye ball movements from idle motion group to prevent conflicts
     // This is too hacky
@@ -506,31 +489,42 @@ async function performModelLoad() {
     motionManagerUpdate.register(useMotionUpdatePluginBreathControl(manualBreathControl), 'final')
     motionManagerUpdate.register(useMotionUpdatePluginTouchReaction(touchReaction.sample), 'final')
 
+    const idlePose = new IdleMotionPose(coreModel.getModel())
+    const cubismMotionManager = motionManager as Cubism4MotionManager
+    let idleMotion: ReturnType<Cubism4MotionManager['createMotion']> | undefined
     const hookedUpdate = motionManager.update as (model: PixiLive2DInternalModel['coreModel'], now: number) => boolean
     motionManager.update = function (model: PixiLive2DInternalModel['coreModel'], now: number) {
-      return motionManagerUpdate.hookUpdate(model, now, hookedUpdate)
+      if (idleMotion && !live2dIdleAnimationEnabled.value) {
+        idlePose.select([], CubismConfig.setOpacityFromMotion)
+        idleMotion = undefined
+      }
+      idlePose.observeInput()
+      const updated = motionManagerUpdate.hookUpdate(model, now, hookedUpdate)
+      idlePose.observeOutput()
+      return updated
     }
 
-    motionManager.on('motionStart', (group, index) => {
+    motionManager.on('motionStart', (group: string, index: number) => {
       localCurrentMotion.value = { group, index }
+      const selected = readSelectedIdleMotion()
+      const isIdle = group === motionManager.groups.idle || (group === selected?.group && index === selected.index)
+      if (!live2dIdleAnimationEnabled.value || !isIdle)
+        return
+
+      const motion = cubismMotionManager.motionGroups[group]?.[index]
+      if (motion && motion !== idleMotion) {
+        idlePose.select(motion._motionData.curves, CubismConfig.setOpacityFromMotion)
+        idleMotion = motion
+      }
     })
 
-    // Listen for motion finish to restart runtime motion for looping
     motionManager.on('motionFinish', () => {
-      const selectedMotionGroup = localStorage.getItem('selected-runtime-motion-group')
-      const selectedMotionIndex = localStorage.getItem('selected-runtime-motion-index')
-
-      if (selectedMotionGroup !== null && selectedMotionIndex && live2dIdleAnimationEnabled.value) {
-        // Restart the selected runtime motion at once, so the loop has no gap
-        console.info('Motion finished, restarting runtime motion:', selectedMotionGroup, selectedMotionIndex)
-        // Use requestAnimationFrame to restart on the next frame for smooth transition
-        requestAnimationFrame(() => {
-          currentMotion.value = {
-            group: selectedMotionGroup,
-            index: Number.parseInt(selectedMotionIndex),
-          }
-        })
-      }
+      requestAnimationFrame(() => {
+        // The SDK can start a default idle before this callback runs.
+        const { currentPriority, reservePriority } = motionManager.state
+        if (currentPriority <= MotionPriority.IDLE && reservePriority <= MotionPriority.IDLE)
+          playSelectedIdle()
+      })
     })
 
     // Apply all stored parameters to the model
