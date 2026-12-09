@@ -126,10 +126,16 @@ function emitToolCallRerun(sliceIndex: number, payload: ToolCallRerunRequest) {
 
 const toolCallWidgets = computed<ChatToolCallWidgetRegistry>(() => ({ ...builtinToolCallWidgets, ...props.toolCallWidgets }))
 
+/** The reply waits for the owner on an approval card, and goes on only after the decision. */
+const waitsForOwner = computed(() => props.streaming && resolvedSlices.value.some(slice => slice.type === 'tool-call' && approvalStates.get(slice.toolCall.toolCallId)?.status === 'waiting'))
+
 // The model writes a card or questions for this reply now. Until they arrive, the reply says so, so it never looks empty.
+// A reply that waits for the owner says so with the shield of the approval card, and no spinner.
 const pendingLabel = computed(() => {
   if (!props.streaming)
     return undefined
+  if (waitsForOwner.value)
+    return t('stage.chat.reply-approval.waiting')
   if (props.message.pendingContent === 'card')
     return t('stage.chat.reply-card.drawing')
   if (props.message.pendingContent === 'choices')
@@ -283,7 +289,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
             </template>
             <ChatReplyChoices v-for="(choices, index) in choiceSlices" :key="`choices-${index}`" :choices="choices" :message-id="message.id" :choices-index="index" />
             <div v-if="pendingLabel" :class="['flex items-center gap-1.5 text-[11px]', 'text-neutral-500 dark:text-neutral-400']" aria-live="polite">
-              <span :class="['i-svg-spinners:ring-resize', 'text-xs', 'text-primary-500 dark:text-primary-300']" aria-hidden="true" />
+              <span :class="[waitsForOwner ? 'i-tabler:shield' : 'i-svg-spinners:ring-resize', 'text-xs', 'text-primary-500 dark:text-primary-300']" aria-hidden="true" />
               <span>{{ pendingLabel }}</span>
             </div>
           </div>
