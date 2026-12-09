@@ -176,9 +176,10 @@ const { state: desktopGap, execute: refreshDesktopGap } = useAsyncState(async ()
     return 'off'
   if (server.state !== 'running')
     return 'not-running'
-  const desktopTools = (await listMcpTools({})).filter(tool => tool.serverName === bundledTerminalServerName)
-  const observe = desktopTools.find(tool => tool.toolName === 'computer_observe')
-  const act = desktopTools.find(tool => tool.toolName === 'computer_act')
+  // A qualified tool name limits the Host query to the bundled Terminal.
+  const [observe, act] = await Promise.all(['computer_observe', 'computer_act'].map(async toolName =>
+    (await listMcpTools({ name: `${bundledTerminalServerName}::${toolName}` })).at(0),
+  ))
   if (!act)
     return observe ? 'no-control' : undefined
   if (act.exposure !== 'direct' || observe?.exposure !== 'direct')
