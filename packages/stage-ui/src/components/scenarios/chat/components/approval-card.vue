@@ -228,7 +228,6 @@ function decide(approved: boolean) {
     <div :class="cardHeadClasses">
       <TablerIcon name="shield" :class="cardWatermarkClasses" />
       <div :class="['relative flex items-center gap-2']">
-        <!-- The card is 16px round and the head has 10px padding, so the icon square is 6px round. -->
         <span :class="cardIconSquareClasses">
           <TablerIcon name="shield" :class="['text-base']" />
         </span>
@@ -324,7 +323,6 @@ function decide(approved: boolean) {
       </li>
     </ul>
 
-    <!-- The tray of a small card. The card is 16px round and the tray has 10px padding, so its buttons are 6px round. -->
     <div :class="cardTrayClasses">
       <!-- The clip leaves room for the focus rings of the buttons. -->
       <div :style="trayStyle" :class="['-m-1 overflow-hidden transition-[height]', cardEdgeMotionClasses]">
