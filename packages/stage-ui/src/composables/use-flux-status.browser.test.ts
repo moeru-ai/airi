@@ -9,6 +9,11 @@ import { createI18n } from 'vue-i18n'
 import { useAuthStore } from '../stores/auth'
 import { useFluxStatus } from './use-flux-status'
 
+const FluxEntry = defineComponent(() => {
+  const { visible, subscribed, valueLabel } = useFluxStatus()
+  return () => visible.value ? h('a', { 'data-subscribed': String(subscribed.value), 'data-testid': 'flux-entry' }, valueLabel.value) : null
+})
+
 describe('useFluxStatus', () => {
   let pinia: ReturnType<typeof createPinia>
   let wallet: { flux: number, capacitorPercent: number | null }
@@ -28,7 +33,7 @@ describe('useFluxStatus', () => {
     vi.restoreAllMocks()
   })
 
-  function renderEntry(signedIn: boolean, options?: Parameters<typeof useFluxStatus>[0]) {
+  function renderEntry(signedIn: boolean) {
     if (signedIn) {
       const now = new Date()
       useAuthStore().$patch({
@@ -37,10 +42,6 @@ describe('useFluxStatus', () => {
         token: 'owner-token',
       })
     }
-    const FluxEntry = defineComponent(() => {
-      const { visible, valueLabel, icon } = useFluxStatus(options)
-      return () => visible.value ? h('a', { 'data-icon': icon.value, 'data-testid': 'flux-entry' }, valueLabel.value) : null
-    })
     return render(FluxEntry, {
       global: { plugins: [pinia, createI18n({ legacy: false, locale: 'en', messages: { en }, missingWarn: false, fallbackWarn: false })] },
     })
@@ -56,7 +57,7 @@ describe('useFluxStatus', () => {
     const screen = renderEntry(true)
 
     await expect.element(screen.getByTestId('flux-entry')).toHaveTextContent('9,620')
-    await expect.element(screen.getByTestId('flux-entry')).toHaveAttribute('data-icon', 'i-solar:battery-charge-bold-duotone')
+    await expect.element(screen.getByTestId('flux-entry')).toHaveAttribute('data-subscribed', 'false')
   })
 
   it('shows the Capacitor percent to a subscriber', async () => {
@@ -64,19 +65,6 @@ describe('useFluxStatus', () => {
     const screen = renderEntry(true)
 
     await expect.element(screen.getByTestId('flux-entry')).toHaveTextContent('40%')
-    await expect.element(screen.getByTestId('flux-entry')).toHaveAttribute('data-icon', 'i-airi-icons:capacitor-bold-duotone')
-  })
-
-  it('uses outline icons when requested', async () => {
-    const screen = renderEntry(true, { iconVariant: 'outline' })
-
-    await expect.element(screen.getByTestId('flux-entry')).toHaveAttribute('data-icon', 'i-solar:battery-charge-outline')
-  })
-
-  it('uses the outline Capacitor icon for a subscriber when requested', async () => {
-    wallet = { flux: 9620, capacitorPercent: 40 }
-    const screen = renderEntry(true, { iconVariant: 'outline' })
-
-    await expect.element(screen.getByTestId('flux-entry')).toHaveAttribute('data-icon', 'i-airi-icons:capacitor-outline')
+    await expect.element(screen.getByTestId('flux-entry')).toHaveAttribute('data-subscribed', 'true')
   })
 })
