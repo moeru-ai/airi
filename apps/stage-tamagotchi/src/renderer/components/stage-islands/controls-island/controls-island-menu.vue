@@ -60,7 +60,7 @@ const requestNotice = useElectronEventaInvoke(noticeWindowEventa.openWindow)
 // Account: one row at the top, as an app menu shows who is signed in. The main window owns sign-in.
 const { isAuthenticated, user } = storeToRefs(useAuthStore())
 // The Flux line follows the shared rule: the Capacitor percent for a subscriber, otherwise the Flux balance.
-const { subscribed, low, valueLabel: fluxValue, icon: fluxIcon, checkInDeltaLabel: fluxDelta } = useFluxStatus()
+const { subscribed, low, valueLabel: fluxValue, icon: fluxIcon, checkInDeltaLabel: fluxDelta } = useFluxStatus({ iconVariant: 'outline' })
 
 const inbox = useInboxStore()
 const { unread, messages, loading, error, hasMore, signedIn: inboxSignedIn } = storeToRefs(inbox)
