@@ -69,7 +69,7 @@ The values from AIRI replace the values from the environment. The bot connects t
 - The bot sends each `input:text` with a required delivery. If AIRI has no chat consumer, the bot logs a warning and sends the text again every 3 seconds.
 - Each reply uses the idempotency key `airi-reply:<messageId>`, so a replayed text does not reach the person twice.
 - The bot marks each text as read and shows the typing bubble until the reply is sent. Both are best effort: a failure is logged and the reply still goes out. The person sees the read receipt only when their privacy settings allow it.
-- Photon keeps read state for each space, so the read receipt marks the whole conversation read up to that text (`POST /spaces/{spaceId}/read`). The typing bubble is a `typing` message (`{ "type": "typing", "active": true }`). Photon removed the older per-message read and space typing endpoints in December 2026.
+- The read receipt is a `message.read` message with the text as `parentMessageId`. The typing bubble is a `typing` message (`{ "type": "typing", "active": true }`). Photon removed the older read and typing endpoints in December 2026. The new `POST /spaces/{spaceId}/read` answers `422 OPERATION_UNAVAILABLE` on iMessage, so the bot does not use it.
 - When the person types or reads, Photon can deliver that as `typing` or `message.read` content. The bot ignores these signals: they get no reply and no log report.
 - The reply is the text of the character without the stage control tokens (`<|ACT …|>`, `<|DELAY …|>`). The bot also removes the malformed `<ACT …|>` form that some models write. A reply with no text left is not sent.
 - The character sees each text with the prefix `(From iMessage user …1234): `, which keeps only the last four digits of the phone number.

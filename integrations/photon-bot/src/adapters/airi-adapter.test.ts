@@ -71,7 +71,8 @@ interface RecordedSend {
 interface RecordedRead {
   projectId: string
   spaceId: string
-  actorId: string | null
+  senderId: string
+  parentMessageId?: string
   idempotencyKey?: string
   authorization?: string
 }
@@ -148,7 +149,21 @@ describe('photonAdapter', () => {
     void (async () => {
       const sendMatch = request.method === 'POST' ? /^\/v1\/projects\/([^/]+)\/messages$/.exec(url) : null
       if (sendMatch) {
-        const payload = await readJsonBody<{ spaceId: string, senderId: string, content: { type: string, text?: string, active?: boolean } }>(request)
+        const payload = await readJsonBody<{ spaceId: string, senderId: string, parentMessageId?: string, content: { type: string, text?: string, active?: boolean } }>(request)
+        // Photon takes the read receipt as message content.
+        if (payload.content.type === 'message.read') {
+          const result = onMarkRead({
+            projectId: sendMatch[1],
+            spaceId: payload.spaceId,
+            senderId: payload.senderId,
+            parentMessageId: payload.parentMessageId,
+            idempotencyKey: typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : undefined,
+            authorization: request.headers.authorization,
+          })
+          response.writeHead(result.status ?? 202, { 'content-type': 'application/json' }).end(JSON.stringify(result.body ?? { id: 'read-1' }))
+          return
+        }
+
         // Photon takes typing as message content.
         if (payload.content.type === 'typing') {
           const result = onSetTyping({
@@ -171,20 +186,6 @@ describe('photonAdapter', () => {
           text: payload.content.text ?? '',
         })
         response.writeHead(result.status ?? 202, { 'content-type': 'application/json' }).end(JSON.stringify(result.body ?? { id: 'sent-1' }))
-        return
-      }
-
-      const { pathname, searchParams } = new URL(url, 'http://photon.test')
-      const readMatch = request.method === 'POST' ? /^\/v1\/projects\/([^/]+)\/spaces\/([^/]+)\/read$/.exec(pathname) : null
-      if (readMatch) {
-        const result = onMarkRead({
-          projectId: readMatch[1],
-          spaceId: readMatch[2],
-          actorId: searchParams.get('actorId'),
-          idempotencyKey: typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : undefined,
-          authorization: request.headers.authorization,
-        })
-        response.writeHead(result.status ?? 202, { 'content-type': 'application/json' }).end(JSON.stringify(result.body ?? {}))
         return
       }
 
@@ -297,7 +298,7 @@ describe('photonAdapter', () => {
     photon.emit('delivery', received('message-4', 'boo'), { seq: 9 })
     await vi.waitFor(() => expect(airi.sent).toHaveLength(1))
     expect(steps).toEqual(['read', 'typing on'])
-    expect(markRead).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'project-1', spaceId: 'space-1', actorId: 'agent-1', idempotencyKey: 'airi-read:message-4' }))
+    expect(markRead).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'project-1', spaceId: 'space-1', senderId: 'agent-1', parentMessageId: 'message-4', idempotencyKey: 'airi-read:message-4' }))
     expect(setTyping).toHaveBeenCalledWith(expect.objectContaining({ spaceId: 'space-1', senderId: 'agent-1', typing: true }))
 
     airi.replyMessage(airi.sent[0], { content: '', categorization: { speech: '<|ACT {"emotion":"happy"}|> Boo to you too.' } })

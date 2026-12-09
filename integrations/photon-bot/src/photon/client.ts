@@ -250,15 +250,19 @@ export async function getMessage(connection: PhotonConnection, messageId: string
 }
 
 /**
- * Marks the space read up to now, as the agent user. Photon keeps read state per space, so this covers the message
- * `messageId` and every message received before it. `messageId` only names the idempotency key.
+ * Marks one incoming message as read, as the agent user. Photon takes the read receipt as `message.read` content
+ * with the read message as `parentMessageId`.
  *
- * Status 202 or 204 means Photon accepted it. Privacy settings can still hide it from the recipient.
+ * Status 202 means Photon accepted it. Privacy settings can still hide it from the recipient.
  */
-export async function markSpaceRead(connection: PhotonConnection, spaceId: string, actorId: string, messageId: string): Promise<number> {
-  const response = await fetch(`${connection.baseUrl}/v1/projects/${connection.projectId}/spaces/${spaceId}/read?actorId=${encodeURIComponent(actorId)}`, {
+export async function markRead(connection: PhotonConnection, spaceId: string, senderId: string, messageId: string): Promise<number> {
+  // NOTICE:
+  // `POST /spaces/{spaceId}/read` (`markSpaceRead`) answers 422 OPERATION_UNAVAILABLE on iMessage:
+  // "This platform does not support marking spaces as read." Seen on a shared iMessage line on 2026-12-09.
+  const response = await fetch(`${connection.baseUrl}/v1/projects/${connection.projectId}/messages`, {
     method: 'POST',
-    headers: { 'authorization': `Bearer ${connection.apiKey}`, 'idempotency-key': `airi-read:${messageId}` },
+    headers: { 'authorization': `Bearer ${connection.apiKey}`, 'content-type': 'application/json', 'idempotency-key': `airi-read:${messageId}` },
+    body: JSON.stringify({ spaceId, senderId, parentMessageId: messageId, content: { type: 'message.read' } }),
   })
   if (!response.ok)
     throw await refusalOf('the read receipt', response)

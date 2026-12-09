@@ -10,7 +10,7 @@ import { Client as ServerChannel } from '@proj-airi/server-sdk'
 import { safeParse } from 'valibot'
 
 import { moduleSettingsSchema } from '../config'
-import { getMessage, markSpaceRead, PhotonAuthError, PhotonStream, sendText, setTyping } from '../photon/client'
+import { getMessage, markRead, PhotonAuthError, PhotonStream, sendText, setTyping } from '../photon/client'
 import { replyTextFor, shapeOf, tapbackTextFor } from './inbound-text'
 import { maskHandle, replyTextOf } from './reply-text'
 
@@ -221,7 +221,7 @@ export class PhotonAdapter {
     if (reply === undefined) {
       // A tapback is not a message that a person reads, so it gets no read receipt.
       if (kind !== 'tapback')
-        await bestEffort('Read receipt', markSpaceRead(connection, space.id, receivedBy.id, id))
+        await bestEffort('Read receipt', markRead(connection, space.id, receivedBy.id, id))
       await typing(true)
       // A refresh that fails has no caller. The send after it reports a rejected API key.
       const typingRefresh = setInterval(() => void typing(true).catch(() => {}), TYPING_REFRESH_MS)
