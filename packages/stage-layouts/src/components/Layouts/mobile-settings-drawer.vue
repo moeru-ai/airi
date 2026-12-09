@@ -48,7 +48,7 @@ const {
   menuCurrentStreak: checkInStreak,
 } = storeToRefs(checkInStore)
 // The phone stage keeps its top row for the stage. Flux stays one level down, under the account.
-const { visible: fluxVisible, valueLabel: fluxValue, icon: fluxIcon, checkInDeltaLabel: fluxDelta } = useFluxStatus()
+const { visible: fluxVisible, subscribed: fluxSubscribed, valueLabel: fluxValue, checkInDeltaLabel: fluxDelta } = useFluxStatus()
 const notificationsOpen = shallowRef(false)
 /** The Notifications drawer asked to return here. The menu reopens after that drawer closes. */
 const returnToMenu = shallowRef(false)
@@ -325,7 +325,7 @@ const characterVoiceIcon = computed(() => {
             ]"
             @click="settingsOpen = false"
           >
-            <span aria-hidden="true" :class="[fluxIcon, 'size-5 shrink-0 text-neutral-400']" />
+            <span aria-hidden="true" :class="[fluxSubscribed ? 'i-airi-icons:capacitor-outline' : 'i-solar:battery-charge-outline', 'size-5 shrink-0 text-neutral-400']" />
             <span :class="['flex-1']">{{ t('settings.pages.flux.title') }}</span>
             <span :class="['flex items-center gap-1.5 text-sm text-primary-600 font-medium tabular-nums dark:text-primary-400']">
               <span>{{ fluxValue }}</span>
