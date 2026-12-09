@@ -11,6 +11,8 @@ import { useI18n } from 'vue-i18n'
  *
  * `compact` fits the mobile drawer: date above a smaller title, and a narrow cover.
  * `reading` fits the desktop modal and window: a large title, a divider, and a wider cover.
+ *
+ * In both variants the action closes the body, so the reader acts after reading.
  */
 const props = defineProps<{
   item: AnnouncementContent
@@ -43,24 +45,9 @@ function openAction() {
 <template>
   <article :aria-label="item.title" :class="['min-w-0 flex flex-1 flex-col break-words']">
     <template v-if="variant === 'reading'">
-      <div :class="['flex items-start justify-between gap-4']">
-        <h2 :class="['text-xl font-semibold leading-snug tracking-tight text-neutral-900 dark:text-neutral-50']">
-          {{ item.title }}
-        </h2>
-        <Button
-          v-if="hasAction"
-          shape="rounded"
-          color="primary"
-          variant="secondary"
-          size="sm"
-          icon="i-mingcute:arrow-right-up-line"
-          icon-position="end"
-          :label="item.actionLabel"
-          data-testid="announcement-action"
-          :class="['shrink-0']"
-          @click="openAction"
-        />
-      </div>
+      <h2 :class="['text-xl font-semibold leading-snug tracking-tight text-neutral-900 dark:text-neutral-50']">
+        {{ item.title }}
+      </h2>
       <div :class="['mt-2 flex items-center gap-1.5 text-xs font-medium tabular-nums text-neutral-500 dark:text-neutral-400']">
         <span aria-hidden="true" :class="['i-mingcute:calendar-line size-3.5 text-primary-500 dark:text-primary-400']" />
         <time :datetime="item.startsAt">{{ date }}</time>
@@ -116,7 +103,7 @@ function openAction() {
       >
     </div>
 
-    <div v-if="hasAction && variant === 'compact'" :class="['pt-4']">
+    <div v-if="hasAction" :class="[variant === 'reading' ? 'pt-6' : 'pt-4']">
       <Button
         shape="rounded"
         color="primary"
