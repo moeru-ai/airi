@@ -84,7 +84,7 @@ A screencast records one page. A motion across windows needs a recording of the 
 - With `-use_wallclock_as_timestamps 1` and `-copyts`, each frame keeps the wall-clock time when ffmpeg read it. The input time of the page uses the same clock.
 - With `-copyts`, `-t` counts from the epoch and stops at once. Limit the length with `-frames:v`.
 - On macOS, the screen device takes `-pixel_format nv12`. List the devices with `ffmpeg -f avfoundation -list_devices true -i ""`. The app that runs ffmpeg needs the Screen Recording permission.
-- Mainline ffmpeg has no PipeWire screen grabber. On Wayland, crop the recording with the `crop` filter, then use `extract --zero first-change`.
+- Mainline ffmpeg has no PipeWire screen grabber. On Wayland, crop the recording with the `crop` filter and a lossless encode, then use `extract --zero first-change`.
 - Window bounds are in points. The recording is in pixels, so multiply the bounds by the scale factor of the display. Keep the width and height even for H.264.
 - Open the first frame. Check that the crop holds every window of the motion.
 - A transparent window shows what is behind it. Put a plain background behind the windows, and check that no private content shows.

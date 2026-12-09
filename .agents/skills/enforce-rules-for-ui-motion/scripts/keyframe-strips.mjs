@@ -21,7 +21,7 @@
 import process from 'node:process'
 
 import { Buffer } from 'node:buffer'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -53,14 +53,15 @@ const { positionals, values } = parseArgs({
 })
 const command = positionals[0]
 const deviceScaleFactor = 2
-// A still run of this many frames, about 250 ms at 60 fps, marks the rest before a change.
-const stillFrames = 15
+// A still run of this length, about 15 frames at 60 fps, marks the rest before a change.
+// The noise limit of a still frame is the default of the ffmpeg freezedetect filter.
+const stillSeconds = 0.25
 // The fake clock starts at a fixed time, so both sides read the same dates.
 const clockStart = new Date('2026-01-01T00:00:00Z')
-// The clock runs at real speed while the page loads. The pause comes after the longest wait for a ready page,
-// because Playwright cannot move a fake clock back. A first build of a story can take many seconds.
+// Loading, the ready check, and the fonts share one deadline, and the fake clock pauses at it.
+// The clock starts after the deadline, so the pause is ahead. Playwright cannot move a fake clock back.
 const readyTimeoutMs = 60_000
-const pauseTime = new Date(clockStart.getTime() + readyTimeoutMs + 10_000)
+const pauseTime = new Date(clockStart.getTime() + readyTimeoutMs)
 // The color behind a transparent page, so no capture shows black or the desktop.
 const defaultBackground = { r: 245, g: 245, b: 245, a: 1 }
 
@@ -86,15 +87,17 @@ async function launch() {
 }
 
 async function open(browser, viewport, url, scenario) {
+  const deadline = Date.now() + readyTimeoutMs
+  const remaining = () => Math.max(1, deadline - Date.now())
   const page = await browser.newPage({ viewport, deviceScaleFactor })
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Emulation.setDefaultBackgroundColorOverride', { color: scenario.background ?? defaultBackground })
   if (scenario.clock !== 'recording')
     await page.clock.install({ time: clockStart })
-  await page.goto(new URL(scenario.path ?? '', url).href)
+  await page.goto(new URL(scenario.path ?? '', url).href, { timeout: remaining() })
   // Poll on a timer. The default poll waits for animation frames, which a paused clock stops.
-  await page.waitForFunction(scenario.ready ?? 'document.readyState === "complete"', undefined, { polling: 100, timeout: readyTimeoutMs })
-  await page.evaluate('document.fonts.ready')
+  await page.waitForFunction(scenario.ready ?? 'document.readyState === "complete"', undefined, { polling: 100, timeout: remaining() })
+  await page.waitForFunction('document.fonts.status === "loaded"', undefined, { polling: 100, timeout: remaining() })
   return page
 }
 
@@ -142,7 +145,9 @@ async function captureOnRecording(browser, viewport, url, scenario) {
   // The screen at a moment shows the last frame at or before that moment.
   const offsets = recorded.map(frame => ({ ms: (frame.at - startedAt) * 1000, data: frame.data }))
   return scenario.moments.map(({ at, label }) => {
-    const frame = offsets.findLast(item => item.ms <= at) ?? offsets[0]
+    const frame = offsets.findLast(item => item.ms <= at)
+    if (!frame)
+      throw new Error(`No frame at or before "${label}" in ${scenario.name}. Start the screencast earlier.`)
     return { label, png: Buffer.from(frame.data, 'base64'), viewportWidth: viewport.width }
   })
 }
@@ -176,8 +181,8 @@ async function compose(browser, frames, clip, path) {
  * Picks the frames of the moments from a screen recording, and writes them with a manifest for `compose`.
  * With `--input-at`, time zero is the input time in seconds since the epoch. The recording must carry
  * wall-clock timestamps, as `ffmpeg -use_wallclock_as_timestamps 1 ... -copyts` writes them.
- * With `--zero first-change`, time zero is the first frame that differs from the frame before it,
- * after at least `stillFrames` identical frames.
+ * With `--zero first-change`, time zero is the end of the first still run of at least `stillSeconds`,
+ * as the ffmpeg freezedetect filter finds it. Its noise limit also holds for a lossy recording.
  */
 function extractFromRecording() {
   const work = join(values.out, 'frames')
@@ -194,21 +199,12 @@ function extractFromRecording() {
 
   let zero
   if (values.zero === 'first-change') {
-    // Identical pixels give identical PNG bytes, so a byte change is a pixel change.
-    // Time zero is the first change after a still run, so the setup before the input does not count.
-    let still = 0
-    let index = -1
-    for (let i = 1; i < files.length && index < 0; i++) {
-      if (readFileSync(join(work, files[i])).equals(readFileSync(join(work, files[i - 1]))))
-        still++
-      else if (still >= stillFrames)
-        index = i
-      else
-        still = 0
-    }
-    if (index < 0)
-      throw new Error(`No change follows ${stillFrames} still frames. Start the recording earlier, and keep other motion out of the crop.`)
-    zero = times[index]
+    // A still run before the input marks the rest, so the setup before it does not count.
+    const detect = spawnSync('ffmpeg', ['-hide_banner', '-copyts', '-i', values.video, '-vf', `freezedetect=d=${stillSeconds}`, '-map', '0:v', '-f', 'null', '-'], { encoding: 'utf8' })
+    const end = /freeze_end: ([\d.]+)/.exec(detect.stderr)
+    if (!end)
+      throw new Error(`No change follows a still run of ${stillSeconds} s. Start the recording earlier, and keep other motion out of the crop.`)
+    zero = Number(end[1])
   }
   else {
     zero = Number(values['input-at'])
@@ -218,7 +214,9 @@ function extractFromRecording() {
   const frames = moments.map(({ at, label }) => {
     // The screen at a moment shows the last frame at or before it.
     const index = times.findLastIndex(time => (time - zero) * 1000 <= at)
-    return { label, file: join('frames', files[Math.max(index, 0)]) }
+    if (index < 0)
+      throw new Error(`No frame at or before "${label}". Start the recording earlier.`)
+    return { label, file: join('frames', files[index]) }
   })
   const [width, height] = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', values.video])
     .toString()

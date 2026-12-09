@@ -163,9 +163,11 @@ Copy this template, and change the window match, the trigger, the moments, and t
 
    ```js
    // Records keyframes of one motion in an Electron window, and writes the frames and a manifest.
+   import process from 'node:process'
+
+   import { Buffer } from 'node:buffer'
    import { mkdirSync, writeFileSync } from 'node:fs'
    import { join } from 'node:path'
-   import process from 'node:process'
 
    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -226,7 +228,9 @@ Copy this template, and change the window match, the trigger, the moments, and t
        mkdirSync(out, { recursive: true })
        const offsets = recorded.map(frame => ({ ms: (frame.at - startedAt) * 1000, data: frame.data }))
        const frames = moments.map(({ at, label }, index) => {
-         const frame = offsets.findLast(item => item.ms <= at) ?? offsets[0]
+         const frame = offsets.findLast(item => item.ms <= at)
+         if (!frame)
+           throw new Error(`No frame at or before "${label}". Start the screencast earlier.`)
          const file = `${String(index).padStart(2, '0')}.png`
          writeFileSync(join(out, file), Buffer.from(frame.data, 'base64'))
          return { label, file }
@@ -244,10 +248,11 @@ Copy this template, and change the window matches, the bounds, the trigger, and 
    ```js
    // Records one motion across Electron windows with a screen recording.
    // It writes the recording and the input time for `keyframe-strips.mjs extract`.
+   import process from 'node:process'
+
    import { spawn } from 'node:child_process'
    import { mkdirSync, writeFileSync } from 'node:fs'
    import { join } from 'node:path'
-   import process from 'node:process'
 
    const out = process.env.KEYFRAMES_OUT
    // macOS only: the screen device of ffmpeg, from `ffmpeg -f avfoundation -list_devices true -i ""`.
@@ -322,11 +327,17 @@ Copy this template, and change the window matches, the bounds, the trigger, and 
          await sleep(10_000)
        }
        else {
-         const ffmpeg = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...recorderArgs(region), join(out, 'recording.mkv')])
+         // ffmpeg writes its frame count to stdout. The input waits for the first frame, so the recording starts first.
+         const ffmpeg = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-progress', 'pipe:1', ...recorderArgs(region), join(out, 'recording.mkv')])
          closed = new Promise(resolve => ffmpeg.on('close', resolve))
+         await new Promise((resolve, reject) => {
+           ffmpeg.stdout.on('data', (chunk) => {
+             if (/frame=[1-9]/.test(chunk))
+               resolve()
+           })
+           ffmpeg.on('close', code => reject(new Error(`ffmpeg exited with ${code} before its first frame`)))
+         })
        }
-       // A still run before the input lets `extract --zero first-change` find the start.
-       await sleep(800)
 
        // Time zero is the real input, in the window that takes it.
        await page.evaluate(`(() => {
@@ -383,8 +394,16 @@ Before you record, check the screen:
    ```
 
    - With ffmpeg on macOS, Windows, or X11, use `--input-at`. The recording and the input share the wall clock.
-   - With a portal recorder on Wayland, crop the recording to the region with the `crop` filter of ffmpeg. Then use `--zero first-change`, and name the moments after the change, for example `Change +100 ms`.
-   - `--zero first-change` needs a still crop before the input. A loop in the crop, such as an idle animation, breaks it. Pause the loop or crop it out.
+   - With a portal recorder on Wayland, crop the recording to the region. Encode the crop without loss, as the template does:
+
+     ```sh
+     ffmpeg -i <portal recording> -vf crop=<width>:<height>:<x>:<y> -fps_mode passthrough -c:v libx264 -qp 0 <cropped recording>.mkv
+     ```
+
+     Then use `--zero first-change`, and name the moments after the change, for example `Change +100 ms`.
+   - `--zero first-change` takes the end of the first still run of 0.25 s or longer. The ffmpeg `freezedetect` filter finds it with its default noise limit. So the noise of a lossy recording is not a change.
+   - A loop in the crop, such as an idle animation, breaks `--zero first-change`. Pause the loop or crop it out.
+   - `extract` stops with an error when a moment has no frame at or before it. Then start the recording earlier.
    - A screen recording shows a change one or two frames later than the page renders it. Compare it only with another screen recording.
 
 3. Make one strip for each side:
