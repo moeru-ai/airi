@@ -41,11 +41,12 @@ import {
   AIRI_CHAT_SESSION_ID_HEADER,
 } from '../libs/product-signals/headers'
 import { getSpeechBusContext, voiceGenerationEnded } from '../services/speech/bus'
+import { projectApprovalHistory } from '../tools/approval-projection'
 import { ASK_QUESTIONS_TOOL_NAME, askQuestionsContent, composeAskQuestionsPrompt, createAskQuestionsTool } from '../tools/ask-questions'
 import { composeDrawCardPrompt, createDrawCardTool, DRAW_CARD_TOOL_NAME, drawCardContent } from '../tools/draw-card'
 import { createJudgeRecipeTool, judgmentSkillText } from '../tools/judge-recipe'
 import { projectMcpCatalogHistory } from '../tools/mcp-catalog-projection'
-import { composeMemoryPrompt, createMemoryTools } from '../tools/memory'
+import { composeMemoryPrompt, createMemoryApprovalTools, createMemoryTools } from '../tools/memory'
 import { createProposeRecipeTool } from '../tools/propose-recipe'
 import { createSearchIconsTool } from '../tools/search-icons'
 import { createUseRecipeTool } from '../tools/use-recipe'
@@ -318,7 +319,7 @@ export const useChatStore = defineStore('chat', () => {
   function sessionSystemPrompt(sessionId: string) {
     const persona = personaOf(sessionId)
     const identity = composeSystemPrompt(cardStore.getSystemPrompt(persona))
-      + (memory.enabled ? composeMemoryPrompt(memory.indexFor(persona)) : '')
+      + (memory.enabled ? composeMemoryPrompt(memory.indexFor(persona), { approvals: asksApprovals(sessionId) }) : '')
       + (drawsCards(sessionId) ? composeDrawCardPrompt(toolCards.replyCardFrequency, { askQuestions: asksQuestions(sessionId) }) : '')
       + (asksQuestions(sessionId) ? composeAskQuestionsPrompt() : '')
     const recipeId = chatSession.sessionMetas[sessionId]?.recipeId
@@ -528,6 +529,14 @@ export const useChatStore = defineStore('chat', () => {
     return toolCards.askQuestionsEnabled && isOwnerSession(sessionId) && !isTaskSession(sessionId)
   }
 
+  /**
+   * Whether a run can ask the owner to allow a change, such as sharing a memory: the owner's own chat. Only the owner
+   * answers, so a background task asks none. The approval card is part of the chat, so the card settings do not hide it.
+   */
+  function asksApprovals(sessionId: string) {
+    return isOwnerSession(sessionId) && !isTaskSession(sessionId)
+  }
+
   /** Whether a turn answers the owner: not a background task, and not a reply to a stored notice. */
   function isOwnerTurn(sessionId: string, sessionMessages: ChatHistoryItem[]) {
     const lastUserMessage = sessionMessages.findLast(message => message.role === 'user')
@@ -733,9 +742,29 @@ export const useChatStore = defineStore('chat', () => {
     const ownerOnly = isOwnerSession(sessionId)
     return async () => [
       ...await sourceTools(),
+      // A change that the run cannot make alone waits on a card for the owner. The card is part of the chat, so the card
+      // settings do not turn it off.
+      ...(ownerOnly && memory.enabled
+        ? await createMemoryApprovalTools({ read: id => memory.read(id, persona), nameOf: owner => cardStore.cards.get(owner)?.name || owner, makeGeneral: id => memory.makeGeneral({ id }), changeGeneral: changes => memory.changeGeneral(changes) })
+        : []),
       ...(ownerOnly ? await createUseRecipeTool({ recipes: () => recipes.recipes, start: (recipe, task) => startRecipe(recipe, { parentSessionId: sessionId, task }) }) : []),
       // The owner can turn proposals off. Every proposal waits for the owner's approval.
-      ...(ownerOnly && recipes.proposalsEnabled ? await createProposeRecipeTool({ propose: recipe => recipes.propose(recipe) }) : []),
+      ...(ownerOnly && recipes.proposalsEnabled
+        ? await createProposeRecipeTool({
+            propose: recipe => recipes.propose(recipe),
+            approve: async (id) => {
+              await recipes.approve(id)
+              await recipes.setEnabled(id, true)
+            },
+            discard: id => recipes.remove(id),
+            watchProposal: (id, settled) => watch(() => recipes.recipes.find(recipe => recipe.id === id), (recipe) => {
+              if (!recipe)
+                settled(false)
+              else if (recipe.approved)
+                settled(true)
+            }),
+          })
+        : []),
       // Cards show in the owner's own chat only. A scene, such as a Discord channel, gets text. A card names its icons
       // from a search, so the model never guesses an icon name.
       ...(drawsCards(sessionId) ? [...await createDrawCardTool(toolCards.replyCardFrequency), ...await createSearchIconsTool()] : []),
@@ -1011,7 +1040,7 @@ export const useChatStore = defineStore('chat', () => {
             : target.providerId && await supportsAudioInput(target.providerId, target.model, target.request)
               ? conversation
               : await prepareTextOnlyAudioContext(conversation)
-          const projected = projectMcpCatalogHistory(mediaProjected)
+          const projected = projectApprovalHistory(projectMcpCatalogHistory(mediaProjected))
           const tokenBudget = resolveContextTokenBudget({
             contextWindowTokens: target.contextWindowTokens,
             modelMaxOutputTokens: target.modelMaxOutputTokens,
