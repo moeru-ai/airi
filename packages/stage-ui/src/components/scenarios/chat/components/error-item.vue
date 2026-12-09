@@ -123,8 +123,8 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
             'chat-message-item-container',
             boxClasses,
             'relative max-w-full overflow-hidden',
-            // A short title alone made a thin card, so the card keeps a minimum width inside narrow columns too.
-            'min-w-[min(16rem,100%)] flex flex-col rounded-xl',
+            // A short title alone made a thin card, so the card keeps a minimum width.
+            'min-w-64 flex flex-col rounded-xl',
             'h-unset <sm:h-fit',
             'shadow-sm shadow-violet-200/50 dark:shadow-none',
             (isStageWeb() || isStageCapacitor()) && props.variant === 'mobile' ? 'select-none sm:select-auto' : '',
