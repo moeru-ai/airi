@@ -7,8 +7,8 @@ import type { ModelInfo } from '../../../types'
  */
 export function selectMinimaxChatModels(models: ModelInfo[], route: 'direct' | 'openrouter'): ModelInfo[] {
   const ids = route === 'direct'
-    ? ['MiniMax-M3.1-Flash', 'MiniMax-M3']
-    : ['minimax/minimax-m3.1-flash:free', 'minimax/minimax-m3']
+    ? ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M3']
+    : ['minimax/minimax-m3.1-flash', 'minimax/minimax-m3.1-flash:free', 'minimax/minimax-m4', 'minimax/minimax-m3']
   const isMinimaxChat = (model: ModelInfo) => route === 'direct'
     ? /^(?:MiniMax-(?:M\d|Text)|abab[\d.].*-chat$)/.test(model.id) || model.id === 'M2-her'
     : /^minimax\/(?:minimax-(?:m\d|01)|m2-her)/.test(model.id)

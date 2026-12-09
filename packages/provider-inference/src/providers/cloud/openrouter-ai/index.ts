@@ -17,6 +17,12 @@ export const OPENROUTER_ATTRIBUTION_HEADERS: Record<string, string> = {
   'X-OpenRouter-Title': 'Project AIRI',
 }
 
+const mandatoryReasoningModels = new Set([
+  'minimax/minimax-m3.1-flash',
+  'minimax/minimax-m3.1-flash:free',
+  'minimax/minimax-m4',
+])
+
 const openRouterConfigSchema = z.object({
   apiKey: z
     .string('API Key'),
@@ -64,8 +70,8 @@ export const providerOpenRouterAI = defineProvider<OpenRouterConfig, 'openrouter
     const endpoint = new URL(config.baseUrl ?? 'https://openrouter.ai/api/v1/')
     const isOpenRouter = endpoint.origin === 'https://openrouter.ai' && endpoint.pathname.replace(/\/$/, '') === '/api/v1'
     const generation = (model: string, options?: ChatRequestOptions) => {
-      // Flash requires reasoning on OpenRouter, including for an older saved toggle.
-      const effectiveOptions = isOpenRouter && model === 'minimax/minimax-m3.1-flash:free' && options?.reasoning === 'disabled'
+      // These MiniMax routes require reasoning on OpenRouter, including for an older saved toggle.
+      const effectiveOptions = isOpenRouter && mandatoryReasoningModels.has(model) && options?.reasoning === 'disabled'
         ? undefined
         : options
       return base.generation(model, effectiveOptions)
@@ -89,7 +95,7 @@ export const providerOpenRouterAI = defineProvider<OpenRouterConfig, 'openrouter
         return catalog
       return {
         ...catalog,
-        models: selectMinimaxChatModels(catalog.models, 'openrouter').map(model => model.id === 'minimax/minimax-m3.1-flash:free'
+        models: selectMinimaxChatModels(catalog.models, 'openrouter').map(model => mandatoryReasoningModels.has(model.id)
           ? { ...model, reasoning: { ...model.reasoning, mandatory: true } }
           : model),
       }
