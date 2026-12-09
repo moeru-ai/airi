@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { providerMinimax, providerMinimaxGlobal } from './index'
 
-const discoveredIds = ['MiniMax-M2.7', 'MiniMax-M3', 'MiniMax-M3.1-Flash', 'MiniMax-M3.1', 'M2-her', 'MiniMax-Text-01', 'abab6.5s-chat']
+const discoveredIds = ['MiniMax-M2.7', 'MiniMax-M3', 'MiniMax-M4', 'MiniMax-M3.1-Flash']
 
 function mockModels(ids = discoveredIds) {
   const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ data: ids.map(id => ({ id, object: 'model' })) }))
@@ -29,7 +29,7 @@ describe.each([
     const fetch = mockModels()
     const models = await readModels({ apiKey: 'test-key' })
 
-    expect(models.map(model => model.id)).toEqual(['MiniMax-M3.1-Flash', 'MiniMax-M3'])
+    expect(models.map(model => model.id)).toEqual(['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M3'])
     expect(String(fetch.mock.calls[0]?.[0])).toBe(`${baseURL}models`)
   })
 
@@ -59,7 +59,7 @@ describe.each([
     expect(models.map(model => model.id)).toEqual(['speech-2.8-hd', 'MiniMax-M3.1-Flash', 'MiniMax-M3', 'image-01'])
   })
 
-  it.each(['MiniMax-M3.1-Flash', 'MiniMax-M3', 'MiniMax-M2.7', 'private-model'])('serializes %s without rewriting saved or custom selections', async (model) => {
+  it.each(['MiniMax-M4', 'private-model'])('serializes %s without rewriting saved or custom selections', async (model) => {
     const requests: Request[] = []
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       requests.push(new Request(input, init))

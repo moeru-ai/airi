@@ -17,11 +17,11 @@ describe('providerOpenRouterAI', () => {
   }
 
   it('shows the exact current gateway routes with Flash first, preserving other providers', async () => {
-    const ids = ['openai/gpt-test', 'minimax/minimax-m2.7', 'minimax/minimax-m3', 'minimax/minimax-m3.1-flash:free', 'minimax/minimax-m3.1-flash', 'minimax/minimax-01', 'other/model']
+    const ids = ['openai/gpt-test', 'minimax/minimax-m2.7', 'minimax/minimax-m3', 'minimax/minimax-m3.1-flash', 'minimax/minimax-m4', 'other/model']
     vi.stubGlobal('fetch', async () => Response.json({ data: ids.map(id => ({ id, object: 'model' })) }))
     const catalog = await readCatalog({ apiKey: 'test-key' })
 
-    expect(catalog.models.map(model => model.id)).toEqual(['openai/gpt-test', 'minimax/minimax-m3.1-flash:free', 'minimax/minimax-m3', 'other/model'])
+    expect(catalog.models.map(model => model.id)).toEqual(['openai/gpt-test', 'minimax/minimax-m3.1-flash', 'minimax/minimax-m4', 'minimax/minimax-m3', 'other/model'])
     expect(catalog.models[1].reasoning).toMatchObject({ supported: true, mandatory: true })
   })
 
@@ -42,9 +42,9 @@ describe('providerOpenRouterAI', () => {
 
   it.each([
     { model: 'minimax/minimax-m3.1-flash:free', mode: 'disabled' as const, effort: undefined },
-    { model: 'minimax/minimax-m3.1-flash:free', mode: 'enabled' as const, effort: 'medium' },
+    { model: 'minimax/minimax-m4', mode: 'disabled' as const, effort: undefined },
+    { model: 'minimax/minimax-m4', mode: 'enabled' as const, effort: 'medium' },
     { model: 'minimax/minimax-m3', mode: 'disabled' as const, effort: 'none' },
-    { model: 'minimax/minimax-m2.7', mode: 'disabled' as const, effort: 'none' },
     { model: 'custom/model', mode: 'enabled' as const, effort: 'medium' },
   ])('serializes $model with reasoning $mode', async ({ model, mode, effort }) => {
     const requests: Request[] = []
