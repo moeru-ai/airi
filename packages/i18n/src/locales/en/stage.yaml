@@ -243,6 +243,7 @@ chat:
   reply-approval:
     label: Needs your approval
     keep: Select this item
+    show-all: Show all
     result:
       approved: Approved
       partly: Approved {count}/{total}
@@ -264,7 +265,6 @@ chat:
       title: Save a recipe | Save {count} recipes
       approve: Save and turn on | Save and turn on {count}
       reject: Do not save
-      keywords: 'Keywords: {words}'
       background: Runs in the background
       answer: '{meaning}: {does}'
       reply: Reply as usual

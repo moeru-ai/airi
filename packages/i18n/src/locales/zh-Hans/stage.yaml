@@ -249,6 +249,7 @@ chat:
   reply-approval:
     label: 需要你批准
     keep: 选中这一项
+    show-all: 展开全部
     result:
       approved: 已批准
       partly: 已批准 {count}/{total}
@@ -270,7 +271,6 @@ chat:
       title: 保存配方 | 保存 {count} 个配方
       approve: 保存并启用 | 保存并启用这 {count} 个
       reject: 不保存
-      keywords: 关键词：{words}
       background: 在后台运行
       answer: '{meaning}：{does}'
       reply: 照常回复

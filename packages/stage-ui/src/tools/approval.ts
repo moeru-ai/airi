@@ -34,12 +34,14 @@ const rowSchema = object({
   before: optional(array(string())),
   /** The main line. */
   text: optional(string()),
-  /** The fact under the main line. */
+  /** Facts about the main line in one light line, such as the kind and the code words of a recipe. */
+  meta: optional(array(union([string(), textSchema]))),
+  /** The fact under the main line. A long body shows four lines, and the owner can show all of it. */
   body: optional(string()),
-  /** Long text that shows three lines at most. */
-  long: optional(boolean()),
   /** Small lines under the main line. */
   details: optional(array(union([string(), textSchema]))),
+  /** The row is the content of its unit, such as the steps of a recipe. It shows on a light fill. */
+  inset: optional(boolean()),
 })
 
 const requestSchema = object({

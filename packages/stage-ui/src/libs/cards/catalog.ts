@@ -109,8 +109,30 @@ const bodyText = 'text-neutral-700 dark:text-neutral-200'
 const strongText = 'text-neutral-900 dark:text-white'
 /** A tinted cell, for a Stat. The card is 16px round with 8px padding, so a cell is 8px round. */
 const tintedCell = ['rounded-lg px-2.5 py-2', 'bg-primary-50 dark:bg-primary-950/55']
-/** A neutral cell, for a part in a Grid and for a Row. */
+/** A neutral cell, for a part in a Grid. */
 const neutralCell = ['rounded-lg px-2.5 py-2', 'bg-neutral-50 dark:bg-white/4']
+
+/**
+ * Draws parts below each other. Rows next to each other form one list: a thin line parts two rows, and a row has no
+ * cell, so its text gets the width of the card. The approval card draws its units the same way.
+ */
+function drawParts(children: readonly unknown[], draw: (node: unknown) => VNodeChild): VNodeChild[] {
+  const runs: Array<{ rows: unknown[] } | { part: unknown }> = []
+  for (const child of children) {
+    const last = runs.at(-1)
+    if (isPartNode(child) && child.typeName === 'Row' && last && 'rows' in last)
+      last.rows.push(child)
+    else if (isPartNode(child) && child.typeName === 'Row')
+      runs.push({ rows: [child] })
+    else
+      runs.push({ part: child })
+  }
+  return runs.map(run => 'rows' in run
+    ? h('div', { class: ['flex flex-col'] }, run.rows.map((row, index) => h('div', {
+        class: index > 0 ? ['mt-2 border-t pt-2', 'border-neutral-200/70 dark:border-neutral-700/70'] : [],
+      }, [draw(row)])))
+    : draw(run.part))
+}
 
 /** The nested parts of a part that its owner draws itself. OpenUI writes null for a missing part. */
 function partsIn(value: unknown) {
@@ -150,8 +172,8 @@ const Row = definePart({
       rel: href ? 'noopener noreferrer' : undefined,
       class: [
         'flex items-start gap-2 outline-none',
-        ...neutralCell,
-        href ? 'transition-colors duration-200 hover:bg-primary-50 dark:hover:bg-primary-950/55 focus-visible:ring-2 focus-visible:ring-primary-400/60' : '',
+        // A link row lights up across the width of the card, out to the padding of the card body.
+        href ? '-m-2 rounded-lg p-2 transition-colors duration-200 hover:bg-primary-50 dark:hover:bg-primary-950/55 focus-visible:ring-2 focus-visible:ring-primary-400/60' : '',
       ],
     }, [
       iconOf(props.icon, 'mt-0.5 shrink-0 text-sm text-primary-500 dark:text-primary-400'),
@@ -363,7 +385,7 @@ const Stack = definePart({
   description: 'Places parts below each other, for example the rows of a list.',
   props: z.object({ children: z.array(z.union(leaves)) }),
   slots: ['children'],
-  render: (props, draw) => h('div', { class: ['flex flex-col gap-1.5'] }, props.children.map(child => draw(child))),
+  render: (props, draw) => h('div', { class: ['flex flex-col gap-1.5'] }, drawParts(props.children, draw)),
 })
 
 /** The parts that fill a page, a tab, or a fold. */
@@ -417,7 +439,7 @@ const Pages = definePart({
     pages: props.children.map((child: unknown) => isPage(child)
       ? h('div', { class: ['flex flex-col gap-2'] }, [
           pageTitle(String(child.props.title), typeof child.props.icon === 'string' ? child.props.icon : undefined),
-          ...partsIn(child.props.children).map(part => draw(part)),
+          ...drawParts(partsIn(child.props.children), draw),
         ])
       : draw(child)),
   }),
@@ -440,7 +462,7 @@ const Tabs = definePart({
   render: (props, draw) => h(CardTabs, {
     tabs: props.tabs.map(tab => ({
       label: String(tab.props.label),
-      panel: h('div', { class: ['flex flex-col gap-2'] }, partsIn(tab.props.children).map(child => draw(child))),
+      panel: h('div', { class: ['flex flex-col gap-2'] }, drawParts(partsIn(tab.props.children), draw)),
     })),
   }),
 })
@@ -452,7 +474,7 @@ const Fold = definePart({
   slots: ['children'],
   render: (props, draw) => h(CardFold, {
     label: props.label,
-    content: h('div', { class: ['flex flex-col gap-2'] }, props.children.map(child => draw(child))),
+    content: h('div', { class: ['flex flex-col gap-2'] }, drawParts(props.children, draw)),
   }),
 })
 
@@ -563,7 +585,7 @@ const Card = definePart({
           ])
         : null,
       body.length > 0
-        ? h('div', { class: ['flex flex-col gap-2 p-2'] }, body.map(child => draw(child)))
+        ? h('div', { class: ['flex flex-col gap-2 p-2'] }, drawParts(body, draw))
         : null,
       nextSteps.length > 0
         ? h(CardTray, null, { default: () => nextSteps.map(child => draw(child)) })

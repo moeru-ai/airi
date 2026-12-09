@@ -67,9 +67,10 @@ describe('memory approval tools', () => {
   const own2: MemoryEntry = { id: 'own-2-id', description: 'The owner reads science fiction.', body: 'Half way through a novel.', persona: 'airi', date: '2026-12-01', updatedAt: 0 }
   let calls = 0
 
-  async function approvalTools() {
+  /** The tools over the entries above. `removed` holds the entries that the owner removed in Settings. */
+  async function approvalTools(removed = new Set<string>()) {
     const bound = {
-      read: (id: string) => [own, own2, cat, tuanzi].find(item => item.id === id),
+      read: (id: string) => removed.has(id) ? undefined : [own, own2, cat, tuanzi].find(item => item.id === id),
       nameOf: (persona: string) => persona === 'airi' ? 'AIRI' : persona,
       makeGeneral: vi.fn(async () => {}),
       changeGeneral: vi.fn(async () => {}),
@@ -80,9 +81,9 @@ describe('memory approval tools', () => {
 
   /**
    * Runs a call. A request that fits waits on its card, and the owner decides with `decision`. `shown` is the request
-   * that the card showed, or undefined when the card showed nothing.
+   * that the card showed, or undefined when the card showed nothing. `whileWaiting` runs while the card waits.
    */
-  async function run(tool: Awaited<ReturnType<typeof approvalTools>>['share'], input: unknown, decision?: ApprovalDecision, abort?: AbortController) {
+  async function run(tool: Awaited<ReturnType<typeof approvalTools>>['share'], input: unknown, decision?: ApprovalDecision, abort?: AbortController, whileWaiting?: () => void) {
     const toolCallId = `call-${++calls}`
     let done = false
     const running = Promise.resolve(tool.execute(input, { messages: [], toolCallId, abortSignal: abort?.signal })).finally(() => done = true)
@@ -91,6 +92,8 @@ describe('memory approval tools', () => {
     while (!answered() && approvalStates.get(toolCallId)?.status !== 'waiting')
       await new Promise(resolve => setTimeout(resolve, 0))
     const shown = approvalStates.get(toolCallId)?.request
+    if (!answered())
+      whileWaiting?.()
     if (!answered()) {
       if (decision)
         decideApproval(toolCallId, decision)
@@ -156,6 +159,24 @@ describe('memory approval tools', () => {
     expect(result.status).toBe('approved')
     expect(result.request).toMatchObject({ kind: 'memory-change', units: [{ rows: [{ tag: { textKey: 'stage.chat.reply-approval.memory-change.merge' }, before: [cat.description, tuanzi.description] }] }] })
     expect(bound.changeGeneral).toHaveBeenCalledWith([{ ids: ['cat-id', 'tuanzi-id'], description: 'The owner has a cat named Tuanzi.', body: 'Likes cats. Has a cat named Tuanzi.' }])
+  })
+
+  it('makes no change whose entries the owner removed while the card waited', async () => {
+    const removed = new Set<string>()
+    const { change, share, bound } = await approvalTools(removed)
+    const merge = { action: 'merge', ids: ['cat-id', 'tuanzi-id'], description: 'The owner has a cat named Tuanzi.', body: 'Likes cats. Has a cat named Tuanzi.' }
+
+    // The merge loses a source while the card waits, so it adds no merged entry.
+    const changed = await run(change, { changes: [merge] }, { approved: true }, undefined, () => removed.add('tuanzi-id'))
+    expect(changed.status).toBe('approved')
+    expect(bound.changeGeneral).not.toHaveBeenCalled()
+    expect(changed.note).toContain('No change is made. These changes are not made, because their entries are gone: 1.')
+
+    // A shared entry that the owner removed meanwhile does not become general.
+    const shared = await run(share, { ids: ['own-id', 'own-2-id'] }, { approved: true }, undefined, () => removed.add('own-id'))
+    expect(bound.makeGeneral).toHaveBeenCalledTimes(1)
+    expect(bound.makeGeneral).toHaveBeenCalledWith('own-2-id')
+    expect(shared.note).toContain('Only these entries are general now: own-2-id.')
   })
 
   it('explains what does not fit instead of waiting', async () => {

@@ -43,6 +43,7 @@ To add an approval to a tool:
 
 The texts of a request are i18n keys with params, so a card in the history follows the locale.
 Write each key in full in a field that ends with `Key`, such as `textKey`. Then `pnpm i18n:check` finds it.
+A result keeps its keys, so keep a key in the locale files after a release uses it. A card skips a text whose key is gone.
 A param can be a plain value, another text, a date (`{ date }`), or a list of words (`{ list }`).
 Plain strings show as they are. Use them for the words of the owner or the model.
 

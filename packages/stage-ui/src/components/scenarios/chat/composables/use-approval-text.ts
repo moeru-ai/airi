@@ -11,10 +11,11 @@ import { useI18n } from 'vue-i18n'
  *   locale too.
  *
  * Returns:
- * - `textOf`, which returns a plain string as it is.
+ * - `textOf`, which returns a plain string as it is. A text whose key is in no locale file returns an empty string, so a
+ *   card in the history never shows a raw key.
  */
 export function useApprovalText() {
-  const { t, locale } = useI18n()
+  const { t, te, locale } = useI18n()
 
   function paramOf(param: ApprovalParam): string | number {
     if (typeof param === 'string' || typeof param === 'number')
@@ -29,6 +30,8 @@ export function useApprovalText() {
   function textOf(value: string | ApprovalText): string {
     if (typeof value === 'string')
       return value
+    if (!te(value.textKey) && !te(value.textKey, 'en'))
+      return ''
     return t(value.textKey, Object.fromEntries(Object.entries(value.params ?? {}).map(([name, param]) => [name, paramOf(param)])))
   }
 

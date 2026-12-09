@@ -2,7 +2,8 @@
 import type { ApprovalDecision, ApprovalRequest } from '../../../../tools/approval'
 import type { ApprovalCall } from './approval-tools'
 
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import { useElementSize, useResizeObserver } from '@vueuse/core'
+import { computed, nextTick, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { TablerIcon } from '../../../../libs/tabler-icons'
@@ -53,7 +54,6 @@ const entries = computed(() => props.calls.flatMap((call): CallEntry[] => {
 
 /** The units of every call in order. `request` is the index of the call, and `local` the index in its request. */
 const units = computed(() => entries.value.flatMap((entry, request) => entry.request.units.map((unit, local) => ({ request, local, rows: unit.rows }))))
-const rows = computed(() => units.value.flatMap((unit, index) => unit.rows.map((row, line) => ({ ...row, unit: index, first: line === 0 }))))
 const labels = computed(() => entries.value[0]?.request.labels)
 
 // A state drops once the result of its call reaches the message, so the states do not grow with the session. Until
@@ -105,6 +105,77 @@ const result = computed(() => {
   return count < units.value.length ? t(`${KEY}.result.partly`, { count, total: units.value.length }) : t(`${KEY}.result.approved`)
 })
 
+// A body shows four lines. Shown in full, it scrolls inside ten lines, as the chat composer does. Only its bottom edge
+// moves, on the curve of the table fold of the small cards. An edge that cuts text off fades over one line.
+const list = useTemplateRef<HTMLElement>('list')
+const bodies = new Map<string, HTMLElement>()
+/** The bodies that are longer than four lines, by `unit:row`, with their full height and their line height in pixels. */
+const folds = ref<Record<string, { full: number, line: number }>>({})
+const unfolded = ref<string[]>([])
+/** Whether an unfolded body has text above or below its scrolled view. */
+const cut = ref<Record<string, { top: boolean, bottom: boolean }>>({})
+
+function measure() {
+  const next: Record<string, { full: number, line: number }> = {}
+  for (const [key, element] of bodies) {
+    const line = Number.parseFloat(getComputedStyle(element).lineHeight)
+    if (line > 0 && element.scrollHeight > line * 4 + 1)
+      next[key] = { full: element.scrollHeight, line }
+  }
+  folds.value = next
+}
+useResizeObserver(list, measure)
+watch(units, () => nextTick(measure))
+
+function bodyRef(key: string) {
+  return (element: unknown) => {
+    if (element instanceof HTMLElement)
+      bodies.set(key, element)
+    else
+      bodies.delete(key)
+  }
+}
+
+function bodyStyle(key: string) {
+  const fold = folds.value[key]
+  if (!fold)
+    return undefined
+  const open = unfolded.value.includes(key)
+  const edges = open ? cut.value[key] ?? { top: false, bottom: fold.full > fold.line * 10 } : { top: false, bottom: true }
+  const mask = `linear-gradient(to bottom, transparent 0, black ${edges.top ? fold.line : 0}px, black calc(100% - ${edges.bottom ? fold.line : 0}px), transparent 100%)`
+  return {
+    maxHeight: `${open ? Math.min(fold.full, fold.line * 10) : fold.line * 4}px`,
+    maskImage: mask,
+    WebkitMaskImage: mask,
+  }
+}
+
+function scrolls(key: string) {
+  const fold = folds.value[key]
+  return Boolean(fold && unfolded.value.includes(key) && fold.full > fold.line * 10)
+}
+
+function bodyScrolled(key: string, event: Event) {
+  const element = event.target as HTMLElement
+  cut.value = { ...cut.value, [key]: { top: element.scrollTop > 0, bottom: element.scrollTop + element.clientHeight < element.scrollHeight - 1 } }
+}
+
+function toggleBody(key: string) {
+  if (unfolded.value.includes(key)) {
+    // The edge moves back up over the first four lines, so the view goes back to them while it moves.
+    bodies.get(key)?.scrollTo({ top: 0, behavior: 'smooth' })
+    unfolded.value = unfolded.value.filter(item => item !== key)
+    return
+  }
+  unfolded.value = [...unfolded.value, key]
+}
+
+// The tray changes from the buttons to the result line when the owner decides, here or in another window. The bottom
+// edge of the card moves to the new height on the same curve, and the two lines cross-fade in place, on time.
+const trayInner = useTemplateRef<HTMLElement>('trayInner')
+const { height: trayHeight } = useElementSize(trayInner, undefined, { box: 'border-box' })
+const trayStyle = computed(() => trayHeight.value > 0 ? { height: `${trayHeight.value}px` } : undefined)
+
 function toggle(unit: number) {
   picks.value = picks.value.includes(unit)
     ? picks.value.filter(item => item !== unit)
@@ -140,94 +211,138 @@ function decide(approved: boolean) {
       </div>
     </div>
 
-    <!-- A thin line between the rows keeps the text as wide as the card allows. -->
-    <ul :class="['m-0 flex list-none flex-col px-2 py-1']">
+    <!-- One list item for each unit, such as one memory entry or one recipe. A thin line between the units keeps the
+      text as wide as the card allows. The rows of one unit stay together without a line. -->
+    <ul ref="list" :class="['m-0 flex list-none flex-col px-2 py-1']">
       <li
-        v-for="(item, index) in rows"
+        v-for="(unit, index) in units"
         :key="index"
         :class="[
           'flex items-start gap-2 py-2',
           'border-t border-neutral-200/70 first:border-t-0 dark:border-neutral-700/70',
           'transition-opacity duration-150',
-          units.length > 1 && !kept.includes(item.unit) ? 'opacity-45' : '',
+          units.length > 1 && !kept.includes(index) ? 'opacity-45' : '',
         ]"
       >
         <button
-          v-if="units.length > 1 && open && item.first"
+          v-if="units.length > 1 && open"
           type="button"
           role="checkbox"
-          :aria-checked="picks.includes(item.unit)"
+          :aria-checked="picks.includes(index)"
           :aria-label="t(`${KEY}.keep`)"
           :class="['mt-px shrink-0 grid place-items-center rounded-full outline-none', 'focus-visible:ring-2 focus-visible:ring-primary-400/60']"
-          @click="toggle(item.unit)"
+          @click="toggle(index)"
         >
           <span
             aria-hidden="true"
             :class="[
-              picks.includes(item.unit) ? 'i-tabler:circle-check-filled text-primary-500' : 'i-tabler:circle text-neutral-300 dark:text-neutral-600',
+              picks.includes(index) ? 'i-tabler:circle-check-filled text-primary-500' : 'i-tabler:circle text-neutral-300 dark:text-neutral-600',
               'text-base',
             ]"
           />
         </button>
-        <span :class="['min-w-0 flex flex-1 flex-col gap-0.5']">
-          <span v-if="item.tag" :class="['self-start shrink-0 rounded-md px-1.5 text-[11px] leading-4.5', 'bg-primary-50 text-primary-700 dark:bg-primary-950/55 dark:text-primary-300']">{{ textOf(item.tag) }}</span>
+        <span :class="['min-w-0 flex flex-1 flex-col gap-2']">
+          <!-- An inset row is the content of its unit, such as the steps of a recipe. The light fill copies the rows of the
+            small cards. -->
           <span
-            v-for="(line, lineIndex) in item.before"
-            :key="`before-${lineIndex}`"
-            :class="['break-words text-[11px] line-through', 'text-neutral-500 dark:text-neutral-400']"
-          >{{ line }}</span>
-          <span
-            v-if="item.text"
-            :class="['break-words text-xs font-medium', 'text-neutral-800 dark:text-neutral-100', item.long ? 'line-clamp-3 whitespace-pre-wrap' : '']"
-          >{{ item.text }}</span>
-          <span
-            v-if="item.body"
-            :class="['break-words text-xs whitespace-pre-wrap line-clamp-4', 'text-neutral-700 dark:text-neutral-200']"
-          >{{ item.body }}</span>
-          <span
-            v-for="(line, lineIndex) in item.details"
-            :key="`detail-${lineIndex}`"
-            :class="['break-words text-[11px]', 'text-neutral-500 dark:text-neutral-400']"
-          >{{ textOf(line) }}</span>
+            v-for="(row, rowIndex) in unit.rows"
+            :key="rowIndex"
+            :class="['min-w-0 flex flex-col gap-0.5', row.inset ? 'rounded-lg px-2.5 py-2 bg-neutral-50 dark:bg-white/4' : '']"
+          >
+            <span v-if="row.tag && textOf(row.tag)" :class="['self-start shrink-0 rounded-md px-1.5 text-[11px] leading-4.5', 'bg-primary-50 text-primary-700 dark:bg-primary-950/55 dark:text-primary-300']">{{ textOf(row.tag) }}</span>
+            <span
+              v-for="(line, lineIndex) in row.before"
+              :key="`before-${lineIndex}`"
+              :class="['break-words text-[11px] line-through', 'text-neutral-500 dark:text-neutral-400']"
+            >{{ line }}</span>
+            <span v-if="row.text" :class="['break-words text-xs font-medium', 'text-neutral-800 dark:text-neutral-100']">{{ row.text }}</span>
+            <span v-if="row.meta?.length" :class="['break-words text-[11px]', 'text-neutral-400 dark:text-neutral-500']">{{ row.meta.map(textOf).filter(Boolean).join(' · ') }}</span>
+            <span
+              v-if="row.body"
+              :ref="bodyRef(`${index}:${rowIndex}`)"
+              :style="bodyStyle(`${index}:${rowIndex}`)"
+              :class="[
+                'break-words text-xs whitespace-pre-wrap',
+                'text-neutral-700 dark:text-neutral-200',
+                'max-h-[4lh] [scrollbar-gutter:stable]',
+                'transition-[max-height] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
+                scrolls(`${index}:${rowIndex}`) ? 'overflow-y-auto' : 'overflow-hidden',
+              ]"
+              @scroll="bodyScrolled(`${index}:${rowIndex}`, $event)"
+            >{{ row.body }}</span>
+            <!-- The button of a long table in a small card. -->
+            <button
+              v-if="folds[`${index}:${rowIndex}`]"
+              type="button"
+              :aria-expanded="unfolded.includes(`${index}:${rowIndex}`)"
+              :class="[
+                'self-start flex items-center gap-1 rounded-lg px-1 py-0.5 text-[11px] outline-none',
+                'text-primary-600 transition-colors duration-150 hover:text-primary-700',
+                'dark:text-primary-300 dark:hover:text-primary-200',
+                'focus-visible:ring-2 focus-visible:ring-primary-400/60',
+              ]"
+              @click="toggleBody(`${index}:${rowIndex}`)"
+            >
+              <span aria-hidden="true" :class="[unfolded.includes(`${index}:${rowIndex}`) ? 'i-tabler:chevron-up' : 'i-tabler:chevron-down', 'text-xs']" />
+              {{ unfolded.includes(`${index}:${rowIndex}`) ? t('stage.chat.card.show-less') : t(`${KEY}.show-all`) }}
+            </button>
+            <span
+              v-for="(line, lineIndex) in row.details?.map(textOf).filter(Boolean)"
+              :key="`detail-${lineIndex}`"
+              :class="['break-words text-[11px]', 'text-neutral-500 dark:text-neutral-400']"
+            >{{ line }}</span>
+          </span>
         </span>
       </li>
     </ul>
 
     <!-- The tray of a small card. The card is 16px round and the tray has 10px padding, so its buttons are 6px round. -->
-    <div :class="['flex flex-wrap items-center gap-2 px-2.5 pb-2.5 pt-2', 'bg-primary-50/80 dark:bg-primary-950/45']">
-      <span v-if="settled" :class="['flex items-center gap-1 text-[11px] font-medium', 'text-neutral-600 dark:text-neutral-300']">
-        <span aria-hidden="true" :class="[kept.length ? 'i-tabler:check' : 'i-tabler:x', 'text-xs text-primary-500 dark:text-primary-400']" />
-        {{ result }}
-      </span>
-      <template v-else>
-        <button
-          type="button"
-          :disabled="!open || picks.length === 0"
-          :class="[
-            'rounded-md px-2.5 py-1 text-xs font-medium outline-none',
-            'bg-primary-500 text-white shadow-sm transition-colors duration-150 hover:bg-primary-600',
-            'disabled:cursor-default disabled:opacity-50 disabled:hover:bg-primary-500',
-            'focus-visible:ring-2 focus-visible:ring-primary-400/60',
-          ]"
-          @click="decide(true)"
-        >
-          {{ t(labels.approveKey, { count: picks.length }, picks.length) }}
-        </button>
-        <button
-          type="button"
-          :disabled="!open"
-          :class="[
-            'rounded-md px-2 py-1 text-xs outline-none',
-            'text-neutral-600 transition-colors duration-150 hover:bg-white/80 hover:text-neutral-800',
-            'dark:text-neutral-300 dark:hover:bg-white/8 dark:hover:text-neutral-100',
-            'disabled:cursor-default disabled:opacity-50',
-            'focus-visible:ring-2 focus-visible:ring-primary-400/60',
-          ]"
-          @click="decide(false)"
-        >
-          {{ t(labels.rejectKey) }}
-        </button>
-      </template>
+    <div :class="['px-2.5 pb-2.5 pt-2', 'bg-primary-50/80 dark:bg-primary-950/45']">
+      <!-- The clip leaves room for the focus rings of the buttons. -->
+      <div :style="trayStyle" :class="['-m-1 overflow-hidden transition-[height] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none']">
+        <div ref="trayInner" :class="['relative p-1']">
+          <Transition
+            enter-active-class="transition-opacity duration-150 ease-linear motion-reduce:transition-none"
+            leave-active-class="absolute inset-x-1 top-1 transition-opacity duration-150 ease-linear motion-reduce:transition-none"
+            enter-from-class="opacity-0"
+            leave-to-class="opacity-0"
+          >
+            <span v-if="settled" key="result" :class="['flex items-center gap-1 text-[11px] font-medium', 'text-neutral-600 dark:text-neutral-300']">
+              <span aria-hidden="true" :class="[kept.length ? 'i-tabler:check' : 'i-tabler:x', 'text-xs text-primary-500 dark:text-primary-400']" />
+              {{ result }}
+            </span>
+            <div v-else key="actions" :class="['flex flex-wrap items-center gap-2']">
+              <button
+                type="button"
+                :disabled="!open || picks.length === 0"
+                :class="[
+                  'rounded-md px-2.5 py-1 text-xs font-medium outline-none',
+                  'bg-primary-500 text-white shadow-sm transition-colors duration-150 hover:bg-primary-600',
+                  'disabled:cursor-default disabled:opacity-50 disabled:hover:bg-primary-500',
+                  'focus-visible:ring-2 focus-visible:ring-primary-400/60',
+                ]"
+                @click="decide(true)"
+              >
+                {{ t(labels.approveKey, { count: picks.length }, picks.length) }}
+              </button>
+              <button
+                type="button"
+                :disabled="!open"
+                :class="[
+                  'rounded-md px-2 py-1 text-xs outline-none',
+                  'transition-colors duration-150',
+                  'text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-100',
+                  'disabled:cursor-default disabled:opacity-50',
+                  'focus-visible:ring-2 focus-visible:ring-primary-400/60',
+                ]"
+                @click="decide(false)"
+              >
+                {{ t(labels.rejectKey) }}
+              </button>
+            </div>
+          </Transition>
+        </div>
+      </div>
     </div>
   </section>
 </template>

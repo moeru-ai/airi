@@ -103,19 +103,22 @@ function decisionRecipeFromInput(input: InferOutput<typeof proposeRecipeParamete
 }
 
 /**
- * The card of a proposal: one unit, with a row for the name and a row for what the recipe does.
- * The rows hold the words of the call, so the owner reads what the model asked for.
+ * The card of a proposal: one unit, as the recipes page lists a recipe. The name comes first, then a light line with
+ * the kind and the code words, then the description. What the recipe does follows on a
+ * light fill: the steps, or the question with its answers. The rows hold the words of the call, so the owner reads
+ * what the model asked for.
  */
 function recipeRequestOf(input: InferOutput<typeof proposeRecipeParameters>): ApprovalRequest {
   const keywords = input.keywords?.map(word => word.trim()).filter(Boolean) ?? []
-  const about: Array<string | ApprovalText> = [
-    ...(input.description.trim() ? [input.description.trim()] : []),
-    ...(keywords.length ? [{ textKey: 'stage.chat.reply-approval.recipe.keywords', params: { words: { list: keywords } } }] : []),
+  const meta: ApprovalText[] = [
+    { textKey: input.style === 'decision' ? 'settings.pages.modules.memory-long-term.recipes.styles.decision' : 'settings.pages.modules.memory-long-term.recipes.styles.instructions' },
+    ...(keywords.length ? [{ textKey: 'settings.pages.modules.memory-long-term.recipes.keywords_summary', params: { words: { list: keywords } } }] : []),
     ...(input.background ? [{ textKey: 'stage.chat.reply-approval.recipe.background' }] : []),
   ]
   const does: ApprovalRow = input.style === 'decision'
     ? {
-        text: input.question?.trim() ?? '',
+        inset: true,
+        body: input.question?.trim() ?? '',
         details: (input.answers ?? []).map(answer => ({
           textKey: 'stage.chat.reply-approval.recipe.answer',
           params: {
@@ -126,7 +129,7 @@ function recipeRequestOf(input: InferOutput<typeof proposeRecipeParameters>): Ap
           },
         })),
       }
-    : { text: input.instructions?.trim() ?? '', long: true }
+    : { inset: true, body: input.instructions?.trim() ?? '' }
   return {
     kind: 'recipe',
     labels: {
@@ -134,7 +137,12 @@ function recipeRequestOf(input: InferOutput<typeof proposeRecipeParameters>): Ap
       approveKey: 'stage.chat.reply-approval.recipe.approve',
       rejectKey: 'stage.chat.reply-approval.recipe.reject',
     },
-    units: [{ rows: [{ text: input.name.trim(), details: about }, does] }],
+    units: [{
+      rows: [
+        { text: input.name.trim(), meta, details: input.description.trim() ? [input.description.trim()] : undefined },
+        does,
+      ],
+    }],
   }
 }
 
