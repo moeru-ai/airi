@@ -1,7 +1,8 @@
 name: alint
 
 on:
-  pull_request:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
     branches:
       - main
   workflow_dispatch:
@@ -13,27 +14,68 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
 
 permissions: {}
 
 jobs:
   alint:
     name: alint
-    # Fork PRs do not receive repository secrets and have read-only tokens; skip early before installing dependencies.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       checks: write
       contents: read
       pull-requests: write
     steps:
+      # Check out the PR head for same-repo PRs. Fork PRs stay on the base branch so setup and config stay trusted.
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha || '' }}
 
       # Root devDependencies already include @alint-js/cli and @alint-js/plugin-js.
       - uses: ./.github/actions/setup-workspace
         with:
           install-args: --frozen-lockfile --filter @proj-airi/root --ignore-scripts
+
+      # Materialize only regular JS and TS source files changed by a fork PR.
+      # Skip symlinks, submodules, workflow files, dependencies, and alint configuration.
+      - name: Overlay fork PR source files
+        if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          git fetch --no-tags --depth=1 origin "refs/pull/${PR_NUMBER}/head"
+          fetched_sha="$(git rev-parse FETCH_HEAD)"
+          if [ "$fetched_sha" != "$PR_HEAD_SHA" ]; then
+            echo "::notice title=alint::Skipped. Fetched PR head ($fetched_sha) does not match event head ($PR_HEAD_SHA)."
+            exit 1
+          fi
+
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" \
+            --jq '.[] | select(.status != "removed") | .filename' | while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            case "$path" in
+              /*|*../*|*/..|..|alint.config.*|*/alint.config.*|.alint/*|*/.alint/*|.github/*|node_modules/*|*/node_modules/*) continue ;;
+            esac
+            case "$path" in
+              *.js|*.jsx|*.ts|*.tsx|*.mjs|*.cjs|*.mts|*.cts) ;;
+              *) continue ;;
+            esac
+            tree_entry="$(git ls-tree FETCH_HEAD -- "$path")"
+            [ -n "$tree_entry" ] || continue
+            mode="${tree_entry%% *}"
+            case "$mode" in
+              100644|100755) ;;
+              *) continue ;;
+            esac
+            mkdir -p "$(dirname "$path")"
+            rm -f "$path"
+            git show "FETCH_HEAD:$path" > "$path"
+          done
 
       # Serverless GPU endpoints (e.g. Modal H200) scale to zero when idle and may take ~1-2 min to cold-start.
       # Warm up /models before invoking alint so concurrent lint requests do not hit cold-start timeouts.
