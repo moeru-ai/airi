@@ -2,12 +2,15 @@
 import type { ToolCallRerunRequest } from '../../../../stores/tool-call-rerun'
 import type { ChatAssistantMessage, ChatHistoryItem, ChatSlices, ChatSlicesText, ChatSlicesToolCallResult } from '../../../../types/chat'
 import type { ChatHistoryReplyPayload } from '../reply'
+import type { ApprovalCall } from './approval-tools'
+import type { ChatSliceEntry } from './tool-call-group'
 import type { ChatToolCallRendererRegistry, ChatToolCallWidgetRegistry } from './tool-call-renderer'
 
 import { isStageCapacitor, isStageWeb } from '@proj-airi/stage-shared'
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import ChatApprovalCard from './approval-card.vue'
 import ChatReplyCard from './reply-card.vue'
 import ChatReplyChoices from './reply-choices.vue'
 import ChatReplyQuote from './reply-quote.vue'
@@ -16,9 +19,11 @@ import ChatResponsePart from './response-part.vue'
 import ChatSticker from './sticker.vue'
 import ChatToolCallGroup from './tool-call-group.vue'
 
+import { approvalOutcomeOf, approvalStates, askApproval } from '../../../../tools/approval'
 import { MarkdownRenderer } from '../../../markdown'
 import { getChatHistoryItemCopyText } from '../utils'
 import { ChatActionMenu } from './action-menu'
+import { builtinApprovalTools } from './approval-tools'
 import { groupToolCallSlices } from './tool-call-group'
 import { createToolCallResultLookup, resolveToolCallBlockState } from './tool-call-results'
 import { builtinToolCallWidgets } from './tool-call-widgets'
@@ -39,6 +44,8 @@ const props = withDefaults(defineProps<{
   toolCallRenderers?: ChatToolCallRendererRegistry
   /** Widgets that show tool results inside the unfolded rows of a tool call group. They add to the built-in widgets. */
   toolCallWidgets?: ChatToolCallWidgetRegistry
+  /** Tools of the app that ask the owner through the approval card. They add to the built-in approval tools. */
+  approvalTools?: readonly string[]
   canDelete?: boolean
   /** Whether the tool call groups offer to run a call again. */
   canRerun?: boolean
@@ -53,6 +60,7 @@ const props = withDefaults(defineProps<{
   surface: 'translucent',
   toolCallRenderers: () => ({}),
   toolCallWidgets: () => ({}),
+  approvalTools: () => [],
 })
 
 const emit = defineEmits<{
@@ -130,7 +138,71 @@ const pendingLabel = computed(() => {
 })
 
 // A call with its own renderer shows by itself. Every other call joins a group with the calls next to it.
-const sliceEntries = computed(() => groupToolCallSlices(resolvedSlices.value, toolName => Boolean(props.toolCallRenderers[toolName])))
+// A call that asks the owner to allow a change shows as an approval card, in every chat.
+const approvalTools = computed(() => new Set([...builtinApprovalTools, ...props.approvalTools]))
+
+/**
+ * Whether a call of an approval tool shows as a card. A call that runs or waits does, once its tool sends the request.
+ * A call whose result is no approval, such as a request that does not fit, a tool error, or an older result, shows as
+ * a row of its tool call group.
+ */
+function showsApproval(toolName: string, sliceIndex: number) {
+  if (!approvalTools.value.has(toolName))
+    return false
+  const result = getToolCallResult(sliceIndex)
+  if (!result)
+    return true
+  const outcome = approvalOutcomeOf(result.result)
+  return outcome !== undefined && outcome.status !== 'problems'
+}
+
+/** The card of a call: its kind and its batch, from its result, or else from what the window that runs it says. */
+function approvalGroupOf(toolCallId: string, result: unknown) {
+  const outcome = approvalOutcomeOf(result)
+  const source = outcome && outcome.status !== 'problems' ? outcome : approvalStates.get(toolCallId)
+  return source ? `${source.request.kind}:${source.batch}` : undefined
+}
+
+type AssistantEntry = ChatSliceEntry | { kind: 'approval', key: string, group: string, calls: ApprovalCall[] }
+
+/**
+ * The slices in the order they show. The calls of one kind in one batch, for example the share calls of one model step,
+ * join one card at the place of their first call. So the owner decides once for each kind and step.
+ */
+const sliceEntries = computed<AssistantEntry[]>(() => {
+  const entries: AssistantEntry[] = []
+  for (const entry of groupToolCallSlices(resolvedSlices.value, (toolName, sliceIndex) => showsApproval(toolName, sliceIndex) || Boolean(props.toolCallRenderers[toolName]))) {
+    if (entry.kind !== 'slice' || entry.slice.type !== 'tool-call' || !showsApproval(entry.slice.toolCall.toolName, entry.sliceIndex)) {
+      entries.push(entry)
+      continue
+    }
+    const { toolCall } = entry.slice
+    const result = getToolCallResult(entry.sliceIndex)?.result
+    // A call shows nothing until its tool sends the request.
+    const group = approvalGroupOf(toolCall.toolCallId, result)
+    if (!group)
+      continue
+    const call: ApprovalCall = { toolCallId: toolCall.toolCallId, toolName: toolCall.toolName, result }
+    const card = entries.find(other => other.kind === 'approval' && other.group === group)
+    if (card?.kind === 'approval')
+      card.calls.push(call)
+    else
+      entries.push({ kind: 'approval', key: `approval-${toolCall.toolCallId}`, group, calls: [call] })
+  }
+  return entries
+})
+
+// A card can show before the window that runs its calls told this window about them, for example in a window that
+// opened while the calls wait.
+watch(() => resolvedSlices.value.flatMap((slice, sliceIndex) => slice.type === 'tool-call'
+  && approvalTools.value.has(slice.toolCall.toolName)
+  && !getToolCallResult(sliceIndex)
+  && !approvalStates.has(slice.toolCall.toolCallId)
+  ? [slice.toolCall.toolCallId]
+  : []).join('\n'), (ids) => {
+  for (const id of ids.split('\n').filter(Boolean))
+    askApproval(id)
+}, { immediate: true })
 
 const showLoader = computed(() => props.showPlaceholder && resolvedSlices.value.length === 0)
 // The answers that a reply offers close it, wherever the model called for them, so they follow the text that asks.
@@ -194,6 +266,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
                 :can-rerun="canRerun"
                 @tool-call-rerun="emitToolCallRerun"
               />
+              <ChatApprovalCard v-else-if="entry.kind === 'approval'" :calls="entry.calls" />
               <component
                 :is="props.toolCallRenderers[entry.slice.toolCall.toolName]"
                 v-else-if="entry.slice.type === 'tool-call'"
