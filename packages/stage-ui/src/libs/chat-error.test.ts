@@ -16,6 +16,7 @@ describe('summarizeChatError', () => {
   it.each([
     [401, 'auth'],
     [403, 'auth'],
+    [402, 'no-credit'],
     [404, 'not-found'],
     [429, 'rate-limit'],
     [500, 'server'],

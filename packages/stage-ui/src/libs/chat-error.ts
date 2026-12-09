@@ -2,6 +2,7 @@
 export type ChatErrorKind
   = | 'too-large'
     | 'auth'
+    | 'no-credit'
     | 'rate-limit'
     | 'not-found'
     | 'bad-request'
@@ -29,6 +30,9 @@ function kindFromStatus(status: number): ChatErrorKind | undefined {
     return 'too-large'
   if (status === 401 || status === 403)
     return 'auth'
+  // The AIRI API answers 402 when the account has no Flux left for the request.
+  if (status === 402)
+    return 'no-credit'
   if (status === 429)
     return 'rate-limit'
   if (status === 404)

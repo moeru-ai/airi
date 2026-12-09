@@ -262,7 +262,14 @@ chat:
       hint: 这一轮的截图或附件超过了服务允许的大小。减少内容后重试。
     auth:
       title: 模型服务拒绝了登录
-      hint: 检查服务商设置里的 API Key，或重新登录。
+      hint: 检查服务来源里的 API Key，或重新登录。
+      hint-signed-out: 登录已失效。重新登录后重试。
+      action-sign-in: 登录
+      action-providers: 打开服务来源
+    no-credit:
+      title: 额度用完了
+      hint: 去订阅页面补充或订阅后重试。
+      action: 打开订阅
     rate-limit:
       title: 请求太频繁了
       hint: 稍等一会儿再重试。

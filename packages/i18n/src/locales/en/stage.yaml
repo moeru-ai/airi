@@ -257,6 +257,13 @@ chat:
     auth:
       title: The model service refused the sign-in
       hint: Check the API key in the provider settings, or sign in again.
+      hint-signed-out: You are signed out. Sign in, then retry.
+      action-sign-in: Sign in
+      action-providers: Open Providers
+    no-credit:
+      title: Out of Flux for this request
+      hint: Top up or subscribe on the Subscription page, then retry.
+      action: Open Subscription
     rate-limit:
       title: Too many requests right now
       hint: Wait a moment, then retry.

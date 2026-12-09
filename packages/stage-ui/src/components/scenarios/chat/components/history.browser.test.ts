@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
 import { nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
 
 import ChatHistory from './history.vue'
 
@@ -712,6 +713,21 @@ describe('chat history', () => {
 
     await screen.getByRole('button', { name: 'Show details' }).click()
     await vi.waitFor(() => expect(screen.container.querySelector('pre')?.textContent).toBe(content))
+  })
+
+  it('links a failure for missing Flux to the Subscription page', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:path(.*)*', component: { render: () => null } }] })
+    const screen = await render(ChatHistory, {
+      props: {
+        messages: [{ role: 'user', content: 'hello' }, { role: 'error', content: 'Remote sent 402 response: {"error":"PAYMENT_REQUIRED","message":"Insufficient flux"}' }],
+        style: 'height: 480px; width: 480px; overflow-y: auto;',
+      },
+      global: { plugins: [createEnglishI18n(), router] },
+    })
+
+    const link = screen.getByRole('link', { name: 'Open Subscription' })
+    await expect.element(link).toHaveAttribute('href', '/settings/flux')
+    expect(screen.container.textContent).toContain('Out of Flux for this request')
   })
 
   it('emits retry-message for an error after partial assistant output', async () => {
