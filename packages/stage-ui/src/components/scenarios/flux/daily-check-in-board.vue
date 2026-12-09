@@ -66,6 +66,12 @@ const numberFormat = computed(() => new Intl.NumberFormat(locale.value))
 
 const activeToday = computed(() => props.calendar?.today || '')
 
+/**
+ * The first load shows the skeleton of the board. It is drawn in the same rows as the board, and each placeholder takes
+ * the size of its element, so the board keeps its height when the data comes, and a popover stays where it opened.
+ */
+const skeleton = computed(() => !props.calendar)
+
 const activeTodayMonth = computed(() => (
   activeToday.value.length >= 7 ? activeToday.value.slice(0, 7) : currentUtcMonth()
 ))
@@ -210,54 +216,41 @@ function formatDayTooltip(dayKey: string): string | undefined {
       </div>
     </Alert>
 
-    <!-- Initial loading skeleton matches the streak header and 7-column Reka calendar grid. -->
-    <template v-if="loading && !calendar">
-      <div :class="['flex items-center justify-between gap-3']" aria-busy="true">
-        <div :class="['flex flex-col gap-1.5']">
-          <Skeleton :class="['h-8 w-24 rounded-lg']" />
-          <Skeleton :class="['h-4 w-44 rounded-md']" />
-        </div>
-        <Skeleton :class="['h-8 w-28 rounded-lg']" />
-      </div>
-      <div :class="['flex flex-col gap-2.5']" aria-busy="true">
-        <div :class="['flex items-center justify-between']">
-          <Skeleton :class="['size-7 rounded-full']" />
-          <Skeleton :class="['h-4 w-24 rounded-md']" />
-          <Skeleton :class="['size-7 rounded-full']" />
-        </div>
-        <div :class="['grid grid-cols-7 place-items-center gap-y-1.5']">
-          <Skeleton v-for="i in 35" :key="i" :class="['size-9 rounded-full']" />
-        </div>
-      </div>
-    </template>
-
-    <template v-else-if="calendar">
-      <!-- Focal streak summary + primary check-in action. -->
-      <div :class="['flex items-center justify-between gap-3']">
+    <template v-if="calendar || loading">
+      <!-- Focal streak summary + primary check-in action. While the skeleton shows, bars cover the lines of the text. -->
+      <div :class="['flex items-center justify-between gap-3']" :aria-busy="skeleton ? 'true' : undefined">
         <div :class="['min-w-0 flex flex-col gap-1']">
-          <div data-testid="daily-checkin-current-streak" :class="['flex items-baseline gap-1.5']">
+          <div data-testid="daily-checkin-current-streak" :class="['relative flex items-baseline gap-1.5']">
             <span
               aria-hidden="true"
               :class="[
                 'i-solar:fire-bold-duotone size-5 shrink-0 self-center',
-                calendar.currentStreak > 0 ? 'text-primary-500 dark:text-primary-400' : 'text-neutral-400 dark:text-neutral-500',
+                calendar && calendar.currentStreak > 0 ? 'text-primary-500 dark:text-primary-400' : 'text-neutral-400 dark:text-neutral-500',
+                skeleton ? 'invisible' : '',
               ]"
             />
-            <span :class="['text-2xl font-semibold leading-none tabular-nums', 'text-neutral-900 dark:text-neutral-50']">
-              {{ numberFormat.format(calendar.currentStreak) }}
+            <span :class="['text-2xl font-semibold leading-none tabular-nums', 'text-neutral-900 dark:text-neutral-50', skeleton ? 'invisible' : '']">
+              {{ numberFormat.format(calendar?.currentStreak ?? 0) }}
             </span>
-            <span :class="['text-xs font-medium', 'text-neutral-500 dark:text-neutral-400']">
+            <span :class="['text-xs font-medium', 'text-neutral-500 dark:text-neutral-400', skeleton ? 'invisible' : '']">
               {{ t('settings.pages.flux.checkIn.streakHeadlineUnit') }}
             </span>
+            <span v-if="skeleton" :class="['absolute inset-y-0 left-0 w-24']"><Skeleton :class="['size-full rounded-lg']" /></span>
           </div>
-          <p data-testid="daily-checkin-summary-meta" :class="['text-xs tabular-nums', 'text-neutral-500 dark:text-neutral-400']">
-            {{ summaryMeta }}
+          <p data-testid="daily-checkin-summary-meta" :class="['relative text-xs tabular-nums', 'text-neutral-500 dark:text-neutral-400']">
+            <template v-if="calendar">
+              {{ summaryMeta }}
+            </template>
+            <template v-else>
+              &nbsp;<span :class="['absolute inset-y-0 left-0 w-44']"><Skeleton :class="['size-full rounded-md']" /></span>
+            </template>
           </p>
         </div>
 
         <div :class="['flex shrink-0 items-center']">
+          <Skeleton v-if="!calendar" :class="['h-8 w-28 rounded-lg']" />
           <span
-            v-if="calendar.claimedToday"
+            v-else-if="calendar.claimedToday"
             data-testid="daily-checkin-claimed-badge"
             :class="[
               'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium',
@@ -305,7 +298,9 @@ function formatDayTooltip(dayKey: string): string | undefined {
         @update:placeholder="handlePlaceholderUpdate"
       >
         <CalendarHeader :class="['flex items-center justify-between gap-2']">
+          <Skeleton v-if="skeleton" :class="['size-7 rounded-full']" />
           <CalendarPrev
+            v-else
             :aria-label="t('settings.pages.flux.checkIn.previousMonth')"
             :title="t('settings.pages.flux.checkIn.previousMonth')"
             :class="[
@@ -318,7 +313,8 @@ function formatDayTooltip(dayKey: string): string | undefined {
             <span aria-hidden="true" :class="['i-solar:alt-arrow-left-linear size-4']" />
           </CalendarPrev>
 
-          <div :class="['flex items-center gap-1.5']">
+          <Skeleton v-if="skeleton" :class="['h-4 w-24 rounded-md']" />
+          <div v-else :class="['flex items-center gap-1.5']">
             <CalendarHeading
               data-testid="daily-checkin-month-label"
               :class="['text-sm font-medium', 'text-neutral-900 dark:text-neutral-100']"
@@ -330,7 +326,9 @@ function formatDayTooltip(dayKey: string): string | undefined {
             />
           </div>
 
+          <Skeleton v-if="skeleton" :class="['size-7 rounded-full']" />
           <CalendarNext
+            v-else
             :aria-label="t('settings.pages.flux.checkIn.nextMonth')"
             :title="t('settings.pages.flux.checkIn.nextMonth')"
             :class="[
@@ -356,9 +354,10 @@ function formatDayTooltip(dayKey: string): string | undefined {
               <CalendarHeadCell
                 v-for="weekday in weekDays"
                 :key="weekday"
-                :class="['text-center text-[11px] font-normal', 'text-neutral-400 dark:text-neutral-500']"
+                :class="['relative text-center text-[11px] font-normal', 'text-neutral-400 dark:text-neutral-500']"
               >
-                {{ weekday }}
+                <span :class="skeleton ? 'invisible' : ''">{{ weekday }}</span>
+                <span v-if="skeleton" :class="['absolute inset-y-0 left-1/2 w-4 -translate-x-1/2']"><Skeleton :class="['size-full rounded-sm']" /></span>
               </CalendarHeadCell>
             </CalendarGridRow>
           </CalendarGridHead>
@@ -375,7 +374,9 @@ function formatDayTooltip(dayKey: string): string | undefined {
                 :date="weekDate"
                 :class="['flex items-center justify-center']"
               >
+                <Skeleton v-if="skeleton" :class="['size-9 rounded-full']" />
                 <CalendarCellTrigger
+                  v-else
                   :day="weekDate"
                   :month="monthGrid.value"
                   :title="formatDayTooltip(dayIsoKey(weekDate))"
@@ -411,8 +412,18 @@ function formatDayTooltip(dayKey: string): string | undefined {
           'border-t border-neutral-200/60 text-neutral-500 dark:border-neutral-800/70 dark:text-neutral-400',
         ]"
       >
-        <span>{{ t('settings.pages.flux.checkIn.resetHint') }}</span>
-        <label :class="['inline-flex cursor-pointer items-center gap-2 select-none']">
+        <span :class="['relative']">
+          <span :class="skeleton ? 'invisible' : ''">{{ t('settings.pages.flux.checkIn.resetHint') }}</span>
+          <span v-if="skeleton" :class="['absolute inset-0']"><Skeleton :class="['size-full rounded-md']" /></span>
+        </span>
+        <span v-if="skeleton" :class="['inline-flex items-center gap-2']">
+          <span :class="['relative']">
+            <span :class="['invisible']">{{ t('settings.pages.flux.checkIn.chatReminderLabel') }}</span>
+            <span :class="['absolute inset-0']"><Skeleton :class="['size-full rounded-md']" /></span>
+          </span>
+          <Skeleton :class="['h-5 w-9 rounded-full']" />
+        </span>
+        <label v-else :class="['inline-flex cursor-pointer items-center gap-2 select-none']">
           <span>{{ t('settings.pages.flux.checkIn.chatReminderLabel') }}</span>
           <SwitchRoot
             v-model="showChatNotice"
