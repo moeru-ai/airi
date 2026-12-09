@@ -87,7 +87,11 @@ docs:
     hide: 收起输入框
   computer-tools:
     label: 桌面工具
-    desktop-unavailable: 当前版本无法截图或控制桌面。
+    desktop-off: 截图和控制桌面需要开启「{name}」。
+    desktop-not-running: 「{name}」没有在运行，暂时无法截图或控制桌面。
+    desktop-no-control: 这个系统可以截图，但不能控制桌面。
+    desktop-hidden: 截图和控制桌面的工具没有开放给聊天。
+    open-mcp-settings: MCP 集成设置…
     approval-active: 当前会话已开启完全或自动授权
     approval-section: 审批
     approval-command: 命令
