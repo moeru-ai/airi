@@ -68,8 +68,8 @@ export function useChatFloatingDragRegions(options: {
       press = { event, part }
       return
     }
-    dragging = true
     options.start(event, region)
+    dragging = true
   })
 
   // The window stays still until the drag starts, so a move past the shake of the hand starts it.
@@ -83,29 +83,32 @@ export function useChatFloatingDragRegions(options: {
     // A level that closes during the press removes the part, and a removed element cannot take the pointer.
     if (!part.isConnected || event.buttons === 0)
       return
+    options.start(pressEvent, part)
     dragging = true
     grabbing.value = true
     swallowClick = true
-    options.start(pressEvent, part)
     options.move(event)
   })
-  const dropPress = () => press = undefined
-  useEventListener(window, 'pointerup', dropPress)
-  useEventListener(window, 'pointercancel', dropPress)
-  useEventListener(window, 'blur', dropPress)
 
   // The element that a drag holds takes the pointer capture, so its moves and its release come here.
   useEventListener(options.root, 'pointermove', (event: PointerEvent) => {
     if (dragging)
       options.move(event)
   })
-  useEventListener(options.root, 'lostpointercapture', () => {
+  // The page can end the move by itself, for example on a release that misses the window, and then the capture can
+  // end without an event. So every release path ends the drag here too.
+  function endDrag() {
+    press = undefined
     if (!dragging)
       return
     dragging = false
     grabbing.value = false
     options.end()
-  })
+  }
+  useEventListener(options.root, 'lostpointercapture', endDrag)
+  useEventListener(window, 'pointerup', endDrag)
+  useEventListener(window, 'pointercancel', endDrag)
+  useEventListener(window, 'blur', endDrag)
 
   useEventListener(options.root, 'click', (event: MouseEvent) => {
     if (!swallowClick)
