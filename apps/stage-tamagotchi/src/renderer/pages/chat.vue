@@ -4,6 +4,7 @@ import { isElectronWindow } from '@proj-airi/stage-shared'
 import { CharacterRail, ChatSessionsDrawer } from '@proj-airi/stage-ui/components'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
 import { useCharacterActivation } from '@proj-airi/stage-ui/composables/use-character-activation'
+import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -15,6 +16,7 @@ import ChatPageShell from './chat-page-shell.vue'
 
 import { electronOpenSettings } from '../../shared/eventa'
 import { useChatDraftHandover } from '../composables/use-chat-draft-handover'
+import { useShownChatSessionReport } from '../composables/use-shown-chat-session'
 
 const { t } = useI18n()
 /** The title bar names the open chat, as a messenger names the channel above the messages. The column names the character. */
@@ -26,6 +28,10 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
 const openSettings = useElectronEventaInvoke(electronOpenSettings)
 
 useChatDraftHandover(interactiveArea)
+
+const sessions = useChatSessionStore()
+// The global Push to Talk shortcut of the stage window records for the chat that this window shows.
+useShownChatSessionReport(() => sessions.activeSessionId)
 </script>
 
 <template>
