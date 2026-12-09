@@ -80,6 +80,9 @@ docs:
   pin-chat-and-character: Keep the chat and the character on top
   fold: Hide chat
   conversations: Chats
+  sessions-sidebar:
+    show: Show chat list
+    hide: Hide chat list
   composer:
     show: Show the message box
     hide: Hide the message box
