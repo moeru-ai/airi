@@ -176,12 +176,6 @@ const trayInner = useTemplateRef<HTMLElement>('trayInner')
 const { height: trayHeight } = useElementSize(trayInner, undefined, { box: 'border-box' })
 const trayStyle = computed(() => trayHeight.value > 0 ? { height: `${trayHeight.value}px` } : undefined)
 
-// The subtitle of the head says that the reply waits for the owner. After the decision, its bottom edge moves up on the
-// same curve, so the head never jumps, and its line fades on time.
-const subtitleInner = useTemplateRef<HTMLElement>('subtitleInner')
-const { height: subtitleHeight } = useElementSize(subtitleInner, undefined, { box: 'border-box' })
-const subtitleStyle = computed(() => !open.value ? { height: '0px' } : subtitleHeight.value > 0 ? { height: `${subtitleHeight.value}px` } : undefined)
-
 // Each checkbox reads its name from the main line of its unit, or from the line that goes when a unit has none.
 const labelPrefix = useId()
 const labelOf = (unit: number) => `${labelPrefix}-unit-${unit}`
@@ -231,21 +225,7 @@ function decide(approved: boolean) {
         <span :class="['size-7 shrink-0 grid place-items-center rounded-md', 'bg-primary-500 text-white']">
           <TablerIcon name="shield" :class="['text-base']" />
         </span>
-        <!-- The title and the subtitle of a small card. -->
-        <span :class="['min-w-0 flex flex-col']">
-          <span :class="['truncate text-[13px] font-semibold leading-tight', 'text-neutral-800 dark:text-neutral-50']">{{ t(labels.titleKey, { count: units.length }, units.length) }}</span>
-          <span :style="subtitleStyle" :class="['block overflow-hidden transition-[height] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none']">
-            <span
-              ref="subtitleInner"
-              :class="[
-                'block truncate text-[11px]',
-                'text-neutral-500 dark:text-neutral-400',
-                'transition-opacity duration-150 ease-linear motion-reduce:transition-none',
-                open ? 'opacity-100' : 'opacity-0',
-              ]"
-            >{{ t(`${KEY}.label`) }}</span>
-          </span>
-        </span>
+        <span :class="['min-w-0 truncate text-[13px] font-semibold leading-tight', 'text-neutral-800 dark:text-neutral-50']">{{ t(labels.titleKey, { count: units.length }, units.length) }}</span>
       </div>
     </div>
 

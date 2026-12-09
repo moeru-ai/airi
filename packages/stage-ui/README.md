@@ -39,6 +39,8 @@ To add an approval to a tool:
 4. Make the change for the kept units. `keptUnits(decision, count)` gives their indexes.
    Check again that the change still fits, because the owner can change the data while the card waits.
 5. Return `approvalSettled(toolCallId, decision, done)`. The model reads the decision. The card reads the request and the decision from this result.
+   Before each request, `projectApprovalHistory` reduces this result to `status`, `note`, and `decision` for the model.
+   The stored result keeps the request and the batch for the card.
 6. Add the tool name to `builtinApprovalTools`. An app gives the names of its own tools to `ChatHistory` through `approvalTools`.
 
 The texts of a request are i18n keys with params, so a card in the history follows the locale.
