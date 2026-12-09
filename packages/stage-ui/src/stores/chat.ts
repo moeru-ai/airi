@@ -41,6 +41,7 @@ import {
   AIRI_CHAT_SESSION_ID_HEADER,
 } from '../libs/product-signals/headers'
 import { getSpeechBusContext, voiceGenerationEnded } from '../services/speech/bus'
+import { projectApprovalHistory } from '../tools/approval-projection'
 import { ASK_QUESTIONS_TOOL_NAME, askQuestionsContent, composeAskQuestionsPrompt, createAskQuestionsTool } from '../tools/ask-questions'
 import { composeDrawCardPrompt, createDrawCardTool, DRAW_CARD_TOOL_NAME, drawCardContent } from '../tools/draw-card'
 import { createJudgeRecipeTool, judgmentSkillText } from '../tools/judge-recipe'
@@ -756,6 +757,12 @@ export const useChatStore = defineStore('chat', () => {
               await recipes.setEnabled(id, true)
             },
             discard: id => recipes.remove(id),
+            watchProposal: (id, settled) => watch(() => recipes.recipes.find(recipe => recipe.id === id), (recipe) => {
+              if (!recipe)
+                settled(false)
+              else if (recipe.approved)
+                settled(true)
+            }),
           })
         : []),
       // Cards show in the owner's own chat only. A scene, such as a Discord channel, gets text. A card names its icons
@@ -1033,7 +1040,7 @@ export const useChatStore = defineStore('chat', () => {
             : target.providerId && await supportsAudioInput(target.providerId, target.model, target.request)
               ? conversation
               : await prepareTextOnlyAudioContext(conversation)
-          const projected = projectMcpCatalogHistory(mediaProjected)
+          const projected = projectApprovalHistory(projectMcpCatalogHistory(mediaProjected))
           const tokenBudget = resolveContextTokenBudget({
             contextWindowTokens: target.contextWindowTokens,
             modelMaxOutputTokens: target.modelMaxOutputTokens,

@@ -9,7 +9,7 @@ import { rawTool } from '@xsai/tool'
 import { array, boolean, description, maxLength, minLength, nullable, picklist, pipe, safeParse, strictObject, string, summarize } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
-import { approvalProblems, approvalSettled, requestApproval } from './approval'
+import { approvalProblems, approvalSettled, decideApproval, requestApproval } from './approval'
 
 export const PROPOSE_RECIPE_TOOL_NAME = 'builtIn_proposeRecipe'
 
@@ -154,6 +154,11 @@ interface CreateProposeRecipeToolOptions {
   approve: (id: string) => Promise<void>
   /** Removes the proposal, after the owner said no on the card. */
   discard: (id: string) => Promise<void>
+  /**
+   * Calls `settled` once the owner approves or removes the proposal in Settings, while the card waits. Returns a
+   * function that stops watching.
+   */
+  watchProposal: (id: string, settled: (approved: boolean) => void) => () => void
 }
 
 /**
@@ -178,12 +183,18 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
           return approvalProblems([`Recipe not saved: ${recipe}`])
         const proposal = await options.propose(recipe)
         const request = recipeRequestOf(parsed.output)
-        const decision = await requestApproval(toolCallId, request, abortSignal)
-        if (decision?.approved)
+        // The proposal waits in Settings too, so the window does not lose it. A decision there ends the card with it.
+        let decidedInSettings: boolean | undefined
+        const stopWatching = options.watchProposal(proposal.id, (approved) => {
+          decidedInSettings = approved
+          decideApproval(toolCallId, { approved })
+        })
+        const decision = await requestApproval(toolCallId, request, abortSignal).finally(stopWatching)
+        if (decidedInSettings === undefined && decision?.approved)
           await options.approve(proposal.id)
-        else if (decision)
+        else if (decidedInSettings === undefined && decision)
           await options.discard(proposal.id)
-        return approvalSettled(toolCallId, decision, `The recipe "${proposal.name}" is saved and on.`, `The run stopped before the owner decided. The recipe proposal "${proposal.name}" waits for the owner's approval in Settings, under Modules, Long-term memory, Recipes.`)
+        return approvalSettled(toolCallId, decision, decidedInSettings ? `The owner approved the recipe "${proposal.name}" in Settings.` : `The recipe "${proposal.name}" is saved and on.`, `The run stopped before the owner decided. The recipe proposal "${proposal.name}" waits for the owner's approval in Settings, under Modules, Long-term memory, Recipes.`)
       },
     }),
   ]

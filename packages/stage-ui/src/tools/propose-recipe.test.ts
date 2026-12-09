@@ -9,8 +9,11 @@ import { createProposeRecipeTool, PROPOSE_RECIPE_TOOL_NAME } from './propose-rec
 
 let calls = 0
 
-/** Proposes a recipe. A proposal that fits waits on its card, and the owner decides with `decision`. */
-async function proposeWith(input: unknown, decision: ApprovalDecision = { approved: true }) {
+/**
+ * Proposes a recipe. A proposal that fits waits on its card, and the owner decides with `decision`. With
+ * `inSettings`, the owner decides in Settings instead: true approves the proposal there, false removes it.
+ */
+async function proposeWith(input: unknown, decision: ApprovalDecision = { approved: true }, inSettings?: boolean) {
   const proposals: Array<Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled'>> = []
   const propose = vi.fn(async (recipe: Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled'>): Promise<Recipe> => {
     proposals.push(recipe)
@@ -18,7 +21,13 @@ async function proposeWith(input: unknown, decision: ApprovalDecision = { approv
   })
   const approve = vi.fn(async () => {})
   const discard = vi.fn(async () => {})
-  const [tool] = await createProposeRecipeTool({ propose, approve, discard })
+  let settled: ((approved: boolean) => void) | undefined
+  const stopWatching = vi.fn()
+  const watchProposal = vi.fn((_id: string, listener: (approved: boolean) => void) => {
+    settled = listener
+    return stopWatching
+  })
+  const [tool] = await createProposeRecipeTool({ propose, approve, discard, watchProposal })
   const toolCallId = `call-${++calls}`
   let done = false
   const running = Promise.resolve(tool!.execute(input, { messages: [], toolCallId })).finally(() => done = true)
@@ -26,10 +35,12 @@ async function proposeWith(input: unknown, decision: ApprovalDecision = { approv
   // A proposal that fits starts to wait on its card. One that does not returns at once.
   while (!answered() && approvalStates.get(toolCallId)?.status !== 'waiting')
     await new Promise(resolve => setTimeout(resolve, 0))
-  if (!answered())
+  if (!answered() && inSettings !== undefined)
+    settled?.(inSettings)
+  else if (!answered())
     decideApproval(toolCallId, decision)
   const result = await running
-  return { result: String(result), proposals, tool: tool!, approve, discard }
+  return { result: String(result), proposals, tool: tool!, approve, discard, stopWatching }
 }
 
 /** The problems of a proposal that does not fit. The owner sees no card for it. */
@@ -69,6 +80,24 @@ describe('recipe proposal tool', () => {
     expect(result).toContain('"status":"rejected"')
     expect(approve).not.toHaveBeenCalled()
     expect(discard).toHaveBeenCalledWith('model:1')
+  })
+
+  it('ends the card with the decision that the owner made in Settings', async () => {
+    const input = { name: 'Recap', description: '', style: 'instructions', instructions: 'List the goals.', keywords: null, question: null, answerType: null, answers: null, background: false }
+
+    // Approved in Settings: the card ends approved, and the tool leaves the recipe as Settings left it.
+    const approved = await proposeWith(input, undefined, true)
+    expect(approved.result).toContain('"status":"approved"')
+    expect(approved.result).toContain('in Settings')
+    expect(approved.approve).not.toHaveBeenCalled()
+    expect(approved.discard).not.toHaveBeenCalled()
+    expect(approved.stopWatching).toHaveBeenCalled()
+
+    // Removed in Settings: the card ends rejected, and nothing is removed twice.
+    const removed = await proposeWith(input, undefined, false)
+    expect(removed.result).toContain('"status":"rejected"')
+    expect(removed.approve).not.toHaveBeenCalled()
+    expect(removed.discard).not.toHaveBeenCalled()
   })
 
   it('explains what is missing instead of saving an incomplete recipe', async () => {
