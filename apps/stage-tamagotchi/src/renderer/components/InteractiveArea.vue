@@ -86,7 +86,7 @@ const props = withDefaults(defineProps<{
   dockSide?: 'left' | 'right'
   /**
    * The width in pixels of a band along the right edge of the window that resizes it, such as the outer edge of an
-   * attached floating chat. The history keeps clear of the band, so its scrollbar ends where the band starts.
+   * attached floating chat. The scrollbar of the history ends where the band starts. The messages keep their width.
    */
   rightResizeBand?: number
   /** Space in pixels that floating controls cover at the top. The messages pass under them. */
@@ -520,7 +520,7 @@ defineExpose({
         :passive="props.passive"
         :align-user-start="narrowHistory"
         :class="['transition-[padding] duration-300 ease-out motion-reduce:transition-none', props.dockSide && { left: 'pl-12', right: 'pr-12' }[props.dockSide]]"
-        :style="props.rightResizeBand ? { width: `calc(100% - ${props.rightResizeBand}px)` } : undefined"
+        :scrollbar-inset="props.rightResizeBand"
         :expired-before="props.expiredBefore"
         :readonly="chatArchived"
         @delete-message="handleDeleteMessage"

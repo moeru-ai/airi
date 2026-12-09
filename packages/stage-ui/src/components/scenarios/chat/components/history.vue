@@ -54,6 +54,8 @@ const props = withDefaults(defineProps<{
    * uses `hover`, so a scrollbar the wheel cannot reveal still appears.
    */
   scrollbar?: 'scroll' | 'hover'
+  /** Space in pixels between the scrollbar and the edge it sits on. The messages keep the full width of the history. */
+  scrollbarInset?: number
   /**
    * `true` when the host shows the history as a feed that nobody scrolls or
    * reads by hand. The history then returns to the newest message, because
@@ -85,6 +87,7 @@ const props = withDefaults(defineProps<{
   variant: 'desktop',
   surface: 'translucent',
   scrollbar: 'scroll',
+  scrollbarInset: 0,
   passive: false,
   expiredBefore: 0,
   toolCallRenderers: () => ({}),
@@ -281,6 +284,7 @@ function emitToolCallRerun(
     v-bind="$attrs"
     :variant="variant"
     :scrollbar="scrollbar"
+    :scrollbar-inset="scrollbarInset"
   >
     <Virtualizer
       ref="virtualizer"
