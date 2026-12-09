@@ -248,7 +248,6 @@ chat:
     next-steps: 接着聊
   reply-approval:
     label: 需要你批准
-    keep: 选中这一项
     show-all: 展开全部
     result:
       approved: 已批准

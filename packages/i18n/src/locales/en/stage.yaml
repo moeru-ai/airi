@@ -242,7 +242,6 @@ chat:
     next-steps: Keep talking
   reply-approval:
     label: Needs your approval
-    keep: Select this item
     show-all: Show all
     result:
       approved: Approved

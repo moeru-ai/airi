@@ -3,7 +3,7 @@ import type { ApprovalDecision, ApprovalRequest } from '../../../../tools/approv
 import type { ApprovalCall } from './approval-tools'
 
 import { useElementSize, useResizeObserver } from '@vueuse/core'
-import { computed, nextTick, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { TablerIcon } from '../../../../libs/tabler-icons'
@@ -176,6 +176,16 @@ const trayInner = useTemplateRef<HTMLElement>('trayInner')
 const { height: trayHeight } = useElementSize(trayInner, undefined, { box: 'border-box' })
 const trayStyle = computed(() => trayHeight.value > 0 ? { height: `${trayHeight.value}px` } : undefined)
 
+// The subtitle of the head says that the reply waits for the owner. After the decision, its bottom edge moves up on the
+// same curve, so the head never jumps, and its line fades on time.
+const subtitleInner = useTemplateRef<HTMLElement>('subtitleInner')
+const { height: subtitleHeight } = useElementSize(subtitleInner, undefined, { box: 'border-box' })
+const subtitleStyle = computed(() => !open.value ? { height: '0px' } : subtitleHeight.value > 0 ? { height: `${subtitleHeight.value}px` } : undefined)
+
+// Each checkbox reads its name from the main line of its unit, or from the line that goes when a unit has none.
+const labelPrefix = useId()
+const labelOf = (unit: number) => `${labelPrefix}-unit-${unit}`
+
 function toggle(unit: number) {
   picks.value = picks.value.includes(unit)
     ? picks.value.filter(item => item !== unit)
@@ -207,7 +217,21 @@ function decide(approved: boolean) {
         <span :class="['size-7 shrink-0 grid place-items-center rounded-md', 'bg-primary-500 text-white']">
           <TablerIcon name="shield" :class="['text-base']" />
         </span>
-        <span :class="['min-w-0 truncate text-[13px] font-semibold leading-tight', 'text-neutral-800 dark:text-neutral-50']">{{ t(labels.titleKey, { count: units.length }, units.length) }}</span>
+        <!-- The title and the subtitle of a small card. -->
+        <span :class="['min-w-0 flex flex-col']">
+          <span :class="['truncate text-[13px] font-semibold leading-tight', 'text-neutral-800 dark:text-neutral-50']">{{ t(labels.titleKey, { count: units.length }, units.length) }}</span>
+          <span :style="subtitleStyle" :class="['block overflow-hidden transition-[height] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none']">
+            <span
+              ref="subtitleInner"
+              :class="[
+                'block truncate text-[11px]',
+                'text-neutral-500 dark:text-neutral-400',
+                'transition-opacity duration-150 ease-linear motion-reduce:transition-none',
+                open ? 'opacity-100' : 'opacity-0',
+              ]"
+            >{{ t(`${KEY}.label`) }}</span>
+          </span>
+        </span>
       </div>
     </div>
 
@@ -229,7 +253,7 @@ function decide(approved: boolean) {
           type="button"
           role="checkbox"
           :aria-checked="picks.includes(index)"
-          :aria-label="t(`${KEY}.keep`)"
+          :aria-labelledby="labelOf(index)"
           :class="['mt-px shrink-0 grid place-items-center rounded-full outline-none', 'focus-visible:ring-2 focus-visible:ring-primary-400/60']"
           @click="toggle(index)"
         >
@@ -252,10 +276,11 @@ function decide(approved: boolean) {
             <span v-if="row.tag && textOf(row.tag)" :class="['self-start shrink-0 rounded-md px-1.5 text-[11px] leading-4.5', 'bg-primary-50 text-primary-700 dark:bg-primary-950/55 dark:text-primary-300']">{{ textOf(row.tag) }}</span>
             <span
               v-for="(line, lineIndex) in row.before"
+              :id="rowIndex === 0 && !row.text && lineIndex === 0 ? labelOf(index) : undefined"
               :key="`before-${lineIndex}`"
               :class="['break-words text-[11px] line-through', 'text-neutral-500 dark:text-neutral-400']"
             >{{ line }}</span>
-            <span v-if="row.text" :class="['break-words text-xs font-medium', 'text-neutral-800 dark:text-neutral-100']">{{ row.text }}</span>
+            <span v-if="row.text" :id="rowIndex === 0 ? labelOf(index) : undefined" :class="['break-words text-xs font-medium', 'text-neutral-800 dark:text-neutral-100']">{{ row.text }}</span>
             <span v-if="row.meta?.length" :class="['break-words text-[11px]', 'text-neutral-400 dark:text-neutral-500']">{{ row.meta.map(textOf).filter(Boolean).join(' · ') }}</span>
             <span
               v-if="row.body"
