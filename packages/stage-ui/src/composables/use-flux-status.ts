@@ -5,12 +5,23 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../stores/auth'
 import { useCheckInStore } from '../stores/checkin'
 
+const FLUX_ICONS = {
+  filled: {
+    capacitor: 'i-airi-icons:capacitor-bold-duotone',
+    flux: 'i-solar:battery-charge-bold-duotone',
+  },
+  outline: {
+    capacitor: 'i-airi-icons:capacitor-outline',
+    flux: 'i-solar:battery-charge-outline',
+  },
+} as const
+
 /**
  * The Flux state that the entry points show: the header, menus, the account page, and the settings home.
  * A signed-out user sees no entry, because AIRI also works without the cloud service.
  * A subscriber sees the Capacitor, and other users see their Flux balance.
  */
-export function useFluxStatus() {
+export function useFluxStatus(options: { iconVariant?: keyof typeof FLUX_ICONS } = {}) {
   const { locale } = useI18n()
   const authStore = useAuthStore()
   const checkInStore = useCheckInStore()
@@ -32,7 +43,8 @@ export function useFluxStatus() {
 
   /** The short value of an entry: the Capacitor percent for a subscriber, otherwise the Flux balance. */
   const valueLabel = computed(() => subscribed.value ? percentLabel.value ?? '' : balanceLabel.value)
-  const icon = computed(() => subscribed.value ? 'i-airi-icons:capacitor' : 'i-solar:battery-charge-bold-duotone')
+  const icons = FLUX_ICONS[options.iconVariant ?? 'filled']
+  const icon = computed(() => subscribed.value ? icons.capacitor : icons.flux)
 
   return {
     visible,

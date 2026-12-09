@@ -48,7 +48,7 @@ const {
   menuCurrentStreak: checkInStreak,
 } = storeToRefs(checkInStore)
 // The phone stage keeps its top row for the stage. Flux stays one level down, under the account.
-const { visible: fluxVisible, valueLabel: fluxValue, icon: fluxIcon, checkInDeltaLabel: fluxDelta } = useFluxStatus()
+const { visible: fluxVisible, valueLabel: fluxValue, icon: fluxIcon, checkInDeltaLabel: fluxDelta } = useFluxStatus({ iconVariant: 'outline' })
 const notificationsOpen = shallowRef(false)
 /** The Notifications drawer asked to return here. The menu reopens after that drawer closes. */
 const returnToMenu = shallowRef(false)
