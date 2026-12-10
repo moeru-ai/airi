@@ -132,20 +132,17 @@ async function ensureModelLoaded(adapter: KokoroAdapter, modelId: string) {
     else
       await pending.promise.catch(() => {})
 
-    if (isLoadedModelMatching(adapter, modelId, model)) {
-      recordLoadedModel(adapter, modelId)
+    if (isLoadedModelMatching(adapter, modelId, model))
       return
-    }
+
     const settled = pending
     pending = pendingLoads.get(adapter)
     if (pending === settled)
       break
   }
 
-  if (isLoadedModelMatching(adapter, modelId, model)) {
-    recordLoadedModel(adapter, modelId)
+  if (isLoadedModelMatching(adapter, modelId, model))
     return
-  }
 
   await loadAdapterModel(adapter, modelId, model)
 }

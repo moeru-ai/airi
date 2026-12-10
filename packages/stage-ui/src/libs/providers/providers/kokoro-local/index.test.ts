@@ -242,4 +242,16 @@ describe('kokoro local speech provider', () => {
     expect(wasmLoads).toHaveLength(1)
     expect(mocks.adapter.manifest).toEqual({ quantization: 'fp32', device: 'wasm' })
   })
+
+  it('keeps the WebGPU fallback record when a device-matching request for the same quantization runs in between', async () => {
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string) => markLoaded(quantization, 'wasm'))
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: {} })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
+
+    await requestSpeech('fp32-webgpu')
+    await requestSpeech('fp32')
+    await requestSpeech('fp32-webgpu')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+  })
 })
