@@ -91,6 +91,51 @@ it.each(['local', 'remote'] as const)('issue #3153: disabling %s speech preserve
   await expect(generation.done).resolves.toEqual({ type: 'completed' })
 })
 
+// Several speech inputs can end before the first reply starts. Each input starts its own turn.
+// The reply to an older input kept speaking when a newer reply started, so the two replies played at once.
+it('stops an older reply of the session when a newer turn starts, and keeps replies of other sessions', async () => {
+  const pinia = createPinia()
+  let voice!: ReturnType<typeof useVoiceStore>
+  const app = createApp({ setup() {
+    voice = useVoiceStore()
+    return () => null
+  } }).use(pinia).use(createI18n({ legacy: false, locale: 'en', messages: { en: {} }, missingWarn: false, fallbackWarn: false }))
+  const container = document.createElement('div')
+  app.mount(container)
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+  })
+
+  useSpeechStore(pinia).enabled = true
+  const chat = useChatStore(pinia)
+  const cancelChat = vi.spyOn(chat, 'cancelTurn').mockResolvedValue(undefined)
+  // The test has no chat session to store the interruption in.
+  const recordInterruption = vi.spyOn(chat, 'receiveInterruption').mockResolvedValue({ status: 'acknowledged' })
+  const output: SpeechOutput = {
+    playback: new Playback({ nowMs: () => 0, play: () => ({ done: new Promise<{ throughMs: number }>(() => {}), stop: async () => ({ throughMs: 0 }) }) }),
+    stream: async () => new ReadableStream({ start(controller) {
+      controller.enqueue({ audio: new Blob(['speech']), text: 'Hello.' })
+    } }),
+  }
+  cleanups.push(voice.connectOutput(() => output))
+
+  const older = { sessionId: 'alice', turnId: 'older' }
+  const otherSession = { sessionId: 'bob', turnId: 'other' }
+  const newer = { sessionId: 'alice', turnId: 'newer' }
+  voice.startResponse(older)
+  voice.startResponse(otherSession)
+  await voice.getSpeech(older)!.write('First answer.')
+
+  voice.startResponse(newer)
+
+  await expect.poll(() => voice.activeTurns).toEqual([otherSession, newer])
+  expect(cancelChat).toHaveBeenCalledWith(older)
+  expect(recordInterruption).toHaveBeenCalledWith(expect.objectContaining({ turn: older, cause: 'newer-turn' }))
+  expect(cancelChat).not.toHaveBeenCalledWith(otherSession)
+  expect(cancelChat).not.toHaveBeenCalledWith(newer)
+})
+
 // A level meter in a menu asks for the level when a hover opens the menu. Users saw the system microphone indicator
 // turn on although microphone input was off, because the host opened the microphone for the meter.
 it('publishes a requested level only while microphone input holds the microphone open', async () => {

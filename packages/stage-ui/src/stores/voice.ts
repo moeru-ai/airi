@@ -266,6 +266,14 @@ export const useVoiceStore = defineStore('voice', () => {
       updateActiveTurns()
     }, { once: true })
 
+    // A newer turn answers the latest user message, and the chat history keeps the earlier ones.
+    // An older reply of the same session that still runs speaks over it, so it stops.
+    const older = [...responses.entries()]
+      .filter(([otherKey, other]) => otherKey !== key && !other.response.closed && other.response.turn.sessionId === turn.sessionId)
+      .map(([, other]) => other.response.turn)
+    if (older.length)
+      void interrupt(older, 'newer-turn').done.catch(report)
+
     updateActiveTurns()
     return entry
   }
