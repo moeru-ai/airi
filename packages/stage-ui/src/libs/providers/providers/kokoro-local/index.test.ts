@@ -194,4 +194,52 @@ describe('kokoro local speech provider', () => {
     expect(voices).toHaveLength(1)
     expect(voices[0].id).toBe('af_heart')
   })
+
+  it('does not reuse a WASM load made outside the provider as a WebGPU fallback', async () => {
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string) => markLoaded(quantization, 'wasm'))
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: {} })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
+
+    await requestSpeech('fp32-webgpu')
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+
+    // Startup preload loads WASM directly on the adapter, bypassing the provider.
+    markLoaded('fp32', 'wasm')
+
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
+    await requestSpeech('fp32-webgpu')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(2)
+    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp32', 'webgpu')
+    expect(mocks.adapter.manifest).toEqual({ quantization: 'fp32', device: 'webgpu' })
+  })
+
+  it('shares a single WASM load between listVoices and speech that wait on a pending WebGPU load', async () => {
+    let resolveWebGpu!: () => void
+    const webGpuLoad = new Promise<void>(resolve => (resolveWebGpu = resolve))
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => {
+      mocks.adapter.state = 'loading'
+      if (device === 'webgpu')
+        await webGpuLoad
+      else
+        await Promise.resolve()
+      markLoaded(quantization, device)
+    })
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: { name: 'Heart', language: 'en-us', gender: 'Female' } })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
+
+    const provider = await providerKokoroLocal.createProvider({ model: 'fp32-webgpu', voiceId: '' })
+    const webGpuPromise = providerKokoroLocal.extraMethods!.loadModel!({ model: 'fp32-webgpu', voiceId: '' }, provider)
+    const voicesPromise = providerKokoroLocal.extraMethods!.listVoices!({ model: 'fp32', voiceId: '' }, provider)
+    const speechPromise = requestSpeech('fp32')
+
+    await Promise.resolve()
+    resolveWebGpu()
+    await webGpuPromise
+    await Promise.all([voicesPromise, speechPromise])
+
+    const wasmLoads = mocks.adapter.loadModel.mock.calls.filter(([, device]) => device === 'wasm')
+    expect(wasmLoads).toHaveLength(1)
+    expect(mocks.adapter.manifest).toEqual({ quantization: 'fp32', device: 'wasm' })
+  })
 })

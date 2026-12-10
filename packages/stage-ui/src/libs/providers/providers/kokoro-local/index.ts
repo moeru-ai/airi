@@ -65,7 +65,9 @@ function progressInfo(progress: { file?: string, percent: number, loaded?: numbe
 // Track each adapter's requested model id and in-flight load so WebGPU->WASM
 // fallbacks stay cached while backend switches reload and concurrent callers
 // wait for readiness.
-const loadedModelIds = new WeakMap<KokoroAdapter, string>()
+// The recorded manifest pins a fallback to the exact load that produced it, so a
+// load made outside this provider (e.g. startup preload) invalidates the record.
+const loadedModelIds = new WeakMap<KokoroAdapter, { modelId: string, manifest: KokoroAdapter['manifest'] }>()
 const pendingLoads = new WeakMap<KokoroAdapter, { modelId: string, promise: Promise<void> }>()
 
 function isLoadedModelMatching(
@@ -85,7 +87,12 @@ function isLoadedModelMatching(
   if (manifest.device === model.platform)
     return true
 
-  return loadedModelIds.get(adapter) === modelId
+  const loaded = loadedModelIds.get(adapter)
+  return loaded?.modelId === modelId && loaded.manifest === manifest
+}
+
+function recordLoadedModel(adapter: KokoroAdapter, modelId: string) {
+  loadedModelIds.set(adapter, { modelId, manifest: adapter.manifest })
 }
 
 async function loadAdapterModel(
@@ -99,7 +106,7 @@ async function loadAdapterModel(
       await adapter.loadModel(model.quantization, model.platform, options)
     else
       await adapter.loadModel(model.quantization, model.platform)
-    loadedModelIds.set(adapter, modelId)
+    recordLoadedModel(adapter, modelId)
   })()
 
   const entry = { modelId, promise: loadPromise }
@@ -116,22 +123,24 @@ async function loadAdapterModel(
 async function ensureModelLoaded(adapter: KokoroAdapter, modelId: string) {
   const model = assertModelSupported(modelId)
 
-  const pending = pendingLoads.get(adapter)
-  if (pending) {
-    if (pending.modelId === modelId) {
+  // Re-read the pending load after every wait: another caller may have started
+  // a new load while this one was waiting, and that load should be shared.
+  let pending = pendingLoads.get(adapter)
+  while (pending) {
+    if (pending.modelId === modelId)
       await pending.promise
-      if (isLoadedModelMatching(adapter, modelId, model)) {
-        loadedModelIds.set(adapter, modelId)
-        return
-      }
-    }
-    else {
+    else
       await pending.promise.catch(() => {})
+
+    if (isLoadedModelMatching(adapter, modelId, model)) {
+      recordLoadedModel(adapter, modelId)
+      return
     }
+    pending = pendingLoads.get(adapter)
   }
 
   if (isLoadedModelMatching(adapter, modelId, model)) {
-    loadedModelIds.set(adapter, modelId)
+    recordLoadedModel(adapter, modelId)
     return
   }
 
