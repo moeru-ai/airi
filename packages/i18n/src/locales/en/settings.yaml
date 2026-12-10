@@ -1760,6 +1760,14 @@ pages:
       enable-description: When a call of a tool without a widget finishes and the tool has no card yet, the chat model makes one for its results. A call in an old message gets one when you unfold it. Each new card uses the chat model.
       reply-cards: Draw cards in replies
       reply-cards-description: When a card answers better than text, for example a conversion or a comparison, the chat model draws one in its reply. The card belongs to that reply and is not saved.
+      reply-card-frequency: Card frequency
+      reply-card-frequency-description: How often the character answers with a card. The character still decides whether a card fits.
+      reply-card-frequency-options:
+        low: Occasionally
+        medium: Sometimes
+        high: Often
+      ask-questions: Offer answers when asking
+      ask-questions-description: When the character asks you something, the likely answers show under its reply, and you answer with a tap. Off, it asks in text.
       page-description: The card templates that the chat model made for tools without a widget. After you delete one, the chat makes a new one at the next call of its tool, or when you unfold one of its calls.
       empty: No cards yet. A card appears here after a tool without a widget finishes.
       source-tool: 'Source: app tool'
@@ -1985,6 +1993,29 @@ pages:
       title: Flux top-up packs
       buy: Charge
       description: One-time purchase. It does not expire.
+    checkIn:
+      title: Daily check-in
+      streakBadge: '{streak}d'
+      streakHeadlineUnit: day streak
+      summaryMeta: 'Best {longest}d · {total}d total · +{flux} Flux'
+      resetHint: Resets 00:00 UTC
+      claimedToday: Checked in
+      claimAction: Check in
+      claimActionWithAmount: 'Check in +{amount}'
+      budgetReached: Daily budget reached
+      retry: Retry
+      loadError: Failed to load check-in history. Try again.
+      claimSuccess: 'Checked in. You received +{amount} Flux.'
+      claimSuccessWithStreak: 'Checked in. +{amount} Flux, {streak}-day streak.'
+      claimEmailUnverified: Verify your email before checking in.
+      claimCapReached: Checked in. Bonus Flux balance cap reached.
+      claimUnavailable: Daily check-in is not available for this account.
+      claimError: Check-in failed. Try again.
+      previousMonth: Previous month
+      nextMonth: Next month
+      dayDetail: '{day} · +{amount} Flux'
+      dayDetailWithStreak: '{day} · +{amount} Flux · Day {streak}'
+      chatReminderLabel: Chat notice
   billing:
     receipts: Flux top-up receipts
     receiptsHint: Manage subscription billing in the subscription section above.

@@ -10,7 +10,7 @@ import { focusWindow, showWindow } from '../../libs/electron/focus'
 import { baseUrl, getPreloadPath, getRendererRoot, load, withHashRoute } from '../../libs/electron/location'
 import { createWindowContext } from '../../libs/electron/window-context'
 import { createReusableWindow } from '../../libs/electron/window-manager'
-import { customTitleBarWindowConfig, protectPrivilegedWindowNavigation } from '../shared'
+import { customTitleBarWindowConfig, glassWindowConfig, protectPrivilegedWindowNavigation, showGlassWindowButtons } from '../shared'
 import { setupBaseWindowElectronInvokes } from '../shared/window'
 
 /**
@@ -38,6 +38,7 @@ export function setupAnnouncementsWindowReusable(params: {
       maximizable: false,
       minimizable: false,
       icon,
+      ...glassWindowConfig(),
       ...customTitleBarWindowConfig(),
       webPreferences: {
         preload: getPreloadPath(),
@@ -45,6 +46,7 @@ export function setupAnnouncementsWindowReusable(params: {
       },
     })
 
+    showGlassWindowButtons(window)
     window.on('ready-to-show', () => showWindow(window))
     protectPrivilegedWindowNavigation(window)
 

@@ -5,11 +5,21 @@ import { createLibrary, defineComponent } from '@openuidev/lang-core'
 import { h } from 'vue'
 import { z } from 'zod'
 
+import CardFold from './parts/card-fold.vue'
+import CardInput from './parts/card-input.vue'
+import CardLine from './parts/card-line.vue'
+import CardPages from './parts/card-pages.vue'
+import CardSuggestion from './parts/card-suggestion.vue'
+import CardTable from './parts/card-table.vue'
+import CardTabs from './parts/card-tabs.vue'
+import CardTray from './parts/card-tray.vue'
+
 import { SEARCH_ICONS_TOOL_NAME } from '../../tools/search-icons'
 import { TablerIcon } from '../tabler-icons'
+import { cardHeadClasses, cardIconSquareClasses, cardListLineClasses, cardSurfaceClasses, cardTitleClasses, cardWatermarkClasses } from './classes'
 
-// The parts that a model can use in a card. They copy the look of the chat's tool widgets, so a card that a model
-// writes reads like a widget of the app. A part holds its own look, and the program only arranges parts.
+// The parts that a model can use in a card. A part holds its own look, and the program only arranges parts and writes
+// their values. Pages, Tabs, Fold, a long Table, Suggestions, and Input keep their own state, so they are components.
 
 function iconOf(name: string | undefined, extra: string) {
   return name ? h(TablerIcon, { name, class: extra }) : null
@@ -95,21 +105,53 @@ function definePart<T extends z.ZodObject>(config: {
   return part
 }
 
-const surface = ['rounded-lg px-2 py-1.5', 'bg-white/75 dark:bg-neutral-800/60']
 const mutedText = 'text-neutral-500 dark:text-neutral-400'
 const bodyText = 'text-neutral-700 dark:text-neutral-200'
+const strongText = 'text-neutral-900 dark:text-white'
+/** A tinted cell, for a Stat. The card is 16px round with 8px padding, so a cell is 8px round. */
+const tintedCell = ['rounded-lg px-2.5 py-2', 'bg-primary-50 dark:bg-primary-950/55']
+/** A neutral cell, for a part in a Grid. */
+const neutralCell = ['rounded-lg px-2.5 py-2', 'bg-neutral-50 dark:bg-white/4']
 
-function textOf(value: unknown) {
-  return value === null || value === undefined ? '' : String(value)
+/**
+ * Draws parts below each other. Rows next to each other form one list: a thin line parts two rows, and a row has no
+ * cell, so its text gets the width of the card. The approval card draws its units the same way.
+ */
+function drawParts(children: readonly unknown[], draw: (node: unknown) => VNodeChild): VNodeChild[] {
+  const runs: Array<{ rows: unknown[] } | { part: unknown }> = []
+  for (const child of children) {
+    const last = runs.at(-1)
+    if (isPartNode(child) && child.typeName === 'Row' && last && 'rows' in last)
+      last.rows.push(child)
+    else if (isPartNode(child) && child.typeName === 'Row')
+      runs.push({ rows: [child] })
+    else
+      runs.push({ part: child })
+  }
+  return runs.map(run => 'rows' in run
+    ? h('div', { class: ['flex flex-col'] }, run.rows.map((row, index) => h('div', {
+        class: index > 0 ? ['mt-2 border-t pt-2', cardListLineClasses] : [],
+      }, [draw(row)])))
+    : draw(run.part))
 }
+
+/** The nested parts of a part that its owner draws itself. OpenUI writes null for a missing part. */
+function partsIn(value: unknown) {
+  return Array.isArray(value) ? value.filter(isPartNode) : []
+}
+
+/**
+ * A small label in the tone of the card, for a Tag and for the tags of a Row. The card is 16px round, its cells 8px, and
+ * its small parts 6px, so a tag is 6px round. The label is a bubble, so its text takes the tone too.
+ */
+const tagClasses = ['shrink-0 rounded-md px-1.5 text-[11px] leading-4.5', 'bg-primary-50 text-primary-700 dark:bg-primary-950/55 dark:text-primary-300']
 
 const Tag = definePart({
   name: 'Tag',
-  description: 'A small neutral label, for example a state or a category. Write the state as words.',
+  description: 'A small label, for example a state or a category. Write the state as words.',
   props: z.object({ text: z.string() }),
-  render: props => h('span', {
-    class: ['shrink-0 rounded-full px-1.5 text-[10px] leading-4', 'bg-neutral-100 text-neutral-500 dark:bg-neutral-700/60 dark:text-neutral-300'],
-  }, props.text),
+  // In a column, a Tag keeps its own width.
+  render: props => h('span', { class: ['self-start', ...tagClasses] }, props.text),
 })
 
 const Row = definePart({
@@ -131,17 +173,15 @@ const Row = definePart({
       rel: href ? 'noopener noreferrer' : undefined,
       class: [
         'flex items-start gap-2 outline-none',
-        ...surface,
-        href ? 'transition-colors duration-200 hover:bg-white dark:hover:bg-neutral-800 focus-visible:ring-2 focus-visible:ring-primary-400/60' : '',
+        // A link row lights up across the width of the card, out to the padding of the card body.
+        href ? '-m-2 rounded-lg p-2 transition-colors duration-200 hover:bg-primary-50 dark:hover:bg-primary-950/55 focus-visible:ring-2 focus-visible:ring-primary-400/60' : '',
       ],
     }, [
-      iconOf(props.icon, 'mt-0.5 shrink-0 text-sm text-primary-500 dark:text-primary-300'),
+      iconOf(props.icon, 'mt-0.5 shrink-0 text-sm text-primary-500 dark:text-primary-400'),
       h('span', { class: ['min-w-0 flex flex-1 flex-col'] }, [
         h('span', { class: ['flex flex-wrap items-center gap-1.5'] }, [
-          h('span', { class: ['min-w-0 text-xs', 'text-neutral-800 dark:text-neutral-100'] }, props.title),
-          ...(props.tags ?? []).map(tag => h('span', {
-            class: ['shrink-0 rounded-full px-1.5 text-[10px] leading-4', 'bg-neutral-100 text-neutral-500 dark:bg-neutral-700/60 dark:text-neutral-300'],
-          }, tag)),
+          h('span', { class: ['min-w-0 text-xs font-medium', 'text-neutral-800 dark:text-neutral-100'] }, props.title),
+          ...(props.tags ?? []).map(tag => h('span', { class: tagClasses }, tag)),
         ]),
         details.length > 0
           ? h('span', { class: ['flex flex-wrap gap-x-2 text-[11px]', mutedText] }, details.map(detail => h('span', detail)))
@@ -153,39 +193,44 @@ const Row = definePart({
 
 const Stat = definePart({
   name: 'Stat',
-  description: 'One large value with its unit and a label, for a number that matters.',
+  description: `One large value with its unit, a label, and an icon, for a number that matters. The icon is a Tabler icon name that \`${SEARCH_ICONS_TOOL_NAME}\` found.`,
   props: z.object({
     value: z.union([z.string(), z.number()]),
     label: z.string().optional(),
     unit: z.string().optional(),
+    icon: z.string().optional(),
   }),
-  render: props => h('div', { class: ['flex flex-col', ...surface] }, [
-    props.label ? h('span', { class: ['text-[11px]', mutedText] }, props.label) : null,
-    h('span', { class: ['flex items-baseline gap-1'] }, [
-      h('span', { class: ['text-lg font-semibold tabular-nums', 'text-primary-600 dark:text-primary-300'] }, String(props.value)),
-      props.unit ? h('span', { class: ['text-xs', mutedText] }, props.unit) : null,
+  render: props => h('div', { class: ['flex flex-col gap-0.5', ...tintedCell] }, [
+    props.label || props.icon
+      ? h('span', { class: ['flex items-center gap-1 text-[11px]', mutedText] }, [
+          iconOf(props.icon, 'shrink-0 text-[13px] text-primary-500 dark:text-primary-400'),
+          props.label ? h('span', { class: ['min-w-0 truncate'] }, props.label) : null,
+        ])
+      : null,
+    h('span', { class: ['flex items-baseline gap-0.5'] }, [
+      h('span', { class: ['text-xl font-semibold tracking-tight tabular-nums', strongText] }, String(props.value)),
+      props.unit ? h('span', { class: ['text-[11px]', mutedText] }, props.unit) : null,
     ]),
   ]),
 })
 
 const Fact = definePart({
   name: 'Fact',
-  description: 'One label and its value. Use it only inside Facts.',
-  props: z.object({ label: z.string(), value: z.union([z.string(), z.number(), z.boolean()]) }),
-  render: props => [
-    h('dt', { class: [mutedText] }, props.label),
-    h('dd', { class: ['m-0 min-w-0 break-words', bodyText] }, String(props.value)),
-  ],
+  description: 'One label and its value, with an optional Tabler icon. Use it only inside Facts.',
+  props: z.object({ label: z.string(), value: z.union([z.string(), z.number(), z.boolean()]), icon: z.string().optional() }),
+  render: props => h('div', { class: ['flex items-center gap-2'] }, [
+    iconOf(props.icon, 'shrink-0 text-sm text-primary-500 dark:text-primary-400'),
+    h('dt', { class: ['min-w-0 flex-1', mutedText] }, props.label),
+    h('dd', { class: ['m-0 min-w-0 break-words text-right font-medium tabular-nums', 'text-neutral-800 dark:text-neutral-100'] }, String(props.value)),
+  ]),
 })
 
 const Facts = definePart({
   name: 'Facts',
-  description: 'Labels and values in two columns, for the fields of one item.',
+  description: 'Labels and their values, one on each line, for the fields of one item.',
   props: z.object({ items: z.array(Fact.ref) }),
   slots: ['items'],
-  render: (props, draw) => h('dl', {
-    class: ['m-0 grid grid-cols-[max-content_1fr] gap-x-2.5 gap-y-0.5 text-xs', ...surface],
-  }, props.items.map(item => draw(item))),
+  render: (props, draw) => h('dl', { class: ['m-0 flex flex-col gap-1.5 px-1 text-xs'] }, props.items.map(item => draw(item))),
 })
 
 const Col = definePart({
@@ -198,24 +243,10 @@ const Col = definePart({
 
 const Table = definePart({
   name: 'Table',
-  description: 'Rows and columns, for several items with the same fields or for a comparison. Write it column by column.',
-  props: z.object({ columns: z.array(Col.ref) }),
+  description: 'Rows and columns, for several items with the same fields or for a comparison. Write it column by column. For a long table, `shown` rows show first, and a button shows the rest.',
+  props: z.object({ columns: z.array(Col.ref), shown: z.number().optional() }),
   slots: ['columns'],
-  render: (props) => {
-    const columns = props.columns.map(column => column.props)
-    const rows = Math.max(0, ...columns.map(column => column.values.length))
-    // A column of numbers lines up on the right, so its digits line up.
-    const numeric = columns.map(column => column.values.every(value => value === null || typeof value === 'number'))
-    const cellClass = (index: number) => ['py-1 pr-2 align-top', numeric[index] ? 'text-right tabular-nums' : 'text-left']
-    return h('div', { class: ['overflow-x-auto', ...surface] }, h('table', { class: ['w-full border-collapse text-xs'] }, [
-      h('thead', h('tr', columns.map((column, index) => h('th', {
-        class: [...cellClass(index), 'pt-0 font-medium text-[11px] whitespace-nowrap', mutedText],
-      }, column.label)))),
-      h('tbody', Array.from({ length: rows }, (_, row) => h('tr', {
-        class: ['border-t border-neutral-200/70 dark:border-neutral-700/60'],
-      }, columns.map((column, index) => h('td', { class: [...cellClass(index), bodyText] }, textOf(column.values[row])))))),
-    ]))
-  },
+  render: props => h(CardTable, { columns: props.columns.map(column => column.props), shown: props.shown }),
 })
 
 const Bar = definePart({
@@ -234,13 +265,13 @@ const Bars = definePart({
   render: (props) => {
     const bars = props.bars.map(bar => bar.props)
     const largest = Math.max(0, ...bars.map(bar => bar.value))
-    return h('div', { class: ['grid grid-cols-[minmax(3.5rem,max-content)_1fr_max-content] items-center gap-x-2 gap-y-1 text-[11px]', ...surface] }, bars.flatMap(bar => [
+    return h('div', { class: ['grid grid-cols-[minmax(3.5rem,max-content)_1fr_max-content] items-center gap-x-2 gap-y-1.5 px-1 text-[11px]'] }, bars.flatMap(bar => [
       h('span', { class: ['min-w-0 truncate', bodyText] }, bar.label),
-      h('span', { class: ['h-2 overflow-hidden rounded-full', 'bg-neutral-200/70 dark:bg-neutral-700/60'] }, h('span', {
-        class: ['block h-full rounded-full', 'bg-primary-400 dark:bg-primary-500'],
+      h('span', { class: ['h-2 overflow-hidden rounded-full', 'bg-primary-50 dark:bg-primary-950/55'] }, h('span', {
+        class: ['block h-full rounded-full', 'bg-gradient-to-r from-primary-300 to-primary-500 dark:from-primary-600 dark:to-primary-400'],
         style: { width: `${largest > 0 ? Math.max(0, bar.value) / largest * 100 : 0}%` },
       })),
-      h('span', { class: ['tabular-nums', bodyText] }, props.unit ? `${bar.value} ${props.unit}` : String(bar.value)),
+      h('span', { class: ['font-medium tabular-nums', 'text-neutral-800 dark:text-neutral-100'] }, props.unit ? `${bar.value} ${props.unit}` : String(bar.value)),
     ]))
   },
 })
@@ -255,35 +286,10 @@ const Point = definePart({
 
 const Line = definePart({
   name: 'Line',
-  description: 'A line of values in order, for a change over time. The axis shows the first and the last label.',
+  description: 'A line of values in order, for a change over time. The axis shows the first and the last label, and the last value stands above the line.',
   props: z.object({ points: z.array(Point.ref), unit: z.string().optional() }),
   slots: ['points'],
-  render: (props) => {
-    const points = props.points.map(point => point.props)
-    const values = points.map(point => point.value)
-    const low = Math.min(...values)
-    const high = Math.max(...values)
-    // The chart is 100 wide and 40 high. A flat line sits in the middle.
-    const coordinates = points.map((point, index) => {
-      const x = points.length > 1 ? index / (points.length - 1) * 100 : 50
-      const y = high > low ? 38 - (point.value - low) / (high - low) * 36 : 20
-      return `${x},${y}`
-    }).join(' ')
-    const valueText = (value: number) => props.unit ? `${value} ${props.unit}` : String(value)
-    return h('div', { class: ['flex flex-col gap-1 text-[10px]', ...surface] }, [
-      h('div', { class: ['flex items-stretch gap-2'] }, [
-        points.length > 0
-          ? h('span', { class: ['flex flex-col justify-between tabular-nums', mutedText] }, [h('span', valueText(high)), h('span', valueText(low))])
-          : null,
-        h('svg', { 'viewBox': '0 0 100 40', 'preserveAspectRatio': 'none', 'class': ['h-16 min-w-0 flex-1', 'text-primary-500 dark:text-primary-300'], 'aria-hidden': 'true' }, [
-          h('polyline', { 'points': coordinates, 'fill': 'none', 'stroke': 'currentColor', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round' }),
-        ]),
-      ]),
-      points.length > 0
-        ? h('span', { class: ['flex justify-between', mutedText] }, [h('span', points[0]!.label), h('span', points.at(-1)!.label)])
-        : null,
-    ])
-  },
+  render: props => h(CardLine, { points: props.points.map(point => point.props), unit: props.unit }),
 })
 
 const Progress = definePart({
@@ -292,13 +298,16 @@ const Progress = definePart({
   props: z.object({ label: z.string(), value: z.number(), max: z.number(), unit: z.string().optional() }),
   render: (props) => {
     const share = props.max > 0 ? Math.min(1, Math.max(0, props.value / props.max)) : 0
-    return h('div', { class: ['flex flex-col gap-1 text-[11px]', ...surface] }, [
-      h('span', { class: ['flex justify-between gap-2'] }, [
+    return h('div', { class: ['flex flex-col gap-1.5 px-1 text-xs'] }, [
+      h('span', { class: ['flex items-baseline justify-between gap-2'] }, [
         h('span', { class: ['min-w-0 truncate', bodyText] }, props.label),
-        h('span', { class: ['shrink-0 tabular-nums font-medium', bodyText] }, `${props.value} / ${props.max}${props.unit ? ` ${props.unit}` : ''}`),
+        h('span', { class: ['shrink-0 tabular-nums', mutedText] }, [
+          h('span', { class: ['font-semibold', strongText] }, String(props.value)),
+          ` / ${props.max}${props.unit ? ` ${props.unit}` : ''}`,
+        ]),
       ]),
-      h('span', { class: ['h-1.5 overflow-hidden rounded-full', 'bg-neutral-200/70 dark:bg-neutral-700/60'] }, h('span', {
-        class: ['block h-full rounded-full', 'bg-primary-500 dark:bg-primary-400'],
+      h('span', { class: ['h-2 overflow-hidden rounded-full', 'bg-primary-50 dark:bg-primary-950/55'] }, h('span', {
+        class: ['block h-full rounded-full', 'bg-gradient-to-r from-primary-300 to-primary-500 dark:from-primary-600 dark:to-primary-400'],
         style: { width: `${share * 100}%` },
       })),
     ])
@@ -309,9 +318,12 @@ const Step = definePart({
   name: 'Step',
   description: 'One step of a Timeline: what happens, and small gray details such as the time or the place. Write a state as words. Use it only inside Timeline.',
   props: z.object({ title: z.string(), detail: z.string().optional() }),
-  render: props => h('li', { class: ['relative pb-2 pl-4 last:pb-0'] }, [
-    h('span', { 'class': ['absolute left-0.5 top-1.5 size-1.5 rounded-full', 'bg-primary-400 dark:bg-primary-500'], 'aria-hidden': 'true' }),
-    h('span', { class: ['block text-xs', 'text-neutral-800 dark:text-neutral-100'] }, props.title),
+  // The dot is 8px wide at 3px, so its center is at 7px. The 2px line starts at 6px, 4px under the dot, and runs to the
+  // next one.
+  render: props => h('li', { class: ['group relative pb-3 pl-5 last:pb-0'] }, [
+    h('span', { 'class': ['absolute left-[3px] top-[5px] size-2 rounded-full', 'bg-primary-400 dark:bg-primary-500'], 'aria-hidden': 'true' }),
+    h('span', { 'class': ['absolute bottom-0 left-1.5 top-[17px] w-0.5 rounded-full group-last:hidden', 'bg-primary-100 dark:bg-primary-900/60'], 'aria-hidden': 'true' }),
+    h('span', { class: ['block text-xs font-medium', 'text-neutral-800 dark:text-neutral-100'] }, props.title),
     props.detail ? h('span', { class: ['block text-[11px]', mutedText] }, props.detail) : null,
   ]),
 })
@@ -321,7 +333,7 @@ const Timeline = definePart({
   description: 'Steps or events in order, for example a schedule, the steps of a recipe or a how-to, or a delivery.',
   props: z.object({ steps: z.array(Step.ref) }),
   slots: ['steps'],
-  render: (props, draw) => h('ol', { class: ['m-0 list-none', ...surface] }, props.steps.map(step => draw(step))),
+  render: (props, draw) => h('ol', { class: ['m-0 list-none px-1'] }, props.steps.map(step => draw(step))),
 })
 
 const Text = definePart({
@@ -329,7 +341,7 @@ const Text = definePart({
   description: 'A sentence or a paragraph. Muted text is small and gray.',
   props: z.object({ text: z.string(), muted: z.boolean().optional() }),
   render: props => h('p', {
-    class: ['m-0 whitespace-pre-wrap break-words', props.muted ? `text-[11px] ${mutedText}` : `text-xs ${bodyText}`],
+    class: ['m-0 px-1 whitespace-pre-wrap break-words', props.muted ? ['text-[11px]', mutedText] : ['text-xs', bodyText]],
   }, props.text),
 })
 
@@ -338,7 +350,7 @@ const Code = definePart({
   description: 'Text as it is, in a monospace block, for example a command output, a file, or a diff.',
   props: z.object({ text: z.string() }),
   render: props => h('pre', {
-    class: ['m-0 overflow-x-auto rounded-lg px-2 py-1.5', 'whitespace-pre-wrap break-words font-mono text-[11px]', 'bg-neutral-800 text-neutral-100 dark:bg-neutral-950'],
+    class: ['m-0 overflow-x-auto rounded-lg px-2.5 py-2', 'whitespace-pre-wrap break-words font-mono text-[11px]', 'bg-neutral-800 text-neutral-100 dark:bg-neutral-950'],
   }, props.text),
 })
 
@@ -353,7 +365,7 @@ const Image = definePart({
   }),
 })
 
-/** The parts that draw their own box, so they line up next to each other in a Grid. */
+/** The parts that sit side by side in a Grid. */
 const boxed = [Stat.ref, Facts.ref, Table.ref, Bars.ref, Line.ref, Progress.ref, Code.ref, Image.ref] as const
 
 const Grid = definePart({
@@ -361,9 +373,10 @@ const Grid = definePart({
   description: 'Places parts of the same kind side by side in cells of equal width, for example a few Stats. The cells wrap on a narrow screen.',
   props: z.object({ children: z.array(z.union(boxed)) }),
   slots: ['children'],
+  // A Stat is a cell already. Every other part gets a neutral cell, so the cells of a row line up.
   render: (props, draw) => h('div', {
-    class: ['grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-1.5'],
-  }, props.children.map(child => draw(child))),
+    class: ['grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-1.5'],
+  }, props.children.map(child => isPartNode(child) && child.typeName === 'Stat' ? draw(child) : h('div', { class: neutralCell }, [draw(child)]))),
 })
 
 const leaves = [...boxed, Row.ref, Tag.ref, Text.ref, Timeline.ref, Grid.ref] as const
@@ -373,27 +386,212 @@ const Stack = definePart({
   description: 'Places parts below each other, for example the rows of a list.',
   props: z.object({ children: z.array(z.union(leaves)) }),
   slots: ['children'],
-  render: (props, draw) => h('div', { class: ['flex flex-col gap-1.5'] }, props.children.map(child => draw(child))),
+  render: (props, draw) => h('div', { class: ['flex flex-col gap-1.5'] }, drawParts(props.children, draw)),
+})
+
+/** The parts that fill a page, a tab, or a fold. */
+const blocks = [...leaves, Stack.ref] as const
+
+const Page = definePart({
+  name: 'Page',
+  description: `One page of Pages: its short title, for example the day, its parts, and an icon for the page, a Tabler icon name that \`${SEARCH_ICONS_TOOL_NAME}\` found. Use it only inside Pages.`,
+  props: z.object({ title: z.string(), children: z.array(z.union(blocks)), icon: z.string().optional() }),
+  slots: ['children'],
+  // Pages draws its pages itself.
+  render: () => null,
+})
+
+function isPage(child: unknown): child is ElementNode {
+  return isPartNode(child) && child.typeName === 'Page'
+}
+
+/** A thin line in the tone beside the title of a page. It fades away from the title. */
+function pageTitleLine(side: 'start' | 'end') {
+  return h('span', {
+    'aria-hidden': 'true',
+    'class': ['h-px w-10 shrink-0 rounded-full', side === 'start' ? 'bg-gradient-to-l' : 'bg-gradient-to-r', 'from-primary-300 to-transparent dark:from-primary-600'],
+  })
+}
+
+/**
+ * The head of a page: its title in the middle, as the dots of the pages below, between two lines in the tone, and the
+ * icon of the page in front of the title. Only the lines and the icon take the tone. The title is plain text, so it stays
+ * neutral.
+ */
+function pageTitle(title: string, icon: string | undefined) {
+  return h('div', { class: ['flex items-center justify-center gap-2 px-1'] }, [
+    pageTitleLine('start'),
+    h('span', { class: ['min-w-0 flex items-center gap-1.5'] }, [
+      iconOf(icon, 'shrink-0 text-sm text-primary-500 dark:text-primary-400'),
+      h('span', { class: ['min-w-0 text-center text-xs font-semibold', 'text-neutral-800 dark:text-neutral-100'] }, title),
+    ]),
+    pageTitleLine('end'),
+  ])
+}
+
+const Pages = definePart({
+  name: 'Pages',
+  description: 'Pages that the owner flips one at a time with a swipe or the arrows, for example one day of a forecast or one option on each page. Each Page has a short title, an icon, and its parts.',
+  props: z.object({ children: z.array(z.union([...blocks, Page.ref])) }),
+  slots: ['children'],
+  // The title of a Page is the head of its page, so it moves with the page.
+  render: (props, draw) => h(CardPages, {
+    // A child is one of several parts, so it is read as unknown and `isPage` tells a Page apart.
+    pages: props.children.map((child: unknown) => isPage(child)
+      ? h('div', { class: ['flex flex-col gap-2'] }, [
+          pageTitle(String(child.props.title), typeof child.props.icon === 'string' ? child.props.icon : undefined),
+          ...drawParts(partsIn(child.props.children), draw),
+        ])
+      : draw(child)),
+  }),
+})
+
+const Tab = definePart({
+  name: 'Tab',
+  description: 'One view of Tabs: its short name and its parts. Use it only inside Tabs.',
+  props: z.object({ label: z.string(), children: z.array(z.union(blocks)) }),
+  slots: ['children'],
+  // Tabs draws its tabs itself, one view at a time.
+  render: () => null,
+})
+
+const Tabs = definePart({
+  name: 'Tabs',
+  description: 'Views of one subject under short names, for example today, tomorrow, and this week. The owner switches between them.',
+  props: z.object({ tabs: z.array(Tab.ref) }),
+  slots: ['tabs'],
+  render: (props, draw) => h(CardTabs, {
+    tabs: props.tabs.map(tab => ({
+      label: String(tab.props.label),
+      panel: h('div', { class: ['flex flex-col gap-2'] }, drawParts(partsIn(tab.props.children), draw)),
+    })),
+  }),
+})
+
+const Fold = definePart({
+  name: 'Fold',
+  description: 'Details that stay closed under a label until the owner opens them, for example the full list behind a summary.',
+  props: z.object({ label: z.string(), children: z.array(z.union(blocks)) }),
+  slots: ['children'],
+  render: (props, draw) => h(CardFold, {
+    label: props.label,
+    content: h('div', { class: ['flex flex-col gap-2'] }, drawParts(props.children, draw)),
+  }),
+})
+
+const Suggestion = definePart({
+  name: 'Suggestion',
+  description: 'One next message that the owner can send as it is, with one tap: a short label, and the message when it says more than the label. A message that needs the words of the owner is an Input. Use it only inside Suggestions.',
+  props: z.object({ label: z.string(), message: z.string().optional() }),
+  render: props => h(CardSuggestion, { label: props.label, message: props.message }),
+})
+
+const Suggestions = definePart({
+  name: 'Suggestions',
+  description: 'Buttons under the card for the next steps that the owner can take with one tap, for example to plan the next day. Put them last in the card.',
+  props: z.object({ items: z.array(Suggestion.ref) }),
+  slots: ['items'],
+  render: (props, draw) => h('div', { class: ['flex flex-wrap gap-1.5'] }, props.items.map(item => draw(item))),
+})
+
+const Input = definePart({
+  name: 'Input',
+  description: 'A field with a send button, for something that only the owner knows, for example a date or a budget. The label says what to write. The message is the sentence that the owner sends, with {} where the words of the owner go.',
+  props: z.object({ label: z.string(), message: z.string().optional() }),
+  render: props => h(CardInput, { label: props.label, message: props.message }),
+})
+
+/**
+ * The tones of a card, as hues of the theme palette. They are the hues of the Tailwind palettes of the same names. A
+ * card with a tone sets `--chromatic-hue` on its subtree, so every theme color in it turns to the tone. See the
+ * `model` option of `@proj-airi/unocss-preset-chromatic`.
+ */
+const TONES = ['sky', 'violet', 'lime', 'rose', 'amber'] as const
+const TONE_HUES: Record<(typeof TONES)[number], number> = { sky: 237, violet: 293, lime: 131, rose: 16, amber: 70 }
+
+/** The parts that only a reply card can use. A tool card shows the result of a call, and a tap sends nothing there. */
+const REPLY_ONLY_PARTS: ReadonlySet<string> = new Set(['Suggestions', 'Suggestion', 'Input'])
+
+/** Whether only a reply card can use the part of this name. */
+export function isReplyOnlyPart(name: string) {
+  return REPLY_ONLY_PARTS.has(name)
+}
+
+/** The parts of a Card that the tray at its bottom holds, wherever the program places them, in the order of the tray. */
+const NEXT_STEP_PARTS = ['Suggestions', 'Input']
+
+function isNextStep(child: unknown): child is ElementNode {
+  return isPartNode(child) && NEXT_STEP_PARTS.includes(child.typeName)
+}
+
+function isHeadline(child: unknown): child is ElementNode {
+  return isPartNode(child) && child.typeName === 'Headline'
+}
+
+const Headline = definePart({
+  name: 'Headline',
+  description: 'The one value that answers the question, large in the head of the card, with its unit and a short label. Use it only as a child of Card, at most once.',
+  props: z.object({
+    value: z.union([z.string(), z.number()]),
+    label: z.string().optional(),
+    unit: z.string().optional(),
+  }),
+  render: props => h('div', { class: ['relative flex items-end justify-between gap-3'] }, [
+    h('span', { class: ['flex items-baseline gap-1'] }, [
+      h('span', { class: ['text-[40px] font-semibold leading-none tracking-tight tabular-nums', strongText] }, String(props.value)),
+      props.unit ? h('span', { class: ['text-base', mutedText] }, props.unit) : null,
+    ]),
+    props.label ? h('span', { class: ['min-w-0 text-right text-xs font-medium', 'text-primary-700 dark:text-primary-300'] }, props.label) : null,
+  ]),
 })
 
 const Card = definePart({
   name: 'Card',
-  description: `The whole card, with an optional title line and an icon for it: a Tabler icon name that \`${SEARCH_ICONS_TOOL_NAME}\` found. Every other part goes inside it.`,
+  description: `The whole card. Every other part goes inside it. The title line has an icon, a Tabler icon name that \`${SEARCH_ICONS_TOOL_NAME}\` found, and a subtitle with small facts such as a date or a place. The tone colors the card. Leave it out for the theme color.`,
   props: z.object({
-    children: z.array(z.union([...leaves, Stack.ref])),
+    children: z.array(z.union([...blocks, Headline.ref, Pages.ref, Tabs.ref, Fold.ref, Suggestions.ref, Input.ref])),
     title: z.string().optional(),
     icon: z.string().optional(),
+    subtitle: z.string().optional(),
+    tone: z.enum(TONES).optional(),
   }),
   slots: ['children'],
-  render: (props, draw) => h('div', { class: ['flex flex-col gap-1.5'] }, [
-    props.title
-      ? h('span', { class: ['flex items-center gap-1 text-[11px]', mutedText] }, [
-          iconOf(props.icon, 'text-xs'),
-          h('span', { class: ['min-w-0 truncate'] }, props.title),
+  render: (props, draw) => {
+    // The head holds the title and the headline, the body the content, and the tray at the bottom the next steps.
+    const headline = props.children.find(isHeadline)
+    const body = props.children.filter(child => !isHeadline(child) && !isNextStep(child))
+    // The buttons come first and the sentence to fill last, as the tray reads from the quick steps to the one that takes words.
+    const nextSteps = props.children.filter(isNextStep)
+      .sort((first, second) => NEXT_STEP_PARTS.indexOf(first.typeName) - NEXT_STEP_PARTS.indexOf(second.typeName))
+    const title = props.title
+      ? h('div', { class: ['relative flex items-center gap-2'] }, [
+          props.icon ? h('span', { class: cardIconSquareClasses }, [iconOf(props.icon, 'text-base')]) : null,
+          h('span', { class: ['min-w-0 flex flex-col'] }, [
+            h('span', { class: cardTitleClasses }, props.title),
+            props.subtitle ? h('span', { class: ['truncate text-[11px]', mutedText] }, props.subtitle) : null,
+          ]),
         ])
-      : null,
-    ...props.children.map(child => draw(child)),
-  ]),
+      : null
+    const headlineRow = headline ? h('div', { class: [title ? 'mt-2' : ''] }, [draw(headline)]) : null
+    return h('div', {
+      class: cardSurfaceClasses,
+      style: props.tone ? { '--chromatic-hue': TONE_HUES[props.tone] } : undefined,
+    }, [
+      title || headlineRow
+        ? h('div', { class: cardHeadClasses }, [
+            iconOf(props.icon, cardWatermarkClasses),
+            title,
+            headlineRow,
+          ])
+        : null,
+      body.length > 0
+        ? h('div', { class: ['flex flex-col gap-2 p-2'] }, drawParts(body, draw))
+        : null,
+      nextSteps.length > 0
+        ? h(CardTray, null, { default: () => nextSteps.map(child => draw(child)) })
+        : null,
+    ])
+  },
 })
 
 /**
@@ -403,7 +601,7 @@ const Card = definePart({
  * with them. Every program starts at `Card`.
  */
 export const cardLibrary = createLibrary<DrawPart>({
-  components: [Card, Stack, Grid, Row, Tag, Stat, Facts, Fact, Table, Col, Bars, Bar, Line, Point, Progress, Timeline, Step, Text, Code, Image],
+  components: [Card, Headline, Stack, Grid, Pages, Page, Tabs, Tab, Fold, Suggestions, Suggestion, Input, Row, Tag, Stat, Facts, Fact, Table, Col, Bars, Bar, Line, Point, Progress, Timeline, Step, Text, Code, Image],
   root: 'Card',
 })
 

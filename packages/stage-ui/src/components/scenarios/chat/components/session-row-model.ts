@@ -1,6 +1,12 @@
 import type { SessionSearchMatch } from '../../../../stores/chat/session-search'
 import type { ChatSessionMeta } from '../../../../types/chat-session'
 
+/**
+ * The height of a row in px, without the gap under it: a compact row and a full row. The title and the last message of a
+ * row each take one line, so every row has this height. The list gives it to the rows that it has not drawn yet.
+ */
+export const SESSION_ROW_HEIGHT = { compact: 50, full: 80 } as const
+
 /** A conversation preview that the session owner prepares for the conversation list. */
 export interface SessionRow {
   meta: ChatSessionMeta

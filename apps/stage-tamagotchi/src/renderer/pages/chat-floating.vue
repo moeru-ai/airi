@@ -43,6 +43,7 @@ import {
 import { useChatDockTurn } from '../composables/use-chat-dock-turn'
 import { useChatDraftHandover } from '../composables/use-chat-draft-handover'
 import { dismissOverlays, useChatFloatingClickThrough } from '../composables/use-chat-floating-click-through'
+import { useChatFloatingDragRegions } from '../composables/use-chat-floating-drag-regions'
 import { useChatMagnet } from '../composables/use-chat-magnet'
 import { useChatShell } from '../composables/use-chat-shell'
 import { useControlsIslandStore } from '../stores/controls-island'
@@ -567,8 +568,8 @@ interface HeldPointer {
 /** `undefined` when no handle is held. */
 let heldPointer: HeldPointer | undefined
 
-function holdPointer(event: PointerEvent, direction?: ResizeDirection) {
-  const element = event.currentTarget as HTMLElement
+/** `element` takes the pointer capture. It is the pressed handle, unless a drag region names another element. */
+function holdPointer(event: PointerEvent, direction?: ResizeDirection, element = event.currentTarget as HTMLElement) {
   element.setPointerCapture(event.pointerId)
   heldPointer = {
     element,
@@ -687,6 +688,15 @@ function moveByKeyboard(delta: WindowDelta) {
   return moveTo(keyboardPosition)
 }
 
+// The bars and the islands also move the window. See `useChatFloatingDragRegions`.
+const { grabbing } = useChatFloatingDragRegions({
+  root: useTemplateRef<HTMLElement>('content'),
+  held: () => heldPointer !== undefined,
+  start: (press, element) => holdPointer(press, undefined, element),
+  move: moveWithHeldPointer,
+  end: releasePointer,
+})
+
 /** The listeners of the grip, in the window island or in the dock: a drag or the arrow keys move the window. */
 const gripListeners = {
   pointerdown: (event: PointerEvent) => holdPointer(event),
@@ -713,7 +723,8 @@ const gripListeners = {
       -->
       <div
         v-show="contentShown"
-        :class="['absolute inset-0', shellMoving ? 'chat-shell-moving' : '']"
+        ref="content"
+        :class="['absolute inset-0', shellMoving ? 'chat-shell-moving' : '', grabbing ? 'chat-window-grabbing' : '']"
         @keydown.esc="listOpen = false"
       >
         <!--
@@ -827,14 +838,17 @@ const gripListeners = {
             <!--
               The conversation opens under two islands, 8px inside the panel: the conversation, which goes back to the
               list, and the buttons of the chat. The conversation island is as wide as its names.
+              The band from the top of the window to the bottom of the islands moves the window, as a title bar. The
+              messages pass under it and stay in view, but it takes the pointer, so they take no click or selection
+              there.
             -->
-            <div v-if="!danmaku" :class="['pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-1.5 p-2 pb-1']">
-              <div :class="['pointer-events-auto mr-auto min-w-0', dockStandIn ? 'opacity-0' : '']">
+            <div v-if="!danmaku" data-window-drag :class="['absolute inset-x-0 top-0 z-30 flex items-center gap-1.5 px-2 pt-2']">
+              <div :class="['mr-auto min-w-0', dockStandIn ? 'opacity-0' : '']">
                 <Dock ref="conversation-island" variant="blurry" size="md" :class="['min-w-0']">
                   <ChatConversationButton layout="names" @click="listOpen = true" />
                 </Dock>
               </div>
-              <div :class="['pointer-events-auto shrink-0', dockStandIn ? 'opacity-0' : '']">
+              <div :class="['shrink-0', dockStandIn ? 'opacity-0' : '']">
                 <Dock ref="chat-island" variant="blurry" size="md">
                   <ChatSpeechMuteButton variant="dock" />
                   <DockButton v-bind="danmakuControl" @click="toggleDanmaku" />
@@ -863,8 +877,9 @@ const gripListeners = {
               <!--
                 The dock stays over the island, so the island can hide under its edge. A dock that stands up draws its
                 shadow on this wrapper, because the clip that turns it into its bar would cut a box shadow.
+                The feed has no band across the top, so a drag from anywhere on its islands moves the window.
               -->
-              <div :class="['relative z-1 min-w-0', verticalDock ? 'drop-shadow-md' : '', dockStandIn ? 'pointer-events-none opacity-0' : '']">
+              <div data-window-drag :class="['relative z-1 min-w-0', verticalDock ? 'drop-shadow-md' : '', dockStandIn ? 'pointer-events-none opacity-0' : '']">
                 <Dock
                   ref="dock"
                   variant="blurry"
@@ -897,7 +912,7 @@ const gripListeners = {
                 dock that stands up, the island waits until the dock has grown out of its bar. It fades before the dock
                 turns, and buds off the dock again after.
               -->
-              <div :class="['relative z-0 shrink-0 transition-opacity duration-80', dockOpenInTurn === undefined ? '' : 'opacity-0']">
+              <div data-window-drag :class="['relative z-0 shrink-0 transition-opacity duration-80', dockOpenInTurn === undefined ? '' : 'opacity-0']">
                 <TransitionBud :from="verticalDock ? 'top' : dockMirrored ? 'right' : 'left'" :delay="verticalDock ? 160 : 0">
                   <Dock
                     v-if="dockOpen && dockOpenInTurn === undefined"
@@ -1126,6 +1141,19 @@ const gripListeners = {
 :deep(.chat-composer-tab-leave-to) {
   height: 0;
   opacity: 0;
+}
+
+/* A drag region is a title bar. Its text and images do not select or start a drag of their own. */
+:deep([data-window-drag]),
+:deep([data-window-drag] *) {
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* A drag from an island or a control shows a closed hand over every part, also over the buttons with their own cursor. */
+.chat-window-grabbing,
+.chat-window-grabbing :deep(*) {
+  cursor: grabbing !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
