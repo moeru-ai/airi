@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { DRAW_CARD_TOOL_NAME } from '../tools/draw-card'
-import { chatErrorNoticeText, isRecoverableChatError, summarizeChatError } from './chat-error'
+import { summarizeChatError } from './chat-error'
 
 describe('summarizeChatError', () => {
   it('reads the status and the message of a provider response', () => {
@@ -52,28 +51,3 @@ describe('summarizeChatError', () => {
   })
 })
 
-describe('isRecoverableChatError', () => {
-  it('recovers from a request that was too large or had rejected content', () => {
-    expect(isRecoverableChatError(summarizeChatError('Remote sent 413 response: {"message":"Payload Too Large"}'))).toBe(true)
-    expect(isRecoverableChatError(summarizeChatError('Remote sent 400 response: {"error":{"message":"This model\'s maximum context length is 128000 tokens."}}'))).toBe(true)
-    expect(isRecoverableChatError(summarizeChatError('Remote sent 400 response: {"error":{"message":"Invalid image data"}}'))).toBe(true)
-  })
-
-  it('does not recover when the account, the service, or the network failed', () => {
-    expect(isRecoverableChatError(summarizeChatError('Remote sent 401 response: {}'))).toBe(false)
-    expect(isRecoverableChatError(summarizeChatError('Remote sent 429 response: {}'))).toBe(false)
-    expect(isRecoverableChatError(summarizeChatError('Remote sent 503 response: {}'))).toBe(false)
-    expect(isRecoverableChatError(summarizeChatError('Remote sent 400 response: {"error":{"message":"This model is not available in your region."}}'))).toBe(false)
-    expect(isRecoverableChatError(summarizeChatError('Failed to fetch'))).toBe(false)
-    expect(isRecoverableChatError(summarizeChatError('Something else broke'))).toBe(false)
-  })
-})
-
-describe('chatErrorNoticeText', () => {
-  it('asks for a card and keeps the error short', () => {
-    const text = chatErrorNoticeText(`Remote sent 413 response: ${'x'.repeat(1000)}`)
-    expect(text).toContain(DRAW_CARD_TOOL_NAME)
-    expect(text).toContain('Remote sent 413 response')
-    expect(text.length).toBeLessThan(1500)
-  })
-})

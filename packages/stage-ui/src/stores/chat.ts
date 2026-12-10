@@ -30,7 +30,6 @@ import { getTraceSink, LOCAL_AGENT_ACTOR } from '../composables/use-trace'
 import { modelDeclaresImageInput, useChatVision } from '../composables/vision/use-chat-vision'
 import { useVisionInference } from '../composables/vision/use-vision-inference'
 import { chatAssetIdFrom, inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
-import { CHAT_ERROR_NOTICE_SOURCE, chatErrorNoticeText, isRecoverableChatError, summarizeChatError } from '../libs/chat-error'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
 import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
@@ -1589,63 +1588,22 @@ export const useChatStore = defineStore('chat', () => {
     await chatSession.deleteMessage(payload)
   }
 
-  function storeSendError(sessionId: string, content: string) {
-    void chatSession.storeMessage(sessionId, {
-      role: 'error',
-      content,
-      id: nanoid(),
-      createdAt: Date.now(),
-    }).catch(storeError => console.error('[chat] Failed to store a send error:', errorMessageFrom(storeError)))
-  }
-
-  /**
-   * Stores a failed send for the owner.
-   * When the model service still works and only this request was too large or held rejected content, the character
-   * explains the failure in its own reply instead. Any other failure shows as an error card.
-   */
   function appendSendError(sessionId: string, error: unknown) {
     if (error instanceof DOMException && error.name === 'AbortError')
       return
     if (!chatSession.getSessionMessagesIfLoaded(sessionId))
       return
 
-    const content = errorMessageFrom(error) ?? 'Unknown chat operation failure'
-    if (isRecoverableChatError(summarizeChatError(content)) && isOwnerSession(sessionId) && !isTaskSession(sessionId)) {
-      void explainSendError(sessionId, content)
-      return
-    }
-    storeSendError(sessionId, content)
+    void chatSession.storeMessage(sessionId, {
+      role: 'error',
+      content: errorMessageFrom(error) ?? 'Unknown chat operation failure',
+      id: nanoid(),
+      createdAt: Date.now(),
+    }).catch(storeError => console.error('[chat] Failed to store a send error:', errorMessageFrom(storeError)))
   }
 
-  /**
-   * Asks the character once to explain a recoverable failure, with every image of the history left out.
-   * The notice turn grants no restricted tools, so it cannot repeat the action that failed. When this turn fails too, or
-   * the character stays quiet, the original error shows as a card. This turn never starts another one.
-   */
-  async function explainSendError(sessionId: string, content: string) {
-    const messageId = nanoid()
-    try {
-      await startSend({ sessionId, text: chatErrorNoticeText(content), messageId, tools: [] }, false, {
-        notice: { source: CHAT_ERROR_NOTICE_SOURCE },
-        omitImages: true,
-      }).done
-      const messages = chatSession.getSessionMessagesIfLoaded(sessionId) ?? []
-      const noticeIndex = messages.findIndex(message => message.id === messageId)
-      const replied = noticeIndex >= 0 && messages.slice(noticeIndex + 1).some(message => message.role === 'assistant'
-        && !message.interrupted
-        && message.slices.some(slice => slice.type === 'card' || (slice.type === 'text' && slice.text.trim())))
-      if (!replied)
-        storeSendError(sessionId, content)
-    }
-    catch (recoveryError) {
-      console.warn('[chat] Failed to explain a send error:', errorMessageFrom(recoveryError))
-      if (chatSession.getSessionMessagesIfLoaded(sessionId))
-        storeSendError(sessionId, content)
-    }
-  }
-
-  /** Options that only the host sets: a background recipe task, a notice, images left out, and what keyword-matched recipes gave the message. */
-  type HostSendOptions = Pick<ChatOrchestratorSendOptions, 'background' | 'notice' | 'omitImages' | 'skills'>
+  /** Options that only the host sets: a background recipe task, a notice, and what keyword-matched recipes gave the message. */
+  type HostSendOptions = Pick<ChatOrchestratorSendOptions, 'background' | 'notice' | 'skills'>
 
   /**
    * Freeze request settings before asynchronous provider and session startup.

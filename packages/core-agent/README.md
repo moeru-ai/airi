@@ -16,6 +16,8 @@
 
 `streamFrom` retries a request up to three times when the provider returns HTTP 408, 429, or 5xx before any stream event reaches the caller. It waits for the `Retry-After` delay when the header is readable, or 3s, 6s, and 12s otherwise. A `Retry-After` longer than 30s fails at once. Other statuses, network failures, and failures after output or tool calls fail at once, so text and tool side effects never repeat. `abortSignal` also cancels a pending wait.
 
+When the provider rejects a chat-completions request as too large (HTTP 413), or rejects its context or images (HTTP 400), the turn goes on. The rejection becomes an observation for the model, the next request leaves out every image, and the finished tool rounds stay in the same turn. The model decides what to do next, for example another way to do the task or a reply that explains the failure. This happens once per turn. A second rejection fails the turn. The error does not reach `onStreamEvent` while the turn goes on.
+
 When a caller supplies `resolveStep`, `streamFrom` reads current settings before each model request. It resolves the first request before projecting the conversation. A continuation scope change starts a new SDK stream. Completed rounds and usage remain in one assistant turn. The callback returns the current tools and header overrides for each request.
 
 `prepareConversation` runs before every provider request, including tool continuations. It receives the original context plus every settled generation round.

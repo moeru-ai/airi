@@ -9,7 +9,6 @@ import * as v from 'valibot'
 
 import HitPill from './hit-pill.vue'
 
-import { CHAT_ERROR_NOTICE_SOURCE } from '../../../../libs/chat-error'
 import { extractMessageText } from '../../../../libs/chat-sync'
 
 /** A stored notice, for example a finished background task. The owner did not write it, so it shows as a pill in the middle with its text folded. */
@@ -25,9 +24,7 @@ const { t } = useI18n()
 
 // A background task names itself `recipe:<name>`. Other sources show as they are.
 const sourceName = computed(() => props.message.notice?.source.replace(/^recipe:/, '') ?? '')
-// A failed-send notice is an instruction for the character, so the owner sees only its label.
-const isChatError = computed(() => props.message.notice?.source === CHAT_ERROR_NOTICE_SOURCE)
-const text = computed(() => isChatError.value ? '' : extractMessageText(props.message))
+const text = computed(() => extractMessageText(props.message))
 const terminal = computed(() => {
   if (props.message.notice?.source !== 'airi:terminal-settlement')
     return undefined
@@ -44,15 +41,7 @@ const terminal = computed(() => {
 <template>
   <HitPill :class="['py-1']" align="center" :icons="['i-mingcute:notification-fill']" :surface="props.surface">
     <template #label>
-      <template v-if="terminal">
-        {{ t(`settings.pages.modules.mcp-server.terminal.result.${terminal.status}`) }}
-      </template>
-      <template v-else-if="isChatError">
-        {{ t('stage.chat.notice.chat-error') }}
-      </template>
-      <template v-else>
-        {{ t('stage.chat.notice.label', { name: sourceName }) }}
-      </template>
+      {{ terminal ? t(`settings.pages.modules.mcp-server.terminal.result.${terminal.status}`) : t('stage.chat.notice.label', { name: sourceName }) }}
     </template>
     <!-- A notice without text has nothing to unfold. -->
     <template v-if="text" #default>

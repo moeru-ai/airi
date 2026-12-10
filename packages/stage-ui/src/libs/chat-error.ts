@@ -1,5 +1,3 @@
-import { DRAW_CARD_TOOL_NAME } from '../tools/draw-card'
-
 /** A chat error kind that has its own title and hint for the user. */
 export type ChatErrorKind
   = | 'too-large'
@@ -102,32 +100,3 @@ export function summarizeChatError(content: string): ChatErrorSummary | undefine
   return undefined
 }
 
-// A 400 with one of these reasons comes from the size or the images of the request, not from the account or the model.
-const CONTENT_REJECTION_PATTERN = /context|too long|too large|too many tokens|token limit|image/iu
-
-/**
- * Whether the chat model can still answer once the request leaves out its images.
- * The model service works, but this request was too large or held content that the service rejected.
- * An error with the account, the network, or the service itself fails again in the same way, so it is not recoverable.
- */
-export function isRecoverableChatError(summary: ChatErrorSummary | undefined): boolean {
-  if (summary?.kind === 'too-large')
-    return true
-  return summary?.kind === 'bad-request' && CONTENT_REJECTION_PATTERN.test(summary.serviceMessage ?? '')
-}
-
-/** The notice source of a turn that asks the character to explain a failed send. */
-export const CHAT_ERROR_NOTICE_SOURCE = 'airi:chat-error'
-
-/** The notice that asks the character to explain a recoverable failure. The model reads it. The owner does not. */
-export function chatErrorNoticeText(error: string): string {
-  return [
-    'Your last reply did not reach the owner. The model service rejected the request because it was too large or held content that it does not accept, often a screenshot or an attachment.',
-    'This request leaves every image out, so you cannot see earlier images now.',
-    'Tell the owner what went wrong and what they can do next, in your own voice and in one or two short sentences.',
-    // The card rules keep "one short fact" in text, so without this line a model almost never draws the card.
-    `When ${DRAW_CARD_TOOL_NAME} is in your tools, also draw one small card for this failure, even though it is short: a title that names the problem, a Text with what the owner can do, and Suggestions with one or two next messages that avoid the failed action.`,
-    'Do not try the failed action again now.',
-    `The error was: ${error.length > 300 ? `${error.slice(0, 297)}…` : error}`,
-  ].join('\n')
-}

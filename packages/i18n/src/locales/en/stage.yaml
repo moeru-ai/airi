@@ -156,7 +156,6 @@ chat:
     configure-description: Select a transcription provider and model in Hearing to start a voice call.
   notice:
     label: 'Background report from {name}'
-    chat-error: The last reply did not go through
   background-tasks:
     label: Background tasks
     stop: 'Stop {name}'

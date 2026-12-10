@@ -162,7 +162,6 @@ chat:
     configure-description: 请在听觉设置中选择转录服务和模型，才能开始语音通话。
   notice:
     label: '后台汇报 {name}'
-    chat-error: 上一条回复没有发出去
   background-tasks:
     label: 后台任务
     stop: '停止{name}'
