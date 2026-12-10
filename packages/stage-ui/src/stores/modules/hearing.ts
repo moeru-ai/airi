@@ -20,6 +20,7 @@ import { computed, onScopeDispose, ref, toRaw, watch } from 'vue'
 
 import { useAnalytics } from '../../composables/use-analytics'
 import { createHearingTranscriber } from '../../libs/audio/hearing-transcriber'
+import { TranscriptionProviderHolder } from '../../libs/audio/transcription-provider-holder'
 import { OFFICIAL_TRANSCRIPTION_PROVIDER_ID } from '../../libs/providers'
 import { APPLE_SPEECH_TRANSCRIPTION_PROVIDER_ID, executeAppleSpeechStream } from '../../libs/providers/providers/apple-speech'
 import { executeSherpawStream, SHERPAW_TRANSCRIPTION_PROVIDER_ID } from '../../libs/providers/providers/sherpaw'
@@ -326,21 +327,22 @@ export const useHearingStore = defineStore('hearing-store', () => {
 
   // Each enabled period owns its requests. Disabling also invalidates transcribers captured by pending recordings.
   let recognition = new AbortController()
+  type TranscriptionProviderDefinition = ReturnType<typeof providersStore.getProviderDefinition>
+  type TranscriptionProviderInstance = Awaited<ReturnType<TranscriptionProviderDefinition['createProvider']>>
   // A held provider instance outlives one request. The watch below ends it when Hearing is disabled.
-  let transcriptionHolds = 0
-  let heldProvider: HeldProvider | undefined
+  const providerHolder = new TranscriptionProviderHolder<TranscriptionProviderInstance>()
   watch(enabled, (value) => {
     if (value) {
       recognition = new AbortController()
     }
     else {
       recognition.abort(new DOMException('Hearing is disabled', 'AbortError'))
-      retireHeldProvider()
+      providerHolder.retire()
     }
   }, { immediate: true, flush: 'sync' })
   onScopeDispose(() => {
     recognition.abort()
-    retireHeldProvider()
+    providerHolder.retire()
   })
 
   // State
@@ -582,83 +584,13 @@ export const useHearingStore = defineStore('hearing-store', () => {
     }
   }
 
-  type TranscriptionProviderDefinition = ReturnType<typeof providersStore.getProviderDefinition>
-  type TranscriptionProviderInstance = Awaited<ReturnType<TranscriptionProviderDefinition['createProvider']>>
-
-  /**
-   * One provider instance that inputs share while a caller holds transcription, for example during a voice call.
-   * A retired instance ends when its last input ends.
-   */
-  interface HeldProvider {
-    key: string
-    instance: Promise<TranscriptionProviderInstance>
-    users: number
-    retired: boolean
-  }
-
   function snapshotProviderConfig(providerId: string) {
     return structuredClone(toRaw(providerStore.getProviderConfig(providerId) ?? {}))
   }
 
-  async function disposeProviderInstance(provider: TranscriptionProviderInstance) {
-    if ('dispose' in provider && typeof provider.dispose === 'function')
-      await provider.dispose()
-  }
-
-  function retireHeldProvider() {
-    const previous = heldProvider
-    heldProvider = undefined
-    if (!previous)
-      return
-    previous.retired = true
-    if (!previous.users)
-      void previous.instance.then(disposeProviderInstance, () => {}).catch(error => console.error('Failed to dispose transcription provider', error))
-  }
-
-  /** Returns the held instance for these settings. Changed settings retire the earlier instance. */
-  function heldProviderFor(providerId: string, config: Record<string, unknown>, definition: TranscriptionProviderDefinition) {
-    const key = JSON.stringify([providerId, config])
-    if (heldProvider?.key === key)
-      return heldProvider
-
-    retireHeldProvider()
-    const instance = Promise.resolve(definition.createProvider(config))
-    const entry: HeldProvider = { key, instance, users: 0, retired: false }
-    heldProvider = entry
-    // A failed creation is not kept, so the next input tries again.
-    instance.catch(() => {
-      if (heldProvider === entry)
-        heldProvider = undefined
-    })
-    return entry
-  }
-
-  /** Gives a provider instance to one request. Outside a hold, each request creates and disposes its own instance. */
-  async function acquireProvider(providerId: string, config: Record<string, unknown>, definition: TranscriptionProviderDefinition) {
-    if (!transcriptionHolds) {
-      const provider = await definition.createProvider(config)
-      return { provider, held: undefined, release: () => disposeProviderInstance(provider) }
-    }
-
-    const entry = heldProviderFor(providerId, config, definition)
-    entry.users += 1
-    let provider: TranscriptionProviderInstance
-    try {
-      provider = await entry.instance
-    }
-    catch (error) {
-      entry.users -= 1
-      throw error
-    }
-    return {
-      provider,
-      held: entry,
-      async release() {
-        entry.users -= 1
-        if (entry.retired && !entry.users)
-          await disposeProviderInstance(provider)
-      },
-    }
+  /** Gives a provider instance to one request. During a hold, requests with the same settings share it. */
+  function acquireProvider(providerId: string, config: Record<string, unknown>, definition: TranscriptionProviderDefinition) {
+    return providerHolder.acquire(JSON.stringify([providerId, config]), () => definition.createProvider(config))
   }
 
   async function preloadHeldProvider() {
@@ -669,14 +601,14 @@ export const useHearingStore = defineStore('hearing-store', () => {
     const definition = providersStore.findProviderDefinition(providerId)
     if (!definition)
       return
-    // The preload counts as a user, so a hold that ends during the load disposes the instance after it.
-    const { provider, release, held } = await acquireProvider(providerId, snapshotProviderConfig(providerId), definition)
+    // The preload counts as a request, so a hold that ends during the load disposes the instance after it.
+    const lease = await acquireProvider(providerId, snapshotProviderConfig(providerId), definition)
     try {
-      if (!held?.retired && 'preload' in provider && typeof provider.preload === 'function')
-        await provider.preload()
+      if (!lease.retired && 'preload' in lease.provider && typeof lease.provider.preload === 'function')
+        await lease.provider.preload()
     }
     finally {
-      await release()
+      await lease.release()
     }
   }
 
@@ -687,17 +619,9 @@ export const useHearingStore = defineStore('hearing-store', () => {
    * loads it once and not for each input. The load starts now, so the first input does not wait for it.
    */
   function holdTranscriptionProvider(): () => void {
-    transcriptionHolds += 1
+    const release = providerHolder.hold()
     void preloadHeldProvider().catch(error => console.warn('Failed to preload transcription provider', error))
-    let released = false
-    return () => {
-      if (released)
-        return
-      released = true
-      transcriptionHolds -= 1
-      if (!transcriptionHolds)
-        retireHeldProvider()
-    }
+    return release
   }
 
   /** Freezes Hearing settings for one request. The controller supplies media and owns cancellation. */

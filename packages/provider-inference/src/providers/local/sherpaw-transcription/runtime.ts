@@ -1,4 +1,4 @@
-import type { FinishResult, PushAudioInvokeRequest, Request as SherpawRequest, SherpawSpeechTransport } from '@sherpaw/xsai-transcription'
+import type { FinishResult, Request as SherpawRequest, SherpawSpeechTransport } from '@sherpaw/xsai-transcription'
 import type { StreamTranscriptionResult } from '@xsai/stream-transcription'
 
 import type { StreamTranscriptionSnapshot } from '../../../types'
@@ -117,8 +117,8 @@ function createLoadedRecognizer(transport: SherpawSpeechTransport & { events: Re
     const request: SherpawRequest<RecognizerEvent, FinishResult> = {
       events,
       inputSampleRate: SAMPLE_RATE,
-      load: () => transport.load(),
-      push: (payload: PushAudioInvokeRequest) => transport.push(payload),
+      load: transport.load,
+      push: transport.push,
       async finish() {
         await transport.push({ sampleRate: SAMPLE_RATE, samples: Array.from<number>({ length: TAIL_PADDING_SAMPLES }).fill(0) })
         // The Worker sends its events before the reply to `push`, so every partial of this input is already read.
