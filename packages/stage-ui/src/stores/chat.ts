@@ -442,6 +442,11 @@ export const useChatStore = defineStore('chat', () => {
   const liveTranscripts = new Map<string, PromiseWithResolvers<void>>()
   /** Turns that a voice message without speech removed. Their cancellation is not reported as a send error. */
   const droppedTurns = new Set<string>()
+  /**
+   * The background recipes that the code words of a turn started, by turn key and recipe ID.
+   * Each value resolves to whether the start succeeded. The recipe tool reads it to skip a second start.
+   */
+  const codeWordStarts = new Map<string, Map<string, Promise<boolean>>>()
 
   /**
    * Audio input reaches a model whose catalog entry lists audio input, over Chat Completions or a Responses endpoint
@@ -721,12 +726,6 @@ export const useChatStore = defineStore('chat', () => {
     })
   }
 
-  /** Whether the owner's message of a turn started a background recipe with its code word. */
-  function startedByTurnMessage(sessionId: string, turnId: string, recipe: Recipe) {
-    const message = chatSession.getSessionMessages(sessionId).find(entry => entry.id === turnId)
-    return message?.role === 'user' && Boolean(message.skills?.some(skill => skill.kind === 'background' && skill.name === recipe.name))
-  }
-
   /**
    * Adds the run tools: memory for the session's persona, and the recipe tools in the owner's own conversation.
    * They stay in every request of the session, so the tool list stays stable across turns.
@@ -757,7 +756,7 @@ export const useChatStore = defineStore('chat', () => {
         ? await createUseRecipeTool({
             recipes: () => recipes.recipes,
             start: (recipe, task) => startRecipe(recipe, { parentSessionId: sessionId, task }),
-            startedByMessage: recipe => startedByTurnMessage(sessionId, correlation.turnId, recipe),
+            startedByMessage: recipe => codeWordStarts.get(JSON.stringify([sessionId, correlation.turnId]))?.get(recipe.id) ?? false,
           })
         : []),
       // The owner can turn proposals off. Every proposal waits for the owner's approval.
@@ -1755,9 +1754,15 @@ export const useChatStore = defineStore('chat', () => {
     })
     // A background recipe starts once the owner's message is stored, so its task never runs for a refused send.
     void request.accepted.then(() => {
-      for (const recipe of invoked.filter(isBackgroundRecipe))
-        void startRecipe(recipe, { parentSessionId: payload.sessionId, task: `The owner said: ${payload.text}` })
+      const starts = new Map<string, Promise<boolean>>()
+      for (const recipe of invoked.filter(isBackgroundRecipe)) {
+        const started = startRecipe(recipe, { parentSessionId: payload.sessionId, task: `The owner said: ${payload.text}` })
+        starts.set(recipe.id, started.then(result => result.status === 'started', () => false))
+      }
+      if (starts.size)
+        codeWordStarts.set(key, starts)
     }).catch(() => {})
+    void request.done.finally(() => codeWordStarts.delete(key)).catch(() => {})
 
     return request
   }
