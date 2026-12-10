@@ -2,15 +2,17 @@
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import { ChatBackgroundTasks, ChatHistory, useSwipeBack } from '@proj-airi/stage-ui/components'
-import { ChatComposerNotices, ChatSessionsDrawer, VoiceCallCapsule } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
+import { ChatComposerNotices, chatOwnerSendKey, ChatSessionsDrawer, VoiceCallCapsule } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-pick'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
 import { useContextBridgeStore } from '@proj-airi/stage-ui/stores/mods/api/context-bridge'
+import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useDeferredMount } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -48,8 +50,10 @@ const { streamingMessage } = storeToRefs(useChatStreamStore())
 const { isReceivingRemoteStream } = storeToRefs(useContextBridgeStore())
 
 const isLoading = ref(true)
-const { composer } = useStageChatComposerStore()
+const { composer, send: sendToChat } = useStageChatComposerStore()
 const { clearReplyForMessage, selectReply } = composer
+// The actions of a reply send through the send of the composer, so they take the same path as a typed message.
+provide(chatOwnerSendKey, sendToChat)
 const historyMessages = computed(() => messages.value)
 const isActiveSessionSending = computed(() => (
   (activeTurns.value.some(turn => turn.sessionId === activeSessionId.value))
@@ -73,6 +77,9 @@ async function handleRetryMessage(index: number) {
 }
 
 const router = useRouter()
+const cardStore = useAiriCardStore()
+/** A device without characters shows how to create one in place of the history. */
+const noCharacter = computed(() => cardStore.ready && !cardStore.activeCard)
 
 /**
  * The panel has two levels: the conversations of the character on the stage, and the open conversation. As in the
@@ -214,8 +221,13 @@ defineExpose({ selectCharacter })
               '<md:max-h-[60%]',
             ]"
           >
+            <NoCharacterState
+              v-if="noCharacter"
+              :class="['my-auto']"
+              @manage="router.push('/settings/airi-card')"
+            />
             <ChatHistory
-              v-if="isReady"
+              v-else-if="isReady"
               :messages="historyMessages"
               :sending="isActiveSessionSending"
               :streaming-message="visibleStreamingMessage"

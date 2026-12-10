@@ -79,12 +79,19 @@ docs:
   pin-chat-and-character: 置顶聊天窗和角色
   fold: 收起聊天
   conversations: 对话
+  sessions-sidebar:
+    show: 展开对话列表
+    hide: 收起对话列表
   composer:
     show: 展开输入框
     hide: 收起输入框
   computer-tools:
     label: 桌面工具
-    desktop-unavailable: 当前版本无法截图或控制桌面。
+    desktop-off: 截图和控制桌面需要开启「{name}」。
+    desktop-not-running: 「{name}」没有在运行，暂时无法截图或控制桌面。
+    desktop-no-control: 这个系统可以截图，但不能控制桌面。
+    desktop-hidden: 截图和控制桌面的工具没有开放给聊天。
+    open-mcp-settings: MCP 集成设置…
     approval-active: 当前会话已开启完全或自动授权
     approval-section: 审批
     approval-command: 命令
@@ -243,6 +250,7 @@ about:
       open-download-page: 打开下载页面
       download: 下载更新
       download-short: 下载
+      stop-download: 停止下载
       confirm-download: 确认下载
       check-for-updates: 检查更新
       checking: 正在检查...

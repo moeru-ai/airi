@@ -38,7 +38,8 @@ async function moveLegacyEntries() {
  *
  * Expects:
  * - Callers pass the character card of the run. It reads its own memories and the general ones.
- * - Only the owner makes a memory general, in Settings. A run writes and forgets only its own card's memories.
+ * - Only the owner makes a memory general or changes a general one, in Settings or on an approval card. A run writes
+ *   and forgets only its own card's memories.
  *
  * Returns:
  * - Whether memory is on, entries, `ready` for the first read, the index for a card, and actions that change entries.
@@ -111,7 +112,7 @@ export const useMemoryStore = defineStore('memory', () => {
    * `onIds` gets the new ids before the first write. The writes are separate, so a failure can leave some entries
    * stored. A caller that must remove them later records the ids there.
    */
-  async function addEntries(inputs: Array<Pick<MemoryEntry, 'description' | 'body' | 'persona'>>, onIds?: (ids: string[]) => void) {
+  async function addEntries(inputs: Array<Pick<MemoryEntry, 'description' | 'body' | 'persona' | 'date'>>, onIds?: (ids: string[]) => void) {
     const updatedAt = Date.now()
     const added = inputs
       .filter(input => input.body.trim())
@@ -120,6 +121,7 @@ export const useMemoryStore = defineStore('memory', () => {
         description: input.description.trim(),
         body: input.body.trim(),
         ...(input.persona ? { persona: input.persona } : {}),
+        ...(input.date ? { date: input.date } : {}),
         updatedAt,
       }))
     if (!added.length)
@@ -136,6 +138,22 @@ export const useMemoryStore = defineStore('memory', () => {
       return
     await memoryRepo.remove(ids, Date.now())
     await publish(ids)
+  }
+
+  /**
+   * Changes general entries as the owner allowed on an approval card. Each change removes its entries and, unless it
+   * forgets them, adds one general entry in their place. Entries that are gone or no longer general stay out.
+   */
+  async function changeGeneral(changes: Array<{ ids: string[], description: string | null, body: string | null }>) {
+    const general = new Set(entries.value.filter(entry => !entry.persona).map(entry => entry.id))
+    const ids = changes.flatMap(change => change.ids).filter(id => general.has(id))
+    const added = changes
+      .filter(change => change.body?.trim())
+      .map(change => ({ description: change.description ?? '', body: change.body ?? '' }))
+    if (ids.length)
+      await removeEntries(ids)
+    if (added.length)
+      await addEntries(added)
   }
 
   /** Makes a card's memory general, so every card reads it. */
@@ -186,6 +204,7 @@ export const useMemoryStore = defineStore('memory', () => {
     write,
     addEntries,
     removeEntries,
+    changeGeneral,
     makeGeneral,
     forget,
     remove,

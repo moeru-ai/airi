@@ -305,9 +305,6 @@ interface ChatRoundCorrelation {
   turnIndex: number
 }
 
-/**
- * Dependency surface used by the platform-agnostic chat orchestrator runtime.
- */
 /** A tool whose calls add content to the reply in place of the calls. The host owns the tool and its content. */
 export interface ToolContent {
   /** The kind of content that a call adds. While a call is on its way, the reply names this kind. */
@@ -316,6 +313,17 @@ export interface ToolContent {
   contentOf: (args: string, result: unknown) => ChatSlicesToolContent[]
 }
 
+/** Each kind of tool content. The record has a key for every kind, so a new kind fails to compile until it is here. */
+const toolContentTypes: Record<ChatSlicesToolContent['type'], true> = { card: true, choices: true }
+
+/** Whether a slice is content that a tool call added. */
+function isToolContentSlice(slice: ChatSlices): slice is ChatSlicesToolContent {
+  return Object.hasOwn(toolContentTypes, slice.type)
+}
+
+/**
+ * Dependency surface used by the platform-agnostic chat orchestrator runtime.
+ */
 export interface ChatOrchestratorRuntimeDeps {
   /** Session persistence and generation guard port. */
   session: ChatOrchestratorSessionPort
@@ -1024,7 +1032,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
               return
             }
 
-            if (ctx.data.type === 'card') {
+            if (isToolContentSlice(ctx.data)) {
               if (!pendingSlices.delete(ctx.data))
                 return
               buildingMessage.slices.push(ctx.data)
@@ -1297,9 +1305,9 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         console.error('Assistant response observer failed:', error)
       }
 
-      // A notice lets the conversation stay quiet. Only rendered text, stickers, cards, and tool calls count as a reply.
+      // A notice lets the conversation stay quiet. Only rendered text, stickers, cards, choices, and tool calls count as a reply.
       const hasVisibleReply = buildingMessage.slices.some(slice => slice.type === 'sticker'
-        || slice.type === 'card'
+        || isToolContentSlice(slice)
         || slice.type === 'tool-call'
         || (slice.type === 'text' && Boolean(slice.text.trim())))
       const silent = Boolean(options.notice) && !hasVisibleReply

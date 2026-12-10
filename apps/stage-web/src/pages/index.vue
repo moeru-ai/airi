@@ -130,6 +130,7 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
             :cursor-position="cursorPosition"
             :enable-orbit-controls="!isMobile"
             :paused="paused"
+            :no-character-state="false"
             @error="markModelFailed"
             @select-avatar-model="router.push('/settings/models')"
           />
