@@ -52,6 +52,7 @@
     "./tools/mcp": "./src/tools/mcp.ts",
     "./tools/home-assistant": "./src/tools/home-assistant.ts",
     "./tools/icons": "./src/tools/icons.ts",
+    "./tools/draw-card": "./src/tools/draw-card.ts",
     "./stores/character": "./src/stores/character/index.ts",
     "./stores/settings/analytics": "./src/stores/settings/analytics.ts",
     "./stores/settings/stage-model": "./src/stores/settings/stage-model.ts",

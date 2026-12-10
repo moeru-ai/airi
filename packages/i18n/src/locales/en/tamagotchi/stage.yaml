@@ -80,12 +80,19 @@ docs:
   pin-chat-and-character: Keep the chat and the character on top
   fold: Hide chat
   conversations: Chats
+  sessions-sidebar:
+    show: Show chat list
+    hide: Hide chat list
   composer:
     show: Show the message box
     hide: Hide the message box
   computer-tools:
     label: Computer tools
-    desktop-unavailable: Desktop capture and input are unavailable in this build.
+    desktop-off: 'Turn on "{name}" to take screenshots and control the desktop.'
+    desktop-not-running: '"{name}" is not running, so screenshots and desktop control are unavailable.'
+    desktop-no-control: This system can take screenshots, but it cannot control the desktop.
+    desktop-hidden: Chat cannot use the screenshot and desktop control tools.
+    open-mcp-settings: MCP server settings…
     approval-active: Full or Auto approval is on for this chat
     approval-section: Approval
     approval-command: Command

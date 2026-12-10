@@ -24,6 +24,38 @@ The projection marks historical catalogs as snapshots and points to live schema 
 It updates both portable output and correlated native continuation output. Stored history, generation records and unrelated provider fields remain intact.
 Failed results and other tools never enter this projection. Compact receives the projected copy and retains its existing scheduling modes.
 
+## Approval cards
+
+A tool can ask the owner before it makes a change. The chat shows the request on an approval card.
+The tool waits for the decision. Then the reply continues in the same turn.
+
+To add an approval to a tool:
+
+1. Check the input first. If the input does not fit, return `approvalProblems(problems)`. The owner then sees no card,
+   and the call shows as a row of its tool call group.
+2. Build an `ApprovalRequest`. It has a `kind`, the i18n keys of the head and the buttons, and the units.
+   The owner can keep or leave out each unit, for example one memory entry.
+3. Call `requestApproval(toolCallId, request, abortSignal)`. It resolves with the decision. It resolves undefined when the run stops.
+4. Make the change for the kept units. `keptUnits(decision, count)` gives their indexes.
+   Check again that the change still fits, because the owner can change the data while the card waits.
+5. Return `approvalSettled(toolCallId, decision, done)`. The model reads the decision. The card reads the request and the decision from this result.
+   Before each request, `projectApprovalHistory` reduces this result to `status`, `note`, and `decision` for the model.
+   The stored result keeps the request and the batch for the card.
+6. Add the tool name to `builtinApprovalTools` in `approval-tools.ts`.
+
+The texts of a request are i18n keys with params, so a card in the history follows the locale.
+Write each key in full in a field that ends with `Key`, such as `textKey`. Then `pnpm i18n:check` finds it.
+A result keeps its keys, so keep a key in the locale files after a release uses it. A card skips a text whose key is gone.
+A param can be a plain value, another text, a date (`{ date }`), or a list of words (`{ list }`).
+Plain strings show as they are. Use them for the words of the owner or the model.
+
+The calls of one kind that wait at the same time share one card, for example the calls of one model step.
+A call of a later step starts a new card. Each call gets its own decision.
+A result that is not an approval, such as an older result of the tool, shows as a row of the tool call group.
+
+The card is for changes inside the app, for example memories and recipes. The decision goes between windows as eventa events on a broadcast channel.
+Terminal and Computer Use keep the Desktop Host approval in `apps/stage-tamagotchi/README.md`.
+
 ## Account usage
 
 `FluxUsagePanel` loads and displays account summaries and activity. Its details link opens the separate usage page.
