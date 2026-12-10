@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { isRecoverableChatError, summarizeChatError } from './chat-error'
+import { DRAW_CARD_TOOL_NAME } from '../tools/draw-card'
+import { chatErrorNoticeText, isRecoverableChatError, summarizeChatError } from './chat-error'
 
 describe('summarizeChatError', () => {
   it('reads the status and the message of a provider response', () => {
@@ -65,5 +66,14 @@ describe('isRecoverableChatError', () => {
     expect(isRecoverableChatError(summarizeChatError('Remote sent 400 response: {"error":{"message":"This model is not available in your region."}}'))).toBe(false)
     expect(isRecoverableChatError(summarizeChatError('Failed to fetch'))).toBe(false)
     expect(isRecoverableChatError(summarizeChatError('Something else broke'))).toBe(false)
+  })
+})
+
+describe('chatErrorNoticeText', () => {
+  it('asks for a card and keeps the error short', () => {
+    const text = chatErrorNoticeText(`Remote sent 413 response: ${'x'.repeat(1000)}`)
+    expect(text).toContain(DRAW_CARD_TOOL_NAME)
+    expect(text).toContain('Remote sent 413 response')
+    expect(text.length).toBeLessThan(1500)
   })
 })

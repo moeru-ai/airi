@@ -1,3 +1,5 @@
+import { DRAW_CARD_TOOL_NAME } from '../tools/draw-card'
+
 /** A chat error kind that has its own title and hint for the user. */
 export type ChatErrorKind
   = | 'too-large'
@@ -122,7 +124,9 @@ export function chatErrorNoticeText(error: string): string {
   return [
     'Your last reply did not reach the owner. The model service rejected the request because it was too large or held content that it does not accept, often a screenshot or an attachment.',
     'This request leaves every image out, so you cannot see earlier images now.',
-    'Tell the owner what went wrong and what they can do next, in your own voice and in one or two short sentences. If you can draw a card, draw a small card with a short title and one hint.',
+    'Tell the owner what went wrong and what they can do next, in your own voice and in one or two short sentences.',
+    // The card rules keep "one short fact" in text, so without this line a model almost never draws the card.
+    `When ${DRAW_CARD_TOOL_NAME} is in your tools, also draw one small card for this failure, even though it is short: a title that names the problem, a Text with what the owner can do, and Suggestions with one or two next messages that avoid the failed action.`,
     'Do not try the failed action again now.',
     `The error was: ${error.length > 300 ? `${error.slice(0, 297)}…` : error}`,
   ].join('\n')
