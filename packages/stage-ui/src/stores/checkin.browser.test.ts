@@ -86,6 +86,10 @@ describe('daily check-in store', () => {
         balance: '5',
         transactionId: 'tx-1',
         claimedAt: `${day}T08:00:00Z`,
+        currentStreak: 3,
+        longestStreak: 5,
+        totalDays: 10,
+        totalGrantedFlux: '50',
       })
     }
 
@@ -105,6 +109,7 @@ describe('daily check-in store', () => {
     expect(auth.credits).toBe(5)
     expect(checkIn.fluxDeltaLabel).toBe('+5')
     expect(checkIn.noticeVisible).toBe(true)
+    expect(checkIn.recentReward).toEqual({ amount: 5, day, currentStreak: 3 })
 
     // Subsequent messages on the same UTC day hit no network endpoint.
     await checkIn.claimBeforeOfficialChat()
@@ -118,6 +123,9 @@ describe('daily check-in store', () => {
     checkIn.muteNotice()
     expect(checkIn.noticeMuted).toBe(true)
     expect(checkIn.fluxDeltaLabel).toBe('+5')
+
+    checkIn.setNoticeMuted(false)
+    expect(checkIn.noticeMuted).toBe(false)
   })
 
   it('does not block chat when Cloud fails and retries on the next send', async () => {
@@ -269,6 +277,7 @@ describe('daily check-in store', () => {
       rewardFlux: '5',
       grantedFlux: '5',
       balance: '5',
+      currentStreak: 4,
     })
 
     // On Desktop, the leader runs the chat turn and the claim. The follower chat window shows the composer.
@@ -286,12 +295,98 @@ describe('daily check-in store', () => {
     await leaderCheckIn.claimBeforeOfficialChat()
 
     await vi.waitFor(() => expect(followerCheckIn.noticeVisible).toBe(true))
-    expect(followerCheckIn.recentReward).toEqual({ amount: 5, day })
+    expect(followerCheckIn.recentReward).toEqual({ amount: 5, day, currentStreak: 4 })
 
     followerCheckIn.dismissNotice()
 
     await vi.waitFor(() => expect(leaderCheckIn.noticeVisible).toBe(false))
     expect(followerCheckIn.noticeVisible).toBe(false)
     expect(leaderCheckIn.fluxDeltaLabel).toBe('+5')
+  })
+
+  it('loads monthly calendar data and supports manual claims from the Flux board', async () => {
+    const day = currentUtcDay()
+    const month = day.slice(0, 7)
+    routes['GET /v1/checkin/calendar'] = () => Response.json({
+      enabled: true,
+      month,
+      today: day,
+      claimedToday: false,
+      rewardFlux: '5',
+      budgetRemaining: true,
+      currentStreak: 2,
+      longestStreak: 6,
+      totalDays: 14,
+      totalGrantedFlux: '70',
+      lastClaimedDay: '2026-12-07',
+      days: [
+        { day: '2026-12-06', grantedFlux: '5', streakDays: 1, claimedAt: '2026-12-06T09:00:00Z' },
+        { day: '2026-12-07', grantedFlux: '5', streakDays: 2, claimedAt: '2026-12-07T09:00:00Z' },
+      ],
+    })
+    routes['POST /v1/checkin/claim'] = () => {
+      serverFlux = 75
+      return Response.json({
+        status: 'claimed',
+        day,
+        rewardFlux: '5',
+        grantedFlux: '5',
+        balance: '75',
+        currentStreak: 3,
+        longestStreak: 6,
+        totalDays: 15,
+        totalGrantedFlux: '75',
+      })
+    }
+
+    const checkIn = useCheckInStore()
+    await signIn('user-calendar')
+
+    const calendar = await checkIn.fetchCalendar(month)
+    expect(calendar).not.toBeNull()
+    expect(calendar?.enabled).toBe(true)
+    expect(calendar?.currentStreak).toBe(2)
+    expect(calendar?.longestStreak).toBe(6)
+    expect(calendar?.totalDays).toBe(14)
+    expect(calendar?.totalGrantedFlux).toBe(70)
+    expect(calendar?.days).toHaveLength(2)
+
+    const outcome = await checkIn.claimManually()
+    expect(outcome?.status).toBe('claimed')
+    expect(outcome?.currentStreak).toBe(3)
+    expect(checkIn.recentReward).toEqual({ amount: 5, day, currentStreak: 3 })
+    expect(checkIn.fluxDeltaLabel).toBe('+5')
+  })
+
+  it('returns null from fetchCalendar when Cloud responds 404 for older backends', async () => {
+    routes['GET /v1/checkin/calendar'] = () => new Response(null, { status: 404 })
+    const checkIn = useCheckInStore()
+    await signIn('user-404')
+
+    await expect(checkIn.fetchCalendar('2026-12')).resolves.toBeNull()
+  })
+
+  it('loads and caches lightweight menu status once per UTC day and resets on account switch', async () => {
+    const day = currentUtcDay()
+    routes['GET /v1/checkin/status'] = () => Response.json({
+      enabled: true,
+      day,
+      claimed: false,
+      currentStreak: 4,
+    })
+
+    const checkIn = useCheckInStore()
+    await signIn('user-status-1')
+
+    await checkIn.ensureStatusLoaded()
+    await checkIn.ensureStatusLoaded()
+    expect(calls).toHaveLength(1)
+    expect(checkIn.menuEnabled).toBe(true)
+    expect(checkIn.menuClaimedToday).toBe(false)
+    expect(checkIn.menuCurrentStreak).toBe(4)
+
+    await signIn('user-status-2')
+    expect(checkIn.menuEnabled).toBe(false)
+    expect(checkIn.menuCurrentStreak).toBe(0)
   })
 })

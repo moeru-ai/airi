@@ -70,7 +70,10 @@ interface RecordedSend {
 
 interface RecordedRead {
   projectId: string
-  messageId: string
+  spaceId: string
+  senderId: string
+  parentMessageId?: string
+  idempotencyKey?: string
   authorization?: string
 }
 
@@ -108,11 +111,11 @@ function received(id: string, text: string, parentMessageId?: string) {
 }
 
 /**
- * Builds a tapback in the shape of `ReactionContent`. The OpenAPI document declares that shape for SMS, WhatsApp and
- * email, and not yet for iMessage, so the shape of a real iMessage tapback can differ.
+ * Builds a tapback in the shape of `ReactionContent`, which the OpenAPI document of Photon lists for iMessage
+ * (https://api.photon.codes/openapi.json, read 2026-12-09). `kind: 'native'` marks an iMessage Tapback.
  */
 function tapback(id: string, reaction: string, parentMessageId: string) {
-  return inbound(id, { type: 'reaction', reaction }, parentMessageId)
+  return inbound(id, { type: 'reaction', kind: 'native', reaction }, parentMessageId)
 }
 
 describe('photonAdapter', () => {
@@ -146,41 +149,43 @@ describe('photonAdapter', () => {
     void (async () => {
       const sendMatch = request.method === 'POST' ? /^\/v1\/projects\/([^/]+)\/messages$/.exec(url) : null
       if (sendMatch) {
-        const payload = await readJsonBody<{ spaceId: string, senderId: string, content: { text: string } }>(request)
+        const payload = await readJsonBody<{ spaceId: string, senderId: string, parentMessageId?: string, content: { type: string, text?: string, active?: boolean } }>(request)
+        // Photon takes the read receipt as message content.
+        if (payload.content.type === 'message.read') {
+          const result = onMarkRead({
+            projectId: sendMatch[1],
+            spaceId: payload.spaceId,
+            senderId: payload.senderId,
+            parentMessageId: payload.parentMessageId,
+            idempotencyKey: typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : undefined,
+            authorization: request.headers.authorization,
+          })
+          response.writeHead(result.status ?? 202, { 'content-type': 'application/json' }).end(JSON.stringify(result.body ?? { id: 'read-1' }))
+          return
+        }
+
+        // Photon takes typing as message content.
+        if (payload.content.type === 'typing') {
+          const result = onSetTyping({
+            projectId: sendMatch[1],
+            spaceId: payload.spaceId,
+            senderId: payload.senderId,
+            typing: payload.content.active === true,
+            authorization: request.headers.authorization,
+          })
+          response.writeHead(result.status ?? 202, { 'content-type': 'application/json' }).end(JSON.stringify(result.body ?? { id: 'typing-1' }))
+          return
+        }
+
         const result = await onSend({
           projectId: sendMatch[1],
           authorization: request.headers.authorization,
           idempotencyKey: typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : undefined,
           spaceId: payload.spaceId,
           senderId: payload.senderId,
-          text: payload.content.text,
+          text: payload.content.text ?? '',
         })
         response.writeHead(result.status ?? 202, { 'content-type': 'application/json' }).end(JSON.stringify(result.body ?? { id: 'sent-1' }))
-        return
-      }
-
-      const readMatch = request.method === 'POST' ? /^\/v1\/projects\/([^/]+)\/messages\/([^/]+)\/read$/.exec(url) : null
-      if (readMatch) {
-        const result = onMarkRead({
-          projectId: readMatch[1],
-          messageId: readMatch[2],
-          authorization: request.headers.authorization,
-        })
-        response.writeHead(result.status ?? 202, { 'content-type': 'application/json' }).end(JSON.stringify(result.body ?? {}))
-        return
-      }
-
-      const typingMatch = request.method === 'POST' ? /^\/v1\/projects\/([^/]+)\/spaces\/([^/]+)\/typing$/.exec(url) : null
-      if (typingMatch) {
-        const payload = await readJsonBody<{ senderId: string, typing: boolean }>(request)
-        const result = onSetTyping({
-          projectId: typingMatch[1],
-          spaceId: typingMatch[2],
-          senderId: payload.senderId,
-          typing: payload.typing,
-          authorization: request.headers.authorization,
-        })
-        response.writeHead(result.status ?? 202, { 'content-type': 'application/json' }).end(JSON.stringify(result.body ?? {}))
         return
       }
 
@@ -293,7 +298,7 @@ describe('photonAdapter', () => {
     photon.emit('delivery', received('message-4', 'boo'), { seq: 9 })
     await vi.waitFor(() => expect(airi.sent).toHaveLength(1))
     expect(steps).toEqual(['read', 'typing on'])
-    expect(markRead).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'project-1', messageId: 'message-4' }))
+    expect(markRead).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'project-1', spaceId: 'space-1', senderId: 'agent-1', parentMessageId: 'message-4', idempotencyKey: 'airi-read:message-4' }))
     expect(setTyping).toHaveBeenCalledWith(expect.objectContaining({ spaceId: 'space-1', senderId: 'agent-1', typing: true }))
 
     airi.replyMessage(airi.sent[0], { content: '', categorization: { speech: '<|ACT {"emotion":"happy"}|> Boo to you too.' } })
@@ -708,6 +713,21 @@ describe('photonAdapter', () => {
     expect(reports[0]).toContain('"handle":"…0001"')
     expect(reports[0]).not.toContain('+15550100001')
     expect(reports[1]).toContain('"action":"remove"')
+  })
+
+  it('passes over typing and read signals of the person, with no reply and no report', async () => {
+    const warn = vi.spyOn(console, 'warn')
+    const airi = createFakeAiri()
+    adapter = new PhotonAdapter(config)
+    adapter.start()
+    await vi.waitFor(() => expect(subscribes).toEqual([0]))
+
+    photon.emit('delivery', inbound('message-60', { type: 'typing', active: true }), { seq: 1 })
+    photon.emit('delivery', inbound('message-61', { type: 'message.read' }, 'sent-1'), { seq: 2 })
+    await vi.waitFor(() => expect(JSON.parse(readFileSync(config.stateFile, 'utf8'))).toEqual({ cursor: 2, projectId: 'project-1' }))
+
+    expect(airi.sent).toHaveLength(0)
+    expect(warn.mock.calls.map(call => String(call[0])).filter(line => line.includes('does not handle'))).toEqual([])
   })
 
   it('ignores settings that are not valid and keeps the stream when the settings do not change', async () => {

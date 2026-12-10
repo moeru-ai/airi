@@ -30,6 +30,15 @@ const { reservesSystemControls } = useWindowControls()
     ]"
   >
     <div
+      v-if="$slots.leading"
+      :class="[
+        'mr-1.5 flex shrink-0 items-center gap-1',
+        '[-webkit-app-region:no-drag]',
+      ]"
+    >
+      <slot name="leading" />
+    </div>
+    <div
       v-if="title || icon"
       bg="hover:neutral-200 hover:dark:neutral-800"
       transition="all duration-200 ease-in-out"

@@ -151,4 +151,51 @@ describe('createApiStreamConsumers', () => {
     })
     expect(softDeleteAll).not.toHaveBeenCalled()
   })
+
+  it('forwards optional streak fields on cloud-events daily_checkin.completed when present', async () => {
+    const redis = createStreamGroupTestRedis()
+    const softDeleteAll = vi.fn(async () => {})
+    const track = vi.fn(async () => {})
+    const consumers = createApiStreamConsumers({
+      redis,
+      userDeletionService: { softDeleteAll },
+      productEventService: { track },
+      consumerName: 'api-test-5',
+      timing: { blockMs: 50, claimMinIdleMs: 20 },
+    })
+
+    await consumers.start()
+    stops.push(() => consumers.stop())
+
+    await createStreamPublisher(redis, cloudEventsStream).publish('daily_checkin.completed', {
+      id: 'daily-checkin:user-5:2026-12-08',
+      payload: {
+        userId: 'user-5',
+        day: '2026-12-08',
+        grantedFlux: 5,
+        rewardFlux: 5,
+        currentStreak: 3,
+        longestStreak: 7,
+        totalDays: 12,
+      },
+    })
+
+    await vi.waitFor(() => expect(track).toHaveBeenCalledTimes(1))
+    expect(track).toHaveBeenCalledWith({
+      userId: 'user-5',
+      feature: 'retention',
+      action: 'daily_checkin_completed',
+      status: 'succeeded',
+      source: 'cloud.checkin',
+      eventId: 'daily-checkin:user-5:2026-12-08',
+      metadata: {
+        day: '2026-12-08',
+        granted_flux: 5,
+        reward_flux: 5,
+        current_streak: 3,
+        longest_streak: 7,
+        total_days: 12,
+      },
+    })
+  })
 })

@@ -419,7 +419,7 @@ async function handleSubscribe(pkg: CapacitorPackage) {
           <span
             aria-hidden="true"
             :class="[
-              'i-airi-icons:capacitor mb-2.5 size-11',
+              'i-airi-icons:capacitor-bold-duotone mb-2.5 size-11',
               'text-primary-500 dark:text-primary-400',
               { 'hidden sm:block': curve },
             ]"
@@ -503,7 +503,7 @@ async function handleSubscribe(pkg: CapacitorPackage) {
       data-testid="capacitor-offer"
       :class="['flex flex-col items-start rounded-2xl px-8 py-7', 'bg-neutral-100 dark:bg-neutral-800']"
     >
-      <span aria-hidden="true" :class="['i-airi-icons:capacitor mb-3.5 size-14', 'text-primary-500 dark:text-primary-400']" />
+      <span aria-hidden="true" :class="['i-airi-icons:capacitor-bold-duotone mb-3.5 size-14', 'text-primary-500 dark:text-primary-400']" />
       <div :class="['text-xs tracking-widest', 'text-neutral-500 dark:text-neutral-400']">
         {{ t('settings.pages.capacitor.offer.none') }}
       </div>

@@ -2,10 +2,14 @@ import type { DecisionAction, Recipe } from '@proj-airi/core-agent'
 import type { Tool } from '@xsai/shared-chat'
 import type { InferOutput } from 'valibot'
 
+import type { ApprovalRequest, ApprovalRow, ApprovalText } from './approval'
+
 import { MODEL_DECIDES_STEPS } from '@proj-airi/core-agent'
 import { rawTool } from '@xsai/tool'
 import { array, boolean, description, maxLength, minLength, nullable, picklist, pipe, safeParse, strictObject, string, summarize } from 'valibot'
 import { toJsonSchema } from 'xsschema'
+
+import { approvalProblems, approvalSettled, decideApproval, requestApproval } from './approval'
 
 export const PROPOSE_RECIPE_TOOL_NAME = 'builtIn_proposeRecipe'
 
@@ -16,7 +20,7 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   'Use style "instructions" for steps you follow when they fit. Use style "decision" for a question that you judge after a keyword matches, before you reply. You always pick one of its answers, and each answer leads to an action.',
   `When the owner wants you to decide what each run does, use these instructions: "${MODEL_DECIDES_STEPS}"`,
   'Set background for a task that runs on its own and reports a result later, such as research. Leave it false for steps you follow in the conversation, such as a way of answering.',
-  'A saved recipe waits for the owner\'s approval in Settings, under Modules, Long-term memory, Recipes. Tell the owner so.',
+  'The call shows the recipe on a card and waits for the owner\'s approval. The result tells you the decision. A recipe that the owner did not decide on waits in Settings, under Modules, Long-term memory, Recipes.',
 ].join('\n')
 
 // Strict function calling needs every property in `required`. A value that does not apply is null.
@@ -98,15 +102,68 @@ function decisionRecipeFromInput(input: InferOutput<typeof proposeRecipeParamete
   }
 }
 
+/**
+ * The card of a proposal: one unit, as the recipes page lists a recipe. The name comes first, then a light line with
+ * the kind and the code words, then the description. What the recipe does follows on a
+ * light fill: the steps, or the question with its answers. The rows hold the words of the call, so the owner reads
+ * what the model asked for.
+ */
+function recipeRequestOf(input: InferOutput<typeof proposeRecipeParameters>): ApprovalRequest {
+  const keywords = input.keywords?.map(word => word.trim()).filter(Boolean) ?? []
+  const meta: ApprovalText[] = [
+    { textKey: input.style === 'decision' ? 'settings.pages.modules.memory-long-term.recipes.styles.decision' : 'settings.pages.modules.memory-long-term.recipes.styles.instructions' },
+    ...(keywords.length ? [{ textKey: 'settings.pages.modules.memory-long-term.recipes.keywords_summary', params: { words: { list: keywords } } }] : []),
+    ...(input.background ? [{ textKey: 'stage.chat.reply-approval.recipe.background' }] : []),
+  ]
+  const does: ApprovalRow = input.style === 'decision'
+    ? {
+        inset: true,
+        body: input.question?.trim() ?? '',
+        details: (input.answers ?? []).map(answer => ({
+          textKey: 'stage.chat.reply-approval.recipe.answer',
+          params: {
+            meaning: answer.meaning.trim(),
+            does: answer.action === 'hint'
+              ? { textKey: 'stage.chat.reply-approval.recipe.hint', params: { hint: answer.hint?.trim() ?? '' } }
+              : { textKey: answer.action === 'reply' ? 'stage.chat.reply-approval.recipe.reply' : 'stage.chat.reply-approval.recipe.stay-quiet' },
+          },
+        })),
+      }
+    : { inset: true, body: input.instructions?.trim() ?? '' }
+  return {
+    kind: 'recipe',
+    labels: {
+      titleKey: 'stage.chat.reply-approval.recipe.title',
+      approveKey: 'stage.chat.reply-approval.recipe.approve',
+      rejectKey: 'stage.chat.reply-approval.recipe.reject',
+    },
+    units: [{
+      rows: [
+        { text: input.name.trim(), meta, details: input.description.trim() ? [input.description.trim()] : undefined },
+        does,
+      ],
+    }],
+  }
+}
+
 /** Options for the recipe proposal tool. */
 interface CreateProposeRecipeToolOptions {
-  /** Stores the proposal unapproved. The owner approves it in Settings. */
+  /** Stores the proposal unapproved, so Settings lists it while the owner decides. */
   propose: (recipe: Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled'>) => Promise<Recipe>
+  /** Approves the proposal and turns it on, after the owner allowed it on the card. */
+  approve: (id: string) => Promise<void>
+  /** Removes the proposal, after the owner said no on the card. */
+  discard: (id: string) => Promise<void>
+  /**
+   * Calls `settled` once the owner approves or removes the proposal in Settings, while the card waits. Returns a
+   * function that stops watching.
+   */
+  watchProposal: (id: string, settled: (approved: boolean) => void) => () => void
 }
 
 /**
  * Creates the tool that lets a conversation run save a recipe the owner asked for.
- * The caller offers it only to owner-private runs, and every proposal waits for the owner's approval.
+ * The caller offers it only to owner-private runs. Each call shows the recipe on an approval card and waits for the owner.
  */
 export async function createProposeRecipeTool(options: CreateProposeRecipeToolOptions): Promise<Tool[]> {
   const parameters = await toJsonSchema(proposeRecipeParameters)
@@ -116,16 +173,28 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
       name: PROPOSE_RECIPE_TOOL_NAME,
       description: PROPOSE_RECIPE_DESCRIPTION,
       parameters,
-      execute: async (rawInput) => {
+      execute: async (rawInput, { toolCallId, abortSignal }) => {
         const parsed = safeParse(proposeRecipeParameters, rawInput)
         // Some providers do not enforce the schema, so the model learns which field to fix.
         if (!parsed.success)
-          return `Recipe not saved: the input does not match the schema. Every field is required, with null when it does not apply.\n${summarize(parsed.issues)}`
+          return approvalProblems([`Recipe not saved: the input does not match the schema. Every field is required, with null when it does not apply.\n${summarize(parsed.issues)}`])
         const recipe = recipeFromInput(parsed.output)
         if (typeof recipe === 'string')
-          return `Recipe not saved: ${recipe}`
+          return approvalProblems([`Recipe not saved: ${recipe}`])
         const proposal = await options.propose(recipe)
-        return `Saved the recipe proposal "${proposal.name}". It waits for the owner's approval in Settings, under Modules, Long-term memory, Recipes.`
+        const request = recipeRequestOf(parsed.output)
+        // The proposal waits in Settings too, so the window does not lose it. A decision there ends the card with it.
+        let decidedInSettings: boolean | undefined
+        const stopWatching = options.watchProposal(proposal.id, (approved) => {
+          decidedInSettings = approved
+          decideApproval(toolCallId, { approved })
+        })
+        const decision = await requestApproval(toolCallId, request, abortSignal).finally(stopWatching)
+        if (decidedInSettings === undefined && decision?.approved)
+          await options.approve(proposal.id)
+        else if (decidedInSettings === undefined && decision)
+          await options.discard(proposal.id)
+        return approvalSettled(toolCallId, decision, decidedInSettings ? `The owner approved the recipe "${proposal.name}" in Settings.` : `The recipe "${proposal.name}" is saved and on.`, `The run stopped before the owner decided. The recipe proposal "${proposal.name}" waits for the owner's approval in Settings, under Modules, Long-term memory, Recipes.`)
       },
     }),
   ]
