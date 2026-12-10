@@ -99,4 +99,3 @@ export function summarizeChatError(content: string): ChatErrorSummary | undefine
     return { kind: 'network' }
   return undefined
 }
-

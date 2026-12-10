@@ -41,4 +41,22 @@ describe('omitImages', () => {
     expect(result.turns[2]).toBe(conversation.turns[2])
     expect(conversation).toEqual(before)
   })
+
+  it('drops the native provider messages of a round only when they hold an image', () => {
+    const round = (id: string, data: unknown[]) => ({ id, content: [], toolInvocations: [], projectionIssues: [], continuation: { protocol: 'chat-completions' as const, scope: 's', data } })
+    const conversation = {
+      turns: [{
+        type: 'assistant' as const,
+        id: 'a1',
+        status: 'completed' as const,
+        rounds: [
+          round('with-image', [{ role: 'tool', content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,BBBB' } }] }]),
+          round('text-only', [{ role: 'assistant', content: 'Done' }]),
+        ],
+      }],
+    } as unknown as Conversation
+
+    const [turn] = omitImages(conversation).turns
+    expect(turn?.type === 'assistant' && turn.rounds.map(item => Boolean(item.continuation))).toEqual([false, true])
+  })
 })

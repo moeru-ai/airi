@@ -7,6 +7,10 @@ function withoutImages<Segment extends { type: string }>(segments: Segment[]): (
   return segments.map(segment => segment.type === 'image' ? { type: 'text', text: OMITTED_IMAGE_TEXT } : segment)
 }
 
+function holdsImage(value: unknown): boolean {
+  return /data:image\/|"type":"(?:image|image_url|input_image)"/u.test(JSON.stringify(value))
+}
+
 function turnWithoutImages(turn: Turn): Turn {
   if (turn.type === 'user')
     return { ...turn, content: withoutImages(turn.content) as typeof turn.content }
@@ -14,8 +18,11 @@ function turnWithoutImages(turn: Turn): Turn {
     return turn
   return {
     ...turn,
-    rounds: turn.rounds.map(round => ({
+    rounds: turn.rounds.map(({ continuation, ...round }) => ({
       ...round,
+      // The native provider messages of a round replay as they are. When they hold an image, the round projects from
+      // its own content and tool results instead, which this function cleans.
+      ...(continuation && !holdsImage(continuation) ? { continuation } : {}),
       toolInvocations: round.toolInvocations.map(invocation => invocation.execution.status === 'succeeded' || invocation.execution.status === 'failed'
         ? { ...invocation, execution: { ...invocation.execution, output: withoutImages(invocation.execution.output) } }
         : invocation),

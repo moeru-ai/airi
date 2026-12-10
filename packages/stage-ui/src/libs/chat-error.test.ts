@@ -50,4 +50,3 @@ describe('summarizeChatError', () => {
     expect(summarizeChatError('')).toBeUndefined()
   })
 })
-
