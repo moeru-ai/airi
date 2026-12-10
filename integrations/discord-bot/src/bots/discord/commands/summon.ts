@@ -241,11 +241,12 @@ export class VoiceManager extends EventEmitter {
     channelId: string,
   ) {
     const userId = member?.id
-    // The receiver returns the same stream for a subscribed user, so one decoder serves every speech burst.
-    if (this.streams.has(userId)) {
+    const connection = this.getVoiceConnection(member?.guild?.id)
+    // The receiver returns the same stream for a subscribed user, so one decoder serves every speech burst
+    // on the same voice connection. The manager is shared across guilds, so a decoder from another connection does not count.
+    if (this.streams.has(userId) && this.connections.get(userId) === connection) {
       return
     }
-    const connection = this.getVoiceConnection(member?.guild?.id)
     const receiveStream = connection?.receiver.subscribe(userId, {
       autoDestroy: true,
       emitClose: true,

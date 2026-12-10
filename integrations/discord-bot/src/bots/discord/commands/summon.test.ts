@@ -46,4 +46,35 @@ describe('voiceManager speech bursts', () => {
 
     expect(subscribe).toHaveBeenCalledTimes(1)
   })
+
+  it('subscribes to a member again when they speak in another guild', async () => {
+    const streamA = new PassThrough()
+    const streamB = new PassThrough()
+    const subscribeA = vi.fn(() => streamA)
+    const subscribeB = vi.fn(() => streamB)
+    const connectionA = { joinConfig: { guildId: 'guild-1' }, receiver: { subscribe: subscribeA } }
+    const connectionB = { joinConfig: { guildId: 'guild-2' }, receiver: { subscribe: subscribeB } }
+    vi.mocked(getVoiceConnections).mockReturnValue(new Map([
+      ['channel-1', connectionA],
+      ['channel-2', connectionB],
+    ]) as never)
+
+    const memberIn = (guildId: string) => ({
+      id: 'user-1',
+      displayName: 'Speaker',
+      guild: { id: guildId },
+      user: { bot: false },
+    }) as unknown as GuildMember
+    const channelIn = (channelId: string, guildMember: GuildMember) => ({
+      id: channelId,
+      members: new Map([['user-1', guildMember]]),
+    }) as unknown as BaseGuildVoiceChannel
+
+    const manager = new VoiceManager({ user: { id: 'bot-1' } } as never, {} as never)
+    await manager.handleAudioReceiveStreamStart(channelIn('channel-1', memberIn('guild-1')))('user-1')
+    await manager.handleAudioReceiveStreamStart(channelIn('channel-2', memberIn('guild-2')))('user-1')
+
+    expect(subscribeA).toHaveBeenCalledTimes(1)
+    expect(subscribeB).toHaveBeenCalledTimes(1)
+  })
 })
