@@ -106,15 +106,21 @@ const surfaceClasses: Record<DialogSurface, string[]> = {
         @close-auto-focus="emit('closeAutoFocus', $event)"
         @open-auto-focus="emit('openAutoFocus', $event)"
       >
+        <!--
+          The inner wrapper of `AnimatedContent` carries the column, so the content can fill the dialog and scroll inside it.
+          UnoCSS reads `_` in an arbitrary variant as a space, and `\_` keeps the underscore. A JavaScript string drops that
+          backslash, so these selectors stay in the static `class`.
+        -->
         <AnimatedContent
           data-side="bottom"
           :data-testid="props.contentTestId"
+          :data-instant="props.instantOpen ? '' : undefined"
           :style="props.instantOpen ? { animation: 'none' } : undefined"
+          class="[&>.animated-content\_\_inner]:min-h-0 [&>.animated-content\_\_inner]:flex [&>.animated-content\_\_inner]:flex-1 [&>.animated-content\_\_inner]:flex-col [&[data-instant]>.animated-content\_\_inner]:animate-none!"
           :class="[
             'fixed left-1/2 top-1/2 z-[9999] [translate:-50%_-50%]',
             'max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden rounded-2xl outline-none',
-            '[&>.animated-content__inner]:min-h-0 [&>.animated-content__inner]:flex [&>.animated-content__inner]:flex-1 [&>.animated-content__inner]:flex-col',
-            props.instantOpen ? 'animate-none! [&>.animated-content__inner]:animate-none!' : undefined,
+            props.instantOpen ? 'animate-none!' : undefined,
             surfaceClasses[props.surface],
             sizeClasses[props.size],
             props.padding ? 'p-6' : 'p-0',

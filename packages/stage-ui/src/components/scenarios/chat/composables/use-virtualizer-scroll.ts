@@ -124,6 +124,8 @@ export function useVirtualizerBottomAlignment({
   watch([container, itemCount], resume, { flush: 'post', immediate: true })
 
   return {
+    /** The message rows that the history renders now. */
+    renderedItems,
     itemProps: () => ({
       style: {
         transform: bottomOffset.value > 0

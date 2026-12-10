@@ -236,6 +236,9 @@ watch(() => runtimeSnapshot.value.phase, (phase) => {
 })
 
 async function pickModel(selectedModel: DisplayModel | undefined) {
+  // A model belongs to a character. A device without characters keeps no picked model.
+  if (!airiCardStore.activeCard)
+    return
   stageModelSelected.value = selectedModel?.id ?? ''
   pickedModelName.value = selectedModel?.name ?? ''
   loadingModelId.value = selectedModel?.id

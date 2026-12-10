@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AnnouncementReadServiceGetAnnouncementReadsData, AnnouncementReadServiceGetAnnouncementReadsErrors, AnnouncementReadServiceGetAnnouncementReadsResponses, AnnouncementReadServiceMarkAnnouncementsReadData, AnnouncementReadServiceMarkAnnouncementsReadErrors, AnnouncementReadServiceMarkAnnouncementsReadResponses, AnnouncementServiceListAnnouncementsData, AnnouncementServiceListAnnouncementsErrors, AnnouncementServiceListAnnouncementsResponses, CheckInServiceClaimDailyCheckInData, CheckInServiceClaimDailyCheckInErrors, CheckInServiceClaimDailyCheckInResponses, CheckInServiceGetDailyCheckInStatusData, CheckInServiceGetDailyCheckInStatusErrors, CheckInServiceGetDailyCheckInStatusResponses, InboxServiceGetInboxUnreadCountData, InboxServiceGetInboxUnreadCountErrors, InboxServiceGetInboxUnreadCountResponses, InboxServiceListInboxMessagesData, InboxServiceListInboxMessagesErrors, InboxServiceListInboxMessagesResponses, InboxServiceMarkAllInboxMessagesReadData, InboxServiceMarkAllInboxMessagesReadErrors, InboxServiceMarkAllInboxMessagesReadResponses, InboxServiceMarkInboxMessageReadData, InboxServiceMarkInboxMessageReadErrors, InboxServiceMarkInboxMessageReadResponses, WalletServiceGetWalletData, WalletServiceGetWalletErrors, WalletServiceGetWalletResponses, WalletServiceListWalletTransactionsData, WalletServiceListWalletTransactionsErrors, WalletServiceListWalletTransactionsResponses } from './types.gen';
+import type { AnnouncementReadServiceGetAnnouncementReadsData, AnnouncementReadServiceGetAnnouncementReadsErrors, AnnouncementReadServiceGetAnnouncementReadsResponses, AnnouncementReadServiceMarkAnnouncementsReadData, AnnouncementReadServiceMarkAnnouncementsReadErrors, AnnouncementReadServiceMarkAnnouncementsReadResponses, AnnouncementServiceListAnnouncementsData, AnnouncementServiceListAnnouncementsErrors, AnnouncementServiceListAnnouncementsResponses, CheckInServiceClaimDailyCheckInData, CheckInServiceClaimDailyCheckInErrors, CheckInServiceClaimDailyCheckInResponses, CheckInServiceGetDailyCheckInCalendarData, CheckInServiceGetDailyCheckInCalendarErrors, CheckInServiceGetDailyCheckInCalendarResponses, CheckInServiceGetDailyCheckInStatusData, CheckInServiceGetDailyCheckInStatusErrors, CheckInServiceGetDailyCheckInStatusResponses, InboxServiceGetInboxUnreadCountData, InboxServiceGetInboxUnreadCountErrors, InboxServiceGetInboxUnreadCountResponses, InboxServiceListInboxMessagesData, InboxServiceListInboxMessagesErrors, InboxServiceListInboxMessagesResponses, InboxServiceMarkAllInboxMessagesReadData, InboxServiceMarkAllInboxMessagesReadErrors, InboxServiceMarkAllInboxMessagesReadResponses, InboxServiceMarkInboxMessageReadData, InboxServiceMarkInboxMessageReadErrors, InboxServiceMarkInboxMessageReadResponses, MarketServiceGetMarketDefaultData, MarketServiceGetMarketDefaultErrors, MarketServiceGetMarketDefaultResponses, MarketServiceGetMarketItemData, MarketServiceGetMarketItemErrors, MarketServiceGetMarketItemResponses, MarketServiceListMarketItemsData, MarketServiceListMarketItemsErrors, MarketServiceListMarketItemsResponses, MarketUserServiceAcquireMarketItemData, MarketUserServiceAcquireMarketItemErrors, MarketUserServiceAcquireMarketItemResponses, MarketUserServiceDelistMarketItemData, MarketUserServiceDelistMarketItemErrors, MarketUserServiceDelistMarketItemResponses, MarketUserServiceFavoriteMarketItemData, MarketUserServiceFavoriteMarketItemErrors, MarketUserServiceFavoriteMarketItemResponses, MarketUserServiceGetMarketItemViewerStateData, MarketUserServiceGetMarketItemViewerStateErrors, MarketUserServiceGetMarketItemViewerStateResponses, MarketUserServiceListMarketAcquisitionsData, MarketUserServiceListMarketAcquisitionsErrors, MarketUserServiceListMarketAcquisitionsResponses, MarketUserServiceListMarketFavoritesData, MarketUserServiceListMarketFavoritesErrors, MarketUserServiceListMarketFavoritesResponses, MarketUserServiceListMyMarketItemsData, MarketUserServiceListMyMarketItemsErrors, MarketUserServiceListMyMarketItemsResponses, MarketUserServicePublishMarketItemData, MarketUserServicePublishMarketItemErrors, MarketUserServicePublishMarketItemResponses, MarketUserServiceReportMarketItemData, MarketUserServiceReportMarketItemErrors, MarketUserServiceReportMarketItemResponses, MarketUserServiceUnfavoriteMarketItemData, MarketUserServiceUnfavoriteMarketItemErrors, MarketUserServiceUnfavoriteMarketItemResponses, MarketUserServiceUpdateMarketItemData, MarketUserServiceUpdateMarketItemErrors, MarketUserServiceUpdateMarketItemResponses, WalletServiceGetWalletData, WalletServiceGetWalletErrors, WalletServiceGetWalletResponses, WalletServiceListWalletTransactionsData, WalletServiceListWalletTransactionsErrors, WalletServiceListWalletTransactionsResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -31,6 +31,8 @@ export const announcementReadServiceMarkAnnouncementsRead = <ThrowOnError extend
     }
 });
 
+export const checkInServiceGetDailyCheckInCalendar = <ThrowOnError extends boolean = false>(options?: Options<CheckInServiceGetDailyCheckInCalendarData, ThrowOnError>): RequestResult<CheckInServiceGetDailyCheckInCalendarResponses, CheckInServiceGetDailyCheckInCalendarErrors, ThrowOnError> => (options?.client ?? client).get<CheckInServiceGetDailyCheckInCalendarResponses, CheckInServiceGetDailyCheckInCalendarErrors, ThrowOnError>({ url: '/v1/checkin/calendar', ...options });
+
 export const checkInServiceClaimDailyCheckIn = <ThrowOnError extends boolean = false>(options: Options<CheckInServiceClaimDailyCheckInData, ThrowOnError>): RequestResult<CheckInServiceClaimDailyCheckInResponses, CheckInServiceClaimDailyCheckInErrors, ThrowOnError> => (options.client ?? client).post<CheckInServiceClaimDailyCheckInResponses, CheckInServiceClaimDailyCheckInErrors, ThrowOnError>({
     url: '/v1/checkin/claim',
     ...options,
@@ -49,6 +51,60 @@ export const inboxServiceMarkAllInboxMessagesRead = <ThrowOnError extends boolea
 export const inboxServiceGetInboxUnreadCount = <ThrowOnError extends boolean = false>(options?: Options<InboxServiceGetInboxUnreadCountData, ThrowOnError>): RequestResult<InboxServiceGetInboxUnreadCountResponses, InboxServiceGetInboxUnreadCountErrors, ThrowOnError> => (options?.client ?? client).get<InboxServiceGetInboxUnreadCountResponses, InboxServiceGetInboxUnreadCountErrors, ThrowOnError>({ url: '/v1/inbox/unread-count', ...options });
 
 export const inboxServiceMarkInboxMessageRead = <ThrowOnError extends boolean = false>(options: Options<InboxServiceMarkInboxMessageReadData, ThrowOnError>): RequestResult<InboxServiceMarkInboxMessageReadResponses, InboxServiceMarkInboxMessageReadErrors, ThrowOnError> => (options.client ?? client).post<InboxServiceMarkInboxMessageReadResponses, InboxServiceMarkInboxMessageReadErrors, ThrowOnError>({ url: '/v1/inbox/{id}/read', ...options });
+
+export const marketUserServiceListMarketAcquisitions = <ThrowOnError extends boolean = false>(options?: Options<MarketUserServiceListMarketAcquisitionsData, ThrowOnError>): RequestResult<MarketUserServiceListMarketAcquisitionsResponses, MarketUserServiceListMarketAcquisitionsErrors, ThrowOnError> => (options?.client ?? client).get<MarketUserServiceListMarketAcquisitionsResponses, MarketUserServiceListMarketAcquisitionsErrors, ThrowOnError>({ url: '/v1/market/acquisitions', ...options });
+
+/**
+ * GetMarketDefault returns the listed item that an operator chose for a kind and a language, with its latest version.
+ * A client without its own content of that kind, for example without any character, reads it.
+ * The lookup tries the exact language, then its base language, then English. No default returns 404.
+ */
+export const marketServiceGetMarketDefault = <ThrowOnError extends boolean = false>(options: Options<MarketServiceGetMarketDefaultData, ThrowOnError>): RequestResult<MarketServiceGetMarketDefaultResponses, MarketServiceGetMarketDefaultErrors, ThrowOnError> => (options.client ?? client).get<MarketServiceGetMarketDefaultResponses, MarketServiceGetMarketDefaultErrors, ThrowOnError>({ url: '/v1/market/defaults/{kind}', ...options });
+
+export const marketUserServiceListMarketFavorites = <ThrowOnError extends boolean = false>(options?: Options<MarketUserServiceListMarketFavoritesData, ThrowOnError>): RequestResult<MarketUserServiceListMarketFavoritesResponses, MarketUserServiceListMarketFavoritesErrors, ThrowOnError> => (options?.client ?? client).get<MarketUserServiceListMarketFavoritesResponses, MarketUserServiceListMarketFavoritesErrors, ThrowOnError>({ url: '/v1/market/favorites', ...options });
+
+export const marketServiceListMarketItems = <ThrowOnError extends boolean = false>(options?: Options<MarketServiceListMarketItemsData, ThrowOnError>): RequestResult<MarketServiceListMarketItemsResponses, MarketServiceListMarketItemsErrors, ThrowOnError> => (options?.client ?? client).get<MarketServiceListMarketItemsResponses, MarketServiceListMarketItemsErrors, ThrowOnError>({ url: '/v1/market/items', ...options });
+
+export const marketUserServicePublishMarketItem = <ThrowOnError extends boolean = false>(options: Options<MarketUserServicePublishMarketItemData, ThrowOnError>): RequestResult<MarketUserServicePublishMarketItemResponses, MarketUserServicePublishMarketItemErrors, ThrowOnError> => (options.client ?? client).post<MarketUserServicePublishMarketItemResponses, MarketUserServicePublishMarketItemErrors, ThrowOnError>({
+    url: '/v1/market/items',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const marketServiceGetMarketItem = <ThrowOnError extends boolean = false>(options: Options<MarketServiceGetMarketItemData, ThrowOnError>): RequestResult<MarketServiceGetMarketItemResponses, MarketServiceGetMarketItemErrors, ThrowOnError> => (options.client ?? client).get<MarketServiceGetMarketItemResponses, MarketServiceGetMarketItemErrors, ThrowOnError>({ url: '/v1/market/items/{id}', ...options });
+
+export const marketUserServiceUpdateMarketItem = <ThrowOnError extends boolean = false>(options: Options<MarketUserServiceUpdateMarketItemData, ThrowOnError>): RequestResult<MarketUserServiceUpdateMarketItemResponses, MarketUserServiceUpdateMarketItemErrors, ThrowOnError> => (options.client ?? client).put<MarketUserServiceUpdateMarketItemResponses, MarketUserServiceUpdateMarketItemErrors, ThrowOnError>({
+    url: '/v1/market/items/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const marketUserServiceAcquireMarketItem = <ThrowOnError extends boolean = false>(options: Options<MarketUserServiceAcquireMarketItemData, ThrowOnError>): RequestResult<MarketUserServiceAcquireMarketItemResponses, MarketUserServiceAcquireMarketItemErrors, ThrowOnError> => (options.client ?? client).post<MarketUserServiceAcquireMarketItemResponses, MarketUserServiceAcquireMarketItemErrors, ThrowOnError>({ url: '/v1/market/items/{id}/acquire', ...options });
+
+export const marketUserServiceDelistMarketItem = <ThrowOnError extends boolean = false>(options: Options<MarketUserServiceDelistMarketItemData, ThrowOnError>): RequestResult<MarketUserServiceDelistMarketItemResponses, MarketUserServiceDelistMarketItemErrors, ThrowOnError> => (options.client ?? client).post<MarketUserServiceDelistMarketItemResponses, MarketUserServiceDelistMarketItemErrors, ThrowOnError>({ url: '/v1/market/items/{id}/delist', ...options });
+
+export const marketUserServiceUnfavoriteMarketItem = <ThrowOnError extends boolean = false>(options: Options<MarketUserServiceUnfavoriteMarketItemData, ThrowOnError>): RequestResult<MarketUserServiceUnfavoriteMarketItemResponses, MarketUserServiceUnfavoriteMarketItemErrors, ThrowOnError> => (options.client ?? client).delete<MarketUserServiceUnfavoriteMarketItemResponses, MarketUserServiceUnfavoriteMarketItemErrors, ThrowOnError>({ url: '/v1/market/items/{id}/favorite', ...options });
+
+export const marketUserServiceFavoriteMarketItem = <ThrowOnError extends boolean = false>(options: Options<MarketUserServiceFavoriteMarketItemData, ThrowOnError>): RequestResult<MarketUserServiceFavoriteMarketItemResponses, MarketUserServiceFavoriteMarketItemErrors, ThrowOnError> => (options.client ?? client).put<MarketUserServiceFavoriteMarketItemResponses, MarketUserServiceFavoriteMarketItemErrors, ThrowOnError>({ url: '/v1/market/items/{id}/favorite', ...options });
+
+export const marketUserServiceReportMarketItem = <ThrowOnError extends boolean = false>(options: Options<MarketUserServiceReportMarketItemData, ThrowOnError>): RequestResult<MarketUserServiceReportMarketItemResponses, MarketUserServiceReportMarketItemErrors, ThrowOnError> => (options.client ?? client).post<MarketUserServiceReportMarketItemResponses, MarketUserServiceReportMarketItemErrors, ThrowOnError>({
+    url: '/v1/market/items/{id}/reports',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const marketUserServiceGetMarketItemViewerState = <ThrowOnError extends boolean = false>(options: Options<MarketUserServiceGetMarketItemViewerStateData, ThrowOnError>): RequestResult<MarketUserServiceGetMarketItemViewerStateResponses, MarketUserServiceGetMarketItemViewerStateErrors, ThrowOnError> => (options.client ?? client).get<MarketUserServiceGetMarketItemViewerStateResponses, MarketUserServiceGetMarketItemViewerStateErrors, ThrowOnError>({ url: '/v1/market/items/{id}/viewer', ...options });
+
+export const marketUserServiceListMyMarketItems = <ThrowOnError extends boolean = false>(options?: Options<MarketUserServiceListMyMarketItemsData, ThrowOnError>): RequestResult<MarketUserServiceListMyMarketItemsResponses, MarketUserServiceListMyMarketItemsErrors, ThrowOnError> => (options?.client ?? client).get<MarketUserServiceListMyMarketItemsResponses, MarketUserServiceListMyMarketItemsErrors, ThrowOnError>({ url: '/v1/market/me/items', ...options });
 
 export const walletServiceGetWallet = <ThrowOnError extends boolean = false>(options?: Options<WalletServiceGetWalletData, ThrowOnError>): RequestResult<WalletServiceGetWalletResponses, WalletServiceGetWalletErrors, ThrowOnError> => (options?.client ?? client).get<WalletServiceGetWalletResponses, WalletServiceGetWalletErrors, ThrowOnError>({ url: '/v1/wallet', ...options });
 

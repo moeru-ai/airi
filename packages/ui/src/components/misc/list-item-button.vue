@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { LIST_ITEM_ACCENT_BAR } from './list-item-button'
+
 /**
  * A selectable list row: a title of up to two lines, an optional secondary line, and a trailing mark.
  *
@@ -16,9 +18,15 @@ const props = withDefaults(defineProps<{
   description?: string
   /** Shows the selected surface and the accent bar. @default false */
   selected?: boolean
+  /**
+   * Draws the accent bar on the selected row. A list that slides one bar between its rows turns it off and draws that
+   * bar itself, for example with a Reka `TabsIndicator`. @default true
+   */
+  accentBar?: boolean
 }>(), {
   description: undefined,
   selected: false,
+  accentBar: true,
 })
 </script>
 
@@ -26,8 +34,9 @@ const props = withDefaults(defineProps<{
   <button
     type="button"
     :data-selected="props.selected ? '' : undefined"
+    :style="{ transitionDuration: `${LIST_ITEM_ACCENT_BAR.durationMs}ms` }"
     :class="[
-      'group relative w-full overflow-hidden rounded-lg px-3 py-2 text-left outline-none transition-colors duration-150',
+      'group relative w-full overflow-hidden rounded-lg px-3 py-2 text-left outline-none transition-colors',
       'focus-visible:outline-2 focus-visible:outline-primary-500',
       props.selected
         ? 'bg-white text-neutral-900 shadow-sm dark:bg-neutral-700/70 dark:text-neutral-50'
@@ -39,9 +48,10 @@ const props = withDefaults(defineProps<{
       <slot name="background" />
     </span>
     <span
-      v-if="props.selected"
+      v-if="props.selected && props.accentBar"
       aria-hidden="true"
-      :class="['absolute inset-y-2 left-1 z-2 w-1 rounded-full bg-primary-500 dark:bg-primary-400']"
+      :style="{ left: `${LIST_ITEM_ACCENT_BAR.insetX}px`, top: `${LIST_ITEM_ACCENT_BAR.insetY}px`, bottom: `${LIST_ITEM_ACCENT_BAR.insetY}px` }"
+      :class="['absolute z-2', LIST_ITEM_ACCENT_BAR.classes]"
     />
     <span :class="['relative z-1 block pl-2']">
       <span :class="['flex items-start justify-between gap-2']">

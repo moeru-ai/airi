@@ -144,7 +144,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   }
 
   function getCurrentCharacterId() {
-    return activeCardId.value || 'default'
+    return activeCardId.value
   }
 
   /** The ids of the characters that are members of a session. See {@link characterMembersOfMeta}. */
@@ -441,6 +441,27 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     await persistSession(sessionId)
   }
 
+  /**
+   * Keeps the answers of the owner on the questions of one stored reply. `choicesIndex` counts the question slices of
+   * the reply. It ignores a reply that the session no longer has.
+   */
+  async function storeQuestionAnswers(sessionId: string, messageId: string, choicesIndex: number, answers: string[]) {
+    const messages = sessionMessages.value[sessionId]
+    const index = messages?.findIndex(message => message.id === messageId) ?? -1
+    const message = messages?.[index]
+    if (!messages || message?.role !== 'assistant' || !message.slices)
+      return
+    let seen = -1
+    const slices = toRaw(message.slices).map((slice) => {
+      if (slice.type !== 'choices' || ++seen !== choicesIndex)
+        return slice
+      return { ...toRaw(slice), answers: [...answers] }
+    })
+    // Spreading a reactive message copies its nested arrays as proxies, which `structuredClone` rejects later.
+    replaceSessionMessages(sessionId, toRaw(messages).with(index, { ...toRaw(message), slices }), { persist: false })
+    await persistSession(sessionId)
+  }
+
   /** Replaces the history of a loaded session. Resolves after durable storage. */
   async function replaceSessionHistory(sessionId: string, next: ChatHistoryItem[]) {
     if (!sessionMetas.value[sessionId])
@@ -634,6 +655,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     recipeId?: string
     task?: ChatSessionTask
   }) {
+    // A chat belongs to one character. A device without characters has no chat to open.
+    if (!characterId)
+      throw new Error('A chat session needs a character')
     const currentUserId = getCurrentUserId()
     const sessionId = nanoid()
     const now = Date.now()
@@ -895,6 +919,33 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   }
 
   /**
+   * Permanently removes every session of a character, with their cloud copies. The recycle bin calls it when a
+   * deleted character's retention ends.
+   *
+   * It reads the stored index first. A device without a selected character does not load the index at start, and
+   * the sessions of the character must still go.
+   *
+   * @returns The number of removed sessions.
+   */
+  async function deleteCharacterSessions(characterId: string) {
+    const currentUserId = getCurrentUserId()
+    if (!index.value || index.value.userId !== currentUserId)
+      await loadIndexForUser(currentUserId)
+    const sessionIds = new Set(Object.keys(index.value?.characters[characterId]?.sessions ?? {}))
+    for (const meta of Object.values(sessionMetas.value)) {
+      if (meta.userId === currentUserId && meta.characterId === characterId)
+        sessionIds.add(meta.sessionId)
+    }
+    if (sessionIds.size > 0)
+      await deleteSessions([...sessionIds], { leaveEmpty: true })
+    if (index.value?.characters[characterId]) {
+      delete index.value.characters[characterId]
+      await persistIndex()
+    }
+    return sessionIds.size
+  }
+
+  /**
    * Permanently removes one session locally and tombstones its cloud identity.
    * See {@link deleteSessions}.
    */
@@ -1052,6 +1103,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     ensureActivePromise = (async () => {
       const currentUserId = getCurrentUserId()
       const characterId = getCurrentCharacterId()
+      // The card store selects a character in `initialize`. Before that, no conversation is open.
+      if (!characterId)
+        return ''
 
       if (!index.value || index.value.userId !== currentUserId)
         await loadIndexForUser(currentUserId)
@@ -1455,14 +1509,15 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       // adopt: remote-only chats become empty local sessions. Messages get
       // pulled the first time the user opens them via `loadSession`.
       for (const remote of plan.adopt) {
-        if (sessionMetas.value[remote.id])
+        // A local session holds one character. A chat with no character or with many stays on the server.
+        const characterId = characterIdOfRemoteChat(remote)
+        if (!characterId || sessionMetas.value[remote.id])
           continue
         const now = Date.now()
         const adoptedMeta: ChatSessionMeta = {
           sessionId: remote.id,
           userId: currentUserId,
-          // A chat without one character member stays under the built-in character.
-          characterId: characterIdOfRemoteChat(remote) ?? 'default',
+          characterId,
           title: remote.title ?? undefined,
           createdAt: new Date(remote.createdAt).getTime() || now,
           updatedAt: new Date(remote.updatedAt).getTime() || now,
@@ -2132,7 +2187,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       characters: {},
     }
 
-    await createSession(characterId)
+    // A device without characters keeps no conversation after the reset.
+    if (characterId)
+      await createSession(characterId)
   }
 
   /** Returns the messages of a session. It does not write, because the store can be synchronized from another context. */
@@ -2173,6 +2230,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
     const currentUserId = getCurrentUserId()
     const characterId = getCurrentCharacterId()
+    // An external input has no character to talk to on a device without characters.
+    if (!characterId)
+      throw new Error('No character can take this input')
     const existing = Object.values(sessionMetas.value)
       .filter(meta => meta.userId === currentUserId && meta.characterId === characterId && !meta.parentSessionId
         && meta.bindings?.includes(binding))
@@ -2346,6 +2406,11 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   watch(activeCardId, async () => {
     if (!ready.value)
       return
+    // The last character is gone. The window must not keep the chat of a deleted character open.
+    if (!getCurrentCharacterId()) {
+      activeSessionId.value = ''
+      return
+    }
     // This window already shows a chat of the new active character. Its user selected that chat, and the selection
     // activated the character. Keep the chat. Every other window moves to the index session of the character.
     if (characterMembersOf(activeSessionId.value).includes(getCurrentCharacterId()))
@@ -2405,6 +2470,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     appendSessionMessage,
     commitUserMessage,
     storeMessage,
+    storeQuestionAnswers,
     updateUserMessage,
     replaceSessionHistory,
     recordInterruption,
@@ -2435,6 +2501,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     setSessionsArchived,
     deleteSession,
     deleteSessions,
+    deleteCharacterSessions,
     activateCurrentUser,
     applySyncPreference,
     ensureCurrentSession,
@@ -2454,12 +2521,14 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       'commitUserMessage',
       'replaceSessionHistory',
       'storeMessage',
+      'storeQuestionAnswers',
       'updateUserMessage',
       'recordInterruption',
       'createSession',
       'deleteMessage',
       'deleteSession',
       'deleteSessions',
+      'deleteCharacterSessions',
       'ensureCurrentSession',
       'ensureBoundSession',
       'ensureCharacterSession',

@@ -4,6 +4,7 @@ import type { MemoryEntry } from '@proj-airi/stage-ui/types/memory'
 import { useChatMigrationStore } from '@proj-airi/stage-ui/stores/chat-migration'
 import { useMemoryStore } from '@proj-airi/stage-ui/stores/memory'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
+import { useTrashStore } from '@proj-airi/stage-ui/stores/trash'
 import { GhostButton } from '@proj-airi/ui'
 import { intlFormat, parseISO } from 'date-fns'
 import { storeToRefs } from 'pinia'
@@ -18,6 +19,7 @@ const route = useRoute()
 const router = useRouter()
 const memory = useMemoryStore()
 const { cards } = storeToRefs(useAiriCardStore())
+const { deletedCharacterIds } = storeToRefs(useTrashStore())
 
 const KEY = 'settings.pages.modules.memory-long-term.memories'
 
@@ -31,7 +33,11 @@ const importedIds = computed(() => {
     return undefined
   return new Set(useChatMigrationStore().batches.find(batch => batch.id === id)?.memoryIds)
 })
-const entries = computed(() => importedIds.value ? memory.entries.filter(entry => importedIds.value?.has(entry.id)) : memory.entries)
+// The memories of a character in Recently deleted come back with it, so the list hides them until then.
+const entries = computed(() => memory.entries.filter(entry =>
+  (!entry.persona || !deletedCharacterIds.value.has(entry.persona))
+  && (!importedIds.value || importedIds.value.has(entry.id)),
+))
 
 /** General memories first, then each character card, and any other card id that kept a memory. */
 const groups = computed(() => {
@@ -126,7 +132,7 @@ function remove(entry: MemoryEntry) {
 meta:
   layout: settings
   titleKey: settings.pages.modules.memory-long-term.memories.title
-  subtitleKey: settings.pages.modules.memory-long-term.title
+  subtitleKey: settings.pages.memory.title
   stageTransition:
     name: slide
 </route>
