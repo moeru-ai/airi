@@ -15,6 +15,7 @@ import { createI18n } from 'vue-i18n'
 import { recipesRepo } from '../database/repos/recipes.repo'
 import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
 import { MCP_AGENT_EXECUTION_PROMPT } from '../tools/mcp'
+import { USE_RECIPE_TOOL_NAME } from '../tools/use-recipe'
 import { useLLM } from './ai/chat-llm/llm'
 import { useLlmToolsStore } from './ai/chat-llm/tools'
 import { useLlmToolsetPromptsStore } from './ai/chat-llm/toolset-prompts'
@@ -322,6 +323,29 @@ it('runs a keyword-triggered background recipe and keeps its result as a notice'
   const conversation = prompts[0]!
   expect(conversation).toContain('It runs in the background for this message')
   expect(conversation).not.toContain('Ask which game, then start it.')
+})
+
+// ROOT CAUSE:
+// The code word started the recipe, and the reply called the recipe tool to start it again.
+// Each run sent its own notice, so the character answered the same request twice.
+it('refuses a second start of a background recipe that the code word of the message started', async () => {
+  let toolResult: string | undefined
+  const { chat, sessions, recipes } = await setupChat(async (prompt, options) => {
+    if (toolResult === undefined && prompt.includes('It runs in the background for this message')) {
+      const tools = typeof options?.tools === 'function' ? await options.tools() : options?.tools
+      const useRecipe = tools?.find(tool => tool.function.name === USE_RECIPE_TOOL_NAME)
+      toolResult = String(await useRecipe!.execute({ name: 'Quick check', task: 'Tell a story about the sea.' }, { messages: [], toolCallId: 'call' }))
+    }
+    return 'done'
+  })
+  await recipes.add({ name: 'Quick check', description: 'Counts to five.', instructions: 'Count to five.', keywords: ['quick check'], background: true, enabled: true })
+  const parent = sessions.activeSessionId
+
+  await chat.send({ sessionId: parent, text: 'Quick check, and tell me a story about the sea.' })
+
+  await waitForNotices(chat, sessions, parent, 1)
+  expect(JSON.parse(toolResult!)).toMatchObject({ status: 'refused', name: 'Quick check' })
+  expect(Object.values(sessions.sessionMetas).filter(meta => meta.parentSessionId === parent && meta.task)).toHaveLength(1)
 })
 
 // ROOT CAUSE:

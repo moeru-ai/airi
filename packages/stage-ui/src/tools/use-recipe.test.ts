@@ -50,6 +50,18 @@ describe('recipe tool', () => {
   })
 
   // The model must learn the real state, not guess from an older proposal message.
+  // ROOT CAUSE:
+  // A code word started a background recipe, and the reply called the tool to start it again.
+  // Each run sent its own notice, so the character answered the same request twice.
+  it('refuses a background recipe that the message already started, without starting it again', async () => {
+    const start = vi.fn<StartRecipe>(async () => ({ status: 'started' }))
+    const [tool] = await createUseRecipeTool({ recipes: () => [recipe({ background: true })], start, startedByMessage: entry => entry.id === 'user:research' })
+    const result = JSON.parse(String(await tool!.execute({ name: 'Research', task: 'A 3000 yuan PC build.' }, { messages: [], toolCallId: 'call' })))
+
+    expect(start).not.toHaveBeenCalled()
+    expect(result).toEqual({ status: 'refused', name: 'Research', usable: [], reason: 'It already runs for this message. Its result comes back as a notice.' })
+  })
+
   it('tells the model when a recipe waits, is off, or does not exist, without starting it', async () => {
     expect(resolveRecipeUse([recipe({ approved: false, enabled: false })], 'Research')).toEqual({ status: 'pending', name: 'Research', usable: [] })
     expect(resolveRecipeUse([recipe({ enabled: false })], 'Research')).toEqual({ status: 'disabled', name: 'Research', usable: [] })

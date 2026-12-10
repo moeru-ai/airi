@@ -113,6 +113,11 @@ interface CreateUseRecipeToolOptions {
   recipes: () => readonly Recipe[]
   /** Starts a background recipe in its own session. */
   start: StartRecipe
+  /**
+   * Whether the message of this turn already started the recipe with a code word.
+   * A second start runs the same task again, and each run sends its own notice.
+   */
+  startedByMessage?: (recipe: Recipe) => boolean
 }
 
 /**
@@ -138,6 +143,8 @@ export async function createUseRecipeTool(options: CreateUseRecipeToolOptions): 
           return JSON.stringify(resolved)
         if (!resolved.background)
           return JSON.stringify({ status: 'loaded', name: resolved.name, instructions: resolved.instructions.trim() } satisfies UseRecipeResult)
+        if (options.startedByMessage?.(resolved))
+          return JSON.stringify({ status: 'refused', name: resolved.name, usable: [], reason: 'It already runs for this message. Its result comes back as a notice.' } satisfies UseRecipeResult)
         const task = parsed.output.task.trim()
         const started = await options.start(resolved, task)
         const result: UseRecipeResult = started.status === 'refused'
