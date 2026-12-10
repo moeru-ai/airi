@@ -78,6 +78,7 @@ const {
   isComposing,
   replyTarget,
   selectReply,
+  sendError,
 } = composer
 const { accept: imageAccept, addFiles, selectFiles, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
 const imageInput = useTemplateRef<HTMLInputElement>('imageInput')
@@ -586,6 +587,9 @@ onUnmounted(() => {
           <div ref="voiceAttachment" :class="['px-2 pt-2 empty:hidden', voiceCovering && 'invisible']" />
           <p v-if="imageError" role="alert" :class="['px-3 py-1 text-xs text-red-600 dark:text-red-400']">
             {{ imageError }}
+          </p>
+          <p v-if="sendError" role="alert" :class="['px-3 py-1 text-xs text-red-600 dark:text-red-400']">
+            {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
           </p>
           <p v-if="pendingImages" role="status" :class="['px-3 py-1 text-xs text-neutral-500']">
             {{ t('stage.chat.images.reading') }}
