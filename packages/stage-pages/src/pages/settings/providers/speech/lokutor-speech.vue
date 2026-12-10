@@ -9,7 +9,6 @@ import {
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
-import { FieldRange } from '@proj-airi/ui'
 import { watchDebounced } from '@vueuse/core'
 import { cloneDeep } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
@@ -29,16 +28,7 @@ const { configs: providers } = storeToRefs(providerStore)
 
 const apiKeyConfigured = computed(() => !!providers.value[providerId]?.apiKey)
 
-// The speed lives in the provider config. The playground and the Speech module
-// both send the config, so both use the same speed.
-const speed = computed({
-  get: () => providers.value[providerId]?.speed as number | undefined ?? 1.0,
-  set: (value: number) => {
-    if (!providers.value[providerId])
-      return
-    providers.value[providerId].speed = value
-  },
-})
+// No speed control: Lokutor accepts `speed` but its current voice model speaks at its own pace.
 
 // The picked voice lives in the provider config, so it survives reopening the page.
 const voice = computed({
@@ -119,16 +109,6 @@ watchDebounced([
     :provider-id="providerId"
     :default-model="defaultModel"
   >
-    <template #voice-settings>
-      <FieldRange
-        v-model="speed"
-        :label="t('settings.pages.providers.provider.common.fields.field.speed.label')"
-        :description="t('settings.pages.providers.provider.common.fields.field.speed.description')"
-        :min="0.5"
-        :max="2.0" :step="0.01"
-      />
-    </template>
-
     <template #playground>
       <SpeechPlayground
         :available-voices="availableVoices"
