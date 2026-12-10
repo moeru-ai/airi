@@ -1,6 +1,7 @@
 import type { ToolCard } from '@proj-airi/agents/tool-card'
 import type {} from 'pinia-plugin-synced'
 
+import type { ReplyCardFrequency } from '../tools/draw-card'
 import type { McpCallToolResult } from '../tools/mcp'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -171,7 +172,7 @@ const useToolCardsStateStore = defineStore('tool-cards-state', () => {
       tools: await createSearchIconsTool(),
     })
     return agent.make({
-      catalogPrompt: ['You write a card in openui-lang, a declarative UI language, as the program of an app card.', '', cardLanguagePrompt()].join('\n'),
+      catalogPrompt: ['You write a card in openui-lang, a declarative UI language, as the program of an app card.', '', cardLanguagePrompt('tool')].join('\n'),
       key: request.key,
       description,
       args: request.args,
@@ -317,6 +318,11 @@ export const useToolCardsStore = defineStore('tool-cards', () => {
   const enabled = useLocalStorageManualReset<boolean>('settings/tool-cards/enabled', true)
   // Off, the chat model gets no card tool in the owner's chat, so it answers in text. Cards in old replies still show.
   const replyCardsEnabled = useLocalStorageManualReset<boolean>('settings/tool-cards/reply-cards', true)
+  // How readily the chat model draws a card while reply cards are on. It changes when the prompt tells the model to draw one.
+  const replyCardFrequency = useLocalStorageManualReset<ReplyCardFrequency>('settings/tool-cards/reply-card-frequency', 'medium')
+  // Off, the chat model gets no tool that asks the owner with answers to pick, so it asks in text. It does not follow
+  // the cards: a question is not a card.
+  const askQuestionsEnabled = useLocalStorageManualReset<boolean>('settings/tool-cards/ask-questions', true)
 
   const cardsByKey = computed(() => new Map(state.cards.map(card => [card.key, card])))
   /** The saved cards, newest first. */
@@ -392,5 +398,5 @@ export const useToolCardsStore = defineStore('tool-cards', () => {
     return toolCardDataRepo.get(card.key, card.createdAt)
   }
 
-  return { enabled, replyCardsEnabled, cards, viewOf, want, reportBroken, remake, remove, recordCall, releaseOrphanedCards, latestCallOf }
+  return { enabled, replyCardsEnabled, replyCardFrequency, askQuestionsEnabled, cards, viewOf, want, reportBroken, remake, remove, recordCall, releaseOrphanedCards, latestCallOf }
 })

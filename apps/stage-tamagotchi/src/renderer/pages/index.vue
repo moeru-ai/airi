@@ -764,6 +764,7 @@ const cursorPosition = computed(() => ({
           @error="handleStageRenderError"
           @reset="handleStageReset"
           @select-avatar-model="openSettings({ route: '/settings/models' })"
+          @manage-characters="openSettings({ route: '/settings/airi-card' })"
         />
         <!--
           The line of the chat magnet runs over the character and under the Controls Island. It has no opaque marker: the

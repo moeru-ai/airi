@@ -72,6 +72,7 @@ Use pnpm workspace filters to limit a command to one workspace. Replace `<packag
 - After a task, run the typecheck and the related tests for each workspace that you changed.
 - Before you create a PR or push to one, run the tests of the branch changes. CI runs every project, including the browser projects.
 - If a change alters UI structure, layout, or interaction, review the related browser and end-to-end tests. Verify UI with stories, Vishot captures, and `agent-browser`, as `enforce-rules-for-ui-tests` describes.
+- If a task adds, changes, reviews, or debugs UI motion, read and obey [`enforce-rules-for-ui-motion`](.agents/skills/enforce-rules-for-ui-motion/SKILL.md) first. It also gives the keyframes of a motion PR.
 - If intended behavior changes, update the affected assertions. Keep valid regression checks. Do not delete an assertion only to make a test pass.
 - After the final UI change, run the related tests on the final commit.
 - Before you report a CI success, make sure that CI tested the current PR head.
@@ -227,6 +228,7 @@ Skills are in `.agents/skills/<name>/SKILL.md`. Read the listed file before you 
 | Create or prepare a pull request or an issue, or write commit messages for one | [`create-pr`](.agents/skills/create-pr/SKILL.md) |
 | Cut a release with `bumpp`, a release tag, or a GitHub release. Also, write release notes. | [`release-note-writer`](.agents/skills/release-note-writer/SKILL.md). Draft the notes before you create the GitHub release. |
 | Upload a local file through a file input or a file chooser in a web or Electron app | [`use-agent-browser-with-input-file`](.agents/skills/use-agent-browser-with-input-file/SKILL.md) and [`agent-browser`](.agents/skills/agent-browser/SKILL.md). For Electron, also read [`agent-browser-electron`](.agents/skills/agent-browser-electron/SKILL.md). |
+| Add, change, review, or debug UI motion: a transition, an animation, a gesture, a drag, or a resize. Also make the keyframes of a motion PR. | [`enforce-rules-for-ui-motion`](.agents/skills/enforce-rules-for-ui-motion/SKILL.md) |
 | Write or review motion, reactions, animations, or springs that a Pixi, TresJS, or Three render loop samples | [`enforce-rules-for-render-loops`](.agents/skills/enforce-rules-for-render-loops/SKILL.md) |
 | Design or tune a visual that reacts to a microphone or a playback, or fix one that flickers, lags, or feels stiff | [`design-audio-visualizations`](.agents/skills/design-audio-visualizations/SKILL.md) |
 | Test Live2D, VRM, or MMD import and rendering in stage-web, stage-tamagotchi, or stage-pocket | [`use-agent-browser-for-airi`](.agents/skills/use-agent-browser-for-airi/SKILL.md) |

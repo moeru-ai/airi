@@ -19,7 +19,7 @@ export interface MigrationChoices {
    * Facts about the owner, from the pasted reply. Each one becomes a general memory: the fact is the index line, and
    * its evidence is the body.
    */
-  facts: ReadonlyArray<Pick<ProfileFact, 'text' | 'evidence'>>
+  facts: ReadonlyArray<Pick<ProfileFact, 'text' | 'evidence' | 'date'>>
   /** Whether the memory text of the export becomes memory entries. */
   includeExportMemory: boolean
   /** Text in the language of the owner, for names and memory index lines that the export does not give. */
@@ -52,8 +52,8 @@ export interface MigrationPlan {
   /** The existing character that takes the key `main`. Missing when `characters` creates the target, or when nothing needs it. */
   existingTargetId?: string
   chats: Array<{ character: MigrationCharacterKey, chat: ImportedChat }>
-  /** Memory entries. An entry without a character is general. */
-  memories: Array<{ character?: MigrationCharacterKey, description: string, body: string }>
+  /** Memory entries. An entry without a character is general. `date` is the day when the owner said the fact. */
+  memories: Array<{ character?: MigrationCharacterKey, description: string, body: string, date?: string }>
 }
 
 /** The longest index line and the longest body that the memory tool writes. Imported entries keep the same limits. */
@@ -139,7 +139,7 @@ export function planMigration(choices: MigrationChoices): MigrationPlan {
     const fits = text.length <= memoryDescriptionLength
     // The body keeps its whole text. Only the memory tool limits the length of a body that a model writes.
     const body = fits && evidence ? evidence : [text, evidence].filter(Boolean).join('\n')
-    plan.memories.push({ description: text.slice(0, memoryDescriptionLength), body })
+    plan.memories.push({ description: text.slice(0, memoryDescriptionLength), body, ...(fact.date ? { date: fact.date } : {}) })
   }
 
   if (choices.includeExportMemory) {

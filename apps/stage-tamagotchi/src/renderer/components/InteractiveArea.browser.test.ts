@@ -28,7 +28,9 @@ import InteractiveArea from './InteractiveArea.vue'
 import '@unocss/reset/tailwind.css'
 import 'virtual:uno.css'
 
-const { openSettings, sessionApprovalGrantInvoke } = vi.hoisted(() => ({
+const { mcpRuntimeStatusInvoke, openSettings, sessionApprovalGrantInvoke } = vi.hoisted(() => ({
+  // The bundled Terminal is off, so chat has no desktop tools.
+  mcpRuntimeStatusInvoke: vi.fn(async () => ({ path: '', servers: [], updatedAt: 0 })),
   openSettings: vi.fn(),
   sessionApprovalGrantInvoke: vi.fn(),
 }))
@@ -37,12 +39,15 @@ vi.mock('@proj-airi/electron-vueuse', async () => {
   const { createContext } = await import('@moeru/eventa')
   const { shallowRef } = await import('vue')
   const { sessionApprovalGrant } = await import('../../shared/eventa/terminal-approval')
+  const { electronMcpGetRuntimeStatus } = await import('../../shared/eventa')
   const context = shallowRef(createContext())
   return {
     useElectronEventaContext: () => context,
     useElectronEventaInvoke: (event: unknown) => {
       if (event === sessionApprovalGrant)
         return sessionApprovalGrantInvoke
+      if (event === electronMcpGetRuntimeStatus)
+        return mcpRuntimeStatusInvoke
       return openSettings
     },
   }
@@ -236,14 +241,14 @@ describe('interactive area synchronized state', () => {
     const toolButton = screen.getByRole('button', { name: 'tamagotchi.stage.chat-window.computer-tools.label' })
     const activeButton = screen.getByRole('button', { name: 'tamagotchi.stage.chat-window.computer-tools.approval-active' })
     await toolButton.click()
-    await expect.element(screen.getByText('tamagotchi.stage.chat-window.computer-tools.desktop-unavailable')).toBeVisible()
+    await expect.element(screen.getByText('tamagotchi.stage.chat-window.computer-tools.desktop-off')).toBeVisible()
     await userEvent.keyboard('{Escape}')
     tools.addTools(
       { id: 'mcp:computer_act', type: 'function', function: { name: 'computer_act', parameters: { type: 'object' } }, execute: async () => '' },
       { id: 'mcp:computer_observe', type: 'function', function: { name: 'computer_observe', parameters: { type: 'object' } }, execute: async () => '' },
     )
     await toolButton.click()
-    await expect.element(screen.getByText('tamagotchi.stage.chat-window.computer-tools.desktop-unavailable')).not.toBeInTheDocument()
+    await expect.element(screen.getByText('tamagotchi.stage.chat-window.computer-tools.desktop-off')).not.toBeInTheDocument()
     const fullGrant = screen.getByTestId('approval-computer_use-full')
     await expect.element(fullGrant).toHaveAttribute('aria-checked', 'false')
     await fullGrant.click()

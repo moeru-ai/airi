@@ -1,8 +1,10 @@
 import type { MemoryEntry, MemoryWrite } from '../types/memory'
+import type { ApprovalDecision } from './approval'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { composeMemoryPrompt, createMemoryTools, FORGET_MEMORY_TOOL_NAME, READ_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME } from './memory'
+import { approvalStates, decideApproval } from './approval'
+import { CHANGE_GENERAL_MEMORY_TOOL_NAME, composeMemoryPrompt, createMemoryApprovalTools, createMemoryTools, FORGET_MEMORY_TOOL_NAME, READ_MEMORY_TOOL_NAME, SHARE_MEMORY_TOOL_NAME, WRITE_MEMORY_TOOL_NAME } from './memory'
 
 const entry: MemoryEntry = { id: 'nickname-id', description: 'What the owner likes to be called.', body: 'Yumeka.', updatedAt: 0 }
 
@@ -49,5 +51,140 @@ describe('memory tools', () => {
     expect(composeMemoryPrompt('')).toContain('Most turns save nothing.')
     expect(composeMemoryPrompt('')).toContain('Never save what a recipe already holds')
     expect(composeMemoryPrompt('')).toContain('The memory index is empty.')
+  })
+
+  it('tells a run of the owner\'s chat how to ask for changes of general entries', () => {
+    expect(composeMemoryPrompt('', { approvals: true })).toContain(CHANGE_GENERAL_MEMORY_TOOL_NAME)
+    expect(composeMemoryPrompt('', { approvals: true })).toContain('Nothing changes until the owner approves')
+    expect(composeMemoryPrompt('')).toContain('you cannot change or forget them')
+  })
+})
+
+describe('memory approval tools', () => {
+  const own: MemoryEntry = { id: 'own-id', description: 'The owner has an interview on Wednesday.', body: 'Interview on Wednesday.', persona: 'airi', updatedAt: 0 }
+  const cat: MemoryEntry = { id: 'cat-id', description: 'The owner likes cats.', body: 'Likes cats.', updatedAt: 0 }
+  const tuanzi: MemoryEntry = { id: 'tuanzi-id', description: 'The owner has a cat named Tuanzi.', body: 'A cat named Tuanzi.', updatedAt: 0 }
+  const own2: MemoryEntry = { id: 'own-2-id', description: 'The owner reads science fiction.', body: 'Half way through a novel.', persona: 'airi', date: '2026-12-01', updatedAt: 0 }
+  let calls = 0
+
+  /** The tools over the entries above. `removed` holds the entries that the owner removed in Settings. */
+  async function approvalTools(removed = new Set<string>()) {
+    const bound = {
+      read: (id: string) => removed.has(id) ? undefined : [own, own2, cat, tuanzi].find(item => item.id === id),
+      nameOf: (persona: string) => persona === 'airi' ? 'AIRI' : persona,
+      makeGeneral: vi.fn(async () => {}),
+      changeGeneral: vi.fn(async () => {}),
+    }
+    const [share, change] = await createMemoryApprovalTools(bound)
+    return { share: share!, change: change!, bound }
+  }
+
+  /**
+   * Runs a call. A request that fits waits on its card, and the owner decides with `decision`. `shown` is the request
+   * that the card showed, or undefined when the card showed nothing. `whileWaiting` runs while the card waits.
+   */
+  async function run(tool: Awaited<ReturnType<typeof approvalTools>>['share'], input: unknown, decision?: ApprovalDecision, abort?: AbortController, whileWaiting?: () => void) {
+    const toolCallId = `call-${++calls}`
+    let done = false
+    const running = Promise.resolve(tool.execute(input, { messages: [], toolCallId, abortSignal: abort?.signal })).finally(() => done = true)
+    const answered = () => done
+    // A request that fits starts to wait on its card. One that does not returns at once.
+    while (!answered() && approvalStates.get(toolCallId)?.status !== 'waiting')
+      await new Promise(resolve => setTimeout(resolve, 0))
+    const shown = approvalStates.get(toolCallId)?.request
+    if (!answered())
+      whileWaiting?.()
+    if (!answered()) {
+      if (decision)
+        decideApproval(toolCallId, decision)
+      else
+        abort?.abort()
+    }
+    return { ...JSON.parse(String(await running)) as { status: string, note?: string, problems?: string[], request?: unknown }, shown }
+  }
+
+  it('shares own entries only after the owner approves, in one request', async () => {
+    const { share, bound } = await approvalTools()
+    expect(share.function.name).toBe(SHARE_MEMORY_TOOL_NAME)
+
+    const rejected = await run(share, { ids: ['own-id'] }, { approved: false })
+    expect(rejected.status).toBe('rejected')
+    expect(bound.makeGeneral).not.toHaveBeenCalled()
+
+    const approved = await run(share, { ids: ['own-id', 'own-2-id'] }, { approved: true, items: [1] })
+    expect(approved.status).toBe('approved')
+    // One unit for each entry: its text, its character, and when it was said or saved.
+    const from = (time: unknown) => [{ textKey: 'stage.chat.reply-approval.memory-share.from', params: { name: 'AIRI', time } }]
+    expect(approved.shown).toEqual({
+      kind: 'memory-share',
+      labels: { titleKey: 'stage.chat.reply-approval.memory-share.title', approveKey: 'stage.chat.reply-approval.memory-share.approve', rejectKey: 'stage.chat.reply-approval.memory-share.reject' },
+      units: [
+        { rows: [{ text: own.description, body: own.body, details: from({ textKey: 'settings.pages.modules.memory-long-term.memories.saved-on', params: { date: { date: 0 } } }) }] },
+        { rows: [{ text: own2.description, body: own2.body, details: from({ textKey: 'settings.pages.modules.memory-long-term.memories.said-on', params: { date: { date: '2026-12-01' } } }) }] },
+      ],
+    })
+    // The result keeps the request, so the card shows it later.
+    expect(approved.request).toEqual(approved.shown)
+    // The owner left the first entry out, so only the second one becomes general.
+    expect(bound.makeGeneral).toHaveBeenCalledTimes(1)
+    expect(bound.makeGeneral).toHaveBeenCalledWith('own-2-id')
+
+    // A request that does not fit never shows on a card.
+    const unfit = await run(share, { ids: ['cat-id', 'own-id', 'own-id'] })
+    expect(unfit.problems).toEqual(['"cat-id" is already general.', 'Give each id once.'])
+    expect(unfit.shown).toBeUndefined()
+  })
+
+  it('changes nothing when the run stops before the owner decides', async () => {
+    const { share, bound } = await approvalTools()
+    expect((await run(share, { ids: ['own-id'] }, undefined, new AbortController())).status).toBe('stopped')
+    expect(bound.makeGeneral).not.toHaveBeenCalled()
+  })
+
+  it('makes only the changes of general entries that the owner kept', async () => {
+    const { change, bound } = await approvalTools()
+    expect(change.function.name).toBe(CHANGE_GENERAL_MEMORY_TOOL_NAME)
+
+    const input = { changes: [
+      { action: 'merge', ids: ['cat-id', 'tuanzi-id'], description: 'The owner has a cat named Tuanzi.', body: 'Likes cats. Has a cat named Tuanzi.' },
+      { action: 'forget', ids: ['missing'], description: null, body: null },
+    ] }
+    // An unknown id does not fit, so the call explains instead of waiting.
+    expect((await run(change, input)).problems).toEqual(['No memory entry with id "missing".'])
+
+    const fits = { changes: [input.changes[0], { action: 'rewrite', ids: ['cat-id'], description: 'd', body: 'b' }] }
+    expect((await run(change, fits)).problems).toEqual(['Each entry can be in one change only.'])
+
+    const result = await run(change, { changes: [input.changes[0]] }, { approved: true, items: [0] })
+    expect(result.status).toBe('approved')
+    expect(result.request).toMatchObject({ kind: 'memory-change', units: [{ rows: [{ tag: { textKey: 'stage.chat.reply-approval.memory-change.merge' }, before: [cat.description, tuanzi.description] }] }] })
+    expect(bound.changeGeneral).toHaveBeenCalledWith([{ ids: ['cat-id', 'tuanzi-id'], description: 'The owner has a cat named Tuanzi.', body: 'Likes cats. Has a cat named Tuanzi.' }])
+  })
+
+  it('makes no change whose entries the owner removed while the card waited', async () => {
+    const removed = new Set<string>()
+    const { change, share, bound } = await approvalTools(removed)
+    const merge = { action: 'merge', ids: ['cat-id', 'tuanzi-id'], description: 'The owner has a cat named Tuanzi.', body: 'Likes cats. Has a cat named Tuanzi.' }
+
+    // The merge loses a source while the card waits, so it adds no merged entry.
+    const changed = await run(change, { changes: [merge] }, { approved: true }, undefined, () => removed.add('tuanzi-id'))
+    expect(changed.status).toBe('approved')
+    expect(bound.changeGeneral).not.toHaveBeenCalled()
+    expect(changed.note).toContain('No change is made. These changes are not made, because their entries are gone: 1.')
+
+    // A shared entry that the owner removed meanwhile does not become general.
+    const shared = await run(share, { ids: ['own-id', 'own-2-id'] }, { approved: true }, undefined, () => removed.add('own-id'))
+    expect(bound.makeGeneral).toHaveBeenCalledTimes(1)
+    expect(bound.makeGeneral).toHaveBeenCalledWith('own-2-id')
+    expect(shared.note).toContain('Only these entries are general now: own-2-id.')
+  })
+
+  it('explains what does not fit instead of waiting', async () => {
+    const { change } = await approvalTools()
+    const problemsOf = async (changes: unknown[]) => (await run(change, { changes })).problems
+
+    expect(await problemsOf([{ action: 'rewrite', ids: ['own-id'], description: 'd', body: 'b' }])).toEqual([`"own-id" is your own entry. Change it with ${WRITE_MEMORY_TOOL_NAME} or ${FORGET_MEMORY_TOOL_NAME}.`])
+    expect(await problemsOf([{ action: 'merge', ids: ['cat-id'], description: 'd', body: 'b' }])).toEqual(['A merge needs two or more entries.'])
+    expect(await problemsOf([{ action: 'rewrite', ids: ['cat-id', 'tuanzi-id'], description: null, body: null }])).toEqual(['A rewrite changes exactly one entry.', 'A rewrite needs a description and a body.'])
   })
 })

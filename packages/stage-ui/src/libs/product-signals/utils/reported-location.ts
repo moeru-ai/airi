@@ -1,5 +1,5 @@
 /**
- * Reduces a page URL to the address that OpenPanel stores as the page of an event.
+ * Reduces a page URL to the address that analytics stores as the page of an event.
  *
  * Without `appOrigin`, the page keeps its origin and path. With `appOrigin`, the result is that origin and the route of
  * the page. An installed app loads its pages from `file:`, `capacitor:`, or `https://localhost`, and a `file:` URL
@@ -32,7 +32,8 @@ export function reportedLocation(location: string, appOrigin?: string): string {
 // Only SDK properties start with `$`. A product property such as `base_url` keeps its value.
 const urlPropertyPattern = /^\$.*(?:url|referrer)$/i
 const pathnamePropertyPattern = /^\$.*pathname$/i
-const hostPropertyPattern = /^\$.*host$/i
+// `$referring_domain` is the host of `$referrer`, so it follows the rewritten referrer.
+const hostPropertyPattern = /^\$.*(?:host|referring_domain)$/i
 
 /**
  * Rewrites the page properties of one event of an installed app, so the reported pages never hold a local directory.
@@ -59,7 +60,7 @@ export function reportAppLocation(properties: Record<string, unknown> | undefine
   for (const [key, value] of Object.entries(properties)) {
     if (typeof value !== 'string')
       continue
-    if (hostPropertyPattern.test(key)) {
+    if (hostPropertyPattern.test(key) && value !== '$direct') {
       properties[key] = new URL(appOrigin).host
       continue
     }
