@@ -62,6 +62,7 @@ export { mergeLoadedSessionMessages } from './session/merge-loaded-session-messa
 export type {
   ChatAssistantMessage,
   ChatChoice,
+  ChatFailure,
   ChatHistoryItem,
   ChatInvokedSkill,
   ChatMessage,
@@ -78,7 +79,6 @@ export type {
   ChatStreamEventContext,
   ChatToolReference,
   ContextMessage,
-  ChatFailure,
   ErrorMessage,
   StreamingAssistantMessage,
 } from './types/chat'

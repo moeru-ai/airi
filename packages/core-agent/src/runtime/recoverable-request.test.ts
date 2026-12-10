@@ -80,10 +80,10 @@ function run(events: StreamEvent[], onGeneratedTurn = vi.fn()) {
 }
 
 describe('isRecoverableRequestError', () => {
-  it('recovers from a request that was too large or had rejected content', () => {
+  it('recovers only from a request that was too large, by status', () => {
     expect(isRecoverableRequestError(rejection(413, '{"message":"Payload Too Large"}'))).toBe(true)
-    expect(isRecoverableRequestError(rejection(400, '{"error":{"message":"This model\'s maximum context length is 128000 tokens."}}'))).toBe(true)
-    expect(isRecoverableRequestError(rejection(400, '{"error":{"message":"Invalid image data"}}'))).toBe(true)
+    // The body of a 400 can name the context or an image. The status still says nothing about size, so it is not read.
+    expect(isRecoverableRequestError(rejection(400, '{"error":{"message":"This model\'s maximum context length is 128000 tokens."}}'))).toBe(false)
   })
 
   it('does not recover when the account, the service, or the network failed', () => {
