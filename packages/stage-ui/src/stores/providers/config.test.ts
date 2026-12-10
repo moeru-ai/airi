@@ -2,7 +2,7 @@ import type { InferenceServiceProvider } from '../../libs/providers/types'
 
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, nextTick } from 'vue'
+import { createApp, isProxy, nextTick, toRaw } from 'vue'
 
 import { useSyncPreferencesStore } from '../sync-preferences'
 import { useProviderConfigStore } from './config'
@@ -497,6 +497,25 @@ describe('provider config store', () => {
     expect(store.getProviderConfig(localProvider.id)).toEqual({
       apiKey: 'sk-test',
       baseUrl: 'https://example.com/v1/',
+    })
+  })
+
+  it('keeps nested configuration cloneable after a patch or a model change', async () => {
+    const store = installStore()
+    store.providers[localProvider.id] = {
+      ...localProvider,
+      config: { voiceSettings: { stability: 0.5 } },
+    }
+
+    await store.patchProviderConfig(localProvider.id, { apiKey: 'sk-test' })
+    await store.setProviderModel(localProvider.id, 'model-a')
+
+    const stored = toRaw(store.getProviderConfig(localProvider.id))
+    expect(isProxy(stored.voiceSettings)).toBe(false)
+    expect(structuredClone(stored)).toEqual({
+      apiKey: 'sk-test',
+      model: 'model-a',
+      voiceSettings: { stability: 0.5 },
     })
   })
 

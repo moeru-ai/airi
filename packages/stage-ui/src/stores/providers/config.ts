@@ -8,7 +8,7 @@ import { useDebounceFn, useIntervalFn, useLocalStorage } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia } from 'pinia'
-import { computed, shallowRef, watch } from 'vue'
+import { computed, shallowRef, toRaw, watch } from 'vue'
 
 import { client } from '../../composables/api'
 import { getDefinedProvider } from '../../libs/providers'
@@ -221,6 +221,17 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     return providers.value[providerId]?.config
   }
 
+  /**
+   * Returns the stored provider without its reactive proxy.
+   *
+   * Spreading the reactive record copies nested config objects as proxies into the raw state.
+   * A stored proxy fails `structuredClone` when the config leaves this store.
+   */
+  function getRawProvider(providerId: string) {
+    const provider = providers.value[providerId]
+    return provider ? toRaw(provider) : undefined
+  }
+
   function ensureProvider(providerId: string, definitionId: string, config: Record<string, unknown> = {}) {
     const current = providers.value[providerId]
     if (current)
@@ -270,7 +281,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
    * Returns false if the provider no longer exists.
    */
   async function patchProviderConfig(providerId: string, patch: Record<string, unknown>) {
-    const provider = providers.value[providerId]
+    const provider = getRawProvider(providerId)
     if (!provider)
       return false
 
@@ -289,7 +300,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
    * store and can overwrite newer leader state.
    */
   async function setProviderModel(providerId: string, model: string) {
-    const provider = providers.value[providerId]
+    const provider = getRawProvider(providerId)
     if (!provider)
       return
 
@@ -304,7 +315,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
    * Seeds a discovered default without replacing a model selected by the user.
    */
   async function setProviderModelIfUnset(providerId: string, model: string) {
-    const provider = providers.value[providerId]
+    const provider = getRawProvider(providerId)
     if (!provider)
       return
 
