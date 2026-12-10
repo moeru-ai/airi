@@ -1822,6 +1822,13 @@ pages:
       index-tts-vllm:
         callout_indextts2_unavailable_title: Soporte Limitado
         callout_indextts2_unavailable: El soporte para IndexTTS2 no está disponible en este momento. Por favor, utilice IndexTTS.
+      lokutor:
+        description: Voz en 13 idiomas y clonación de voz, con los modelos propios de Lokutor.
+        errors:
+          provider-initialization-failed: No se pudo inicializar el proveedor Lokutor.
+        playground:
+          default-text: '¡Hola! Esta es una prueba de síntesis de voz de Lokutor.'
+        transcription-description: Voz a texto con los modelos propios de Lokutor.
       minimax-speech:
         errors:
           provider-initialization-failed: No se pudo inicializar el proveedor de voz de MiniMax.

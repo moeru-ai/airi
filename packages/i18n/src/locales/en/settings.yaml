@@ -2566,6 +2566,14 @@ pages:
       azure-ai-foundry:
         description: Azure AI Foundry
         title: Azure AI Foundry
+      lokutor:
+        description: Speech in 13 languages with voice cloning, from Lokutor's own models.
+        errors:
+          provider-initialization-failed: Failed to initialize the Lokutor provider.
+        playground:
+          default-text: Hello! This is a test of Lokutor speech synthesis.
+        title: Lokutor
+        transcription-description: Speech to text from Lokutor's own models.
       minimax:
         description: minimaxi.com
         title: MiniMax
