@@ -491,7 +491,7 @@ export class VoiceResponse {
   private readonly lifetime = new AbortController()
   private readonly listeners = new Set<(event: SpeechOutputEvent) => void>()
   private readonly streams: SpeechStream[] = []
-  private ordered: Promise<unknown> = Promise.resolve()
+  private ordered: Promise<unknown>
   private sealed = false
   private outcome: 'finished' | 'cancelled' | 'interrupted' | 'failed' | undefined
   private finishing: Promise<'finished' | 'cancelled' | 'interrupted' | 'failed'> | undefined
@@ -502,8 +502,10 @@ export class VoiceResponse {
   readonly playback: PlaybackGroup
   readonly turn: TurnRef
 
-  constructor(turn: TurnRef, private readonly output: SpeechOutput, private readonly onClosed: () => void) {
+  /** Speech of this response plays only after `earlier` settles, for example after other responses close. */
+  constructor(turn: TurnRef, private readonly output: SpeechOutput, private readonly onClosed: () => void, earlier: Promise<unknown> = Promise.resolve()) {
     this.turn = Object.freeze({ ...turn })
+    this.ordered = earlier
     this.playback = output.playback.openGroup(`${turn.sessionId}:${turn.turnId}`)
   }
 
