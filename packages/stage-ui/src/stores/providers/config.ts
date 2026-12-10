@@ -311,9 +311,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     schedulePush()
   }
 
-  /**
-   * Seeds a discovered default without replacing a model selected by the user.
-   */
+  /** Stores a default from a model catalog, for example the server default. A model that the user already picked stays. */
   async function setProviderModelIfUnset(providerId: string, model: string) {
     const provider = getRawProvider(providerId)
     if (!provider)
