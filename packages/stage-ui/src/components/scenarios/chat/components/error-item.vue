@@ -162,35 +162,40 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
                 {{ summary }}
               </p>
             </template>
-            <pre
+            <!-- The raw text matters only when someone looks into a failure, so its entry is a quiet link in the corner. -->
+            <div
               v-if="hasDetails && detailsOpen && !showPlaceholder"
-              :class="[
-                'mt-3 mb-0 max-h-48 max-w-full overflow-auto',
-                'whitespace-pre-wrap break-all font-mono text-xs',
-                'text-neutral-700 dark:text-neutral-200',
-              ]"
-            >{{ message.content }}</pre>
+              :class="['mt-2.5 rounded-lg px-2.5 py-2', 'bg-white/60 dark:bg-neutral-900/40']"
+            >
+              <pre
+                :class="[
+                  'm-0 max-h-48 max-w-full overflow-auto',
+                  'whitespace-pre-wrap break-all font-mono text-xs',
+                  'text-neutral-700 dark:text-neutral-200',
+                ]"
+              >{{ message.content }}</pre>
+            </div>
+            <div v-if="hasDetails && !showPlaceholder" :class="['mt-1.5 flex justify-end']">
+              <BasicButton
+                size="unset"
+                :aria-expanded="detailsOpen"
+                :class="[
+                  '-mx-1.5 -my-1 rounded-md px-1.5 py-1 text-xs',
+                  'text-neutral-400 hover:text-violet-600 dark:text-neutral-500 dark:hover:text-violet-300',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500',
+                  'transition-colors duration-200',
+                ]"
+                @click.stop="detailsOpen = !detailsOpen"
+              >
+                {{ t(detailsOpen ? 'stage.chat.error-details.hide' : 'stage.chat.error-details.show') }}
+                <span
+                  v-if="!detailsOpen"
+                  aria-hidden="true"
+                  :class="['i-solar:alt-arrow-right-linear size-3 shrink-0']"
+                />
+              </BasicButton>
+            </div>
           </div>
-          <BasicButton
-            v-if="hasDetails && !showPlaceholder"
-            size="unset"
-            :aria-expanded="detailsOpen"
-            :class="[
-              'min-h-11 w-full px-3 py-2 text-xs text-violet-700',
-              'bg-violet-200/35 hover:bg-violet-200/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-500',
-              'dark:bg-violet-900/40 dark:text-violet-200 dark:hover:bg-violet-800/50',
-            ]"
-            @click.stop="detailsOpen = !detailsOpen"
-          >
-            {{ t(detailsOpen ? 'stage.chat.error-details.hide' : 'stage.chat.error-details.show') }}
-            <span
-              aria-hidden="true"
-              :class="[
-                'i-solar:alt-arrow-down-linear size-3.5 shrink-0 transition-transform duration-200',
-                detailsOpen && 'rotate-180',
-              ]"
-            />
-          </BasicButton>
         </div>
       </template>
     </ChatActionMenu>

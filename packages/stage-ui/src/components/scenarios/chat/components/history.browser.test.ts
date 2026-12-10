@@ -690,10 +690,10 @@ describe('chat history', () => {
     expect(screen.container.textContent).not.toContain('Remote sent 400 response')
     expect(screen.container.textContent).not.toContain('x'.repeat(50))
 
-    const disclosure = screen.getByRole('button', { name: 'Show details' })
+    const disclosure = screen.getByRole('button', { name: 'Details' })
     await expect.element(disclosure).toHaveAttribute('aria-expanded', 'false')
     await disclosure.click()
-    await expect.element(screen.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true')
+    await expect.element(screen.getByRole('button', { name: 'Hide' })).toHaveAttribute('aria-expanded', 'true')
 
     expect(screen.container.querySelector('pre')?.textContent).toBe(content)
   })
@@ -711,7 +711,7 @@ describe('chat history', () => {
     await vi.waitFor(() => expect(screen.container.textContent).toContain('This message is too large to send'))
     expect(screen.container.textContent).not.toContain('PAYLOAD_TOO_LARGE')
 
-    await screen.getByRole('button', { name: 'Show details' }).click()
+    await screen.getByRole('button', { name: 'Details' }).click()
     await vi.waitFor(() => expect(screen.container.querySelector('pre')?.textContent).toBe(content))
   })
 

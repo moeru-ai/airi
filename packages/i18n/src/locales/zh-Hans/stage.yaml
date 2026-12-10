@@ -319,8 +319,8 @@ chat:
       title: 连不上服务
       hint: 检查网络连接后重试。
   error-details:
-    show: 查看详情
-    hide: 收起详情
+    show: 详情
+    hide: 收起
   images:
     empty: 聊聊你的想法，或分享一张图片。
     use-vision: 使用视觉模型理解聊天图片
