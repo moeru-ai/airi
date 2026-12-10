@@ -43,6 +43,7 @@ describe('providerOpenRouterAI', () => {
   it.each([
     { model: 'minimax/minimax-m3.1-flash:free', mode: 'disabled' as const, effort: undefined },
     { model: 'minimax/minimax-m4', mode: 'disabled' as const, effort: undefined },
+    { model: 'minimax/minimax-m4:nitro', mode: 'disabled' as const, effort: undefined },
     { model: 'minimax/minimax-m4', mode: 'enabled' as const, effort: 'medium' },
     { model: 'minimax/minimax-m3', mode: 'disabled' as const, effort: 'none' },
     { model: 'custom/model', mode: 'enabled' as const, effort: 'medium' },
