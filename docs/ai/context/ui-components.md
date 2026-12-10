@@ -358,7 +358,7 @@ Includes all `BasicButton` props, plus:
 ### ListItemButton
 
 Selectable list row: a title of up to two lines, an optional secondary line, and a trailing mark. Selection shows a
-raised surface and a primary accent bar. It is a plain `<button>` that forwards attributes, so a Reka trigger can wrap
+raised surface and a primary accent bar, unless `accentBar` is off. It is a plain `<button>` that forwards attributes, so a Reka trigger can wrap
 it with `as-child`, for example `<TabsTrigger as-child>`. Use it when a row needs more than one line. `GhostButton`
 keeps its label on one centered line.
 
@@ -367,8 +367,11 @@ keeps its label on one centered line.
 | `title` | `string` | *(required)* | Main text, at most two lines |
 | `description` | `string?` | — | Secondary line, for example a date |
 | `selected` | `boolean?` | `false` | Selected surface and accent bar |
+| `accentBar` | `boolean?` | `true` | Accent bar on the selected row. A list that slides one bar between its rows turns it off and draws that bar itself |
 
 **Slots**: `trailing` (for example a `Badge` dot), `description` (replaces the prop, for example a `<time>`), `background` (decoration under the text, without pointer events)
+
+**Exports**: `LIST_ITEM_ACCENT_BAR`, the inset from the row edges, the classes, and the fade time of the accent bar. A list that draws its own sliding bar, for example with a Reka `TabsIndicator`, reads these values so the bar matches the bar of a row.
 
 ### GhostButton
 

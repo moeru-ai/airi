@@ -38,6 +38,8 @@ const TYPING_REFRESH_MS = 10_000
 const RECENT_MESSAGES_MAX = 200
 const REPLY_TIMEOUT_MS = 60_000
 const RETRY_DELAY_MS = 3_000
+/** Content that only signals a state of the space. It is not something that the person says, so it gets no reply and no report. */
+const SIGNAL_CONTENT_TYPES: Record<string, true> = { 'typing': true, 'message.read': true, 'space.typing.update': true }
 
 /**
  * Joins one Photon project to AIRI.
@@ -193,7 +195,7 @@ export class PhotonAdapter {
   /** Gives one inbound message to the character and sends the reply. Content that the bot does not handle gets no reply. */
   private async answer(connection: PhotonConnection, message: PhotonMessage): Promise<void> {
     const { id, space, sentBy, receivedBy } = message
-    if (!space || !sentBy || !receivedBy || !message.content)
+    if (!space || !sentBy || !receivedBy || !message.content || Object.hasOwn(SIGNAL_CONTENT_TYPES, message.content.type))
       return
 
     const inbound = await this.inboundOf(connection, message, receivedBy.id)
@@ -219,7 +221,7 @@ export class PhotonAdapter {
     if (reply === undefined) {
       // A tapback is not a message that a person reads, so it gets no read receipt.
       if (kind !== 'tapback')
-        await bestEffort('Read receipt', markRead(connection, id))
+        await bestEffort('Read receipt', markRead(connection, space.id, receivedBy.id, id))
       await typing(true)
       // A refresh that fails has no caller. The send after it reports a rejected API key.
       const typingRefresh = setInterval(() => void typing(true).catch(() => {}), TYPING_REFRESH_MS)

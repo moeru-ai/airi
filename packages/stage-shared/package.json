@@ -18,7 +18,6 @@
     ".": "./src/index.ts",
     "./auth": "./src/auth/index.ts",
     "./analytics/app-origins": "./src/analytics/app-origins.ts",
-    "./analytics/openpanel": "./src/analytics/openpanel.ts",
     "./analytics/posthog": "./src/analytics/posthog.ts",
     "./analytics/sentry": "./src/analytics/sentry.ts",
     "./analytics/sentry-vite": "./src/analytics/sentry-vite.ts",

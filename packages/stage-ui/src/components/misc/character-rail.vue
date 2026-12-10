@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { Avatar, BasicButton, DropdownMenu, MenuItem, Tooltip } from '@proj-airi/ui'
 import { useElementHover } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
@@ -129,19 +130,27 @@ function labelOf(entry: { name: string, onStage: boolean }) {
   return entry.onStage ? t('stage.character-switcher.on-stage', { name: entry.name }) : entry.name
 }
 
+/**
+ * Stage Web and Stage Pocket draw the rail in the theme color, and a fill of the row marks the character on the stage.
+ * The desktop chat windows put the island and the docked rail beside their neutral surfaces. There the rail stays
+ * neutral, and rings around the avatars mark their states.
+ */
+const themed = !isStageTamagotchi()
+const rowTransition = themed ? 'transition-colors duration-150 motion-reduce:transition-none' : ''
+
 // The row is the highlight, with the avatar inside it at an even 4px inset. The avatar stays at the same place when the
 // rail opens, so only the names fade in. The row is a pill: its round ends share their center with the corners of the
 // floating rail, as the buttons of a `Dock` share it with the dock.
 const rowClasses = [
   'group h-10 w-full shrink-0 rounded-full p-1 outline-none justify-start! gap-2.5',
-  'transition-colors duration-150 motion-reduce:transition-none',
+  rowTransition,
   '[&_.basic-button-content]:w-full [&_.basic-button-content]:min-w-0 [&_.basic-button-content]:justify-start',
   'focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-1',
 ]
 // The square of the row is 12px round, concentric with the island radius (20px) minus its 8px padding.
 const islandRowClasses = [
   'group size-10 shrink-0 rounded-xl p-1 outline-none',
-  'transition-colors duration-150 motion-reduce:transition-none',
+  rowTransition,
   'focus-visible:outline-2 focus-visible:outline-primary-500',
 ]
 const labelClasses = computed(() => [
@@ -151,13 +160,58 @@ const labelClasses = computed(() => [
 ])
 
 /**
- * The active character is marked by its elevated row surface without solid avatar rings.
- * Inactive avatars sit slightly dimmer in closed rails and brighten on hover or while their menu is open.
+ * The fill of a row. With the theme color, it marks the character on the stage, the avatar with an open menu, and the
+ * avatar under the pointer. On the desktop, the island draws no fill, because an avatar is a solid picture, heavier
+ * than an icon. The docked rail and the open floating rail fill the row under the pointer and the row of the character
+ * on the stage.
+ */
+function rowStateClasses(onStage: boolean, menuShown: boolean) {
+  if (themed) {
+    return onStage
+      ? 'bg-primary-200/65 shadow-sm dark:bg-primary-800/60'
+      : menuShown
+        ? 'bg-primary-500/12 dark:bg-primary-400/15'
+        : 'hover:bg-primary-500/12 dark:hover:bg-primary-400/15'
+  }
+  if (island.value)
+    return []
+  const filled = open.value || props.variant === 'docked'
+  return [
+    filled ? 'hover:bg-neutral-500/10' : '',
+    filled && onStage ? 'bg-neutral-500/15' : '',
+    props.variant === 'docked' && !onStage && menuShown ? 'bg-neutral-500/10' : '',
+  ]
+}
+
+/**
+ * The marks of an avatar. A closed rail shows the avatars of the other characters fainter. With the theme color, they
+ * brighten under the pointer or while their menu is open. On the desktop, the island rings the character on the stage
+ * in the theme color, and the avatar under the pointer in a neutral color. The other rails ring the character on the
+ * stage while they are closed.
  */
 function avatarStateClasses(onStage: boolean, menuShown: boolean) {
+  if (themed) {
+    return [
+      'transition-opacity duration-150 ease-in-out motion-reduce:transition-none',
+      !onStage && !open.value && !menuShown ? 'opacity-70 group-hover:opacity-100' : '',
+    ]
+  }
+  const faint = !onStage && !open.value ? 'opacity-70' : ''
+  if (island.value) {
+    return [
+      'ring-offset-1 ring-offset-neutral-50 transition-[box-shadow,opacity] duration-150 motion-reduce:transition-none dark:ring-offset-neutral-800',
+      onStage
+        ? 'ring-2 ring-primary-500'
+        : menuShown
+          ? 'ring-2 ring-neutral-400/40 dark:ring-neutral-500/50'
+          : 'group-hover:ring-2 group-hover:ring-neutral-400/40 dark:group-hover:ring-neutral-500/50',
+      faint,
+    ]
+  }
   return [
-    'transition-opacity duration-150 ease-in-out motion-reduce:transition-none',
-    !onStage && !open.value && !menuShown ? 'opacity-70 group-hover:opacity-100' : '',
+    'transition-opacity duration-300 ease-in-out motion-reduce:transition-none',
+    onStage && !open.value ? 'ring-2 ring-primary-500 ring-offset-1 ring-offset-white dark:ring-offset-neutral-900' : '',
+    faint,
   ]
 }
 </script>
@@ -176,7 +230,7 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
           // meets the edge of the floating chat window, which would cut a shadow, so it has none. Its avatars scroll inside
           // it, and Manage stays at its end.
           'w-14 flex shrink-0 flex-col items-center gap-1 overflow-hidden rounded-[20px] py-1.5',
-          'bg-primary-50/75 backdrop-blur-[12px] dark:bg-primary-950/75',
+          themed ? 'bg-primary-50/75 backdrop-blur-[12px] dark:bg-primary-950/75' : 'bg-neutral-50/80 backdrop-blur-[12px] dark:bg-neutral-800/70',
         ]
         : [
           // The corner radius is half the closed width, so the closed rail is a pill like a `Dock`. The open rail keeps the
@@ -209,7 +263,7 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
         :side="props.tooltipSide"
         :disabled="floating"
       >
-        <!-- The elevated rounded surface marks the active character across all rail variants without solid avatar rings. -->
+        <!-- The fill of the row and the ring of the avatar mark the character on the stage. See `rowStateClasses`. -->
         <BasicButton
           size="unset"
           data-testid="character-rail-item"
@@ -219,11 +273,7 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
           :title="floating && !open ? labelOf(entry) : undefined"
           :class="[
             island ? islandRowClasses : rowClasses,
-            entry.onStage
-              ? 'bg-primary-200/65 shadow-sm dark:bg-primary-800/60'
-              : menuCharacterId === entry.id
-                ? 'bg-primary-500/12 dark:bg-primary-400/15'
-                : 'hover:bg-primary-500/12 dark:hover:bg-primary-400/15',
+            rowStateClasses(entry.onStage, menuCharacterId === entry.id),
           ]"
           @click="emit('select', entry.id)"
           @contextmenu="openMenu($event, entry.id)"
@@ -272,16 +322,23 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
       </MenuItem>
     </DropdownMenu>
     <!-- The line has no fixed width, so it spans the closed rail and the open rail. The island keeps Manage at its end. -->
-    <span v-if="!island" aria-hidden="true" :class="['mx-2 my-1 h-px shrink-0 bg-primary-300/40 dark:bg-primary-400/20']" />
+    <span
+      v-if="!island"
+      aria-hidden="true"
+      :class="['mx-2 my-1 h-px shrink-0', themed ? 'bg-primary-300/40 dark:bg-primary-400/20' : 'bg-neutral-400/30']"
+    />
     <Tooltip :label="t('stage.character-switcher.manage')" :side="props.tooltipSide" :disabled="!island">
       <BasicButton
         size="unset"
         data-testid="character-rail-manage"
         :aria-label="t('stage.character-switcher.manage')"
         :title="open || island ? undefined : t('stage.character-switcher.manage')"
-        :class="island
-          ? [islandRowClasses, 'mb-0.5 text-primary-700/75 hover:bg-primary-500/12 hover:text-primary-700 dark:text-primary-200/75 dark:hover:bg-primary-400/15 dark:hover:text-primary-100']
-          : [rowClasses, 'text-primary-700/75 hover:bg-primary-500/12 hover:text-primary-700 dark:text-primary-200/75 dark:hover:bg-primary-400/15 dark:hover:text-primary-100']"
+        :class="[
+          island ? [islandRowClasses, 'mb-0.5'] : rowClasses,
+          themed
+            ? 'text-primary-700/75 hover:bg-primary-500/12 hover:text-primary-700 dark:text-primary-200/75 dark:hover:bg-primary-400/15 dark:hover:text-primary-100'
+            : 'text-neutral-600 hover:bg-neutral-500/10 dark:text-neutral-300',
+        ]"
         @click="emit('manage')"
       >
         <span :class="['size-8 flex shrink-0 items-center justify-center']">

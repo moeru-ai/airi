@@ -11,7 +11,7 @@ tags:
       state across devices.
   - name: CheckInService
     description: CheckInService exposes the authenticated owner's daily Flux check-in
-      status and claim action.
+      status, calendar, and claim action.
   - name: InboxService
     description: InboxService exposes the authenticated owner's private messages.
   - name: MarketService
@@ -97,6 +97,27 @@ paths:
             $ref: '#/definitions/v1MarkAnnouncementsReadRequest'
       tags:
         - AnnouncementReadService
+  /v1/checkin/calendar:
+    get:
+      operationId: CheckInService_GetDailyCheckInCalendar
+      responses:
+        "200":
+          description: A successful response.
+          schema:
+            $ref: '#/definitions/v1DailyCheckInCalendar'
+        default:
+          description: An unexpected error response.
+          schema:
+            $ref: '#/definitions/rpcStatus'
+      parameters:
+        - name: month
+          description: Optional UTC month in YYYY-MM format. Defaults to the current
+            UTC month.
+          in: query
+          required: false
+          type: string
+      tags:
+        - CheckInService
   /v1/checkin/claim:
     post:
       operationId: CheckInService_ClaimDailyCheckIn
@@ -703,6 +724,83 @@ definitions:
       claimedAt:
         type: string
         description: RFC3339 timestamp when claimed today, empty when not claimed.
+      currentStreak:
+        type: integer
+        format: int32
+        description: Active consecutive UTC day streak after this attempt.
+      longestStreak:
+        type: integer
+        format: int32
+        description: All-time longest consecutive UTC day streak after this attempt.
+      totalDays:
+        type: integer
+        format: int32
+        description: All-time total distinct UTC days checked in after this attempt.
+      totalGrantedFlux:
+        type: string
+        format: int64
+        description: All-time total Flux granted by daily check-ins after this attempt.
+  v1DailyCheckInCalendar:
+    type: object
+    properties:
+      enabled:
+        type: boolean
+      month:
+        type: string
+        description: Requested UTC month in YYYY-MM format.
+      today:
+        type: string
+        description: Current UTC date in YYYY-MM-DD format.
+      claimedToday:
+        type: boolean
+      rewardFlux:
+        type: string
+        format: int64
+      budgetRemaining:
+        type: boolean
+      currentStreak:
+        type: integer
+        format: int32
+        description: Active consecutive UTC day streak (resets to 0 after missing
+          a UTC day).
+      longestStreak:
+        type: integer
+        format: int32
+        description: All-time longest consecutive UTC day streak.
+      totalDays:
+        type: integer
+        format: int32
+        description: All-time total distinct UTC days checked in.
+      totalGrantedFlux:
+        type: string
+        format: int64
+        description: All-time total Flux granted by daily check-ins.
+      lastClaimedDay:
+        type: string
+        description: Most recent UTC date claimed in YYYY-MM-DD format, empty if never
+          claimed.
+      days:
+        type: array
+        items:
+          type: object
+          $ref: '#/definitions/v1DailyCheckInCalendarDay'
+        description: Claimed days within the requested UTC month, sorted by day ascending.
+  v1DailyCheckInCalendarDay:
+    type: object
+    properties:
+      day:
+        type: string
+        description: UTC date in YYYY-MM-DD format.
+      grantedFlux:
+        type: string
+        format: int64
+      streakDays:
+        type: integer
+        format: int32
+        description: Consecutive streak count on that day.
+      claimedAt:
+        type: string
+        description: RFC3339 timestamp when claimed.
   v1DailyCheckInStatus:
     type: object
     properties:
@@ -725,6 +823,27 @@ definitions:
       budgetRemaining:
         type: boolean
         description: True when today's global daily budget can still fund a claim.
+      currentStreak:
+        type: integer
+        format: int32
+        description: Active consecutive UTC day streak (resets to 0 after missing
+          a UTC day).
+      longestStreak:
+        type: integer
+        format: int32
+        description: All-time longest consecutive UTC day streak.
+      totalDays:
+        type: integer
+        format: int32
+        description: All-time total distinct UTC days checked in.
+      totalGrantedFlux:
+        type: string
+        format: int64
+        description: All-time total Flux granted by daily check-ins.
+      lastClaimedDay:
+        type: string
+        description: Most recent UTC date claimed in YYYY-MM-DD format, empty if never
+          claimed.
   v1GetAnnouncementReadsResponse:
     type: object
     properties:

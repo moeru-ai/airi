@@ -1,16 +1,23 @@
 import type {} from 'pinia-plugin-synced'
 
+import type { DailyCheckInCalendarEntry } from '../utils/checkin-calendar'
+
 import { utc } from '@date-fns/utc'
 import { errorMessageFrom } from '@moeru/std'
-import { checkInServiceClaimDailyCheckIn } from '@proj-airi/cloud-client'
+import {
+  checkInServiceClaimDailyCheckIn,
+  checkInServiceGetDailyCheckInCalendar,
+  checkInServiceGetDailyCheckInStatus,
+} from '@proj-airi/cloud-client'
 import { useLocalStorage } from '@vueuse/core'
 import { format } from 'date-fns'
 import { defineStore } from 'pinia'
-import { number, object, optional, parse, picklist, string, union } from 'valibot'
+import { array, boolean, number, object, optional, parse, picklist, string, union } from 'valibot'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 
 import { authedFetch } from '../libs/auth-fetch'
 import { getCloudUrl } from '../libs/server'
+import { currentUtcMonth } from '../utils/checkin-calendar'
 import { useAuthStore } from './auth'
 
 /** Keep pre-send check-in fast so auth refresh or Cloud latency never stalls an official chat turn. */
@@ -22,27 +29,72 @@ const NOTICE_MUTED_STORAGE_KEY = 'airi:daily-checkin:notice-muted'
 
 const protoInt64Schema = union([string(), number()])
 
+const claimStatusSchema = picklist([
+  'claimed',
+  'already_claimed',
+  'disabled',
+  'email_unverified',
+  'budget_exhausted',
+  'cap_reached',
+  'ineligible',
+])
+
 const claimResponseSchema = object({
-  status: picklist([
-    'claimed',
-    'already_claimed',
-    'disabled',
-    'email_unverified',
-    'budget_exhausted',
-    'cap_reached',
-    'ineligible',
-  ]),
+  status: claimStatusSchema,
   day: optional(string(), ''),
   rewardFlux: optional(protoInt64Schema, '0'),
   grantedFlux: optional(protoInt64Schema, '0'),
   balance: optional(protoInt64Schema, '0'),
   transactionId: optional(string(), ''),
   claimedAt: optional(string(), ''),
+  currentStreak: optional(protoInt64Schema, 0),
+  longestStreak: optional(protoInt64Schema, 0),
+  totalDays: optional(protoInt64Schema, 0),
+  totalGrantedFlux: optional(protoInt64Schema, '0'),
 })
+
+const statusResponseSchema = object({
+  enabled: optional(boolean(), false),
+  day: optional(string(), ''),
+  claimed: optional(boolean(), false),
+  currentStreak: optional(protoInt64Schema, 0),
+})
+
+const calendarDaySchema = object({
+  day: optional(string(), ''),
+  grantedFlux: optional(protoInt64Schema, '0'),
+  streakDays: optional(protoInt64Schema, 0),
+  claimedAt: optional(string(), ''),
+})
+
+const calendarResponseSchema = object({
+  enabled: optional(boolean(), false),
+  month: optional(string(), ''),
+  today: optional(string(), ''),
+  claimedToday: optional(boolean(), false),
+  rewardFlux: optional(protoInt64Schema, '0'),
+  budgetRemaining: optional(boolean(), false),
+  currentStreak: optional(protoInt64Schema, 0),
+  longestStreak: optional(protoInt64Schema, 0),
+  totalDays: optional(protoInt64Schema, 0),
+  totalGrantedFlux: optional(protoInt64Schema, '0'),
+  lastClaimedDay: optional(string(), ''),
+  days: optional(array(calendarDaySchema), []),
+})
+
+export type DailyCheckInClaimStatus = 'claimed' | 'already_claimed' | 'disabled' | 'email_unverified' | 'budget_exhausted' | 'cap_reached' | 'ineligible'
 
 export interface DailyCheckInReward {
   amount: number
   day: string
+  currentStreak: number
+}
+
+export interface DailyCheckInSummary {
+  enabled: boolean
+  day: string
+  claimedToday: boolean
+  currentStreak: number
 }
 
 export interface DailyCheckInBadgeState {
@@ -50,6 +102,41 @@ export interface DailyCheckInBadgeState {
   amount: number
   day: string
   expiresAt: number
+}
+
+export interface DailyCheckInNoticeState {
+  userId: string
+  amount: number
+  day: string
+  /** Active consecutive UTC day streak reported by Cloud, or 0 when unavailable. */
+  currentStreak?: number
+}
+
+export interface DailyCheckInCalendarData {
+  enabled: boolean
+  month: string
+  today: string
+  claimedToday: boolean
+  rewardFlux: number
+  budgetRemaining: boolean
+  currentStreak: number
+  longestStreak: number
+  totalDays: number
+  totalGrantedFlux: number
+  lastClaimedDay: string
+  days: DailyCheckInCalendarEntry[]
+}
+
+export interface DailyCheckInClaimOutcome {
+  status: DailyCheckInClaimStatus
+  day: string
+  rewardFlux: number
+  grantedFlux: number
+  balance: number
+  currentStreak: number
+  longestStreak: number
+  totalDays: number
+  totalGrantedFlux: number
 }
 
 function parseProtoInt(value: string | number): number {
@@ -60,12 +147,6 @@ function parseProtoInt(value: string | number): number {
 /** Formats the current UTC date as `yyyy-MM-dd` to match Cloud's daily check-in key. */
 export function currentUtcDay(date: Date = new Date()): string {
   return format(utc(date), 'yyyy-MM-dd')
-}
-
-export interface DailyCheckInNoticeState {
-  userId: string
-  amount: number
-  day: string
 }
 
 /**
@@ -109,8 +190,11 @@ export const useCheckInBadgeStore = defineStore('daily-checkin-badge', () => {
  * State model:
  * - `claimedDays` persists the last claimed UTC day per account ID so subsequent
  *   messages on the same day skip the Cloud request.
- * - `skippedDay` suppresses repeated calls during the same session when Cloud
+ * - `skippedDay` suppresses repeated pre-chat calls during the same session when Cloud
  *   reports the campaign disabled, budget exhausted, or the account ineligible.
+ * - `summary` caches the lightweight menu-entry summary (`enabled`, `claimedToday`,
+ *   `currentStreak`) for the current UTC day so account menus stay uncluttered when
+ *   daily check-in is disabled.
  * - `useCheckInBadgeStore` replicates the transient `+N` badge snapshot across
  *   renderer windows through `pinia-plugin-synced`.
  * - `recentReward` drives the lightweight chat bubble. It reads the synced notice
@@ -129,6 +213,7 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
   const badgeVisible = shallowRef(false)
   const badgeAmount = shallowRef(0)
   const skippedDay = shallowRef('')
+  const summary = ref<DailyCheckInSummary | null>(null)
 
   const signedIn = computed(() => auth.isAuthenticated && auth.hasCredentials)
   const currentUserId = computed(() => auth.user?.id ?? '')
@@ -138,7 +223,11 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
     const notice = badgeStore.notice
     if (!signedIn.value || !notice || notice.userId !== currentUserId.value)
       return null
-    return { amount: notice.amount, day: notice.day }
+    return {
+      amount: notice.amount,
+      day: notice.day,
+      currentStreak: notice.currentStreak ?? 0,
+    }
   })
 
   const fluxDeltaLabel = computed(() => {
@@ -153,9 +242,15 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
     && !noticeMuted.value
   ))
 
+  const menuEnabled = computed(() => signedIn.value && summary.value?.enabled === true)
+  const menuClaimedToday = computed(() => summary.value?.claimedToday === true)
+  const menuCurrentStreak = computed(() => summary.value?.currentStreak ?? 0)
+
   let generation = 0
   let controller = new AbortController()
   let inFlight: Promise<void> | null = null
+  let statusInFlight: Promise<void> | null = null
+  let statusLoadedDay = ''
   let badgeTimer: ReturnType<typeof setTimeout> | undefined
 
   function clearBadgeTimer() {
@@ -195,10 +290,13 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
     controller.abort()
     controller = new AbortController()
     inFlight = null
+    statusInFlight = null
+    statusLoadedDay = ''
     clearBadgeTimer()
     badgeVisible.value = false
     badgeAmount.value = 0
     skippedDay.value = ''
+    summary.value = null
   }
 
   function recordClaimedDay(userId: string, day: string) {
@@ -207,8 +305,13 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
     claimedDays.value = { ...claimedDays.value, [userId]: day }
   }
 
-  function showReward(userId: string, amount: number, day: string) {
-    badgeStore.publishNotice({ userId, amount, day })
+  function updateSummary(next: DailyCheckInSummary) {
+    summary.value = next
+    statusLoadedDay = next.day || currentUtcDay()
+  }
+
+  function showReward(userId: string, amount: number, day: string, currentStreak: number) {
+    badgeStore.publishNotice({ userId, amount, day, currentStreak })
     badgeStore.publish({
       userId,
       amount,
@@ -225,6 +328,110 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
   function muteNotice() {
     noticeMuted.value = true
     badgeStore.publishNotice(null)
+  }
+
+  function setNoticeMuted(muted: boolean) {
+    noticeMuted.value = muted
+    if (muted)
+      badgeStore.publishNotice(null)
+  }
+
+  function applyClaimOutcome(userId: string, today: string, rawData: unknown): DailyCheckInClaimOutcome {
+    const parsed = parse(claimResponseSchema, rawData)
+    const day = parsed.day || today
+    const rewardFlux = parseProtoInt(parsed.rewardFlux)
+    const grantedFlux = parseProtoInt(parsed.grantedFlux)
+    const balance = parseProtoInt(parsed.balance)
+    const currentStreak = parseProtoInt(parsed.currentStreak)
+    const longestStreak = parseProtoInt(parsed.longestStreak)
+    const totalDays = parseProtoInt(parsed.totalDays)
+    const totalGrantedFlux = parseProtoInt(parsed.totalGrantedFlux)
+
+    if (parsed.status === 'claimed') {
+      recordClaimedDay(userId, day)
+      updateSummary({ enabled: true, day, claimedToday: true, currentStreak })
+      if (grantedFlux > 0) {
+        auth.credits = balance
+        showReward(userId, grantedFlux, day, currentStreak)
+        void auth.updateCredits()
+      }
+    }
+    else if (parsed.status === 'already_claimed' || parsed.status === 'cap_reached') {
+      recordClaimedDay(userId, day)
+      updateSummary({ enabled: true, day, claimedToday: true, currentStreak })
+    }
+    else if (parsed.status === 'disabled') {
+      skippedDay.value = day
+      updateSummary({ enabled: false, day, claimedToday: false, currentStreak: 0 })
+    }
+    else {
+      skippedDay.value = day
+    }
+
+    return {
+      status: parsed.status,
+      day,
+      rewardFlux,
+      grantedFlux,
+      balance,
+      currentStreak,
+      longestStreak,
+      totalDays,
+      totalGrantedFlux,
+    }
+  }
+
+  /**
+   * Loads the lightweight check-in status once per UTC day for menu entry visibility and streak badges.
+   * Silently ignores errors so header and menu surfaces stay responsive if Cloud is unreachable.
+   */
+  async function ensureStatusLoaded(): Promise<void> {
+    if (!signedIn.value)
+      return
+
+    const today = currentUtcDay()
+    if (statusLoadedDay === today && summary.value !== null)
+      return
+
+    if (statusInFlight)
+      return statusInFlight
+
+    const userId = currentUserId.value
+    const requestGeneration = generation
+    const task = (async () => {
+      try {
+        const { data, error } = await checkInServiceGetDailyCheckInStatus({
+          baseUrl,
+          fetch: authedFetch,
+          signal: controller.signal,
+        })
+        if (requestGeneration !== generation || error || !data)
+          return
+
+        const parsed = parse(statusResponseSchema, data)
+        const day = parsed.day || today
+        if (parsed.claimed)
+          recordClaimedDay(userId, day)
+        updateSummary({
+          enabled: parsed.enabled,
+          day,
+          claimedToday: parsed.claimed,
+          currentStreak: parseProtoInt(parsed.currentStreak),
+        })
+      }
+      catch {
+        // Keep header/menu quiet on transient network failures.
+      }
+    })()
+
+    statusInFlight = task
+    try {
+      await task
+    }
+    finally {
+      if (statusInFlight === task)
+        statusInFlight = null
+    }
   }
 
   /**
@@ -273,27 +480,7 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
         if (timedOut || requestGeneration !== generation)
           return
 
-        const parsed = parse(claimResponseSchema, data)
-        const day = parsed.day || today
-        const grantedFlux = parseProtoInt(parsed.grantedFlux)
-        const balance = parseProtoInt(parsed.balance)
-
-        if (parsed.status === 'claimed') {
-          recordClaimedDay(userId, day)
-          if (grantedFlux > 0) {
-            auth.credits = balance
-            showReward(userId, grantedFlux, day)
-            void auth.updateCredits()
-          }
-          return
-        }
-
-        if (parsed.status === 'already_claimed' || parsed.status === 'cap_reached') {
-          recordClaimedDay(userId, day)
-          return
-        }
-
-        skippedDay.value = day
+        applyClaimOutcome(userId, today, data)
       }
       catch (cause) {
         if (!timedOut && requestGeneration === generation)
@@ -319,6 +506,95 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
     }
   }
 
+  /**
+   * Claims today's check-in explicitly from the check-in calendar dialog.
+   * Unlike `claimBeforeOfficialChat`, it does not skip when `skippedDay` was set earlier
+   * and surfaces errors to the caller so the board can display actionable feedback.
+   */
+  async function claimManually(): Promise<DailyCheckInClaimOutcome | null> {
+    if (!signedIn.value)
+      return null
+
+    const userId = currentUserId.value
+    const today = currentUtcDay()
+    const requestGeneration = generation
+    const { data } = await checkInServiceClaimDailyCheckIn({
+      baseUrl,
+      body: {},
+      fetch: authedFetch,
+      signal: controller.signal,
+      throwOnError: true,
+    })
+    if (requestGeneration !== generation)
+      return null
+
+    return applyClaimOutcome(userId, today, data)
+  }
+
+  /**
+   * Loads the signed-in account's streak summary and claimed UTC days for one month (`yyyy-MM`).
+   * Returns `null` when signed out or during rollout while the calendar endpoint is not yet deployed.
+   */
+  async function fetchCalendar(month?: string, signal?: AbortSignal): Promise<DailyCheckInCalendarData | null> {
+    if (!signedIn.value)
+      return null
+
+    const userId = currentUserId.value
+    const requestGeneration = generation
+    const { data, error, response } = await checkInServiceGetDailyCheckInCalendar({
+      baseUrl,
+      query: month ? { month } : undefined,
+      fetch: authedFetch,
+      signal,
+    })
+    if (requestGeneration !== generation)
+      return null
+    const statusCode = response?.status
+    // NOTICE:
+    // Client releases can ship before Cloud deploys the new calendar endpoint.
+    // Treating HTTP 404 as unavailable avoids surfacing a spurious error banner during staged rollout.
+    // Source/context: proj-airi/backend#108 adds GET /v1/checkin/calendar.
+    // Removal condition: delete this 404 branch after GET /v1/checkin/calendar is deployed to production Cloud.
+    if (statusCode === 404)
+      return null
+    if (error || !data)
+      throw error ?? new Error(`Failed to load check-in calendar (${statusCode ?? 'network error'})`)
+
+    const parsed = parse(calendarResponseSchema, data)
+    const today = parsed.today || currentUtcDay()
+    const currentStreak = parseProtoInt(parsed.currentStreak)
+    if (parsed.claimedToday)
+      recordClaimedDay(userId, today)
+    updateSummary({
+      enabled: parsed.enabled,
+      day: today,
+      claimedToday: parsed.claimedToday,
+      currentStreak,
+    })
+
+    return {
+      enabled: parsed.enabled,
+      month: parsed.month || month || currentUtcMonth(),
+      today,
+      claimedToday: parsed.claimedToday,
+      rewardFlux: parseProtoInt(parsed.rewardFlux),
+      budgetRemaining: parsed.budgetRemaining,
+      currentStreak,
+      longestStreak: parseProtoInt(parsed.longestStreak),
+      totalDays: parseProtoInt(parsed.totalDays),
+      totalGrantedFlux: parseProtoInt(parsed.totalGrantedFlux),
+      lastClaimedDay: parsed.lastClaimedDay,
+      days: parsed.days
+        .filter(item => item.day.length > 0)
+        .map(item => ({
+          day: item.day,
+          grantedFlux: parseProtoInt(item.grantedFlux),
+          streakDays: parseProtoInt(item.streakDays),
+          claimedAt: item.claimedAt,
+        })),
+    }
+  }
+
   watch([() => auth.sessionVersion, () => auth.user?.id, signedIn], () => {
     reset()
     syncBadgeVisibility()
@@ -331,8 +607,16 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
     fluxDeltaLabel,
     noticeVisible,
     noticeMuted,
+    summary,
+    menuEnabled,
+    menuClaimedToday,
+    menuCurrentStreak,
+    ensureStatusLoaded,
     claimBeforeOfficialChat,
+    claimManually,
+    fetchCalendar,
     dismissNotice,
     muteNotice,
+    setNoticeMuted,
   }
 })
