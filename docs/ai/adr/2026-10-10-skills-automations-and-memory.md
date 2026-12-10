@@ -40,6 +40,7 @@ A recipe is a skill, like a skill in a coding agent.
 - An auto-run recipe follows the owner's instructions. The owner can pick preset instructions instead, and then the model decides what each run does from the recipe's description.
 - A model-timed recipe has keywords and no automation of its own. The model sets one or more runs with `builtIn_armRecipe` from the owner's words. Each run happens once and needs no approval.
 - A repeat that the owner asks for becomes a proposal. The model can also propose a recipe with `builtIn_proposeRecipe`. Each proposal waits for one owner approval.
+- In the owner's own chat, the call shows the proposal on an approval card and waits. Approve saves and turns it on, and reject removes it. A proposal that nobody decided on waits in Settings.
 
 ### Background tasks
 
@@ -59,7 +60,10 @@ A recipe is a skill, like a skill in a coding agent.
 - A write reads the stored entry inside one lock for all windows, so a window that has not read a removal or a make-general never undoes it. A send waits until the window has read the entries.
 - The run reads, writes, and forgets entries with memory tools. It needs no approval.
 - A new entry belongs to the character card of the run. Other cards do not read it.
-- The owner can make an entry general in Settings. Every card then reads it in addition to its own entries. A run cannot change or forget a general entry.
+- The owner can make an entry general in Settings. Every card then reads it in addition to its own entries. A run cannot change or forget a general entry by itself.
+- In the owner's own chat, a run can ask for two changes. `builtIn_shareMemory` makes some of its own entries general. `builtIn_changeGeneralMemory` rewrites, merges, or forgets general entries.
+- Each such call shows an approval card in the reply and waits. The tool makes the change only after the owner approves, and its result tells the model the decision. No message of the owner is sent.
+- The approval card is part of the chat. The reply card and tool card settings do not hide it.
 - Settings lists the entries grouped by card. A switch turns long-term memory off, and then no memory reaches a prompt.
 - Deleting all data also deletes memories and recipes.
 

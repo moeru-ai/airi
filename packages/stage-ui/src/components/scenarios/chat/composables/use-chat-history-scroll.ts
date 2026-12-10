@@ -1,10 +1,12 @@
 import type { Ref } from 'vue'
 
-import { useEventListener } from '@vueuse/core'
+import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { computed, shallowRef, watch } from 'vue'
 
 interface ChatHistoryScrollOptions<TMessage> {
   container: Readonly<Ref<HTMLElement | null>>
+  /** The message rows that the history renders now. */
+  items: Readonly<Ref<HTMLElement[]>>
   messages: Readonly<Ref<TMessage[]>>
   getKey: (message: TMessage, index: number) => string | number
   scrollToIndex: (index: number, align: 'start' | 'end') => void
@@ -38,9 +40,14 @@ export function isChatHistoryAtTail(container: HTMLElement) {
  * A user scroll away from the tail disables automatic movement. Layout changes
  * and index scrolls do not disable it. Pointer, focus, and selection on an older
  * message also block movement until that inspection ends.
+ *
+ * While the history follows its tail, a message that changes its height keeps the
+ * end in view, for example a table that shows all its rows or questions that move
+ * to a taller page.
  */
 export function useChatHistoryScroll<TMessage>({
   container,
+  items,
   messages,
   getKey,
   scrollToIndex,
@@ -56,8 +63,11 @@ export function useChatHistoryScroll<TMessage>({
   let isSelectionInOlderMessage = false
   let previousContainer: HTMLElement | null = null
   let previousLastMessageKey: string | number | null = null
+  /** How far the history was from its end at its last scroll or change of size. */
+  let distanceFromEnd = 0
 
   const selectionDocument = computed(() => container.value?.ownerDocument)
+  const distanceToEnd = (element: HTMLElement) => element.scrollHeight - element.clientHeight - element.scrollTop
 
   const findMessageItem = (target: EventTarget | Node | null) => {
     if (!(target instanceof Node))
@@ -82,6 +92,7 @@ export function useChatHistoryScroll<TMessage>({
     if (!currentContainer)
       return
 
+    distanceFromEnd = distanceToEnd(currentContainer)
     isFollowingTail = isChatHistoryAtTail(currentContainer)
     if (isFollowingTail) {
       isFollowingConversation = true
@@ -97,6 +108,18 @@ export function useChatHistoryScroll<TMessage>({
   useEventListener(container, ['wheel', 'touchmove'], () => {
     hasUserScrollIntent = true
   }, { passive: true })
+
+  // A followed tail keeps its distance from the end when a message changes its height, in the frame of that change,
+  // before it paints. Virtua observes the rows first, so they have their new places here.
+  useResizeObserver(items, () => {
+    const currentContainer = container.value
+    if (!currentContainer)
+      return
+    const isInspectingHistory = isPointerOrFocusOnOlderMessage || isSelectionInOlderMessage
+    if (isFollowingTail && isFollowingConversation && !isInspectingHistory)
+      currentContainer.scrollTop += distanceToEnd(currentContainer) - distanceFromEnd
+    distanceFromEnd = distanceToEnd(currentContainer)
+  })
 
   useEventListener(container, 'keydown', (event) => {
     if (['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', ' '].includes(event.key))
@@ -130,6 +153,7 @@ export function useChatHistoryScroll<TMessage>({
         hasUserScrollIntent = false
         isFollowingConversation = true
         isFollowingTail = currentContainer ? isChatHistoryAtTail(currentContainer) : true
+        distanceFromEnd = currentContainer ? distanceToEnd(currentContainer) : 0
         isPointerOrFocusOnOlderMessage = false
         isSelectionInOlderMessage = false
       }

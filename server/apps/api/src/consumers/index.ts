@@ -96,6 +96,18 @@ export function createApiStreamConsumers(input: ApiStreamConsumersInput): ApiStr
     cloudEventsStream,
     {
       'daily_checkin.completed': async (entry) => {
+        const metadata: Record<string, string | number | boolean> = {
+          day: entry.payload.day,
+          granted_flux: entry.payload.grantedFlux,
+          reward_flux: entry.payload.rewardFlux,
+        }
+        if (entry.payload.currentStreak !== undefined)
+          metadata.current_streak = entry.payload.currentStreak
+        if (entry.payload.longestStreak !== undefined)
+          metadata.longest_streak = entry.payload.longestStreak
+        if (entry.payload.totalDays !== undefined)
+          metadata.total_days = entry.payload.totalDays
+
         await input.productEventService.track({
           userId: entry.payload.userId,
           feature: 'retention',
@@ -103,11 +115,7 @@ export function createApiStreamConsumers(input: ApiStreamConsumersInput): ApiStr
           status: 'succeeded',
           source: 'cloud.checkin',
           eventId: entry.id,
-          metadata: {
-            day: entry.payload.day,
-            granted_flux: entry.payload.grantedFlux,
-            reward_flux: entry.payload.rewardFlux,
-          },
+          metadata,
         })
       },
     },

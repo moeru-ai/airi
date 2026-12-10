@@ -73,7 +73,7 @@ index c3db490f8dbfdd63ad40648fe0e0325604f22e95..4b452db0b109ba7deaddf397ef351ae7
            throw new Error("Settings file not found");
          }
 diff --git a/dist/cubism4.es.js b/dist/cubism4.es.js
-index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89faee3294435 100644
+index f21619f5794c00542bb2a9df340e50d4453a0367..8331205c729e3d057487c436bb04e0f6e7abcaa2 100644
 --- a/dist/cubism4.es.js
 +++ b/dist/cubism4.es.js
 @@ -3186,7 +3186,7 @@ class CubismShader_WebGL {
@@ -170,8 +170,31 @@ index f21619f5794c00542bb2a9df340e50d4453a0367..a8ea49ed4ca012d952637bcec7c89fae
        if (!settingsFilePath) {
          throw new Error("Settings file not found");
        }
+@@ -5365,8 +5374,9 @@ class Cubism4InternalModel extends InternalModel {
+   }
+   setupLayout() {
+     super.setupLayout();
+-    this.pixelsPerUnit = this.coreModel.getModel().canvasinfo.PixelsPerUnit;
+-    this.centeringTransform.scale(this.pixelsPerUnit, this.pixelsPerUnit).translate(this.originalWidth / 2, this.originalHeight / 2);
++    const canvas = this.coreModel.getModel().canvasinfo;
++    this.pixelsPerUnit = canvas.PixelsPerUnit;
++    this.centeringTransform.scale(this.pixelsPerUnit, this.pixelsPerUnit).translate(canvas.CanvasOriginX, canvas.CanvasOriginY);
+   }
+   updateWebGLContext(gl, glContextID) {
+     this.renderer.firstDraw = true;
+@@ -5405,8 +5415,8 @@ class Cubism4InternalModel extends InternalModel {
+     }
+     const arr = this.coreModel.getDrawableVertices(drawIndex).slice();
+     for (let i = 0; i < arr.length; i += 2) {
+-      arr[i] = arr[i] * this.pixelsPerUnit + this.originalWidth / 2;
+-      arr[i + 1] = -arr[i + 1] * this.pixelsPerUnit + this.originalHeight / 2;
++      arr[i] = arr[i] * this.pixelsPerUnit + this.centeringTransform.tx;
++      arr[i + 1] = -arr[i + 1] * this.pixelsPerUnit + this.centeringTransform.ty;
+     }
+     return arr;
+   }
 diff --git a/dist/cubism4.js b/dist/cubism4.js
-index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..99fc587e3ca7e6f433099e13f33e0e480a10c25a 100644
+index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..955f2f53e8f80235a60f7abb2156c312acf90d17 100644
 --- a/dist/cubism4.js
 +++ b/dist/cubism4.js
 @@ -5012,7 +5012,7 @@ var __async = (__this, __arguments, generator) => {
@@ -201,6 +224,29 @@ index 03c1fb2b32b3b908a8b0e604aa3ee50aa9130169..99fc587e3ca7e6f433099e13f33e0e48
          if (!settingsFilePath) {
            throw new Error("Settings file not found");
          }
+@@ -5365,8 +5365,9 @@ var __async = (__this, __arguments, generator) => {
+     }
+     setupLayout() {
+       super.setupLayout();
+-      this.pixelsPerUnit = this.coreModel.getModel().canvasinfo.PixelsPerUnit;
+-      this.centeringTransform.scale(this.pixelsPerUnit, this.pixelsPerUnit).translate(this.originalWidth / 2, this.originalHeight / 2);
++      const canvas = this.coreModel.getModel().canvasinfo;
++      this.pixelsPerUnit = canvas.PixelsPerUnit;
++      this.centeringTransform.scale(this.pixelsPerUnit, this.pixelsPerUnit).translate(canvas.CanvasOriginX, canvas.CanvasOriginY);
+     }
+     updateWebGLContext(gl, glContextID) {
+       this.renderer.firstDraw = true;
+@@ -5405,8 +5406,8 @@ var __async = (__this, __arguments, generator) => {
+       }
+       const arr = this.coreModel.getDrawableVertices(drawIndex).slice();
+       for (let i = 0; i < arr.length; i += 2) {
+-        arr[i] = arr[i] * this.pixelsPerUnit + this.originalWidth / 2;
+-        arr[i + 1] = -arr[i + 1] * this.pixelsPerUnit + this.originalHeight / 2;
++        arr[i] = arr[i] * this.pixelsPerUnit + this.centeringTransform.tx;
++        arr[i + 1] = -arr[i + 1] * this.pixelsPerUnit + this.centeringTransform.ty;
+       }
+       return arr;
+     }
 diff --git a/dist/index.es.js b/dist/index.es.js
 index f969d304f346c4e420b6798dbd4dec81b902a5e4..7e6b4d3ef53f1ea0648030899de9debd291fc551 100644
 --- a/dist/index.es.js
