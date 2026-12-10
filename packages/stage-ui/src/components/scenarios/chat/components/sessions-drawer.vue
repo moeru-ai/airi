@@ -5,7 +5,8 @@ import type { SessionRow } from './session-row-model'
 
 import { errorMessageFrom } from '@moeru/std'
 import { useNow } from '@vueuse/core'
-import { compareDesc, max } from 'date-fns'
+import { compareDesc, max, startOfDay } from 'date-fns'
+import { isEqual } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -64,7 +65,7 @@ const isCreatingSession = ref(false)
 
 const effectiveUserId = computed(() => userId.value || 'local')
 
-const currentCharacterId = computed(() => activeCardId.value || 'default')
+const currentCharacterId = computed(() => activeCardId.value)
 /** The current character, for the title, the new-chat button, and the empty state of the list. */
 const currentCharacter = computed(() => {
   const card = cards.value.get(currentCharacterId.value)
@@ -159,9 +160,38 @@ const searchMatches = computed(() => {
   }))
 })
 
-const rows = computed<SessionRow[]>(() => {
+/**
+ * The two times of each row, by the time of its last message. Most work of a row is in them, so each time is formatted
+ * once for a day and a locale. The short time depends only on the calendar day of the reference time.
+ */
+const rowTimes = new Map<number, Pick<SessionRow, 'activityAtLabel' | 'activityAtTitle'>>()
+let rowTimesFor = ''
+function rowTimesOf(activityAt: number, referenceTime: Date, localeName: string) {
+  const formatFor = `${localeName} ${startOfDay(referenceTime).getTime()}`
+  if (formatFor !== rowTimesFor) {
+    rowTimes.clear()
+    rowTimesFor = formatFor
+  }
+  let times = rowTimes.get(activityAt)
+  if (!times) {
+    times = {
+      activityAtLabel: formatSessionRowTime(activityAt, referenceTime, localeName),
+      activityAtTitle: formatSessionFullTime(activityAt, localeName),
+    }
+    rowTimes.set(activityAt, times)
+  }
+  return times
+}
+
+/**
+ * The rows of the conversations, newest first. A row that reads the same as before stays the same object, so a new
+ * message renders only the rows that it changes, also in a list of hundreds of conversations. A window that follows the
+ * leader gets new meta objects with each update, so the rows compare by value.
+ */
+const rows = computed<SessionRow[]>((previous) => {
   const referenceTime = max([now.value, Date.now()])
   const matches = searchMatches.value
+  const before = new Map(previous?.map(row => [row.meta.sessionId, row]))
   return ownedSessions.value
     .filter(meta => !matches || matches.has(meta.sessionId))
     .map((meta) => {
@@ -169,17 +199,20 @@ const rows = computed<SessionRow[]>(() => {
       return { meta, summary, activityAt: summary.lastAt ?? meta.createdAt }
     })
     .sort((first, second) => compareDesc(first.activityAt, second.activityAt))
-    .map(({ meta, summary, activityAt }) => ({
-      meta,
-      preview: previewFor(meta, summary),
-      lastMessage: lastMessageFor(summary),
-      isActive: meta.sessionId === activeSessionId.value,
-      activityAt,
-      activityAtLabel: formatSessionRowTime(activityAt, referenceTime, locale.value),
-      activityAtTitle: formatSessionFullTime(activityAt, locale.value),
-      characterName: cards.value.get(meta.characterId)?.name ?? t('stage.chat.sessions.unknown-character'),
-      match: matches?.get(meta.sessionId),
-    }))
+    .map(({ meta, summary, activityAt }) => {
+      const row: SessionRow = {
+        meta,
+        preview: previewFor(meta, summary),
+        lastMessage: lastMessageFor(summary),
+        isActive: meta.sessionId === activeSessionId.value,
+        activityAt,
+        ...rowTimesOf(activityAt, referenceTime, locale.value),
+        characterName: cards.value.get(meta.characterId)?.name ?? t('stage.chat.sessions.unknown-character'),
+        match: matches?.get(meta.sessionId),
+      }
+      const kept = before.get(meta.sessionId)
+      return kept && isEqual(kept, row) ? kept : row
+    })
 })
 
 /**

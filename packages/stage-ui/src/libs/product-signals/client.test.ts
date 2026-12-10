@@ -7,7 +7,7 @@ import { AnalyticsClient } from './client'
 function createAdapter(): AnalyticsAdapter {
   return {
     capture: vi.fn(() => true),
-    getIdentityHeaders: vi.fn(() => ({ 'x-openpanel-device-id': 'device-1' })),
+    getIdentityHeaders: vi.fn(() => ({ 'x-posthog-distinct-id': 'distinct-1' })),
     identify: vi.fn(),
     registerBuildInfo: vi.fn(),
     resetIdentity: vi.fn(),

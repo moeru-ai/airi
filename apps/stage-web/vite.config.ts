@@ -142,7 +142,7 @@ export default defineConfig({
         chunkFileNames: (chunkInfo) => {
           const containsAnalyticsModule = chunkInfo.moduleIds.some((moduleId) => {
             const normalizedModuleId = moduleId.replaceAll('\\', '/').toLowerCase()
-            return ['analytics', 'openpanel', 'posthog'].some(name => normalizedModuleId.includes(name))
+            return ['analytics', 'posthog'].some(name => normalizedModuleId.includes(name))
           })
 
           // Only analytics/provider chunks receive the manual neutral mapping;

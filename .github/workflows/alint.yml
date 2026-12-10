@@ -1,0 +1,45 @@
+name: alint
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      files:
+        description: Files or directories to lint (leave empty for the whole repo)
+        required: false
+        default: ''
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+
+permissions: {}
+
+jobs:
+  alint:
+    name: alint
+    runs-on: ubuntu-latest
+    permissions:
+      checks: write
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      # Check out the PR head for same-repo PRs. Fork PRs stay on the base branch so setup and config stay trusted.
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha || '' }}
+
+      # Root devDependencies already include @alint-js/cli and @alint-js/plugin-js.
+      - uses: ./.github/actions/setup-workspace
+        with:
+          install-args: --frozen-lockfile --filter @proj-airi/root --ignore-scripts
+
+      - uses: alint-dev/setup@9f4145bd013b83721ffb4f546f2c8db1118ac856 # main
+        with:
+          oidc-to: ${{ vars.ALINT_APP_URL || 'https://alint.moeru.ai' }}
+          files: ${{ github.event_name == 'workflow_dispatch' && inputs.files || '' }}
+          check-name: alint

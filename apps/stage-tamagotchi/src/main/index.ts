@@ -23,7 +23,7 @@ import { createContext } from '@moeru/eventa/adapters/electron/main'
 import { hasSelectedScreenCaptureSource, initScreenCaptureForMain } from '@proj-airi/electron-screen-capture/main'
 import { onWindowClosed } from '@proj-airi/electron-vueuse/main'
 import { ExtensionHost } from '@proj-airi/plugin-sdk/plugin-host'
-import { isEnvTruthy } from '@proj-airi/stage-shared'
+import { getAppDeployment } from '@proj-airi/stage-shared'
 import { app, ipcMain, protocol, session } from 'electron'
 import { createLoggLogger, injeca } from 'injeca'
 import { isLinux } from 'std-env'
@@ -71,6 +71,7 @@ import { setupPermissionHandlers } from './services/electron/media-permissions'
 import { setupSherpawModelAssets } from './services/electron/sherpaw-model-assets'
 import { setupTray } from './tray'
 import { setupAboutWindowReusable } from './windows/about'
+import { setupAnnouncementsWindowReusable } from './windows/announcements'
 import { setupBeatSync } from './windows/beat-sync'
 import { setupCaptionWindowManager } from './windows/caption'
 import { setupChatWindowManager } from './windows/chat'
@@ -111,7 +112,8 @@ if (appUserDataPath) {
 // The SDK must start before the app is ready, so that it can start the Electron crash reporter.
 const globalAppConfig = createGlobalAppConfig()
 const errorReporting = new ErrorReporting(globalAppConfig)
-if (isEnvTruthy(import.meta.env.VITE_ENABLE_ANALYTICS))
+// Error reports carry server errors, so a self-hosted deployment keeps them.
+if (!import.meta.env.DEV && getAppDeployment() !== 'self-hosted')
   errorReporting.start()
 
 // NOTICE:
@@ -543,8 +545,13 @@ app.whenReady().then(async () => {
     },
   })
 
+  const announcementsWindow = injeca.provide('windows:announcements', {
+    dependsOn: { i18n, serverChannel },
+    build: ({ dependsOn }) => setupAnnouncementsWindowReusable(dependsOn),
+  })
+
   const controlsMenuWindow = injeca.provide('windows:controls-menu', {
-    dependsOn: { serverChannel, i18n, settingsWindow, noticeWindow },
+    dependsOn: { serverChannel, i18n, settingsWindow, noticeWindow, openAnnouncementsWindow: announcementsWindow },
     build: ({ dependsOn }) => setupControlsMenuWindowManager({
       ...dependsOn,
       // NOTICE:
@@ -557,7 +564,7 @@ app.whenReady().then(async () => {
   })
 
   const mainWindow = injeca.provide('windows:main', {
-    dependsOn: { controlsMenuWindow, editorWindow, settingsWindow, workspaceWindow, chatWindow, widgetsManager, noticeWindow, beatSync, autoUpdater, serverChannel, godotStageManager, mcpManager, i18n, onboardingWindowManager, inlayWindow, appleSpeechTranscription, appleVision, ioTraceRecording, globalShortcut, spotlightWindow, devtoolsWindow: devtoolsMarkdownStressWindow },
+    dependsOn: { openAnnouncementsWindow: announcementsWindow, controlsMenuWindow, editorWindow, settingsWindow, workspaceWindow, chatWindow, widgetsManager, noticeWindow, beatSync, autoUpdater, serverChannel, godotStageManager, mcpManager, i18n, onboardingWindowManager, inlayWindow, appleSpeechTranscription, appleVision, ioTraceRecording, globalShortcut, spotlightWindow, devtoolsWindow: devtoolsMarkdownStressWindow },
     build: async ({ dependsOn }) => setupMainWindow({
       ...dependsOn,
       onWindowCreated: (window) => {

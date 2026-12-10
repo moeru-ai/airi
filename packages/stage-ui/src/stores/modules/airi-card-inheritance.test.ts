@@ -32,6 +32,11 @@ vi.mock('../../database/storage', async (importOriginal) => {
   }
 })
 
+/** The card that `initialize` creates first on a device without cards. */
+function starterCardId(cards: ReturnType<typeof useAiriCardStore>) {
+  return [...cards.cards.keys()][0]
+}
+
 function card(provider = '', model = ''): AiriCard {
   return {
     name: 'Imported card',
@@ -195,7 +200,7 @@ describe('card inheritance with real module stores', () => {
     await cards.clearProviderSelections('removed-provider')
     expect(cards.moduleDefaults?.consciousness).toEqual({ provider: '', model: '' })
     expect(cards.getCard(id)?.extensions.airi.modules.consciousness).toEqual({ provider: '', model: '' })
-    await cards.activateCard('default')
+    await cards.activateCard(starterCardId(cards))
     expect(consciousness.activeProvider).toBe('')
     expect(consciousness.activeModel).toBe('')
   })
@@ -232,7 +237,7 @@ describe('card inheritance with real module stores', () => {
     const id = await cards.addCard(uploaded, 'import')
     await cards.activateCard(id)
     expect(cards.getModules(id).speech).toEqual({ provider: 'speech-provider', model: 'card-model', voice_id: '' })
-    expect(cards.getModules('default').speech).toEqual({ provider: 'speech-provider', model: 'global-model', voice_id: 'global-voice' })
+    expect(cards.getModules(starterCardId(cards)).speech).toEqual({ provider: 'speech-provider', model: 'global-model', voice_id: 'global-voice' })
     expect(speech.activeSpeechModel).toBe('global-model')
     expect(speech.activeSpeechVoiceId).toBe('global-voice')
   })
@@ -276,7 +281,7 @@ describe('card inheritance with real module stores', () => {
     expect(artistry.activeProvider).toBe('replicate')
     expect(artistry.activeModel).toBe('')
     expect(artistry.providerOptions).toBeUndefined()
-    await cards.activateCard('default')
+    await cards.activateCard(starterCardId(cards))
     expect(artistry.activeModel).toBe('global-model')
     expect(artistry.providerOptions).toEqual({ workflow: 'global-workflow' })
   })
@@ -312,7 +317,7 @@ describe('card inheritance with real module stores', () => {
     expect(updates).not.toHaveBeenCalled()
     await followerCards.initialize()
     expect(followerCards.getModules(id).consciousness).toEqual({ provider: 'card-provider', model: 'card-model' })
-    await followerCards.activateCard('default')
+    await followerCards.activateCard(starterCardId(followerCards))
     expect(followerConsciousness.activeProvider).toBe('global-provider')
     expect(followerConsciousness.activeModel).toBe('global-model')
   })
@@ -364,7 +369,7 @@ describe('card inheritance with real module stores', () => {
     expect(useConsciousnessStore().activeProvider).toBe('official-provider')
     await cards.configureForAuthentication(false)
     expect(useConsciousnessStore().activeProvider).toBe('')
-    await cards.activateCard('default')
+    await cards.activateCard(starterCardId(cards))
     await cards.activateCard(id)
     expect(useConsciousnessStore().activeProvider).toBe('')
     expect(cards.activeCard?.extensions.airi.modules.consciousness).toEqual({ provider: 'official-provider', model: 'auto' })

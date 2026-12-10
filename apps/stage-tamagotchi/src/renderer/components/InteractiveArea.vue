@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ChatToolCallRendererRegistry, ChatToolCallWidgetRegistry } from '@proj-airi/stage-ui/components'
 import type { ChatHistoryReplyPayload, ChatImageAttachment } from '@proj-airi/stage-ui/components/scenarios/chat'
+import type { ChatSendPayload } from '@proj-airi/stage-ui/stores/chat'
 import type { ChatToolCallRerunEvent } from '@proj-airi/stage-ui/stores/tool-call-rerun'
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
@@ -10,8 +11,10 @@ import type { ApprovalGrantMode } from '../../shared/eventa/terminal-approval'
 import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
+import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { ChatBackgroundTasks, ChatHistory, JournalPreviewModal } from '@proj-airi/stage-ui/components'
-import { ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
+import { ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
@@ -19,11 +22,11 @@ import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-sto
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
 import { useJournalPreviewStore } from '@proj-airi/stage-ui/stores/journal-preview'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
-import { BasicTextarea, DropdownMenu, GhostButton } from '@proj-airi/ui'
+import { BasicTextarea, DropdownMenu, GhostButton, MenuItem, MenuSeparator } from '@proj-airi/ui'
 import { until, useAsyncState, useElementSize, useLocalStorage, usePreferredReducedMotion } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, onMounted, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, provide, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import ApprovalGrantModePicker from './approval-grant-mode-picker.vue'
@@ -31,7 +34,7 @@ import JournalToolCallBlock from './chat-tool-renderers/journal-tool-call-block.
 import ChatViewportLayout from './chat-viewport-layout.vue'
 import ContextInspector from './context-inspector.vue'
 
-import { electronAuthStartLogin, electronOpenSettings } from '../../shared/eventa'
+import { electronAuthStartLogin, electronMcpGetRuntimeStatus, electronMcpListTools, electronOpenSettings } from '../../shared/eventa'
 import { COMPUTER_USE_READ_IMAGE_TOOL_NAME, COMPUTER_USE_TOOL_NAME } from '../../shared/eventa/computer-use'
 import { sessionApprovalGrant } from '../../shared/eventa/terminal-approval'
 import { useChatHistoryTurn } from '../composables/use-chat-history-turn'
@@ -84,7 +87,7 @@ const props = withDefaults(defineProps<{
   dockSide?: 'left' | 'right'
   /**
    * The width in pixels of a band along the right edge of the window that resizes it, such as the outer edge of an
-   * attached floating chat. The history keeps clear of the band, so its scrollbar ends where the band starts.
+   * attached floating chat. The scrollbar of the history ends where the band starts. The messages keep their width.
    */
   rightResizeBand?: number
   /** Space in pixels that floating controls cover at the top. The messages pass under them. */
@@ -145,6 +148,8 @@ const { activeSessionId, messages } = storeToRefs(chatSession)
 const { streamingMessage } = storeToRefs(chatStream)
 const { activeTurns, backgroundTasks } = storeToRefs(chatStore)
 const { activeCard, activeCardId } = storeToRefs(airiCardStore)
+/** A device without characters shows how to create one in place of the history. */
+const noCharacter = computed(() => airiCardStore.ready && !activeCard.value)
 const { activeChatReady: chatReady, activeChatArchived: chatArchived } = storeToRefs(chatStore)
 const { t } = useI18n()
 const openSettings = useElectronEventaInvoke(electronOpenSettings)
@@ -156,6 +161,33 @@ const desktopAvailable = computed(() => {
   return toolIds.some(id => matchesMcpToolId(id, 'computer_observe'))
     && toolIds.some(id => matchesMcpToolId(id, 'computer_act'))
 })
+const getMcpRuntimeStatus = useElectronEventaInvoke(electronMcpGetRuntimeStatus)
+const listMcpTools = useElectronEventaInvoke(electronMcpListTools)
+/**
+ * Why chat has no desktop tools. Computer Use runs in the bundled Terminal, so its server state and its tools tell it:
+ * - `off`: the bundled Terminal is off in the MCP settings.
+ * - `not-running`: it is on, but it failed to start or stopped.
+ * - `no-control`: the platform has no desktop input. The Wayland backend registers `computer_observe` and no `computer_act`.
+ * - `hidden`: the desktop tools run, but one of them is not open to chat.
+ */
+const { state: desktopGap, execute: refreshDesktopGap } = useAsyncState(async () => {
+  const server = (await getMcpRuntimeStatus()).servers.find(server => server.name === bundledTerminalServerName)
+  if (!server)
+    return 'off'
+  if (server.state !== 'running')
+    return 'not-running'
+  // A qualified tool name limits the Host query to the bundled Terminal.
+  const [observe, act] = await Promise.all(['computer_observe', 'computer_act'].map(async toolName =>
+    (await listMcpTools({ name: `${bundledTerminalServerName}::${toolName}` })).at(0),
+  ))
+  if (!act)
+    return observe ? 'no-control' : undefined
+  if (act.exposure !== 'direct' || observe?.exposure !== 'direct')
+    return 'hidden'
+  return undefined
+}, undefined, { resetOnExecute: false })
+/** The MCP settings can close every gap except a platform without desktop input. */
+const desktopGapInSettings = computed(() => !desktopAvailable.value && desktopGap.value !== undefined && desktopGap.value !== 'no-control')
 function parseGrantMode(value: unknown): ApprovalGrantMode {
   return value === 'full' || value === 'auto' || value === 'ask' ? value : 'ask'
 }
@@ -227,9 +259,15 @@ async function changeApprovalGrant(lane: 'terminal' | 'computer_use', mode: Appr
   }
 }
 
+/** Sends a message of the owner with the tools of the desktop chat. The composer and the actions of a reply use it. */
+function sendToChat(payload: ChatSendPayload) {
+  return chatStore.send({ ...payload, tools: artistryToolReferences })
+}
+provide(chatOwnerSendKey, sendToChat)
+
 const composer = useChatComposer<ChatImageAttachment>({
   activeSessionId,
-  send: submission => chatStore.send({
+  send: submission => sendToChat({
     sessionId: submission.sessionId,
     text: submission.text,
     replyToMessageId: submission.replyToMessageId,
@@ -238,7 +276,6 @@ const composer = useChatComposer<ChatImageAttachment>({
       data: attachment.data,
       mimeType: attachment.mimeType,
     })),
-    tools: artistryToolReferences,
   }),
 })
 const {
@@ -490,7 +527,14 @@ defineExpose({
     :head-inset="props.headInset"
   >
     <template #history="{ tailInset }">
+      <div v-if="noCharacter" :class="['h-full flex items-center justify-center px-3']">
+        <NoCharacterState
+          :class="['rounded-2xl', solidSurfaces ? 'bg-white dark:bg-neutral-900' : 'bg-white/90 dark:bg-neutral-900/90']"
+          @manage="openSettings({ route: '/settings/airi-card' })"
+        />
+      </div>
       <ChatHistory
+        v-else
         :messages="historyMessages"
         :assistant-label="assistantLabel"
         :sending="isActiveSessionSending"
@@ -504,7 +548,7 @@ defineExpose({
         :passive="props.passive"
         :align-user-start="narrowHistory"
         :class="['transition-[padding] duration-300 ease-out motion-reduce:transition-none', props.dockSide && { left: 'pl-12', right: 'pr-12' }[props.dockSide]]"
-        :style="props.rightResizeBand ? { width: `calc(100% - ${props.rightResizeBand}px)` } : undefined"
+        :scrollbar-inset="props.rightResizeBand"
         :expired-before="props.expiredBefore"
         :readonly="chatArchived"
         @delete-message="handleDeleteMessage"
@@ -533,13 +577,15 @@ defineExpose({
         </button>
       </Transition>
       <ChatProviderSetupCallout
-        v-if="!chatReady"
+        v-if="!chatReady && !noCharacter"
         :class="['mx-2 mb-1']"
         @configure="openSettings({ route: '/settings/providers' })"
         @sign-in="startLogin()"
       />
       <ChatArchivedSessionCallout v-else-if="chatArchived" :class="['mx-2 mb-1']" />
+      <!-- A device without characters has nobody to write to. The history shows how to create one instead. -->
       <div
+        v-show="!noCharacter"
         ref="message-composer"
         :class="[
           'min-h-0 max-h-full flex flex-col gap-1 overflow-hidden rounded-2xl',
@@ -655,7 +701,7 @@ defineExpose({
           >
             <span :class="['i-solar:paperclip-bold-duotone h-5 w-5']" />
           </GhostButton>
-          <DropdownMenu side="top" :content-class="['w-80']" @update:open="$event && refreshApproval(activeSessionId)">
+          <DropdownMenu side="top" :content-class="['w-80']" @update:open="$event && (refreshApproval(activeSessionId), refreshDesktopGap())">
             <template #trigger>
               <GhostButton
                 size="unset"
@@ -668,8 +714,15 @@ defineExpose({
                 <span :class="['i-solar:monitor-bold-duotone size-5 shrink-0']" />
               </GhostButton>
             </template>
-            <p v-if="!desktopAvailable" :class="['px-2 py-1.5 text-xs text-neutral-500 dark:text-neutral-400']">
-              {{ t('tamagotchi.stage.chat-window.computer-tools.desktop-unavailable') }}
+            <!-- The note and the way to the settings follow the microphone menu of the composer. -->
+            <p
+              v-if="!desktopAvailable && desktopGap"
+              data-testid="desktop-gap-note"
+              role="note"
+              :class="['flex items-start gap-2 px-2 py-1.5 text-xs leading-relaxed', 'text-neutral-500 dark:text-neutral-400']"
+            >
+              <span aria-hidden="true" :class="['i-solar:info-circle-linear mt-0.5 size-4 shrink-0']" />
+              <span>{{ t(`tamagotchi.stage.chat-window.computer-tools.desktop-${desktopGap}`, { name: t('settings.pages.modules.mcp-server.terminal.title') }) }}</span>
             </p>
             <p :class="['px-2 pt-1.5 text-xs text-neutral-500 font-semibold tracking-wide uppercase dark:text-neutral-400']">
               {{ t('tamagotchi.stage.chat-window.computer-tools.approval-section') }}
@@ -699,6 +752,13 @@ defineExpose({
             <p v-if="approvalError" :class="['px-2 py-1.5 break-words text-xs text-red-600 dark:text-red-400']" role="alert">
               {{ approvalError }}
             </p>
+            <template v-if="desktopGapInSettings">
+              <MenuSeparator />
+              <MenuItem data-testid="open-mcp-settings" @select="openSettings({ route: '/settings/modules/mcp' })">
+                <span :class="['flex-1']">{{ t('tamagotchi.stage.chat-window.computer-tools.open-mcp-settings') }}</span>
+                <span aria-hidden="true" :class="['i-solar:alt-arrow-right-linear size-4 shrink-0 opacity-60']" />
+              </MenuItem>
+            </template>
           </DropdownMenu>
 
           <!-- The voice control shows its recording status here, so the composer keeps its height. -->

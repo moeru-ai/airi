@@ -23,6 +23,13 @@ character-switcher:
   empty: No characters yet
   failed: Could not switch characters. Try again.
   edit: Edit character
+no-character:
+  title: No character yet
+  description: Create a character to chat and to see it on the Stage.
+  create: Create from template
+  creating: Creating…
+  manage: Create or import
+  failed: Could not create the character. Try again.
 mobile-tools:
   sign-in: Sign in to AIRI
   account-description: Account and preferences
@@ -58,6 +65,7 @@ chat:
     restore-failed: The chat could not be restored
   daily-check-in:
     granted: 'Daily check-in · +{amount} Flux'
+    granted-with-streak: 'Daily check-in · +{amount} Flux · {streak}-day streak'
     dont-show-again: Don't show again
     dismiss: Dismiss
   voice-message:
@@ -224,6 +232,53 @@ chat:
     drawing: Drawing a card…
     raw: Raw data
     card: Card
+  card:
+    previous-page: Previous page
+    next-page: Next page
+    page: 'Page {current} of {total}'
+    show-all: 'Show all {count}'
+    show-less: Show less
+    send: Send
+    next-steps: Keep talking
+  reply-approval:
+    label: Needs your approval
+    waiting: The reply goes on after your approval
+    show-all: Show all
+    result:
+      approved: Approved
+      partly: Approved {count}/{total}
+      rejected: Not approved
+      stopped: Reply stopped
+    memory-share:
+      title: Add a memory to shared secrets | Add {count} memories to shared secrets
+      from: "{name}'s memory, {time}"
+      approve: Share | Share {count}
+      reject: Do not share
+    memory-change:
+      title: Change a shared secret | Change {count} shared secrets
+      approve: Change | Change {count}
+      reject: Do not change
+      rewrite: Rewrite
+      merge: Merge
+      forget: Delete
+    recipe:
+      title: Save a recipe | Save {count} recipes
+      approve: Save and turn on | Save and turn on {count}
+      reject: Do not save
+      background: Runs in the background
+      answer: '{meaning}: {does}'
+      reply: Reply as usual
+      stay-quiet: Stay quiet
+      hint: 'Reply with this in mind: {hint}'
+  reply-choices:
+    label: Questions
+    other: Or write your own answer
+    send: Send
+    next: Next question
+    send-answers: Send answers
+    review: Review
+    answer-line: '{header}: {answer}'
+    writing: Writing questions…
   error-details:
     show: Show details
     hide: Hide details
@@ -447,3 +502,7 @@ announcements:
   title: Announcements
   open: Open announcements
   close: Close announcements
+  loading: Loading announcements
+  empty: No announcements right now.
+  error: Could not load announcements.
+  retry: Try again

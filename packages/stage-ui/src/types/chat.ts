@@ -1,9 +1,12 @@
 export type {
   ChatAssistantMessage,
+  ChatChoice,
   ChatHistoryItem,
   ChatMessage,
+  ChatQuestion,
   ChatSlices,
   ChatSlicesCard,
+  ChatSlicesChoices,
   ChatSlicesSticker,
   ChatSlicesText,
   ChatSlicesToolCall,
