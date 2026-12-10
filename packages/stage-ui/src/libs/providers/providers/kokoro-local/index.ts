@@ -64,9 +64,9 @@ function progressInfo(progress: { file?: string, percent: number, loaded?: numbe
 
 // Track each adapter's requested model id and in-flight load so WebGPU->WASM
 // fallbacks stay cached while backend switches reload and concurrent callers
-// wait for readiness.
-// The recorded manifest pins a fallback to the exact load that produced it, so a
-// load made outside this provider (e.g. startup preload) invalidates the record.
+// wait for readiness. The recorded manifest pins a fallback to the exact load
+// that produced it, so a load made outside this provider (e.g. startup preload)
+// invalidates the record.
 const loadedModelIds = new WeakMap<KokoroAdapter, { modelId: string, manifest: KokoroAdapter['manifest'] }>()
 const pendingLoads = new WeakMap<KokoroAdapter, { modelId: string, promise: Promise<void> }>()
 
@@ -136,7 +136,10 @@ async function ensureModelLoaded(adapter: KokoroAdapter, modelId: string) {
       recordLoadedModel(adapter, modelId)
       return
     }
+    const settled = pending
     pending = pendingLoads.get(adapter)
+    if (pending === settled)
+      break
   }
 
   if (isLoadedModelMatching(adapter, modelId, model)) {
