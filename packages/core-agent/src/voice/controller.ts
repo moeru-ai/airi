@@ -249,7 +249,11 @@ export class VoiceController<TNode = never> {
     return input.patch('user', { edits, evidenceIds: [] }, true)
   }
 
-  openResponse(turn: TurnRef): VoiceResponse {
+  /**
+   * Opens the response of a turn, or returns the open one.
+   * `after` names responses that play first. The new response synthesizes at once, and plays after they close.
+   */
+  openResponse(turn: TurnRef, options: { after?: readonly TurnRef[] } = {}): VoiceResponse {
     if (this.closing)
       throw new Error('Voice controller is closed')
     const key = turnKey(turn)
@@ -261,7 +265,13 @@ export class VoiceController<TNode = never> {
     if (!this.options.speech)
       throw new Error('Speech output is not configured')
 
-    const response = new VoiceResponse(turn, this.options.speech(turn), () => this.responses.delete(key))
+    const earlier = (options.after ?? []).flatMap((other) => {
+      const signal = this.responses.get(turnKey(other))?.closedSignal
+      return signal && !signal.aborted
+        ? [new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))]
+        : []
+    })
+    const response = new VoiceResponse(turn, this.options.speech(turn), () => this.responses.delete(key), Promise.all(earlier))
     this.usedTurns.add(key)
     this.responses.set(key, response)
     this.plugins.output(response)

@@ -241,15 +241,25 @@ export const useVoiceStore = defineStore('voice', () => {
       getSpeechBusContext().emit(voiceTurnsChanged, activeTurns.value.map(turn => ({ ...turn })))
   }
 
-  function getResponse(turn: TurnRef) {
+  /**
+   * Returns the voice reply of a turn, and opens it on the first call.
+   * A reply to the owner stops the older replies of its session. A notice reply plays after them.
+   */
+  function getResponse(turn: TurnRef, options: { notice?: boolean } = {}) {
     const key = turnKey(turn)
     const existing = responses.get(key)
     if (existing)
       return existing
 
+    // A newer message of the owner makes an older reply of the session stale, so that reply stops.
+    // A notice, for example about finished background work, does not answer the owner, so it waits instead.
+    const older = [...responses.values()]
+      .filter(other => !other.response.closed && other.response.turn.sessionId === turn.sessionId)
+      .map(other => other.response.turn)
+
     let response: VoiceResponse
     try {
-      response = controller.openResponse(turn)
+      response = controller.openResponse(turn, options.notice ? { after: older } : {})
     }
     catch (error) {
       endSpeechTrace(key)
@@ -266,12 +276,7 @@ export const useVoiceStore = defineStore('voice', () => {
       updateActiveTurns()
     }, { once: true })
 
-    // A newer turn answers the latest user message, and the chat history keeps the earlier ones.
-    // An older reply of the same session that still runs speaks over it, so it stops.
-    const older = [...responses.entries()]
-      .filter(([otherKey, other]) => otherKey !== key && !other.response.closed && other.response.turn.sessionId === turn.sessionId)
-      .map(([, other]) => other.response.turn)
-    if (older.length)
+    if (older.length && !options.notice)
       void interrupt(older, 'newer-turn').done.catch(report)
 
     updateActiveTurns()
@@ -283,8 +288,8 @@ export const useVoiceStore = defineStore('voice', () => {
     speechTraces.delete(key)
   }
 
-  function startResponse(turn: TurnRef) {
-    const entry = getResponse(turn)
+  function startResponse(turn: TurnRef, options: { notice?: boolean } = {}) {
+    const entry = getResponse(turn, options)
     entry.speech ??= entry.response.openSpeech({ purpose: 'answer' })
   }
 
