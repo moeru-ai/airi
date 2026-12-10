@@ -716,9 +716,15 @@ export const useChatStore = defineStore('chat', () => {
         // The stored message keeps its own copy of the question. A reactive recipe would also fail `structuredClone`.
         return { kind: 'decision', name: recipe.name, instructions: judgmentSkillText(recipe), question: structuredClone(toRaw(recipe.decision.question)) }
       if (isBackgroundRecipe(recipe))
-        return { kind: 'background', name: recipe.name, instructions: 'It runs in the background for this message, and its result reaches you later. Reply briefly, and do not do its task yourself.' }
+        return { kind: 'background', name: recipe.name, instructions: 'It runs in the background for this message, and its result reaches you later. It already started, so do not start it again with the recipe tool. Reply briefly, and do not do its task yourself.' }
       return { kind: 'steps', name: recipe.name, instructions: recipe.instructions.trim() }
     })
+  }
+
+  /** Whether the owner's message of a turn started a background recipe with its code word. */
+  function startedByTurnMessage(sessionId: string, turnId: string, recipe: Recipe) {
+    const message = chatSession.getSessionMessages(sessionId).find(entry => entry.id === turnId)
+    return message?.role === 'user' && Boolean(message.skills?.some(skill => skill.kind === 'background' && skill.name === recipe.name))
   }
 
   /**
@@ -747,7 +753,13 @@ export const useChatStore = defineStore('chat', () => {
       ...(ownerOnly && memory.enabled
         ? await createMemoryApprovalTools({ read: id => memory.read(id, persona), nameOf: owner => cardStore.cards.get(owner)?.name || owner, makeGeneral: id => memory.makeGeneral({ id }), changeGeneral: changes => memory.changeGeneral(changes) })
         : []),
-      ...(ownerOnly ? await createUseRecipeTool({ recipes: () => recipes.recipes, start: (recipe, task) => startRecipe(recipe, { parentSessionId: sessionId, task }) }) : []),
+      ...(ownerOnly
+        ? await createUseRecipeTool({
+            recipes: () => recipes.recipes,
+            start: (recipe, task) => startRecipe(recipe, { parentSessionId: sessionId, task }),
+            startedByMessage: recipe => startedByTurnMessage(sessionId, correlation.turnId, recipe),
+          })
+        : []),
       // The owner can turn proposals off. Every proposal waits for the owner's approval.
       ...(ownerOnly && recipes.proposalsEnabled
         ? await createProposeRecipeTool({
