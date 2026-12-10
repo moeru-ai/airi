@@ -325,27 +325,78 @@ it('runs a keyword-triggered background recipe and keeps its result as a notice'
   expect(conversation).not.toContain('Ask which game, then start it.')
 })
 
+/**
+ * Answers the reply with one recipe tool call, like a model that hands the rest of the message to the recipe.
+ * `name` runs at call time, so a test can name a recipe by an ID that exists only after setup.
+ */
+function replyWithRecipeCall(name: () => string) {
+  let result: string | undefined
+  return {
+    result: () => JSON.parse(result!),
+    reply: async (prompt: string, options?: LlmStreamOptions) => {
+      if (result === undefined && prompt.includes('It runs in the background for this message')) {
+        const tools = typeof options?.tools === 'function' ? await options.tools() : options?.tools
+        const useRecipe = tools?.find(tool => tool.function.name === USE_RECIPE_TOOL_NAME)
+        result = String(await useRecipe!.execute({ name: name(), task: 'Tell a story about the sea.' }, { messages: [], toolCallId: 'call' }))
+      }
+      return 'done'
+    },
+  }
+}
+
+/** Lists the recipe IDs of the task sessions that a conversation started. */
+function taskRecipeIds(sessions: ReturnType<typeof useChatSessionStore>, parentSessionId: string) {
+  return Object.values(sessions.sessionMetas).filter(meta => meta.parentSessionId === parentSessionId && meta.task).map(meta => meta.recipeId)
+}
+
 // ROOT CAUSE:
 // The code word started the recipe, and the reply called the recipe tool to start it again.
 // Each run sent its own notice, so the character answered the same request twice.
 it('refuses a second start of a background recipe that the code word of the message started', async () => {
-  let toolResult: string | undefined
-  const { chat, sessions, recipes } = await setupChat(async (prompt, options) => {
-    if (toolResult === undefined && prompt.includes('It runs in the background for this message')) {
-      const tools = typeof options?.tools === 'function' ? await options.tools() : options?.tools
-      const useRecipe = tools?.find(tool => tool.function.name === USE_RECIPE_TOOL_NAME)
-      toolResult = String(await useRecipe!.execute({ name: 'Quick check', task: 'Tell a story about the sea.' }, { messages: [], toolCallId: 'call' }))
-    }
-    return 'done'
-  })
+  const call = replyWithRecipeCall(() => 'Quick check')
+  const { chat, sessions, recipes } = await setupChat(call.reply)
   await recipes.add({ name: 'Quick check', description: 'Counts to five.', instructions: 'Count to five.', keywords: ['quick check'], background: true, enabled: true })
   const parent = sessions.activeSessionId
 
   await chat.send({ sessionId: parent, text: 'Quick check, and tell me a story about the sea.' })
 
   await waitForNotices(chat, sessions, parent, 1)
-  expect(JSON.parse(toolResult!)).toMatchObject({ status: 'refused', name: 'Quick check' })
-  expect(Object.values(sessions.sessionMetas).filter(meta => meta.parentSessionId === parent && meta.task)).toHaveLength(1)
+  expect(call.result()).toMatchObject({ status: 'refused', name: 'Quick check' })
+  expect(taskRecipeIds(sessions, parent)).toHaveLength(1)
+})
+
+// A code word start that fails leaves no task, so the recipe tool can still start the recipe.
+it('lets the recipe tool start a background recipe when the code word start failed', async () => {
+  const call = replyWithRecipeCall(() => 'Quick check')
+  const { chat, sessions, recipes } = await setupChat(call.reply)
+  await recipes.add({ name: 'Quick check', description: 'Counts to five.', instructions: 'Count to five.', keywords: ['quick check'], background: true, enabled: true })
+  const parent = sessions.activeSessionId
+  vi.spyOn(sessions, 'createSession').mockRejectedValueOnce(new Error('The task session could not open.'))
+
+  await chat.send({ sessionId: parent, text: 'Quick check, and tell me a story about the sea.' })
+
+  await waitForNotices(chat, sessions, parent, 1)
+  expect(call.result()).toMatchObject({ status: 'started', name: 'Quick check' })
+  expect(taskRecipeIds(sessions, parent)).toHaveLength(1)
+})
+
+// Two recipes can share a name. The guard follows the recipe ID that the code word started.
+it('starts a background recipe that shares its name with the one that the code word started', async () => {
+  let weatherId = ''
+  const call = replyWithRecipeCall(() => weatherId)
+  const { chat, sessions, recipes } = await setupChat(call.reply)
+  await recipes.add({ name: 'Check', description: 'Checks the weather.', instructions: 'Check the weather.', keywords: [], background: true, enabled: true })
+  await recipes.add({ name: 'Check', description: 'Counts to five.', instructions: 'Count to five.', keywords: ['quick check'], background: true, enabled: true })
+  const weather = recipes.recipes.find(recipe => recipe.instructions === 'Check the weather.')!
+  const count = recipes.recipes.find(recipe => recipe.instructions === 'Count to five.')!
+  weatherId = weather.id
+  const parent = sessions.activeSessionId
+
+  await chat.send({ sessionId: parent, text: 'Quick check, and tell me a story about the sea.' })
+
+  await waitForNotices(chat, sessions, parent, 2)
+  expect(call.result()).toMatchObject({ status: 'started', name: 'Check' })
+  expect(taskRecipeIds(sessions, parent).sort()).toEqual([weather.id, count.id].sort())
 })
 
 // ROOT CAUSE:
