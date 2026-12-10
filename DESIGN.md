@@ -245,6 +245,8 @@ Use an opaque background for swipe content. If the visible label is hidden, pres
 
 Live voice text appears with the blur fade through `PoppinText`. A rewrite of spoken text, for example by the rephrase plugin, plays `RewriteText`, so only the changed words move.
 
+Every UI motion obeys the [`enforce-rules-for-ui-motion`](.agents/skills/enforce-rules-for-ui-motion/SKILL.md) skill. It gives the rules for motion design, the frame checks, and the keyframes of a motion PR.
+
 `AnimatedContent`, `BottomDrawer`, `TransitionBud`, and the blur fade explicitly handle reduced-motion preferences. Check other controls individually instead of assuming library-wide support.
 
 Icons use Iconify. Most components use Solar or MingCute. The repository does not require one exclusive icon set, but one action group uses one set. The [`enforce-rules-for-visual-design`](.agents/skills/enforce-rules-for-visual-design/SKILL.md) skill gives the rules.

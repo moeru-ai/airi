@@ -1672,6 +1672,14 @@ pages:
       enable-description: 没有小组件的工具调用完成后，如果这个工具还没有卡片，聊天模型会为它的结果做一张。旧消息里的调用要展开后才会做。每做一张卡片都会调用聊天模型。
       reply-cards: 在回复里画卡片
       reply-cards-description: 回答更适合用卡片时，比如换算或比较，聊天模型会直接在回复里画一张。这张卡片只属于这条回复，不会保存。
+      reply-card-frequency: 卡片频率
+      reply-card-frequency-description: 调整角色在回复里画卡片的多少。角色仍会判断这条回答适不适合用卡片。
+      reply-card-frequency-options:
+        low: 偶尔
+        medium: 适中
+        high: 经常
+      ask-questions: 提问时给出选项
+      ask-questions-description: 角色问你问题时，常见的回答会列在回复下面，点一下就能回答。关掉后，角色只用文字提问。
       page-description: 聊天模型为没有小组件的工具做的卡片模板。删除后，这个工具下次调用，或你展开它的调用时，会重新做一份。
       empty: 还没有卡片。没有小组件的工具调用完成后，卡片会出现在这里。
       source-tool: '来源：应用自带的工具'
@@ -1895,6 +1903,29 @@ pages:
       title: 电量补充包
       buy: 充值
       description: 单次购买，不会过期。
+    checkIn:
+      title: 每日签到
+      streakBadge: '{streak} 天'
+      streakHeadlineUnit: 天连签
+      summaryMeta: '最长 {longest} 天 · 累计 {total} 天 · +{flux} Flux'
+      resetHint: UTC 00:00 刷新
+      claimedToday: 今日已签
+      claimAction: 签到
+      claimActionWithAmount: '签到 +{amount} Flux'
+      budgetReached: 今日配额已领完
+      retry: 重试
+      loadError: 无法加载签到记录，请重试。
+      claimSuccess: '签到成功，已获得 +{amount} Flux。'
+      claimSuccessWithStreak: '签到成功，获得 +{amount} Flux，已连续签到 {streak} 天。'
+      claimEmailUnverified: 请先验证邮箱后再签到。
+      claimCapReached: 今日已记录签到，当前赠送 Flux 已达上限。
+      claimUnavailable: 当前账号暂不可参与每日签到。
+      claimError: 签到失败，请重试。
+      previousMonth: 上个月
+      nextMonth: 下个月
+      dayDetail: '{day} · +{amount} Flux'
+      dayDetailWithStreak: '{day} · +{amount} Flux · 连续第 {streak} 天'
+      chatReminderLabel: 聊天提示
   billing:
     receipts: Flux 充值收据
     receiptsHint: 请在上方订阅区域管理订阅账单。

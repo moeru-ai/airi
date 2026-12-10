@@ -15,6 +15,7 @@ import SessionsSearchField from './sessions-search-field.vue'
 import { useDragSelection } from '../composables/use-drag-selection'
 import { useListReorderMotion } from '../composables/use-list-reorder-motion'
 import { iconButtonClasses, quietIconClasses } from './icon-button-classes'
+import { SESSION_ROW_HEIGHT } from './session-row-model'
 
 const props = withDefaults(defineProps<{
   /** Every conversation of the user with the current character, archived ones included. */
@@ -380,6 +381,13 @@ useResizeObserver(() => root.value
   : [], measureListRoom)
 useEventListener(window, 'resize', measureListRoom)
 
+/**
+ * A character can have hundreds of conversations. Each row skips its style, layout, and paint while it is out of sight,
+ * so a change of the list, for example a row that moves to the top, costs only the rows near the view. A row that the
+ * browser has not drawn yet takes the height of a row.
+ */
+const rowPlaceholder = computed(() => ({ containIntrinsicSize: `auto ${SESSION_ROW_HEIGHT[props.compact ? 'compact' : 'full']}px` }))
+
 const { holdLeavingItem } = useListReorderMotion({
   list: () => listBox.value?.querySelector('ul'),
   keys: () => visibleRows.value.map(row => row.meta.sessionId),
@@ -394,9 +402,10 @@ const { holdLeavingItem } = useListReorderMotion({
       The floating chat puts the actions of the list in islands, as the dock of the chat. Outside selection, Select stands
       at the start and New at the end, around the title. While selecting, the select-all control with the count stands
       at the start, its check in the column of the row checks, and Done at the end. The search field stays below them.
+      The bar moves the window of the floating chat, as a title bar: a press on a blank point, or a drag from a control.
     -->
     <template v-if="props.islands">
-      <div :class="['flex min-h-10 shrink-0 items-center', props.fill ? 'pr-2' : '']">
+      <div data-window-drag :class="['flex min-h-10 shrink-0 items-center', props.fill ? 'pr-2' : '']">
         <Transition name="session-action-swap" mode="out-in">
           <div v-if="!selecting" key="actions" :class="['min-w-0 flex flex-1 items-center gap-1.5']">
             <Dock variant="blurry" size="md" :class="['shrink-0']">
@@ -607,11 +616,18 @@ const { holdLeavingItem } = useListReorderMotion({
                 />
                 <span :class="[props.compact ? '' : 'max-w-68']">{{ emptyState.text }}</span>
               </li>
+              <!--
+                A row renders again only when something that it shows changes. The owner keeps a row object while its
+                conversation reads the same, so a new message renders one row, not every row of a long list. The
+                handlers of a row are new functions on each render, so without the memo every row would render again.
+              -->
               <li
                 v-for="row in visibleRows"
                 :key="row.meta.sessionId"
+                v-memo="[row, expandedSessionId === row.meta.sessionId, selecting, selectedIds.has(row.meta.sessionId), props.compact, props.touch]"
                 :data-session-key="row.meta.sessionId"
-                :class="[props.compact ? 'pb-0.5' : 'pb-2']"
+                :style="rowPlaceholder"
+                :class="['[content-visibility:auto]', props.compact ? 'pb-0.5' : 'pb-2']"
               >
                 <SessionRowItem
                   :swipe-open="expandedSessionId === row.meta.sessionId"
