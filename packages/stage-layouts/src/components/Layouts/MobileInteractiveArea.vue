@@ -37,6 +37,7 @@ import MobileHeader from './MobileHeader.vue'
 import { useChatInterruption } from '../../composables/use-chat-interruption'
 import { useDrawerPush } from '../../composables/use-drawer-push'
 import { useMobileInteractiveAreaLayout } from '../../composables/use-mobile-interactive-area-layout'
+import { publishStagePush } from '../../composables/use-stage-push'
 import { useChatToolCallRerun } from '../../composables/useChatToolCallRerun'
 import { useStopSpeakingButton } from '../../composables/useStopSpeakingButton'
 import { useStageChatComposerStore } from '../../stores/chat-composer'
@@ -209,6 +210,9 @@ const { style: drawerPushStyle } = useDrawerPush({
   open: contactsOpen,
   drawer: () => document.querySelector<HTMLElement>('[data-testid="contacts-drawer"]'),
 })
+
+// A prompt of the app over the stage reads the same push, so the drawer moves it with the buttons of the stage.
+publishStagePush(drawerPushStyle)
 
 /** Settings are a page of their own, so the drawer closes before the page opens. */
 function openFromContacts(path: string) {

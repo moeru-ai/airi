@@ -35,11 +35,14 @@ function isPaintedAt(target: Element, fadingRoot?: Element) {
 }
 
 /**
- * How far, in screen pixels, a hand may shake while the window keeps the
- * pointer over a spot it no longer paints. A scroll moves the gap between two
- * bubbles under a still hand, and the wheel must keep scrolling the chat.
+ * How far, in screen pixels, a still hand shakes.
+ *
+ * Within it, the window keeps the pointer over a spot it no longer paints. A
+ * scroll moves the gap between two bubbles under a still hand, and the wheel
+ * must keep scrolling the chat. A press on a control of a drag region turns
+ * into a window drag past it.
  */
-const handJitter = 8
+export const handJitter = 8
 
 /**
  * An open dialog or menu, by its ARIA role. It takes the whole window, so an

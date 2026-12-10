@@ -1993,6 +1993,29 @@ pages:
       title: Flux top-up packs
       buy: Charge
       description: One-time purchase. It does not expire.
+    checkIn:
+      title: Daily check-in
+      streakBadge: '{streak}d'
+      streakHeadlineUnit: day streak
+      summaryMeta: 'Best {longest}d · {total}d total · +{flux} Flux'
+      resetHint: Resets 00:00 UTC
+      claimedToday: Checked in
+      claimAction: Check in
+      claimActionWithAmount: 'Check in +{amount}'
+      budgetReached: Daily budget reached
+      retry: Retry
+      loadError: Failed to load check-in history. Try again.
+      claimSuccess: 'Checked in. You received +{amount} Flux.'
+      claimSuccessWithStreak: 'Checked in. +{amount} Flux, {streak}-day streak.'
+      claimEmailUnverified: Verify your email before checking in.
+      claimCapReached: Checked in. Bonus Flux balance cap reached.
+      claimUnavailable: Daily check-in is not available for this account.
+      claimError: Check-in failed. Try again.
+      previousMonth: Previous month
+      nextMonth: Next month
+      dayDetail: '{day} · +{amount} Flux'
+      dayDetailWithStreak: '{day} · +{amount} Flux · Day {streak}'
+      chatReminderLabel: Chat notice
   billing:
     receipts: Flux top-up receipts
     receiptsHint: Manage subscription billing in the subscription section above.

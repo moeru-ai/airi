@@ -9,6 +9,7 @@ import { getSpeechBusContext, voiceGenerationEnded } from '@proj-airi/stage-ui/s
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useLlmToolsetPromptsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/toolset-prompts'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
+import { useMcpStore } from '@proj-airi/stage-ui/stores/mcp'
 import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
 import { TOOL_ICONS } from '@proj-airi/stage-ui/tools/icons'
 import { createMcpTools, MCP_AGENT_EXECUTION_PROMPT } from '@proj-airi/stage-ui/tools/mcp'
@@ -26,6 +27,7 @@ import { artistryToolReferences } from './built-in'
 export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', () => {
   const llmToolsStore = useLlmToolsStore()
   const llmToolsetPromptsStore = useLlmToolsetPromptsStore()
+  const mcpStore = useMcpStore()
   const listMcpTools = useElectronEventaInvoke(electronMcpListTools)
   const getRuntimeStatus = useElectronEventaInvoke(electronMcpGetRuntimeStatus)
   const callMcpTool = useElectronEventaInvoke(electronMcpCallTool)
@@ -184,6 +186,8 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
       return
 
     const hasRunningMcp = Boolean(status?.servers.some(server => server.state === 'running') || catalog?.length)
+    // The modules page lights the MCP card from this.
+    mcpStore.connected = hasRunningMcp
     if (hasRunningMcp) {
       llmToolsetPromptsStore.registerToolsetPrompts('mcp-tools', [{
         id: 'agent-execution',
