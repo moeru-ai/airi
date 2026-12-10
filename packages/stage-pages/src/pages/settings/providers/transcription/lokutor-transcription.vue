@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { TranscriptionProviderWithExtraOptions } from '@xsai-ext/providers/utils'
 
+import { errorMessageFrom } from '@moeru/std'
 import {
   TranscriptionPlayground,
   TranscriptionProviderSettings,
@@ -8,6 +9,7 @@ import {
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
+import { watchDebounced } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -24,6 +26,26 @@ const providerId = 'lokutor-transcription'
 const defaultModel = 'whisper-1'
 
 const apiKeyConfigured = computed(() => !!providers.value[providerId]?.apiKey)
+
+// TranscriptionProviderSettings writes the credentials but not the provider's
+// status, so without a check here Lokutor stays `unconfigured` and the Hearing
+// module does not offer it. Validation caches on the credential hash, so an
+// extra run is free. A saved key does not change after a reload, so it also
+// runs on mount.
+watchDebounced([
+  () => providers.value[providerId]?.apiKey,
+  () => providers.value[providerId]?.baseUrl,
+], async () => {
+  try {
+    await providersStore.validateProvider(providerId)
+  }
+  catch (error) {
+    console.error('Failed to validate Lokutor transcription provider:', errorMessageFrom(error))
+  }
+}, {
+  debounce: 500,
+  immediate: true,
+})
 
 async function handleGenerateTranscription(file: File) {
   const provider = await providersStore.getProviderInstance<TranscriptionProviderWithExtraOptions<string, Record<string, unknown>>>(providerId)
