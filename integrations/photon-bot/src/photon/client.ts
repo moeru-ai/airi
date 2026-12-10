@@ -249,25 +249,38 @@ export async function getMessage(connection: PhotonConnection, messageId: string
   return await response.json() as PhotonMessage
 }
 
-/** Marks one incoming message as read. Status 202 means Photon accepted it. Privacy settings can still hide it from the recipient. */
-export async function markRead(connection: PhotonConnection, messageId: string): Promise<number> {
-  const response = await fetch(`${connection.baseUrl}/v1/projects/${connection.projectId}/messages/${messageId}/read`, {
+/**
+ * Marks one incoming message as read, as the agent user. Photon takes the read receipt as `message.read` content
+ * with the read message as `parentMessageId`.
+ *
+ * Status 202 means Photon accepted it. Privacy settings can still hide it from the recipient.
+ */
+export async function markRead(connection: PhotonConnection, spaceId: string, senderId: string, messageId: string): Promise<number> {
+  // NOTICE:
+  // `POST /spaces/{spaceId}/read` (`markSpaceRead`) answers 422 OPERATION_UNAVAILABLE on iMessage:
+  // "This platform does not support marking spaces as read." Seen on a shared iMessage line on 2026-12-09.
+  const response = await fetch(`${connection.baseUrl}/v1/projects/${connection.projectId}/messages`, {
     method: 'POST',
-    headers: { 'authorization': `Bearer ${connection.apiKey}`, 'idempotency-key': `airi-read:${messageId}` },
+    headers: { 'authorization': `Bearer ${connection.apiKey}`, 'content-type': 'application/json', 'idempotency-key': `airi-read:${messageId}` },
+    body: JSON.stringify({ spaceId, senderId, parentMessageId: messageId, content: { type: 'message.read' } }),
   })
   if (!response.ok)
     throw await refusalOf('the read receipt', response)
   return response.status
 }
 
-/** Starts or refreshes (true) or stops (false) the typing indicator in a space. The caller refreshes it. */
-export async function setTyping(connection: PhotonConnection, spaceId: string, senderId: string, typing: boolean): Promise<number> {
-  const response = await fetch(`${connection.baseUrl}/v1/projects/${connection.projectId}/spaces/${spaceId}/typing`, {
+/**
+ * Starts or refreshes (true) or stops (false) the typing indicator in a space. The caller refreshes it.
+ *
+ * Photon takes typing as message content. The request has no idempotency key, so each refresh is a new signal.
+ */
+export async function setTyping(connection: PhotonConnection, spaceId: string, senderId: string, active: boolean): Promise<number> {
+  const response = await fetch(`${connection.baseUrl}/v1/projects/${connection.projectId}/messages`, {
     method: 'POST',
     headers: { 'authorization': `Bearer ${connection.apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ senderId, typing }),
+    body: JSON.stringify({ spaceId, senderId, content: { type: 'typing', active } }),
   })
   if (!response.ok)
-    throw await refusalOf(`typing=${typing}`, response)
+    throw await refusalOf(`typing=${active}`, response)
   return response.status
 }

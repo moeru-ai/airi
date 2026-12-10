@@ -38,7 +38,8 @@ async function moveLegacyEntries() {
  *
  * Expects:
  * - Callers pass the character card of the run. It reads its own memories and the general ones.
- * - Only the owner makes a memory general, in Settings. A run writes and forgets only its own card's memories.
+ * - Only the owner makes a memory general or changes a general one, in Settings or on an approval card. A run writes
+ *   and forgets only its own card's memories.
  *
  * Returns:
  * - Whether memory is on, entries, `ready` for the first read, the index for a card, and actions that change entries.
@@ -139,6 +140,22 @@ export const useMemoryStore = defineStore('memory', () => {
     await publish(ids)
   }
 
+  /**
+   * Changes general entries as the owner allowed on an approval card. Each change removes its entries and, unless it
+   * forgets them, adds one general entry in their place. Entries that are gone or no longer general stay out.
+   */
+  async function changeGeneral(changes: Array<{ ids: string[], description: string | null, body: string | null }>) {
+    const general = new Set(entries.value.filter(entry => !entry.persona).map(entry => entry.id))
+    const ids = changes.flatMap(change => change.ids).filter(id => general.has(id))
+    const added = changes
+      .filter(change => change.body?.trim())
+      .map(change => ({ description: change.description ?? '', body: change.body ?? '' }))
+    if (ids.length)
+      await removeEntries(ids)
+    if (added.length)
+      await addEntries(added)
+  }
+
   /** Makes a card's memory general, so every card reads it. */
   async function makeGeneral(entry: Pick<MemoryEntry, 'id'>) {
     if (await memoryRepo.makeGeneral(entry.id, Date.now()))
@@ -187,6 +204,7 @@ export const useMemoryStore = defineStore('memory', () => {
     write,
     addEntries,
     removeEntries,
+    changeGeneral,
     makeGeneral,
     forget,
     remove,

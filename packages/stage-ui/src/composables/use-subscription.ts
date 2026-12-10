@@ -1,6 +1,6 @@
 import type { CustomerInfo, Package } from '@revenuecat/purchases-js'
 
-import { getRevenuecatWebKey, isCapacitorAvailable } from '@proj-airi/stage-shared'
+import { isCapacitorAvailable, REVENUECAT_WEB_KEY } from '@proj-airi/stage-shared'
 import { ErrorCode, Purchases, PurchasesError } from '@revenuecat/purchases-js'
 import { object, optional, pipe, record, safeParse, string, trim } from 'valibot'
 import { onScopeDispose, ref, watch } from 'vue'
@@ -8,29 +8,22 @@ import { useI18n } from 'vue-i18n'
 
 import { client } from './api'
 
-let configuredKey: string | null = null
 let configuredUserId: string | null = null
 
 /**
- * Returns the shared Purchases instance for the current web key and user.
- * Re-keys the client when either changes so concurrent accounts never share identity.
+ * Returns the shared Purchases instance for the current user.
+ * Changes the user when the account changes, so two accounts never share identity.
  */
 async function ensurePurchases(userId: string) {
-  const key = getRevenuecatWebKey()
-  if (!key)
-    throw new Error('REVENUECAT_WEB_KEY_MISSING')
-
   if (!Purchases.isConfigured()) {
-    Purchases.configure({ apiKey: key, appUserId: userId })
-    configuredKey = key
+    Purchases.configure({ apiKey: REVENUECAT_WEB_KEY, appUserId: userId })
     configuredUserId = userId
     return Purchases.getSharedInstance()
   }
 
   const purchases = Purchases.getSharedInstance()
-  if (configuredKey !== key || configuredUserId !== userId) {
+  if (configuredUserId !== userId) {
     await purchases.changeUser(userId)
-    configuredKey = key
     configuredUserId = userId
   }
   return purchases
