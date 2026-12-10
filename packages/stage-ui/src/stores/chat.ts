@@ -1588,10 +1588,26 @@ export const useChatStore = defineStore('chat', () => {
     await chatSession.deleteMessage(payload)
   }
 
+  /** Send errors that need no notice in the composer: the history shows them, or the user cancelled the turn. */
+  const handledSendErrors = new WeakSet<object>()
+
+  /**
+   * Tells whether the chat already shows a failed send to the user.
+   *
+   * A refusal before the turn starts, for example in an archived session, stores no message in the history.
+   * The composer shows such an error itself, so that a send that fails is never silent.
+   */
+  function isSendErrorHandled(error: unknown) {
+    return typeof error === 'object' && error !== null && handledSendErrors.has(error)
+  }
+
   function appendSendError(sessionId: string, error: unknown) {
-    if (error instanceof DOMException && error.name === 'AbortError')
-      return
-    if (!chatSession.getSessionMessagesIfLoaded(sessionId))
+    const aborted = error instanceof DOMException && error.name === 'AbortError'
+    // A store that did not load the session, for example one that never initialized, cannot show the error.
+    const stored = !aborted && !!chatSession.getSessionMessagesIfLoaded(sessionId)
+    if ((aborted || stored) && typeof error === 'object' && error !== null)
+      handledSendErrors.add(error)
+    if (!stored)
       return
 
     void chatSession.storeMessage(sessionId, {
@@ -2001,6 +2017,7 @@ export const useChatStore = defineStore('chat', () => {
     activeChatArchived,
     chatReadyFor,
     getSessionMessagesIfLoaded,
+    isSendErrorHandled,
     activeSendSessionId,
     activeStreamingMessage,
     backgroundTasks,

@@ -38,7 +38,7 @@ const startVoiceCall = useStartVoiceCall(route => router.push(route), () => !voi
 const imageInput = useTemplateRef<HTMLInputElement>('imageInput')
 const chatSession = useChatSessionStore()
 const { accept: imageAccept, addFiles, selectFiles, error: imageError, pending: pendingImages } = useChatImages(props.composer, () => chatSession.activeSessionId)
-const { attachments, removeAttachment } = props.composer
+const { attachments, removeAttachment, sendError } = props.composer
 
 const messageInput = props.composer.draft
 const isComposing = props.composer.isComposing
@@ -205,6 +205,9 @@ watch(replyTarget, async (target) => {
       </div>
       <p v-if="imageError" role="alert" :class="['px-2 text-sm text-red-600']">
         {{ imageError }}
+      </p>
+      <p v-if="sendError" role="alert" :class="['px-2 text-sm text-red-600 dark:text-red-400']">
+        {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
       </p>
       <p v-if="pendingImages" role="status" :class="['px-3 text-xs text-neutral-500']">
         {{ t('stage.chat.images.reading') }}

@@ -298,6 +298,7 @@ const composer = useChatComposer<ChatImageAttachment>({
       mimeType: attachment.mimeType,
     })),
   }),
+  isErrorHandled: chatStore.isSendErrorHandled,
 })
 const {
   attachments,
@@ -307,6 +308,7 @@ const {
   removeAttachment,
   replyTarget,
   selectReply,
+  sendError,
 } = composer
 const { accept: imageAccept, addFiles: handleFilePaste, selectFiles: handleFileSelect, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
 useHearingInputChannel(messageInput)
@@ -681,6 +683,9 @@ defineExpose({
         </div>
         <p v-if="imageError" role="alert" :class="['px-2 text-sm text-red-600 dark:text-red-400']">
           {{ imageError }}
+        </p>
+        <p v-if="sendError" role="alert" :class="['px-2 text-sm text-red-600 dark:text-red-400']">
+          {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
         </p>
         <p v-if="pendingImages" role="status" :class="['px-2 text-sm text-neutral-500']">
           {{ t('stage.chat.images.reading') }}

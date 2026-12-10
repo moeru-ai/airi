@@ -2203,6 +2203,22 @@ describe('chat store contract', () => {
     expect(llmStreamMock).not.toHaveBeenCalled()
   })
 
+  // The composer shows a failed send that the history does not show (Issue #3766). It must not show an error twice.
+  it('tells which send errors the history already shows', async () => {
+    const store = useChatStore()
+    llmStreamMock.mockRejectedValueOnce(new Error('stream interrupted'))
+    const turnError = await store.send({ sessionId: 'session-1', text: 'hello' }).catch((error: unknown) => error)
+
+    expect(sessionMessages['session-1']?.at(-1)).toMatchObject({ role: 'error', content: 'stream interrupted' })
+    expect(store.isSendErrorHandled(turnError)).toBe(true)
+
+    sessionMetas['session-1'] = { ...sessionMetas['session-1']!, archivedAt: 1 }
+    const refusal = await store.send({ sessionId: 'session-1', text: 'hello again' }).catch((error: unknown) => error)
+
+    expect(refusal).toBeInstanceOf(Error)
+    expect(store.isSendErrorHandled(refusal)).toBe(false)
+  })
+
   // ROOT CAUSE:
   //
   // The card prompt was snapshotted into the session's first message and rewritten on card edits.

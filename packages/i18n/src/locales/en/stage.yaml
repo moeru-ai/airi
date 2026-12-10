@@ -145,6 +145,7 @@ chat:
     add: Add
     images: Images
     call: Voice call
+    send-failed: 'The message was not sent. {error}'
   call:
     mute: Mute the microphone
     unmute: Unmute the microphone
