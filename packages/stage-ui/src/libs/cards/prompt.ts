@@ -46,7 +46,7 @@ export function cardLanguagePrompt(card: 'reply' | 'tool') {
     '- Steps or events in order, for example a schedule or the steps of a recipe: Timeline.',
     '- Text that must stay as it is, for example code or a command output: Code.',
     '- Views of one subject under short names, for example today and tomorrow: Tabs.',
-    '- Items of one kind that read best one at a time, for example the days of a forecast: Pages.',
+    '- Items of one kind that read best one at a time, for example the days of a forecast: Pages, with a Page for each item, its short title, and an icon.',
     '- Details that most readers skip, for example the full list behind a summary: Fold.',
     ...(card === 'reply' ? ['- The next steps that the owner can take with one tap: Suggestions, last in the card. Something that only the owner knows, for example a date: Input.'] : []),
     '- A title, an icon, and a subtitle on the Card, so the card says what it shows. A tone when a color fits the subject.',

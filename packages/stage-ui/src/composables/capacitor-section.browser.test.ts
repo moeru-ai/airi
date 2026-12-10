@@ -103,9 +103,8 @@ describe('capacitor quota display and purchase actions', () => {
   beforeEach(() => {
     pinia = createPinia()
     setActivePinia(pinia)
-    vi.stubEnv('VITE_REVENUECAT_WEB_KEY', 'public-test-key')
-    vi.stubEnv('VITE_DISABLE_FLUX_PURCHASE', 'false')
-    vi.stubEnv('VITE_ENABLE_ANALYTICS', 'true')
+    // A dev build sends no product events. Act as a release build.
+    vi.stubEnv('DEV', false)
     capture.mockClear()
     sdk.getCustomerInfo.mockResolvedValue(customer('monthly'))
     sdk.getOfferings.mockResolvedValue({

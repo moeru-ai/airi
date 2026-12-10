@@ -496,7 +496,7 @@
   },
   "packages/stage-ui-live2d/src/components/scenes/live2d/Model.vue": {
     "ts/no-explicit-any": {
-      "count": 9
+      "count": 8
     }
   },
   "packages/stage-ui-live2d/src/composables/live2d/animation.ts": {
