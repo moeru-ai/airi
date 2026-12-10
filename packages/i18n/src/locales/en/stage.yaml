@@ -240,6 +240,36 @@ chat:
     show-less: Show less
     send: Send
     next-steps: Keep talking
+  reply-approval:
+    label: Needs your approval
+    waiting: The reply goes on after your approval
+    show-all: Show all
+    result:
+      approved: Approved
+      partly: Approved {count}/{total}
+      rejected: Not approved
+      stopped: Reply stopped
+    memory-share:
+      title: Add a memory to shared secrets | Add {count} memories to shared secrets
+      from: "{name}'s memory, {time}"
+      approve: Share | Share {count}
+      reject: Do not share
+    memory-change:
+      title: Change a shared secret | Change {count} shared secrets
+      approve: Change | Change {count}
+      reject: Do not change
+      rewrite: Rewrite
+      merge: Merge
+      forget: Delete
+    recipe:
+      title: Save a recipe | Save {count} recipes
+      approve: Save and turn on | Save and turn on {count}
+      reject: Do not save
+      background: Runs in the background
+      answer: '{meaning}: {does}'
+      reply: Reply as usual
+      stay-quiet: Stay quiet
+      hint: 'Reply with this in mind: {hint}'
   reply-choices:
     label: Questions
     other: Or write your own answer

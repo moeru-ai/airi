@@ -246,6 +246,36 @@ chat:
     show-less: 收起
     send: 发送
     next-steps: 接着聊
+  reply-approval:
+    label: 需要你批准
+    waiting: 等你批准后继续回复
+    show-all: 展开全部
+    result:
+      approved: 已批准
+      partly: 已批准 {count}/{total}
+      rejected: 没有批准
+      stopped: 回复已停止
+    memory-share:
+      title: 把这条记忆放进共享的秘密 | 把 {count} 条记忆放进共享的秘密
+      from: '{name} 的记忆，{time}'
+      approve: 共享 | 共享这 {count} 条
+      reject: 不共享
+    memory-change:
+      title: 改一处共享的秘密 | 改 {count} 处共享的秘密
+      approve: 改 | 改这 {count} 处
+      reject: 不改
+      rewrite: 改写
+      merge: 合并
+      forget: 删除
+    recipe:
+      title: 保存配方 | 保存 {count} 个配方
+      approve: 保存并启用 | 保存并启用这 {count} 个
+      reject: 不保存
+      background: 在后台运行
+      answer: '{meaning}：{does}'
+      reply: 照常回复
+      stay-quiet: 不回复
+      hint: 回复时记着：{hint}
   reply-choices:
     label: 问题
     other: 或者写下你自己的回答

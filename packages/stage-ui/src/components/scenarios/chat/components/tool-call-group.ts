@@ -28,13 +28,14 @@ export type ChatSliceEntry
  * - The assistant bubble renders its slices, during streaming and from history alike.
  *
  * Expects:
- * - `hasOwnRenderer` names the calls that render by themselves, such as journal or recipe calls. They split a run.
+ * - `hasOwnRenderer` names the calls that render by themselves, such as journal or recipe calls. They split a run. It
+ *   gets the slice index too, for a call whose look depends on its result.
  *
  * Returns:
  * - Entries in slice order. Result slices join the run that they follow, because they render nothing by themselves.
  *   Text and stickers split runs, so a call never moves away from the text around it.
  */
-export function groupToolCallSlices(slices: readonly ChatSlices[], hasOwnRenderer: (toolName: string) => boolean): ChatSliceEntry[] {
+export function groupToolCallSlices(slices: readonly ChatSlices[], hasOwnRenderer: (toolName: string, sliceIndex: number) => boolean): ChatSliceEntry[] {
   const entries: ChatSliceEntry[] = []
   const occurrences = new Map<string, number>()
   let group: Extract<ChatSliceEntry, { kind: 'tool-group' }> | undefined
@@ -47,7 +48,7 @@ export function groupToolCallSlices(slices: readonly ChatSlices[], hasOwnRendere
       const occurrence = occurrences.get(slice.toolCall.toolCallId) ?? 0
       occurrences.set(slice.toolCall.toolCallId, occurrence + 1)
 
-      if (!hasOwnRenderer(slice.toolCall.toolName)) {
+      if (!hasOwnRenderer(slice.toolCall.toolName, sliceIndex)) {
         if (!group) {
           // A provider can repeat a call id across rounds. The occurrence in the whole reply keeps sibling groups apart.
           group = { kind: 'tool-group', key: `${slice.toolCall.toolCallId}#${occurrence}`, items: [] }
