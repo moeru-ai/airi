@@ -10,18 +10,12 @@ import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
-import { selectMinimaxChatModels } from '../minimax/models'
+import { createOpenRouterModelPolicy, OPENROUTER_BASE_URL } from './models'
 
 export const OPENROUTER_ATTRIBUTION_HEADERS: Record<string, string> = {
   'HTTP-Referer': 'https://airi.moeru.ai/',
   'X-OpenRouter-Title': 'Project AIRI',
 }
-
-const mandatoryReasoningModels = new Set([
-  'minimax/minimax-m3.1-flash',
-  'minimax/minimax-m3.1-flash:free',
-  'minimax/minimax-m4',
-])
 
 const openRouterConfigSchema = z.object({
   apiKey: z
@@ -29,7 +23,7 @@ const openRouterConfigSchema = z.object({
   baseUrl: z
     .string('Base URL')
     .optional()
-    .default('https://openrouter.ai/api/v1/'),
+    .default(OPENROUTER_BASE_URL),
 })
 
 type OpenRouterConfig = z.input<typeof openRouterConfigSchema>
@@ -67,11 +61,9 @@ export const providerOpenRouterAI = defineProvider<OpenRouterConfig, 'openrouter
       headers: OPENROUTER_ATTRIBUTION_HEADERS,
       reasoning,
     })
-    const endpoint = new URL(config.baseUrl ?? 'https://openrouter.ai/api/v1/')
-    const isOpenRouter = endpoint.origin === 'https://openrouter.ai' && endpoint.pathname.replace(/\/$/, '') === '/api/v1'
+    const policy = createOpenRouterModelPolicy(config.baseUrl)
     const generation = (model: string, options?: ChatRequestOptions) => {
-      // These MiniMax routes require reasoning on OpenRouter, including for an older saved toggle.
-      const effectiveOptions = isOpenRouter && mandatoryReasoningModels.has(model) && options?.reasoning === 'disabled'
+      const effectiveOptions = options?.reasoning === 'disabled' && policy.requiresReasoning(model)
         ? undefined
         : options
       return base.generation(model, effectiveOptions)
@@ -85,20 +77,11 @@ export const providerOpenRouterAI = defineProvider<OpenRouterConfig, 'openrouter
 
   extraMethods: {
     listModelCatalog: async (config) => {
-      const baseURL = 'https://openrouter.ai/api/v1/'
       const catalog = await listModelCatalog(
-        { apiKey: config.apiKey, baseURL: config.baseUrl ?? baseURL, headers: OPENROUTER_ATTRIBUTION_HEADERS },
-        { provider: openrouterData, providerId: 'openrouter-ai', baseURL },
+        { apiKey: config.apiKey, baseURL: config.baseUrl ?? OPENROUTER_BASE_URL, headers: OPENROUTER_ATTRIBUTION_HEADERS },
+        { provider: openrouterData, providerId: 'openrouter-ai', baseURL: OPENROUTER_BASE_URL },
       )
-      const endpoint = new URL(config.baseUrl ?? baseURL)
-      if (endpoint.origin !== 'https://openrouter.ai' || endpoint.pathname.replace(/\/$/, '') !== '/api/v1')
-        return catalog
-      return {
-        ...catalog,
-        models: selectMinimaxChatModels(catalog.models, 'openrouter').map(model => mandatoryReasoningModels.has(model.id)
-          ? { ...model, reasoning: { ...model.reasoning, mandatory: true } }
-          : model),
-      }
+      return createOpenRouterModelPolicy(config.baseUrl).projectCatalog(catalog)
     },
   },
 
