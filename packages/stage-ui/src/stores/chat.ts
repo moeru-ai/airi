@@ -1,4 +1,4 @@
-import type { ChatAttachment, ChatInvokedSkill, ChatOrchestratorRuntimeState, ChatOrchestratorSendOptions, CompactMode, Conversation, Recipe, StreamEvent, StreamOptions } from '@proj-airi/core-agent'
+import type { ChatAttachment, ChatFailure, ChatInvokedSkill, ChatOrchestratorRuntimeState, ChatOrchestratorSendOptions, CompactMode, Conversation, Recipe, StreamEvent, StreamOptions } from '@proj-airi/core-agent'
 import type { GenerationProvider, GenerationRequest } from '@proj-airi/provider-inference'
 import type { WebSocketEventInputs } from '@proj-airi/server-sdk'
 import type { TraceSpan } from '@proj-airi/trace-kit'
@@ -13,7 +13,7 @@ import type { ToolCallRerunPayload } from './tool-call-rerun'
 import { errorMessageFrom } from '@moeru/std'
 import { decodeBase64 } from '@moeru/std/base64'
 import { fileSource } from '@proj-airi/audio/encoding'
-import { assertRetainedContextFits, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, isBackgroundRecipe, matchKeywordRecipes, measureRequestTokenUsage, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
+import { assertRetainedContextFits, ChatSetupError, classifyFailure, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, isBackgroundRecipe, matchKeywordRecipes, measureRequestTokenUsage, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
 import { supportsResponsesAudioInputEndpoint } from '@proj-airi/provider-inference'
 import { ATTR_GEN_AI_AGENT_ID, ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_PROVIDER_NAME, ATTR_GEN_AI_REQUEST_MODEL, ATTR_GEN_AI_TOOL_CALL_ARGUMENTS, ATTR_GEN_AI_TOOL_CALL_ID, ATTR_GEN_AI_TOOL_CALL_RESULT, ATTR_GEN_AI_TOOL_NAME, beginSpan, TraceLinkRelations, trackPath } from '@proj-airi/trace-kit'
 import { AgentAttributes, AgentIdKeys, AgentNames, AgentTracks } from '@proj-airi/trace-kit/agent'
@@ -887,7 +887,7 @@ export const useChatStore = defineStore('chat', () => {
       // Throws when the provider is not configured, fails, or returns no text.
       const transcribeRecording = async (recording: { data: string, format?: string }) => {
         if (!hearing.configured)
-          throw new Error('Configure a transcription provider to send audio to this model')
+          throw new ChatSetupError('Configure a transcription provider to send audio to this model')
         // The recording belongs to this turn. A voice input of another turn can run at the same time.
         transcriber ??= hearing.createTranscriber(undefined, { ids: turnIds })
 
@@ -1588,15 +1588,30 @@ export const useChatStore = defineStore('chat', () => {
     await chatSession.deleteMessage(payload)
   }
 
+  /**
+   * Tags a failed send with its origin. An upstream failure also records whether the AIRI service answered. The card
+   * then offers sign-in for the AIRI service, and the provider settings for a service with the owner's own key.
+   */
+  function failureOf(sessionId: string, error: unknown): ChatFailure | undefined {
+    const failure = classifyFailure(error)
+    if (failure?.origin !== 'upstream')
+      return failure
+    const [characterId] = chatSession.characterMembersOf(sessionId)
+    const providerId = characterId ? cardStore.getModules(characterId).consciousness.provider : undefined
+    return providerId && getProviderMode(providerId) === 'official' ? { ...failure, official: true } : failure
+  }
+
   function appendSendError(sessionId: string, error: unknown) {
     if (error instanceof DOMException && error.name === 'AbortError')
       return
     if (!chatSession.getSessionMessagesIfLoaded(sessionId))
       return
 
+    const failure = failureOf(sessionId, error)
     void chatSession.storeMessage(sessionId, {
       role: 'error',
       content: errorMessageFrom(error) ?? 'Unknown chat operation failure',
+      ...(failure ? { failure } : {}),
       id: nanoid(),
       createdAt: Date.now(),
     }).catch(storeError => console.error('[chat] Failed to store a send error:', errorMessageFrom(storeError)))
@@ -1621,7 +1636,7 @@ export const useChatStore = defineStore('chat', () => {
     // Selecting another card while this turn waits in the queue cannot redirect it.
     const [characterId] = chatSession.characterMembersOf(payload.sessionId)
     if (!characterId)
-      throw new Error('The target session has no character')
+      throw new ChatSetupError('The target session has no character')
 
     const { provider: providerId, model: modelId } = cardStore.getModules(characterId).consciousness
 
@@ -1640,7 +1655,7 @@ export const useChatStore = defineStore('chat', () => {
 
     // The active-selection readiness check does not cover the session character's selection.
     if (!isChatSelectionReady(providerId, modelId))
-      throw new Error('No chat provider or model configured for this character')
+      throw new ChatSetupError('No chat provider or model configured for this character')
 
     // Credit daily check-in Flux before an official-provider turn so zero-balance accounts can send their first message.
     if (getProviderMode(providerId) === 'official') {
@@ -1655,7 +1670,7 @@ export const useChatStore = defineStore('chat', () => {
     signal.throwIfAborted()
 
     if (!chatProvider)
-      throw new Error(`Failed to resolve chat provider "${providerId}"`)
+      throw new ChatSetupError(`Failed to resolve chat provider "${providerId}"`)
 
     const selectedModel = (await consciousnessStore.getModelsForProvider(providerId)).find(model => model.id === modelId)
 
@@ -1666,11 +1681,11 @@ export const useChatStore = defineStore('chat', () => {
     const resolveStep = async () => {
       const selection = cardStore.getModules(characterId).consciousness
       if (!isChatSelectionReady(selection.provider, selection.model))
-        throw new Error('No chat provider or model configured for this character')
+        throw new ChatSetupError('No chat provider or model configured for this character')
 
       const stepProvider = await consciousnessStore.getChatProviderInstance(selection.provider, selection.model)
       if (!stepProvider)
-        throw new Error(`Failed to resolve chat provider "${selection.provider}"`)
+        throw new ChatSetupError(`Failed to resolve chat provider "${selection.provider}"`)
       const stepModel = (await consciousnessStore.getModelsForProvider(selection.provider)).find(model => model.id === selection.model)
 
       return {

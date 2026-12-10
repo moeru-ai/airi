@@ -286,18 +286,25 @@ chat:
     answer-line: '{header}：{answer}'
     writing: 正在准备问题…
   error-kinds:
+    setup:
+      title: 聊天还没设置好
+      hint: 检查这个角色的聊天模型和服务来源。
+    agent-loop:
+      title: 这一轮没能做完
+      hint: 重试一次，或者换个说法再问。
     too-large:
       title: 这条消息太大，发不出去
       hint: 这一轮的截图或附件超过了服务允许的大小。减少内容后重试。
     auth:
       title: 模型服务拒绝了登录
-      hint: 检查服务来源里的 API Key，或重新登录。
+      hint: 检查服务来源里这个服务的 API Key。
       hint-signed-out: 登录已失效。重新登录后重试。
       action-sign-in: 登录
       action-providers: 打开服务来源
     no-credit:
       title: 额度用完了
       hint: 去订阅页面补充或订阅后重试。
+      hint-provider: 你自己的服务额度用完了，去对方那里充值后重试。
       action: 打开订阅
     rate-limit:
       title: 请求太频繁了

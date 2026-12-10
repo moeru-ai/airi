@@ -8,7 +8,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
 import { AIRI_FLUX_URL } from '../../../../constants/public-links'
-import { summarizeChatError } from '../../../../libs/chat-error'
+import { chatErrorKindOf } from '../../../../libs/chat-error'
 import { useAuthStore } from '../../../../stores/auth'
 import { MarkdownRenderer } from '../../../markdown'
 import { getChatHistoryItemCopyText } from '../utils'
@@ -49,33 +49,36 @@ const summary = computed(() => {
   const text = payloadStart >= 0 ? firstLine.slice(0, payloadStart) : firstLine
   return text.length > 160 ? `${text.slice(0, 157)}…` : text
 })
-// A known error shows a title and a hint in plain words. Its raw text moves behind the details toggle.
-const known = computed(() => summarizeChatError(props.message.content))
+// A tagged failure shows a title and a hint in plain words. Its raw text moves behind the details toggle.
+// The tag comes from where the failure was thrown, so the card never reads the error text.
+const failure = computed(() => props.message.failure)
+const known = computed(() => failure.value ? chatErrorKindOf(failure.value) : undefined)
+const official = computed(() => failure.value?.origin === 'upstream' && failure.value.official === true)
 const knownHint = computed(() => {
-  const summary = known.value
-  if (!summary)
+  if (!known.value)
     return ''
-  // For a rejected request, the reason from the service tells the user more than a general hint.
-  if ((summary.kind === 'bad-request' || summary.kind === 'not-found') && summary.serviceMessage)
-    return summary.serviceMessage
-  if (summary.kind === 'auth' && !authStore.isAuthenticated)
+  // The AIRI service refuses an expired sign-in. A service with the owner's own key refuses the key.
+  if (known.value === 'auth' && official.value)
     return t('stage.chat.error-kinds.auth.hint-signed-out')
-  return t(`stage.chat.error-kinds.${summary.kind}.hint`)
+  if (known.value === 'no-credit' && !official.value)
+    return t('stage.chat.error-kinds.no-credit.hint-provider')
+  return t(`stage.chat.error-kinds.${known.value}.hint`)
 })
 
 /**
  * A failure that the owner can fix on another page gets a button to it.
- * - No Flux left: the Subscription page.
- * - Refused sign-in while signed out: sign in. While signed in, the key of a third-party provider is the usual cause.
+ * - No Flux left on the AIRI service: the Subscription page.
+ * - Refused sign-in on the AIRI service: sign in. Refused key of another service: the provider settings.
+ * - A chat that is not set up: the provider settings.
  */
 const action = computed<{ label: string, to: string } | { label: string, run: () => void } | undefined>(() => {
-  if (known.value?.kind === 'no-credit')
+  if (known.value === 'no-credit' && official.value)
     return { label: t('stage.chat.error-kinds.no-credit.action'), to: AIRI_FLUX_URL }
-  if (known.value?.kind !== 'auth')
-    return undefined
-  if (!authStore.isAuthenticated)
+  if (known.value === 'auth' && official.value)
     return { label: t('stage.chat.error-kinds.auth.action-sign-in'), run: () => void authStore.requestLogin() }
-  return { label: t('stage.chat.error-kinds.auth.action-providers'), to: '/settings/providers' }
+  if (known.value === 'auth' || known.value === 'setup')
+    return { label: t('stage.chat.error-kinds.auth.action-providers'), to: '/settings/providers' }
+  return undefined
 })
 const actionClasses = [
   'mt-2.5 inline-flex min-h-8 items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium no-underline',
@@ -138,7 +141,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
             <div v-if="showPlaceholder" :class="['i-eos-icons:three-dots-loading']" />
             <template v-else-if="known">
               <p :class="['mt-1 mb-0 [overflow-wrap:anywhere] text-sm text-neutral-800 font-medium leading-relaxed dark:text-neutral-100']">
-                {{ t(`stage.chat.error-kinds.${known.kind}.title`) }}
+                {{ t(`stage.chat.error-kinds.${known}.title`) }}
               </p>
               <p :class="['mt-1 mb-0 [overflow-wrap:anywhere] text-xs text-neutral-500 leading-relaxed dark:text-neutral-400']">
                 {{ knownHint }}

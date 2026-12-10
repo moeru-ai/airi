@@ -280,18 +280,25 @@ chat:
     answer-line: '{header}: {answer}'
     writing: Writing questions…
   error-kinds:
+    setup:
+      title: Chat is not set up yet
+      hint: Check the chat model and the provider of this character.
+    agent-loop:
+      title: This turn could not finish
+      hint: Retry, or ask again in other words.
     too-large:
       title: This message is too large to send
       hint: A screenshot or an attachment in this turn is over the size limit of the service. Retry with less content.
     auth:
       title: The model service refused the sign-in
-      hint: Check the API key in the provider settings, or sign in again.
+      hint: Check the API key of this service in the provider settings.
       hint-signed-out: You are signed out. Sign in, then retry.
       action-sign-in: Sign in
       action-providers: Open Providers
     no-credit:
       title: Out of Flux for this request
       hint: Top up or subscribe on the Subscription page, then retry.
+      hint-provider: The service of your own key has no credit left. Top up there, then retry.
       action: Open Subscription
     rate-limit:
       title: Too many requests right now

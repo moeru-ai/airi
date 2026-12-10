@@ -2,20 +2,13 @@ import type { AssistantTurn, SystemTurn } from '../messages/types'
 
 import { APICallError } from '@xsai/shared'
 
-// A 400 with one of these reasons comes from the size or the images of the request, not from the account or the model.
-const CONTENT_REJECTION_PATTERN = /context|too long|too large|too many tokens|token limit|image/iu
-
 /**
- * Whether the provider rejected one request for its size or its content.
- * The service itself works, so a smaller request without images can still succeed.
- * An error with the account, the network, or the service fails the same way again, so it is not recoverable.
+ * Whether the model service rejected one request as too large (HTTP 413).
+ * The service itself works, so a smaller request without images can still succeed. The status decides this, not the
+ * text of the response, because every service words its errors differently.
  */
 export function isRecoverableRequestError(error: unknown): error is APICallError {
-  if (!(error instanceof APICallError))
-    return false
-  if (error.statusCode === 413)
-    return true
-  return error.statusCode === 400 && CONTENT_REJECTION_PATTERN.test(error.responseBody ?? '')
+  return error instanceof APICallError && error.statusCode === 413
 }
 
 /** Carries a recoverable provider rejection and the rounds that finished before it, so the same turn can go on. */

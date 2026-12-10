@@ -8,6 +8,7 @@ import { APICallError } from '@xsai/shared'
 import { omitImages } from '../messages/omit-images'
 import { streamChatCompletions } from './chat-completions'
 import { DecisionStepLimitReached, DEFAULT_MAX_STEPS } from './decision-budget'
+import { NetworkFailure } from './failure'
 import { isRecoverableRequestError, RecoverableRequestFailure, requestFailureObservation } from './recoverable-request'
 import { createContinuationScope, supportsContentArray, supportsTools } from './request-context'
 import { RequestSwitch } from './request-switch'
@@ -124,6 +125,8 @@ async function streamOnce({
       settled = true
       reject(recovers(error) ? new RecoverableRequestFailure(error as APICallError, partialTurnOf()) : error)
     }
+    // A rejection of the provider request itself, not of an event consumer. A network error there is a `TypeError`.
+    const rejectFromProvider = (error: unknown) => rejectOnce(error instanceof TypeError ? new NetworkFailure(error) : error)
     // A request switch retries the request, and a caller abort is a cancellation that the caller already knows about.
     // Logging either one as a failure fills the console during normal speech, for example when a voice plugin
     // cancels a judgement because the speaker continued.
@@ -136,6 +139,10 @@ async function streamOnce({
       // The chat ends the turn on an error event. A recoverable rejection goes back to the loop instead.
       if (streamEvent?.type === 'error' && recovers(streamEvent.error)) {
         rejectOnce(streamEvent.error)
+        return
+      }
+      if (streamEvent?.type === 'error' && streamEvent.error instanceof TypeError) {
+        rejectFromProvider(streamEvent.error)
         return
       }
       try {
@@ -213,7 +220,7 @@ async function streamOnce({
           resolveOnce()
           return
         }
-        rejectOnce(error)
+        rejectFromProvider(error)
         if (reportsFailure(error))
           console.error('Stream steps error:', error)
       })

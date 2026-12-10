@@ -684,11 +684,9 @@ describe('chat history', () => {
       global: { plugins: [createEnglishI18n()] },
     })
 
-    // The card names the failure in plain words and keeps the service reason, but not the raw body.
-    await vi.waitFor(() => expect(screen.container.textContent).toContain('The model service rejected this request'))
-    expect(screen.container.textContent).toContain('Invalid schema for configure_wake_words')
-    expect(screen.container.textContent).not.toContain('Remote sent 400 response')
-    expect(screen.container.textContent).not.toContain('x'.repeat(50))
+    // An error without an origin tag keeps a short summary of its own text.
+    await vi.waitFor(() => expect(screen.container.textContent).toContain('Remote sent 400 response'))
+    expect(screen.container.textContent).not.toContain('Invalid schema for configure_wake_words')
 
     const disclosure = screen.getByRole('button', { name: 'Details' })
     await expect.element(disclosure).toHaveAttribute('aria-expanded', 'false')
@@ -698,11 +696,11 @@ describe('chat history', () => {
     expect(screen.container.querySelector('pre')?.textContent).toBe(content)
   })
 
-  it('explains a known provider error and keeps the raw text in its details', async () => {
+  it('explains a tagged failure from its origin, not its text, and keeps the raw text in its details', async () => {
     const content = 'Remote sent 413 response: {"error":"PAYLOAD_TOO_LARGE","message":"Payload Too Large"}'
     const screen = await render(ChatHistory, {
       props: {
-        messages: [{ role: 'user', content: 'Open the browser' }, { role: 'error', content }],
+        messages: [{ role: 'user', content: 'Open the browser' }, { role: 'error', content, failure: { origin: 'upstream', status: 413 } }],
         style: 'height: 480px; width: 480px; overflow-y: auto;',
       },
       global: { plugins: [createEnglishI18n()] },
@@ -715,11 +713,11 @@ describe('chat history', () => {
     await vi.waitFor(() => expect(screen.container.querySelector('pre')?.textContent).toBe(content))
   })
 
-  it('links a failure for missing Flux to the Subscription page', async () => {
+  it('links missing Flux on the AIRI service to the Subscription page', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:path(.*)*', component: { render: () => null } }] })
     const screen = await render(ChatHistory, {
       props: {
-        messages: [{ role: 'user', content: 'hello' }, { role: 'error', content: 'Remote sent 402 response: {"error":"PAYMENT_REQUIRED","message":"Insufficient flux"}' }],
+        messages: [{ role: 'user', content: 'hello' }, { role: 'error', content: 'Remote sent 402 response: {"error":"PAYMENT_REQUIRED","message":"Insufficient flux"}', failure: { origin: 'upstream', status: 402, official: true } }],
         style: 'height: 480px; width: 480px; overflow-y: auto;',
       },
       global: { plugins: [createEnglishI18n(), router] },
@@ -728,6 +726,25 @@ describe('chat history', () => {
     const link = screen.getByRole('link', { name: 'Open Subscription' })
     await expect.element(link).toHaveAttribute('href', '/settings/flux')
     expect(screen.container.textContent).toContain('Out of Flux for this request')
+  })
+
+  it('offers sign-in for the AIRI service and the provider settings for an own key', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:path(.*)*', component: { render: () => null } }] })
+    const screen = await render(ChatHistory, {
+      props: {
+        messages: [
+          { role: 'user', content: 'hello' },
+          { role: 'error', content: 'Remote sent 401 response: {}', failure: { origin: 'upstream', status: 401, official: true } },
+          { role: 'user', content: 'hello again' },
+          { role: 'error', content: 'Remote sent 401 response: {}', failure: { origin: 'upstream', status: 401 } },
+        ],
+        style: 'height: 640px; width: 480px; overflow-y: auto;',
+      },
+      global: { plugins: [createEnglishI18n(), router] },
+    })
+
+    await expect.element(screen.getByRole('button', { name: 'Sign in' })).toBeVisible()
+    await expect.element(screen.getByRole('link', { name: 'Open Providers' })).toHaveAttribute('href', '/settings/providers')
   })
 
   it('emits retry-message for an error after partial assistant output', async () => {

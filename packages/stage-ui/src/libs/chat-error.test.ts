@@ -1,16 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { summarizeChatError } from './chat-error'
+import { chatErrorKindOf } from './chat-error'
 
-describe('summarizeChatError', () => {
-  it('reads the status and the message of a provider response', () => {
-    expect(summarizeChatError('Remote sent 413 response: {"error":"PAYLOAD_TOO_LARGE","message":"Payload Too Large"}'))
-      .toEqual({ kind: 'too-large', status: 413, serviceMessage: 'Payload Too Large' })
-  })
-
-  it('prefers the nested OpenAI error message', () => {
-    expect(summarizeChatError('Remote sent 400 response: {"error":{"message":"This model is not available in your region.","code":"region_not_supported"}}'))
-      .toEqual({ kind: 'bad-request', status: 400, serviceMessage: 'This model is not available in your region.' })
+describe('chatErrorKindOf', () => {
+  it('maps the origin of a failure to its card', () => {
+    expect(chatErrorKindOf({ origin: 'setup' })).toBe('setup')
+    expect(chatErrorKindOf({ origin: 'network' })).toBe('network')
+    expect(chatErrorKindOf({ origin: 'network', timeout: true })).toBe('timeout')
+    expect(chatErrorKindOf({ origin: 'agent-loop' })).toBe('agent-loop')
   })
 
   it.each([
@@ -18,35 +15,18 @@ describe('summarizeChatError', () => {
     [403, 'auth'],
     [402, 'no-credit'],
     [404, 'not-found'],
+    [408, 'timeout'],
+    [413, 'too-large'],
+    [422, 'bad-request'],
     [429, 'rate-limit'],
     [500, 'server'],
-    [503, 'server'],
     [504, 'timeout'],
-    [422, 'bad-request'],
-  ] as const)('sorts status %i as %s', (status, kind) => {
-    expect(summarizeChatError(`Remote sent ${status} response: {}`)?.kind).toBe(kind)
+  ] as const)('maps upstream status %i to %s, for the AIRI service and for a third-party one alike', (status, kind) => {
+    expect(chatErrorKindOf({ origin: 'upstream', status })).toBe(kind)
+    expect(chatErrorKindOf({ origin: 'upstream', status, official: true })).toBe(kind)
   })
 
-  it('cuts a long service message to one short line', () => {
-    const summary = summarizeChatError(`Remote sent 400 response: {"message":"${'x'.repeat(500)}"}`)
-    expect(summary?.serviceMessage).toHaveLength(198)
-    expect(summary?.serviceMessage?.endsWith('…')).toBe(true)
-  })
-
-  it('keeps a short plain-text body and drops an HTML page', () => {
-    expect(summarizeChatError('Remote sent 502 response: Bad Gateway')?.serviceMessage).toBe('Bad Gateway')
-    expect(summarizeChatError('Remote sent 502 response: <html><body>Bad Gateway</body></html>')?.serviceMessage).toBeUndefined()
-  })
-
-  it('recognizes a request timeout and a failed fetch', () => {
-    expect(summarizeChatError('No response within 75000 ms')).toEqual({ kind: 'timeout' })
-    expect(summarizeChatError('Failed to fetch')).toEqual({ kind: 'network' })
-    expect(summarizeChatError('Load failed')).toEqual({ kind: 'network' })
-  })
-
-  it('leaves an unknown error to the raw text', () => {
-    expect(summarizeChatError('Failed to resolve chat provider "mock-provider"')).toBeUndefined()
-    expect(summarizeChatError('Remote sent 302 response: ')).toBeUndefined()
-    expect(summarizeChatError('')).toBeUndefined()
+  it('has no card for a status that is not an error', () => {
+    expect(chatErrorKindOf({ origin: 'upstream', status: 302 })).toBeUndefined()
   })
 })
