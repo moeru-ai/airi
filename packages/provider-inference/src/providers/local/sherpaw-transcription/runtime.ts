@@ -44,7 +44,7 @@ interface LoadedRecognizer {
   /** Loads the model before the first input. Later loads of the same Worker return at once. */
   load: () => Promise<void>
   /** Gives the recognizer to one speech input. The input must call `release` when it ends. */
-  lease: () => { request: SherpawRequest<RecognizerEvent, FinishResult>, events: ReadableStream<RecognizerEvent>, release: () => void }
+  lease: () => { request: SherpawRequest<RecognizerEvent, FinishResult>, events: ReadableStream<RecognizerEvent>, release: () => Promise<void> }
   terminate: () => void
 }
 
@@ -100,16 +100,18 @@ function createLoadedRecognizer(transport: SherpawSpeechTransport & { events: Re
     current = controller
     let released = false
 
-    function release() {
+    /** Frees the recognizer for the next input at once. The returned promise settles after the recognizer reset. */
+    function release(): Promise<void> {
       if (released)
-        return
+        return Promise.resolve()
       released = true
       // The transport runs commands in order, so a later input pushes audio only after this reset.
-      void transport.reset?.().catch(() => {})
+      const reset = transport.reset?.().catch(() => {}) ?? Promise.resolve()
       if (current === controller)
         current = undefined
       closeOrIgnore(controller)
       busy = false
+      return reset
     }
 
     const request: SherpawRequest<RecognizerEvent, FinishResult> = {
@@ -123,9 +125,7 @@ function createLoadedRecognizer(transport: SherpawSpeechTransport & { events: Re
         enqueueOrDrop(controller, { type: 'transcription.completed' })
         return { text: lastText, sentenceCount: lastText ? 1 : 0 }
       },
-      async dispose() {
-        release()
-      },
+      dispose: release,
     }
     return { request, events, release }
   }
@@ -134,11 +134,9 @@ function createLoadedRecognizer(transport: SherpawSpeechTransport & { events: Re
     get busy() {
       return busy
     },
-    load: async () => {
-      await transport.load()
-    },
+    load: transport.load,
     lease,
-    terminate: () => transport.terminateSpeech(),
+    terminate: transport.terminateSpeech,
   }
 }
 
@@ -148,10 +146,7 @@ const MAX_KEPT_RECOGNIZERS = 2
 /**
  * Creates a Provider instance for one configured model.
  *
- * The instance keeps up to two loaded recognizer Workers between speech inputs, so a caller that holds the instance,
- * for example Hearing during a voice call, starts each input without a model load.
- * An input that starts while all kept Workers are busy gets an extra Worker, which ends with the input.
- * A failed Worker ends. Provider disposal ends every Worker.
+ * A caller that holds the instance, for example Hearing during a voice call, starts each input without a model load.
  */
 export function createProvider(config: { model: SherpawModelId }, host: SherpawTranscriptionHost) {
   const kept = new Set<LoadedRecognizer>()
@@ -176,10 +171,9 @@ export function createProvider(config: { model: SherpawModelId }, host: SherpawT
         modelConfig: { modelingUnit: model.modelingUnit },
       },
     })
-    const events = transport.events
-    if (!events)
+    if (!transport.events)
       throw new Error('Sherpaw did not provide transcription events.')
-    return createLoadedRecognizer(Object.assign(transport, { events }))
+    return createLoadedRecognizer(Object.assign(transport, { events: transport.events }))
   }
 
   function acquireRecognizer(abortSignal?: AbortSignal) {
@@ -266,7 +260,7 @@ export function createProvider(config: { model: SherpawModelId }, host: SherpawT
         throw options.abortSignal.reason
       throw error
     }).finally(() => {
-      release()
+      void release()
       // A failed Worker can hold a broken recognizer. An extra Worker ends with its input.
       if (failed || extra)
         endRecognizer(recognizer)
