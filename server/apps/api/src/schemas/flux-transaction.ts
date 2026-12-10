@@ -25,6 +25,8 @@ export const fluxTransaction = pgTable('flux_transaction', {
 }, table => [
   index('flux_tx_user_id_idx').on(table.userId),
   index('flux_tx_created_at_idx').on(table.createdAt),
+  // The admin ledger list orders by (created_at, id) in one direction and reads this index forward or backward.
+  index('flux_tx_created_at_id_idx').on(table.createdAt, table.id),
   index('flux_tx_settlement_idx').on(table.settlementId),
   uniqueIndex('flux_tx_user_operation_uidx').on(table.userId, table.operationId).where(sql`operation_id IS NOT NULL`),
   uniqueIndex('flux_tx_user_request_uniq')
