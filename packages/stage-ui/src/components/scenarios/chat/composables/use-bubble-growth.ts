@@ -1,11 +1,11 @@
+import type { SpringState } from '@proj-airi/ui'
 import type { Ref } from 'vue'
 
-import type { SettlingValue } from './settle-spring'
-
+import { stepCriticalSpring } from '@proj-airi/ui'
 import { usePreferredReducedMotion, useRafFn, useResizeObserver } from '@vueuse/core'
 import { watch } from 'vue'
 
-import { REST_DISTANCE, stepSettle } from './settle-spring'
+import { REST_DISTANCE, SETTLE_OMEGA } from './settle-spring'
 
 interface BubbleGrowthOptions {
   /** The bubble. Its end edge and its bottom edge move, and it clips the content that it does not show yet. */
@@ -18,7 +18,7 @@ interface BubbleGrowthOptions {
   opensEmpty: () => boolean
 }
 
-function isAtRest(edge: SettlingValue, target: number, dt: number) {
+function isAtRest(edge: SpringState, target: number, dt: number) {
   return Math.abs(edge.position - target) < REST_DISTANCE && Math.abs(edge.velocity * dt) < REST_DISTANCE
 }
 
@@ -33,8 +33,8 @@ function isAtRest(edge: SettlingValue, target: number, dt: number) {
 export function useBubbleGrowth({ bubble, content, growing, opensEmpty }: BubbleGrowthOptions) {
   const reducedMotion = usePreferredReducedMotion()
   let engaged = false
-  let width: SettlingValue = { position: 0, velocity: 0 }
-  let height: SettlingValue = { position: 0, velocity: 0 }
+  let width: SpringState = { position: 0, velocity: 0 }
+  let height: SpringState = { position: 0, velocity: 0 }
 
   function applySize(element: HTMLElement) {
     element.style.width = `${width.position}px`
@@ -63,8 +63,8 @@ export function useBubbleGrowth({ bubble, content, growing, opensEmpty }: Bubble
     const targetWidth = contentElement.offsetWidth
     const targetHeight = contentElement.offsetHeight
     const dt = delta / 1000
-    width = stepSettle(width, targetWidth, dt)
-    height = stepSettle(height, targetHeight, dt)
+    width = stepCriticalSpring(width, targetWidth, SETTLE_OMEGA, dt)
+    height = stepCriticalSpring(height, targetHeight, SETTLE_OMEGA, dt)
     if (isAtRest(width, targetWidth, dt) && isAtRest(height, targetHeight, dt)) {
       width = { position: targetWidth, velocity: 0 }
       height = { position: targetHeight, velocity: 0 }
