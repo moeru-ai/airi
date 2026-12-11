@@ -258,6 +258,7 @@ const errorMessages = ref<ChatHistoryItem[]>([
   {
     role: 'error',
     content: 'Remote sent 413 response: {"error":"PAYLOAD_TOO_LARGE","message":"Payload Too Large"}',
+    failure: { origin: 'upstream', status: 413, official: true },
   },
 ])
 

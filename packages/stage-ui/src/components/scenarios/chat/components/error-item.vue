@@ -191,10 +191,10 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
                 @click.stop="detailsOpen = !detailsOpen"
               >
                 {{ t(detailsOpen ? 'stage.chat.error-details.hide' : 'stage.chat.error-details.show') }}
+                <!-- The details open in place, so the arrow points down, and up once they are open. -->
                 <span
-                  v-if="!detailsOpen"
                   aria-hidden="true"
-                  :class="['i-solar:alt-arrow-right-linear size-3 shrink-0']"
+                  :class="[detailsOpen ? 'i-solar:alt-arrow-up-linear' : 'i-solar:alt-arrow-down-linear', 'size-3 shrink-0']"
                 />
               </BasicButton>
             </div>
