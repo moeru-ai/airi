@@ -9,6 +9,7 @@ import {
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
+import { Alert, Button } from '@proj-airi/ui'
 import { watchDebounced } from '@vueuse/core'
 import { cloneDeep } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
@@ -42,6 +43,11 @@ Object.freeze(emptyVoices)
 const availableVoices = computed(() => {
   return speechStore.availableVoices[providerId] ?? emptyVoices
 })
+
+// The store keeps a failed catalog request's message here; without it the
+// playground only says a voice is required.
+const voicesLoading = computed(() => speechStore.voiceCatalogStatus[providerId]?.loading ?? false)
+const voiceCatalogError = computed(() => speechStore.voiceCatalogStatus[providerId]?.error ?? null)
 
 async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: boolean) {
   const provider = await providersStore.getProviderInstance(providerId) as SpeechProviderWithExtraOptions<string>
@@ -108,11 +114,26 @@ watchDebounced([
     :default-model="defaultModel"
   >
     <template #playground>
+      <Alert
+        v-if="voiceCatalogError && !voicesLoading"
+        tone="danger"
+        :title="t('settings.pages.providers.provider.lokutor.errors.voices-load-failed')"
+      >
+        <div :class="['whitespace-pre-wrap break-all']">
+          {{ voiceCatalogError }}
+        </div>
+        <template #actions>
+          <Button size="sm" color="red" @click="loadVoicesWhenConfigured">
+            {{ t('settings.dialogs.onboarding.retry') }}
+          </Button>
+        </template>
+      </Alert>
       <SpeechPlayground
         :available-voices="availableVoices"
         :voice="voice"
         :generate-speech="handleGenerateSpeech"
         :api-key-configured="apiKeyConfigured"
+        :voices-loading="voicesLoading"
         :default-text="t('settings.pages.providers.provider.lokutor.playground.default-text')"
         @update:voice="selectVoice"
       />
