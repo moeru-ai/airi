@@ -1826,6 +1826,7 @@ pages:
         description: Voz en 13 idiomas y clonación de voz, con los modelos propios de Lokutor.
         errors:
           provider-initialization-failed: No se pudo inicializar el proveedor Lokutor.
+          voices-load-failed: No se pudieron cargar las voces de Lokutor.
         playground:
           default-text: '¡Hola! Esta es una prueba de síntesis de voz de Lokutor.'
         transcription-description: Voz a texto con los modelos propios de Lokutor.
