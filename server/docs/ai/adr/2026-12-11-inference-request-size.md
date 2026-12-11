@@ -1,6 +1,6 @@
 # Inference request size
 
-Status: proposed
+Status: accepted
 
 ## Context
 
