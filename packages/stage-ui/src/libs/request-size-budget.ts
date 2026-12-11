@@ -1,5 +1,7 @@
 import type { Conversation, Turn } from '@proj-airi/core-agent'
 
+import { isPlainObject } from 'es-toolkit'
+
 /** Encodes an image data URL smaller, at the same pixel size, so coordinates that the model reads stay valid. */
 export type EncodeImageSmaller = (dataUrl: string) => Promise<string>
 
@@ -17,64 +19,90 @@ export const LEFT_OUT_IMAGE_TEXT = '[An earlier image was left out to keep the r
 // Encoding a small image saves little and costs a decode, so only larger inline images are encoded.
 const ENCODE_MIN_BYTES = 256 * 1024
 
-interface ImageSegment { type: 'image', url: string, detail?: 'auto' | 'low' | 'high' }
-type ImageVisitor = (image: ImageSegment) => ImageSegment | { type: 'text', text: string }
+/**
+ * What happens to one inline image, by its data URL.
+ * - A string: the image keeps its place with this smaller data URL.
+ * - `null`: a short text takes its place.
+ * - `undefined`: the image stays as it is.
+ */
+type ReplaceImage = (url: string) => string | null | undefined
 
-function isInlineImage(segment: { type: string }): segment is ImageSegment {
-  return segment.type === 'image' && 'url' in segment && typeof segment.url === 'string' && segment.url.startsWith('data:image/')
+function isInlineImageUrl(url: unknown): url is string {
+  return typeof url === 'string' && url.startsWith('data:image/')
 }
 
 /**
- * Applies a visitor to every inline image of a conversation, oldest first, in user turns and in tool results.
- * A round whose image changed drops its native provider messages. The round then projects from its own content
- * and tool results, which hold the changed image. Native messages would replay the old one.
+ * Replaces images in the native provider messages of a round and keeps everything else.
+ * Native messages also hold provider state, such as reasoning, that a later request of the tool loop must send back.
  */
-function mapImages(conversation: Conversation, visit: ImageVisitor): Conversation {
-  const mapSegments = <Segment extends { type: string }>(segments: Segment[]) => {
-    let changed = false
-    const next = segments.map((segment) => {
-      if (!isInlineImage(segment))
-        return segment
-      const result = visit(segment)
-      changed ||= result !== segment
-      return result
-    })
-    return { next: next as Segment[], changed }
+function replaceNativeImages(value: unknown, replace: ReplaceImage): unknown {
+  if (Array.isArray(value))
+    return value.map(item => replaceNativeImages(item, replace))
+  if (!isPlainObject(value))
+    return value
+
+  // A Chat Completions content part.
+  if (value.type === 'image_url' && isPlainObject(value.image_url) && isInlineImageUrl(value.image_url.url)) {
+    const next = replace(value.image_url.url)
+    if (next === undefined)
+      return value
+    return next === null
+      ? { type: 'text', text: LEFT_OUT_IMAGE_TEXT }
+      : { ...value, image_url: { ...value.image_url, url: next } }
   }
+  // A Responses content part.
+  if (value.type === 'input_image' && isInlineImageUrl(value.image_url)) {
+    const next = replace(value.image_url)
+    if (next === undefined)
+      return value
+    return next === null
+      ? { type: 'input_text', text: LEFT_OUT_IMAGE_TEXT }
+      : { ...value, image_url: next }
+  }
+
+  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, replaceNativeImages(child, replace)]))
+}
+
+/** Replaces inline images in user turns, in tool results, and in the native provider messages of each round. */
+function replaceImages(conversation: Conversation, replace: ReplaceImage): Conversation {
+  const replaceSegments = <Segment extends { type: string }>(segments: Segment[]) => segments.map((segment) => {
+    if (segment.type !== 'image' || !('url' in segment) || !isInlineImageUrl(segment.url))
+      return segment
+    const next = replace(segment.url)
+    if (next === undefined)
+      return segment
+    return (next === null ? { type: 'text', text: LEFT_OUT_IMAGE_TEXT } : { ...segment, url: next }) as Segment
+  })
 
   const turns = conversation.turns.map((turn): Turn => {
     if (turn.type === 'user')
-      return { ...turn, content: mapSegments(turn.content).next }
+      return { ...turn, content: replaceSegments(turn.content) }
     if (turn.type !== 'assistant')
       return turn
     return {
       ...turn,
-      rounds: turn.rounds.map((round) => {
-        let changed = false
-        const toolInvocations = round.toolInvocations.map((invocation) => {
-          if (invocation.execution.status !== 'succeeded' && invocation.execution.status !== 'failed')
-            return invocation
-          const output = mapSegments(invocation.execution.output)
-          changed ||= output.changed
-          return { ...invocation, execution: { ...invocation.execution, output: output.next } }
-        })
-        if (!changed)
-          return { ...round, toolInvocations }
-        const { continuation: _continuation, ...rest } = round
-        return { ...rest, toolInvocations }
-      }),
+      rounds: turn.rounds.map(round => ({
+        ...round,
+        toolInvocations: round.toolInvocations.map(invocation => invocation.execution.status === 'succeeded' || invocation.execution.status === 'failed'
+          ? { ...invocation, execution: { ...invocation.execution, output: replaceSegments(invocation.execution.output) } }
+          : invocation),
+        ...(round.continuation
+          ? { continuation: { ...round.continuation, data: replaceNativeImages(round.continuation.data, replace) as typeof round.continuation.data } }
+          : {}),
+      })),
     }
   })
   return { ...conversation, turns }
 }
 
-function inlineImagesOf(conversation: Conversation) {
-  const images: ImageSegment[] = []
-  mapImages(conversation, (image) => {
-    images.push(image)
-    return image
+/** The distinct inline image URLs of a conversation, oldest first. */
+function inlineImageUrlsOf(conversation: Conversation) {
+  const urls = new Set<string>()
+  replaceImages(conversation, (url) => {
+    urls.add(url)
+    return undefined
   })
-  return images
+  return [...urls]
 }
 
 /**
@@ -89,24 +117,22 @@ export async function fitRequestSize(conversation: Conversation, budget: Request
   if (budget.measure(conversation) <= budget.maxBytes)
     return conversation
 
-  const encoded = new Map<string, string>()
-  for (const image of inlineImagesOf(conversation)) {
-    if (image.url.length < ENCODE_MIN_BYTES || encoded.has(image.url))
+  const replacements = new Map<string, string | null>()
+  for (const url of inlineImageUrlsOf(conversation)) {
+    if (url.length < ENCODE_MIN_BYTES)
       continue
-    const smaller = await budget.encode(image.url)
-    if (smaller.length < image.url.length)
-      encoded.set(image.url, smaller)
+    const smaller = await budget.encode(url)
+    if (smaller.length < url.length)
+      replacements.set(url, smaller)
   }
-  let fitted = encoded.size
-    ? mapImages(conversation, image => encoded.has(image.url) ? { ...image, url: encoded.get(image.url)! } : image)
-    : conversation
+  const apply = () => replaceImages(conversation, url => replacements.get(url))
 
-  let leftOut = 0
-  const total = inlineImagesOf(fitted).length
-  while (budget.measure(fitted) > budget.maxBytes && leftOut < total) {
-    leftOut++
-    let index = 0
-    fitted = mapImages(fitted, image => index++ === 0 ? { type: 'text', text: LEFT_OUT_IMAGE_TEXT } : image)
+  let fitted = replacements.size ? apply() : conversation
+  for (const url of inlineImageUrlsOf(conversation)) {
+    if (budget.measure(fitted) <= budget.maxBytes)
+      break
+    replacements.set(url, null)
+    fitted = apply()
   }
   return fitted
 }

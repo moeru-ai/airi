@@ -1,4 +1,5 @@
 import type { Conversation } from '@proj-airi/core-agent'
+import type { Message } from '@xsai/shared-chat'
 
 import { describe, expect, it, vi } from 'vitest'
 
@@ -21,7 +22,7 @@ function conversationWith(older: string, newer: string): Conversation {
           content: [{ type: 'tool', invocationId: 'i1' }],
           toolInvocations: [{ id: 'i1', callId: 'c1', name: 'computer_observe', arguments: '{}', execution: { status: 'succeeded', output: [{ type: 'text', text: 'Screen' }, { type: 'image', url: newer }] } }],
           projectionIssues: [],
-          continuation: { protocol: 'chat-completions', scope: 's', data: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: newer } }] }] },
+          continuation: { protocol: 'chat-completions', scope: 's', data: [{ role: 'assistant', content: '', reasoning_content: 'I must look at the screen first.' } as Message, { role: 'user', content: [{ type: 'image_url', image_url: { url: newer } }] }] },
         }],
       },
     ],
@@ -37,7 +38,7 @@ describe('fitRequestSize', () => {
     expect(encode).not.toHaveBeenCalled()
   })
 
-  it('encodes large images smaller and drops the native messages that hold the old image', async () => {
+  it('encodes large images smaller, also in the native messages, and keeps their reasoning', async () => {
     const conversation = conversationWith(bigImage('old'), bigImage('new'))
     const encode = vi.fn(async (url: string) => `data:image/jpeg;base64,${url.slice(22, 25)}`)
 
@@ -48,8 +49,12 @@ describe('fitRequestSize', () => {
     const json = JSON.stringify(fitted)
     expect(json).not.toContain('data:image/png')
     expect(json).toContain('data:image/jpeg;base64,old')
+    // Native messages keep the reasoning that a later request of the tool loop sends back. Only the image changes.
     const assistant = fitted.turns[1]
-    expect(assistant?.type === 'assistant' && assistant.rounds[0]?.continuation).toBeUndefined()
+    const native = JSON.stringify(assistant?.type === 'assistant' && assistant.rounds[0]?.continuation?.data)
+    expect(native).toContain('I must look at the screen first.')
+    expect(native).toContain('data:image/jpeg;base64,new')
+    expect(native).not.toContain('data:image/png')
     // The source conversation and its stored images stay as they were.
     expect(JSON.stringify(conversation)).toContain('data:image/png')
   })
@@ -65,6 +70,9 @@ describe('fitRequestSize', () => {
     expect(json).not.toContain(`base64,old`)
     expect(json).toContain(`base64,new`)
     expect(measure(fitted)).toBeLessThanOrEqual(600 * 1024)
+    // The newest image stays in the native messages too.
+    const assistant = fitted.turns[1]
+    expect(JSON.stringify(assistant?.type === 'assistant' && assistant.rounds[0]?.continuation?.data)).toContain('base64,new')
   })
 
   it('sends a request whose text alone is too large without its images, and stops there', async () => {
@@ -72,6 +80,8 @@ describe('fitRequestSize', () => {
 
     const fitted = await fitRequestSize(conversation, { maxBytes: 10, measure, encode: async url => url })
 
-    expect(JSON.stringify(fitted)).not.toContain('data:image')
+    const json = JSON.stringify(fitted)
+    expect(json).not.toContain('data:image')
+    expect(json).toContain('I must look at the screen first.')
   })
 })
