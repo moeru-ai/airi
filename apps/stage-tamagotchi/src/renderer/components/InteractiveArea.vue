@@ -265,8 +265,8 @@ function sendToChat(payload: ChatSendPayload) {
 }
 provide(chatOwnerSendKey, sendToChat)
 
-// The text of a message that the owner sends flies from the composer into its bubble.
-const sendFlight = new ChatSendFlight()
+// A message that the owner sends shows in the history at once, and its text flies from the composer into its bubble.
+const sendFlight = new ChatSendFlight(() => viewportLayout.value?.flightLayer)
 const messageInputField = useTemplateRef<InstanceType<typeof BasicTextarea>>('message-input')
 watch(activeSessionId, () => sendFlight.cancel())
 onScopeDispose(() => sendFlight.cancel())
@@ -274,11 +274,19 @@ onScopeDispose(() => sendFlight.cancel())
 const composer = useChatComposer<ChatImageAttachment>({
   activeSessionId,
   onSubmit: (submission) => {
+    // A send with images shows when the chat stores it. The stored message refers to stored images, so a row that
+    // showed the images of the composer first would load them again.
+    if (submission.attachments.length > 0)
+      return
     const field = messageInputField.value?.$el
-    if (field instanceof HTMLTextAreaElement && submission.attachments.length === 0 && !submission.replyToMessageId)
-      sendFlight.launch(field, submission.text)
+    // The text flies alone. A reply target sits above the text in the bubble, so that bubble shows in its place.
+    sendFlight.launch(
+      { id: submission.messageId, text: submission.text, replyToMessageId: submission.replyToMessageId },
+      field instanceof HTMLTextAreaElement && !submission.replyToMessageId ? field : undefined,
+    )
   },
   send: submission => sendToChat({
+    messageId: submission.messageId,
     sessionId: submission.sessionId,
     text: submission.text,
     replyToMessageId: submission.replyToMessageId,

@@ -3,7 +3,7 @@ import type { VirtualizerHandle } from 'virtua/vue'
 
 import type { ChatToolCallRerunEvent, ToolCallRerunRequest } from '../../../../stores/tool-call-rerun'
 import type { ChatHistoryItem, StreamingAssistantMessage } from '../../../../types/chat'
-import type { ChatSendFlight, ChatSendFlightMessage } from '../composables/chat-send-flight'
+import type { ChatSendFlight } from '../composables/chat-send-flight'
 import type { ChatHistoryReplyPayload } from '../reply'
 import type { ChatToolCallRendererRegistry, ChatToolCallWidgetRegistry } from './tool-call-renderer'
 
@@ -114,7 +114,7 @@ const chatHistoryRef = computed<HTMLElement | null>(() => scrollContainerRef.val
 const chatHistoryAreaRef = computed<HTMLElement | null>(() => scrollContainerRef.value?.area ?? null)
 const virtualizerRef = useTemplateRef<VirtualizerHandle>('virtualizer')
 const tailInset = computed(() => props.tailInset)
-const { scrollToTail } = useVirtualizerScroll({
+const { scrollToTail, cancelScrollToTail } = useVirtualizerScroll({
   container: chatHistoryRef,
   virtualizer: virtualizerRef,
 })
@@ -133,30 +133,26 @@ const showStreamingPlaceholder = computed(() => (streaming.value.slices?.length 
 function shouldShowPlaceholder(message: ChatHistoryItem) {
   return !!streaming.value.id && message.id === streaming.value.id
 }
-// A message that the owner sent shows at once, so the history makes room in the frame of the send. When the chat stores
-// the message, the stored message takes over the row with its key, so the row stays in place and arrives only once.
-const sentRowKeys = new Map<string, string>()
-let sentMessageBaseline = 0
-const sentRowKey = (sent: ChatSendFlightMessage) => `chat-send-flight-${sent.sentAt}`
-watch(() => props.sendFlight?.message.value, () => {
-  sentMessageBaseline = props.messages.length
-}, { flush: 'sync', immediate: true })
-watch([() => props.messages.length, () => props.sendFlight?.message.value], ([, sent]) => {
-  if (!sent)
-    return
-  const stored = props.messages.slice(sentMessageBaseline).find(message => message.role === 'user' && message.id)
-  if (!stored?.id)
-    return
-  sentRowKeys.set(stored.id, sentRowKey(sent))
-  props.sendFlight?.settle()
-}, { flush: 'sync' })
+// The reply that streams now, until the chat stores it.
+const streamingReply = computed(() => {
+  const streamId = streaming.value.id
+  return props.sending && streamId && !props.messages.some(message => message.role === 'assistant' && message.id === streamId)
+    ? streaming.value
+    : undefined
+})
+// A message that the owner sent shows at once, with the id that the chat stores it with, so the history makes room in
+// the frame of the send, and the stored message takes over the same row.
 const sentMessage = computed<ChatHistoryItem | undefined>(() => {
   const sent = props.sendFlight?.message.value
-  return sent && { id: sentRowKey(sent), role: 'user', content: sent.text, createdAt: sent.sentAt }
+  if (!sent || props.messages.findLast(message => message.id === sent.id))
+    return undefined
+  return { id: sent.id, role: 'user', content: sent.text, replyToMessageId: sent.replyToMessageId, createdAt: sent.sentAt }
 })
-function rowKeyOf(message: ChatHistoryItem, index: number) {
-  return (message.id && sentRowKeys.get(message.id)) || getChatHistoryItemKey(message, index)
-}
+// The chat stores a sent message after the reply that streamed when it was sent, and before the reply that it starts.
+let replyBeforeSent: string | undefined
+watch(() => props.sendFlight?.message.value, () => {
+  replyBeforeSent = streamingReply.value?.id
+}, { flush: 'sync', immediate: true })
 function canReplyToMessage(message: ChatHistoryItem) {
   // The sent message that shows before the chat stores it is not in the chat yet, so nobody replies to it.
   if (props.readonly || !message.id || message === sentMessage.value)
@@ -174,12 +170,14 @@ function canReplyToMessage(message: ChatHistoryItem) {
 
   return getChatHistoryItemCopyText(message).trim().length > 0
 }
-// The sent message follows the reply that streams, as the chat stores it after the reply that it interrupts.
 const renderMessages = computed<ChatHistoryItem[]>(() => {
-  const streamId = streaming.value.id
-  const hasStream = props.sending && !!streamId && !props.messages.some(message => message.role === 'assistant' && message.id === streamId)
-  const messages = hasStream ? [...props.messages, streaming.value] : props.messages
-  return sentMessage.value ? [...messages, sentMessage.value] : messages
+  const reply = streamingReply.value
+  const sent = sentMessage.value
+  if (!sent)
+    return reply ? [...props.messages, reply] : props.messages
+  if (!reply)
+    return [...props.messages, sent]
+  return reply.id === replyBeforeSent ? [...props.messages, reply, sent] : [...props.messages, sent, reply]
 })
 function canRetryMessageAt(index: number) {
   if (props.readonly)
@@ -224,8 +222,9 @@ useChatHistoryScroll({
   scrollArea: chatHistoryAreaRef,
   items: renderedItems,
   messages: renderMessages,
-  getKey: rowKeyOf,
+  getKey: getChatHistoryItemKey,
   scrollToTail,
+  cancelScrollToTail,
   tailInset,
   passive: computed(() => props.passive),
   hiddenBefore: computed(() => props.expiredBefore),
@@ -320,7 +319,7 @@ function emitToolCallRerun(
       <template #default="{ item: message, index }">
         <!-- The space belongs to the first row, so the virtualizer measures it with the row. -->
         <div
-          :key="rowKeyOf(message, index)"
+          :key="getChatHistoryItemKey(message, index)"
           :style="index === 0 && headInset > 0 ? { paddingTop: `${headInset}px` } : undefined"
         >
           <!-- An expired message takes its time label with it, so no label floats in an empty feed. -->
@@ -332,8 +331,9 @@ function emitToolCallRerun(
           />
           <!-- Audio end-to-end tests read rendered messages through data-chat-message-role. -->
           <ChatHistoryMessageFrame
-            :key="rowKeyOf(message, index)"
+            :key="getChatHistoryItemKey(message, index)"
             :data-chat-message-role="message.role"
+            :data-chat-message-id="message.id"
             :variant="variant"
             :scroll-container="chatHistoryRef"
             :reply-enabled="canReplyToMessage(message)"

@@ -5,7 +5,7 @@ import type { SettlingValue } from './settle-spring'
 import { usePreferredReducedMotion, useRafFn, useResizeObserver } from '@vueuse/core'
 import { watch } from 'vue'
 
-import { stepSettle } from './settle-spring'
+import { REST_DISTANCE, stepSettle } from './settle-spring'
 
 interface BubbleGrowthOptions {
   /** The bubble. Its end edge and its bottom edge move, and it clips the content that it does not show yet. */
@@ -17,9 +17,6 @@ interface BubbleGrowthOptions {
   /** Whether the bubble opens from nothing when it shows, as a new reply does. A reply that loads shows whole. */
   opensEmpty: () => boolean
 }
-
-/** Half a pixel, one device pixel on a 2x screen. An edge that is closer to its place and moves less is at rest. */
-const REST_DISTANCE = 0.5
 
 function isAtRest(edge: SettlingValue, target: number, dt: number) {
   return Math.abs(edge.position - target) < REST_DISTANCE && Math.abs(edge.velocity * dt) < REST_DISTANCE

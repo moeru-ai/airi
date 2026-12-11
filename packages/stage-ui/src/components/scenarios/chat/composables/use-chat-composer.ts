@@ -4,6 +4,7 @@ import type { ChatHistoryItem } from '../../../../types/chat'
 import type { ChatHistoryReplyPayload } from '../reply'
 
 import { errorMessageFrom } from '@moeru/std'
+import { nanoid } from 'nanoid'
 import { shallowReadonly, shallowRef, watch } from 'vue'
 
 import { isChatReplyTargetMessage } from '../reply'
@@ -12,6 +13,8 @@ import { isChatReplyTargetMessage } from '../reply'
 export interface ChatComposerSubmission<TAttachment> {
   /** Attachments captured when the send starts. */
   attachments: TAttachment[]
+  /** Identity of the user message that the submission becomes, for `ChatSendPayload.messageId`. */
+  messageId: string
   /** Session captured when the send starts. */
   sessionId: string
   /** Message that the new user turn replies to. */
@@ -114,6 +117,7 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
 
     const submission: ChatComposerSubmission<TAttachment> = {
       attachments: [...attachments.value],
+      messageId: nanoid(),
       sessionId: options.activeSessionId.value,
       replyToMessageId: replyTarget.value?.message.id,
       text: draft.value,

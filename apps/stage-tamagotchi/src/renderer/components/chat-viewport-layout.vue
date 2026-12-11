@@ -19,6 +19,7 @@ defineSlots<{
 
 const historyLayer = useTemplateRef<HTMLElement>('history-layer')
 const composerLayer = useTemplateRef<HTMLElement>('composer-layer')
+const flightLayer = useTemplateRef<HTMLElement>('flight-layer')
 const { height: composerHeight } = useElementSize(composerLayer, undefined, { box: 'border-box' })
 const layoutStyle = computed(() => ({
   '--chat-composer-height': `${composerHeight.value}px`,
@@ -28,6 +29,7 @@ const layoutStyle = computed(() => ({
 defineExpose({
   historyLayer,
   composerLayer,
+  flightLayer,
 })
 </script>
 
@@ -60,6 +62,9 @@ defineExpose({
     >
       <slot name="composer" />
     </div>
+
+    <!-- A sent text flies from the composer into the history on this layer, above the composer. -->
+    <div ref="flight-layer" data-testid="chat-flight-layer" :class="['chat-flight-layer']" aria-hidden="true" />
   </div>
 </template>
 
@@ -80,15 +85,24 @@ defineExpose({
   min-height: 0;
 }
 
+.chat-composer-layer,
+.chat-flight-layer {
+  position: relative;
+  z-index: 20;
+}
+
 .chat-composer-layer {
   grid-area: chat-stack;
   align-self: end;
-  position: relative;
-  z-index: 20;
   min-height: 0;
   max-height: calc(100% - 1rem - var(--chat-head-inset));
   margin: 0 1rem 1rem;
   overflow: hidden;
+}
+
+.chat-flight-layer {
+  grid-area: chat-stack;
+  pointer-events: none;
 }
 
 .chat-composer-layer--at-edge {
@@ -96,6 +110,8 @@ defineExpose({
 }
 
 .chat-viewport-layout :deep(.chat-history-list) {
+  /* Where the first message rests and where the newest message ends: past the controls and the composer, and the padding. */
+  --chat-history-top-inset: calc(var(--chat-head-inset) + 1rem);
   --chat-history-bottom-inset: calc(var(--chat-composer-height) + 1rem);
 
   box-sizing: border-box;

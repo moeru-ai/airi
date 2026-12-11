@@ -6,6 +6,9 @@ import { MOVE_DURATION } from './use-list-reorder-motion'
  */
 export const SETTLE_STIFFNESS = 6.64 / (MOVE_DURATION / 1000)
 
+/** Half a pixel, one device pixel on a 2x screen. A part that is closer to its place and moves less is at rest. */
+export const REST_DISTANCE = 0.5
+
 export interface SettlingValue {
   position: number
   velocity: number

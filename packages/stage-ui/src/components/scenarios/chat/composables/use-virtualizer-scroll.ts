@@ -21,7 +21,11 @@ interface VirtualizerBottomAlignmentOptions {
  * Scrolls the history to its end once Virtua has measured its viewport.
  *
  * Virtua exposes its component handle before its internal ResizeObserver stores
- * a non-zero viewport size. This adapter polls only while one request waits for that value.
+ * a non-zero viewport size, and it measures new rows in the frame after they
+ * mount. Each request waits for one complete frame with a measured viewport, so
+ * the scroll lands at the end of measured rows and not at an estimated end. A
+ * request that still waits can be dropped, for example when a hand scrolls in the
+ * meantime.
  *
  * The scroll goes to the end of the container, so the space under the newest
  * message is in view too. It does not use the scroll commands of Virtua: they
@@ -49,8 +53,8 @@ export function useVirtualizerScroll(
       return
     }
 
-    // Virtua schedules its item measurements after it stores viewportSize.
-    // Wait for one complete frame with a measured viewport before issuing the command.
+    // Virtua schedules its item measurements after it stores viewportSize, and measures new rows a frame after they
+    // mount. Wait for one complete frame with a measured viewport before the scroll.
     if (!didObserveReadyFrame) {
       didObserveReadyFrame = true
       return
@@ -67,6 +71,11 @@ export function useVirtualizerScroll(
       pending = true
       didObserveReadyFrame = false
       resume()
+    },
+    cancelScrollToTail() {
+      pending = false
+      didObserveReadyFrame = false
+      pause()
     },
   }
 }

@@ -303,7 +303,7 @@ onUnmounted(() => scaleAnimation?.cancel())
             <DropdownMenuTrigger
               as-child
               :class="[
-                'pointer-events-auto sticky top-[calc(var(--chat-head-inset,0px)_+_1rem)] opacity-0 transition-opacity duration-200',
+                'pointer-events-auto sticky top-[var(--chat-history-top-inset,1rem)] opacity-0 transition-opacity duration-200',
                 'group-hover/chat-action:opacity-100 group-focus-within/chat-action:opacity-100',
                 forceVisible ? 'opacity-100' : '',
               ]"

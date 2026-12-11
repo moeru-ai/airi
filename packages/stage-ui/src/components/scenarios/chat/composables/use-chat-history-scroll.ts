@@ -21,6 +21,8 @@ interface ChatHistoryScrollOptions<TMessage> {
   getKey: (message: TMessage, index: number) => string | number
   /** Scrolls the history to its end, after the rows have their sizes. */
   scrollToTail: () => void
+  /** Drops a scroll to the end that waits, because a hand moved the history in the meantime. */
+  cancelScrollToTail?: () => void
   /** Space that a floating composer covers at the end of the viewport. */
   tailInset: Readonly<Ref<number>>
   /**
@@ -41,6 +43,8 @@ interface ChatHistoryScrollOptions<TMessage> {
 
 /** Sub-pixel layout changes, font swaps, and late content growth move the tail by up to this many pixels. */
 const TAIL_TOLERANCE = 24
+/** A position closer to the end than one pixel is the end itself. A held scrollbar follows the tail only there. */
+const AT_END = 1
 
 /** Whether a chat history is at its newest message. */
 export function isChatHistoryAtTail(container: HTMLElement) {
@@ -66,6 +70,7 @@ export function useChatHistoryScroll<TMessage>({
   messages,
   getKey,
   scrollToTail,
+  cancelScrollToTail = () => {},
   tailInset,
   passive = shallowRef(false),
   hiddenBefore = shallowRef(0),
@@ -133,12 +138,14 @@ export function useChatHistoryScroll<TMessage>({
     const shrank = lastScrollHeight - currentContainer.scrollHeight
     knownScrollTop = currentContainer.scrollTop
     lastScrollHeight = currentContainer.scrollHeight
-    if (!isMovedByHand && movedTowardStart <= Math.max(0, shrank) + 1 && !isChatHistoryAtTail(currentContainer))
+    if (!isMovedByHand && movedTowardStart < Math.max(0, shrank) + AT_END && !isChatHistoryAtTail(currentContainer))
       return
     distanceFromEnd = distanceToEnd(currentContainer)
-    // Near the end, the follow pulls to the end while a held scrollbar puts the history a little above it, and the two
-    // pull against each other in turns. So a held scrollbar follows the tail only at the end itself.
-    isFollowingTail = isDraggingScrollbar ? distanceFromEnd < 1 : isChatHistoryAtTail(currentContainer)
+    // Near the end, the follow pulls to the end while a held scrollbar or a gliding wheel moves the history a little
+    // above it, and the two pull against each other in turns. So a hand that holds the scrollbar or moves toward the
+    // start follows the tail only at the end itself. A hand that comes back follows near the end.
+    const leavesByHand = isDraggingScrollbar || (isMovedByHand && movedTowardStart > 0)
+    isFollowingTail = leavesByHand ? distanceFromEnd < AT_END : isChatHistoryAtTail(currentContainer)
     if (isFollowingTail) {
       isFollowingConversation = true
       hasUserScrollIntent = false
@@ -150,14 +157,22 @@ export function useChatHistoryScroll<TMessage>({
     }
   }, { passive: true })
 
+  /** A hand moves the history, so a scroll to the end that still waits would take that move away. */
+  function markHandScroll() {
+    hasUserScrollIntent = true
+    cancelScrollToTail()
+  }
+
   useEventListener(scrollArea, 'pointerdown', (event) => {
     const currentContainer = container.value
     if (!currentContainer || !(event.target instanceof Node))
       return
-    if (event.target !== currentContainer && currentContainer.contains(event.target))
+    // A container that is its own scroll area has a native scrollbar, and a press on the container itself lands on it.
+    const isOnNativeScrollbar = scrollArea.value === currentContainer && event.target === currentContainer
+    if (!isOnNativeScrollbar && currentContainer.contains(event.target))
       return
     isDraggingScrollbar = true
-    hasUserScrollIntent = true
+    markHandScroll()
   })
 
   // A release near the end returns to the tail, as after a wheel.
@@ -174,8 +189,15 @@ export function useChatHistoryScroll<TMessage>({
   }
   useEventListener(containerWindow, ['pointerup', 'pointercancel', 'blur'], endScrollbarDrag)
 
-  useEventListener(container, ['wheel', 'touchmove'], () => {
-    hasUserScrollIntent = true
+  useEventListener(container, 'touchmove', markHandScroll, { passive: true })
+  // A wheel toward the start leaves the tail before its first scroll, so no follow cuts its glide short and no new
+  // chunk starts another scroll to the end. A history that cannot move up stays at its tail.
+  useEventListener(container, 'wheel', (event) => {
+    markHandScroll()
+    if (event.deltaY < 0 && (container.value?.scrollTop ?? 0) > 0) {
+      isFollowingTail = false
+      isFollowingConversation = false
+    }
   }, { passive: true })
 
   /** Scrolls to the end, and follows it. The scroll event of that scroll can come after the end moved again. */
@@ -225,7 +247,7 @@ export function useChatHistoryScroll<TMessage>({
       // The scrollbar moves the history in the pointer event, and its scroll event comes a frame later. So the distance
       // before this change comes from the position now, and the end stays in view only while the hand holds it there.
       const distanceBefore = lastScrollHeight - currentContainer.clientHeight - currentContainer.scrollTop
-      if (distanceBefore < 1 && !isInspectingHistory)
+      if (distanceBefore < AT_END && !isInspectingHistory)
         currentContainer.scrollTop = currentContainer.scrollHeight - currentContainer.clientHeight
     }
     else if (isFollowingTail && isFollowingConversation && !isInspectingHistory) {
@@ -236,7 +258,7 @@ export function useChatHistoryScroll<TMessage>({
         riseInto(currentContainer, arrival.before
           ? arrival.top - layoutTop(currentContainer, arrival.before)
           : items.value.at(-1)?.getBoundingClientRect().height ?? 0)
-        sendFlight.value?.land(currentContainer)
+        sendFlight.value?.land(currentContainer, () => runningRise(currentContainer))
       }
     }
     arrival = undefined
@@ -249,7 +271,7 @@ export function useChatHistoryScroll<TMessage>({
 
   useEventListener(container, 'keydown', (event) => {
     if (['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', ' '].includes(event.key))
-      hasUserScrollIntent = true
+      markHandScroll()
   })
 
   useEventListener(container, 'pointerover', (event) => {
@@ -304,6 +326,9 @@ export function useChatHistoryScroll<TMessage>({
         // The first message of an empty history that shows arrives, as any later one. A history that loads does not.
         arrival = showsEmptyHistory && currentMessages.length === 1 ? { top: 0 } : undefined
         showsEmptyHistory = false
+        // A history that shows anew follows its end, also when the reader scrolled away in the history before it.
+        isFollowingConversation = true
+        hasUserScrollIntent = false
         followTail()
         return
       }
