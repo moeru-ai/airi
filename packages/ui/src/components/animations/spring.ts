@@ -47,7 +47,7 @@ export function springEasing(bounce: number, perceivedMs: number): { easing: str
   }
 }
 
-/** A value that a spring moves: where it is, and how fast it moves, per second. */
+/** The velocity is in units of the position per second. */
 export interface SpringState {
   position: number
   velocity: number

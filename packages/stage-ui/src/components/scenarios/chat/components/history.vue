@@ -142,20 +142,33 @@ const streamingReply = computed(() => {
 })
 // A message that the owner sent shows at once, with the id that the chat stores it with, so the history makes room in
 // the frame of the send, and the stored message takes over the same row.
-const sentMessage = computed<ChatHistoryItem | undefined>(() => {
-  const sent = props.sendFlight?.message.value
-  if (!sent || props.messages.findLast(message => message.id === sent.id))
-    return undefined
-  return { id: sent.id, role: 'user', content: sent.text, replyToMessageId: sent.replyToMessageId, createdAt: sent.sentAt }
+const sentMessages = computed<ChatHistoryItem[]>(() => (props.sendFlight?.messages.value ?? [])
+  .filter(sent => !props.messages.findLast(message => message.id === sent.id))
+  .map(sent => ({ id: sent.id, role: 'user', content: sent.text, replyToMessageId: sent.replyToMessageId, createdAt: sent.sentAt })))
+watch(() => props.messages, (messages) => {
+  for (const sent of props.sendFlight?.messages.value ?? []) {
+    if (messages.findLast(message => message.id === sent.id))
+      props.sendFlight?.settle(sent.id)
+  }
 })
 // The chat stores a sent message after the reply that streamed when it was sent, and before the reply that it starts.
-let replyBeforeSent: string | undefined
-watch(() => props.sendFlight?.message.value, () => {
-  replyBeforeSent = streamingReply.value?.id
+const replyBeforeSent = new Map<string, string | undefined>()
+watch(() => props.sendFlight?.messages.value, (sent = []) => {
+  for (const message of sent) {
+    if (!replyBeforeSent.has(message.id))
+      replyBeforeSent.set(message.id, streamingReply.value?.id)
+  }
+  for (const id of replyBeforeSent.keys()) {
+    if (!sent.some(message => message.id === id))
+      replyBeforeSent.delete(id)
+  }
 }, { flush: 'sync', immediate: true })
+// A sent message that shows before the chat stores it is not in the chat yet, so nobody replies to it or deletes it.
+function isSentMessage(message: ChatHistoryItem) {
+  return sentMessages.value.includes(message)
+}
 function canReplyToMessage(message: ChatHistoryItem) {
-  // The sent message that shows before the chat stores it is not in the chat yet, so nobody replies to it.
-  if (props.readonly || !message.id || message === sentMessage.value)
+  if (props.readonly || !message.id || isSentMessage(message))
     return false
 
   if (message.role !== 'assistant' && message.role !== 'user')
@@ -172,12 +185,15 @@ function canReplyToMessage(message: ChatHistoryItem) {
 }
 const renderMessages = computed<ChatHistoryItem[]>(() => {
   const reply = streamingReply.value
-  const sent = sentMessage.value
-  if (!sent)
-    return reply ? [...props.messages, reply] : props.messages
+  const sent = sentMessages.value
   if (!reply)
-    return [...props.messages, sent]
-  return reply.id === replyBeforeSent ? [...props.messages, reply, sent] : [...props.messages, sent, reply]
+    return sent.length > 0 ? [...props.messages, ...sent] : props.messages
+  return [
+    ...props.messages,
+    ...sent.filter(message => replyBeforeSent.get(message.id) !== reply.id),
+    reply,
+    ...sent.filter(message => replyBeforeSent.get(message.id) === reply.id),
+  ]
 })
 function canRetryMessageAt(index: number) {
   if (props.readonly)
@@ -384,7 +400,7 @@ function emitToolCallRerun(
               :label="labels.user"
               :reply-target="getReplyTarget(message)"
               :can-reply="canReplyToMessage(message)"
-              :can-delete="!readonly && message !== sentMessage"
+              :can-delete="!readonly && !isSentMessage(message)"
               :variant="variant"
               :surface="surface"
               :align-start="alignUserStart"

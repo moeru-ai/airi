@@ -52,16 +52,14 @@ export function useBubbleGrowth({ bubble, content, growing, opensEmpty }: Bubble
   }
 
   const { pause, resume } = useRafFn(({ delta }) => {
-    const bubbleElement = bubble.value
-    const contentElement = content.value
-    if (!engaged || !bubbleElement || !contentElement) {
+    if (!engaged || !bubble.value || !content.value) {
       pause()
       return
     }
 
     // The size is read in the frame, so a change that comes before the observer reports it still counts.
-    const targetWidth = contentElement.offsetWidth
-    const targetHeight = contentElement.offsetHeight
+    const targetWidth = content.value.offsetWidth
+    const targetHeight = content.value.offsetHeight
     const dt = delta / 1000
     width = stepCriticalSpring(width, targetWidth, SETTLE_OMEGA, dt)
     height = stepCriticalSpring(height, targetHeight, SETTLE_OMEGA, dt)
@@ -70,24 +68,22 @@ export function useBubbleGrowth({ bubble, content, growing, opensEmpty }: Bubble
       height = { position: targetHeight, velocity: 0 }
       pause()
       if (!growing.value) {
-        release(bubbleElement)
+        release(bubble.value)
         return
       }
     }
-    applySize(bubbleElement)
+    applySize(bubble.value)
   }, { immediate: false })
 
   // The bubble holds its size while the content grows, so a new chunk never reaches the layout before the edges move.
   function engage() {
-    const bubbleElement = bubble.value
-    const contentElement = content.value
-    if (engaged || !bubbleElement || !contentElement || !growing.value || reducedMotion.value === 'reduce')
+    if (engaged || !bubble.value || !content.value || !growing.value || reducedMotion.value === 'reduce')
       return
     engaged = true
     const opens = opensEmpty()
-    width = { position: opens ? 0 : contentElement.offsetWidth, velocity: 0 }
-    height = { position: opens ? 0 : contentElement.offsetHeight, velocity: 0 }
-    applySize(bubbleElement)
+    width = { position: opens ? 0 : content.value.offsetWidth, velocity: 0 }
+    height = { position: opens ? 0 : content.value.offsetHeight, velocity: 0 }
+    applySize(bubble.value)
     resume()
   }
 

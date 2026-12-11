@@ -14,6 +14,7 @@ export interface ChatSendFlightMessage {
 }
 
 interface FlightSource {
+  id: string
   /** Where the first line of the text started on the screen. */
   x: number
   y: number
@@ -22,6 +23,7 @@ interface FlightSource {
 }
 
 interface Flight {
+  id: string
   clone: HTMLElement
   container: HTMLElement
   bubble: HTMLElement
@@ -33,23 +35,23 @@ interface Flight {
 /**
  * Carries the text of a sent message from the composer into its bubble in the history.
  *
- * The history shows the message at once, with the id that the chat stores it with, so the history makes room in the
- * frame of the send and the stored message takes over the same row. A copy of the bubble then leaves the composer on
- * the flight layer, above the composer: the bubble opens around the text, and the text turns from the look of the
- * composer into the look of the bubble. The copy leaves from rest, settles in the time of the list move, and lands on
- * the bubble when the history settles. Each frame shows one copy of the text: the composer is empty, and the bubble in
- * the history stays hidden until the copy lands on it.
+ * The history shows each sent message at once, with the id that the chat stores it with, so the history makes room in
+ * the frame of the send and the stored message takes over the same row. When the chat stores it, the history settles
+ * it here. A copy of the bubble leaves the composer on the flight layer, above the composer: the bubble opens around
+ * the text, and the text turns from the look of the composer into the look of the bubble. The copy leaves from rest,
+ * settles in the time of the list move, and lands on the bubble when the history settles. Each frame shows one copy of
+ * the text: the composer is empty, and the bubble in the history stays hidden until the copy lands on it.
  */
 export class ChatSendFlight {
-  /** The message that the history shows until the chat stores it. */
-  readonly message = shallowRef<ChatSendFlightMessage>()
+  /** The sent messages that the chat has not stored yet, oldest first. The history shows them. */
+  readonly messages = shallowRef<ChatSendFlightMessage[]>([])
   /** Whether a text leaves the composer now. The composer hides its placeholder until the text is gone. */
   readonly flying = shallowRef(false)
 
   private source?: FlightSource
-  private flight?: Flight
+  private readonly flights = new Set<Flight>()
 
-  /** @param layer The layer above the composer that holds the flying copy. */
+  /** @param layer The layer above the composer that holds the flying copies. */
   constructor(private readonly layer: () => HTMLElement | null | undefined) {}
 
   /**
@@ -57,37 +59,44 @@ export class ChatSendFlight {
    * field clears, the text of the message also flies from the field into its bubble.
    */
   launch(message: Omit<ChatSendFlightMessage, 'sentAt'>, input?: HTMLTextAreaElement) {
-    this.cancel()
-    this.message.value = { ...message, sentAt: Date.now() }
-    const view = input?.ownerDocument.defaultView
-    if (!input || !view || view.matchMedia('(prefers-reduced-motion: reduce)').matches || !message.text.trim())
+    this.messages.value = [...this.messages.value, { ...message, sentAt: Date.now() }]
+    if (!input || matchMedia('(prefers-reduced-motion: reduce)').matches || !message.text.trim())
       return
 
-    const style = view.getComputedStyle(input)
+    const style = getComputedStyle(input)
     const rect = input.getBoundingClientRect()
     this.source = {
+      id: message.id,
       x: rect.left + input.clientLeft + Number.parseFloat(style.paddingLeft),
       y: rect.top + input.clientTop + Number.parseFloat(style.paddingTop) - input.scrollTop,
       color: style.color,
       fontWeight: style.fontWeight,
     }
-    this.flying.value = true
+    this.updateFlying()
   }
 
   /**
-   * Starts the flight into the bubble of the sent message. Call it in the frame where the bubble arrives, after the
+   * The chat stored the message, so the history shows the stored one. A stored message that leaves the history later,
+   * for example after a delete or a retry, does not come back as a sent one.
+   */
+  settle(id: string) {
+    if (this.messages.value.some(message => message.id === id))
+      this.messages.value = this.messages.value.filter(message => message.id !== id)
+  }
+
+  /**
+   * Starts the flight of the text that waits into its bubble. Call it in the frame where the bubble arrives, after the
    * history has its new place and its rise has started.
    */
   land(container: HTMLElement, riseOffset: () => number) {
     const source = this.source
     const layer = this.layer()
-    const bubble = this.findBubble(container)
-    const view = container.ownerDocument.defaultView
-    if (!source || this.flight || !layer || !bubble || !view)
+    const bubble = source && findBubble(container, source.id)
+    if (!source || !layer || !bubble)
       return
     this.source = undefined
 
-    const style = view.getComputedStyle(bubble)
+    const style = getComputedStyle(bubble)
     const rect = bubble.getBoundingClientRect()
     const textRect = bubble.querySelector('.markdown-content')?.getBoundingClientRect()
     const textOffset = {
@@ -116,7 +125,7 @@ export class ChatSendFlight {
       lineHeight: style.lineHeight,
       letterSpacing: style.letterSpacing,
     })
-    this.place(clone, layer, rest)
+    place(clone, layer, rest)
     bubble.style.visibility = 'hidden'
     layer.append(clone)
 
@@ -137,77 +146,86 @@ export class ChatSendFlight {
       ...oneLine && { fontWeight: [source.fontWeight, style.fontWeight] },
     }, { duration: MOVE_TIMING.duration, easing: 'linear' })
 
-    const flight: Flight = { clone, container, bubble, riseOffset, frame: 0 }
+    const flight: Flight = { id: source.id, clone, container, bubble, riseOffset, frame: 0 }
     // The bubble takes over in the frame where the copy and the rise have both come to rest, before that frame paints.
     const follow = () => {
-      this.track()
+      this.trackFlight(flight)
       if (clone.getAnimations().length === 0 && Math.abs(riseOffset()) < REST_DISTANCE) {
         this.end(flight)
         return
       }
-      flight.frame = view.requestAnimationFrame(follow)
+      flight.frame = requestAnimationFrame(follow)
     }
-    flight.frame = view.requestAnimationFrame(follow)
-    this.flight = flight
+    flight.frame = requestAnimationFrame(follow)
+    this.flights.add(flight)
+  }
+
+  /** Keeps each copy over the place where its bubble rests, which a reply that grows moves up. */
+  track() {
+    for (const flight of this.flights)
+      this.trackFlight(flight)
   }
 
   /**
-   * Keeps the copy over the place where the bubble rests, which a reply that grows moves up. The bubble is found again
-   * when the history renders its row anew.
+   * Follows a new rise of the history by `distance` pixels. The place where a bubble rests moves up at once, and each
+   * copy takes that rise on top of its own move, so it moves with the messages and never jumps.
    */
-  track() {
-    const flight = this.flight
+  shift(distance: number) {
+    for (const flight of this.flights)
+      flight.clone.animate({ translate: [`0px ${distance}px`, '0px 0px'] }, { ...MOVE_TIMING, composite: 'add' })
+  }
+
+  /** Drops the text that waits to fly, because its bubble arrives out of view. The sent message still shows. */
+  skipFlight() {
+    this.source = undefined
+    this.updateFlying()
+  }
+
+  /** Drops the sent messages that the history shows and the texts that fly, for example after a send that failed. */
+  cancel() {
+    this.source = undefined
+    this.messages.value = []
+    for (const flight of this.flights)
+      this.end(flight)
+    this.updateFlying()
+  }
+
+  /** The history renders a row anew when its message is stored, so the bubble is found again by its id. */
+  private trackFlight(flight: Flight) {
     const layer = this.layer()
-    if (!flight || !layer)
+    if (!layer)
       return
     if (!flight.bubble.isConnected) {
-      const bubble = this.findBubble(flight.container)
+      const bubble = findBubble(flight.container, flight.id)
       if (!bubble)
         return
       bubble.style.visibility = 'hidden'
       flight.bubble = bubble
     }
     const rect = flight.bubble.getBoundingClientRect()
-    this.place(flight.clone, layer, { x: rect.left, y: rect.top - flight.riseOffset() })
-  }
-
-  /**
-   * Follows a new rise of the history by `distance` pixels. The place where the bubble rests moves up at once, and the
-   * copy takes that rise on top of its own move, so it moves with the messages and never jumps.
-   */
-  shift(distance: number) {
-    this.flight?.clone.animate({ translate: [`0px ${distance}px`, '0px 0px'] }, { ...MOVE_TIMING, composite: 'add' })
-  }
-
-  /** Drops the message that the history shows and the text that flies, for example after a send that failed. */
-  cancel() {
-    this.source = undefined
-    this.message.value = undefined
-    if (this.flight)
-      this.end(this.flight)
-    this.flying.value = false
+    place(flight.clone, layer, { x: rect.left, y: rect.top - flight.riseOffset() })
   }
 
   private end(flight: Flight) {
-    if (this.flight === flight)
-      this.flight = undefined
-    flight.container.ownerDocument.defaultView?.cancelAnimationFrame(flight.frame)
+    this.flights.delete(flight)
+    cancelAnimationFrame(flight.frame)
     flight.bubble.style.visibility = ''
     flight.clone.remove()
-    this.flying.value = false
+    this.updateFlying()
   }
 
-  private findBubble(container: HTMLElement) {
-    const id = this.message.value?.id
-    if (!id)
-      return undefined
-    return container.querySelector<HTMLElement>(`[data-chat-message-id="${CSS.escape(id)}"] .chat-message-item-container`) ?? undefined
+  private updateFlying() {
+    this.flying.value = !!this.source || this.flights.size > 0
   }
+}
 
-  /** Puts the copy at a place on the screen, in the coordinates of the layer that holds it. */
-  private place(clone: HTMLElement, layer: HTMLElement, at: { x: number, y: number }) {
-    const origin = layer.getBoundingClientRect()
-    clone.style.left = `${at.x - origin.left}px`
-    clone.style.top = `${at.y - origin.top}px`
-  }
+function findBubble(container: HTMLElement, id: string) {
+  return container.querySelector<HTMLElement>(`[data-chat-message-id="${CSS.escape(id)}"] .chat-message-item-container`) ?? undefined
+}
+
+/** Puts a copy at a place on the screen, in the coordinates of the layer that holds it. */
+function place(clone: HTMLElement, layer: HTMLElement, at: { x: number, y: number }) {
+  const origin = layer.getBoundingClientRect()
+  clone.style.left = `${at.x - origin.left}px`
+  clone.style.top = `${at.y - origin.top}px`
 }

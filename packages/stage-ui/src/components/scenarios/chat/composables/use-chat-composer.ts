@@ -38,7 +38,10 @@ export interface ChatComposerSubmitOptions<TAttachment> {
 export interface UseChatComposerOptions<TAttachment> {
   /** The session selection for this window or view. */
   activeSessionId: Readonly<Ref<string>>
-  /** Sends one composer snapshot through the chat domain. */
+  /**
+   * When it rejects, the composer gets the draft back. The draft is discarded when the session changed meanwhile, or when
+   * a reset or a removal of the session cancelled the send.
+   */
   send: (submission: ChatComposerSubmission<TAttachment>) => Promise<unknown>
   /** Runs when a submission leaves the composer, before the composer clears the draft. */
   onSubmit?: (submission: ChatComposerSubmission<TAttachment>) => void
