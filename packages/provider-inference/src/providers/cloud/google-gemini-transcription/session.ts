@@ -13,15 +13,17 @@ const BYTES_PER_SECOND = SAMPLE_RATE * 2
 /** The Live API asks for audio in chunks of about 100 ms. */
 const CHUNK_BYTES = BYTES_PER_SECOND / 10
 /**
- * How long to wait for the last transcript after the audio ends.
+ * How long to wait for more transcripts after the audio ends. The wait restarts on each message.
+ * After a final segment with no open segment, more text is unlikely, so the wait is shorter.
  *
  * NOTICE:
  * The Live API sends no message that marks a transcription as complete. After `audioStreamEnd`
- * it sends the final `inputTranscription` of the open speech segment, if there is one.
+ * it sends the final `inputTranscription` of each segment that is still open. A recording that
+ * is uploaded at once can have several.
  * Source: https://aistudio.google.com/docs/live-api/live-transcribe
  * Removal condition: the Live API sends an explicit end-of-transcription message.
  */
-const FINAL_TRANSCRIPT_TIMEOUT_MS = 3000
+const TRANSCRIPT_WAIT_MS = { pending: 3000, settled: 1000 }
 
 export interface LiveTranscriptionOptions {
   apiKey: string
@@ -167,7 +169,9 @@ export async function transcribeLive(options: LiveTranscriptionOptions): Promise
 
   function waitForFinalTranscript() {
     clearTimeout(finalTimer)
-    finalTimer = setTimeout(finished.resolve, FINAL_TRANSCRIPT_TIMEOUT_MS)
+    // `settled`: the last message was a final segment and no interim text is open.
+    const settled = segments.length > 0 && interim === ''
+    finalTimer = setTimeout(finished.resolve, settled ? TRANSCRIPT_WAIT_MS.settled : TRANSCRIPT_WAIT_MS.pending)
   }
 
   function handleMessage(message: LiveServerMessage) {
@@ -186,8 +190,9 @@ export async function transcribeLive(options: LiveTranscriptionOptions): Promise
 
     if (!audioEnded)
       return
-    // After the audio ends, a final segment or a completed turn is the last transcript of this session.
-    if (message.serverContent.inputTranscription || message.serverContent.turnComplete || message.serverContent.generationComplete)
+    // A completed turn ends the session. A final segment does not: a recording uploaded at once
+    // can still have segments in flight, so each message restarts the wait instead.
+    if (message.serverContent.turnComplete || message.serverContent.generationComplete)
       finished.resolve()
     else
       waitForFinalTranscript()
@@ -211,8 +216,8 @@ export async function transcribeLive(options: LiveTranscriptionOptions): Promise
       onmessage: handleMessage,
       onerror: event => finished.reject(new Error(`Gemini Live transcription failed: ${event.message || 'WebSocket error'}`)),
       onclose: (event) => {
-        // A close after the audio ended is the normal end of the session.
-        if (audioEnded) {
+        // A normal close (1000) after the audio ended is the end of the session. Other codes are errors.
+        if (audioEnded && event.code === 1000) {
           finished.resolve()
           return
         }

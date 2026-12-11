@@ -74,11 +74,21 @@ function fakeLiveSession(options: {
   return session
 }
 
-async function transcribe(body: BodyInit) {
+/** Starts a transcription. The caller advances the fake timers until the session ends. */
+async function startTranscription(body: BodyInit) {
   const provider = await providerGoogleGeminiTranscription.createProvider({ apiKey: 'test-key' }) as TranscriptionProviderWithExtraOptions<string, Record<string, unknown>>
   const request = provider.transcription('gemini-transcribe-live-1')
   const response = await request.fetch!(new URL('https://example.com'), { method: 'POST', body })
-  const text = await response.text()
+  return response.text()
+}
+
+/** Runs a transcription past every wait for more transcripts and returns its SSE events. */
+async function transcribe(body: BodyInit) {
+  const result = startTranscription(body)
+  // Attach the handler now. A rejection can happen while the timers advance.
+  result.catch(() => {})
+  await vi.advanceTimersByTimeAsync(5000)
+  const text = await result
   return text
     .split('\n\n')
     .filter(Boolean)
@@ -94,6 +104,7 @@ function sentAudio(session: FakeSession) {
 
 describe('providerGoogleGeminiTranscription', () => {
   beforeEach(() => {
+    vi.useFakeTimers()
     live.clientOptions.length = 0
     live.connect.mockReset()
   })
@@ -186,13 +197,42 @@ describe('providerGoogleGeminiTranscription', () => {
     ])
   })
 
+  it('keeps every final segment that arrives after the end of the audio', async () => {
+    fakeLiveSession({
+      onAudioEnd: (callbacks) => {
+        callbacks.onmessage(serverMessage({ inputTranscription: { text: 'First sentence.' } }))
+        setTimeout(() => callbacks.onmessage(serverMessage({ inputTranscription: { text: 'Second sentence.' } })), 500)
+      },
+    })
+
+    const events = await transcribe(streamOf(pcm(CHUNK_BYTES)))
+
+    expect(events.at(-2)).toEqual(expect.objectContaining({ text: 'First sentence.\nSecond sentence.', isFinal: true }))
+  })
+
+  it('ends one second after a final segment when no more text follows', async () => {
+    fakeLiveSession({
+      onAudioEnd: callbacks => callbacks.onmessage(serverMessage({ inputTranscription: { text: 'hello' } })),
+    })
+    let ended = false
+
+    const result = startTranscription(streamOf(pcm(CHUNK_BYTES))).then(() => {
+      ended = true
+    })
+    await vi.advanceTimersByTimeAsync(999)
+    expect(ended).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    await result
+
+    expect(ended).toBe(true)
+  })
+
   it('ends after a timeout when no transcript follows the end of the audio', async () => {
-    vi.useFakeTimers()
     const session = fakeLiveSession()
 
-    const result = transcribe(streamOf(pcm(CHUNK_BYTES)))
+    const result = startTranscription(streamOf(pcm(CHUNK_BYTES)))
     await vi.advanceTimersByTimeAsync(3000)
-    const events = await result
+    const events = (await result).split('\n\n').filter(Boolean).map(line => JSON.parse(line.slice('data: '.length)) as unknown)
 
     expect(events).toEqual([{ type: 'transcript.text.done', delta: '' }])
     expect(session.close).toHaveBeenCalledOnce()
@@ -206,6 +246,27 @@ describe('providerGoogleGeminiTranscription', () => {
     })
 
     await expect(transcribe(streamOf(pcm(CHUNK_BYTES)))).rejects.toThrow('Gemini Live transcription closed (1007): API key not valid')
+  })
+
+  it('fails when the server closes with an error code after the audio ends', async () => {
+    fakeLiveSession({
+      onAudioEnd: callbacks => callbacks.onclose!({ code: 1011, reason: 'Internal error' } as CloseEvent),
+    })
+
+    await expect(transcribe(streamOf(pcm(CHUNK_BYTES)))).rejects.toThrow('Gemini Live transcription closed (1011): Internal error')
+  })
+
+  it('ends normally when the server closes with code 1000 after the audio ends', async () => {
+    fakeLiveSession({
+      onAudioEnd: (callbacks) => {
+        callbacks.onmessage(serverMessage({ inputTranscription: { text: 'hello' } }))
+        callbacks.onclose!({ code: 1000, reason: '' } as CloseEvent)
+      },
+    })
+
+    const events = await transcribe(streamOf(pcm(CHUNK_BYTES)))
+
+    expect(events.at(-1)).toEqual({ type: 'transcript.text.done', delta: '' })
   })
 
   it('requires an API key', async () => {
