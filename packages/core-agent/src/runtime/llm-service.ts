@@ -5,11 +5,8 @@ import type { StreamEvent, StreamFromOptions, StreamOptions } from '../types/llm
 
 import { APICallError } from '@xsai/shared'
 
-import { omitImages } from '../messages/omit-images'
 import { streamChatCompletions } from './chat-completions'
 import { DecisionStepLimitReached, DEFAULT_MAX_STEPS } from './decision-budget'
-import { NetworkFailure } from './failure'
-import { isRecoverableRequestError, RecoverableRequestFailure, requestFailureObservation } from './recoverable-request'
 import { createContinuationScope, supportsContentArray, supportsTools } from './request-context'
 import { RequestSwitch } from './request-switch'
 import { streamResponses } from './responses'
@@ -75,18 +72,14 @@ async function resolveTools(options?: StreamOptions) {
   return tools ?? []
 }
 
-/**
- * Runs the selected protocol adapter and waits for its generated turn and event consumers.
- * With `recoverable`, a chat-completions request that the provider rejects for its size or content rejects with a
- * {@link RecoverableRequestFailure}, and its error event does not reach the consumer, so the caller can go on.
- */
+/** Runs the selected protocol adapter and waits for its generated turn and event consumers. */
 async function streamOnce({
   model,
   chatProvider,
   conversation,
   options,
   builtinToolsResolver,
-}: StreamFromOptions, recoverable = false) {
+}: StreamFromOptions) {
   const initialStep = await options?.resolveStep?.()
   const currentModel = initialStep?.model ?? model
   const currentProvider = initialStep?.chatProvider ?? chatProvider
@@ -117,34 +110,20 @@ async function streamOnce({
       settled = true
       resolve()
     }
-    let partialTurnOf: () => AssistantTurn | undefined = () => undefined
-    const recovers = (error: unknown) => recoverable && request.protocol === 'chat-completions' && isRecoverableRequestError(error)
     const rejectOnce = (error: unknown) => {
       if (settled || stepsSettled)
         return
       settled = true
-      reject(recovers(error) ? new RecoverableRequestFailure(error as APICallError, partialTurnOf()) : error)
+      reject(error)
     }
-    // A rejection of the provider request itself, not of an event consumer. A network error there is a `TypeError`.
-    const rejectFromProvider = (error: unknown) => rejectOnce(error instanceof TypeError ? new NetworkFailure(error) : error)
     // A request switch retries the request, and a caller abort is a cancellation that the caller already knows about.
     // Logging either one as a failure fills the console during normal speech, for example when a voice plugin
     // cancels a judgement because the speaker continued.
     const reportsFailure = (error: unknown) => !(error instanceof RequestSwitch)
       && !(error instanceof DecisionStepLimitReached)
-      && !recovers(error)
       && !options?.abortSignal?.aborted
 
     const onEvent = async (streamEvent: StreamEvent) => {
-      // The chat ends the turn on an error event. A recoverable rejection goes back to the loop instead.
-      if (streamEvent?.type === 'error' && recovers(streamEvent.error)) {
-        rejectOnce(streamEvent.error)
-        return
-      }
-      if (streamEvent?.type === 'error' && streamEvent.error instanceof TypeError) {
-        rejectFromProvider(streamEvent.error)
-        return
-      }
       try {
         if (streamEvent != null)
           await options?.onStreamEvent?.(streamEvent)
@@ -162,8 +141,6 @@ async function streamOnce({
       const streamResult = request.protocol === 'responses'
         ? streamResponses({ config: request.config, webSearch: supportedTools && options?.providerTools !== false && request.webSearch, conversation, scope, options, tools, initialStep, onEvent })
         : streamChatCompletions({ config: request.config, conversation, scope, options, tools, initialStep, onEvent, supportsContentArray: contentArraySupported })
-      if ('partialTurn' in streamResult)
-        partialTurnOf = streamResult.partialTurn
 
       // NOTICE:
       // `steps` settles after all tool rounds, while provider finish events can arrive earlier.
@@ -220,7 +197,7 @@ async function streamOnce({
           resolveOnce()
           return
         }
-        rejectFromProvider(error)
+        rejectOnce(error)
         if (reportsFailure(error))
           console.error('Stream steps error:', error)
       })
@@ -256,7 +233,7 @@ async function streamOnce({
  * run, so a repeat would duplicate them; those failures surface for manual Retry.
  * Cancelling through `abortSignal` also ends a pending retry wait.
  */
-async function streamWithTransientRetry(input: StreamFromOptions, recoverable = false) {
+async function streamWithTransientRetry(input: StreamFromOptions) {
   for (let attempt = 0; ; attempt++) {
     let consumerNotified = false
     try {
@@ -269,7 +246,7 @@ async function streamWithTransientRetry(input: StreamFromOptions, recoverable = 
             return input.options?.onStreamEvent?.(event)
           },
         },
-      }, recoverable)
+      })
     }
     catch (error) {
       const delayMs = consumerNotified ? undefined : transientRetryDelayMs(error, attempt)
@@ -352,9 +329,6 @@ export async function streamFrom(input: StreamFromOptions): Promise<void> {
 
   const completedRounds: GenerationRound[] = []
   let turnId = requestInput.options.requestCorrelation?.turnId
-  let partialTurn: AssistantTurn | undefined
-  // One rejected request per turn goes back to the model as an observation. A second one fails the turn.
-  let recovered = false
   let request = requestInput
   while (true) {
     let finalTurn: AssistantTurn | undefined
@@ -369,7 +343,7 @@ export async function streamFrom(input: StreamFromOptions): Promise<void> {
           onGeneratedTurn: (turn) => { finalTurn = turn },
           onUsage: (usage) => { lastUsage = usage },
         },
-      }, !recovered)
+      })
       if (finalTurn)
         await requestInput.options.onGeneratedTurn?.({ ...finalTurn, rounds: [...completedRounds, ...finalTurn.rounds] })
       const usage = mergeGenerationUsage(completedRounds, lastUsage)
@@ -382,29 +356,8 @@ export async function streamFrom(input: StreamFromOptions): Promise<void> {
         await finishAtDecisionStepLimit(requestInput.options, error, completedRounds)
         return
       }
-      if (error instanceof RecoverableRequestFailure) {
-        recovered = true
-        if (error.partialTurn) {
-          partialTurn = error.partialTurn
-          turnId = error.partialTurn.id
-          completedRounds.push(...error.partialTurn.rounds)
-        }
-        // The same model goes on. The request leaves out every image, because images most often make it too large.
-        request = {
-          ...request,
-          conversation: omitImages({
-            turns: [
-              ...requestInput.conversation.turns,
-              ...(partialTurn && completedRounds.length ? [{ ...partialTurn, rounds: [...completedRounds] }] : []),
-              requestFailureObservation(error.failure),
-            ],
-          }),
-        }
-        continue
-      }
       if (!(error instanceof RequestSwitch))
         throw error
-      partialTurn = error.partialTurn
       turnId = error.partialTurn.id
       completedRounds.push(...error.partialTurn.rounds)
       request = {

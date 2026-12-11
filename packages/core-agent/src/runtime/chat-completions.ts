@@ -2,7 +2,7 @@ import type { GenerationRequest } from '@proj-airi/provider-inference'
 import type { ChatProvider } from '@xsai-ext/providers/utils'
 import type { CompletionStep, Message, Tool } from '@xsai/shared-chat'
 
-import type { AssistantTurn, Conversation } from '../messages/types'
+import type { Conversation } from '../messages/types'
 import type { StreamEvent, StreamOptions } from '../types/llm'
 import type { ResolvedStep } from './request-context'
 
@@ -43,14 +43,11 @@ export function streamChatCompletions(input: {
   const callerToolChoice = (steps: readonly CompletionStep[]) =>
     steps.length === 0 && !input.options?.generationRoundOffset ? input.options?.toolChoice : undefined
   let providerConfigKeys = Object.keys(input.config)
-  // The rounds that finished before the current model request. A rejected request continues the turn from here.
-  let partialTurn: AssistantTurn | undefined
   const requestOptions: Parameters<typeof streamText>[0] = {
     ...input.config,
     prepareStep: async ({ input: current, steps }: { input: Message[], steps: CompletionStep[] }) => {
       const sdkInput = current
       const completed = generation.snapshot(current, steps)
-      partialTurn = completed
       input.options?.abortSignal?.throwIfAborted()
       const completedSteps = (input.options?.generationRoundOffset ?? 0) + steps.length
       if (input.options?.maxSteps !== undefined && completedSteps >= input.options.maxSteps) {
@@ -160,5 +157,5 @@ export function streamChatCompletions(input: {
   }
   const result = streamText(requestOptions)
   const generatedTurn = generation.complete(result.messages, result.steps)
-  return { ...result, generatedTurn, partialTurn: () => partialTurn }
+  return { ...result, generatedTurn }
 }

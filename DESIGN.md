@@ -253,6 +253,14 @@ Icons use Iconify. Most components use Solar or MingCute. The repository does no
 
 `BasicButton` uses a 16 × 16px icon container. Its spinner occupies the same area. Keep visual size and icon style consistent within an action group.
 
+An arrow tells where an action goes. Put the arrow after the label, for example with `iconPosition="end"`.
+
+| Action | Icon |
+| --- | --- |
+| Opens another page or screen of AIRI | `i-solar:arrow-right-linear` (→) |
+| Leaves AIRI: an external website, a store, or a new browser tab | `i-solar:arrow-right-up-linear` (↗) |
+| Shows or hides content in place | `i-solar:alt-arrow-down-linear` (⌄) while closed, `i-solar:alt-arrow-up-linear` (⌃) while open |
+
 ## Do's and Don'ts
 
 ### Do
