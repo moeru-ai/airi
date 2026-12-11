@@ -164,6 +164,12 @@ export interface ChatToolCallRerunPayload extends Omit<ToolCallRerunPayload, 'se
 type ProviderHistoryMessage = Exclude<ChatHistoryItem, { role: 'error' }>
 
 /**
+ * The measurement covers the messages and the tools. The request also sends its model, stream options, and
+ * sampling settings, which take far less than this.
+ */
+const REQUEST_ENVELOPE_RESERVE_BYTES = 64 * 1024
+
+/**
  * Keeps a request to the AIRI service under the body limit of its inference routes. The service and the client read
  * the same limit, so a request with screenshots never fails as too large. A third-party service has its own limit,
  * which the client does not know, so its requests go out as they are.
@@ -172,7 +178,7 @@ async function fitServiceRequestSize(conversation: Conversation, target: { provi
   if (!target.providerId || getProviderMode(target.providerId) !== 'official')
     return conversation
   return await fitRequestSize(conversation, {
-    maxBytes: INFERENCE_MAX_REQUEST_BYTES,
+    maxBytes: INFERENCE_MAX_REQUEST_BYTES - REQUEST_ENVELOPE_RESERVE_BYTES,
     measure: target.measureContextBytes,
     encode: encodeImageSmaller,
   })
