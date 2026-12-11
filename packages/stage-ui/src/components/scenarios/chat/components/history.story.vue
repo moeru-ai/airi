@@ -3,7 +3,6 @@ import type { ChatAssistantMessage, ChatHistoryItem } from '../../../../types/ch
 
 import { computed, ref } from 'vue'
 
-import ChatScrollVisualizer from '../composables/use-element-scroll-visualize.vue'
 import ChatHistory from './history.vue'
 
 const comprehensiveMessages = ref<ChatHistoryItem[]>([
@@ -413,13 +412,6 @@ const streamingMessage = ref<ChatAssistantMessage>({
       <div class="font-cute">
         <ChatHistory :messages="interruptedResponseMessages" />
       </div>
-    </Variant>
-
-    <Variant
-      id="scroll-visualizer"
-      title="Scroll Visualizer"
-    >
-      <ChatScrollVisualizer />
     </Variant>
   </Story>
 </template>
