@@ -52,16 +52,11 @@ export interface SpringState {
   velocity: number
 }
 
-/** The share of a step that a critically damped spring with the angular frequency `omega` has left `seconds` after rest. */
 function criticalSpringRemaining(omega: number, seconds: number) {
   const phase = omega * seconds
   return (1 + phase) * Math.exp(-phase)
 }
 
-/**
- * The angular frequency, per second, of a critically damped spring that leaves `remaining` of a step after
- * `durationMs`. With the default, a step settles to 1% within the duration.
- */
 export function criticalSpringOmega(durationMs: number, remaining = 0.01) {
   // (1 + x)e^(-x) falls from 1 to 0 for x > 0, so it meets `remaining` once. Newton's method finds that point from the
   // right of the inflection at x = 1, where the function is convex.
@@ -74,8 +69,8 @@ export function criticalSpringOmega(durationMs: number, remaining = 0.01) {
 }
 
 /**
- * Moves a value toward `target` for `seconds`, on the exact path of a critically damped spring with the angular
- * frequency `omega`. Position and velocity stay continuous at any frame rate, and when the target changes on the way.
+ * The step follows the exact path of the spring, so position and velocity stay continuous at any frame rate, and when
+ * the target changes on the way.
  */
 export function stepCriticalSpring(state: SpringState, target: number, omega: number, seconds: number): SpringState {
   const offset = state.position - target
@@ -88,8 +83,8 @@ export function stepCriticalSpring(state: SpringState, target: number, omega: nu
 }
 
 /**
- * Samples a critically damped spring that leaves rest into a CSS `linear()` easing that lasts exactly `durationMs`,
- * with one point for each frame at 120 Hz. The easing ends at 1, so the part lands when the duration ends.
+ * The spring still has some of its step left when the duration ends. The easing is scaled to end at 1, so the part
+ * lands exactly when the duration ends, together with the motions that share the duration.
  */
 export function criticalSpringEasing(omega: number, durationMs: number) {
   const seconds = durationMs / 1000

@@ -9,7 +9,7 @@ export interface ChatSendFlightMessage {
   id: string
   text: string
   replyToMessageId?: string
-  /** When the message left the composer, in milliseconds since the epoch. */
+  /** The time that the shown row has until the chat stores the message. */
   sentAt: number
 }
 

@@ -103,7 +103,6 @@ export function useChatHistoryScroll<TMessage>({
 
   const selectionDocument = computed(() => container.value?.ownerDocument)
   const containerWindow = computed(() => container.value?.ownerDocument.defaultView)
-  const distanceToEnd = (element: HTMLElement) => element.scrollHeight - element.clientHeight - element.scrollTop
 
   const findMessageItem = (target: EventTarget | Node | null) => {
     if (!(target instanceof Node))
@@ -140,7 +139,7 @@ export function useChatHistoryScroll<TMessage>({
       return
     if (!isMovedByHand && movedTowardStart < Math.max(0, shrank) + AT_END && !isChatHistoryAtTail(container.value))
       return
-    distanceFromEnd = distanceToEnd(container.value)
+    distanceFromEnd = container.value.scrollHeight - container.value.clientHeight - container.value.scrollTop
     // Near the end, the follow pulls to the end while a held scrollbar or a gliding wheel moves the history a little
     // above it, and the two pull against each other in turns. So a hand that holds the scrollbar or moves toward the
     // start follows the tail only at the end itself. A hand that comes back follows near the end.
@@ -266,7 +265,7 @@ export function useChatHistoryScroll<TMessage>({
         container.value.scrollTop = container.value.scrollHeight - container.value.clientHeight
     }
     else if (isFollowingTail && isFollowingConversation && !isInspectingHistory) {
-      container.value.scrollTop += distanceToEnd(container.value) - distanceFromEnd
+      container.value.scrollTop = container.value.scrollHeight - container.value.clientHeight - distanceFromEnd
       // The new message pushes the others up, by scroll or by the bottom alignment of a short history. The first message
       // has none before it, so it rises by its own height.
       if (arrival) {
@@ -277,7 +276,7 @@ export function useChatHistoryScroll<TMessage>({
       }
     }
     arrival = undefined
-    distanceFromEnd = distanceToEnd(container.value)
+    distanceFromEnd = container.value.scrollHeight - container.value.clientHeight - container.value.scrollTop
     lastScrollHeight = container.value.scrollHeight
     knownScrollTop = container.value.scrollTop
     // A message that flies to its bubble lands where the bubble is after this change.
@@ -318,7 +317,7 @@ export function useChatHistoryScroll<TMessage>({
         hasUserScrollIntent = false
         isFollowingConversation = true
         isFollowingTail = currentContainer ? isChatHistoryAtTail(currentContainer) : true
-        distanceFromEnd = currentContainer ? distanceToEnd(currentContainer) : 0
+        distanceFromEnd = currentContainer ? currentContainer.scrollHeight - currentContainer.clientHeight - currentContainer.scrollTop : 0
         lastScrollHeight = currentContainer?.scrollHeight ?? 0
         knownScrollTop = currentContainer?.scrollTop ?? 0
         isPointerOrFocusOnOlderMessage = false
