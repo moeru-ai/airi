@@ -62,10 +62,6 @@ function concatBytes(left: Uint8Array, right: Uint8Array) {
   return bytes
 }
 
-function asciiAt(bytes: Uint8Array, offset: number) {
-  return String.fromCharCode(...bytes.subarray(offset, offset + 4))
-}
-
 /**
  * Finds where the samples start in a WAV file.
  *
@@ -80,7 +76,7 @@ function wavDataOffset(bytes: Uint8Array): number | undefined {
   // RIFF header: "RIFF", file size, "WAVE". Chunks follow as id, little-endian size, payload padded to an even size.
   let offset = 12
   while (offset + 8 <= bytes.byteLength) {
-    if (asciiAt(bytes, offset) === 'data')
+    if (String.fromCharCode(...bytes.subarray(offset, offset + 4)) === 'data')
       return offset + 8
     const size = view.getUint32(offset + 4, true)
     offset += 8 + size + (size % 2)
@@ -106,7 +102,7 @@ function createPcmChunker() {
         pending = bytes
         return []
       }
-      mode = asciiAt(bytes, 0) === 'RIFF' ? 'wav-header' : 'pcm'
+      mode = String.fromCharCode(...bytes.subarray(0, 4)) === 'RIFF' ? 'wav-header' : 'pcm'
     }
     if (mode === 'wav-header') {
       const offset = wavDataOffset(bytes)
@@ -144,13 +140,6 @@ function createPcmChunker() {
  * One call owns one Live session. It resolves after the audio stream ends and the last transcript
  * arrives, and it rejects if the socket closes early, the server reports an error, or `signal` aborts.
  * The session and the audio reader are released in every case.
- *
- * Call stack:
- *
- * transcribeLive
- *   -> GoogleGenAI.live.connect (resolves after `setupComplete`)
- *   -> pumpAudio -> Session.sendRealtimeInput
- *   -> handleMessage -> {@link LiveTranscriptionOptions.onSnapshot}
  */
 export async function transcribeLive(options: LiveTranscriptionOptions): Promise<void> {
   const { apiKey, baseUrl, model, audio, signal, onSnapshot } = options
@@ -182,16 +171,15 @@ export async function transcribeLive(options: LiveTranscriptionOptions): Promise
   }
 
   function handleMessage(message: LiveServerMessage) {
-    const content = message.serverContent
-    if (!content)
+    if (!message.serverContent)
       return
 
-    if (content.interimInputTranscription) {
-      interim = content.interimInputTranscription.text ?? ''
+    if (message.serverContent.interimInputTranscription) {
+      interim = message.serverContent.interimInputTranscription.text ?? ''
       emit(false)
     }
-    if (content.inputTranscription) {
-      segments.push(content.inputTranscription.text ?? '')
+    if (message.serverContent.inputTranscription) {
+      segments.push(message.serverContent.inputTranscription.text ?? '')
       interim = ''
       emit(true)
     }
@@ -199,7 +187,7 @@ export async function transcribeLive(options: LiveTranscriptionOptions): Promise
     if (!audioEnded)
       return
     // After the audio ends, a final segment or a completed turn is the last transcript of this session.
-    if (content.inputTranscription || content.turnComplete || content.generationComplete)
+    if (message.serverContent.inputTranscription || message.serverContent.turnComplete || message.serverContent.generationComplete)
       finished.resolve()
     else
       waitForFinalTranscript()
