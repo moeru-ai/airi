@@ -86,8 +86,9 @@ function replaceImages(conversation: Conversation, replace: ReplaceImage): Conve
         toolInvocations: round.toolInvocations.map(invocation => invocation.execution.status === 'succeeded' || invocation.execution.status === 'failed'
           ? { ...invocation, execution: { ...invocation.execution, output: replaceSegments(invocation.execution.output) } }
           : invocation),
+        // Replacing image parts keeps the shape of each native message, so the data keeps the type of its protocol.
         ...(round.continuation
-          ? { continuation: { ...round.continuation, data: replaceNativeImages(round.continuation.data, replace) as typeof round.continuation.data } }
+          ? { continuation: { ...round.continuation, data: replaceNativeImages(round.continuation.data, replace) } as typeof round.continuation }
           : {}),
       })),
     }
