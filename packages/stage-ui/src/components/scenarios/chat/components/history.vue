@@ -188,12 +188,8 @@ const renderMessages = computed<ChatHistoryItem[]>(() => {
   const sent = sentMessages.value
   if (!reply)
     return sent.length > 0 ? [...props.messages, ...sent] : props.messages
-  return [
-    ...props.messages,
-    ...sent.filter(message => replyBeforeSent.get(message.id) !== reply.id),
-    reply,
-    ...sent.filter(message => replyBeforeSent.get(message.id) === reply.id),
-  ]
+  const sentAfterReply = sent.filter(message => message.id && replyBeforeSent.get(message.id) === reply.id)
+  return [...props.messages, ...sent.filter(message => !sentAfterReply.includes(message)), reply, ...sentAfterReply]
 })
 function canRetryMessageAt(index: number) {
   if (props.readonly)
