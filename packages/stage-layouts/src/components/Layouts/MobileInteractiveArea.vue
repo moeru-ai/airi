@@ -23,7 +23,7 @@ import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage-model'
 import { useVoiceCallStore } from '@proj-airi/stage-ui/stores/voice-call'
-import { Avatar, BasicButton, BasicTextarea, ProgressiveBlur, SideDrawer } from '@proj-airi/ui'
+import { Alert, Avatar, BasicButton, BasicTextarea, ProgressiveBlur, SideDrawer } from '@proj-airi/ui'
 import { useFocusWithin } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onUnmounted, provide, shallowRef, useTemplateRef, watch } from 'vue'
@@ -588,9 +588,9 @@ onUnmounted(() => {
           <p v-if="imageError" role="alert" :class="['px-3 py-1 text-xs text-red-600 dark:text-red-400']">
             {{ imageError }}
           </p>
-          <p v-if="sendError" role="alert" :class="['px-3 py-1 text-xs text-red-600 dark:text-red-400']">
+          <Alert v-if="sendError" tone="danger" live="assertive">
             {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
-          </p>
+          </Alert>
           <p v-if="pendingImages" role="status" :class="['px-3 py-1 text-xs text-neutral-500']">
             {{ t('stage.chat.images.reading') }}
           </p>
