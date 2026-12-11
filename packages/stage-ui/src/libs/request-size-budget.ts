@@ -17,7 +17,7 @@ export const LEFT_OUT_IMAGE_TEXT = '[An earlier image was left out to keep the r
 // Encoding a small image saves little and costs a decode, so only larger inline images are encoded.
 const ENCODE_MIN_BYTES = 256 * 1024
 
-type ImageSegment = { type: 'image', url: string, detail?: 'auto' | 'low' | 'high' }
+interface ImageSegment { type: 'image', url: string, detail?: 'auto' | 'low' | 'high' }
 type ImageVisitor = (image: ImageSegment) => ImageSegment | { type: 'text', text: string }
 
 function isInlineImage(segment: { type: string }): segment is ImageSegment {

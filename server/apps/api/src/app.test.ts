@@ -169,7 +169,8 @@ describe('business API app', () => {
     const response = await app.request(path, {
       method: 'POST',
       headers: { 'authorization': 'Bearer test-token', 'Content-Type': 'application/json' },
-      body: ' '.repeat(1024 * 1024 + 1),
+      // Valid JSON without a model. The route rejects it as a bad request after the body limit let it through.
+      body: JSON.stringify({ padding: 'x'.repeat(1024 * 1024 + 1) }),
     })
 
     expect(response.status).toBe(400)

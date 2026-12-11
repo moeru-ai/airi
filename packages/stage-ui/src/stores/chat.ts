@@ -31,13 +31,13 @@ import { getTraceSink, LOCAL_AGENT_ACTOR } from '../composables/use-trace'
 import { modelDeclaresImageInput, useChatVision } from '../composables/vision/use-chat-vision'
 import { useVisionInference } from '../composables/vision/use-vision-inference'
 import { chatAssetIdFrom, inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
-import { encodeImageSmaller } from '../libs/encode-image-smaller'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
+import { encodeImageSmaller } from '../libs/encode-image-smaller'
 import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
 import { syncedRoles } from '../libs/pinia/synced-context'
-import { fitRequestSize } from '../libs/request-size-budget'
 import { createChatAnalyticsHooks, getProviderMode } from '../libs/product-signals/events/chat'
+import { fitRequestSize } from '../libs/request-size-budget'
 import {
   AIRI_CHAT_APP_SURFACE_HEADER,
   AIRI_CHAT_ROUND_ID_HEADER,

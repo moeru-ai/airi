@@ -21,7 +21,7 @@ function conversationWith(older: string, newer: string): Conversation {
           content: [{ type: 'tool', invocationId: 'i1' }],
           toolInvocations: [{ id: 'i1', callId: 'c1', name: 'computer_observe', arguments: '{}', execution: { status: 'succeeded', output: [{ type: 'text', text: 'Screen' }, { type: 'image', url: newer }] } }],
           projectionIssues: [],
-          continuation: { protocol: 'chat-completions', scope: 's', data: [{ role: 'tool', content: [{ type: 'image_url', image_url: { url: newer } }] }] },
+          continuation: { protocol: 'chat-completions', scope: 's', data: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: newer } }] }] },
         }],
       },
     ],
