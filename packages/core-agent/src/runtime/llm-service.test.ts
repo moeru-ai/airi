@@ -6,6 +6,7 @@ import type { Conversation } from '../messages/types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { chatMessagesToTurns, conversationToChatMessages } from '../messages/chat-completions'
+import { NetworkFailure } from './failure'
 import { isContentArrayRelatedError, streamFrom } from './llm-service'
 
 const { streamTextMock } = vi.hoisted(() => ({
@@ -433,6 +434,19 @@ describe('streamFrom tool errors', () => {
     finally {
       process.off('unhandledRejection', onUnhandledRejection)
     }
+  })
+
+  it('tags a provider request that got no response as a network failure', async () => {
+    streamTextMock.mockImplementationOnce(() => createMockStreamResult(
+      Promise.reject(new TypeError('Failed to fetch')),
+      Promise.resolve(undefined),
+    ))
+
+    await expect(streamFrom({
+      model: 'model-a',
+      chatProvider: provider,
+      conversation: { turns: chatMessagesToTurns([{ role: 'user', content: 'hello' }]) },
+    })).rejects.toBeInstanceOf(NetworkFailure)
   })
 
   it('does not fail a completed generation when the usage observer throws', async () => {

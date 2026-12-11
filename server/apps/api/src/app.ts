@@ -41,6 +41,7 @@ import { httpInstrumentationMiddleware } from '@hono/otel'
 import { createErrorHandler, createPayloadTooLargeError, ok } from '@proj-airi/backend-shared/http'
 import { createInternalRequestSigner, INTERNAL_SERVICES } from '@proj-airi/backend-shared/internal-auth'
 import { accountEventsStream, createStreamPublisher } from '@proj-airi/backend-shared/redis-stream'
+import { INFERENCE_MAX_REQUEST_BYTES } from '@proj-airi/server-sdk-shared'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
@@ -147,9 +148,9 @@ interface AppDeps {
 }
 
 const MAX_UNAUTHENTICATED_CHAT_WS_FRAME_BYTES = 8192
-/** Allows one maximum-size inline file plus JSON envelope overhead. */
-const RESPONSES_MAX_REQUEST_BYTES = 40 * 1024 * 1024
 const DEFAULT_API_MAX_REQUEST_BYTES = 1024 * 1024
+/** Inference routes carry inline images and files, so they accept the larger body of the shared contract. */
+const INFERENCE_PATHS: ReadonlySet<string> = new Set(['/api/v1/openai/chat/completions', '/api/v1/openai/responses'])
 
 function apiBodyLimit(maxSize: number) {
   return bodyLimit({
@@ -365,16 +366,19 @@ export async function buildApp(deps: AppDeps) {
     rateLimitMetrics: deps.otel?.rateLimit,
   })
   const defaultApiBodyLimit = apiBodyLimit(DEFAULT_API_MAX_REQUEST_BYTES)
+  const inferenceBodyLimit = apiBodyLimit(INFERENCE_MAX_REQUEST_BYTES)
 
   const builtApp = app
     .use('*', sessionMiddleware(deps.db, deps.env, deps.internalRequestSigner))
-    // Authenticate before accepting the larger Responses envelope. The route
-    // supports inline image, file, and video data that exceed the default API
+    // Authenticate before accepting the larger inference envelope. These routes
+    // support inline image, file, and video data that exceed the default API
     // limit, but unauthenticated callers must not get the larger allowance.
+    .use('/api/v1/openai/chat/completions', authGuard)
+    .use('/api/v1/openai/chat/completions', inferenceBodyLimit)
     .use('/api/v1/openai/responses', authGuard)
-    .use('/api/v1/openai/responses', apiBodyLimit(RESPONSES_MAX_REQUEST_BYTES))
+    .use('/api/v1/openai/responses', inferenceBodyLimit)
     .use('*', async (c, next) => {
-      if (c.req.path === '/api/v1/openai/responses')
+      if (INFERENCE_PATHS.has(c.req.path))
         return next()
       return defaultApiBodyLimit(c, next)
     })

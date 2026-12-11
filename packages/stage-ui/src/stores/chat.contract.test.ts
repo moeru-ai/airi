@@ -14,6 +14,7 @@ import { conversationToChatMessages, streamFrom } from '@proj-airi/core-agent'
 import { ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_TOOL_NAME } from '@proj-airi/trace-kit'
 import { AgentAttributes, AgentIdKeys, AgentNames } from '@proj-airi/trace-kit/agent'
 import { VoiceIdKeys } from '@proj-airi/trace-kit/voice'
+import { APICallError } from '@xsai/shared'
 import { createPinia, defineStore, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -2187,6 +2188,21 @@ describe('chat store contract', () => {
       { role: 'user', content: 'show partial output' },
       { role: 'assistant', content: 'complete reply' },
     ])
+  })
+
+  it('stores the origin of a failed send with the error, not only its text', async () => {
+    llmStreamMock.mockImplementationOnce(async () => {
+      throw new APICallError('Remote sent 401 response: {}', { response: new Response('{}', { status: 401 }), responseBody: '{}' })
+    })
+
+    const store = useChatStore()
+    await expect(store.send({ sessionId: 'session-1', text: 'hello' })).rejects.toThrow('Remote sent 401 response')
+
+    await vi.waitFor(() => expect(sessionMessages['session-1']?.at(-1)).toMatchObject({
+      role: 'error',
+      content: 'Remote sent 401 response: {}',
+      failure: { origin: 'upstream', status: 401 },
+    }))
   })
 
   it('rejects retry when an error follows a completed assistant turn', async () => {

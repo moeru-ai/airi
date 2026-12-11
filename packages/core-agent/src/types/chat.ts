@@ -118,9 +118,27 @@ export interface ChatToolReference {
   name: string
 }
 
+/**
+ * Where a failed send came from, tagged where it was thrown. The error card reads only this, never the error text.
+ * See `classifyFailure` for each origin.
+ */
+export type ChatFailure
+  = | { origin: 'setup' }
+    | { origin: 'network', timeout?: true }
+    | {
+      origin: 'upstream'
+      status: number
+      /** The AIRI service answered, not a service with the owner's own key. The host sets it. */
+      official?: true
+    }
+    | { origin: 'agent-loop' }
+
 export interface ErrorMessage {
   role: 'error'
+  /** The error text as it was thrown. The card shows it under its details. */
   content: string
+  /** Absent for an error of no known origin and for errors stored before the tag existed. */
+  failure?: ChatFailure
 }
 
 export interface ContextMessage extends ContextUpdate<Record<string, unknown>, unknown> {

@@ -279,9 +279,48 @@ chat:
     review: Review
     answer-line: '{header}: {answer}'
     writing: Writing questions…
+  error-kinds:
+    setup:
+      title: Chat is not set up yet
+      hint: Check the chat model and the provider of this character.
+    agent-loop:
+      title: This turn could not finish
+      hint: Retry, or ask again in other words.
+    too-large:
+      title: This message is too large to send
+      hint: A screenshot or an attachment in this turn is over the size limit of the service. Retry with less content.
+    auth:
+      title: The model service refused the sign-in
+      hint: Check the API key of this service in the provider settings.
+      hint-signed-out: You are signed out. Sign in, then retry.
+      action-sign-in: Sign in
+      action-providers: Open Providers
+    no-credit:
+      title: Out of Flux for this request
+      hint: Top up or subscribe on the Subscription page, then retry.
+      hint-provider: The service of your own key has no credit left. Top up there, then retry.
+      action: Open Subscription
+    rate-limit:
+      title: Too many requests right now
+      hint: Wait a moment, then retry.
+    not-found:
+      title: The model or the address was not found
+      hint: Check the model name and the base URL in the provider settings.
+    bad-request:
+      title: The model service rejected this request
+      hint: Open the details to see the reason from the service.
+    server:
+      title: The model service has a problem
+      hint: The problem is on the service side. Retry later.
+    timeout:
+      title: The service did not answer in time
+      hint: Retry. If it happens again, check your network.
+    network:
+      title: Cannot reach the service
+      hint: Check your network connection, then retry.
   error-details:
-    show: Show details
-    hide: Hide details
+    show: Details
+    hide: Hide
   images:
     empty: Share a thought or a picture.
     use-vision: Use the vision model for chat images
