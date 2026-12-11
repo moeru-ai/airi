@@ -36,19 +36,14 @@ export function useBubbleGrowth({ bubble, content, growing, opensEmpty }: Bubble
   let width: SpringState = { position: 0, velocity: 0 }
   let height: SpringState = { position: 0, velocity: 0 }
 
-  function applySize(element: HTMLElement) {
-    element.style.width = `${width.position}px`
-    element.style.height = `${height.position}px`
-    element.style.overflow = 'hidden'
-  }
-
-  function release(element: HTMLElement | null) {
-    engaged = false
-    if (!element)
-      return
-    element.style.width = ''
-    element.style.height = ''
-    element.style.overflow = ''
+  /**
+   * While the bubble holds, it takes the size of the springs and clips the content that it does not show yet. When it
+   * lets go, it takes the size of its content again.
+   */
+  function holdSize(element: HTMLElement, holds: boolean) {
+    element.style.width = holds ? `${width.position}px` : ''
+    element.style.height = holds ? `${height.position}px` : ''
+    element.style.overflow = holds ? 'hidden' : ''
   }
 
   const { pause, resume } = useRafFn(({ delta }) => {
@@ -58,21 +53,20 @@ export function useBubbleGrowth({ bubble, content, growing, opensEmpty }: Bubble
     }
 
     // The size is read in the frame, so a change that comes before the observer reports it still counts.
-    const targetWidth = content.value.offsetWidth
-    const targetHeight = content.value.offsetHeight
     const dt = delta / 1000
-    width = stepCriticalSpring(width, targetWidth, SETTLE_OMEGA, dt)
-    height = stepCriticalSpring(height, targetHeight, SETTLE_OMEGA, dt)
-    if (isAtRest(width, targetWidth, dt) && isAtRest(height, targetHeight, dt)) {
-      width = { position: targetWidth, velocity: 0 }
-      height = { position: targetHeight, velocity: 0 }
+    width = stepCriticalSpring(width, content.value.offsetWidth, SETTLE_OMEGA, dt)
+    height = stepCriticalSpring(height, content.value.offsetHeight, SETTLE_OMEGA, dt)
+    if (isAtRest(width, content.value.offsetWidth, dt) && isAtRest(height, content.value.offsetHeight, dt)) {
+      width = { position: content.value.offsetWidth, velocity: 0 }
+      height = { position: content.value.offsetHeight, velocity: 0 }
       pause()
       if (!growing.value) {
-        release(bubble.value)
+        engaged = false
+        holdSize(bubble.value, false)
         return
       }
     }
-    applySize(bubble.value)
+    holdSize(bubble.value, true)
   }, { immediate: false })
 
   // The bubble holds its size while the content grows, so a new chunk never reaches the layout before the edges move.
@@ -83,7 +77,7 @@ export function useBubbleGrowth({ bubble, content, growing, opensEmpty }: Bubble
     const opens = opensEmpty()
     width = { position: opens ? 0 : content.value.offsetWidth, velocity: 0 }
     height = { position: opens ? 0 : content.value.offsetHeight, velocity: 0 }
-    applySize(bubble.value)
+    holdSize(bubble.value, true)
     resume()
   }
 
@@ -103,7 +97,9 @@ export function useBubbleGrowth({ bubble, content, growing, opensEmpty }: Bubble
   watch(reducedMotion, (preference) => {
     if (preference === 'reduce' && engaged) {
       pause()
-      release(bubble.value)
+      engaged = false
+      if (bubble.value)
+        holdSize(bubble.value, false)
     }
   })
 }

@@ -51,8 +51,11 @@ export class ChatSendFlight {
   private source?: FlightSource
   private readonly flights = new Set<Flight>()
 
-  /** @param layer The layer above the composer that holds the flying copies. */
-  constructor(private readonly layer: () => HTMLElement | null | undefined) {}
+  /** @param reducesMotion Whether the reader asked for reduced motion. A sent message then shows in its bubble at once. */
+  constructor(
+    private readonly layer: () => HTMLElement | null | undefined,
+    private readonly reducesMotion: () => boolean,
+  ) {}
 
   /**
    * Shows a sent message in the history at once. With the composer field, in the frame of the send and before the
@@ -60,7 +63,7 @@ export class ChatSendFlight {
    */
   launch(message: Omit<ChatSendFlightMessage, 'sentAt'>, input?: HTMLTextAreaElement) {
     this.messages.value = [...this.messages.value, { ...message, sentAt: Date.now() }]
-    if (!input || matchMedia('(prefers-reduced-motion: reduce)').matches || !message.text.trim())
+    if (!input || this.reducesMotion() || !message.text.trim())
       return
 
     const style = getComputedStyle(input)

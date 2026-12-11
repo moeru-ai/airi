@@ -266,7 +266,7 @@ function sendToChat(payload: ChatSendPayload) {
 provide(chatOwnerSendKey, sendToChat)
 
 // A message that the owner sends shows in the history at once, and its text flies from the composer into its bubble.
-const sendFlight = new ChatSendFlight(() => viewportLayout.value?.flightLayer)
+const sendFlight = new ChatSendFlight(() => viewportLayout.value?.flightLayer, () => reducedMotion.value === 'reduce')
 const messageInputField = useTemplateRef<InstanceType<typeof BasicTextarea>>('message-input')
 watch(activeSessionId, () => sendFlight.cancel())
 onScopeDispose(() => sendFlight.cancel())
