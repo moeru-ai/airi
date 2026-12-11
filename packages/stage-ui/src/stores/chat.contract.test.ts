@@ -9,7 +9,7 @@ import type { ChatHistoryItem, StreamingAssistantMessage } from '../types/chat'
 import type { ChatSessionMeta } from '../types/chat-session'
 import type { LlmStreamOptions } from './ai/chat-llm/llm'
 
-import { errorMessageFrom } from '@moeru/std'
+import { errorMessageFrom, errorNameFrom } from '@moeru/std'
 import { conversationToChatMessages, streamFrom } from '@proj-airi/core-agent'
 import { ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_TOOL_NAME } from '@proj-airi/trace-kit'
 import { AgentAttributes, AgentIdKeys, AgentNames } from '@proj-airi/trace-kit/agent'
@@ -2217,6 +2217,14 @@ describe('chat store contract', () => {
 
     expect(refusal).toBeInstanceOf(Error)
     expect(store.isSendErrorHandled(refusal)).toBe(false)
+
+    // In Electron, `send` runs in the speech player window. The caller gets only the name and the message of a rejection.
+    // pinia-plugin-synced rebuilds the rejection from these two fields, as this helper does.
+    const routed = (error: unknown) => Object.assign(new Error(errorMessageFrom(error)), { name: errorNameFrom(error) })
+    expect(routed(turnError)).toMatchObject({ message: 'stream interrupted' })
+    expect(store.isSendErrorHandled(routed(turnError))).toBe(true)
+    expect(store.isSendErrorHandled(routed(new DOMException('Chat turn cancelled', 'AbortError')))).toBe(true)
+    expect(store.isSendErrorHandled(routed(refusal))).toBe(false)
   })
 
   // ROOT CAUSE:

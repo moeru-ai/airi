@@ -22,7 +22,7 @@ import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-sto
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
 import { useJournalPreviewStore } from '@proj-airi/stage-ui/stores/journal-preview'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
-import { BasicTextarea, DropdownMenu, GhostButton, MenuItem, MenuSeparator } from '@proj-airi/ui'
+import { Alert, BasicTextarea, DropdownMenu, GhostButton, MenuItem, MenuSeparator } from '@proj-airi/ui'
 import { until, useAsyncState, useElementSize, useLocalStorage, usePreferredReducedMotion } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { storeToRefs } from 'pinia'
@@ -684,9 +684,9 @@ defineExpose({
         <p v-if="imageError" role="alert" :class="['px-2 text-sm text-red-600 dark:text-red-400']">
           {{ imageError }}
         </p>
-        <p v-if="sendError" role="alert" :class="['px-2 text-sm text-red-600 dark:text-red-400']">
+        <Alert v-if="sendError" tone="danger" live="assertive">
           {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
-        </p>
+        </Alert>
         <p v-if="pendingImages" role="status" :class="['px-2 text-sm text-neutral-500']">
           {{ t('stage.chat.images.reading') }}
         </p>

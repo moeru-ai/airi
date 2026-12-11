@@ -8,7 +8,7 @@ import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-sto
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useVoiceCallStore } from '@proj-airi/stage-ui/stores/voice-call'
-import { BasicButton, BasicTextarea } from '@proj-airi/ui'
+import { Alert, BasicButton, BasicTextarea } from '@proj-airi/ui'
 import { useLocalStorage } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
@@ -206,9 +206,9 @@ watch(replyTarget, async (target) => {
       <p v-if="imageError" role="alert" :class="['px-2 text-sm text-red-600']">
         {{ imageError }}
       </p>
-      <p v-if="sendError" role="alert" :class="['px-2 text-sm text-red-600 dark:text-red-400']">
+      <Alert v-if="sendError" tone="danger" live="assertive">
         {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
-      </p>
+      </Alert>
       <p v-if="pendingImages" role="status" :class="['px-3 text-xs text-neutral-500']">
         {{ t('stage.chat.images.reading') }}
       </p>
