@@ -6,7 +6,7 @@ import type { VowelSlot } from '../../constants/morphs'
 import type { MorphController } from './morph'
 
 import { observeLipSync } from '@proj-airi/model-driver-lipsync/runtime'
-import { createVowelWeights, VowelBlend, vowels } from '@proj-airi/model-driver-lipsync/shared'
+import { neutralVowelWeights, VowelBlend, vowels } from '@proj-airi/model-driver-lipsync/shared'
 import { watch } from 'vue'
 
 const MMD_SLOT_BY_VOWEL: Record<Vowel, VowelSlot> = {
@@ -24,7 +24,7 @@ export function useMMDLipSync(
   speechActive: Readonly<Ref<boolean>>,
 ) {
   const blend = new VowelBlend()
-  const baseWeights = createVowelWeights()
+  const baseWeights = { ...neutralVowelWeights }
   let analyzer: LipSyncAnalyzer | undefined
   let ownedMorphs: MorphController | undefined
 

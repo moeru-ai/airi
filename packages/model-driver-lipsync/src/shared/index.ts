@@ -17,14 +17,10 @@ export interface Live2DMouth {
 }
 
 const silence = createFrame()
-const neutralVowelWeights: Readonly<VowelWeights> = { a: 0, i: 0, u: 0, e: 0, o: 0 }
+export const neutralVowelWeights = Object.freeze<VowelWeights>({ a: 0, i: 0, u: 0, e: 0, o: 0 })
 // The VRM 0 profile names its mouth outputs after the five canonical vowels.
 const vowelProfile = Profile.vrm0({ tracks: 'mouth' })
 const live2dProfile = Profile.live2d({ tracks: 'mouth' })
-
-export function createVowelWeights(): VowelWeights {
-  return { ...neutralVowelWeights }
-}
 
 /** A missing analyzer frame clears stale weights from the renderer's buffer. */
 export function projectVowels(frame: Frame | undefined, weights: VowelWeights): void {
@@ -53,10 +49,10 @@ export function mouthReleaseBlend(remainingSeconds: number) {
   return progress * progress * (3 - 2 * progress)
 }
 
-/** Tracks speech ownership and smoothed AEIOU weights for a single renderer. */
+/** Call update on each render frame, including silent frames, to release the mouth to its base pose. */
 export class VowelBlend {
-  readonly weights = createVowelWeights()
-  private readonly targets = createVowelWeights()
+  readonly weights = { ...neutralVowelWeights }
+  private readonly targets = { ...neutralVowelWeights }
   private remainingSeconds = 0
 
   clear() {

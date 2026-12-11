@@ -26,14 +26,14 @@ The shared entry has no Web Audio side effects. Node-based tools and tests can i
 ```ts
 import { createLipSyncAnalyzer } from '@proj-airi/model-driver-lipsync/runtime'
 import {
-  createVowelWeights,
+  neutralVowelWeights,
   projectVowels,
 } from '@proj-airi/model-driver-lipsync/shared'
 
 const analyzer = await createLipSyncAnalyzer(audioContext)
 sourceNode.connect(analyzer.node)
 
-const weights = createVowelWeights()
+const weights = { ...neutralVowelWeights }
 projectVowels(analyzer.read(deltaSeconds), weights)
 ```
 

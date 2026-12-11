@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { createLive2DLipSync } from '../live2d'
-import { createVowelWeights, projectVowels } from '../shared'
+import { neutralVowelWeights, projectVowels } from '../shared'
 import { createLipSyncAnalyzer, observeLipSync } from './index'
 
 describe('the Pyoko AudioWorklet', () => {
@@ -77,7 +77,7 @@ describe('the Pyoko AudioWorklet', () => {
       source.connect(gain).connect(analyzer.node)
       source.start()
 
-      const weights = createVowelWeights()
+      const weights = { ...neutralVowelWeights }
       await vi.waitFor(() => {
         projectVowels(analyzer.read(0.02), weights)
         expect(Math.max(...Object.values(weights))).toBeGreaterThan(0.01)
