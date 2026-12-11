@@ -36,10 +36,7 @@ export function useBubbleGrowth({ bubble, content, growing, opensEmpty }: Bubble
   let width: SpringState = { position: 0, velocity: 0 }
   let height: SpringState = { position: 0, velocity: 0 }
 
-  /**
-   * While the bubble holds, it takes the size of the springs and clips the content that it does not show yet. When it
-   * lets go, it takes the size of its content again.
-   */
+  /** The size of the springs trails the content, so a held bubble clips the lines that its edges have not reached yet. */
   function holdSize(element: HTMLElement, holds: boolean) {
     element.style.width = holds ? `${width.position}px` : ''
     element.style.height = holds ? `${height.position}px` : ''
