@@ -3,8 +3,11 @@ import type { MaybeRefOrGetter } from 'vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import { computed, toValue, watch } from 'vue'
 
+/** In milliseconds. */
+export const MOVE_DURATION = 300
+
 /** The timing of a move. It matches `AnimatedHeight`, so the rows and the height of the list land together. */
-const MOVE_TIMING: KeyframeAnimationOptions = { duration: 300, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+export const MOVE_TIMING: KeyframeAnimationOptions = { duration: MOVE_DURATION, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
 
 /**
  * Slides the items of a keyed list from their old places to their new places when the order of the keys changes.
@@ -21,9 +24,7 @@ const MOVE_TIMING: KeyframeAnimationOptions = { duration: 300, easing: 'cubic-be
  * Removal condition: `TransitionGroup` keeps or restarts a running move across repeated updates.
  */
 export function useListReorderMotion(options: {
-  /** The element whose children are the items. */
   list: MaybeRefOrGetter<HTMLElement | null | undefined>
-  /** The keys of the items in their order. */
   keys: MaybeRefOrGetter<readonly string[]>
   /** The key of an item element. An element without a key, for example an empty state, does not move. */
   keyOf: (item: HTMLElement) => string | undefined
