@@ -2566,6 +2566,23 @@ pages:
       azure-ai-foundry:
         description: Azure AI Foundry
         title: Azure AI Foundry
+      boson-ai-speech:
+        catalog:
+          retry: Retry
+        description: boson.ai
+        errors:
+          api-key-rejected: Boson AI rejected the API key.
+          catalog-load-failed: Failed to load the models and the voices.
+          provider-initialization-failed: Failed to initialize the Boson AI speech provider.
+        fields:
+          field:
+            model:
+              description: Select the Higgs TTS model to use for speech generation.
+              label: Model
+              placeholder: Select a model...
+        playground:
+          default-text: Hello! This is a test of Higgs TTS.
+        title: Boson AI
       minimax:
         description: minimaxi.com
         title: MiniMax
