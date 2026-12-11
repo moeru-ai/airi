@@ -33,9 +33,8 @@ export interface ChatComposerSubmitOptions<TAttachment> {
   afterSendStarted?: (submission: ChatComposerSubmission<TAttachment>) => void
 }
 
-/** Dependencies and runtime ownership for one local composer. */
 export interface UseChatComposerOptions<TAttachment> {
-  /** The session selection for this window or view. */
+  /** A change clears the reply target. A failed send gives its draft back only while its session stays active. */
   activeSessionId: Readonly<Ref<string>>
   /**
    * When it rejects, the composer gets the draft back. The draft is discarded when the session changed meanwhile, or when
@@ -46,7 +45,6 @@ export interface UseChatComposerOptions<TAttachment> {
   onSubmit?: (submission: ChatComposerSubmission<TAttachment>) => void
 }
 
-/** Controls the transient state and submission lifecycle of one chat input. */
 export interface ChatComposerController<TAttachment> {
   attachments: ShallowRef<TAttachment[]>
   draft: ShallowRef<string>

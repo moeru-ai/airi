@@ -5,7 +5,7 @@ import { useMutationObserver, useRafFn, useResizeObserver } from '@vueuse/core'
 import { shallowRef, watch } from 'vue'
 
 interface VirtualizerScrollOptions {
-  /** The element that scrolls. */
+  /** The scroll element of Virtua. The scroll to the end writes its `scrollTop`. */
   container: Readonly<Ref<HTMLElement | null>>
   /** Virtua handle that owns item measurement. */
   virtualizer: Readonly<ShallowRef<VirtualizerHandle | null>>
@@ -130,7 +130,6 @@ export function useVirtualizerBottomAlignment({
   watch([container, itemCount], resume, { flush: 'post', immediate: true })
 
   return {
-    /** The message rows that the history renders now. */
     renderedItems,
     itemProps: () => ({
       style: {

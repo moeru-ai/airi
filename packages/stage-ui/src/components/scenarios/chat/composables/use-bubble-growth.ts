@@ -8,9 +8,9 @@ import { watch } from 'vue'
 import { REST_DISTANCE, SETTLE_OMEGA } from './settle-spring'
 
 interface BubbleGrowthOptions {
-  /** The bubble. Its end edge and its bottom edge move, and it clips the content that it does not show yet. */
+  /** Its end edge and its bottom edge move, and it clips the content that it does not show yet. */
   bubble: Readonly<Ref<HTMLElement | null>>
-  /** The content of the bubble. It keeps its own size, so the text stays in its final place while the edges move. */
+  /** It keeps its own size, so the text stays in its final place while the edges of the bubble move. */
   content: Readonly<Ref<HTMLElement | null>>
   /** Whether the content grows now, as a reply that streams. After it stops, the edges settle and let go. */
   growing: Readonly<Ref<boolean>>

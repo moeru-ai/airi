@@ -3,7 +3,7 @@ import type { MaybeRefOrGetter } from 'vue'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import { computed, toValue, watch } from 'vue'
 
-/** How long a move takes, in milliseconds. */
+/** In milliseconds. */
 export const MOVE_DURATION = 300
 
 /** The timing of a move. It matches `AnimatedHeight`, so the rows and the height of the list land together. */
@@ -26,7 +26,6 @@ export const MOVE_TIMING: KeyframeAnimationOptions = { duration: MOVE_DURATION, 
 export function useListReorderMotion(options: {
   /** The element whose children are the items. */
   list: MaybeRefOrGetter<HTMLElement | null | undefined>
-  /** The keys of the items in their order. */
   keys: MaybeRefOrGetter<readonly string[]>
   /** The key of an item element. An element without a key, for example an empty state, does not move. */
   keyOf: (item: HTMLElement) => string | undefined

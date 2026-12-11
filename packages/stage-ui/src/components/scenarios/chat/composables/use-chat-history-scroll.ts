@@ -15,7 +15,7 @@ interface ChatHistoryScrollOptions<TMessage> {
    * its content, lands on that scrollbar.
    */
   scrollArea?: Readonly<Ref<HTMLElement | null>>
-  /** The message rows that the history renders now. */
+  /** A virtual list renders only some of its messages, so these rows are the ones in the DOM now. */
   items: Readonly<Ref<HTMLElement[]>>
   messages: Readonly<Ref<TMessage[]>>
   getKey: (message: TMessage, index: number) => string | number
@@ -98,7 +98,6 @@ export function useChatHistoryScroll<TMessage>({
   let arrival: { before?: Element, top: number } | undefined
   /** Whether the history shows with no message, so its first message arrives rather than loads. */
   let showsEmptyHistory = false
-  /** The rise of the messages after a new one arrives. */
   let rise: Animation | undefined
   const reducedMotion = usePreferredReducedMotion()
 

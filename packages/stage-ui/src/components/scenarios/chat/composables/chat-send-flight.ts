@@ -222,7 +222,7 @@ export class ChatSendFlight {
   }
 }
 
-/** Puts a copy at a place on the screen, in the coordinates of the layer that holds it. */
+/** `at` is a point on the screen, and the copy takes it as an offset from its layer. */
 function place(clone: HTMLElement, layer: HTMLElement, at: { x: number, y: number }) {
   const origin = layer.getBoundingClientRect()
   clone.style.left = `${at.x - origin.left}px`
