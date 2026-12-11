@@ -11,7 +11,6 @@ import type { WidgetsWindowManager } from '../widgets'
 import { defineInvoke, defineInvokeHandler } from '@moeru/eventa'
 import { isRendererUnavailable } from '@proj-airi/electron-vueuse/main'
 import { BrowserWindow, ipcMain } from 'electron'
-import { isMacOS } from 'std-env'
 import { boolean, number, object, optional, picklist } from 'valibot'
 
 import icon from '../../../../resources/icon.png?asset'
@@ -30,7 +29,7 @@ import { baseUrl, getPreloadPath, getRendererRoot, load, withHashRoute } from '.
 import { createConfig } from '../../libs/electron/persistence'
 import { createWindowContext } from '../../libs/electron/window-context'
 import { createReusableWindow } from '../../libs/electron/window-manager'
-import { customTitleBarWindowConfig, protectPrivilegedWindowNavigation } from '../shared'
+import { customTitleBarWindowConfig, glassWindowConfig, protectPrivilegedWindowNavigation, showGlassWindowButtons } from '../shared'
 import { setupFloatingChatWindow } from './floating'
 import { createChatModeSwitch } from './mode-switch'
 import { setupChatWindowElectronInvokes } from './rpc/index.electron'
@@ -218,7 +217,7 @@ export function setupChatWindowManager(params: {
       minHeight: 480,
       show: false,
       icon,
-      ...(isMacOS ? { transparent: true, backgroundColor: '#00000000' } : {}),
+      ...glassWindowConfig(),
       ...customTitleBarWindowConfig(),
       webPreferences: {
         preload: getPreloadPath(),
@@ -226,8 +225,7 @@ export function setupChatWindowManager(params: {
       },
     })
 
-    if (isMacOS)
-      window.setWindowButtonVisibility(true)
+    showGlassWindowButtons(window)
     window.on('ready-to-show', () => showWindow(window))
     protectPrivilegedWindowNavigation(window)
 

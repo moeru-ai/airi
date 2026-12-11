@@ -352,5 +352,5 @@ meta:
   layout: settings
   onboarding: false
   titleKey: settings.pages.flux.pageTitle
-  icon: i-airi-icons:capacitor
+  icon: i-airi-icons:capacitor-bold-duotone
 </route>

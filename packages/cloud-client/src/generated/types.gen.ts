@@ -113,6 +113,77 @@ export type V1ClaimDailyCheckInResponse = {
      * RFC3339 timestamp when claimed today, empty when not claimed.
      */
     claimedAt?: string;
+    /**
+     * Active consecutive UTC day streak after this attempt.
+     */
+    currentStreak?: number;
+    /**
+     * All-time longest consecutive UTC day streak after this attempt.
+     */
+    longestStreak?: number;
+    /**
+     * All-time total distinct UTC days checked in after this attempt.
+     */
+    totalDays?: number;
+    /**
+     * All-time total Flux granted by daily check-ins after this attempt.
+     */
+    totalGrantedFlux?: string;
+};
+
+export type V1DailyCheckInCalendar = {
+    enabled?: boolean;
+    /**
+     * Requested UTC month in YYYY-MM format.
+     */
+    month?: string;
+    /**
+     * Current UTC date in YYYY-MM-DD format.
+     */
+    today?: string;
+    claimedToday?: boolean;
+    rewardFlux?: string;
+    budgetRemaining?: boolean;
+    /**
+     * Active consecutive UTC day streak (resets to 0 after missing a UTC day).
+     */
+    currentStreak?: number;
+    /**
+     * All-time longest consecutive UTC day streak.
+     */
+    longestStreak?: number;
+    /**
+     * All-time total distinct UTC days checked in.
+     */
+    totalDays?: number;
+    /**
+     * All-time total Flux granted by daily check-ins.
+     */
+    totalGrantedFlux?: string;
+    /**
+     * Most recent UTC date claimed in YYYY-MM-DD format, empty if never claimed.
+     */
+    lastClaimedDay?: string;
+    /**
+     * Claimed days within the requested UTC month, sorted by day ascending.
+     */
+    days?: Array<V1DailyCheckInCalendarDay>;
+};
+
+export type V1DailyCheckInCalendarDay = {
+    /**
+     * UTC date in YYYY-MM-DD format.
+     */
+    day?: string;
+    grantedFlux?: string;
+    /**
+     * Consecutive streak count on that day.
+     */
+    streakDays?: number;
+    /**
+     * RFC3339 timestamp when claimed.
+     */
+    claimedAt?: string;
 };
 
 export type V1DailyCheckInStatus = {
@@ -132,6 +203,26 @@ export type V1DailyCheckInStatus = {
      * True when today's global daily budget can still fund a claim.
      */
     budgetRemaining?: boolean;
+    /**
+     * Active consecutive UTC day streak (resets to 0 after missing a UTC day).
+     */
+    currentStreak?: number;
+    /**
+     * All-time longest consecutive UTC day streak.
+     */
+    longestStreak?: number;
+    /**
+     * All-time total distinct UTC days checked in.
+     */
+    totalDays?: number;
+    /**
+     * All-time total Flux granted by daily check-ins.
+     */
+    totalGrantedFlux?: string;
+    /**
+     * Most recent UTC date claimed in YYYY-MM-DD format, empty if never claimed.
+     */
+    lastClaimedDay?: string;
 };
 
 export type V1GetAnnouncementReadsResponse = {
@@ -405,6 +496,36 @@ export type AnnouncementReadServiceMarkAnnouncementsReadResponses = {
 };
 
 export type AnnouncementReadServiceMarkAnnouncementsReadResponse = AnnouncementReadServiceMarkAnnouncementsReadResponses[keyof AnnouncementReadServiceMarkAnnouncementsReadResponses];
+
+export type CheckInServiceGetDailyCheckInCalendarData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Optional UTC month in YYYY-MM format. Defaults to the current UTC month.
+         */
+        month?: string;
+    };
+    url: '/v1/checkin/calendar';
+};
+
+export type CheckInServiceGetDailyCheckInCalendarErrors = {
+    /**
+     * An unexpected error response.
+     */
+    default: RpcStatus;
+};
+
+export type CheckInServiceGetDailyCheckInCalendarError = CheckInServiceGetDailyCheckInCalendarErrors[keyof CheckInServiceGetDailyCheckInCalendarErrors];
+
+export type CheckInServiceGetDailyCheckInCalendarResponses = {
+    /**
+     * A successful response.
+     */
+    200: V1DailyCheckInCalendar;
+};
+
+export type CheckInServiceGetDailyCheckInCalendarResponse = CheckInServiceGetDailyCheckInCalendarResponses[keyof CheckInServiceGetDailyCheckInCalendarResponses];
 
 export type CheckInServiceClaimDailyCheckInData = {
     body: V1ClaimDailyCheckInRequest;

@@ -34,6 +34,8 @@ export type { ChatComposerController, ChatComposerSubmission, ChatComposerSubmit
 export { isChatHistoryAtTail } from './composables/use-chat-history-scroll'
 export { useChatImages } from './composables/use-chat-images'
 export type { ChatImageAttachment } from './composables/use-chat-images'
+export { chatOwnerSendKey } from './composables/use-reply-actions'
+export type { ChatOwnerSend } from './composables/use-reply-actions'
 export { useStartVoiceCall } from './composables/use-start-voice-call'
 export { useVoiceInput } from './composables/use-voice-input'
 export { default as JournalPreviewModal } from './JournalPreviewModal.vue'

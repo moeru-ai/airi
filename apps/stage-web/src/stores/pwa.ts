@@ -1,11 +1,9 @@
 import type { PWAUpdateStatus } from '@proj-airi/stage-ui/components'
 
 import { isEnvTruthy } from '@proj-airi/stage-shared'
-import { ToasterPWAUpdateReady } from '@proj-airi/stage-ui/components'
 import { breakpointsTailwind, useBreakpoints, useEventListener } from '@vueuse/core'
 import { defineStore } from 'pinia'
-import { computed, defineComponent, h, markRaw, onMounted, onScopeDispose, ref, watch } from 'vue'
-import { toast } from 'vue-sonner'
+import { computed, onMounted, onScopeDispose, ref } from 'vue'
 
 import { createPWAUpdateLifecycle } from './pwa-lifecycle'
 
@@ -14,7 +12,6 @@ import { createPWAUpdateLifecycle } from './pwa-lifecycle'
 const UPDATE_CHECK_INTERVAL_MS = Number(import.meta.env.VITE_PWA_UPDATE_CHECK_INTERVAL_MS) || 60 * 60 * 1000
 // "Later" hides the ready prompt; it comes back on a later check after this long.
 const REMIND_AFTER_MS = 6 * 60 * 60 * 1000
-const TOAST_ID = 'pwa-update-ready'
 
 export const usePWAStore = defineStore('pwa', () => {
   const updateReadyHooks = ref<(() => void)[]>([])
@@ -22,9 +19,12 @@ export const usePWAStore = defineStore('pwa', () => {
   const progress = ref<number | undefined>(undefined)
   const lastCheckedAt = ref<string>()
   const needRefresh = computed(() => status.value === 'ready' || status.value === 'updating')
+  /** Whether the update prompt shows. `App.vue` draws it in its own layer, see there. */
   const isPromptVisible = ref(false)
   const breakpoints = useBreakpoints(breakpointsTailwind)
   const isMobile = breakpoints.smaller('md')
+  /** The phone gets the island at the top, and a wider screen the card at the bottom right. */
+  const promptLayout = computed(() => isMobile.value ? 'mobile' as const : 'desktop' as const)
 
   // Assigned by registerSW once mounted; the prompt only triggers it after registration.
   let updateSW: (reloadPage?: boolean) => Promise<void> = async () => {}
@@ -33,36 +33,15 @@ export const usePWAStore = defineStore('pwa', () => {
 
   function hidePrompt() {
     isPromptVisible.value = false
-    toast.dismiss(TOAST_ID)
   }
 
   let acceptUpdate = () => {}
   let dismissPrompt = () => {}
   let retryUpdate = () => {}
 
-  const ToastContent = markRaw(defineComponent({
-    name: 'PWAUpdateToastContent',
-    setup() {
-      return () => h(ToasterPWAUpdateReady, {
-        id: TOAST_ID,
-        status: status.value === 'idle' ? 'ready' : status.value,
-        progress: progress.value,
-        layout: isMobile.value ? 'mobile' : 'desktop',
-        onUpdate: () => acceptUpdate(),
-        onDismiss: () => dismissPrompt(),
-        onRetry: () => retryUpdate(),
-      })
-    },
-  }))
-
+  // The prompt stays until the user answers: a prompt that times out is an update nobody saw.
   function showPrompt() {
     isPromptVisible.value = true
-    toast.custom(ToastContent, {
-      id: TOAST_ID,
-      // Stay until the user answers: a toast that times out is an update nobody saw.
-      duration: Number.POSITIVE_INFINITY,
-      position: isMobile.value ? 'top-center' : 'bottom-right',
-    })
   }
 
   const lifecycle = createPWAUpdateLifecycle({
@@ -122,12 +101,6 @@ export const usePWAStore = defineStore('pwa', () => {
     void checkForUpdate('retry')
   }
 
-  watch(isMobile, () => {
-    if (isPromptVisible.value) {
-      showPrompt()
-    }
-  })
-
   onScopeDispose(() => {
     lifecycle.dispose()
     if (checkIntervalId) {
@@ -179,6 +152,8 @@ export const usePWAStore = defineStore('pwa', () => {
     status,
     progress,
     needRefresh,
+    isPromptVisible,
+    promptLayout,
     lastCheckedAt,
     checkForUpdate,
     acceptUpdate: () => acceptUpdate(),
