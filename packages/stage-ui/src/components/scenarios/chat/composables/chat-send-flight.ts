@@ -181,6 +181,11 @@ export class ChatSendFlight {
     this.flight?.clone.animate({ translate: [`0px ${distance}px`, '0px 0px'] }, { ...MOVE_TIMING, composite: 'add' })
   }
 
+  /** The history has the stored message now, so the message that showed first goes. */
+  settle() {
+    this.message.value = undefined
+  }
+
   /** Drops the text that waits or flies, for example after a send that failed and gave the text back to the composer. */
   cancel() {
     this.source = undefined

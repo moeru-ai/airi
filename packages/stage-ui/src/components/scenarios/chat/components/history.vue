@@ -9,7 +9,7 @@ import type { ChatToolCallRendererRegistry, ChatToolCallWidgetRegistry } from '.
 
 import { useNow } from '@vueuse/core'
 import { Virtualizer } from 'virtua/vue'
-import { computed, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import ChatAssistantItem from './assistant-item.vue'
@@ -133,8 +133,33 @@ const showStreamingPlaceholder = computed(() => (streaming.value.slices?.length 
 function shouldShowPlaceholder(message: ChatHistoryItem) {
   return !!streaming.value.id && message.id === streaming.value.id
 }
+// A message that the owner sent shows at once, so the history makes room in the frame of the send. When the chat stores
+// the message, the stored message takes over the row with its key, so the row stays in place and arrives only once.
+const sentRowKeys = new Map<string, string>()
+let sentMessageBaseline = 0
+const sentRowKey = (sent: ChatSendFlightMessage) => `chat-send-flight-${sent.sentAt}`
+watch(() => props.sendFlight?.message.value, () => {
+  sentMessageBaseline = props.messages.length
+}, { flush: 'sync', immediate: true })
+watch([() => props.messages.length, () => props.sendFlight?.message.value], ([, sent]) => {
+  if (!sent)
+    return
+  const stored = props.messages.slice(sentMessageBaseline).find(message => message.role === 'user' && message.id)
+  if (!stored?.id)
+    return
+  sentRowKeys.set(stored.id, sentRowKey(sent))
+  props.sendFlight?.settle()
+}, { flush: 'sync' })
+const sentMessage = computed<ChatHistoryItem | undefined>(() => {
+  const sent = props.sendFlight?.message.value
+  return sent && { id: sentRowKey(sent), role: 'user', content: sent.text, createdAt: sent.sentAt }
+})
+function rowKeyOf(message: ChatHistoryItem, index: number) {
+  return (message.id && sentRowKeys.get(message.id)) || getChatHistoryItemKey(message, index)
+}
 function canReplyToMessage(message: ChatHistoryItem) {
-  if (props.readonly || !message.id)
+  // The sent message that shows before the chat stores it is not in the chat yet, so nobody replies to it.
+  if (props.readonly || !message.id || message === sentMessage.value)
     return false
 
   if (message.role !== 'assistant' && message.role !== 'user')
@@ -149,47 +174,12 @@ function canReplyToMessage(message: ChatHistoryItem) {
 
   return getChatHistoryItemCopyText(message).trim().length > 0
 }
-// A message that the owner sent shows at once, so the history makes room in the frame of the send. When the chat stores
-// the message, the stored message takes over the row with its key, so the row stays in place and arrives only once.
-const sentRowKeys = new Map<string, string>()
-const storedSentMessage = shallowRef<ChatSendFlightMessage>()
-let sentMessageBaseline = 0
-const sentRowKey = (sent: ChatSendFlightMessage) => `chat-send-flight-${sent.sentAt}`
-watch(() => props.sendFlight?.message.value, () => {
-  sentMessageBaseline = props.messages.length
-}, { flush: 'sync' })
-watch([() => props.messages.length, () => props.sendFlight?.message.value], ([, sent]) => {
-  if (!sent || storedSentMessage.value === sent)
-    return
-  const stored = props.messages.slice(sentMessageBaseline).find(message => message.role === 'user' && message.id)
-  if (!stored?.id)
-    return
-  sentRowKeys.set(stored.id, sentRowKey(sent))
-  storedSentMessage.value = sent
-}, { flush: 'sync' })
-const sentMessage = computed<ChatHistoryItem | undefined>(() => {
-  const sent = props.sendFlight?.message.value
-  if (!sent || storedSentMessage.value === sent)
-    return undefined
-  return { id: sentRowKey(sent), role: 'user', content: sent.text, createdAt: sent.sentAt }
-})
-function rowKeyOf(message: ChatHistoryItem, index: number) {
-  return (message.id && sentRowKeys.get(message.id)) || getChatHistoryItemKey(message, index)
-}
+// The sent message follows the reply that streams, as the chat stores it after the reply that it interrupts.
 const renderMessages = computed<ChatHistoryItem[]>(() => {
-  const messages = sentMessage.value ? [...props.messages, sentMessage.value] : props.messages
-  if (!props.sending)
-    return messages
-
   const streamId = streaming.value.id
-  if (!streamId)
-    return messages
-
-  const hasStreamAlready = messages.some(message => message.role === 'assistant' && message.id === streamId)
-  if (hasStreamAlready)
-    return messages
-
-  return [...messages, streaming.value]
+  const hasStream = props.sending && !!streamId && !props.messages.some(message => message.role === 'assistant' && message.id === streamId)
+  const messages = hasStream ? [...props.messages, streaming.value] : props.messages
+  return sentMessage.value ? [...messages, sentMessage.value] : messages
 })
 function canRetryMessageAt(index: number) {
   if (props.readonly)
@@ -394,7 +384,7 @@ function emitToolCallRerun(
               :label="labels.user"
               :reply-target="getReplyTarget(message)"
               :can-reply="canReplyToMessage(message)"
-              :can-delete="!readonly"
+              :can-delete="!readonly && message !== sentMessage"
               :variant="variant"
               :surface="surface"
               :align-start="alignUserStart"

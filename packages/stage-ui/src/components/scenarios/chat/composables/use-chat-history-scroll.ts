@@ -11,7 +11,8 @@ interface ChatHistoryScrollOptions<TMessage> {
   container: Readonly<Ref<HTMLElement | null>>
   /**
    * The element that holds the container and its scrollbar. A press in it outside the container lands on the
-   * scrollbar. Leave it out when the container scrolls with a native scrollbar of its own.
+   * scrollbar. A container with a native scrollbar is its own scroll area: a press on the container itself, and not on
+   * its content, lands on that scrollbar.
    */
   scrollArea?: Readonly<Ref<HTMLElement | null>>
   /** The message rows that the history renders now. */
@@ -51,8 +52,8 @@ export function isChatHistoryAtTail(container: HTMLElement) {
  *
  * A user scroll away from the tail disables automatic movement. A wheel, a touch,
  * a key, and a drag of the scrollbar are user scrolls. Layout changes and index
- * scrolls do not disable it. Pointer, focus, and selection on an older message
- * also block movement until that inspection ends.
+ * scrolls do not disable it. Pointer and focus on an older message, and a text
+ * selection in the history, also block movement until that inspection ends.
  *
  * While the history follows its tail, a message that changes its height keeps the
  * end in view, for example a table that shows all its rows or questions that move
@@ -75,7 +76,7 @@ export function useChatHistoryScroll<TMessage>({
   let isFollowingConversation = true
   let isFollowingTail = true
   let isPointerOrFocusOnOlderMessage = false
-  let isSelectionInOlderMessage = false
+  let isSelectingHistory = false
   /** Whether a hand holds the scrollbar. The hand then sets the position, and the follow keeps only the end itself. */
   let isDraggingScrollbar = false
   let previousContainer: HTMLElement | null = null
@@ -136,7 +137,7 @@ export function useChatHistoryScroll<TMessage>({
     if (isFollowingTail) {
       isFollowingConversation = true
       hasUserScrollIntent = false
-      if (!isSelectionInOlderMessage)
+      if (!isSelectingHistory)
         isPointerOrFocusOnOlderMessage = false
     }
     else {
@@ -146,7 +147,9 @@ export function useChatHistoryScroll<TMessage>({
 
   useEventListener(scrollArea, 'pointerdown', (event) => {
     const currentContainer = container.value
-    if (!currentContainer || !(event.target instanceof Node) || currentContainer.contains(event.target))
+    if (!currentContainer || !(event.target instanceof Node))
+      return
+    if (event.target !== currentContainer && currentContainer.contains(event.target))
       return
     isDraggingScrollbar = true
     hasUserScrollIntent = true
@@ -205,7 +208,7 @@ export function useChatHistoryScroll<TMessage>({
     const currentContainer = container.value
     if (!currentContainer)
       return
-    const isInspectingHistory = isPointerOrFocusOnOlderMessage || isSelectionInOlderMessage
+    const isInspectingHistory = isPointerOrFocusOnOlderMessage || isSelectingHistory
     if (isDraggingScrollbar) {
       // The scrollbar moves the history in the pointer event, and its scroll event comes a frame later. So the distance
       // before this change comes from the position now, and the end stays in view only while the hand holds it there.
@@ -248,9 +251,11 @@ export function useChatHistoryScroll<TMessage>({
   useEventListener(container, 'focusout', (event) => {
     isPointerOrFocusOnOlderMessage = isOlderMessageItem(findMessageItem(event.relatedTarget))
   })
+  // A selection of text holds the history, also in the newest message, so the browser can scroll while the hand selects.
   useEventListener(selectionDocument, 'selectionchange', () => {
     const selection = selectionDocument.value?.getSelection()
-    isSelectionInOlderMessage = isOlderMessageItem(findMessageItem(selection?.anchorNode ?? null))
+    const messageItem = findMessageItem(selection?.anchorNode ?? null)
+    isSelectingHistory = (!!messageItem && !selection?.isCollapsed) || isOlderMessageItem(messageItem)
   })
 
   watch(
@@ -266,7 +271,7 @@ export function useChatHistoryScroll<TMessage>({
         distanceFromEnd = currentContainer ? distanceToEnd(currentContainer) : 0
         lastScrollHeight = currentContainer?.scrollHeight ?? 0
         isPointerOrFocusOnOlderMessage = false
-        isSelectionInOlderMessage = false
+        isSelectingHistory = false
         showsEmptyHistory = false
       }
 
@@ -291,7 +296,7 @@ export function useChatHistoryScroll<TMessage>({
 
       const previousKey = previousLastMessageKey
       previousLastMessageKey = currentLastMessageKey
-      const isInspectingHistory = isPointerOrFocusOnOlderMessage || isSelectionInOlderMessage
+      const isInspectingHistory = isPointerOrFocusOnOlderMessage || isSelectingHistory
 
       // A scroll to the tail runs a frame or two later, wherever the hand is then. While a hand holds the scrollbar, the
       // size observer keeps the end in the frame of the change instead.
@@ -324,7 +329,7 @@ export function useChatHistoryScroll<TMessage>({
   // follows it again.
   function returnToTail() {
     isPointerOrFocusOnOlderMessage = false
-    isSelectionInOlderMessage = false
+    isSelectingHistory = false
     const lastIndex = messages.value.length - 1
     if (container.value && lastIndex >= 0)
       scrollToTail()
