@@ -2551,17 +2551,17 @@ importers:
         specifier: 'catalog:'
         version: 0.10.0(vue@3.5.46(typescript@6.0.3))
       '@gd-kirie/ipc':
-        specifier: 0.16.0
-        version: 0.16.0
+        specifier: 0.17.0
+        version: 0.17.0
       '@gd-kirie/ipc-eventa':
-        specifier: 0.16.0
-        version: 0.16.0(electron@43.8.4(supports-color@10.2.2))(hono@4.13.19)(web-worker@1.5.0)
+        specifier: 0.17.0
+        version: 0.17.0(electron@43.8.4(supports-color@10.2.2))(hono@4.13.19)(web-worker@1.5.0)
       '@gd-kirie/notifications':
         specifier: 0.15.0
         version: 0.15.0(@types/node@26.6.6)(electron@43.8.4(supports-color@10.2.2))(esbuild@0.28.2)(hono@4.13.19)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(web-worker@1.5.0)(yaml@2.9.1)
       '@gd-kirie/platform':
-        specifier: 0.16.0
-        version: 0.16.0(electron@43.8.4(supports-color@10.2.2))(hono@4.13.19)(web-worker@1.5.0)
+        specifier: 0.17.0
+        version: 0.17.0(electron@43.8.4(supports-color@10.2.2))(hono@4.13.19)(web-worker@1.5.0)
       '@guiiai/logg':
         specifier: 'catalog:'
         version: 1.2.12
@@ -2847,7 +2847,7 @@ importers:
     devDependencies:
       '@gd-kirie/tray':
         specifier: 0.15.0
-        version: 0.15.0(electron@43.8.4(supports-color@10.2.2))(hono@4.13.19)(kirie@0.16.0(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1)))(web-worker@1.5.0)
+        version: 0.15.0(electron@43.8.4(supports-color@10.2.2))(hono@4.13.19)(kirie@0.17.0(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1)))(web-worker@1.5.0)
       '@iconify-json/carbon':
         specifier: 'catalog:'
         version: 1.2.25
@@ -2963,8 +2963,8 @@ importers:
         specifier: 'catalog:'
         version: 43.8.4(supports-color@10.2.2)
       kirie:
-        specifier: 0.16.0
-        version: 0.16.0(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
+        specifier: 0.17.0
+        version: 0.17.0(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
       less:
         specifier: 'catalog:'
         version: 4.9.0(supports-color@10.2.2)
@@ -9014,28 +9014,28 @@ packages:
   '@gd-kirie/build@0.15.0':
     resolution: {integrity: sha512-ezOakWa9yhJ+oLCqERNM2nTOBt6uhV1A0zTfQ8mTy03CYQdJ0XFtTFitgkOYh0P7wB53MUsIVdvnMTmqurf71A==}
 
-  '@gd-kirie/build@0.16.0':
-    resolution: {integrity: sha512-2aurwk7JFibPQm44O8AHLzkVDqGXosW9x3mL+dg+whb2JyhOlHjupfWaNNREKVfn2MGqf6PGwXvSYrbtYmJ0/g==}
+  '@gd-kirie/build@0.17.0':
+    resolution: {integrity: sha512-QIwf+ms3CPH9f+enM8Qr65ZAKvBuZMBx91jKhPLEqazLw7MMnocNtdJFEkkirgqKrSa8v9C3m/6U5dy4Kv1j2Q==}
     peerDependencies:
       vite: ^7.0.0 || ^8.0.0
 
   '@gd-kirie/ipc-eventa@0.15.0':
     resolution: {integrity: sha512-FVMfU0Jbodxab7ZGLpdQkYNR07/TX6Jwhe34wv+i9LndRviO1m/7MqA9ZEZrc/XZ+PpZWXTKO1zh+p899GJuIA==}
 
-  '@gd-kirie/ipc-eventa@0.16.0':
-    resolution: {integrity: sha512-9/FMbE38sTnCCmHuaVtXyvelnvwz+OjmaRQI20ifzB/YzvsGxskcv4dMRTxUojzc6PkDUUsjZ1JGZhpzoTQWAw==}
+  '@gd-kirie/ipc-eventa@0.17.0':
+    resolution: {integrity: sha512-hbwsPjiS56siwsOoRyTpm8eUy/W1wTfLSNoUQ4C4Wgp248zCiqLeevIdFVYPe04VjtWiqlaSy3Yy477bh/Zapw==}
 
   '@gd-kirie/ipc@0.15.0':
     resolution: {integrity: sha512-FRBzqVob7d31sEzwjbBC/DANBAOSt4ZTiH7O9qzrGs6Q5P9GNUX+H4ppSVMtiEzya5PVc53Vc+ap2D667ZeX+w==}
 
-  '@gd-kirie/ipc@0.16.0':
-    resolution: {integrity: sha512-n3bgdi6e2IwMgwG6YcQX6xx4W4UwaNYthVbP+1RDSJEyKTipYDHS/voTumnkQJdk3VhPCXOf5oZt9w2+NEHALQ==}
+  '@gd-kirie/ipc@0.17.0':
+    resolution: {integrity: sha512-zxBwK9PmcNPH/e0s+W1z12dpvVBfYdBz7lUSM8oFzneBRAAuL6E0WNedROqKLin7ga3SJSDGBywNv6qvAPlrYw==}
 
   '@gd-kirie/notifications@0.15.0':
     resolution: {integrity: sha512-1EEsf/5mul2C0Zl/ogws6/DryDdDGeuRRnbwqyOSO3p9hMQ+vJaOwl42pm3yRdm8VhYzMIeLombmxBHcCzzrzg==}
 
-  '@gd-kirie/platform@0.16.0':
-    resolution: {integrity: sha512-DvEJlIWRhyp5pfr/psMhHj0nz/gjyAF6n9hau0OG2iNy0dchBfaz/nWrggH9I55NnmpMrKOouVQ+AEoOrPW8Sg==}
+  '@gd-kirie/platform@0.17.0':
+    resolution: {integrity: sha512-/eXVMwr6EppOqa5srdtoKLoAZQ2Xn/WOCE9BuiQpApD/N6kmhcXY5z+owLT62T8SbRLHL9VzGsp0GZHp3+PUlg==}
 
   '@gd-kirie/tray@0.15.0':
     resolution: {integrity: sha512-CQ2TQX+lAYIrg2htpeTPJI+GwbOBt6aCbSsQB6RbXJPykAzQgwa1+mIz/kiyrurGf9Ae2F7okt3m2OvLanxXfA==}
@@ -16066,6 +16066,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -17065,6 +17066,7 @@ packages:
   glob@13.0.7:
     resolution: {integrity: sha512-wfsFgXQ8A3SEI9XGf7Nl3Y9l7ffSrGh7SUCT7vU/2CzYPep9kjxAn1S40F9OPKxAMGCVl7HtNlJhrCJUeUq83g==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   glob@14.0.4:
     resolution: {integrity: sha512-mMiwNKoJZ4HAIRVJxotO6LsNRReA30gQwP9E2/p94tfLv+jygCNpKDjhhSL6OLY6LE371EZm5EAf7RpYuUqlsw==}
@@ -17809,8 +17811,8 @@ packages:
     resolution: {integrity: sha512-C73UtJrsXjM8MJZ+eCGGt4cOiXa2cpniHgp+KBgYsKZxebWBK4zGGOexT2f5bBg6sHWAVW0iy28mNwGIubskCg==}
     hasBin: true
 
-  kirie@0.16.0:
-    resolution: {integrity: sha512-S9ffSssf3TZMBL7eKf6O2wJgn4jz8R6lqEkg3feHPxjFuIF2DXVDOi1s6VW/Bv8b9CHg9V8D1ZGwIS+HXy+W9Q==}
+  kirie@0.17.0:
+    resolution: {integrity: sha512-nva1TcKv0bV/YrzNuwsJ4i3vqDyJCFRKFFdokbWpQ/QKKPGRL1yO2Q5I8QXPIyWqZnCkMjKXfamqNAmPTI0nuA==}
     hasBin: true
     peerDependencies:
       vite: ^7.0.0 || ^8.0.0
@@ -24354,7 +24356,7 @@ snapshots:
       - tsx
       - yaml
 
-  '@gd-kirie/build@0.16.0(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))':
+  '@gd-kirie/build@0.17.0(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:
       execa: 9.6.1
       ini: 7.0.0
@@ -24371,9 +24373,9 @@ snapshots:
       - hono
       - web-worker
 
-  '@gd-kirie/ipc-eventa@0.16.0(electron@43.8.4(supports-color@10.2.2))(hono@4.13.19)(web-worker@1.5.0)':
+  '@gd-kirie/ipc-eventa@0.17.0(electron@43.8.4(supports-color@10.2.2))(hono@4.13.19)(web-worker@1.5.0)':
     dependencies:
-      '@gd-kirie/ipc': 0.16.0
+      '@gd-kirie/ipc': 0.17.0
       '@moeru/eventa': 1.0.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
     transitivePeerDependencies:
       - '@tauri-apps/api'
@@ -24386,7 +24388,7 @@ snapshots:
     dependencies:
       cborg: 4.5.8
 
-  '@gd-kirie/ipc@0.16.0':
+  '@gd-kirie/ipc@0.17.0':
     dependencies:
       cborg: 4.5.8
 
@@ -24414,9 +24416,9 @@ snapshots:
       - web-worker
       - yaml
 
-  '@gd-kirie/platform@0.16.0(electron@43.8.4(supports-color@10.2.2))(hono@4.13.19)(web-worker@1.5.0)':
+  '@gd-kirie/platform@0.17.0(electron@43.8.4(supports-color@10.2.2))(hono@4.13.19)(web-worker@1.5.0)':
     dependencies:
-      '@gd-kirie/ipc-eventa': 0.16.0(electron@43.8.4(supports-color@10.2.2))(hono@4.13.19)(web-worker@1.5.0)
+      '@gd-kirie/ipc-eventa': 0.17.0(electron@43.8.4(supports-color@10.2.2))(hono@4.13.19)(web-worker@1.5.0)
       '@moeru/eventa': 1.0.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
     transitivePeerDependencies:
       - '@tauri-apps/api'
@@ -24425,11 +24427,11 @@ snapshots:
       - hono
       - web-worker
 
-  '@gd-kirie/tray@0.15.0(electron@43.8.4(supports-color@10.2.2))(hono@4.13.19)(kirie@0.16.0(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1)))(web-worker@1.5.0)':
+  '@gd-kirie/tray@0.15.0(electron@43.8.4(supports-color@10.2.2))(hono@4.13.19)(kirie@0.17.0(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1)))(web-worker@1.5.0)':
     dependencies:
       '@gd-kirie/ipc-eventa': 0.15.0(electron@43.8.4(supports-color@10.2.2))(hono@4.13.19)(web-worker@1.5.0)
       '@moeru/eventa': 1.0.3(electron@43.8.4(supports-color@10.2.2))(h3@2.0.8(crossws@0.4.17(srvx@1.0.8)))(hono@4.13.19)(web-worker@1.5.0)
-      kirie: 0.16.0(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
+      kirie: 0.17.0(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
     transitivePeerDependencies:
       - '@tauri-apps/api'
       - electron
@@ -33833,9 +33835,9 @@ snapshots:
       - tsx
       - yaml
 
-  kirie@0.16.0(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1)):
+  kirie@0.17.0(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1)):
     dependencies:
-      '@gd-kirie/build': 0.16.0(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@gd-kirie/build': 0.17.0(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
       citty: 0.2.2
       execa: 9.6.1
       giget: 3.3.0
