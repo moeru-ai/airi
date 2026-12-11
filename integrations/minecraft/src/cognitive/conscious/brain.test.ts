@@ -495,6 +495,68 @@ inv;
   })
 })
 
+describe('brain decision failure limit', () => {
+  // ROOT CAUSE:
+  //
+  // processEvent queued feedback after each failed decision, without a limit.
+  // The error-burst guard only asks the model for giveUp, and that call needs the same sandbox.
+  //
+  // We fixed this by entering the giveUp state after five consecutive failures.
+  it('stops calling the LLM after repeated decision failures', async () => {
+    const deps: any = createDeps('const broken = ;')
+    const brain: any = new Brain(deps)
+    const bot = { bot: { chat: vi.fn() } }
+
+    try {
+      await brain.enqueueEvent(bot, createPerceptionEvent())
+      await vi.waitFor(() => expect(brain.givenUp).toBe(true), { timeout: 4_000 })
+      await vi.waitFor(() => expect(brain.queue).toHaveLength(0))
+
+      // This perception arrives after the halt. It must not start a turn.
+      await brain.enqueueEvent(bot, createNonResumingPerceptionEvent())
+    }
+    finally {
+      // Without a limit, the loop outlives the test.
+      brain.paused = true
+    }
+
+    expect(deps.llmAgent.callLLM).toHaveBeenCalledTimes(5)
+    expect(bot.bot.chat).toHaveBeenCalledTimes(1)
+    expect(brain.errorBurstGuardState).toBeNull()
+  })
+
+  it('gives a new player message a full set of attempts after the halt', async () => {
+    const deps: any = createDeps('const broken = ;')
+    const brain: any = new Brain(deps)
+    brain.enqueueEvent = vi.fn(async () => undefined)
+    for (let turn = 0; turn < 5; turn++)
+      await brain.processEvent({} as any, createFeedbackEvent())
+    expect(brain.givenUp).toBe(true)
+
+    await brain.processEvent({} as any, createPerceptionEvent())
+
+    expect(brain.givenUp).toBe(false)
+    expect(brain.enqueueEvent.mock.lastCall[1]).toMatchObject({
+      type: 'feedback',
+      payload: { status: 'failure' },
+    })
+  })
+
+  it('counts only consecutive decision failures', async () => {
+    const deps: any = createDeps('const broken = ;')
+    const brain: any = new Brain(deps)
+    brain.enqueueEvent = vi.fn(async () => undefined)
+    for (let turn = 0; turn < 4; turn++)
+      await brain.processEvent({} as any, createFeedbackEvent())
+
+    deps.llmAgent.callLLM.mockResolvedValueOnce({ text: 'await skip()', reasoning: '', usage: {} })
+    await brain.processEvent({} as any, createFeedbackEvent())
+    await brain.processEvent({} as any, createFeedbackEvent())
+
+    expect(brain.givenUp).toBe(false)
+  })
+})
+
 function createFeedbackEvent() {
   return {
     type: 'feedback',
