@@ -8,6 +8,7 @@ import { onClickOutside, useEventListener, usePointerSwipe, usePreferredReducedM
 import { Primitive, useDirection, useForwardExpose } from 'reka-ui'
 import { computed, shallowReactive, shallowRef, toRef, watch } from 'vue'
 
+import { stepCriticalSpring } from '../animations/spring'
 import { provideSwipeActionsContext } from './context'
 
 const props = withDefaults(defineProps<PrimitiveProps & {
@@ -97,6 +98,8 @@ let startOffset = 0
 let changingSide = false
 let rawTravel = 0
 let stretchLimit = actionWidth.value
+/** Angular frequency of the reveal and takeover springs, per second. */
+const SPRING_OMEGA = 24
 let velocity = 0
 let inputVelocity = 0
 let commitDispatched = false
@@ -153,16 +156,13 @@ watch([open, reveal], focusRevealedAction, { flush: 'post' })
 function advanceSpring({ delta }: { delta: number }) {
   // Velocity uses pixels/second. Cap elapsed time after a background-tab pause.
   const seconds = Math.min(delta, 64) / 1000
-  const displacement = reveal.value - target.value
-  const decay = Math.exp(-24 * seconds)
-  const impulse = velocity + 24 * displacement
-  reveal.value = Math.max(0, target.value + (displacement + impulse * seconds) * decay)
-  velocity = (velocity - 24 * impulse * seconds) * decay
+  const nextReveal = stepCriticalSpring({ position: reveal.value, velocity }, target.value, SPRING_OMEGA, seconds)
+  reveal.value = Math.max(0, nextReveal.position)
+  velocity = nextReveal.velocity
   const takeoverTarget = armed.value || committing.value ? 1 : 0
-  const takeoverDisplacement = takeover.value - takeoverTarget
-  const takeoverImpulse = takeoverVelocity + 24 * takeoverDisplacement
-  takeover.value = Math.max(0, Math.min(1, takeoverTarget + (takeoverDisplacement + takeoverImpulse * seconds) * decay))
-  takeoverVelocity = (takeoverVelocity - 24 * takeoverImpulse * seconds) * decay
+  const nextTakeover = stepCriticalSpring({ position: takeover.value, velocity: takeoverVelocity }, takeoverTarget, SPRING_OMEGA, seconds)
+  takeover.value = Math.max(0, Math.min(1, nextTakeover.position))
+  takeoverVelocity = nextTakeover.velocity
   if (Math.abs(reveal.value - target.value) < 0.15 && Math.abs(velocity) < 3
     && Math.abs(takeover.value - takeoverTarget) < 0.001 && Math.abs(takeoverVelocity) < 0.01) {
     finishMotion()

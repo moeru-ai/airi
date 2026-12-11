@@ -17,7 +17,7 @@ export function springEasing(bounce: number, perceivedMs: number): { easing: str
   const position = (seconds: number) => {
     if (zeta >= 0.9999) {
       // Critically damped spring: smooth settle with zero overshoot.
-      return 1 - Math.exp(-omega * seconds) * (1 + omega * seconds)
+      return 1 - criticalSpringRemaining(omega, seconds)
     }
     const damped = omega * Math.sqrt(1 - zeta * zeta)
     return 1 - Math.exp(-zeta * omega * seconds)
@@ -45,4 +45,51 @@ export function springEasing(bounce: number, perceivedMs: number): { easing: str
     easing: `linear(${samples.map(sample => sample.toFixed(4)).join(', ')})`,
     duration: Math.round(seconds * 1000),
   }
+}
+
+export interface SpringState {
+  position: number
+  velocity: number
+}
+
+function criticalSpringRemaining(omega: number, seconds: number) {
+  const phase = omega * seconds
+  return (1 + phase) * Math.exp(-phase)
+}
+
+export function criticalSpringOmega(durationMs: number, remaining = 0.01) {
+  // (1 + x)e^(-x) falls from 1 to 0 for x > 0, so it meets `remaining` once. Newton's method finds that point from the
+  // right of the inflection at x = 1, where the function is convex.
+  let phase = 2
+  for (let step = 0; step < 32; step++) {
+    const error = criticalSpringRemaining(1, phase) - remaining
+    phase -= error / (-phase * Math.exp(-phase))
+  }
+  return phase / (durationMs / 1000)
+}
+
+/**
+ * The step follows the exact path of the spring, so position and velocity stay continuous at any frame rate, and when
+ * the target changes on the way.
+ */
+export function stepCriticalSpring(state: SpringState, target: number, omega: number, seconds: number): SpringState {
+  const offset = state.position - target
+  const impulse = state.velocity + omega * offset
+  const decay = Math.exp(-omega * seconds)
+  return {
+    position: target + (offset + impulse * seconds) * decay,
+    velocity: (state.velocity - omega * impulse * seconds) * decay,
+  }
+}
+
+/**
+ * The spring still has some of its step left when the duration ends. The easing is scaled to end at 1, so the part
+ * lands exactly when the duration ends, together with the motions that share the duration.
+ */
+export function criticalSpringEasing(omega: number, durationMs: number) {
+  const seconds = durationMs / 1000
+  const points = Math.ceil(durationMs / (1000 / 120))
+  const end = 1 - criticalSpringRemaining(omega, seconds)
+  const samples = Array.from({ length: points + 1 }, (_, index) => (1 - criticalSpringRemaining(omega, seconds * index / points)) / end)
+  return `linear(${samples.map(sample => sample.toFixed(4)).join(', ')})`
 }

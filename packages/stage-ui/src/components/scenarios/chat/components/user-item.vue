@@ -24,7 +24,6 @@ const props = withDefaults(defineProps<{
   replyTarget?: ChatHistoryReplyPayload
   canReply?: boolean
   canDelete?: boolean
-  scrollContainer?: HTMLElement | null
   variant?: 'desktop' | 'mobile'
   /** How the bubble paints its background; see `ChatHistory`'s `surface`. */
   surface?: 'translucent' | 'opaque'
@@ -33,7 +32,6 @@ const props = withDefaults(defineProps<{
 }>(), {
   canReply: false,
   canDelete: true,
-  scrollContainer: null,
   variant: 'desktop',
   surface: 'translucent',
   alignStart: false,
@@ -127,14 +125,12 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message))
         :copy-text="copyText"
         :placement="alignStart ? 'right' : 'left'"
         :press-feedback-enabled="variant === 'mobile'"
-        :scroll-container="scrollContainer"
         @copy="emit('copy')"
         @delete="emit('delete')"
         @reply="emit('reply')"
       >
-        <template #default="{ setMeasuredElement }">
+        <template #default>
           <div
-            :ref="setMeasuredElement"
             :class="[
               'chat-message-item-container flex flex-col',
               voiceOnly ? 'rounded-2xl' : 'min-w-20 rounded-xl',

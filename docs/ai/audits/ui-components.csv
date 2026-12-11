@@ -508,7 +508,6 @@ packages/stage-ui/src/components/scenarios/chat/components/user-item.vue,compone
 packages/stage-ui/src/components/scenarios/chat/components/voice-drafts.vue,component,,,@proj-airi/ui:BasicButton | @proj-airi/ui:BasicTextarea | @proj-airi/ui:Button | @proj-airi/ui:GhostButton,,,
 packages/stage-ui/src/components/scenarios/chat/components/voice-message-controls.vue,component,,,@proj-airi/ui:BasicButton | @proj-airi/ui:Button,packages/stage-ui/src/components/scenarios/chat/components/voice-message-preview.vue,,
 packages/stage-ui/src/components/scenarios/chat/components/voice-message-preview.vue,component,,,@proj-airi/ui:Button,,,
-packages/stage-ui/src/components/scenarios/chat/composables/use-element-scroll-visualize.vue,component,packages/stage-ui/src/components/scenarios/chat/components/history.story.vue,,,,,
 packages/stage-ui/src/components/scenarios/connection/settings/index.vue,component,,,@proj-airi/ui:FieldInput,,,
 packages/stage-ui/src/components/scenarios/dialogs/about.vue,component,,,,packages/stage-ui/src/components/scenarios/dialogs/about/about-dialog.vue | packages/stage-ui/src/components/scenarios/about/about-content.vue,,
 packages/stage-ui/src/components/scenarios/dialogs/about/about-dialog.vue,component,,,,,,

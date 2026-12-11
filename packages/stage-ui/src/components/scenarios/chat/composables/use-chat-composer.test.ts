@@ -21,6 +21,7 @@ describe('useChatComposer', () => {
 
     expect(send).toHaveBeenCalledWith({
       attachments: [],
+      messageId: expect.any(String),
       sessionId: 'session-1',
       replyToMessageId: 'assistant-1',
       text: 'My answer',
