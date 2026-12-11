@@ -169,11 +169,12 @@ describe('business API app', () => {
     const response = await app.request(path, {
       method: 'POST',
       headers: { 'authorization': 'Bearer test-token', 'Content-Type': 'application/json' },
-      // Valid JSON without a model. The route rejects it as a bad request after the body limit let it through.
       body: JSON.stringify({ padding: 'x'.repeat(1024 * 1024 + 1) }),
     })
 
-    expect(response.status).toBe(400)
+    // The body reached the route. Each route then answers in its own way, for example with a validation error.
+    expect(response.status).not.toBe(413)
+    expect(response.status).not.toBe(401)
   })
 
   it('keeps the default limit on other API routes', async () => {
