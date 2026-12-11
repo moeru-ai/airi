@@ -285,9 +285,48 @@ chat:
     review: 确认
     answer-line: '{header}：{answer}'
     writing: 正在准备问题…
+  error-kinds:
+    setup:
+      title: 聊天还没设置好
+      hint: 检查这个角色的聊天模型和服务来源。
+    agent-loop:
+      title: 这一轮没能做完
+      hint: 重试一次，或者换个说法再问。
+    too-large:
+      title: 这条消息太大，发不出去
+      hint: 这一轮的截图或附件超过了服务允许的大小。减少内容后重试。
+    auth:
+      title: 模型服务拒绝了登录
+      hint: 检查服务来源里这个服务的 API Key。
+      hint-signed-out: 登录已失效。重新登录后重试。
+      action-sign-in: 登录
+      action-providers: 打开服务来源
+    no-credit:
+      title: 额度用完了
+      hint: 去订阅页面补充或订阅后重试。
+      hint-provider: 你自己的服务额度用完了，去对方那里充值后重试。
+      action: 打开订阅
+    rate-limit:
+      title: 请求太频繁了
+      hint: 稍等一会儿再重试。
+    not-found:
+      title: 找不到模型或服务地址
+      hint: 检查服务商设置里的模型名称和 Base URL。
+    bad-request:
+      title: 模型服务拒绝了这次请求
+      hint: 查看详情，了解服务给出的原因。
+    server:
+      title: 模型服务出了问题
+      hint: 问题出在服务那边，稍后再试。
+    timeout:
+      title: 服务没有及时响应
+      hint: 重试一次。如果反复出现，检查一下网络。
+    network:
+      title: 连不上服务
+      hint: 检查网络连接后重试。
   error-details:
-    show: 查看详情
-    hide: 收起详情
+    show: 详情
+    hide: 收起
   images:
     empty: 聊聊你的想法，或分享一张图片。
     use-vision: 使用视觉模型理解聊天图片
