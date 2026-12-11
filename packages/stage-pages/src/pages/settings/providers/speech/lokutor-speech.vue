@@ -31,14 +31,8 @@ const apiKeyConfigured = computed(() => !!providers.value[providerId]?.apiKey)
 // No speed control: Lokutor accepts `speed` but its current voice model speaks at its own pace.
 
 // The picked voice lives in the provider config, so it survives reopening the page.
-const voice = computed({
-  get: () => providers.value[providerId]?.voice as string | undefined || '',
-  set: (value: string) => {
-    if (!providers.value[providerId])
-      return
-    providers.value[providerId].voice = value
-  },
-})
+// It is read here and written only by selectVoice.
+const voice = computed(() => providers.value[providerId]?.voice as string | undefined || '')
 
 // A stable empty list keeps the computed value stable when the provider has no
 // voice catalog yet. A new array on each read causes extra UI updates.
@@ -74,7 +68,11 @@ async function handleGenerateSpeech(input: string, voiceId: string, _useSSML: bo
  * the active selection, so a page for another provider must not take it over.
  */
 async function selectVoice(value: string) {
-  voice.value = value
+  // Save through the leader-owned action. A follower window that changes the
+  // replicated config directly sends its whole store, which can be older than
+  // the leader's and undo newer credentials.
+  if (!await providerStore.patchProviderConfig(providerId, { voice: value }))
+    return
   if (speechStore.activeSpeechProvider !== providerId)
     return
 
