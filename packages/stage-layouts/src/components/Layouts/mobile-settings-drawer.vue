@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { InboxDrawer } from '@proj-airi/stage-ui/components'
+import type { AnnouncementClient } from '@proj-airi/stage-ui/composables/announcements'
+
+import { InboxDrawer, StageAnnouncements } from '@proj-airi/stage-ui/components'
+import { DailyCheckInDialog } from '@proj-airi/stage-ui/components/scenarios/flux'
 import { useFluxStatus } from '@proj-airi/stage-ui/composables/use-flux-status'
 import { AIRI_FLUX_URL } from '@proj-airi/stage-ui/constants/public-links'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
+import { useCheckInStore } from '@proj-airi/stage-ui/stores/checkin'
 import { useInboxStore } from '@proj-airi/stage-ui/stores/inbox'
 import { useSpeechOutputControlStore } from '@proj-airi/stage-ui/stores/speech-output-control'
 import { Avatar, Badge, BasicButton, BottomDrawer, GhostButton, RoundRange, SelectTab, useTheme } from '@proj-airi/ui'
 import { useEventListener } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRouter } from 'vue-router'
 
@@ -18,6 +22,8 @@ import { BackgroundDialogPicker } from '../Backgrounds'
 
 const props = defineProps<{
   viewControlsAvailable: boolean
+  /** Enables Cloud announcements inside the mobile menu when the host turns the rollout flag on. */
+  announcementsClient?: AnnouncementClient
 }>()
 const emit = defineEmits<{
   openViewControls: []
@@ -35,11 +41,38 @@ const settingsOpen = shallowRef(false)
 const aboutOpen = shallowRef(false)
 const keyboardNavigation = shallowRef(false)
 const { unread } = storeToRefs(useInboxStore())
+const checkInStore = useCheckInStore()
+const {
+  menuEnabled: checkInEnabled,
+  menuClaimedToday: checkInClaimedToday,
+  menuCurrentStreak: checkInStreak,
+} = storeToRefs(checkInStore)
 // The phone stage keeps its top row for the stage. Flux stays one level down, under the account.
-const { visible: fluxVisible, valueLabel: fluxValue, icon: fluxIcon } = useFluxStatus()
+const { visible: fluxVisible, subscribed: fluxSubscribed, valueLabel: fluxValue, checkInDeltaLabel: fluxDelta } = useFluxStatus()
 const notificationsOpen = shallowRef(false)
 /** The Notifications drawer asked to return here. The menu reopens after that drawer closes. */
 const returnToMenu = shallowRef(false)
+const checkInOpen = shallowRef(false)
+const checkInOpenedFromMenu = shallowRef(false)
+const returnToMenuFromCheckIn = shallowRef(false)
+const announcementsOpen = shallowRef(false)
+const announcementsOpenedFromMenu = shallowRef(false)
+const announcementsCount = shallowRef(0)
+const announcementsHasUnread = shallowRef(false)
+const returnToMenuFromAnnouncements = shallowRef(false)
+const hasAnnouncements = computed(() => Boolean(props.announcementsClient) && announcementsCount.value > 0)
+const hasUnreadAnnouncements = computed(() => Boolean(props.announcementsClient) && announcementsHasUnread.value)
+const hasMenuUnread = computed(() => (isAuthenticated.value && unread.value > 0) || hasUnreadAnnouncements.value)
+
+watch(() => props.announcementsClient, (client) => {
+  if (client)
+    return
+  announcementsCount.value = 0
+  announcementsHasUnread.value = false
+  announcementsOpen.value = false
+  announcementsOpenedFromMenu.value = false
+  returnToMenuFromAnnouncements.value = false
+})
 const menuLabel = computed(() => isAuthenticated.value && unread.value > 0
   ? t('stage.mobile-tools.menu-unread', { count: unread.value })
   : t('stage.mobile-tools.menu'))
@@ -52,10 +85,23 @@ useEventListener('pointerdown', () => {
   keyboardNavigation.value = false
 }, { capture: true })
 
-// Finish closing settings before opening a sibling modal, so focus and scroll locks have one owner.
-const nextPanel = shallowRef<'background' | 'about' | 'account' | 'view' | 'notifications'>()
+watch([isAuthenticated, settingsOpen], ([signedIn, opened]) => {
+  if (signedIn || opened)
+    void checkInStore.ensureStatusLoaded()
+}, { immediate: true })
 
-function openPanel(panel: 'background' | 'about' | 'account' | 'view' | 'notifications') {
+// Finish closing settings before opening a sibling modal, so focus and scroll locks have one owner.
+const nextPanel = shallowRef<'background' | 'about' | 'account' | 'view' | 'notifications' | 'announcements' | 'checkin'>()
+const suppressAnnouncementAutoOpen = computed(() =>
+  settingsOpen.value
+  || Boolean(nextPanel.value)
+  || notificationsOpen.value
+  || checkInOpen.value
+  || backgroundDialogOpen.value
+  || aboutOpen.value,
+)
+
+function openPanel(panel: 'background' | 'about' | 'account' | 'view' | 'notifications' | 'announcements' | 'checkin') {
   nextPanel.value = panel
   settingsOpen.value = false
 }
@@ -85,6 +131,14 @@ function finishSettingsClose() {
   else if (nextPanel.value === 'notifications') {
     notificationsOpen.value = true
   }
+  else if (nextPanel.value === 'announcements') {
+    announcementsOpenedFromMenu.value = true
+    announcementsOpen.value = true
+  }
+  else if (nextPanel.value === 'checkin') {
+    checkInOpenedFromMenu.value = true
+    checkInOpen.value = true
+  }
   nextPanel.value = undefined
 }
 
@@ -98,6 +152,37 @@ function finishNotificationsClose() {
     return
   returnToMenu.value = false
   settingsOpen.value = true
+}
+
+function backToMenuFromAnnouncements() {
+  returnToMenuFromAnnouncements.value = true
+  announcementsOpen.value = false
+}
+
+function finishAnnouncementsClose() {
+  announcementsOpenedFromMenu.value = false
+  if (!returnToMenuFromAnnouncements.value)
+    return
+  returnToMenuFromAnnouncements.value = false
+  settingsOpen.value = true
+}
+
+function backToMenuFromCheckIn() {
+  returnToMenuFromCheckIn.value = true
+  checkInOpen.value = false
+}
+
+function finishCheckInClose() {
+  checkInOpenedFromMenu.value = false
+  if (!returnToMenuFromCheckIn.value)
+    return
+  returnToMenuFromCheckIn.value = false
+  settingsOpen.value = true
+}
+
+function handleAnnouncementsState(state: { count: number, hasUnread: boolean }) {
+  announcementsCount.value = state.count
+  announcementsHasUnread.value = state.hasUnread
 }
 
 const characterVoiceVolume = computed({
@@ -137,9 +222,9 @@ const characterVoiceIcon = computed(() => {
         ]"
       >
         <span aria-hidden="true" :class="['i-solar:hamburger-menu-outline size-6']" />
-        <!-- Unread Notifications are in this menu. A fixed-size dot keeps the button stable. -->
+        <!-- Unread Notifications and Announcements are in this menu. A fixed-size dot keeps the button stable. -->
         <Badge
-          v-if="isAuthenticated && unread > 0"
+          v-if="hasMenuUnread"
           dot
           data-testid="mobile-menu-notifications-dot"
           :class="['pointer-events-none absolute right-1.5 top-1.5 ring-2 ring-neutral-50 dark:ring-neutral-900']"
@@ -189,6 +274,46 @@ const characterVoiceIcon = computed(() => {
             <span aria-hidden="true" :class="['i-solar:alt-arrow-right-outline size-4 text-neutral-400']" />
           </GhostButton>
         </template>
+        <template v-if="hasAnnouncements">
+          <div :class="['mx-4 border-t border-neutral-100 dark:border-neutral-700/50']" />
+          <GhostButton
+            block size="unset"
+            data-testid="mobile-announcements-row"
+            :aria-label="t('stage.announcements.open')"
+            :class="['mobile-tool-row min-h-13 rounded-none px-4 py-3']"
+            @click="openPanel('announcements')"
+          >
+            <span aria-hidden="true" :class="['i-solar:document-text-outline size-5 shrink-0 text-neutral-400']" />
+            <span :class="['flex-1 text-left text-sm']">{{ t('stage.announcements.title') }}</span>
+            <Badge v-if="hasUnreadAnnouncements" dot data-testid="mobile-announcements-unread-dot" />
+            <span aria-hidden="true" :class="['i-solar:alt-arrow-right-outline size-4 text-neutral-400']" />
+          </GhostButton>
+        </template>
+        <template v-if="checkInEnabled">
+          <div :class="['mx-4 border-t border-neutral-100 dark:border-neutral-700/50']" />
+          <GhostButton
+            block size="unset"
+            data-testid="mobile-checkin-row"
+            :aria-label="t('settings.pages.flux.checkIn.title')"
+            :class="['mobile-tool-row min-h-13 rounded-none px-4 py-3']"
+            @click="openPanel('checkin')"
+          >
+            <span aria-hidden="true" :class="['i-solar:calendar-mark-outline size-5 shrink-0 text-neutral-400']" />
+            <span :class="['flex-1 text-left text-sm']">{{ t('settings.pages.flux.checkIn.title') }}</span>
+            <span
+              v-if="checkInStreak > 0"
+              data-testid="mobile-checkin-streak"
+              :class="[
+                'rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums',
+                'bg-primary-500/12 text-primary-600 dark:bg-primary-400/15 dark:text-primary-300',
+              ]"
+            >
+              {{ t('settings.pages.flux.checkIn.streakBadge', { streak: checkInStreak }) }}
+            </span>
+            <Badge v-else-if="!checkInClaimedToday" dot data-testid="mobile-checkin-dot" />
+            <span aria-hidden="true" :class="['i-solar:alt-arrow-right-outline size-4 text-neutral-400']" />
+          </GhostButton>
+        </template>
         <template v-if="fluxVisible">
           <div :class="['mx-4 border-t border-neutral-100 dark:border-neutral-700/50']" />
           <RouterLink
@@ -200,9 +325,20 @@ const characterVoiceIcon = computed(() => {
             ]"
             @click="settingsOpen = false"
           >
-            <span aria-hidden="true" :class="[fluxIcon, 'size-5 shrink-0 text-neutral-400']" />
+            <span aria-hidden="true" :class="[fluxSubscribed ? 'i-airi-icons:capacitor-outline' : 'i-solar:battery-charge-outline', 'size-5 shrink-0 text-neutral-400']" />
             <span :class="['flex-1']">{{ t('settings.pages.flux.title') }}</span>
-            <span :class="['text-sm text-primary-600 font-medium tabular-nums dark:text-primary-400']">{{ fluxValue }}</span>
+            <span :class="['flex items-center gap-1.5 text-sm text-primary-600 font-medium tabular-nums dark:text-primary-400']">
+              <span>{{ fluxValue }}</span>
+              <Transition name="fade">
+                <span
+                  v-if="fluxDelta"
+                  data-testid="mobile-flux-delta"
+                  :class="['text-xs font-semibold leading-none tabular-nums text-primary-500/80 dark:text-primary-300/85']"
+                >
+                  {{ fluxDelta }}
+                </span>
+              </Transition>
+            </span>
             <span aria-hidden="true" :class="['i-solar:alt-arrow-right-outline size-4 text-neutral-400']" />
           </RouterLink>
         </template>
@@ -338,6 +474,26 @@ const characterVoiceIcon = computed(() => {
   <BackgroundDialogPicker v-model="backgroundDialogOpen" class="pointer-events-auto" />
   <ActionAbout v-model="aboutOpen" hide-trigger />
   <InboxDrawer v-model:open="notificationsOpen" @back="backToMenu" @after-close="finishNotificationsClose" />
+  <DailyCheckInDialog
+    v-if="isAuthenticated"
+    v-model:open="checkInOpen"
+    presentation="drawer"
+    :show-back="checkInOpenedFromMenu"
+    @back="backToMenuFromCheckIn"
+    @after-close="finishCheckInClose"
+  />
+  <StageAnnouncements
+    v-if="props.announcementsClient"
+    v-model:open="announcementsOpen"
+    :client="props.announcementsClient"
+    presentation="drawer"
+    hide-trigger
+    :show-back="announcementsOpenedFromMenu"
+    :suppress-auto-open="suppressAnnouncementAutoOpen"
+    @back="backToMenuFromAnnouncements"
+    @after-close="finishAnnouncementsClose"
+    @state-change="handleAnnouncementsState"
+  />
 </template>
 
 <style scoped>

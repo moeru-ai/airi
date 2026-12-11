@@ -4,7 +4,7 @@ import { themeColorFromValue, useThemeColor } from '@proj-airi/stage-layouts/com
 import { ToasterRoot } from '@proj-airi/stage-ui/components'
 import { useInferencePreload } from '@proj-airi/stage-ui/composables'
 import { usePiniaSynced } from '@proj-airi/stage-ui/libs/pinia'
-import { initializeAnalytics } from '@proj-airi/stage-ui/libs/product-signals'
+import { connectAnalytics, initializeAnalytics } from '@proj-airi/stage-ui/libs/product-signals'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
@@ -183,9 +183,15 @@ function createFullStageRuntime() {
 const fullStageRuntime = windowContext.stageRuntime === 'full'
   ? createFullStageRuntime()
   : null
+// A minimal window sends events too. They must follow the account and the consent of the app.
+if (!fullStageRuntime)
+  connectAnalytics()
 const chatStreamView = !fullStageRuntime && (isChatWindow || isFloatingChatWindow)
   ? useContextBridgeStore()
   : null
+// The conversation list and the character switcher of a minimal chat window show character avatars from the display
+// model list. The full runtime reads that list with the rest of the stage.
+const chatWindowDisplayModels = chatStreamView ? useDisplayModelsStore() : null
 
 const { restore: restoreLocale } = useLanguage(language, getMainLocale, setLocale)
 
@@ -241,6 +247,7 @@ onMounted(async () => {
 
   await chatStore.initialize(syncedPinia)
   await fullStageRuntime?.initialize()
+  await chatWindowDisplayModels?.loadDisplayModelsFromIndexedDB()
   await chatStreamView?.initializeStreamView()
 })
 

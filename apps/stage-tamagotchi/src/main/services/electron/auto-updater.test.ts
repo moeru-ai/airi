@@ -78,6 +78,7 @@ function createFakeUpdater(initial: UpdaterStatus = { status: 'idle' }) {
     set autoDownload(next) {
       setAutoDownload(next)
     },
+    cancelDownload: vi.fn(async () => status),
     get channel() {
       return channel
     },
@@ -228,6 +229,40 @@ describe('setupAutoUpdater', () => {
     await service.downloadUpdate()
 
     expect(fake.updater.downloadUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancels a running download through IPC and reports cancel errors', async () => {
+    const { ipcMain } = await import('electron')
+    const fake = createFakeUpdater({ status: 'downloading', bytesPerSecond: 1024, downloadedBytes: 100, percent: 10, totalBytes: 1000, update })
+    fake.updater.cancelDownload.mockImplementationOnce(async () => {
+      fake.setStatus({ status: 'available', update })
+      return fake.updater.status
+    })
+    const { createAutoUpdaterService, setupAutoUpdater } = await import('./auto-updater')
+    const service = setupAutoUpdater({ updater: fake.updater })
+    const { context, window } = createWindowIpc(ipcMain)
+    createAutoUpdaterService({ context: createWindowContext(window).context, window, service })
+
+    const nextState = await defineInvoke(context, autoUpdaterEventa.cancelDownload)()
+
+    expect(fake.updater.cancelDownload).toHaveBeenCalledTimes(1)
+    expect(nextState).toMatchObject({ status: 'available', info: { version: '0.9.0-beta.6' } })
+
+    fake.updater.cancelDownload.mockRejectedValueOnce(new Error('Cancel failed.'))
+    await service.cancelDownload()
+    expect(service.state).toMatchObject({ status: 'error', error: { message: 'Cancel failed.' } })
+  })
+
+  it('does not block switching lanes while the next check downloads in the background', async () => {
+    const fake = createFakeUpdater({ status: 'downloading', bytesPerSecond: 1024, downloadedBytes: 100, percent: 10, totalBytes: 1000, update })
+    fake.updater.checkForUpdates.mockImplementationOnce(() => new Promise(() => {}))
+    const { setupAutoUpdater } = await import('./auto-updater')
+    const service = setupAutoUpdater({ updater: fake.updater })
+
+    await service.setPreferredUpdateLane('nightly')
+
+    expect(fake.updater.channel).toBe('nightly')
+    expect(fake.updater.checkForUpdates).toHaveBeenCalledTimes(1)
   })
 
   it('reports a failed download start', async () => {
@@ -429,12 +464,14 @@ describe('setupAutoUpdater', () => {
     const service = setupAutoUpdater({ updater: fake.updater })
 
     await service.checkForUpdates()
+    await service.cancelDownload()
     await service.setPreferredUpdateLane('nightly')
     service.setAutoDownload(false)
 
     expect(fake.setChannel).not.toHaveBeenCalled()
     expect(fake.setAutoDownload).not.toHaveBeenCalled()
     expect(fake.updater.checkForUpdates).not.toHaveBeenCalled()
+    expect(fake.updater.cancelDownload).not.toHaveBeenCalled()
     expect(service.state.status).toBe('disabled')
   })
 
@@ -470,7 +507,6 @@ describe('setupAutoUpdater', () => {
     { name: 'a Flatpak sandbox', env: { FLATPAK_ID: 'ai.moeru.airi' }, externallyUpdated: true },
     { name: 'a Steam build', env: { VITE_DISTRIBUTION: 'steam' }, externallyUpdated: true },
     { name: 'a Nix package', env: { AIRI_DISTRIBUTION: 'nix' }, externallyUpdated: true },
-    { name: 'an internal Terminal Beta', env: { AIRI_DISTRIBUTION: 'terminal-beta' }, externallyUpdated: true },
     { name: 'a direct download', env: {}, externallyUpdated: false },
   ])('reports whether a store or a package manager updates $name', async ({ env, externallyUpdated }) => {
     vi.stubEnv('FLATPAK_ID', undefined)

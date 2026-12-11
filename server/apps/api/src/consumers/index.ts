@@ -1,0 +1,162 @@
+import type { StreamConsumer, StreamConsumerOptions } from '@proj-airi/backend-shared/redis-stream'
+import type Redis from 'ioredis'
+
+import type { ProductEventService } from '../services/domain/product-events'
+import type { UserDeletionExecutor } from '../services/domain/user-deletion'
+
+import {
+  accountEventsStream,
+  authEventsStream,
+  cloudEventsStream,
+  createStreamConsumer,
+} from '@proj-airi/backend-shared/redis-stream'
+
+export const API_USER_DELETION_GROUP = 'api-user-deletion'
+export const API_USER_DELETION_DLQ = 'account-events:api-user-deletion:dead'
+export const API_AUTH_EVENTS_GROUP = 'api-auth-events'
+export const API_AUTH_EVENTS_DLQ = 'auth-events:api-auth-events:dead'
+export const API_CLOUD_EVENTS_GROUP = 'api-cloud-events'
+export const API_CLOUD_EVENTS_DLQ = 'cloud-events:api-cloud-events:dead'
+
+export interface ApiStreamConsumersInput {
+  redis: Redis
+  userDeletionService: Pick<UserDeletionExecutor, 'softDeleteAll'>
+  productEventService: Pick<ProductEventService, 'track'>
+  /** Stable per-replica consumer ID inside each consumer group. */
+  consumerName: string
+  /** Optional timing overrides used by tests. */
+  timing?: Pick<StreamConsumerOptions, 'blockMs' | 'claimMinIdleMs' | 'count' | 'maxDeliveries'>
+}
+
+export interface ApiStreamConsumers {
+  userDeletionConsumer: StreamConsumer
+  authEventsConsumer: StreamConsumer
+  cloudEventsConsumer: StreamConsumer
+  start: () => Promise<void>
+  stop: () => Promise<void>
+}
+
+/**
+ * Assembles the API's Redis Stream consumers without coupling to Hono HTTP state.
+ * Keeping this boundary HTTP-free lets a future standalone worker entry point reuse it directly.
+ */
+export function createApiStreamConsumers(input: ApiStreamConsumersInput): ApiStreamConsumers {
+  const userDeletionConsumer = createStreamConsumer(
+    input.redis,
+    accountEventsStream,
+    {
+      'user.deleted': async (entry) => {
+        await input.userDeletionService.softDeleteAll({
+          userId: entry.payload.userId,
+          reason: 'user-requested',
+        })
+        await input.productEventService.track({
+          userId: entry.payload.userId,
+          feature: 'auth',
+          action: 'account_deleted',
+          status: 'succeeded',
+          source: 'account-events',
+          eventId: entry.id,
+        })
+      },
+    },
+    {
+      group: API_USER_DELETION_GROUP,
+      consumer: input.consumerName,
+      deadLetterKey: API_USER_DELETION_DLQ,
+      ...input.timing,
+    },
+  )
+
+  const authEventsConsumer = createStreamConsumer(
+    input.redis,
+    authEventsStream,
+    {
+      'user.signed_up': async (entry) => {
+        await input.productEventService.track({
+          userId: entry.payload.userId,
+          feature: 'auth',
+          action: 'user_signed_up',
+          status: 'succeeded',
+          source: entry.payload.source,
+          eventId: entry.id,
+        })
+      },
+    },
+    {
+      group: API_AUTH_EVENTS_GROUP,
+      consumer: input.consumerName,
+      deadLetterKey: API_AUTH_EVENTS_DLQ,
+      ...input.timing,
+    },
+  )
+
+  const cloudEventsConsumer = createStreamConsumer(
+    input.redis,
+    cloudEventsStream,
+    {
+      'daily_checkin.completed': async (entry) => {
+        const metadata: Record<string, string | number | boolean> = {
+          day: entry.payload.day,
+          granted_flux: entry.payload.grantedFlux,
+          reward_flux: entry.payload.rewardFlux,
+        }
+        if (entry.payload.currentStreak !== undefined)
+          metadata.current_streak = entry.payload.currentStreak
+        if (entry.payload.longestStreak !== undefined)
+          metadata.longest_streak = entry.payload.longestStreak
+        if (entry.payload.totalDays !== undefined)
+          metadata.total_days = entry.payload.totalDays
+
+        await input.productEventService.track({
+          userId: entry.payload.userId,
+          feature: 'retention',
+          action: 'daily_checkin_completed',
+          status: 'succeeded',
+          source: 'cloud.checkin',
+          eventId: entry.id,
+          metadata,
+        })
+      },
+    },
+    {
+      group: API_CLOUD_EVENTS_GROUP,
+      consumer: input.consumerName,
+      deadLetterKey: API_CLOUD_EVENTS_DLQ,
+      ...input.timing,
+    },
+  )
+
+  return {
+    userDeletionConsumer,
+    authEventsConsumer,
+    cloudEventsConsumer,
+    async start() {
+      await userDeletionConsumer.start()
+      try {
+        await authEventsConsumer.start()
+      }
+      catch (error) {
+        await userDeletionConsumer.stop()
+        throw error
+      }
+      try {
+        await cloudEventsConsumer.start()
+      }
+      catch (error) {
+        await Promise.all([
+          authEventsConsumer.stop(),
+          userDeletionConsumer.stop(),
+        ])
+        throw error
+      }
+    },
+    async stop() {
+      await Promise.all([
+        userDeletionConsumer.stop(),
+        authEventsConsumer.stop(),
+        cloudEventsConsumer.stop(),
+      ])
+    },
+  }
+}

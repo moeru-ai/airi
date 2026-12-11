@@ -121,10 +121,8 @@ jobs:
     if: ${{ needs.updates.outputs.build-installers == 'true' }}
     continue-on-error: ${{ matrix.skip }} # WORKAROUND: Skipping subsequent steps without failing the whole workflow
     env:
-      VITE_ENABLE_ANALYTICS: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only && 'false' || 'true' }}
       # Uploads source maps to Sentry. The build skips the upload when the secret is absent.
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-      VITE_REVENUECAT_WEB_KEY: ${{ vars.VITE_REVENUECAT_WEB_KEY }}
       ERGOSPHERE_IT_RELEASE_ID: ${{ needs.updates.outputs.bundle-release-id }}
       ERGOSPHERE_IT_INSTALLER_RELEASE_ID: ${{ needs.updates.outputs.installer-release-id }}
       ERGOSPHERE_IT_VERSION: ${{ needs.updates.outputs.version }}
@@ -756,10 +754,8 @@ jobs:
     environment: Release
     env:
       # The same build as the installers of this run, so the channel serves the bundle that they ship.
-      VITE_ENABLE_ANALYTICS: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only && 'false' || 'true' }}
       # Uploads source maps to Sentry. The build skips the upload when the secret is absent.
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-      VITE_REVENUECAT_WEB_KEY: ${{ vars.VITE_REVENUECAT_WEB_KEY }}
       ERGOSPHERE_IT_RELEASE_ID: ${{ needs.updates.outputs.bundle-release-id }}
       ERGOSPHERE_IT_INSTALLER_RELEASE_ID: ${{ needs.updates.outputs.installer-release-id }}
       ERGOSPHERE_IT_VERSION: ${{ needs.updates.outputs.version }}
@@ -780,6 +776,8 @@ jobs:
 
       - name: Publish the bundle
         working-directory: ./apps/stage-tamagotchi
+        # `shell: bash` adds `-o pipefail`. Without it, `| tee` hides a failure of the CLI and the step passes.
+        shell: bash
         env:
           CHANNEL: ${{ needs.updates.outputs.channel }}
           ERGOSPHERE_IT_SIGNING_KEY: ${{ secrets.ERGOSPHERE_IT_SIGNING_KEY }}
@@ -812,6 +810,8 @@ jobs:
       - name: Register the installers
         if: ${{ needs.updates.outputs.installer-channels != '' }}
         working-directory: ./apps/stage-tamagotchi
+        # `shell: bash` adds `-o pipefail`. Without it, `| tee` hides a failure of the CLI and the step passes.
+        shell: bash
         env:
           INSTALLER_CHANNELS: ${{ needs.updates.outputs.installer-channels }}
           FILES_URL: ${{ needs.updates.outputs.installer-files-url }}
@@ -856,6 +856,8 @@ jobs:
 
       - name: Promote
         working-directory: ./apps/stage-tamagotchi
+        # `shell: bash` adds `-o pipefail`. Without it, `| tee` hides a failure of the CLI and the step passes.
+        shell: bash
         env:
           FROM: ${{ needs.updates.outputs.promote-from }}
           VERSION: ${{ needs.updates.outputs.version }}

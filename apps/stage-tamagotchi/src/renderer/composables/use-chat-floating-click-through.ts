@@ -3,20 +3,11 @@ import type { MaybeRefOrGetter } from 'vue'
 import { errorMessageFrom } from '@moeru/std'
 import { electron } from '@proj-airi/electron-eventa'
 import { useElectronEventaInvoke, useElectronMouse, useElectronRelativeMouse } from '@proj-airi/electron-vueuse'
+import { paintsBackground } from '@proj-airi/stage-ui/components'
 import { useEventListener, useMutationObserver } from '@vueuse/core'
-import { parse } from 'culori'
 import { nextTick, shallowRef, toValue, watch } from 'vue'
 
 import { electronAppIsWayland } from '../../shared/eventa'
-
-function paintsBackground(style: CSSStyleDeclaration) {
-  if (style.backgroundImage !== 'none')
-    return true
-
-  // culori leaves `alpha` out of opaque colors.
-  const color = parse(style.backgroundColor)
-  return !!color && (color.alpha ?? 1) > 0
-}
 
 /**
  * Whether the page paints anything the user can see at this element.
@@ -44,11 +35,14 @@ function isPaintedAt(target: Element, fadingRoot?: Element) {
 }
 
 /**
- * How far, in screen pixels, a hand may shake while the window keeps the
- * pointer over a spot it no longer paints. A scroll moves the gap between two
- * bubbles under a still hand, and the wheel must keep scrolling the chat.
+ * How far, in screen pixels, a still hand shakes.
+ *
+ * Within it, the window keeps the pointer over a spot it no longer paints. A
+ * scroll moves the gap between two bubbles under a still hand, and the wheel
+ * must keep scrolling the chat. A press on a control of a drag region turns
+ * into a window drag past it.
  */
-const handJitter = 8
+export const handJitter = 8
 
 /**
  * An open dialog or menu, by its ARIA role. It takes the whole window, so an

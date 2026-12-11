@@ -4,7 +4,7 @@ import type {} from 'pinia-plugin-synced'
 import type { ChatSendOutboxEntry } from '../../database/repos/chat-sessions.repo'
 import type { ChatWsClient, CloudChatMapper } from '../../libs/chat-sync'
 import type { ChatHistoryItem } from '../../types/chat'
-import type { ChatSessionMeta, ChatSessionRecord, ChatSessionsExport, ChatSessionsIndex, ChatSessionTask, StoredVoiceInterruption } from '../../types/chat-session'
+import type { ChatSessionImportOrigin, ChatSessionMeta, ChatSessionRecord, ChatSessionsExport, ChatSessionsIndex, ChatSessionTask, StoredVoiceInterruption } from '../../types/chat-session'
 
 import { errorMessageFrom } from '@moeru/std'
 import { cloneDeep } from 'es-toolkit'
@@ -24,7 +24,10 @@ import {
   isCloudSyncableMessage,
   mergeCloudMessagesIntoLocal,
   reconcileLocalAndRemote,
+  wireMessageToLocal,
 } from '../../libs/chat-sync'
+import { downloadCloudMessageAttachments, imageAttachmentRefsOf, uploadCloudAttachment } from '../../libs/chat-sync/attachments'
+import { cloudImageThumbnails } from '../../libs/chat-sync/image-thumbnail'
 import { captureAnalyticsEvent } from '../../libs/product-signals'
 import { SERVER_URL } from '../../libs/server'
 import { useAuthStore } from '../auth'
@@ -33,6 +36,7 @@ import { useSyncPreferencesStore } from '../sync-preferences'
 import { staysLocal } from './session-locality'
 import { characterMembersOfMeta } from './session-members'
 import { mergeLoadedSessionMessages } from './session-message-merge'
+import { summarizeSessionMessages } from './session-summary'
 
 /**
  * Roles that are eligible to push to the cloud. Wire schema accepts more,
@@ -59,6 +63,7 @@ export interface DeleteChatMessagePayload {
  * and so a future schema migration / manual replay can recover them.
  */
 const OUTBOX_MAX_ATTEMPTS = 5
+const cloudAttachmentOptions = { apiFetch: authedFetch, serverUrl: SERVER_URL }
 
 const useChatSessionSelectionStore = defineStore('chat-session-selection', () => {
   const activeSessionId = ref('')
@@ -70,10 +75,10 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   // A watcher or an await runs outside the setup of this store. The active
   // Pinia can then be another one, so keep the Pinia that owns this store.
   const pinia = getActivePinia()
-  const { userId, token: authToken } = storeToRefs(useAuthStore())
+  const { userId, token: authToken, authMode, isAuthenticated } = storeToRefs(useAuthStore())
   const syncPreferences = useSyncPreferencesStore()
   /** Chats sync only while this switch is on. While it is off, the outbox and the tombstones keep the changes for a later sync. */
-  const chatSyncEnabled = computed(() => syncPreferences.isEnabled('chats'))
+  const chatSyncEnabled = computed(() => syncPreferences.isEnabled('characters'))
   const cards = useAiriCardStore()
   const { activeCardId } = storeToRefs(cards)
 
@@ -117,10 +122,6 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   // reconnect catch up — that way the very first message in a session does
   // not get dropped while reconcile completes.
   const cloudSyncReady = ref(false)
-  /**
-   * Number of message sends + tombstone deletes waiting on cloud delivery.
-   * Reactive so a UI banner can surface "N messages syncing" / "K failed".
-   */
   const outboxPendingCount = ref(0)
   let wsClient: ChatWsClient | undefined
   let cloudMapper: CloudChatMapper | undefined
@@ -130,16 +131,20 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   // capture the epoch at start and bail after every await once it changes,
   // so account-A mutations cannot land on account-B state after a sign-out.
   let reconcileEpoch = 0
+  const cloudMergeTasks = new Map<string, Promise<void>>()
+  const pendingCloudMessageIds = new Set<string>()
+  const ownedCloudThumbnailIds = new Set<string>()
   // Single-flight guard for outbox drain so concurrent `reconcile end` +
   // `pushMessageToCloud post-enqueue` triggers don't double-send.
   let outboxDrainTask: Promise<void> | undefined
+  let outboxDrainRequested = false
 
   function getCurrentUserId() {
     return userId.value || 'local'
   }
 
   function getCurrentCharacterId() {
-    return activeCardId.value || 'default'
+    return activeCardId.value
   }
 
   /** The ids of the characters that are members of a session. See {@link characterMembersOfMeta}. */
@@ -225,6 +230,43 @@ export const useChatSessionStore = defineStore('chat-session', () => {
         }
       }
     }
+    void backfillSessionSummaries(index.value)
+  }
+
+  /**
+   * Writes the summary of each session that has none, from its stored record.
+   *
+   * Sessions saved before the summary existed have none, and the conversation list shows only their time. The fill
+   * keeps `updatedAt`, so the order of the list and the sync do not change. A session without a stored record keeps
+   * no summary until its messages save.
+   */
+  async function backfillSessionSummaries(target: ChatSessionsIndex | null) {
+    if (!target)
+      return
+    const missing = Object.values(target.characters)
+      .flatMap(character => Object.values(character.sessions))
+      .filter(meta => meta.summary === undefined)
+    if (missing.length === 0)
+      return
+
+    await enqueuePersist(async () => {
+      let changed = false
+      for (const meta of missing) {
+        const stored = await chatSessionsRepo.getSession(meta.sessionId)
+        if (!stored)
+          continue
+        const summary = summarizeSessionMessages(stored.messages)
+        const filled = { ...cloneDeep(toRaw(meta)), summary }
+        target.characters[meta.characterId].sessions[meta.sessionId] = filled
+        const current = sessionMetas.value[meta.sessionId]
+        if (index.value === target && current && current.summary === undefined)
+          sessionMetas.value[meta.sessionId] = { ...current, summary }
+        await chatSessionsRepo.saveSession(meta.sessionId, { meta: filled, messages: stored.messages })
+        changed = true
+      }
+      if (changed)
+        await chatSessionsRepo.saveIndex(cloneDeep(target))
+    })
   }
 
   function getCharacterIndex(characterId: string) {
@@ -234,10 +276,13 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   }
 
   async function persistIndex() {
-    if (!index.value)
-      return
-    const snapshot = cloneDeep(index.value)
-    await enqueuePersist(() => chatSessionsRepo.saveIndex(snapshot))
+    // An account change replaces the index while the save waits in the queue, so the save keeps the index of the call.
+    // The copy happens when the save runs. Thus it also has the changes of the saves that queued before it.
+    const target = index.value
+    await enqueuePersist(async () => {
+      if (target)
+        await chatSessionsRepo.saveIndex(cloneDeep(target))
+    })
   }
 
   async function persistSession(sessionId: string) {
@@ -247,10 +292,13 @@ export const useChatSessionStore = defineStore('chat-session', () => {
         return
 
       const messages = snapshotMessages(ensureSessionMessageIds(sessionId))
+        .filter(message => !message.id || !pendingCloudMessageIds.has(message.id))
       const now = Date.now()
       // Nested meta fields, such as the bindings, are reactive proxies. IndexedDB cannot clone them, so the record stores a plain copy.
+      // The summary changes with the messages, so each save of the messages writes it.
       const updatedMeta = {
         ...cloneDeep(meta),
+        summary: summarizeSessionMessages(messages),
         updatedAt: now,
       }
 
@@ -275,30 +323,44 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
   /** Persists metadata without loading message state into memory. */
   async function persistSessionMeta(sessionId: string) {
+    await persistSessionMetas([sessionId])
+  }
+
+  /**
+   * Persists the metadata of several sessions without loading their messages. Each record saves, then the index saves
+   * once, so a batch action writes the index one time. A session that another window deleted is skipped.
+   *
+   * Like the index save, the save keeps the state of the account that called it, and it reads that state when it runs.
+   */
+  async function persistSessionMetas(sessionIds: string[]) {
+    const metas = sessionMetas.value
+    const target = index.value
     await enqueuePersist(async () => {
-      const meta = sessionMetas.value[sessionId]
-      if (!meta)
-        return
+      const updatedAt = Date.now()
+      let changed = false
+      for (const sessionId of sessionIds) {
+        const meta = metas[sessionId]
+        if (!meta)
+          continue
 
-      const updatedMeta = {
-        ...cloneDeep(meta),
-        updatedAt: Date.now(),
+        const updatedMeta = { ...cloneDeep(meta), updatedAt }
+        metas[sessionId] = updatedMeta
+        const characterIndex = target?.characters[meta.characterId]
+        if (characterIndex)
+          characterIndex.sessions[sessionId] = updatedMeta
+        changed = true
+
+        const stored = await chatSessionsRepo.getSession(sessionId)
+        if (stored) {
+          await chatSessionsRepo.saveSession(sessionId, {
+            meta: updatedMeta,
+            messages: stored.messages,
+          })
+        }
       }
-      sessionMetas.value[sessionId] = updatedMeta
-      const characterIndex = index.value?.characters[meta.characterId]
-      if (characterIndex)
-        characterIndex.sessions[sessionId] = updatedMeta
 
-      const stored = await chatSessionsRepo.getSession(sessionId)
-      if (stored) {
-        await chatSessionsRepo.saveSession(sessionId, {
-          meta: updatedMeta,
-          messages: stored.messages,
-        })
-      }
-
-      if (index.value)
-        await chatSessionsRepo.saveIndex(cloneDeep(index.value))
+      if (changed && target)
+        await chatSessionsRepo.saveIndex(cloneDeep(target))
     })
   }
 
@@ -376,6 +438,27 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       return
     // Spreading a reactive message copies its nested arrays as proxies, which `structuredClone` rejects later.
     replaceSessionMessages(sessionId, toRaw(messages).with(index, { ...toRaw(message), ...fields }), { persist: false })
+    await persistSession(sessionId)
+  }
+
+  /**
+   * Keeps the answers of the owner on the questions of one stored reply. `choicesIndex` counts the question slices of
+   * the reply. It ignores a reply that the session no longer has.
+   */
+  async function storeQuestionAnswers(sessionId: string, messageId: string, choicesIndex: number, answers: string[]) {
+    const messages = sessionMessages.value[sessionId]
+    const index = messages?.findIndex(message => message.id === messageId) ?? -1
+    const message = messages?.[index]
+    if (!messages || message?.role !== 'assistant' || !message.slices)
+      return
+    let seen = -1
+    const slices = toRaw(message.slices).map((slice) => {
+      if (slice.type !== 'choices' || ++seen !== choicesIndex)
+        return slice
+      return { ...toRaw(slice), answers: [...answers] }
+    })
+    // Spreading a reactive message copies its nested arrays as proxies, which `structuredClone` rejects later.
+    replaceSessionMessages(sessionId, toRaw(messages).with(index, { ...toRaw(message), slices }), { persist: false })
     await persistSession(sessionId)
   }
 
@@ -473,6 +556,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const loadPromise = (async () => {
       try {
         if (!loadedSessions.has(sessionId) || staleSessions.has(sessionId)) {
+          const metaBeforeRead = sessionMetas.value[sessionId]
           const stored = await chatSessionsRepo.getSession(sessionId)
           // Re-check existence after the IDB read. Deletion or an account
           // change can remove this session while the read is pending.
@@ -484,7 +568,10 @@ export const useChatSessionStore = defineStore('chat-session', () => {
             const currentMessages = sessionMessages.value[sessionId] ?? []
             const mergedMessages = mergeLoadedSessionMessages(stored.messages, currentMessages)
 
-            sessionMetas.value[sessionId] = stored.meta
+            // A change of the metadata during the read is newer than the record, for example a pin while the
+            // conversation list loads. It stays, and its own save writes it.
+            if (sessionMetas.value[sessionId] === metaBeforeRead)
+              sessionMetas.value[sessionId] = stored.meta
             replaceSessionMessages(sessionId, mergedMessages, { persist: false })
             ensureGeneration(sessionId)
 
@@ -568,6 +655,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     recipeId?: string
     task?: ChatSessionTask
   }) {
+    // A chat belongs to one character. A device without characters has no chat to open.
+    if (!characterId)
+      throw new Error('A chat session needs a character')
     const currentUserId = getCurrentUserId()
     const sessionId = nanoid()
     const now = Date.now()
@@ -629,6 +719,85 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     return sessionId
   }
 
+  /**
+   * Adds the chats of an import from another AI app as sessions of `characterId`. Resolves to the new session ids.
+   *
+   * The call writes the records and the metadata. It does not keep the messages in memory, so an import of a long
+   * history does not hold every message. `loadSession` reads a session when the user opens it. The call selects no
+   * session. A character without sessions gets the newest chat of the call as its index session.
+   *
+   * A session keeps the times of the other app. A message without an id gets one.
+   */
+  async function addImportedSessions(
+    characterId: string,
+    origin: ChatSessionImportOrigin,
+    chats: Array<{ title?: string, createdAt?: number, updatedAt?: number, messages: ChatHistoryItem[] }>,
+  ) {
+    if (!ready.value)
+      await initialize()
+
+    const currentUserId = getCurrentUserId()
+    const now = Date.now()
+    if (!index.value)
+      index.value = { userId: currentUserId, characters: {} }
+    const characterIndex = index.value.characters[characterId] ?? { activeSessionId: '', sessions: {} }
+
+    const records: ChatSessionRecord[] = chats.map((chat) => {
+      const messages = chat.messages.map(message => message.id ? message : { ...message, id: nanoid() })
+      const summary = summarizeSessionMessages(messages)
+      const createdAt = chat.createdAt ?? messages.find(message => message.createdAt !== undefined)?.createdAt ?? now
+      return {
+        meta: {
+          sessionId: nanoid(),
+          userId: currentUserId,
+          characterId,
+          title: chat.title,
+          createdAt,
+          updatedAt: chat.updatedAt ?? summary.lastAt ?? createdAt,
+          summary,
+          imported: { ...origin },
+        },
+        messages,
+      }
+    })
+
+    for (const { meta } of records) {
+      sessionMetas.value[meta.sessionId] = meta
+      characterIndex.sessions[meta.sessionId] = meta
+      ensureGeneration(meta.sessionId)
+    }
+    if (!characterIndex.activeSessionId && records.length)
+      characterIndex.activeSessionId = records.reduce((newest, record) => record.meta.updatedAt > newest.meta.updatedAt ? record : newest).meta.sessionId
+    index.value.characters[characterId] = characterIndex
+
+    // A write can fail in the middle of the batch, for example on a full device. The sessions without a record then
+    // leave the state, and the index still saves, so the owner can delete each stored record with its import.
+    const stored = new Set<string>()
+    try {
+      await enqueuePersist(async () => {
+        for (const record of records) {
+          await chatSessionsRepo.saveSession(record.meta.sessionId, cloneDeep(record))
+          stored.add(record.meta.sessionId)
+        }
+      })
+    }
+    catch (error) {
+      for (const { meta } of records) {
+        if (stored.has(meta.sessionId))
+          continue
+        delete sessionMetas.value[meta.sessionId]
+        delete characterIndex.sessions[meta.sessionId]
+        if (characterIndex.activeSessionId === meta.sessionId)
+          characterIndex.activeSessionId = ''
+      }
+      await persistIndex()
+      throw error
+    }
+    await persistIndex()
+
+    return records.map(record => record.meta.sessionId)
+  }
+
   /** Updates a session title locally and mirrors it to the cloud when mapped. */
   async function renameSession(sessionId: string, title: string): Promise<boolean> {
     const meta = sessionMetas.value[sessionId]
@@ -646,6 +815,80 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     void syncPendingSessionTitle(sessionId)
 
     return true
+  }
+
+  /**
+   * Changes the metadata of each known session, then saves it. A session that another window deleted is skipped.
+   * Every change reaches memory before the first wait, so an action that runs during the writes sees all of them.
+   */
+  async function updateSessionMetas(sessionIds: string[], change: (meta: ChatSessionMeta) => ChatSessionMeta) {
+    const changedIds: string[] = []
+    for (const sessionId of sessionIds) {
+      const meta = sessionMetas.value[sessionId]
+      if (!meta)
+        continue
+      sessionMetas.value[sessionId] = change(meta)
+      changedIds.push(sessionId)
+    }
+    await persistSessionMetas(changedIds)
+  }
+
+  /** Pins or unpins a conversation. The conversation list shows pinned conversations first. */
+  async function setSessionPinned(sessionId: string, pinned: boolean) {
+    await updateSessionMetas([sessionId], meta => ({ ...meta, pinnedAt: pinned ? Date.now() : undefined }))
+  }
+
+  /**
+   * Whether a character can open the conversation without a choice of the user, for example after a deletion. A hidden
+   * conversation is the own space of a background task. An archived one is read-only.
+   */
+  function opensByDefault(meta: ChatSessionMeta | undefined) {
+    return !!meta && !meta.hidden && meta.archivedAt === undefined
+  }
+
+  /**
+   * Archives or restores conversations. An archived conversation leaves the conversation list and loses its pin.
+   *
+   * A character does not open an archived conversation on its own. When the conversation that a character opens is
+   * archived, the character opens its first conversation that is not archived, or a new one, as after a deletion.
+   *
+   * @returns The conversation that each character of the conversations opens now. A window that shows an archived
+   * conversation moves to it.
+   */
+  async function setSessionsArchived(sessionIds: string[], archived: boolean): Promise<Record<string, string>> {
+    const archivedAt = Date.now()
+    await updateSessionMetas(sessionIds, meta => archived
+      ? { ...meta, archivedAt, pinnedAt: undefined }
+      : { ...meta, archivedAt: undefined })
+
+    const opened: Record<string, string> = {}
+    const characterIds = new Set(sessionIds
+      .map(sessionId => sessionMetas.value[sessionId]?.characterId)
+      .filter(characterId => characterId !== undefined))
+    for (const characterId of characterIds) {
+      const characterIndex = index.value?.characters[characterId]
+      if (!characterIndex)
+        continue
+      if (archived && sessionMetas.value[characterIndex.activeSessionId]?.archivedAt !== undefined) {
+        const fallbackId = Object.keys(characterIndex.sessions).find(sessionId => opensByDefault(sessionMetas.value[sessionId]))
+        if (fallbackId) {
+          characterIndex.activeSessionId = fallbackId
+          await persistIndex()
+        }
+        else {
+          const replacementSessionId = await createSession(characterId, { setActive: false })
+          const replacementCharacterIndex = index.value?.characters[characterId]
+          if (replacementCharacterIndex) {
+            replacementCharacterIndex.activeSessionId = replacementSessionId
+            await persistIndex()
+          }
+        }
+      }
+      const openedSessionId = index.value?.characters[characterId]?.activeSessionId
+      if (openedSessionId)
+        opened[characterId] = openedSessionId
+    }
+    return opened
   }
 
   async function syncPendingSessionTitle(sessionId: string): Promise<boolean> {
@@ -676,6 +919,33 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   }
 
   /**
+   * Permanently removes every session of a character, with their cloud copies. The recycle bin calls it when a
+   * deleted character's retention ends.
+   *
+   * It reads the stored index first. A device without a selected character does not load the index at start, and
+   * the sessions of the character must still go.
+   *
+   * @returns The number of removed sessions.
+   */
+  async function deleteCharacterSessions(characterId: string) {
+    const currentUserId = getCurrentUserId()
+    if (!index.value || index.value.userId !== currentUserId)
+      await loadIndexForUser(currentUserId)
+    const sessionIds = new Set(Object.keys(index.value?.characters[characterId]?.sessions ?? {}))
+    for (const meta of Object.values(sessionMetas.value)) {
+      if (meta.userId === currentUserId && meta.characterId === characterId)
+        sessionIds.add(meta.sessionId)
+    }
+    if (sessionIds.size > 0)
+      await deleteSessions([...sessionIds], { leaveEmpty: true })
+    if (index.value?.characters[characterId]) {
+      delete index.value.characters[characterId]
+      await persistIndex()
+    }
+    return sessionIds.size
+  }
+
+  /**
    * Permanently removes one session locally and tombstones its cloud identity.
    * See {@link deleteSessions}.
    */
@@ -690,8 +960,11 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * batch never loads or creates a session that a later id in it removes.
    * Cloud failures are logged but do not restore the local sessions. A
    * tombstone prevents the next reconcile from importing them again.
+   *
+   * By default, a character that loses its last session gets a new empty one. With `leaveEmpty`, it gets none.
+   * A caller that removes the character after its sessions uses this option.
    */
-  async function deleteSessions(sessionIds: string[]) {
+  async function deleteSessions(sessionIds: string[], options?: { leaveEmpty?: boolean }) {
     const currentUserId = getCurrentUserId()
     const isCloudUser = currentUserId !== 'local'
     const removed: Array<{ sessionId: string, cloudChatId?: string }> = []
@@ -779,9 +1052,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
     for (const [characterId, wasActive] of affectedCharacters) {
       const characterIndex = index.value?.characters[characterId]
-      // A hidden session, such as a background task's own space, never becomes the selected conversation.
       const fallbackId = characterIndex
-        ? Object.keys(characterIndex.sessions).find(id => sessionMetas.value[id] && !sessionMetas.value[id].hidden)
+        ? Object.keys(characterIndex.sessions).find(id => opensByDefault(sessionMetas.value[id]))
         : undefined
 
       // Persisted character fallback is shared, but live selection is local to
@@ -792,6 +1064,12 @@ export const useChatSessionStore = defineStore('chat-session', () => {
           activeSessionId.value = fallbackId
           await loadSession(fallbackId)
         }
+        await persistIndex()
+        continue
+      }
+      if (options?.leaveEmpty) {
+        if (characterIndex && Object.keys(characterIndex.sessions).length === 0)
+          delete index.value?.characters[characterId]
         await persistIndex()
         continue
       }
@@ -825,6 +1103,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     ensureActivePromise = (async () => {
       const currentUserId = getCurrentUserId()
       const characterId = getCurrentCharacterId()
+      // The card store selects a character in `initialize`. Before that, no conversation is open.
+      if (!characterId)
+        return ''
 
       if (!index.value || index.value.userId !== currentUserId)
         await loadIndexForUser(currentUserId)
@@ -872,27 +1153,110 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     return undefined
   }
 
+  function clearPendingCloudMessages(ids: Iterable<string>, removeThumbnails = false) {
+    for (const id of ids) {
+      pendingCloudMessageIds.delete(id)
+      if (removeThumbnails) {
+        ownedCloudThumbnailIds.delete(id)
+        cloudImageThumbnails.delete(id)
+      }
+    }
+  }
+
   /**
    * Merge cloud-sourced messages into a local session, deduping by id and
    * advancing `cloudMaxSeq`. Locally-authored versions of the same id are
    * preserved (their slices / tool calls carry richer content than the wire
    * format) — only truly new ids are appended.
    *
-   * Persistence is queued through the existing `persistSession` pipeline.
+   * Messages with image attachments show ThumbHash previews in memory while
+   * their originals download, without advancing `cloudMaxSeq` or saving to
+   * IndexedDB until the originals are stored locally.
    */
-  function mergeCloudMessagesIntoSession(sessionId: string, payload: CloudMergePayload) {
-    const meta = sessionMetas.value[sessionId]
-    if (!meta)
+  async function applyCloudMessagesToSession(
+    sessionId: string,
+    payload: CloudMergePayload,
+    mergeEpoch: number,
+    onPreviewReady?: () => void,
+  ) {
+    const initialMeta = sessionMetas.value[sessionId]
+    if (mergeEpoch !== reconcileEpoch || !initialMeta) {
+      onPreviewReady?.()
       return
+    }
 
     const current = sessionMessages.value[sessionId] ?? []
-    const merged = mergeCloudMessagesIntoLocal(current, meta.cloudMaxSeq ?? 0, payload)
-    if (!merged.dirty)
+    const knownIds = new Set(current.map(message => message.id))
+    const incoming = payload.messages.filter(message => !knownIds.has(message.id))
+    const withImages = incoming.filter(message => message.attachments?.length)
+    const merged = mergeCloudMessagesIntoLocal(current, initialMeta.cloudMaxSeq ?? 0, payload)
+
+    if (withImages.length === 0) {
+      onPreviewReady?.()
+      if (!merged.dirty)
+        return
+
+      sessionMessages.value[sessionId] = merged.messages
+      sessionMetas.value[sessionId] = { ...initialMeta, cloudMaxSeq: merged.maxSeq }
+      void persistSession(sessionId)
+      return
+    }
+
+    const speculativeIds = new Set(incoming.map(message => message.id))
+    for (const id of speculativeIds)
+      pendingCloudMessageIds.add(id)
+    for (const message of withImages) {
+      const thumbnails = message.attachments!.map(attachment => attachment.thumbnail)
+      if (thumbnails.some(Boolean)) {
+        ownedCloudThumbnailIds.add(message.id)
+        cloudImageThumbnails.set(message.id, thumbnails)
+      }
+    }
+    sessionMessages.value[sessionId] = merged.messages
+    onPreviewReady?.()
+
+    let attachmentRefs: Map<string, string>
+    try {
+      attachmentRefs = await downloadCloudMessageAttachments(withImages, sessionId, cloudAttachmentOptions)
+    }
+    catch (error) {
+      clearPendingCloudMessages(speculativeIds, true)
+      if (mergeEpoch === reconcileEpoch) {
+        if (sessionMessages.value[sessionId])
+          sessionMessages.value[sessionId] = sessionMessages.value[sessionId].filter(message => !message.id || !speculativeIds.has(message.id))
+        cloudHydratedSessions.delete(sessionId)
+      }
+      throw error
+    }
+
+    clearPendingCloudMessages(speculativeIds)
+    const meta = sessionMetas.value[sessionId]
+    if (mergeEpoch !== reconcileEpoch || !meta)
       return
 
-    sessionMessages.value[sessionId] = merged.messages
-    sessionMetas.value[sessionId] = { ...meta, cloudMaxSeq: merged.maxSeq }
+    const hydratedById = new Map(withImages.map(wire => [wire.id, wireMessageToLocal(wire, attachmentRefs)]))
+    const latest = sessionMessages.value[sessionId] ?? []
+    sessionMessages.value[sessionId] = latest.map(message => (message.id ? hydratedById.get(message.id) : undefined) ?? message)
+    sessionMetas.value[sessionId] = { ...meta, cloudMaxSeq: Math.max(meta.cloudMaxSeq ?? 0, merged.maxSeq) }
     void persistSession(sessionId)
+  }
+
+  function mergeCloudMessagesIntoSession(
+    sessionId: string,
+    payload: CloudMergePayload,
+    onPreviewReady?: () => void,
+  ): Promise<void> {
+    const mergeEpoch = reconcileEpoch
+    const previous = cloudMergeTasks.get(sessionId) ?? Promise.resolve()
+    const task = previous
+      .catch(() => undefined)
+      .then(() => applyCloudMessagesToSession(sessionId, payload, mergeEpoch, onPreviewReady))
+      .finally(() => {
+        if (cloudMergeTasks.get(sessionId) === task)
+          cloudMergeTasks.delete(sessionId)
+      })
+    cloudMergeTasks.set(sessionId, task)
+    return task
   }
 
   /**
@@ -911,10 +1275,22 @@ export const useChatSessionStore = defineStore('chat-session', () => {
         chatId: meta.cloudChatId,
         afterSeq: meta.cloudMaxSeq ?? 0,
       })
-      mergeCloudMessagesIntoSession(sessionId, {
+      const payload = {
         messages: result.messages,
         toSeq: result.seq,
-      })
+      }
+      if (!result.messages.some(message => message.attachments?.length)) {
+        await mergeCloudMessagesIntoSession(sessionId, payload)
+      }
+      else {
+        const previewReady = Promise.withResolvers<void>()
+        const mergeTask = mergeCloudMessagesIntoSession(sessionId, payload, () => previewReady.resolve())
+        void mergeTask.catch((err) => {
+          previewReady.resolve()
+          console.warn('[chat-sync] message merge failed for', sessionId, errorMessageFrom(err))
+        })
+        await previewReady.promise
+      }
       cloudHydratedSessions.add(sessionId)
     }
     catch (err) {
@@ -1013,8 +1389,10 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       // locally persisted title waiting for delivery.
       const remoteById = new Map(remoteChats.map(chat => [chat.id, chat]))
       const titleSyncSessions: string[] = []
-      for (const meta of Object.values(sessionMetas.value)) {
-        if (meta.userId !== currentUserId || staysLocal(meta))
+      for (const sessionId of Object.keys(sessionMetas.value)) {
+        // Each title save waits. An archive, a pin, or a move during the wait replaces the metadata, so read the latest.
+        const meta = sessionMetas.value[sessionId]
+        if (!meta || meta.userId !== currentUserId || staysLocal(meta))
           continue
         const remote = remoteById.get(meta.cloudChatId ?? meta.sessionId)
         if (!remote)
@@ -1098,24 +1476,29 @@ export const useChatSessionStore = defineStore('chat-session', () => {
           titleSyncSessions.push(result.sessionId)
 
         // Enqueue every pre-existing local syncable message into the
-        // outbox so anonymous-era messages and turns typed during the
-        // connect handshake make it server-side. The post-reconcile
-        // `drainOutbox` will batch-send them. Idempotent: enqueueOutbox
+        // outbox so turns written before the chat was mapped make it
+        // server-side. The post-reconcile `drainOutbox` will batch-send
+        // them. Idempotent: enqueueOutbox
         // overwrites by messageId so re-running reconcile doesn't
         // multiply rows.
-        const localMessages = sessionMessages.value[result.sessionId] ?? []
+        const localMessages = sessionMessages.value[result.sessionId] ?? (await chatSessionsRepo.getSession(result.sessionId))?.messages ?? []
+        if (isStaleEpoch())
+          return
         for (const message of localMessages) {
-          if (!message.id || !isCloudSyncableMessage(message))
+          const messageId = message.id
+          if (!messageId || !isCloudSyncableMessage(message))
             continue
           const text = extractMessageText(message)
-          if (!text)
+          const imageRefs = imageAttachmentRefsOf(message)
+          if (!text && !imageRefs.length)
             continue
           await enqueuePersist(() => chatSessionsRepo.enqueueOutbox(currentUserId, {
-            messageId: message.id!,
+            messageId,
             sessionId: result.sessionId,
             cloudChatId: result.cloudChatId,
             role: message.role as CloudSyncableRole,
             content: text,
+            imageRefs,
             replyToMessageId: message.replyToMessageId,
             attempts: 0,
             queuedAt: Date.now(),
@@ -1126,14 +1509,15 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       // adopt: remote-only chats become empty local sessions. Messages get
       // pulled the first time the user opens them via `loadSession`.
       for (const remote of plan.adopt) {
-        if (sessionMetas.value[remote.id])
+        // A local session holds one character. A chat with no character or with many stays on the server.
+        const characterId = characterIdOfRemoteChat(remote)
+        if (!characterId || sessionMetas.value[remote.id])
           continue
         const now = Date.now()
         const adoptedMeta: ChatSessionMeta = {
           sessionId: remote.id,
           userId: currentUserId,
-          // A chat without one character member stays under the built-in character.
-          characterId: characterIdOfRemoteChat(remote) ?? 'default',
+          characterId,
           title: remote.title ?? undefined,
           createdAt: new Date(remote.createdAt).getTime() || now,
           updatedAt: new Date(remote.updatedAt).getTime() || now,
@@ -1231,6 +1615,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       serverUrl: SERVER_URL,
       // Reactive read — see `createChatWsUrlRef` contract.
       getToken: () => authToken.value,
+      getAuthMode: () => authMode.value,
+      isAuthenticated: () => isAuthenticated.value,
     })
 
     wsClient.onNewMessages((payload) => {
@@ -1241,7 +1627,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
         void reconcileCloudSessions()
         return
       }
-      mergeCloudMessagesIntoSession(sessionId, payload)
+      void mergeCloudMessagesIntoSession(sessionId, payload).catch((error) => {
+        console.warn('[chat-sync] message merge failed for', sessionId, errorMessageFrom(error))
+      })
     })
 
     wsClient.onStatusChange((status) => {
@@ -1263,6 +1651,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
   function disposeCloudWsClient() {
     cloudReconcileTask = undefined
+    cloudMergeTasks.clear()
+    clearPendingCloudMessages([...pendingCloudMessageIds, ...ownedCloudThumbnailIds], true)
     pendingReconcile = false
     // Invalidate any in-flight reconcile IIFE so its post-await mutations
     // do not land on the next user's state.
@@ -1295,6 +1685,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     sessionMessages.value = {}
     sessionMetas.value = {}
     sessionGenerations.value = {}
+    clearPendingCloudMessages([...pendingCloudMessageIds, ...ownedCloudThumbnailIds], true)
     loadedSessions.clear()
     staleSessions.clear()
     cloudHydratedSessions.clear()
@@ -1399,13 +1790,24 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     outboxPendingCount.value = entries.length
   }
 
+  async function prepareOutboxMessage(entry: ChatSendOutboxEntry) {
+    const mediaIds = await Promise.all((entry.attachments ?? []).map(({ id, ref: assetRef }) =>
+      uploadCloudAttachment(id, assetRef, cloudAttachmentOptions),
+    ))
+    return {
+      id: entry.messageId,
+      role: entry.role,
+      content: entry.content,
+      mediaIds,
+      replyToMessageId: entry.replyToMessageId,
+    }
+  }
+
   /**
    * Ship a single message up to the cloud (eventually).
    *
-   * Local-first contract: this method ALWAYS persists the send to the IDB
-   * outbox first, then attempts an opportunistic WS dispatch. Failures
-   * (offline, WS dropped, server 5xx) leave the entry in the outbox; the
-   * next `drainOutbox` (fired on every reconcile / WS-open) retries it.
+   * For signed-in users, persist the message and image references in the outbox before delivery.
+   * Reconcile or a WebSocket reconnect retries failed sends.
    *
    * Use when:
    * - The chat orchestrator has just appended a user / assistant turn
@@ -1420,22 +1822,27 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    *   until reconcile binds the cloudChatId, then `drainOutbox` pushes it.
    *
    * Returns:
-   * - Resolves after the IDB outbox write lands. The caller does not
-   *   need to await the network round-trip — failed sends are retried
-   *   transparently. UI consumers can watch `outboxPendingCount` to
-   *   surface "X syncing".
+   * - Waits for the outbox write and any drain it triggers. UI consumers can
+   *   watch `outboxPendingCount` to surface "X syncing".
    */
-  async function pushMessageToCloud(sessionId: string, message: { id: string, role: CloudSyncableRole, content: string, replyToMessageId?: string }) {
+  async function pushMessageToCloud(sessionId: string, message: {
+    id: string
+    role: CloudSyncableRole
+    content: string
+    imageRefs?: string[]
+    replyToMessageId?: string
+  }) {
     const userId = getCurrentUserId()
     if (userId === 'local')
       return
 
-    const entry: ChatSendOutboxEntry = {
+    const entry = {
       messageId: message.id,
       sessionId,
       cloudChatId: sessionMetas.value[sessionId]?.cloudChatId,
       role: message.role,
       content: message.content,
+      imageRefs: message.imageRefs,
       replyToMessageId: message.replyToMessageId,
       attempts: 0,
       queuedAt: Date.now(),
@@ -1445,28 +1852,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
     // Opportunistic immediate send. Skip if WS not open or cloudChatId not
     // yet bound — drainOutbox will pick it up on the next reconcile.
-    if (!wsClient || wsClient.status() !== 'open')
+    if (!wsClient || wsClient.status() !== 'open' || !entry.cloudChatId || getCurrentUserId() !== userId)
       return
-    if (!entry.cloudChatId)
-      return
-
-    try {
-      await wsClient.sendMessages({
-        chatId: entry.cloudChatId,
-        messages: [{ id: entry.messageId, role: entry.role, content: entry.content, replyToMessageId: entry.replyToMessageId }],
-      })
-      await enqueuePersist(() => chatSessionsRepo.dequeueOutbox(userId, [entry.messageId]))
-      await refreshOutboxPendingCount()
-    }
-    catch (err) {
-      const errMsg = errorMessageFrom(err) ?? 'unknown'
-      console.warn('[chat-sync] sendMessages failed for', sessionId, errMsg)
-      await enqueuePersist(() => chatSessionsRepo.updateOutboxEntries(userId, [{
-        messageId: entry.messageId,
-        attempts: 1,
-        lastError: errMsg,
-      }]))
-    }
+    await drainOutbox()
   }
 
   /**
@@ -1485,71 +1873,92 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * can see them via `outboxPendingCount`. They are NOT dropped silently.
    */
   async function drainOutbox(): Promise<void> {
-    if (outboxDrainTask)
-      return outboxDrainTask
-    outboxDrainTask = (async () => {
-      const userId = getCurrentUserId()
-      if (userId === 'local')
-        return
-      if (!wsClient || wsClient.status() !== 'open')
-        return
-
-      const entries = await chatSessionsRepo.getOutbox(userId)
-      if (entries.length === 0)
-        return
-
-      // Group by sessionId for batched dispatch; preserve queuedAt order
-      // within each session so user-then-assistant turns stay ordered.
-      const bySession = new Map<string, ChatSendOutboxEntry[]>()
-      for (const entry of entries) {
-        if (entry.attempts >= OUTBOX_MAX_ATTEMPTS)
-          continue
-        const list = bySession.get(entry.sessionId) ?? []
-        list.push(entry)
-        bySession.set(entry.sessionId, list)
+    outboxDrainRequested = true
+    outboxDrainTask ??= (async () => {
+      try {
+        do {
+          outboxDrainRequested = false
+          await drainOutboxBatch()
+        } while (outboxDrainRequested)
       }
-
-      const succeededIds: string[] = []
-      const failedUpdates: Array<Pick<ChatSendOutboxEntry, 'messageId' | 'attempts' | 'lastError'>> = []
-
-      for (const [sessionId, sessionEntries] of bySession) {
-        const meta = sessionMetas.value[sessionId]
-        const cloudChatId = meta?.cloudChatId
-        if (!cloudChatId)
-          continue
-        if (!wsClient || wsClient.status() !== 'open')
-          break
-
-        sessionEntries.sort((a, b) => a.queuedAt - b.queuedAt)
-        try {
-          await wsClient.sendMessages({
-            chatId: cloudChatId,
-            messages: sessionEntries.map(e => ({ id: e.messageId, role: e.role, content: e.content, replyToMessageId: e.replyToMessageId })),
-          })
-          succeededIds.push(...sessionEntries.map(e => e.messageId))
-        }
-        catch (err) {
-          const errMsg = errorMessageFrom(err) ?? 'unknown'
-          console.warn('[chat-sync] outbox drain failed for', sessionId, errMsg)
-          for (const entry of sessionEntries) {
-            failedUpdates.push({
-              messageId: entry.messageId,
-              attempts: entry.attempts + 1,
-              lastError: errMsg,
-            })
-          }
-        }
+      finally {
+        outboxDrainTask = undefined
       }
-
-      if (succeededIds.length > 0)
-        await enqueuePersist(() => chatSessionsRepo.dequeueOutbox(userId, succeededIds))
-      if (failedUpdates.length > 0)
-        await enqueuePersist(() => chatSessionsRepo.updateOutboxEntries(userId, failedUpdates))
-      await refreshOutboxPendingCount()
-    })().finally(() => {
-      outboxDrainTask = undefined
-    })
+    })()
     return outboxDrainTask
+  }
+
+  async function drainOutboxBatch() {
+    const userId = getCurrentUserId()
+    if (userId === 'local')
+      return
+    if (!wsClient || wsClient.status() !== 'open')
+      return
+    const client = wsClient
+    const drainEpoch = reconcileEpoch
+    const isCurrentConnection = () => reconcileEpoch === drainEpoch
+      && getCurrentUserId() === userId
+      && wsClient === client
+      && client.status() === 'open'
+
+    const entries = await chatSessionsRepo.getOutbox(userId)
+    if (entries.length === 0)
+      return
+
+    const bySession = new Map<string, ChatSendOutboxEntry[]>()
+    for (const entry of entries) {
+      if (entry.attempts >= OUTBOX_MAX_ATTEMPTS)
+        continue
+      const list = bySession.get(entry.sessionId) ?? []
+      list.push(entry)
+      bySession.set(entry.sessionId, list)
+    }
+
+    const succeededIds: string[] = []
+    const failedUpdates: Array<Pick<ChatSendOutboxEntry, 'messageId' | 'attempts' | 'lastError'>> = []
+
+    function recordFailures(sessionId: string, failed: ChatSendOutboxEntry[], error: unknown) {
+      const lastError = errorMessageFrom(error) ?? 'unknown'
+      console.warn('[chat-sync] outbox drain failed for', sessionId, lastError)
+      for (const { messageId, attempts } of failed)
+        failedUpdates.push({ messageId, attempts: attempts + 1, lastError })
+    }
+
+    for (const [sessionId, sessionEntries] of bySession) {
+      const cloudChatId = sessionMetas.value[sessionId]?.cloudChatId
+      if (!cloudChatId)
+        continue
+      if (!isCurrentConnection())
+        break
+
+      sessionEntries.sort((a, b) => a.queuedAt - b.queuedAt)
+      const prepared = await Promise.allSettled(sessionEntries.map(prepareOutboxMessage))
+      if (!isCurrentConnection())
+        break
+      const ready = prepared.flatMap((result, index) => {
+        const entry = sessionEntries[index]
+        if (result.status === 'fulfilled')
+          return [{ entry, message: result.value }]
+        recordFailures(sessionId, [entry], result.reason)
+        return []
+      })
+      if (!ready.length)
+        continue
+
+      try {
+        await client.sendMessages({ chatId: cloudChatId, messages: ready.map(({ message }) => message) })
+        succeededIds.push(...ready.map(({ entry }) => entry.messageId))
+      }
+      catch (error) {
+        recordFailures(sessionId, ready.map(({ entry }) => entry), error)
+      }
+    }
+
+    if (succeededIds.length > 0)
+      await enqueuePersist(() => chatSessionsRepo.dequeueOutbox(userId, succeededIds))
+    if (failedUpdates.length > 0)
+      await enqueuePersist(() => chatSessionsRepo.updateOutboxEntries(userId, failedUpdates))
+    await refreshOutboxPendingCount()
   }
 
   /**
@@ -1767,6 +2176,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     sessionMessages.value = {}
     sessionMetas.value = {}
     sessionGenerations.value = {}
+    clearPendingCloudMessages([...pendingCloudMessageIds, ...ownedCloudThumbnailIds], true)
     loadedSessions.clear()
     staleSessions.clear()
     cloudHydratedSessions.clear()
@@ -1777,7 +2187,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       characters: {},
     }
 
-    await createSession(characterId)
+    // A device without characters keeps no conversation after the reset.
+    if (characterId)
+      await createSession(characterId)
   }
 
   /** Returns the messages of a session. It does not write, because the store can be synchronized from another context. */
@@ -1818,6 +2230,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
     const currentUserId = getCurrentUserId()
     const characterId = getCurrentCharacterId()
+    // An external input has no character to talk to on a device without characters.
+    if (!characterId)
+      throw new Error('No character can take this input')
     const existing = Object.values(sessionMetas.value)
       .filter(meta => meta.userId === currentUserId && meta.characterId === characterId && !meta.parentSessionId
         && meta.bindings?.includes(binding))
@@ -1930,6 +2345,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     sessionMessages.value = {}
     sessionMetas.value = {}
     sessionGenerations.value = {}
+    clearPendingCloudMessages([...pendingCloudMessageIds, ...ownedCloudThumbnailIds], true)
     loadedSessions.clear()
     staleSessions.clear()
     cloudHydratedSessions.clear()
@@ -1938,6 +2354,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     await enqueuePersist(() => chatSessionsRepo.saveIndex(cloneDeep(payload.index)))
 
     for (const [sessionId, record] of Object.entries(payload.sessions)) {
+      record.meta.summary = summarizeSessionMessages(record.messages)
       sessionMetas.value[sessionId] = cloneDeep(record.meta)
       sessionMessages.value[sessionId] = cloneDeep(record.messages)
       ensureGeneration(sessionId)
@@ -1975,7 +2392,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       ? lastActiveSessionMeta.characterId
       : getCurrentCharacterId()
     const fallbackSessionId = metas
-      .find(candidate => candidate.characterId === characterId && candidate.userId === getCurrentUserId())
+      .find(candidate => candidate.characterId === characterId && candidate.userId === getCurrentUserId() && opensByDefault(candidate))
       ?.sessionId
 
     if (fallbackSessionId) {
@@ -1989,6 +2406,11 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   watch(activeCardId, async () => {
     if (!ready.value)
       return
+    // The last character is gone. The window must not keep the chat of a deleted character open.
+    if (!getCurrentCharacterId()) {
+      activeSessionId.value = ''
+      return
+    }
     // This window already shows a chat of the new active character. Its user selected that chat, and the selection
     // activated the character. Keep the chat. Every other window moves to the index session of the character.
     if (characterMembersOf(activeSessionId.value).includes(getCurrentCharacterId()))
@@ -2048,6 +2470,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     appendSessionMessage,
     commitUserMessage,
     storeMessage,
+    storeQuestionAnswers,
     updateUserMessage,
     replaceSessionHistory,
     recordInterruption,
@@ -2066,6 +2489,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     forkSession,
     exportSessions,
     importSessions,
+    addImportedSessions,
     createSession,
     ensureBoundSession,
     setSessionTask,
@@ -2073,8 +2497,11 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     loadSession,
     refreshSession,
     renameSession,
+    setSessionPinned,
+    setSessionsArchived,
     deleteSession,
     deleteSessions,
+    deleteCharacterSessions,
     activateCurrentUser,
     applySyncPreference,
     ensureCurrentSession,
@@ -2088,17 +2515,20 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   synced: {
     actions: [
       'activateCurrentUser',
+      'addImportedSessions',
       'applySyncPreference',
       'clearSessionMessages',
       'commitUserMessage',
       'replaceSessionHistory',
       'storeMessage',
+      'storeQuestionAnswers',
       'updateUserMessage',
       'recordInterruption',
       'createSession',
       'deleteMessage',
       'deleteSession',
       'deleteSessions',
+      'deleteCharacterSessions',
       'ensureCurrentSession',
       'ensureBoundSession',
       'ensureCharacterSession',
@@ -2109,6 +2539,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       'pushMessageToCloud',
       'refreshSession',
       'renameSession',
+      'setSessionPinned',
+      'setSessionsArchived',
       'resetAllSessions',
       'setSessionTask',
       'deleteHiddenSession',

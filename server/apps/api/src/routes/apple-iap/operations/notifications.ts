@@ -1,14 +1,17 @@
 import type { Database } from '../../../libs/db'
 import type { ConfigKVService } from '../../../services/adapters/config-kv'
 import type { PaymentService } from '../../../services/domain/payment'
+import type { ProductEventService } from '../../../services/domain/product-events'
 import type { Verifier } from '../verifier'
 
 import { NotificationTypeV2 } from '@apple/app-store-server-library'
 import { useLogger } from '@guiiai/logg'
-import { createBadRequestError } from '@proj-airi/http-error-shared'
+import { createBadRequestError } from '@proj-airi/backend-shared/http'
 import { minLength, object, pipe, safeParse, string } from 'valibot'
 
+import { milliToMinorCurrencyUnit } from '../../../services/domain/product-events'
 import {
+  APPLE_IAP_PROCESSOR,
   canCreditTransaction,
   evidenceReceiptFromTransaction,
   findLiveAccount,
@@ -33,6 +36,7 @@ export function createNotificationsOperation(
   verifier: Verifier | null,
   configKV: ConfigKVService,
   sandboxUserIds: readonly string[] = [],
+  productEventService: Pick<ProductEventService, 'track'> | null = null,
 ) {
   return async (body: unknown): Promise<{ received: true }> => {
     const apple = requireVerifier(verifier)
@@ -90,6 +94,28 @@ export function createNotificationsOperation(
     }
 
     const result = await payment.settle(evidenceReceiptFromTransaction(payload, fields, account.userId, pack))
+    if (result.applied) {
+      const currency = payload.currency ? payload.currency.toLowerCase() : null
+      const amountTotal = currency && payload.price != null && Number.isFinite(payload.price)
+        ? milliToMinorCurrencyUnit(payload.price, currency)
+        : null
+      void productEventService?.track({
+        userId: account.userId,
+        feature: 'billing',
+        action: 'payment_completed',
+        status: 'succeeded',
+        source: 'apple_iap.notifications',
+        eventId: `${APPLE_IAP_PROCESSOR}:${fields.transactionId}`,
+        metadata: {
+          processor: APPLE_IAP_PROCESSOR,
+          billing_type: 'one_time',
+          product_id: fields.productId,
+          flux_amount: result.fluxAmount,
+          ...(currency && { currency }),
+          ...(amountTotal != null && { amount_total: amountTotal }),
+        },
+      })
+    }
     logger.withFields({
       userId: account.userId,
       transactionId: fields.transactionId,

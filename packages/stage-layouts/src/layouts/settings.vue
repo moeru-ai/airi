@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { isStageTamagotchi } from '@proj-airi/stage-shared'
+import type { AnnouncementClient } from '@proj-airi/stage-ui/composables/announcements'
+
+import { isStageTamagotchi, isStageWeb } from '@proj-airi/stage-shared'
 import { PageHeader } from '@proj-airi/stage-ui/components'
 import { settingsFullBleedHostKey } from '@proj-airi/stage-ui/composables/settings-full-bleed'
 import { useSettingsSearchReveal } from '@proj-airi/stage-ui/composables/use-settings-search'
+import { CLOUD_ANNOUNCEMENTS_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
+import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { useTheme } from '@proj-airi/ui'
+import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import { computed, onMounted, provide, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterView, useRoute } from 'vue-router'
@@ -45,6 +50,14 @@ provide(settingsFullBleedHostKey, {
 const { isDark: dark } = useTheme()
 const { t } = useI18n()
 const providersStore = useProviderStore()
+const breakpoints = useBreakpoints(breakpointsTailwind)
+const isHeaderVisible = breakpoints.greaterOrEqual('sm')
+const featureFlagsStore = useFeatureFlagsStore()
+const announcementsClient = computed<AnnouncementClient | undefined>(() =>
+  isStageWeb() && isHeaderVisible.value && featureFlagsStore.isEnabled(CLOUD_ANNOUNCEMENTS_FLAG.key)
+    ? 'web'
+    : undefined,
+)
 const routeMeta = computed(() => route.meta as {
   titleKey?: string
   subtitleKey?: string
@@ -110,7 +123,7 @@ onMounted(() => updateThemeColor())
       v-if="!isStageTamagotchi()"
       :class="['px-0 py-1 hidden sm:block', 'md:px-3 md:py-3', 'w-full gap-2', 'bg-$bg-color']"
     >
-      <Header :character-switcher="false" />
+      <Header :announcements-client="announcementsClient" suppress-announcement-auto-open />
     </div>
     <!-- Content -->
     <div

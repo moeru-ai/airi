@@ -90,6 +90,7 @@ services:
       AWS_ACCESS_KEY_ID: airi-local
       AWS_SECRET_ACCESS_KEY: example-PAssw0rd-xHjDYR.b7N
       DATABASE_URL: postgres://postgres:example-PAssw0rd-xHjDYR.b7N@db:5432/postgres
+      INTERNAL_AUTH_PRIVATE_KEY: '{"kty":"OKP","crv":"Ed25519","x":"md5rIwg--IbJSmcfFHfajWP-ZVnjQGFTbpduK8-kTQM","d":"IMy9XTSU_ZIsdzlMds13YWpLU_rfSCyQH0cxh-i9QDo","kid":"dev-local-api-1","use":"sig","alg":"EdDSA"}'
       REDIS_URL: redis://redis:6379
       S3_BUCKET: airi-private
       S3_ENDPOINT: http://s3.localhost:6113
@@ -106,6 +107,8 @@ services:
       context: ..
       dockerfile: server/apps/auth/Dockerfile
     command: ['pnpm', '-F', '@proj-airi/auth-server', 'start']
+    # Wait for API only so Drizzle migrations install the shared auth schema before
+    # Auth seeds OIDC clients. Auth makes no runtime HTTP calls to API.
     depends_on:
       api:
         condition: service_healthy
@@ -116,9 +119,9 @@ services:
         required: false
     environment:
       DATABASE_URL: postgres://postgres:example-PAssw0rd-xHjDYR.b7N@db:5432/postgres
+      INTERNAL_AUTH_PUBLIC_JWKS: '{"keys":[{"kty":"OKP","crv":"Ed25519","x":"md5rIwg--IbJSmcfFHfajWP-ZVnjQGFTbpduK8-kTQM","kid":"dev-local-api-1","use":"sig","alg":"EdDSA"}]}'
       PUBLIC_URL: http://localhost:6112
       REDIS_URL: redis://redis:6379
-      RESOURCE_SERVER_URL: http://api:3000
     healthcheck:
       test: ['CMD-SHELL', 'wget -qO- http://localhost:3000/readyz >/dev/null']
       interval: 10s

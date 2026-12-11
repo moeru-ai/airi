@@ -12,6 +12,7 @@ import VoiceMessagePlayer from './voice-message-player.vue'
 
 import { useChatAssetUrls } from '../../../../composables/use-chat-asset-urls'
 import { chatAssetIdFrom } from '../../../../libs/chat-assets'
+import { cloudImageThumbnails, decodeImageThumbnail } from '../../../../libs/chat-sync/image-thumbnail'
 import { useVoiceControlsStore } from '../../../../stores/voice-controls'
 import { MarkdownRenderer } from '../../../markdown'
 import { ChatActionMenu } from '../components/action-menu'
@@ -22,15 +23,20 @@ const props = withDefaults(defineProps<{
   label: string
   replyTarget?: ChatHistoryReplyPayload
   canReply?: boolean
+  canDelete?: boolean
   scrollContainer?: HTMLElement | null
   variant?: 'desktop' | 'mobile'
   /** How the bubble paints its background; see `ChatHistory`'s `surface`. */
   surface?: 'translucent' | 'opaque'
+  /** Starts the message at the left edge, as on mobile. A narrow history uses it, so the two sides do not share the width. */
+  alignStart?: boolean
 }>(), {
   canReply: false,
+  canDelete: true,
   scrollContainer: null,
   variant: 'desktop',
   surface: 'translucent',
+  alignStart: false,
 })
 
 const emit = defineEmits<{
@@ -38,6 +44,8 @@ const emit = defineEmits<{
   (e: 'delete'): void
   (e: 'reply'): void
 }>()
+
+const startsAtLeft = computed(() => props.variant === 'mobile' || props.alignStart)
 
 const { t } = useI18n()
 const content = computed(() => {
@@ -57,6 +65,19 @@ const emptySources: readonly string[] = Object.freeze([])
 const images = useChatAssetUrls(() => typeof props.message.content === 'string'
   ? emptySources
   : props.message.content.filter(part => part.type === 'image_url').map(part => part.image_url.url))
+const thumbnails = computed(() => {
+  const list = props.message.id ? cloudImageThumbnails.get(props.message.id) : undefined
+  return list?.map(item => item && { ...item, url: decodeImageThumbnail(item.hash) })
+})
+
+function revealImage(event: Event) {
+  const image = event.currentTarget
+  if (!(image instanceof HTMLImageElement))
+    return
+  void image.decode().catch(() => undefined).then(() => {
+    image.dataset.loaded = ''
+  })
+}
 const voiceControls = useVoiceControlsStore()
 /** The voice host still transcribes this message after its submit. */
 const transcribing = computed(() => voiceControls.messages.some(item => item.id === props.message.id && (item.phase === 'sending' || item.phase === 'transcribing')))
@@ -72,12 +93,12 @@ const audio = computed(() => audioSources.value.map((source, index) => ({
 })))
 
 /** A message that only holds recordings is a voice message. Its bubble fits the player instead of a text block. */
-const voiceOnly = computed(() => audio.value.length > 0 && !images.value.length && !content.value.trim() && !props.replyTarget)
+const voiceOnly = computed(() => audio.value.length > 0 && !images.value.length && !thumbnails.value?.length && !content.value.trim() && !props.replyTarget)
 
 const containerClasses = computed(() => [
   'flex',
-  // Mobile messages all start at the left edge. The gap on the right keeps them from the full width.
-  props.variant === 'mobile' ? 'mr-12 flex-row' : 'ml-12 flex-row-reverse',
+  // Mobile and narrow messages all start at the left edge. The gap on the right keeps them from the full width.
+  startsAtLeft.value ? 'mr-12 flex-row' : 'ml-12 flex-row-reverse',
 ])
 
 const boxClasses = computed(() => {
@@ -99,11 +120,12 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message))
 
 <template>
   <div v-if="message.role === 'user'" :class="['font-cute ph-no-capture', containerClasses]">
-    <div :class="['min-w-0 max-w-full flex flex-col gap-1.5', props.variant === 'mobile' ? 'items-start' : 'items-end']">
+    <div :class="['min-w-0 max-w-full flex flex-col gap-1.5', startsAtLeft ? 'items-start' : 'items-end']">
       <ChatActionMenu
         :can-reply="canReply"
+        :can-delete="canDelete"
         :copy-text="copyText"
-        placement="left"
+        :placement="alignStart ? 'right' : 'left'"
         :press-feedback-enabled="variant === 'mobile'"
         :scroll-container="scrollContainer"
         @copy="emit('copy')"
@@ -126,7 +148,24 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message))
             <div v-if="variant === 'mobile'">
               <span :class="['inline <sm:hidden text-sm font-normal', 'text-black/60 dark:text-white/65']">{{ label }}</span>
             </div>
-            <div v-if="images.length" :class="['flex flex-wrap gap-2 py-2']">
+            <div v-if="thumbnails?.length" :class="['flex flex-wrap gap-2 py-2']">
+              <div
+                v-for="(thumb, index) in thumbnails"
+                :key="index"
+                :style="thumb?.url && { aspectRatio: `${thumb.width} / ${thumb.height}`, width: `min(${thumb.width}px, ${16 * thumb.width / thumb.height}rem)`, backgroundImage: `url(${thumb.url})` }"
+                :class="['max-h-64 max-w-full overflow-hidden rounded-xl bg-cover bg-center bg-no-repeat']"
+              >
+                <img
+                  v-if="images[index]"
+                  :key="images[index]"
+                  :src="images[index]"
+                  :alt="t('stage.chat.images.description')"
+                  :class="['block size-full object-contain transition-opacity duration-200 ease-out motion-reduce:transition-none', thumb?.url && 'opacity-0 data-[loaded]:opacity-100']"
+                  @load="thumb?.url && revealImage($event)"
+                >
+              </div>
+            </div>
+            <div v-else-if="images.length" :class="['flex flex-wrap gap-2 py-2']">
               <img v-for="(image, index) in images" :key="index" :src="image" :alt="t('stage.chat.images.description')" :class="['max-h-64 max-w-full rounded-xl object-contain']">
             </div>
             <div v-for="(recording, index) in audio" :key="index" :class="['flex flex-col gap-0.5', !voiceOnly && 'py-1']">

@@ -1,22 +1,60 @@
+import { fetchWithResponseTimeout, GENERATION_RESPONSE_TIMEOUT_MS } from '@proj-airi/stage-shared/request-timeout'
 import { createOpenAI } from '@xsai-ext/providers/create'
+import { isAfter } from 'date-fns'
 import { getActivePinia } from 'pinia'
 
 import { getAuthToken } from '../../../../libs/auth'
+import { getAuthSessionBackend } from '../../../../libs/auth-backend'
+import { authedFetch } from '../../../../libs/auth-fetch'
 import { SERVER_URL } from '../../../../libs/server'
+import { useAuthStore } from '../../../../stores/auth'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
 import { AIRI_CHAT_SESSION_ID_HEADER } from '../../../product-signals/headers'
 
 export const OFFICIAL_ICON = 'i-solar:star-bold-duotone'
 
+/** Passes a request body through and resolves `ended` when the body ends, fails, or is cancelled. */
+function trackUploadEnd(body: ReadableStream<Uint8Array>): { body: ReadableStream<Uint8Array>, ended: Promise<void> } {
+  let markEnded: () => void = () => {}
+  const ended = new Promise<void>(resolve => markEnded = resolve)
+  const reader = body.getReader()
+  return {
+    ended,
+    body: new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read()
+          if (done) {
+            controller.close()
+            markEnded()
+            return
+          }
+          controller.enqueue(value)
+        }
+        catch (error) {
+          controller.error(error)
+          markEnded()
+        }
+      },
+      async cancel(reason) {
+        markEnded()
+        await reader.cancel(reason)
+      },
+    }),
+  }
+}
+
+/**
+ * Builds the fetch of the official generation providers: chat, speech, and transcription.
+ *
+ * Each request waits {@link GENERATION_RESPONSE_TIMEOUT_MS} for the response headers. A streamed body has no limit.
+ */
 export function withCredentials() {
-  return (input: RequestInfo | URL, init?: RequestInit) => {
+  return async (input: RequestInfo | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers)
-    const token = getAuthToken()
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`)
-    }
+    const activePinia = getActivePinia()
     // A chat request names its own session. A background turn must not take the session that is open in the UI.
-    const chatSession = !headers.has(AIRI_CHAT_SESSION_ID_HEADER) && getActivePinia() ? useChatSessionStore() : null
+    const chatSession = !headers.has(AIRI_CHAT_SESSION_ID_HEADER) && activePinia ? useChatSessionStore() : null
     if (chatSession?.activeSessionId)
       headers.set(AIRI_CHAT_SESSION_ID_HEADER, chatSession.activeSessionId)
 
@@ -26,10 +64,55 @@ export function withCredentials() {
       credentials: 'omit',
     } as RequestInit & { duplex?: 'half' }
 
-    if (init?.body instanceof ReadableStream)
+    if (init?.body instanceof ReadableStream) {
+      const backend = getAuthSessionBackend()
       requestInit.duplex = 'half'
+      const body = init.body
+      // Chromium answers a half-duplex upload only after the body ends. A live microphone upload can last
+      // minutes, so the response deadline starts when the upload ends.
+      const sendUpload = () => {
+        const upload = trackUploadEnd(body)
+        return fetchWithResponseTimeout(globalThis.fetch, input, { ...requestInit, body: upload.body }, GENERATION_RESPONSE_TIMEOUT_MS, { startAfter: upload.ended })
+      }
+      if (backend?.mode === 'cookie') {
+        requestInit.credentials = 'include'
+        return sendUpload()
+      }
+      // ReadableStream bodies cannot be replayed on 401, so refresh an expired token before sending.
+      const authStore = activePinia ? useAuthStore() : null
+      let token: string | null
+      if (backend && authStore) {
+        const version = authStore.sessionVersion
+        token = await backend.getAccessToken(version)
+        if (version !== authStore.sessionVersion) {
+          void init.body.cancel().catch(() => {})
+          return new Response(null, { status: 401, statusText: 'Session changed before request' })
+        }
+      }
+      else {
+        token = authStore ? authStore.token : getAuthToken()
+        if (authStore?.tokenExpiry !== null && authStore?.tokenExpiry !== undefined && !isAfter(authStore.tokenExpiry, new Date()) && authStore.refreshToken) {
+          const version = authStore.sessionVersion
+          const refreshed = await authStore.refreshTokenNow(version)
+          if (version !== authStore.sessionVersion) {
+            void init.body.cancel().catch(() => {})
+            return new Response(null, { status: 401, statusText: 'Session changed before request' })
+          }
+          token = refreshed ?? authStore.token
+        }
+      }
+      if (token)
+        headers.set('Authorization', `Bearer ${token}`)
+      return sendUpload()
+    }
 
-    return globalThis.fetch(input, requestInit)
+    if (activePinia)
+      return authedFetch(input, requestInit, { responseTimeoutMs: GENERATION_RESPONSE_TIMEOUT_MS })
+
+    const token = getAuthToken()
+    if (token)
+      headers.set('Authorization', `Bearer ${token}`)
+    return fetchWithResponseTimeout(globalThis.fetch, input, requestInit, GENERATION_RESPONSE_TIMEOUT_MS)
   }
 }
 

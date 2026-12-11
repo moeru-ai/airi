@@ -7,12 +7,13 @@ import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { ChatHistoryItem, ChatToolReference } from '../types/chat'
 import type { ChatSessionTaskStatus, StoredVoiceInterruption } from '../types/chat-session'
+import type { DeleteChatMessagePayload } from './chat/session-store'
 import type { ToolCallRerunPayload } from './tool-call-rerun'
 
 import { errorMessageFrom } from '@moeru/std'
 import { decodeBase64 } from '@moeru/std/base64'
 import { fileSource } from '@proj-airi/audio/encoding'
-import { ConversationCompact, createChatOrchestratorRuntime, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, isBackgroundRecipe, matchKeywordRecipes, renderConversationPreview } from '@proj-airi/core-agent'
+import { assertRetainedContextFits, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, isBackgroundRecipe, matchKeywordRecipes, measureRequestTokenUsage, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
 import { supportsResponsesAudioInputEndpoint } from '@proj-airi/provider-inference'
 import { ATTR_GEN_AI_AGENT_ID, ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_PROVIDER_NAME, ATTR_GEN_AI_REQUEST_MODEL, ATTR_GEN_AI_TOOL_CALL_ARGUMENTS, ATTR_GEN_AI_TOOL_CALL_ID, ATTR_GEN_AI_TOOL_CALL_RESULT, ATTR_GEN_AI_TOOL_NAME, beginSpan, TraceLinkRelations, trackPath } from '@proj-airi/trace-kit'
 import { AgentAttributes, AgentIdKeys, AgentNames, AgentTracks } from '@proj-airi/trace-kit/agent'
@@ -30,6 +31,7 @@ import { modelDeclaresImageInput, useChatVision } from '../composables/vision/us
 import { useVisionInference } from '../composables/vision/use-vision-inference'
 import { chatAssetIdFrom, inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
+import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
 import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
 import { syncedRoles } from '../libs/pinia/synced-context'
 import { createChatAnalyticsHooks, getProviderMode } from '../libs/product-signals/events/chat'
@@ -39,10 +41,12 @@ import {
   AIRI_CHAT_SESSION_ID_HEADER,
 } from '../libs/product-signals/headers'
 import { getSpeechBusContext, voiceGenerationEnded } from '../services/speech/bus'
+import { projectApprovalHistory } from '../tools/approval-projection'
+import { ASK_QUESTIONS_TOOL_NAME, askQuestionsContent, composeAskQuestionsPrompt, createAskQuestionsTool } from '../tools/ask-questions'
 import { composeDrawCardPrompt, createDrawCardTool, DRAW_CARD_TOOL_NAME, drawCardContent } from '../tools/draw-card'
 import { createJudgeRecipeTool, judgmentSkillText } from '../tools/judge-recipe'
 import { projectMcpCatalogHistory } from '../tools/mcp-catalog-projection'
-import { composeMemoryPrompt, createMemoryTools } from '../tools/memory'
+import { composeMemoryPrompt, createMemoryApprovalTools, createMemoryTools } from '../tools/memory'
 import { createProposeRecipeTool } from '../tools/propose-recipe'
 import { createSearchIconsTool } from '../tools/search-icons'
 import { createUseRecipeTool } from '../tools/use-recipe'
@@ -52,13 +56,16 @@ import { resolveLlmTools } from './ai/chat-llm/tool-resolver'
 import { useLlmToolsStore } from './ai/chat-llm/tools'
 import { useLlmToolsetPromptsStore } from './ai/chat-llm/toolset-prompts'
 import { useAuthStore } from './auth'
+import { createCompactPriority } from './chat/compact-priority'
 import { createMinecraftContext, createRuntimePromptContext, createUserAccountContext } from './chat/context-providers'
 import { useChatContextStore } from './chat/context-store'
+import { selectContextTokenCounter } from './chat/context-token-request'
 import { describeChatImages, replaceToolResultImages } from './chat/image-projection'
 import { composeRecipeSpacePrompt, composeSystemPrompt } from './chat/prompt-recipe'
 import { staysLocal } from './chat/session-locality'
 import { useChatSessionStore } from './chat/session-store'
 import { useChatStreamStore } from './chat/stream-store'
+import { useCheckInStore } from './checkin'
 import { useContextObservabilityStore } from './devtools/context-observability'
 import { useFeatureFlagsStore } from './feature-flags'
 import { useMemoryStore } from './memory'
@@ -71,6 +78,7 @@ import { useWebSearchStore } from './modules/web-search'
 import { useRecipesStore } from './recipes'
 import { executeToolCallRerun } from './tool-call-rerun'
 import { useToolCardsStore } from './tool-cards'
+import { useTrashStore } from './trash'
 import { useWakeWordsStore } from './wake-words'
 
 interface ForkOptions {
@@ -256,6 +264,11 @@ const STORED_TOOL_IMAGE = 'A tool image was left out of the history.'
 /** Stands in for an earlier image whose read failed with the current vision selection. */
 const UNREADABLE_EARLIER_IMAGE = 'The user attached an image here earlier. The vision model failed to read it.'
 
+/** The turn that the user sends now. Earlier turns must not block it. */
+function lastUserTurnIdOf(conversation: Conversation) {
+  return conversation.turns.findLast(turn => turn.type === 'user')?.id
+}
+
 // REVIEW:
 // Executor order: the leader, the caller, then any speech player. With several Stage tabs, a call from elsewhere
 // speaks in an arbitrary one, and a cancel can miss its turn. The chat runtime can elect its own owner among speech
@@ -288,11 +301,14 @@ export const useChatStore = defineStore('chat', () => {
   const cardStore = useAiriCardStore()
   const recipes = useRecipesStore()
   const memory = useMemoryStore()
+  // The leader makes the cards of tool calls for every window, so its synced action must exist in the leader even when
+  // the leader shows no tool call. Every window creates the chat store, so the chat store creates the card store too.
+  const toolCards = useToolCardsStore()
 
   /** The persona of a session. A session without one uses the selected card. */
   function personaOf(sessionId: string) {
     const [characterId] = chatSession.characterMembersOf(sessionId)
-    return characterId || cardStore.activeCardId || 'default'
+    return characterId || cardStore.activeCardId
   }
 
   /**
@@ -303,8 +319,9 @@ export const useChatStore = defineStore('chat', () => {
   function sessionSystemPrompt(sessionId: string) {
     const persona = personaOf(sessionId)
     const identity = composeSystemPrompt(cardStore.getSystemPrompt(persona))
-      + (memory.enabled ? composeMemoryPrompt(memory.indexFor(persona)) : '')
-      + (drawsCards(sessionId) ? composeDrawCardPrompt() : '')
+      + (memory.enabled ? composeMemoryPrompt(memory.indexFor(persona), { approvals: asksApprovals(sessionId) }) : '')
+      + (drawsCards(sessionId) ? composeDrawCardPrompt(toolCards.replyCardFrequency, { askQuestions: asksQuestions(sessionId) }) : '')
+      + (asksQuestions(sessionId) ? composeAskQuestionsPrompt() : '')
     const recipeId = chatSession.sessionMetas[sessionId]?.recipeId
     const recipe = recipeId ? recipes.recipes.find(entry => entry.id === recipeId) : undefined
     return recipe ? identity + composeRecipeSpacePrompt(recipe) : identity
@@ -312,9 +329,6 @@ export const useChatStore = defineStore('chat', () => {
   const wakeWords = useWakeWordsStore()
   const stickersStore = useStickersStore()
   const contextObservability = useContextObservabilityStore()
-  // The leader makes the cards of tool calls for every window, so its synced action must exist in the leader even when
-  // the leader shows no tool call. Every window creates the chat store, so the chat store creates the card store too.
-  const toolCards = useToolCardsStore()
   const { activeSessionId } = storeToRefs(chatSession)
   const { streamingMessage } = storeToRefs(chatStream)
 
@@ -348,7 +362,9 @@ export const useChatStore = defineStore('chat', () => {
   const analyticsHooks = createChatAnalyticsHooks()
   // This byte threshold estimates request pressure for compaction; the provider enforces its own context limits.
   const compactBudget = { softLimitBytes: DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, retainRounds: 2 }
+  const tokenCountCache = createContextTokenCountCache()
   const conversationCompacts = new Map<string, ConversationCompact>()
+  const compactPriority = createCompactPriority()
   const featureFlags = useFeatureFlagsStore()
   const compactMode = computed<CompactMode>(() => {
     if (!featureFlags.isEnabled(CONVERSATION_COMPACT_FLAG.key))
@@ -372,6 +388,7 @@ export const useChatStore = defineStore('chat', () => {
         for (const compact of conversationCompacts.values())
           compact.reset()
         conversationCompacts.clear()
+        compactPriority.reset()
         return
       }
 
@@ -387,8 +404,11 @@ export const useChatStore = defineStore('chat', () => {
 
     await chatSession.initialize()
     // The leadership callback can run before the session index loads, so the leader checks again once it has loaded.
-    if (syncedPinia.isLeader())
+    if (syncedPinia.isLeader()) {
       await interruptOrphanedTasks()
+      // A character deleted 7 days ago goes for good now, with its chats and memories. The purge needs the sessions loaded.
+      void useTrashStore().purgeExpired()
+    }
   }
 
   /** Stops chat consumers that belong to this window. */
@@ -399,6 +419,7 @@ export const useChatStore = defineStore('chat', () => {
     for (const compact of conversationCompacts.values())
       compact.reset()
     conversationCompacts.clear()
+    compactPriority.reset()
   }
 
   /**
@@ -407,6 +428,12 @@ export const useChatStore = defineStore('chat', () => {
    * until the leader ends, and clearing or deleting a session removes its group.
    */
   const failedImageReads = new Map<string, Set<string>>()
+
+  /**
+   * Failed reads of earlier recordings of this leader, grouped by session. Each key holds the
+   * transcription provider, model, turn, and recording index. Clearing or deleting a session removes its group.
+   */
+  const failedAudioReads = new Map<string, Set<string>>()
 
   /**
    * Voice messages whose transcript is still coming, keyed by session and message. Each lives in the leader, which runs
@@ -427,13 +454,13 @@ export const useChatStore = defineStore('chat', () => {
     return model?.inputModalities?.includes('audio') === true
   }
 
-  function failedImageReadsOf(sessionId: string) {
-    let reads = failedImageReads.get(sessionId)
-    if (!reads) {
-      reads = new Set()
-      failedImageReads.set(sessionId, reads)
+  function failedReadsOf(reads: Map<string, Set<string>>, sessionId: string) {
+    let group = reads.get(sessionId)
+    if (!group) {
+      group = new Set()
+      reads.set(sessionId, group)
     }
-    return reads
+    return group
   }
 
   /** Whether a session is the owner's own conversation: it has no scene binding. */
@@ -492,6 +519,22 @@ export const useChatStore = defineStore('chat', () => {
    */
   function drawsCards(sessionId: string) {
     return toolCards.replyCardsEnabled && isOwnerSession(sessionId) && !isTaskSession(sessionId)
+  }
+
+  /**
+   * Whether a reply can ask the owner questions with answers to pick: the owner's own chat, with the setting on. Only the
+   * owner answers, so a background task asks none.
+   */
+  function asksQuestions(sessionId: string) {
+    return toolCards.askQuestionsEnabled && isOwnerSession(sessionId) && !isTaskSession(sessionId)
+  }
+
+  /**
+   * Whether a run can ask the owner to allow a change, such as sharing a memory: the owner's own chat. Only the owner
+   * answers, so a background task asks none. The approval card is part of the chat, so the card settings do not hide it.
+   */
+  function asksApprovals(sessionId: string) {
+    return isOwnerSession(sessionId) && !isTaskSession(sessionId)
   }
 
   /** Whether a turn answers the owner: not a background task, and not a reply to a stored notice. */
@@ -588,6 +631,7 @@ export const useChatStore = defineStore('chat', () => {
   /** Deletes a finished task's hidden session. It never moves the selected conversation. */
   async function deleteTaskSession(sessionId: string) {
     failedImageReads.delete(sessionId)
+    failedAudioReads.delete(sessionId)
     // Release the runtime's history cut before its owning session disappears.
     await cancelPendingSends(sessionId)
     await chatSession.deleteHiddenSession(sessionId)
@@ -698,12 +742,33 @@ export const useChatStore = defineStore('chat', () => {
     const ownerOnly = isOwnerSession(sessionId)
     return async () => [
       ...await sourceTools(),
+      // A change that the run cannot make alone waits on a card for the owner. The card is part of the chat, so the card
+      // settings do not turn it off.
+      ...(ownerOnly && memory.enabled
+        ? await createMemoryApprovalTools({ read: id => memory.read(id, persona), nameOf: owner => cardStore.cards.get(owner)?.name || owner, makeGeneral: id => memory.makeGeneral({ id }), changeGeneral: changes => memory.changeGeneral(changes) })
+        : []),
       ...(ownerOnly ? await createUseRecipeTool({ recipes: () => recipes.recipes, start: (recipe, task) => startRecipe(recipe, { parentSessionId: sessionId, task }) }) : []),
       // The owner can turn proposals off. Every proposal waits for the owner's approval.
-      ...(ownerOnly && recipes.proposalsEnabled ? await createProposeRecipeTool({ propose: recipe => recipes.propose(recipe) }) : []),
+      ...(ownerOnly && recipes.proposalsEnabled
+        ? await createProposeRecipeTool({
+            propose: recipe => recipes.propose(recipe),
+            approve: async (id) => {
+              await recipes.approve(id)
+              await recipes.setEnabled(id, true)
+            },
+            discard: id => recipes.remove(id),
+            watchProposal: (id, settled) => watch(() => recipes.recipes.find(recipe => recipe.id === id), (recipe) => {
+              if (!recipe)
+                settled(false)
+              else if (recipe.approved)
+                settled(true)
+            }),
+          })
+        : []),
       // Cards show in the owner's own chat only. A scene, such as a Discord channel, gets text. A card names its icons
       // from a search, so the model never guesses an icon name.
-      ...(drawsCards(sessionId) ? [...await createDrawCardTool(), ...await createSearchIconsTool()] : []),
+      ...(drawsCards(sessionId) ? [...await createDrawCardTool(toolCards.replyCardFrequency), ...await createSearchIconsTool()] : []),
+      ...(asksQuestions(sessionId) ? await createAskQuestionsTool() : []),
     ]
   }
 
@@ -755,7 +820,7 @@ export const useChatStore = defineStore('chat', () => {
     if (hasImages) {
       if (chatVision.readsAttachedImages(visionSelection)) {
         const { runVisionInference } = useVisionInference()
-        const currentTurnId = context.turns.findLast(turn => turn.type === 'user')?.id
+        const currentTurnId = lastUserTurnIdOf(context)
         providerContext = await describeChatImages(providerContext, async (imageDataUrl, question, turnId, imageIndex) => {
           const sessionId = options?.requestCorrelation?.conversationId
           const cachedDescription = sessionId
@@ -769,7 +834,7 @@ export const useChatStore = defineStore('chat', () => {
           const isCurrentTurn = turnId === currentTurnId
           // A stored message without an id gets a turn id from its position, so
           // each session keeps its own failed reads.
-          const sessionFailedReads = failedImageReadsOf(sessionId ?? '')
+          const sessionFailedReads = failedReadsOf(failedImageReads, sessionId ?? '')
           const readKey = JSON.stringify([visionSelection.vision.provider, visionSelection.vision.model, turnId, imageIndex])
           if (!isCurrentTurn && sessionFailedReads.has(readKey))
             return UNREADABLE_EARLIER_IMAGE
@@ -816,7 +881,32 @@ export const useChatStore = defineStore('chat', () => {
       // Project a request copy. Stored messages retain recordings and reusable ASR results.
       const projected = structuredClone(source)
       const sessionId = options?.requestCorrelation?.conversationId
+      const currentTurnId = lastUserTurnIdOf(projected)
       let transcriber: ReturnType<typeof hearing.createTranscriber> | undefined
+
+      // Throws when the provider is not configured, fails, or returns no text.
+      const transcribeRecording = async (recording: { data: string, format?: string }) => {
+        if (!hearing.configured)
+          throw new Error('Configure a transcription provider to send audio to this model')
+        // The recording belongs to this turn. A voice input of another turn can run at the same time.
+        transcriber ??= hearing.createTranscriber(undefined, { ids: turnIds })
+
+        const blob = new Blob([new Uint8Array(decodeBase64(recording.data))], { type: recording.format === 'mp3' ? 'audio/mpeg' : 'audio/wav' })
+        let text = ''
+        let completed = false
+        // A stored recording is a source like the microphone, so every configured provider can transcribe it.
+        for await (const event of transcriber.transcribe({ audio: fileSource(blob).open(signal), signal })) {
+          signal.throwIfAborted()
+          if (event.type === 'update')
+            text = event.segments.map(segment => segment.text).join('')
+          else
+            completed = true
+        }
+
+        if (!completed || !text.trim())
+          throw new Error('The recording has no completed transcription')
+        return text
+      }
 
       for (const turn of projected.turns) {
         if (turn.type !== 'user')
@@ -846,24 +936,30 @@ export const useChatStore = defineStore('chat', () => {
               turn.content[index] = { type: 'text', text: t('stage.chat.audio.hearing-disabled') }
               continue
             }
-            // The recording belongs to this turn. A voice input of another turn can run at the same time.
-            if (!hearing.configured)
-              throw new Error('Configure a transcription provider to send audio to this model')
-            transcriber ??= hearing.createTranscriber(undefined, { ids: turnIds })
-
-            const blob = new Blob([new Uint8Array(decodeBase64(part.data))], { type: part.format === 'mp3' ? 'audio/mpeg' : 'audio/wav' })
-            let completed = false
-            // A stored recording is a source like the microphone, so every configured provider can transcribe it.
-            for await (const event of transcriber.transcribe({ audio: fileSource(blob).open(signal), signal })) {
-              signal.throwIfAborted()
-              if (event.type === 'update')
-                text = event.segments.map(segment => segment.text).join('')
-              else
-                completed = true
+            // An earlier recording must not block the message that the user sends now.
+            const isCurrentTurn = turn.id === currentTurnId
+            // An earlier turn keeps its failed read for this provider and model, so each later
+            // send does not request it again. The current turn reports it.
+            const sessionFailedReads = failedReadsOf(failedAudioReads, sessionId ?? '')
+            const readKey = JSON.stringify([hearing.activeTranscriptionProvider, hearing.activeTranscriptionModel, turn.id, sourceIndex])
+            if (!isCurrentTurn && sessionFailedReads.has(readKey)) {
+              turn.content[index] = { type: 'text', text: t('stage.chat.audio.transcription-unavailable') }
+              continue
             }
 
-            if (!completed || !text?.trim())
-              throw new Error('The recording has no completed transcription')
+            try {
+              text = await transcribeRecording(part)
+            }
+            catch (error) {
+              // An abort must not become a placeholder.
+              signal.throwIfAborted()
+              sessionFailedReads.add(readKey)
+              if (isCurrentTurn)
+                throw error
+              console.warn('[Chat] An earlier recording could not be transcribed. The request uses a placeholder.', error)
+              turn.content[index] = { type: 'text', text: t('stage.chat.audio.transcription-unavailable') }
+              continue
+            }
 
             if (sessionId && stored?.id)
               await writeAudioTranscript(sessionId, stored.id, sourceIndex, text)
@@ -883,6 +979,8 @@ export const useChatStore = defineStore('chat', () => {
 
     const providerMessages = renderConversationPreview(initialProjection)
     const sessionId = options?.requestCorrelation?.conversationId
+    let latestMeasuredProjection: typeof contextObservability.lastPromptProjection
+    let measuredSteps = 0
     if (sessionId) {
       contextObservability.captureProviderPromptProjection(sessionId, providerMessages, {
         model,
@@ -942,9 +1040,47 @@ export const useChatStore = defineStore('chat', () => {
             : target.providerId && await supportsAudioInput(target.providerId, target.model, target.request)
               ? conversation
               : await prepareTextOnlyAudioContext(conversation)
-          const projected = projectMcpCatalogHistory(mediaProjected)
-          if (!sessionId)
+          const projected = projectApprovalHistory(projectMcpCatalogHistory(mediaProjected))
+          const tokenBudget = resolveContextTokenBudget({
+            contextWindowTokens: target.contextWindowTokens,
+            modelMaxOutputTokens: target.modelMaxOutputTokens,
+            requestedOutputTokens: target.requestedOutputTokens,
+          })
+          const tokenIdentity = {
+            model: target.model,
+            providerId: target.providerId ?? '',
+            contextWindowTokens: tokenBudget.contextWindowTokens,
+            outputReserveTokens: tokenBudget.outputReserveTokens,
+          }
+          const counter = target.readProjectedRequest && selectContextTokenCounter({
+            providerId: target.providerId,
+            request: target.request,
+            model: target.model,
+            headers: requestHeaders(target.providerId),
+          })
+          const projectedRequest = (value: Conversation) => target.readProjectedRequest?.(value) ?? value
+          const measurements = new WeakMap<Conversation, ReturnType<typeof measureRequestTokenUsage>>()
+          const measureTokens = (value: Conversation) => {
+            const existing = measurements.get(value)
+            if (existing)
+              return existing
+            const result = measureRequestTokenUsage({
+              payload: projectedRequest(value),
+              identity: tokenIdentity,
+              budget: tokenBudget,
+              counter,
+              cache: tokenCountCache,
+              signal: options?.abortSignal,
+            })
+            measurements.set(value, result)
+            return result
+          }
+          const estimateTokens = (value: Conversation) => estimateContextTokenUsage(projectedRequest(value), tokenIdentity)
+          if (!sessionId) {
+            if (tokenBudget.contextWindowTokens)
+              assertRetainedContextFits(await measureTokens(projected))
             return projected
+          }
           let compact = conversationCompacts.get(sessionId)
           if (!compact) {
             compact = new ConversationCompact({ ...compactBudget, onEvent: event => console.info('[chat:compact]', JSON.stringify({ sessionId, ...event })) })
@@ -952,7 +1088,7 @@ export const useChatStore = defineStore('chat', () => {
             conversationCompacts.set(sessionId, compact)
           }
           const request = target.request
-          const prepared = await compact.prepare(projected, { ...target, summarize: async (snapshot, signal) => {
+          const summarize = async (snapshot: Conversation, signal: AbortSignal) => {
             const controller = new AbortController()
             let summary = ''
             await llmStore.stream(target.model, { generation: () => request }, { turns: [
@@ -981,8 +1117,24 @@ export const useChatStore = defineStore('chat', () => {
               },
             })
             return summary
-          } }, options?.abortSignal)
-          contextObservability.captureProviderPromptProjection(sessionId, renderConversationPreview(prepared), {
+          }
+          const scheduleTokens = tokenBudget.inputBudgetTokens !== undefined
+          const prepared = await compact.prepare(projected, {
+            ...target,
+            tokenSoftLimit: tokenBudget.inputBudgetTokens,
+            estimateContextTokens: scheduleTokens ? estimateTokens : undefined,
+            measureContextTokens: scheduleTokens ? measureTokens : undefined,
+            summarize: (snapshot, signal) => compactMode.value === 'background'
+              ? compactPriority.summarize(currentSignal => summarize(snapshot, currentSignal), signal)
+              : summarize(snapshot, signal),
+          }, options?.abortSignal)
+          const measured = await measureTokens(prepared)
+          if (!fitsContextWindow(measured)) {
+            const floor = compactMode.value === 'off' ? prepared : compact.retainedFloor(projected)
+            assertRetainedContextFits(await measureTokens(floor))
+          }
+          const estimated = estimateTokens(prepared)
+          latestMeasuredProjection = contextObservability.captureProviderPromptProjection(sessionId, renderConversationPreview(prepared), {
             model: target.model,
             providerId: target.providerId,
             contextWindowTokens: target.contextWindowTokens,
@@ -990,14 +1142,22 @@ export const useChatStore = defineStore('chat', () => {
             requestedOutputTokens: target.requestedOutputTokens,
             budgetLimits: target.contextBudgetLimits,
             serializedProjection: target.readProjectedRequest?.(prepared),
+            measuredUsage: {
+              ...measured,
+              estimateTokens: estimated.source === 'unavailable' ? undefined : estimated.inputTokens,
+            },
           })
+          measuredSteps++
           return prepared
         },
         describeToolImage,
-        onUsage: async (usage) => {
-          if (sessionId)
-            contextObservability.recordReportedUsage(sessionId, usage)
-          await options?.onUsage?.(usage)
+        onGeneratedTurn: async (turn) => {
+          const usage = turn.rounds.at(-1)?.modelCall?.usage
+          if (sessionId && usage && measuredSteps === turn.rounds.length
+            && latestMeasuredProjection && latestMeasuredProjection === contextObservability.lastPromptProjection) {
+            contextObservability.recordReportedUsage(sessionId, { ...usage, source: 'reported' })
+          }
+          await options?.onGeneratedTurn?.(turn)
         },
         onStreamEvent: async (event: StreamEvent) => {
           if (isTextDelta(event)) {
@@ -1173,7 +1333,8 @@ export const useChatStore = defineStore('chat', () => {
       },
     },
     llm: {
-      stream: streamWithStageAdapters,
+      // Core may stop waiting on abort before a provider actually settles.
+      stream: (...args) => compactPriority.withForeground(() => streamWithStageAdapters(...args)),
     },
     getActiveSessionId: () => activeSessionId.value,
     getActiveProvider: () => activeProvider.value,
@@ -1185,8 +1346,8 @@ export const useChatStore = defineStore('chat', () => {
       () => createRuntimePromptContext(runtimePrompt.value),
       createMinecraftContext,
     ],
-    // A card that the model draws is part of its answer, so the reply shows the card, not the call.
-    toolContents: { [DRAW_CARD_TOOL_NAME]: drawCardContent },
+    // A card that the model draws and the questions that it asks are part of its reply, so the reply shows them, not the calls.
+    toolContents: { [DRAW_CARD_TOOL_NAME]: drawCardContent, [ASK_QUESTIONS_TOOL_NAME]: askQuestionsContent },
     createId: nanoid,
     unwrapMessage: message => toRaw(message),
     onStateChange: syncRuntimeState,
@@ -1208,6 +1369,7 @@ export const useChatStore = defineStore('chat', () => {
           id: message.id,
           role: 'user',
           content: messageText,
+          imageRefs: imageAttachmentRefsOf(message),
           replyToMessageId: message.replyToMessageId,
         })
       }
@@ -1255,6 +1417,43 @@ export const useChatStore = defineStore('chat', () => {
     request: ReturnType<typeof runtime.submit>
   }>()
 
+  /** Hold queued sends through local persistence, even after the provider stream ends. */
+  function trackForegroundSend(
+    key: string,
+    sessionId: string,
+    text: string,
+    abort: AbortController,
+    prepare: () => Promise<ChatOrchestratorSendOptions>,
+    signal = abort.signal,
+  ): ReturnType<typeof runtime.submit> {
+    const release = compactPriority.beginForeground()
+    // A cancelled preparation may never return. Release only this queued lease;
+    // once submitted, the runtime's settlement and the actual stream own their leases.
+    signal.addEventListener('abort', release, { once: true })
+    if (signal.aborted)
+      release()
+    // Read synchronous preferences (such as direct-ingest sticker eligibility) on this call, not a later tick.
+    const prepared = (async () => {
+      signal.throwIfAborted()
+      const options = await prepare()
+      signal.throwIfAborted()
+      signal.removeEventListener('abort', release)
+      return runtime.submit(text, options, sessionId)
+    })()
+    const request = {
+      accepted: prepared.then(value => value.accepted),
+      done: prepared.then(value => value.done),
+    }
+    requests.set(key, { sessionId, abort, request })
+    void request.accepted.catch(() => {})
+    void request.done.finally(() => {
+      signal.removeEventListener('abort', release)
+      release()
+      requests.delete(key)
+    }).catch(() => {})
+    return request
+  }
+
   /** Whether this window runs a request of the session. */
   function hasLocalRequest(sessionId: string) {
     return [...requests.values()].some(entry => entry.sessionId === sessionId)
@@ -1289,22 +1488,13 @@ export const useChatStore = defineStore('chat', () => {
       systemPromptSupplement: options.systemPromptSupplement ?? llmToolsetPromptsStore.activeToolsetPrompt,
       signal: options.signal ? AbortSignal.any([options.signal, abort.signal]) : abort.signal,
     }
-    const prepared = (async () => {
-      captured.signal.throwIfAborted()
+    return trackForegroundSend(key, sessionId, sendingMessage, abort, async () => {
       const stickers = captured.stickers ?? await stickersStore.selectCatalogForReply()
       captured.signal.throwIfAborted()
       if (chatSession.getSessionGeneration(sessionId) !== generation)
         throw new DOMException('Chat session changed during preparation', 'AbortError')
-      return runtime.submit(sendingMessage, { ...captured, stickers }, sessionId)
-    })()
-    const request = {
-      accepted: prepared.then(value => value.accepted),
-      done: prepared.then(value => value.done),
-    }
-    requests.set(key, { sessionId, abort, request })
-    void request.accepted.catch(() => {})
-    void request.done.finally(() => requests.delete(key)).catch(() => {})
-    return request.done
+      return { ...captured, stickers }
+    }, captured.signal).done
   }
 
   function requiresToolSelection(name: string) {
@@ -1356,6 +1546,46 @@ export const useChatStore = defineStore('chat', () => {
     }
     liveTranscripts.get(key)?.resolve()
     liveTranscripts.delete(key)
+  }
+
+  /** Whether the user can change the conversation. An archived conversation is read-only until the user restores it. */
+  function isSessionReadOnly(sessionId: string) {
+    return chatSession.sessionMetas[sessionId]?.archivedAt !== undefined
+  }
+
+  /**
+   * Refuses an action of the user that changes a read-only conversation.
+   *
+   * Each such action of this store checks it first: send, submit, retry, the rerun of a tool call, and the deletion of a
+   * message. The refusal comes before the action starts, so the conversation gets no error message, and a voice draft
+   * shows the reason. The history only leaves out the actions that this store refuses. Work that the chat does on its
+   * own does not pass here, for example a notice of finished background work.
+   */
+  function assertSessionOpen(sessionId: string) {
+    if (isSessionReadOnly(sessionId))
+      throw new Error(t('stage.chat.archived-session.description'))
+  }
+
+  /**
+   * Refuses a turn when the character of the session has no chat model.
+   *
+   * The composer already shows the setup notice for this state, so the refusal stores no error message. A second
+   * notice in the history said the same thing. Voice and other inputs get the reason from the thrown error.
+   */
+  function assertChatReady(sessionId: string) {
+    // The same check as the turn, on the same character. A session without a character fails later with its own error.
+    const [characterId] = chatSession.characterMembersOf(sessionId)
+    if (!characterId)
+      return
+    const { provider, model } = cardStore.getModules(characterId).consciousness
+    if (!isChatSelectionReady(provider, model))
+      throw new Error(t('stage.chat.provider-configuration.title'))
+  }
+
+  /** Deletes one message for the user. The session store also deletes messages for the chat itself, without this check. */
+  async function deleteMessage(payload: DeleteChatMessagePayload) {
+    assertSessionOpen(payload.sessionId)
+    await chatSession.deleteMessage(payload)
   }
 
   function appendSendError(sessionId: string, error: unknown) {
@@ -1411,6 +1641,12 @@ export const useChatStore = defineStore('chat', () => {
     // The active-selection readiness check does not cover the session character's selection.
     if (!isChatSelectionReady(providerId, modelId))
       throw new Error('No chat provider or model configured for this character')
+
+    // Credit daily check-in Flux before an official-provider turn so zero-balance accounts can send their first message.
+    if (getProviderMode(providerId) === 'official') {
+      await useCheckInStore().claimBeforeOfficialChat()
+      signal.throwIfAborted()
+    }
 
     const stickers = await stickersStore.selectCatalogForReply()
     signal.throwIfAborted()
@@ -1497,25 +1733,19 @@ export const useChatStore = defineStore('chat', () => {
       return existing.request
 
     const abort = new AbortController()
-    // A keyword invokes its recipes like slash commands. A decision among them judges with the judgment tool.
-    // The recipes and the memory index come from IndexedDB, so the first send of a window waits until they are read.
-    const invokedRecipes = Promise.all([recipes.ready(), memory.ready()]).then(() => keywordRecipesFor(payload, extra))
-    const prepared = invokedRecipes
-      .then(invoked => prepareSend({ ...payload, messageId }, abort.signal, voice, { ...extra, skills: invokedSkillsOf(invoked) }, invoked))
-      .then(options => runtime.submit(payload.text, options, payload.sessionId))
-    const request = {
-      accepted: prepared.then(value => value.accepted),
-      done: prepared.then(value => value.done),
-    }
+    let invoked: Recipe[] = []
+    const request = trackForegroundSend(key, payload.sessionId, payload.text, abort, async () => {
+      // A keyword invokes its recipes like slash commands. The first send waits for recipes and memory.
+      await Promise.all([recipes.ready(), memory.ready()])
+      abort.signal.throwIfAborted()
+      invoked = keywordRecipesFor(payload, extra)
+      return prepareSend({ ...payload, messageId }, abort.signal, voice, { ...extra, skills: invokedSkillsOf(invoked) }, invoked)
+    })
     // A background recipe starts once the owner's message is stored, so its task never runs for a refused send.
-    void request.accepted.then(() => invokedRecipes).then((invoked) => {
+    void request.accepted.then(() => {
       for (const recipe of invoked.filter(isBackgroundRecipe))
         void startRecipe(recipe, { parentSessionId: payload.sessionId, task: `The owner said: ${payload.text}` })
     }).catch(() => {})
-
-    requests.set(key, { sessionId: payload.sessionId, abort, request })
-    void request.accepted.catch(() => {})
-    void request.done.finally(() => requests.delete(key)).catch(() => {})
 
     return request
   }
@@ -1535,6 +1765,8 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Returns the storage receipt while generation continues in the elected leader. */
   async function submit(payload: ChatSendPayload & { messageId: string }) {
+    assertSessionOpen(payload.sessionId)
+    assertChatReady(payload.sessionId)
     const key = JSON.stringify([payload.sessionId, payload.messageId])
     if (payload.audioTranscriptPending && !liveTranscripts.has(key))
       liveTranscripts.set(key, Promise.withResolvers<void>())
@@ -1562,6 +1794,8 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Sends one serializable chat request through the elected leader. */
   async function send(payload: ChatSendPayload): Promise<ChatSendResult> {
+    assertSessionOpen(payload.sessionId)
+    assertChatReady(payload.sessionId)
     try {
       return await executeSend(payload)
     }
@@ -1573,6 +1807,8 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Replaces one stored turn with a new execution of its user message. */
   async function retry(payload: ChatRetryPayload): Promise<ChatSendResult> {
+    assertSessionOpen(payload.sessionId)
+    assertChatReady(payload.sessionId)
     if (!await chatSession.loadSession(payload.sessionId))
       throw new Error('Failed to load the target chat session')
 
@@ -1632,6 +1868,7 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Runs one stored tool call again and replaces its stored result. */
   async function rerunToolCall(payload: ChatToolCallRerunPayload): Promise<void> {
+    assertSessionOpen(payload.sessionId)
     if (requiresToolSelection(payload.toolName) && !payload.tools?.some(tool => tool.name === payload.toolName))
       throw new Error('Select this tool before running it again.')
 
@@ -1673,6 +1910,7 @@ export const useChatStore = defineStore('chat', () => {
   /** Clears one session and stops runtime work that still belongs to it. */
   async function cleanup(sessionId: string) {
     failedImageReads.delete(sessionId)
+    failedAudioReads.delete(sessionId)
     conversationCompacts.get(sessionId)?.reset()
     conversationCompacts.delete(sessionId)
     await chatSession.clearSessionMessages(sessionId)
@@ -1690,6 +1928,7 @@ export const useChatStore = defineStore('chat', () => {
   async function deleteSessions(sessionIds: string[]): Promise<void> {
     for (const sessionId of sessionIds) {
       failedImageReads.delete(sessionId)
+      failedAudioReads.delete(sessionId)
       conversationCompacts.get(sessionId)?.reset()
       conversationCompacts.delete(sessionId)
       await cancelPendingSends(sessionId)
@@ -1735,8 +1974,11 @@ export const useChatStore = defineStore('chat', () => {
    */
   function chatReadyFor(sessionId: string) {
     const [characterId] = chatSession.characterMembersOf(sessionId)
-    if (!cardStore.ready || !characterId || !cardStore.getCard(characterId))
+    if (!cardStore.ready)
       return consciousnessStore.chatReady
+    // No chat, or a chat whose character was deleted, has nobody to answer. A device without characters cannot send.
+    if (!characterId || !cardStore.getCard(characterId))
+      return false
 
     const { provider, model } = cardStore.getModules(characterId).consciousness
     return isChatSelectionReady(provider, model)
@@ -1744,12 +1986,21 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Whether the chat that this window shows can send. */
   const activeChatReady = computed(() => chatReadyFor(activeSessionId.value))
+  /** Whether the chat that this window shows is archived. It is read-only until the user restores it. */
+  const activeChatArchived = computed(() => isSessionReadOnly(activeSessionId.value))
+
+  /** Messages already in memory. This read does not load a session and it does not write. */
+  function getSessionMessagesIfLoaded(sessionId: string) {
+    return chatSession.getSessionMessagesIfLoaded(sessionId)
+  }
 
   return {
     sending,
     activeTurns,
     activeChatReady,
+    activeChatArchived,
     chatReadyFor,
+    getSessionMessagesIfLoaded,
     activeSendSessionId,
     activeStreamingMessage,
     backgroundTasks,
@@ -1758,6 +2009,7 @@ export const useChatStore = defineStore('chat', () => {
     initialize,
     dispose,
     cleanup,
+    deleteMessage,
     deleteSession,
     deleteSessions,
     ingest,

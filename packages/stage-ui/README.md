@@ -4,7 +4,8 @@ Shared core for stage
 
 ## MCP tool exposure
 
-The Desktop Host exposes the four stable Agent entrypoints (`computer_observe`, `computer_act`, `computer_verify`, and `terminal_exec`) as Direct. It keeps extensions behind the existing MCP discovery and call tools.
+The Desktop Host exposes the four stable Agent entrypoints (`computer_observe`, `computer_act`, `computer_verify`, and `terminal_exec`) as Direct before a user override. It keeps extensions behind the existing MCP discovery and call tools.
+A service support label does not add a tool to this catalog. A user configuration can change the catalog after this default.
 Direct calls use the same Main request binding, approval, cancellation, execution slot and settlement path.
 Exposure metadata grants no execution permission. External server metadata cannot opt into the Desktop Host's Direct policy.
 The Host rejects disabled bundled Desktop tools even when a caller invokes them through MCP directly.
@@ -22,6 +23,43 @@ Later request copies omit old schemas while retaining tool names, descriptions, 
 The projection marks historical catalogs as snapshots and points to live schema discovery.
 It updates both portable output and correlated native continuation output. Stored history, generation records and unrelated provider fields remain intact.
 Failed results and other tools never enter this projection. Compact receives the projected copy and retains its existing scheduling modes.
+
+## Approval cards
+
+A tool can ask the owner before it makes a change. The chat shows the request on an approval card.
+The tool waits for the decision. Then the reply continues in the same turn.
+
+To add an approval to a tool:
+
+1. Check the input first. If the input does not fit, return `approvalProblems(problems)`. The owner then sees no card,
+   and the call shows as a row of its tool call group.
+2. Build an `ApprovalRequest`. It has a `kind`, the i18n keys of the head and the buttons, and the units.
+   The owner can keep or leave out each unit, for example one memory entry.
+3. Call `requestApproval(toolCallId, request, abortSignal)`. It resolves with the decision. It resolves undefined when the run stops.
+4. Make the change for the kept units. `keptUnits(decision, count)` gives their indexes.
+   Check again that the change still fits, because the owner can change the data while the card waits.
+5. Return `approvalSettled(toolCallId, decision, done)`. The model reads the decision. The card reads the request and the decision from this result.
+   Before each request, `projectApprovalHistory` reduces this result to `status`, `note`, and `decision` for the model.
+   The stored result keeps the request and the batch for the card.
+6. Add the tool name to `builtinApprovalTools` in `approval-tools.ts`.
+
+The texts of a request are i18n keys with params, so a card in the history follows the locale.
+Write each key in full in a field that ends with `Key`, such as `textKey`. Then `pnpm i18n:check` finds it.
+A result keeps its keys, so keep a key in the locale files after a release uses it. A card skips a text whose key is gone.
+A param can be a plain value, another text, a date (`{ date }`), or a list of words (`{ list }`).
+Plain strings show as they are. Use them for the words of the owner or the model.
+
+The calls of one kind that wait at the same time share one card, for example the calls of one model step.
+A call of a later step starts a new card. Each call gets its own decision.
+A result that is not an approval, such as an older result of the tool, shows as a row of the tool call group.
+
+The card is for changes inside the app, for example memories and recipes. The decision goes between windows as eventa events on a broadcast channel.
+Terminal and Computer Use keep the Desktop Host approval in `apps/stage-tamagotchi/README.md`.
+
+## Account usage
+
+`FluxUsagePanel` loads and displays account summaries and activity. Its details link opens the separate usage page.
+`FluxUsageHistory` displays ledger entries and owns pagination. Both components cancel pending requests when they unmount.
 
 ## Optional modules
 
@@ -63,6 +101,25 @@ The store keeps only kinds that `inbox-presentation.ts` can render. It skips unk
 Entry points: the web account menu opens `InboxPopover` anchored to the account pill.
 The mobile menu opens `InboxDrawer` as a sub-panel with a back button. The Electron island shows `InboxPanel` in place.
 Entry points show nothing while the user is signed out. Announcements are a separate public surface.
+
+## Announcements
+
+Announcements are public Cloud messages for all users on a stage surface.
+`useAnnouncements(client, locale)` in `composables/announcements.ts` reads `GET /v1/announcements` through `getCloudUrl()` without credentials.
+The composable validates each entry and resolves relative cover paths against the Cloud base URL, including the Web BFF `/cloud` prefix.
+It polls every minute and filters expired entries every second.
+Locale or client changes abort in-flight requests and clear previous entries. Refresh failures clear stale entries.
+
+`StageAnnouncements` displays active announcements and reports active count and unread status to its host menu.
+Host menus show an unread dot until the user views every active announcement.
+An active announcement with `autoOpen: true` opens automatically once until the user views or closes it.
+`useAnnouncementReadState` syncs read IDs through Cloud (`GET` and `POST /v1/announcements/reads`) for signed-in accounts and falls back to local storage for guests.
+Stage Web mounts `StageAnnouncements` only while the `cloud-announcements` Cloud feature flag is enabled, so disabled clients do not poll Cloud.
+
+Desktop Web places the announcement entry inside the account dropdown menu (`HeaderAvatar`) with `presentation="modal"` and `hide-trigger`.
+Selecting the entry opens a centered translucent dialog with a sidebar list for multiple entries and a single column for one entry.
+Mobile Web places the announcement entry inside the mobile menu drawer (`MobileSettingsDrawer`) with `presentation="drawer"` and `hide-trigger`, so the stage header stays uncluttered.
+`StageAnnouncements` emits `announcement_viewed` (with `trigger: 'auto' | 'manual' | 'switch'`) and `announcement_action_clicked` through `useAnalytics()`. Reach denominators come from existing `app_loaded` events instead of passive delivery events.
 
 ## Message times
 
@@ -249,6 +306,7 @@ images with a short note. Stored history keeps the images.
 
 Disable these options to send images directly to a chat model that supports them.
 Without a configured vision model, images also go directly to the chat model.
+Stage sends MCP images as image parts in tool results. The chat endpoint must support images in tool results.
 Use this flow for chat attachments and tool images, not periodic screen capture.
 
 ## Character-card module settings
@@ -277,9 +335,11 @@ chat or vision provider unless that model can be inherited safely.
 Versions before this design kept the defaults in the `airi-card-module-defaults` key. The first start moves
 them into the module stores one time. A selection that a user made on a module settings page in those versions
 stays a value of the character that was active at that time.
-Existing `speech-noop` selections are preserved because they may represent
-intentional silence. Users can explicitly choose **Inherit global settings**
-in the editor; importing or saving an unrelated card field does not change it.
+A card has no None for speech. Its speech inherits the global speech setting or names a provider.
+Versions before v0.12.0 copied the global speech setting into cards, and its unset value is `speech-noop`.
+The card store reads a stored `speech-noop` as inheritance, so these cards speak after the user sets up speech.
+A cleared card speech selection, for example after a provider reset, also inherits the global setting.
+None stays an option of the global speech setting, and it turns speech off.
 
 ## Character sessions
 

@@ -38,6 +38,8 @@ const props = withDefaults(defineProps<{
   retryLabel?: string
   /** Space that a floating composer covers at the end of the scroll viewport. */
   tailInset?: number
+  /** Space that floating controls cover at the start of the scroll viewport. The first message rests below it. */
+  headInset?: number
   variant?: 'desktop' | 'mobile'
   /**
    * How the bubbles paint their backgrounds. `opaque` is for hosts with
@@ -52,12 +54,16 @@ const props = withDefaults(defineProps<{
    * uses `hover`, so a scrollbar the wheel cannot reveal still appears.
    */
   scrollbar?: 'scroll' | 'hover'
+  /** Space in pixels between the scrollbar and the edge it sits on. The messages keep the full width of the history. */
+  scrollbarInset?: number
   /**
    * `true` when the host shows the history as a feed that nobody scrolls or
    * reads by hand. The history then returns to the newest message, because
    * nobody can scroll it back.
    */
   passive?: boolean
+  /** Starts the messages of the user at the left edge too. A host sets it when the history is too narrow for two sides. */
+  alignUserStart?: boolean
   /**
    * Index of the first message that the history shows. The messages before
    * it fade out and become hidden, but keep their place, so the layout and
@@ -69,16 +75,24 @@ const props = withDefaults(defineProps<{
   toolCallRenderers?: ChatToolCallRendererRegistry
   /** Widgets for tool results. Each assistant message passes them to its tool call groups. */
   toolCallWidgets?: ChatToolCallWidgetRegistry
+  /**
+   * `true` shows the messages without the actions that change the conversation: reply, retry, delete, and the rerun of
+   * a tool call. Copy stays. An archived conversation is read-only until the user restores it.
+   */
+  readonly?: boolean
 }>(), {
   sending: false,
   tailInset: 0,
+  headInset: 0,
   variant: 'desktop',
   surface: 'translucent',
   scrollbar: 'scroll',
+  scrollbarInset: 0,
   passive: false,
   expiredBefore: 0,
   toolCallRenderers: () => ({}),
   toolCallWidgets: () => ({}),
+  readonly: false,
 })
 
 const emit = defineEmits<{
@@ -116,7 +130,7 @@ function shouldShowPlaceholder(message: ChatHistoryItem) {
   return !!streaming.value.id && message.id === streaming.value.id
 }
 function canReplyToMessage(message: ChatHistoryItem) {
-  if (!message.id)
+  if (props.readonly || !message.id)
     return false
 
   if (message.role !== 'assistant' && message.role !== 'user')
@@ -146,6 +160,9 @@ const renderMessages = computed<ChatHistoryItem[]>(() => {
   return [...props.messages, streaming.value]
 })
 function canRetryMessageAt(index: number) {
+  if (props.readonly)
+    return false
+
   const precedingMessage = renderMessages.value[index - 1]
   if (precedingMessage?.role === 'user')
     return true
@@ -174,7 +191,7 @@ const timeSeparators = computed(() => {
 })
 const topFadeRatio = computed(() => props.variant === 'mobile' ? 0.2 : 0)
 
-const { itemProps } = useVirtualizerBottomAlignment({
+const { itemProps, renderedItems } = useVirtualizerBottomAlignment({
   container: chatHistoryRef,
   itemCount: renderMessageCount,
   virtualizer: virtualizerRef,
@@ -182,6 +199,7 @@ const { itemProps } = useVirtualizerBottomAlignment({
 
 useChatHistoryScroll({
   container: chatHistoryRef,
+  items: renderedItems,
   messages: renderMessages,
   getKey: getChatHistoryItemKey,
   scrollToIndex,
@@ -266,6 +284,7 @@ function emitToolCallRerun(
     v-bind="$attrs"
     :variant="variant"
     :scrollbar="scrollbar"
+    :scrollbar-inset="scrollbarInset"
   >
     <Virtualizer
       ref="virtualizer"
@@ -275,7 +294,11 @@ function emitToolCallRerun(
       :scroll-ref="chatHistoryRef ?? undefined"
     >
       <template #default="{ item: message, index }">
-        <div :key="getChatHistoryItemKey(message, index)">
+        <!-- The space belongs to the first row, so the virtualizer measures it with the row. -->
+        <div
+          :key="getChatHistoryItemKey(message, index)"
+          :style="index === 0 && headInset > 0 ? { paddingTop: `${headInset}px` } : undefined"
+        >
           <!-- An expired message takes its time label with it, so no label floats in an empty feed. -->
           <ChatHistoryTimeSeparator
             v-if="timeSeparators[index] != null"
@@ -299,6 +322,7 @@ function emitToolCallRerun(
               :label="labels.error"
               :retry-label="labels.retry"
               :can-retry="canRetryMessageAt(index)"
+              :can-delete="!readonly"
               :show-placeholder="sending && index === renderMessages.length - 1"
               :scroll-container="chatHistoryRef"
               :variant="variant"
@@ -320,6 +344,8 @@ function emitToolCallRerun(
               :surface="surface"
               :tool-call-renderers="toolCallRenderers"
               :tool-call-widgets="toolCallWidgets"
+              :can-delete="!readonly"
+              :can-rerun="!readonly"
               @copy="emitCopyMessage(message, index)"
               @delete="emitDeleteMessage(message, index)"
               @reply="emitReplyMessage(message)"
@@ -336,9 +362,11 @@ function emitToolCallRerun(
               :label="labels.user"
               :reply-target="getReplyTarget(message)"
               :can-reply="canReplyToMessage(message)"
+              :can-delete="!readonly"
               :scroll-container="chatHistoryRef"
               :variant="variant"
               :surface="surface"
+              :align-start="alignUserStart"
               @copy="emitCopyMessage(message, index)"
               @delete="emitDeleteMessage(message, index)"
               @reply="emitReplyMessage(message)"

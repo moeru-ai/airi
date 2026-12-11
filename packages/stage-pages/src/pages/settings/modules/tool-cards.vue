@@ -4,8 +4,9 @@ import type { SavedToolCard } from '@proj-airi/stage-ui/stores/tool-cards'
 import { CardView } from '@proj-airi/stage-ui/libs/cards'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useToolCardsStore } from '@proj-airi/stage-ui/stores/tool-cards'
+import { REPLY_CARD_FREQUENCIES } from '@proj-airi/stage-ui/tools/draw-card'
 import { TOOL_ICONS, toolIconOf } from '@proj-airi/stage-ui/tools/icons'
-import { Button, FieldCheckbox } from '@proj-airi/ui'
+import { Button, FieldCheckbox, FieldSelect } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -14,10 +15,12 @@ import { toolCardSearchKey } from './tool-cards.search'
 
 const { t, locale } = useI18n()
 const toolCards = useToolCardsStore()
-const { enabled, replyCardsEnabled, cards } = storeToRefs(toolCards)
+const { enabled, replyCardsEnabled, replyCardFrequency, askQuestionsEnabled, cards } = storeToRefs(toolCards)
 const llmTools = useLlmToolsStore()
 
 const KEY = 'settings.pages.modules.tool-cards'
+
+const frequencyOptions = computed(() => REPLY_CARD_FREQUENCIES.map(value => ({ value, label: t(`${KEY}.reply-card-frequency-options.${value}`) })))
 
 const dateFormat = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }))
 
@@ -74,6 +77,14 @@ function toggleTemplate(key: string) {
     <div :class="['flex flex-col gap-4', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900', 'p-4']">
       <FieldCheckbox v-model="enabled" :label="t(`${KEY}.enable`)" :description="t(`${KEY}.enable-description`)" />
       <FieldCheckbox v-model="replyCardsEnabled" :label="t(`${KEY}.reply-cards`)" :description="t(`${KEY}.reply-cards-description`)" />
+      <FieldSelect
+        v-model="replyCardFrequency"
+        :disabled="!replyCardsEnabled"
+        :label="t(`${KEY}.reply-card-frequency`)"
+        :description="t(`${KEY}.reply-card-frequency-description`)"
+        :options="frequencyOptions"
+      />
+      <FieldCheckbox v-model="askQuestionsEnabled" :label="t(`${KEY}.ask-questions`)" :description="t(`${KEY}.ask-questions-description`)" />
     </div>
 
     <p :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">

@@ -19,8 +19,17 @@ background-picker:
 character-switcher:
   title: 切换角色
   manage: 管理角色
+  on-stage: '{name} · 在舞台上'
   empty: 暂无角色
   failed: 无法切换角色，请重试。
+  edit: 编辑角色卡
+no-character:
+  title: 还没有角色
+  description: 创建一个角色，就可以聊天，也能在舞台上看到它。
+  create: 从模板创建
+  creating: 正在创建…
+  manage: 新建或导入
+  failed: 角色没有创建成功，请重试。
 mobile-tools:
   sign-in: 登录 AIRI
   account-description: 账户与偏好
@@ -49,6 +58,15 @@ chat:
     sign-in-description: 登录即可使用 AIRI 官方 Provider，也可以在设置中配置你自己的 Provider。
     sign-in-description-official-only: 登录即可使用 AIRI 官方 Provider。
     sign-in-action: 登录
+  archived-session:
+    description: 这个对话已归档，取消归档后才能继续。
+    restore: 取消归档
+    restore-failed: 没能取消归档
+  daily-check-in:
+    granted: '每日签到 · +{amount} Flux'
+    granted-with-streak: '每日签到 · +{amount} Flux · 已连续 {streak} 天'
+    dont-show-again: 不再提示
+    dismiss: 关闭
   voice-message:
     recording: 正在录制
     starting: 正在启动麦克风
@@ -220,6 +238,53 @@ chat:
     drawing: 正在画卡片…
     raw: 原始数据
     card: 卡片
+  card:
+    previous-page: 上一页
+    next-page: 下一页
+    page: '第 {current} 页，共 {total} 页'
+    show-all: '展开全部 {count} 行'
+    show-less: 收起
+    send: 发送
+    next-steps: 接着聊
+  reply-approval:
+    label: 需要你批准
+    waiting: 等你批准后继续回复
+    show-all: 展开全部
+    result:
+      approved: 已批准
+      partly: 已批准 {count}/{total}
+      rejected: 没有批准
+      stopped: 回复已停止
+    memory-share:
+      title: 把这条记忆放进共享的秘密 | 把 {count} 条记忆放进共享的秘密
+      from: '{name} 的记忆，{time}'
+      approve: 共享 | 共享这 {count} 条
+      reject: 不共享
+    memory-change:
+      title: 改一处共享的秘密 | 改 {count} 处共享的秘密
+      approve: 改 | 改这 {count} 处
+      reject: 不改
+      rewrite: 改写
+      merge: 合并
+      forget: 删除
+    recipe:
+      title: 保存配方 | 保存 {count} 个配方
+      approve: 保存并启用 | 保存并启用这 {count} 个
+      reject: 不保存
+      background: 在后台运行
+      answer: '{meaning}：{does}'
+      reply: 照常回复
+      stay-quiet: 不回复
+      hint: 回复时记着：{hint}
+  reply-choices:
+    label: 问题
+    other: 或者写下你自己的回答
+    send: 发送
+    next: 下一题
+    send-answers: 发送回答
+    review: 确认
+    answer-line: '{header}：{answer}'
+    writing: 正在准备问题…
   error-details:
     show: 查看详情
     hide: 收起详情
@@ -263,14 +328,16 @@ chat:
     confirm-delete-short: 确认删除
     title: 对话
     new: 新建对话
+    new-with-character: 新建 {name} 的对话
     current: 当前
     confirm-delete: 删除此对话及其中的消息？
     cancel: 取消
-    empty: 暂无对话
-    cloud-badge: 已同步到云
-    new-chat-fallback: 新建对话
+    empty: 还没有对话。点上面的“新建对话”开始。
+    empty-character: 还没有和 {name} 的对话。点上面的按钮开始第一段。
+    new-chat-fallback: 新对话
     delete: 删除对话
     rename: 重命名对话
+    rename-short: 重命名
     rename-input: 对话名称
     rename-placeholder: 输入对话名称
     save-rename: 保存对话名称
@@ -281,6 +348,29 @@ chat:
     done-selecting: 完成
     delete-selected: 删除 {count} 个对话
     confirm-delete-selected: 确认删除 {count} 个对话
+    all-conversations: 全部对话
+    last-message-you: '你：{text}'
+    character-settings: 角色设置
+    switch-place: 切换位置
+    unknown-character: 未知角色
+    pinned: 置顶
+    archived: 归档
+    more-actions: 更多操作
+    pin: 置顶
+    unpin: 取消置顶
+    archive: 归档
+    unarchive: 取消归档
+    selected: 已选 {count} 个
+    empty-archive: 没有归档的对话。归档的对话放在这里。
+    search: 搜索对话
+    search-close: 关闭搜索
+    search-clear: 清除搜索
+    search-empty: '没有包含“{query}”的对话'
+    searching: 正在搜索对话…
+    search-failed: 部分对话无法搜索
+    save-failed: 这次修改没能保存
+  panel:
+    resize: 拖拽调节聊天面板宽度，双击恢复默认宽度
 avatar-model-missing:
   title: 还没有选择模型
   unavailable-title: 这台设备上没有这个模型
@@ -359,43 +449,6 @@ profile-switcher:
   save-as-new: 存为新角色
   new-profile-name: 角色名称
   manage: 管理角色
-promo-banner:
-  items:
-    signin:
-      watermark: 月石
-      fallbackLabel: 月石礼包
-      title: 7日签到
-      eventName: 登录后可以申请星尘、头像框和登录礼物。
-      reward: 最多120个星尘
-      cta: 登录
-    build:
-      watermark: 建造
-      fallbackLabel: 建造奖励
-      title: 补给箱奖励
-      eventName: 完成建造任务即可获得奖励券和双倍材料。
-      reward: 5 张补给券 + 升级材料
-      cta: 查看任务
-    spring:
-      watermark: 春日
-      fallbackLabel: 春日抽奖
-      title: 扭蛋嘉年华
-      eventName: 参与春日抽奖，解锁气泡、挂饰和主题家具。
-      reward: 首抽半价 + 稀有挂饰
-      cta: 立即抽取
-    coupon:
-      watermark: 对话
-      fallbackLabel: 优惠券
-      title: 充值优惠券
-      eventName: 完成聊天互动即可领取扩展包和语音包优惠券。
-      reward: 满 30 减 6 / 满 68 减 15
-      cta: 领取优惠券
-    home:
-      watermark: 首页
-      fallbackLabel: 房间主题
-      title: 春日主题更新
-      eventName: 解锁窗户、书桌和夜灯主题，焕新你的房间。
-      reward: 登录即赠主题抽奖券
-      cta: 查看主题
 waiting: 等待中
 websocket-status:
   connected: 已连接
@@ -443,3 +496,13 @@ notifications:
       title: 续费扣款失败
       body: 将于 {retryAt} 重试。请更新付款方式以继续使用 {plan}。
       body-no-retry: 请更新付款方式以继续使用 {plan}。
+
+announcements:
+  cover: 公告封面
+  title: 公告
+  open: 打开公告
+  close: 关闭公告
+  loading: 正在加载公告
+  empty: 现在没有公告。
+  error: 公告加载失败。
+  retry: 重试

@@ -19,8 +19,17 @@ background-picker:
 character-switcher:
   title: Switch character
   manage: Manage characters
+  on-stage: '{name} · on stage'
   empty: No characters yet
   failed: Could not switch characters. Try again.
+  edit: Edit character
+no-character:
+  title: No character yet
+  description: Create a character to chat and to see it on the Stage.
+  create: Create from template
+  creating: Creating…
+  manage: Create or import
+  failed: Could not create the character. Try again.
 mobile-tools:
   sign-in: Sign in to AIRI
   account-description: Account and preferences
@@ -41,6 +50,7 @@ mobile-tools:
 chat:
   audio:
     hearing-disabled: '[Audio recording: transcription is disabled.]'
+    transcription-unavailable: '[Audio recording: transcription is unavailable.]'
   provider-configuration:
     title: Chat provider isn't configured
     description: Choose and validate a provider in Settings before sending a message.
@@ -49,6 +59,15 @@ chat:
     sign-in-description: Sign in to use the official AIRI provider, or set up your own provider in Settings.
     sign-in-description-official-only: Sign in to use the official AIRI provider.
     sign-in-action: Sign in
+  archived-session:
+    description: This chat is archived. Restore it to continue.
+    restore: Restore
+    restore-failed: The chat could not be restored
+  daily-check-in:
+    granted: 'Daily check-in · +{amount} Flux'
+    granted-with-streak: 'Daily check-in · +{amount} Flux · {streak}-day streak'
+    dont-show-again: Don't show again
+    dismiss: Dismiss
   voice-message:
     recording: Recording
     starting: Starting microphone
@@ -213,6 +232,53 @@ chat:
     drawing: Drawing a card…
     raw: Raw data
     card: Card
+  card:
+    previous-page: Previous page
+    next-page: Next page
+    page: 'Page {current} of {total}'
+    show-all: 'Show all {count}'
+    show-less: Show less
+    send: Send
+    next-steps: Keep talking
+  reply-approval:
+    label: Needs your approval
+    waiting: The reply goes on after your approval
+    show-all: Show all
+    result:
+      approved: Approved
+      partly: Approved {count}/{total}
+      rejected: Not approved
+      stopped: Reply stopped
+    memory-share:
+      title: Add a memory to shared secrets | Add {count} memories to shared secrets
+      from: "{name}'s memory, {time}"
+      approve: Share | Share {count}
+      reject: Do not share
+    memory-change:
+      title: Change a shared secret | Change {count} shared secrets
+      approve: Change | Change {count}
+      reject: Do not change
+      rewrite: Rewrite
+      merge: Merge
+      forget: Delete
+    recipe:
+      title: Save a recipe | Save {count} recipes
+      approve: Save and turn on | Save and turn on {count}
+      reject: Do not save
+      background: Runs in the background
+      answer: '{meaning}: {does}'
+      reply: Reply as usual
+      stay-quiet: Stay quiet
+      hint: 'Reply with this in mind: {hint}'
+  reply-choices:
+    label: Questions
+    other: Or write your own answer
+    send: Send
+    next: Next question
+    send-answers: Send answers
+    review: Review
+    answer-line: '{header}: {answer}'
+    writing: Writing questions…
   error-details:
     show: Show details
     hide: Hide details
@@ -251,30 +317,55 @@ chat:
     archive: Archive
     pin: Pin
     actions: Show actions
-    row: 'Conversation {n}'
+    row: 'Chat {n}'
   sessions:
     delete-short: Delete
     confirm-delete-short: Confirm delete
-    title: Conversations
-    new: New conversation
+    title: Chats
+    new: New chat
+    new-with-character: New chat with {name}
     current: Current
-    confirm-delete: Delete this conversation and its messages?
+    confirm-delete: Delete this chat and its messages?
     cancel: Cancel
-    empty: No conversations yet
-    cloud-badge: Synced to cloud
+    empty: No chats yet. Use New chat above to start one.
+    empty-character: No chats with {name} yet. Use the button above to start the first one.
     new-chat-fallback: New chat
-    delete: Delete conversation
-    rename: Rename conversation
-    rename-input: Conversation name
-    rename-placeholder: Enter a conversation name
-    save-rename: Save conversation name
+    delete: Delete chat
+    rename: Rename chat
+    rename-short: Rename
+    rename-input: Chat name
+    rename-placeholder: Enter a chat name
+    save-rename: Save chat name
     cancel-rename: Cancel renaming
-    select: Select conversations
+    select: Select chats
     select-all: Select all
     clear-selection: Clear selection
     done-selecting: Done
     delete-selected: Delete {count}
     confirm-delete-selected: Confirm delete {count}
+    all-conversations: All chats
+    last-message-you: 'You: {text}'
+    character-settings: Character settings
+    switch-place: Switch view
+    unknown-character: Unknown character
+    pinned: Pinned
+    archived: Archived
+    more-actions: More actions
+    pin: Pin
+    unpin: Unpin
+    archive: Archive
+    unarchive: Restore
+    selected: '{count} selected'
+    empty-archive: No archived chats. Archived chats stay here.
+    search: Search chats
+    search-close: Close search
+    search-clear: Clear search
+    search-empty: 'No chats contain "{query}"'
+    searching: Searching chats…
+    search-failed: Some chats could not be searched
+    save-failed: The change could not be saved
+  panel:
+    resize: Drag to resize the chat panel. Double-click to reset.
 avatar-model-missing:
   title: No model selected
   unavailable-title: This model is not on this device
@@ -355,48 +446,6 @@ profile-switcher:
   save-as-new: Save as New Profile
   new-profile-name: Character name
   manage: Manage characters
-promo-banner:
-  items:
-    signin:
-      watermark: Moon
-      fallbackLabel: Moon Gift
-      title: 7-Day Sign-In
-      eventName: Sign in to claim stardust, avatar frames, and launch gifts.
-      date: 03/28 - 04/10
-      reward: Up to 120 Stardust
-      cta: Sign In
-    build:
-      watermark: Build
-      fallbackLabel: Build Bonus
-      title: Supply Box Bonus
-      eventName: Finish construction tasks to earn bonus vouchers and double materials.
-      date: 03/30 - 04/12
-      reward: 5 Supply Vouchers + Upgrade Materials
-      cta: View Tasks
-    spring:
-      watermark: Spring
-      fallbackLabel: Spring Draw
-      title: Capsule Carnival
-      eventName: Join the spring draw to unlock bubbles, charms, and themed furniture.
-      date: 04/01 - 04/18
-      reward: Half-Price First Pull + Rare Charm
-      cta: Draw Now
-    coupon:
-      watermark: Talk
-      fallbackLabel: Coupon
-      title: Top-Up Coupon
-      eventName: Finish chat interactions to claim coupons for expansion and voice packs.
-      date: 04/02 - 04/20
-      reward: Save 6 on 30 / Save 15 on 68
-      cta: Claim Coupon
-    home:
-      watermark: Home
-      fallbackLabel: Room Theme
-      title: Spring Theme Update
-      eventName: Unlock window, desk, and night-lamp themes to refresh your room.
-      date: 04/05 - 04/22
-      reward: Free Theme Draw Ticket on Sign-in
-      cta: View Theme
 waiting: Waiting
 websocket-status:
   connected: Connected
@@ -447,3 +496,13 @@ notifications:
       title: Renewal payment failed
       body: We will retry on {retryAt}. Update your payment method to keep {plan}.
       body-no-retry: Update your payment method to keep {plan}.
+
+announcements:
+  cover: Announcement cover
+  title: Announcements
+  open: Open announcements
+  close: Close announcements
+  loading: Loading announcements
+  empty: No announcements right now.
+  error: Could not load announcements.
+  retry: Try again

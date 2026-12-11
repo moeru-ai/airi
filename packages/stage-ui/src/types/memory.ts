@@ -7,6 +7,11 @@ export interface MemoryEntry {
   body: string
   /** The character card that owns this memory. Without it, the owner made the memory general. */
   persona?: string
+  /**
+   * The day when the owner said the fact, as `YYYY-MM-DD`. An import from another AI app sets it from the evidence of
+   * the fact. An entry that a character writes has none, and `updatedAt` is its only time.
+   */
+  date?: string
   updatedAt: number
 }
 

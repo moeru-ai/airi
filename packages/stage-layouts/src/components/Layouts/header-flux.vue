@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 
 const { t } = useI18n()
-const { visible, subscribed, low, valueLabel, icon } = useFluxStatus()
+const { visible, subscribed, low, valueLabel, checkInDeltaLabel } = useFluxStatus()
 </script>
 
 <template>
@@ -25,7 +25,16 @@ const { visible, subscribed, low, valueLabel, icon } = useFluxStatus()
       subscribed && low ? 'text-orange-600 dark:text-orange-300' : 'text-primary-600 dark:text-primary-300',
     ]"
   >
-    <div :class="[icon, 'size-4 shrink-0']" />
+    <div :class="[subscribed ? 'i-airi-icons:capacitor-bold-duotone' : 'i-solar:battery-charge-bold-duotone', 'size-4 shrink-0']" />
     <span :class="['tabular-nums']">{{ valueLabel }}</span>
+    <Transition name="fade">
+      <span
+        v-if="checkInDeltaLabel"
+        data-testid="header-flux-delta"
+        :class="['text-xs font-semibold leading-none tabular-nums text-primary-500/80 dark:text-primary-300/85']"
+      >
+        {{ checkInDeltaLabel }}
+      </span>
+    </Transition>
   </RouterLink>
 </template>

@@ -79,8 +79,41 @@ export const CONVERSATION_COMPACT_FLAG: FeatureFlag = {
   },
 }
 
+/** Public Cloud announcements on the stage surface. This feature starts disabled until Cloud grants rollout access. */
+export const CLOUD_ANNOUNCEMENTS_FLAG: FeatureFlag = {
+  key: 'cloud-announcements',
+  titleKey: 'settings.pages.system.experimental.features.cloud_announcements.title',
+  descriptionKey: 'settings.pages.system.experimental.features.cloud_announcements.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
+
+/**
+ * The import of chats, memory, and a character from another AI app, in Settings > Data. The readers of the export
+ * files have no real export as evidence yet, so the feature starts disabled until Cloud grants rollout access.
+ */
+export const CHAT_MIGRATION_FLAG: FeatureFlag = {
+  key: 'chat-migration',
+  titleKey: 'settings.pages.system.experimental.features.chat_migration.title',
+  descriptionKey: 'settings.pages.system.experimental.features.chat_migration.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
+
+/**
+ * The character template of the market for a new device that is online, in its language. Without the flag, a new
+ * device keeps the template built into the app, and the card store makes no Cloud request for it.
+ */
+export const MARKET_CHARACTER_TEMPLATE_FLAG: FeatureFlag = {
+  key: 'market-character-template',
+  titleKey: 'settings.pages.system.experimental.features.market_character_template.title',
+  descriptionKey: 'settings.pages.system.experimental.features.market_character_template.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
+
 /** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
-export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG]
+export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG]
 
 /** The variant of a feature: the saved one while the feature still offers it, otherwise the first one. */
 export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: string | undefined): string | undefined {

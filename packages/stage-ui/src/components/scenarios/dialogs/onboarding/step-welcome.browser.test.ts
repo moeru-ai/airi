@@ -14,6 +14,28 @@ import { AIRI_FLUX_URL, AIRI_TERMS_URL } from '../../../../constants/public-link
 import { useAuthStore } from '../../../../stores/auth'
 import { useAiriCardStore } from '../../../../stores/modules/airi-card'
 
+const { cloudDefault } = vi.hoisted(() => ({
+  // Onboarding asks Cloud for the template. A test never reaches the real Cloud, so it answers like an offline device.
+  cloudDefault: vi.fn(async (_options: unknown): Promise<unknown> => {
+    throw new Error('No cloud template')
+  }),
+}))
+
+// The market template rolls out behind a Cloud flag. These tests run with it on.
+// NOTICE:
+// A factory that awaits importOriginal for this store never resolves in browser mode, and the whole file hangs.
+// Only useFeatureFlagsStore is imported from this module by the stores that onboarding loads.
+// Seen in rc with vitest 4.1.12 browser mode on 2026-12-06.
+// Remove when the factory can load the original module, or when the test sets the flag through the real store.
+vi.mock('../../../../stores/feature-flags', () => ({
+  useFeatureFlagsStore: () => ({ isEnabled: (key: string) => key === 'market-character-template' }),
+}))
+
+vi.mock('@proj-airi/cloud-client', async importOriginal => ({
+  ...await importOriginal<typeof import('@proj-airi/cloud-client')>(),
+  marketServiceGetMarketDefault: cloudDefault,
+}))
+
 afterEach(() => {
   vi.unstubAllEnvs()
   // The card store keeps its cards in the local storage.
@@ -111,8 +133,8 @@ describe('onboarding public links', () => {
 })
 
 describe('onboarding language choice', () => {
-  /** Renders the welcome step in English, in an app that creates the built-in card as a first start does. */
-  async function renderWithBuiltInCard() {
+  /** Renders the welcome step in English, in an app that creates the starter card as a first start does. */
+  async function renderWithStarterCard() {
     const pinia = createPinia()
     const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, 'zh-Hans': zhHans }, ...createFallbackOptions(console.warn) })
     const App = defineComponent({
@@ -129,30 +151,43 @@ describe('onboarding language choice', () => {
       },
     })
     const cardStore = useAiriCardStore(pinia)
-    await expect.poll(() => cardStore.getCard('default')).toBeDefined()
+    await expect.poll(() => cardStore.activeCard).toBeDefined()
     return { cardStore, i18n }
   }
 
-  it('gives the built-in card the description of the chosen language', async () => {
-    const { cardStore, i18n } = await renderWithBuiltInCard()
+  it('gives the unedited starter card the bundled description of the chosen language', async () => {
+    const { cardStore, i18n } = await renderWithStarterCard()
     const english = cardStore.builtInCard.description
-    expect(cardStore.getCard('default')?.description).toBe(english)
+    expect(cardStore.activeCard?.description).toBe(english)
 
     i18n.global.locale.value = 'zh-Hans'
 
-    await expect.poll(() => cardStore.getCard('default')?.description).not.toBe(english)
-    expect(cardStore.getCard('default')?.description).toBe(cardStore.builtInCard.description)
+    await expect.poll(() => cardStore.activeCard?.description).not.toBe(english)
+    expect(cardStore.activeCard?.description).toBe(cardStore.builtInCard.description)
+  })
+
+  it('gives the unedited starter card the cloud template of the chosen language', async () => {
+    cloudDefault.mockImplementation(async (options: unknown) => {
+      const locale = (options as { query: { locale: string } }).query.locale
+      return { data: { locale, detail: { latest: { content: { card: { name: 'Iru', version: '2.0.0', description: `Market template (${locale})` } } } } } }
+    })
+    const { cardStore, i18n } = await renderWithStarterCard()
+    await expect.poll(() => cardStore.activeCard?.description).toBe('Market template (en)')
+
+    i18n.global.locale.value = 'zh-Hans'
+
+    await expect.poll(() => cardStore.activeCard?.description).toBe('Market template (zh-Hans)')
+    cloudDefault.mockReset()
+    cloudDefault.mockRejectedValue(new Error('No cloud template'))
   })
 
   it('keeps a description that the user edited', async () => {
-    const { cardStore, i18n } = await renderWithBuiltInCard()
-    const english = cardStore.builtInCard.description
-    await cardStore.updateCard('default', { ...cardStore.builtInCard, description: 'My own persona' })
+    const { cardStore, i18n } = await renderWithStarterCard()
+    await cardStore.updateCard(cardStore.activeCardId, { ...cardStore.activeCard!, description: 'My own persona' })
 
     i18n.global.locale.value = 'zh-Hans'
     await nextTick()
 
-    expect(cardStore.builtInCard.description).not.toBe(english)
-    expect(cardStore.getCard('default')?.description).toBe('My own persona')
+    expect(cardStore.activeCard?.description).toBe('My own persona')
   })
 })

@@ -32,7 +32,7 @@
 
 <p float="left" align="center">
   <!-- readme-section:release-binary-windows -->
-  <a href="https://github.com/moeru-ai/airi/releases/download/v0.15.4/AIRI-0.15.4-windows-x64-setup.exe">
+  <a href="https://github.com/moeru-ai/airi/releases/download/v0.16.0/AIRI-0.16.0-windows-x64-setup.exe">
     <picture>
       <source
         width="33%"
@@ -48,7 +48,7 @@
     </picture>
   </a>
   <!-- readme-section:release-binary-macos -->
-  <a href="https://github.com/moeru-ai/airi/releases/download/v0.15.4/AIRI-0.15.4-darwin-arm64.dmg">
+  <a href="https://github.com/moeru-ai/airi/releases/download/v0.16.0/AIRI-0.16.0-darwin-arm64.dmg">
     <picture>
       <source
         width="33%"
@@ -241,6 +241,7 @@
   - [ ] 协作玩 [Helldivers 2](https://www.playstation.com/en-hk/games/helldivers-2/pc/)（进行中）
   - [x] 在 [Telegram](https://telegram.org) 聊天
   - [x] 在 [Discord](https://discord.com) 聊天
+  - [x] 在 iMessage 聊天（通过 [Photon](https://photon.codes) API）
   - [ ] 记忆
     - [x] 纯浏览器内数据库支持（DuckDB WASM | `pglite`）
     - [ ] Alaya 记忆层（施工中）

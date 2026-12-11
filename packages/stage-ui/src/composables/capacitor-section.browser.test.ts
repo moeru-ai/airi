@@ -103,9 +103,8 @@ describe('capacitor quota display and purchase actions', () => {
   beforeEach(() => {
     pinia = createPinia()
     setActivePinia(pinia)
-    vi.stubEnv('VITE_REVENUECAT_WEB_KEY', 'public-test-key')
-    vi.stubEnv('VITE_DISABLE_FLUX_PURCHASE', 'false')
-    vi.stubEnv('VITE_ENABLE_ANALYTICS', 'true')
+    // A dev build sends no product events. Act as a release build.
+    vi.stubEnv('DEV', false)
     capture.mockClear()
     sdk.getCustomerInfo.mockResolvedValue(customer('monthly'))
     sdk.getOfferings.mockResolvedValue({
@@ -186,7 +185,6 @@ describe('capacitor quota display and purchase actions', () => {
     expect(screen.getByText('Callout', { exact: true }).elements()).toHaveLength(0)
     expect(funnel()).toEqual([
       expect.objectContaining({ name: 'pricing_page_viewed', entry_surface: 'settings_flux', plan_period: 'monthly' }),
-      expect.objectContaining({ name: 'plan_selected', entry_surface: 'settings_flux', plan_id: 'monthly' }),
       expect.objectContaining({ name: 'checkout_started', entry_surface: 'settings_flux', plan_id: 'monthly' }),
     ])
   })
