@@ -2784,6 +2784,9 @@ pages:
             model:
               description: Select the Gemini TTS model to use for speech generation
               placeholder: Select a Gemini model...
+      google-gemini-transcription:
+        description: aistudio.google.com
+        title: Google Gemini
       microsoft-speech:
         description: speech.microsoft.com
         fields:
