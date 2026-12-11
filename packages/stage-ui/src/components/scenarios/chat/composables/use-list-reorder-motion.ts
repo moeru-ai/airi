@@ -24,7 +24,6 @@ export const MOVE_TIMING: KeyframeAnimationOptions = { duration: MOVE_DURATION, 
  * Removal condition: `TransitionGroup` keeps or restarts a running move across repeated updates.
  */
 export function useListReorderMotion(options: {
-  /** The element whose children are the items. */
   list: MaybeRefOrGetter<HTMLElement | null | undefined>
   keys: MaybeRefOrGetter<readonly string[]>
   /** The key of an item element. An element without a key, for example an empty state, does not move. */

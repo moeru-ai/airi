@@ -5,7 +5,7 @@ import { useMutationObserver, useRafFn, useResizeObserver } from '@vueuse/core'
 import { shallowRef, watch } from 'vue'
 
 interface VirtualizerScrollOptions {
-  /** The scroll element of Virtua. The scroll to the end writes its `scrollTop`. */
+  /** The scroll to the end writes its `scrollTop`. */
   container: Readonly<Ref<HTMLElement | null>>
   /** Virtua handle that owns item measurement. */
   virtualizer: Readonly<ShallowRef<VirtualizerHandle | null>>

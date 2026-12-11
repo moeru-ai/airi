@@ -33,19 +33,13 @@ interface Flight {
 }
 
 /**
- * Carries the text of a sent message from the composer into its bubble in the history.
- *
- * The history shows each sent message at once, with the id that the chat stores it with, so the history makes room in
- * the frame of the send and the stored message takes over the same row. When the chat stores it, the history settles
- * it here. A copy of the bubble leaves the composer on the flight layer, above the composer: the bubble opens around
- * the text, and the text turns from the look of the composer into the look of the bubble. The copy leaves from rest,
- * settles in the time of the list move, and lands on the bubble when the history settles. Each frame shows one copy of
- * the text: the composer is empty, and the bubble in the history stays hidden until the copy lands on it.
+ * Carries the text of a sent message from the composer into its bubble in the history. Each frame shows one copy of the
+ * text: the composer is empty, and the bubble stays hidden until the copy lands on it.
  */
 export class ChatSendFlight {
   /** The sent messages that the chat has not stored yet, oldest first. The history shows them. */
   readonly messages = shallowRef<ChatSendFlightMessage[]>([])
-  /** Whether a text leaves the composer now. The composer hides its placeholder until the text is gone. */
+  /** The composer hides its placeholder while it is true, so the placeholder shows after the text is gone. */
   readonly flying = shallowRef(false)
 
   private source?: FlightSource

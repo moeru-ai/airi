@@ -19,7 +19,7 @@ interface ChatHistoryScrollOptions<TMessage> {
   items: Readonly<Ref<HTMLElement[]>>
   messages: Readonly<Ref<TMessage[]>>
   getKey: (message: TMessage, index: number) => string | number
-  /** Scrolls the history to its end, after the rows have their sizes. */
+  /** The scroll waits until the rows have their sizes. */
   scrollToTail: () => void
   /** Drops a scroll to the end that waits, because a hand moved the history in the meantime. */
   cancelScrollToTail?: () => void
@@ -81,7 +81,7 @@ export function useChatHistoryScroll<TMessage>({
   let isFollowingTail = true
   let isPointerOrFocusOnOlderMessage = false
   let isSelectingHistory = false
-  /** Whether a hand holds the scrollbar. The hand then sets the position, and the follow keeps only the end itself. */
+  /** While a hand holds the scrollbar, the hand sets the position, and the follow keeps only the end itself. */
   let isDraggingScrollbar = false
   let previousContainer: HTMLElement | null = null
   let previousLastMessageKey: string | number | null = null
@@ -159,7 +159,7 @@ export function useChatHistoryScroll<TMessage>({
       isFollowingConversation = false
   }, { passive: true })
 
-  /** A hand moves the history, so a scroll to the end that still waits stops. */
+  /** A scroll to the end that waits lands a frame later, after the hand moved, and takes the history back. */
   function markHandScroll() {
     hasUserScrollIntent = true
     cancelScrollToTail()
@@ -190,7 +190,6 @@ export function useChatHistoryScroll<TMessage>({
   useEventListener(containerWindow, ['pointerup', 'pointercancel', 'blur'], endScrollbarDrag)
 
   useEventListener(container, 'touchmove', markHandScroll, { passive: true })
-  /** Whether a scroll area between a target and the history, such as the output of a tool, can move by a wheel. */
   function scrollsInsideMessage(target: EventTarget | null, deltaY: number) {
     for (let element = target instanceof Element ? target : null; element && element !== container.value; element = element.parentElement) {
       const canMove = deltaY < 0
@@ -219,7 +218,7 @@ export function useChatHistoryScroll<TMessage>({
     }
   }, { passive: true })
 
-  /** Scrolls to the end, and follows it. The scroll event of that scroll can come after the end moved again. */
+  /** The scroll event of this scroll can come after the end moved again, so the follow starts before the scroll. */
   function followTail() {
     isFollowingTail = true
     distanceFromEnd = 0

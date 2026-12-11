@@ -48,7 +48,7 @@ export interface UseChatComposerOptions<TAttachment> {
 export interface ChatComposerController<TAttachment> {
   attachments: ShallowRef<TAttachment[]>
   draft: ShallowRef<string>
-  /** Whether an input method editor is composing text. */
+  /** A submit while it is true is ignored, so the Enter that ends a composition sends nothing. */
   isComposing: ShallowRef<boolean>
   replyTarget: Readonly<Ref<ChatHistoryReplyPayload | undefined>>
   addAttachments: (...attachments: TAttachment[]) => void

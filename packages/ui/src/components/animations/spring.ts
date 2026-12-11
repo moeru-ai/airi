@@ -47,7 +47,6 @@ export function springEasing(bounce: number, perceivedMs: number): { easing: str
   }
 }
 
-/** The velocity is in units of the position per second. */
 export interface SpringState {
   position: number
   velocity: number
