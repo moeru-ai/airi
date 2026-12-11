@@ -41,14 +41,12 @@ export function useVirtualizerScroll(
   let didObserveReadyFrame = false
   let pending = false
   const { pause, resume } = useRafFn(() => {
-    const currentVirtualizer = virtualizer.value
-    const currentContainer = container.value
     if (!pending) {
       pause()
       return
     }
 
-    if (!currentVirtualizer || !currentContainer || currentVirtualizer.viewportSize <= 0) {
+    if (!virtualizer.value || !container.value || virtualizer.value.viewportSize <= 0) {
       didObserveReadyFrame = false
       return
     }
@@ -60,7 +58,7 @@ export function useVirtualizerScroll(
       return
     }
 
-    currentContainer.scrollTop = currentContainer.scrollHeight - currentContainer.clientHeight
+    container.value.scrollTop = container.value.scrollHeight - container.value.clientHeight
     pending = false
     didObserveReadyFrame = false
     pause()
@@ -95,21 +93,20 @@ export function useVirtualizerBottomAlignment({
   const renderedItems = shallowRef<HTMLElement[]>([])
 
   function align() {
-    const currentVirtualizer = virtualizer.value
     const lastIndex = itemCount.value - 1
-    if (!currentVirtualizer || lastIndex < 0 || currentVirtualizer.viewportSize <= 0) {
+    if (!virtualizer.value || lastIndex < 0 || virtualizer.value.viewportSize <= 0) {
       bottomOffset.value = 0
       return
     }
 
-    const contentSize = currentVirtualizer.getItemOffset(lastIndex) + currentVirtualizer.getItemSize(lastIndex)
+    const contentSize = virtualizer.value.getItemOffset(lastIndex) + virtualizer.value.getItemSize(lastIndex)
 
     // NOTICE:
     // Virtua keeps its content root at least as tall as the viewport, even for a short list.
     // Its absolute item offsets therefore remain top-aligned when the history scrolls to its end.
     // Source: node_modules/virtua/src/core/store.ts getScrollSize and src/vue/Virtualizer.ts.
     // Remove this translation when Virtua provides native short-list bottom alignment.
-    bottomOffset.value = Math.max(0, currentVirtualizer.viewportSize - contentSize)
+    bottomOffset.value = Math.max(0, virtualizer.value.viewportSize - contentSize)
   }
 
   const { pause, resume } = useRafFn(() => {

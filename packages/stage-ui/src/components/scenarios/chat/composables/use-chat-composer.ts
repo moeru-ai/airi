@@ -15,20 +15,21 @@ export interface ChatComposerSubmission<TAttachment> {
   /** Identity of the user message that the submission becomes, for `ChatSendPayload.messageId`. */
   messageId: string
   sessionId: string
-  /** Message that the new user turn replies to. */
   replyToMessageId?: string
   /** User text without reply presentation text. */
   text: string
 }
 
-/** The observable result of one composer submission attempt. */
+/**
+ * `sent`: the chat took the submission. `restored`: the send failed, and the composer has the draft again. `discarded`:
+ * the send failed after the active session changed, or a reset or a removal of the session cancelled it. `ignored`: the
+ * composer had nothing to send, or an input method was composing.
+ */
 export type ChatComposerSubmitResult = 'discarded' | 'ignored' | 'restored' | 'sent'
 
-/** Work that must finish after the draft is captured and before it is sent. */
+/** Hooks around the start of a send. The send waits for `beforeSend`, and `afterSendStarted` runs before the send settles. */
 export interface ChatComposerSubmitOptions<TAttachment> {
-  /** Runs with the immutable submission, before the chat send begins. */
   beforeSend?: (submission: ChatComposerSubmission<TAttachment>) => Promise<void>
-  /** Runs immediately after the chat send has been started. */
   afterSendStarted?: (submission: ChatComposerSubmission<TAttachment>) => void
 }
 
@@ -47,23 +48,16 @@ export interface UseChatComposerOptions<TAttachment> {
 
 /** Controls the transient state and submission lifecycle of one chat input. */
 export interface ChatComposerController<TAttachment> {
-  /** Attachments currently shown in the composer. */
   attachments: ShallowRef<TAttachment[]>
-  /** User text currently shown in the composer. */
   draft: ShallowRef<string>
   /** Whether an input method editor is composing text. */
   isComposing: ShallowRef<boolean>
-  /** Message currently selected as the reply target. */
   replyTarget: Readonly<Ref<ChatHistoryReplyPayload | undefined>>
-  /** Adds attachments to the current draft. */
   addAttachments: (...attachments: TAttachment[]) => void
-  /** Clears the current reply target. */
   clearReply: () => void
   /** Clears the reply target when the deleted message owns it. */
   clearReplyForMessage: (message: ChatHistoryItem) => void
-  /** Removes one attachment. */
   removeAttachment: (index: number) => void
-  /** Selects a message as the reply target. */
   selectReply: (target: ChatHistoryReplyPayload) => void
   /** Submits one snapshot and restores it after a recoverable failure. */
   submit: (options?: ChatComposerSubmitOptions<TAttachment>) => Promise<ChatComposerSubmitResult>
