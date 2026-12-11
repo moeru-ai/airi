@@ -91,10 +91,6 @@ function isLoadedModelMatching(
   return loaded?.modelId === modelId && loaded.manifest === manifest
 }
 
-function recordLoadedModel(adapter: KokoroAdapter, modelId: string) {
-  loadedModelIds.set(adapter, { modelId, manifest: adapter.manifest })
-}
-
 async function loadAdapterModel(
   adapter: KokoroAdapter,
   modelId: string,
@@ -106,7 +102,7 @@ async function loadAdapterModel(
       await adapter.loadModel(model.quantization, model.platform, options)
     else
       await adapter.loadModel(model.quantization, model.platform)
-    recordLoadedModel(adapter, modelId)
+    loadedModelIds.set(adapter, { modelId, manifest: adapter.manifest })
   })()
 
   const entry = { modelId, promise: loadPromise }
