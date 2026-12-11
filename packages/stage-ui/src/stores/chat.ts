@@ -15,6 +15,7 @@ import { decodeBase64 } from '@moeru/std/base64'
 import { fileSource } from '@proj-airi/audio/encoding'
 import { assertRetainedContextFits, ChatSetupError, classifyFailure, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, isBackgroundRecipe, matchKeywordRecipes, measureRequestTokenUsage, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
 import { supportsResponsesAudioInputEndpoint } from '@proj-airi/provider-inference'
+import { INFERENCE_MAX_REQUEST_BYTES } from '@proj-airi/server-sdk-shared'
 import { ATTR_GEN_AI_AGENT_ID, ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_PROVIDER_NAME, ATTR_GEN_AI_REQUEST_MODEL, ATTR_GEN_AI_TOOL_CALL_ARGUMENTS, ATTR_GEN_AI_TOOL_CALL_ID, ATTR_GEN_AI_TOOL_CALL_RESULT, ATTR_GEN_AI_TOOL_NAME, beginSpan, TraceLinkRelations, trackPath } from '@proj-airi/trace-kit'
 import { AgentAttributes, AgentIdKeys, AgentNames, AgentTracks } from '@proj-airi/trace-kit/agent'
 import { VoiceIdKeys } from '@proj-airi/trace-kit/voice'
@@ -32,6 +33,7 @@ import { useVisionInference } from '../composables/vision/use-vision-inference'
 import { chatAssetIdFrom, inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
+import { encodeImageSmaller } from '../libs/encode-image-smaller'
 import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
 import { syncedRoles } from '../libs/pinia/synced-context'
 import { createChatAnalyticsHooks, getProviderMode } from '../libs/product-signals/events/chat'
@@ -40,6 +42,7 @@ import {
   AIRI_CHAT_ROUND_ID_HEADER,
   AIRI_CHAT_SESSION_ID_HEADER,
 } from '../libs/product-signals/headers'
+import { fitRequestSize } from '../libs/request-size-budget'
 import { getSpeechBusContext, voiceGenerationEnded } from '../services/speech/bus'
 import { projectApprovalHistory } from '../tools/approval-projection'
 import { ASK_QUESTIONS_TOOL_NAME, askQuestionsContent, composeAskQuestionsPrompt, createAskQuestionsTool } from '../tools/ask-questions'
@@ -159,6 +162,27 @@ export interface ChatToolCallRerunPayload extends Omit<ToolCallRerunPayload, 'se
 }
 
 type ProviderHistoryMessage = Exclude<ChatHistoryItem, { role: 'error' }>
+
+/**
+ * The measurement covers the messages and the tools. The request also sends its model, stream options, and
+ * sampling settings, which take far less than this.
+ */
+const REQUEST_ENVELOPE_RESERVE_BYTES = 64 * 1024
+
+/**
+ * Keeps a request to the AIRI service under the body limit of its inference routes. The service and the client read
+ * the same limit, so a request with screenshots never fails as too large. A third-party service has its own limit,
+ * which the client does not know, so its requests go out as they are.
+ */
+async function fitServiceRequestSize(conversation: Conversation, target: { providerId?: string, measureContextBytes: (conversation: Conversation) => number }) {
+  if (!target.providerId || getProviderMode(target.providerId) !== 'official')
+    return conversation
+  return await fitRequestSize(conversation, {
+    maxBytes: INFERENCE_MAX_REQUEST_BYTES - REQUEST_ENVELOPE_RESERVE_BYTES,
+    measure: target.measureContextBytes,
+    encode: encodeImageSmaller,
+  })
+}
 
 function toProviderHistory(messages: ChatHistoryItem[]): Message[] {
   return messages.filter((message): message is ProviderHistoryMessage => message.role !== 'error')
@@ -1079,7 +1103,7 @@ export const useChatStore = defineStore('chat', () => {
           if (!sessionId) {
             if (tokenBudget.contextWindowTokens)
               assertRetainedContextFits(await measureTokens(projected))
-            return projected
+            return await fitServiceRequestSize(projected, target)
           }
           let compact = conversationCompacts.get(sessionId)
           if (!compact) {
@@ -1119,7 +1143,7 @@ export const useChatStore = defineStore('chat', () => {
             return summary
           }
           const scheduleTokens = tokenBudget.inputBudgetTokens !== undefined
-          const prepared = await compact.prepare(projected, {
+          const compacted = await compact.prepare(projected, {
             ...target,
             tokenSoftLimit: tokenBudget.inputBudgetTokens,
             estimateContextTokens: scheduleTokens ? estimateTokens : undefined,
@@ -1128,6 +1152,7 @@ export const useChatStore = defineStore('chat', () => {
               ? compactPriority.summarize(currentSignal => summarize(snapshot, currentSignal), signal)
               : summarize(snapshot, signal),
           }, options?.abortSignal)
+          const prepared = await fitServiceRequestSize(compacted, target)
           const measured = await measureTokens(prepared)
           if (!fitsContextWindow(measured)) {
             const floor = compactMode.value === 'off' ? prepared : compact.retainedFloor(projected)

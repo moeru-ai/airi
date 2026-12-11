@@ -12,6 +12,7 @@ The client sends complete input Items. The gateway forces `store: false`.
 It rejects conversation references, file IDs, background execution, and hosted tools other than web search.
 After authentication, the Responses endpoint accepts a 40 MiB request body so one maximum-size inline file fits with its JSON envelope.
 Other API routes keep the 1 MiB default. Larger requests must use remote URLs or smaller payloads.
+Chat completions later got the same size. See `2026-12-11-inference-request-size.md`.
 The user confirmed native web search support for OpenAI upstreams.
 The server reuses `model-bank/openai` search capabilities for direct OpenAI upstreams.
 The canonical OpenRouter endpoint uses its Responses server tool and maps the provider-neutral tool name at the adapter boundary.
