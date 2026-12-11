@@ -2550,6 +2550,9 @@ pages:
       google-gemini-audio-speech:
         description: aistudio.google.com
         title: Google Gemini
+      google-gemini-transcription:
+        description: aistudio.google.com
+        title: Google Gemini
       microsoft-speech:
         description: speech.microsoft.com
         fields:
