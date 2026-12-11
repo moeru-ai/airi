@@ -45,6 +45,11 @@ export interface UseChatComposerOptions<TAttachment> {
   onSubmit?: (submission: ChatComposerSubmission<TAttachment>) => void
   /** Runs when the send of a submission fails, before the composer gives the draft back or drops it. */
   onSubmitFailed?: (submission: ChatComposerSubmission<TAttachment>) => void
+  /**
+   * Tells whether the chat already shows a failed send, for example as an error message in the history.
+   * The composer shows `sendError` only for the other errors. Without this option, it shows each error.
+   */
+  isErrorHandled?: (error: unknown) => boolean
 }
 
 export interface ChatComposerController<TAttachment> {
@@ -53,6 +58,8 @@ export interface ChatComposerController<TAttachment> {
   /** A submit while it is true is ignored, so the Enter that ends a composition sends nothing. */
   isComposing: ShallowRef<boolean>
   replyTarget: Readonly<Ref<ChatHistoryReplyPayload | undefined>>
+  /** The reason of the last failed send that nothing else shows. It is empty after the next send or a session change. */
+  sendError: Readonly<ShallowRef<string>>
   addAttachments: (...attachments: TAttachment[]) => void
   clearReply: () => void
   /** Clears the reply target when the deleted message owns it. */
@@ -80,6 +87,7 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
   const draft = shallowRef('')
   const isComposing = shallowRef(false)
   const replyTarget = shallowRef<ChatHistoryReplyPayload>()
+  const sendError = shallowRef('')
 
   function addAttachments(...nextAttachments: TAttachment[]) {
     attachments.value = [...attachments.value, ...nextAttachments]
@@ -121,6 +129,7 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
     const submittedReply = replyTarget.value
 
     options.onSubmit?.(submission)
+    sendError.value = ''
     attachments.value = []
     draft.value = ''
     replyTarget.value = undefined
@@ -145,17 +154,23 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
       draft.value = draft.value ? `${submittedDraft}\n${draft.value}` : submittedDraft
       if (!replyTarget.value)
         replyTarget.value = submittedReply
+      if (!options.isErrorHandled?.(error))
+        sendError.value = errorMessageFrom(error) ?? String(error)
       return 'restored'
     }
   }
 
-  watch(options.activeSessionId, clearReply)
+  watch(options.activeSessionId, () => {
+    clearReply()
+    sendError.value = ''
+  })
 
   return {
     attachments,
     draft,
     isComposing,
     replyTarget: shallowReadonly(replyTarget),
+    sendError: shallowReadonly(sendError),
     addAttachments,
     clearReply,
     clearReplyForMessage,

@@ -1,7 +1,7 @@
 import type { ChatHistoryReplyPayload } from '../reply'
 
 import { describe, expect, it, vi } from 'vitest'
-import { shallowRef } from 'vue'
+import { nextTick, shallowRef } from 'vue'
 
 import { useChatComposer } from './use-chat-composer'
 
@@ -90,6 +90,46 @@ describe('useChatComposer', () => {
 
     expect(composer.draft.value).toBe('My answer\nNew draft')
     expect(composer.replyTarget.value).toStrictEqual(secondTarget)
+  })
+
+  // A chat store that never initialized failed each send and stored no error message, so Send did nothing
+  // on screen (Issue #3766). The composer now shows each failed send that the chat does not show.
+  it('shows the reason of a failed send that the chat does not show', async () => {
+    const activeSessionId = shallowRef('session-1')
+    const send = vi.fn().mockRejectedValueOnce(new Error('Chat is not ready')).mockResolvedValueOnce(undefined)
+    const composer = useChatComposer({ activeSessionId, send, isErrorHandled: () => false })
+    composer.draft.value = 'Hello'
+
+    await expect(composer.submit()).resolves.toBe('restored')
+    expect(composer.sendError.value).toBe('Chat is not ready')
+
+    await expect(composer.submit()).resolves.toBe('sent')
+    expect(composer.sendError.value).toBe('')
+  })
+
+  it('shows no reason for a failed send that the chat already shows', async () => {
+    const handled = new Error('Provider failed')
+    const send = vi.fn().mockRejectedValue(handled)
+    const composer = useChatComposer({ activeSessionId: shallowRef('session-1'), send, isErrorHandled: error => error === handled })
+    composer.draft.value = 'Hello'
+
+    await expect(composer.submit()).resolves.toBe('restored')
+
+    expect(composer.draft.value).toBe('Hello')
+    expect(composer.sendError.value).toBe('')
+  })
+
+  it('clears the reason of a failed send after a session change', async () => {
+    const activeSessionId = shallowRef('session-1')
+    const composer = useChatComposer({ activeSessionId, send: vi.fn().mockRejectedValue(new Error('Chat is not ready')) })
+    composer.draft.value = 'Hello'
+    await composer.submit()
+    expect(composer.sendError.value).toBe('Chat is not ready')
+
+    activeSessionId.value = 'session-2'
+    await nextTick()
+
+    expect(composer.sendError.value).toBe('')
   })
 
   it('discards a failed snapshot after the active session changes', async () => {

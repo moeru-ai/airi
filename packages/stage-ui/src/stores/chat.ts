@@ -10,7 +10,7 @@ import type { ChatSessionTaskStatus, StoredVoiceInterruption } from '../types/ch
 import type { DeleteChatMessagePayload } from './chat/session-store'
 import type { ToolCallRerunPayload } from './tool-call-rerun'
 
-import { errorMessageFrom } from '@moeru/std'
+import { errorMessageFrom, errorNameFrom } from '@moeru/std'
 import { decodeBase64 } from '@moeru/std/base64'
 import { fileSource } from '@proj-airi/audio/encoding'
 import { assertRetainedContextFits, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, isBackgroundRecipe, matchKeywordRecipes, measureRequestTokenUsage, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
@@ -1588,18 +1588,41 @@ export const useChatStore = defineStore('chat', () => {
     await chatSession.deleteMessage(payload)
   }
 
-  function appendSendError(sessionId: string, error: unknown) {
-    if (error instanceof DOMException && error.name === 'AbortError')
-      return
-    if (!chatSession.getSessionMessagesIfLoaded(sessionId))
-      return
+  /**
+   * The name of a send error that the chat history already shows.
+   * A synced action that runs in another window gives the caller only the name and the message of its rejection.
+   * So the composer reads this name, not the error object.
+   */
+  const SHOWN_SEND_ERROR_NAME = 'ChatSendErrorShown'
 
+  /**
+   * Tells whether the chat already shows a failed send to the user, or whether the user cancelled it.
+   *
+   * A refusal before the turn starts, for example in an archived session, stores no message in the history.
+   * The composer shows such an error itself, so that a send that fails is never silent.
+   */
+  function isSendErrorHandled(error: unknown) {
+    const name = errorNameFrom(error)
+    return name === 'AbortError' || name === SHOWN_SEND_ERROR_NAME
+  }
+
+  /** Stores a send error in the history, and returns the error that the action rejects with. */
+  function appendSendError(sessionId: string, error: unknown): unknown {
+    // A store that did not load the session, for example one that never initialized, cannot show the error.
+    if (errorNameFrom(error) === 'AbortError' || !chatSession.getSessionMessagesIfLoaded(sessionId))
+      return error
+
+    const content = errorMessageFrom(error) ?? 'Unknown chat operation failure'
     void chatSession.storeMessage(sessionId, {
       role: 'error',
-      content: errorMessageFrom(error) ?? 'Unknown chat operation failure',
+      content,
       id: nanoid(),
       createdAt: Date.now(),
     }).catch(storeError => console.error('[chat] Failed to store a send error:', errorMessageFrom(storeError)))
+
+    const shown = new Error(content, { cause: error })
+    shown.name = SHOWN_SEND_ERROR_NAME
+    return shown
   }
 
   /** Options that only the host sets: a background recipe task, a notice, and what keyword-matched recipes gave the message. */
@@ -1800,8 +1823,7 @@ export const useChatStore = defineStore('chat', () => {
       return await executeSend(payload)
     }
     catch (error) {
-      appendSendError(payload.sessionId, error)
-      throw error
+      throw appendSendError(payload.sessionId, error)
     }
   }
 
@@ -1844,16 +1866,14 @@ export const useChatStore = defineStore('chat', () => {
       const historyIds = chatSession.getSessionMessagesIfLoaded(payload.sessionId)?.map(message => message.id)
       if (isEqual(historyIds, retryHistory.map(message => message.id)))
         await chatSession.replaceSessionHistory(payload.sessionId, storedMessages)
-      appendSendError(payload.sessionId, error)
-      throw error
+      throw appendSendError(payload.sessionId, error)
     }
 
     try {
       await request.done
     }
     catch (error) {
-      appendSendError(payload.sessionId, error)
-      throw error
+      throw appendSendError(payload.sessionId, error)
     }
 
     const completedMessages = chatSession.getSessionMessagesIfLoaded(payload.sessionId)
@@ -2001,6 +2021,7 @@ export const useChatStore = defineStore('chat', () => {
     activeChatArchived,
     chatReadyFor,
     getSessionMessagesIfLoaded,
+    isSendErrorHandled,
     activeSendSessionId,
     activeStreamingMessage,
     backgroundTasks,

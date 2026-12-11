@@ -32,6 +32,7 @@ export const useStageChatComposerStore = defineStore('stage-chat-composer', () =
         attachments: submission.attachments.map(({ type, data, mimeType }) => ({ type, data, mimeType })),
         replyToMessageId: submission.replyToMessageId,
       }),
+      isErrorHandled: chatOrchestrator.isSendErrorHandled,
     })),
     send,
   }
