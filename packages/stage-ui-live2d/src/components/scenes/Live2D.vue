@@ -31,8 +31,9 @@ const props = withDefaults(defineProps<{
   backgroundUrl?: string | null
 
   paused?: boolean
-  mouthOpenSize?: number
-  nowSpeaking?: boolean
+  audioContext?: AudioContext
+  connectSpeech?: (node: AudioNode) => () => void
+  speechActive?: boolean
   themeColorsHue?: number
   themeColorsHueDynamic?: boolean
   /** Drives the bubble above the character. */
@@ -40,8 +41,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   presence: () => presenceBubbleIdle,
   paused: false,
-  mouthOpenSize: 0,
-  nowSpeaking: false,
+  speechActive: false,
   themeColorsHue: 220.44,
   themeColorsHueDynamic: false,
 })
@@ -257,8 +257,9 @@ defineExpose({
         :model-src="modelSrc"
         :model-id="modelId"
         :app="app"
-        :mouth-open-size="mouthOpenSize"
-        :now-speaking="nowSpeaking"
+        :audio-context="audioContext"
+        :connect-speech="connectSpeech"
+        :speech-active="speechActive"
         :width="width"
         :height="height"
         :paused="paused"

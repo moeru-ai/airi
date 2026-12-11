@@ -1,54 +1,13 @@
+import type { SystemAudioLipSyncDriver } from '@proj-airi/model-driver-lipsync/system-audio'
+
 import { errorMessageFrom } from '@moeru/std'
 import { defineStore } from 'pinia'
-import { shallowRef } from 'vue'
-
-/** User-configurable shaping applied to Live2D lipsync from system audio. */
-export interface SystemAudioLipSyncOptions {
-  /**
-   * Minimum normalized input level that can drive mouth movement.
-   * @default 0.08
-   */
-  inputVolumeThreshold: number
-  /**
-   * Maximum delay before an eligible short mouth closure, in milliseconds.
-   * @default 300
-   */
-  randomCloseDelayMs: number
-  /**
-   * Chance from 0 to 1 that an eligible short mouth closure runs.
-   * @default 1
-   */
-  randomCloseProbability: number
-}
-
-/** One visualization and motion-control sample produced from system audio. */
-export interface SystemAudioLipSyncOutput {
-  /** Peak frequency-bin amplitude normalized to the range from 0 to 1. */
-  inputLevel: number
-  /** Live2D mouth-open parameter normalized to the range from 0 to 1. */
-  mouthOpen: number
-}
-
-/** Notifications emitted by a platform-specific system audio lipsync driver. */
-export interface SystemAudioLipSyncCallbacks {
-  onOutput: (output: SystemAudioLipSyncOutput) => void
-  onEnded: () => void
-}
-
-/**
- * Platform boundary used by the shared Live2D controls.
- * Implementations own capture and audio processing; the store owns only UI state and options.
- */
-export interface SystemAudioLipSyncDriver {
-  start: (options: SystemAudioLipSyncOptions, callbacks: SystemAudioLipSyncCallbacks) => Promise<void>
-  updateOptions: (options: SystemAudioLipSyncOptions) => void
-  stop: () => void
-  dispose: () => void
-}
+import { shallowRef, watch } from 'vue'
 
 /** Owns Live2D system audio lipsync configuration and visualization state. */
 export const useSystemAudioLipSyncStore = defineStore('system-audio-lipsync', () => {
   let driver: SystemAudioLipSyncDriver | undefined
+  let generation = 0
 
   const available = shallowRef(false)
   const isActive = shallowRef(false)
@@ -58,16 +17,11 @@ export const useSystemAudioLipSyncStore = defineStore('system-audio-lipsync', ()
   const inputLevel = shallowRef(0)
   const inputVolumeThreshold = shallowRef(0.08)
   const mouthOpen = shallowRef(0)
-  const randomCloseDelayMs = shallowRef(300)
-  const randomCloseProbability = shallowRef(1)
+  const mouthForm = shallowRef(0)
 
-  function currentOptions(): SystemAudioLipSyncOptions {
-    return {
-      inputVolumeThreshold: inputVolumeThreshold.value,
-      randomCloseDelayMs: randomCloseDelayMs.value,
-      randomCloseProbability: randomCloseProbability.value,
-    }
-  }
+  watch(inputVolumeThreshold, (value) => {
+    driver?.updateOptions({ inputVolumeThreshold: value })
+  })
 
   /** Installs the renderer-specific runtime without placing it in Pinia state. */
   function setDriver(nextDriver: SystemAudioLipSyncDriver): void {
@@ -99,48 +53,55 @@ export const useSystemAudioLipSyncStore = defineStore('system-audio-lipsync', ()
     if (!driver)
       throw new Error('System audio lipsync is not available in this runtime')
 
+    const request = ++generation
     isStarting.value = true
     error.value = undefined
     try {
-      await driver.start(currentOptions(), {
+      await driver.start({ inputVolumeThreshold: inputVolumeThreshold.value }, {
         onOutput(output) {
+          if (request !== generation)
+            return
           inputLevel.value = output.inputLevel
           mouthOpen.value = output.mouthOpen
+          mouthForm.value = output.mouthForm
         },
         onEnded() {
-          isActive.value = false
-          isRequested.value = false
-          inputLevel.value = 0
-          mouthOpen.value = 0
+          if (request === generation)
+            stop()
         },
       })
+      if (request !== generation)
+        return
       isActive.value = true
       isRequested.value = true
     }
     catch (cause) {
+      if (request !== generation)
+        return
       error.value = errorMessageFrom(cause) ?? 'Failed to start system audio input'
       isActive.value = false
       isRequested.value = false
       inputLevel.value = 0
       mouthOpen.value = 0
+      mouthForm.value = 0
       throw cause
     }
     finally {
-      isStarting.value = false
+      if (request === generation)
+        isStarting.value = false
     }
   }
 
   /** Stops only the Live2D consumer owned by this store. */
   function stop(): void {
+    generation++
     driver?.stop()
+    isStarting.value = false
     isActive.value = false
     isRequested.value = false
     inputLevel.value = 0
     mouthOpen.value = 0
-  }
-
-  function updateOptions(): void {
-    driver?.updateOptions(currentOptions())
+    mouthForm.value = 0
   }
 
   return {
@@ -152,12 +113,10 @@ export const useSystemAudioLipSyncStore = defineStore('system-audio-lipsync', ()
     inputLevel,
     inputVolumeThreshold,
     mouthOpen,
-    randomCloseDelayMs,
-    randomCloseProbability,
+    mouthForm,
     setDriver,
     clearDriver,
     start,
     stop,
-    updateOptions,
   }
 })

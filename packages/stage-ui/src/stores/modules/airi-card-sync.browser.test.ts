@@ -148,23 +148,6 @@ function cardRequestsOf(fetchCards: { mock: { calls: unknown[][] } }) {
   return fetchCards.mock.calls.filter(call => String(call[0]).includes('/character-cards'))
 }
 
-const nativeFetch = globalThis.fetch
-
-// The built-in card selects the preset Live2D model. While these tests run, a
-// background loader then compiles inline WASM (wlipsync) from a data URL. A
-// broad fetch stub answers that request with card JSON, and the compile fails
-// as an unhandled rejection. Keep WASM requests on the browser fetch, as
-// speech.browser.test.ts does.
-function stubServerFetch(fetchCards: typeof fetch) {
-  vi.stubGlobal('fetch', vi.fn<typeof fetch>((input, init) => {
-    const url = input instanceof Request ? input.url : String(input)
-    if (url.startsWith('data:application/wasm') || url.split('?')[0].endsWith('.wasm'))
-      return nativeFetch(input, init)
-
-    return fetchCards(input, init)
-  }))
-}
-
 const accountId = () => `account-${crypto.randomUUID()}`
 
 function signIn(auth: ReturnType<typeof useAuthStore>, id: string) {
@@ -181,7 +164,7 @@ describe('card synchronization across windows', () => {
   beforeEach(() => {
     localStorage.clear()
     server = createFakeCardServer()
-    stubServerFetch(server.fetchCards)
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(server.fetchCards))
   })
 
   // ROOT CAUSE:
@@ -226,10 +209,10 @@ describe('card synchronization across windows', () => {
     signIn(leader.auth, accountId())
     await expect.poll(() => server.requests.list).toBeGreaterThan(0)
     await leader.cards.synchronizeCards()
-    stubServerFetch((input, init) => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>((input, init) => {
       const url = input instanceof Request ? input.url : String(input)
       return url.includes('/get-session') ? new Promise<Response>(() => {}) : server.fetchCards(input, init)
-    })
+    }))
     const pushesBefore = server.requests.push
 
     // The session answer never arrives, so the runtime rejects this call during teardown.
@@ -280,14 +263,14 @@ describe('card synchronization across windows', () => {
       server.seed('luna', { '/name': 'Luna', '/version': '1.0.0' })
       // The first run saves the cards of the account, then the upload of the own card fails once.
       let failedUploads = 0
-      stubServerFetch((input, init) => {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>((input, init) => {
         const url = input instanceof Request ? input.url : String(input)
         if (init?.method === 'PUT' && url.includes(ownCardId) && failedUploads === 0) {
           failedUploads += 1
           return Promise.resolve(new Response(null, { status: 503 }))
         }
         return server.fetchCards(input, init)
-      })
+      }))
 
       signIn(leader.auth, accountId())
       await expect.poll(() => failedUploads, { timeout: 8000 }).toBe(1)
@@ -306,14 +289,14 @@ describe('card synchronization across windows', () => {
       const ownCardId = await leader.cards.addCard({ name: 'Mira', version: '1.0.0', description: 'Bright' }, 'scratch')
       // The account has no cards. The first run uploads the starter card, then the upload of the own card fails once.
       let failedUploads = 0
-      stubServerFetch((input, init) => {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>((input, init) => {
         const url = input instanceof Request ? input.url : String(input)
         if (init?.method === 'PUT' && url.includes(ownCardId) && failedUploads === 0) {
           failedUploads += 1
           return Promise.resolve(new Response(null, { status: 503 }))
         }
         return server.fetchCards(input, init)
-      })
+      }))
 
       signIn(leader.auth, accountId())
       await expect.poll(() => failedUploads, { timeout: 8000 }).toBe(1)

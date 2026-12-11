@@ -414,6 +414,7 @@ catalog:
   prismarine-viewer: ^1.33.0
   prismarine-windows: ^2.10.0
   publint: ^0.3.25
+  pyoko-web: 0.5.0
   rehype-katex: ^7.0.1
   rehype-parse: ^9.0.1
   rehype-stringify: ^10.0.1
@@ -492,7 +493,6 @@ catalog:
   web-worker: ^1.5.0
   whatwg-mimetype: ^5.0.0
   wheel-gestures: ^2.2.48
-  wlipsync: ^1.3.1
   workbox-window: ^7.4.1
   ws: ^8.21.3
   wxt: ^0.21.4

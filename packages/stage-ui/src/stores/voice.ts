@@ -146,7 +146,12 @@ export const useVoiceStore = defineStore('voice', () => {
   )
   // Motion that follows the voice, for example the MAGIC speaking profile, reads this level in every window.
   controller.use(
-    createSpeechOutputLevelPlugin({ onLevel: level => getSpeechBusContext().emit(speechOutputLevel, { level }) }),
+    createSpeechOutputLevelPlugin({
+      onLevel(level) {
+        speaking.mouthOpenSize = speaking.nowSpeaking ? level : 0
+        getSpeechBusContext().emit(speechOutputLevel, { level })
+      },
+    }),
     { onError: event => report(event.error) },
   )
   const { judge } = useVoiceEndJudge()
