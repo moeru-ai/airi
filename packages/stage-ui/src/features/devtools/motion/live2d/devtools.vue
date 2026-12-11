@@ -106,12 +106,6 @@ watch([systemAudioMouthOpen, systemAudioMouthForm], ([mouthOpen, mouthForm]) => 
     publishSystemAudioMouth(mouthOpen, mouthForm)
 })
 
-watch(
-  systemAudioVolumeThreshold,
-  () => systemAudio.updateOptions(),
-  { immediate: true },
-)
-
 function setDynamics(nextDynamics: Live2DMotionControlDynamics) {
   dynamics.value = nextDynamics
   if (active.value)

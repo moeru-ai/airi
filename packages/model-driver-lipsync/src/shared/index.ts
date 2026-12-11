@@ -17,17 +17,23 @@ export interface Live2DMouth {
 }
 
 const silence = createFrame()
+const neutralVowelWeights: Readonly<VowelWeights> = { a: 0, i: 0, u: 0, e: 0, o: 0 }
 // The VRM 0 profile names its mouth outputs after the five canonical vowels.
 const vowelProfile = Profile.vrm0({ tracks: 'mouth' })
 const live2dProfile = Profile.live2d({ tracks: 'mouth' })
 
 export function createVowelWeights(): VowelWeights {
-  return { a: 0, i: 0, u: 0, e: 0, o: 0 }
+  return { ...neutralVowelWeights }
 }
 
-/** Write the five vowel weights into the renderer's reusable buffer. */
+/** A missing analyzer frame clears stale weights from the renderer's buffer. */
 export function projectVowels(frame: Frame | undefined, weights: VowelWeights): void {
-  vowelProfile.map(frame ?? silence, weights)
+  if (!frame) {
+    Object.assign(weights, neutralVowelWeights)
+    return
+  }
+
+  vowelProfile.map(frame, weights)
 }
 
 /** Tests for voiced or closed-mouth speech before a renderer takes ownership. */
@@ -55,8 +61,7 @@ export class VowelBlend {
 
   clear() {
     this.remainingSeconds = 0
-    for (const vowel of vowels)
-      this.weights[vowel] = 0
+    Object.assign(this.weights, neutralVowelWeights)
   }
 
   /** Returns the weight of speech over the base pose. Zero releases all visemes. */
@@ -81,7 +86,7 @@ export class VowelBlend {
   }
 }
 
-/** Project a frame to both Live2D mouth parameters in a reusable result. */
+/** Each call updates the same result. Copy the values to keep a frame snapshot. */
 export function createLive2DMouthProjection() {
   const mouth: Live2DMouth = { mouthOpen: 0, mouthForm: 0 }
 

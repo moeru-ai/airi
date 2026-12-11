@@ -1,8 +1,8 @@
-import type { SystemAudioLipSyncDriver, SystemAudioLipSyncOptions } from '@proj-airi/model-driver-lipsync/system-audio'
+import type { SystemAudioLipSyncDriver } from '@proj-airi/model-driver-lipsync/system-audio'
 
 import { errorMessageFrom } from '@moeru/std'
 import { defineStore } from 'pinia'
-import { shallowRef } from 'vue'
+import { shallowRef, watch } from 'vue'
 
 /** Owns Live2D system audio lipsync configuration and visualization state. */
 export const useSystemAudioLipSyncStore = defineStore('system-audio-lipsync', () => {
@@ -19,9 +19,9 @@ export const useSystemAudioLipSyncStore = defineStore('system-audio-lipsync', ()
   const mouthOpen = shallowRef(0)
   const mouthForm = shallowRef(0)
 
-  function currentOptions(): SystemAudioLipSyncOptions {
-    return { inputVolumeThreshold: inputVolumeThreshold.value }
-  }
+  watch(inputVolumeThreshold, (value) => {
+    driver?.updateOptions({ inputVolumeThreshold: value })
+  })
 
   /** Installs the renderer-specific runtime without placing it in Pinia state. */
   function setDriver(nextDriver: SystemAudioLipSyncDriver): void {
@@ -57,7 +57,7 @@ export const useSystemAudioLipSyncStore = defineStore('system-audio-lipsync', ()
     isStarting.value = true
     error.value = undefined
     try {
-      await driver.start(currentOptions(), {
+      await driver.start({ inputVolumeThreshold: inputVolumeThreshold.value }, {
         onOutput(output) {
           if (request !== generation)
             return
@@ -104,10 +104,6 @@ export const useSystemAudioLipSyncStore = defineStore('system-audio-lipsync', ()
     mouthForm.value = 0
   }
 
-  function updateOptions(): void {
-    driver?.updateOptions(currentOptions())
-  }
-
   return {
     available,
     isActive,
@@ -122,6 +118,5 @@ export const useSystemAudioLipSyncStore = defineStore('system-audio-lipsync', ()
     clearDriver,
     start,
     stop,
-    updateOptions,
   }
 })
