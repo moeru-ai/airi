@@ -29,10 +29,6 @@ type TranscriptionEvent
 
 const sseEncoder = new TextEncoder()
 
-function encodeSSE(event: TranscriptionEvent) {
-  return sseEncoder.encode(`data: ${JSON.stringify(event)}\n\n`)
-}
-
 /**
  * Reads the audio of a streaming request body.
  *
@@ -95,9 +91,9 @@ export const providerGoogleGeminiTranscription = defineProvider<GoogleGeminiTran
                 model: model || DEFAULT_MODEL,
                 audio,
                 signal,
-                onSnapshot: snapshot => controller.enqueue(encodeSSE(snapshot)),
+                onSnapshot: snapshot => controller.enqueue(sseEncoder.encode(`data: ${JSON.stringify(snapshot satisfies TranscriptionEvent)}\n\n`)),
               }).then(() => {
-                controller.enqueue(encodeSSE({ delta: '', type: 'transcript.text.done' }))
+                controller.enqueue(sseEncoder.encode(`data: ${JSON.stringify({ delta: '', type: 'transcript.text.done' } satisfies TranscriptionEvent)}\n\n`))
                 controller.close()
               }, (error: unknown) => {
                 controller.error(error)
