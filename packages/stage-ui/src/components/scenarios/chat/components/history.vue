@@ -3,12 +3,13 @@ import type { VirtualizerHandle } from 'virtua/vue'
 
 import type { ChatToolCallRerunEvent, ToolCallRerunRequest } from '../../../../stores/tool-call-rerun'
 import type { ChatHistoryItem, StreamingAssistantMessage } from '../../../../types/chat'
+import type { ChatSendFlight, ChatSendFlightMessage } from '../composables/chat-send-flight'
 import type { ChatHistoryReplyPayload } from '../reply'
 import type { ChatToolCallRendererRegistry, ChatToolCallWidgetRegistry } from './tool-call-renderer'
 
 import { useNow } from '@vueuse/core'
 import { Virtualizer } from 'virtua/vue'
-import { computed, useTemplateRef } from 'vue'
+import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import ChatAssistantItem from './assistant-item.vue'
@@ -32,6 +33,8 @@ const props = withDefaults(defineProps<{
   messages: ChatHistoryItem[]
   streamingMessage?: StreamingAssistantMessage
   sending?: boolean
+  /** Carries a message that the owner sends from the composer into its bubble. */
+  sendFlight?: ChatSendFlight
   assistantLabel?: string
   userLabel?: string
   errorLabel?: string
@@ -108,10 +111,11 @@ const CHAT_HISTORY_OVERSCAN = 600
 
 const scrollContainerRef = useTemplateRef<InstanceType<typeof ChatHistoryScrollContainer>>('scroll-container')
 const chatHistoryRef = computed<HTMLElement | null>(() => scrollContainerRef.value?.viewport ?? null)
+const chatHistoryAreaRef = computed<HTMLElement | null>(() => scrollContainerRef.value?.area ?? null)
 const virtualizerRef = useTemplateRef<VirtualizerHandle>('virtualizer')
 const tailInset = computed(() => props.tailInset)
-const { scrollToIndex } = useVirtualizerScroll({
-  tailInset,
+const { scrollToTail } = useVirtualizerScroll({
+  container: chatHistoryRef,
   virtualizer: virtualizerRef,
 })
 
@@ -145,19 +149,47 @@ function canReplyToMessage(message: ChatHistoryItem) {
 
   return getChatHistoryItemCopyText(message).trim().length > 0
 }
+// A message that the owner sent shows at once, so the history makes room in the frame of the send. When the chat stores
+// the message, the stored message takes over the row with its key, so the row stays in place and arrives only once.
+const sentRowKeys = new Map<string, string>()
+const storedSentMessage = shallowRef<ChatSendFlightMessage>()
+let sentMessageBaseline = 0
+const sentRowKey = (sent: ChatSendFlightMessage) => `chat-send-flight-${sent.sentAt}`
+watch(() => props.sendFlight?.message.value, () => {
+  sentMessageBaseline = props.messages.length
+}, { flush: 'sync' })
+watch([() => props.messages.length, () => props.sendFlight?.message.value], ([, sent]) => {
+  if (!sent || storedSentMessage.value === sent)
+    return
+  const stored = props.messages.slice(sentMessageBaseline).find(message => message.role === 'user' && message.id)
+  if (!stored?.id)
+    return
+  sentRowKeys.set(stored.id, sentRowKey(sent))
+  storedSentMessage.value = sent
+}, { flush: 'sync' })
+const sentMessage = computed<ChatHistoryItem | undefined>(() => {
+  const sent = props.sendFlight?.message.value
+  if (!sent || storedSentMessage.value === sent)
+    return undefined
+  return { id: sentRowKey(sent), role: 'user', content: sent.text, createdAt: sent.sentAt }
+})
+function rowKeyOf(message: ChatHistoryItem, index: number) {
+  return (message.id && sentRowKeys.get(message.id)) || getChatHistoryItemKey(message, index)
+}
 const renderMessages = computed<ChatHistoryItem[]>(() => {
+  const messages = sentMessage.value ? [...props.messages, sentMessage.value] : props.messages
   if (!props.sending)
-    return props.messages
+    return messages
 
   const streamId = streaming.value.id
   if (!streamId)
-    return props.messages
+    return messages
 
-  const hasStreamAlready = props.messages.some(message => message.role === 'assistant' && message.id === streamId)
+  const hasStreamAlready = messages.some(message => message.role === 'assistant' && message.id === streamId)
   if (hasStreamAlready)
-    return props.messages
+    return messages
 
-  return [...props.messages, streaming.value]
+  return [...messages, streaming.value]
 })
 function canRetryMessageAt(index: number) {
   if (props.readonly)
@@ -199,13 +231,15 @@ const { itemProps, renderedItems } = useVirtualizerBottomAlignment({
 
 useChatHistoryScroll({
   container: chatHistoryRef,
+  scrollArea: chatHistoryAreaRef,
   items: renderedItems,
   messages: renderMessages,
-  getKey: getChatHistoryItemKey,
-  scrollToIndex,
+  getKey: rowKeyOf,
+  scrollToTail,
   tailInset,
   passive: computed(() => props.passive),
   hiddenBefore: computed(() => props.expiredBefore),
+  sendFlight: computed(() => props.sendFlight),
 })
 useChatHistoryTopFade({
   container: chatHistoryRef,
@@ -296,7 +330,7 @@ function emitToolCallRerun(
       <template #default="{ item: message, index }">
         <!-- The space belongs to the first row, so the virtualizer measures it with the row. -->
         <div
-          :key="getChatHistoryItemKey(message, index)"
+          :key="rowKeyOf(message, index)"
           :style="index === 0 && headInset > 0 ? { paddingTop: `${headInset}px` } : undefined"
         >
           <!-- An expired message takes its time label with it, so no label floats in an empty feed. -->
@@ -308,7 +342,7 @@ function emitToolCallRerun(
           />
           <!-- Audio end-to-end tests read rendered messages through data-chat-message-role. -->
           <ChatHistoryMessageFrame
-            :key="getChatHistoryItemKey(message, index)"
+            :key="rowKeyOf(message, index)"
             :data-chat-message-role="message.role"
             :variant="variant"
             :scroll-container="chatHistoryRef"
@@ -324,7 +358,6 @@ function emitToolCallRerun(
               :can-retry="canRetryMessageAt(index)"
               :can-delete="!readonly"
               :show-placeholder="sending && index === renderMessages.length - 1"
-              :scroll-container="chatHistoryRef"
               :variant="variant"
               :surface="surface"
               @copy="emitCopyMessage(message, index)"
@@ -339,7 +372,6 @@ function emitToolCallRerun(
               :can-reply="canReplyToMessage(message)"
               :show-placeholder="shouldShowPlaceholder(message) && showStreamingPlaceholder"
               :streaming="shouldShowPlaceholder(message)"
-              :scroll-container="chatHistoryRef"
               :variant="variant"
               :surface="surface"
               :tool-call-renderers="toolCallRenderers"
@@ -363,7 +395,6 @@ function emitToolCallRerun(
               :reply-target="getReplyTarget(message)"
               :can-reply="canReplyToMessage(message)"
               :can-delete="!readonly"
-              :scroll-container="chatHistoryRef"
               :variant="variant"
               :surface="surface"
               :align-start="alignUserStart"

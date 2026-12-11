@@ -36,13 +36,13 @@ function replaceMessageItems(container: HTMLElement, messageCount: number) {
 function startScrollBehavior({
   container,
   messages,
-  scrollToIndex,
+  scrollToTail,
   tailInset = shallowRef(0),
   passive = shallowRef(false),
 }: {
   container: ShallowRef<HTMLElement | null>
   messages: ShallowRef<TestMessage[]>
-  scrollToIndex: (index: number, align: 'start' | 'end') => void
+  scrollToTail: () => void
   tailInset?: ShallowRef<number>
   passive?: ShallowRef<boolean>
 }) {
@@ -54,7 +54,7 @@ function startScrollBehavior({
       items: shallowRef([]),
       messages,
       getKey: message => message.id,
-      scrollToIndex,
+      scrollToTail,
       tailInset,
       passive,
     })
@@ -85,17 +85,17 @@ describe('useChatHistoryScroll', () => {
   it('requests the restored history tail after delayed hydration', async () => {
     const container = shallowRef<HTMLElement | null>(null)
     const messages = shallowRef<TestMessage[]>([])
-    const scrollToIndex = vi.fn()
-    startScrollBehavior({ container, messages, scrollToIndex })
+    const scrollToTail = vi.fn()
+    startScrollBehavior({ container, messages, scrollToTail })
 
     await flushReactivity()
-    expect(scrollToIndex).not.toHaveBeenCalled()
+    expect(scrollToTail).not.toHaveBeenCalled()
 
     container.value = createScrollContainer(2)
     messages.value = [{ id: 'user-1' }, { id: 'assistant-1' }]
     await flushReactivity()
 
-    expect(scrollToIndex).toHaveBeenCalledWith(1, 'end')
+    expect(scrollToTail).toHaveBeenCalled()
   })
 
   it('aligns a new tail message to the viewport end', async () => {
@@ -103,17 +103,16 @@ describe('useChatHistoryScroll', () => {
     currentContainer.scrollTop = currentContainer.scrollHeight
     const container = shallowRef<HTMLElement | null>(currentContainer)
     const messages = shallowRef<TestMessage[]>([{ id: 'user-1' }, { id: 'assistant-1' }])
-    const scrollToIndex = vi.fn()
-    startScrollBehavior({ container, messages, scrollToIndex })
+    const scrollToTail = vi.fn()
+    startScrollBehavior({ container, messages, scrollToTail })
     await flushReactivity()
-    scrollToIndex.mockClear()
+    scrollToTail.mockClear()
 
     replaceMessageItems(currentContainer, 3)
     messages.value = [...messages.value, { id: 'assistant-2' }]
     await flushReactivity()
 
-    expect(scrollToIndex).toHaveBeenCalledTimes(1)
-    expect(scrollToIndex).toHaveBeenCalledWith(2, 'end')
+    expect(scrollToTail).toHaveBeenCalledTimes(1)
   })
 
   it('blocks a new-message scroll while the reader points at an older message', async () => {
@@ -121,17 +120,17 @@ describe('useChatHistoryScroll', () => {
     currentContainer.scrollTop = currentContainer.scrollHeight
     const container = shallowRef<HTMLElement | null>(currentContainer)
     const messages = shallowRef<TestMessage[]>([{ id: 'user-1' }, { id: 'assistant-1' }])
-    const scrollToIndex = vi.fn()
-    startScrollBehavior({ container, messages, scrollToIndex })
+    const scrollToTail = vi.fn()
+    startScrollBehavior({ container, messages, scrollToTail })
     await flushReactivity()
-    scrollToIndex.mockClear()
+    scrollToTail.mockClear()
 
     currentContainer.firstElementChild?.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))
     replaceMessageItems(currentContainer, 3)
     messages.value = [...messages.value, { id: 'assistant-2' }]
     await flushReactivity()
 
-    expect(scrollToIndex).not.toHaveBeenCalled()
+    expect(scrollToTail).not.toHaveBeenCalled()
   })
 
   it('keeps following after a layout-only scroll moves the viewport from the tail', async () => {
@@ -139,10 +138,10 @@ describe('useChatHistoryScroll', () => {
     currentContainer.scrollTop = currentContainer.scrollHeight
     const container = shallowRef<HTMLElement | null>(currentContainer)
     const messages = shallowRef<TestMessage[]>([{ id: 'user-1' }, { id: 'assistant-1' }])
-    const scrollToIndex = vi.fn()
-    startScrollBehavior({ container, messages, scrollToIndex })
+    const scrollToTail = vi.fn()
+    startScrollBehavior({ container, messages, scrollToTail })
     await flushReactivity()
-    scrollToIndex.mockClear()
+    scrollToTail.mockClear()
 
     currentContainer.scrollTop = 0
     currentContainer.dispatchEvent(new Event('scroll'))
@@ -150,7 +149,7 @@ describe('useChatHistoryScroll', () => {
     messages.value = [...messages.value, { id: 'assistant-2' }]
     await flushReactivity()
 
-    expect(scrollToIndex).toHaveBeenCalledWith(2, 'end')
+    expect(scrollToTail).toHaveBeenCalled()
   })
 
   // https://github.com/moeru-ai/airi/pull/2489#discussion_r3968140754
@@ -166,17 +165,16 @@ describe('useChatHistoryScroll', () => {
     currentContainer.scrollTop = currentContainer.scrollHeight
     const container = shallowRef<HTMLElement | null>(currentContainer)
     const messages = shallowRef<TestMessage[]>([{ id: 'user-1' }, { id: 'assistant-1' }])
-    const scrollToIndex = vi.fn()
+    const scrollToTail = vi.fn()
     const tailInset = shallowRef(80)
-    startScrollBehavior({ container, messages, scrollToIndex, tailInset })
+    startScrollBehavior({ container, messages, scrollToTail, tailInset })
     await flushReactivity()
-    scrollToIndex.mockClear()
+    scrollToTail.mockClear()
 
     tailInset.value = 144
     await flushReactivity()
 
-    expect(scrollToIndex).toHaveBeenCalledTimes(1)
-    expect(scrollToIndex).toHaveBeenCalledWith(1, 'end')
+    expect(scrollToTail).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the reader position after the composer inset changes away from the tail', async () => {
@@ -184,11 +182,11 @@ describe('useChatHistoryScroll', () => {
     currentContainer.scrollTop = currentContainer.scrollHeight
     const container = shallowRef<HTMLElement | null>(currentContainer)
     const messages = shallowRef<TestMessage[]>([{ id: 'user-1' }, { id: 'assistant-1' }])
-    const scrollToIndex = vi.fn()
+    const scrollToTail = vi.fn()
     const tailInset = shallowRef(80)
-    startScrollBehavior({ container, messages, scrollToIndex, tailInset })
+    startScrollBehavior({ container, messages, scrollToTail, tailInset })
     await flushReactivity()
-    scrollToIndex.mockClear()
+    scrollToTail.mockClear()
 
     currentContainer.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -100 }))
     currentContainer.scrollTop = 0
@@ -196,7 +194,7 @@ describe('useChatHistoryScroll', () => {
     tailInset.value = 144
     await flushReactivity()
 
-    expect(scrollToIndex).not.toHaveBeenCalled()
+    expect(scrollToTail).not.toHaveBeenCalled()
   })
 
   it('stops following after a user scroll moves the viewport from the tail', async () => {
@@ -204,10 +202,10 @@ describe('useChatHistoryScroll', () => {
     currentContainer.scrollTop = currentContainer.scrollHeight
     const container = shallowRef<HTMLElement | null>(currentContainer)
     const messages = shallowRef<TestMessage[]>([{ id: 'user-1' }, { id: 'assistant-1' }])
-    const scrollToIndex = vi.fn()
-    startScrollBehavior({ container, messages, scrollToIndex })
+    const scrollToTail = vi.fn()
+    startScrollBehavior({ container, messages, scrollToTail })
     await flushReactivity()
-    scrollToIndex.mockClear()
+    scrollToTail.mockClear()
 
     currentContainer.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -100 }))
     currentContainer.scrollTop = 0
@@ -216,7 +214,7 @@ describe('useChatHistoryScroll', () => {
     messages.value = [...messages.value, { id: 'assistant-2' }]
     await flushReactivity()
 
-    expect(scrollToIndex).not.toHaveBeenCalled()
+    expect(scrollToTail).not.toHaveBeenCalled()
   })
 
   it('returns to the tail when the history turns passive, and keeps following after an older selection', async () => {
@@ -224,11 +222,11 @@ describe('useChatHistoryScroll', () => {
     currentContainer.scrollTop = currentContainer.scrollHeight
     const container = shallowRef<HTMLElement | null>(currentContainer)
     const messages = shallowRef<TestMessage[]>([{ id: 'user-1' }, { id: 'assistant-1' }])
-    const scrollToIndex = vi.fn()
+    const scrollToTail = vi.fn()
     const passive = shallowRef(false)
-    startScrollBehavior({ container, messages, scrollToIndex, passive })
+    startScrollBehavior({ container, messages, scrollToTail, passive })
     await flushReactivity()
-    scrollToIndex.mockClear()
+    scrollToTail.mockClear()
 
     // An inert history never changes its selection again, so nothing else clears this.
     document.getSelection()?.selectAllChildren(currentContainer.firstElementChild!)
@@ -236,27 +234,27 @@ describe('useChatHistoryScroll', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
     passive.value = true
     await flushReactivity()
-    expect(scrollToIndex).toHaveBeenCalledWith(1, 'end')
+    expect(scrollToTail).toHaveBeenCalled()
+    scrollToTail.mockClear()
 
     replaceMessageItems(currentContainer, 3)
     messages.value = [...messages.value, { id: 'assistant-2' }]
     await flushReactivity()
-    expect(scrollToIndex).toHaveBeenLastCalledWith(2, 'end')
+    expect(scrollToTail).toHaveBeenCalled()
   })
 
   it('keeps a streaming tail aligned to the viewport end', async () => {
     const currentContainer = createScrollContainer(1)
     const container = shallowRef<HTMLElement | null>(currentContainer)
     const messages = shallowRef<TestMessage[]>([{ id: 'assistant-1' }])
-    const scrollToIndex = vi.fn()
-    startScrollBehavior({ container, messages, scrollToIndex })
+    const scrollToTail = vi.fn()
+    startScrollBehavior({ container, messages, scrollToTail })
     await flushReactivity()
-    scrollToIndex.mockClear()
+    scrollToTail.mockClear()
 
     messages.value = [{ id: 'assistant-1' }]
     await flushReactivity()
 
-    expect(scrollToIndex).toHaveBeenCalledTimes(1)
-    expect(scrollToIndex).toHaveBeenCalledWith(0, 'end')
+    expect(scrollToTail).toHaveBeenCalledTimes(1)
   })
 })

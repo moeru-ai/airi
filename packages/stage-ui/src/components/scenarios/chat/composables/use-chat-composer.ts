@@ -37,6 +37,8 @@ export interface UseChatComposerOptions<TAttachment> {
   activeSessionId: Readonly<Ref<string>>
   /** Sends one composer snapshot through the chat domain. */
   send: (submission: ChatComposerSubmission<TAttachment>) => Promise<unknown>
+  /** Runs when a submission leaves the composer, before the composer clears the draft. */
+  onSubmit?: (submission: ChatComposerSubmission<TAttachment>) => void
 }
 
 /** Controls the transient state and submission lifecycle of one chat input. */
@@ -119,6 +121,7 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
     const submittedDraft = draft.value
     const submittedReply = replyTarget.value
 
+    options.onSubmit?.(submission)
     attachments.value = []
     draft.value = ''
     replyTarget.value = undefined

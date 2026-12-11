@@ -22,9 +22,14 @@ const mobileViewportRef = useTemplateRef<HTMLElement>('mobile-viewport')
 const viewport = computed<HTMLElement | null>(() => props.variant === 'desktop'
   ? desktopAreaRef.value?.viewport ?? null
   : mobileViewportRef.value)
+/** The element that holds the viewport and its scrollbar. The mobile viewport is its own, with the native scrollbar. */
+const area = computed<HTMLElement | null>(() => props.variant === 'desktop'
+  ? (desktopAreaRef.value?.$el as HTMLElement | undefined) ?? null
+  : mobileViewportRef.value)
 
 defineExpose({
   viewport,
+  area,
 })
 </script>
 

@@ -14,7 +14,7 @@ import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-ch
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { ChatBackgroundTasks, ChatHistory, JournalPreviewModal } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
-import { ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
@@ -26,7 +26,7 @@ import { BasicTextarea, DropdownMenu, GhostButton, MenuItem, MenuSeparator } fro
 import { until, useAsyncState, useElementSize, useLocalStorage, usePreferredReducedMotion } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, onMounted, provide, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onScopeDispose, provide, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import ApprovalGrantModePicker from './approval-grant-mode-picker.vue'
@@ -265,8 +265,19 @@ function sendToChat(payload: ChatSendPayload) {
 }
 provide(chatOwnerSendKey, sendToChat)
 
+// The text of a message that the owner sends flies from the composer into its bubble.
+const sendFlight = new ChatSendFlight()
+const messageInputField = useTemplateRef<InstanceType<typeof BasicTextarea>>('message-input')
+watch(activeSessionId, () => sendFlight.cancel())
+onScopeDispose(() => sendFlight.cancel())
+
 const composer = useChatComposer<ChatImageAttachment>({
   activeSessionId,
+  onSubmit: (submission) => {
+    const field = messageInputField.value?.$el
+    if (field instanceof HTMLTextAreaElement && submission.attachments.length === 0 && !submission.replyToMessageId)
+      sendFlight.launch(field, submission.text)
+  },
   send: submission => sendToChat({
     sessionId: submission.sessionId,
     text: submission.text,
@@ -315,10 +326,13 @@ const { showStopAction, stopActiveResponse, submitInterruptingResponse } = useCh
   generating: computed(() => activeTurns.value.some(turn => turn.sessionId === activeSessionId.value)),
   hasSubmission,
   submit: async (hooks) => {
-    await composer.submit({
+    const result = await composer.submit({
       beforeSend: hooks && (submission => hooks.beforeSend(submission.sessionId)),
       afterSendStarted: hooks && (submission => hooks.afterSendStarted(submission.sessionId)),
     })
+    // A failed send gives the text back to the composer, so the text that waits to fly goes away with it.
+    if (result === 'restored' || result === 'discarded')
+      sendFlight.cancel()
   },
 })
 
@@ -538,6 +552,7 @@ defineExpose({
         :messages="historyMessages"
         :assistant-label="assistantLabel"
         :sending="isActiveSessionSending"
+        :send-flight="sendFlight"
         :streaming-message="visibleStreamingMessage"
         :tail-inset="tailInset"
         :head-inset="props.headInset"
@@ -672,6 +687,7 @@ defineExpose({
             @cancel="handleCancelReply"
           />
           <BasicTextarea
+            ref="message-input"
             v-model="messageInput"
             :submit-on-enter="false"
             :readonly="voiceActive"
@@ -683,6 +699,9 @@ defineExpose({
               solidSurfaces ? 'min-h-[2lh] py-2' : 'min-h-[calc(1lh+0.5rem)] py-1',
               'text-neutral-700 placeholder:text-neutral-400 dark:text-neutral-200 dark:placeholder:text-neutral-500',
               'transition-colors duration-200 ease-out motion-reduce:transition-none',
+              // The placeholder shows after a sent text has left the field, so the two never cover each other.
+              'placeholder:transition-opacity placeholder:duration-200 placeholder:ease-linear',
+              sendFlight.flying.value ? 'placeholder:opacity-0' : '',
             ]"
             @compositionstart="isComposing = true"
             @compositionend="isComposing = false"

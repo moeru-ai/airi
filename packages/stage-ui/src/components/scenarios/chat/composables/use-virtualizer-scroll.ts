@@ -4,15 +4,10 @@ import type { Ref, ShallowRef } from 'vue'
 import { useMutationObserver, useRafFn, useResizeObserver } from '@vueuse/core'
 import { shallowRef, watch } from 'vue'
 
-interface VirtualScrollRequest {
-  align: 'start' | 'end'
-  index: number
-}
-
 interface VirtualizerScrollOptions {
-  /** Extra space reserved after an end-aligned item. */
-  tailInset: Readonly<Ref<number>>
-  /** Virtua handle that owns item measurement and scrolling. */
+  /** The element that scrolls. */
+  container: Readonly<Ref<HTMLElement | null>>
+  /** Virtua handle that owns item measurement. */
   virtualizer: Readonly<ShallowRef<VirtualizerHandle | null>>
 }
 
@@ -23,25 +18,33 @@ interface VirtualizerBottomAlignmentOptions {
 }
 
 /**
- * Queues the latest index scroll until Virtua has measured its viewport.
+ * Scrolls the history to its end once Virtua has measured its viewport.
  *
  * Virtua exposes its component handle before its internal ResizeObserver stores
  * a non-zero viewport size. This adapter polls only while one request waits for that value.
+ *
+ * The scroll goes to the end of the container, so the space under the newest
+ * message is in view too. It does not use the scroll commands of Virtua: they
+ * align their target again at every change of an item size until no size
+ * changes for 150 ms, and a streamed reply changes sizes all the time. That
+ * held the history at the end while the reader scrolled away. After this
+ * scroll, the caller keeps the end in view, because it knows the reader.
+ * Source: the scroll scheduler of the container scroller in node_modules/virtua/lib/core/index.js (virtua 0.50.4).
  */
 export function useVirtualizerScroll(
-  { tailInset, virtualizer }: VirtualizerScrollOptions,
+  { container, virtualizer }: VirtualizerScrollOptions,
 ) {
   let didObserveReadyFrame = false
-  const pendingRequest = shallowRef<VirtualScrollRequest>()
+  let pending = false
   const { pause, resume } = useRafFn(() => {
     const currentVirtualizer = virtualizer.value
-    const request = pendingRequest.value
-    if (!request) {
+    const currentContainer = container.value
+    if (!pending) {
       pause()
       return
     }
 
-    if (!currentVirtualizer || currentVirtualizer.viewportSize <= 0) {
+    if (!currentVirtualizer || !currentContainer || currentVirtualizer.viewportSize <= 0) {
       didObserveReadyFrame = false
       return
     }
@@ -53,18 +56,15 @@ export function useVirtualizerScroll(
       return
     }
 
-    currentVirtualizer.scrollToIndex(request.index, {
-      align: request.align,
-      offset: request.align === 'end' ? Math.max(0, tailInset.value) : 0,
-    })
-    pendingRequest.value = undefined
+    currentContainer.scrollTop = currentContainer.scrollHeight - currentContainer.clientHeight
+    pending = false
     didObserveReadyFrame = false
     pause()
   }, { immediate: false })
 
   return {
-    scrollToIndex(index: number, align: 'start' | 'end') {
-      pendingRequest.value = { align, index }
+    scrollToTail() {
+      pending = true
       didObserveReadyFrame = false
       resume()
     },
@@ -97,7 +97,7 @@ export function useVirtualizerBottomAlignment({
 
     // NOTICE:
     // Virtua keeps its content root at least as tall as the viewport, even for a short list.
-    // Its absolute item offsets therefore remain top-aligned after scrollToIndex(..., { align: 'end' }).
+    // Its absolute item offsets therefore remain top-aligned when the history scrolls to its end.
     // Source: node_modules/virtua/src/core/store.ts getScrollSize and src/vue/Virtualizer.ts.
     // Remove this translation when Virtua provides native short-list bottom alignment.
     bottomOffset.value = Math.max(0, currentVirtualizer.viewportSize - contentSize)
