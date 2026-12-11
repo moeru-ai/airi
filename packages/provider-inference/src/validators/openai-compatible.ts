@@ -21,6 +21,12 @@ interface OpenAICompatibleValidationOptions<TConfig extends { apiKey?: string, b
     intervalMs?: number
   }
   skipApiKeyCheck?: boolean
+  /**
+   * Selects the HTTP statuses that fail the connectivity check. The default fails on a rejected
+   * key (401 and 403) and on a server error, and tolerates the client errors of providers that
+   * serve chat without a models route.
+   */
+  connectivityFailureStatus?: (status: number) => boolean
   connectivityFailureReason?: (input: { config: TConfig, error: unknown, errorMessage: string }) => string
   modelListFailureReason?: (input: { config: TConfig, error: unknown, errorMessage: string }) => string
   chatCompletionTokenParameter?: 'max_tokens' | 'max_completion_tokens'
@@ -109,6 +115,8 @@ export function createOpenAICompatibleValidators<TConfig extends { apiKey?: stri
 ): ProviderDefinition<TConfig>['validators'] {
   const checks = options?.checks ?? [ProviderValidationCheck.Connectivity, ProviderValidationCheck.ModelList]
   const additionalHeaders = options?.additionalHeaders
+  const connectivityFailureStatus = options?.connectivityFailureStatus
+    ?? ((status: number) => status >= 500 || status === 401 || status === 403)
   const missingValidationModelReason = 'No model available for validation. Configure a model manually and try again.'
 
   interface ChatCheckResult {
@@ -281,8 +289,8 @@ export function createOpenAICompatibleValidators<TConfig extends { apiKey?: stri
             signal: controller.signal,
           })
 
-          if (response.status >= 500) {
-            const errorMessage = `Server error: HTTP ${response.status}`
+          if (connectivityFailureStatus(response.status)) {
+            const errorMessage = `HTTP ${response.status}`
             const reason = options?.connectivityFailureReason
               ? options.connectivityFailureReason({ config, error: new Error(errorMessage), errorMessage })
               : `Connectivity check failed: ${errorMessage}`
