@@ -91,7 +91,7 @@ export class ChatSendFlight {
   land(container: HTMLElement, riseOffset: () => number) {
     const source = this.source
     const layer = this.layer()
-    const bubble = source && findBubble(container, source.id)
+    const bubble = source && container.querySelector<HTMLElement>(`[data-chat-message-id="${CSS.escape(source.id)}"] .chat-message-item-container`)
     if (!source || !layer || !bubble)
       return
     this.source = undefined
@@ -196,7 +196,7 @@ export class ChatSendFlight {
     if (!layer)
       return
     if (!flight.bubble.isConnected) {
-      const bubble = findBubble(flight.container, flight.id)
+      const bubble = flight.container.querySelector<HTMLElement>(`[data-chat-message-id="${CSS.escape(flight.id)}"] .chat-message-item-container`)
       if (!bubble)
         return
       bubble.style.visibility = 'hidden'
@@ -217,10 +217,6 @@ export class ChatSendFlight {
   private updateFlying() {
     this.flying.value = !!this.source || this.flights.size > 0
   }
-}
-
-function findBubble(container: HTMLElement, id: string) {
-  return container.querySelector<HTMLElement>(`[data-chat-message-id="${CSS.escape(id)}"] .chat-message-item-container`) ?? undefined
 }
 
 /** Puts a copy at a place on the screen, in the coordinates of the layer that holds it. */

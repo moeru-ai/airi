@@ -46,7 +46,7 @@ const TAIL_TOLERANCE = 24
 /** A position closer to the end than one pixel is the end itself. A held scrollbar follows the tail only there. */
 const AT_END = 1
 
-/** Whether a chat history is at its newest message. */
+/** A history less than `TAIL_TOLERANCE` pixels from its end counts as at its newest message. */
 export function isChatHistoryAtTail(container: HTMLElement) {
   return container.scrollTop + container.clientHeight >= container.scrollHeight - TAIL_TOLERANCE
 }

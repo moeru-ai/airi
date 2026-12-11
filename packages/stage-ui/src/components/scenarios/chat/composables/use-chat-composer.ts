@@ -9,13 +9,11 @@ import { shallowReadonly, shallowRef, watch } from 'vue'
 
 import { isChatReplyTargetMessage } from '../reply'
 
-/** One immutable snapshot passed from a composer to the chat domain. */
+/** An immutable snapshot of a composer when a send starts, which the composer passes to the chat domain. */
 export interface ChatComposerSubmission<TAttachment> {
-  /** Attachments captured when the send starts. */
   attachments: TAttachment[]
   /** Identity of the user message that the submission becomes, for `ChatSendPayload.messageId`. */
   messageId: string
-  /** Session captured when the send starts. */
   sessionId: string
   /** Message that the new user turn replies to. */
   replyToMessageId?: string
