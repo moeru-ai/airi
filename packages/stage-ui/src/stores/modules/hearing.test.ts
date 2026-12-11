@@ -49,6 +49,12 @@ describe('resolveStreamTranscriptionExecutor', () => {
 
     expect(executor).toBe(resolveStreamTranscriptionExecutor('aliyun-nls-transcription'))
   })
+
+  it('routes Google Gemini Live transcription through the SSE streaming executor', () => {
+    const executor = resolveStreamTranscriptionExecutor('google-gemini-transcription')
+
+    expect(executor).toBe(resolveStreamTranscriptionExecutor('aliyun-nls-transcription'))
+  })
 })
 
 describe('resolveActiveTranscriptionProviderError', () => {
