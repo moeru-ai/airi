@@ -82,6 +82,7 @@
     "@types/culori": "catalog:",
     "@types/three": "catalog:",
     "@vitest/browser-playwright": "catalog:vitest",
+    "jsdom": "catalog:",
     "vitest": "catalog:vitest",
     "vue-tsc": "catalog:"
   }

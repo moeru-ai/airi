@@ -1,12 +1,13 @@
 import type { MaybeRefOrGetter } from 'vue'
 
-import { isStageWeb } from '@proj-airi/stage-shared'
+import { isStageCapacitor, isStageWeb } from '@proj-airi/stage-shared'
 import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import { computed, toValue } from 'vue'
 
 const breakpoints = useBreakpoints(breakpointsTailwind)
 const startingOffsetY = computed(() => {
-  if (isStageWeb()) // showing upper half of the body in landscape, 3/4 in portrait, in web targets
+  // Phone layouts draw the chat over the lower stage, so portrait lifts the model above the messages
+  if (isStageWeb() || isStageCapacitor()) // showing upper half of the body in landscape, 3/4 in portrait
     return breakpoints.smallerOrEqual('md').value ? 0.75 : 1
   return 1 // upper half
 })
