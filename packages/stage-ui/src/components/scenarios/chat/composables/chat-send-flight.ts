@@ -178,12 +178,19 @@ export class ChatSendFlight {
     this.updateFlying()
   }
 
-  /** Drops the sent messages that the history shows and the texts that fly, for example after a send that failed. */
-  cancel() {
-    this.source = undefined
-    this.messages.value = []
-    for (const flight of this.flights)
-      this.end(flight)
+  /**
+   * Drops the sent message with `id` and the flight of its text, for example after its send failed. Without an id, it
+   * drops every sent message and every flight, for example when the session changes.
+   */
+  cancel(id?: string) {
+    const matches = (messageId: string) => id === undefined || messageId === id
+    if (this.source && matches(this.source.id))
+      this.source = undefined
+    this.messages.value = this.messages.value.filter(message => !matches(message.id))
+    for (const flight of this.flights) {
+      if (matches(flight.id))
+        this.end(flight)
+    }
     this.updateFlying()
   }
 

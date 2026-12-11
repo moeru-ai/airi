@@ -275,7 +275,7 @@ const composer = useChatComposer<ChatImageAttachment>({
   activeSessionId,
   onSubmit: (submission) => {
     // A send with images shows when the chat stores it. The stored message refers to stored images, so a row that
-    // showed the images of the composer first would load them again.
+    // showed the images of the composer first loads them a second time.
     if (submission.attachments.length > 0)
       return
     const field = messageInputField.value?.$el
@@ -285,6 +285,8 @@ const composer = useChatComposer<ChatImageAttachment>({
       field instanceof HTMLTextAreaElement && !submission.replyToMessageId ? field : undefined,
     )
   },
+  // A failed send gives its text back to the composer, so its row and its flight go away. Other sends keep theirs.
+  onSubmitFailed: submission => sendFlight.cancel(submission.messageId),
   send: submission => sendToChat({
     messageId: submission.messageId,
     sessionId: submission.sessionId,
@@ -334,13 +336,10 @@ const { showStopAction, stopActiveResponse, submitInterruptingResponse } = useCh
   generating: computed(() => activeTurns.value.some(turn => turn.sessionId === activeSessionId.value)),
   hasSubmission,
   submit: async (hooks) => {
-    const result = await composer.submit({
+    await composer.submit({
       beforeSend: hooks && (submission => hooks.beforeSend(submission.sessionId)),
       afterSendStarted: hooks && (submission => hooks.afterSendStarted(submission.sessionId)),
     })
-    // A failed send gives the text back to the composer, so the text that waits to fly goes away with it.
-    if (result === 'restored' || result === 'discarded')
-      sendFlight.cancel()
   },
 })
 

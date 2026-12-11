@@ -43,6 +43,8 @@ export interface UseChatComposerOptions<TAttachment> {
   send: (submission: ChatComposerSubmission<TAttachment>) => Promise<unknown>
   /** Runs when a submission leaves the composer, before the composer clears the draft. */
   onSubmit?: (submission: ChatComposerSubmission<TAttachment>) => void
+  /** Runs when the send of a submission fails, before the composer gives the draft back or drops it. */
+  onSubmitFailed?: (submission: ChatComposerSubmission<TAttachment>) => void
 }
 
 export interface ChatComposerController<TAttachment> {
@@ -131,6 +133,7 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
       return 'sent'
     }
     catch (error) {
+      options.onSubmitFailed?.(submission)
       const canRestore = !isCancelledSessionSend(error)
         && options.activeSessionId.value === submission.sessionId
 
