@@ -3,7 +3,7 @@ import type { ApprovalRequest } from './approval'
 import { createContext as createBroadcastChannelContext } from '@moeru/eventa/adapters/broadcast-channel'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { approvalAskEvent, approvalDecideEvent, approvalForgetEvent, approvalSettled, approvalStateEvent, approvalStates, decideApproval, forgetApproval, holdApproval, requestApproval } from './approval'
+import { approvalAskEvent, approvalDecideEvent, approvalForgetEvent, approvalSettled, approvalStateEvent, approvalStates, decideApproval, forgetApproval, holdApproval, requestApproval, requestLocalApproval, settleApproval } from './approval'
 
 function request(kind = 'test-kind'): ApprovalRequest {
   return { kind, labels: { titleKey: 'test.title', approveKey: 'test.approve', rejectKey: 'test.reject' }, units: [{ rows: [{ text: 'A change' }] }] }
@@ -133,6 +133,65 @@ describe('approval requests', () => {
       void other.context.emit(approvalForgetEvent, { id: next })
       await delivered()
       expect(approvalStates.has(next)).toBe(false)
+    }
+    finally {
+      other.close()
+    }
+  })
+
+  it('keeps a local call in its window, so a page on the channel cannot read, replace, or decide it', async () => {
+    const other = otherWindow()
+    try {
+      const id = nextId()
+      const waiting = requestLocalApproval(id, request('host-terminal'))
+      await delivered()
+      expect(other.received).toEqual([])
+
+      void other.context.emit(approvalAskEvent, { id })
+      await delivered()
+      expect(other.received).toEqual([])
+
+      // A forged state and a forged decision from the channel change nothing here.
+      void other.context.emit(approvalStateEvent, { id, state: { status: 'waiting', request: request('forged'), batch: id } })
+      void other.context.emit(approvalDecideEvent, { id, decision: { approved: true } })
+      void other.context.emit(approvalForgetEvent, { id })
+      await delivered()
+      expect(approvalStates.get(id)).toEqual({ status: 'waiting', request: request('host-terminal'), batch: id })
+
+      // Only the card of this window decides, and the decision stays here. The other page also hears its own forged
+      // events, so the check starts after them.
+      other.received.length = 0
+      decideApproval(id, { approved: false })
+      expect(await waiting).toEqual({ approved: false })
+      await delivered()
+      expect(other.received).toEqual([])
+    }
+    finally {
+      other.close()
+    }
+  })
+
+  it('settles a local call only here, and keeps it out of the batch of the model calls', async () => {
+    const other = otherWindow()
+    try {
+      const modelCall = nextId()
+      const waitingModel = requestApproval(modelCall, request())
+      const local = nextId()
+      const waitingLocal = requestLocalApproval(local, request('host-terminal'))
+      const laterModelCall = nextId()
+      const waitingLaterModel = requestApproval(laterModelCall, request())
+      expect(approvalStates.get(local)).toMatchObject({ batch: local })
+      expect(approvalStates.get(laterModelCall)).toMatchObject({ batch: modelCall })
+
+      settleApproval(local, undefined)
+      expect(await waitingLocal).toBeUndefined()
+      expect(approvalStates.get(local)).toMatchObject({ status: 'settled', decision: undefined })
+      await delivered()
+      expect(other.received.filter(message => (message.body as { id: string }).id === local)).toEqual([])
+
+      decideApproval(modelCall, { approved: true })
+      decideApproval(laterModelCall, { approved: true })
+      await Promise.all([waitingModel, waitingLaterModel])
     }
     finally {
       other.close()
