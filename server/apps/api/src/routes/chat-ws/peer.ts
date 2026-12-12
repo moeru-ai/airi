@@ -5,8 +5,9 @@ import type { ChatService } from '../../services/domain/chats'
 import type { ChatWsRuntime } from './runtime'
 
 import { useLogger } from '@guiiai/logg'
+import { defineInvokeHandler } from '@moeru/eventa'
 import { wsDisconnectedEvent } from '@moeru/eventa/adapters/websocket/hono'
-import { newMessages } from '@proj-airi/server-sdk-shared'
+import { newMessages, subscribeSync, syncChanges } from '@proj-airi/server-sdk-shared'
 
 import { nanoid } from '../../utils/id'
 import { registerChatRpcHandlers } from './rpc'
@@ -35,13 +36,20 @@ export interface RegisterChatWsPeerOptions {
 export function registerChatWsPeer(options: RegisterChatWsPeerOptions): void {
   const { ctx, userId, chatService, runtime, metrics } = options
   const connectionId = nanoid()
-  runtime.registry.add(userId, connectionId, (payload) => {
-    void ctx.emit(newMessages, payload)
+  runtime.registry.add(userId, connectionId, {
+    newMessages: payload => void ctx.emit(newMessages, payload),
+    syncChanges: event => void ctx.emit(syncChanges, event),
+  })
+  // A client of the account change feed asks for `sync:changes`. It then gets each change one time, with its cursor.
+  const unregisterSubscribeSync = defineInvokeHandler(ctx, subscribeSync, async () => {
+    runtime.registry.subscribeSync(userId, connectionId)
+    return { subscribed: true as const }
   })
   runtime.broadcast.ensureSubscribed(userId)
   log.withFields({ userId }).log('WS connected')
 
   ctx.on(wsDisconnectedEvent, () => {
+    unregisterSubscribeSync()
     runtime.registry.remove(userId, connectionId)
     runtime.broadcast.maybeUnsubscribe(userId)
     log.withFields({ userId }).log('WS disconnected')

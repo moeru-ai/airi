@@ -1,3 +1,4 @@
+export * from './account-changes'
 export * from './attachments'
 export * from './character-cards'
 export * from './characters'

@@ -1,0 +1,114 @@
+import type { SyncCategory, SyncChangesResponse, SyncChat, SyncMessage } from '@proj-airi/server-sdk-shared'
+
+import type { Database } from '../../libs/db'
+import type { ChatService } from './chats'
+
+import { Buffer } from 'node:buffer'
+
+import { createConflictError } from '@proj-airi/backend-shared/http'
+import { and, eq, inArray } from 'drizzle-orm'
+
+import { accountSyncCursors } from '../../schemas/account-changes'
+import { chatMembers } from '../../schemas/chats'
+import { readChanges } from './account-changes'
+import { revokedSyncChat } from './chats'
+
+/** A response stops before this size, so it stays near the 1 MB that a request body can have. */
+const FEED_MAX_RESPONSE_BYTES = 900 * 1024
+
+export const FEED_DEFAULT_LIMIT = 500
+export const FEED_MAX_LIMIT = 1000
+
+export interface ReadFeedOptions {
+  /** The cursor of the last response. Zero reads everything. */
+  since: number
+  limit?: number
+  /** Leaves out the other kinds of data. */
+  categories?: readonly SyncCategory[]
+}
+
+/**
+ * Reads the changes of an account after a cursor, with the current content of each changed item.
+ *
+ * The change rows name the items, and the domain tables hold the content. So a page shows each item as it is at the
+ * time of the request, and the feed never disagrees with the domain routes.
+ * See `server/docs/ai/adr/2026-12-06-account-change-feed.md`.
+ */
+export function createSyncFeedService(db: Database, chatService: ChatService) {
+  return {
+    async readChanges(userId: string, options: ReadFeedOptions): Promise<SyncChangesResponse> {
+      const limit = Math.min(options.limit ?? FEED_DEFAULT_LIMIT, FEED_MAX_LIMIT)
+
+      return db.transaction(async (tx) => {
+        let [account] = await tx
+          .select({ cursor: accountSyncCursors.cursor, backfilledAt: accountSyncCursors.backfilledAt })
+          .from(accountSyncCursors)
+          .where(eq(accountSyncCursors.ownerId, userId))
+        if (!account?.backfilledAt) {
+          await chatService.backfillAccountChanges(tx, userId)
+          ;[account] = await tx
+            .select({ cursor: accountSyncCursors.cursor, backfilledAt: accountSyncCursors.backfilledAt })
+            .from(accountSyncCursors)
+            .where(eq(accountSyncCursors.ownerId, userId))
+        }
+
+        // The cursor of a client is never ahead of its account, except after the account lost its change rows.
+        if (options.since > account.cursor)
+          throw createConflictError('The cursor is not from this account. Read the changes from 0.', { code: 'SYNC_RESET_REQUIRED' })
+
+        // A row that moves to a higher number during this read is after `upTo`, and the next page returns it.
+        const upTo = account.cursor
+        const rows = await readChanges(tx, userId, { since: options.since, upTo, limit: limit + 1, categories: options.categories })
+        const page = rows.slice(0, limit)
+
+        // The content of a chat that the user left is not readable, although its change rows stay.
+        const chatIds = [...new Set(page.map(row => row.category === 'chat' ? row.entityId : row.parentId).filter(id => id !== null))]
+        const memberships = chatIds.length > 0
+          ? await tx
+              .select({ chatId: chatMembers.chatId })
+              .from(chatMembers)
+              .where(and(inArray(chatMembers.chatId, chatIds), eq(chatMembers.memberType, 'user'), eq(chatMembers.userId, userId)))
+          : []
+        const readableChatIds = new Set(memberships.map(row => row.chatId))
+
+        const chats = await chatService.readSyncChats(tx, page.filter(row => row.category === 'chat' && readableChatIds.has(row.entityId)).map(row => row.entityId))
+        const messages = await chatService.readSyncMessages(tx, page.filter(row => row.category === 'message' && row.parentId !== null && readableChatIds.has(row.parentId)).map(row => row.entityId))
+        const chatsById = new Map(chats.map(chat => [chat.id, chat]))
+        // A chat that the user left has a change row and no membership. The device drops it.
+        const readAt = new Date()
+        for (const row of page) {
+          if (row.category === 'chat' && !readableChatIds.has(row.entityId))
+            chatsById.set(row.entityId, revokedSyncChat(row.entityId, readAt))
+        }
+        const messagesById = new Map(messages.map(message => [message.id, message]))
+
+        const changes: { chats: SyncChat[], messages: SyncMessage[] } = { chats: [], messages: [] }
+        let bytes = 0
+        let lastSeq = options.since
+        let cut = false
+        for (const row of page) {
+          const item = row.category === 'chat' ? chatsById.get(row.entityId) : messagesById.get(row.entityId)
+          if (item) {
+            const size = Buffer.byteLength(JSON.stringify(item))
+            // The first item of a page is always returned, so a page always moves the cursor.
+            if (bytes > 0 && bytes + size > FEED_MAX_RESPONSE_BYTES) {
+              cut = true
+              break
+            }
+            bytes += size
+            if (row.category === 'chat')
+              changes.chats.push(item as SyncChat)
+            else
+              changes.messages.push(item as SyncMessage)
+          }
+          lastSeq = row.seq
+        }
+
+        const hasMore = cut || rows.length > limit
+        return { cursor: hasMore ? lastSeq : upTo, hasMore, changes }
+      })
+    },
+  }
+}
+
+export type SyncFeedService = ReturnType<typeof createSyncFeedService>
