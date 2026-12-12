@@ -151,14 +151,11 @@ export async function readAutoScope(lane: TurboLane, mode: 'auto' | 'full', read
   const appName = foreground?.appName.trim() ?? ''
   if (!appName)
     return { unavailableReason: 'foreground_unavailable' }
-  if (isAutoGrantForegroundDenied(appName, foreground?.windowTitle))
+  // Auto never acts in a password manager, an authenticator, a wallet, or a terminal, so these apps cannot start it.
+  const windowTitle = foreground?.windowTitle
+  if (isDeniedWindow(appName) || isDeniedWindow(windowTitle) || isTerminalWindow(appName) || isTerminalWindow(windowTitle))
     return { unavailableReason: 'foreground_denied' }
   return { frozenAppName: appName }
-}
-
-/** Auto never acts in a password manager, an authenticator, a wallet, or a terminal, so these apps cannot start it. */
-export function isAutoGrantForegroundDenied(appName?: string, windowTitle?: string): boolean {
-  return isDeniedWindow(appName) || isDeniedWindow(windowTitle) || isTerminalWindow(appName) || isTerminalWindow(windowTitle)
 }
 
 /** Compares one frozen application name with the current name. The match is exact after trimming, ignoring case. */

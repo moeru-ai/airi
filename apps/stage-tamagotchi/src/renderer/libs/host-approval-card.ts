@@ -4,7 +4,10 @@ import type { HostApprovalOutcome, TerminalApprovalView } from '../../shared/eve
 
 import { requestLocalApproval, settleApproval } from '@proj-airi/stage-ui/tools/approval'
 
-/** The approval card of an action. Every chat window shows the same card. */
+/**
+ * The id of the card of an action in `approvalStates`. The cards of tool calls there use the tool call id, and the
+ * prefix keeps a host card from taking the id of one of them.
+ */
 export const cardIdOf = (actionId: string) => `host-approval:${actionId}`
 
 function commandRequest(view: Extract<TerminalApprovalView, { kind: 'terminal' }>): ApprovalRequest {
