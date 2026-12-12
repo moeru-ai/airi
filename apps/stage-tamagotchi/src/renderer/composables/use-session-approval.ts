@@ -165,10 +165,11 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
     return id
   }
 
-  async function apply(lane: TurboLane, mode: ApprovalGrantMode, token?: string) {
+  /** Returns whether Main granted the mode, as its details read after the grant. */
+  async function apply(lane: TurboLane, mode: ApprovalGrantMode, token?: string): Promise<boolean> {
     const id = activeSession()
     if (!id)
-      return
+      return false
     busy.value = true
     error.value = ''
     // The picker moves at once. The description changes when Main returns the granted mode with its scope.
@@ -187,6 +188,7 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
       picked.value = rest
       busy.value = false
     }
+    return id === toValue(sessionId) && details.value[lane].mode === mode
   }
 
   /** A choice in the picker of one lane. A narrower mode, and a remembered mode, apply at once. */
@@ -229,10 +231,12 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
     const open = consent.value
     if (!open || busy.value)
       return
-    if (remember.value)
-      consents.remember(open)
+    const rememberChoice = remember.value
     consent.value = undefined
-    await apply(open.lane, open.mode, open.token)
+    // A refused grant, for example of a note that another window replaced, remembers nothing. The next choice of that
+    // mode shows its note again, so a scope that the owner never saw never applies.
+    if (await apply(open.lane, open.mode, open.token) && rememberChoice)
+      consents.remember(open)
   }
 
   watch(() => toValue(sessionId), () => {
