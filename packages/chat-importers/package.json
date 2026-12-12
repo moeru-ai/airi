@@ -1,7 +1,7 @@
 {
   "name": "@proj-airi/chat-importers",
   "type": "module",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "private": true,
   "description": "Readers for the chat exports of other AI apps",
   "author": {

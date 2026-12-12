@@ -1,7 +1,7 @@
 {
   "name": "@proj-airi/backend-shared",
   "type": "module",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "private": true,
   "description": "Shared backend infrastructure for AIRI server services: HTTP conventions, zero-trust internal S2S auth, and Redis Streams",
   "exports": {
