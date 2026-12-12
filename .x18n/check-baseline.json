@@ -2706,6 +2706,307 @@
     {
       "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
       "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-auto-allow",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-auto-allow\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-auto-review-fact",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-auto-review-fact\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-auto-session-fact",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-auto-session-fact\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-card-command-allow",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-card-command-allow\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-card-command-reject",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-card-command-reject\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-card-command-title",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-card-command-title\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-card-cwd-argument",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-card-cwd-argument\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-card-cwd-runner-state",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-card-cwd-runner-state\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-card-field-action",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-card-field-action\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-card-field-arguments",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-card-field-arguments\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-card-field-call",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-card-field-call\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-card-field-directory-source",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-card-field-directory-source\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-card-field-executor",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-card-field-executor\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-card-field-expires",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-card-field-expires\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-card-field-request",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-card-field-request\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-card-field-turn",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-card-field-turn\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-command-ask-description",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-command-ask-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-command-auto-confirm",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-command-auto-confirm\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-command-auto-description",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-command-auto-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-command-auto-fact",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-command-auto-fact\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-command-auto-refused-fact",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-command-auto-refused-fact\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-command-auto-unavailable",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-command-auto-unavailable\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-command-full-confirm",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-command-full-confirm\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-command-full-description",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-command-full-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-command-full-fact",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-command-full-fact\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-computer-use-ask-description",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-computer-use-ask-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-confirm",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-confirm\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-description",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-fact",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-fact\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-foreground-denied",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-foreground-denied\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-foreground-unavailable",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-foreground-unavailable\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-refused-fact",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-refused-fact\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-computer-use-full-confirm",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-computer-use-full-confirm\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-computer-use-full-description",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-computer-use-full-description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-computer-use-full-fact",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-computer-use-full-fact\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-error",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-error\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-full-allow",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-full-allow\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-full-session-fact",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-full-session-fact\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-remember",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-remember\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.approval-session-unavailable",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.approval-session-unavailable\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.cancel",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.cancel\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.computer-use-allow",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.computer-use-allow\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.chat-window.computer-tools.computer-use-confirm",
+      "message": "\"tamagotchi.stage.chat-window.computer-tools.computer-use-confirm\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
       "key": "tamagotchi.stage.chat-window.context-inspector.budget",
       "message": "\"tamagotchi.stage.chat-window.context-inspector.budget\" is not used.",
       "count": 1
