@@ -579,6 +579,8 @@ export const useVoiceStore = defineStore('voice', () => {
 
     detectorOptions = options
     const model = new SileroVad()
+    // Inputs while the host listens share one transcription provider, so a local model loads once and now.
+    const releaseTranscription = hearing.holdTranscriptionProvider()
     // The built-in KWS detection runs unless the host supplies its own adapter.
     // It returns no wake until the device catalog has an active pronunciation and the model is ready.
     const wakeWords = options.detectWakeWord ? undefined : wakeWordDetection.start({ resolveTarget: resolveWakeTarget, onError: report })
@@ -624,6 +626,7 @@ export const useVoiceStore = defineStore('voice', () => {
         plugin.setup(scope)
         scope.onDispose(() => {
           wakeWords?.stop()
+          releaseTranscription()
           return model.close()
         })
         return undefined
