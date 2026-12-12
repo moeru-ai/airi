@@ -6,6 +6,7 @@ import { isStageCapacitor, isStageWeb } from '@proj-airi/stage-shared'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import PoppinText from '../../../widgets/poppin-text/PoppinText.web.vue'
 import InvokedSkills from './invoked-skills.vue'
 import ChatReplyQuote from './reply-quote.vue'
 import VoiceMessagePlayer from './voice-message-player.vue'
@@ -15,6 +16,7 @@ import { chatAssetIdFrom } from '../../../../libs/chat-assets'
 import { cloudImageThumbnails, decodeImageThumbnail } from '../../../../libs/chat-sync/image-thumbnail'
 import { useVoiceControlsStore } from '../../../../stores/voice-controls'
 import { MarkdownRenderer } from '../../../markdown'
+import { createBlurFadeAnimator } from '../../../widgets/poppin-text/animators'
 import { ChatActionMenu } from '../components/action-menu'
 import { getChatHistoryItemCopyText } from '../utils'
 
@@ -86,12 +88,18 @@ const audioSources = useChatAssetUrls(() => typeof props.message.content === 'st
   : props.message.content.filter(part => part.type === 'input_audio').map(part => chatAssetIdFrom(part.input_audio.data)
       ? part.input_audio.data
       : `data:audio/${part.input_audio.format === 'mp3' ? 'mpeg' : 'wav'};base64,${part.input_audio.data}`))
-/** Each recording with its transcript, when one was stored or streaming live from the voice host. */
-const audio = computed(() => audioSources.value.map((source, index) => ({
-  source,
-  transcript: props.message.audioTranscripts?.[index]?.trim()
-    || (index === 0 ? activeVoiceMessage.value?.transcript?.trim() : undefined),
-})))
+/** New streaming transcript graphemes fade in with AIRI's blur-fade stagger. Stored transcripts render as ordinary text. */
+const appear = createBlurFadeAnimator()
+/** Each recording with its transcript, distinguishing stored text from a live streaming transcript on the voice host. */
+const audio = computed(() => audioSources.value.map((source, index) => {
+  const stored = props.message.audioTranscripts?.[index]?.trim()
+  const live = !stored && index === 0 ? activeVoiceMessage.value?.transcript?.trim() : undefined
+  return {
+    source,
+    transcript: stored || live,
+    live: !!live,
+  }
+}))
 
 /** A message that only holds recordings is a voice message. Its bubble fits the player instead of a text block. */
 const voiceOnly = computed(() => audio.value.length > 0 && !images.value.length && !thumbnails.value?.length && !content.value.trim() && !props.replyTarget)
@@ -177,7 +185,16 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message))
                   transcribing && 'opacity-70',
                 ]"
               >
-                {{ recording.transcript }}
+                <PoppinText
+                  v-if="recording.live"
+                  as="span"
+                  inline
+                  :text="[{ key: activeVoiceMessage?.id ?? 'voice-message-live', text: recording.transcript }]"
+                  :animator="appear"
+                />
+                <template v-else>
+                  {{ recording.transcript }}
+                </template>
               </p>
               <p
                 v-else-if="transcribing"

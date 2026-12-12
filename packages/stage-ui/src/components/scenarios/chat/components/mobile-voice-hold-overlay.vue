@@ -2,10 +2,14 @@
 import type { MobileVoiceHoldZone } from '../composables/mobile-voice-hold-gesture'
 import type { VoiceComposerPhase } from '../composables/use-voice-composer'
 
-import { computed, useTemplateRef } from 'vue'
+import { useElementSize, useResizeObserver } from '@vueuse/core'
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import PoppinText from '../../../widgets/poppin-text/PoppinText.web.vue'
 import VoiceWaveform from './voice-waveform.vue'
+
+import { createBlurFadeAnimator } from '../../../widgets/poppin-text/animators'
 
 const props = defineProps<{
   open: boolean
@@ -17,13 +21,75 @@ const props = defineProps<{
   transcriptionConfigured: boolean
 }>()
 
+const COMPACT_CAPSULE_WIDTH_PX = 256
+const EXPANDED_CAPSULE_MAX_WIDTH_PX = 352
+const COMPACT_CAPSULE_HEIGHT_PX = 64
+const CAPSULE_HORIZONTAL_PADDING_PX = 40
+const STAGE_HORIZONTAL_PADDING_PX = 48
+
 const { t } = useI18n()
 const cancelPill = useTemplateRef<HTMLElement>('cancelPill')
 const transcribePill = useTemplateRef<HTMLElement>('transcribePill')
+const capsuleStage = useTemplateRef<HTMLElement>('capsuleStage')
+const transcriptMeasure = useTemplateRef<HTMLElement>('transcriptMeasure')
+const transcriptBox = useTemplateRef<HTMLElement>('transcriptBox')
+
+/** New live transcript graphemes fade in with AIRI's blur-fade stagger. One animator per component so updates do not replay existing graphemes. */
+const appear = createBlurFadeAnimator()
+const transcriptSession = shallowRef(0)
+watch(() => props.open, (isOpen, wasOpen) => {
+  if (isOpen && !wasOpen)
+    transcriptSession.value += 1
+})
+const liveTranscriptSegments = computed(() => props.transcript
+  ? [{ key: `mobile-hold-${transcriptSession.value}`, text: props.transcript }]
+  : [])
 
 const isCancel = computed(() => props.zone === 'cancel')
 const isTranscribe = computed(() => props.zone === 'transcribe')
 const isProcessing = computed(() => props.phase === 'processing')
+
+const { width: stageWidth } = useElementSize(capsuleStage, undefined, { box: 'content-box' })
+const availableWidth = computed(() => {
+  if (stageWidth.value > 0)
+    return Math.floor(stageWidth.value)
+  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 390
+  return Math.max(COMPACT_CAPSULE_WIDTH_PX, viewportWidth - STAGE_HORIZONTAL_PADDING_PX)
+})
+const expandedCapsuleWidth = computed(() => Math.min(EXPANDED_CAPSULE_MAX_WIDTH_PX, availableWidth.value))
+const compactCapsuleWidth = computed(() => Math.min(COMPACT_CAPSULE_WIDTH_PX, expandedCapsuleWidth.value))
+const expandedInnerWidth = computed(() => Math.max(0, expandedCapsuleWidth.value - CAPSULE_HORIZONTAL_PADDING_PX))
+
+const measuredTranscriptHeight = shallowRef(0)
+function syncTranscriptHeight() {
+  const element = transcriptMeasure.value
+  if (!element)
+    return
+  measuredTranscriptHeight.value = Math.ceil(element.getBoundingClientRect().height)
+}
+useResizeObserver(transcriptMeasure, syncTranscriptHeight)
+watch(
+  () => [props.open, props.zone, props.transcript, props.transcriptionConfigured, expandedInnerWidth.value],
+  () => {
+    void nextTick(() => {
+      syncTranscriptHeight()
+      if (isTranscribe.value && transcriptBox.value)
+        transcriptBox.value.scrollTop = transcriptBox.value.scrollHeight
+    })
+  },
+  { flush: 'post', immediate: true },
+)
+
+const capsuleStyle = computed(() => {
+  const width = isTranscribe.value ? expandedCapsuleWidth.value : compactCapsuleWidth.value
+  const height = isTranscribe.value
+    ? (measuredTranscriptHeight.value > 0 ? COMPACT_CAPSULE_HEIGHT_PX + measuredTranscriptHeight.value : undefined)
+    : COMPACT_CAPSULE_HEIGHT_PX
+  return {
+    width: `${width}px`,
+    ...(height !== undefined ? { height: `${height}px` } : {}),
+  }
+})
 
 const bottomHint = computed(() => {
   if (isProcessing.value)
@@ -67,16 +133,15 @@ defineExpose({ getActionRects })
           'bg-neutral-950/32 backdrop-blur-[2px] dark:bg-black/55',
         ]"
       >
-        <!-- Center floating glassmorphic waveform & duration capsule (expands with live ASR text in transcribe zone). -->
-        <div :class="['pointer-events-none flex flex-1 items-center justify-center px-6 pb-8']">
+        <!-- Center floating glassmorphic waveform & duration capsule (expands smoothly between measured pixel bounds in transcribe zone). -->
+        <div ref="capsuleStage" :class="['pointer-events-none flex flex-1 items-center justify-center px-6 pb-8']">
           <div
             data-testid="mobile-voice-hold-capsule"
+            :style="capsuleStyle"
             :class="[
-              'flex flex-col items-center justify-center shadow-xl backdrop-blur-xl',
-              'transition-[background-color,border-radius] duration-150 motion-reduce:transition-none',
-              isTranscribe
-                ? 'w-full max-w-[min(22rem,calc(100vw-3rem))] gap-3 rounded-3xl px-5 py-4'
-                : 'h-16 min-w-64 max-w-[min(22rem,calc(100vw-3rem))] rounded-full px-6',
+              'box-border flex flex-col justify-end overflow-hidden px-5 py-4 shadow-xl backdrop-blur-xl',
+              'transition-[width,height,background-color,border-radius] duration-200 ease-out motion-reduce:transition-none',
+              isTranscribe ? 'rounded-3xl' : 'rounded-[32px]',
               isCancel
                 ? 'bg-red-500/92 text-white'
                 : isTranscribe
@@ -84,25 +149,44 @@ defineExpose({ getActionRects })
                   : 'bg-white/76 text-neutral-900 dark:bg-neutral-800/82 dark:text-neutral-100',
             ]"
           >
-            <p
-              v-if="isTranscribe"
-              data-testid="mobile-voice-hold-transcript"
+            <div
+              :aria-hidden="!isTranscribe"
               :class="[
-                'm-0 max-h-28 w-full overflow-y-auto break-words text-left text-sm leading-relaxed',
-                !transcript && 'text-neutral-500 dark:text-neutral-400',
+                'min-h-0 w-full flex-1 overflow-hidden',
+                'transition-opacity duration-150 ease-linear motion-reduce:transition-none',
+                isTranscribe ? 'opacity-100' : 'opacity-0',
               ]"
             >
-              <template v-if="transcript">
-                {{ transcript }}
-              </template>
-              <template v-else-if="transcriptionConfigured">
-                {{ t('stage.chat.voice-message.transcribing') }}
-              </template>
-              <template v-else>
-                {{ t('stage.chat.voice-composer.configure-description') }}
-              </template>
-            </p>
-            <div :class="['flex w-full items-center gap-3']">
+              <div
+                ref="transcriptMeasure"
+                :style="{ width: `${expandedInnerWidth}px` }"
+                :class="['pb-3']"
+              >
+                <p
+                  ref="transcriptBox"
+                  data-testid="mobile-voice-hold-transcript"
+                  :class="[
+                    'm-0 max-h-28 w-full overflow-y-auto break-words text-left text-sm leading-relaxed',
+                    !transcript && 'text-neutral-500 dark:text-neutral-400',
+                  ]"
+                >
+                  <PoppinText
+                    v-if="transcript"
+                    as="span"
+                    inline
+                    :text="liveTranscriptSegments"
+                    :animator="appear"
+                  />
+                  <template v-else-if="transcriptionConfigured">
+                    {{ t('stage.chat.voice-message.transcribing') }}
+                  </template>
+                  <template v-else>
+                    {{ t('stage.chat.voice-composer.configure-description') }}
+                  </template>
+                </p>
+              </div>
+            </div>
+            <div :class="['flex h-8 w-full shrink-0 items-center gap-3']">
               <span
                 v-if="isProcessing"
                 :class="['i-svg-spinners:ring-resize size-4 shrink-0']"
