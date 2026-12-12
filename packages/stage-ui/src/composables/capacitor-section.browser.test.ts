@@ -226,4 +226,16 @@ describe('capacitor quota display and purchase actions', () => {
     resolveCustomer(customer('monthly'))
     await expect.element(screen.getByRole('button', { name: 'Upgrade to Plus', exact: true })).toBeVisible()
   })
+
+  it('reads the usage again when the user refreshes the card', async () => {
+    const screen = await openPage()
+    const usageReads = () => requests.filter(path => path.endsWith('/capacitor/usage')).length
+    await vi.waitFor(() => expect(usageReads()).toBe(1))
+
+    await screen.getByRole('button', { name: 'Refresh usage' }).click()
+
+    await vi.waitFor(() => expect(usageReads()).toBe(2))
+    // The card keeps its curve, so the percent stays readable while the read runs.
+    await expect.element(screen.getByTestId('capacitor-percent')).toHaveTextContent('50%')
+  })
 })

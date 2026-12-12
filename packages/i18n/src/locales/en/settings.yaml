@@ -2066,6 +2066,7 @@ pages:
     upgrade: Upgrade to {name}
     downgrade: Downgrade to {name}
     manageSubscription: Manage subscription
+    refresh: Refresh usage
     fallbackToFlux: Use your Flux balance when the Capacitor is empty
     fallbackToFluxHint: When off, chat and speech stop until the Capacitor refills.
     checkout:
