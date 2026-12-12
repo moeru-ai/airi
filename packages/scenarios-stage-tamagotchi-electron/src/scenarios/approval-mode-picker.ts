@@ -26,8 +26,9 @@ export default defineStageTamagotchiScenario({
       return
 
     await commandAuto.click()
-    const autoResultPage = await waitForAutoResult(chatPage)
-    await capture('approval-auto-result', autoResultPage)
+    // Auto shows its note, or an alert when the scope cannot start it.
+    await chatPage.getByRole('alert').or(chatPage.getByTestId('approval-terminal-consent')).first().waitFor({ state: 'visible', timeout: 10_000 })
+    await capture('approval-auto-result', chatPage)
   },
 })
 
@@ -79,21 +80,6 @@ async function waitForChatRenderer(electronApp: ElectronApplication, timeout = 3
 }
 
 /** The chat menu answers Auto with its note in place, or with an alert when no workspace is available. */
-async function waitForAutoResult(chatPage: Page, timeout = 10_000): Promise<Page> {
-  const deadline = Date.now() + timeout
-
-  while (Date.now() < deadline) {
-    if (await chatPage.getByRole('alert').isVisible().catch(() => false))
-      return chatPage
-    if (await chatPage.getByTestId('approval-terminal-consent').isVisible().catch(() => false))
-      return chatPage
-
-    await new Promise(resolve => setTimeout(resolve, 250))
-  }
-
-  throw new Error('Timed out waiting for the Auto approval result')
-}
-
 function hashRoute(url: string): string {
   const hashIndex = url.indexOf('#')
   if (hashIndex === -1)

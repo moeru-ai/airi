@@ -1,10 +1,10 @@
 import type { ChatHistoryItem, StreamingAssistantMessage } from '@proj-airi/stage-ui/types/chat'
-import type { InjectionKey } from 'vue'
+import type { ComputedRef, InjectionKey } from 'vue'
 
 import type { HostApprovalOutcome, TerminalApprovalView } from '../../shared/eventa/terminal-approval'
 
 import { errorMessageFrom } from '@moeru/std'
-import { nextTick, shallowReactive } from 'vue'
+import { computed, nextTick, shallowReactive } from 'vue'
 
 import { cardIdOf, HostApprovalCards } from './host-approval-card'
 
@@ -19,7 +19,7 @@ export interface HostApproval {
 /** The actions that wait in Main, as a chat window hears them, and the decisions that it sends back. */
 export interface HostApprovalChannel {
   list: () => Promise<TerminalApprovalView[]>
-  decide: (decision: { actionId: string, approved: boolean }) => Promise<boolean>
+  decide: (decision: { actionId: string, approved: boolean }) => Promise<void>
   subscribe: (handlers: {
     presented: (view: TerminalApprovalView) => void
     settled: (actionId: string, outcome: HostApprovalOutcome) => void
@@ -48,13 +48,26 @@ export function toolCallIdsOf(messages: ChatHistoryItem[], streaming?: Streaming
 export class HostApprovals {
   /** The actions of this window, by action id. A settled action stays, so its card keeps the outcome. */
   readonly approvals = shallowReactive(new Map<string, HostApproval>())
+  /**
+   * The actions that wait and have no tool call among the shown ones, for example in another session or in a hidden
+   * message. These cards show above the composer, and the history skips them. It reads the shown tool calls only
+   * while an action waits.
+   */
+  readonly unplaced: ComputedRef<HostApproval[]>
 
   private readonly cards = new HostApprovalCards()
   /** The actions that Main settled. A decision of this window no longer goes to Main for them. */
   private readonly settledByMain = new Set<string>()
   private readonly stop: () => void
 
-  constructor(private readonly channel: HostApprovalChannel) {
+  constructor(private readonly channel: HostApprovalChannel, shownToolCalls: () => Set<string>) {
+    this.unplaced = computed(() => {
+      const waiting = [...this.approvals.values()].filter(approval => !approval.settled)
+      if (!waiting.length)
+        return []
+      const shown = shownToolCalls()
+      return waiting.filter(approval => !approval.toolCallId || !shown.has(approval.toolCallId))
+    })
     this.stop = channel.subscribe({
       presented: view => this.present(view),
       settled: (actionId, outcome) => this.settle(actionId, outcome),
@@ -63,16 +76,11 @@ export class HostApprovals {
     void channel.list().then(views => views.forEach(view => this.present(view))).catch(error => console.warn('Failed to read the waiting approvals:', errorMessageFrom(error)))
   }
 
-  /**
-   * The actions that wait and have no tool call among the shown ones, for example in another session. It reads the
-   * shown tool calls only while an action waits.
-   */
-  unplaced(shownToolCalls: () => Set<string>) {
-    const waiting = [...this.approvals.values()].filter(approval => !approval.settled)
-    if (!waiting.length)
-      return []
-    const shown = shownToolCalls()
-    return waiting.filter(approval => !approval.toolCallId || !shown.has(approval.toolCallId))
+  /** The actions of these tool calls that the history shows. Each action shows in one place only. */
+  placedIn(toolCallIds: readonly string[]) {
+    const unplaced = new Set(this.unplaced.value.map(approval => approval.view.actionId))
+    return [...this.approvals.values()].filter(approval =>
+      approval.toolCallId && toolCallIds.includes(approval.toolCallId) && !unplaced.has(approval.view.actionId))
   }
 
   /** Stops listening to Main. This window stops waiting, and the cards of other chat windows can still decide. */

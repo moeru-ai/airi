@@ -11,7 +11,6 @@ import { useLogg } from '@guiiai/logg'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { ShortcutFailureReasons } from '@proj-airi/stage-shared/global-shortcut'
 import { BrowserWindow, screen } from 'electron'
-import { isMacOS } from 'std-env'
 
 import icon from '../../../../resources/icon.png?asset'
 
@@ -71,7 +70,7 @@ export function setupSpotlightWindowManager(params: {
   }
 
   function notify(body: string, onClick?: () => void) {
-    showNotification({ title: 'AIRI', body, ...(onClick && !isMacOS ? { timeoutType: 'never' as const } : {}) }, onClick)
+    showNotification({ title: 'AIRI', body, ...(onClick ? { timeoutType: 'never' as const } : {}) }, onClick)
   }
 
   const reusable = createReusableWindow(async () => {

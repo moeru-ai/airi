@@ -24,7 +24,7 @@ export class ApprovalGrants {
     const scope = await readAutoScope(lane, mode, this.sources)
     if ('unavailableReason' in scope)
       return scope
-    const token = this.previews.freeze(`${runtime.id}:${sessionId}:${lane}`, mode, scope)
+    const token = this.previews.freeze({ runtimeId: runtime.id, sessionId, lane }, mode, scope)
     return { token, workspaceRoot: scope.workspaceRoot, appName: scope.frozenAppName }
   }
 
@@ -35,7 +35,7 @@ export class ApprovalGrants {
     }
     // A note that another window replaced showed a scope that no longer applies, so its agreement grants nothing, also
     // when the mode is on already.
-    const agreed = token === undefined ? undefined : this.previews.take(`${runtime.id}:${sessionId}:${lane}`, mode, token)
+    const agreed = token === undefined ? undefined : this.previews.take({ runtimeId: runtime.id, sessionId, lane }, mode, token)
     if (token !== undefined && !agreed)
       return { unavailableReason: 'consent_stale' }
     if (this.actions.grantMode(lane, sessionId, runtime.id) === mode)

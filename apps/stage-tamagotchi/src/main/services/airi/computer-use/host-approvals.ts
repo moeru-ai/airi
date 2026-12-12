@@ -43,13 +43,9 @@ export function setupHostApprovals(params: {
   defineInvokeHandler(context, hostApprovalList, (_, options) => surfaces.admits(requireMainFrameSender(options)) ? [...waiting.values()].map(entry => entry.view) : [])
   defineInvokeHandler(context, hostApprovalDecide, (input, options) => {
     if (!surfaces.admits(requireMainFrameSender(options)))
-      return false
+      return
     const { actionId, approved } = v.parse(decisionSchema, input)
-    const entry = waiting.get(actionId)
-    if (!entry)
-      return false
-    entry.decide(approved)
-    return true
+    waiting.get(actionId)?.decide(approved)
   })
 
   /** Asks the owner by a system notification when no chat window has focus. A click opens the chat at the card. */

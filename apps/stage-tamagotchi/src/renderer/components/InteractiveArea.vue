@@ -13,6 +13,7 @@ import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-appr
 import { ChatBackgroundTasks, ChatHistory, JournalPreviewModal } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
 import { ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { LIST_ROW_TRANSITION, useListReorderMotion } from '@proj-airi/stage-ui/composables'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
@@ -20,7 +21,7 @@ import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-sto
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
 import { useJournalPreviewStore } from '@proj-airi/stage-ui/stores/journal-preview'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
-import { BasicTextarea, DropdownMenu, GhostButton, MenuItem, MenuSeparator } from '@proj-airi/ui'
+import { AnimatedHeight, BasicTextarea, DropdownMenu, GhostButton, MenuItem, MenuSeparator } from '@proj-airi/ui'
 import { until, useAsyncState, useElementSize, useLocalStorage, usePreferredReducedMotion } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { storeToRefs } from 'pinia'
@@ -345,11 +346,18 @@ const historyMessages = computed(() => messages.value)
 const assistantLabel = computed(() => activeCard.value?.name?.trim() || undefined)
 const isActiveSessionSending = computed(() => activeTurns.value.some(turn => turn.sessionId === activeSessionId.value))
 const visibleStreamingMessage = streamingMessage
-const hostApprovals = new HostApprovals(useHostApprovalChannel())
+// A message that the feed hides keeps its place but takes no input, so its cards wait above the composer.
+const hostApprovals = new HostApprovals(useHostApprovalChannel(), () => toolCallIdsOf(historyMessages.value.slice(props.expiredBefore), visibleStreamingMessage.value))
 provide(hostApprovalsKey, hostApprovals)
 onScopeDispose(() => hostApprovals.dispose())
-// A message that the feed hides keeps its place but takes no input, so its cards wait above the composer.
-const unplacedApprovals = computed(() => hostApprovals.unplaced(() => toolCallIdsOf(historyMessages.value.slice(props.expiredBefore), visibleStreamingMessage.value)))
+// The cards above the composer grow the composer layer from its bottom edge, so the list keeps its end in place.
+const unplacedApprovalBox = useTemplateRef<HTMLElement>('unplaced-approvals')
+const { holdLeavingItem: holdLeavingApproval } = useListReorderMotion({
+  list: () => unplacedApprovalBox.value?.querySelector<HTMLElement>(':scope > div'),
+  keys: () => hostApprovals.unplaced.value.map(approval => approval.view.actionId),
+  keyOf: item => item.dataset.approvalKey,
+  anchor: 'end',
+})
 
 async function handleDeleteMessage(payload: { message: ChatHistoryItem, index: number }) {
   const { index, message } = payload
@@ -544,9 +552,25 @@ defineExpose({
       />
       <ChatArchivedSessionCallout v-else-if="chatArchived" :class="['mx-2 mb-1']" />
       <!-- An action whose tool call this chat does not show, for example in another session, still asks here. -->
-      <div v-if="unplacedApprovals.length" :class="['mx-2 mb-1 flex flex-col gap-2']">
-        <HostApprovalCards :approvals="unplacedApprovals" />
-      </div>
+      <AnimatedHeight align="end" from-empty>
+        <div ref="unplaced-approvals">
+          <TransitionGroup
+            v-bind="LIST_ROW_TRANSITION"
+            tag="div"
+            :class="['relative mx-2 flex flex-col gap-1']"
+            @before-leave="holdLeavingApproval"
+          >
+            <div
+              v-for="waiting in hostApprovals.unplaced.value"
+              :key="waiting.view.actionId"
+              :data-approval-key="waiting.view.actionId"
+              :class="['pb-1']"
+            >
+              <HostApprovalCards :approvals="[waiting]" />
+            </div>
+          </TransitionGroup>
+        </div>
+      </AnimatedHeight>
       <!-- A device without characters has nobody to write to. The history shows how to create one instead. -->
       <div
         v-show="!noCharacter"

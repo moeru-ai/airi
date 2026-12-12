@@ -105,8 +105,8 @@ export type HostApprovalOutcome = 'approved' | 'rejected' | 'closed'
 
 /** The actions that wait for the owner now. Only chat windows and the Runtime get them. */
 export const hostApprovalList = defineInvokeEventa<TerminalApprovalView[]>('eventa:invoke:host-approval:list')
-/** The owner decided on a card. Main returns `false` when the action no longer waits. */
-export const hostApprovalDecide = defineInvokeEventa<boolean, { actionId: string, approved: boolean }>('eventa:invoke:host-approval:decide')
+/** The owner decided on a card. Main ignores it when the action no longer waits. `hostApprovalSettled` reports each outcome. */
+export const hostApprovalDecide = defineInvokeEventa<void, { actionId: string, approved: boolean }>('eventa:invoke:host-approval:decide')
 export const hostApprovalPresented = defineEventa<TerminalApprovalView>('eventa:event:host-approval:presented')
 export const hostApprovalSettled = defineEventa<{ actionId: string, outcome: HostApprovalOutcome }>('eventa:event:host-approval:settled')
 /** The owner opened the notification of an action, so the chat shows its card. */

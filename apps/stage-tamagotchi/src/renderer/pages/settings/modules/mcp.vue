@@ -12,8 +12,7 @@ import type { ServerForm } from './mcp-config'
 import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
-import { useListReorderMotion } from '@proj-airi/stage-ui/components/scenarios/chat'
-import { useAnalytics } from '@proj-airi/stage-ui/composables'
+import { LIST_ROW_TRANSITION, useAnalytics, useListReorderMotion } from '@proj-airi/stage-ui/composables'
 import { Alert, AnimatedHeight, Button, Checkbox, GhostButton, SettingsCard, TransitionVertical } from '@proj-airi/ui'
 import { useIntervalFn } from '@vueuse/core'
 import { computed, onMounted, ref, useTemplateRef } from 'vue'
@@ -60,7 +59,6 @@ const { holdLeavingItem: holdLeavingConsent } = useListReorderMotion({
   list: () => consentBox.value?.querySelector('ul'),
   keys: () => approvalConsents.remembered.value.map(consentKeyOf),
   keyOf: item => item.dataset.consentKey,
-  leaveActiveClass: 'approval-consent-leave',
 })
 
 const invokeOpenConfigFile = useElectronEventaInvoke(electronMcpOpenConfigFile)
@@ -475,12 +473,9 @@ useIntervalFn(() => {
       <AnimatedHeight>
         <div ref="consentBox">
           <TransitionGroup
+            v-bind="LIST_ROW_TRANSITION"
             tag="ul"
             :class="['relative m-0 flex list-none flex-col gap-2 p-0']"
-            enter-active-class="transition-opacity duration-150 ease-linear motion-reduce:transition-none"
-            enter-from-class="opacity-0"
-            leave-active-class="approval-consent-leave absolute inset-x-0 transition-opacity duration-150 ease-linear motion-reduce:transition-none"
-            leave-to-class="opacity-0"
             @before-leave="holdLeavingConsent"
           >
             <li
