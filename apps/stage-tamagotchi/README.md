@@ -32,8 +32,13 @@ remote downloads. The Resource Status Island shows transfer progress and errors.
 
 The Desktop Host uses `ask`, `auto`, or `full` on each lane.
 Ask confirms every action.
+Each action in Ask shows an approval card under its tool call in the reply.
+When no chat window has focus, a system notification opens the chat at that card.
 Auto stands in for the user until the grant expires, then the lane returns to Ask.
 Full grants session-scoped execution for that lane.
+Before Auto or Full applies, the chat menu shows a note of what the mode allows.
+The note carries a token. The grant with that token keeps the workspace or the app that the note names.
+With Remember on, the menu skips the note of that mode on this device. Settings > MCP shows the notes again.
 Terminal and Computer Use are separate lanes.
 These three modes do not change the MCP service settings `actions`, `all`, and `never`.
 Those settings are in `services/computer-use-mcp/README.md`.

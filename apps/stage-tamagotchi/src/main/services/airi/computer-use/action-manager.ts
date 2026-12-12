@@ -263,6 +263,14 @@ export class PendingActionManager {
     return this.liveGrant(lane, sessionId, senderWebContentsId)?.mode ?? 'ask'
   }
 
+  /** The live grant of one lane: its mode, when Auto returns to Ask, and the scope that Auto keeps. */
+  grantDetails(lane: TurboLane, sessionId: string, senderWebContentsId: number | undefined): { mode: SessionApprovalMode, expiresAt?: number, workspaceRoot?: string, frozenAppName?: string } {
+    const grant = this.liveGrant(lane, sessionId, senderWebContentsId)
+    if (!grant)
+      return { mode: 'ask' }
+    return { mode: grant.mode, expiresAt: grant.expiresAt, workspaceRoot: grant.workspaceRoot, frozenAppName: grant.frozenAppName }
+  }
+
   /** The Full signal. Auto does not reuse it, because a present signal means the dialog is skipped entirely. */
   turboSignal(lane: TurboLane, sessionId: string, senderWebContentsId: number | undefined): AbortSignal | undefined {
     const grant = this.liveGrant(lane, sessionId, senderWebContentsId)
@@ -287,7 +295,7 @@ export class PendingActionManager {
   }
 
   /**
-   * Stores one lane grant after the user confirms it.
+   * Stores one lane grant after the owner agrees to it in the chat.
    * Replacing or clearing a grant aborts reviews and dispatches that have not started.
    * Command Auto keeps the workspace that was shown in the confirmation.
    */

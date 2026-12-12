@@ -1793,33 +1793,23 @@ pages:
       configured: Web search is ready to use!
     mcp-server:
       title: MCP servers
+      approval-consents:
+        title: Approval notes
+        description: Modes turned on with Remember skip their note next time.
+        remembered: 'Remembered: {list}'
+        item: '{lane} {mode}'
+        lanes:
+          terminal: Command
+          computer_use: Computer Use
+        modes:
+          auto: Auto
+          full: Full
+        none: No remembered modes.
+        reset: Show again
       terminal:
         title: Bundled Terminal
         description: Connect the bundled Terminal tools. Commands need approval by default. Enable Turbo for a chat from the chat composer. Save and restart to apply.
-        restore: Show Terminal requests
-        approval: Terminal approval
-        approve: Approve once
-        reject: Reject
         details: Full executor report
-        pending: Waiting for your approval.
-        scope: This command can change files, start applications, and affect the desktop. Approval applies once to this exact operation.
-        session: Session
-        server: Server
-        tool: Tool
-        turn: Turn
-        call: Call
-        command: Command
-        working-directory: Working directory
-        directory-source: '{source} in the Terminal executor'
-        shell: Shell
-        executor: Executor
-        expires: Expires
-        expires-unlimited: No limit
-        arguments-identity: Full arguments and request identity
-        turn-call: 'Turn {turn} · Call {call}'
-        request-action: 'Request {request} · Action {action}'
-        unavailable: This approval request is unavailable.
-        decision-error: The approval decision could not be sent.
         result:
           executed: Command finished. Review the requested result before continuing.
           failed: Command failed. Earlier effects can remain. Check the executor report before running another command.

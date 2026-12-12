@@ -7,7 +7,7 @@ import { shallowReactive } from 'vue'
 
 /**
  * A text of an approval card, as an i18n key and its params. The card translates it, so a card in the history follows
- * the locale. A param is a plain value, another text, a date, or a list of words.
+ * the locale. A param is a plain value, another text, a date, a time of day, or a list of words.
  */
 export interface ApprovalText {
   /** A full i18n key, written out, so `pnpm i18n:check` finds it. */
@@ -15,18 +15,23 @@ export interface ApprovalText {
   params?: Record<string, ApprovalParam>
 }
 
-export type ApprovalParam = string | number | ApprovalText | { date: string | number } | { list: string[] }
+export type ApprovalParam = string | number | ApprovalText | { date: string | number } | { time: string | number } | { list: string[] }
+
+/** The params that are no text. A text can be a param too. */
+const valueParamSchemas = [
+  string(),
+  number(),
+  object({ date: union([string(), number()]) }),
+  object({ time: union([string(), number()]) }),
+  object({ list: array(string()) }),
+] as const
 
 const textSchema: GenericSchema<ApprovalText> = object({
   textKey: string(),
-  params: optional(record(string(), union([
-    string(),
-    number(),
-    object({ date: union([string(), number()]) }),
-    object({ list: array(string()) }),
-    lazy(() => textSchema),
-  ]))),
+  params: optional(record(string(), union([...valueParamSchemas, lazy(() => textSchema)]))),
 })
+
+const paramSchema: GenericSchema<ApprovalParam> = union([...valueParamSchemas, textSchema])
 
 /** One row of an approval card. Plain strings are the words of the owner or the model, and show as they are. */
 const rowSchema = object({
@@ -40,6 +45,11 @@ const rowSchema = object({
   meta: optional(array(union([string(), textSchema]))),
   /** The fact under the main line. A long body shows four lines, and the owner can show all of it. */
   body: optional(string()),
+  /**
+   * Named values under the main line, such as the directory of a command. Each label sits beside its value. A long list
+   * shows four fields, and the owner can show all of them.
+   */
+  fields: optional(array(object({ label: textSchema, value: paramSchema }))),
   /** Small lines under the main line. */
   details: optional(array(union([string(), textSchema]))),
   /** The row is the content of its unit, such as the steps of a recipe. It shows on a light fill. */

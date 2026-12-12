@@ -6,10 +6,8 @@ import type { ChatToolCallRerunEvent } from '@proj-airi/stage-ui/stores/tool-cal
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import type { ChatDraftHandover } from '../../shared/eventa'
-import type { ApprovalGrantMode } from '../../shared/eventa/terminal-approval'
 
-import { errorMessageFrom } from '@moeru/std'
-import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { ChatBackgroundTasks, ChatHistory, JournalPreviewModal } from '@proj-airi/stage-ui/components'
@@ -29,16 +27,19 @@ import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onScopeDispose, provide, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import ApprovalGrantModePicker from './approval-grant-mode-picker.vue'
+import ApprovalLane from './approval-lane.vue'
 import JournalToolCallBlock from './chat-tool-renderers/journal-tool-call-block.vue'
 import ChatViewportLayout from './chat-viewport-layout.vue'
 import ContextInspector from './context-inspector.vue'
+import HostApprovalCards from './host-approval-cards.vue'
 
 import { electronAuthStartLogin, electronMcpGetRuntimeStatus, electronMcpListTools, electronOpenSettings } from '../../shared/eventa'
 import { COMPUTER_USE_READ_IMAGE_TOOL_NAME, COMPUTER_USE_TOOL_NAME } from '../../shared/eventa/computer-use'
-import { sessionApprovalGrant } from '../../shared/eventa/terminal-approval'
+import { hostApprovalDecide, hostApprovalList } from '../../shared/eventa/terminal-approval'
 import { useChatHistoryTurn } from '../composables/use-chat-history-turn'
 import { useHearingInputChannel } from '../composables/use-hearing-input-channel'
+import { useSessionApproval } from '../composables/use-session-approval'
+import { HostApprovals, hostApprovalsKey, toolCallIdsOf } from '../libs/host-approvals'
 import { artistryToolReferences, widgetToolReferences } from '../stores/tools'
 import { WEATHER_TOOL_NAME } from '../stores/tools/builtin/weather'
 import { matchesMcpToolId } from '../utils/mcp-tool-id'
@@ -154,7 +155,6 @@ const { activeChatReady: chatReady, activeChatArchived: chatArchived } = storeTo
 const { t } = useI18n()
 const openSettings = useElectronEventaInvoke(electronOpenSettings)
 const startLogin = useElectronEventaInvoke(electronAuthStartLogin)
-const setSessionApprovalGrant = useElectronEventaInvoke(sessionApprovalGrant)
 const tools = useLlmToolsStore()
 const desktopAvailable = computed(() => {
   const toolIds = tools.tools.map(tool => tool.id)
@@ -163,6 +163,9 @@ const desktopAvailable = computed(() => {
 })
 const getMcpRuntimeStatus = useElectronEventaInvoke(electronMcpGetRuntimeStatus)
 const listMcpTools = useElectronEventaInvoke(electronMcpListTools)
+const eventaContext = useElectronEventaContext()
+const listHostApprovals = useElectronEventaInvoke(hostApprovalList)
+const decideHostApproval = useElectronEventaInvoke(hostApprovalDecide)
 /**
  * Why chat has no desktop tools. Computer Use runs in the bundled Terminal, so its server state and its tools tell it:
  * - `off`: the bundled Terminal is off in the MCP settings.
@@ -188,76 +191,8 @@ const { state: desktopGap, execute: refreshDesktopGap } = useAsyncState(async ()
 }, undefined, { resetOnExecute: false })
 /** The MCP settings can close every gap except a platform without desktop input. */
 const desktopGapInSettings = computed(() => !desktopAvailable.value && desktopGap.value !== undefined && desktopGap.value !== 'no-control')
-function parseGrantMode(value: unknown): ApprovalGrantMode {
-  return value === 'full' || value === 'auto' || value === 'ask' ? value : 'ask'
-}
-
-const { state: commandGrantMode, executeImmediate: refreshCommandGrant, isLoading: loadingCommandGrant } = useAsyncState(
-  async (sessionId: string) => {
-    if (!sessionId)
-      return 'ask' satisfies ApprovalGrantMode
-    return parseGrantMode(await setSessionApprovalGrant({ sessionId, lane: 'terminal' }))
-  },
-  'ask' satisfies ApprovalGrantMode,
-  { immediate: false },
-)
-const { state: computerUseGrantMode, executeImmediate: refreshComputerUseGrant, isLoading: loadingComputerUseGrant } = useAsyncState(
-  async (sessionId: string) => {
-    if (!sessionId)
-      return 'ask' satisfies ApprovalGrantMode
-    return parseGrantMode(await setSessionApprovalGrant({ sessionId, lane: 'computer_use' }))
-  },
-  'ask' satisfies ApprovalGrantMode,
-  { immediate: false },
-)
-const approvalMenuActive = computed(() => commandGrantMode.value !== 'ask' || computerUseGrantMode.value !== 'ask')
-const loadingApproval = computed(() => loadingCommandGrant.value || loadingComputerUseGrant.value)
-const changingApprovalLane = ref<'terminal' | 'computer_use' | null>(null)
-const approvalError = ref('')
-watch(activeSessionId, (sessionId) => {
-  approvalError.value = ''
-  void refreshCommandGrant(sessionId)
-  void refreshComputerUseGrant(sessionId)
-}, { immediate: true })
-
-async function refreshApproval(sessionId: string | undefined) {
-  if (!sessionId)
-    return
-  await Promise.all([
-    refreshCommandGrant(sessionId),
-    refreshComputerUseGrant(sessionId),
-  ])
-}
-
-async function changeApprovalGrant(lane: 'terminal' | 'computer_use', mode: ApprovalGrantMode) {
-  const sessionId = activeSessionId.value
-  if (!sessionId) {
-    approvalError.value = t('tamagotchi.stage.chat-window.computer-tools.approval-session-unavailable')
-    return
-  }
-  if (changingApprovalLane.value || loadingApproval.value)
-    return
-  changingApprovalLane.value = lane
-  approvalError.value = ''
-  try {
-    const result = await setSessionApprovalGrant({ sessionId, lane, mode })
-    if (typeof result === 'object' && result !== null && 'unavailableReason' in result) {
-      const message = result.unavailableReason === 'workspace_unavailable'
-        ? 'approval-command-auto-unavailable'
-        : result.unavailableReason === 'foreground_unavailable'
-          ? 'approval-computer-use-auto-foreground-unavailable'
-          : 'approval-computer-use-auto-foreground-denied'
-      approvalError.value = t(`tamagotchi.stage.chat-window.computer-tools.${message}`)
-    }
-  }
-  catch (error) {
-    approvalError.value = errorMessageFrom(error) ?? t('tamagotchi.stage.chat-window.computer-tools.approval-error')
-  }
-  finally {
-    changingApprovalLane.value = null
-    await refreshApproval(activeSessionId.value)
-  }
-}
+// The approval of the desktop tools in this chat. A wider mode shows its note in the menu before Main grants it.
+const approval = useSessionApproval(activeSessionId)
 
 /** Sends a message of the owner with the tools of the desktop chat. The composer and the actions of a reply use it. */
 function sendToChat(payload: ChatSendPayload) {
@@ -413,6 +348,10 @@ const historyMessages = computed(() => messages.value)
 const assistantLabel = computed(() => activeCard.value?.name?.trim() || undefined)
 const isActiveSessionSending = computed(() => activeTurns.value.some(turn => turn.sessionId === activeSessionId.value))
 const visibleStreamingMessage = streamingMessage
+const hostApprovals = new HostApprovals({ context: eventaContext.value, list: listHostApprovals, decide: decideHostApproval })
+provide(hostApprovalsKey, hostApprovals)
+onScopeDispose(() => hostApprovals.dispose())
+const unplacedApprovals = computed(() => hostApprovals.unplaced(toolCallIdsOf(historyMessages.value, visibleStreamingMessage.value)))
 
 async function handleDeleteMessage(payload: { message: ChatHistoryItem, index: number }) {
   const { index, message } = payload
@@ -565,6 +504,7 @@ defineExpose({
         :head-inset="props.headInset"
         :tool-call-renderers="toolCallRenderers"
         :tool-call-widgets="toolCallWidgets"
+        :tool-call-addon="HostApprovalCards"
         :surface="solidSurfaces ? 'opaque' : 'translucent'"
         :scrollbar="props.floating ? 'hover' : 'scroll'"
         :passive="props.passive"
@@ -605,6 +545,10 @@ defineExpose({
         @sign-in="startLogin()"
       />
       <ChatArchivedSessionCallout v-else-if="chatArchived" :class="['mx-2 mb-1']" />
+      <!-- An action whose tool call this chat does not show, for example in another session, still asks here. -->
+      <div v-if="unplacedApprovals.length" :class="['mx-2 mb-1 flex flex-col gap-2']">
+        <HostApprovalCards :approvals="unplacedApprovals" />
+      </div>
       <!-- A device without characters has nobody to write to. The history shows how to create one instead. -->
       <div
         v-show="!noCharacter"
@@ -727,15 +671,15 @@ defineExpose({
           >
             <span :class="['i-solar:paperclip-bold-duotone h-5 w-5']" />
           </GhostButton>
-          <DropdownMenu side="top" :content-class="['w-80']" @update:open="$event && (refreshApproval(activeSessionId), refreshDesktopGap())">
+          <DropdownMenu side="top" :content-class="['w-80']" @update:open="$event ? (approval.refresh(), refreshDesktopGap()) : approval.dismiss()">
             <template #trigger>
               <GhostButton
                 size="unset"
                 data-testid="approval-menu-trigger"
                 :class="['size-9']"
-                :active="approvalMenuActive"
-                :aria-label="approvalMenuActive ? t('tamagotchi.stage.chat-window.computer-tools.approval-active') : t('tamagotchi.stage.chat-window.computer-tools.label')"
-                :title="approvalMenuActive ? t('tamagotchi.stage.chat-window.computer-tools.approval-active') : t('tamagotchi.stage.chat-window.computer-tools.label')"
+                :active="approval.active.value"
+                :aria-label="approval.active.value ? t('tamagotchi.stage.chat-window.computer-tools.approval-active') : t('tamagotchi.stage.chat-window.computer-tools.label')"
+                :title="approval.active.value ? t('tamagotchi.stage.chat-window.computer-tools.approval-active') : t('tamagotchi.stage.chat-window.computer-tools.label')"
               >
                 <span :class="['i-solar:monitor-bold-duotone size-5 shrink-0']" />
               </GhostButton>
@@ -753,30 +697,22 @@ defineExpose({
             <p :class="['px-2 pt-1.5 text-xs text-neutral-500 font-semibold tracking-wide uppercase dark:text-neutral-400']">
               {{ t('tamagotchi.stage.chat-window.computer-tools.approval-section') }}
             </p>
-            <div :class="['flex flex-col gap-1.5 px-2 py-1.5']">
-              <p :class="['text-sm text-neutral-800 font-medium dark:text-neutral-100']">
-                {{ t('tamagotchi.stage.chat-window.computer-tools.approval-command') }}
-              </p>
-              <ApprovalGrantModePicker
-                lane="terminal"
-                :model-value="commandGrantMode"
-                :disabled="changingApprovalLane === 'terminal' || loadingApproval"
-                @update:model-value="changeApprovalGrant('terminal', $event)"
-              />
-            </div>
-            <div :class="['flex flex-col gap-1.5 px-2 py-1.5']">
-              <p :class="['text-sm text-neutral-800 font-medium dark:text-neutral-100']">
-                {{ t('tamagotchi.stage.chat-window.computer-tools.approval-computer-use') }}
-              </p>
-              <ApprovalGrantModePicker
-                lane="computer_use"
-                :model-value="computerUseGrantMode"
-                :disabled="changingApprovalLane === 'computer_use' || loadingApproval"
-                @update:model-value="changeApprovalGrant('computer_use', $event)"
-              />
-            </div>
-            <p v-if="approvalError" :class="['px-2 py-1.5 break-words text-xs text-red-600 dark:text-red-400']" role="alert">
-              {{ approvalError }}
+            <ApprovalLane
+              v-for="lane in (['terminal', 'computer_use'] as const)"
+              :key="lane"
+              :lane="lane"
+              :mode="approval.modes.value[lane]"
+              :details="approval.details.value[lane]"
+              :consent="approval.consent.value?.lane === lane ? approval.consent.value : undefined"
+              :remember="approval.remember.value"
+              :now="approval.now.value"
+              @select="approval.choose(lane, $event)"
+              @agree="approval.agree()"
+              @dismiss="approval.dismiss()"
+              @update:remember="approval.remember.value = $event"
+            />
+            <p v-if="approval.error.value" :class="['px-2 py-1.5 break-words text-xs text-red-600 dark:text-red-400']" role="alert">
+              {{ approval.error.value }}
             </p>
             <template v-if="desktopGapInSettings">
               <MenuSeparator />

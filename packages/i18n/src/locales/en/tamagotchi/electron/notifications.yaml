@@ -1,0 +1,3 @@
+approval:
+  command: Run this command?
+  computer-use: Run this desktop action?

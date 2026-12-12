@@ -96,24 +96,46 @@ docs:
     approval-section: 审批
     approval-command: 命令
     approval-computer-use: Computer Use
-    approval-mode-ask: 询问
+    approval-mode-ask: 逐条确认
     approval-mode-auto: 自动
     approval-mode-full: 完全
-    approval-command-auto-confirm: 允许此会话自动审批命令？
-    approval-command-auto-scope: AIRI 会在封闭策略下的 30 分钟内审批 {workspace} 里的 Shell 命令。工作区之外、提权和密钥会被拒绝。当前 Settings 中的 Consciousness 模型会收到首条与近期用户消息、近期工具名称和参数摘要。AIRI 会在审查前脱敏已知凭据字段和敏感路径。审查卡片和规则不能扩大此范围。
-    approval-command-auto-allow: 允许命令自动审批
-    approval-command-full-confirm: 允许此会话完全使用命令？
-    approval-command-full-scope: AIRI 可以用你的系统权限运行本地 Shell 命令。询问模式会在每条命令前确认。
-    approval-command-full-allow: 允许命令完全授权
-    approval-computer-use-auto-confirm: 允许此会话自动审批 Computer Use？
-    approval-computer-use-auto-scope: AIRI 会在封闭策略下的 30 分钟内只审批 {app} 内的更改。其他应用、密码管理器、钱包、剪贴板和密钥会被拒绝。当前 Settings 中的 Consciousness 模型会收到首条与近期用户消息、近期工具名称和参数摘要。AIRI 会在审查前脱敏已知凭据字段和敏感路径。审查卡片和规则不能扩大此范围。
-    approval-computer-use-auto-allow: 允许 Computer Use 自动审批
-    approval-computer-use-full-confirm: 允许此会话完全使用 Computer Use？
-    approval-computer-use-full-scope: AIRI 可以通过 Computer Use 更改桌面、应用和输入。询问模式会在每次更改前确认。
-    approval-computer-use-full-allow: 允许 Computer Use 完全授权
-    computer-use-confirm: 允许 Computer Use 更改此设备？
-    computer-use-scope: AIRI 将按当前请求执行桌面、应用或输入操作。每次更改都会先显示在这里。
-    computer-use-allow: 允许此项更改
+    approval-command-ask-description: 每条命令需在回复中确认后运行。
+    approval-command-auto-description: '{workspace} 中的命令经 AIRI 审查后自动运行。{minutes} 分钟后恢复逐条确认。'
+    approval-command-full-description: 此对话中的命令无需确认，直接运行。
+    approval-computer-use-ask-description: 每次桌面操作需在回复中确认后执行。
+    approval-computer-use-auto-description: 「{app}」中的操作经 AIRI 审查后自动执行。{minutes} 分钟后恢复逐条确认。
+    approval-computer-use-full-description: 此对话中的桌面操作无需确认，直接执行。
+    approval-command-auto-confirm: 为此对话开启命令自动审批？
+    approval-command-full-confirm: 为此对话开启命令完全授权？
+    approval-computer-use-auto-confirm: 为此对话开启 Computer Use 自动审批？
+    approval-computer-use-full-confirm: 为此对话开启 Computer Use 完全授权？
+    approval-command-auto-fact: AIRI 审查后，自动运行 {workspace} 中的命令。
+    approval-command-auto-refused-fact: 工作区外的命令、提权和密钥访问一律拒绝。
+    approval-computer-use-auto-fact: AIRI 审查后，自动执行「{app}」中的操作。
+    approval-computer-use-auto-refused-fact: 其他应用、密码管理器、钱包、剪贴板和密钥访问一律拒绝。
+    approval-auto-review-fact: 审查由设置中的意识模型完成。该模型会收到首条和近期消息，以及近期工具名称和参数摘要。已知凭据和敏感路径会先脱敏。
+    approval-auto-session-fact: 30 分钟后恢复逐条确认。
+    approval-command-full-fact: 命令以当前用户的系统权限运行。
+    approval-computer-use-full-fact: AIRI 可直接操作桌面、应用、键盘和鼠标。
+    approval-full-session-fact: 不限时长。切换回逐条确认即可撤销。
+    approval-remember: 记住此选择，下次直接切换
+    approval-auto-allow: 开启自动审批
+    approval-full-allow: 开启完全授权
+    approval-card-command-title: 运行此命令？
+    approval-card-command-allow: 允许
+    approval-card-command-reject: 拒绝
+    approval-card-cwd-argument: 命令参数
+    approval-card-cwd-runner-state: 终端当前目录
+    approval-card-field-directory-source: 目录来源
+    approval-card-field-executor: 执行者
+    approval-card-field-expires: 过期时间
+    approval-card-field-arguments: 参数
+    approval-card-field-turn: 轮次
+    approval-card-field-call: 调用
+    approval-card-field-request: 请求
+    approval-card-field-action: 动作
+    computer-use-confirm: 执行此桌面操作？
+    computer-use-allow: 允许
     approval-error: 无法更改审批。
     approval-session-unavailable: 请先选择或开始一个对话，再更改审批设置。
     approval-command-auto-unavailable: 当前没有可用的终端工作区。请启动 AIRI 终端并选择工作区后重试。

@@ -32,6 +32,7 @@ import {
   electronMcpWriteConfigText,
 } from '../../../../shared/eventa'
 import { parseElectronMcpConfigText } from '../../../../shared/mcp-config'
+import { useRememberedApprovalConsents } from '../../../composables/use-session-approval'
 import { useTamagotchiMcpToolsStore } from '../../../stores/tools/mcp'
 import {
   buildConfigFile,
@@ -45,10 +46,16 @@ import {
 } from './mcp-config'
 import { mcpServerSearchKey } from './mcp.search'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { trackMcpServerRemoved, trackMcpConnectionTestRun } = useAnalytics()
 const mcpTools = useTamagotchiMcpToolsStore()
 const tn = (key: string, params?: Record<string, unknown>) => t(`settings.pages.modules.mcp-server.${key}`, params ?? {})
+// The modes whose note the chat menu skips. Showing the notes again clears every remembered mode.
+const approvalConsents = useRememberedApprovalConsents()
+const rememberedConsents = computed(() => approvalConsents.remembered.value.map(({ lane, mode }) => tn('approval-consents.item', {
+  lane: tn(`approval-consents.lanes.${lane}`),
+  mode: tn(`approval-consents.modes.${mode}`),
+})))
 
 const invokeOpenConfigFile = useElectronEventaInvoke(electronMcpOpenConfigFile)
 const invokeApplyAndRestart = useElectronEventaInvoke(electronMcpApplyAndRestart)
@@ -448,6 +455,29 @@ useIntervalFn(() => {
       <p v-if="runtime?.servers.find(server => server.name === 'airi-terminal')?.lastError" :class="['text-xs', 'text-red-600']" role="alert">
         {{ runtime?.servers.find(server => server.name === 'airi-terminal')?.lastError }}
       </p>
+    </SettingsCard>
+
+    <SettingsCard data-testid="approval-consents">
+      <div :class="['flex items-center gap-3']">
+        <div :class="['min-w-0 flex flex-1 flex-col gap-1']">
+          <h3 :class="['text-sm font-semibold']">
+            {{ tn('approval-consents.title') }}
+          </h3>
+          <p :class="['text-xs text-neutral-500 dark:text-neutral-400']">
+            {{ tn('approval-consents.description') }}
+          </p>
+          <p :class="['text-xs text-neutral-700 dark:text-neutral-200']">
+            {{ rememberedConsents.length ? tn('approval-consents.remembered', { list: new Intl.ListFormat(locale, { type: 'conjunction' }).format(rememberedConsents) }) : tn('approval-consents.none') }}
+          </p>
+        </div>
+        <GhostButton
+          v-if="rememberedConsents.length"
+          size="sm"
+          data-testid="approval-consents-reset"
+          :label="tn('approval-consents.reset')"
+          @click="approvalConsents.clear()"
+        />
+      </div>
     </SettingsCard>
 
     <SettingsCard>
