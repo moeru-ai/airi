@@ -8,6 +8,8 @@ import { RovingFocusGroup, RovingFocusItem } from 'reka-ui'
 import { computed, ref, useId, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
+import { arrangeColumns } from '../../../utils/arrange-columns'
+
 const props = defineProps<{
   results: SettingsSearchResult[]
   /** The text that the person searched for. The matching parts of each name are bold. */
@@ -86,35 +88,14 @@ function measure() {
 useResizeObserver(container, measure)
 watch(groups, measure, { flush: 'post' })
 
-/**
- * The number of columns and the column of each card, by category. `undefined` until the cards are measured.
- * Each count that fits gets the cards tallest first, each into the shortest column. The lowest tallest column wins,
- * then the smaller height difference, then the fewer columns.
- */
+/** The number of columns and the column of each card, by category. `undefined` until the cards are measured. */
 const layout = computed(() => {
   if (columnWidth.value <= 0 || !groups.value.every(group => heights.value.has(group.category.title)))
     return undefined
   const fits = Math.floor((width.value + gap.value) / (columnWidth.value + gap.value))
-  const heightOf = (group: Group) => heights.value.get(group.category.title) ?? 0
-  const tallestFirst = groups.value.toSorted((left, right) => heightOf(right) - heightOf(left) || left.rank - right.rank)
-  const arrange = (count: number) => {
-    const columns = Array.from({ length: count }, () => ({ height: 0, groups: [] as Group[] }))
-    for (const group of tallestFirst) {
-      const shortest = columns.reduce((lowest, column) => column.height < lowest.height ? column : lowest)
-      shortest.groups.push(group)
-      shortest.height += heightOf(group) + gap.value
-    }
-    const heightsOf = columns.map(column => column.height)
-    return { count, columns, tallest: Math.max(...heightsOf), spread: Math.max(...heightsOf) - Math.min(...heightsOf) }
-  }
-  const counts = Array.from({ length: Math.max(1, Math.min(fits, groups.value.length)) }, (_, index) => index + 1)
-  const { count, columns } = counts.map(arrange).reduce((best, next) =>
-    next.tallest < best.tallest || (next.tallest === best.tallest && next.spread < best.spread) ? next : best)
-  // The column with the best card comes first. The DOM order keeps the order of the results in each column.
-  const bestRank = (column: { groups: Group[] }) => Math.min(...column.groups.map(group => group.rank))
+  const { count, columns } = arrangeColumns(groups.value, fits, group => (heights.value.get(group.category.title) ?? 0) + gap.value)
   const columnOf = new Map<string, number>()
-  columns.toSorted((left, right) => bestRank(left) - bestRank(right))
-    .forEach((column, index) => column.groups.forEach(group => columnOf.set(group.category.title, index)))
+  columns.forEach((column, index) => column.forEach(group => columnOf.set(group.category.title, index)))
   return { count, columnOf }
 })
 

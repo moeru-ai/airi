@@ -9,11 +9,13 @@ import { extractToolResult } from '@openuidev/lang-core'
 import { createToolCardAgent } from '@proj-airi/agents/tool-card'
 import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, toRaw } from 'vue'
+
+import * as v from 'valibot'
 
 import { useTextGeneration } from '../composables/text-generation'
 import { toolCardDataRepo } from '../database/repos/tool-card-data.repo'
-import { problemsOfProgram } from '../libs/cards/program'
+import { evaluateCard, problemsOfProgram } from '../libs/cards/program'
 import { cardLanguagePrompt } from '../libs/cards/prompt'
 import { MCP_CALL_TOOL_NAME } from '../tools/mcp'
 import { createSearchIconsTool } from '../tools/search-icons'
@@ -21,16 +23,69 @@ import { useLlmToolsStore } from './ai/chat-llm/tools'
 import { useConsciousnessStore } from './modules/consciousness'
 
 /**
- * A card that a model made for the results of one tool. The result of the latest call of the tool lives apart, in
- * {@link toolCardDataRepo}, because it can be large.
+ * The top-level shape of a result: the sorted field names of an object, or the kind of any other value. Each shape of a
+ * tool gets its own card, so a card meets only the results that it was made for.
  */
-export interface SavedToolCard extends ToolCard {
-  /** The tool that the card shows: the registered name, or `server::tool` for an MCP tool. */
+export type ToolCardShape
+  = | { kind: 'object', fields: string[] }
+    | { kind: 'array' | 'string' | 'number' | 'boolean' }
+
+/** The shape of a result that a card reads. The result is never empty. */
+export function toolCardShapeOf(data: unknown): ToolCardShape {
+  if (Array.isArray(data))
+    return { kind: 'array' }
+  if (data !== null && typeof data === 'object')
+    return { kind: 'object', fields: Object.keys(data).sort() }
+  if (typeof data === 'number')
+    return { kind: 'number' }
+  if (typeof data === 'boolean')
+    return { kind: 'boolean' }
+  return { kind: 'string' }
+}
+
+/** The key of the card of a tool for the results of one shape. */
+function cardKeyOf(tool: string, shape: ToolCardShape) {
+  return `${tool}#${shape.kind === 'object' ? `{${shape.fields.join(',')}}` : shape.kind}`
+}
+
+/**
+ * A card that a model made for the results of a tool. The result of the latest call that it draws lives apart, in
+ * {@link toolCardDataRepo}, because it can be large.
+ *
+ * A card with a shape shows the results of that shape. A card without a shape is keyed by its tool and shows every
+ * result of the tool that no card of a shape shows.
+ */
+export interface SavedToolCard extends Omit<ToolCard, 'name'> {
+  /** The tool and the shape of the results that the card shows. */
   key: string
+  /** The tool that the card shows: the registered name, or `server::tool` for an MCP tool. A card without it has its tool as its key. */
+  tool?: string
+  /** The top-level shape of the results that the card shows. */
+  shape?: ToolCardShape
+  name?: string
   createdAt: number
-  /** When the tool was last called with this card. The latest call changes with it. */
+  /** When the tool last returned a result of this shape that the card draws. The latest call changes with it. */
   usedAt: number
 }
+
+/** The tool that a card shows. */
+export function toolOfCard(card: SavedToolCard) {
+  return card.tool ?? card.key
+}
+
+const savedToolCardSchema = v.object({
+  key: v.string(),
+  tool: v.optional(v.string()),
+  shape: v.optional(v.union([
+    v.object({ kind: v.literal('object'), fields: v.array(v.string()) }),
+    v.object({ kind: v.picklist(['array', 'string', 'number', 'boolean']) }),
+  ])),
+  name: v.optional(v.string()),
+  description: v.string(),
+  program: v.string(),
+  createdAt: v.number(),
+  usedAt: v.number(),
+})
 
 /** A call that the chat shows with a card, as the chat asks for its card. */
 export interface ToolCardCall {
@@ -39,7 +94,11 @@ export interface ToolCardCall {
    * its card failed to draw.
    */
   callId: string
+  /** The key of the card: the tool and the shape of the result. */
   key: string
+  /** The tool that the card shows: the registered name, or `server::tool` for an MCP tool. */
+  tool: string
+  shape: ToolCardShape
   toolName: string
   args: string
   /** What the call does and why, as the chat model wrote it in the call. */
@@ -53,7 +112,10 @@ export interface ToolCardCall {
 /** One call that needs a card. Every field crosses windows, so every field is plain data. */
 export interface ToolCardRequest {
   key: string
-  /** The name of the called tool. For an MCP tool it is the proxy tool, and `key` names the MCP tool. */
+  /** The tool that the card shows: the registered name, or `server::tool` for an MCP tool. */
+  tool: string
+  shape: ToolCardShape
+  /** The name of the called tool. For an MCP tool it is the proxy tool, and `tool` names the MCP tool. */
   toolName: string
   args: string
   /** What the call does and why, as the chat model wrote it in the call. */
@@ -62,16 +124,22 @@ export interface ToolCardRequest {
   data: unknown
   /** The language of the labels, as a name that the model reads. */
   language: string
-  /** Makes a new card when the tool already has one. The new card replaces it. */
+  /** Makes a new card when the shape of the tool already has one. The new card replaces it. */
   replace?: boolean
 }
 
 const STORAGE_KEY = 'tool-cards/cards'
 
+/** The stored cards. A stored card that does not match the schema is dropped, and the next call of its tool makes one again. */
 function readStoredCards(): SavedToolCard[] {
   try {
-    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')
-    return Array.isArray(stored) ? stored : []
+    const stored: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')
+    if (!Array.isArray(stored))
+      return []
+    return stored.flatMap((entry) => {
+      const parsed = v.safeParse(savedToolCardSchema, entry)
+      return parsed.success ? [parsed.output] : []
+    })
   }
   catch {
     return []
@@ -112,13 +180,16 @@ function mcpResultOf(result: unknown) {
  * Reads what a card of a call shows.
  *
  * Returns:
- * - The card key and the result as data. A string that holds JSON counts as its value, and other text stays text.
+ * - The card key, the tool, the shape of the result, and the result as data. A string that holds JSON counts as its
+ *   value, and other text stays text. The data is the raw value, not the reactive copy of the chat, so a request with
+ *   it can cross windows.
  * - `undefined` for an empty result, an MCP error, or an MCP call without a tool name. They have nothing to show.
  */
-export function readToolCardCall(toolName: string, args: string, result: unknown): { key: string, data: unknown } | undefined {
-  let key = toolName
-  // The chat keeps an object result as a JSON string, so the string is read first. An MCP result unwraps after that.
-  let value = typeof result === 'string' ? valueOfText(result) : result
+export function readToolCardCall(toolName: string, args: string, result: unknown): { key: string, tool: string, shape: ToolCardShape, data: unknown } | undefined {
+  let tool = toolName
+  // The chat keeps most results as a JSON string, so the string is read first. An MCP result unwraps after that. A result
+  // that the chat keeps as an object is reactive there, and a window cannot send a reactive value to the leader.
+  let value = typeof result === 'string' ? valueOfText(result) : toRaw(result)
   if (toolName === MCP_CALL_TOOL_NAME) {
     let name: unknown
     try {
@@ -129,10 +200,13 @@ export function readToolCardCall(toolName: string, args: string, result: unknown
     }
     if (typeof name !== 'string' || !name)
       return undefined
-    key = name
+    tool = name
     value = mcpResultOf(value)
   }
-  return value === undefined || value === null || value === '' ? undefined : { key, data: value }
+  if (value === undefined || value === null || value === '')
+    return undefined
+  const shape = toolCardShapeOf(value)
+  return { key: cardKeyOf(tool, shape), tool, shape, data: value }
 }
 
 /**
@@ -164,16 +238,16 @@ const useToolCardsStateStore = defineStore('tool-cards-state', () => {
       throw new Error('No chat model is configured')
     const tool = llmTools.tools.find(entry => entry.function.name === request.toolName)
     // An MCP tool runs through the proxy tool, whose description is about the proxy, so an MCP card has none.
-    const description = request.key === request.toolName ? tool?.function.description : undefined
+    const description = request.tool === request.toolName ? tool?.function.description : undefined
     const agent = createToolCardAgent({
       generateText: generateText({ providerId, model }),
-      validate: program => problemsOfProgram(program, { key: request.key, data: request.data }),
+      validate: program => problemsOfProgram(program, { key: request.tool, data: request.data }),
       // The model searches the icons that it names, so a card never guesses one.
       tools: await createSearchIconsTool(),
     })
     return agent.make({
       catalogPrompt: ['You write a card in openui-lang, a declarative UI language, as the program of an app card.', '', cardLanguagePrompt('tool')].join('\n'),
-      key: request.key,
+      key: request.tool,
       description,
       args: request.args,
       summary: request.summary,
@@ -195,7 +269,7 @@ const useToolCardsStateStore = defineStore('tool-cards-state', () => {
   }
 
   /**
-   * Makes the card of a tool. Resolves to whether the tool has a card afterwards.
+   * Makes the card of one shape of a tool. Resolves to whether the shape has a card afterwards.
    * A request for a key that has a card resolves at once, unless it asks to replace the card. A key that failed is not
    * tried again on its own, so a broken tool never repeats requests: only a request to replace the card retries it.
    */
@@ -216,7 +290,7 @@ const useToolCardsStateStore = defineStore('tool-cards-state', () => {
       try {
         const made = await make(request)
         const now = Date.now()
-        const card: SavedToolCard = { key, ...made, createdAt: now, usedAt: now }
+        const card: SavedToolCard = { key, tool: request.tool, shape: request.shape, ...made, createdAt: now, usedAt: now }
         // The card and its latest call are one save. The latest call goes first, under the version of the new card, so
         // a card never shows without its preview. A failed save fails the card, and the card that was there keeps its
         // own preview.
@@ -252,7 +326,7 @@ const useToolCardsStateStore = defineStore('tool-cards-state', () => {
     return run
   }
 
-  /** Deletes the card of a tool. A card that the model still makes for it is dropped when it arrives. */
+  /** Deletes a card. A card that the model still makes for its key is dropped when it arrives. */
   async function deleteCard(key: string) {
     generations.set(key, (generations.get(key) ?? 0) + 1)
     failed.value = failed.value.filter(entry => entry !== key)
@@ -276,13 +350,14 @@ const useToolCardsStateStore = defineStore('tool-cards-state', () => {
   }
 
   /**
-   * Keeps the latest call of a tool for the version of its card. A tool without a card keeps nothing. The new `usedAt`
-   * comes after the call is in place, so a preview that reads again on it finds the new call. A call that fails to save
-   * keeps the call before it.
+   * Keeps the latest call that a card draws, for the version of the card. A key without a card keeps nothing. A call
+   * that the card cannot draw keeps the call before it: the key holds only the top-level fields, so a result can still
+   * miss a nested value that the card reads. The new `usedAt` comes after the call is in place, so a preview that reads
+   * again on it finds the new call. A call that fails to save keeps the call before it.
    */
   async function recordCall(key: string, data: unknown) {
     const card = cards.value.find(entry => entry.key === key)
-    if (!card)
+    if (!card || evaluateCard(card.program, data).problems.length > 0)
       return
     await toolCardDataRepo.set(key, card.createdAt, data)
     const now = Date.now()
@@ -303,7 +378,7 @@ export type ToolCardView
     /** The leader makes a card for the tool. `card` is the card that the new one replaces. */
     | { status: 'making', card?: SavedToolCard }
     | { status: 'shown', card: SavedToolCard }
-    /** The tool has no card that draws this result, and the last try failed. The owner can try again. */
+    /** The shape of the result has no card that draws it, and the last try failed. The owner can try again. */
     | { status: 'failed' }
 
 /**
@@ -333,7 +408,7 @@ export const useToolCardsStore = defineStore('tool-cards', () => {
   const brokenCalls = shallowRef<ReadonlyMap<string, string>>(new Map())
 
   function requestOf(call: ToolCardCall, replace?: boolean): ToolCardRequest {
-    return { key: call.key, toolName: call.toolName, args: call.args, summary: call.summary, data: call.data, language: languageNameOf(call.locale), replace }
+    return { key: call.key, tool: call.tool, shape: call.shape, toolName: call.toolName, args: call.args, summary: call.summary, data: call.data, language: languageNameOf(call.locale), replace }
   }
 
   function ask(call: ToolCardCall, replace?: boolean) {
@@ -341,10 +416,15 @@ export const useToolCardsStore = defineStore('tool-cards', () => {
       .catch(error => console.warn('[tool-cards] Failed to ask for a card:', errorMessageFrom(error)))
   }
 
+  /** The card that draws a call: the card of its shape, or else the card of its whole tool. */
+  function cardOf(call: { key: string, tool: string }) {
+    return cardsByKey.value.get(call.key) ?? cardsByKey.value.get(call.tool)
+  }
+
   function viewOf(call: ToolCardCall): ToolCardView {
     if (!enabled.value)
       return { status: 'none' }
-    const card = cardsByKey.value.get(call.key)
+    const card = cardOf(call)
     if (making.value.has(call.key))
       return { status: 'making', card }
     if (card)
@@ -354,7 +434,7 @@ export const useToolCardsStore = defineStore('tool-cards', () => {
 
   /**
    * Reports a call that the chat shows. `fresh` says that the call finished while its reply streams, and `open` that
-   * its row is unfolded. A tool without a card gets one from such a call. A tool that failed waits for a try again.
+   * its row is unfolded. A shape without a card gets one from such a call. A shape that failed waits for a try again.
    */
   function want(call: ToolCardCall, shown: { fresh: boolean, open: boolean }) {
     if (enabled.value && (shown.fresh || shown.open) && viewOf(call).status === 'none')
@@ -381,11 +461,12 @@ export const useToolCardsStore = defineStore('tool-cards', () => {
     await state.deleteCard(key)
   }
 
-  /** Keeps a finished call of a saved reply as the latest call on the card of its tool. A tool without a card keeps nothing. */
+  /** Keeps a finished call of a saved reply as the latest call on the card of its shape. A shape without a card keeps nothing. */
   async function recordCall(toolName: string, args: string, result: unknown) {
     const call = readToolCardCall(toolName, args, result)
-    if (call && cardsByKey.value.has(call.key))
-      await state.recordCall(call.key, call.data)
+    const card = call && cardOf(call)
+    if (call && card)
+      await state.recordCall(card.key, call.data)
   }
 
   /** Ends the card requests of an old leader. Only a promoted leader calls it. */
@@ -393,7 +474,7 @@ export const useToolCardsStore = defineStore('tool-cards', () => {
     state.releaseOrphanedCards()
   }
 
-  /** The result of the latest call of a tool, for the preview of its card. A card can have none. */
+  /** The result of the latest call that a card draws, for its preview. A card can have none. */
   async function latestCallOf(card: SavedToolCard) {
     return toolCardDataRepo.get(card.key, card.createdAt)
   }
