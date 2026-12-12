@@ -131,6 +131,11 @@ export function traceSpeechOutput(turn: TurnRef, actor: string, output: SpeechOu
       // Playback must not wait for tracing. The span keeps its synthesis end time while the duration decodes.
       // It leaves the open set now, so a turn that ends during decoding does not mark finished synthesis as cancelled.
       open.delete(span)
+      // Playback owns a PCM stream, so the trace cannot read it to measure its duration or levels.
+      if (!(audio instanceof Blob)) {
+        span.end({ ts: synthesizedAt })
+        return audio
+      }
       void decode(audio)
         .then((buffer) => {
           if (request.segmentId && levelSeries.wanted())
