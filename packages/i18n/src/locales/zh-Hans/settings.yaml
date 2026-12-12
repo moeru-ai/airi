@@ -1697,8 +1697,6 @@ pages:
       approval-consents:
         title: 审批说明
         description: 勾选「记住」后开启的档位，再次切换时不显示说明。
-        remembered: 已记住：{list}
-        item: '{lane}「{mode}」'
         lanes:
           terminal: 命令
           computer_use: Computer Use
@@ -1706,7 +1704,7 @@ pages:
           auto: 自动
           full: 完全
         none: 暂无已记住的档位。
-        reset: 重新显示
+        reset: 重新显示说明
       terminal:
         title: 随包 Terminal
         description: 连接应用随附的 Terminal 工具。命令默认需要审批。可在聊天输入框为当前会话开启 Turbo。保存并重启后生效。

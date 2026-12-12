@@ -17,7 +17,8 @@ const props = defineProps<{
 }>()
 
 const hostApprovals = inject(hostApprovalsKey, undefined)
-const shown = computed(() => props.approvals ?? hostApprovals?.of(props.toolCallIds ?? []) ?? [])
+const shown = computed(() => props.approvals ?? [...hostApprovals?.approvals.values() ?? []]
+  .filter(approval => approval.toolCallId && props.toolCallIds?.includes(approval.toolCallId)))
 </script>
 
 <template>

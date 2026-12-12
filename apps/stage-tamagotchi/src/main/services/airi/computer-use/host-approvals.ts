@@ -15,7 +15,10 @@ import { BrowserWindow, ipcMain, Notification } from 'electron'
 import * as v from 'valibot'
 
 import { hostApprovalDecide, hostApprovalList, hostApprovalPresented, hostApprovalReveal, hostApprovalSettled } from '../../../../shared/eventa/terminal-approval'
+import { showNotification } from '../../../libs/electron/notification'
+import { createWindowBroadcast } from '../../../libs/electron/window-broadcast'
 import { requireMainFrameSender } from '../../../libs/electron/window-context'
+import { ChatSurfaces } from './chat-surfaces'
 
 const decisionSchema = v.strictObject({ actionId: v.string(), approved: v.boolean() })
 
@@ -37,35 +40,13 @@ export function setupHostApprovals(params: {
   const { context } = createContext(ipcMain)
   const waiting = new Map<string, { view: TerminalApprovalView, decide: (approved: boolean) => void }>()
 
-  // NOTICE:
-  // An unbound Eventa main context sends only to the sender of an incoming call.
-  // A waiting action has no call sender, so each chat window needs a bound context.
-  // Source: @moeru/eventa/adapters/electron/main createContext, and sherpaw-model-assets.ts.
-  // Remove when Eventa supports broadcasts from an unbound main context.
-  const windowContexts = new WeakMap<BrowserWindow, ReturnType<typeof createContext>>()
-  function chatWindows() {
-    const runtime = params.getRuntime()
-    return BrowserWindow.getAllWindows().filter(window => !window.isDestroyed() && (params.isChatWindow(window) || window.webContents === runtime))
-  }
-  function publish<T>(event: Eventa<T>, body: T) {
-    for (const window of chatWindows()) {
-      let target = windowContexts.get(window)
-      if (!target) {
-        target = createContext(ipcMain, window, { onlySameWindow: true })
-        windowContexts.set(window, target)
-      }
-      void target.context.emit(event, body).catch(error => log.withError(error).warn('Failed to publish a host approval'))
-    }
-  }
+  const surfaces = new ChatSurfaces(params)
+  const broadcast = createWindowBroadcast(error => log.withError(error).warn('Failed to publish a host approval'))
+  const publish = <T>(event: Eventa<T>, body: T) => broadcast(surfaces.windows(), event, body)
 
-  function fromChat(sender: WebContents) {
-    const window = BrowserWindow.fromWebContents(sender)
-    return Boolean(window && !window.isDestroyed() && (params.isChatWindow(window) || sender === params.getRuntime()))
-  }
-
-  defineInvokeHandler(context, hostApprovalList, (_, options) => fromChat(requireMainFrameSender(options)) ? [...waiting.values()].map(entry => entry.view) : [])
+  defineInvokeHandler(context, hostApprovalList, (_, options) => surfaces.admits(requireMainFrameSender(options)) ? [...waiting.values()].map(entry => entry.view) : [])
   defineInvokeHandler(context, hostApprovalDecide, (input, options) => {
-    if (!fromChat(requireMainFrameSender(options)))
+    if (!surfaces.admits(requireMainFrameSender(options)))
       return false
     const { actionId, approved } = v.parse(decisionSchema, input)
     const entry = waiting.get(actionId)
@@ -75,13 +56,7 @@ export function setupHostApprovals(params: {
     return true
   })
 
-  // NOTICE:
-  // Electron can collect a `Notification` once the constructor scope returns, and its `click` handler never runs.
-  // Hold each notification until it is clicked, closed, or failed. An action that stops waiting closes its notification.
-  // Source: apps/stage-tamagotchi/src/main/windows/spotlight/index.ts.
-  // Remove when Electron keeps a shown notification alive by itself.
-  const notifications = new Set<Notification>()
-  /** Shows a notification when no chat window has focus. Returns it, so the action closes it when it stops waiting. */
+  /** Asks the owner by a system notification when no chat window has focus. A click opens the chat at the card. */
   function notifyAway(view: TerminalApprovalView): Notification | undefined {
     const focused = BrowserWindow.getFocusedWindow()
     if ((focused && params.isChatWindow(focused)) || !Notification.isSupported())
@@ -89,15 +64,10 @@ export function setupHostApprovals(params: {
     const { t } = params.i18n
     // The notification stays until the owner answers or the action stops waiting. Electron applies `timeoutType` on
     // Linux and Windows only.
-    const notification = new Notification(view.kind === 'terminal'
-      ? { title: t('tamagotchi.electron.notifications.approval.command'), body: view.snapshot.command, timeoutType: 'never' }
-      : { title: t('tamagotchi.electron.notifications.approval.computer-use'), body: view.summary, timeoutType: 'never' })
-    notifications.add(notification)
-    const release = () => notifications.delete(notification)
-    notification.once('close', release)
-    notification.once('failed', release)
-    notification.once('click', () => {
-      release()
+    const content = view.kind === 'terminal'
+      ? { title: t('tamagotchi.electron.notifications.approval.command'), body: view.snapshot.command }
+      : { title: t('tamagotchi.electron.notifications.approval.computer-use'), body: view.summary }
+    return showNotification({ ...content, timeoutType: 'never' }, () => {
       if (!waiting.has(view.actionId))
         return
       void Promise.resolve(params.openChat()).then(() => {
@@ -105,18 +75,11 @@ export function setupHostApprovals(params: {
           publish(hostApprovalReveal, { actionId: view.actionId })
       }).catch(error => log.withError(error).warn('Failed to open the chat from an approval notification'))
     })
-    notification.show()
-    return notification
   }
 
   /**
-   * Waits for the owner to decide on one action. Resolves `false` when the action stops waiting first.
-   *
-   * @param view - What the card shows.
-   * @param isPending - Whether the action can still run. A decision on an action that cannot run closes its card.
-   * @param signal - Stops the wait, for example when the turn of the action stops.
-   * @param expiresAt - When the action expires, in milliseconds since the epoch. An action without one waits until a
-   *   decision or `signal`.
+   * Waits for the owner to decide on one action. Resolves `false` when the action stops waiting first: on `signal`, at
+   * `expiresAt`, or on a decision that `isPending` no longer allows.
    */
   function wait(view: TerminalApprovalView, isPending: () => boolean, signal?: AbortSignal, expiresAt?: number): Promise<boolean> {
     if (signal?.aborted)

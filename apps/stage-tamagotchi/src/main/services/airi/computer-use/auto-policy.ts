@@ -1,6 +1,6 @@
 import type { TerminalSnapshot } from '@proj-airi/stage-shared/terminal-approval'
 
-import type { AutoApprovalCard } from '../../../../shared/eventa/terminal-approval'
+import type { AutoApprovalCard, AutoGrantUnavailableReason, TurboLane } from '../../../../shared/eventa/terminal-approval'
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -131,6 +131,35 @@ export interface ForegroundContextLike {
 }
 
 /** A denied foreground application blocks Computer Use Auto grant. */
+/** The workspace of Command Auto, or the app of Computer Use Auto, that a grant keeps. Full keeps none. */
+export interface AutoScope {
+  workspaceRoot?: string
+  frozenAppName?: string
+}
+
+/**
+ * Reads the scope that a wider mode keeps. Command Auto needs a workspace, and Computer Use Auto needs a foreground app
+ * that Auto may act in. Otherwise it returns why the mode cannot start.
+ */
+export async function readAutoScope(lane: TurboLane, mode: 'auto' | 'full', readers: {
+  readCommandWorkspace?: () => Promise<string | undefined>
+  readForegroundApp?: () => Promise<{ appName: string, windowTitle?: string } | undefined>
+}): Promise<AutoScope | { unavailableReason: AutoGrantUnavailableReason }> {
+  if (mode === 'full')
+    return {}
+  if (lane === 'terminal') {
+    const workspaceRoot = await readers.readCommandWorkspace?.()
+    return workspaceRoot ? { workspaceRoot } : { unavailableReason: 'workspace_unavailable' }
+  }
+  const foreground = await readers.readForegroundApp?.()
+  const appName = foreground?.appName.trim() ?? ''
+  if (!appName)
+    return { unavailableReason: 'foreground_unavailable' }
+  if (isAutoGrantForegroundDenied(appName, foreground?.windowTitle))
+    return { unavailableReason: 'foreground_denied' }
+  return { frozenAppName: appName }
+}
+
 export function isAutoGrantForegroundDenied(appName?: string, windowTitle?: string): boolean {
   return isDeniedWindow(appName) || isDeniedWindow(windowTitle) || isTerminalWindow(appName) || isTerminalWindow(windowTitle)
 }

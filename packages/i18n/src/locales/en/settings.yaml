@@ -1796,8 +1796,6 @@ pages:
       approval-consents:
         title: Approval notes
         description: Modes turned on with Remember skip their note next time.
-        remembered: 'Remembered: {list}'
-        item: '{lane} {mode}'
         lanes:
           terminal: Command
           computer_use: Computer Use
@@ -1805,7 +1803,7 @@ pages:
           auto: Auto
           full: Full
         none: No remembered modes.
-        reset: Show again
+        reset: Show the note again
       terminal:
         title: Bundled Terminal
         description: Connect the bundled Terminal tools. Commands need approval by default. Enable Turbo for a chat from the chat composer. Save and restart to apply.

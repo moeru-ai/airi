@@ -278,6 +278,28 @@ export function decideApproval(id: string, decision: ApprovalDecision) {
 }
 
 /**
+ * Sets the outcome of a call in every window, also after the owner decided. `undefined` shows that the change did not
+ * happen.
+ *
+ * Use when:
+ * - Another owner of the change, such as the Desktop Host, reports what happened. A decision can arrive after its
+ *   action expired, and the card then shows the outcome of the Host.
+ */
+export function settleApproval(id: string, decision: ApprovalDecision | undefined) {
+  const settle = resolvers.get(id)
+  if (settle) {
+    settle(decision)
+    return
+  }
+  const state = approvalStates.get(id)
+  if (!state)
+    return
+  const settled: ApprovalState = { status: 'settled', request: state.request, batch: state.batch, decision }
+  approvalStates.set(id, settled)
+  sendState(id, settled)
+}
+
+/**
  * Stops waiting for a call in this window, and resolves its `requestApproval` with no decision. Other windows that
  * wait for the same call keep their card and can still decide.
  *

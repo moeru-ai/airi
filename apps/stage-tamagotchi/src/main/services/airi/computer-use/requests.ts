@@ -1,21 +1,20 @@
 import type { createContext } from '@moeru/eventa/adapters/electron/main'
-import type { WebContents } from 'electron'
+import type { BrowserWindow, WebContents } from 'electron'
 
-import type { ApprovalGrantMode, ApprovalPrompt, AutoGrantUnavailableReason, TurboLane } from '../../../../shared/eventa/terminal-approval'
+import type { ApprovalPrompt } from '../../../../shared/eventa/terminal-approval'
 import type { PendingActionManager } from './action-manager'
 import type { InvocationAttribution } from './attribution'
 
-import { randomUUID } from 'node:crypto'
-
 import { defineInvokeHandler } from '@moeru/eventa'
 import { chatRequestSchema } from '@proj-airi/stage-shared/chat-request'
-import { BrowserWindow } from 'electron'
 
 import * as v from 'valibot'
 
 import { approvalGrantModeSchema, chatRequestCancel, chatRequestFinish, chatRequestRegister, sessionApprovalGrant, sessionApprovalGrantDetails, sessionApprovalGrantPreview, turboLaneSchema } from '../../../../shared/eventa/terminal-approval'
 import { requireMainFrameSender } from '../../../libs/electron/window-context'
-import { isAutoGrantForegroundDenied } from './auto-policy'
+import { readAutoScope } from './auto-policy'
+import { ChatSurfaces } from './chat-surfaces'
+import { ConsentPreviews } from './consent-previews'
 
 const sessionGrantSchema = v.strictObject({
   sessionId: chatRequestSchema.entries.sessionId,
@@ -32,11 +31,6 @@ const sessionGrantDetailsSchema = v.strictObject({
   sessionId: chatRequestSchema.entries.sessionId,
   lane: turboLaneSchema,
 })
-
-interface GrantScope {
-  workspaceRoot?: string
-  frozenAppName?: string
-}
 
 export interface ComputerUseApprovalRequest {
   actionId: string
@@ -56,8 +50,8 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
   readForegroundApp?: () => Promise<{ appName: string, windowTitle?: string } | undefined>
 }) {
   const documents = new WeakMap<WebContents, AbortController>()
-  /** The scope that the latest consent of each Runtime, session, and lane showed, with the token that names it. */
-  const previews = new Map<string, { token: string, mode: Exclude<ApprovalGrantMode, 'ask'>, scope: GrantScope }>()
+  const surfaces = new ChatSurfaces(sources)
+  const previews = new ConsentPreviews()
 
   function documentSignal(sender: WebContents) {
     const observed = documents.get(sender)
@@ -88,60 +82,30 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
     return { requestId: actions.registerRequest(input, sender.id).id }
   })
   /** The Runtime that a chat window changes grants for. Other senders cannot read or change grants. */
-  function chatRuntime(options: Parameters<typeof requireMainFrameSender>[0]) {
-    const window = BrowserWindow.fromWebContents(requireMainFrameSender(options))
-    const runtime = sources.getRuntime()
-    if (!runtime || runtime.isDestroyed() || !window || !sources.isChatWindow(window))
-      return undefined
-    return runtime
-  }
-
-  /** The workspace of Command Auto, or the foreground app of Computer Use Auto. Full has no scope. */
-  async function readScope(lane: TurboLane, mode: Exclude<ApprovalGrantMode, 'ask'>): Promise<GrantScope | { unavailableReason: AutoGrantUnavailableReason }> {
-    if (mode === 'auto' && lane === 'terminal') {
-      const workspaceRoot = await sources.readCommandWorkspace?.()
-      return workspaceRoot ? { workspaceRoot } : { unavailableReason: 'workspace_unavailable' }
-    }
-    if (mode === 'auto' && lane === 'computer_use') {
-      const foreground = await sources.readForegroundApp?.()
-      const appName = foreground?.appName.trim() ?? ''
-      if (!appName)
-        return { unavailableReason: 'foreground_unavailable' }
-      if (isAutoGrantForegroundDenied(appName, foreground?.windowTitle))
-        return { unavailableReason: 'foreground_denied' }
-      return { frozenAppName: appName }
-    }
-    return {}
-  }
+  const runtimeOf = (options: Parameters<typeof requireMainFrameSender>[0]) => surfaces.runtimeFor(requireMainFrameSender(options))
 
   defineInvokeHandler(context, sessionApprovalGrantPreview, async (input, options) => {
-    const runtime = chatRuntime(options)
+    const runtime = runtimeOf(options)
     if (!runtime)
       return false
     const { sessionId, lane, mode } = v.parse(sessionGrantPreviewSchema, input)
-    const scope = await readScope(lane, mode)
+    const scope = await readAutoScope(lane, mode, sources)
     if ('unavailableReason' in scope)
       return scope
-    const token = randomUUID()
-    previews.set(`${runtime.id}:${sessionId}:${lane}`, { token, mode, scope })
-    return {
-      token,
-      ...(scope.workspaceRoot ? { workspaceRoot: scope.workspaceRoot } : {}),
-      ...(scope.frozenAppName ? { appName: scope.frozenAppName } : {}),
-    }
+    const token = previews.freeze(`${runtime.id}:${sessionId}:${lane}`, mode, scope)
+    return { token, workspaceRoot: scope.workspaceRoot, appName: scope.frozenAppName }
   })
 
   defineInvokeHandler(context, sessionApprovalGrantDetails, (input, options) => {
-    const runtime = chatRuntime(options)
+    const runtime = runtimeOf(options)
     if (!runtime)
       return false
     const { sessionId, lane } = v.parse(sessionGrantDetailsSchema, input)
-    const { frozenAppName, ...details } = actions.grantDetails(lane, sessionId, runtime.id)
-    return { ...details, ...(frozenAppName ? { appName: frozenAppName } : {}) }
+    return actions.grantDetails(lane, sessionId, runtime.id)
   })
 
   defineInvokeHandler(context, sessionApprovalGrant, async (input, options) => {
-    const runtime = chatRuntime(options)
+    const runtime = runtimeOf(options)
     if (!runtime)
       return false
     const { sessionId, lane, mode, token } = v.parse(sessionGrantSchema, input)
@@ -149,21 +113,15 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
     const currentGrant = () => actions.grantMode(lane, sessionId, runtime.id)
 
     if (mode === 'ask') {
-      previews.delete(key)
+      previews.drop(key)
       actions.setGrant(lane, sessionId, runtime.id, 'ask')
       return 'ask'
     }
-
     if (currentGrant() === mode)
       return mode
 
-    // The token names the consent that the owner agreed to, and the scope that its preview froze. A remembered mode
-    // shows no consent and brings no token, so its scope comes from now.
-    const preview = previews.get(key)
-    const agreed = preview && token !== undefined && preview.token === token && preview.mode === mode ? preview : undefined
-    if (agreed)
-      previews.delete(key)
-    const scope = agreed ? agreed.scope : await readScope(lane, mode)
+    // A remembered mode shows no note and brings no token, so its scope comes from now.
+    const scope = previews.take(key, mode, token) ?? await readAutoScope(lane, mode, sources)
     if ('unavailableReason' in scope)
       return scope
     if (runtime !== sources.getRuntime())
@@ -172,16 +130,13 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
     return mode
   })
   async function presentComputerUse(request: ComputerUseApprovalRequest, signal?: AbortSignal) {
-    const runtime = sources.getRuntime()
-    const window = runtime ? BrowserWindow.fromWebContents(runtime) : undefined
-    if (!runtime || runtime.isDestroyed() || !window || window.isDestroyed()
-      || request.attribution.senderWebContentsId !== runtime.id) {
+    const runtime = surfaces.runtime()
+    if (!runtime || request.attribution.senderWebContentsId !== runtime.webContents.id)
       return false
-    }
 
     actions.validateRequest(request.requestId, request.attribution, { allowClosed: true })
     const requestSignal = actions.requestSignal(request.requestId, request.attribution)
-    const approvalSignal = AbortSignal.any([requestSignal, documentSignal(runtime), ...(signal ? [signal] : [])])
+    const approvalSignal = AbortSignal.any([requestSignal, documentSignal(runtime.webContents), ...(signal ? [signal] : [])])
     let approved: boolean
     try {
       approved = await sources.presentConfirmation({
@@ -199,7 +154,7 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
       throw error
     }
 
-    return approved && !approvalSignal.aborted && runtime === sources.getRuntime() && !window.isDestroyed()
+    return approved && !approvalSignal.aborted && runtime.webContents === sources.getRuntime() && !runtime.window.isDestroyed()
   }
   defineInvokeHandler(context, chatRequestFinish, (input, options) => {
     actions.finishRequest(input.requestId, requireMainFrameSender(options).id)

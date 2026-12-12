@@ -33,7 +33,7 @@ const { mcpRuntimeStatusInvoke, openSettings, sessionApprovalGrantInvoke, sessio
   mcpRuntimeStatusInvoke: vi.fn(async () => ({ path: '', servers: [], updatedAt: 0 })),
   openSettings: vi.fn(),
   sessionApprovalGrantInvoke: vi.fn(),
-  sessionApprovalDetailsInvoke: vi.fn(async () => ({ mode: 'ask' })),
+  sessionApprovalDetailsInvoke: vi.fn(async (_input: { sessionId: string, lane: 'terminal' | 'computer_use' }): Promise<{ mode: 'ask' | 'auto' | 'full' }> => ({ mode: 'ask' })),
   sessionApprovalPreviewInvoke: vi.fn(async () => ({ token: 'preview-token' })),
   hostApprovalListInvoke: vi.fn(async () => []),
 }))

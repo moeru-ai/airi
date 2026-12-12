@@ -12,10 +12,11 @@ import type { ServerForm } from './mcp-config'
 import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
+import { useListReorderMotion } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
-import { Alert, Button, Checkbox, GhostButton, SettingsCard, TransitionVertical } from '@proj-airi/ui'
+import { Alert, AnimatedHeight, Button, Checkbox, GhostButton, SettingsCard, TransitionVertical } from '@proj-airi/ui'
 import { useIntervalFn } from '@vueuse/core'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import McpConnectionTestPanel from './components/McpConnectionTestPanel.vue'
@@ -46,16 +47,21 @@ import {
 } from './mcp-config'
 import { mcpServerSearchKey } from './mcp.search'
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const { trackMcpServerRemoved, trackMcpConnectionTestRun } = useAnalytics()
 const mcpTools = useTamagotchiMcpToolsStore()
 const tn = (key: string, params?: Record<string, unknown>) => t(`settings.pages.modules.mcp-server.${key}`, params ?? {})
-// The modes whose note the chat menu skips. Showing the notes again clears every remembered mode.
+// The modes whose note the chat menu skips. Each row shows its note again. A row that leaves fades where it was, and
+// the rows below slide up while the height of the list follows.
 const approvalConsents = useRememberedApprovalConsents()
-const rememberedConsents = computed(() => approvalConsents.remembered.value.map(({ lane, mode }) => tn('approval-consents.item', {
-  lane: tn(`approval-consents.lanes.${lane}`),
-  mode: tn(`approval-consents.modes.${mode}`),
-})))
+const consentKeyOf = (item: { lane: string, mode: string }) => `${item.lane}:${item.mode}`
+const consentBox = useTemplateRef<HTMLElement>('consentBox')
+const { holdLeavingItem: holdLeavingConsent } = useListReorderMotion({
+  list: () => consentBox.value?.querySelector('ul'),
+  keys: () => approvalConsents.remembered.value.map(consentKeyOf),
+  keyOf: item => item.dataset.consentKey,
+  leaveActiveClass: 'approval-consent-leave',
+})
 
 const invokeOpenConfigFile = useElectronEventaInvoke(electronMcpOpenConfigFile)
 const invokeApplyAndRestart = useElectronEventaInvoke(electronMcpApplyAndRestart)
@@ -458,26 +464,52 @@ useIntervalFn(() => {
     </SettingsCard>
 
     <SettingsCard data-testid="approval-consents">
-      <div :class="['flex items-center gap-3']">
-        <div :class="['min-w-0 flex flex-1 flex-col gap-1']">
-          <h3 :class="['text-sm font-semibold']">
-            {{ tn('approval-consents.title') }}
-          </h3>
-          <p :class="['text-xs text-neutral-500 dark:text-neutral-400']">
-            {{ tn('approval-consents.description') }}
-          </p>
-          <p :class="['text-xs text-neutral-700 dark:text-neutral-200']">
-            {{ rememberedConsents.length ? tn('approval-consents.remembered', { list: new Intl.ListFormat(locale, { type: 'conjunction' }).format(rememberedConsents) }) : tn('approval-consents.none') }}
-          </p>
-        </div>
-        <GhostButton
-          v-if="rememberedConsents.length"
-          size="sm"
-          data-testid="approval-consents-reset"
-          :label="tn('approval-consents.reset')"
-          @click="approvalConsents.clear()"
-        />
+      <div :class="['flex flex-col gap-1']">
+        <h3 :class="['text-sm font-semibold']">
+          {{ tn('approval-consents.title') }}
+        </h3>
+        <p :class="['text-xs text-neutral-500 dark:text-neutral-400']">
+          {{ tn('approval-consents.description') }}
+        </p>
       </div>
+      <AnimatedHeight>
+        <div ref="consentBox">
+          <TransitionGroup
+            tag="ul"
+            :class="['relative m-0 flex list-none flex-col gap-2 p-0']"
+            enter-active-class="transition-opacity duration-150 ease-linear motion-reduce:transition-none"
+            enter-from-class="opacity-0"
+            leave-active-class="approval-consent-leave absolute inset-x-0 transition-opacity duration-150 ease-linear motion-reduce:transition-none"
+            leave-to-class="opacity-0"
+            @before-leave="holdLeavingConsent"
+          >
+            <li
+              v-for="item in approvalConsents.remembered.value"
+              :key="consentKeyOf(item)"
+              :data-consent-key="consentKeyOf(item)"
+              :class="['flex items-center gap-2.5 rounded-lg py-1.5 pl-3 pr-1.5', 'bg-white dark:bg-white/5']"
+            >
+              <span aria-hidden="true" :class="[item.lane === 'terminal' ? 'i-mingcute:terminal-box-line' : 'i-mingcute:cursor-line', 'size-4 shrink-0 text-primary-500 dark:text-primary-300']" />
+              <span :class="['text-sm text-neutral-800 dark:text-neutral-100']">{{ tn(`approval-consents.lanes.${item.lane}`) }}</span>
+              <span :class="['text-xs text-neutral-500 dark:text-neutral-400']">{{ tn(`approval-consents.modes.${item.mode}`) }}</span>
+              <GhostButton
+                size="sm"
+                :class="['ml-auto']"
+                :data-testid="`approval-consent-reset-${consentKeyOf(item)}`"
+                :label="tn('approval-consents.reset')"
+                @click="approvalConsents.forget(item)"
+              />
+            </li>
+            <li
+              v-if="!approvalConsents.remembered.value.length"
+              key="empty"
+              :class="['rounded-lg px-3 py-2 text-xs', 'bg-white text-neutral-500 dark:bg-white/5 dark:text-neutral-400']"
+            >
+              {{ tn('approval-consents.none') }}
+            </li>
+          </TransitionGroup>
+        </div>
+      </AnimatedHeight>
     </SettingsCard>
 
     <SettingsCard>

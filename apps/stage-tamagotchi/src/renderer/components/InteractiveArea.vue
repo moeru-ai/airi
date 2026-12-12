@@ -7,7 +7,7 @@ import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
 import type { ChatDraftHandover } from '../../shared/eventa'
 
-import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { ChatBackgroundTasks, ChatHistory, JournalPreviewModal } from '@proj-airi/stage-ui/components'
@@ -35,9 +35,9 @@ import HostApprovalCards from './host-approval-cards.vue'
 
 import { electronAuthStartLogin, electronMcpGetRuntimeStatus, electronMcpListTools, electronOpenSettings } from '../../shared/eventa'
 import { COMPUTER_USE_READ_IMAGE_TOOL_NAME, COMPUTER_USE_TOOL_NAME } from '../../shared/eventa/computer-use'
-import { hostApprovalDecide, hostApprovalList } from '../../shared/eventa/terminal-approval'
 import { useChatHistoryTurn } from '../composables/use-chat-history-turn'
 import { useHearingInputChannel } from '../composables/use-hearing-input-channel'
+import { useHostApprovalChannel } from '../composables/use-host-approval-channel'
 import { useSessionApproval } from '../composables/use-session-approval'
 import { HostApprovals, hostApprovalsKey, toolCallIdsOf } from '../libs/host-approvals'
 import { artistryToolReferences, widgetToolReferences } from '../stores/tools'
@@ -163,9 +163,6 @@ const desktopAvailable = computed(() => {
 })
 const getMcpRuntimeStatus = useElectronEventaInvoke(electronMcpGetRuntimeStatus)
 const listMcpTools = useElectronEventaInvoke(electronMcpListTools)
-const eventaContext = useElectronEventaContext()
-const listHostApprovals = useElectronEventaInvoke(hostApprovalList)
-const decideHostApproval = useElectronEventaInvoke(hostApprovalDecide)
 /**
  * Why chat has no desktop tools. Computer Use runs in the bundled Terminal, so its server state and its tools tell it:
  * - `off`: the bundled Terminal is off in the MCP settings.
@@ -348,10 +345,11 @@ const historyMessages = computed(() => messages.value)
 const assistantLabel = computed(() => activeCard.value?.name?.trim() || undefined)
 const isActiveSessionSending = computed(() => activeTurns.value.some(turn => turn.sessionId === activeSessionId.value))
 const visibleStreamingMessage = streamingMessage
-const hostApprovals = new HostApprovals({ context: eventaContext.value, list: listHostApprovals, decide: decideHostApproval })
+const hostApprovals = new HostApprovals(useHostApprovalChannel())
 provide(hostApprovalsKey, hostApprovals)
 onScopeDispose(() => hostApprovals.dispose())
-const unplacedApprovals = computed(() => hostApprovals.unplaced(() => toolCallIdsOf(historyMessages.value, visibleStreamingMessage.value)))
+// A message that the feed hides keeps its place but takes no input, so its cards wait above the composer.
+const unplacedApprovals = computed(() => hostApprovals.unplaced(() => toolCallIdsOf(historyMessages.value.slice(props.expiredBefore), visibleStreamingMessage.value)))
 
 async function handleDeleteMessage(payload: { message: ChatHistoryItem, index: number }) {
   const { index, message } = payload
@@ -671,7 +669,7 @@ defineExpose({
           >
             <span :class="['i-solar:paperclip-bold-duotone h-5 w-5']" />
           </GhostButton>
-          <DropdownMenu side="top" :content-class="['w-80']" @update:open="$event ? (approval.refresh(), refreshDesktopGap()) : approval.dismiss()">
+          <DropdownMenu side="top" :content-class="['w-80']" @update:open="$event ? (approval.refresh(), refreshDesktopGap()) : (approval.consent.value = undefined)">
             <template #trigger>
               <GhostButton
                 size="unset"
@@ -708,7 +706,7 @@ defineExpose({
               :now="approval.now.value"
               @select="approval.choose(lane, $event)"
               @agree="approval.agree()"
-              @dismiss="approval.dismiss()"
+              @dismiss="approval.consent.value = undefined"
               @update:remember="approval.remember.value = $event"
             />
             <p v-if="approval.error.value" :class="['px-2 py-1.5 break-words text-xs text-red-600 dark:text-red-400']" role="alert">

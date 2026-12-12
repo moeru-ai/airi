@@ -26,7 +26,7 @@ export default defineStageTamagotchiScenario({
       return
 
     await commandAuto.click()
-    const autoResultPage = await waitForAutoResult(electronApp, chatPage)
+    const autoResultPage = await waitForAutoResult(chatPage)
     await capture('approval-auto-result', autoResultPage)
   },
 })
@@ -78,17 +78,15 @@ async function waitForChatRenderer(electronApp: ElectronApplication, timeout = 3
   throw new Error('Timed out waiting for the AIRI chat renderer')
 }
 
-async function waitForAutoResult(electronApp: ElectronApplication, chatPage: Page, timeout = 10_000): Promise<Page> {
+/** The chat menu answers Auto with its note in place, or with an alert when no workspace is available. */
+async function waitForAutoResult(chatPage: Page, timeout = 10_000): Promise<Page> {
   const deadline = Date.now() + timeout
 
   while (Date.now() < deadline) {
     if (await chatPage.getByRole('alert').isVisible().catch(() => false))
       return chatPage
-
-    for (const page of electronApp.windows()) {
-      if (page.url().includes('/terminal-approval') && await page.getByTestId('approval-confirm').isVisible().catch(() => false))
-        return page
-    }
+    if (await chatPage.getByTestId('approval-terminal-consent').isVisible().catch(() => false))
+      return chatPage
 
     await new Promise(resolve => setTimeout(resolve, 250))
   }

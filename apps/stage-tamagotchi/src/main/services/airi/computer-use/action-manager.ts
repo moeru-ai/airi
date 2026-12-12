@@ -8,6 +8,7 @@ import type { ChatRequestInput } from '@proj-airi/stage-shared/chat-request'
 import type { TerminalSnapshot } from '@proj-airi/stage-shared/terminal-approval'
 
 import type { ExecutionState } from '../../../../shared/eventa/computer-use'
+import type { ApprovalGrantDetails } from '../../../../shared/eventa/terminal-approval'
 import type { InvocationAttribution } from './attribution'
 
 import { randomUUID } from 'node:crypto'
@@ -263,12 +264,12 @@ export class PendingActionManager {
     return this.liveGrant(lane, sessionId, senderWebContentsId)?.mode ?? 'ask'
   }
 
-  /** The live grant of one lane: its mode, when Auto returns to Ask, and the scope that Auto keeps. */
-  grantDetails(lane: TurboLane, sessionId: string, senderWebContentsId: number | undefined): { mode: SessionApprovalMode, expiresAt?: number, workspaceRoot?: string, frozenAppName?: string } {
+  /** Auto returns to Ask at `expiresAt`. */
+  grantDetails(lane: TurboLane, sessionId: string, senderWebContentsId: number | undefined): ApprovalGrantDetails {
     const grant = this.liveGrant(lane, sessionId, senderWebContentsId)
     if (!grant)
       return { mode: 'ask' }
-    return { mode: grant.mode, expiresAt: grant.expiresAt, workspaceRoot: grant.workspaceRoot, frozenAppName: grant.frozenAppName }
+    return { mode: grant.mode, expiresAt: grant.expiresAt, workspaceRoot: grant.workspaceRoot, appName: grant.frozenAppName }
   }
 
   /** The Full signal. Auto does not reuse it, because a present signal means the dialog is skipped entirely. */
