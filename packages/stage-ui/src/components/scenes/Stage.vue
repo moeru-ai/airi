@@ -13,6 +13,7 @@ import { createLive2DLipSync } from '@proj-airi/model-driver-lipsync'
 import { wlipsyncProfile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
 import { normalizeActPayload, Playback } from '@proj-airi/pipelines-audio'
 import { presenceBubbleIdle, presenceBubbleThinking } from '@proj-airi/stage-shared'
+import { Layer2DScene } from '@proj-airi/stage-ui-layer2d'
 import { createLive2D, Live2DScene, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
 import { MMDScene } from '@proj-airi/stage-ui-mmd'
 import { SpineScene } from '@proj-airi/stage-ui-spine'
@@ -88,6 +89,7 @@ const live2dSceneRef = ref<InstanceType<typeof Live2DScene>>()
 const spineSceneRef = ref<InstanceType<typeof SpineScene>>()
 const tachieSceneRef = ref<InstanceType<typeof TachieScene>>()
 const mmdSceneRef = ref<InstanceType<typeof MMDScene>>()
+const layer2dSceneRef = ref<InstanceType<typeof Layer2DScene>>()
 
 const settingsStore = useSettings()
 const {
@@ -296,6 +298,9 @@ const emotionsQueue = createQueue<EmotionPayload>({
       }
       else if (stageModelRenderer.value === 'mmd') {
         mmdSceneRef.value?.setEmotion(ctx.data.name, ctx.data.intensity)
+      }
+      else if (stageModelRenderer.value === 'layer2d') {
+        layer2dSceneRef.value?.setEmotion(ctx.data.name, ctx.data.intensity)
       }
     },
   ],
@@ -651,6 +656,9 @@ function canvasElement() {
 
   else if (stageModelRenderer.value === 'mmd')
     return mmdSceneRef.value?.canvasElement()
+
+  else if (stageModelRenderer.value === 'layer2d')
+    return layer2dSceneRef.value?.canvasElement()
 }
 
 function readRenderTargetRegionAtClientPoint(clientX: number, clientY: number, radius: number) {
@@ -671,6 +679,8 @@ async function captureCharacterFrame() {
     return tachieSceneRef.value?.captureFrame()
   if (stageModelRenderer.value === 'mmd')
     return mmdSceneRef.value?.captureFrame()
+  if (stageModelRenderer.value === 'layer2d')
+    return layer2dSceneRef.value?.captureFrame()
 }
 
 onUnmounted(() => {
@@ -794,6 +804,22 @@ defineExpose({
         :audio-context="audioContext"
         :connect-speech="connectSpeech"
         @error="reportStageRenderError"
+      />
+      <Layer2DScene
+        v-if="stageModelRenderer === 'layer2d' && showStage"
+        ref="layer2dSceneRef"
+        v-model:state="componentState"
+        :presence="presenceBubble"
+        :background-url="activeBackgroundUrl"
+        min-w="50% <lg:full"
+        h-full w-full flex-1
+        :model-src="stageModelSelectedUrl"
+        :paused="paused"
+        :cursor-position="cursorPosition"
+        :audio-context="audioContext"
+        :connect-speech="connectSpeech"
+        @error="reportStageRenderError"
+        @touch="avatarTouchAggregator.record"
       />
       <div
         v-if="stageModelRenderer === 'godot'"
