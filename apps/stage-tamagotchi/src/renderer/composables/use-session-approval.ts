@@ -27,10 +27,11 @@ export interface ApprovalConsent extends ApprovalConsentMode {
 
 const LANES = ['terminal', 'computer_use'] as const
 
-const UNAVAILABLE_KEYS: Record<AutoGrantUnavailableReason, string> = {
-  workspace_unavailable: 'approval-command-auto-unavailable',
-  foreground_unavailable: 'approval-computer-use-auto-foreground-unavailable',
-  foreground_denied: 'approval-computer-use-auto-foreground-denied',
+/** The message of the chat menu for each reason that a mode cannot start. */
+const REFUSALS: Record<AutoGrantUnavailableReason, { messageKey: string }> = {
+  workspace_unavailable: { messageKey: 'tamagotchi.stage.chat-window.computer-tools.approval-command-auto-unavailable' },
+  foreground_unavailable: { messageKey: 'tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-foreground-unavailable' },
+  foreground_denied: { messageKey: 'tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-foreground-denied' },
 }
 
 const rememberedSchema = v.array(v.strictObject({ lane: turboLaneSchema, mode: v.picklist(['auto', 'full']) }))
@@ -67,7 +68,7 @@ export function useApprovalGrants() {
   const readPreview = useElectronEventaInvoke(sessionApprovalGrantPreview)
   const sendGrant = useElectronEventaInvoke(sessionApprovalGrant)
   const refusalKey = (result: ApprovalGrantResult | ApprovalGrantPreview) =>
-    typeof result === 'object' && 'unavailableReason' in result ? UNAVAILABLE_KEYS[result.unavailableReason] : undefined
+    typeof result === 'object' && 'unavailableReason' in result ? REFUSALS[result.unavailableReason].messageKey : undefined
 
   return {
     /** The modes of both lanes. A chat that Main does not know has Ask. */
@@ -142,8 +143,9 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
   const busy = ref(false)
   const error = ref('')
   const active = computed(() => LANES.some(lane => modes.value[lane] !== 'ask'))
-  const toolsKey = (name: string) => `tamagotchi.stage.chat-window.computer-tools.${name}`
-  const failureOf = (failure: unknown) => errorMessageFrom(failure) ?? t(toolsKey('approval-error'))
+  /** Translates a key of the chat menu. */
+  const tt = (name: string) => t(`tamagotchi.stage.chat-window.computer-tools.${name}`)
+  const failureOf = (failure: unknown) => errorMessageFrom(failure) ?? tt('approval-error')
 
   async function refresh() {
     const id = toValue(sessionId)
@@ -161,7 +163,7 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
   function activeSession() {
     const id = toValue(sessionId)
     if (!id)
-      error.value = t(toolsKey('approval-session-unavailable'))
+      error.value = tt('approval-session-unavailable')
     return id
   }
 
@@ -176,7 +178,7 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
     try {
       const refusal = await grants.grant(id, lane, mode, token)
       if (refusal)
-        error.value = t(toolsKey(refusal))
+        error.value = t(refusal)
     }
     catch (failure) {
       error.value = failureOf(failure)
@@ -208,7 +210,7 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
       // The open note stays until the next one is ready, so one closes and the other opens in the same frame.
       const note = await grants.preview(id, lane, mode)
       if (note && 'refusalKey' in note)
-        error.value = t(toolsKey(note.refusalKey))
+        error.value = t(note.refusalKey)
       if (!note || 'refusalKey' in note || id !== toValue(sessionId)) {
         consent.value = undefined
         return
