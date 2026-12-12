@@ -7,7 +7,7 @@ import { shallowReactive } from 'vue'
 
 /**
  * A text of an approval card, as an i18n key and its params. The card translates it, so a card in the history follows
- * the locale. A param is a plain value, another text, a date, or a list of words.
+ * the locale. A param is a plain value, another text, a date, a time of day, or a list of words.
  */
 export interface ApprovalText {
   /** A full i18n key, written out, so `pnpm i18n:check` finds it. */
@@ -15,18 +15,23 @@ export interface ApprovalText {
   params?: Record<string, ApprovalParam>
 }
 
-export type ApprovalParam = string | number | ApprovalText | { date: string | number } | { list: string[] }
+export type ApprovalParam = string | number | ApprovalText | { date: string | number } | { time: string | number } | { list: string[] }
+
+/** The params that are no text. A text can be a param too. */
+const valueParamSchemas = [
+  string(),
+  number(),
+  object({ date: union([string(), number()]) }),
+  object({ time: union([string(), number()]) }),
+  object({ list: array(string()) }),
+] as const
 
 const textSchema: GenericSchema<ApprovalText> = object({
   textKey: string(),
-  params: optional(record(string(), union([
-    string(),
-    number(),
-    object({ date: union([string(), number()]) }),
-    object({ list: array(string()) }),
-    lazy(() => textSchema),
-  ]))),
+  params: optional(record(string(), union([...valueParamSchemas, lazy(() => textSchema)]))),
 })
+
+const paramSchema: GenericSchema<ApprovalParam> = union([...valueParamSchemas, textSchema])
 
 /** One row of an approval card. Plain strings are the words of the owner or the model, and show as they are. */
 const rowSchema = object({
@@ -40,6 +45,11 @@ const rowSchema = object({
   meta: optional(array(union([string(), textSchema]))),
   /** The fact under the main line. A long body shows four lines, and the owner can show all of it. */
   body: optional(string()),
+  /**
+   * Named values under the main line, such as the directory of a command. Each label sits beside its value. A long list
+   * shows four fields, and the owner can show all of them.
+   */
+  fields: optional(array(object({ label: textSchema, value: paramSchema }))),
   /** Small lines under the main line. */
   details: optional(array(union([string(), textSchema]))),
   /** The row is the content of its unit, such as the steps of a recipe. It shows on a light fill. */
@@ -152,6 +162,11 @@ export const approvalForgetEvent = defineEventa<{ id: string }>('eventa:approval
 const resolvers = new Map<string, (decision: ApprovalDecision | undefined) => void>()
 /** The calls that this window runs. Only this window answers when another window asks for their state. */
 const ownCalls = new Set<string>()
+/**
+ * The calls that only a card in this window shows and decides. Their states and decisions never use the channel, so
+ * another page of the app origin cannot read them, replace them, or decide them.
+ */
+const localCalls = new Set<string>()
 /** The calls that a card in this window shows from their state, because their results have not arrived yet. */
 const held = new Set<string>()
 /** The batch that new calls join. It closes when one of its calls settles. */
@@ -169,26 +184,27 @@ const context = typeof BroadcastChannel === 'undefined'
   : createBroadcastChannelContext(new BroadcastChannel('airi:approvals')).context
 
 context?.on(approvalStateEvent, ({ body }) => {
-  if (body)
+  if (body && !localCalls.has(body.id))
     approvalStates.set(body.id, body.state)
 })
 context?.on(approvalAskEvent, ({ body }) => {
-  const state = body && ownCalls.has(body.id) ? approvalStates.get(body.id) : undefined
+  const state = body && ownCalls.has(body.id) && !localCalls.has(body.id) ? approvalStates.get(body.id) : undefined
   if (body && state)
     void context.emit(approvalStateEvent, { id: body.id, state })
 })
 context?.on(approvalDecideEvent, ({ body }) => {
-  if (body)
+  if (body && !localCalls.has(body.id))
     resolvers.get(body.id)?.(body.decision)
 })
 context?.on(approvalForgetEvent, ({ body }) => {
   // A card here that still shows the call from its state drops the state itself when the result arrives here.
-  if (body && !held.has(body.id))
+  if (body && !held.has(body.id) && !localCalls.has(body.id))
     drop(body.id)
 })
 
 function sendState(id: string, state: ApprovalState) {
-  void context?.emit(approvalStateEvent, { id, state })
+  if (!localCalls.has(id))
+    void context?.emit(approvalStateEvent, { id, state })
 }
 
 /**
@@ -203,8 +219,10 @@ function sendState(id: string, state: ApprovalState) {
  * The tool name must also be in the approval tools of the chat, so the call shows as a card. See `approval-tools.ts`.
  */
 export function requestApproval(id: string, request: ApprovalRequest, signal?: AbortSignal): Promise<ApprovalDecision | undefined> {
-  const batch = openBatch ?? id
-  openBatch = batch
+  // A local call has a card of its own, so it joins no batch of the calls that the model makes.
+  const batch = localCalls.has(id) ? id : openBatch ?? id
+  if (!localCalls.has(id))
+    openBatch = batch
   return new Promise((resolve) => {
     const settle = (decision: ApprovalDecision | undefined) => {
       if (!resolvers.has(id))
@@ -250,10 +268,47 @@ export function approvalSettled(id: string, decision: ApprovalDecision | undefin
     : { status: 'rejected', note: 'The owner said no. Nothing changed. Do not ask again unless the owner asks.', decision, request, batch })
 }
 
-/** Sends the owner's decision to the call, in whichever window it waits. */
+/**
+ * Shows the request on a card in this window only, and waits for a decision on that card. No other window hears of the
+ * request, and a decision from another window does not end the wait.
+ *
+ * Use when:
+ * - Another owner of the change, such as the Desktop Host, sends the request to each window itself and takes the
+ *   decision from the window that the owner used. Any page of the app origin can use the shared channel, also a
+ *   plugin frame, so a decision on the channel cannot authorize the change.
+ */
+export function requestLocalApproval(id: string, request: ApprovalRequest): Promise<ApprovalDecision | undefined> {
+  localCalls.add(id)
+  return requestApproval(id, request)
+}
+
+/** Sends the owner's decision to the call, in whichever window it waits. A local call gets it only in this window. */
 export function decideApproval(id: string, decision: ApprovalDecision) {
   resolvers.get(id)?.(decision)
-  void context?.emit(approvalDecideEvent, { id, decision })
+  if (!localCalls.has(id))
+    void context?.emit(approvalDecideEvent, { id, decision })
+}
+
+/**
+ * Sets the outcome of a call, also after the owner decided. `undefined` shows that the change did not happen. The
+ * outcome reaches every window, except for a local call.
+ *
+ * Use when:
+ * - Another owner of the change, such as the Desktop Host, reports what happened. A decision can arrive after its
+ *   action expired, and the card then shows the outcome of the Host.
+ */
+export function settleApproval(id: string, decision: ApprovalDecision | undefined) {
+  const settle = resolvers.get(id)
+  if (settle) {
+    settle(decision)
+    return
+  }
+  const state = approvalStates.get(id)
+  if (!state)
+    return
+  const settled: ApprovalState = { status: 'settled', request: state.request, batch: state.batch, decision }
+  approvalStates.set(id, settled)
+  sendState(id, settled)
 }
 
 /** Asks the window that runs a call for its state, for a card that shows after the call started. */

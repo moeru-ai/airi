@@ -49,6 +49,7 @@
     "./libs": "./src/libs/index.ts",
     "./models/*": "./src/models/*.ts",
     "./services/*": "./src/services/*.ts",
+    "./tools/approval": "./src/tools/approval.ts",
     "./tools/mcp": "./src/tools/mcp.ts",
     "./tools/home-assistant": "./src/tools/home-assistant.ts",
     "./tools/icons": "./src/tools/icons.ts",

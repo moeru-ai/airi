@@ -1,7 +1,7 @@
 import { shallowRef } from 'vue'
 
+import { MOVE_TIMING } from '../../../../composables/use-list-reorder-motion'
 import { REST_DISTANCE, SETTLE_TIMING } from './settle-spring'
-import { MOVE_TIMING } from './use-list-reorder-motion'
 
 /** A message that left the composer, which the history shows until the chat stores it. */
 export interface ChatSendFlightMessage {

@@ -10,8 +10,7 @@ import type { ChatWindowManager } from '../chat'
 import { useLogg } from '@guiiai/logg'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { ShortcutFailureReasons } from '@proj-airi/stage-shared/global-shortcut'
-import { BrowserWindow, Notification, screen } from 'electron'
-import { isMacOS } from 'std-env'
+import { BrowserWindow, screen } from 'electron'
 
 import icon from '../../../../resources/icon.png?asset'
 
@@ -22,6 +21,7 @@ import {
 import { isSafeSpotlightAccelerator } from '../../../shared/spotlight-shortcut'
 import { focusWindow } from '../../libs/electron/focus'
 import { baseUrl, getPreloadPath, getRendererRoot, load, withHashRoute } from '../../libs/electron/location'
+import { showNotification } from '../../libs/electron/notification'
 import { createWindowContext } from '../../libs/electron/window-context'
 import { createReusableWindow } from '../../libs/electron/window-manager'
 import { excludeWindowFromTaskbar } from '../shared/app-icon'
@@ -60,12 +60,6 @@ export function setupSpotlightWindowManager(params: {
 }): SpotlightWindowManager {
   const log = useLogg('spotlight-window').useGlobalConfig()
 
-  // NOTICE:
-  // Electron may GC a `Notification` once the constructor scope returns, which
-  // silently drops its `click` handler before the user interacts. Hold a strong
-  // reference until the notification is dismissed (`click` / `close`) or fails.
-  const resultNotifications = new Set<Notification>()
-
   async function openChatWindowFromNotification() {
     try {
       await params.chatWindow.open()
@@ -75,22 +69,8 @@ export function setupSpotlightWindowManager(params: {
     }
   }
 
-  function showNotification(body: string, onClick?: () => void) {
-    const notification = new Notification({
-      title: 'AIRI',
-      body,
-      ...(onClick && !isMacOS ? { timeoutType: 'never' as const } : {}),
-    })
-    resultNotifications.add(notification)
-    const release = () => resultNotifications.delete(notification)
-
-    notification.once('close', release)
-    notification.once('failed', release)
-    notification.once('click', () => {
-      release()
-      onClick?.()
-    })
-    notification.show()
+  function notify(body: string, onClick?: () => void) {
+    showNotification({ title: 'AIRI', body, ...(onClick ? { timeoutType: 'never' as const } : {}) }, onClick)
   }
 
   const reusable = createReusableWindow(async () => {
@@ -133,7 +113,7 @@ export function setupSpotlightWindowManager(params: {
       if (!payload || !isFromSpotlightWindow(options?.raw.ipcMainEvent.sender.id))
         return
 
-      showNotification(payload.body, () => void openChatWindowFromNotification())
+      notify(payload.body, () => void openChatWindowFromNotification())
     })
 
     await load(window, withHashRoute(baseUrl(getRendererRoot()), '/spotlight', {
@@ -203,7 +183,7 @@ export function setupSpotlightWindowManager(params: {
 
   if (!shortcutResult.ok) {
     log.warn(`Failed to register Spotlight shortcut: ${shortcutResult.reason}`)
-    showNotification(params.i18n.t('tamagotchi.settings.spotlight.errors.shortcutRegistrationFailed'))
+    notify(params.i18n.t('tamagotchi.settings.spotlight.errors.shortcutRegistrationFailed'))
   }
 
   return {

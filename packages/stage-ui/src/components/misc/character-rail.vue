@@ -8,10 +8,10 @@ import { useI18n } from 'vue-i18n'
 
 import { useBackdropSurface } from '../../composables/backdrop-surface'
 import { useCharacterPreviews } from '../../composables/use-character-previews'
+import { useListReorderMotion } from '../../composables/use-list-reorder-motion'
 import { useAuthStore } from '../../stores/auth'
 import { useChatSessionStore } from '../../stores/chat/session-store'
 import { useAiriCardStore } from '../../stores/modules/airi-card'
-import { useListReorderMotion } from '../scenarios/chat/composables/use-list-reorder-motion'
 
 const props = withDefaults(defineProps<{
   /**

@@ -14,7 +14,7 @@ Scope: `services/computer-use-mcp/**`
 
 - Keep provider-specific behavior in `packages/stage-ui/**`.
 - Keep OS execution and workflow orchestration in this package.
-- The Desktop Host approval window is documented in `apps/stage-tamagotchi/README.md`.
+- The Desktop Host approval is documented in `apps/stage-tamagotchi/README.md`.
 
 ## Agent Operating Guardrails
 
