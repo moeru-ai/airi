@@ -769,6 +769,14 @@ pages:
           events: Events, projects, and plans
           instructions: Instructions
           other: Other
+        review:
+          running: Your chat model is checking these facts…
+          skip: Skip
+          done: 'Your chat model repaired {count} places: it joined split facts and removed lines that are not facts.'
+          failed: Your chat model could not check these facts. They are shown as AIRI split them.
+          split: These facts are shown as AIRI split them, without the repairs of your chat model.
+          use-split: Show without repairs
+          use-review: Show with repairs
         remove-category: Remove all
         show-all: 'Show all {count}'
         remove-fact: 'Remove: {fact}'

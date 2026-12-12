@@ -724,6 +724,14 @@ pages:
           events: 事件、项目和计划
           instructions: 指令
           other: 其他
+        review:
+          running: 正在用你的聊天模型检查这些条目…
+          skip: 跳过
+          done: '聊天模型修正了 {count} 处：合并被拆开的条目，去掉不是事实的行。'
+          failed: 聊天模型没能检查这些条目，下面是 AIRI 按行拆分的结果。
+          split: 下面是 AIRI 按行拆分的结果，没有采用聊天模型的修正。
+          use-split: 不用修正
+          use-review: 采用修正
         remove-category: 全部移除
         show-all: '显示全部 {count} 条'
         remove-fact: '移除：{fact}'
