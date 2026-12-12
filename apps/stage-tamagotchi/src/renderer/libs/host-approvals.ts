@@ -70,8 +70,11 @@ export class HostApprovals {
     shownToolCalls: () => Set<string>
     /** The area that the history shows its messages in. */
     root: MaybeComputedElementRef
-    /** The insets of the root that other parts cover, for example the composer, as a CSS `rootMargin`. */
-    rootMargin: () => string
+    /**
+     * The insets of the root that other parts cover, for example the composer, as a CSS `rootMargin`. A ref, so the
+     * observers rebuild only when the margin changes.
+     */
+    rootMargin: Readonly<Ref<string>>
   }) {
     this.unplaced = computed(() => {
       const waiting = [...this.approvals.values()].filter(approval => !approval.settled)

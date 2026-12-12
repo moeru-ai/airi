@@ -22,7 +22,7 @@ import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store
 import { useJournalPreviewStore } from '@proj-airi/stage-ui/stores/journal-preview'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { AnimatedHeight, BasicTextarea, DropdownMenu, GhostButton, MenuItem, MenuSeparator } from '@proj-airi/ui'
-import { until, useAsyncState, useElementBounding, useElementSize, useLocalStorage, usePreferredReducedMotion } from '@vueuse/core'
+import { until, useAsyncState, useElementSize, useLocalStorage, usePreferredReducedMotion } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onScopeDispose, provide, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
@@ -346,14 +346,12 @@ const historyMessages = computed(() => messages.value)
 const assistantLabel = computed(() => activeCard.value?.name?.trim() || undefined)
 const isActiveSessionSending = computed(() => activeTurns.value.some(turn => turn.sessionId === activeSessionId.value))
 const visibleStreamingMessage = streamingMessage
-// The controls at the top and the composer cover the ends of the history, so a card under them is out of view.
-const historyBounds = useElementBounding(() => viewportLayout.value?.historyLayer)
-const composerBounds = useElementBounding(() => viewportLayout.value?.composerLayer)
 const hostApprovals = new HostApprovals(useHostApprovalChannel(), {
   // A message that the feed hides keeps its place but takes no input, so its cards wait above the composer.
   shownToolCalls: () => toolCallIdsOf(historyMessages.value.slice(props.expiredBefore), visibleStreamingMessage.value),
-  root: () => viewportLayout.value?.historyLayer,
-  rootMargin: () => `${-props.headInset}px 0px ${-Math.max(0, Math.round(historyBounds.bottom.value - composerBounds.top.value))}px 0px`,
+  root: computed(() => viewportLayout.value?.historyLayer),
+  // The controls at the top and the composer cover the ends of the history, so a card under them is out of view.
+  rootMargin: computed(() => `${-props.headInset}px 0px ${-Math.round(viewportLayout.value?.composerCover ?? 0)}px 0px`),
 })
 provide(hostApprovalsKey, hostApprovals)
 onScopeDispose(() => hostApprovals.dispose())

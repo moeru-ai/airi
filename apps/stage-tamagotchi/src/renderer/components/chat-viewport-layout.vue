@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useElementSize } from '@vueuse/core'
-import { computed, useTemplateRef } from 'vue'
+import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 
 const props = withDefaults(defineProps<{
   /** `true` when the composer slot owns its bottom space, such as a foldable composer whose tab drops to the bottom edge. */
@@ -25,11 +25,18 @@ const layoutStyle = computed(() => ({
   '--chat-composer-height': `${composerHeight.value}px`,
   '--chat-head-inset': `${props.headInset}px`,
 }))
+/** The space under the composer layer. Only `composerAtEdge` changes it. */
+const composerMarginBottom = shallowRef(0)
+watch([composerLayer, () => props.composerAtEdge], ([layer]) => {
+  composerMarginBottom.value = layer ? Number.parseFloat(getComputedStyle(layer).marginBottom) : 0
+}, { flush: 'post', immediate: true })
 
 defineExpose({
   historyLayer,
   composerLayer,
   flightLayer,
+  /** How far up from the bottom of the history the composer layer covers it: its height and the space under it. */
+  composerCover: computed(() => composerHeight.value + composerMarginBottom.value),
 })
 </script>
 
