@@ -55,11 +55,11 @@ export function useListReorderMotion(options: {
   const moves = new WeakMap<HTMLElement, Animation>()
   // The distance of each item from the edge that stays, before the update.
   let placesBefore = new Map<string, number>()
-  const fromEnd = () => options.anchor === 'end'
+  const anchoredAtEnd = options.anchor === 'end'
 
   /** The distance of an item from the edge that stays, in the layout. It leaves out a running move. */
   function layoutPlace(list: HTMLElement, item: HTMLElement) {
-    return fromEnd() ? list.clientHeight - item.offsetTop - item.offsetHeight : item.offsetTop
+    return anchoredAtEnd ? list.clientHeight - item.offsetTop - item.offsetHeight : item.offsetTop
   }
 
   // The same array while the order stays, so the watchers run only for a change of the order.
@@ -81,7 +81,7 @@ export function useListReorderMotion(options: {
     const listBox = list.getBoundingClientRect()
     for (const item of items(list)) {
       const box = item.getBoundingClientRect()
-      placesBefore.set(options.keyOf(item)!, fromEnd() ? listBox.bottom - box.bottom : box.top - listBox.top)
+      placesBefore.set(options.keyOf(item)!, anchoredAtEnd ? listBox.bottom - box.bottom : box.top - listBox.top)
     }
   }, { flush: 'pre' })
 
@@ -95,7 +95,7 @@ export function useListReorderMotion(options: {
         continue
       // The place before includes a running move. The layout place does not, so the new move starts where the item is.
       const after = layoutPlace(list, item)
-      const offset = fromEnd() ? after - before : before - after
+      const offset = anchoredAtEnd ? after - before : before - after
       moves.get(item)?.cancel()
       if (Math.abs(offset) < 0.5)
         continue
@@ -119,7 +119,7 @@ export function useListReorderMotion(options: {
     // The place before includes a running move. The move stops, so the item fades at the place where it was.
     moves.get(element)?.cancel()
     const place = (key === undefined ? undefined : placesBefore.get(key)) ?? layoutPlace(list, element)
-    element.style[fromEnd() ? 'bottom' : 'top'] = `${place}px`
+    element.style[anchoredAtEnd ? 'bottom' : 'top'] = `${place}px`
   }
 
   return { holdLeavingItem }
