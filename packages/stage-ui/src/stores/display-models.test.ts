@@ -231,23 +231,36 @@ describe('display models store', () => {
       return store
     }
 
-    // ROOT CAUSE:
-    //
-    // A retry sent the request id of the failed attempt, and the server returned its session.
-    // The object key of that session already held the bytes, so the write-once PUT failed with 412.
-    // An expired or aborted session failed in the same way, so no retry could ever finish.
-    //
-    // We fixed this by reserving a new session for each attempt.
-    it('finishes an upload after the upload was written and its completion failed', async () => {
+    it('reuses the reservation when an upload was stored and completion failed', async () => {
       const store = await startWithModel()
       vi.mocked(reserveDisplayModelUpload).mockImplementation(async input => target(input.requestId))
       const written = new Set<string>()
       vi.mocked(putToTarget).mockImplementation(async (_blob, uploadTarget) => {
         if (written.has(uploadTarget.url))
-          throw new Error('Upload failed with status 412')
+          throw new TransferRequestError(412, 'The object already exists')
         written.add(uploadTarget.url)
       })
       vi.mocked(completeDisplayModelUpload).mockRejectedValueOnce(new Error('network')).mockResolvedValue(directoryEntry())
+
+      await store.uploadDisplayModel(modelId)
+      await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('failed'))
+      const firstRequest = vi.mocked(reserveDisplayModelUpload).mock.calls[0][0].requestId
+      vi.mocked(listCloudDisplayModels).mockResolvedValue([directoryEntry()])
+      await store.uploadDisplayModel(modelId)
+
+      await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('synced'))
+      expect(vi.mocked(reserveDisplayModelUpload).mock.calls.map(([input]) => input.requestId)).toEqual([firstRequest, firstRequest])
+      expect(completeDisplayModelUpload).toHaveBeenCalledTimes(2)
+      expect(store.syncErrors).toEqual({})
+    })
+
+    it('starts a new reservation after the saved one expires', async () => {
+      const store = await startWithModel()
+      vi.mocked(reserveDisplayModelUpload).mockImplementation(async input => target(input.requestId))
+      vi.mocked(putToTarget).mockResolvedValue(undefined)
+      vi.mocked(completeDisplayModelUpload)
+        .mockRejectedValueOnce(new TransferRequestError(410, 'The reservation expired'))
+        .mockResolvedValue(directoryEntry())
 
       await store.uploadDisplayModel(modelId)
       await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('failed'))
@@ -255,8 +268,27 @@ describe('display models store', () => {
       await store.uploadDisplayModel(modelId)
 
       await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('synced'))
-      expect(completeDisplayModelUpload).toHaveBeenCalledTimes(2)
-      expect(store.syncErrors).toEqual({})
+      const [[first], [second]] = vi.mocked(reserveDisplayModelUpload).mock.calls
+      expect(second.requestId).not.toBe(first.requestId)
+    })
+
+    it('keeps a local rename when replay confirms a completed upload', async () => {
+      const store = await startWithModel()
+      const directory = directoryEntry()
+      vi.mocked(reserveDisplayModelUpload).mockResolvedValueOnce(target('upload-completed')).mockResolvedValue(null)
+      vi.mocked(putToTarget).mockResolvedValue(undefined)
+      vi.mocked(completeDisplayModelUpload).mockRejectedValueOnce(new Error('network'))
+
+      await store.uploadDisplayModel(modelId)
+      await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('failed'))
+
+      records.set(modelId, record({ name: 'Renamed model' }))
+      vi.mocked(listCloudDisplayModels).mockResolvedValue([directory])
+      vi.mocked(renameCloudDisplayModel).mockResolvedValue({ ...directory, name: 'Renamed model' })
+      await store.uploadDisplayModel(modelId)
+
+      await vi.waitFor(() => expect(records.get(modelId)).toMatchObject({ name: 'Renamed model', syncedName: 'Renamed model' }))
+      expect(renameCloudDisplayModel).toHaveBeenCalledWith(modelId, 'Renamed model', directory.revision, expect.any(AbortSignal))
     })
 
     it('reports the sent percent of a running upload and drops it when the upload ends', async () => {
@@ -293,9 +325,9 @@ describe('display models store', () => {
       expect(store.uploadProgress).toEqual({})
     })
 
-    it('runs a failed upload again on the next synchronization, except after a permanent refusal', async () => {
+    it('reuses the request on the next synchronization after a reservation timeout', async () => {
       const store = await startWithModel()
-      vi.mocked(reserveDisplayModelUpload).mockRejectedValueOnce(new Error('network')).mockResolvedValue(null)
+      vi.mocked(reserveDisplayModelUpload).mockRejectedValueOnce(new DOMException('Reservation timed out', 'TimeoutError')).mockResolvedValue(null)
 
       await store.uploadDisplayModel(modelId)
       await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('failed'))
@@ -304,6 +336,31 @@ describe('display models store', () => {
       await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('synced'))
 
       expect(reserveDisplayModelUpload).toHaveBeenCalledTimes(2)
+      const [[first], [retry]] = vi.mocked(reserveDisplayModelUpload).mock.calls
+      expect(retry.requestId).toBe(first.requestId)
+    })
+
+    it('uses the corrected name after the server rejects a reservation', async () => {
+      const invalidName = 'x'.repeat(201)
+      const correctedName = 'Renamed model'
+      const store = await startWithModel({ name: invalidName })
+      vi.mocked(reserveDisplayModelUpload)
+        .mockRejectedValueOnce(new TransferRequestError(400, 'The model name is too long'))
+        .mockResolvedValue(null)
+
+      await store.uploadDisplayModel(modelId)
+      await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('failed'))
+
+      await store.renameDisplayModel(modelId, correctedName)
+      vi.mocked(listCloudDisplayModels).mockResolvedValue([directoryEntry({ name: correctedName })])
+      await store.uploadDisplayModel(modelId)
+      await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('synced'))
+
+      expect(reserveDisplayModelUpload).toHaveBeenCalledTimes(2)
+      const [[first], [retry]] = vi.mocked(reserveDisplayModelUpload).mock.calls
+      expect(first.name).toBe(invalidName)
+      expect(retry.name).toBe(correctedName)
+      expect(retry.requestId).not.toBe(first.requestId)
     })
 
     it('does not upload again in the background after a full quota', async () => {
