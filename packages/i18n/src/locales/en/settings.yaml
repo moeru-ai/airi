@@ -377,7 +377,7 @@ live2d:
       title: Render scale
     fps:
       title: FPS
-      description: Limit rendering frame rate
+      description: Idle animation runs at 30 FPS, then 15 FPS after a minute. Select ∞ to remove the limit.
       options:
         unlimited: ∞
     shadow: Drop shadow

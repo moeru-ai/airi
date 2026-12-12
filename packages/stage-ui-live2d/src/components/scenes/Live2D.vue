@@ -4,10 +4,10 @@ import type { PresenceBubbleState } from '@proj-airi/stage-shared'
 import type { Live2DEyeFocusSource, Live2DTouch } from '../../composables/live2d'
 import type { Live2DContext } from '../../contexts/live2d'
 
-import { presenceBubbleIdle } from '@proj-airi/stage-shared'
+import { isElectronWindow, presenceBubbleIdle } from '@proj-airi/stage-shared'
 import { useScreenAmbientLightEnvironment, useSettingsScreenAmbientLight } from '@proj-airi/stage-shared/stores/screen-ambient-light'
 import { Screen } from '@proj-airi/ui'
-import { useEventListener } from '@vueuse/core'
+import { useDocumentVisibility, useElementVisibility, useEventListener } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, onUnmounted, ref, watch } from 'vue'
 
@@ -16,6 +16,7 @@ import Live2DModel from './live2d/Model.vue'
 import Live2DPresenceBubble from './live2d/presence-bubble.vue'
 
 import { createLive2DTouchGestureTracker, useLive2DEyeFocusFor, useSettingsLive2d } from '../../composables/live2d'
+import { useLive2DFrameRate } from '../../composables/live2d/frame-rate'
 import { createLive2D, provideLive2D } from '../../contexts/live2d'
 
 import '../../utils/live2d-zip-loader'
@@ -149,12 +150,24 @@ function emitTouch(touch: Live2DTouch | undefined) {
 
 // One gesture at a time. `isPrimary` holds for each pointer type, so a mouse and a touch can both be primary.
 // A new press during a gesture is ignored, and pointer capture makes sure the release of the gesture arrives.
-let gesturePointerId: number | undefined
+const gesturePointerId = ref<number>()
+const documentVisibility = useDocumentVisibility()
+const canvasVisible = useElementVisibility(() => live2dCanvasRef.value?.canvasElement())
+// Windows can report a hidden document when a capture continues on another virtual desktop.
+const useWindowLifecycle = isElectronWindow(window) && window.platform === 'win32'
+const renderingPaused = computed(() => props.paused || !canvasVisible.value
+  || (!useWindowLifecycle && documentVisibility.value === 'hidden'))
+const active = computed(() => props.nowSpeaking
+  || props.mouthOpenSize > 0
+  || gesturePointerId.value !== undefined
+  || !!live2dModelRef.value?.motionActive)
+const { maxFps, noteActivity } = useLive2DFrameRate(live2dMaxFps, active)
+
 /** True when the press of the current gesture landed on the character. */
 let gestureOnCharacter = false
 
 function endGesture() {
-  gesturePointerId = undefined
+  gesturePointerId.value = undefined
   gestureOnCharacter = false
 }
 
@@ -164,15 +177,17 @@ function cancelGesture() {
 }
 
 // A paused stage does not advance the motion clock, so a reaction would wait and then play late.
-watch(() => props.paused, (paused) => {
+watch(renderingPaused, (paused) => {
   if (paused)
     cancelGesture()
+  else
+    noteActivity()
 })
 
 useEventListener(() => live2dCanvasRef.value?.canvasElement(), 'pointerdown', (event: PointerEvent) => {
-  if (props.paused || gesturePointerId !== undefined || !event.isPrimary || event.button !== 0)
+  if (renderingPaused.value || gesturePointerId.value !== undefined || !event.isPrimary || event.button !== 0)
     return
-  gesturePointerId = event.pointerId
+  gesturePointerId.value = event.pointerId
   try {
     (event.currentTarget as HTMLCanvasElement).setPointerCapture(event.pointerId)
   }
@@ -187,8 +202,9 @@ useEventListener(() => live2dCanvasRef.value?.canvasElement(), 'pointerdown', (e
     live2dModelRef.value?.react({ ...sample.hit, gesture: 'tap' })
 })
 useEventListener(() => live2dCanvasRef.value?.canvasElement(), 'pointermove', (event: PointerEvent) => {
+  noteActivity()
   // The primary button is held while the pointer strokes.
-  if (event.pointerId !== gesturePointerId || event.buttons % 2 !== 1)
+  if (event.pointerId !== gesturePointerId.value || event.buttons % 2 !== 1)
     return
   const pat = touchGestures.move(touchSampleOf(event))
   if (pat)
@@ -196,7 +212,7 @@ useEventListener(() => live2dCanvasRef.value?.canvasElement(), 'pointermove', (e
   emitTouch(pat)
 })
 useEventListener(() => live2dCanvasRef.value?.canvasElement(), 'pointerup', (event: PointerEvent) => {
-  if (event.pointerId !== gesturePointerId)
+  if (event.pointerId !== gesturePointerId.value)
     return
   endGesture()
   const tap = touchGestures.up(touchSampleOf(event))
@@ -205,7 +221,7 @@ useEventListener(() => live2dCanvasRef.value?.canvasElement(), 'pointerup', (eve
   emitTouch(tap)
 })
 useEventListener(() => live2dCanvasRef.value?.canvasElement(), ['pointercancel', 'lostpointercapture'], (event: PointerEvent) => {
-  if (event.pointerId === gesturePointerId)
+  if (event.pointerId === gesturePointerId.value)
     cancelGesture()
 })
 // A pan of the page cancels the pointer and ends the pat. Only a touch on the character holds the page.
@@ -248,7 +264,7 @@ defineExpose({
       :width="width"
       :height="height"
       :resolution="live2dRenderScale"
-      :max-fps="live2dMaxFps"
+      :max-fps="maxFps"
       @error="emit('error', $event)"
     >
       <Live2DModel
@@ -261,7 +277,7 @@ defineExpose({
         :now-speaking="nowSpeaking"
         :width="width"
         :height="height"
-        :paused="paused"
+        :paused="renderingPaused"
         :focus-at="mouseFocus"
         :eye-tracking="universalMotionEnabled && live2dEyeTracking"
         :eye-focus-source-active="!!activeCursorPosition"
@@ -281,6 +297,7 @@ defineExpose({
         :screen-ambient-light-mode="screenAmbientLightMode"
         :screen-ambient-light-strength="screenAmbientLightStrength"
         :screen-ambient-light-squint="screenAmbientLightSquint"
+        @activity="noteActivity"
         @error="emit('error', $event)"
       />
       <Live2DPresenceBubble

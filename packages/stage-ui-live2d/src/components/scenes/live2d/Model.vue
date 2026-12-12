@@ -13,6 +13,7 @@ import type { Live2DFocusTarget, Live2DTouch, PixiLive2DInternalModel } from '..
 import type { Live2DExpressionControl } from '../../../controls/manifest'
 
 import { Point } from '@pixi/math'
+import { UPDATE_PRIORITY } from '@pixi/ticker'
 import { listenBeatSyncBeatSignal } from '@proj-airi/stage-shared/beat-sync'
 import { ambientLightDefaults, ambientLightNeutralEnvironment, ambientLightPerceptualLevel, wholeWindowRectangle } from '@proj-airi/stage-shared/screen-ambient-light'
 import { useTheme } from '@proj-airi/ui'
@@ -119,6 +120,7 @@ const props = withDefaults(defineProps<{
 
 const emits = defineEmits<{
   (e: 'modelLoaded'): void
+  (e: 'activity'): void
   (e: 'error', error: Error): void
 }>()
 
@@ -151,6 +153,10 @@ const pixiApp = toRef(() => props.app)
 const paused = toRef(() => props.paused)
 const focusAt = toRef(() => props.focusAt)
 const model = shallowRef<Live2DModel<PixiLive2DInternalModel>>()
+const playingMotion = ref(false)
+const motionActive = computed(() => playingMotion.value || manualMotionControl.value.active)
+watch([() => position.value.x, () => position.value.y, scale], () => emits('activity'))
+
 const initialModelWidth = ref<number>(0)
 const initialModelHeight = ref<number>(0)
 const mouthOpenSize = computed(() => Math.max(0, Math.min(100, props.mouthOpenSize)))
@@ -251,6 +257,7 @@ function destroyRenderedModel() {
     console.warn('Failed to destroy the rendered Live2D model:', error)
   }
   finally {
+    playingMotion.value = false
     model.value = undefined
   }
 }
@@ -289,7 +296,6 @@ const expressionLoader = shallowRef<(fileName: string) => Promise<string>>()
 const savedEyeBlink = shallowRef<any>(null)
 const savedExpressionManager = shallowRef<any>(null)
 
-const localCurrentMotion = ref<{ group: string, index: number }>({ group: 'Idle', index: 0 })
 const beatSync = createBeatSyncController({
   baseAngles: () => ({
     x: modelParameters.value.angleX,
@@ -505,9 +511,9 @@ async function performModelLoad() {
     }
 
     motionManager.on('motionStart', (group: string, index: number) => {
-      localCurrentMotion.value = { group, index }
       const selected = readSelectedIdleMotion()
       const isIdle = group === motionManager.groups.idle || (group === selected?.group && index === selected.index)
+      playingMotion.value = !isIdle
       if (!live2dIdleAnimationEnabled.value || !isIdle)
         return
 
@@ -519,6 +525,7 @@ async function performModelLoad() {
     })
 
     motionManager.on('motionFinish', () => {
+      playingMotion.value = false
       requestAnimationFrame(() => {
         // The SDK can start a default idle before this callback runs.
         const { currentPriority, reservePriority } = motionManager.state
@@ -655,7 +662,6 @@ async function setMotion(motionName: string, index?: number) {
 }
 
 const dropShadowColorComputer = ref<HTMLDivElement>()
-const dropShadowAnimationId = ref(0)
 
 function updateAmbientLightFilter() {
   if (!screenAmbientLightActive.value)
@@ -729,32 +735,29 @@ watch(
   updateModelFilters,
 )
 
-// TODO: This is hacky!
-// The theme hue animates, so the shadow color follows it once per frame. Only
-// the shadow color belongs here. The ambient-light uniforms update on change,
-// and the light maps would otherwise upload on every frame.
-function updateDropShadowFilterLoop() {
-  updateDropShadow()
-  if (!live2dShadowEnabled.value) {
-    dropShadowAnimationId.value = 0
+// Sample the theme color just before Pixi draws, at the same rate as the model.
+watch([pixiApp, themeColorsHueDynamic, live2dShadowEnabled], ([app, dynamic, shadowEnabled], _, onCleanup) => {
+  if (!app || !dynamic || !shadowEnabled)
     return
-  }
 
-  dropShadowAnimationId.value = requestAnimationFrame(updateDropShadowFilterLoop)
-}
-
-watch([themeColorsHueDynamic, live2dShadowEnabled], ([dynamic, shadowEnabled]) => {
-  if (dynamic && shadowEnabled) {
-    dropShadowAnimationId.value = requestAnimationFrame(updateDropShadowFilterLoop)
-  }
-  else {
-    cancelAnimationFrame(dropShadowAnimationId.value)
-    dropShadowAnimationId.value = 0
-  }
+  const ticker = app.ticker
+  ticker.add(updateDropShadow, undefined, UPDATE_PRIORITY.HIGH)
+  onCleanup(() => ticker.remove(updateDropShadow))
 }, { immediate: true })
 
 watch(currentMotion, value => setMotion(value.group, value.index))
-watch(paused, value => value ? pixiApp.value?.stop() : pixiApp.value?.start())
+watch([paused, pixiApp], ([isPaused, app]) => {
+  if (isPaused)
+    app?.stop()
+  else
+    app?.start()
+}, { immediate: true })
+
+// The model advances on the shared ticker, separately from the canvas render ticker.
+watch([paused, model], ([isPaused, current]) => {
+  if (current && current.autoUpdate === isPaused)
+    current.autoUpdate = !isPaused
+})
 
 // Watch and apply model parameters
 watch(() => modelParameters.value.angleX, (value) => {
@@ -904,6 +907,7 @@ watch(live2dIdleAnimationEnabled, (enabled) => {
     const internalModel = model.value.internalModel
     if (internalModel?.motionManager) {
       internalModel.motionManager.stopAllMotions()
+      playingMotion.value = false
     }
   }
 })
@@ -984,7 +988,10 @@ function focusBiasTarget(): Live2DFocusTarget | undefined {
 }
 
 onMounted(() => {
-  const removeListener = listenBeatSyncBeatSignal(() => beatSync.scheduleBeat())
+  const removeListener = listenBeatSyncBeatSignal(() => {
+    beatSync.scheduleBeat()
+    emits('activity')
+  })
   onUnmounted(() => removeListener())
 })
 
@@ -1008,10 +1015,7 @@ onUnmounted(() => {
   screenAmbientLightFilter.value.destroy()
   dropShadowFilter.value.destroy()
 
-  // The model registers on the global `Ticker.shared` when it is built, and only
-  // `destroy()` removes it. Without this, each stage remount leaves the old model
-  // updating every frame and holding its Cubism memory. This component unmounts
-  // before the canvas, so the stage still exists here.
+  // Release the shared ticker listener and Cubism memory before the canvas unmounts.
   destroyRenderedModel()
 })
 
@@ -1129,6 +1133,7 @@ function headAnchor() {
 }
 
 defineExpose({
+  motionActive,
   setMotion,
   listMotionGroups,
   modelNormalizeParams,
