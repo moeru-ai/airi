@@ -50,6 +50,17 @@ interface SandboxRunnerOptions {
   onBridgeRequest: (method: string, args: unknown[]) => Promise<unknown>
 }
 
+/**
+ * Runs one planner script in a restricted child process.
+ *
+ * Call stack:
+ *
+ * JavaScriptPlanner (./js-planner)
+ *   -> {@link executeSandboxWorker}
+ *     -> runEvaluation (./js-planner-worker, child process)
+ *       -> {@link SandboxRunnerOptions.onBridgeRequest} (parent process, over IPC)
+ *     -> {@link SandboxWorkerResult}
+ */
 export async function executeSandboxWorker(
   request: SandboxWorkerRequest,
   options: SandboxRunnerOptions,
@@ -70,9 +81,14 @@ export async function executeSandboxWorker(
         '--allow-addons',
         `--allow-fs-read=${SANDBOX_SOURCE_DIRECTORY}`,
         `--allow-fs-read=${PNPM_MODULE_STORE_PATH}`,
+        // NOTICE:
+        // The worker cannot load isolated-vm without read access to this path.
+        // node-gyp-build calls existsSync('/etc/alpine-release'). Node 26 throws ERR_ACCESS_DENIED under --permission.
+        // Source: node_modules/node-gyp-build/node-gyp-build.js, isAlpine().
+        // When node-gyp-build stops this check, or existsSync returns false here, remove this path.
+        '--allow-fs-read=/etc/alpine-release',
         '--disable-proto=throw',
         '--frozen-intrinsics',
-        '--experimental-transform-types',
         '--no-warnings',
       ],
       serialization: 'advanced',
