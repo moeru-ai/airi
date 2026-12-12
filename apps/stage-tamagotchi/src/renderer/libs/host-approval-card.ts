@@ -2,7 +2,7 @@ import type { ApprovalDecision, ApprovalRequest } from '@proj-airi/stage-ui/tool
 
 import type { HostApprovalOutcome, TerminalApprovalView } from '../../shared/eventa/terminal-approval'
 
-import { releaseApproval, requestApproval } from '@proj-airi/stage-ui/tools/approval'
+import { requestLocalApproval, settleApproval } from '@proj-airi/stage-ui/tools/approval'
 
 /** The approval card of an action. Every chat window shows the same card. */
 export const cardIdOf = (actionId: string) => `host-approval:${actionId}`
@@ -58,7 +58,8 @@ export const OUTCOME_DECISIONS: Record<HostApprovalOutcome, ApprovalDecision | u
 
 /**
  * The approval cards that one chat window waits on. An action has one card in every chat window, and the owner decides
- * on any of them.
+ * on any of them. Each card stays in its window: Main sends the action to each window, and the decision goes to Main
+ * over IPC, never over the shared approval channel.
  */
 export class HostApprovalCards {
   private readonly waiting = new Set<string>()
@@ -67,14 +68,14 @@ export class HostApprovalCards {
   async open(view: TerminalApprovalView): Promise<boolean | undefined> {
     this.waiting.add(view.actionId)
     const request = view.kind === 'terminal' ? commandRequest(view) : computerUseRequest(view)
-    const decision = await requestApproval(cardIdOf(view.actionId), request)
+    const decision = await requestLocalApproval(cardIdOf(view.actionId), request)
     this.waiting.delete(view.actionId)
     return decision?.approved
   }
 
   /** Stops waiting in this window. The cards of other chat windows can still decide. */
   releaseAll() {
-    this.waiting.forEach(actionId => releaseApproval(cardIdOf(actionId)))
+    this.waiting.forEach(actionId => settleApproval(cardIdOf(actionId), undefined))
     this.waiting.clear()
   }
 }

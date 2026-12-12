@@ -55,7 +55,9 @@ A call of a later step starts a new card. Each call gets its own decision.
 A result that is not an approval, such as an older result of the tool, shows as a row of the tool call group.
 
 The card is for changes inside the app, for example memories and recipes. The decision goes between windows as eventa events on a broadcast channel.
+Any page of the app origin can use that channel, also a plugin frame.
 The Desktop Host also shows its Terminal and Computer Use approvals on this card. `apps/stage-tamagotchi/README.md` describes them.
+It calls `requestLocalApproval`, so each window keeps its host card to itself, and the decision goes to Main over IPC.
 
 ## Account usage
 

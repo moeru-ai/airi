@@ -160,10 +160,13 @@ export const approvalDecideEvent = defineEventa<{ id: string, decision: Approval
 export const approvalForgetEvent = defineEventa<{ id: string }>('eventa:approvals:forget')
 
 const resolvers = new Map<string, (decision: ApprovalDecision | undefined) => void>()
-/** Ends the wait of a call in this window only, with no decision and no state sent to other windows. */
-const releasers = new Map<string, () => void>()
 /** The calls that this window runs. Only this window answers when another window asks for their state. */
 const ownCalls = new Set<string>()
+/**
+ * The calls that only a card in this window shows and decides. Their states and decisions never use the channel, so
+ * another page of the app origin cannot read them, replace them, or decide them.
+ */
+const localCalls = new Set<string>()
 /** The calls that a card in this window shows from their state, because their results have not arrived yet. */
 const held = new Set<string>()
 /** The batch that new calls join. It closes when one of its calls settles. */
@@ -181,26 +184,27 @@ const context = typeof BroadcastChannel === 'undefined'
   : createBroadcastChannelContext(new BroadcastChannel('airi:approvals')).context
 
 context?.on(approvalStateEvent, ({ body }) => {
-  if (body)
+  if (body && !localCalls.has(body.id))
     approvalStates.set(body.id, body.state)
 })
 context?.on(approvalAskEvent, ({ body }) => {
-  const state = body && ownCalls.has(body.id) ? approvalStates.get(body.id) : undefined
+  const state = body && ownCalls.has(body.id) && !localCalls.has(body.id) ? approvalStates.get(body.id) : undefined
   if (body && state)
     void context.emit(approvalStateEvent, { id: body.id, state })
 })
 context?.on(approvalDecideEvent, ({ body }) => {
-  if (body)
+  if (body && !localCalls.has(body.id))
     resolvers.get(body.id)?.(body.decision)
 })
 context?.on(approvalForgetEvent, ({ body }) => {
   // A card here that still shows the call from its state drops the state itself when the result arrives here.
-  if (body && !held.has(body.id))
+  if (body && !held.has(body.id) && !localCalls.has(body.id))
     drop(body.id)
 })
 
 function sendState(id: string, state: ApprovalState) {
-  void context?.emit(approvalStateEvent, { id, state })
+  if (!localCalls.has(id))
+    void context?.emit(approvalStateEvent, { id, state })
 }
 
 /**
@@ -215,14 +219,15 @@ function sendState(id: string, state: ApprovalState) {
  * The tool name must also be in the approval tools of the chat, so the call shows as a card. See `approval-tools.ts`.
  */
 export function requestApproval(id: string, request: ApprovalRequest, signal?: AbortSignal): Promise<ApprovalDecision | undefined> {
-  const batch = openBatch ?? id
-  openBatch = batch
+  // A local call has a card of its own, so it joins no batch of the calls that the model makes.
+  const batch = localCalls.has(id) ? id : openBatch ?? id
+  if (!localCalls.has(id))
+    openBatch = batch
   return new Promise((resolve) => {
     const settle = (decision: ApprovalDecision | undefined) => {
       if (!resolvers.has(id))
         return
       resolvers.delete(id)
-      releasers.delete(id)
       if (openBatch === batch)
         openBatch = undefined
       const state: ApprovalState = { status: 'settled', request, batch, decision }
@@ -231,14 +236,6 @@ export function requestApproval(id: string, request: ApprovalRequest, signal?: A
       resolve(decision)
     }
     resolvers.set(id, settle)
-    releasers.set(id, () => {
-      resolvers.delete(id)
-      releasers.delete(id)
-      ownCalls.delete(id)
-      if (openBatch === batch)
-        openBatch = undefined
-      resolve(undefined)
-    })
     ownCalls.add(id)
     const state: ApprovalState = { status: 'waiting', request, batch }
     approvalStates.set(id, state)
@@ -271,15 +268,30 @@ export function approvalSettled(id: string, decision: ApprovalDecision | undefin
     : { status: 'rejected', note: 'The owner said no. Nothing changed. Do not ask again unless the owner asks.', decision, request, batch })
 }
 
-/** Sends the owner's decision to the call, in whichever window it waits. */
+/**
+ * Shows the request on a card in this window only, and waits for a decision on that card. No other window hears of the
+ * request, and a decision from another window does not end the wait.
+ *
+ * Use when:
+ * - Another owner of the change, such as the Desktop Host, sends the request to each window itself and takes the
+ *   decision from the window that the owner used. Any page of the app origin can use the shared channel, also a
+ *   plugin frame, so a decision on the channel cannot authorize the change.
+ */
+export function requestLocalApproval(id: string, request: ApprovalRequest): Promise<ApprovalDecision | undefined> {
+  localCalls.add(id)
+  return requestApproval(id, request)
+}
+
+/** Sends the owner's decision to the call, in whichever window it waits. A local call gets it only in this window. */
 export function decideApproval(id: string, decision: ApprovalDecision) {
   resolvers.get(id)?.(decision)
-  void context?.emit(approvalDecideEvent, { id, decision })
+  if (!localCalls.has(id))
+    void context?.emit(approvalDecideEvent, { id, decision })
 }
 
 /**
- * Sets the outcome of a call in every window, also after the owner decided. `undefined` shows that the change did not
- * happen.
+ * Sets the outcome of a call, also after the owner decided. `undefined` shows that the change did not happen. The
+ * outcome reaches every window, except for a local call.
  *
  * Use when:
  * - Another owner of the change, such as the Desktop Host, reports what happened. A decision can arrive after its
@@ -297,14 +309,6 @@ export function settleApproval(id: string, decision: ApprovalDecision | undefine
   const settled: ApprovalState = { status: 'settled', request: state.request, batch: state.batch, decision }
   approvalStates.set(id, settled)
   sendState(id, settled)
-}
-
-/**
- * Stops waiting for a call in this window, and resolves its `requestApproval` with no decision. Other windows that
- * wait for the same call keep their card and can still decide.
- */
-export function releaseApproval(id: string) {
-  releasers.get(id)?.()
 }
 
 /** Asks the window that runs a call for its state, for a card that shows after the call started. */
