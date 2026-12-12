@@ -156,6 +156,34 @@ chat:
     configure-description: Select a transcription provider and model in Hearing to start a voice call.
   notice:
     label: 'Background report from {name}'
+    report: Full report
+    task:
+      subtitle: Background task
+    terminal:
+      title: Terminal command
+      exit-code: Exit code
+      duration: Duration
+      timed-out: '{duration}, hit the time limit'
+      error: Error
+      output: Output
+      error-output: Error output
+      truncated: 'Too long. This keeps the first {shown} of {total} characters.'
+      ids:
+        session: Session
+        turn: Turn
+        call: Call
+        request: Request
+        action: Action
+      outcome:
+        executed: 'Ran · exit code {code}'
+        executed-plain: Ran
+        failed: 'Failed · exit code {code}'
+        failed-plain: Failed
+        timed-out: 'Timed out · exit code {code}'
+        rejected: Rejected. It did not run.
+        cancelled: Cancelled before it ran.
+        expired: The approval expired. It did not run.
+        unknown: Result unknown
   background-tasks:
     label: Background tasks
     stop: 'Stop {name}'
@@ -238,6 +266,7 @@ chat:
     page: 'Page {current} of {total}'
     show-all: 'Show all {count}'
     show-less: Show less
+    show-full: Show all
     send: Send
     next-steps: Keep talking
   reply-approval:

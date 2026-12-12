@@ -1701,7 +1701,6 @@ pages:
         approval: Terminal 审批
         approve: 单次批准
         reject: 拒绝
-        details: 完整执行器报告
         pending: 等待批准。
         scope: 此命令可以修改文件、启动应用并影响桌面。批准仅适用于这一次具体操作。
         session: 会话

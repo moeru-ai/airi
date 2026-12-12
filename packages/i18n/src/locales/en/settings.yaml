@@ -1800,7 +1800,6 @@ pages:
         approval: Terminal approval
         approve: Approve once
         reject: Reject
-        details: Full executor report
         pending: Waiting for your approval.
         scope: This command can change files, start applications, and affect the desktop. Approval applies once to this exact operation.
         session: Session

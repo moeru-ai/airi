@@ -59,6 +59,7 @@ import { resolveLlmTools } from './ai/chat-llm/tool-resolver'
 import { useLlmToolsStore } from './ai/chat-llm/tools'
 import { useLlmToolsetPromptsStore } from './ai/chat-llm/toolset-prompts'
 import { useAuthStore } from './auth'
+import { backgroundTaskNoticeText } from './chat/background-task-notice'
 import { createCompactPriority } from './chat/compact-priority'
 import { createMinecraftContext, createRuntimePromptContext, createUserAccountContext } from './chat/context-providers'
 import { useChatContextStore } from './chat/context-store'
@@ -577,7 +578,7 @@ export const useChatStore = defineStore('chat', () => {
   async function runBackgroundTask(recipe: Recipe, sessionId: string, request: { parentSessionId: string, task: string, tools: ChatToolReference[] }) {
     const notify = (ok: boolean, text: string) => notifyConversation(request.parentSessionId, {
       source: `recipe:${recipe.name}`,
-      text: `${ok ? `The background task "${recipe.name}" finished.` : `The background task "${recipe.name}" could not finish.`}\n${text.trim()}`,
+      text: backgroundTaskNoticeText(recipe.name, ok, text),
     })
     // A cancelled send ends without an error. Only the change that moves the task out of `running` reports, so a stopped task never reports a result.
     try {

@@ -162,6 +162,34 @@ chat:
     configure-description: 请在听觉设置中选择转录服务和模型，才能开始语音通话。
   notice:
     label: '后台汇报 {name}'
+    report: 完整报告
+    task:
+      subtitle: 后台任务
+    terminal:
+      title: 终端命令
+      exit-code: 退出码
+      duration: 用时
+      timed-out: '{duration}，已到时间上限'
+      error: 错误
+      output: 输出
+      error-output: 错误输出
+      truncated: '输出太长，只保留了前 {shown} 个字符，共 {total} 个。'
+      ids:
+        session: 会话
+        turn: 轮次
+        call: 调用
+        request: 请求
+        action: 操作
+      outcome:
+        executed: '已执行 · 退出码 {code}'
+        executed-plain: 已执行
+        failed: '执行失败 · 退出码 {code}'
+        failed-plain: 执行失败
+        timed-out: '已超时 · 退出码 {code}'
+        rejected: 已拒绝，没有执行
+        cancelled: 执行前已取消
+        expired: 授权已过期，没有执行
+        unknown: 结果未知
   background-tasks:
     label: 后台任务
     stop: '停止{name}'
@@ -244,6 +272,7 @@ chat:
     page: '第 {current} 页，共 {total} 页'
     show-all: '展开全部 {count} 行'
     show-less: 收起
+    show-full: 展开全部
     send: 发送
     next-steps: 接着聊
   reply-approval:
