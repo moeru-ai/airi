@@ -2,6 +2,7 @@
 import type { MobileVoiceHoldZone } from '../composables/mobile-voice-hold-gesture'
 import type { VoiceComposerPhase } from '../composables/use-voice-composer'
 
+import { BasicButton } from '@proj-airi/ui'
 import { useElementSize, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -32,7 +33,7 @@ const CAPSULE_HORIZONTAL_PADDING_PX = 40
 const STAGE_HORIZONTAL_PADDING_PX = 48
 
 const { t } = useI18n()
-const cancelPill = useTemplateRef<HTMLElement>('cancelPill')
+const cancelPill = useTemplateRef<InstanceType<typeof BasicButton>>('cancelPill')
 const transcribePill = useTemplateRef<HTMLElement>('transcribePill')
 const capsuleStage = useTemplateRef<HTMLElement>('capsuleStage')
 const transcriptMeasure = useTemplateRef<HTMLElement>('transcriptMeasure')
@@ -106,8 +107,9 @@ const bottomHint = computed(() => {
 })
 
 function getActionRects() {
+  const cancelElement = cancelPill.value?.$el instanceof HTMLElement ? cancelPill.value.$el : null
   return {
-    cancel: cancelPill.value?.getBoundingClientRect() ?? null,
+    cancel: cancelElement?.getBoundingClientRect() ?? null,
     transcribe: transcribePill.value?.getBoundingClientRect() ?? null,
   }
 }
@@ -215,8 +217,9 @@ defineExpose({ getActionRects })
 
         <!-- Left / right curved action pills hovering above the bottom convex send arc. -->
         <div :class="['pointer-events-none relative z-10 mb-5 flex items-end justify-between gap-4 px-4']">
-          <button
+          <BasicButton
             ref="cancelPill"
+            size="unset"
             type="button"
             data-testid="mobile-voice-cancel-zone"
             :data-active="isCancel"
@@ -224,12 +227,12 @@ defineExpose({ getActionRects })
             :tabindex="isProcessing ? 0 : -1"
             :aria-label="t('stage.chat.voice-composer.cancel')"
             :class="[
-              'flex h-14 flex-1 -rotate-[7deg] items-center justify-center rounded-full px-5',
-              'text-base font-medium shadow-md backdrop-blur-xl',
-              'transition-[transform,background-color,color] duration-150 motion-reduce:transition-none',
+              'h-14 flex-1 -rotate-[7deg] rounded-full px-5',
+              'text-base shadow-md backdrop-blur-xl',
+              'motion-reduce:transition-none disabled:opacity-100!',
               'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500',
               isProcessing
-                ? ['pointer-events-auto', 'cursor-pointer', 'touch-manipulation', 'active:scale-95']
+                ? ['pointer-events-auto', 'cursor-pointer', 'touch-manipulation']
                 : 'pointer-events-none',
               isCancel
                 ? 'scale-105 bg-red-500 text-white shadow-lg'
@@ -238,7 +241,7 @@ defineExpose({ getActionRects })
             @click="emit('cancel')"
           >
             {{ t('stage.chat.voice-composer.cancel') }}
-          </button>
+          </BasicButton>
           <div
             ref="transcribePill"
             data-testid="mobile-voice-transcribe-zone"
