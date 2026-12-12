@@ -160,6 +160,8 @@ export const approvalDecideEvent = defineEventa<{ id: string, decision: Approval
 export const approvalForgetEvent = defineEventa<{ id: string }>('eventa:approvals:forget')
 
 const resolvers = new Map<string, (decision: ApprovalDecision | undefined) => void>()
+/** Ends the wait of a call in this window only, with no decision and no state sent to other windows. */
+const releasers = new Map<string, () => void>()
 /** The calls that this window runs. Only this window answers when another window asks for their state. */
 const ownCalls = new Set<string>()
 /** The calls that a card in this window shows from their state, because their results have not arrived yet. */
@@ -220,6 +222,7 @@ export function requestApproval(id: string, request: ApprovalRequest, signal?: A
       if (!resolvers.has(id))
         return
       resolvers.delete(id)
+      releasers.delete(id)
       if (openBatch === batch)
         openBatch = undefined
       const state: ApprovalState = { status: 'settled', request, batch, decision }
@@ -228,6 +231,14 @@ export function requestApproval(id: string, request: ApprovalRequest, signal?: A
       resolve(decision)
     }
     resolvers.set(id, settle)
+    releasers.set(id, () => {
+      resolvers.delete(id)
+      releasers.delete(id)
+      ownCalls.delete(id)
+      if (openBatch === batch)
+        openBatch = undefined
+      resolve(undefined)
+    })
     ownCalls.add(id)
     const state: ApprovalState = { status: 'waiting', request, batch }
     approvalStates.set(id, state)
@@ -264,6 +275,17 @@ export function approvalSettled(id: string, decision: ApprovalDecision | undefin
 export function decideApproval(id: string, decision: ApprovalDecision) {
   resolvers.get(id)?.(decision)
   void context?.emit(approvalDecideEvent, { id, decision })
+}
+
+/**
+ * Stops waiting for a call in this window, and resolves its `requestApproval` with no decision. Other windows that
+ * wait for the same call keep their card and can still decide.
+ *
+ * Use when:
+ * - A window that waits for a decision closes, and the call goes on in another window.
+ */
+export function releaseApproval(id: string) {
+  releasers.get(id)?.()
 }
 
 /** Asks the window that runs a call for its state, for a card that shows after the call started. */

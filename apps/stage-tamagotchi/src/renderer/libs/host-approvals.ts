@@ -6,7 +6,7 @@ import type { InjectionKey } from 'vue'
 import type { HostApprovalOutcome, TerminalApprovalView } from '../../shared/eventa/terminal-approval'
 
 import { errorMessageFrom } from '@moeru/std'
-import { decideApproval, requestApproval } from '@proj-airi/stage-ui/tools/approval'
+import { decideApproval, releaseApproval, requestApproval } from '@proj-airi/stage-ui/tools/approval'
 import { nextTick, shallowReactive } from 'vue'
 
 import { hostApprovalPresented, hostApprovalReveal, hostApprovalSettled } from '../../shared/eventa/terminal-approval'
@@ -117,15 +117,27 @@ export class HostApprovals {
     return [...this.approvals.values()].filter(approval => approval.toolCallId && toolCallIds.includes(approval.toolCallId))
   }
 
-  /** The actions that wait and have no tool call among `shownToolCalls`, for example in another session. */
-  unplaced(shownToolCalls: Set<string>) {
-    return [...this.approvals.values()].filter(approval => !approval.settled && (!approval.toolCallId || !shownToolCalls.has(approval.toolCallId)))
+  /**
+   * The actions that wait and have no tool call among the shown ones, for example in another session. It reads the
+   * shown tool calls only while an action waits.
+   */
+  unplaced(shownToolCalls: () => Set<string>) {
+    const waiting = [...this.approvals.values()].filter(approval => !approval.settled)
+    if (!waiting.length)
+      return []
+    const shown = shownToolCalls()
+    return waiting.filter(approval => !approval.toolCallId || !shown.has(approval.toolCallId))
   }
 
-  /** Stops listening to Main. A card that waits here closes, and another chat window can still decide on its action. */
+  /** Stops listening to Main. This window stops waiting, and the cards of other chat windows can still decide. */
   dispose() {
     this.stops.forEach(stop => stop())
-    this.waiting.forEach(controller => controller.abort())
+    for (const actionId of this.waiting.keys()) {
+      const approval = this.approvals.get(actionId)
+      if (approval)
+        releaseApproval(approval.cardId)
+    }
+    this.waiting.clear()
   }
 
   private present(view: TerminalApprovalView) {

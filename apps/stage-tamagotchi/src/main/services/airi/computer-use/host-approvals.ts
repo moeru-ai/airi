@@ -10,7 +10,6 @@ import { randomUUID } from 'node:crypto'
 import { useLogg } from '@guiiai/logg'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { createContext } from '@moeru/eventa/adapters/electron/main'
-import { clearClockInterval, setClockInterval } from '@moeru/std'
 import { BrowserWindow, ipcMain, Notification } from 'electron'
 
 import * as v from 'valibot'
@@ -110,21 +109,28 @@ export function setupHostApprovals(params: {
     return notification
   }
 
-  /** Waits for the owner to decide on one action. Resolves `false` when the action stops waiting first. */
-  function wait(view: TerminalApprovalView, isPending: () => boolean, expiresAt: number, signal?: AbortSignal): Promise<boolean> {
+  /**
+   * Waits for the owner to decide on one action. Resolves `false` when the action stops waiting first.
+   *
+   * @param view - What the card shows.
+   * @param isPending - Whether the action can still run. A decision on an action that cannot run closes its card.
+   * @param signal - Stops the wait, for example when the turn of the action stops.
+   * @param expiresAt - When the action expires, in milliseconds since the epoch. An action without one waits until a
+   *   decision or `signal`.
+   */
+  function wait(view: TerminalApprovalView, isPending: () => boolean, signal?: AbortSignal, expiresAt?: number): Promise<boolean> {
     if (signal?.aborted)
       return Promise.resolve(false)
     return new Promise<boolean>((resolve) => {
       let finished = false
-      let timerId: number | undefined
+      let expiry: ReturnType<typeof setTimeout> | undefined
       let notification: Notification | undefined
       let abort = () => {}
       const finish = (outcome: HostApprovalOutcome) => {
         if (finished)
           return
         finished = true
-        if (timerId !== undefined)
-          clearClockInterval(timerId)
+        clearTimeout(expiry)
         signal?.removeEventListener('abort', abort)
         waiting.delete(view.actionId)
         notification?.close()
@@ -133,31 +139,30 @@ export function setupHostApprovals(params: {
       }
       abort = () => finish('closed')
       signal?.addEventListener('abort', abort, { once: true })
+      // The card closes at the expiry. Main checks the action again before it runs.
+      if (expiresAt !== undefined)
+        expiry = setTimeout(finish, Math.max(0, expiresAt - Date.now()), 'closed')
       waiting.set(view.actionId, { view, decide: approved => finish(!isPending() ? 'closed' : approved ? 'approved' : 'rejected') })
-      // This timer only closes a stale card. Main revalidates the action at the execution boundary.
-      timerId = setClockInterval(() => {
-        if (!isPending() || Date.now() >= expiresAt)
-          finish('closed')
-      }, 100)
       publish(hostApprovalPresented, view)
       notification = notifyAway(view)
     })
   }
 
-  /** A prepared Terminal command. */
+  /** A prepared Terminal command. It waits until the owner decides, its turn stops, or it expires. */
   async function present(actionId: string): Promise<boolean> {
     const action = params.actions.get(actionId)
     if (!action?.terminal || action.status !== 'pending')
       return false
-    const request = params.actions.validateRequest(action.terminal.snapshot.requestId, action.attribution, { allowClosed: true })
+    const { requestId } = action.terminal.snapshot
+    const request = params.actions.validateRequest(requestId, action.attribution, { allowClosed: true })
     const view: TerminalApprovalView = { kind: 'terminal', actionId, expiresAt: action.expiresAt, serverName: action.terminal.serverName, snapshot: action.terminal.snapshot, submission: { sessionId: request.sessionId, turnId: request.turnId, text: request.text, senderWebContentsId: request.senderWebContentsId } }
-    return await wait(view, () => params.actions.get(actionId)?.status === 'pending', action.expiresAt)
+    return await wait(view, () => params.actions.get(actionId)?.status === 'pending', params.actions.requestSignal(requestId, action.attribution), action.expiresAt)
   }
 
   /** A Computer Use action. It waits until the owner decides, or until `signal` stops it. */
   async function confirm(request: ApprovalPrompt, signal?: AbortSignal): Promise<boolean> {
     const view: TerminalApprovalView = { kind: 'confirmation', actionId: randomUUID(), ...request }
-    return await wait(view, () => true, Number.POSITIVE_INFINITY, signal)
+    return await wait(view, () => true, signal)
   }
 
   return { present, confirm }

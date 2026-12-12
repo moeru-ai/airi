@@ -351,7 +351,7 @@ const visibleStreamingMessage = streamingMessage
 const hostApprovals = new HostApprovals({ context: eventaContext.value, list: listHostApprovals, decide: decideHostApproval })
 provide(hostApprovalsKey, hostApprovals)
 onScopeDispose(() => hostApprovals.dispose())
-const unplacedApprovals = computed(() => hostApprovals.unplaced(toolCallIdsOf(historyMessages.value, visibleStreamingMessage.value)))
+const unplacedApprovals = computed(() => hostApprovals.unplaced(() => toolCallIdsOf(historyMessages.value, visibleStreamingMessage.value)))
 
 async function handleDeleteMessage(payload: { message: ChatHistoryItem, index: number }) {
   const { index, message } = payload
