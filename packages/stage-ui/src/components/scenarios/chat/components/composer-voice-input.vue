@@ -339,8 +339,10 @@ async function releaseHold() {
           toast.error(t('stage.chat.voice-composer.failed'), { description: t('stage.chat.voice-message.no-speech') })
       }
       finally {
-        transcribingHold.value = false
-        holdZone.value = 'send'
+        if (transcribingHold.value) {
+          transcribingHold.value = false
+          holdZone.value = 'send'
+        }
       }
       return
     }
@@ -624,6 +626,7 @@ const quietButtonClasses = computed(() => [
     :elapsed="elapsed"
     :transcript="voice.transcript.value"
     :transcription-configured="voice.transcriptionConfigured.value"
+    @cancel="cancel"
   />
   <!-- A recorded voice message that waits for the host's send button: Auto send was off, or the send failed. -->
   <Teleport v-if="attachmentElement" :to="attachmentElement">

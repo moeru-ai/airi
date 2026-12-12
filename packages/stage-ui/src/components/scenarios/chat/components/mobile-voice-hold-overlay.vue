@@ -21,6 +21,10 @@ const props = defineProps<{
   transcriptionConfigured: boolean
 }>()
 
+const emit = defineEmits<{
+  cancel: []
+}>()
+
 const COMPACT_CAPSULE_WIDTH_PX = 256
 const EXPANDED_CAPSULE_MAX_WIDTH_PX = 352
 const COMPACT_CAPSULE_HEIGHT_PX = 64
@@ -140,8 +144,8 @@ defineExpose({ getActionRects })
             :style="capsuleStyle"
             :class="[
               'box-border flex flex-col justify-end overflow-hidden px-5 py-4 shadow-xl backdrop-blur-xl',
-              'transition-[width,height,background-color,border-radius] duration-200 ease-out motion-reduce:transition-none',
-              isTranscribe ? 'rounded-3xl' : 'rounded-[32px]',
+              'transition-[width,height,background-color] duration-200 ease-out motion-reduce:transition-none',
+              'rounded-[32px]',
               isCancel
                 ? 'bg-red-500/92 text-white'
                 : isTranscribe
@@ -211,21 +215,30 @@ defineExpose({ getActionRects })
 
         <!-- Left / right curved action pills hovering above the bottom convex send arc. -->
         <div :class="['pointer-events-none relative z-10 mb-5 flex items-end justify-between gap-4 px-4']">
-          <div
+          <button
             ref="cancelPill"
+            type="button"
             data-testid="mobile-voice-cancel-zone"
             :data-active="isCancel"
+            :disabled="!isProcessing"
+            :tabindex="isProcessing ? 0 : -1"
+            :aria-label="t('stage.chat.voice-composer.cancel')"
             :class="[
               'flex h-14 flex-1 -rotate-[7deg] items-center justify-center rounded-full px-5',
               'text-base font-medium shadow-md backdrop-blur-xl',
               'transition-[transform,background-color,color] duration-150 motion-reduce:transition-none',
+              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500',
+              isProcessing
+                ? ['pointer-events-auto', 'cursor-pointer', 'touch-manipulation', 'active:scale-95']
+                : 'pointer-events-none',
               isCancel
                 ? 'scale-105 bg-red-500 text-white shadow-lg'
                 : 'bg-white/84 text-neutral-800 dark:bg-neutral-800/86 dark:text-neutral-100',
             ]"
+            @click="emit('cancel')"
           >
             {{ t('stage.chat.voice-composer.cancel') }}
-          </div>
+          </button>
           <div
             ref="transcribePill"
             data-testid="mobile-voice-transcribe-zone"
