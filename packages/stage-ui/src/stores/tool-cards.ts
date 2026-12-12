@@ -43,9 +43,9 @@ export function toolCardShapeOf(data: unknown): ToolCardShape {
   return { kind: 'string' }
 }
 
-/** The key of the card of a tool for the results of one shape. */
+/** The key of the card of a tool for the results of one shape. The field names go in as JSON, so a name with a comma stays apart. */
 function cardKeyOf(tool: string, shape: ToolCardShape) {
-  return `${tool}#${shape.kind === 'object' ? `{${shape.fields.join(',')}}` : shape.kind}`
+  return `${tool}#${shape.kind === 'object' ? JSON.stringify(shape.fields) : shape.kind}`
 }
 
 /**

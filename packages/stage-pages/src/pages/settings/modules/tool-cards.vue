@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { SavedToolCard, ToolCardShape } from '@proj-airi/stage-ui/stores/tool-cards'
 
+import { errorMessageFrom } from '@moeru/std'
 import { CardBodyFold, CardView } from '@proj-airi/stage-ui/libs/cards'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { toolOfCard, useToolCardsStore } from '@proj-airi/stage-ui/stores/tool-cards'
@@ -114,7 +115,11 @@ watch(() => cards.value.map(card => `${card.key}@${card.createdAt}@${card.usedAt
   // A newer read replaces an older one that is still on its way.
   let replaced = false
   onCleanup(() => replaced = true)
-  const calls = await Promise.all(cards.value.map(async card => [card.key, await toolCards.latestCallOf(card)] as const))
+  // A preview that fails to read leaves only its card without a preview.
+  const calls = await Promise.all(cards.value.map(async card => [card.key, await toolCards.latestCallOf(card).catch((error) => {
+    console.warn('[tool-cards] Failed to read the preview of a card:', errorMessageFrom(error))
+    return undefined
+  })] as const))
   if (replaced)
     return
   latestCalls.value = new Map(calls.filter(([, data]) => data !== undefined))

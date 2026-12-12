@@ -34,6 +34,8 @@ const FOLDED_LINES = 4
 const SHOWN_LINES = 10
 
 const body = useTemplateRef<HTMLElement>('body')
+/** The content of the body at its own height. The cap of a folded body does not hold it, so it reports when it grows. */
+const content = useTemplateRef<HTMLElement>('content')
 /** The full height, the line height, and the folded and shown heights of a body that folds, in pixels. */
 const fold = ref<{ full: number, line: number, folded: number, shown: number }>()
 const open = ref(false)
@@ -51,7 +53,7 @@ function measure() {
 }
 // The first measure runs at mount, so a long body is folded in the first frame that shows it, before a resize reports.
 onMounted(measure)
-useResizeObserver(body, measure)
+useResizeObserver(content, measure)
 watch(() => [props.foldedHeight, props.shownHeight], measure)
 
 const scrolls = computed(() => Boolean(fold.value && open.value && fold.value.full > fold.value.shown))
@@ -96,7 +98,9 @@ function toggle() {
         ]"
         @scroll="scrolled"
       >
-        <slot />
+        <div ref="content">
+          <slot />
+        </div>
       </div>
     </div>
     <button
