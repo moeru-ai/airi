@@ -2,10 +2,7 @@ import type { WebContents } from 'electron'
 
 import { BrowserWindow } from 'electron'
 
-/**
- * The windows that show the chat of the Runtime, and the Runtime itself. Only they read and change the approvals of the
- * desktop tools.
- */
+/** Only the chat windows of the Runtime, and the Runtime itself, read and change the approvals of the desktop tools. */
 export class ChatSurfaces {
   constructor(private readonly sources: {
     getRuntime: () => WebContents | undefined

@@ -1,3 +1,4 @@
+import type { InvokeEventa } from '@moeru/eventa'
 import type { createContext } from '@moeru/eventa/adapters/electron/main'
 import type { BrowserWindow, WebContents } from 'electron'
 
@@ -60,29 +61,18 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
     documents.signal(sender)
     return { requestId: actions.registerRequest(input, sender.id).id }
   })
-  defineInvokeHandler(context, sessionApprovalGrantPreview, async (input, options) => {
-    const runtime = surfaces.runtimeFor(requireMainFrameSender(options))
-    if (!runtime)
-      return false
-    const { sessionId, lane, mode } = v.parse(sessionGrantPreviewSchema, input)
-    return await grants.preview(runtime, sessionId, lane, mode)
-  })
+  /** Answers a chat window for the Runtime that it works for. Any other sender gets `false`. */
+  function answerChatWindow<Res, Req, S extends v.GenericSchema>(event: InvokeEventa<Res | false, Req>, schema: S, answer: (runtime: WebContents, input: v.InferOutput<S>) => Res | false | Promise<Res | false>) {
+    defineInvokeHandler(context, event, async (input, options) => {
+      const runtime = surfaces.runtimeFor(requireMainFrameSender(options))
+      return runtime ? await answer(runtime, v.parse(schema, input)) : false
+    })
+  }
 
-  defineInvokeHandler(context, sessionApprovalGrantDetails, (input, options) => {
-    const runtime = surfaces.runtimeFor(requireMainFrameSender(options))
-    if (!runtime)
-      return false
-    const { sessionId, lane } = v.parse(sessionGrantDetailsSchema, input)
-    return actions.grantDetails(lane, sessionId, runtime.id)
-  })
+  answerChatWindow(sessionApprovalGrantPreview, sessionGrantPreviewSchema, (runtime, { sessionId, lane, mode }) => grants.preview(runtime, sessionId, lane, mode))
+  answerChatWindow(sessionApprovalGrantDetails, sessionGrantDetailsSchema, (runtime, { sessionId, lane }) => actions.grantDetails(lane, sessionId, runtime.id))
+  answerChatWindow(sessionApprovalGrant, sessionGrantSchema, (runtime, { sessionId, lane, mode, token }) => grants.grant(runtime, sessionId, lane, mode, token))
 
-  defineInvokeHandler(context, sessionApprovalGrant, async (input, options) => {
-    const runtime = surfaces.runtimeFor(requireMainFrameSender(options))
-    if (!runtime)
-      return false
-    const { sessionId, lane, mode, token } = v.parse(sessionGrantSchema, input)
-    return await grants.grant(runtime, sessionId, lane, mode, token)
-  })
   async function presentComputerUse(request: ComputerUseApprovalRequest, signal?: AbortSignal) {
     const runtime = surfaces.runtime()
     if (!runtime || request.attribution.senderWebContentsId !== runtime.webContents.id)

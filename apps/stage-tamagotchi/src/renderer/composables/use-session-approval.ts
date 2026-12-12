@@ -60,16 +60,13 @@ export function useRememberedApprovalConsents() {
   }
 }
 
-/**
- * The approval grants of Main for one chat. A mode that cannot start comes back as the key of its message in the chat
- * menu, so the menu shows each refusal the same way.
- */
+/** The approval grants of Main for one chat. A mode that cannot start comes back with the reason of Main. */
 export function useApprovalGrants() {
   const readDetails = useElectronEventaInvoke(sessionApprovalGrantDetails)
   const readPreview = useElectronEventaInvoke(sessionApprovalGrantPreview)
   const sendGrant = useElectronEventaInvoke(sessionApprovalGrant)
-  const refusalKey = (result: ApprovalGrantResult | ApprovalGrantPreview) =>
-    typeof result === 'object' && 'unavailableReason' in result ? REFUSALS[result.unavailableReason].messageKey : undefined
+  const refusalOf = (result: ApprovalGrantResult | ApprovalGrantPreview) =>
+    typeof result === 'object' && 'unavailableReason' in result ? result.unavailableReason : undefined
 
   return {
     /** The modes of both lanes. A chat that Main does not know has Ask. */
@@ -77,20 +74,19 @@ export function useApprovalGrants() {
       const [terminal, computerUse] = await Promise.all(LANES.map(lane => readDetails({ sessionId, lane })))
       return { terminal: terminal || { mode: 'ask' }, computer_use: computerUse || { mode: 'ask' } }
     },
-    /** The note of a wider mode, with the scope that it freezes, or the key of the message why the mode cannot start. */
-    async preview(sessionId: string, lane: TurboLane, mode: Exclude<ApprovalGrantMode, 'ask'>): Promise<{ scope: ApprovalGrantScope, token: string } | { refusalKey: string } | undefined> {
+    /** Undefined when Main does not answer this window. */
+    async preview(sessionId: string, lane: TurboLane, mode: Exclude<ApprovalGrantMode, 'ask'>): Promise<{ scope: ApprovalGrantScope, token: string } | { refusal: AutoGrantUnavailableReason } | undefined> {
       const result = await readPreview({ sessionId, lane, mode })
-      const refusal = refusalKey(result)
+      const refusal = refusalOf(result)
       if (refusal)
-        return { refusalKey: refusal }
+        return { refusal }
       if (result === false || !('token' in result))
         return undefined
       const { token, ...scope } = result
       return { scope, token }
     },
-    /** Grants a mode. Returns the key of the message why it did not apply. */
-    async grant(sessionId: string, lane: TurboLane, mode: ApprovalGrantMode, token?: string): Promise<string | undefined> {
-      return refusalKey(await sendGrant({ sessionId, lane, mode, ...(token ? { token } : {}) }))
+    async grant(sessionId: string, lane: TurboLane, mode: ApprovalGrantMode, token?: string): Promise<AutoGrantUnavailableReason | undefined> {
+      return refusalOf(await sendGrant({ sessionId, lane, mode, ...(token ? { token } : {}) }))
     },
   }
 }
@@ -177,7 +173,7 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
     try {
       const refusal = await grants.grant(id, lane, mode, token)
       if (refusal)
-        error.value = t(refusal)
+        error.value = t(REFUSALS[refusal].messageKey)
     }
     catch (failure) {
       error.value = errorMessageFrom(failure) ?? t('tamagotchi.stage.chat-window.computer-tools.approval-error')
@@ -209,9 +205,9 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
     try {
       // The open note stays until the next one is ready, so one closes and the other opens in the same frame.
       const note = await grants.preview(id, lane, mode)
-      if (note && 'refusalKey' in note)
-        error.value = t(note.refusalKey)
-      if (!note || 'refusalKey' in note || id !== toValue(sessionId)) {
+      if (note && 'refusal' in note)
+        error.value = t(REFUSALS[note.refusal].messageKey)
+      if (!note || 'refusal' in note || id !== toValue(sessionId)) {
         consent.value = undefined
         return
       }

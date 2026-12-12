@@ -15,7 +15,7 @@ export class ConsentPreviews {
     return token
   }
 
-  /** The scope of the note that the owner agreed to. A note gives its scope once. */
+  /** A note gives its scope once. */
   take(key: string, mode: 'auto' | 'full', token: string | undefined): AutoScope | undefined {
     const preview = this.latest.get(key)
     if (!preview || token === undefined || preview.token !== token || preview.mode !== mode)
