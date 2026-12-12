@@ -112,15 +112,8 @@ export interface ToolCardAgentOptions {
 }
 
 /**
- * Makes a card for the result of one tool call with a chat model.
- *
- * Use when:
- * - The chat shows a call of a tool that has no widget of its own.
- * - An eval measures how well a model writes cards.
- *
- * Returns:
- * - `make`, which resolves to the card. When the first reply has problems, the model gets them and one more try.
- *   It rejects when a request fails, a reply has no program, or the second reply still has problems.
+ * Makes a card for the result of one tool call with a chat model. When the first reply has problems, the model gets them
+ * and one more try. `make` rejects when a request fails, a reply has no program, or the second reply still has problems.
  */
 export function createToolCardAgent(options: ToolCardAgentOptions) {
   async function problemsOf(card: ToolCard) {

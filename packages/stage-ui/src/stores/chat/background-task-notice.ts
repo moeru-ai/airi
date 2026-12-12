@@ -1,7 +1,4 @@
-/**
- * The notice that a finished background task sends to its parent conversation. The model reads the first line, and the
- * report of the task follows it.
- */
+/** The model reads the first line as the outcome. The report of the task follows it, and {@link readBackgroundTaskNotice} reads it back. */
 export function backgroundTaskNoticeText(name: string, ok: boolean, report: string) {
   return `${ok ? `The background task "${name}" finished.` : `The background task "${name}" could not finish.`}\n${report.trim()}`
 }

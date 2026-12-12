@@ -8,7 +8,7 @@ export function toolCardSearchKey(key: string) {
   return settingsSearchItemKey('tool-card', key)
 }
 
-/** The tool cards page, with the saved cards by their tool and name. */
+/** A tool can have one card for each shape of its results, so a card is found by its tool and its name. */
 export default {
   routes: [{
     path: '/settings/modules/tool-cards',

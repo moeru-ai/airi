@@ -1,26 +1,23 @@
 /** Items placed into columns, as {@link arrangeColumns} returns them. */
 export interface ColumnArrangement<T> {
-  /** The number of columns. */
   count: number
   /** The items of each column. The column with the first item comes first, and each column keeps the order of the items. */
   columns: T[][]
 }
 
 /**
- * Places whole items into columns, so that the tallest column is as low as it can be.
- *
- * Use when:
- * - A page shows groups of different heights side by side, for example the settings search results or the tool cards.
+ * Places whole items into columns, so that the tallest column is as low as it can be. Each column count from one to
+ * `fits`, with at most one column per item, places the items tallest first, each into the shortest column. The lowest
+ * tallest column wins, then the smaller height difference, then the fewer columns.
  *
  * Expects:
  * - `items` in their order. The first item is the best one.
- * - `fits` is the most columns that the width holds. Each count from one to `fits` is tried, with at most one column per item.
  * - `heightOf` gives the height of an item in a column of `count` columns, together with the gap below it. An item whose
  *   height does not change with the column width can leave out the count.
  *
- * Returns:
- * - For each count, the items go tallest first, each into the shortest column. The lowest tallest column wins, then the
- *   smaller height difference between the columns, then the fewer columns.
+ * @example
+ * arrangeColumns(['a', 'b', 'c'], 2, item => ({ a: 300, b: 200, c: 100 })[item])
+ * // => { count: 2, columns: [['a'], ['b', 'c']] }
  */
 export function arrangeColumns<T>(items: readonly T[], fits: number, heightOf: (item: T, count: number) => number): ColumnArrangement<T> {
   const arrange = (count: number) => {

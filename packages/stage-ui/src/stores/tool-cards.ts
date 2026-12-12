@@ -68,7 +68,7 @@ export interface SavedToolCard extends Omit<ToolCard, 'name'> {
   usedAt: number
 }
 
-/** The tool that a card shows. */
+/** A card without `tool` has its tool as its key. */
 export function toolOfCard(card: SavedToolCard) {
   return card.tool ?? card.key
 }
