@@ -11,6 +11,7 @@ import { arrangeColumns } from '@proj-airi/stage-ui/utils'
 import { Button, FieldCheckbox, FieldSelect, TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING, TransitionVertical } from '@proj-airi/ui'
 import { useElementSize, usePreferredReducedMotion, useResizeObserver, useWindowSize } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
+import { RadioGroupItem, RadioGroupRoot } from 'reka-ui'
 import { computed, nextTick, onMounted, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -29,6 +30,8 @@ const COLUMN_MIN = 360
 const GAP = 12
 /** The list motions of the page move an edge as `TransitionVertical` does. */
 const EDGE_MOTION = { duration: TRANSITION_VERTICAL_DURATION, easing: TRANSITION_VERTICAL_EASING }
+/** With reduced motion, the edges of `TransitionVertical` go to their end at once. */
+const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
 
 const frequencyOptions = computed(() => REPLY_CARD_FREQUENCIES.map(value => ({ value, label: t(`${KEY}.reply-card-frequency-options.${value}`) })))
 
@@ -384,37 +387,40 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
     </p>
 
     <template v-if="rows.length">
-      <!-- The tools switch with the control of the approval picker. One tool needs no switch. -->
+      <!-- The tools switch with the colors of `SelectTab`, which cannot scroll. One tool needs no switch. -->
       <div v-if="allBubbles.length > 1" :class="['w-fit max-w-full rounded-lg bg-neutral-400/6 p-0.5 dark:bg-neutral-950/70']">
         <div
           ref="filter"
-          role="radiogroup"
-          :aria-label="t(`${KEY}.title`)"
           :style="filterMask"
-          :class="['flex gap-0.5 overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]']"
+          :class="['overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]']"
           @scroll="readFilterEdges"
         >
-          <button
-            v-for="entry in [{ tool: undefined, count: allBubbles.reduce((sum, bubble) => sum + bubble.count, 0) }, ...allBubbles]"
-            :key="entry.tool ?? ''"
-            type="button"
-            role="radio"
-            :aria-checked="shownTool === entry.tool"
-            :class="[
-              'shrink-0 rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors duration-200',
-              shownTool === entry.tool
-                ? 'bg-primary-300/50 text-primary-950 dark:bg-primary-400/50 dark:text-primary-50'
-                : 'cursor-pointer text-neutral-700 hover:bg-primary-300/20 dark:text-neutral-200 dark:hover:bg-primary-400/20',
-            ]"
-            @click="showTool(entry.tool)"
+          <RadioGroupRoot
+            :model-value="shownTool ?? ''"
+            orientation="horizontal"
+            :aria-label="t(`${KEY}.title`)"
+            :class="['flex w-max gap-0.5']"
+            @update:model-value="value => showTool(value ? String(value) : undefined)"
           >
-            {{ entry.tool ?? t(`${KEY}.all`) }}<span :class="['ms-1 font-normal opacity-60']">{{ entry.count }}</span>
-          </button>
+            <RadioGroupItem
+              v-for="entry in [{ tool: undefined, count: allBubbles.reduce((sum, bubble) => sum + bubble.count, 0) }, ...allBubbles]"
+              :key="entry.tool ?? ''"
+              :value="entry.tool ?? ''"
+              :class="[
+                'shrink-0 rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors duration-200',
+                shownTool === entry.tool
+                  ? 'bg-primary-300/50 text-primary-950 dark:bg-primary-400/50 dark:text-primary-50'
+                  : 'cursor-pointer text-neutral-700 hover:bg-primary-300/20 dark:text-neutral-200 dark:hover:bg-primary-400/20',
+              ]"
+            >
+              {{ entry.tool ?? t(`${KEY}.all`) }}<span :class="['ms-1 font-normal opacity-60']">{{ entry.count }}</span>
+            </RadioGroupItem>
+          </RadioGroupRoot>
         </div>
       </div>
 
       <div v-if="previewsRead" ref="wall" :key="shownTool ?? ''" :class="['grid items-start']" :style="gridStyle">
-        <TransitionVertical v-for="bubble in bubbles" :key="bubble.tool" :appear="!settled.has(bubble.tool)">
+        <TransitionVertical v-for="bubble in bubbles" :key="bubble.tool" :duration="edgeDuration" :appear="!settled.has(bubble.tool)">
           <section
             :data-tool="bubble.tool"
             :aria-label="bubble.tool"
@@ -426,7 +432,7 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
               <span :class="['min-w-0 truncate']">{{ bubble.tool }}</span>
             </div>
 
-            <TransitionVertical v-for="row in bubble.rows" :key="rowKeyOf(row.card)" :appear="!settled.has(rowKeyOf(row.card))">
+            <TransitionVertical v-for="row in bubble.rows" :key="rowKeyOf(row.card)" :duration="edgeDuration" :appear="!settled.has(rowKeyOf(row.card))">
               <div data-tool-card-row :class="['relative', 'pb-3']">
                 <Transition
                   enter-active-class="transition-opacity duration-150 ease-linear motion-reduce:transition-none"
@@ -464,7 +470,7 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
                       <CardView :program="row.card.program" :data="latestCalls.get(row.card.key)" />
                     </CardBodyFold>
 
-                    <TransitionVertical>
+                    <TransitionVertical :duration="edgeDuration">
                       <div v-if="shownTemplates.has(row.card.key)">
                         <div :class="['flex flex-col gap-1.5', 'pt-2']">
                           <p v-if="row.card.description" :class="['text-xs', 'text-neutral-700 dark:text-neutral-300']">
