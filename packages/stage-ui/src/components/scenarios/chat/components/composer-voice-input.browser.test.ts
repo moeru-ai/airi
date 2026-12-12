@@ -25,39 +25,19 @@ afterEach(async () => {
 })
 
 /** Mounts the microphone in a positioned input surface, against a scripted voice host that dictates `dictation`. */
-async function mountInput(options: {
-  dictation?: string
-  audioTranscript?: string
-  liveAudioTranscript?: string
-  hidden?: () => boolean
-  captures?: boolean
-  endAfter?: Promise<void>
-  variant?: 'default' | 'mobile-hold'
-  minHoldMs?: number
-} = {}) {
+async function mountInput(options: { dictation?: string, hidden?: () => boolean, captures?: boolean, endAfter?: Promise<void> } = {}) {
   // Dictation and walkie-talkie need a transcription provider. Web Speech needs no model.
   localStorage.setItem('settings/hearing/active-provider', 'browser-web-speech-api')
   const commands: Array<VoiceInputCommand | VoiceMessageCommand> = []
   const context = getSpeechBusContext()
   const connected: VoiceHostSnapshot = { connected: true, drafts: [] }
   cleanups.push(context.on(voiceRequestSnapshot, () => context.emit(voiceSnapshotChanged, connected)))
-  cleanups.push(defineInvokeHandler(context, voiceMessageCommand, async (command) => {
+  cleanups.push(defineInvokeHandler(context, voiceMessageCommand, (command) => {
     commands.push(command)
-    if (command.type === 'record') {
-      context.emit(voiceMessagesChanged, [{
-        id: command.id,
-        sessionId: command.sessionId,
-        phase: options.captures === false ? 'pending' : 'capturing',
-        ...(options.liveAudioTranscript ? { transcript: options.liveAudioTranscript } : {}),
-      }])
-    }
-    if (command.type === 'finish' || command.type === 'discard')
+    if (command.type === 'record')
+      context.emit(voiceMessagesChanged, [{ id: command.id, sessionId: command.sessionId, phase: 'capturing' }])
+    if (command.type === 'finish')
       context.emit(voiceMessagesChanged, [])
-    if (command.type === 'transcribe') {
-      await options.endAfter
-      context.emit(voiceMessagesChanged, [])
-      return { status: 'accepted', text: options.audioTranscript }
-    }
     return { status: 'accepted' }
   }))
   cleanups.push(defineInvokeHandler(context, voiceInputCommand, async (command) => {
@@ -98,8 +78,6 @@ async function mountInput(options: {
         'attachmentElement': attachment,
         'sessionId': 'alice',
         'hidden': options.hidden?.() ?? false,
-        'variant': options.variant ?? 'default',
-        ...(options.minHoldMs !== undefined ? { minHoldMs: options.minHoldMs } : {}),
         'onSubmit': () => submitted.push(true),
         'onActiveChange': (value: boolean) => covering.push(value),
       }),
@@ -292,70 +270,5 @@ describe('composerVoiceInput', () => {
 
     await expect.element(screen.getByTestId('composer-voice-hold')).not.toBeInTheDocument()
     expect(covering.at(-1)).toBe(false)
-  })
-
-  it('opens the WeChat-style full-screen hold overlay in mobile-hold mode and sends audio on release', async () => {
-    const { screen, commands } = await mountInput({ variant: 'mobile-hold', minHoldMs: 0 })
-    const microphone = screen.getByTestId('composer-voice-button')
-    await expect.element(microphone).toHaveAttribute('data-mode', 'mobile-hold')
-
-    await microphone.click()
-    const hold = screen.getByTestId('composer-voice-hold')
-    await expect.element(hold).toBeVisible()
-
-    hold.element().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, button: 0, pointerId: 1, clientX: 180, clientY: 700 }))
-    await expect.poll(() => commands[0]).toMatchObject({ type: 'record', sessionId: 'alice' })
-
-    const overlay = screen.getByTestId('mobile-voice-hold-overlay')
-    await expect.element(overlay).toBeVisible()
-    await expect.element(overlay).toHaveAttribute('data-zone', 'send')
-    await expect.element(screen.getByTestId('mobile-voice-cancel-zone')).toBeVisible()
-    await expect.element(screen.getByTestId('mobile-voice-transcribe-zone')).toBeVisible()
-    await expect.element(screen.getByTestId('mobile-voice-send-zone')).toBeVisible()
-
-    hold.element().dispatchEvent(new PointerEvent('pointerup', { bubbles: true, isPrimary: true, button: 0, pointerId: 1, clientX: 180, clientY: 700 }))
-    await expect.poll(() => commands.at(-1)).toMatchObject({ type: 'finish', send: true })
-    await expect.element(overlay).not.toBeInTheDocument()
-  })
-
-  it('cancels the mobile hold recording when sliding up-left into the cancel zone', async () => {
-    const { screen, commands } = await mountInput({ variant: 'mobile-hold', minHoldMs: 0 })
-
-    await screen.getByTestId('composer-voice-button').click()
-    const hold = screen.getByTestId('composer-voice-hold')
-    hold.element().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, button: 0, pointerId: 2, clientX: 180, clientY: 700 }))
-    await expect.element(screen.getByTestId('mobile-voice-hold-overlay')).toBeVisible()
-
-    hold.element().dispatchEvent(new PointerEvent('pointermove', { bubbles: true, isPrimary: true, button: 0, pointerId: 2, clientX: 40, clientY: 560 }))
-    await expect.element(screen.getByTestId('mobile-voice-hold-overlay')).toHaveAttribute('data-zone', 'cancel')
-    await expect.element(screen.getByTestId('mobile-voice-cancel-zone')).toHaveAttribute('data-active', 'true')
-
-    hold.element().dispatchEvent(new PointerEvent('pointerup', { bubbles: true, isPrimary: true, button: 0, pointerId: 2, clientX: 40, clientY: 560 }))
-    await expect.poll(() => commands.at(-1)).toMatchObject({ type: 'discard' })
-    await expect.element(screen.getByTestId('mobile-voice-hold-overlay')).not.toBeInTheDocument()
-  })
-
-  it('previews live ASR and inserts transcribed text when sliding up-right to To text', async () => {
-    const { screen, commands, draft } = await mountInput({
-      variant: 'mobile-hold',
-      minHoldMs: 0,
-      liveAudioTranscript: '帮我看看',
-      audioTranscript: '帮我看看这个界面',
-    })
-
-    await screen.getByTestId('composer-voice-button').click()
-    const hold = screen.getByTestId('composer-voice-hold')
-    hold.element().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, button: 0, pointerId: 3, clientX: 180, clientY: 700 }))
-    await expect.element(screen.getByTestId('mobile-voice-hold-overlay')).toBeVisible()
-
-    hold.element().dispatchEvent(new PointerEvent('pointermove', { bubbles: true, isPrimary: true, button: 0, pointerId: 3, clientX: window.innerWidth - 40, clientY: 560 }))
-    await expect.element(screen.getByTestId('mobile-voice-hold-overlay')).toHaveAttribute('data-zone', 'transcribe')
-    await expect.element(screen.getByTestId('mobile-voice-hold-transcript')).toHaveTextContent('帮我看看')
-
-    hold.element().dispatchEvent(new PointerEvent('pointerup', { bubbles: true, isPrimary: true, button: 0, pointerId: 3, clientX: window.innerWidth - 40, clientY: 560 }))
-    await expect.poll(() => commands.at(-1)).toMatchObject({ type: 'transcribe' })
-    await expect.poll(() => draft.value).toBe('Hello 帮我看看这个界面')
-    // Returning to keyboard lets the user review or edit the transcribed text before sending.
-    await expect.element(screen.getByTestId('composer-voice-hold')).not.toBeInTheDocument()
   })
 })

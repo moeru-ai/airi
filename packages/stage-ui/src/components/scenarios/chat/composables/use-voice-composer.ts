@@ -66,9 +66,6 @@ type ActiveRecording
  * The host owns the microphone, encoding, transcription, and submission. This composable sends commands by identity and
  * derives its phase from host snapshots, so a follower window cannot open its own microphone.
  *
- * Use when:
- * - A chat composer offers hold-to-record voice messages and dictation into its text
- *
  * Expects:
  * - The current application context connects a voice host through `useVoiceStore().connectOutput`
  */

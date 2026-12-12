@@ -136,8 +136,7 @@ export class VoiceMessage {
     if (this.sending || this.receipt || this.current.phase === 'cancelled' || this.current.phase === 'failed')
       return undefined
 
-    const pendingTranscript = this.transcript
-    if (!pendingTranscript) {
+    if (!this.transcript) {
       this.cancel()
       return undefined
     }
@@ -150,7 +149,7 @@ export class VoiceMessage {
       return undefined
 
     const timer = setTimeout(() => this.transcription.abort('Voice message transcription took too long'), TRANSCRIPT_LIMIT_MS)
-    const value = await pendingTranscript
+    const value = await this.transcript
     clearTimeout(timer)
 
     if (this.currentPhase() === 'cancelled')
@@ -207,7 +206,7 @@ export class VoiceMessage {
     return this.sending
   }
 
-  /** Hands a transcript that settles after the submit to the chat. Transcription stops after {@link TRANSCRIPT_LIMIT_MS}. */
+  /** Falls back to chat-side transcription of the stored audio if delivery fails. */
   private async deliverLateTranscript(transcript: Promise<Transcript>, deliver: NonNullable<typeof this.deliverTranscript>) {
     this.change({ id: this.id, sessionId: this.sessionId, phase: 'transcribing', ...(this.current.transcript ? { transcript: this.current.transcript } : {}) })
     const timer = setTimeout(() => this.transcription.abort('Voice message transcription took too long'), TRANSCRIPT_LIMIT_MS)
