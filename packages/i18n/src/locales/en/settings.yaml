@@ -2372,6 +2372,17 @@ pages:
               label: Emotion expression strength
         callout_origin_title: Reaching the engine from a browser
         callout_origin: A browser reaches an engine on this machine only. For an engine on another machine, use the desktop application. The engine also has to accept this site, which you set on its settings page on port 10101.
+      aniwaffle:
+        description: aniwaffle.com
+        title: Aniwaffle
+        errors:
+          provider-initialization-failed: Failed to initialize the Aniwaffle speech provider.
+        fields:
+          field:
+            model:
+              description: Every voice works with every model. Flash starts speaking first. Stereo places the voice left or right.
+              label: Model
+              placeholder: Select a Waffle model...
       deepgram-tts:
         description: deepgram.com
         title: Deepgram

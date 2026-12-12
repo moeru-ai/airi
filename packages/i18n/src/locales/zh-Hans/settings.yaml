@@ -2241,6 +2241,17 @@ pages:
               label: 情感表现强度
         callout_origin_title: 从浏览器连接引擎
         callout_origin: 浏览器只能连接本机的引擎。连接其他机器的引擎时，请使用桌面应用。引擎还必须允许此网站访问，可在 10101 端口的设置页面中配置。
+      aniwaffle:
+        description: aniwaffle.com
+        title: Aniwaffle
+        errors:
+          provider-initialization-failed: 无法初始化 Aniwaffle 语音提供商。
+        fields:
+          field:
+            model:
+              description: 每个声音都能用于每个模型。Flash 开口最快。Stereo 能把声音放在左边或右边。
+              label: 模型
+              placeholder: 选择一个 Waffle 模型...
       speech-noop:
         title: 无
         description: 不使用语音合成
