@@ -1,0 +1,305 @@
+{
+  "snapshot": "watch",
+  "taken": "2026-12-12",
+  "base": "moeru-ai/airi",
+  "repos": [
+    {
+      "full_name": "moeru-ai/airi",
+      "role": "base",
+      "note": "VRM и Live2D, голос, локальная Ollama, плагины, MIT",
+      "stars": 52267,
+      "forks": 5281,
+      "pushed_at": "2026-12-12",
+      "license": "MIT"
+    },
+    {
+      "full_name": "Open-LLM-VTuber/Open-LLM-VTuber",
+      "role": "offline-reference",
+      "note": "Голос, Live2D, офлайн. Push снимка — май 2026",
+      "stars": 15251,
+      "forks": 1877,
+      "pushed_at": "2026-05-15",
+      "license": "NOASSERTION"
+    },
+    {
+      "full_name": "duixcom/Duix-Mobile",
+      "role": "adjacent",
+      "note": "Мобильный цифровой аватар",
+      "stars": 8376,
+      "forks": 1245,
+      "pushed_at": "2026-08-05",
+      "license": "NOASSERTION"
+    },
+    {
+      "full_name": "AhmadHassan-BTed/B",
+      "role": "suspect",
+      "note": "Много звёзд при горстке форков",
+      "stars": 5141,
+      "forks": 4,
+      "pushed_at": "2026-07-07",
+      "license": "MIT"
+    },
+    {
+      "full_name": "Pal-AI-Lab/Coopanion",
+      "role": "watch",
+      "note": "Питомец на краю экрана, напоминания, клики. AGPL-3.0",
+      "stars": 4168,
+      "forks": 166,
+      "pushed_at": "2026-12-11",
+      "license": "NOASSERTION"
+    },
+    {
+      "full_name": "Project-N-E-K-O/N.E.K.O",
+      "role": "spare",
+      "note": "Голос, память, Live2D и 3D, плагины, Linux и Steam. Apache-2.0",
+      "stars": 3341,
+      "forks": 396,
+      "pushed_at": "2026-12-12",
+      "license": "Apache-2.0"
+    },
+    {
+      "full_name": "qianyiai/KuroCat",
+      "role": "watch",
+      "note": "Кот на столе, Tauri. Питомец, не агент",
+      "stars": 3292,
+      "forks": 417,
+      "pushed_at": "2026-12-11",
+      "license": "MIT"
+    },
+    {
+      "full_name": "heshengtao/super-agent-party",
+      "role": "watch",
+      "note": "Свой Neuro-sama одним пакетом. AGPL-3.0",
+      "stars": 2873,
+      "forks": 303,
+      "pushed_at": "2026-10-27",
+      "license": "AGPL-3.0"
+    },
+    {
+      "full_name": "pixiv/three-vrm",
+      "role": "adjacent",
+      "note": "Библиотека показа VRM",
+      "stars": 2344,
+      "forks": 214,
+      "pushed_at": "2026-12-11",
+      "license": "MIT"
+    },
+    {
+      "full_name": "Lynpoint/CyberVerse",
+      "role": "watch",
+      "note": "Голосовые агенты, память, инструменты",
+      "stars": 2147,
+      "forks": 411,
+      "pushed_at": "2026-12-07",
+      "license": "GPL-3.0"
+    },
+    {
+      "full_name": "semperai/amica",
+      "role": "watch",
+      "note": "VRM и голос в браузере, форк ChatVRM",
+      "stars": 1636,
+      "forks": 283,
+      "pushed_at": "2026-11-12",
+      "license": "MIT"
+    },
+    {
+      "full_name": "DasterProkio/awesome-ai-companion",
+      "role": "adjacent",
+      "note": "Каталог, не программа",
+      "stars": 1363,
+      "forks": 186,
+      "pushed_at": "2026-12-11",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "full_name": "uezo/ChatdollKit",
+      "role": "adjacent",
+      "note": "Набор для Unity: 3D-модель становится чат-ботом",
+      "stars": 1290,
+      "forks": 131,
+      "pushed_at": "2026-10-31",
+      "license": "Apache-2.0"
+    },
+    {
+      "full_name": "zeekk0/OpenAmika",
+      "role": "watch",
+      "note": "Live2D, голос, память, Ollama",
+      "stars": 856,
+      "forks": 116,
+      "pushed_at": "2026-11-30",
+      "license": "NOASSERTION"
+    },
+    {
+      "full_name": "pixiv/ChatVRM",
+      "role": "watch",
+      "note": "Браузерное демо VRM и голоса. Архив",
+      "archived": true,
+      "stars": 846,
+      "forks": 274,
+      "pushed_at": "2025-05-27",
+      "license": "MIT"
+    },
+    {
+      "full_name": "Playa-Cyrene/Cyrene-Agent",
+      "role": "watch",
+      "note": "Настольный агент",
+      "stars": 832,
+      "forks": 107,
+      "pushed_at": "2026-12-10",
+      "license": "MIT"
+    },
+    {
+      "full_name": "JuiceBoxxGames/utsuwa",
+      "role": "watch",
+      "note": "VRM, голос, память, MCP по HTTP. AGPL-3.0",
+      "stars": 169,
+      "forks": 30,
+      "pushed_at": "2026-12-11",
+      "license": "AGPL-3.0"
+    },
+    {
+      "full_name": "Codemarchant/rexclaw",
+      "role": "watch",
+      "note": "VRM, экран, MCP, Minecraft",
+      "stars": 28,
+      "forks": 3,
+      "pushed_at": "2026-12-06",
+      "license": "NOASSERTION"
+    },
+    {
+      "full_name": "liupig/xiaokeai",
+      "role": "watch",
+      "note": "3D-питомец VRM, MMD и Live2D, есть русский",
+      "stars": 579,
+      "forks": 40,
+      "pushed_at": "2026-12-04",
+      "license": "Apache-2.0"
+    },
+    {
+      "full_name": "Vanth-Labs/hannah",
+      "role": "watch",
+      "note": "Оверлей, Ollama, Whisper, Kokoro, терминал",
+      "stars": 6,
+      "forks": 0,
+      "pushed_at": "2026-09-06",
+      "license": "MIT"
+    },
+    {
+      "full_name": "ayangweb/BongoCat",
+      "role": "watch",
+      "note": "Настольный питомец, не агент",
+      "stars": 25170,
+      "forks": 1271,
+      "pushed_at": "2026-10-28",
+      "license": null
+    },
+    {
+      "full_name": "LorisYounger/VPet",
+      "role": "watch",
+      "note": "Виртуальный настольный питомец",
+      "stars": 7371,
+      "forks": 715,
+      "pushed_at": "2026-12-10",
+      "license": null
+    },
+    {
+      "full_name": "PC2005-cloud/dsh-pet",
+      "role": "watch",
+      "note": "Прозрачный настольный питомец",
+      "stars": 7168,
+      "forks": 683,
+      "pushed_at": "2026-12-11",
+      "license": null
+    },
+    {
+      "full_name": "rullerzhou-afk/clawd-on-desk",
+      "role": "watch",
+      "note": "Пиксельный питомец, следит за агентами в редакторе",
+      "stars": 6907,
+      "forks": 733,
+      "pushed_at": "2026-12-11",
+      "license": null
+    },
+    {
+      "full_name": "shinyflvre/Mate-Engine",
+      "role": "watch",
+      "note": "Замена Desktop Mate, свой VRM",
+      "stars": 3990,
+      "forks": 359,
+      "pushed_at": "2026-01-20",
+      "license": null
+    },
+    {
+      "full_name": "jofizcd/Soul-of-Waifu",
+      "role": "watch",
+      "note": "Настольный ролевой компаньон, голос, комнаты",
+      "stars": 1521,
+      "forks": 84,
+      "pushed_at": "2026-12-10",
+      "license": null
+    },
+    {
+      "full_name": "morettt/my-neuro",
+      "role": "watch",
+      "note": "Свой настольный компаньон, голос, память",
+      "stars": 1475,
+      "forks": 172,
+      "pushed_at": "2026-11-07",
+      "license": null
+    },
+    {
+      "full_name": "OpenPetsHQ/openpets",
+      "role": "watch",
+      "note": "Настольный компаньон, анимированные питомцы, плагины",
+      "stars": 1450,
+      "forks": 138,
+      "pushed_at": "2026-12-11",
+      "license": "MIT"
+    },
+    {
+      "full_name": "elevenyellow/handcrafted-persona-engine",
+      "role": "watch",
+      "note": "Live2D, голос, ASR и TTS для стрима",
+      "stars": 1405,
+      "forks": 160,
+      "pushed_at": "2026-05-20",
+      "license": null
+    },
+    {
+      "full_name": "chanke17/KuroCat",
+      "role": "watch",
+      "note": "Нативный кот на столе, не агент. Отдельный репозиторий",
+      "stars": 1135,
+      "forks": 135,
+      "pushed_at": "2026-12-12",
+      "license": "MIT"
+    },
+    {
+      "full_name": "ardha27/AI-Waifu-Vtuber",
+      "role": "watch",
+      "note": "Голосовой VTuber для стрима",
+      "stars": 1129,
+      "forks": 178,
+      "pushed_at": "2026-05-31",
+      "license": null
+    },
+    {
+      "full_name": "ChaozhongLiu/DyberPet",
+      "role": "watch",
+      "note": "Настольный питомец на PySide6. GPL-3.0",
+      "stars": 1034,
+      "forks": 107,
+      "pushed_at": "2026-10-16",
+      "license": "GPL-3.0"
+    },
+    {
+      "full_name": "Johnson-Durui/Companion-Space",
+      "role": "watch",
+      "note": "Голосовой наставник, Ollama. Apache-2.0",
+      "stars": 1000,
+      "forks": 111,
+      "pushed_at": "2026-12-11",
+      "license": "Apache-2.0"
+    }
+  ]
+}

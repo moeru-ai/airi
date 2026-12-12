@@ -97,7 +97,7 @@ services:
       S3_FORCE_PATH_STYLE: 'true'
       S3_REGION: us-east-1
     healthcheck:
-      test: ['CMD-SHELL', 'wget -qO- http://localhost:3000/readyz >/dev/null']
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3000/readyz >/dev/null']
       interval: 10s
       timeout: 5s
       retries: 10
@@ -123,7 +123,7 @@ services:
       PUBLIC_URL: http://localhost:6112
       REDIS_URL: redis://redis:6379
     healthcheck:
-      test: ['CMD-SHELL', 'wget -qO- http://localhost:3000/readyz >/dev/null']
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3000/readyz >/dev/null']
       interval: 10s
       timeout: 5s
       retries: 10

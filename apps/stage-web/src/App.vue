@@ -34,6 +34,7 @@ import { toast, Toaster } from 'vue-sonner'
 import PerformanceOverlay from './components/Devtools/PerformanceOverlay.vue'
 
 import { useDevicePermissions } from './composables/device-permissions'
+import { useLocalLauncher } from './composables/local-launcher'
 import { usePWAStore } from './stores/pwa'
 
 const pwa = usePWAStore()
@@ -114,6 +115,7 @@ useHearingStore()
 useSpeechStore()
 useSettingsStageModel()
 useVisionStore()
+const configureLocalLauncher = import.meta.env.DEV && import.meta.env.VITE_LOCAL_LAUNCHER === 'true' ? useLocalLauncher() : undefined
 
 let stopAuthenticatedSetup: (() => void) | undefined
 let stopLoggedOutSetup: (() => void) | undefined
@@ -211,6 +213,7 @@ async function loadStartup() {
     await startup.run('modelData', () => displayModelsStore.loadDisplayModelsFromIndexedDB())
     await startup.run('modelSelection', () => settingsStore.initializeStageModel())
     await startup.run('audio', () => settingsAudioDeviceStore.initialize())
+    await configureLocalLauncher?.()
     inferencePreload.triggerPreload()
   }
   catch (error) {
