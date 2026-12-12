@@ -33,12 +33,13 @@ export class ApprovalGrants {
       this.actions.setGrant(lane, sessionId, runtime.id, 'ask')
       return 'ask'
     }
-    if (this.actions.grantMode(lane, sessionId, runtime.id) === mode)
-      return mode
-    // A note that another window replaced showed a scope that no longer applies, so its agreement grants nothing.
+    // A note that another window replaced showed a scope that no longer applies, so its agreement grants nothing, also
+    // when the mode is on already.
     const agreed = token === undefined ? undefined : this.previews.take(`${runtime.id}:${sessionId}:${lane}`, mode, token)
     if (token !== undefined && !agreed)
       return { unavailableReason: 'consent_stale' }
+    if (this.actions.grantMode(lane, sessionId, runtime.id) === mode)
+      return mode
     const scope = agreed ?? await readAutoScope(lane, mode, this.sources)
     if ('unavailableReason' in scope)
       return scope

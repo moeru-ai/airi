@@ -58,12 +58,10 @@ export function setupHostApprovals(params: {
     if ((focused && params.isChatWindow(focused)) || !Notification.isSupported())
       return undefined
     const { t } = params.i18n
-    // The notification stays until the owner answers or the action stops waiting. Electron applies `timeoutType` on
-    // Linux and Windows only.
-    const content = view.kind === 'terminal'
-      ? { title: t('tamagotchi.electron.notifications.approval.command'), body: view.snapshot.command }
-      : { title: t('tamagotchi.electron.notifications.approval.computer-use'), body: view.summary }
-    return showNotification({ ...content, timeoutType: 'never' }, () => {
+    // A command can hold a secret, and a notification can show on a locked screen, so it names only the kind of action.
+    // It stays until the action stops waiting. Electron applies `timeoutType` on Linux and Windows only.
+    const title = view.kind === 'terminal' ? t('tamagotchi.electron.notifications.approval.command') : t('tamagotchi.electron.notifications.approval.computer-use')
+    return showNotification({ title, timeoutType: 'never' }, () => {
       if (!waiting.has(view.actionId))
         return
       void Promise.resolve(params.openChat()).then(() => {

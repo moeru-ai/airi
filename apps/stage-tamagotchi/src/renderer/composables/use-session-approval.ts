@@ -161,7 +161,7 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
     return id
   }
 
-  /** Returns whether Main granted the mode, as its details read after the grant. */
+  /** Returns whether Main accepted the grant, and its details read after the grant show the mode. */
   async function apply(lane: TurboLane, mode: ApprovalGrantMode, token?: string): Promise<boolean> {
     const id = activeSession()
     if (!id)
@@ -170,10 +170,12 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
     error.value = ''
     // The picker moves at once. The description changes when Main returns the granted mode with its scope.
     picked.value = { ...picked.value, [lane]: mode }
+    let accepted = false
     try {
       const refusal = await grants.grant(id, lane, mode, token)
       if (refusal)
         error.value = t(REFUSALS[refusal].messageKey)
+      accepted = !refusal
     }
     catch (failure) {
       error.value = errorMessageFrom(failure) ?? t('tamagotchi.stage.chat-window.computer-tools.approval-error')
@@ -184,7 +186,7 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
       picked.value = rest
       busy.value = false
     }
-    return id === toValue(sessionId) && details.value[lane].mode === mode
+    return accepted && id === toValue(sessionId) && details.value[lane].mode === mode
   }
 
   /** A choice in the picker of one lane. A narrower mode, and a remembered mode, apply at once. */
