@@ -5,7 +5,7 @@ import type { HostApprovalOutcome, TerminalApprovalView } from '../../shared/eve
 
 import { errorMessageFrom } from '@moeru/std'
 import { settleApproval } from '@proj-airi/stage-ui/tools/approval'
-import { computed, nextTick, shallowReactive } from 'vue'
+import { computed, nextTick, onScopeDispose, shallowReactive, watch } from 'vue'
 
 import { cardIdOf, HostApprovalCards, OUTCOME_DECISIONS } from './host-approval-card'
 
@@ -50,13 +50,15 @@ export class HostApprovals {
   /** The actions of this window, by action id. A settled action stays, so its card keeps the outcome. */
   readonly approvals = shallowReactive(new Map<string, HostApproval>())
   /**
-   * The actions that wait and have no tool call among the shown ones, for example in another session or in a hidden
-   * message. These cards show above the composer, and the history skips them. It reads the shown tool calls only
-   * while an action waits.
+   * The actions that wait and whose tool call the history does not show, for example in another session, in a hidden
+   * message, or in a row that the history does not render because the reader scrolled away. These cards show above the
+   * composer, and the history skips them. It reads the shown tool calls only while an action waits.
    */
   readonly unplaced: ComputedRef<HostApproval[]>
 
   private readonly cards = new HostApprovalCards()
+  /** The tool calls of each group whose row the history renders now. */
+  private readonly renderedGroups = shallowReactive(new Map<object, readonly string[]>())
   /** The actions that Main settled. A decision of this window no longer goes to Main for them. */
   private readonly settledByMain = new Set<string>()
   private readonly stop: () => void
@@ -67,7 +69,8 @@ export class HostApprovals {
       if (!waiting.length)
         return []
       const shown = shownToolCalls()
-      return waiting.filter(approval => !approval.toolCallId || !shown.has(approval.toolCallId))
+      const rendered = new Set([...this.renderedGroups.values()].flat())
+      return waiting.filter(approval => !approval.toolCallId || !shown.has(approval.toolCallId) || !rendered.has(approval.toolCallId))
     })
     this.stop = channel.subscribe({
       presented: view => this.present(view),
@@ -75,6 +78,16 @@ export class HostApprovals {
       reveal: actionId => this.reveal(actionId),
     })
     void channel.list().then(views => views.forEach(view => this.present(view))).catch(error => console.warn('Failed to read the waiting approvals:', errorMessageFrom(error)))
+  }
+
+  /**
+   * Marks the tool calls of a group in the history as rendered while the scope of the caller lives. The history renders
+   * only the rows near its view, so the card of a row that it does not render waits above the composer.
+   */
+  trackRendered(toolCallIds: () => readonly string[]) {
+    const group = {}
+    watch(() => toolCallIds().join('\n'), () => this.renderedGroups.set(group, toolCallIds()), { immediate: true })
+    onScopeDispose(() => this.renderedGroups.delete(group))
   }
 
   /** The actions of these tool calls that the history shows. Each action shows in one place only. */

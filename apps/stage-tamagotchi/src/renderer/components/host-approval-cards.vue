@@ -17,6 +17,9 @@ const props = defineProps<{
 }>()
 
 const hostApprovals = inject(hostApprovalsKey, undefined)
+// The history mounts this addon only for the rows that it renders.
+if (props.toolCallIds)
+  hostApprovals?.trackRendered(() => props.toolCallIds ?? [])
 const shown = computed(() => props.approvals ?? hostApprovals?.placedIn(props.toolCallIds ?? []) ?? [])
 </script>
 
