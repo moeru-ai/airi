@@ -54,10 +54,7 @@ const FENCE_PATTERN = /```[^\n]*\n([\s\S]*?)```/
 /** The name line of a reply. A model can mark the label bold, so the stars do not count. */
 const NAME_PATTERN = /^name:(.*)$/i
 
-/**
- * Reads the name, the sentence, and the fenced program of a reply. A reply without a fence throws. A reply without a
- * name line reads as an empty name.
- */
+/** A reply without a fence throws. A reply without a name line reads as an empty name. */
 export function readToolCardReply(reply: string): ToolCard {
   const match = FENCE_PATTERN.exec(reply)
   const program = match?.[1]?.trim()

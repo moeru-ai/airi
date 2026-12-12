@@ -43,27 +43,26 @@ export interface ChatToolCallTitle {
 }
 
 /**
- * A widget that shows the result of one tool inside the unfolded row of a tool call group.
- *
- * Use when:
- * - A tool returns data that reads better as a small view than as fields, for example a forecast or a list of links
- *
- * Expects:
- * - `read` gets the raw tool result and the serialized arguments as the model wrote them. They also hold the call
- *   summary, so a reader reads only the fields that it needs.
- * - `read` returns `undefined` when the widget cannot show the result, for example an error text.
- * - `title` gets the same values, and `undefined` as the result while the call runs.
- *
- * Returns:
- * - The component and its reader. The row shows the generic arguments and result when `read` returns `undefined`.
- * - An optional title. The row and a pill of one call show it in place of the tool name, so it also says the state of the call.
- * - An optional reply view, for a result that the owner asked for, for example an image that the call made. It shows in
- *   the reply under the group, with the same props. The row keeps `component` for the details of the call.
+ * A widget that shows the result of one tool inside the unfolded row of a tool call group, for example a forecast or a
+ * list of links.
  */
 export interface ChatToolCallWidget {
   component: Component
+  /**
+   * Gets the raw tool result and the serialized arguments as the model wrote them. They also hold the call summary, so a
+   * reader reads only the fields that it needs. `undefined` means that the widget cannot show the result, for example an
+   * error text, and the row shows the generic arguments and result.
+   */
   read: (result: unknown, args: string) => ChatToolCallWidgetReading | undefined
+  /**
+   * Gets the same values, and `undefined` as the result while the call runs. The row and a pill of one call show the
+   * title in place of the tool name, so it also says the state of the call.
+   */
   title?: (result: unknown, args: string) => ChatToolCallTitle | undefined
+  /**
+   * Shows a result that the owner asked for, for example an image that the call made, in the reply under the group, with
+   * the same props. The row keeps `component` for the details of the call.
+   */
   reply?: Component
 }
 

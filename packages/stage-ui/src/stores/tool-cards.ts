@@ -51,16 +51,13 @@ function cardKeyOf(tool: string, shape: ToolCardShape) {
 /**
  * A card that a model made for the results of a tool. The result of the latest call that it draws lives apart, in
  * {@link toolCardDataRepo}, because it can be large.
- *
- * A card with a shape shows the results of that shape. A card without a shape is keyed by its tool and shows every
- * result of the tool that no card of a shape shows.
  */
 export interface SavedToolCard extends Omit<ToolCard, 'name'> {
   /** The tool and the shape of the results that the card shows. */
   key: string
   /** The tool that the card shows: the registered name, or `server::tool` for an MCP tool. A card without it has its tool as its key. */
   tool?: string
-  /** The top-level shape of the results that the card shows. */
+  /** A card without it is keyed by its tool and shows every result of the tool that no card of a shape shows. */
   shape?: ToolCardShape
   name?: string
   createdAt: number
@@ -177,13 +174,8 @@ function mcpResultOf(result: unknown) {
 }
 
 /**
- * Reads what a card of a call shows.
- *
- * Returns:
- * - The card key, the tool, the shape of the result, and the result as data. A string that holds JSON counts as its
- *   value, and other text stays text. The data is the raw value, not the reactive copy of the chat, so a request with
- *   it can cross windows.
- * - `undefined` for an empty result, an MCP error, or an MCP call without a tool name. They have nothing to show.
+ * Reads what a card of a call shows. The data is the raw value, not the reactive copy of the chat, so a request with it
+ * can cross windows. `undefined` means that the call has nothing to show, for example an empty result or an MCP error.
  */
 export function readToolCardCall(toolName: string, args: string, result: unknown): { key: string, tool: string, shape: ToolCardShape, data: unknown } | undefined {
   let tool = toolName
