@@ -51,4 +51,14 @@ export const llmRequestLog = pgTable('llm_request_log', {
   index('llm_request_log_user_created_idx').on(table.userId, table.createdAt),
   // Admin request statistics and provider health filter by time window across all users.
   index('llm_request_log_created_idx').on(table.createdAt),
+  // NOTICE:
+  // The `admin_report_indexes` migration also creates `llm_request_log_created_covering_idx` on (created_at)
+  // INCLUDE (status, state, model, requested_model, user_id, request_id, prompt_tokens,
+  // completion_tokens, cached_tokens, reasoning_tokens), so admin request statistics over a
+  // time window read the index alone instead of every wide row.
+  // drizzle-orm's index builder has no INCLUDE (pg-core/indexes.d.ts, drizzle-orm 0.45), so the
+  // index lives only in that migration's SQL and is absent from this file and the snapshots.
+  // `drizzle-kit generate` compares snapshots and leaves it alone; `drizzle-kit push` compares
+  // the live database and would drop it.
+  // Removal condition: declare it here once drizzle-orm can express INCLUDE columns.
 ])
