@@ -2,10 +2,11 @@
 import type { HTMLAttributes } from 'vue'
 
 import { useResizeObserver } from '@vueuse/core'
-import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, inject, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { cardEdgeMotionClasses } from '../classes'
+import { cardBodyFoldMeasureKey } from './card-body-fold-measure'
 
 /**
  * A body of a card that shows four lines until the owner shows all of it, like a long body of the approval card. Shown in
@@ -54,6 +55,10 @@ function measure() {
 // The first measure runs at mount, so a long body is folded in the first frame that shows it, before a resize reports.
 onMounted(measure)
 useResizeObserver(content, measure)
+// A layout that changes the width of its bodies asks them to measure at once, before a resize reports in the next frame.
+const measureRequests = inject(cardBodyFoldMeasureKey, undefined)
+if (measureRequests)
+  watch(measureRequests, measure, { flush: 'sync' })
 watch(() => [props.foldedHeight, props.shownHeight], measure)
 
 const scrolls = computed(() => Boolean(fold.value && open.value && fold.value.full > fold.value.shown))

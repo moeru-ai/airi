@@ -2,7 +2,7 @@
 import type { SavedToolCard, ToolCardShape } from '@proj-airi/stage-ui/stores/tool-cards'
 
 import { errorMessageFrom } from '@moeru/std'
-import { CardBodyFold, CardView } from '@proj-airi/stage-ui/libs/cards'
+import { CardBodyFold, cardBodyFoldMeasureKey, CardView } from '@proj-airi/stage-ui/libs/cards'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { toolOfCard, useToolCardsStore } from '@proj-airi/stage-ui/stores/tool-cards'
 import { REPLY_CARD_FREQUENCIES } from '@proj-airi/stage-ui/tools/draw-card'
@@ -11,7 +11,7 @@ import { arrangeColumns } from '@proj-airi/stage-ui/utils'
 import { Button, FieldCheckbox, FieldSelect, TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING, TransitionVertical } from '@proj-airi/ui'
 import { useElementSize, usePreferredReducedMotion, useResizeObserver, useWindowSize } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, provide, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { toolCardSearchKey } from './tool-cards.search'
@@ -212,10 +212,15 @@ function heightsAt(count: number) {
   return measured
 }
 
-function place() {
+/** Raised after the columns change width, so every long preview measures its fold for its new width at once. */
+const foldMeasures = ref(0)
+provide(cardBodyFoldMeasureKey, foldMeasures)
+
+/** Arranges the bubbles once with their heights as they stand. Returns whether the columns changed. */
+function arrangeOnce() {
   const tools = bubbles.value.map(bubble => bubble.tool)
   if (!wall.value || bubbleNodes().length !== tools.length)
-    return
+    return false
   const measured = new Map<number, Map<string, number>>()
   const at = (count: number) => measured.get(count) ?? measured.set(count, heightsAt(count)).get(count) ?? new Map<string, number>()
   const { count, columns } = arrangeColumns(tools, fits.value, (tool, columnCount) => at(columnCount).get(tool) ?? GAP)
@@ -223,11 +228,39 @@ function place() {
   const columnOf = new Map(columns.flatMap((column, index) => column.map(tool => [tool, index] as const)))
   const current = placement.value
   if (current && current.count === count && tools.every(tool => current.columnOf.get(tool) === columnOf.get(tool)))
-    return
-  const before = current && slides ? placesOf() : undefined
+    return false
   placement.value = { count, columnOf }
-  if (before)
-    void nextTick(() => slideFrom(before))
+  return true
+}
+
+let placing = false
+
+/**
+ * Arranges the bubbles until the folds of their previews hold still. New columns give the previews new widths, and a
+ * preview folds by its height at its width, so after each change the previews measure again and the bubbles arrange
+ * again with the folded heights. Every pass runs before the frame paints, so only the last arrangement shows. A slide
+ * starts from the places that showed before and ends at the last arrangement.
+ */
+async function place() {
+  if (placing)
+    return
+  placing = true
+  try {
+    const before = placement.value && slides ? placesOf() : undefined
+    let changed = false
+    // The passes end when the arrangement holds still, after at most one pass for each column count that fits.
+    for (let pass = 0; pass <= fits.value && arrangeOnce(); pass++) {
+      changed = true
+      await nextTick()
+      foldMeasures.value++
+      await nextTick()
+    }
+    if (before && changed)
+      slideFrom(before)
+  }
+  finally {
+    placing = false
+  }
 }
 
 /** Puts each new bubble into the shortest column. The other bubbles keep their places. */
@@ -260,15 +293,12 @@ useResizeObserver(observed, (entries) => {
   }
   heights.value = next
   if (settling)
-    place()
+    void place()
 })
 
-/**
- * Arranges a wall that just rendered. A long preview folds in the mount of its body, and the fold draws in the render
- * after that, so the arrangement waits for that render and measures the folded heights.
- */
+/** Arranges a wall after its first render. */
 function placeAfterRender() {
-  void nextTick(() => nextTick(place))
+  void nextTick(place)
 }
 watch(wall, (element) => {
   if (element)
@@ -277,7 +307,7 @@ watch(wall, (element) => {
 
 watch(fits, () => {
   slides = true
-  place()
+  void place()
 })
 // A window that changes width ends the settling, so the bubbles keep their columns while the window resizes.
 watch(wallWidth, (_, previous) => {
