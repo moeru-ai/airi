@@ -3,7 +3,6 @@ import type { AutoScope } from './auto-policy'
 
 import { randomUUID } from 'node:crypto'
 
-/** The chat and the lane of a note. */
 export interface ConsentNote {
   runtimeId: number
   sessionId: string

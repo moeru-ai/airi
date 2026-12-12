@@ -33,7 +33,19 @@ const models: ModelAsset[] = Object.values(sherpawModels).map(model => ({
   ],
 }))
 
-/** Registers the IPC handlers and the `airi-model` protocol of the Sherpaw model assets. */
+/**
+ * Serves installed model pairs from the user data directory.
+ *
+ * Triggering workflow:
+ *
+ * Sherpaw renderer `fetchSherpawModel`
+ *   -> `airi-model://assets/<id>/<revision>/<file>`
+ *     -> `protocol.handle`
+ *       -> `ModelAssetRepository.open`
+ * Sherpaw settings `cancelSherpawModelAssets`
+ *   -> `electronModelAssetCancel`
+ *     -> `ModelAssetRepository.cancel`
+ */
 export function setupSherpawModelAssets(context: ReturnType<typeof createContext>['context']): void {
   const storage = new FileModelAssetStorage(join(app.getPath('userData'), 'model-assets'))
   const repository = new ModelAssetRepository(models, storage)

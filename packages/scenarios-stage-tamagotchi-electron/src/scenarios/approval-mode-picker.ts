@@ -79,7 +79,6 @@ async function waitForChatRenderer(electronApp: ElectronApplication, timeout = 3
   throw new Error('Timed out waiting for the AIRI chat renderer')
 }
 
-/** The chat menu answers Auto with its note in place, or with an alert when no workspace is available. */
 function hashRoute(url: string): string {
   const hashIndex = url.indexOf('#')
   if (hashIndex === -1)

@@ -4,9 +4,10 @@ import type { ComputedRef, InjectionKey } from 'vue'
 import type { HostApprovalOutcome, TerminalApprovalView } from '../../shared/eventa/terminal-approval'
 
 import { errorMessageFrom } from '@moeru/std'
+import { settleApproval } from '@proj-airi/stage-ui/tools/approval'
 import { computed, nextTick, shallowReactive } from 'vue'
 
-import { cardIdOf, HostApprovalCards } from './host-approval-card'
+import { cardIdOf, HostApprovalCards, OUTCOME_DECISIONS } from './host-approval-card'
 
 /** One action that waits, or waited, for the owner in this window. */
 export interface HostApproval {
@@ -106,7 +107,7 @@ export class HostApprovals {
       return
     this.settledByMain.add(actionId)
     this.markSettled(actionId)
-    this.cards.settle(actionId, outcome)
+    settleApproval(cardIdOf(actionId), OUTCOME_DECISIONS[outcome])
   }
 
   private markSettled(actionId: string) {

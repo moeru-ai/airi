@@ -2,7 +2,7 @@ import type { ApprovalDecision, ApprovalRequest } from '@proj-airi/stage-ui/tool
 
 import type { HostApprovalOutcome, TerminalApprovalView } from '../../shared/eventa/terminal-approval'
 
-import { releaseApproval, requestApproval, settleApproval } from '@proj-airi/stage-ui/tools/approval'
+import { releaseApproval, requestApproval } from '@proj-airi/stage-ui/tools/approval'
 
 /** The approval card of an action. Every chat window shows the same card. */
 export const cardIdOf = (actionId: string) => `host-approval:${actionId}`
@@ -50,15 +50,15 @@ function computerUseRequest(view: Extract<TerminalApprovalView, { kind: 'confirm
 }
 
 /** The card that each outcome of Main shows. `closed` shows that the action did not run. */
-const DECISIONS: Record<HostApprovalOutcome, ApprovalDecision | undefined> = {
+export const OUTCOME_DECISIONS: Record<HostApprovalOutcome, ApprovalDecision | undefined> = {
   approved: { approved: true },
   rejected: { approved: false },
   closed: undefined,
 }
 
 /**
- * The approval cards that one chat window waits on. An action has one card in every chat window. The owner decides on
- * any of them, and the outcome that Main reports replaces that decision on every card.
+ * The approval cards that one chat window waits on. An action has one card in every chat window, and the owner decides
+ * on any of them.
  */
 export class HostApprovalCards {
   private readonly waiting = new Set<string>()
@@ -70,10 +70,6 @@ export class HostApprovalCards {
     const decision = await requestApproval(cardIdOf(view.actionId), request)
     this.waiting.delete(view.actionId)
     return decision?.approved
-  }
-
-  settle(actionId: string, outcome: HostApprovalOutcome) {
-    settleApproval(cardIdOf(actionId), DECISIONS[outcome])
   }
 
   /** Stops waiting in this window. The cards of other chat windows can still decide. */

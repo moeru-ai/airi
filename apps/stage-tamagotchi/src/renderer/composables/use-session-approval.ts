@@ -1,6 +1,6 @@
 import type { MaybeRefOrGetter } from 'vue'
 
-import type { ApprovalGrantDetails, ApprovalGrantMode, ApprovalGrantPreview, ApprovalGrantResult, ApprovalGrantScope, AutoGrantUnavailableReason, TurboLane } from '../../shared/eventa/terminal-approval'
+import type { ApprovalGrantDetails, ApprovalGrantMode, ApprovalGrantScope, AutoGrantUnavailableReason, TurboLane } from '../../shared/eventa/terminal-approval'
 
 import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
@@ -65,8 +65,6 @@ export function useApprovalGrants() {
   const readDetails = useElectronEventaInvoke(sessionApprovalGrantDetails)
   const readPreview = useElectronEventaInvoke(sessionApprovalGrantPreview)
   const sendGrant = useElectronEventaInvoke(sessionApprovalGrant)
-  const refusalOf = (result: ApprovalGrantResult | ApprovalGrantPreview) =>
-    typeof result === 'object' && 'unavailableReason' in result ? result.unavailableReason : undefined
 
   return {
     /** The modes of both lanes. A chat that Main does not know has Ask. */
@@ -77,16 +75,16 @@ export function useApprovalGrants() {
     /** Undefined when Main does not answer this window. */
     async preview(sessionId: string, lane: TurboLane, mode: Exclude<ApprovalGrantMode, 'ask'>): Promise<{ scope: ApprovalGrantScope, token: string } | { refusal: AutoGrantUnavailableReason } | undefined> {
       const result = await readPreview({ sessionId, lane, mode })
-      const refusal = refusalOf(result)
-      if (refusal)
-        return { refusal }
-      if (result === false || !('token' in result))
+      if (result === false)
         return undefined
+      if ('unavailableReason' in result)
+        return { refusal: result.unavailableReason }
       const { token, ...scope } = result
       return { scope, token }
     },
     async grant(sessionId: string, lane: TurboLane, mode: ApprovalGrantMode, token?: string): Promise<AutoGrantUnavailableReason | undefined> {
-      return refusalOf(await sendGrant({ sessionId, lane, mode, ...(token ? { token } : {}) }))
+      const result = await sendGrant({ sessionId, lane, mode, ...(token ? { token } : {}) })
+      return typeof result === 'object' && 'unavailableReason' in result ? result.unavailableReason : undefined
     },
   }
 }
