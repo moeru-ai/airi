@@ -57,11 +57,14 @@ export interface ChatToolCallTitle {
  * Returns:
  * - The component and its reader. The row shows the generic arguments and result when `read` returns `undefined`.
  * - An optional title. The row and a pill of one call show it in place of the tool name, so it also says the state of the call.
+ * - An optional reply view, for a result that the owner asked for, for example an image that the call made. It shows in
+ *   the reply under the group, with the same props. The row keeps `component` for the details of the call.
  */
 export interface ChatToolCallWidget {
   component: Component
   read: (result: unknown, args: string) => ChatToolCallWidgetReading | undefined
   title?: (result: unknown, args: string) => ChatToolCallTitle | undefined
+  reply?: Component
 }
 
 /** The props that a component takes, read from its instance type. */
@@ -79,7 +82,7 @@ type PropsOf<TComponent> = TComponent extends abstract new (...args: never[]) =>
 export function defineToolCallWidget<TComponent extends Component>(
   component: TComponent,
   read: (result: unknown, args: string) => { props: PropsOf<TComponent>, rest?: unknown, failed?: boolean } | undefined,
-  options?: Pick<ChatToolCallWidget, 'title'>,
+  options?: Pick<ChatToolCallWidget, 'title' | 'reply'>,
 ): ChatToolCallWidget {
   return { component, read, ...options }
 }

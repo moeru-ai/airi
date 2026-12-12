@@ -402,6 +402,16 @@ computer-use-tool-call:
 computer-use-read-image-tool-call:
   description: Description from the vision model
   failed: The vision model could not read this image
+image-journal-tool-call:
+  made: Generated image
+  mode: Destination
+  entry: Gallery entry
+  message: Message to the model
+  modes:
+    inline: In the chat
+    widget: On a canvas
+    bg: As the background
+    bg_widget: Background and canvas
 tool-call-screenshot:
   view-full: View full size
 weather-tool-call:

@@ -225,9 +225,11 @@ async function executeImageJournalAction(params: any) {
   return 'No action performed.'
 }
 
+export const IMAGE_JOURNAL_TOOL_NAME = 'image_journal'
+
 const tools: Promise<Tool>[] = [
   Promise.resolve(rawTool({
-    name: 'image_journal',
+    name: IMAGE_JOURNAL_TOOL_NAME,
     description: 'Manage AI-generated images. Use "create" to generate and display images. An optional "mode" (inline, widget, bg, bg_widget) can override the default character routing preference. Use "apply" to switch to an existing image from the journal.',
     execute: params => executeImageJournalAction(params),
     parameters: imageJournalParams,
