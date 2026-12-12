@@ -242,6 +242,11 @@ export class VoiceManager extends EventEmitter {
   ) {
     const userId = member?.id
     const connection = this.getVoiceConnection(member?.guild?.id)
+    // The receiver returns the same stream for a subscribed user, so one decoder serves every speech burst
+    // on the same voice connection. The manager is shared across guilds, so a decoder from another connection does not count.
+    if (this.streams.has(userId) && this.connections.get(userId) === connection) {
+      return
+    }
     const receiveStream = connection?.receiver.subscribe(userId, {
       autoDestroy: true,
       emitClose: true,
@@ -305,10 +310,14 @@ export class VoiceManager extends EventEmitter {
     opusDecoder.on('close', closeHandler)
     receiveStream?.on('close', streamCloseHandler)
 
-    pipeline(receiveStream, opusDecoder, (err) => {
-      this.logger.withError(err).error('Opus decoding pipeline error')
-      if (err.message.includes('memory access out of bounds')) {
-        throw err
+    pipeline(receiveStream, opusDecoder, (err: Error | null) => {
+      if (err) {
+        this.logger.withError(err).error('Opus decoding pipeline error')
+        // Drop the failed decoder so the next speech burst creates a new one.
+        if (this.streams.get(userId) === opusDecoder) {
+          this.streams.delete(userId)
+          this.connections.delete(userId)
+        }
       }
     })
 
