@@ -1,11 +1,13 @@
 import type { ChatHistoryItem, StreamingAssistantMessage } from '@proj-airi/stage-ui/types/chat'
-import type { ComputedRef, InjectionKey } from 'vue'
+import type { MaybeComputedElementRef } from '@vueuse/core'
+import type { ComputedRef, InjectionKey, Ref } from 'vue'
 
 import type { HostApprovalOutcome, TerminalApprovalView } from '../../shared/eventa/terminal-approval'
 
 import { errorMessageFrom } from '@moeru/std'
 import { settleApproval } from '@proj-airi/stage-ui/tools/approval'
-import { computed, nextTick, onScopeDispose, shallowReactive, watch } from 'vue'
+import { useIntersectionObserver } from '@vueuse/core'
+import { computed, nextTick, onScopeDispose, shallowReactive } from 'vue'
 
 import { cardIdOf, HostApprovalCards, OUTCOME_DECISIONS } from './host-approval-card'
 
@@ -50,27 +52,34 @@ export class HostApprovals {
   /** The actions of this window, by action id. A settled action stays, so its card keeps the outcome. */
   readonly approvals = shallowReactive(new Map<string, HostApproval>())
   /**
-   * The actions that wait and whose tool call the history does not show, for example in another session, in a hidden
-   * message, or in a row that the history does not render because the reader scrolled away. These cards show above the
-   * composer, and the history skips them. It reads the shown tool calls only while an action waits.
+   * The actions that wait and whose place in the history is out of view, for example in another session, in a hidden
+   * message, or under a tool call that the reader scrolled away from. These cards show above the composer, and the
+   * history skips them. It reads the shown tool calls only while an action waits.
    */
   readonly unplaced: ComputedRef<HostApproval[]>
 
   private readonly cards = new HostApprovalCards()
-  /** The tool calls of each group whose row the history renders now. */
-  private readonly renderedGroups = shallowReactive(new Map<object, readonly string[]>())
+  /** The tool calls of each group whose place for cards is in the view of the history now. */
+  private readonly groupsInView = shallowReactive(new Map<object, () => readonly string[]>())
   /** The actions that Main settled. A decision of this window no longer goes to Main for them. */
   private readonly settledByMain = new Set<string>()
   private readonly stop: () => void
 
-  constructor(private readonly channel: HostApprovalChannel, shownToolCalls: () => Set<string>) {
+  constructor(private readonly channel: HostApprovalChannel, private readonly history: {
+    /** The tool calls of the messages that the history shows. A hidden message keeps its rows but shows nothing. */
+    shownToolCalls: () => Set<string>
+    /** The area that the history shows its messages in. */
+    root: MaybeComputedElementRef
+    /** The insets of the root that other parts cover, for example the composer, as a CSS `rootMargin`. */
+    rootMargin: () => string
+  }) {
     this.unplaced = computed(() => {
       const waiting = [...this.approvals.values()].filter(approval => !approval.settled)
       if (!waiting.length)
         return []
-      const shown = shownToolCalls()
-      const rendered = new Set([...this.renderedGroups.values()].flat())
-      return waiting.filter(approval => !approval.toolCallId || !shown.has(approval.toolCallId) || !rendered.has(approval.toolCallId))
+      const shown = history.shownToolCalls()
+      const inView = new Set([...this.groupsInView.values()].flatMap(toolCallIds => toolCallIds()))
+      return waiting.filter(approval => !approval.toolCallId || !shown.has(approval.toolCallId) || !inView.has(approval.toolCallId))
     })
     this.stop = channel.subscribe({
       presented: view => this.present(view),
@@ -81,13 +90,18 @@ export class HostApprovals {
   }
 
   /**
-   * Marks the tool calls of a group in the history as rendered while the scope of the caller lives. The history renders
-   * only the rows near its view, so the card of a row that it does not render waits above the composer.
+   * Watches the place for the cards of a group, while the scope of the caller lives. A card shows there only while that
+   * place is in view. The history mounts rows near its view too, and a long reply is one row, so mounted is not enough.
    */
-  trackRendered(toolCallIds: () => readonly string[]) {
+  trackPlace(place: Readonly<Ref<HTMLElement | null>>, toolCallIds: () => readonly string[]) {
     const group = {}
-    watch(() => toolCallIds().join('\n'), () => this.renderedGroups.set(group, toolCallIds()), { immediate: true })
-    onScopeDispose(() => this.renderedGroups.delete(group))
+    useIntersectionObserver(place, (entries) => {
+      if (entries.at(-1)?.isIntersecting)
+        this.groupsInView.set(group, toolCallIds)
+      else
+        this.groupsInView.delete(group)
+    }, { root: this.history.root, rootMargin: this.history.rootMargin })
+    onScopeDispose(() => this.groupsInView.delete(group))
   }
 
   /** The actions of these tool calls that the history shows. Each action shows in one place only. */

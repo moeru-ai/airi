@@ -33,6 +33,7 @@ remote downloads. The Resource Status Island shows transfer progress and errors.
 The Desktop Host uses `ask`, `auto`, or `full` on each lane.
 Ask confirms every action.
 Each action in Ask shows an approval card under its tool call in the reply.
+When that place is out of view, for example after the reader scrolled away, the card shows above the composer.
 When no chat window has focus, a system notification opens the chat at that card.
 Main sends each action to each chat window, and takes the decision only over IPC from a chat window.
 The card stays out of the shared approval channel of the windows, because any page of the app origin can use it.

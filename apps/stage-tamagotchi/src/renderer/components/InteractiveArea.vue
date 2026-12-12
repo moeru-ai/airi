@@ -12,7 +12,7 @@ import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-ch
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { ChatBackgroundTasks, ChatHistory, JournalPreviewModal } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
-import { ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatApprovalCard, ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { LIST_ROW_TRANSITION, useListReorderMotion } from '@proj-airi/stage-ui/composables'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
@@ -22,7 +22,7 @@ import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store
 import { useJournalPreviewStore } from '@proj-airi/stage-ui/stores/journal-preview'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { AnimatedHeight, BasicTextarea, DropdownMenu, GhostButton, MenuItem, MenuSeparator } from '@proj-airi/ui'
-import { until, useAsyncState, useElementSize, useLocalStorage, usePreferredReducedMotion } from '@vueuse/core'
+import { until, useAsyncState, useElementBounding, useElementSize, useLocalStorage, usePreferredReducedMotion } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onScopeDispose, provide, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
@@ -346,8 +346,15 @@ const historyMessages = computed(() => messages.value)
 const assistantLabel = computed(() => activeCard.value?.name?.trim() || undefined)
 const isActiveSessionSending = computed(() => activeTurns.value.some(turn => turn.sessionId === activeSessionId.value))
 const visibleStreamingMessage = streamingMessage
-// A message that the feed hides keeps its place but takes no input, so its cards wait above the composer.
-const hostApprovals = new HostApprovals(useHostApprovalChannel(), () => toolCallIdsOf(historyMessages.value.slice(props.expiredBefore), visibleStreamingMessage.value))
+// The controls at the top and the composer cover the ends of the history, so a card under them is out of view.
+const historyBounds = useElementBounding(() => viewportLayout.value?.historyLayer)
+const composerBounds = useElementBounding(() => viewportLayout.value?.composerLayer)
+const hostApprovals = new HostApprovals(useHostApprovalChannel(), {
+  // A message that the feed hides keeps its place but takes no input, so its cards wait above the composer.
+  shownToolCalls: () => toolCallIdsOf(historyMessages.value.slice(props.expiredBefore), visibleStreamingMessage.value),
+  root: () => viewportLayout.value?.historyLayer,
+  rootMargin: () => `${-props.headInset}px 0px ${-Math.max(0, Math.round(historyBounds.bottom.value - composerBounds.top.value))}px 0px`,
+})
 provide(hostApprovalsKey, hostApprovals)
 onScopeDispose(() => hostApprovals.dispose())
 // The cards above the composer grow the composer layer from its bottom edge, so the list keeps its end in place.
@@ -358,6 +365,13 @@ const { holdLeavingItem: holdLeavingApproval } = useListReorderMotion({
   keyOf: item => item.dataset.approvalKey,
   anchor: 'end',
 })
+// A card that still waits moved into the history, where it shows now, so the copy here hides at once. A decided card
+// fades where it was.
+function leaveUnplacedApproval(element: Element) {
+  holdLeavingApproval(element)
+  if (element instanceof HTMLElement && hostApprovals.approvals.get(element.dataset.approvalKey ?? '')?.settled === false)
+    element.style.visibility = 'hidden'
+}
 
 async function handleDeleteMessage(payload: { message: ChatHistoryItem, index: number }) {
   const { index, message } = payload
@@ -551,22 +565,23 @@ defineExpose({
         @sign-in="startLogin()"
       />
       <ChatArchivedSessionCallout v-else-if="chatArchived" :class="['mx-2 mb-1']" />
-      <!-- An action whose tool call this chat does not show, for example in another session, still asks here. -->
+      <!-- An action whose place in the history is out of view, for example in another session, asks here. -->
       <AnimatedHeight align="end" from-empty>
         <div ref="unplaced-approvals">
           <TransitionGroup
             v-bind="LIST_ROW_TRANSITION"
             tag="div"
             :class="['relative mx-2 flex flex-col gap-1']"
-            @before-leave="holdLeavingApproval"
+            @before-leave="leaveUnplacedApproval"
           >
             <div
               v-for="waiting in hostApprovals.unplaced.value"
               :key="waiting.view.actionId"
               :data-approval-key="waiting.view.actionId"
+              :data-host-approval="waiting.view.actionId"
               :class="['pb-1']"
             >
-              <HostApprovalCards :approvals="[waiting]" />
+              <ChatApprovalCard :calls="[{ toolCallId: waiting.cardId, toolName: 'host-approval' }]" />
             </div>
           </TransitionGroup>
         </div>
