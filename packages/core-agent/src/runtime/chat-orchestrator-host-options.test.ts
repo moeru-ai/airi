@@ -166,18 +166,25 @@ describe('chat orchestrator host options', () => {
     expect(harness.messages['session-1']?.[1]).toMatchObject({ slices: [{ type: 'sticker', stickerId: 'wave' }] })
   })
 
-  // The owner hears local replies. A scene reply returns as text, and background work stays silent.
-  it('speaks only the replies to the owner', async () => {
+  // The owner hears local replies and notice replies. A scene reply returns as text, and background work stays silent.
+  // The context marks a notice, so the host can tell it from a reply to the owner.
+  it('speaks only the replies to the owner, and marks a notice reply', async () => {
     const harness = createHarness()
-    const speaks: ChatStreamEventContext['speaks'][] = []
+    const replies: Array<Pick<ChatStreamEventContext, 'speaks'> & { notice?: unknown }> = []
     harness.runtime.hooks.onBeforeSend(async (_message, context) => {
-      speaks.push(context.speaks)
+      replies.push({ speaks: context.speaks, notice: context.message.role === 'user' ? context.message.notice : undefined })
     })
 
     await harness.runtime.ingest('local', { model: 'test', chatProvider: provider })
     await harness.runtime.ingest('scene', { model: 'test', chatProvider: provider, scene: true }, 'scene-session')
     await harness.runtime.ingest('task', { model: 'test', chatProvider: provider, background: true }, 'recipe-session')
+    await harness.runtime.ingest('The task finished.', { model: 'test', chatProvider: provider, notice: { source: 'recipe:Research' } })
 
-    expect(speaks).toEqual([true, false, false])
+    expect(replies).toEqual([
+      { speaks: true, notice: undefined },
+      { speaks: false, notice: undefined },
+      { speaks: false, notice: undefined },
+      { speaks: true, notice: { source: 'recipe:Research' } },
+    ])
   })
 })

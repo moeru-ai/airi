@@ -758,6 +758,8 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         createdAt: sendingCreatedAt,
         id: streamContextMessageId,
         ...(replyToMessageId ? { replyToMessageId } : {}),
+        // Hosts read the notice from here, for example so a notice reply waits for the reply that the owner hears.
+        ...(options.notice ? { notice: { source: options.notice.source } } : {}),
       },
       contexts: deps.context.snapshot(),
       composedMessage: [],

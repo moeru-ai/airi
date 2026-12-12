@@ -563,7 +563,7 @@ function holdsVoice(context: { speaks?: boolean }) {
 chatHookCleanups.push(onBeforeMessageComposed(async (_message, context) => {
   if (!holdsVoice(context))
     return
-  voice.startResponse(context)
+  voice.startResponse(context, { notice: context.message.role === 'user' && Boolean(context.message.notice) })
   if (context.sessionId === chatSession.activeSessionId)
     resetAssistantSpeechSurface('new-message')
   setupAnalyser()
