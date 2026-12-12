@@ -2,6 +2,7 @@ import { defineDeviceSetting, useDeviceSetting, useModelScopedSetting, useVersio
 import { defineStore } from 'pinia'
 
 import { defaultLive2DFocusFollowOptions } from './focus-follow'
+import { defaultLive2DMaxFps } from './frame-rate'
 
 // The settings that this module reads and writes.
 defineDeviceSetting('live2d', 'auto-blink-enabled')
@@ -46,7 +47,7 @@ const live2dForceAutoBlinkEnabled = useVersionedDeviceSetting<boolean>('live2d.f
 })
 const live2dExpressionEnabled = useModelScopedSetting<boolean>('live2d', 'live2d.expression-enabled', false)
 const live2dShadowEnabled = useModelScopedSetting<boolean>('live2d', 'live2d.shadow-enabled', true)
-const live2dMaxFps = useDeviceSetting<number>('live2d.max-fps', 0)
+const live2dMaxFps = useDeviceSetting<number>('live2d.max-fps', defaultLive2DMaxFps)
 const live2dRenderScale = useDeviceSetting<number>('live2d.render-scale', 2)
 
 function resetState() {
