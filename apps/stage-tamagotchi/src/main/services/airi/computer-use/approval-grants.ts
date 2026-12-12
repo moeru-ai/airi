@@ -7,8 +7,8 @@ import { readAutoScope } from './auto-policy'
 import { ConsentPreviews } from './consent-previews'
 
 /**
- * The approval modes of the chats of the Runtime. A wider mode keeps the scope that its note showed. A remembered mode
- * shows no note, so it reads its scope when it applies.
+ * The approval modes of the chats of the Runtime. A wider mode keeps the scope that its note showed, and only the latest
+ * note grants it. A remembered mode shows no note and brings no token, so it reads its scope when it applies.
  */
 export class ApprovalGrants {
   private readonly previews = new ConsentPreviews()
@@ -35,7 +35,11 @@ export class ApprovalGrants {
     }
     if (this.actions.grantMode(lane, sessionId, runtime.id) === mode)
       return mode
-    const scope = this.previews.take(`${runtime.id}:${sessionId}:${lane}`, mode, token) ?? await readAutoScope(lane, mode, this.sources)
+    // A note that another window replaced showed a scope that no longer applies, so its agreement grants nothing.
+    const agreed = token === undefined ? undefined : this.previews.take(`${runtime.id}:${sessionId}:${lane}`, mode, token)
+    if (token !== undefined && !agreed)
+      return { unavailableReason: 'consent_stale' }
+    const scope = agreed ?? await readAutoScope(lane, mode, this.sources)
     if ('unavailableReason' in scope)
       return scope
     // The Runtime can change while the scope is read. A grant for a Runtime that left applies nothing.

@@ -32,6 +32,7 @@ const REFUSALS: Record<AutoGrantUnavailableReason, { messageKey: string }> = {
   workspace_unavailable: { messageKey: 'tamagotchi.stage.chat-window.computer-tools.approval-command-auto-unavailable' },
   foreground_unavailable: { messageKey: 'tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-foreground-unavailable' },
   foreground_denied: { messageKey: 'tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-foreground-denied' },
+  consent_stale: { messageKey: 'tamagotchi.stage.chat-window.computer-tools.approval-consent-stale' },
 }
 
 const rememberedSchema = v.array(v.strictObject({ lane: turboLaneSchema, mode: v.picklist(['auto', 'full']) }))

@@ -142,6 +142,7 @@ docs:
     approval-command-auto-unavailable: No terminal workspace is available. Start the AIRI terminal and select a workspace, then try again.
     approval-computer-use-auto-foreground-unavailable: No foreground app is available. Open an allowed app and try again.
     approval-computer-use-auto-foreground-denied: This app or window cannot use Computer Use Auto. Focus an allowed app and try again.
+    approval-consent-stale: This note is out of date. Choose the mode again.
     cancel: Cancel
   context-inspector:
     open: Show context

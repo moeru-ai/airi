@@ -14,7 +14,7 @@ export const turboLaneSchema = v.picklist(['terminal', 'computer_use'])
 export type TurboLane = v.InferOutput<typeof turboLaneSchema>
 export const approvalGrantModeSchema = v.picklist(['ask', 'auto', 'full'])
 export type ApprovalGrantMode = v.InferOutput<typeof approvalGrantModeSchema>
-export const autoGrantUnavailableReasonSchema = v.picklist(['workspace_unavailable', 'foreground_unavailable', 'foreground_denied'])
+export const autoGrantUnavailableReasonSchema = v.picklist(['workspace_unavailable', 'foreground_unavailable', 'foreground_denied', 'consent_stale'])
 export type AutoGrantUnavailableReason = v.InferOutput<typeof autoGrantUnavailableReasonSchema>
 export type ApprovalGrantResult = ApprovalGrantMode | { unavailableReason: AutoGrantUnavailableReason } | false
 /** `token` names the preview whose scope the owner agreed to. A grant without one reads the scope when it applies. */

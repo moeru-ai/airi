@@ -141,6 +141,7 @@ docs:
     approval-command-auto-unavailable: 当前没有可用的终端工作区。请启动 AIRI 终端并选择工作区后重试。
     approval-computer-use-auto-foreground-unavailable: 当前没有可用的前台应用。请打开允许使用的应用后重试。
     approval-computer-use-auto-foreground-denied: 当前应用或窗口不能使用 Computer Use Auto。请切换到允许的应用后重试。
+    approval-consent-stale: 此说明已失效，请重新选择档位。
     cancel: 取消
   context-inspector:
     open: 显示上下文
