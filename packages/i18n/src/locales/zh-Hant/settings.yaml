@@ -251,8 +251,6 @@ pages:
     login: 登入
     logout: 登出
     fluxBalance: Flux 餘額
-    viewFluxDetails: 檢視詳細資料
-    viewCapacitor: 檢視
     signedInAs: 登入身分
     profile:
       tab: 個人資料
@@ -351,8 +349,6 @@ pages:
       action: 選擇回應的角色
     sync:
       notice: 角色卡會同步至帳戶。已刪除的角色卡可在 30 天內還原。
-      off_notice: 你已登入，但角色卡同步尚未開啟。
-      off_notice_link: 請在實驗性功能中開啟。
       state:
         synced: 已同步至帳戶
         pending: 等待上傳
@@ -900,9 +896,6 @@ pages:
               注意：若服務供應商不支援 verbose_json 回應，此設定不會生效。
             verbose-json-unsupported: >-
               服務供應商未回傳 verbose_json 片段，信賴度篩選未影響上次轉錄。
-    memory-long-term:
-      description: 長期記憶
-      title: 長期記憶
     memory-short-term:
       description: 短期記憶
       title: 短期記憶
@@ -989,23 +982,6 @@ pages:
         thinking:
           label: 思考（Ollama）
           description: '啟用時，Ollama 視覺請求包含 `think: true`；停用時包含 `think: false`。'
-    x:
-      description: X / Twitter 的瀏覽與使用
-      enable: 啟用 X / Twitter 集成
-      enable-description: 允許 AIRI 與 X / Twitter 互動
-      api-key: API 金鑰
-      api-key-description: 您的 X / Twitter API 金鑰
-      api-key-placeholder: 輸入您的 X / Twitter API 金鑰
-      api-secret: API 金鑰密文
-      api-secret-description: 您的 X / Twitter API 金鑰密文
-      api-secret-placeholder: 輸入您的 X / Twitter API 金鑰密文
-      access-token: 存取權杖
-      access-token-description: 您的 X / Twitter 存取權杖
-      access-token-placeholder: 輸入您的 X / Twitter 存取權杖
-      access-token-secret: 存取權杖密文
-      access-token-secret-description: 您的 X / Twitter 存取權杖密文
-      access-token-secret-placeholder: 輸入您的 X / Twitter 存取權杖密文
-      configured: X / Twitter 已正確設定！
     stickers:
       frequency: 貼圖頻率
       frequency-description: 允許在此比例的回覆中使用貼圖，是否適合仍由角色決定。
@@ -1361,7 +1337,6 @@ pages:
   flux:
     buy: 儲值
     currency: 貨幣
-    description: 目前 Flux
     terms: 條款
     privacy: 隱私權政策
     packagesError: 無法載入儲值組合，請稍後再試。
@@ -1383,7 +1358,6 @@ pages:
       empty: 尚無交易記錄。
       loadMore: 載入更多
       delayHint: 用量記錄最多可能延遲 1 分鐘
-      ttsRequests: 請求
     packages:
       title: Flux 儲值組合
       buy: 儲值
@@ -1392,7 +1366,6 @@ pages:
     statusError: 無法載入你的 Capacitor，請稍後再試。
     packagesError: 無法載入 Capacitor 清單，請稍後再試。
     preferenceError: 無法儲存偏好設定，請稍後再試。
-    remaining: '剩餘 {percent}'
     rechargesAt: '{date} 充能'
     renewsAt: '{date} 續訂'
     expiresAt: '{date} 到期'
@@ -1956,10 +1929,6 @@ pages:
         local: 你的裝置選擇
         global: 已登入帳戶可使用
         account: 你的帳戶可使用
-      features:
-        character_card_sync:
-          title: 角色卡雲端同步
-          description: 登入時將角色卡同步至帳戶，讓其他裝置也能使用。預設停用，已刪除的角色卡會在帳戶歷史記錄中保留 30 天。
     color-scheme:
       description: 更改舞台的配色方案
       title: 配色方案

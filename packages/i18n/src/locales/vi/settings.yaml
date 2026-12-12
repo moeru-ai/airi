@@ -251,8 +251,6 @@ pages:
     login: Đăng nhập
     logout: Đăng xuất
     fluxBalance: Số dư Flux
-    viewFluxDetails: Xem chi tiết
-    viewCapacitor: Xem
     signedInAs: Đăng nhập với
     profile:
       tab: Hồ sơ
@@ -351,8 +349,6 @@ pages:
       action: Chọn nhân vật trả lời
     sync:
       notice: Thẻ nhân vật được đồng bộ với tài khoản. Bạn có thể khôi phục thẻ đã xóa trong 30 ngày.
-      off_notice: Bạn đã đăng nhập nhưng đồng bộ thẻ nhân vật đang tắt.
-      off_notice_link: Bật tính năng trong mục Tính năng thử nghiệm.
       state:
         synced: Đã đồng bộ với tài khoản
         pending: Đang chờ tải lên
@@ -897,9 +893,6 @@ pages:
               Lưu ý: Nếu nhà cung cấp của bạn không hỗ trợ phản hồi verbose_json, cài đặt này sẽ không có tác dụng.
             verbose-json-unsupported: >-
               Nhà cung cấp của bạn không trả về các đoạn (segment) verbose_json. Lọc kết quả dựa trên độ tin cậy không có tác dụng cho đoạn phiên âm mới nhất.
-    memory-long-term:
-      description: Cài đặt và quản lý trí nhớ dài hạn
-      title: Trí nhớ dài hạn
     memory-short-term:
       description: Cài đặt và quản lý trí nhớ ngắn hạn
       title: Trí nhớ ngắn hạn
@@ -986,23 +979,6 @@ pages:
         thinking:
           label: Suy luận (Ollama)
           description: 'Khi bật, yêu cầu thị giác qua Ollama chứa `think: true`. Khi tắt, yêu cầu chứa `think: false`.'
-    x:
-      description: Sử Dụng Twitter
-      enable: Bật tích hợp X / Twitter
-      enable-description: Cho phép AIRI tương tác với X / Twitter
-      api-key: Khóa API
-      api-key-description: Khóa API X / Twitter của bạn
-      api-key-placeholder: Nhập khóa API X / Twitter của bạn
-      api-secret: Bí mật API
-      api-secret-description: Bí mật API X / Twitter của bạn
-      api-secret-placeholder: Nhập bí mật API X / Twitter của bạn
-      access-token: Mã truy cập
-      access-token-description: Mã truy cập X / Twitter của bạn
-      access-token-placeholder: Nhập mã truy cập X / Twitter của bạn
-      access-token-secret: Bí mật mã truy cập
-      access-token-secret-description: Bí mật mã truy cập X / Twitter của bạn
-      access-token-secret-placeholder: Nhập bí mật mã truy cập X / Twitter của bạn
-      configured: Đã cấu hình X / Twitter thành công!
     stickers:
       frequency: Tần suất nhãn dán
       frequency-description: Cho phép nhãn dán trong tỷ lệ phản hồi này. Nhân vật vẫn quyết định nhãn dán có phù hợp hay không.
@@ -1357,7 +1333,6 @@ pages:
   flux:
     buy: Mua
     currency: Tiền tệ
-    description: Số Flux hiện tại
     terms: Điều khoản
     privacy: Chính sách quyền riêng tư
     packagesError: Không thể tải các gói. Vui lòng thử lại sau.
@@ -1379,7 +1354,6 @@ pages:
       empty: Chưa có giao dịch nào.
       loadMore: Tải Thêm
       delayHint: Các bản ghi về mức sử dụng có thể bị trễ 1 phút
-      ttsRequests: các yêu cầu
     packages:
       title: Gói Flux
       buy: Mua
@@ -1388,7 +1362,6 @@ pages:
     statusError: Không thể tải Capacitor của bạn. Thử lại sau.
     packagesError: Không thể tải danh sách Capacitor. Thử lại sau.
     preferenceError: Không thể lưu tùy chọn. Thử lại sau.
-    remaining: 'Còn {percent}'
     rechargesAt: Nạp lại vào {date}
     renewsAt: Gia hạn vào {date}
     expiresAt: Hết hạn vào {date}
@@ -1940,10 +1913,6 @@ pages:
         local: Lựa chọn trên thiết bị
         global: Khả dụng cho tài khoản đã đăng nhập
         account: Khả dụng cho tài khoản của bạn
-      features:
-        character_card_sync:
-          title: Đồng bộ thẻ nhân vật trên đám mây
-          description: Đồng bộ thẻ nhân vật với tài khoản khi đăng nhập để dùng trên thiết bị khác. Mặc định tắt. Thẻ đã xóa vẫn nằm trong lịch sử tài khoản trong 30 ngày.
     color-scheme:
       description: Đổi bảng màu sân khấu.
       title: Bảng màu

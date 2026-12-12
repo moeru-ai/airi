@@ -244,8 +244,6 @@ pages:
     login: Se connecter
     logout: Se déconnecter
     fluxBalance: Solde de Flux
-    viewFluxDetails: Voir les détails
-    viewCapacitor: Afficher
     signedInAs: Connecté en tant que
     profile:
       tab: Profil
@@ -344,8 +342,6 @@ pages:
       action: Choisir qui répond
     sync:
       notice: Les fiches de personnage se synchronisent avec votre compte. Une fiche supprimée reste récupérable pendant 30 jours.
-      off_notice: Vous êtes connecté, mais la synchronisation des fiches de personnage est désactivée.
-      off_notice_link: Activez-la dans les fonctionnalités expérimentales.
       state:
         synced: Synchronisé avec votre compte
         pending: En attente d’envoi
@@ -879,9 +875,6 @@ pages:
               Remarque : Si votre fournisseur ne prend pas en charge les réponses verbose_json, ce paramètre n'aura aucun effet.
             verbose-json-unsupported: >-
               Votre fournisseur n’a pas renvoyé de segments verbose_json. Le filtre de confiance n’a pas agi sur la dernière transcription.
-    memory-long-term:
-      description: Paramètres et gestion de la mémoire à long terme
-      title: Mémoire à long terme
     memory-short-term:
       description: Paramètres et gestion de la mémoire à court terme
       title: Mémoire à court terme
@@ -963,23 +956,6 @@ pages:
         thinking:
           label: Raisonnement (Ollama)
           description: 'Si cette option est activée, les requêtes de vision à Ollama incluent `think: true`. Sinon, elles incluent `think: false`.'
-    x:
-      description: Navigation et utilisation X / Twitter
-      enable: Activer l'intégration X / Twitter
-      enable-description: Autoriser AIRI à interagir avec X / Twitter
-      api-key: Clé API
-      api-key-description: Votre clé API X / Twitter
-      api-key-placeholder: Entrez votre clé API X / Twitter
-      api-secret: Secret API
-      api-secret-description: Votre secret API X / Twitter
-      api-secret-placeholder: Entrez votre secret API X / Twitter
-      access-token: Jeton d'accès
-      access-token-description: Votre jeton d'accès X / Twitter
-      access-token-placeholder: Entrez votre jeton d'accès X / Twitter
-      access-token-secret: Secret du jeton d'accès
-      access-token-secret-description: Votre secret de jeton d'accès X / Twitter
-      access-token-secret-placeholder: Entrez votre secret de jeton d'accès X / Twitter
-      configured: X / Twitter est correctement configuré !
     stickers:
       frequency: Fréquence des autocollants
       frequency-description: Autorise les autocollants dans ce pourcentage de réponses. Le personnage décide toujours si un autocollant convient.
@@ -1323,7 +1299,6 @@ pages:
   flux:
     buy: Recharger
     currency: Devise
-    description: Flux actuel
     terms: Conditions Générales d'Utilisation
     privacy: Politique de Confidentialité
     packagesError: Échec du chargement des offres. Veuillez réessayer plus tard.
@@ -1344,7 +1319,6 @@ pages:
       empty: Aucune transaction pour l'instant.
       loadMore: Charger plus
       delayHint: Les enregistrements d'utilisation peuvent être retardés jusqu'à 1 minute
-      ttsRequests: requêtes
     packages:
       title: Offres de Flux
       buy: Recharger
@@ -1353,7 +1327,6 @@ pages:
     statusError: Impossible de charger votre Capacitor. Réessayez plus tard.
     packagesError: Impossible de charger les Capacitor. Réessayez plus tard.
     preferenceError: Impossible d’enregistrer la préférence. Réessayez plus tard.
-    remaining: '{percent} restant'
     rechargesAt: Recharge le {date}
     renewsAt: Renouvellement le {date}
     expiresAt: Expiration le {date}
@@ -1884,10 +1857,6 @@ pages:
         local: Votre choix sur cet appareil
         global: Disponible pour les comptes connectés
         account: Disponible pour votre compte
-      features:
-        character_card_sync:
-          title: Synchronisation cloud des fiches de personnage
-          description: Synchronise vos fiches de personnage avec votre compte après connexion, pour les retrouver sur vos autres appareils. Désactivé par défaut. Les fiches supprimées restent dans l’historique pendant 30 jours.
     color-scheme:
       description: Modifier le schéma de couleurs de la scène.
       title: Schéma de couleurs

@@ -145,16 +145,9 @@ chat:
     images: 图片
     call: 语音通话
   call:
-    title: 语音通话
-    listening: 正在聆听
-    hearing: 正在听你说
-    speaking: 正在说话
-    muted: 已静音
     mute: 麦克风静音
     unmute: 取消麦克风静音
     hang-up: 挂断
-    minimize: 收起通话
-    expand: 回到通话
     failed: 无法开始语音通话
     microphone-denied: AIRI 无法使用麦克风。
     microphone-off: 麦克风已关闭。请在听觉设置中打开麦克风，再开始语音通话。
@@ -275,7 +268,7 @@ chat:
       answer: '{meaning}：{does}'
       reply: 照常回复
       stay-quiet: 不回复
-      hint: 回复时记着：{hint}
+      hint: '回复时记着：{hint}'
   reply-choices:
     label: 问题
     other: 或者写下你自己的回答
@@ -399,7 +392,7 @@ chat:
     unpin: 取消置顶
     archive: 归档
     unarchive: 取消归档
-    selected: 已选 {count} 个
+    selected: '已选 {count} 个'
     empty-archive: 没有归档的对话。归档的对话放在这里。
     search: 搜索对话
     search-close: 关闭搜索
@@ -535,7 +528,6 @@ notifications:
       title: 续费扣款失败
       body: 将于 {retryAt} 重试。请更新付款方式以继续使用 {plan}。
       body-no-retry: 请更新付款方式以继续使用 {plan}。
-
 announcements:
   cover: 公告封面
   title: 公告

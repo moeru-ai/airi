@@ -251,8 +251,6 @@ pages:
     login: เข้าสู่ระบบ
     logout: ออกจากระบบ
     fluxBalance: ยอด Flux คงเหลือ
-    viewFluxDetails: ดูรายละเอียด
-    viewCapacitor: ดู
     signedInAs: เข้าสู่ระบบในชื่อ
     profile:
       tab: โปรไฟล์
@@ -351,8 +349,6 @@ pages:
       action: เลือกตัวละครที่จะตอบ
     sync:
       notice: การ์ดตัวละครจะซิงค์กับบัญชีของคุณ การ์ดที่ลบแล้วกู้คืนได้ภายใน 30 วัน
-      off_notice: คุณเข้าสู่ระบบแล้ว แต่การซิงค์การ์ดตัวละครปิดอยู่
-      off_notice_link: เปิดได้ในฟีเจอร์ทดลอง
       state:
         synced: ซิงค์กับบัญชีของคุณแล้ว
         pending: กำลังรออัปโหลด
@@ -897,9 +893,6 @@ pages:
               หมายเหตุ: ถ้าผู้ให้บริการของคุณไม่รองรับการตอบกลับแบบ verbose_json การตั้งค่านี้จะไม่มีผล
             verbose-json-unsupported: >-
               ผู้ให้บริการของคุณไม่ได้ส่งส่วน verbose_json กลับมา การกรองตามความมั่นใจจึงไม่มีผลกับการถอดเสียงครั้งล่าสุด
-    memory-long-term:
-      description: การตั้งค่าและการจัดการเฉพาะของความทรงจำระยะยาว
-      title: ความทรงจำระยะยาว
     memory-short-term:
       description: การตั้งค่าและการจัดการเฉพาะของความทรงจำระยะสั้น
       title: ความทรงจำระยะสั้น
@@ -986,23 +979,6 @@ pages:
         thinking:
           label: การคิด (Ollama)
           description: 'เมื่อเปิด คำขอการมองเห็นผ่าน Ollama จะมี `think: true` เมื่อปิด จะมี `think: false`'
-    x:
-      description: การเรียกดูและใช้งาน X / Twitter
-      enable: เปิดการเชื่อมต่อกับ X / Twitter
-      enable-description: อนุญาตให้ AIRI โต้ตอบกับ X / Twitter
-      api-key: คีย์ API
-      api-key-description: คีย์ API ของ X / Twitter ของคุณ
-      api-key-placeholder: กรอกคีย์ API ของ X / Twitter
-      api-secret: รหัสลับ API
-      api-secret-description: รหัสลับ API ของ X / Twitter ของคุณ
-      api-secret-placeholder: กรอกรหัสลับ API ของ X / Twitter
-      access-token: โทเค็นการเข้าถึง
-      access-token-description: โทเค็นการเข้าถึงของ X / Twitter ของคุณ
-      access-token-placeholder: กรอกโทเค็นการเข้าถึงของ X / Twitter
-      access-token-secret: รหัสลับของโทเค็นการเข้าถึง
-      access-token-secret-description: รหัสลับของโทเค็นการเข้าถึง X / Twitter ของคุณ
-      access-token-secret-placeholder: กรอกรหัสลับของโทเค็นการเข้าถึง X / Twitter
-      configured: ตั้งค่า X / Twitter เรียบร้อยแล้ว!
     stickers:
       frequency: ความถี่ของสติกเกอร์
       frequency-description: อนุญาตให้ใช้สติกเกอร์ในคำตอบตามสัดส่วนนี้ ตัวละครยังเป็นผู้ตัดสินว่าสติกเกอร์เหมาะหรือไม่
@@ -1357,7 +1333,6 @@ pages:
   flux:
     buy: เติมเงิน
     currency: สกุลเงิน
-    description: Flux ปัจจุบัน
     terms: ข้อกำหนด
     privacy: นโยบายความเป็นส่วนตัว
     packagesError: โหลดแพ็กเกจไม่สำเร็จ โปรดลองอีกครั้งภายหลัง
@@ -1379,7 +1354,6 @@ pages:
       empty: ยังไม่มีรายการธุรกรรม
       loadMore: โหลดเพิ่มเติม
       delayHint: รายการการใช้งานอาจล่าช้าได้ถึง 1 นาที
-      ttsRequests: คำขอ
     packages:
       title: แพ็กเกจ Flux
       buy: เติมเงิน
@@ -1388,7 +1362,6 @@ pages:
     statusError: โหลด Capacitor ของคุณไม่สำเร็จ โปรดลองอีกครั้งภายหลัง
     packagesError: โหลด Capacitor ไม่สำเร็จ โปรดลองอีกครั้งภายหลัง
     preferenceError: บันทึกการกำหนดค่าไม่สำเร็จ โปรดลองอีกครั้งภายหลัง
-    remaining: 'เหลือ {percent}'
     rechargesAt: เติมใหม่ {date}
     renewsAt: ต่ออายุ {date}
     expiresAt: หมดอายุ {date}
@@ -1923,10 +1896,6 @@ pages:
         local: ตัวเลือกบนอุปกรณ์ของคุณ
         global: เปิดให้บัญชีที่เข้าสู่ระบบแล้ว
         account: เปิดให้บัญชีของคุณ
-      features:
-        character_card_sync:
-          title: ซิงค์การ์ดตัวละครกับคลาวด์
-          description: ซิงค์การ์ดตัวละครกับบัญชีของคุณเมื่อเข้าสู่ระบบ เพื่อให้ใช้ได้บนอุปกรณ์อื่นของคุณ ปิดไว้เป็นค่าเริ่มต้น การ์ดที่คุณลบจะยังอยู่ในประวัติบัญชีของคุณเป็นเวลา 30 วัน
     color-scheme:
       description: เปลี่ยนชุดสีของเวที
       title: ชุดสี
