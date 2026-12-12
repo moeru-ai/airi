@@ -68,9 +68,10 @@ const calls = computed(() => {
     const reading = widget?.read(result?.result, item.toolCall.args)
     const title = widget?.title?.(result?.result, item.toolCall.args)
     const state = reading?.failed ? 'error' as const : resolveToolCallBlockState(result)
-    // A tool without a widget shows its result on a card. Only a finished call has a result for it. The card store
-    // keeps the state of every call in the window, so the call names its message too.
-    const read = !widget && state === 'done' ? readToolCardCall(item.toolCall.toolName, item.toolCall.args, result?.result) : undefined
+    // A result that no widget reads shows on a card: the tool has no widget, or its widget cannot read this result. Only
+    // a finished call has a result for it. The card store keeps the state of every call in the window, so the call names
+    // its message too.
+    const read = !reading && state === 'done' ? readToolCardCall(item.toolCall.toolName, item.toolCall.args, result?.result) : undefined
     const cardCall: ToolCardCall | undefined = read && { ...read, callId: `${props.messageId}/${item.key}`, toolName: item.toolCall.toolName, args: item.toolCall.args, summary, locale: locale.value }
     return {
       ...item,
@@ -83,6 +84,7 @@ const calls = computed(() => {
       state,
       result: result?.result,
       widget: widget && reading ? { component: widget.component, ...reading } : undefined,
+      reply: widget?.reply && reading ? { component: widget.reply, props: reading.props } : undefined,
       cardCall,
       card: cardCall ? toolCards.viewOf(cardCall) : undefined,
     }
@@ -222,134 +224,143 @@ function rerun(item: ToolCallGroupItem) {
 </script>
 
 <template>
-  <HitPill v-model:open="open">
-    <template #hits="{ hitClass }">
-      <TransitionGroup
-        tag="span"
-        :class="['shrink-0 inline-flex items-center gap-0.5']"
-        aria-hidden="true"
-        :css="false"
-        @enter="popIn"
-        @leave="popOut"
-      >
-        <span v-for="call in visibleHits" :key="call.key" :class="hitClass">
-          <!-- A call casts with a spinner. The spinner shrinks away, then the call lands as its own icon with a bounce. -->
-          <Transition mode="out-in" :css="false" @enter="popIn" @leave="popOut">
-            <span :key="hitIcon(call)" :class="[hitIcon(call), 'text-[11px]']" :style="hitIcon(call) === call.icon ? call.iconStyle : undefined" />
+  <!-- The group of calls, and under it the results that the owner asked for, such as an image. The row of a call keeps its
+    details, and the reply shows only what the call made. -->
+  <div :class="['flex flex-col gap-2']">
+    <HitPill v-model:open="open">
+      <template #hits="{ hitClass }">
+        <TransitionGroup
+          tag="span"
+          :class="['shrink-0 inline-flex items-center gap-0.5']"
+          aria-hidden="true"
+          :css="false"
+          @enter="popIn"
+          @leave="popOut"
+        >
+          <span v-for="call in visibleHits" :key="call.key" :class="hitClass">
+            <!-- A call casts with a spinner. The spinner shrinks away, then the call lands as its own icon with a bounce. -->
+            <Transition mode="out-in" :css="false" @enter="popIn" @leave="popOut">
+              <span :key="hitIcon(call)" :class="[hitIcon(call), 'text-[11px]']" :style="hitIcon(call) === call.icon ? call.iconStyle : undefined" />
+            </Transition>
+          </span>
+        </TransitionGroup>
+        <span v-if="hiddenHits" :class="['shrink-0 text-[10px] tabular-nums', 'text-primary-600 dark:text-primary-300']">+{{ hiddenHits }}</span>
+      </template>
+      <template #label>
+        <span aria-live="polite">
+          <Transition :css="false" @enter="popLabelIn">
+            <span :key="label" :class="['inline-block origin-left']">{{ label }}</span>
           </Transition>
         </span>
-      </TransitionGroup>
-      <span v-if="hiddenHits" :class="['shrink-0 text-[10px] tabular-nums', 'text-primary-600 dark:text-primary-300']">+{{ hiddenHits }}</span>
-    </template>
-    <template #label>
-      <span aria-live="polite">
-        <Transition :css="false" @enter="popLabelIn">
-          <span :key="label" :class="['inline-block origin-left']">{{ label }}</span>
-        </Transition>
-      </span>
-    </template>
+      </template>
 
-    <TransitionVertical v-for="call in calls" :key="call.key" :appear="!rowsAtOpen.has(call.key)">
-      <div>
-        <div :class="['flex items-center gap-1']">
-          <button
-            type="button"
-            :aria-expanded="openCalls.has(call.key)"
-            :title="t(`${KEY}.state.${call.state}`)"
-            :class="[
-              'min-w-0 flex flex-1 items-center gap-1.5 rounded-lg px-1.5 py-1 text-start text-xs',
-              'outline-none transition-colors duration-200',
-              'hover:bg-neutral-200/70 dark:hover:bg-neutral-800/80',
-              'focus-visible:ring-2 focus-visible:ring-primary-400/60',
-            ]"
-            @click="toggleCall(call.key)"
-          >
-            <span :class="['relative shrink-0 inline-flex']" aria-hidden="true">
-              <span
-                :class="[call.state === 'executing' ? 'i-svg-spinners:ring-resize' : call.icon, 'text-sm', 'text-primary-500 dark:text-primary-300']"
-                :style="call.state === 'executing' ? undefined : call.iconStyle"
-              />
-              <!-- The ring takes the panel color, so the dot reads apart from the icon under it. -->
-              <span
-                v-if="STATE_DOTS[call.state]"
-                :class="[
-                  'absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full',
-                  'ring-1.5 ring-neutral-100 dark:ring-neutral-900',
-                  STATE_DOTS[call.state],
-                ]"
-              />
-            </span>
-            <!-- The summary names the row, and the unfolded details name the tool. A call without a summary shows the tool name. -->
-            <span :class="['min-w-0 flex-1 truncate', 'text-primary-600 dark:text-primary-300']">
-              {{ call.summary ?? call.name }}<template v-if="call.summary && call.state === 'executing'">…</template>
-            </span>
-            <span :class="['sr-only']">{{ t(`${KEY}.state.${call.state}`) }}</span>
-          </button>
-          <!-- The rerun action shows on every call that a rerun can rebuild, in every state. -->
-          <button
-            v-if="props.canRerun && canRerunToolCall(call.toolCall.toolName)"
-            type="button"
-            :aria-label="t(`${KEY}.rerun`)"
-            :title="t(`${KEY}.rerun`)"
-            :class="iconButtonClass"
-            @click="rerun(call)"
-          >
-            <span :class="['i-mingcute:refresh-2-line', 'text-xs']" aria-hidden="true" />
-          </button>
-        </div>
-        <TransitionVertical>
-          <div v-if="openCalls.has(call.key)" :class="['flex flex-col gap-2 px-1.5 pb-2 pt-1']">
-            <!-- A row with a summary names the tool here, on the line of the actions. Otherwise the row already names it. -->
-            <!-- The line reaches the edge of the row above, so its last button ends where the rerun button ends. -->
-            <div v-if="call.summary || call.widget || call.card?.status === 'shown'" :class="['flex items-center justify-end gap-1 -me-1.5']">
-              <span v-if="call.summary" :class="['me-auto min-w-0 truncate text-[10px]', 'text-neutral-400 dark:text-neutral-500']">{{ call.name }}</span>
-              <!-- A card that the owner does not like gets replaced by a new one. A widget of the app has no such action. -->
-              <button v-if="call.cardCall && call.card?.status === 'shown'" type="button" :class="barButtonClass" @click="toolCards.remake(call.cardCall)">
-                <span :class="['i-mingcute:magic-2-line', 'text-xs']" aria-hidden="true" />
-                <span>{{ t(`${KEY}.card-regenerate`) }}</span>
-              </button>
-              <button
-                v-if="call.widget || call.card?.status === 'shown'"
-                type="button"
-                :aria-label="rawCalls.has(call.key) ? t(`${KEY}.widget`) : t(`${KEY}.raw`)"
-                :title="rawCalls.has(call.key) ? t(`${KEY}.widget`) : t(`${KEY}.raw`)"
-                :class="iconButtonClass"
-                @click="toggleRaw(call.key)"
-              >
-                <!-- The switch shows the view that it opens: the raw data, or the widget again. -->
-                <span :class="[rawCalls.has(call.key) ? 'i-mingcute:layout-4-line' : 'i-mingcute:code-line', 'text-xs']" aria-hidden="true" />
-              </button>
-            </div>
-            <template v-if="call.widget && !rawCalls.has(call.key)">
-              <component :is="call.widget.component" v-bind="call.widget.props" />
-              <!-- Fields that the widget does not show still appear, so the widget never hides part of the result. -->
-              <ToolCallPayload v-if="call.widget.rest !== undefined" :label="t(`${KEY}.other`)" :payload="call.widget.rest" />
-            </template>
-            <CardView
-              v-else-if="call.cardCall && call.card?.status === 'shown' && !rawCalls.has(call.key)"
-              :program="call.card.card.program"
-              :data="call.cardCall.data"
-              @broken="reportBroken(call)"
-            />
-            <template v-else>
-              <div v-if="call.card?.status === 'making'" :class="['flex items-center gap-1.5 text-[11px]', 'text-neutral-500 dark:text-neutral-400']" aria-live="polite">
-                <span :class="['i-svg-spinners:ring-resize', 'text-xs', 'text-primary-500 dark:text-primary-300']" aria-hidden="true" />
-                <span>{{ call.card.card ? t(`${KEY}.card-remaking`) : t(`${KEY}.card-making`) }}</span>
-              </div>
-              <div v-else-if="call.cardCall && call.card?.status === 'failed'" :class="['flex items-center gap-1.5 text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
-                <span :class="['i-mingcute:close-circle-line', 'text-xs']" aria-hidden="true" />
-                <span :class="['min-w-0 flex-1']">{{ t(`${KEY}.card-failed`) }}</span>
-                <button type="button" :class="barButtonClass" @click="toolCards.remake(call.cardCall)">
-                  <span :class="['i-mingcute:refresh-2-line', 'text-xs']" aria-hidden="true" />
-                  <span>{{ t(`${KEY}.card-retry`) }}</span>
+      <TransitionVertical v-for="call in calls" :key="call.key" :appear="!rowsAtOpen.has(call.key)">
+        <div>
+          <div :class="['flex items-center gap-1']">
+            <button
+              type="button"
+              :aria-expanded="openCalls.has(call.key)"
+              :title="t(`${KEY}.state.${call.state}`)"
+              :class="[
+                'min-w-0 flex flex-1 items-center gap-1.5 rounded-lg px-1.5 py-1 text-start text-xs',
+                'outline-none transition-colors duration-200',
+                'hover:bg-neutral-200/70 dark:hover:bg-neutral-800/80',
+                'focus-visible:ring-2 focus-visible:ring-primary-400/60',
+              ]"
+              @click="toggleCall(call.key)"
+            >
+              <span :class="['relative shrink-0 inline-flex']" aria-hidden="true">
+                <span
+                  :class="[call.state === 'executing' ? 'i-svg-spinners:ring-resize' : call.icon, 'text-sm', 'text-primary-500 dark:text-primary-300']"
+                  :style="call.state === 'executing' ? undefined : call.iconStyle"
+                />
+                <!-- The ring takes the panel color, so the dot reads apart from the icon under it. -->
+                <span
+                  v-if="STATE_DOTS[call.state]"
+                  :class="[
+                    'absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full',
+                    'ring-1.5 ring-neutral-100 dark:ring-neutral-900',
+                    STATE_DOTS[call.state],
+                  ]"
+                />
+              </span>
+              <!-- The summary names the row, and the unfolded details name the tool. A call without a summary shows the tool name. -->
+              <span :class="['min-w-0 flex-1 truncate', 'text-primary-600 dark:text-primary-300']">
+                {{ call.summary ?? call.name }}<template v-if="call.summary && call.state === 'executing'">…</template>
+              </span>
+              <span :class="['sr-only']">{{ t(`${KEY}.state.${call.state}`) }}</span>
+            </button>
+            <!-- The rerun action shows on every call that a rerun can rebuild, in every state. -->
+            <button
+              v-if="props.canRerun && canRerunToolCall(call.toolCall.toolName)"
+              type="button"
+              :aria-label="t(`${KEY}.rerun`)"
+              :title="t(`${KEY}.rerun`)"
+              :class="iconButtonClass"
+              @click="rerun(call)"
+            >
+              <span :class="['i-mingcute:refresh-2-line', 'text-xs']" aria-hidden="true" />
+            </button>
+          </div>
+          <TransitionVertical>
+            <div v-if="openCalls.has(call.key)" :class="['flex flex-col gap-2 px-1.5 pb-2 pt-1']">
+              <!-- A row with a summary names the tool here, on the line of the actions. Otherwise the row already names it. -->
+              <!-- The line reaches the edge of the row above, so its last button ends where the rerun button ends. -->
+              <div v-if="call.summary || call.widget || call.card?.status === 'shown'" :class="['flex items-center justify-end gap-1 -me-1.5']">
+                <span v-if="call.summary" :class="['me-auto min-w-0 truncate text-[10px]', 'text-neutral-400 dark:text-neutral-500']">{{ call.name }}</span>
+                <!-- A card that the owner does not like gets replaced by a new one. A widget of the app has no such action. -->
+                <button v-if="call.cardCall && call.card?.status === 'shown'" type="button" :class="barButtonClass" @click="toolCards.remake(call.cardCall)">
+                  <span :class="['i-mingcute:magic-2-line', 'text-xs']" aria-hidden="true" />
+                  <span>{{ t(`${KEY}.card-regenerate`) }}</span>
+                </button>
+                <button
+                  v-if="call.widget || call.card?.status === 'shown'"
+                  type="button"
+                  :aria-label="rawCalls.has(call.key) ? t(`${KEY}.widget`) : t(`${KEY}.raw`)"
+                  :title="rawCalls.has(call.key) ? t(`${KEY}.widget`) : t(`${KEY}.raw`)"
+                  :class="iconButtonClass"
+                  @click="toggleRaw(call.key)"
+                >
+                  <!-- The switch shows the view that it opens: the raw data, or the widget again. -->
+                  <span :class="[rawCalls.has(call.key) ? 'i-mingcute:layout-4-line' : 'i-mingcute:code-line', 'text-xs']" aria-hidden="true" />
                 </button>
               </div>
-              <ToolCallPayload :label="t(`${KEY}.arguments`)" :payload="call.toolCall.args" />
-              <ToolCallPayload :label="t(`${KEY}.result`)" :payload="call.result" />
-            </template>
-          </div>
-        </TransitionVertical>
-      </div>
-    </TransitionVertical>
-  </HitPill>
+              <template v-if="call.widget && !rawCalls.has(call.key)">
+                <component :is="call.widget.component" v-bind="call.widget.props" />
+                <!-- Fields that the widget does not show still appear, so the widget never hides part of the result. -->
+                <ToolCallPayload v-if="call.widget.rest !== undefined" :label="t(`${KEY}.other`)" :payload="call.widget.rest" />
+              </template>
+              <CardView
+                v-else-if="call.cardCall && call.card?.status === 'shown' && !rawCalls.has(call.key)"
+                :program="call.card.card.program"
+                :data="call.cardCall.data"
+                @broken="reportBroken(call)"
+              />
+              <template v-else>
+                <div v-if="call.card?.status === 'making'" :class="['flex items-center gap-1.5 text-[11px]', 'text-neutral-500 dark:text-neutral-400']" aria-live="polite">
+                  <span :class="['i-svg-spinners:ring-resize', 'text-xs', 'text-primary-500 dark:text-primary-300']" aria-hidden="true" />
+                  <span>{{ call.card.card ? t(`${KEY}.card-remaking`) : t(`${KEY}.card-making`) }}</span>
+                </div>
+                <div v-else-if="call.cardCall && call.card?.status === 'failed'" :class="['flex items-center gap-1.5 text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
+                  <span :class="['i-mingcute:close-circle-line', 'text-xs']" aria-hidden="true" />
+                  <span :class="['min-w-0 flex-1']">{{ t(`${KEY}.card-failed`) }}</span>
+                  <button type="button" :class="barButtonClass" @click="toolCards.remake(call.cardCall)">
+                    <span :class="['i-mingcute:refresh-2-line', 'text-xs']" aria-hidden="true" />
+                    <span>{{ t(`${KEY}.card-retry`) }}</span>
+                  </button>
+                </div>
+                <ToolCallPayload :label="t(`${KEY}.arguments`)" :payload="call.toolCall.args" />
+                <ToolCallPayload :label="t(`${KEY}.result`)" :payload="call.result" />
+              </template>
+            </div>
+          </TransitionVertical>
+        </div>
+      </TransitionVertical>
+    </HitPill>
+    <template v-for="call in calls" :key="`reply-${call.key}`">
+      <TransitionVertical>
+        <component :is="call.reply.component" v-if="call.reply" v-bind="call.reply.props" />
+      </TransitionVertical>
+    </template>
+  </div>
 </template>

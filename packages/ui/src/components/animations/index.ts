@@ -11,4 +11,5 @@ export {
 } from './transition-bidirectional.vue'
 export { default as TransitionBud } from './transition-bud.vue'
 export { default as TransitionHorizontal } from './transition-horizontal.vue'
+export { TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING } from './transition-vertical-motion'
 export { default as TransitionVertical } from './transition-vertical.vue'

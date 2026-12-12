@@ -10,14 +10,16 @@ import type { GenerateText } from '../generate-text'
  */
 export const TOOL_CARD_INSTRUCTIONS = [
   'You design a card that shows the result of one tool call in a chat app.',
-  'The app saves the card and shows every later result of the same tool with it, so the card must work for other results of the same shape.',
+  'The app saves the card and shows with it every later result of the same tool that has the same top-level fields, so the card must work for other results of this shape.',
+  'Results of the tool with other top-level fields get their own cards.',
   'You cannot call the tool of the card. The user message gives the result of one call as a sample. A result can be an object, a list, or text.',
   'Read the result with exactly one Query, for example `data = Query("tool_name", {}, {items: []})`. The app answers that Query with the result of each call.',
   'Read every value from the Query. Never copy values of the sample into the program.',
   'Do not use Mutation, forms, or $variables.',
   'Show first what a person wants to know. Leave out ids, hashes, and internal fields unless they matter to a person.',
-  'Write every label in the language that the user message names.',
-  'Reply with one sentence that says what the card shows, then the program in one ```openui-lang fence.',
+  'Write every label and the name in the language that the user message names.',
+  'Reply with a line `Name: ` and a name of at most four words for this kind of result, for example `Pending approval` or `Timed out`. The name tells this kind apart from the other kinds of results of the tool.',
+  'Then write one sentence that says what the card shows, then the program in one ```openui-lang fence.',
 ].join('\n')
 
 /** One call of a tool, as the model sees it. */
@@ -40,6 +42,8 @@ export interface ToolCardRequest {
 
 /** A card that the model made. */
 export interface ToolCard {
+  /** A short name of the kind of result that the card shows, in the language of its labels, for example `Pending approval`. */
+  name: string
   /** One sentence that says what the card shows. */
   description: string
   /** The OpenUI Lang program. It reads the call result through `Query(key)`. */
@@ -47,15 +51,19 @@ export interface ToolCard {
 }
 
 const FENCE_PATTERN = /```[^\n]*\n([\s\S]*?)```/
+/** The name line of a reply. A model can mark the label bold, so the stars do not count. */
+const NAME_PATTERN = /^name:(.*)$/i
 
-/** Reads the sentence and the fenced program of a reply. A reply without a fence throws. */
+/** A reply without a fence throws. A reply without a name line reads as an empty name. */
 export function readToolCardReply(reply: string): ToolCard {
   const match = FENCE_PATTERN.exec(reply)
   const program = match?.[1]?.trim()
   if (!match || !program)
     throw new Error('The card reply has no openui-lang fence')
-  const description = reply.replace(match[0], '').trim().split('\n')[0]?.trim() ?? ''
-  return { description, program }
+  const lines = reply.replace(match[0], '').split('\n').map(line => line.replaceAll('*', '').trim()).filter(Boolean)
+  const name = lines.map(line => NAME_PATTERN.exec(line)?.[1]?.trim()).find(Boolean) ?? ''
+  const description = lines.find(line => !NAME_PATTERN.test(line)) ?? ''
+  return { name, description, program }
 }
 
 /** The result as the model sees it. The items of a list share one shape, so each list keeps only its first item. */
@@ -101,22 +109,22 @@ export interface ToolCardAgentOptions {
 }
 
 /**
- * Makes a card for the result of one tool call with a chat model.
- *
- * Use when:
- * - The chat shows a call of a tool that has no widget of its own.
- * - An eval measures how well a model writes cards.
- *
- * Returns:
- * - `make`, which resolves to the card. When the first program has problems, the model gets them and one more try.
- *   It rejects when a request fails, a reply has no program, or the second program still has problems.
+ * Makes a card for the result of one tool call with a chat model. When the first reply has problems, the model gets them
+ * and one more try. `make` rejects when a request fails, a reply has no program, or the second reply still has problems.
  */
 export function createToolCardAgent(options: ToolCardAgentOptions) {
+  async function problemsOf(card: ToolCard) {
+    return [
+      ...(card.name ? [] : ['The reply has no `Name: ` line with a short name of this kind of result.']),
+      ...await options.validate(card.program),
+    ]
+  }
+
   async function make(request: ToolCardRequest, signal: AbortSignal): Promise<ToolCard> {
     const conversation = createToolCardConversation(request)
     const reply = await options.generateText(conversation, signal, options.tools)
     const card = readToolCardReply(reply)
-    const problems = await options.validate(card.program)
+    const problems = await problemsOf(card)
     if (problems.length === 0)
       return card
 
@@ -124,17 +132,17 @@ export function createToolCardAgent(options: ToolCardAgentOptions) {
     const fix = [
       'Your reply:',
       reply,
-      'The app could not use the program as written:',
+      'The app could not use the reply as written:',
       ...problems.map(problem => `- ${problem}`),
-      'Reply again with the sentence and the whole fixed program.',
+      'Reply again with the name line, the sentence, and the whole fixed program.',
     ].join('\n')
     const fixed = readToolCardReply(await options.generateText({ turns: [
       ...conversation.turns,
       { id: 'tool-card-fix', type: 'user', content: [{ type: 'text', text: fix }] },
     ] }, signal, options.tools))
-    const remaining = await options.validate(fixed.program)
+    const remaining = await problemsOf(fixed)
     if (remaining.length > 0)
-      throw new Error(`The card program still has problems: ${remaining.join('; ')}`)
+      throw new Error(`The card reply still has problems: ${remaining.join('; ')}`)
     return fixed
   }
 

@@ -8,10 +8,16 @@ import { useI18n } from 'vue-i18n'
 import * as v from 'valibot'
 
 import HitPill from './hit-pill.vue'
+import ChatNoticeTaskCard from './notice-task-card.vue'
+import ChatNoticeTerminalCard from './notice-terminal-card.vue'
 
 import { extractMessageText } from '../../../../libs/chat-sync'
+import { readBackgroundTaskNotice } from '../../../../stores/chat/background-task-notice'
 
-/** A stored notice, for example a finished background task. The owner did not write it, so it shows as a pill in the middle with its text folded. */
+/**
+ * A stored notice, for example a finished background task. The owner did not write it, so it shows as a pill in the
+ * middle with its text folded. A Terminal notice and a background task notice unfold into a card, which is the panel.
+ */
 const props = withDefaults(defineProps<{
   message: Extract<ChatHistoryItem, { role: 'user' }>
   /** How the notice paints its background; see `ChatHistory`'s `surface`. */
@@ -24,6 +30,7 @@ const { t } = useI18n()
 
 // A background task names itself `recipe:<name>`. Other sources show as they are.
 const sourceName = computed(() => props.message.notice?.source.replace(/^recipe:/, '') ?? '')
+const isTask = computed(() => props.message.notice?.source.startsWith('recipe:') ?? false)
 const text = computed(() => extractMessageText(props.message))
 const terminal = computed(() => {
   if (props.message.notice?.source !== 'airi:terminal-settlement')
@@ -36,26 +43,19 @@ const terminal = computed(() => {
     return undefined
   }
 })
+/** The outcome and the report of a background task. A text in another format shows whole as its report. */
+const task = computed(() => isTask.value ? readBackgroundTaskNotice(sourceName.value, text.value) ?? { ok: undefined, report: text.value } : undefined)
 </script>
 
 <template>
-  <HitPill :class="['py-1']" align="center" :icons="['i-mingcute:notification-fill']" :surface="props.surface">
+  <HitPill :class="['py-1']" align="center" :icons="['i-mingcute:notification-fill']" :surface="props.surface" :framed="!terminal && !task">
     <template #label>
       {{ terminal ? t(`settings.pages.modules.mcp-server.terminal.result.${terminal.status}`) : t('stage.chat.notice.label', { name: sourceName }) }}
     </template>
     <!-- A notice without text has nothing to unfold. -->
     <template v-if="text" #default>
-      <div v-if="terminal" :class="['rounded-lg px-2.5 py-2 text-xs', 'bg-white/75 dark:bg-neutral-800/60']">
-        <pre :class="['m-0 whitespace-pre-wrap break-words']">{{ terminal.command }}</pre>
-        <p :class="['break-all']">
-          {{ terminal.effectiveCwd }}
-        </p>
-        <p>Session {{ terminal.sessionId }} · Action {{ terminal.actionId }}</p>
-        <details>
-          <summary>{{ t('settings.pages.modules.mcp-server.terminal.details') }}</summary>
-          <pre :class="['whitespace-pre-wrap break-words']">{{ text }}</pre>
-        </details>
-      </div>
+      <ChatNoticeTerminalCard v-if="terminal" :notice="terminal" :raw="text" />
+      <ChatNoticeTaskCard v-else-if="task" :name="sourceName" :ok="task.ok" :report="task.report" :raw="text" />
       <p v-else :class="['m-0 rounded-lg px-2.5 py-2 text-xs', 'whitespace-pre-wrap break-words', 'bg-white/75 dark:bg-neutral-800/60']">
         {{ text }}
       </p>

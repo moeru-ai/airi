@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING } from './transition-vertical-motion'
+
 // From: https://stackoverflow.com/a/71426342/22392721
 interface Props {
   duration?: number
@@ -9,9 +11,9 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  duration: 250,
-  easingEnter: 'ease-in-out',
-  easingLeave: 'ease-in-out',
+  duration: TRANSITION_VERTICAL_DURATION,
+  easingEnter: TRANSITION_VERTICAL_EASING,
+  easingLeave: TRANSITION_VERTICAL_EASING,
   opacityClosed: 0,
   opacityOpened: 1,
 })

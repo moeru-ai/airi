@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ChatToolCallRendererRegistry, ChatToolCallWidgetRegistry } from '@proj-airi/stage-ui/components'
+import type { ChatToolCallWidgetRegistry } from '@proj-airi/stage-ui/components'
 import type { ChatHistoryReplyPayload, ChatImageAttachment } from '@proj-airi/stage-ui/components/scenarios/chat'
 import type { ChatSendPayload } from '@proj-airi/stage-ui/stores/chat'
 import type { ChatToolCallRerunEvent } from '@proj-airi/stage-ui/stores/tool-call-rerun'
@@ -29,7 +29,6 @@ import { computed, nextTick, onMounted, onScopeDispose, provide, ref, shallowRef
 import { useI18n } from 'vue-i18n'
 
 import ApprovalLane from './approval-lane.vue'
-import JournalToolCallBlock from './chat-tool-renderers/journal-tool-call-block.vue'
 import ChatViewportLayout from './chat-viewport-layout.vue'
 import ContextInspector from './context-inspector.vue'
 import HostApprovalCards from './host-approval-cards.vue'
@@ -42,10 +41,12 @@ import { useHostApprovalChannel } from '../composables/use-host-approval-channel
 import { useSessionApproval } from '../composables/use-session-approval'
 import { HostApprovals, hostApprovalsKey, toolCallIdsOf } from '../libs/host-approvals'
 import { artistryToolReferences, widgetToolReferences } from '../stores/tools'
+import { IMAGE_JOURNAL_TOOL_NAME } from '../stores/tools/builtin/image-journal'
 import { WEATHER_TOOL_NAME } from '../stores/tools/builtin/weather'
 import { matchesMcpToolId } from '../utils/mcp-tool-id'
 import { computerUseReadImageToolCallWidget } from './chat-tool-renderers/computer-use-read-image-tool-call-widget'
 import { computerUseToolCallWidget } from './chat-tool-renderers/computer-use/widget'
+import { imageJournalToolCallWidget } from './chat-tool-renderers/image-journal-tool-call-widget'
 import { weatherToolCallWidget } from './chat-tool-renderers/weather-tool-call-widget'
 
 const props = withDefaults(defineProps<{
@@ -248,11 +249,8 @@ const DOUBLE_ENTER_INTERVAL_MS = 300
 const TRAILING_NEWLINES_REGEX = /[\r\n]+$/
 type SendMode = 'enter' | 'ctrl-enter' | 'double-enter'
 const sendMode = useLocalStorage<SendMode>('ui/chat/settings/send-mode', 'enter')
-const toolCallRenderers = {
-  image_journal: JournalToolCallBlock,
-  text_journal: JournalToolCallBlock,
-} satisfies ChatToolCallRendererRegistry
 const toolCallWidgets = {
+  [IMAGE_JOURNAL_TOOL_NAME]: imageJournalToolCallWidget,
   [WEATHER_TOOL_NAME]: weatherToolCallWidget,
   [COMPUTER_USE_TOOL_NAME]: computerUseToolCallWidget,
   [COMPUTER_USE_READ_IMAGE_TOOL_NAME]: computerUseReadImageToolCallWidget,
@@ -520,7 +518,6 @@ defineExpose({
         :streaming-message="visibleStreamingMessage"
         :tail-inset="tailInset"
         :head-inset="props.headInset"
-        :tool-call-renderers="toolCallRenderers"
         :tool-call-widgets="toolCallWidgets"
         :tool-call-addon="HostApprovalCards"
         :surface="solidSurfaces ? 'opaque' : 'translucent'"

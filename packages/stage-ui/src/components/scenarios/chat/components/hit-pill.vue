@@ -12,10 +12,16 @@ const props = withDefaults(defineProps<{
   align?: 'start' | 'end' | 'center'
   /** How the pill and its panel paint their background; see `ChatHistory`'s `surface`. */
   surface?: 'translucent' | 'opaque'
+  /**
+   * Whether the panel has the neutral frame. A panel that is a card of its own leaves it out, so the card draws the only
+   * border. Its slot then has one root element, which unfolds.
+   */
+  framed?: boolean
 }>(), {
   icons: () => [],
   align: 'start',
   surface: 'translucent',
+  framed: true,
 })
 
 // A parent can leave out `hits` and `default`. Vue renders the fallback hits, and `$slots.default` is then empty.
@@ -87,7 +93,7 @@ const HIT_CLASS = ['size-4.5 flex items-center justify-center rounded-full', 'bg
     </template>
 
     <div
-      v-if="$slots.default"
+      v-if="$slots.default && props.framed"
       :class="[
         'w-full flex flex-col gap-0.5 rounded-xl p-1.5 text-start',
         'text-neutral-800 dark:text-neutral-100',
@@ -98,5 +104,6 @@ const HIT_CLASS = ['size-4.5 flex items-center justify-center rounded-full', 'bg
     >
       <slot />
     </div>
+    <slot v-else-if="$slots.default" />
   </Collapsible>
 </template>
