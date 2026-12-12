@@ -298,15 +298,22 @@ export class PendingActionManager {
   /**
    * Stores one lane grant after the owner agrees to it in the chat.
    * Replacing or clearing a grant aborts reviews and dispatches that have not started.
+   * The same mode with the same scope keeps the grant, its reviews, and its dispatches. Auto starts its time again.
    * Command Auto keeps the workspace that was shown in the confirmation.
    */
   setGrant(lane: TurboLane, sessionId: string, senderWebContentsId: number, mode: SessionApprovalMode, options?: { workspaceRoot?: string, frozenAppName?: string }): void {
+    const frozenAppName = options?.frozenAppName?.trim()
+    const current = this.liveGrant(lane, sessionId, senderWebContentsId)
+    if (current?.mode === mode && current.workspaceRoot === options?.workspaceRoot && current.frozenAppName === frozenAppName) {
+      if (current.mode === 'auto')
+        this.startExpiry(lane, sessionId, senderWebContentsId, current)
+      return
+    }
     this.clearGrant(lane, sessionId, senderWebContentsId)
     if (mode === 'ask')
       return
     if (mode === 'auto' && lane === 'terminal' && !options?.workspaceRoot)
       throw new Error('Command Auto requires a workspace.')
-    const frozenAppName = options?.frozenAppName?.trim()
     if (mode === 'auto' && lane === 'computer_use' && !frozenAppName)
       throw new Error('Computer Use Auto requires a frozen application.')
     const controller = new AbortController()
@@ -317,16 +324,21 @@ export class PendingActionManager {
       workspaceRoot: options?.workspaceRoot,
       frozenAppName,
     }
-    if (mode === 'auto') {
-      grant.expiresAt = Date.now() + this.autoGrantTtlMs
-      grant.expiryTimer = setTimeout(() => {
-        this.clearGrant(lane, sessionId, senderWebContentsId)
-      }, this.autoGrantTtlMs)
-      grant.expiryTimer.unref?.()
-    }
+    if (mode === 'auto')
+      this.startExpiry(lane, sessionId, senderWebContentsId, grant)
     const sessions = this.grants[lane].get(senderWebContentsId) ?? new Map<string, StoredGrant>()
     sessions.set(sessionId, grant)
     this.grants[lane].set(senderWebContentsId, sessions)
+  }
+
+  /** Auto returns to Ask when its time ends. A grant that the owner agrees to again starts its time again. */
+  private startExpiry(lane: TurboLane, sessionId: string, senderWebContentsId: number, grant: StoredGrant): void {
+    clearTimeout(grant.expiryTimer)
+    grant.expiresAt = Date.now() + this.autoGrantTtlMs
+    grant.expiryTimer = setTimeout(() => {
+      this.clearGrant(lane, sessionId, senderWebContentsId)
+    }, this.autoGrantTtlMs)
+    grant.expiryTimer.unref?.()
   }
 
   /** A previous review of this exact card during the current Auto grant. */
