@@ -1,0 +1,210 @@
+import * as v from 'valibot'
+
+import { AttachmentIdSchema, WireAttachmentSchema } from './chat'
+
+const NonEmptyStringSchema = v.pipe(v.string(), v.minLength(1))
+const IsoTimeSchema = v.pipe(v.string(), v.isoTimestamp())
+/** The change cursor of an account. Zero means that the client has read nothing. */
+export const SyncCursorSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(0))
+
+/** The highest length of the client metadata of one chat, as JSON text. */
+export const CHAT_METADATA_MAX_LENGTH = 4 * 1024
+/** The highest length of the `extra` content of one message, as JSON text. */
+export const MESSAGE_EXTRA_MAX_LENGTH = 64 * 1024
+/** A batch write holds at most this many chats. */
+export const BATCH_WRITE_MAX_CHATS = 50
+/** A batch write holds at most this many messages in all its chats. */
+export const BATCH_WRITE_MAX_MESSAGES = 5000
+
+function jsonObjectOfAtMost(maxLength: number, name: string) {
+  return v.pipe(
+    v.record(v.string(), v.unknown()),
+    v.check(value => JSON.stringify(value).length <= maxLength, `${name} is too large`),
+  )
+}
+
+/**
+ * Data of a chat that only the client reads, for example the source of an import.
+ * The server stores it and returns it. No server rule reads a key of it.
+ */
+export const ChatMetadataSchema = jsonObjectOfAtMost(CHAT_METADATA_MAX_LENGTH, 'metadata')
+
+/**
+ * The content of a message that plain text cannot hold: the thinking text, tool calls, cards, sticker ids, and citations.
+ * The server stores it and returns it, and does not read it.
+ */
+export const MessageExtraSchema = jsonObjectOfAtMost(MESSAGE_EXTRA_MAX_LENGTH, 'extra')
+
+/** A batch write takes at most this many images for one message. */
+export const BATCH_WRITE_MAX_MEDIA = 16
+
+const BatchMediaIdsSchema = v.pipe(
+  v.array(AttachmentIdSchema),
+  v.maxLength(BATCH_WRITE_MAX_MEDIA),
+  v.check(mediaIds => new Set(mediaIds).size === mediaIds.length, 'mediaIds must not contain duplicates'),
+)
+
+const BatchMessageIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(64))
+
+/** Removes a message. A message that never arrived, or that is already deleted, changes nothing. */
+const BatchDeletedMessageSchema = v.object({
+  id: BatchMessageIdSchema,
+  deleted: v.literal(true),
+})
+
+/** Adds a message, or changes the stored message with the same id. */
+const BatchStoredMessageSchema = v.object({
+  id: BatchMessageIdSchema,
+  role: v.picklist(['user', 'assistant']),
+  content: v.string(),
+  mediaIds: v.optional(BatchMediaIdsSchema),
+  replyToMessageId: v.optional(NonEmptyStringSchema),
+  extra: v.optional(MessageExtraSchema),
+  /** When the user or the model wrote the message. A time after the server time becomes the server time. */
+  createdAt: v.optional(IsoTimeSchema),
+})
+
+// The deletion comes first: an object with `deleted` is a deletion, whatever else it holds.
+const BatchMessageSchema = v.union([BatchDeletedMessageSchema, BatchStoredMessageSchema])
+
+const BatchChatSchema = v.object({
+  id: v.pipe(v.string(), v.minLength(1), v.maxLength(30)),
+  /** `null` removes the title. */
+  title: v.optional(v.nullable(v.string())),
+  /** Read only when the request creates the chat. */
+  createdAt: v.optional(IsoTimeSchema),
+  /** The time of the last activity that the user sees. An upload of old messages does not move it. */
+  updatedAt: v.optional(IsoTimeSchema),
+  /** Read only when the request creates the chat. */
+  characterId: v.optional(NonEmptyStringSchema),
+  /** `null` removes the pin. */
+  pinnedAt: v.optional(v.nullable(IsoTimeSchema)),
+  /** `null` takes the chat out of the archive. */
+  archivedAt: v.optional(v.nullable(IsoTimeSchema)),
+  /** `null` removes the metadata. */
+  metadata: v.optional(v.nullable(ChatMetadataSchema)),
+  /** Removes the chat. The other fields are not read then, except `id`. */
+  deleted: v.optional(v.literal(true)),
+  messages: v.optional(v.array(BatchMessageSchema), []),
+})
+
+/**
+ * Many chat writes in one request: create, rename, pin, archive, delete, and add, edit, or delete messages.
+ * Each item carries a client-made id, so a repeated request stores nothing twice.
+ * See `server/docs/ai/adr/2026-12-06-account-change-feed.md`.
+ */
+export const BatchWriteChatsRequestSchema = v.pipe(
+  v.object({
+    chats: v.pipe(v.array(BatchChatSchema), v.minLength(1), v.maxLength(BATCH_WRITE_MAX_CHATS)),
+  }),
+  v.check(
+    input => input.chats.reduce((count, chat) => count + chat.messages.length, 0) <= BATCH_WRITE_MAX_MESSAGES,
+    `A request holds at most ${BATCH_WRITE_MAX_MESSAGES} messages`,
+  ),
+  v.check(
+    input => new Set(input.chats.map(chat => chat.id)).size === input.chats.length,
+    'A request names each chat one time',
+  ),
+)
+
+export type BatchWriteChatsRequest = v.InferOutput<typeof BatchWriteChatsRequestSchema>
+export type BatchWriteChatsRequestInput = v.InferInput<typeof BatchWriteChatsRequestSchema>
+
+export const BatchWriteChatsResponseSchema = v.object({
+  /** One record for each chat of the request, in the order of the request. */
+  records: v.array(v.object({
+    id: NonEmptyStringSchema,
+    /** The highest `seq` of the chat after the write. */
+    maxSeq: v.number(),
+  })),
+  /** The change cursor of the account after the write. */
+  cursor: SyncCursorSchema,
+})
+
+export type BatchWriteChatsResponse = v.InferOutput<typeof BatchWriteChatsResponseSchema>
+
+const SyncChatMemberSchema = v.object({
+  memberType: v.picklist(['user', 'character', 'bot']),
+  userId: v.nullable(v.string()),
+  characterId: v.nullable(v.string()),
+})
+
+/** A chat in the change feed. A deleted chat has `deletedAt` and keeps its other fields. */
+export const SyncChatSchema = v.object({
+  id: NonEmptyStringSchema,
+  type: v.picklist(['private', 'bot', 'group', 'channel']),
+  title: v.nullable(v.string()),
+  members: v.array(SyncChatMemberSchema),
+  pinnedAt: v.nullable(IsoTimeSchema),
+  archivedAt: v.nullable(IsoTimeSchema),
+  metadata: v.nullable(v.record(v.string(), v.unknown())),
+  createdAt: IsoTimeSchema,
+  updatedAt: IsoTimeSchema,
+  deletedAt: v.nullable(IsoTimeSchema),
+})
+
+export type SyncChat = v.InferOutput<typeof SyncChatSchema>
+
+/**
+ * A message in the change feed. A client sorts the messages of a chat by `createdAt`, then by `seq`.
+ * A deleted message has `deletedAt`, an empty `content`, and no attachments.
+ */
+export const SyncMessageSchema = v.object({
+  id: NonEmptyStringSchema,
+  chatId: NonEmptyStringSchema,
+  senderId: v.nullable(v.string()),
+  role: v.picklist(['system', 'user', 'assistant', 'tool', 'error']),
+  content: v.string(),
+  attachments: v.array(WireAttachmentSchema),
+  replyToMessageId: v.nullable(v.string()),
+  extra: v.nullable(v.record(v.string(), v.unknown())),
+  /** Given once, when the server first stores the message. An edit keeps it. */
+  seq: v.number(),
+  /** Milliseconds since the epoch. The time at which the message was written. */
+  createdAt: v.number(),
+  updatedAt: v.number(),
+  deletedAt: v.nullable(v.number()),
+})
+
+export type SyncMessage = v.InferOutput<typeof SyncMessageSchema>
+
+/** The kinds of data that the change feed can return. Later phases add kinds. */
+export const syncCategories = ['chat', 'message'] as const
+export const SyncCategorySchema = v.picklist(syncCategories)
+export type SyncCategory = typeof syncCategories[number]
+
+/** The changed items of one page of the feed, or of one pushed event. */
+export const SyncChangeSetSchema = v.object({
+  chats: v.optional(v.array(SyncChatSchema), []),
+  messages: v.optional(v.array(SyncMessageSchema), []),
+})
+
+export type SyncChangeSet = v.InferOutput<typeof SyncChangeSetSchema>
+
+/** The answer of `GET /api/v1/sync/changes`. */
+export const SyncChangesResponseSchema = v.object({
+  /** The cursor to send with the next request. */
+  cursor: SyncCursorSchema,
+  /** `true` when the account has more changes after `cursor`. */
+  hasMore: v.boolean(),
+  changes: SyncChangeSetSchema,
+})
+
+export type SyncChangesResponse = v.InferOutput<typeof SyncChangesResponseSchema>
+
+/**
+ * The `sync:changes` event. The server sends it after each write of the account.
+ *
+ * A client applies `changes` when `fromCursor` is not higher than its own cursor, and then moves its cursor to `cursor`.
+ * With a higher `fromCursor` the client missed an event, and reads the feed. An event without `changes` also makes the
+ * client read the feed: the server leaves the content out of a large event.
+ */
+export const SyncChangesEventSchema = v.object({
+  /** The cursor of the account before the write. */
+  fromCursor: SyncCursorSchema,
+  /** The cursor of the account after the write. */
+  cursor: SyncCursorSchema,
+  changes: v.optional(SyncChangeSetSchema),
+})
+
+export type SyncChangesEvent = v.InferOutput<typeof SyncChangesEventSchema>

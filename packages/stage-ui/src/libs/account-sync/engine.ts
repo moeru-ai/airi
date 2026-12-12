@@ -1,0 +1,200 @@
+import type { SyncCategory, SyncChangeSet, SyncChangesEvent } from '@proj-airi/server-sdk-shared/v2'
+
+import type { AccountSyncClient } from './client'
+
+import { AccountSyncRequestError } from './client'
+
+/** Why the account did not take an item. The interface has a text for each reason. */
+export type SyncRefusalReason = 'too-large' | 'invalid' | 'forbidden' | 'conflict'
+
+/** One item that the account refused. It stays on the device. */
+export interface SyncRefusedItem {
+  id: string
+  reason: SyncRefusalReason
+}
+
+/** What one push of a kind of data did. */
+export interface SyncPushResult {
+  /** The local changes that still wait, for example because a switch is off or a request was refused. */
+  pending: number
+  refused: SyncRefusedItem[]
+}
+
+/** Tells a run when to stop. A run checks it before each request and before each write. */
+export interface SyncRunContext {
+  /** The account of the run. */
+  userId: string
+  /** Returns `false` after a sign-out or an account change. The run then stops and writes nothing more. */
+  isCurrent: () => boolean
+}
+
+/**
+ * One kind of data in the account sync. The engine decides when a run starts. A kind decides what it exchanges.
+ *
+ * `apply` gets the changes of a page of the feed and of a pushed event. An item can arrive on both ways, so `apply`
+ * stores an item by its id, and a second arrival changes nothing.
+ */
+export interface SyncKind {
+  key: string
+  /** The feed categories that this kind reads. */
+  categories: readonly SyncCategory[]
+  /** Sends the local changes in batch requests. Throws for a failure that can pass, so the run tries again later. */
+  push: (context: SyncRunContext) => Promise<SyncPushResult>
+  /** Writes account changes to the device. */
+  apply: (changes: SyncChangeSet, context: SyncRunContext) => Promise<void>
+  /** Drops what the device knows about the account state of this kind. The next run then reads everything again. */
+  reset: (context: SyncRunContext) => Promise<void>
+}
+
+/** The reason of a failed run. */
+export type SyncFailure = 'offline' | 'unauthorized' | 'server'
+
+/** What the engine reports after each step. The sync status store shows it. */
+export interface SyncEngineReport {
+  state: 'syncing' | 'idle' | 'failed'
+  failure?: SyncFailure
+  /** By the key of each kind. */
+  kinds?: Record<string, SyncPushResult>
+  /** The time of the last run that reached the end. */
+  lastSyncedAt?: number
+}
+
+export interface SyncEngineOptions {
+  client: AccountSyncClient
+  kinds: readonly SyncKind[]
+  /** Reads the stored cursor of an account. Zero means that the device has read nothing. */
+  loadCursor: (userId: string) => Promise<number>
+  saveCursor: (userId: string, cursor: number) => Promise<void>
+  report: (report: SyncEngineReport) => void
+  /** @default Date.now */
+  now?: () => number
+}
+
+/** A page of the feed never has more requests in one run than this. A later run continues. */
+const MAX_PAGES_PER_RUN = 200
+
+function failureOf(error: unknown): SyncFailure {
+  if (error instanceof AccountSyncRequestError)
+    return error.status === 401 ? 'unauthorized' : 'server'
+  return 'offline'
+}
+
+/**
+ * Exchanges the changes of each kind of data with the account.
+ *
+ * A run reads the feed after the stored cursor, gives each page to the kinds, and saves the cursor after the device
+ * stored the page. Then each kind sends its local changes. A pushed event that follows the cursor is applied without
+ * a request. An event with a gap, or without content, makes the next run read the feed.
+ *
+ * Use when:
+ * - A store owns the sync of the signed-in account in one window.
+ *
+ * Expects:
+ * - One caller at a time. `libs/sync-runner` gives this guarantee. `run` and `handleEvent` share one queue here, so
+ *   an event never applies in the middle of a page.
+ */
+export class SyncEngine {
+  private queue: Promise<unknown> = Promise.resolve()
+
+  constructor(private readonly options: SyncEngineOptions) {}
+
+  /** One full run for the account. Rejects after a failure that can pass, so the runner retries. */
+  run(context: SyncRunContext): Promise<void> {
+    return this.enqueue(() => this.runNow(context))
+  }
+
+  /**
+   * Applies a pushed event when it follows the stored cursor.
+   *
+   * @returns `true` when the device is up to date after the event. `false` when a run must read the feed.
+   */
+  handleEvent(event: SyncChangesEvent, context: SyncRunContext): Promise<boolean> {
+    return this.enqueue(async () => {
+      if (!context.isCurrent())
+        return true
+      const cursor = await this.options.loadCursor(context.userId)
+      // An event that ends at or before the cursor is one that the device already has.
+      if (event.cursor <= cursor)
+        return true
+      if (event.fromCursor > cursor || !event.changes)
+        return false
+
+      await this.applyChanges(event.changes, context)
+      if (!context.isCurrent())
+        return true
+      await this.options.saveCursor(context.userId, event.cursor)
+      return true
+    })
+  }
+
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(task, task)
+    this.queue = next.catch(() => {})
+    return next
+  }
+
+  private async applyChanges(changes: SyncChangeSet, context: SyncRunContext) {
+    for (const kind of this.options.kinds) {
+      if (!context.isCurrent())
+        return
+      await kind.apply(changes, context)
+    }
+  }
+
+  private async pull(context: SyncRunContext) {
+    const categories = [...new Set(this.options.kinds.flatMap(kind => kind.categories))]
+    for (let page = 0; page < MAX_PAGES_PER_RUN; page += 1) {
+      if (!context.isCurrent())
+        return
+      const since = await this.options.loadCursor(context.userId)
+      let response
+      try {
+        response = await this.options.client.readChanges(since, categories)
+      }
+      catch (error) {
+        // The cursor is not from this account, for example after the account lost its change rows.
+        if (!(error instanceof AccountSyncRequestError) || error.status !== 409 || since === 0)
+          throw error
+        for (const kind of this.options.kinds)
+          await kind.reset(context)
+        await this.options.saveCursor(context.userId, 0)
+        continue
+      }
+      if (!context.isCurrent())
+        return
+
+      await this.applyChanges(response.changes, context)
+      if (!context.isCurrent())
+        return
+      await this.options.saveCursor(context.userId, response.cursor)
+      if (!response.hasMore)
+        return
+    }
+  }
+
+  private async runNow(context: SyncRunContext) {
+    const { report } = this.options
+    if (!context.isCurrent())
+      return
+    report({ state: 'syncing' })
+    try {
+      // The feed comes first. The device then knows a deletion of another device before it sends its own changes.
+      await this.pull(context)
+
+      const kinds: Record<string, SyncPushResult> = {}
+      for (const kind of this.options.kinds) {
+        if (!context.isCurrent())
+          return
+        kinds[kind.key] = await kind.push(context)
+      }
+      if (!context.isCurrent())
+        return
+      report({ state: 'idle', kinds, lastSyncedAt: (this.options.now ?? Date.now)() })
+    }
+    catch (error) {
+      if (context.isCurrent())
+        report({ state: 'failed', failure: failureOf(error) })
+      throw error
+    }
+  }
+}

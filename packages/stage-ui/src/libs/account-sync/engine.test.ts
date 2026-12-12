@@ -1,0 +1,139 @@
+import type { SyncChangeSet, SyncChangesResponse, SyncMessage } from '@proj-airi/server-sdk-shared/v2'
+
+import type { SyncEngineReport, SyncKind } from './engine'
+
+import { describe, expect, it, vi } from 'vitest'
+
+import { AccountSyncRequestError } from './client'
+import { SyncEngine } from './engine'
+
+function messageOf(id: string): SyncMessage {
+  return { id, chatId: 'c1', senderId: 'owner', role: 'user', content: id, attachments: [], replyToMessageId: null, extra: null, seq: 1, createdAt: 0, updatedAt: 0, deletedAt: null }
+}
+
+function changesOf(...ids: string[]): SyncChangeSet {
+  return { chats: [], messages: ids.map(messageOf) }
+}
+
+function setup(pages: Array<SyncChangesResponse | Error>) {
+  let cursor = 0
+  const applied: string[] = []
+  const reports: SyncEngineReport[] = []
+  const steps: string[] = []
+  const kind: SyncKind = {
+    key: 'chats',
+    categories: ['chat', 'message'],
+    push: vi.fn<SyncKind['push']>(async () => {
+      steps.push('push')
+      return { pending: 0, refused: [] }
+    }),
+    apply: vi.fn<SyncKind['apply']>(async (changes) => {
+      steps.push('apply')
+      applied.push(...changes.messages.map(message => message.id))
+    }),
+    reset: vi.fn<SyncKind['reset']>(async () => {
+      steps.push('reset')
+    }),
+  }
+  const readChanges = vi.fn(async (_since: number) => {
+    const page = pages.shift()
+    if (!page)
+      return { cursor, hasMore: false, changes: changesOf() }
+    if (page instanceof Error)
+      throw page
+    return page
+  })
+  const engine = new SyncEngine({
+    client: { readChanges },
+    kinds: [kind],
+    loadCursor: async () => cursor,
+    saveCursor: async (_userId, next) => {
+      cursor = next
+    },
+    report: report => reports.push(report),
+    now: () => 1000,
+  })
+  const context = { userId: 'owner', isCurrent: () => true }
+  return { engine, kind, readChanges, applied, reports, steps, context, cursor: () => cursor }
+}
+
+describe('account sync engine', () => {
+  it('reads each page of the feed, saves the cursor after the device stored the page, then sends the local changes', async () => {
+    const { engine, readChanges, applied, reports, steps, context, cursor } = setup([
+      { cursor: 2, hasMore: true, changes: changesOf('m1', 'm2') },
+      { cursor: 3, hasMore: false, changes: changesOf('m3') },
+    ])
+
+    await engine.run(context)
+
+    expect(readChanges.mock.calls.map(([since]) => since)).toEqual([0, 2])
+    expect(applied).toEqual(['m1', 'm2', 'm3'])
+    expect(cursor()).toBe(3)
+    // The feed comes before the push, so a deletion of another device is known before this device sends its changes.
+    expect(steps).toEqual(['apply', 'apply', 'push'])
+    expect(reports).toEqual([{ state: 'syncing' }, { state: 'idle', kinds: { chats: { pending: 0, refused: [] } }, lastSyncedAt: 1000 }])
+  })
+
+  it('applies a pushed event that follows the cursor without a request', async () => {
+    const { engine, readChanges, applied, context, cursor } = setup([{ cursor: 5, hasMore: false, changes: changesOf() }])
+    await engine.run(context)
+    readChanges.mockClear()
+
+    expect(await engine.handleEvent({ fromCursor: 5, cursor: 6, changes: changesOf('m6') }, context)).toBe(true)
+
+    expect(applied).toEqual(['m6'])
+    expect(cursor()).toBe(6)
+    expect(readChanges).not.toHaveBeenCalled()
+  })
+
+  it('asks for a run after an event with a gap or without content, and ignores an event that it already has', async () => {
+    const { engine, applied, context, cursor } = setup([{ cursor: 5, hasMore: false, changes: changesOf() }])
+    await engine.run(context)
+
+    // The device missed the write from 5 to 7.
+    expect(await engine.handleEvent({ fromCursor: 7, cursor: 8, changes: changesOf('m8') }, context)).toBe(false)
+    // A large write pushes only its cursors.
+    expect(await engine.handleEvent({ fromCursor: 5, cursor: 9 }, context)).toBe(false)
+    // The feed already returned this write.
+    expect(await engine.handleEvent({ fromCursor: 3, cursor: 5, changes: changesOf('m5') }, context)).toBe(true)
+
+    expect(applied).toEqual([])
+    expect(cursor()).toBe(5)
+  })
+
+  it('reports a failed run with its reason and rejects, so the runner tries again', async () => {
+    const offline = setup([new TypeError('Failed to fetch')])
+    await expect(offline.engine.run(offline.context)).rejects.toThrow('Failed to fetch')
+    expect(offline.reports.at(-1)).toEqual({ state: 'failed', failure: 'offline' })
+    expect(offline.kind.push).not.toHaveBeenCalled()
+
+    const signedOut = setup([new AccountSyncRequestError(401, 'UNAUTHORIZED', 'Unauthorized')])
+    await expect(signedOut.engine.run(signedOut.context)).rejects.toThrow()
+    expect(signedOut.reports.at(-1)).toEqual({ state: 'failed', failure: 'unauthorized' })
+  })
+
+  it('reads from the start after the account refused the cursor', async () => {
+    const { engine, kind, readChanges, context, cursor } = setup([{ cursor: 5, hasMore: false, changes: changesOf() }])
+    await engine.run(context)
+    readChanges.mockRejectedValueOnce(new AccountSyncRequestError(409, 'SYNC_RESET_REQUIRED', 'Read from 0'))
+
+    await engine.run(context)
+
+    expect(kind.reset).toHaveBeenCalledOnce()
+    expect(readChanges.mock.calls.at(-1)?.[0]).toBe(0)
+    expect(cursor()).toBe(0)
+  })
+
+  it('stops before each write after the account changed', async () => {
+    let current = true
+    const { engine, kind, cursor } = setup([{ cursor: 2, hasMore: false, changes: changesOf('m1') }])
+    vi.mocked(kind.apply).mockImplementationOnce(async () => {
+      current = false
+    })
+
+    await engine.run({ userId: 'owner', isCurrent: () => current })
+
+    expect(cursor()).toBe(0)
+    expect(kind.push).not.toHaveBeenCalled()
+  })
+})

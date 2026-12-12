@@ -1,0 +1,494 @@
+import type { BatchWriteChatsResponse, SyncChangeSet, SyncChat, SyncMessage } from '@proj-airi/server-sdk-shared/v2'
+
+import type { ChatSyncState } from '../../database/repos/account-sync.repo'
+import type { ChatHistoryItem } from '../../types/chat'
+import type { ChatSessionMeta, ChatSessionRecord } from '../../types/chat-session'
+import type { SyncKind, SyncPushResult, SyncRefusalReason, SyncRefusedItem, SyncRunContext } from '../account-sync'
+import type { ChatBatchInput } from './batch-requests'
+import type { ChatBatchMessage, ProjectedMessage } from './sync-projection'
+
+import { errorMessageFrom } from '@moeru/std'
+import { BatchWriteChatsResponseSchema } from '@proj-airi/server-sdk-shared/v2'
+import { parse } from 'valibot'
+
+import { AccountSyncRequestError, readAccountResponse } from '../account-sync'
+import { downloadCloudMessageAttachments, uploadCloudAttachment } from './attachments'
+import { splitBatchRequests } from './batch-requests'
+import { characterIdOfRemoteChat } from './cloud-mapper'
+import { hashOfRemoteChat, hashOfRemoteMessage, importOriginOf, isAccountSyncableMessage, projectChat, projectMessage, remoteMessageToLocal, stableStringify } from './sync-projection'
+
+/** How a change of the account reaches one stored session. It runs in one task with the read and the write of the session. */
+export type ChatSessionChange = (current: ChatSessionRecord | undefined) => ChatSessionRecord | undefined
+
+/**
+ * What the chat sync needs from the owner of the sessions. The session store gives it.
+ *
+ * The sync never keeps a session. It reads the current one before each step, so a failed run loses nothing.
+ */
+export interface ChatSyncHost {
+  /** The metadata of each session of the account on this device. */
+  sessionMetas: (userId: string) => ChatSessionMeta[]
+  /** The stored session with its messages. */
+  readSession: (sessionId: string) => Promise<ChatSessionRecord | undefined>
+  /**
+   * Gives the latest session to `change` and stores the result, in one task. `change` returns nothing to leave the
+   * session as it is. A session that does not exist arrives as `undefined`, and the result creates it.
+   * The write is not a local change: it does not mark the session for a push and does not move its time.
+   */
+  updateSession: (sessionId: string, change: ChatSessionChange) => Promise<void>
+  /** Removes a session that the account deleted. It leaves no deletion to send. */
+  removeSession: (sessionId: string) => Promise<void>
+  /** Marks a session whose local content differs from the account, so the next push sends it. */
+  markChanged: (sessionId: string) => Promise<void>
+  /** Clears the mark of a pushed session when the session did not change since `revision`, and records that the account has it. */
+  markPushed: (sessionId: string, revision: number | undefined) => Promise<void>
+  /** The ids of the chats that the user deleted on this device and that the account can still hold. */
+  deletedChatIds: (userId: string) => Promise<string[]>
+  forgetDeletedChats: (userId: string, chatIds: string[]) => Promise<void>
+  /** Whether a session stays on this device, for example a hidden task session. */
+  staysLocal: (meta: ChatSessionMeta) => boolean
+}
+
+export interface ChatSyncStateStore {
+  getChatState: (userId: string, chatId: string) => Promise<ChatSyncState>
+  saveChatState: (userId: string, chatId: string, state: ChatSyncState) => Promise<void>
+  removeChatState: (userId: string, chatId: string) => Promise<void>
+  clearChatStates: (userId: string) => Promise<void>
+}
+
+export interface ChatSyncKindOptions {
+  host: ChatSyncHost
+  states: ChatSyncStateStore
+  serverUrl: string
+  /** A fetch that adds the credentials of the account. */
+  fetch: typeof fetch
+  /** Returns `false` while the user keeps chats on this device. A push then sends nothing, and the changes wait. */
+  isEnabled: () => boolean
+  /** @default 60_000 */
+  requestTimeoutMs?: number
+}
+
+/** The sessions that one push step reads, so a long history does not hold every message. */
+const SESSIONS_PER_STEP = 50
+
+function refusalReasonOf(status: number): SyncRefusalReason | undefined {
+  if (status === 413)
+    return 'too-large'
+  if (status === 400)
+    return 'invalid'
+  if (status === 403)
+    return 'forbidden'
+  if (status === 409)
+    return 'conflict'
+  return undefined
+}
+
+/** The time of an account message among local messages: before the first message that is later. */
+function insertByTime(messages: ChatHistoryItem[], message: ChatHistoryItem) {
+  const createdAt = message.createdAt ?? Number.POSITIVE_INFINITY
+  const index = messages.findIndex(item => (item.createdAt ?? Number.NEGATIVE_INFINITY) > createdAt)
+  if (index < 0)
+    messages.push(message)
+  else
+    messages.splice(index, 0, message)
+}
+
+/**
+ * The chat part of the account sync. See `docs/ai/adr/2026-12-06-account-sync.md`.
+ *
+ * - `push` sends each marked session to `POST /api/v1/chats/batch`: the chat fields, the messages that differ from
+ *   what the account holds, and the deletions. The route compares by id, so a repeated push stores nothing twice.
+ * - `apply` writes account chats and messages to the sessions. A local item with a change that the account does not
+ *   have stays, and the next push sends it.
+ */
+export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
+  const { host, states } = options
+  /** The sessions that the account refused, by the revision that it refused. A new local change tries again. */
+  const refusedRevisions = new Map<string, { revision: number | undefined, reason: SyncRefusalReason }>()
+  /** The sessions with a message that is larger than one request. The rest of such a session is in the account. */
+  const oversizedSessions = new Set<string>()
+
+  /** Each request checks the account again, so nothing of one account goes to the account that signs in during a run. */
+  function fetchOf(context: SyncRunContext): typeof fetch {
+    return async (input, init) => {
+      if (!context.isCurrent())
+        throw new Error('The account changed during the sync')
+      return options.fetch(input, init)
+    }
+  }
+
+  async function writeBatch(chats: ChatBatchInput[], context: SyncRunContext): Promise<BatchWriteChatsResponse> {
+    const response = await fetchOf(context)(new URL('/api/v1/chats/batch', options.serverUrl), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chats }),
+      signal: AbortSignal.timeout(options.requestTimeoutMs ?? 60_000),
+    })
+    return parse(BatchWriteChatsResponseSchema, await readAccountResponse(response))
+  }
+
+  interface PreparedSession {
+    sessionId: string
+    revision: number | undefined
+    chat: ChatBatchInput
+    /** The state of the chat in the account after the requests succeed. */
+    nextState: ChatSyncState
+  }
+
+  async function prepareSession(meta: ChatSessionMeta, context: SyncRunContext): Promise<PreparedSession | undefined> {
+    const record = await host.readSession(meta.sessionId)
+    if (!record)
+      return undefined
+    const state = await states.getChatState(context.userId, meta.sessionId)
+    const { fields, hash } = await projectChat(record.meta)
+    const nextState: ChatSyncState = { chat: hash, messages: {} }
+    const messages: ChatBatchMessage[] = []
+    const attachmentOptions = { apiFetch: fetchOf(context), serverUrl: options.serverUrl }
+
+    for (const message of record.messages) {
+      if (!isAccountSyncableMessage(message))
+        continue
+      let projected: ProjectedMessage | undefined
+      try {
+        projected = await projectMessage(context.userId, message, record.meta.createdAt)
+      }
+      catch (error) {
+        console.warn('[chat-sync] a message stays on this device:', errorMessageFrom(error))
+      }
+      if (!projected)
+        continue
+      if (state.messages[message.id] === projected.hash) {
+        nextState.messages[message.id] = projected.hash
+        continue
+      }
+
+      // The images upload first. The message then travels with its neighbors and keeps its place.
+      for (const [index, ref] of projected.imageRefs.entries())
+        await uploadCloudAttachment(projected.batch.mediaIds![index], ref, attachmentOptions)
+      messages.push(projected.batch)
+      nextState.messages[message.id] = projected.hash
+    }
+
+    // A message that the account holds and the device no longer has is one that the user deleted.
+    for (const messageId of Object.keys(state.messages)) {
+      if (!(messageId in nextState.messages))
+        messages.push({ id: messageId, deleted: true })
+    }
+
+    return { sessionId: meta.sessionId, revision: meta.syncDirty, chat: { ...fields, messages }, nextState }
+  }
+
+  /** Sends prepared sessions. A refused request with several chats is sent again chat by chat, to find the refused one. */
+  async function sendPrepared(prepared: PreparedSession[], context: SyncRunContext, refused: SyncRefusedItem[]) {
+    const { requests, skippedMessageIds } = splitBatchRequests(prepared.map(item => item.chat))
+
+    const refusedChatIds = new Map<string, SyncRefusalReason>()
+    for (const request of requests) {
+      try {
+        await writeBatch(request, context)
+      }
+      catch (error) {
+        const reason = error instanceof AccountSyncRequestError ? refusalReasonOf(error.status) : undefined
+        if (!reason)
+          throw error
+        if (request.length === 1) {
+          refusedChatIds.set(request[0].id, reason)
+          continue
+        }
+        for (const chat of request) {
+          try {
+            await writeBatch([chat], context)
+          }
+          catch (single) {
+            const singleReason = single instanceof AccountSyncRequestError ? refusalReasonOf(single.status) : undefined
+            if (!singleReason)
+              throw single
+            refusedChatIds.set(chat.id, singleReason)
+          }
+        }
+      }
+    }
+
+    const skipped = new Set(skippedMessageIds)
+    for (const item of prepared) {
+      const reason = refusedChatIds.get(item.sessionId)
+      if (reason) {
+        refusedRevisions.set(item.sessionId, { revision: item.revision, reason })
+        refused.push({ id: item.sessionId, reason })
+        continue
+      }
+      // A message that is larger than one request stays on the device. The status reports its session until a push
+      // of the session sends each message.
+      oversizedSessions.delete(item.sessionId)
+      for (const messageId of skipped) {
+        if (messageId in item.nextState.messages) {
+          delete item.nextState.messages[messageId]
+          oversizedSessions.add(item.sessionId)
+        }
+      }
+      await states.saveChatState(context.userId, item.sessionId, item.nextState)
+      await host.markPushed(item.sessionId, item.revision)
+      refusedRevisions.delete(item.sessionId)
+    }
+  }
+
+  async function push(context: SyncRunContext): Promise<SyncPushResult> {
+    const refused: SyncRefusedItem[] = []
+    const candidates = () => host.sessionMetas(context.userId).filter(meta => !host.staysLocal(meta))
+    // A session that the account never got has no mark after an update of the app. It needs a first push.
+    const needsPush = (meta: ChatSessionMeta) => meta.syncDirty !== undefined || !meta.cloudChatId
+
+    if (!options.isEnabled())
+      return { pending: candidates().filter(needsPush).length, refused }
+
+    const deletedChatIds = await host.deletedChatIds(context.userId)
+    for (let start = 0; start < deletedChatIds.length; start += SESSIONS_PER_STEP) {
+      const chatIds = deletedChatIds.slice(start, start + SESSIONS_PER_STEP)
+      if (!context.isCurrent())
+        return { pending: 0, refused }
+      await writeBatch(chatIds.map(id => ({ id, deleted: true as const, messages: [] })), context)
+      for (const chatId of chatIds)
+        await states.removeChatState(context.userId, chatId)
+      await host.forgetDeletedChats(context.userId, chatIds)
+    }
+
+    // Sessions and messages can arrive during a run, for example from an import. Each round reads the marks again.
+    const attempted = new Set<string>()
+    for (;;) {
+      if (!context.isCurrent())
+        return { pending: 0, refused }
+      const metas = candidates()
+        .filter(meta => needsPush(meta) && !attempted.has(meta.sessionId))
+        .filter((meta) => {
+          const earlier = refusedRevisions.get(meta.sessionId)
+          if (!earlier || earlier.revision !== meta.syncDirty)
+            return true
+          refused.push({ id: meta.sessionId, reason: earlier.reason })
+          attempted.add(meta.sessionId)
+          return false
+        })
+        .slice(0, SESSIONS_PER_STEP)
+      if (metas.length === 0)
+        break
+
+      const prepared: PreparedSession[] = []
+      for (const meta of metas) {
+        attempted.add(meta.sessionId)
+        if (!context.isCurrent())
+          return { pending: 0, refused }
+        const item = await prepareSession(meta, context)
+        if (item)
+          prepared.push(item)
+      }
+      await sendPrepared(prepared, context, refused)
+    }
+
+    const sessionIds = new Set(candidates().map(meta => meta.sessionId))
+    for (const sessionId of oversizedSessions) {
+      if (!sessionIds.has(sessionId))
+        oversizedSessions.delete(sessionId)
+      else if (!refused.some(item => item.id === sessionId))
+        refused.push({ id: sessionId, reason: 'too-large' })
+    }
+    return { pending: candidates().filter(meta => needsPush(meta) && !refusedRevisions.has(meta.sessionId)).length, refused }
+  }
+
+  async function applyChat(chatId: string, remoteChat: SyncChat | undefined, remoteMessages: SyncMessage[], deleted: Set<string>, context: SyncRunContext) {
+    // The user deleted this chat on this device, and the deletion waits for its push.
+    if (deleted.has(chatId))
+      return
+
+    const metas = host.sessionMetas(context.userId)
+    const localMeta = metas.find(meta => meta.sessionId === chatId)
+    if (remoteChat?.deletedAt) {
+      if (localMeta && !host.staysLocal(localMeta))
+        await host.removeSession(chatId)
+      await states.removeChatState(context.userId, chatId)
+      return
+    }
+    if (localMeta && host.staysLocal(localMeta))
+      return
+
+    const characterId = remoteChat ? characterIdOfRemoteChat(remoteChat) : undefined
+    // A local session holds one character. A chat with no character or with many stays in the account.
+    if (!localMeta && !characterId)
+      return
+
+    const state = await states.getChatState(context.userId, chatId)
+    const record = localMeta ? await host.readSession(chatId) : undefined
+    const nextState: ChatSyncState = { chat: state.chat, messages: { ...state.messages } }
+    let localDiffers = false
+
+    // The chat fields. A local value that the account does not have stays, and the next push sends it.
+    let chatFields: Partial<ChatSessionMeta> | undefined
+    /** The compared fields of the session that the plan read, to find a local rename, pin, or archive during the downloads. */
+    const comparedChatFields = (meta: ChatSessionMeta | undefined) => stableStringify(meta && { title: meta.title, pinnedAt: meta.pinnedAt, archivedAt: meta.archivedAt, imported: meta.imported })
+    const expectedChatFields = comparedChatFields(record?.meta)
+    let chatConflicted = false
+    if (remoteChat) {
+      const remoteHash = await hashOfRemoteChat(remoteChat)
+      const localHash = record ? (await projectChat(record.meta)).hash : undefined
+      if (remoteHash !== state.chat) {
+        nextState.chat = remoteHash
+        if (!record || localHash === state.chat || localHash === remoteHash) {
+          chatFields = {
+            title: remoteChat.title ?? undefined,
+            pinnedAt: remoteChat.pinnedAt === null ? undefined : Date.parse(remoteChat.pinnedAt),
+            archivedAt: remoteChat.archivedAt === null ? undefined : Date.parse(remoteChat.archivedAt),
+            imported: importOriginOf(remoteChat.metadata),
+          }
+        }
+        else {
+          localDiffers = true
+        }
+      }
+    }
+
+    // The messages. `expected` holds each local message that the plan read, to find a local write during the downloads.
+    const localById = new Map((record?.messages ?? []).flatMap(message => message.id ? [[message.id, message] as const] : []))
+    const upserts: SyncMessage[] = []
+    const removals: string[] = []
+    const expected = new Map<string, string | undefined>()
+    for (const remote of remoteMessages) {
+      const local = localById.get(remote.id)
+      if (remote.deletedAt !== null) {
+        delete nextState.messages[remote.id]
+        if (local) {
+          removals.push(remote.id)
+          expected.set(remote.id, stableStringify(local))
+        }
+        continue
+      }
+
+      const remoteHash = await hashOfRemoteMessage(remote)
+      const known = state.messages[remote.id]
+      if (remoteHash === known)
+        continue
+      nextState.messages[remote.id] = remoteHash
+      if (!local) {
+        // The account holds a message that the device deleted. The deletion waits for its push.
+        if (known !== undefined)
+          localDiffers = true
+        else
+          upserts.push(remote)
+        expected.set(remote.id, undefined)
+        continue
+      }
+
+      const projected = isAccountSyncableMessage(local) ? await projectMessage(context.userId, local, record!.meta.createdAt).catch(() => undefined) : undefined
+      if (projected?.hash === remoteHash)
+        continue
+      if (projected?.hash === known) {
+        upserts.push(remote)
+        expected.set(remote.id, stableStringify(local))
+      }
+      else {
+        localDiffers = true
+      }
+    }
+
+    const attachmentRefs = upserts.some(message => message.attachments.length > 0)
+      ? await downloadCloudMessageAttachments(upserts, chatId, { apiFetch: fetchOf(context), serverUrl: options.serverUrl })
+      : new Map<string, string>()
+    if (!context.isCurrent())
+      return
+
+    // The user can delete the chat during the downloads above. Its deletion then waits for the push, and the chat must
+    // not come back.
+    if ((await host.deletedChatIds(context.userId)).includes(chatId))
+      return
+
+    const conflicted: string[] = []
+    if (chatFields || upserts.length > 0 || removals.length > 0 || (!record && remoteChat)) {
+      await host.updateSession(chatId, (current) => {
+        // A session of the plan that is gone was removed on this device since the plan.
+        if (!current && (!remoteChat || record))
+          return undefined
+        // A rename, a pin, or an archive on the device since the plan stays. The next push sends it.
+        chatConflicted = Boolean(chatFields) && comparedChatFields(current?.meta) !== expectedChatFields
+        const meta: ChatSessionMeta = current
+          ? { ...current.meta, ...(chatConflicted ? {} : chatFields) }
+          : {
+              sessionId: chatId,
+              userId: context.userId,
+              characterId: characterId!,
+              createdAt: Date.parse(remoteChat!.createdAt),
+              updatedAt: Date.parse(remoteChat!.updatedAt),
+              ...chatFields,
+            }
+        // The session moves with the chat when the account moved the chat to another character.
+        if (characterId)
+          meta.characterId = characterId
+        if (remoteChat && Date.parse(remoteChat.updatedAt) > meta.updatedAt)
+          meta.updatedAt = Date.parse(remoteChat.updatedAt)
+        meta.cloudChatId = chatId
+
+        const messages = [...current?.messages ?? []]
+        const indexOf = (id: string) => messages.findIndex(message => message.id === id)
+        // A message that changed on the device since the plan keeps its local content. The next push sends it.
+        const unchanged = (id: string) => {
+          const index = indexOf(id)
+          const now = index < 0 ? undefined : stableStringify(messages[index])
+          if (now === expected.get(id))
+            return true
+          conflicted.push(id)
+          return false
+        }
+
+        for (const id of removals) {
+          if (unchanged(id))
+            messages.splice(indexOf(id), 1)
+        }
+        for (const remote of upserts) {
+          if (!unchanged(remote.id))
+            continue
+          const local = remoteMessageToLocal(remote, attachmentRefs)
+          const index = indexOf(remote.id)
+          if (index < 0)
+            insertByTime(messages, local)
+          else
+            messages[index] = local
+        }
+        return { meta, messages }
+      })
+    }
+
+    for (const id of conflicted)
+      nextState.messages[id] = state.messages[id]
+    await states.saveChatState(context.userId, chatId, nextState)
+    if (localDiffers || chatConflicted || conflicted.length > 0)
+      await host.markChanged(chatId)
+  }
+
+  return {
+    key: 'chats',
+    categories: ['chat', 'message'],
+    push,
+
+    async apply(changes: SyncChangeSet, context: SyncRunContext) {
+      const chatsById = new Map(changes.chats.map(chat => [chat.id, chat]))
+      const messagesByChatId = Map.groupBy(changes.messages, message => message.chatId)
+      const chatIds = new Set([...chatsById.keys(), ...messagesByChatId.keys()])
+      if (chatIds.size === 0)
+        return
+
+      const deleted = new Set(await host.deletedChatIds(context.userId))
+      for (const chatId of chatIds) {
+        if (!context.isCurrent())
+          return
+        await applyChat(chatId, chatsById.get(chatId), messagesByChatId.get(chatId) ?? [], deleted, context)
+      }
+    },
+
+    async reset(context: SyncRunContext) {
+      // The account lost its change rows. The device keeps each chat and sends it again, so nothing of the user is lost.
+      await states.clearChatStates(context.userId)
+      refusedRevisions.clear()
+      oversizedSessions.clear()
+      for (const meta of host.sessionMetas(context.userId)) {
+        if (!host.staysLocal(meta))
+          await host.markChanged(meta.sessionId)
+      }
+    },
+  }
+}

@@ -1,10 +1,22 @@
 import type { ChatSessionMeta } from '../../types/chat-session'
 
 /**
- * Whether a session stays on this device. Cloud chats carry no task status and no scene bindings, so a hidden task session or a scene session never syncs.
- * Otherwise another device adopts a scene as an owner conversation.
- * An import from another AI app can hold some thousand chats, and the cloud takes one request for each chat, so imported sessions do not sync.
+ * Whether a session never leaves this device. A hidden task session, the space of a recipe, and a scene session belong
+ * to work on one device. Another device would show a scene as a conversation of the owner.
+ */
+export function staysOnDevice(meta: Pick<ChatSessionMeta, 'hidden' | 'recipeId' | 'bindings'>) {
+  return Boolean(meta.hidden || meta.recipeId || meta.bindings?.length)
+}
+
+/**
+ * Whether the chat sync from before the account sync keeps a session on this device.
+ *
+ * NOTICE:
+ * That sync takes one request for each chat, and an import from another AI app can hold some thousand chats, so it
+ * also keeps imported sessions. The account sync sends them as each other session.
+ * Source: docs/ai/adr/2026-12-06-account-sync.md, section 3.
+ * Removal condition: the removal of the `account-sync` flag. `staysOnDevice` replaces this function then.
  */
 export function staysLocal(meta: Pick<ChatSessionMeta, 'hidden' | 'recipeId' | 'bindings' | 'imported'>) {
-  return Boolean(meta.hidden || meta.recipeId || meta.bindings?.length || meta.imported)
+  return staysOnDevice(meta) || Boolean(meta.imported)
 }
