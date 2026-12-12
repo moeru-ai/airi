@@ -7,6 +7,8 @@ import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
 import { defineProvider } from '../../registry'
 
+const ANTHROPIC_API_VERSION = '2023-06-01'
+
 const anthropicConfigSchema = z.object({
   apiKey: z
     .string('API Key'),
@@ -95,7 +97,11 @@ export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
       checks: [ProviderValidationCheck.Connectivity, ProviderValidationCheck.ChatCompletions],
       additionalHeaders: {
         'anthropic-dangerous-direct-browser-access': 'true',
+        'anthropic-version': ANTHROPIC_API_VERSION,
       },
+      // Anthropic answers the models endpoint with 200 for an accepted request.
+      // A 404 (no such route) and a 429 (rate limit) do not prove a wrong key, so both keep the verdict.
+      connectivityFailureStatus: status => status >= 400 && status !== 404 && status !== 429,
     }),
   },
 })

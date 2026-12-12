@@ -86,6 +86,62 @@ describe('createOpenAICompatibleValidators', () => {
     expect(generateTextMock).not.toHaveBeenCalled()
   })
 
+  it('connectivity check fails on a server error by default', async () => {
+    fetchMock.mockResolvedValue(new Response('{}', { status: 503 }))
+
+    const [connectivityValidator] = await getProviderValidators({
+      checks: [ProviderValidationCheck.Connectivity],
+    })
+
+    const result = await connectivityValidator.validator(config, provider, providerExtra, { t: mockT })
+
+    expect(result.valid).toBe(false)
+    expect(result.reason).toContain('Connectivity check failed: HTTP 503')
+  })
+
+  // Many OpenAI-compatible providers answer GET /models with 4xx and still serve chat.
+  // The default keeps that answer green, so providers with a stricter contract opt in.
+  it('connectivity check passes on a client error by default', async () => {
+    fetchMock.mockResolvedValue(new Response('{}', { status: 404 }))
+
+    const [connectivityValidator] = await getProviderValidators({
+      checks: [ProviderValidationCheck.Connectivity],
+    })
+
+    const result = await connectivityValidator.validator(config, provider, providerExtra, { t: mockT })
+
+    expect(result.valid).toBe(true)
+  })
+
+  // https://github.com/moeru-ai/airi/pull/1238 added the models probe to fail an invalid key.
+  // A rejected key answers 401 or 403, so the default fails those statuses for every provider.
+  it.each([401, 403])('connectivity check fails on a rejected key answer (HTTP %i) by default', async (status) => {
+    fetchMock.mockResolvedValue(new Response('{}', { status }))
+
+    const [connectivityValidator] = await getProviderValidators({
+      checks: [ProviderValidationCheck.Connectivity],
+    })
+
+    const result = await connectivityValidator.validator(config, provider, providerExtra, { t: mockT })
+
+    expect(result.valid).toBe(false)
+    expect(result.reason).toContain(`Connectivity check failed: HTTP ${status}`)
+  })
+
+  it('connectivity check fails on a client error when the provider opts in', async () => {
+    fetchMock.mockResolvedValue(new Response('{}', { status: 401 }))
+
+    const [connectivityValidator] = await getProviderValidators({
+      checks: [ProviderValidationCheck.Connectivity],
+      connectivityFailureStatus: status => status >= 400,
+    })
+
+    const result = await connectivityValidator.validator(config, provider, providerExtra, { t: mockT })
+
+    expect(result.valid).toBe(false)
+    expect(result.reason).toContain('Connectivity check failed: HTTP 401')
+  })
+
   it('does not probe chat completions with a synthetic fallback model', async () => {
     listModelsMock.mockResolvedValue([])
 
