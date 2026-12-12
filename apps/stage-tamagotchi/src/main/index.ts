@@ -388,7 +388,7 @@ app.whenReady().then(async () => {
       const handlers = setupChatRequests(context, dependsOn.pendingActions, {
         getRuntime: () => userFacingMainWindow?.webContents,
         isChatWindow: window => chatWindowManager?.owns(window) === true,
-        presentConfirmation: dependsOn.hostApprovals.confirm,
+        presentConfirmation: (view, signal) => dependsOn.hostApprovals.ask(view, { signal }),
         readCommandWorkspace: dependsOn.mcpManager.readBundledTerminalCwd,
         readForegroundApp: dependsOn.mcpManager.readBundledForeground,
       })

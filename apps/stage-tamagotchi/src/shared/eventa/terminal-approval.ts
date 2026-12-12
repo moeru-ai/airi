@@ -99,7 +99,7 @@ const confirmationApprovalViewSchema = v.strictObject({
 export const terminalApprovalViewSchema = v.union([terminalCommandApprovalViewSchema, confirmationApprovalViewSchema])
 /** One action that waits for the owner. The chat shows it as an approval card under its tool call. */
 export type TerminalApprovalView = v.InferOutput<typeof terminalApprovalViewSchema>
-export type ApprovalPrompt = Omit<v.InferOutput<typeof confirmationApprovalViewSchema>, 'kind' | 'actionId'>
+export type ConfirmationApprovalView = v.InferOutput<typeof confirmationApprovalViewSchema>
 /** How an action that waited for the owner ended. `closed` means that it ended before a decision, for example on expiry. */
 export type HostApprovalOutcome = 'approved' | 'rejected' | 'closed'
 

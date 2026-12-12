@@ -1,6 +1,6 @@
 import type { ElectronMainEmitOptions } from '@moeru/eventa/adapters/electron/main'
 
-import type { ApprovalPrompt } from '../../../../shared/eventa/terminal-approval'
+import type { ConfirmationApprovalView } from '../../../../shared/eventa/terminal-approval'
 
 import { EventEmitter } from 'node:events'
 
@@ -26,7 +26,7 @@ function fixture() {
   const chat = createWindowIpc(ipc)
   const other = createWindowIpc(ipc)
   electron.fromWebContents.mockImplementation(sender => [runtime, chat, other].find(window => window.window.webContents === sender)?.window)
-  const presentConfirmation = vi.fn<(request: ApprovalPrompt, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(false)
+  const presentConfirmation = vi.fn<(view: ConfirmationApprovalView, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(false)
   const actions = new PendingActionManager()
   const chatRequests = setupChatRequests(main.context, actions, {
     getRuntime: () => runtime.window.webContents,
@@ -120,7 +120,7 @@ describe('main Chat request IPC', () => {
     const runtime = createWindowIpc(ipc)
     const chat = createWindowIpc(ipc)
     electron.fromWebContents.mockImplementation(sender => [runtime, chat].find(window => window.window.webContents === sender)?.window)
-    const presentConfirmation = vi.fn<(request: ApprovalPrompt, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(true)
+    const presentConfirmation = vi.fn<(view: ConfirmationApprovalView, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(true)
     const actions = new PendingActionManager()
     setupChatRequests(main.context, actions, {
       getRuntime: () => runtime.window.webContents,
@@ -140,7 +140,7 @@ describe('main Chat request IPC', () => {
     const runtime = createWindowIpc(ipc)
     const chat = createWindowIpc(ipc)
     electron.fromWebContents.mockImplementation(sender => [runtime, chat].find(window => window.window.webContents === sender)?.window)
-    const presentConfirmation = vi.fn<(request: ApprovalPrompt, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(true)
+    const presentConfirmation = vi.fn<(view: ConfirmationApprovalView, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(true)
     const actions = new PendingActionManager()
     setupChatRequests(main.context, actions, {
       getRuntime: () => runtime.window.webContents,
@@ -160,7 +160,7 @@ describe('main Chat request IPC', () => {
     const runtime = createWindowIpc(ipc)
     const chat = createWindowIpc(ipc)
     electron.fromWebContents.mockImplementation(sender => [runtime, chat].find(window => window.window.webContents === sender)?.window)
-    const presentConfirmation = vi.fn<(request: ApprovalPrompt, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(true)
+    const presentConfirmation = vi.fn<(view: ConfirmationApprovalView, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(true)
     const actions = new PendingActionManager()
     let foregroundApp = 'Notes'
     setupChatRequests(main.context, actions, {
@@ -190,7 +190,7 @@ describe('main Chat request IPC', () => {
     const runtime = createWindowIpc(ipc)
     const chat = createWindowIpc(ipc)
     electron.fromWebContents.mockImplementation(sender => [runtime, chat].find(window => window.window.webContents === sender)?.window)
-    const presentConfirmation = vi.fn<(request: ApprovalPrompt, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(true)
+    const presentConfirmation = vi.fn<(view: ConfirmationApprovalView, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(true)
     const actions = new PendingActionManager({ autoGrantTtlMs: 30_000 })
     setupChatRequests(main.context, actions, {
       getRuntime: () => runtime.window.webContents,

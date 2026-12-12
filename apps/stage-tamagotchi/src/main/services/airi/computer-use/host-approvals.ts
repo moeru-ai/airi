@@ -1,10 +1,8 @@
 import type { WebContents } from 'electron'
 
-import type { ApprovalPrompt, HostApprovalOutcome, TerminalApprovalView } from '../../../../shared/eventa/terminal-approval'
+import type { HostApprovalOutcome, TerminalApprovalView } from '../../../../shared/eventa/terminal-approval'
 import type { I18n } from '../../../libs/i18n'
 import type { PendingActionManager } from './action-manager'
-
-import { randomUUID } from 'node:crypto'
 
 import { useLogg } from '@guiiai/logg'
 import { defineInvokeHandler } from '@moeru/eventa'
@@ -79,7 +77,7 @@ export function setupHostApprovals(params: {
    * Waits for the owner to decide on one action. Resolves `false` when the action stops waiting first: on `signal`, at
    * `expiresAt`, or on a decision that `isPending` no longer allows.
    */
-  function wait(view: TerminalApprovalView, isPending: () => boolean, signal?: AbortSignal, expiresAt?: number): Promise<boolean> {
+  function ask(view: TerminalApprovalView, { isPending = () => true, signal, expiresAt }: { isPending?: () => boolean, signal?: AbortSignal, expiresAt?: number } = {}): Promise<boolean> {
     if (signal?.aborted)
       return Promise.resolve(false)
     return new Promise<boolean>((resolve) => {
@@ -116,13 +114,8 @@ export function setupHostApprovals(params: {
     const { requestId } = action.terminal.snapshot
     const request = params.actions.validateRequest(requestId, action.attribution, { allowClosed: true })
     const view: TerminalApprovalView = { kind: 'terminal', actionId, expiresAt: action.expiresAt, serverName: action.terminal.serverName, snapshot: action.terminal.snapshot, submission: { sessionId: request.sessionId, turnId: request.turnId, text: request.text, senderWebContentsId: request.senderWebContentsId } }
-    return await wait(view, () => params.actions.get(actionId)?.status === 'pending', params.actions.requestSignal(requestId, action.attribution), action.expiresAt)
+    return await ask(view, { isPending: () => params.actions.get(actionId)?.status === 'pending', signal: params.actions.requestSignal(requestId, action.attribution), expiresAt: action.expiresAt })
   }
 
-  async function confirm(request: ApprovalPrompt, signal?: AbortSignal): Promise<boolean> {
-    const view: TerminalApprovalView = { kind: 'confirmation', actionId: randomUUID(), ...request }
-    return await wait(view, () => true, signal)
-  }
-
-  return { present, confirm }
+  return { present, ask }
 }

@@ -1,7 +1,7 @@
 import type { createContext } from '@moeru/eventa/adapters/electron/main'
 import type { BrowserWindow, WebContents } from 'electron'
 
-import type { ApprovalPrompt } from '../../../../shared/eventa/terminal-approval'
+import type { ConfirmationApprovalView } from '../../../../shared/eventa/terminal-approval'
 import type { PendingActionManager } from './action-manager'
 import type { InvocationAttribution } from './attribution'
 
@@ -14,6 +14,7 @@ import { approvalGrantModeSchema, chatRequestCancel, chatRequestFinish, chatRequ
 import { requireMainFrameSender } from '../../../libs/electron/window-context'
 import { ApprovalGrants } from './approval-grants'
 import { ChatSurfaces } from './chat-surfaces'
+import { RuntimeDocuments } from './runtime-documents'
 
 const sessionGrantSchema = v.strictObject({
   sessionId: chatRequestSchema.entries.sessionId,
@@ -44,40 +45,19 @@ export interface ComputerUseApprovalRequest {
 export function setupChatRequests(context: ReturnType<typeof createContext>['context'], actions: PendingActionManager, sources: {
   getRuntime: () => WebContents | undefined
   isChatWindow: (window: BrowserWindow) => boolean
-  presentConfirmation: (request: ApprovalPrompt, signal?: AbortSignal) => Promise<boolean>
+  presentConfirmation: (view: ConfirmationApprovalView, signal?: AbortSignal) => Promise<boolean>
   readCommandWorkspace?: () => Promise<string | undefined>
   readForegroundApp?: () => Promise<{ appName: string, windowTitle?: string } | undefined>
 }) {
-  const documents = new WeakMap<WebContents, AbortController>()
+  const documents = new RuntimeDocuments(senderId => actions.cancelBySender(senderId))
   const surfaces = new ChatSurfaces(sources)
   const grants = new ApprovalGrants(actions, sources)
-
-  function documentSignal(sender: WebContents) {
-    const observed = documents.get(sender)
-    if (observed)
-      return observed.signal
-    const document = new AbortController()
-    const senderId = sender.id
-    documents.set(sender, document)
-    const invalidate = () => {
-      documents.get(sender)?.abort()
-      documents.set(sender, new AbortController())
-      actions.cancelBySender(senderId)
-    }
-    sender.once('destroyed', invalidate)
-    sender.on('render-process-gone', invalidate)
-    sender.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
-      if (isMainFrame && !isSameDocument)
-        invalidate()
-    })
-    return document.signal
-  }
 
   defineInvokeHandler(context, chatRequestRegister, (input, options) => {
     const sender = requireMainFrameSender(options)
     if (sender !== sources.getRuntime())
       return {}
-    documentSignal(sender)
+    documents.signal(sender)
     return { requestId: actions.registerRequest(input, sender.id).id }
   })
   defineInvokeHandler(context, sessionApprovalGrantPreview, async (input, options) => {
@@ -110,10 +90,12 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
 
     actions.validateRequest(request.requestId, request.attribution, { allowClosed: true })
     const requestSignal = actions.requestSignal(request.requestId, request.attribution)
-    const approvalSignal = AbortSignal.any([requestSignal, documentSignal(runtime.webContents), ...(signal ? [signal] : [])])
+    const approvalSignal = AbortSignal.any([requestSignal, documents.signal(runtime.webContents), ...(signal ? [signal] : [])])
     let approved: boolean
     try {
       approved = await sources.presentConfirmation({
+        kind: 'confirmation',
+        actionId: request.actionId,
         summary: request.summary,
         sessionId: request.attribution.sessionId,
         turnId: request.attribution.turnId,

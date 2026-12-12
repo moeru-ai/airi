@@ -9,7 +9,6 @@ import { Notification } from 'electron'
 // Remove when Electron keeps a shown notification alive by itself.
 const shown = new Set<Notification>()
 
-/** A click runs `onClick` once. The caller closes the notification when its reason ends. */
 export function showNotification(options: NotificationConstructorOptions, onClick?: () => void): Notification {
   const notification = new Notification(options)
   shown.add(notification)

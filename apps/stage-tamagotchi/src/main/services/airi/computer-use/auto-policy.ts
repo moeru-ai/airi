@@ -156,7 +156,7 @@ export async function readAutoScope(lane: TurboLane, mode: 'auto' | 'full', read
   return { frozenAppName: appName }
 }
 
-/** A denied foreground application blocks Computer Use Auto grant. */
+/** Auto never acts in a password manager, an authenticator, a wallet, or a terminal, so these apps cannot start it. */
 export function isAutoGrantForegroundDenied(appName?: string, windowTitle?: string): boolean {
   return isDeniedWindow(appName) || isDeniedWindow(windowTitle) || isTerminalWindow(appName) || isTerminalWindow(windowTitle)
 }

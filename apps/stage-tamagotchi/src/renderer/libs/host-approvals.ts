@@ -4,10 +4,9 @@ import type { InjectionKey } from 'vue'
 import type { HostApprovalOutcome, TerminalApprovalView } from '../../shared/eventa/terminal-approval'
 
 import { errorMessageFrom } from '@moeru/std'
-import { releaseApproval, requestApproval, settleApproval } from '@proj-airi/stage-ui/tools/approval'
 import { nextTick, shallowReactive } from 'vue'
 
-import { cardIdOf, cardRequestOf } from './host-approval-card'
+import { cardIdOf, HostApprovalCards } from './host-approval-card'
 
 /** One action that waits, or waited, for the owner in this window. */
 export interface HostApproval {
@@ -50,7 +49,7 @@ export class HostApprovals {
   /** The actions of this window, by action id. A settled action stays, so its card keeps the outcome. */
   readonly approvals = shallowReactive(new Map<string, HostApproval>())
 
-  private readonly waiting = new Set<string>()
+  private readonly cards = new HostApprovalCards()
   /** The actions that Main settled. A decision of this window no longer goes to Main for them. */
   private readonly settledByMain = new Set<string>()
   private readonly stop: () => void
@@ -79,20 +78,17 @@ export class HostApprovals {
   /** Stops listening to Main. This window stops waiting, and the cards of other chat windows can still decide. */
   dispose() {
     this.stop()
-    this.waiting.forEach(actionId => releaseApproval(cardIdOf(actionId)))
-    this.waiting.clear()
+    this.cards.releaseAll()
   }
 
   private present(view: TerminalApprovalView) {
     if (this.approvals.has(view.actionId))
       return
     this.approvals.set(view.actionId, { view, cardId: cardIdOf(view.actionId), toolCallId: view.kind === 'terminal' ? view.snapshot.toolCallId : view.toolCallId, settled: false })
-    this.waiting.add(view.actionId)
-    void requestApproval(cardIdOf(view.actionId), cardRequestOf(view)).then(async (decision) => {
-      this.waiting.delete(view.actionId)
+    void this.cards.open(view).then(async (approved) => {
       this.markSettled(view.actionId)
-      if (decision && !this.settledByMain.has(view.actionId))
-        await this.channel.decide({ actionId: view.actionId, approved: decision.approved }).catch(error => console.warn('Failed to send an approval decision:', errorMessageFrom(error)))
+      if (approved !== undefined && !this.settledByMain.has(view.actionId))
+        await this.channel.decide({ actionId: view.actionId, approved }).catch(error => console.warn('Failed to send an approval decision:', errorMessageFrom(error)))
     })
   }
 
@@ -102,8 +98,7 @@ export class HostApprovals {
       return
     this.settledByMain.add(actionId)
     this.markSettled(actionId)
-    // `closed` shows that the action did not run.
-    settleApproval(cardIdOf(actionId), outcome === 'closed' ? undefined : { approved: outcome === 'approved' })
+    this.cards.settle(actionId, outcome)
   }
 
   private markSettled(actionId: string) {
