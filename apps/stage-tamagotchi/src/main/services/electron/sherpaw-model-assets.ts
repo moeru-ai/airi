@@ -33,19 +33,7 @@ const models: ModelAsset[] = Object.values(sherpawModels).map(model => ({
   ],
 }))
 
-/**
- * Serves installed model pairs from the user data directory.
- *
- * Triggering workflow:
- *
- * Sherpaw renderer `fetchSherpawModel`
- *   -> `airi-model://assets/<id>/<revision>/<file>`
- *     -> `protocol.handle`
- *       -> `ModelAssetRepository.open`
- * Sherpaw settings `cancelSherpawModelAssets`
- *   -> `electronModelAssetCancel`
- *     -> `ModelAssetRepository.cancel`
- */
+/** Serves installed model pairs from the user data directory, and reports their downloads to every window. */
 export function setupSherpawModelAssets(context: ReturnType<typeof createContext>['context']): void {
   const storage = new FileModelAssetStorage(join(app.getPath('userData'), 'model-assets'))
   const repository = new ModelAssetRepository(models, storage)

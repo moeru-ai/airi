@@ -130,17 +130,13 @@ export interface ForegroundContextLike {
   windowTitle?: string
 }
 
-/** A denied foreground application blocks Computer Use Auto grant. */
 /** The workspace of Command Auto, or the app of Computer Use Auto, that a grant keeps. Full keeps none. */
 export interface AutoScope {
   workspaceRoot?: string
   frozenAppName?: string
 }
 
-/**
- * Reads the scope that a wider mode keeps. Command Auto needs a workspace, and Computer Use Auto needs a foreground app
- * that Auto may act in. Otherwise it returns why the mode cannot start.
- */
+/** Auto acts only inside its scope, so it cannot start without a workspace, or without an app in front that it may act in. */
 export async function readAutoScope(lane: TurboLane, mode: 'auto' | 'full', readers: {
   readCommandWorkspace?: () => Promise<string | undefined>
   readForegroundApp?: () => Promise<{ appName: string, windowTitle?: string } | undefined>
@@ -160,6 +156,7 @@ export async function readAutoScope(lane: TurboLane, mode: 'auto' | 'full', read
   return { frozenAppName: appName }
 }
 
+/** A denied foreground application blocks Computer Use Auto grant. */
 export function isAutoGrantForegroundDenied(appName?: string, windowTitle?: string): boolean {
   return isDeniedWindow(appName) || isDeniedWindow(windowTitle) || isTerminalWindow(appName) || isTerminalWindow(windowTitle)
 }

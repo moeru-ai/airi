@@ -9,7 +9,6 @@ import { randomUUID } from 'node:crypto'
 export class ConsentPreviews {
   private readonly latest = new Map<string, { token: string, mode: 'auto' | 'full', scope: AutoScope }>()
 
-  /** Keeps the scope of a new note in place of the older note of the same key. Returns its token. */
   freeze(key: string, mode: 'auto' | 'full', scope: AutoScope): string {
     const token = randomUUID()
     this.latest.set(key, { token, mode, scope })
@@ -23,9 +22,5 @@ export class ConsentPreviews {
       return undefined
     this.latest.delete(key)
     return preview.scope
-  }
-
-  drop(key: string) {
-    this.latest.delete(key)
   }
 }

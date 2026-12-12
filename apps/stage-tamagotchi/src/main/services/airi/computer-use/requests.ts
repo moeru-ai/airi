@@ -12,9 +12,8 @@ import * as v from 'valibot'
 
 import { approvalGrantModeSchema, chatRequestCancel, chatRequestFinish, chatRequestRegister, sessionApprovalGrant, sessionApprovalGrantDetails, sessionApprovalGrantPreview, turboLaneSchema } from '../../../../shared/eventa/terminal-approval'
 import { requireMainFrameSender } from '../../../libs/electron/window-context'
-import { readAutoScope } from './auto-policy'
+import { ApprovalGrants } from './approval-grants'
 import { ChatSurfaces } from './chat-surfaces'
-import { ConsentPreviews } from './consent-previews'
 
 const sessionGrantSchema = v.strictObject({
   sessionId: chatRequestSchema.entries.sessionId,
@@ -51,7 +50,7 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
 }) {
   const documents = new WeakMap<WebContents, AbortController>()
   const surfaces = new ChatSurfaces(sources)
-  const previews = new ConsentPreviews()
+  const grants = new ApprovalGrants(actions, sources)
 
   function documentSignal(sender: WebContents) {
     const observed = documents.get(sender)
@@ -81,23 +80,16 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
     documentSignal(sender)
     return { requestId: actions.registerRequest(input, sender.id).id }
   })
-  /** The Runtime that a chat window changes grants for. Other senders cannot read or change grants. */
-  const runtimeOf = (options: Parameters<typeof requireMainFrameSender>[0]) => surfaces.runtimeFor(requireMainFrameSender(options))
-
   defineInvokeHandler(context, sessionApprovalGrantPreview, async (input, options) => {
-    const runtime = runtimeOf(options)
+    const runtime = surfaces.runtimeFor(requireMainFrameSender(options))
     if (!runtime)
       return false
     const { sessionId, lane, mode } = v.parse(sessionGrantPreviewSchema, input)
-    const scope = await readAutoScope(lane, mode, sources)
-    if ('unavailableReason' in scope)
-      return scope
-    const token = previews.freeze(`${runtime.id}:${sessionId}:${lane}`, mode, scope)
-    return { token, workspaceRoot: scope.workspaceRoot, appName: scope.frozenAppName }
+    return await grants.preview(runtime, sessionId, lane, mode)
   })
 
   defineInvokeHandler(context, sessionApprovalGrantDetails, (input, options) => {
-    const runtime = runtimeOf(options)
+    const runtime = surfaces.runtimeFor(requireMainFrameSender(options))
     if (!runtime)
       return false
     const { sessionId, lane } = v.parse(sessionGrantDetailsSchema, input)
@@ -105,29 +97,11 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
   })
 
   defineInvokeHandler(context, sessionApprovalGrant, async (input, options) => {
-    const runtime = runtimeOf(options)
+    const runtime = surfaces.runtimeFor(requireMainFrameSender(options))
     if (!runtime)
       return false
     const { sessionId, lane, mode, token } = v.parse(sessionGrantSchema, input)
-    const key = `${runtime.id}:${sessionId}:${lane}`
-    const currentGrant = () => actions.grantMode(lane, sessionId, runtime.id)
-
-    if (mode === 'ask') {
-      previews.drop(key)
-      actions.setGrant(lane, sessionId, runtime.id, 'ask')
-      return 'ask'
-    }
-    if (currentGrant() === mode)
-      return mode
-
-    // A remembered mode shows no note and brings no token, so its scope comes from now.
-    const scope = previews.take(key, mode, token) ?? await readAutoScope(lane, mode, sources)
-    if ('unavailableReason' in scope)
-      return scope
-    if (runtime !== sources.getRuntime())
-      return currentGrant()
-    actions.setGrant(lane, sessionId, runtime.id, mode, scope)
-    return mode
+    return await grants.grant(runtime, sessionId, lane, mode, token)
   })
   async function presentComputerUse(request: ComputerUseApprovalRequest, signal?: AbortSignal) {
     const runtime = surfaces.runtime()

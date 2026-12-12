@@ -1,13 +1,10 @@
-import type { ApprovalDecision, ApprovalRequest } from '@proj-airi/stage-ui/tools/approval'
+import type { ApprovalRequest } from '@proj-airi/stage-ui/tools/approval'
 
-import type { HostApprovalOutcome, TerminalApprovalView } from '../../shared/eventa/terminal-approval'
-
-import { releaseApproval, requestApproval, settleApproval } from '@proj-airi/stage-ui/tools/approval'
+import type { TerminalApprovalView } from '../../shared/eventa/terminal-approval'
 
 /** The approval card of an action. Every chat window shows the same card. */
 export const cardIdOf = (actionId: string) => `host-approval:${actionId}`
 
-/** The card of a prepared command. Its labels are i18n keys, so the card follows the language of the app. */
 function commandRequest(view: Extract<TerminalApprovalView, { kind: 'terminal' }>): ApprovalRequest {
   const { snapshot } = view
   return {
@@ -33,7 +30,6 @@ function commandRequest(view: Extract<TerminalApprovalView, { kind: 'terminal' }
   }
 }
 
-/** The card of a Computer Use action. */
 function computerUseRequest(view: Extract<TerminalApprovalView, { kind: 'confirmation' }>): ApprovalRequest {
   return {
     kind: 'host-computer-use',
@@ -51,17 +47,7 @@ function computerUseRequest(view: Extract<TerminalApprovalView, { kind: 'confirm
   }
 }
 
-/** Shows the card of an action in this window. Resolves with the decision of the owner, or none when the card closes first. */
-export function openCard(view: TerminalApprovalView): Promise<ApprovalDecision | undefined> {
-  return requestApproval(cardIdOf(view.actionId), view.kind === 'terminal' ? commandRequest(view) : computerUseRequest(view))
-}
-
-/** Shows the outcome that Main reports, in every window. `closed` shows that the action did not run. */
-export function settleCard(actionId: string, outcome: HostApprovalOutcome) {
-  settleApproval(cardIdOf(actionId), outcome === 'closed' ? undefined : { approved: outcome === 'approved' })
-}
-
-/** Stops waiting for the card in this window only. Other windows keep their card. */
-export function releaseCard(actionId: string) {
-  releaseApproval(cardIdOf(actionId))
+/** The card of an action. Its labels are i18n keys, so the card follows the language of the app. */
+export function cardRequestOf(view: TerminalApprovalView): ApprovalRequest {
+  return view.kind === 'terminal' ? commandRequest(view) : computerUseRequest(view)
 }

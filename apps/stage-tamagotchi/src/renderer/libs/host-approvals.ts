@@ -4,9 +4,10 @@ import type { InjectionKey } from 'vue'
 import type { HostApprovalOutcome, TerminalApprovalView } from '../../shared/eventa/terminal-approval'
 
 import { errorMessageFrom } from '@moeru/std'
+import { releaseApproval, requestApproval, settleApproval } from '@proj-airi/stage-ui/tools/approval'
 import { nextTick, shallowReactive } from 'vue'
 
-import { cardIdOf, openCard, releaseCard, settleCard } from './host-approval-card'
+import { cardIdOf, cardRequestOf } from './host-approval-card'
 
 /** One action that waits, or waited, for the owner in this window. */
 export interface HostApproval {
@@ -20,7 +21,6 @@ export interface HostApproval {
 export interface HostApprovalChannel {
   list: () => Promise<TerminalApprovalView[]>
   decide: (decision: { actionId: string, approved: boolean }) => Promise<boolean>
-  /** Returns a function that stops the handlers. */
   subscribe: (handlers: {
     presented: (view: TerminalApprovalView) => void
     settled: (actionId: string, outcome: HostApprovalOutcome) => void
@@ -43,11 +43,8 @@ export function toolCallIdsOf(messages: ChatHistoryItem[], streaming?: Streaming
 }
 
 /**
- * The approvals that the Desktop Host asks for in one chat window. Each waiting action shows its approval card, and the
- * decision of the owner goes back to Main. Main reports the outcome, and every card shows that outcome.
- *
- * Use when:
- * - A chat window shows the history of the Runtime. Create one in the window, and dispose it with the window.
+ * The approvals that the Desktop Host asks for in one chat window. The decision of the owner goes back to Main, and
+ * every card shows the outcome that Main reports.
  */
 export class HostApprovals {
   /** The actions of this window, by action id. A settled action stays, so its card keeps the outcome. */
@@ -82,7 +79,7 @@ export class HostApprovals {
   /** Stops listening to Main. This window stops waiting, and the cards of other chat windows can still decide. */
   dispose() {
     this.stop()
-    this.waiting.forEach(actionId => releaseCard(actionId))
+    this.waiting.forEach(actionId => releaseApproval(cardIdOf(actionId)))
     this.waiting.clear()
   }
 
@@ -91,7 +88,7 @@ export class HostApprovals {
       return
     this.approvals.set(view.actionId, { view, cardId: cardIdOf(view.actionId), toolCallId: view.kind === 'terminal' ? view.snapshot.toolCallId : view.toolCallId, settled: false })
     this.waiting.add(view.actionId)
-    void openCard(view).then(async (decision) => {
+    void requestApproval(cardIdOf(view.actionId), cardRequestOf(view)).then(async (decision) => {
       this.waiting.delete(view.actionId)
       this.markSettled(view.actionId)
       if (decision && !this.settledByMain.has(view.actionId))
@@ -105,7 +102,8 @@ export class HostApprovals {
       return
     this.settledByMain.add(actionId)
     this.markSettled(actionId)
-    settleCard(actionId, outcome)
+    // `closed` shows that the action did not run.
+    settleApproval(cardIdOf(actionId), outcome === 'closed' ? undefined : { approved: outcome === 'approved' })
   }
 
   private markSettled(actionId: string) {

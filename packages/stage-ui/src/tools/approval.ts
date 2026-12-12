@@ -302,9 +302,6 @@ export function settleApproval(id: string, decision: ApprovalDecision | undefine
 /**
  * Stops waiting for a call in this window, and resolves its `requestApproval` with no decision. Other windows that
  * wait for the same call keep their card and can still decide.
- *
- * Use when:
- * - A window that waits for a decision closes, and the call goes on in another window.
  */
 export function releaseApproval(id: string) {
   releasers.get(id)?.()

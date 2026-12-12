@@ -143,9 +143,6 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
   const busy = ref(false)
   const error = ref('')
   const active = computed(() => LANES.some(lane => modes.value[lane] !== 'ask'))
-  /** Translates a key of the chat menu. */
-  const tt = (name: string) => t(`tamagotchi.stage.chat-window.computer-tools.${name}`)
-  const failureOf = (failure: unknown) => errorMessageFrom(failure) ?? tt('approval-error')
 
   async function refresh() {
     const id = toValue(sessionId)
@@ -163,7 +160,7 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
   function activeSession() {
     const id = toValue(sessionId)
     if (!id)
-      error.value = tt('approval-session-unavailable')
+      error.value = t('tamagotchi.stage.chat-window.computer-tools.approval-session-unavailable')
     return id
   }
 
@@ -181,7 +178,7 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
         error.value = t(refusal)
     }
     catch (failure) {
-      error.value = failureOf(failure)
+      error.value = errorMessageFrom(failure) ?? t('tamagotchi.stage.chat-window.computer-tools.approval-error')
     }
     finally {
       await refresh().catch(() => {})
@@ -220,7 +217,7 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
     }
     catch (failure) {
       consent.value = undefined
-      error.value = failureOf(failure)
+      error.value = errorMessageFrom(failure) ?? t('tamagotchi.stage.chat-window.computer-tools.approval-error')
     }
     finally {
       busy.value = false

@@ -1,4 +1,3 @@
-import type { Eventa } from '@moeru/eventa'
 import type { WebContents } from 'electron'
 
 import type { ApprovalPrompt, HostApprovalOutcome, TerminalApprovalView } from '../../../../shared/eventa/terminal-approval'
@@ -42,7 +41,6 @@ export function setupHostApprovals(params: {
 
   const surfaces = new ChatSurfaces(params)
   const broadcast = createWindowBroadcast(error => log.withError(error).warn('Failed to publish a host approval'))
-  const publish = <T>(event: Eventa<T>, body: T) => broadcast(surfaces.windows(), event, body)
 
   defineInvokeHandler(context, hostApprovalList, (_, options) => surfaces.admits(requireMainFrameSender(options)) ? [...waiting.values()].map(entry => entry.view) : [])
   defineInvokeHandler(context, hostApprovalDecide, (input, options) => {
@@ -72,7 +70,7 @@ export function setupHostApprovals(params: {
         return
       void Promise.resolve(params.openChat()).then(() => {
         if (waiting.has(view.actionId))
-          publish(hostApprovalReveal, { actionId: view.actionId })
+          broadcast(surfaces.windows(), hostApprovalReveal, { actionId: view.actionId })
       }).catch(error => log.withError(error).warn('Failed to open the chat from an approval notification'))
     })
   }
@@ -97,7 +95,7 @@ export function setupHostApprovals(params: {
         signal?.removeEventListener('abort', abort)
         waiting.delete(view.actionId)
         notification?.close()
-        publish(hostApprovalSettled, { actionId: view.actionId, outcome })
+        broadcast(surfaces.windows(), hostApprovalSettled, { actionId: view.actionId, outcome })
         resolve(outcome === 'approved')
       }
       abort = () => finish('closed')
@@ -106,12 +104,11 @@ export function setupHostApprovals(params: {
       if (expiresAt !== undefined)
         expiry = setTimeout(finish, Math.max(0, expiresAt - Date.now()), 'closed')
       waiting.set(view.actionId, { view, decide: approved => finish(!isPending() ? 'closed' : approved ? 'approved' : 'rejected') })
-      publish(hostApprovalPresented, view)
+      broadcast(surfaces.windows(), hostApprovalPresented, view)
       notification = notifyAway(view)
     })
   }
 
-  /** A prepared Terminal command. It waits until the owner decides, its turn stops, or it expires. */
   async function present(actionId: string): Promise<boolean> {
     const action = params.actions.get(actionId)
     if (!action?.terminal || action.status !== 'pending')
@@ -122,7 +119,6 @@ export function setupHostApprovals(params: {
     return await wait(view, () => params.actions.get(actionId)?.status === 'pending', params.actions.requestSignal(requestId, action.attribution), action.expiresAt)
   }
 
-  /** A Computer Use action. It waits until the owner decides, or until `signal` stops it. */
   async function confirm(request: ApprovalPrompt, signal?: AbortSignal): Promise<boolean> {
     const view: TerminalApprovalView = { kind: 'confirmation', actionId: randomUUID(), ...request }
     return await wait(view, () => true, signal)
