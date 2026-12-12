@@ -4,6 +4,8 @@ import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { IMAGE_JOURNAL_TOOL_NAME } from '../../stores/tools/builtin/image-journal'
+
 /**
  * The details of one image journal call, in its row, as a tool card that the app draws itself: the title, the image and
  * its prompt, where the image went, the gallery entry, and the message to the model.
@@ -16,17 +18,15 @@ const props = defineProps<{
   message?: string
 }>()
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const backgroundStore = useBackgroundStore()
 const url = computed(() => backgroundStore.getBackgroundUrl(props.entryId))
 
-/** Where the image went. */
-const MODE_KEYS: Record<string, string> = {
-  inline: 'tamagotchi.stage.image-journal-tool-call.modes.inline',
-  widget: 'tamagotchi.stage.image-journal-tool-call.modes.widget',
-  bg: 'tamagotchi.stage.image-journal-tool-call.modes.bg',
-  bg_widget: 'tamagotchi.stage.image-journal-tool-call.modes.bg_widget',
-}
+/** Where the image went, in words. A mode without words shows as the tool wrote it. */
+const mode = computed(() => {
+  const key = `tamagotchi.stage.image-journal-tool-call.modes.${props.mode}`
+  return props.mode && (te(key) ? t(key) : props.mode)
+})
 
 // The card program of the tool cards, written for this tool. A part draws only with a value, so a field that the result
 // leaves out has no part.
@@ -43,7 +43,7 @@ const program = computed(() => {
   ].filter(Boolean)
   return [
     'root = Card(body, data.title, "palette", data.labels.made)',
-    'data = Query("image_journal", {}, {})',
+    `data = Query("${IMAGE_JOURNAL_TOOL_NAME}", {}, {})`,
     `body = [${body.join(', ')}]`,
   ].join('\n')
 })
@@ -52,7 +52,7 @@ const data = computed(() => ({
   url: url.value,
   title: props.title,
   prompt: props.prompt,
-  mode: props.mode && MODE_KEYS[props.mode] ? t(MODE_KEYS[props.mode]!) : props.mode,
+  mode: mode.value,
   entryId: props.entryId,
   message: props.message,
   labels: {

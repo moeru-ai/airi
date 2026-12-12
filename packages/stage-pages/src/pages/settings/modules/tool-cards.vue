@@ -7,7 +7,7 @@ import { toolOfCard, useToolCardsStore } from '@proj-airi/stage-ui/stores/tool-c
 import { REPLY_CARD_FREQUENCIES } from '@proj-airi/stage-ui/tools/draw-card'
 import { TOOL_ICONS, toolIconOf } from '@proj-airi/stage-ui/tools/icons'
 import { arrangeColumns } from '@proj-airi/stage-ui/utils'
-import { Button, FieldCheckbox, FieldSelect, TransitionVertical } from '@proj-airi/ui'
+import { Button, FieldCheckbox, FieldSelect, TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING, TransitionVertical } from '@proj-airi/ui'
 import { useElementSize, usePreferredReducedMotion, useResizeObserver, useWindowSize } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
@@ -22,12 +22,12 @@ const llmTools = useLlmToolsStore()
 const reducedMotion = usePreferredReducedMotion()
 
 const KEY = 'settings.pages.modules.tool-cards'
-/** The width of the old preview column, a card with its frame. A column of bubbles is at least this wide. */
+/** The narrowest column of bubbles. A preview card reads well at this width. */
 const COLUMN_MIN = 360
-/** The gap between the bubbles, as `gap-x-3`. */
+/** The gap between the bubbles, across and down. */
 const GAP = 12
-/** The list motions of the page, as `TransitionVertical` moves an edge. */
-const EDGE_MOTION = { duration: 250, easing: 'ease-in-out' }
+/** The list motions of the page move an edge as `TransitionVertical` does. */
+const EDGE_MOTION = { duration: TRANSITION_VERTICAL_DURATION, easing: TRANSITION_VERTICAL_EASING }
 
 const frequencyOptions = computed(() => REPLY_CARD_FREQUENCIES.map(value => ({ value, label: t(`${KEY}.reply-card-frequency-options.${value}`) })))
 
@@ -154,7 +154,8 @@ const wall = useTemplateRef<HTMLElement>('wall')
 function bubbleNodes() {
   return [...(wall.value?.querySelectorAll<HTMLElement>(':scope > section[data-tool]') ?? [])]
 }
-const { width: wallWidth } = useElementSize(wall)
+// The wall is new after each switch of the shown tool, and a new target starts at a width of 0. The page keeps its width.
+const { width: wallWidth } = useElementSize(root)
 const fits = computed(() => Math.floor((wallWidth.value + GAP) / (COLUMN_MIN + GAP)))
 const heights = ref<ReadonlyMap<string, number>>(new Map())
 const placement = ref<{ count: number, columnOf: ReadonlyMap<string, number> }>()
@@ -257,6 +258,18 @@ useResizeObserver(observed, (entries) => {
     place()
 })
 
+/**
+ * Arranges a wall that just rendered. A long preview folds in the mount of its body, and the fold draws in the render
+ * after that, so the arrangement waits for that render and measures the folded heights.
+ */
+function placeAfterRender() {
+  void nextTick(() => nextTick(place))
+}
+watch(wall, (element) => {
+  if (element)
+    placeAfterRender()
+})
+
 watch(fits, () => {
   slides = true
   place()
@@ -272,8 +285,8 @@ watch(() => bubbles.value.map(bubble => bubble.tool), (tools, previous) => {
 })
 
 const gridStyle = computed(() => placement.value
-  ? { gridTemplateColumns: `repeat(${placement.value.count}, minmax(0, 1fr))`, gridAutoRows: '1px', gridAutoFlow: 'row dense', rowGap: '0px' }
-  : { gridTemplateColumns: 'minmax(0, 1fr)' })
+  ? { gridTemplateColumns: `repeat(${placement.value.count}, minmax(0, 1fr))`, gridAutoRows: '1px', gridAutoFlow: 'row dense', columnGap: `${GAP}px`, rowGap: '0px' }
+  : { gridTemplateColumns: 'minmax(0, 1fr)', columnGap: `${GAP}px` })
 
 function bubbleStyle(tool: string) {
   const column = placement.value?.columnOf.get(tool)
@@ -297,7 +310,7 @@ function showTool(tool: string | undefined) {
   placement.value = undefined
   settling = true
   slides = false
-  void nextTick(place)
+  placeAfterRender()
 }
 
 /** The card gives its place to the line of a deleted card. The bottom edge of the place moves to the height of the line. */
@@ -365,7 +378,7 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
         </div>
       </div>
 
-      <div v-if="previewsRead" ref="wall" :key="shownTool ?? ''" :class="['grid items-start gap-x-3']" :style="gridStyle">
+      <div v-if="previewsRead" ref="wall" :key="shownTool ?? ''" :class="['grid items-start']" :style="gridStyle">
         <TransitionVertical v-for="bubble in bubbles" :key="bubble.tool" :appear="!settled.has(bubble.tool)">
           <section
             :data-tool="bubble.tool"

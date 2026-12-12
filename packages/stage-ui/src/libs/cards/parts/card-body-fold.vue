@@ -2,7 +2,7 @@
 import type { HTMLAttributes } from 'vue'
 
 import { useResizeObserver } from '@vueuse/core'
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { cardEdgeMotionClasses } from '../classes'
@@ -49,6 +49,8 @@ function measure() {
   const shown = props.shownHeight ?? line * SHOWN_LINES
   fold.value = line > 0 && element.scrollHeight >= folded + line ? { full: element.scrollHeight, line, folded, shown } : undefined
 }
+// The first measure runs at mount, so a long body is folded in the first frame that shows it, before a resize reports.
+onMounted(measure)
 useResizeObserver(body, measure)
 watch(() => [props.foldedHeight, props.shownHeight], measure)
 
@@ -75,7 +77,7 @@ function scrolled(event: Event) {
 function toggle() {
   // The edge moves back up over the folded part, so the view goes back to it while it moves.
   if (open.value)
-    body.value?.scrollTo({ top: 0, behavior: 'smooth' })
+    body.value?.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
   open.value = !open.value
 }
 </script>

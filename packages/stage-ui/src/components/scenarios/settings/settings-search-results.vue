@@ -42,15 +42,13 @@ function resultId(result: SettingsSearchResult) {
 interface Group {
   category: SettingsSearchCategory
   results: SettingsSearchResult[]
-  /** The place of the best result of the group in the result list. */
-  rank: number
 }
 
 /** The results by category. A category comes in the order of its best result. */
 const groups = computed(() => {
   const byCategory = new Map<string, Group>()
   for (const result of props.results) {
-    const group = byCategory.get(result.category.title) ?? { category: result.category, results: [], rank: byCategory.size }
+    const group = byCategory.get(result.category.title) ?? { category: result.category, results: [] }
     group.results.push(result)
     byCategory.set(result.category.title, group)
   }
