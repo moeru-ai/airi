@@ -101,7 +101,7 @@ export const useChatMigrationStore = defineStore('chat-migration', () => {
         version: '1.0.0',
         description: character.description ?? '',
         systemPrompt: character.systemPrompt ?? '',
-      }, 'import')
+      }, 'migration')
       characterIds.set(character.key, id)
       batch.characterIds.push(id)
       saveBatch(batch)

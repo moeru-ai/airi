@@ -349,6 +349,22 @@ describe('useAnalytics product events', () => {
     })
   })
 
+  it('emits the events of an import from another AI app with counts and stable codes', () => {
+    const analytics = useAnalytics()
+
+    analytics.trackChatMigrationCompleted({ source: 'chatgpt', chat_count: 12, memory_count: 30, character_count: 1 })
+    analytics.trackChatMigrationFailed({ stage: 'file', error_code: 'unknown_export' })
+    analytics.trackChatMigrationDeleted({ source: 'paste' })
+    analytics.trackChatMigrationPromptCopied()
+
+    expect(analyticsMocks.captureMock.mock.calls).toEqual([
+      ['chat_migration_completed', { app_surface: 'web', source: 'chatgpt', chat_count: 12, memory_count: 30, character_count: 1 }],
+      ['chat_migration_failed', { app_surface: 'web', stage: 'file', error_code: 'unknown_export' }],
+      ['chat_migration_deleted', { app_surface: 'web', source: 'paste' }],
+      ['chat_migration_prompt_copied', { app_surface: 'web' }],
+    ])
+  })
+
   it('emits stable controls-island actions and flushes reload actions immediately', () => {
     analyticsMocks.isStageTamagotchiMock.mockReturnValue(true)
     const analytics = useAnalytics()
