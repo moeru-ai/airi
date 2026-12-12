@@ -1,0 +1,246 @@
+import type { MaybeRefOrGetter } from 'vue'
+
+import type { ApprovalGrantDetails, ApprovalGrantMode, ApprovalGrantScope, AutoGrantUnavailableReason, TurboLane } from '../../shared/eventa/terminal-approval'
+
+import { errorMessageFrom } from '@moeru/std'
+import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { useLocalStorage } from '@vueuse/core'
+import { millisecondsInMinute } from 'date-fns/constants'
+import { computed, onScopeDispose, ref, shallowRef, toValue, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+import * as v from 'valibot'
+
+import { sessionApprovalGrant, sessionApprovalGrantDetails, sessionApprovalGrantPreview, turboLaneSchema } from '../../shared/eventa/terminal-approval'
+
+/** A wider mode that the owner agreed to. */
+export interface ApprovalConsentMode {
+  lane: TurboLane
+  mode: Exclude<ApprovalGrantMode, 'ask'>
+}
+
+/** A wider mode that waits for the owner, with the scope that its note shows and the token that freezes that scope. */
+export interface ApprovalConsent extends ApprovalConsentMode {
+  scope: ApprovalGrantScope
+  token: string
+}
+
+const LANES = ['terminal', 'computer_use'] as const
+
+/** The message of the chat menu for each reason that a mode cannot start. */
+const REFUSALS: Record<AutoGrantUnavailableReason, { messageKey: string }> = {
+  workspace_unavailable: { messageKey: 'tamagotchi.stage.chat-window.computer-tools.approval-command-auto-unavailable' },
+  foreground_unavailable: { messageKey: 'tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-foreground-unavailable' },
+  foreground_denied: { messageKey: 'tamagotchi.stage.chat-window.computer-tools.approval-computer-use-auto-foreground-denied' },
+  consent_stale: { messageKey: 'tamagotchi.stage.chat-window.computer-tools.approval-consent-stale' },
+}
+
+const rememberedSchema = v.array(v.strictObject({ lane: turboLaneSchema, mode: v.picklist(['auto', 'full']) }))
+
+/** The modes that the owner turned on with Remember, on this device. The chat menu skips their note. */
+export function useRememberedApprovalConsents() {
+  const stored = useLocalStorage<unknown>('ui/chat/settings/approval-consents', [])
+  const remembered = computed<ApprovalConsentMode[]>(() => {
+    const parsed = v.safeParse(rememberedSchema, stored.value)
+    return parsed.success ? parsed.output : []
+  })
+  /** Whether the chat menu switches to this mode without its note. */
+  const skipsNote = (lane: TurboLane, mode: ApprovalGrantMode) => remembered.value.some(item => item.lane === lane && item.mode === mode)
+  return {
+    remembered,
+    skipsNote,
+    remember(item: ApprovalConsentMode) {
+      if (!skipsNote(item.lane, item.mode))
+        stored.value = [...remembered.value, { lane: item.lane, mode: item.mode }]
+    },
+    /** The chat menu shows the note of this mode again. */
+    forget(item: ApprovalConsentMode) {
+      stored.value = remembered.value.filter(other => other.lane !== item.lane || other.mode !== item.mode)
+    },
+  }
+}
+
+/** The approval grants of Main for one chat. A mode that cannot start comes back with the reason of Main. */
+export function useApprovalGrants() {
+  const readDetails = useElectronEventaInvoke(sessionApprovalGrantDetails)
+  const readPreview = useElectronEventaInvoke(sessionApprovalGrantPreview)
+  const sendGrant = useElectronEventaInvoke(sessionApprovalGrant)
+
+  return {
+    /** The modes of both lanes. A chat that Main does not know has Ask. */
+    async read(sessionId: string): Promise<Record<TurboLane, ApprovalGrantDetails>> {
+      const [terminal, computerUse] = await Promise.all(LANES.map(lane => readDetails({ sessionId, lane })))
+      return { terminal: terminal || { mode: 'ask' }, computer_use: computerUse || { mode: 'ask' } }
+    },
+    /** Undefined when Main does not answer this window. */
+    async preview(sessionId: string, lane: TurboLane, mode: Exclude<ApprovalGrantMode, 'ask'>): Promise<{ scope: ApprovalGrantScope, token: string } | { refusal: AutoGrantUnavailableReason } | undefined> {
+      const result = await readPreview({ sessionId, lane, mode })
+      if (result === false)
+        return undefined
+      if ('unavailableReason' in result)
+        return { refusal: result.unavailableReason }
+      const { token, ...scope } = result
+      return { scope, token }
+    },
+    async grant(sessionId: string, lane: TurboLane, mode: ApprovalGrantMode, token?: string): Promise<AutoGrantUnavailableReason | undefined> {
+      const result = await sendGrant({ sessionId, lane, mode, ...(token ? { token } : {}) })
+      return typeof result === 'object' && 'unavailableReason' in result ? result.unavailableReason : undefined
+    },
+  }
+}
+
+/**
+ * The time that the minutes left of Auto read. The minutes change at each whole minute before an expiry, and Main
+ * returns the lane to Ask at the expiry itself, so `onExpired` reads the modes again then. The clock moves only while
+ * an expiry is ahead.
+ */
+export function useAutoExpiryClock(expiries: () => number[], onExpired: () => void) {
+  const now = shallowRef(new Date())
+  let tick: ReturnType<typeof setTimeout> | undefined
+  function schedule() {
+    clearTimeout(tick)
+    now.value = new Date()
+    const left = expiries().map(expiresAt => expiresAt - now.value.getTime())
+    if (!left.length)
+      return
+    if (left.some(ms => ms <= 0)) {
+      onExpired()
+      return
+    }
+    tick = setTimeout(schedule, Math.min(...left.map(ms => ms % millisecondsInMinute || millisecondsInMinute)))
+  }
+  watch(expiries, schedule, { immediate: true })
+  onScopeDispose(() => clearTimeout(tick))
+  return now
+}
+
+/**
+ * The approval of the desktop tools in one chat. Each lane has a mode. Before Main grants a wider mode, the menu shows a
+ * note of what that mode allows. One note waits at a time, so a choice on the other lane closes the open one.
+ */
+export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefined>) {
+  const { t } = useI18n()
+  const grants = useApprovalGrants()
+  const consents = useRememberedApprovalConsents()
+
+  /** The modes as Main granted them. */
+  const details = ref<Record<TurboLane, ApprovalGrantDetails>>({ terminal: { mode: 'ask' }, computer_use: { mode: 'ask' } })
+  /** A mode that the owner chose and Main has not granted yet. The picker shows it at once. */
+  const picked = ref<Partial<Record<TurboLane, ApprovalGrantMode>>>({})
+  const modes = computed<Record<TurboLane, ApprovalGrantMode>>(() => ({
+    terminal: picked.value.terminal ?? details.value.terminal.mode,
+    computer_use: picked.value.computer_use ?? details.value.computer_use.mode,
+  }))
+  /** The note that waits for the owner. */
+  const consent = shallowRef<ApprovalConsent>()
+  /** Remember starts on: the owner needs the note of a mode only the first time. */
+  const remember = ref(true)
+  const busy = ref(false)
+  const error = ref('')
+  const active = computed(() => LANES.some(lane => modes.value[lane] !== 'ask'))
+
+  async function refresh() {
+    const id = toValue(sessionId)
+    if (!id) {
+      details.value = { terminal: { mode: 'ask' }, computer_use: { mode: 'ask' } }
+      return
+    }
+    const read = await grants.read(id)
+    if (id === toValue(sessionId))
+      details.value = read
+  }
+
+  const now = useAutoExpiryClock(() => LANES.flatMap(lane => details.value[lane].expiresAt ?? []), () => void refresh())
+
+  function activeSession() {
+    const id = toValue(sessionId)
+    if (!id)
+      error.value = t('tamagotchi.stage.chat-window.computer-tools.approval-session-unavailable')
+    return id
+  }
+
+  /** Returns whether Main accepted the grant, and its details read after the grant show the mode. */
+  async function apply(lane: TurboLane, mode: ApprovalGrantMode, token?: string): Promise<boolean> {
+    const id = activeSession()
+    if (!id)
+      return false
+    busy.value = true
+    error.value = ''
+    // The picker moves at once. The description changes when Main returns the granted mode with its scope.
+    picked.value = { ...picked.value, [lane]: mode }
+    let accepted = false
+    try {
+      const refusal = await grants.grant(id, lane, mode, token)
+      if (refusal)
+        error.value = t(REFUSALS[refusal].messageKey)
+      accepted = !refusal
+    }
+    catch (failure) {
+      error.value = errorMessageFrom(failure) ?? t('tamagotchi.stage.chat-window.computer-tools.approval-error')
+    }
+    finally {
+      await refresh().catch(() => {})
+      const { [lane]: _done, ...rest } = picked.value
+      picked.value = rest
+      busy.value = false
+    }
+    return accepted && id === toValue(sessionId) && details.value[lane].mode === mode
+  }
+
+  /** A choice in the picker of one lane. A narrower mode, and a remembered mode, apply at once. */
+  async function choose(lane: TurboLane, mode: ApprovalGrantMode) {
+    if (busy.value || (consent.value?.lane === lane && consent.value.mode === mode))
+      return
+    error.value = ''
+    if (mode === modes.value[lane] || mode === 'ask' || consents.skipsNote(lane, mode)) {
+      consent.value = undefined
+      if (mode !== modes.value[lane])
+        await apply(lane, mode)
+      return
+    }
+    const id = activeSession()
+    if (!id)
+      return
+    busy.value = true
+    try {
+      // The open note stays until the next one is ready, so one closes and the other opens in the same frame.
+      const note = await grants.preview(id, lane, mode)
+      if (note && 'refusal' in note)
+        error.value = t(REFUSALS[note.refusal].messageKey)
+      if (!note || 'refusal' in note || id !== toValue(sessionId)) {
+        consent.value = undefined
+        return
+      }
+      remember.value = true
+      consent.value = { lane, mode, scope: note.scope, token: note.token }
+    }
+    catch (failure) {
+      consent.value = undefined
+      error.value = errorMessageFrom(failure) ?? t('tamagotchi.stage.chat-window.computer-tools.approval-error')
+    }
+    finally {
+      busy.value = false
+    }
+  }
+
+  async function agree() {
+    const open = consent.value
+    if (!open || busy.value)
+      return
+    const rememberChoice = remember.value
+    consent.value = undefined
+    // A refused grant, for example of a note that another window replaced, remembers nothing. The next choice of that
+    // mode shows its note again, so a scope that the owner never saw never applies.
+    if (await apply(open.lane, open.mode, open.token) && rememberChoice)
+      consents.remember(open)
+  }
+
+  watch(() => toValue(sessionId), () => {
+    consent.value = undefined
+    picked.value = {}
+    error.value = ''
+    void refresh()
+  }, { immediate: true })
+
+  return { details, modes, consent, remember, busy, error, active, now, refresh, choose, agree }
+}

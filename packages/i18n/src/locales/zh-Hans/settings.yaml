@@ -1697,32 +1697,20 @@ pages:
       configured: 网络搜索已就绪！
     mcp-server:
       title: MCP 集成
+      approval-consents:
+        title: 审批说明
+        description: 勾选「记住」后开启的档位，再次切换时不显示说明。
+        lanes:
+          terminal: 命令
+          computer_use: Computer Use
+        modes:
+          auto: 自动
+          full: 完全
+        none: 暂无已记住的档位。
+        reset: 重新显示说明
       terminal:
         title: 随包 Terminal
         description: 连接应用随附的 Terminal 工具。命令默认需要审批。可在聊天输入框为当前会话开启 Turbo。保存并重启后生效。
-        restore: 显示 Terminal 请求
-        approval: Terminal 审批
-        approve: 单次批准
-        reject: 拒绝
-        pending: 等待批准。
-        scope: 此命令可以修改文件、启动应用并影响桌面。批准仅适用于这一次具体操作。
-        session: 会话
-        server: 服务器
-        tool: 工具
-        turn: 轮次
-        call: 调用
-        command: 命令
-        working-directory: 工作目录
-        directory-source: Terminal 执行器中的 {source}
-        shell: Shell
-        executor: 执行器
-        expires: 过期时间
-        expires-unlimited: 无限制
-        arguments-identity: 完整参数和请求身份
-        turn-call: '轮次 {turn} · 调用 {call}'
-        request-action: '请求 {request} · 操作 {action}'
-        unavailable: 此审批请求不可用。
-        decision-error: 无法发送审批决定。
         result:
           executed: 命令已完成，请继续核对目标结果。
           failed: 命令失败，之前可能已产生副作用。再次执行前请检查执行报告。

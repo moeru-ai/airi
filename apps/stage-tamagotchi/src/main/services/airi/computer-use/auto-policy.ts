@@ -1,6 +1,6 @@
 import type { TerminalSnapshot } from '@proj-airi/stage-shared/terminal-approval'
 
-import type { AutoApprovalCard } from '../../../../shared/eventa/terminal-approval'
+import type { AutoApprovalCard, AutoGrantUnavailableReason, TurboLane } from '../../../../shared/eventa/terminal-approval'
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -130,9 +130,32 @@ export interface ForegroundContextLike {
   windowTitle?: string
 }
 
-/** A denied foreground application blocks Computer Use Auto grant. */
-export function isAutoGrantForegroundDenied(appName?: string, windowTitle?: string): boolean {
-  return isDeniedWindow(appName) || isDeniedWindow(windowTitle) || isTerminalWindow(appName) || isTerminalWindow(windowTitle)
+/** The workspace of Command Auto, or the app of Computer Use Auto, that a grant keeps. Full keeps none. */
+export interface AutoScope {
+  workspaceRoot?: string
+  frozenAppName?: string
+}
+
+/** Auto acts only inside its scope, so it cannot start without a workspace, or without an app in front that it may act in. */
+export async function readAutoScope(lane: TurboLane, mode: 'auto' | 'full', readers: {
+  readCommandWorkspace?: () => Promise<string | undefined>
+  readForegroundApp?: () => Promise<{ appName: string, windowTitle?: string } | undefined>
+}): Promise<AutoScope | { unavailableReason: AutoGrantUnavailableReason }> {
+  if (mode === 'full')
+    return {}
+  if (lane === 'terminal') {
+    const workspaceRoot = await readers.readCommandWorkspace?.()
+    return workspaceRoot ? { workspaceRoot } : { unavailableReason: 'workspace_unavailable' }
+  }
+  const foreground = await readers.readForegroundApp?.()
+  const appName = foreground?.appName.trim() ?? ''
+  if (!appName)
+    return { unavailableReason: 'foreground_unavailable' }
+  // Auto never acts in a password manager, an authenticator, a wallet, or a terminal, so these apps cannot start it.
+  const windowTitle = foreground?.windowTitle
+  if (isDeniedWindow(appName) || isDeniedWindow(windowTitle) || isTerminalWindow(appName) || isTerminalWindow(windowTitle))
+    return { unavailableReason: 'foreground_denied' }
+  return { frozenAppName: appName }
 }
 
 /** Compares one frozen application name with the current name. The match is exact after trimming, ignoring case. */

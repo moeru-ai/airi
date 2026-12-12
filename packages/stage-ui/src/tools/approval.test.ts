@@ -3,7 +3,7 @@ import type { ApprovalRequest } from './approval'
 import { createContext as createBroadcastChannelContext } from '@moeru/eventa/adapters/broadcast-channel'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { approvalAskEvent, approvalDecideEvent, approvalForgetEvent, approvalSettled, approvalStateEvent, approvalStates, decideApproval, forgetApproval, holdApproval, requestApproval } from './approval'
+import { approvalAskEvent, approvalDecideEvent, approvalForgetEvent, approvalSettled, approvalStateEvent, approvalStates, decideApproval, forgetApproval, holdApproval, requestApproval, requestLocalApproval } from './approval'
 
 function request(kind = 'test-kind'): ApprovalRequest {
   return { kind, labels: { titleKey: 'test.title', approveKey: 'test.approve', rejectKey: 'test.reject' }, units: [{ rows: [{ text: 'A change' }] }] }
@@ -133,6 +133,26 @@ describe('approval requests', () => {
       void other.context.emit(approvalForgetEvent, { id: next })
       await delivered()
       expect(approvalStates.has(next)).toBe(false)
+    }
+    finally {
+      other.close()
+    }
+  })
+
+  it('keeps a local call off the channel, so a forged state or decision there changes nothing', async () => {
+    const other = otherWindow()
+    try {
+      const id = nextId()
+      const waiting = requestLocalApproval(id, request())
+      await delivered()
+      expect(other.received).toEqual([])
+
+      void other.context.emit(approvalStateEvent, { id, state: { status: 'waiting', request: request('forged'), batch: id } })
+      void other.context.emit(approvalDecideEvent, { id, decision: { approved: true } })
+      await delivered()
+      expect(approvalStates.get(id)?.request).toEqual(request())
+      decideApproval(id, { approved: false })
+      expect(await waiting).toEqual({ approved: false })
     }
     finally {
       other.close()

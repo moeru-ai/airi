@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { VirtualizerHandle } from 'virtua/vue'
+import type { Component } from 'vue'
 
 import type { ChatToolCallRerunEvent, ToolCallRerunRequest } from '../../../../stores/tool-call-rerun'
 import type { ChatHistoryItem, StreamingAssistantMessage } from '../../../../types/chat'
@@ -78,6 +79,8 @@ const props = withDefaults(defineProps<{
   toolCallRenderers?: ChatToolCallRendererRegistry
   /** Widgets for tool results. Each assistant message passes them to its tool call groups. */
   toolCallWidgets?: ChatToolCallWidgetRegistry
+  /** What an app shows under a group of tool calls. Each assistant message passes it on. */
+  toolCallAddon?: Component
   /**
    * `true` shows the messages without the actions that change the conversation: reply, retry, delete, and the rerun of
    * a tool call. Copy stays. An archived conversation is read-only until the user restores it.
@@ -378,6 +381,7 @@ function emitToolCallRerun(
               :surface="surface"
               :tool-call-renderers="toolCallRenderers"
               :tool-call-widgets="toolCallWidgets"
+              :tool-call-addon="toolCallAddon"
               :can-delete="!readonly"
               :can-rerun="!readonly"
               @copy="emitCopyMessage(message, index)"

@@ -97,29 +97,52 @@ docs:
     approval-section: Approval
     approval-command: Command
     approval-computer-use: Computer Use
-    approval-mode-ask: Ask
+    approval-mode-ask: Each time
     approval-mode-auto: Auto
     approval-mode-full: Full
-    approval-command-auto-confirm: Allow Command auto approval in this chat?
-    approval-command-auto-scope: AIRI approves Shell commands inside {workspace} for 30 minutes under its closed policy. Commands outside that folder, privilege changes, and secrets are refused. The current Consciousness model in Settings receives the first and recent user messages, plus recent tool names and argument summaries. AIRI redacts known credential fields and sensitive paths before review. The review card and rules cannot widen this scope.
-    approval-command-auto-allow: Allow Command auto approval
-    approval-command-full-confirm: Allow Command full access in this chat?
-    approval-command-full-scope: AIRI can run local Shell commands with your system privileges. Ask mode requires confirmation before each command.
-    approval-command-full-allow: Allow Command full access
-    approval-computer-use-auto-confirm: Allow Computer Use auto approval in this chat?
-    approval-computer-use-auto-scope: AIRI approves changes in {app} for 30 minutes under its closed policy. Other apps, password managers, wallets, the clipboard, and secrets are refused. The current Consciousness model in Settings receives the first and recent user messages, plus recent tool names and argument summaries. AIRI redacts known credential fields and sensitive paths before review. The review card and rules cannot widen this scope.
-    approval-computer-use-auto-allow: Allow Computer Use auto approval
-    approval-computer-use-full-confirm: Allow Computer Use full access in this chat?
-    approval-computer-use-full-scope: AIRI can change the desktop, apps, and input through Computer Use. Ask mode requires confirmation before each change.
-    approval-computer-use-full-allow: Allow Computer Use full access
-    computer-use-confirm: Allow Computer Use to change this device?
-    computer-use-scope: AIRI will perform the requested desktop, app, or input action. Each change is shown here before it runs.
-    computer-use-allow: Allow this change
+    approval-command-ask-description: Each command needs your confirmation in the reply.
+    approval-command-auto-description: AIRI reviews and runs commands in {workspace}. Each time returns in {minutes} min.
+    approval-command-full-description: Commands in this chat run without confirmation.
+    approval-computer-use-ask-description: Each desktop action needs your confirmation in the reply.
+    approval-computer-use-auto-description: AIRI reviews and runs actions in {app}. Each time returns in {minutes} min.
+    approval-computer-use-full-description: Desktop actions in this chat run without confirmation.
+    approval-command-auto-confirm: Turn on Auto for commands in this chat?
+    approval-command-full-confirm: Turn on Full for commands in this chat?
+    approval-computer-use-auto-confirm: Turn on Auto for Computer Use in this chat?
+    approval-computer-use-full-confirm: Turn on Full for Computer Use in this chat?
+    approval-command-auto-fact: AIRI reviews each command, then runs it in {workspace}.
+    approval-command-auto-refused-fact: Commands outside the workspace, privilege changes, and secret access are refused.
+    approval-computer-use-auto-fact: AIRI reviews each action, then runs it in {app}.
+    approval-computer-use-auto-refused-fact: Other apps, password managers, wallets, the clipboard, and secret access are refused.
+    approval-auto-review-fact: The Consciousness model in Settings performs the review. It receives the first and recent messages, plus recent tool names and argument summaries. Known credentials and sensitive paths are redacted first.
+    approval-auto-session-fact: Each time returns after 30 minutes.
+    approval-command-full-fact: Commands run with your system privileges.
+    approval-computer-use-full-fact: AIRI can control the desktop, apps, keyboard, and mouse.
+    approval-full-session-fact: No time limit. Switch to Each time to revoke it.
+    approval-remember: Remember, and switch directly next time
+    approval-auto-allow: Turn on Auto
+    approval-full-allow: Turn on Full
+    approval-card-command-title: Run this command?
+    approval-card-command-allow: Allow
+    approval-card-command-reject: Reject
+    approval-card-cwd-argument: Command argument
+    approval-card-cwd-runner-state: Current Terminal directory
+    approval-card-field-directory-source: Directory source
+    approval-card-field-executor: Executor
+    approval-card-field-expires: Expires
+    approval-card-field-arguments: Arguments
+    approval-card-field-turn: Turn
+    approval-card-field-call: Call
+    approval-card-field-request: Request
+    approval-card-field-action: Action
+    computer-use-confirm: Run this desktop action?
+    computer-use-allow: Allow
     approval-error: Could not change approval.
     approval-session-unavailable: Select or start a chat before changing approval.
     approval-command-auto-unavailable: No terminal workspace is available. Start the AIRI terminal and select a workspace, then try again.
     approval-computer-use-auto-foreground-unavailable: No foreground app is available. Open an allowed app and try again.
     approval-computer-use-auto-foreground-denied: This app or window cannot use Computer Use Auto. Focus an allowed app and try again.
+    approval-consent-stale: This note is out of date. Choose the mode again.
     cancel: Cancel
   context-inspector:
     open: Show context

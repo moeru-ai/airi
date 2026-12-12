@@ -1,4 +1,7 @@
 export { ChatActionMenu } from './components/action-menu'
+export { default as ChatApprovalActions } from './components/approval-actions.vue'
+export { default as ChatApprovalCard } from './components/approval-card.vue'
+export { default as ChatApprovalCheck } from './components/approval-check.vue'
 export { default as ChatArchivedSessionCallout } from './components/archived-session-callout.vue'
 export { default as ChatAssistantItem } from './components/assistant-item.vue'
 export { default as ChatBackgroundTasks } from './components/background-tasks.vue'

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { Component } from 'vue'
+
 import type { ToolCallRerunRequest } from '../../../../stores/tool-call-rerun'
 import type { ChatAssistantMessage, ChatHistoryItem, ChatSlices, ChatSlicesText, ChatSlicesToolCallResult } from '../../../../types/chat'
 import type { ChatHistoryReplyPayload } from '../reply'
@@ -44,6 +46,12 @@ const props = withDefaults(defineProps<{
   toolCallRenderers?: ChatToolCallRendererRegistry
   /** Widgets that show tool results inside the unfolded rows of a tool call group. They add to the built-in widgets. */
   toolCallWidgets?: ChatToolCallWidgetRegistry
+  /**
+   * What an app shows under a group of tool calls, such as the approvals that its Host asks for these calls. It gets
+   * `toolCallIds`, the ids of the calls in the group. It follows the group with no gap, so it can keep an empty box
+   * there, and it sets the space above what it shows.
+   */
+  toolCallAddon?: Component
   canDelete?: boolean
   /** Whether the tool call groups offer to run a call again. */
   canRerun?: boolean
@@ -265,16 +273,18 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
             </div>
             <div v-if="resolvedSlices.length > 0" :class="['flex flex-col gap-2 break-words', 'text-primary-700 dark:text-primary-100']">
               <template v-for="entry in sliceEntries" :key="entry.kind === 'slice' ? entry.sliceIndex : `group-${entry.key}`">
-                <ChatToolCallGroup
-                  v-if="entry.kind === 'tool-group'"
-                  :items="entry.items"
-                  :result-of="getToolCallResult"
-                  :widgets="toolCallWidgets"
-                  :streaming="streaming"
-                  :message-id="message.id"
-                  :can-rerun="canRerun"
-                  @tool-call-rerun="emitToolCallRerun"
-                />
+                <div v-if="entry.kind === 'tool-group'" :class="['flex flex-col']">
+                  <ChatToolCallGroup
+                    :items="entry.items"
+                    :result-of="getToolCallResult"
+                    :widgets="toolCallWidgets"
+                    :streaming="streaming"
+                    :message-id="message.id"
+                    :can-rerun="canRerun"
+                    @tool-call-rerun="emitToolCallRerun"
+                  />
+                  <component :is="props.toolCallAddon" v-if="props.toolCallAddon" :tool-call-ids="entry.items.map(item => item.toolCall.toolCallId)" />
+                </div>
                 <ChatApprovalCard v-else-if="entry.kind === 'approval'" :calls="entry.calls" />
                 <component
                   :is="props.toolCallRenderers[entry.slice.toolCall.toolName]"
