@@ -72,16 +72,16 @@ defineExpose({ getActionRects })
           <div
             data-testid="mobile-voice-hold-capsule"
             :class="[
-              'flex flex-col items-center justify-center border border-solid shadow-xl backdrop-blur-xl',
-              'transition-[background-color,border-color,border-radius] duration-150 motion-reduce:transition-none',
+              'flex flex-col items-center justify-center shadow-xl backdrop-blur-xl',
+              'transition-[background-color,border-radius] duration-150 motion-reduce:transition-none',
               isTranscribe
                 ? 'w-full max-w-[min(22rem,calc(100vw-3rem))] gap-3 rounded-3xl px-5 py-4'
                 : 'h-16 min-w-64 max-w-[min(22rem,calc(100vw-3rem))] rounded-full px-6',
               isCancel
-                ? 'border-red-400/50 bg-red-500/92 text-white'
+                ? 'bg-red-500/92 text-white'
                 : isTranscribe
-                  ? 'border-primary-300/60 bg-white/88 text-neutral-900 dark:border-primary-400/40 dark:bg-neutral-800/90 dark:text-neutral-100'
-                  : 'border-white/65 bg-white/76 text-neutral-900 dark:border-white/15 dark:bg-neutral-800/82 dark:text-neutral-100',
+                  ? 'bg-white/88 text-neutral-900 dark:bg-neutral-800/90 dark:text-neutral-100'
+                  : 'bg-white/76 text-neutral-900 dark:bg-neutral-800/82 dark:text-neutral-100',
             ]"
           >
             <p
