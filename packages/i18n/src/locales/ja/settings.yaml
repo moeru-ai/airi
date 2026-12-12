@@ -251,8 +251,6 @@ pages:
     login: ログイン
     logout: ログアウト
     fluxBalance: Flux 残高
-    viewFluxDetails: 詳細を見る
-    viewCapacitor: 表示
     signedInAs: 'ログイン中:'
     profile:
       tab: プロフィール
@@ -351,8 +349,6 @@ pages:
       action: 応答するキャラクターを選択
     sync:
       notice: キャラクターカードはアカウントと同期します。削除したカードは 30 日間復元できます。
-      off_notice: ログインしていますが、キャラクターカードの同期は無効です。
-      off_notice_link: 実験的機能で有効にしてください。
       state:
         synced: アカウントと同期済み
         pending: アップロード待機中
@@ -898,9 +894,6 @@ pages:
               注意: プロバイダーが verbose_json レスポンスに対応していない場合、この設定は効果がありません。
             verbose-json-unsupported: >-
               お使いのプロバイダーは verbose_json セグメントを返しません。最新の文字起こしセグメントに対する信頼度フィルターは適用されません。
-    memory-long-term:
-      description: 長期記憶固有の設定と管理
-      title: 長期記憶
     memory-short-term:
       description: 短期記憶固有の設定と管理
       title: 短期記憶
@@ -987,23 +980,6 @@ pages:
         thinking:
           label: 思考（Ollama）
           description: '有効時は Ollama への視覚リクエストに `think: true` を含めます。無効時は `think: false` を含めます。'
-    x:
-      description: X / Twitterの閲覧と使用
-      enable: X / Twitter連携を有効にする
-      enable-description: AIRIがX / Twitterと対話できるようにする
-      api-key: APIキー
-      api-key-description: あなたのX / Twitter APIキー
-      api-key-placeholder: あなたのX / Twitter APIキーを入力
-      api-secret: APIシークレット
-      api-secret-description: あなたのX / Twitter APIシークレット
-      api-secret-placeholder: あなたのX / Twitter APIシークレットを入力
-      access-token: アクセストークン
-      access-token-description: あなたのX / Twitterアクセストークン
-      access-token-placeholder: あなたのX / Twitterアクセストークンを入力
-      access-token-secret: アクセストークンシークレット
-      access-token-secret-description: あなたのX / Twitterアクセストークンシークレット
-      access-token-secret-placeholder: あなたのX / Twitterアクセストークンシークレットを入力
-      configured: X / Twitterは適切に設定されています！
     stickers:
       frequency: スタンプの頻度
       frequency-description: 指定した割合の応答でスタンプを許可します。場面に合うかどうかはキャラクターが判断します。
@@ -1358,7 +1334,6 @@ pages:
   flux:
     buy: 購入
     currency: 通貨
-    description: 現在の Flux 残高
     terms: 規約
     privacy: プライバシーポリシー
     packagesError: パッケージを読み込めませんでした。後ほど再試行してください。
@@ -1380,7 +1355,6 @@ pages:
       empty: 取引履歴はまだありません。
       loadMore: さらに読み込む
       delayHint: 利用記録の反映には最大 1 分かかる場合があります
-      ttsRequests: 回のリクエスト
     packages:
       title: Flux パッケージ
       buy: 購入
@@ -1389,7 +1363,6 @@ pages:
     statusError: Capacitor を読み込めませんでした。後でもう一度お試しください。
     packagesError: Capacitor の一覧を読み込めませんでした。後でもう一度お試しください。
     preferenceError: 設定を保存できませんでした。後でもう一度お試しください。
-    remaining: '残り {percent}'
     rechargesAt: '{date} に充電'
     renewsAt: '{date} に更新'
     expiresAt: '{date} に期限切れ'
@@ -1940,10 +1913,6 @@ pages:
         local: このデバイスでの設定
         global: ログイン済みアカウントで利用可能
         account: このアカウントで利用可能
-      features:
-        character_card_sync:
-          title: キャラクターカードのクラウド同期
-          description: ログイン中にキャラクターカードをアカウントと同期し、他のデバイスでも使えるようにします。初期設定では無効です。削除したカードはアカウントの履歴に 30 日間残ります。
     color-scheme:
       description: ステージの配色を変更します。
       title: 配色
