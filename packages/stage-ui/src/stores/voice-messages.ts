@@ -51,14 +51,19 @@ export const useVoiceMessagesStore = defineStore('voice-messages', () => {
    * Transcribes a recording while it is captured, with the Hearing provider of this moment.
    * Resolves with an empty string when the transcriber completed without speech, and with nothing when it did not complete.
    */
-  async function transcribeRecording(audio: ReadableStream<PcmBlock>, signal: AbortSignal) {
+  async function transcribeRecording(audio: ReadableStream<PcmBlock>, signal: AbortSignal, onUpdate?: (text: string) => void) {
     let text = ''
     let completed = false
     for await (const event of hearing.createTranscriber().transcribe({ audio, signal })) {
-      if (event.type === 'update')
+      if (event.type === 'update') {
         text = event.segments.map(segment => segment.text).join('')
-      else
+        const trimmed = text.trim()
+        if (trimmed)
+          onUpdate?.(trimmed)
+      }
+      else {
         completed = true
+      }
     }
     return completed ? text.trim() : (text.trim() || undefined)
   }
@@ -125,6 +130,10 @@ export const useVoiceMessagesStore = defineStore('voice-messages', () => {
           case 'send':
             await message.send(command.text)
             break
+          case 'transcribe': {
+            const text = await message.finishTranscript()
+            return { status: 'accepted', ...(text ? { text } : {}) }
+          }
           case 'discard': return { status: message.cancel() === 'cancelled' ? 'accepted' : 'closed' }
         }
         return { status: 'accepted' }

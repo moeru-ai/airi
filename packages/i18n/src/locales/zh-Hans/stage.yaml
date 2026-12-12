@@ -81,9 +81,12 @@ chat:
     walkie: 对讲
     mode-hint: 长按或右键选择语音输入方式
     hold-to-talk: 按住说话
+    hold-too-short: 说话时间太短
     release-to-send: 松开发送
     release-to-insert: 松开填入文字
     release-to-cancel: 松开取消
+    release-to-transcribe: 松开转文字
+    to-text: 转文字
     keyboard: 切换到键盘
     listening: 正在聆听…
     processing: 正在完成…

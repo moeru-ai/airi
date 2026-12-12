@@ -154,3 +154,41 @@ it('removes a submitted message when its late transcript has no speech', async (
   expect(message.snapshot.error).toBe('No speech was recognized in the recording')
   expect(deliver).toHaveBeenCalledWith({ messageId: 'late-silent', sessionId: 'alice', transcript: '' })
 })
+
+it('streams live transcript updates into the snapshot and resolves text without submitting on finishTranscript', async () => {
+  const source = createPushStream<PcmBlock>()
+  const submit = vi.fn(async (draft: { messageId: string }) => ({ messageId: draft.messageId }))
+  const finalTranscript = Promise.withResolvers<string | undefined>()
+  let pushUpdate: ((text: string) => void) | undefined
+  const message = new VoiceMessage('to-text', 'alice', new AudioInput({ live: true, open: () => source.stream }), submit, async (_audio, _signal, onUpdate) => {
+    pushUpdate = onUpdate
+    return finalTranscript.promise
+  })
+
+  source.write({ range: { sourceId: 'mic', startFrame: 0, endFrame: 1600 }, sampleRate: 16000, channels: [new Float32Array(1600).fill(0.25)] })
+  await expect.poll(() => message.snapshot.phase).toBe('capturing')
+
+  pushUpdate?.('你好')
+  expect(message.snapshot.transcript).toBe('你好')
+
+  const pending = message.finishTranscript()
+  finalTranscript.resolve('你好世界')
+
+  await expect(pending).resolves.toBe('你好世界')
+  expect(submit).not.toHaveBeenCalled()
+  expect(message.snapshot.phase).toBe('cancelled')
+  expect(message.snapshot.audio).toBeUndefined()
+})
+
+it('cancels cleanly when finishTranscript runs without a transcriber', async () => {
+  const source = createPushStream<PcmBlock>()
+  const submit = vi.fn()
+  const message = new VoiceMessage('no-asr', 'alice', new AudioInput({ live: true, open: () => source.stream }), submit)
+
+  source.write({ range: { sourceId: 'mic', startFrame: 0, endFrame: 1600 }, sampleRate: 16000, channels: [new Float32Array(1600).fill(0.25)] })
+  await expect.poll(() => message.snapshot.phase).toBe('capturing')
+
+  await expect(message.finishTranscript()).resolves.toBeUndefined()
+  expect(submit).not.toHaveBeenCalled()
+  expect(message.snapshot.phase).toBe('cancelled')
+})

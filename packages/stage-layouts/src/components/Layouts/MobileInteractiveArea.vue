@@ -644,6 +644,7 @@ onUnmounted(() => {
             <ChatComposerVoiceInput
               ref="voiceInput"
               v-model="messageInput"
+              variant="mobile-hold"
               :hidden="call.active"
               size="md"
               :class="['mr-0.5']"

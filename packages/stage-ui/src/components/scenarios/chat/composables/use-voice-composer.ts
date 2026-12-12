@@ -57,7 +57,7 @@ export interface UseVoiceComposerOptions {
 /** The recording that this control started. The host identifies it by `id`. */
 /** The recording that this control started. The host identifies it by `id`. `seen` is true after the host published it. */
 type ActiveRecording
-  = { mode: 'audio', id: string, finishing: boolean, seen: boolean, send: boolean }
+  = { mode: 'audio', id: string, finishing: boolean, seen: boolean, send: boolean, transcribeOnly?: boolean }
     | { mode: 'transcription', id: string, finishing: boolean, seen: boolean }
 
 /**
@@ -112,7 +112,7 @@ export function useVoiceComposer(options: UseVoiceComposerOptions) {
    */
   const pending = computed(() => controls.messages.filter(item => item.sessionId === options.sessionId() && item.phase === 'ready' && item.id !== active.value?.id))
 
-  const transcript = computed(() => input.value?.text ?? '')
+  const transcript = computed(() => (active.value?.mode === 'audio' ? message.value?.transcript : input.value?.text) ?? '')
   const level = computed(() => phase.value === 'recording' ? controls.level : 0)
 
   /** When capture ended. The time stops there while the recording finishes. */
@@ -138,7 +138,7 @@ export function useVoiceComposer(options: UseVoiceComposerOptions) {
   // A voice message leaves the host list after it is sent or discarded. Other terminal states end the control here.
   watch(message, (snapshot) => {
     const recording = active.value
-    if (recording?.mode !== 'audio')
+    if (recording?.mode !== 'audio' || recording.transcribeOnly)
       return
     if (snapshot) {
       recording.seen = true
@@ -297,6 +297,37 @@ export function useVoiceComposer(options: UseVoiceComposerOptions) {
     }
   }
 
+  /**
+   * Ends an active voice message recording as text instead of sending audio.
+   * The host finishes the parallel transcript, discards the audio, and passes recognized text to `onTranscript`.
+   */
+  async function finishAsText(): Promise<VoiceComposerFinish> {
+    const recording = active.value
+    if (!recording || recording.mode !== 'audio' || recording.finishing)
+      return 'cancelled'
+    if (phase.value === 'starting') {
+      await cancel()
+      return 'cancelled'
+    }
+
+    recorded.delete(recording.id)
+    active.value = { ...recording, finishing: true, send: false, transcribeOnly: true }
+    try {
+      const result = await controls.messageCommand({ type: 'transcribe', id: recording.id })
+      if (active.value?.id !== recording.id)
+        return 'cancelled'
+      active.value = undefined
+      if (!result.text)
+        return 'empty'
+      options.onTranscript(result.text)
+      return 'inserted'
+    }
+    catch (cause) {
+      fail(recording.id, cause, 'Could not transcribe voice message')
+      return 'failed'
+    }
+  }
+
   /** Discards the recording. Nothing is sent or inserted. */
   async function cancel() {
     const recording = active.value
@@ -357,6 +388,7 @@ export function useVoiceComposer(options: UseVoiceComposerOptions) {
     pending,
     start,
     finish,
+    finishAsText,
     cancel,
     send,
     discard,
