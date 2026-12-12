@@ -62,15 +62,86 @@ function progressInfo(progress: { file?: string, percent: number, loaded?: numbe
   }
 }
 
-async function ensureModelLoaded(adapter: KokoroAdapter, modelId: string) {
-  const model = assertModelSupported(modelId)
-  if (adapter.state === 'loading' || adapter.manifest?.quantization === model.quantization)
-    return
+// Track each adapter's requested model id and in-flight load so WebGPU->WASM
+// fallbacks stay cached while backend switches reload and concurrent callers
+// wait for readiness. The recorded manifest pins a fallback to the exact load
+// that produced it, so a load made outside this provider (e.g. startup preload)
+// invalidates the record.
+const loadedModelIds = new WeakMap<KokoroAdapter, { modelId: string, manifest: KokoroAdapter['manifest'] }>()
+const pendingLoads = new WeakMap<KokoroAdapter, { modelId: string, promise: Promise<void> }>()
 
-  await adapter.loadModel(model.quantization, model.platform)
+function isLoadedModelMatching(
+  adapter: KokoroAdapter,
+  modelId: string,
+  model: { quantization: string, platform: string },
+) {
+  if (adapter.state !== 'ready' && adapter.state !== 'running') {
+    loadedModelIds.delete(adapter)
+    return false
+  }
+
+  const manifest = adapter.manifest
+  if (!manifest || manifest.quantization !== model.quantization)
+    return false
+
+  if (manifest.device === model.platform)
+    return true
+
+  const loaded = loadedModelIds.get(adapter)
+  return loaded?.modelId === modelId && loaded.manifest === manifest
 }
 
-let lastLoadedModelId: string | null = null
+async function loadAdapterModel(
+  adapter: KokoroAdapter,
+  modelId: string,
+  model: { quantization: string, platform: string },
+  options?: Parameters<KokoroAdapter['loadModel']>[2],
+) {
+  const loadPromise = (async () => {
+    if (options)
+      await adapter.loadModel(model.quantization, model.platform, options)
+    else
+      await adapter.loadModel(model.quantization, model.platform)
+    loadedModelIds.set(adapter, { modelId, manifest: adapter.manifest })
+  })()
+
+  const entry = { modelId, promise: loadPromise }
+  pendingLoads.set(adapter, entry)
+  try {
+    await loadPromise
+  }
+  finally {
+    if (pendingLoads.get(adapter) === entry)
+      pendingLoads.delete(adapter)
+  }
+}
+
+async function ensureModelLoaded(adapter: KokoroAdapter, modelId: string) {
+  const model = assertModelSupported(modelId)
+
+  // Re-read the pending load after every wait: another caller may have started
+  // a new load while this one was waiting, and that load should be shared.
+  let pending = pendingLoads.get(adapter)
+  while (pending) {
+    if (pending.modelId === modelId)
+      await pending.promise
+    else
+      await pending.promise.catch(() => {})
+
+    if (isLoadedModelMatching(adapter, modelId, model))
+      return
+
+    const settled = pending
+    pending = pendingLoads.get(adapter)
+    if (pending === settled)
+      break
+  }
+
+  if (isLoadedModelMatching(adapter, modelId, model))
+    return
+
+  await loadAdapterModel(adapter, modelId, model)
+}
 
 export const providerKokoroLocal = defineProvider({
   id: 'kokoro-local',
@@ -153,7 +224,7 @@ export const providerKokoroLocal = defineProvider({
       const model = assertModelSupported(config.model)
       try {
         const adapter = await getKokoroAdapter()
-        await adapter.loadModel(model.quantization, model.platform, {
+        await loadAdapterModel(adapter, config.model, model, {
           onProgress: hooks?.onProgress ? progress => hooks.onProgress?.(progressInfo(progress)) : undefined,
         })
       }
@@ -166,11 +237,7 @@ export const providerKokoroLocal = defineProvider({
     listVoices: async (config) => {
       try {
         const adapter = await getKokoroAdapter()
-        if (adapter.state !== 'ready' || config.model !== lastLoadedModelId) {
-          const model = assertModelSupported(config.model)
-          await adapter.loadModel(model.quantization, model.platform)
-          lastLoadedModelId = config.model
-        }
+        await ensureModelLoaded(adapter, config.model)
 
         return Object.entries(adapter.getVoices() as Record<string, KokoroVoice>).map(([id, voice]) => {
           const languageCode = voice.language.toLowerCase()
