@@ -38,7 +38,9 @@ export class ApprovalGrants {
     const agreed = token === undefined ? undefined : this.previews.take({ runtimeId: runtime.id, sessionId, lane }, mode, token)
     if (token !== undefined && !agreed)
       return { unavailableReason: 'consent_stale' }
-    if (this.actions.grantMode(lane, sessionId, runtime.id) === mode)
+    // The note that the owner agreed to replaces the scope, also when the mode is on already. A mode without a note
+    // keeps its scope.
+    if (!agreed && this.actions.grantMode(lane, sessionId, runtime.id) === mode)
       return mode
     const scope = agreed ?? await readAutoScope(lane, mode, this.sources)
     if ('unavailableReason' in scope)
