@@ -20,6 +20,8 @@ export type VoiceType = 'official_default' | 'official_selected' | 'custom_confi
 export type VoiceAnalyticsSource = 'settings' | 'onboarding' | 'chat_auto_tts' | 'manual_preview'
 export type FluxBalanceBucket = 'zero' | '1_100' | '101_1000' | '1001_10000' | '10000_plus' | 'unknown'
 export type PricingViewReason = 'manual_topup' | 'insufficient_balance' | 'checkout_recovery' | 'unknown'
+/** The app that an import came from. `paste` is an import of a pasted reply without an export file. */
+export type ChatMigrationAnalyticsSource = 'chatgpt' | 'claude' | 'paste'
 export type ProductAnalyticsEntry = 'app_start' | 'onboarding' | 'settings' | 'chat' | 'pricing' | 'quota_banner' | 'unknown'
 /** Stable, low-cardinality actions emitted by the Electron controls island. */
 export type { ControlsIslandAction } from '../libs/product-signals/events/controls-island'
@@ -408,6 +410,56 @@ export function useAnalytics() {
     })
   }
 
+  // ─── Import from another AI app ──────────────────────────────────────
+
+  /** One finished import. The counts say what the import added. */
+  function trackChatMigrationCompleted(properties: {
+    source: ChatMigrationAnalyticsSource
+    chat_count: number
+    memory_count: number
+    character_count: number
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('chat_migration_completed', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
+  /** An import that stopped. `stage` says whether the export file or the write failed. */
+  function trackChatMigrationFailed(properties: {
+    stage: 'file' | 'import'
+    error_code: 'unknown_export' | 'file_too_large' | 'file_read_failed' | 'import_failed'
+    source?: ChatMigrationAnalyticsSource
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('chat_migration_failed', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
+  /** The owner deleted the chats, the characters, and the memory of one earlier import. */
+  function trackChatMigrationDeleted(properties: { source: ChatMigrationAnalyticsSource }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('chat_migration_deleted', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
+  /** The owner copied the prompt that asks another AI app for its memory. */
+  function trackChatMigrationPromptCopied() {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('chat_migration_prompt_copied', {
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
   // ─── Desktop (Electron / Tamagotchi) differentiators ─────────────────
 
   function trackControlsIslandAction(properties: { action: ControlsIslandAction }) {
@@ -508,6 +560,10 @@ export function useAnalytics() {
     trackSceneBackgroundSet,
     trackFeatureUsed,
     trackDataAction,
+    trackChatMigrationCompleted,
+    trackChatMigrationFailed,
+    trackChatMigrationDeleted,
+    trackChatMigrationPromptCopied,
     trackControlsIslandAction,
     trackSpotlightUsed,
     trackWidgetOpened,
