@@ -9,7 +9,9 @@
  * onMounted, after stores are initialized).
  */
 
-import { detectWebGPU, getCachedWebGPUCapabilities } from '@proj-airi/stage-shared/webgpu'
+import type { PreloadTask } from './use-model-preload'
+
+import { detectWebGPU } from '@proj-airi/stage-shared/webgpu'
 
 import { loadKokoroModel } from '../libs/inference/kokoro-runtime'
 import { useProviderConfigStore } from '../stores/providers/config'
@@ -34,28 +36,23 @@ export function useInferencePreload(options: UseInferencePreloadOptions = {}) {
    */
   async function triggerPreload(): Promise<void> {
     // Ensure WebGPU capabilities are cached for downstream use
-    await detectWebGPU()
+    const capabilities = await detectWebGPU()
 
     const providerStore = useProviderConfigStore()
-    const tasks: { modelId: string, loader: (signal: AbortSignal) => Promise<void> }[] = []
+    const tasks: PreloadTask[] = []
 
     // Check if Kokoro TTS is configured
     if (providerStore.configuredProviders['kokoro-local']) {
       const config = providerStore.getProviderConfig('kokoro-local')
-      const capabilities = getCachedWebGPUCapabilities()
-      const hasWebGPU = capabilities?.supported ?? false
-      const fp16Supported = capabilities?.fp16Supported ?? false
 
       // Determine which model to preload
-      const modelId = (config?.model as string) || getDefaultKokoroModel(hasWebGPU, fp16Supported)
+      const modelId = (config?.model as string) || getDefaultKokoroModel(capabilities.supported, capabilities.fp16Supported)
       const modelDef = KOKORO_MODELS.find(m => m.id === modelId)
 
       if (modelDef) {
         tasks.push({
           modelId: `kokoro-${modelDef.id}`,
-          loader: async (signal) => {
-            await loadKokoroModel(modelDef.id, { signal })
-          },
+          loader: signal => loadKokoroModel(modelDef.id, { signal }),
         })
       }
     }

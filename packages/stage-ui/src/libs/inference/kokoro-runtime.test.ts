@@ -134,6 +134,71 @@ describe('kokoro runtime boundary', () => {
     expect(mocks.adapter.manifest).toEqual({ quantization: 'fp32', device: 'wasm' })
   })
 
+  it('does not trigger a redundant reload when a same-model joiner overlaps with a queued model switch', async () => {
+    let resolveWebGpu!: () => void
+    const webGpuLoad = new Promise<void>(resolve => (resolveWebGpu = resolve))
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => {
+      mocks.adapter.state = 'loading'
+      if (device === 'webgpu')
+        await webGpuLoad
+      else
+        await Promise.resolve()
+      markLoaded(quantization, device)
+    })
+
+    const webGpuStarter = loadKokoroModel('fp32-webgpu')
+    const webGpuJoiner = loadKokoroModel('fp32-webgpu')
+    const wasmSwitcher = loadKokoroModel('fp32')
+
+    await Promise.resolve()
+    resolveWebGpu()
+    await Promise.all([webGpuStarter, webGpuJoiner, wasmSwitcher])
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(2)
+    expect(mocks.adapter.loadModel).toHaveBeenNthCalledWith(1, 'fp32', 'webgpu')
+    expect(mocks.adapter.loadModel).toHaveBeenNthCalledWith(2, 'fp32', 'wasm')
+    expect(mocks.adapter.manifest).toEqual({ quantization: 'fp32', device: 'wasm' })
+  })
+
+  it('cleans up progress subscriber and cancels adapter when aborted synchronously in startup onProgress', async () => {
+    let emitProgress!: (progress: { phase: 'download', percent: number }) => void
+    let adapterSignal: AbortSignal | undefined
+    const controller = new AbortController()
+    const received: ProgressInfo[] = []
+
+    mocks.adapter.loadModel.mockImplementation((
+      _q: string,
+      _d: string,
+      options?: { onProgress?: (progress: { phase: 'download', percent: number }) => void, signal?: AbortSignal },
+    ) => {
+      emitProgress = options!.onProgress!
+      adapterSignal = options?.signal
+      emitProgress({ phase: 'download', percent: 10 })
+      return new Promise<void>((_resolve, reject) => {
+        if (options?.signal?.aborted) {
+          reject(options.signal.reason)
+          return
+        }
+        options?.signal?.addEventListener('abort', () => reject(options.signal!.reason))
+      })
+    })
+
+    const loadPromise = loadKokoroModel('q8', {
+      signal: controller.signal,
+      onProgress: (info) => {
+        received.push(info)
+        controller.abort('stop on first progress')
+      },
+    })
+
+    await expect(loadPromise).rejects.toMatchObject({ name: 'AbortError' })
+    expect(adapterSignal?.aborted).toBe(true)
+
+    // Subsequent progress events must not invoke the unsubscribed callback.
+    emitProgress({ phase: 'download', percent: 50 })
+    expect(received).toHaveLength(1)
+  })
+
   it('cancels the underlying load when the sole caller aborts without an unhandled rejection', async () => {
     let adapterSignal: AbortSignal | undefined
     mocks.adapter.loadModel.mockImplementation(async (_q: string, _d: string, options?: { signal?: AbortSignal }) => {
@@ -158,6 +223,30 @@ describe('kokoro runtime boundary', () => {
 
     await expect(loadPromise).rejects.toMatchObject({ name: 'AbortError' })
     expect(adapterSignal?.aborted).toBe(true)
+  })
+
+  it('normalizes plain Error abort reasons from preload cancellation to AbortError', async () => {
+    let adapterSignal: AbortSignal | undefined
+    mocks.adapter.loadModel.mockImplementation(async (_q: string, _d: string, options?: { signal?: AbortSignal }) => {
+      adapterSignal = options?.signal
+      mocks.adapter.state = 'loading'
+      await new Promise<void>((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => {
+          reject(options.signal!.reason)
+        })
+      })
+    })
+
+    const controller = new AbortController()
+    const loadPromise = loadKokoroModel('q8', { signal: controller.signal })
+
+    await vi.waitFor(() => expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1))
+
+    controller.abort(new Error('Preload cancelled'))
+
+    await expect(loadPromise).rejects.toMatchObject({ name: 'AbortError', message: 'Preload cancelled' })
+    expect(adapterSignal?.aborted).toBe(true)
+    expect((adapterSignal?.reason as Error)?.name).toBe('AbortError')
   })
 
   it('isolates caller aborts when another active waiter shares the same load', async () => {

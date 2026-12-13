@@ -1,14 +1,16 @@
 import type { ProgressInfo } from '@xsai-transformers/shared/types'
 
+import type { KokoroModel } from '../../workers/kokoro/constants'
 import type { Voice, VoiceKey } from '../../workers/kokoro/types'
 import type { KokoroAdapter } from './adapters/kokoro'
 import type { ProgressPayload } from './protocol'
 
+import { errorMessageFrom } from '@moeru/std'
 import { getCachedWebGPUCapabilities } from '@proj-airi/stage-shared/webgpu'
 
 import { KOKORO_MODELS } from '../../workers/kokoro/constants'
 import { getKokoroAdapter } from './adapters/kokoro'
-import { InferenceAbortError, throwIfAborted } from './protocol'
+import { InferenceAbortError } from './protocol'
 
 export interface KokoroLoadOptions {
   onProgress?: (progress: ProgressInfo) => void
@@ -32,14 +34,10 @@ interface ProgressSubscriber {
 interface PendingKokoroLoad {
   modelId: string
   promise: Promise<void>
+  settled: Promise<void>
   abortController: AbortController | null
   activeWaiters: number
   progressSubscribers: Set<ProgressSubscriber>
-}
-
-interface ResolvedKokoroModel {
-  quantization: string
-  platform: string
 }
 
 const languageByCode: Record<string, { code: string, title: string }> = {
@@ -54,17 +52,18 @@ const languageByCode: Record<string, { code: string, title: string }> = {
   'pt-br': { code: 'pt-BR', title: 'Portuguese (Brazil)' },
 }
 
-// Per-adapter runtime state. Pinning a fallback to the exact manifest reference
-// from a runtime load invalidates the record if an external call loads directly
-// on the adapter.
+// Store the adapter manifest reference from each runtime load. If an external call
+// loads directly on the adapter, the reference changes and invalidates the fallback record.
 const loadedModelRecords = new WeakMap<KokoroAdapter, { modelId: string, manifest: KokoroAdapter['manifest'] }>()
 const pendingLoads = new WeakMap<KokoroAdapter, PendingKokoroLoad>()
 
 function toAbortError(signal: AbortSignal): Error {
-  const reason = signal.reason
-  if (reason instanceof Error)
-    return reason
-  return new InferenceAbortError(typeof reason === 'string' ? reason : undefined)
+  if (signal.reason instanceof Error && signal.reason.name === 'AbortError')
+    return signal.reason
+
+  return new InferenceAbortError(
+    errorMessageFrom(signal.reason) ?? (typeof signal.reason === 'string' ? signal.reason : undefined),
+  )
 }
 
 function toProgressInfo(progress: ProgressPayload): ProgressInfo {
@@ -89,24 +88,22 @@ function normalizeKokoroVoice(id: string, voice: Voice): KokoroVoiceEntry {
   }
 }
 
-function resolveKokoroModel(modelId: string): ResolvedKokoroModel {
+function resolveKokoroModel(modelId: string): KokoroModel {
   const model = KOKORO_MODELS.find(item => item.id === modelId)
   if (!model)
     throw new Error(`Invalid model: ${modelId}. Must be one of: ${KOKORO_MODELS.map(item => item.id).join(', ')}`)
 
-  const capabilities = getCachedWebGPUCapabilities()
-  const webGpuSupported = capabilities?.supported ?? (typeof navigator !== 'undefined' && Boolean(navigator.gpu))
-  if (model.platform === 'webgpu' && !webGpuSupported)
-    throw new Error('WebGPU is required for this model but is not available in your browser')
+  if (model.platform === 'webgpu') {
+    const webGpuSupported = getCachedWebGPUCapabilities()?.supported
+      ?? (typeof navigator !== 'undefined' && Boolean(navigator.gpu))
+    if (!webGpuSupported)
+      throw new Error('WebGPU is required for this model but is not available in your browser')
+  }
 
   return model
 }
 
-function isLoadedModelMatching(
-  adapter: KokoroAdapter,
-  modelId: string,
-  model: ResolvedKokoroModel,
-): boolean {
+function isLoadedModelMatching(adapter: KokoroAdapter, model: KokoroModel): boolean {
   if (adapter.state !== 'ready' && adapter.state !== 'running') {
     loadedModelRecords.delete(adapter)
     return false
@@ -120,7 +117,7 @@ function isLoadedModelMatching(
     return true
 
   const loaded = loadedModelRecords.get(adapter)
-  return loaded?.modelId === modelId && loaded.manifest === manifest
+  return loaded?.modelId === model.id && loaded.manifest === manifest
 }
 
 function awaitWithSignal(promise: Promise<void>, signal?: AbortSignal): Promise<void> {
@@ -157,15 +154,10 @@ function awaitWithSignal(promise: Promise<void>, signal?: AbortSignal): Promise<
 async function waitForSharedLoad(
   entry: PendingKokoroLoad,
   options?: KokoroLoadOptions,
-  registeredSubscriber?: ProgressSubscriber | null,
+  subscriber: ProgressSubscriber | null = options?.onProgress ? { callback: options.onProgress } : null,
 ): Promise<void> {
-  throwIfAborted(options?.signal)
-
   entry.activeWaiters++
-  const subscriber = registeredSubscriber !== undefined
-    ? registeredSubscriber
-    : (options?.onProgress ? { callback: options.onProgress } : null)
-  if (subscriber && registeredSubscriber === undefined)
+  if (subscriber)
     entry.progressSubscribers.add(subscriber)
 
   try {
@@ -175,18 +167,16 @@ async function waitForSharedLoad(
     if (subscriber)
       entry.progressSubscribers.delete(subscriber)
     entry.activeWaiters--
-    // Cancel the underlying adapter load only after the last active waiter leaves.
     if (entry.activeWaiters === 0 && options?.signal?.aborted && entry.abortController && !entry.abortController.signal.aborted)
-      entry.abortController.abort(options.signal.reason)
+      entry.abortController.abort(toAbortError(options.signal))
   }
 }
 
 function startAdapterLoad(
   adapter: KokoroAdapter,
-  modelId: string,
-  model: ResolvedKokoroModel,
+  model: KokoroModel,
   options?: KokoroLoadOptions,
-): { entry: PendingKokoroLoad, subscriber: ProgressSubscriber | null } {
+): Promise<void> {
   const abortController = options?.signal ? new AbortController() : null
   const subscriber: ProgressSubscriber | null = options?.onProgress
     ? { callback: options.onProgress }
@@ -194,18 +184,21 @@ function startAdapterLoad(
   const progressSubscribers = new Set<ProgressSubscriber>(subscriber ? [subscriber] : [])
 
   const entry: PendingKokoroLoad = {
-    modelId,
+    modelId: model.id,
     promise: Promise.resolve(),
+    settled: Promise.resolve(),
     abortController,
     activeWaiters: 0,
     progressSubscribers,
   }
 
-  // Register before invoking adapter.loadModel so synchronous throws still clean up in finally.
+  // Register entry before adapter.loadModel runs, so a synchronous throw cleans it up in finally.
   pendingLoads.set(adapter, entry)
 
   const onProgress = options?.onProgress
     ? (progress: ProgressPayload) => {
+        if (progressSubscribers.size === 0)
+          return
         const info = toProgressInfo(progress)
         for (const item of progressSubscribers)
           item.callback(info)
@@ -227,7 +220,7 @@ function startAdapterLoad(
       else
         await adapter.loadModel(model.quantization, model.platform)
 
-      loadedModelRecords.set(adapter, { modelId, manifest: adapter.manifest })
+      loadedModelRecords.set(adapter, { modelId: model.id, manifest: adapter.manifest })
     }
     finally {
       if (pendingLoads.get(adapter) === entry)
@@ -236,59 +229,49 @@ function startAdapterLoad(
   })()
 
   // Prevent unhandled rejections if every waiter aborts before the adapter settles.
-  void entry.promise.catch(() => {})
+  entry.settled = entry.promise.catch(() => {})
 
-  return { entry, subscriber }
+  return waitForSharedLoad(entry, options, subscriber)
 }
 
 async function ensureKokoroModelReady(
   adapter: KokoroAdapter,
-  modelId: string,
-  model: ResolvedKokoroModel,
+  model: KokoroModel,
   options?: KokoroLoadOptions,
 ): Promise<void> {
-  throwIfAborted(options?.signal)
+  if (options?.signal?.aborted)
+    throw toAbortError(options.signal)
 
-  // Re-read pendingLoads after each wait so callers switching to the same model share one load.
-  let pending = pendingLoads.get(adapter)
-  while (pending) {
-    const canJoin = pending.modelId === modelId && !pending.abortController?.signal.aborted
-    if (canJoin)
+  for (let pending = pendingLoads.get(adapter); pending; pending = pendingLoads.get(adapter)) {
+    if (pending.modelId === model.id && !pending.abortController?.signal.aborted) {
       await waitForSharedLoad(pending, options)
-    else
-      await awaitWithSignal(pending.promise.catch(() => {}), options?.signal)
-
-    if (isLoadedModelMatching(adapter, modelId, model))
       return
+    }
 
-    const settled = pending
-    pending = pendingLoads.get(adapter)
-    if (pending === settled)
-      break
+    await awaitWithSignal(pending.settled, options?.signal)
+
+    if (isLoadedModelMatching(adapter, model))
+      return
   }
 
-  throwIfAborted(options?.signal)
-  if (isLoadedModelMatching(adapter, modelId, model))
+  if (options?.signal?.aborted)
+    throw toAbortError(options.signal)
+
+  if (isLoadedModelMatching(adapter, model))
     return
 
-  const { entry, subscriber } = startAdapterLoad(adapter, modelId, model, options)
-  await waitForSharedLoad(entry, options, subscriber)
+  await startAdapterLoad(adapter, model, options)
 }
 
-/**
- * Ensures the requested Kokoro model is loaded on the shared adapter.
- * Deduplicates concurrent callers, preserves manifest-pinned fallbacks, and isolates caller aborts.
- */
+/** Shares one in-flight load across concurrent callers, keeps runtime-recorded fallbacks, and isolates caller aborts. */
 export async function loadKokoroModel(modelId: string, options?: KokoroLoadOptions): Promise<void> {
-  throwIfAborted(options?.signal)
+  if (options?.signal?.aborted)
+    throw toAbortError(options.signal)
   const model = resolveKokoroModel(modelId)
   const adapter = await getKokoroAdapter()
-  await ensureKokoroModelReady(adapter, modelId, model, options)
+  await ensureKokoroModelReady(adapter, model, options)
 }
 
-/**
- * Ensures the requested Kokoro model is ready, checks that the voice exists, and returns WAV audio.
- */
 export async function synthesizeKokoroSpeech(
   modelId: string,
   text: string,
@@ -296,18 +279,15 @@ export async function synthesizeKokoroSpeech(
 ): Promise<ArrayBuffer> {
   const model = resolveKokoroModel(modelId)
   const adapter = await getKokoroAdapter()
-  await ensureKokoroModelReady(adapter, modelId, model)
+  await ensureKokoroModelReady(adapter, model)
   if (!(voice in adapter.getVoices()))
     throw new Error(`Unknown Kokoro voice: ${voice}`)
   return adapter.generate(text, voice as VoiceKey)
 }
 
-/**
- * Ensures the requested Kokoro model is ready and returns normalized voice entries.
- */
 export async function listKokoroVoices(modelId: string): Promise<KokoroVoiceEntry[]> {
   const model = resolveKokoroModel(modelId)
   const adapter = await getKokoroAdapter()
-  await ensureKokoroModelReady(adapter, modelId, model)
+  await ensureKokoroModelReady(adapter, model)
   return Object.entries(adapter.getVoices()).map(([id, voice]) => normalizeKokoroVoice(id, voice))
 }
