@@ -326,12 +326,16 @@ function streamChatCompletion(input: {
     }
   })()
   let downstreamCancelled = false
+  let abortingDownstream = false
   void writer.closed.catch(() => {
+    if (abortingDownstream)
+      return
     downstreamCancelled = true
     return reader.cancel().catch(error => input.logger.withError(error).warn('Failed to cancel chat reader'))
   })
   let streamCompleted = false
   let streamInterrupted = false
+  let interruptedByClient = false
 
   // Process stream in background
   ;(async () => {
@@ -357,6 +361,7 @@ function streamChatCompletion(input: {
     }
     catch (err) {
       streamInterrupted = true
+      interruptedByClient = downstreamCancelled
       input.observation.errorBody ??= captureErrorMessage(err)
       input.telemetry.recordStreamInterrupted({
         model: input.requestModel,
@@ -364,6 +369,7 @@ function streamChatCompletion(input: {
         stage: Number.isFinite(firstChunkAt) ? 'mid_stream' : 'before_first_chunk',
       })
 
+      abortingDownstream = true
       try {
         await writer.abort(err)
       }
@@ -378,7 +384,7 @@ function streamChatCompletion(input: {
       const observation: RequestObservation = {
         ...input.observation,
         durationMs: Date.now() - input.startedAt,
-        status: streamInterrupted ? (downstreamCancelled ? 499 : 502) : input.response.status,
+        status: streamInterrupted ? (interruptedByClient ? 499 : 502) : input.response.status,
         timeToFirstTokenMs: Number.isFinite(firstChunkAt) ? firstChunkAt - input.startedAt : undefined,
       }
       await parserWriter.close()
@@ -402,7 +408,7 @@ function streamChatCompletion(input: {
       }
       if (streamInterrupted || streamError) {
         let cancelledFeeFlux = 0
-        if (streamInterrupted && downstreamCancelled && deliveredChunks > 0 && deliveredOutputChars > 0) {
+        if (streamInterrupted && interruptedByClient && deliveredChunks > 0 && deliveredOutputChars > 0) {
           try {
             const cancelledPrice = input.billing.priceCancelledStreamUsage({
               inputTextChars: input.inputTextChars,
