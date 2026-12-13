@@ -28,12 +28,6 @@ export function useInferencePreload(options: UseInferencePreloadOptions = {}) {
 
   const preload = useModelPreload({ delayMs })
 
-  /**
-   * Check provider configuration and schedule preloads for any
-   * configured local inference providers.
-   *
-   * Should be called once after app stores are initialized.
-   */
   async function triggerPreload(): Promise<void> {
     // Ensure WebGPU capabilities are cached for downstream use
     const capabilities = await detectWebGPU()
