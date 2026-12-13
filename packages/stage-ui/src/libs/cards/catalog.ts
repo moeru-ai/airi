@@ -5,6 +5,7 @@ import { createLibrary, defineComponent } from '@openuidev/lang-core'
 import { h } from 'vue'
 import { z } from 'zod'
 
+import CardFitValue from './parts/card-fit-value.vue'
 import CardFold from './parts/card-fold.vue'
 import CardInput from './parts/card-input.vue'
 import CardLine from './parts/card-line.vue'
@@ -180,11 +181,11 @@ const Row = definePart({
       iconOf(props.icon, 'mt-0.5 shrink-0 text-sm text-primary-500 dark:text-primary-400'),
       h('span', { class: ['min-w-0 flex flex-1 flex-col'] }, [
         h('span', { class: ['flex flex-wrap items-center gap-1.5'] }, [
-          h('span', { class: ['min-w-0 text-xs font-medium', 'text-neutral-800 dark:text-neutral-100'] }, props.title),
+          h('span', { class: ['min-w-0 break-words text-xs font-medium', 'text-neutral-800 dark:text-neutral-100'] }, props.title),
           ...(props.tags ?? []).map(tag => h('span', { class: tagClasses }, tag)),
         ]),
         details.length > 0
-          ? h('span', { class: ['flex flex-wrap gap-x-2 text-[11px]', mutedText] }, details.map(detail => h('span', detail)))
+          ? h('span', { class: ['flex flex-wrap gap-x-2 text-[11px]', mutedText] }, details.map(detail => h('span', { class: ['min-w-0 break-words'] }, detail)))
           : null,
       ]),
     ])
@@ -207,10 +208,16 @@ const Stat = definePart({
           props.label ? h('span', { class: ['min-w-0 truncate'] }, props.label) : null,
         ])
       : null,
-    h('span', { class: ['flex items-baseline gap-0.5'] }, [
-      h('span', { class: ['text-xl font-semibold tracking-tight tabular-nums', strongText] }, String(props.value)),
-      props.unit ? h('span', { class: ['text-[11px]', mutedText] }, props.unit) : null,
-    ]),
+    // The line keeps the height of 20px text while a long value shrinks, so the cells of a row stay level.
+    h(CardFitValue, {
+      value: String(props.value),
+      unit: props.unit,
+      maxSize: 20,
+      minSize: 14,
+      valueClass: ['font-semibold leading-7 tracking-tight tabular-nums', strongText],
+      unitClass: ['text-[11px]', mutedText],
+      gapClass: 'gap-0.5',
+    }),
   ]),
 })
 
@@ -218,10 +225,14 @@ const Fact = definePart({
   name: 'Fact',
   description: 'One label and its value, with an optional Tabler icon. Use it only inside Facts.',
   props: z.object({ label: z.string(), value: z.union([z.string(), z.number(), z.boolean()]), icon: z.string().optional() }),
-  render: props => h('div', { class: ['flex items-center gap-2'] }, [
-    iconOf(props.icon, 'shrink-0 text-sm text-primary-500 dark:text-primary-400'),
-    h('dt', { class: ['min-w-0 flex-1', mutedText] }, props.label),
-    h('dd', { class: ['m-0 min-w-0 break-words text-right font-medium tabular-nums', 'text-neutral-800 dark:text-neutral-100'] }, String(props.value)),
+  // A label keeps its words. A value that does not fit beside it goes below, from the start of the label, and a short
+  // one stays at the end of its line. The icon sits in the start padding, 14px wide with a gap of 8px.
+  render: props => h('div', { class: ['relative flex flex-wrap items-baseline gap-x-3 gap-y-0.5', props.icon ? 'ps-5.5' : ''] }, [
+    h('dt', { class: ['shrink-0 whitespace-nowrap', mutedText] }, [
+      iconOf(props.icon, 'absolute start-0 top-0.5 text-sm text-primary-500 dark:text-primary-400'),
+      props.label,
+    ]),
+    h('dd', { class: ['m-0 ms-auto min-w-0 max-w-full break-words font-medium tabular-nums', 'text-neutral-800 dark:text-neutral-100'] }, String(props.value)),
   ]),
 })
 
@@ -536,12 +547,18 @@ const Headline = definePart({
     label: z.string().optional(),
     unit: z.string().optional(),
   }),
-  render: props => h('div', { class: ['relative flex items-end justify-between gap-3'] }, [
-    h('span', { class: ['flex items-baseline gap-1'] }, [
-      h('span', { class: ['text-[40px] font-semibold leading-none tracking-tight tabular-nums', strongText] }, String(props.value)),
-      props.unit ? h('span', { class: ['text-base', mutedText] }, props.unit) : null,
-    ]),
-    props.label ? h('span', { class: ['min-w-0 text-right text-xs font-medium', 'text-primary-700 dark:text-primary-300'] }, props.label) : null,
+  render: props => h('div', { class: ['relative flex items-end gap-3'] }, [
+    h(CardFitValue, {
+      class: 'flex-1',
+      value: String(props.value),
+      unit: props.unit,
+      maxSize: 40,
+      minSize: 24,
+      valueClass: ['font-semibold leading-none tracking-tight tabular-nums', strongText],
+      unitClass: ['text-base', mutedText],
+      gapClass: 'gap-1',
+    }),
+    props.label ? h('span', { class: ['shrink-0 whitespace-nowrap text-xs font-medium', mutedText] }, props.label) : null,
   ]),
 })
 
