@@ -6,7 +6,7 @@ import { computed, inject, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { cardEdgeMotionClasses } from '../classes'
-import { cardBodyFoldMeasureKey } from './card-body-fold-measure'
+import { cardMeasureKey } from './card-measure'
 
 /**
  * A body of a card that shows four lines until the owner shows all of it. Shown in full, it scrolls inside ten lines. Only its bottom edge moves, and an edge that cuts text off fades over one line.
@@ -55,7 +55,7 @@ function measure() {
 onMounted(measure)
 useResizeObserver(content, measure)
 // A layout that changes the width of its bodies asks them to measure at once, before a resize reports in the next frame.
-const measureRequests = inject(cardBodyFoldMeasureKey, undefined)
+const measureRequests = inject(cardMeasureKey, undefined)
 if (measureRequests)
   watch(measureRequests, measure, { flush: 'sync' })
 watch(() => [props.foldedHeight, props.shownHeight], measure)

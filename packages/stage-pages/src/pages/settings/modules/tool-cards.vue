@@ -2,7 +2,7 @@
 import type { SavedToolCard, ToolCardShape } from '@proj-airi/stage-ui/stores/tool-cards'
 
 import { errorMessageFrom } from '@moeru/std'
-import { CardBodyFold, cardBodyFoldMeasureKey, CardView } from '@proj-airi/stage-ui/libs/cards'
+import { CardBodyFold, cardMeasureKey, CardView } from '@proj-airi/stage-ui/libs/cards'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { toolOfCard, useToolCardsStore } from '@proj-airi/stage-ui/stores/tool-cards'
 import { REPLY_CARD_FREQUENCIES } from '@proj-airi/stage-ui/tools/draw-card'
@@ -215,9 +215,9 @@ function heightsAt(count: number) {
   return measured
 }
 
-/** Raised after the columns change width, so every long preview measures its fold for its new width at once. */
-const foldMeasures = ref(0)
-provide(cardBodyFoldMeasureKey, foldMeasures)
+/** Raised after the columns change width, so every part of a card whose size follows its width measures again at once. */
+const cardMeasures = ref(0)
+provide(cardMeasureKey, cardMeasures)
 
 /** Arranges the bubbles once with their heights as they stand. Returns whether the columns changed. */
 function arrangeOnce() {
@@ -255,7 +255,7 @@ async function place() {
     for (let pass = 0; pass <= fits.value && arrangeOnce(); pass++) {
       changed = true
       await nextTick()
-      foldMeasures.value++
+      cardMeasures.value++
       await nextTick()
     }
     if (before && changed)

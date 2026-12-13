@@ -4,14 +4,14 @@ import type { HTMLAttributes } from 'vue'
 import { useIntersectionObserver, usePreferredReducedMotion, useResizeObserver } from '@vueuse/core'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 
-import { cardBodyFoldMeasureKey } from './card-body-fold-measure'
+import { cardMeasureKey } from './card-measure'
 
 /**
  * A value on one line that shrinks from its largest size toward its smallest until it fits. A value that does not fit
  * at the smallest size scrolls in its own box, and each side where text continues fades over one character.
  *
  * The box moves by itself only for a reason: once when it first shows in full, and in a loop while the pointer rests on
- * it or it has the focus. Then it goes back to the start. A scroll by the hand, for example a sideways swipe, a drag, or
+ * it or it has the keyboard focus. Then it goes back to the start. A scroll by the hand, for example a sideways swipe, a drag, or
  * an arrow key, hands the box to the hand for good. With reduced motion it never moves by itself.
  */
 const props = defineProps<{
@@ -85,7 +85,7 @@ function measure() {
 onMounted(measure)
 useResizeObserver(box, measure)
 // A layout that changes the width of its cards asks them to measure at once, before a resize reports in the next frame.
-const measureRequests = inject(cardBodyFoldMeasureKey, undefined)
+const measureRequests = inject(cardMeasureKey, undefined)
 if (measureRequests)
   watch(measureRequests, measure, { flush: 'sync' })
 watch(() => [props.value, props.unit, props.maxSize, props.minSize], () => nextTick(measure))
@@ -103,8 +103,10 @@ let byHand = false
 /** Whether the pointer rests on the box, and whether the box has the focus. Either one keeps it going. */
 const attention = { pointer: false, focus: false }
 
-function rest(current: number) {
-  return new Promise<boolean>(resolve => setTimeout(resolve, SCROLL_HOLD, current === run))
+/** Rests at an end. Returns whether the motion still runs after the rest. */
+async function rest(current: number) {
+  await new Promise(resolve => setTimeout(resolve, SCROLL_HOLD))
+  return current === run
 }
 
 /** Moves the box to `to` at the one speed, from where it shows now. */
@@ -162,6 +164,13 @@ function leave(kind: keyof typeof attention) {
     void slide(0, current)
 }
 
+// A click also focuses the box, and the pointer plays it already. Only a focus that the browser shows, from the keyboard,
+// keeps it going.
+function focused(event: FocusEvent) {
+  if ((event.currentTarget as HTMLElement).matches(':focus-visible'))
+    attend('focus')
+}
+
 function takeByHand() {
   byHand = true
   run++
@@ -194,7 +203,7 @@ onBeforeUnmount(() => run++)
     @scroll="scrolled"
     @pointerenter="attend('pointer')"
     @pointerleave="leave('pointer')"
-    @focus="attend('focus')"
+    @focus="focused"
     @blur="leave('focus')"
   >
     <span ref="content" :class="['inline-flex items-baseline whitespace-nowrap', props.gapClass]">
