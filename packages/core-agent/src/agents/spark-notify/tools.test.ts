@@ -1,3 +1,4 @@
+import type { ExecutableTool } from '@xsai/text'
 import type { JsonSchema } from 'xsschema'
 
 import { describe, expect, it } from 'vitest'
@@ -13,9 +14,9 @@ describe('agents/spark-notify/tools', () => {
 
     expect(tools).toHaveLength(2)
     for (const name of ['builtIn_sparkNoResponse', 'builtIn_sparkCommand']) {
-      const entry = tools.find(tool => tool.function.name === name)
+      const entry = tools.find(tool => tool.name === name)
       expect(entry, `missing tool: ${name}`).toBeDefined()
-      expect(entry?.function.parameters.additionalProperties).toBe(false)
+      expect(entry?.inputSchema.schema.additionalProperties).toBe(false)
     }
   })
 
@@ -26,7 +27,7 @@ describe('agents/spark-notify/tools', () => {
       onCommands: commands => received.push(...commands),
     })
 
-    const commandTool = tools.find(tool => tool.function.name === 'builtIn_sparkCommand')
+    const commandTool = tools.find(tool => tool.name === 'builtIn_sparkCommand') as ExecutableTool | undefined
     expect(commandTool).toBeDefined()
 
     await commandTool!.execute({
@@ -53,7 +54,7 @@ describe('agents/spark-notify/tools', () => {
           }],
         },
       }],
-    }, { messages: [], toolCallId: 'tool-call-id' })
+    }, { callId: 'tool-call-id' })
 
     expect(received).toEqual([{
       destinations: ['minecraft'],
@@ -87,9 +88,9 @@ describe('agents/spark-notify/tools', () => {
       onCommands: () => undefined,
     })
 
-    const noResponseTool = tools.find(tool => tool.function.name === 'builtIn_sparkNoResponse')
+    const noResponseTool = tools.find(tool => tool.name === 'builtIn_sparkNoResponse')
     expect(noResponseTool).toBeDefined()
-    const schema = noResponseTool!.function.parameters as JsonSchema
+    const schema = noResponseTool!.inputSchema.schema as JsonSchema
     expect(schema.type).toBe('object')
     expect(schema.properties).toEqual({})
     expect(schema.additionalProperties).toBe(false)
@@ -102,7 +103,7 @@ describe('agents/spark-notify/tools', () => {
       allowNoResponse: false,
       allowSparkCommand: true,
     })
-    expect(onlyCommand.tools.map(tool => tool.function.name)).toEqual(['builtIn_sparkCommand'])
+    expect(onlyCommand.tools.map(tool => tool.name)).toEqual(['builtIn_sparkCommand'])
 
     const none = await createSparkNotifyTools({
       onNoResponse: () => undefined,

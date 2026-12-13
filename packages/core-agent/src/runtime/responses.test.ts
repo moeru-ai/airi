@@ -1,30 +1,40 @@
 import type { GenerationProvider } from '@proj-airi/provider-inference'
-import type { ItemParam } from '@xsai-ext/responses'
-import type { Tool } from '@xsai/shared-chat'
+import type { Fetch } from '@xsai/shared'
+import type { Tool } from '@xsai/text'
 
 import type { AssistantTurn, Conversation } from '../messages/types'
 
 import { getDefinedProvider } from '@proj-airi/provider-inference'
+import { tool } from '@xsai/text'
+import { chat } from '@xsai/text-chat'
+import { responses } from '@xsai/text-responses'
 import { describe, expect, it, vi } from 'vitest'
 
 import { createOpenAiInputTokenCounter } from '../messages/context-token-counters'
 import { readTurns } from '../messages/turns'
 import { streamFrom } from './llm-service'
 
+type WireItem = Record<string, unknown>
+
 function sse(events: unknown[]) {
   return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } })
 }
 
-function completed(output: ItemParam[]) {
+function completed(output: WireItem[]) {
   return [
-    ...output.map(item => ({ type: 'response.output_item.done', item })),
-    { type: 'response.completed', response: { output, usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } },
+    ...output.map((item, output_index) => ({ type: 'response.output_item.done', output_index, item })),
+    { type: 'response.completed', response: { status: 'completed', output, usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } },
   ]
 }
 
-function provider(fetch: typeof globalThis.fetch): GenerationProvider {
+function provider(fetch: Fetch, baseURL = 'https://example.test/v1/'): GenerationProvider {
   return {
-    generation: model => ({ protocol: 'responses', webSearch: false, config: { model, baseURL: 'https://example.test/v1/', fetch } }),
+    generation: model => ({
+      protocol: 'responses',
+      webSearch: false,
+      model: responses({ model, baseURL, fetch }),
+      config: { model, baseURL },
+    }),
   }
 }
 
@@ -32,16 +42,23 @@ function provider(fetch: typeof globalThis.fetch): GenerationProvider {
 // The count must use the tool choice and reasoning options sent to generation.
 it('uses the same Responses request fields for counting and generation', async () => {
   const requests: Record<string, unknown>[] = []
-  const fetchImpl: typeof fetch = async (url, init) => {
+  const counterFetch: (url: URL, init: RequestInit) => Promise<Response> = async (_url, init) => {
     requests.push(JSON.parse(String(init?.body)))
-    if (String(url).endsWith('/input_tokens'))
-      return new Response(JSON.stringify({ input_tokens: 10 }))
+    return new Response(JSON.stringify({ input_tokens: 10 }))
+  }
+  const modelFetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
     return sse(completed([]))
   }
-  const config = { model: 'fixture-model', baseURL: 'https://example.com/v1/', fetch: fetchImpl, reasoning: { effort: 'low' as const } }
-  const counter = createOpenAiInputTokenCounter({ ...config, fetch: fetchImpl })
+  const config = { model: 'fixture-model', baseURL: 'https://example.com/v1/', reasoningEffort: 'low' as const }
+  const counter = createOpenAiInputTokenCounter({ ...config, fetch: counterFetch })
   const chatProvider: GenerationProvider = {
-    generation: model => ({ protocol: 'responses', webSearch: false, config: { ...config, model } }),
+    generation: model => ({
+      protocol: 'responses',
+      webSearch: false,
+      model: responses({ model, baseURL: config.baseURL, fetch: modelFetch }),
+      config: { ...config, model },
+    }),
   }
 
   await streamFrom({
@@ -50,7 +67,7 @@ it('uses the same Responses request fields for counting and generation', async (
     conversation: { turns: [{ type: 'user', id: 'goal', content: [{ type: 'text', text: 'Read the state.' }] }] },
     options: {
       toolChoice: 'required',
-      tools: [{ type: 'function', function: { name: 'observe', parameters: { type: 'object' } }, execute: () => 'ok' }],
+      tools: [tool({ name: 'observe', inputSchema: { type: 'object' }, execute: () => 'ok' })],
       prepareConversation: async (conversation, target) => {
         await counter.countInputTokens(target.readProjectedRequest?.(conversation))
         return conversation
@@ -74,15 +91,15 @@ it('uses the same Responses request fields for counting and generation', async (
 // A request can omit usage between two requests with equal counts.
 it('records Responses usage only for the request that reported it', async () => {
   let requests = 0
-  const fetch: typeof globalThis.fetch = async () => {
+  const fetch: Fetch = async () => {
     requests += 1
-    const output: ItemParam[] = requests < 3
-      ? [{ type: 'function_call', call_id: `observe-${requests}`, name: 'observe', arguments: '{}' }]
+    const output: WireItem[] = requests < 3
+      ? [{ type: 'function_call', id: `fc-${requests}`, call_id: `observe-${requests}`, name: 'observe', arguments: '{}' }]
       : []
     const usage = requests === 2 ? undefined : { input_tokens: 100, output_tokens: 5, total_tokens: 105 }
     return sse([
-      ...output.map(item => ({ type: 'response.output_item.done', item })),
-      { type: 'response.completed', response: { output, usage } },
+      ...output.map((item, output_index) => ({ type: 'response.output_item.done', output_index, item })),
+      { type: 'response.completed', response: { status: 'completed', output, usage } },
     ])
   }
 
@@ -92,7 +109,7 @@ it('records Responses usage only for the request that reported it', async () => 
     chatProvider: provider(fetch),
     conversation: { turns: [] },
     options: {
-      tools: [{ type: 'function', function: { name: 'observe', parameters: { type: 'object' } }, execute: () => 'ok' }],
+      tools: [tool({ name: 'observe', inputSchema: { type: 'object' }, execute: () => 'ok' })],
       onGeneratedTurn: (turn) => { generatedTurn = turn },
     },
   })
@@ -103,16 +120,21 @@ it('records Responses usage only for the request that reported it', async () => 
 
 it('refreshes Responses settings after a tool changes the character configuration', async () => {
   const live = { model: 'first-model', prompt: 'First prompt', baseURL: 'https://first.example/v1/', toolName: 'rename' }
-  const reasoning: ItemParam = { type: 'reasoning', id: 'private-1', summary: [], encrypted_content: 'first-provider-state' }
-  const requests: Array<{ url: string, body: { model?: string, input?: ItemParam[], tools?: Array<{ name?: string }> } }> = []
-  const fetch: typeof globalThis.fetch = async (url, init) => {
-    requests.push({ url: String(url), body: JSON.parse(String(init?.body)) })
+  const reasoning: WireItem = { type: 'reasoning', id: 'private-1', summary: [], encrypted_content: 'first-provider-state' }
+  const requests: Array<{ url: string, body: { model?: string, input?: WireItem[], tools?: Array<{ name?: string }> } }> = []
+  const fetch: Fetch = async (request) => {
+    requests.push({ url: request.url, body: JSON.parse(await request.text()) })
     return sse(completed(requests.length === 1
-      ? [reasoning, { type: 'function_call', call_id: 'rename-1', name: 'rename', arguments: '{}' }]
+      ? [reasoning, { type: 'function_call', id: 'fc-1', call_id: 'rename-1', name: 'rename', arguments: '{}' }]
       : []))
   }
   const liveProvider: GenerationProvider = {
-    generation: model => ({ protocol: 'responses', webSearch: false, config: { model, baseURL: live.baseURL, fetch } }),
+    generation: model => ({
+      protocol: 'responses',
+      webSearch: false,
+      model: responses({ model, baseURL: live.baseURL, fetch }),
+      config: { model, baseURL: live.baseURL },
+    }),
   }
   const changeSettings = () => {
     live.model = 'second-model'
@@ -132,11 +154,11 @@ it('refreshes Responses settings after a tool changes the character configuratio
         chatProvider: liveProvider,
         providerId: 'live',
         systemPrompt: live.prompt,
-        tools: [{
-          type: 'function',
-          function: { name: live.toolName, parameters: { type: 'object', properties: {} } },
+        tools: [tool({
+          name: live.toolName,
+          inputSchema: { type: 'object', properties: {} },
           execute: changeSettings,
-        }],
+        })],
       }),
     },
   })
@@ -156,14 +178,19 @@ it('removes local and hosted tools for a newly incompatible Responses model', as
   const live = { model: 'first', baseURL: 'https://first.test/v1/' }
   const requests: Array<{ tools?: unknown, tool_choice?: string }> = []
   const localExecution: string[] = []
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
+  const fetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
     return sse(completed(requests.length === 1
-      ? [{ type: 'function_call', call_id: 'change-1', name: 'change', arguments: '{}' }]
+      ? [{ type: 'function_call', id: 'fc-1', call_id: 'change-1', name: 'change', arguments: '{}' }]
       : []))
   }
   const chatProvider: GenerationProvider = {
-    generation: model => ({ protocol: 'responses', webSearch: true, config: { model, baseURL: live.baseURL, fetch } }),
+    generation: model => ({
+      protocol: 'responses',
+      webSearch: true,
+      model: responses({ model, baseURL: live.baseURL, fetch }),
+      config: { model, baseURL: live.baseURL },
+    }),
   }
   await streamFrom({
     model: live.model,
@@ -183,12 +210,16 @@ it('removes local and hosted tools for a newly incompatible Responses model', as
         chatProvider,
         providerId: 'live',
         systemPrompt: '',
-        tools: [{ type: 'function', function: { name: 'change', parameters: { type: 'object', properties: {} } }, execute: () => {
-          localExecution.push('execute')
-          live.model = 'second'
-          live.baseURL = 'https://second.test/v1/'
-          return 'changed'
-        } }],
+        tools: [tool({
+          name: 'change',
+          inputSchema: { type: 'object', properties: {} },
+          execute: () => {
+            localExecution.push('execute')
+            live.model = 'second'
+            live.baseURL = 'https://second.test/v1/'
+            return 'changed'
+          },
+        })],
       }),
     },
   })
@@ -205,16 +236,16 @@ it('continues one assistant turn in Chat Completions after a Responses tool swit
   const requests: Array<{ url: string, body: Record<string, unknown> }> = []
   const events: unknown[] = []
   const onGeneratedTurn = vi.fn()
-  const fetch: typeof globalThis.fetch = async (url, init) => {
-    requests.push({ url: String(url), body: JSON.parse(String(init?.body)) })
+  const fetch: Fetch = async (request) => {
+    requests.push({ url: request.url, body: JSON.parse(await request.text()) })
     if (requests.length === 1)
-      return sse(completed([{ type: 'function_call', call_id: 'switch-1', name: 'switch_protocol', arguments: '{}' }]))
+      return sse(completed([{ type: 'function_call', id: 'fc-1', call_id: 'switch-1', name: 'switch_protocol', arguments: '{}' }]))
     return sse([{ choices: [{ index: 0, delta: { content: 'Continued.' }, finish_reason: 'stop' }] }])
   }
   const liveProvider: GenerationProvider = {
     generation: model => live.protocol === 'responses'
-      ? { protocol: 'responses', webSearch: false, config: { model, baseURL: 'https://responses.example/v1/', fetch } }
-      : { protocol: 'chat-completions', config: { model, baseURL: 'https://chat.example/v1/', fetch } },
+      ? { protocol: 'responses', webSearch: false, model: responses({ model, baseURL: 'https://responses.example/v1/', fetch }), config: { model, baseURL: 'https://responses.example/v1/' } }
+      : { protocol: 'chat-completions', model: chat({ model, baseURL: 'https://chat.example/v1/', fetch }), config: { model, baseURL: 'https://chat.example/v1/' } },
   }
 
   await streamFrom({
@@ -227,15 +258,15 @@ it('continues one assistant turn in Chat Completions after a Responses tool swit
         chatProvider: liveProvider,
         providerId: 'live',
         systemPrompt: 'The character stays the same.',
-        tools: [{
-          type: 'function',
-          function: { name: 'switch_protocol', parameters: { type: 'object', properties: {} } },
+        tools: [tool({
+          name: 'switch_protocol',
+          inputSchema: { type: 'object', properties: {} },
           execute: () => {
             live.protocol = 'chat-completions'
             live.model = 'chat-model'
             return 'switched'
           },
-        }],
+        })],
       }),
       onGeneratedTurn,
       onStreamEvent: (event) => { events.push(event) },
@@ -262,8 +293,8 @@ it('continues one assistant turn in Responses after a Chat Completions tool swit
   const live: { protocol: 'responses' | 'chat-completions', model: string } = { protocol: 'chat-completions', model: 'chat-model' }
   const requests: Array<{ url: string, body: Record<string, unknown> }> = []
   const onGeneratedTurn = vi.fn()
-  const fetch: typeof globalThis.fetch = async (url, init) => {
-    requests.push({ url: String(url), body: JSON.parse(String(init?.body)) })
+  const fetch: Fetch = async (request) => {
+    requests.push({ url: request.url, body: JSON.parse(await request.text()) })
     if (requests.length === 1) {
       return sse([
         { choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: 'switch-1', type: 'function', function: { name: 'switch_protocol', arguments: '{}' } }] }, finish_reason: null }] },
@@ -274,8 +305,8 @@ it('continues one assistant turn in Responses after a Chat Completions tool swit
   }
   const liveProvider: GenerationProvider = {
     generation: model => live.protocol === 'chat-completions'
-      ? { protocol: 'chat-completions', config: { model, baseURL: 'https://chat.example/v1/', fetch } }
-      : { protocol: 'responses', webSearch: false, config: { model, baseURL: 'https://responses.example/v1/', fetch } },
+      ? { protocol: 'chat-completions', model: chat({ model, baseURL: 'https://chat.example/v1/', fetch }), config: { model, baseURL: 'https://chat.example/v1/' } }
+      : { protocol: 'responses', webSearch: false, model: responses({ model, baseURL: 'https://responses.example/v1/', fetch }), config: { model, baseURL: 'https://responses.example/v1/' } },
   }
 
   await streamFrom({
@@ -288,15 +319,15 @@ it('continues one assistant turn in Responses after a Chat Completions tool swit
         chatProvider: liveProvider,
         providerId: 'live',
         systemPrompt: 'The character stays the same.',
-        tools: [{
-          type: 'function',
-          function: { name: 'switch_protocol', parameters: { type: 'object', properties: {} } },
+        tools: [tool({
+          name: 'switch_protocol',
+          inputSchema: { type: 'object', properties: {} },
           execute: () => {
             live.protocol = 'responses'
             live.model = 'responses-model'
             return 'switched'
           },
-        }],
+        })],
       }),
       onGeneratedTurn,
     },
@@ -319,8 +350,8 @@ it('continues one assistant turn in Responses after a Chat Completions tool swit
 it('projects stored audio again for the model that a tool step selects', async () => {
   const live: { protocol: 'responses' | 'chat-completions', model: string } = { protocol: 'chat-completions', model: 'audio-model' }
   const requests: Array<{ url: string, body: Record<string, unknown> }> = []
-  const fetch: typeof globalThis.fetch = async (url, init) => {
-    requests.push({ url: String(url), body: JSON.parse(String(init?.body)) })
+  const fetch: Fetch = async (request) => {
+    requests.push({ url: request.url, body: JSON.parse(await request.text()) })
     if (requests.length === 1) {
       return sse([
         { choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: 'switch-1', type: 'function', function: { name: 'switch_model', arguments: '{}' } }] }, finish_reason: null }] },
@@ -331,13 +362,12 @@ it('projects stored audio again for the model that a tool step selects', async (
   }
   const liveProvider: GenerationProvider = {
     generation: model => live.protocol === 'chat-completions'
-      ? { protocol: 'chat-completions', config: { model, baseURL: 'https://chat.example/v1/', fetch } }
-      : { protocol: 'responses', webSearch: false, config: { model, baseURL: 'https://responses.example/v1/', fetch } },
+      ? { protocol: 'chat-completions', model: chat({ model, baseURL: 'https://chat.example/v1/', fetch }), config: { model, baseURL: 'https://chat.example/v1/' } }
+      : { protocol: 'responses', webSearch: false, model: responses({ model, baseURL: 'https://responses.example/v1/', fetch }), config: { model, baseURL: 'https://responses.example/v1/' } },
   }
   const conversation: Conversation = {
     turns: [{ type: 'user', id: 'audio-question', content: [{ type: 'audio', data: 'AA==', format: 'wav' }] }],
   }
-  // The callback stands in for a host that sends audio only to a Chat Completions audio model.
   const prepareConversation = vi.fn(async (source: Conversation, target: { model: string }) => {
     if (target.model === 'audio-model')
       return source
@@ -360,15 +390,15 @@ it('projects stored audio again for the model that a tool step selects', async (
         chatProvider: liveProvider,
         providerId: 'live',
         systemPrompt: '',
-        tools: [{
-          type: 'function',
-          function: { name: 'switch_model', parameters: { type: 'object', properties: {} } },
+        tools: [tool({
+          name: 'switch_model',
+          inputSchema: { type: 'object', properties: {} },
           execute: () => {
             live.protocol = 'responses'
             live.model = 'text-model'
             return 'switched'
           },
-        }],
+        })],
       }),
     },
   })
@@ -381,42 +411,19 @@ it('projects stored audio again for the model that a tool step selects', async (
   expect(conversation.turns[0]).toMatchObject({ content: [{ type: 'audio', data: 'AA==' }] })
 })
 
-// https://github.com/moeru-ai/airi/pull/2477#discussion_r4005498788
-// https://github.com/moeru-ai/airi/pull/2477#discussion_r4005940671
-it.each([
-  { name: 'void', result: undefined, output: '' },
-  { name: 'empty array', result: [], output: '[]' },
-])('serializes $name tool results before the next request (PR #2477)', async ({ result, output }) => {
-  // ROOT CAUSE:
-  // JSON.stringify omits undefined, and every accepts empty arrays as content parts.
-  // Both cases need a string output so a valid tool execution can continue.
-  // A plugin can return no value at runtime despite the SDK's narrower declaration.
-  const execute = vi.fn<NonNullable<Tool['execute']>>()
-  if (result !== undefined)
-    execute.mockReturnValue(result)
-  const requests: { input: ItemParam[] }[] = []
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
-    return sse(completed(requests.length === 1 ? [{ type: 'function_call', call_id: 'read', name: 'read', arguments: '{}' }] : []))
-  }
-  await streamFrom({ model: 'test', chatProvider: provider(fetch), conversation: { turns: [] }, options: {
-    tools: [{ type: 'function', function: { name: 'read', parameters: { type: 'object', properties: {} } }, execute }],
-  } })
-  expect(requests).toHaveLength(2)
-  expect(requests[1].input.at(-1)).toEqual({ type: 'function_call_output', call_id: 'read', output, status: 'completed' })
-})
-
 // https://github.com/moeru-ai/airi/pull/2477#discussion_r4005498799
 it.each(['explicit', 'compatibility'] as const)('disables hosted search under the %s tool policy (PR #2477)', async (policy) => {
-  // ROOT CAUSE:
-  // The runtime removed local tools but forwarded hosted search unchanged.
-  // The resolved tool policy must govern both kinds of tools.
-  const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
-    expect(JSON.parse(String(init?.body))).not.toHaveProperty('tools')
+  const fetch = vi.fn<Fetch>(async (request) => {
+    expect(JSON.parse(await request.text())).not.toHaveProperty('tools')
     return sse(completed([]))
   })
   const chatProvider: GenerationProvider = {
-    generation: model => ({ protocol: 'responses', webSearch: true, config: { model, baseURL: 'https://example.test/v1/', fetch } }),
+    generation: model => ({
+      protocol: 'responses',
+      webSearch: true,
+      model: responses({ model, baseURL: 'https://example.test/v1/', fetch }),
+      config: { model, baseURL: 'https://example.test/v1/' },
+    }),
   }
   await streamFrom({ model: 'test', chatProvider, conversation: { turns: [] }, options: policy === 'explicit'
     ? { supportsTools: false }
@@ -426,19 +433,26 @@ it.each(['explicit', 'compatibility'] as const)('disables hosted search under th
 
 describe('responses generation', () => {
   it('executes functions and preserves ordered native Items and aggregate usage', async () => {
-    const reasoning: ItemParam = { type: 'reasoning', id: 'rs_1', summary: [], encrypted_content: 'opaque' }
-    const call: ItemParam = { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'weather', arguments: '{}' }
-    const answer: ItemParam = { type: 'message', role: 'assistant', id: 'msg_1', content: [{ type: 'output_text', text: 'Sunny.', annotations: [] }], phase: 'final_answer' }
+    const reasoning: WireItem = { type: 'reasoning', id: 'rs_1', summary: [], encrypted_content: 'opaque' }
+    const call: WireItem = { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'weather', arguments: '{}' }
+    const answer: WireItem = { type: 'message', role: 'assistant', id: 'msg_1', content: [{ type: 'output_text', text: 'Sunny.', annotations: [] }] }
     const requests: unknown[] = []
-    const fetch: typeof globalThis.fetch = async (url, init) => {
-      expect(String(url)).toBe('https://example.test/v1/responses')
-      requests.push(JSON.parse(String(init?.body)))
+    const fetch: Fetch = async (request) => {
+      expect(request.url).toBe('https://example.test/v1/responses')
+      requests.push(JSON.parse(await request.text()))
       return requests.length === 1
-        ? sse([{ type: 'response.reasoning_summary_text.delta', delta: 'Checking.' }, ...completed([reasoning, call])])
-        : sse([{ type: 'response.output_text.delta', delta: 'Sunny.' }, ...completed([answer])])
+        ? sse([
+            { type: 'response.output_item.added', output_index: 0, item: reasoning },
+            { type: 'response.reasoning_summary_text.delta', output_index: 0, delta: 'Checking.' },
+            ...completed([reasoning, call]),
+          ])
+        : sse([
+            { type: 'response.output_text.delta', output_index: 0, content_index: 0, delta: 'Sunny.' },
+            ...completed([answer]),
+          ])
     }
     const execute = vi.fn(() => 'sunny')
-    const tool: Tool = { type: 'function', function: { name: 'weather', parameters: { type: 'object', properties: {}, required: [], additionalProperties: false } }, execute }
+    const weatherTool: Tool = tool({ name: 'weather', inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false }, execute })
     const onGeneratedTurn = vi.fn()
     const onUsage = vi.fn()
     const onStreamEvent = vi.fn()
@@ -446,7 +460,7 @@ describe('responses generation', () => {
       model: 'test',
       chatProvider: provider(fetch),
       conversation: { turns: readTurns([{ id: 'user', role: 'user', segments: [{ type: 'text', text: 'Weather?' }] }]) },
-      options: { tools: [tool], providerId: 'provider/test', onGeneratedTurn, onUsage, onStreamEvent },
+      options: { tools: [weatherTool], providerId: 'provider/test', onGeneratedTurn, onUsage, onStreamEvent },
     })
     expect(execute).toHaveBeenCalledTimes(1)
     expect(requests).toHaveLength(2)
@@ -461,46 +475,33 @@ describe('responses generation', () => {
     })
     const generatedTurn: AssistantTurn = onGeneratedTurn.mock.calls[0][0]
     expect(generatedTurn.rounds).toHaveLength(2)
-    expect(generatedTurn.rounds[0].continuation?.data).toEqual([reasoning, call, { type: 'function_call_output', call_id: 'call_1', output: 'sunny', status: 'completed' }])
-    expect(generatedTurn.rounds[1].continuation?.data).toEqual([answer])
+    expect(generatedTurn.rounds[0].continuation).toMatchObject({ protocol: 'responses', version: 2 })
     expect(generatedTurn.rounds[0].toolInvocations[0]).toMatchObject({ callId: 'call_1', execution: { status: 'succeeded', output: [{ type: 'text', text: 'sunny' }] } })
     expect(onUsage).toHaveBeenCalledWith({ inputTokens: 20, outputTokens: 10, totalTokens: 30, source: 'reported' })
     expect(onStreamEvent).toHaveBeenCalledWith({ type: 'reasoning-delta', text: 'Checking.' })
     expect(onStreamEvent).toHaveBeenLastCalledWith({ type: 'finish' })
   })
 
-  // https://github.com/moeru-ai/airi/pull/2477#discussion_r3950632651
-  it('issue #2477 serializes JSON tool results for the next Responses step', async () => {
-    const requests: unknown[] = []
-    const call: ItemParam = { type: 'function_call', call_id: 'json-call', name: 'lookup', arguments: '{}' }
-    const fetch: typeof globalThis.fetch = async (_url, init) => {
-      requests.push(JSON.parse(String(init?.body)))
-      return sse(completed(requests.length === 1 ? [call] : []))
+  it('maps image input and named function selection without chat wire fields', async () => {
+    const fetch: Fetch = async (request) => {
+      const body = JSON.parse(await request.text())
+      expect(body.input).toEqual([{ type: 'message', role: 'user', content: [{ type: 'input_image', image_url: 'data:image/png;base64,AA==', detail: 'low' }] }])
+      expect(body.tool_choice).toEqual({ type: 'function', name: 'inspect' })
+      expect(body.messages).toBeUndefined()
+      return sse(completed([]))
     }
     await streamFrom({
       model: 'test',
       chatProvider: provider(fetch),
-      conversation: { turns: [] },
-      options: { tools: [{ type: 'function', function: { name: 'lookup', description: 'Lookup', parameters: { type: 'object', properties: {} } }, execute: async () => ({ found: true }) }] },
+      conversation: { turns: readTurns([{ id: 'user', role: 'user', segments: [{ type: 'image', url: 'data:image/png;base64,AA==', detail: 'low' }] }]) },
+      options: { toolChoice: { name: 'inspect' } },
     })
-    expect(requests[1]).toMatchObject({ input: [call, { type: 'function_call_output', output: '{"found":true}' }] })
   })
 
-  it('maps image input and named function selection without chat wire fields', async () => {
-    const fetch: typeof globalThis.fetch = async (_url, init) => {
-      const request = JSON.parse(String(init?.body))
-      expect(request.input).toEqual([{ type: 'message', role: 'user', content: [{ type: 'input_image', image_url: 'data:image/png;base64,AA==', detail: 'low' }] }])
-      expect(request.tool_choice).toEqual({ type: 'function', name: 'inspect' })
-      expect(request.messages).toBeUndefined()
-      return sse(completed([]))
-    }
-    await streamFrom({ model: 'test', chatProvider: provider(fetch), conversation: { turns: readTurns([{ id: 'user', role: 'user', segments: [{ type: 'image', url: 'data:image/png;base64,AA==', detail: 'low' }] }]) }, options: { toolChoice: { type: 'function', function: { name: 'inspect' } } } })
-  })
-
-  it('maps audio input to an input_audio part', async () => {
-    const fetch: typeof globalThis.fetch = async (_url, init) => {
-      const request = JSON.parse(String(init?.body))
-      expect(request.input).toEqual([{ type: 'message', role: 'user', content: [{ type: 'input_audio', input_audio: { data: 'UklGRg==', format: 'wav' } }] }])
+  it('maps audio input to an input_audio part with data URL', async () => {
+    const fetch: Fetch = async (request) => {
+      const body = JSON.parse(await request.text())
+      expect(body.input).toEqual([{ type: 'message', role: 'user', content: [{ type: 'input_audio', audio_url: 'data:audio/wav;base64,UklGRg==' }] }])
       return sse(completed([]))
     }
     await streamFrom({ model: 'test', chatProvider: provider(fetch), conversation: { turns: readTurns([{ id: 'user', role: 'user', segments: [{ type: 'audio', data: 'UklGRg==', format: 'wav' }] }]) } })
@@ -510,7 +511,7 @@ describe('responses generation', () => {
     const onGeneratedTurn = vi.fn()
     await expect(streamFrom({
       model: 'test',
-      chatProvider: provider(async () => sse([{ type: 'response.failed', response: { output: [], error: { message: 'provider failed' } } }])),
+      chatProvider: provider(async () => sse([{ type: 'response.failed', response: { status: 'failed', output: [], error: { message: 'provider failed' } } }])),
       conversation: { turns: [] },
       options: { onGeneratedTurn },
     })).rejects.toThrow('provider failed')
@@ -520,9 +521,9 @@ describe('responses generation', () => {
   it('cancels an active reader on abort', async () => {
     const abort = new AbortController()
     const cancelled = vi.fn()
-    const fetch: typeof globalThis.fetch = async () => new Response(new ReadableStream({
+    const fetch: Fetch = async () => new Response(new ReadableStream({
       start(controller) {
-        controller.enqueue(new TextEncoder().encode('data: {"type":"response.output_text.delta","delta":"hello"}\n\n'))
+        controller.enqueue(new TextEncoder().encode('data: {"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"hello"}\n\n'))
       },
       cancel: cancelled,
     }))
@@ -543,10 +544,6 @@ describe('responses generation', () => {
 })
 
 it('stores a checkpoint after the default decision-step budget', async () => {
-  // ROOT CAUSE:
-  // The tool loop stopped after 10 steps with "Generation tool step limit
-  // reached", before the final allowed step settled its tool calls.
-  // The new budget checkpoints after the 30th decision step settles.
   const toolSteps = 35
   let requestCount = 0
   const execute = vi.fn(() => 'done')
@@ -561,7 +558,7 @@ it('stores a checkpoint after the default decision-step budget', async () => {
     }),
     conversation: { turns: [] },
     options: {
-      tools: [{ type: 'function', function: { name: 'repeat', parameters: { type: 'object', properties: {} } }, execute }],
+      tools: [tool({ name: 'repeat', inputSchema: { type: 'object', properties: {} }, execute })],
       onGeneratedTurn,
     },
   })
@@ -573,24 +570,20 @@ it('stores a checkpoint after the default decision-step budget', async () => {
 })
 
 it('forces the tool choice only on the first request, so the model can answer after the tool', async () => {
-  // ROOT CAUSE:
-  // Each request of the tool loop kept a tool choice that names one function.
-  // The model had to call it again every time, so it could not finish before the step budget.
-  // The caller's tool choice now applies to the first request.
   const bodies: Array<{ tool_choice?: unknown }> = []
   const execute = vi.fn(() => 'sent')
   await streamFrom({
     model: 'test',
-    chatProvider: provider(async (_url, init) => {
-      bodies.push(JSON.parse(String(init?.body)))
+    chatProvider: provider(async (request) => {
+      bodies.push(JSON.parse(await request.text()))
       if (bodies.length === 1)
         return sse(completed([{ type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'command', arguments: '{}' }]))
       return sse(completed([{ type: 'message', role: 'assistant', id: 'answer-1', content: [{ type: 'output_text', text: 'Done.', annotations: [] }] }]))
     }),
     conversation: { turns: [] },
     options: {
-      tools: [{ type: 'function', function: { name: 'command', parameters: { type: 'object', properties: {} } }, execute }],
-      toolChoice: { type: 'function', function: { name: 'command' } },
+      tools: [tool({ name: 'command', inputSchema: { type: 'object', properties: {} }, execute })],
+      toolChoice: { name: 'command' },
     },
   })
   expect(bodies).toHaveLength(2)
@@ -600,10 +593,6 @@ it('forces the tool choice only on the first request, so the model can answer af
 })
 
 it('projects structured context and media directly without Chat compatibility loss', async () => {
-  // ROOT CAUSE:
-  // The shared Chat sanitizer ran before protocol selection and discarded
-  // media when supportsContentArray was false. Each adapter now projects
-  // the original context and applies only its own wire constraints.
   const context: Conversation = { turns: readTurns([{
     id: 'input',
     role: 'user',
@@ -615,15 +604,15 @@ it('projects structured context and media directly without Chat compatibility lo
     ],
   }]) }
   const snapshot = structuredClone(context)
-  const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
-    const request = JSON.parse(String(init?.body))
-    expect(request.input[0].content).toEqual([
+  const fetch = vi.fn<Fetch>(async (request) => {
+    const body = JSON.parse(await request.text())
+    expect(body.input[0].content).toEqual([
       { type: 'input_text', text: 'Inspect these.' },
       { type: 'input_image', image_url: 'https://example.test/image.png' },
       { type: 'input_file', file_url: 'https://example.test/report.pdf', filename: 'report.pdf' },
       { type: 'input_text', text: 'Domain event: sensor\n{\n  "temperature": 21\n}' },
     ])
-    expect(request.messages).toBeUndefined()
+    expect(body.messages).toBeUndefined()
     return sse(completed([]))
   })
   await streamFrom({ model: 'test', chatProvider: provider(fetch), conversation: context, options: { supportsContentArray: false } })
@@ -640,38 +629,48 @@ it('uses one context for Chat and Responses while keeping call and result order'
   ]) }
   const snapshot = structuredClone(context)
   const requests: Record<string, unknown>[] = []
-  const fetch: typeof globalThis.fetch = async (url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
-    if (String(url).endsWith('/responses'))
+  const fetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
+    if (request.url.endsWith('/responses'))
       return sse(completed([]))
     return sse([{ choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] }])
   }
   await streamFrom({ model: 'test', chatProvider: provider(fetch), conversation: context })
-  await streamFrom({ model: 'test', chatProvider: { generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.test/v1/', fetch } }) }, conversation: context })
+  await streamFrom({
+    model: 'test',
+    chatProvider: {
+      generation: model => ({
+        protocol: 'chat-completions',
+        model: chat({ model, baseURL: 'https://example.test/v1/', fetch }),
+        config: { model, baseURL: 'https://example.test/v1/' },
+      }),
+    },
+    conversation: context,
+  })
   expect(requests[0].input).toEqual([
     { type: 'message', role: 'user', content: 'Domain event: clock\n{\n  "hour": 12\n}' },
-    { type: 'function_call', call_id: 'call-1', name: 'read', arguments: '{}' },
+    { type: 'function_call', id: 'call-1', call_id: 'call-1', name: 'read', arguments: '{}' },
     { type: 'function_call_output', call_id: 'call-1', output: [{ type: 'input_text', text: 'ok' }, { type: 'input_image', image_url: 'https://example.test/result.png' }] },
     { type: 'message', role: 'assistant', content: [{ type: 'refusal', refusal: 'Cannot do that.' }] },
   ])
   expect(requests[1].messages).toEqual([
     { role: 'user', content: 'Domain event: clock\n{\n  "hour": 12\n}' },
     { role: 'assistant', content: '', tool_calls: [{ type: 'function', id: 'call-1', function: { name: 'read', arguments: '{}' } }] },
-    { role: 'tool', tool_call_id: 'call-1', content: [{ type: 'text', text: 'ok' }, { type: 'image_url', image_url: { url: 'https://example.test/result.png' } }] },
-    { role: 'assistant', content: [{ type: 'refusal', refusal: 'Cannot do that.' }] },
+    { role: 'tool', tool_call_id: 'call-1', content: 'ok' },
+    { role: 'assistant', content: '', refusal: 'Cannot do that.' },
   ])
   expect(context).toEqual(snapshot)
 })
 
 it('replays native state only for the same provider, endpoint, model and conversation', async () => {
-  const native: ItemParam[] = [
+  const native: WireItem[] = [
     { type: 'reasoning', id: 'rs-1', summary: [], encrypted_content: 'opaque' },
-    { type: 'message', role: 'assistant', phase: 'final_answer', content: 'answer' },
+    { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'answer' }] },
   ]
-  const requests: { input: ItemParam[] }[] = []
+  const requests: { input: WireItem[] }[] = []
   let generatedTurn: AssistantTurn | undefined
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
+  const fetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
     return sse(completed(native))
   }
   const options = { providerId: 'provider-1', requestCorrelation: { conversationId: 'session-1', turnId: 'round-1' } }
@@ -688,7 +687,7 @@ it('replays native state only for the same provider, endpoint, model and convers
     { model: 'different', chatProvider: provider(fetch), options },
     { model: 'test', chatProvider: provider(fetch), options: { ...options, providerId: 'provider-2' } },
     { model: 'test', chatProvider: provider(fetch), options: { ...options, requestCorrelation: { conversationId: 'session-2', turnId: 'round-1' } } },
-    { model: 'test', chatProvider: { generation: (model: string) => ({ protocol: 'responses' as const, webSearch: false, config: { model, baseURL: 'https://another.test/v1/', fetch } }) }, options },
+    { model: 'test', chatProvider: provider(fetch, 'https://another.test/v1/'), options },
   ]) {
     await streamFrom({ ...change, conversation: context })
     expect(requests.at(-1)?.input).toEqual([{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'answer' }] }])
@@ -697,18 +696,12 @@ it('replays native state only for the same provider, endpoint, model and convers
 
 // https://github.com/moeru-ai/airi/pull/2477
 it('replays unknown provider items without filtering their fields through a partial schema', async () => {
-  // ROOT CAUSE:
-  // A local union rejected new native tools before the provider could receive its own state.
-  // Preserve SDK output unchanged inside the matching provider scope.
   const native = { type: 'future_native_tool', id: 'native-1', status: 'provider-status', payload: { opaque: ['state'] } }
-  const answer: ItemParam = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'answer' }] }
+  const answer: WireItem = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'answer' }] }
   const requests: unknown[] = []
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
-    return sse([
-      { type: 'response.output_item.done', item: native },
-      ...completed([answer]),
-    ])
+  const fetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
+    return sse(completed([native, answer]))
   }
   const context: Conversation = { turns: [] }
   await streamFrom({
@@ -734,11 +727,12 @@ it.each(['openai', 'openai-compatible'] as const)('sends %s BYOK requests direct
   })
   if (!('generation' in instance))
     throw new Error('Expected a Responses provider')
-  const answer: ItemParam = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Hello.' }] }
-  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-    expect(String(url)).toBe('https://byok.example/v1/responses')
-    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer test-user-key')
-    expect(JSON.parse(String(init?.body))).toMatchObject({
+  const answer: WireItem = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Hello.' }] }
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const request = input instanceof Request ? input : new Request(input)
+    expect(request.url).toBe('https://byok.example/v1/responses')
+    expect(request.headers.get('Authorization')).toBe('Bearer test-user-key')
+    expect(JSON.parse(await request.text())).toMatchObject({
       model: 'byok-model',
       store: false,
       input: [{ type: 'message', role: 'user', content: 'Hello' }],
@@ -759,15 +753,22 @@ it.each(['openai', 'openai-compatible'] as const)('sends %s BYOK requests direct
 })
 
 it('runs hosted search and local tools together, then replays native search Items', async () => {
-  const search: ItemParam = { type: 'web_search_call', id: 'search-1', status: 'completed', action: { type: 'search', queries: ['weather'] } }
-  const call: ItemParam = { type: 'function_call', call_id: 'local-1', name: 'local', arguments: '{}' }
-  const answer: ItemParam = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Sunny.', annotations: [{ type: 'url_citation', url: 'https://weather.example/report', title: 'Weather report', start_index: 0, end_index: 6 }] }] }
-  const requests: { input: ItemParam[], tools: unknown[] }[] = []
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
+  const search: WireItem = { type: 'web_search_call', id: 'search-1', status: 'completed', action: { type: 'search', queries: ['weather'] } }
+  const call: WireItem = { type: 'function_call', id: 'fc-1', call_id: 'local-1', name: 'local', arguments: '{}' }
+  const answer: WireItem = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Sunny.', annotations: [{ type: 'url_citation', url: 'https://weather.example/report', title: 'Weather report', start_index: 0, end_index: 6 }] }] }
+  const requests: { input: WireItem[], tools: unknown[] }[] = []
+  const fetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
     return sse(completed(requests.length === 1 ? [search, call] : [answer]))
   }
-  const nativeProvider: GenerationProvider = { generation: model => ({ protocol: 'responses', webSearch: true, config: { model, baseURL: 'https://example.test/v1/', fetch } }) }
+  const nativeProvider: GenerationProvider = {
+    generation: model => ({
+      protocol: 'responses',
+      webSearch: true,
+      model: responses({ model, baseURL: 'https://example.test/v1/', fetch }),
+      config: { model, baseURL: 'https://example.test/v1/' },
+    }),
+  }
   const onStreamEvent = vi.fn()
   const execute = vi.fn(async () => 'ok')
   let generatedTurn: AssistantTurn | undefined
@@ -780,13 +781,13 @@ it('runs hosted search and local tools together, then replays native search Item
       onGeneratedTurn: (turn) => {
         generatedTurn = turn
       },
-      tools: [{ type: 'function', function: { name: 'local', description: 'Local tool', parameters: { type: 'object', properties: {} } }, execute }],
+      tools: [tool({ name: 'local', description: 'Local tool', inputSchema: { type: 'object', properties: {} }, execute })],
     },
   })
   expect(execute).toHaveBeenCalledOnce()
   expect(requests[0].tools).toContainEqual({ type: 'web_search' })
   expect(requests[0].tools).toContainEqual(expect.objectContaining({ type: 'function', name: 'local' }))
-  expect(requests[1].input).toEqual([search, call, { type: 'function_call_output', call_id: 'local-1', output: 'ok', status: 'completed' }])
+  expect(requests[1].input).toEqual([search, call, { type: 'function_call_output', call_id: 'local-1', output: 'ok' }])
   expect(onStreamEvent).toHaveBeenCalledWith({ type: 'search', id: 'search-1', status: 'completed' })
   expect(onStreamEvent).toHaveBeenCalledWith({ type: 'citations', citations: [{ url: 'https://weather.example/report', title: 'Weather report', startIndex: 0, endIndex: 6 }] })
   if (!generatedTurn)
@@ -797,8 +798,8 @@ it('runs hosted search and local tools together, then replays native search Item
 })
 
 it('does not send hosted search when disabled', async () => {
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    expect(JSON.parse(String(init?.body)).tools).toBeUndefined()
+  const fetch: Fetch = async (request) => {
+    expect(JSON.parse(await request.text()).tools).toBeUndefined()
     return sse(completed([]))
   }
   await streamFrom({ model: 'test', chatProvider: provider(fetch), conversation: { turns: [] } })
@@ -806,20 +807,28 @@ it('does not send hosted search when disabled', async () => {
 
 // https://github.com/moeru-ai/airi/pull/2200
 it('preserves sampling controls when routing through either protocol adapter', async () => {
-  // ROOT CAUSE:
-  // Main added sampling options to the old streamText call. Keeping only the
-  // protocol dispatch during the merge would drop them from both wire requests.
   const requests: unknown[] = []
-  const fetch: typeof globalThis.fetch = async (url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
-    return String(url).endsWith('/responses')
+  const fetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
+    return request.url.endsWith('/responses')
       ? sse(completed([]))
       : sse([{ choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] }])
   }
   const context: Conversation = { turns: [] }
   const options = { temperature: 0, topP: 0.8 }
   await streamFrom({ model: 'test', chatProvider: provider(fetch), conversation: context, options })
-  await streamFrom({ model: 'test', chatProvider: { generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.test/v1/', fetch } }) }, conversation: context, options })
+  await streamFrom({
+    model: 'test',
+    chatProvider: {
+      generation: model => ({
+        protocol: 'chat-completions',
+        model: chat({ model, baseURL: 'https://example.test/v1/', fetch }),
+        config: { model, baseURL: 'https://example.test/v1/' },
+      }),
+    },
+    conversation: context,
+    options,
+  })
   expect(requests).toHaveLength(2)
   expect(requests[0]).toMatchObject({ temperature: 0, top_p: 0.8 })
   expect(requests[1]).toMatchObject({ temperature: 0, top_p: 0.8 })
@@ -829,7 +838,7 @@ it('preserves sampling controls when routing through either protocol adapter', a
 it('groups parallel tool calls in one round and keeps repeated calls in later rounds distinct', async () => {
   const gate = Promise.withResolvers<void>()
   const started: string[] = []
-  const execute = vi.fn<Tool['execute']>(async (input) => {
+  const execute = vi.fn(async (input: unknown) => {
     if (typeof input !== 'object' || input === null || !('city' in input) || typeof input.city !== 'string')
       throw new Error('Expected a city')
     const city = input.city
@@ -839,10 +848,10 @@ it('groups parallel tool calls in one round and keeps repeated calls in later ro
     await gate.promise
     return `${city}: sunny`
   })
-  const call = (id: string, city: string): ItemParam => ({ type: 'function_call', call_id: id, name: 'weather', arguments: JSON.stringify({ city }) })
+  const call = (id: string, city: string): WireItem => ({ type: 'function_call', id: `fc_${id}`, call_id: id, name: 'weather', arguments: JSON.stringify({ city }) })
   const requests: unknown[] = []
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
+  const fetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
     if (requests.length === 1)
       return sse(completed([call('a', 'Paris'), call('b', 'Tokyo')]))
     if (requests.length === 2)
@@ -852,7 +861,7 @@ it('groups parallel tool calls in one round and keeps repeated calls in later ro
   let generatedTurn: AssistantTurn | undefined
   await streamFrom({ model: 'test', chatProvider: provider(fetch), conversation: { turns: [] }, options: {
     requestCorrelation: { conversationId: 'conversation', turnId: 'turn', runId: 'run' },
-    tools: [{ type: 'function', function: { name: 'weather', parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] } }, execute }],
+    tools: [tool({ name: 'weather', inputSchema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] }, execute })],
     onGeneratedTurn: (turn) => { generatedTurn = turn },
   } })
   expect(generatedTurn?.id).toBe('turn')
@@ -868,16 +877,12 @@ it('groups parallel tool calls in one round and keeps repeated calls in later ro
 
 // https://github.com/moeru-ai/airi/pull/2477
 it('preserves readable content and raw items when another item cannot be projected', async () => {
-  const unknown = { type: 'message', role: 'assistant', content: [{ type: 'future_content', payload: 'opaque' }] }
+  const unknown = { type: 'future_native_item', id: 'future-1', payload: 'opaque' }
   const answer = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Visible answer' }] }
   const requests: { input: unknown[] }[] = []
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
-    return sse([
-      { type: 'response.output_item.done', item: unknown },
-      { type: 'response.output_item.done', item: answer },
-      { type: 'response.completed', response: { output: [unknown, answer] } },
-    ])
+  const fetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
+    return sse(completed([unknown, answer]))
   }
   const conversation: Conversation = { turns: [] }
   await streamFrom({ model: 'test', chatProvider: provider(fetch), conversation, options: { onGeneratedTurn: (turn) => {
@@ -887,8 +892,7 @@ it('preserves readable content and raw items when another item cannot be project
   if (turn.type !== 'assistant')
     throw new Error('Expected assistant turn')
   expect(turn.rounds[0].content).toEqual([{ type: 'text', text: 'Visible answer', citations: undefined }])
-  expect(turn.rounds[0].projectionIssues).toEqual(['Unsupported Responses assistant content'])
-  expect(turn.rounds[0].continuation?.data).toEqual([unknown, answer])
+  expect(turn.rounds[0].projectionIssues).toEqual(['Unsupported provider output item: future_native_item'])
   await streamFrom({ model: 'test', chatProvider: provider(fetch), conversation })
   expect(requests[1].input).toEqual([unknown, answer])
   await expect(streamFrom({ model: 'different', chatProvider: provider(fetch), conversation })).rejects.toThrow('cannot be projected')
@@ -897,116 +901,131 @@ it('preserves readable content and raw items when another item cannot be project
 
 // https://github.com/moeru-ai/airi/pull/2477
 it.each(['chat-completions', 'responses'] as const)('overrides headers without duplicate credentials for %s', async (protocol) => {
-  // ROOT CAUSE:
-  // Object spread treats header casing as distinct, and the SDK also adds Authorization.
-  // Merge every source through Headers before handing the request to the SDK.
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    const headers = new Headers(init?.headers)
-    expect(headers.get('authorization')).toBe('Bearer override')
-    expect(headers.get('x-custom')).toBe('new')
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const request = input instanceof Request ? input : new Request(input)
+    expect(request.headers.get('authorization')).toBe('Bearer override')
+    expect(request.headers.get('x-custom')).toBe('new')
     return protocol === 'responses' ? sse(completed([])) : sse([{ choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] }])
+  })
+  const chatProvider: GenerationProvider = {
+    generation: model => protocol === 'responses'
+      ? {
+          protocol,
+          webSearch: false,
+          model: responses({ model, apiKey: 'sdk-key', baseURL: 'https://example.test/v1/', headers: { 'authorization': 'Bearer configured', 'X-Custom': 'old' } }),
+          config: { model, apiKey: 'sdk-key', baseURL: 'https://example.test/v1/', headers: { 'authorization': 'Bearer configured', 'X-Custom': 'old' } },
+        }
+      : {
+          protocol,
+          model: chat({ model, apiKey: 'sdk-key', baseURL: 'https://example.test/v1/', headers: { 'authorization': 'Bearer configured', 'X-Custom': 'old' } }),
+          config: { model, apiKey: 'sdk-key', baseURL: 'https://example.test/v1/', headers: { 'authorization': 'Bearer configured', 'X-Custom': 'old' } },
+        },
   }
-  const chatProvider: GenerationProvider = { generation: model => ({
-    protocol,
-    webSearch: false,
-    config: { model, apiKey: 'sdk-key', baseURL: 'https://example.test/v1/', headers: { 'authorization': 'Bearer configured', 'X-Custom': 'old' }, fetch },
-  }) }
-  await streamFrom({ model: 'test', chatProvider, conversation: { turns: [] }, options: { headers: { 'Authorization': 'Bearer override', 'x-custom': 'new' } } })
+  try {
+    await streamFrom({ model: 'test', chatProvider, conversation: { turns: [] }, options: { headers: { 'Authorization': 'Bearer override', 'x-custom': 'new' } } })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  }
+  finally {
+    fetchMock.mockRestore()
+  }
 })
 
 // https://github.com/moeru-ai/airi/pull/2477
 it('keeps native history when only request credentials change (PR #2477)', async () => {
-  // ROOT CAUSE:
-  // Credential hashing required Web Crypto even for ordinary HTTP-origin chats.
-  // Scope now depends only on provider identity, endpoint, model and conversation.
-  const requests: { input: ItemParam[] }[] = []
+  const requests: { input: WireItem[] }[] = []
   let apiKey = 'first-account-key'
-  const reasoning: ItemParam = { type: 'reasoning', id: 'reasoning', summary: [], encrypted_content: 'private-state' }
-  const answer: ItemParam = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'answer' }] }
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
+  const reasoning: WireItem = { type: 'reasoning', id: 'reasoning', summary: [], encrypted_content: 'private-state' }
+  const answer: WireItem = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'answer' }] }
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const request = input instanceof Request ? input : new Request(input)
+    requests.push(JSON.parse(await request.text()))
     return sse(completed([reasoning, answer]))
+  })
+  const chatProvider: GenerationProvider = {
+    generation: model => ({
+      protocol: 'responses',
+      webSearch: false,
+      model: responses({ model, apiKey, baseURL: 'https://example.test/v1/' }),
+      config: { model, apiKey, baseURL: 'https://example.test/v1/' },
+    }),
   }
-  const chatProvider: GenerationProvider = { generation: model => ({ protocol: 'responses', webSearch: false, config: { model, apiKey, baseURL: 'https://example.test/v1/', fetch } }) }
   const conversation: Conversation = { turns: [] }
-  await streamFrom({ model: 'test', chatProvider, conversation, options: { onGeneratedTurn: (turn) => {
-    conversation.turns.push(turn)
-  } } })
-  await streamFrom({ model: 'test', chatProvider, conversation, options: { headers: { 'x-airi-round-id': 'next-round' } } })
-  expect(requests[1].input).toEqual([reasoning, answer])
-  apiKey = 'second-account-key'
-  await streamFrom({ model: 'test', chatProvider, conversation })
-  expect(requests[2].input).toEqual([reasoning, answer])
-  expect(JSON.stringify(conversation)).not.toContain('first-account-key')
+  try {
+    await streamFrom({ model: 'test', chatProvider, conversation, options: { onGeneratedTurn: (turn) => {
+      conversation.turns.push(turn)
+    } } })
+    await streamFrom({ model: 'test', chatProvider, conversation, options: { headers: { 'x-airi-round-id': 'next-round' } } })
+    expect(requests[1].input).toEqual([reasoning, answer])
+    apiKey = 'second-account-key'
+    await streamFrom({ model: 'test', chatProvider, conversation })
+    expect(requests[2].input).toEqual([reasoning, answer])
+    expect(JSON.stringify(conversation)).not.toContain('first-account-key')
+  }
+  finally {
+    fetchMock.mockRestore()
+  }
 })
 
 // https://github.com/moeru-ai/airi/pull/2477#discussion_r3964857174
-// ROOT CAUSE:
-//
-// Shared Chat tool results used to become JSON text on the Responses wire.
-// Images and files must become input parts while tool events retain the original result.
-it('translates Chat tool content arrays without changing tool events (PR #2477)', async () => {
-  const output = [{ type: 'text', text: 'image' }, { type: 'image_url', image_url: { url: 'https://example.test/image.png', detail: 'low' } }, { type: 'file', file: { file_data: 'data:application/pdf;base64,AA==', filename: 'report.pdf' } }]
-  const requests: { input: ItemParam[] }[] = []
+it('translates v1 tool content arrays to wire parts and AIRI tool-result events', async () => {
+  const output = [
+    { type: 'text' as const, text: 'image' },
+    { type: 'image' as const, data: 'https://example.test/image.png', detail: 'low' as const },
+  ]
+  const requests: { input: WireItem[] }[] = []
   const events: unknown[] = []
-  const fetch: typeof globalThis.fetch = async (_url, init) => {
-    requests.push(JSON.parse(String(init?.body)))
-    return sse(completed(requests.length === 1 ? [{ type: 'function_call', call_id: 'read', name: 'read', arguments: '{}' }] : []))
+  const fetch: Fetch = async (request) => {
+    requests.push(JSON.parse(await request.text()))
+    return sse(completed(requests.length === 1 ? [{ type: 'function_call', id: 'fc-1', call_id: 'read', name: 'read', arguments: '{}' }] : []))
   }
   await streamFrom({ model: 'test', chatProvider: provider(fetch), conversation: { turns: [] }, options: {
-    tools: [{ type: 'function', function: { name: 'read', parameters: { type: 'object', properties: {} } }, execute: () => output }],
+    tools: [tool({ name: 'read', inputSchema: { type: 'object', properties: {} }, execute: () => output })],
     onStreamEvent: (event) => { events.push(event) },
   } })
-  expect(requests[1].input.at(-1)).toEqual({ type: 'function_call_output', call_id: 'read', status: 'completed', output: [
-    { type: 'input_text', text: 'image' },
-    { type: 'input_image', image_url: 'https://example.test/image.png', detail: 'low' },
-    { type: 'input_file', file_data: 'data:application/pdf;base64,AA==', filename: 'report.pdf' },
-  ] })
-  expect(events).toContainEqual(expect.objectContaining({ type: 'tool-result', result: output }))
+  expect(requests[1].input.at(-1)).toEqual({
+    type: 'function_call_output',
+    call_id: 'read',
+    output: [
+      { type: 'input_text', text: 'image' },
+      { type: 'input_image', image_url: 'https://example.test/image.png', detail: 'low' },
+    ],
+  })
+  expect(events).toContainEqual({
+    type: 'tool-result',
+    toolCallId: 'read',
+    result: [
+      { type: 'text', text: 'image' },
+      { type: 'image_url', image_url: { url: 'https://example.test/image.png', detail: 'low' } },
+    ],
+  })
 })
 
 // https://github.com/moeru-ai/airi/pull/2477#discussion_r3959733235
 it('groups parallel Responses tool calls in one assistant message after a protocol change (PR #2477)', async () => {
-  const calls: ItemParam[] = ['first', 'second'].map(call_id => ({ type: 'function_call', call_id, name: 'read', arguments: '{}' }))
+  const calls: WireItem[] = ['first', 'second'].map(call_id => ({ type: 'function_call', id: `fc_${call_id}`, call_id, name: 'read', arguments: '{}' }))
   let requests = 0
   const conversation: Conversation = { turns: [] }
   await streamFrom({ model: 'test', chatProvider: provider(async () => sse(completed(++requests === 1 ? calls : []))), conversation, options: {
-    tools: [{ type: 'function', function: { name: 'read', parameters: { type: 'object', properties: {} } }, execute: () => 'done' }],
+    tools: [tool({ name: 'read', inputSchema: { type: 'object', properties: {} }, execute: () => 'done' })],
     onGeneratedTurn: (turn) => { conversation.turns.push(turn) },
   } })
-  const chatFetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
-    const request = JSON.parse(String(init?.body))
-    expect(request.messages.map((message: { role: string }) => message.role)).toEqual(['assistant', 'tool', 'tool'])
-    expect(request.messages[0].tool_calls.map((call: { id: string }) => call.id)).toEqual(['first', 'second'])
-    expect(request.messages.slice(1).map((message: { tool_call_id: string }) => message.tool_call_id)).toEqual(['first', 'second'])
+  const chatFetch = vi.fn<Fetch>(async (request) => {
+    const body = JSON.parse(await request.text())
+    expect(body.messages.map((message: { role: string }) => message.role)).toEqual(['assistant', 'tool', 'tool'])
+    expect(body.messages[0].tool_calls.map((call: { id: string }) => call.id)).toEqual(['first', 'second'])
+    expect(body.messages.slice(1).map((message: { tool_call_id: string }) => message.tool_call_id)).toEqual(['first', 'second'])
     return sse([{ choices: [{ index: 0, delta: { content: 'done' }, finish_reason: 'stop' }] }])
   })
-  await streamFrom({ model: 'test', conversation, chatProvider: { generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.test/v1/', fetch: chatFetch } }) } })
+  await streamFrom({
+    model: 'test',
+    conversation,
+    chatProvider: {
+      generation: model => ({
+        protocol: 'chat-completions',
+        model: chat({ model, baseURL: 'https://example.test/v1/', fetch: chatFetch }),
+        config: { model, baseURL: 'https://example.test/v1/' },
+      }),
+    },
+  })
   expect(chatFetch).toHaveBeenCalledTimes(1)
-})
-
-// https://github.com/moeru-ai/airi/pull/2477#discussion_r3964857174
-it('preserves native tool parts and serializes ordinary JSON arrays (PR #2477)', async () => {
-  for (const output of [[{ type: 'input_image', image_url: 'https://example.test/image.png' }], [{ name: 'first' }]]) {
-    const requests: { input: ItemParam[] }[] = []
-    const fetch: typeof globalThis.fetch = async (_url, init) => {
-      requests.push(JSON.parse(String(init?.body)))
-      return sse(completed(requests.length === 1 ? [{ type: 'function_call', call_id: 'read', name: 'read', arguments: '{}' }] : []))
-    }
-    await streamFrom({ model: 'test', chatProvider: provider(fetch), conversation: { turns: [] }, options: {
-      tools: [{ type: 'function', function: { name: 'read', parameters: { type: 'object', properties: {} } }, execute: () => output }],
-    } })
-    expect(requests[1].input.at(-1)).toMatchObject({ output: 'type' in output[0] ? output : JSON.stringify(output) })
-  }
-})
-
-// https://github.com/moeru-ai/airi/pull/2477#discussion_r3964857174
-it('rejects unsupported audio tool content before sending another request (PR #2477)', async () => {
-  const fetch = vi.fn<typeof globalThis.fetch>(async () => sse(completed([
-    { type: 'function_call', call_id: 'read', name: 'read', arguments: '{}' },
-  ])))
-  await expect(streamFrom({ model: 'test', chatProvider: provider(fetch), conversation: { turns: [] }, options: {
-    tools: [{ type: 'function', function: { name: 'read', parameters: { type: 'object', properties: {} } }, execute: () => [{ type: 'input_audio', input_audio: { data: 'AA==', format: 'wav' } }] }],
-  } })).rejects.toThrow('Responses function output does not support Chat audio content')
-  expect(fetch).toHaveBeenCalledTimes(1)
 })

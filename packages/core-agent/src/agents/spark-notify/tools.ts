@@ -1,10 +1,10 @@
 import type { ContextUpdate } from '@proj-airi/server-sdk'
-import type { Tool } from '@xsai/shared-chat'
+import type { JSONSchema7, Tool } from '@xsai/text'
 
 import type { SparkNotifyRuntimeEvent } from './types'
 
 import { errorMessageFrom } from '@moeru/std'
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { toJsonSchema } from 'xsschema'
 import { z } from 'zod'
 
@@ -123,7 +123,7 @@ function normalizeSparkNotifyCommand(
  * - Callbacks for command collection and no-response signaling
  *
  * Returns:
- * - Tool array consumable by `@xsai/stream-text`
+ * - Tool array consumable by `@xsai/text`
  */
 export async function createSparkNotifyTools(options: CreateSparkNotifyToolsOptions) {
   const allowNoResponse = options.allowNoResponse !== false
@@ -134,14 +134,15 @@ export async function createSparkNotifyTools(options: CreateSparkNotifyToolsOpti
   if (allowNoResponse) {
     const name = 'builtIn_sparkNoResponse'
 
-    tools.push(rawTool({
+    tools.push(tool({
       name: 'builtIn_sparkNoResponse',
       description: 'Indicate that no response or action is needed for the current spark:notify event.',
-      parameters: normalizeNullableAnyOf(await toJsonSchema(z.object({}).strict())),
+      inputSchema: normalizeNullableAnyOf(await toJsonSchema(z.object({}).strict())) as JSONSchema7,
+      strict: false,
       execute: async (_rawPayload, context) => {
-        options.onEvent?.({ type: 'model-output-tool-call', payload: { toolName: name, toolCallId: context?.toolCallId } })
+        options.onEvent?.({ type: 'model-output-tool-call', payload: { toolName: name, toolCallId: context?.callId } })
         options.onNoResponse()
-        options.onEvent?.({ type: 'tool-execution', payload: { toolName: name, toolCallId: context?.toolCallId, responseMode: 'no-response' } })
+        options.onEvent?.({ type: 'tool-execution', payload: { toolName: name, toolCallId: context?.callId, responseMode: 'no-response' } })
 
         return 'AIRI System: Acknowledged, no response or action will be processed.'
       },
@@ -151,21 +152,22 @@ export async function createSparkNotifyTools(options: CreateSparkNotifyToolsOpti
   if (allowSparkCommand) {
     const name = 'builtIn_sparkCommand'
 
-    tools.push(rawTool({
+    tools.push(tool({
       name,
       description: 'Issue a spark:command to sub-agents. You can call this tool multiple times.',
-      parameters: normalizeNullableAnyOf(await toJsonSchema(sparkNotifyCommandSchema)),
+      inputSchema: normalizeNullableAnyOf(await toJsonSchema(sparkNotifyCommandSchema)) as JSONSchema7,
+      strict: false,
       execute: async (rawPayload, context) => {
-        options.onEvent?.({ type: 'model-output-tool-call', payload: { toolName: name, toolCallId: context?.toolCallId, rawPayload } })
+        options.onEvent?.({ type: 'model-output-tool-call', payload: { toolName: name, toolCallId: context?.callId, rawPayload } })
 
         try {
           const validated = sparkNotifyCommandSchema.parse(rawPayload)
 
           options.onCommands(validated.commands.map(normalizeSparkNotifyCommand))
-          options.onEvent?.({ type: 'tool-execution', payload: { toolName: name, toolCallId: context?.toolCallId, commandCount: validated.commands.length } })
+          options.onEvent?.({ type: 'tool-execution', payload: { toolName: name, toolCallId: context?.callId, commandCount: validated.commands.length } })
         }
         catch (error) {
-          options.onEvent?.({ type: 'tool-execution', payload: { toolName: name, toolCallId: context?.toolCallId, ok: false, error: errorMessageFrom(error) } })
+          options.onEvent?.({ type: 'tool-execution', payload: { toolName: name, toolCallId: context?.callId, ok: false, error: errorMessageFrom(error) } })
           return `AIRI System: Error - invalid spark_command parameters: ${errorMessageFrom(error)}`
         }
 

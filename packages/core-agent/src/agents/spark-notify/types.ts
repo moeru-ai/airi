@@ -1,6 +1,6 @@
 import type { GenerationProvider } from '@proj-airi/provider-inference'
 import type { WebSocketEventOf } from '@proj-airi/server-sdk'
-import type { Tool, ToolChoice } from '@xsai/shared-chat'
+import type { Tool, ToolChoice } from '@xsai/text'
 
 import type { Conversation } from '../../messages/types'
 import type { StreamEvent } from '../../types/llm'

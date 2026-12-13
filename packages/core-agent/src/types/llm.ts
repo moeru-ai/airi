@@ -1,8 +1,9 @@
 import type { GenerationProvider, GenerationRequest } from '@proj-airi/provider-inference'
-import type { CommonContentPart, CompletionToolCall, Tool, ToolChoice } from '@xsai/shared-chat'
+import type { Tool, ToolChoice } from '@xsai/text'
 
 import type { ContextBudget, ContextBudgetLimits } from '../messages/context-budget'
 import type { AssistantTurn, Conversation } from '../messages/types'
+import type { CommonContentPart, CompletionToolCall } from './chat'
 
 /** Describes whether generation usage came from the provider or a local fallback. */
 export type LlmUsageSource = 'reported' | 'estimated' | 'unavailable'

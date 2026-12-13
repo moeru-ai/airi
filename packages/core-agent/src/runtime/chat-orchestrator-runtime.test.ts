@@ -1,12 +1,13 @@
 import type { GenerationProvider } from '@proj-airi/provider-inference'
-import type { Message } from '@xsai/shared-chat'
 
 import type { Conversation } from '../messages/types'
-import type { ChatHistoryItem, ContextMessage, StreamingAssistantMessage } from '../types/chat'
+import type { ChatHistoryItem, ContextMessage, Message, StreamingAssistantMessage } from '../types/chat'
 import type { StreamEvent, StreamOptions } from '../types/llm'
 import type { ChatOrchestratorSessionPort } from './chat-orchestrator-runtime'
 
 import { ContextUpdateStrategy } from '@proj-airi/server-shared/types'
+import { chat } from '@xsai/text-chat'
+import { responses } from '@xsai/text-responses'
 import { describe, expect, it, vi } from 'vitest'
 
 import { chatMessagesToTurns, conversationToChatMessages } from '../messages/chat-completions'
@@ -14,7 +15,7 @@ import { createChatOrchestratorRuntime } from './chat-orchestrator-runtime'
 import { streamFrom } from './llm-service'
 
 const provider: GenerationProvider = {
-  generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/' } }),
+  generation: model => ({ protocol: 'chat-completions', model: chat({ model, baseURL: 'https://example.com/' }), config: { model, baseURL: 'https://example.com/' } }),
 }
 
 function createHarness(getActiveProvider = () => 'mock-provider') {
@@ -2058,12 +2059,12 @@ describe('responses generated turn ownership', () => {
   it('keeps portable history and opaque continuation together for the selected adapter', async () => {
     const harness = createHarness()
     const responsesProvider: GenerationProvider = {
-      generation: model => ({ protocol: 'responses', webSearch: false, config: { model, baseURL: 'https://example.com/' } }),
+      generation: model => ({ protocol: 'responses', webSearch: false, model: responses({ model, baseURL: 'https://example.com/' }), config: { model, baseURL: 'https://example.com/' } }),
     }
     const [generatedTurn] = chatMessagesToTurns([{ role: 'assistant', content: 'answer' }])
     if (generatedTurn.type !== 'assistant')
       throw new Error('Expected assistant turn')
-    generatedTurn.rounds[0].continuation = { protocol: 'responses', scope: 'adapter-scope', data: [{ type: 'reasoning', summary: [], encrypted_content: 'opaque' }] }
+    generatedTurn.rounds[0].continuation = { protocol: 'responses', version: 2, scope: 'adapter-scope', data: [{ role: 'assistant', content: [{ type: 'reasoning', content: [{ type: 'encrypted', text: 'opaque' }] }] }] }
     harness.stream.mockImplementationOnce(async (_model, _provider, _context, options) => {
       await options?.onGeneratedTurn?.(generatedTurn)
       await options?.onStreamEvent?.({ type: 'text-delta', text: 'answer' })
@@ -2133,22 +2134,24 @@ it('runs consecutive orchestrator turns through the real Responses adapter', asy
   const requests: { input: unknown[] }[] = []
   const native = [
     { type: 'reasoning', id: 'rs-1', summary: [], encrypted_content: 'opaque' },
-    { type: 'message', id: 'msg-1', role: 'assistant', content: [{ type: 'output_text', text: 'answer', annotations: [] }], phase: 'final_answer' },
+    { type: 'message', id: 'msg-1', role: 'assistant', content: [{ type: 'output_text', text: 'answer' }] },
   ]
+  const fetchImpl = async (request: Request) => {
+    requests.push(JSON.parse(await request.text()))
+    const events = [
+      { type: 'response.output_text.delta', output_index: 1, content_index: 0, delta: 'answer' },
+      ...native.map((item, output_index) => ({ type: 'response.output_item.done', output_index, item })),
+      { type: 'response.completed', response: { status: 'completed', output: native, usage: null } },
+    ]
+    return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } })
+  }
   const provider: GenerationProvider = {
-    generation: model => ({ protocol: 'responses', webSearch: false, config: {
-      model,
-      baseURL: 'https://example.test/v1/',
-      fetch: async (_url: RequestInfo | URL, init?: RequestInit) => {
-        requests.push(JSON.parse(String(init?.body)))
-        const events = [
-          { type: 'response.output_text.delta', delta: 'answer' },
-          ...native.map(item => ({ type: 'response.output_item.done', item })),
-          { type: 'response.completed', response: { output: native, usage: null } },
-        ]
-        return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } })
-      },
-    } }),
+    generation: model => ({
+      protocol: 'responses',
+      webSearch: false,
+      model: responses({ model, baseURL: 'https://example.test/v1/', fetch: fetchImpl }),
+      config: { model, baseURL: 'https://example.test/v1/' },
+    }),
   }
   harness.stream.mockImplementation((model, chatProvider, context, options) => streamFrom({ model, chatProvider, conversation: context, options }))
   await harness.runtime.ingest('first', { model: 'test', chatProvider: provider })

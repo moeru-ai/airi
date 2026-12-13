@@ -1,37 +1,49 @@
+import type { LanguageModelOptions, Message } from '@xsai/text'
+
 import { expect, it, vi } from 'vitest'
 
 import { createTaskDispatch } from './task-dispatch'
 
-const url = new URL('https://fixture.invalid/responses')
-const items = [{ type: 'message', role: 'user', content: 'Selected task only' }]
-const payload = { input: items, store: false }
+const input: Message[] = [{ role: 'user', content: 'Selected task only' }]
+const request: LanguageModelOptions = { input, providerOptions: { responses: { store: false } } }
+const localTool = { name: 'local', inputSchema: { type: 'object' }, execute: () => 'ok' } as const
 
-it.each([
-  { previous_response_id: 'old-remote-id' },
-  { conversation: 'other-remote-session' },
-  { store: true },
-  { input: [...items, { type: 'item_reference', id: 'native-server-only-id' }] },
-  { tools: [{ type: 'web_search' }] },
-])('keeps an unsupported Responses payload from reaching even the local transport: %j', async (bad) => {
-  const guard = createTaskDispatch({ contextDispatch: { scope: 'task-A', assertCurrent: () => {} } }, 'responses')!
-  const transport = vi.fn(async () => new Response())
-  guard.expectPayload(bad.input ?? items)
-  expect(() => guard.fetch(transport)(url, { body: JSON.stringify({ ...payload, ...bad }) })).toThrow()
-  expect(transport).not.toHaveBeenCalled()
+it.each<Partial<LanguageModelOptions>>([
+  { providerOptions: { responses: { store: true } } },
+  { providerOptions: { responses: {} } },
+  { input: [...input, { role: 'user', content: 'Another task' }] },
+  { providerOptions: { responses: { store: false, tools: [{ type: 'web_search' }] } } },
+  { tools: [{ name: 'remote', inputSchema: { type: 'object' } }] },
+])('keeps an unsupported request from reaching even the local model: %j', async (bad) => {
+  const guard = createTaskDispatch({ contextDispatch: { scope: 'task-A', assertCurrent: () => {} } })!
+  const model = vi.fn(() => new ReadableStream())
+  guard.expectInput(input)
+  expect(() => guard.wrap(model)({ ...request, ...bad })).toThrow()
+  expect(model).not.toHaveBeenCalled()
 })
 
-it('rechecks the scoped binding at the exact Responses fetch boundary', async () => {
-  const transport = vi.fn(async () => new Response())
+it('passes a stateless request with local tools', async () => {
+  const onDispatch = vi.fn()
+  const guard = createTaskDispatch({ contextDispatch: { scope: 'task-A', assertCurrent: () => {}, onDispatch } })!
+  const model = vi.fn(() => new ReadableStream())
+  guard.expectInput(input)
+  guard.wrap(model)({ ...request, tools: [localTool] })
+  expect(model).toHaveBeenCalledTimes(1)
+  expect(onDispatch).toHaveBeenCalledWith(true)
+})
+
+it('rechecks the scoped binding at the exact model boundary', async () => {
+  const model = vi.fn(() => new ReadableStream())
   let latest = 'task-A'
   const guard = createTaskDispatch({
     contextDispatch: { scope: 'task-A', assertCurrent() {
       if (latest !== 'task-A')
         throw new Error('stale task')
     } },
-  }, 'responses')!
-  guard.expectPayload(items)
-  await guard.fetch(transport)(url, { body: JSON.stringify(payload) })
+  })!
+  guard.expectInput(input)
+  guard.wrap(model)(request)
   latest = 'task-B'
-  expect(() => guard.fetch(transport)(url, { body: JSON.stringify(payload) })).toThrow('stale task')
-  expect(transport).toHaveBeenCalledTimes(1)
+  expect(() => guard.wrap(model)(request)).toThrow('stale task')
+  expect(model).toHaveBeenCalledTimes(1)
 })
