@@ -1,0 +1,320 @@
+import type { ProgressInfo } from '@xsai-transformers/shared/types'
+
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { listKokoroVoices, loadKokoroModel, synthesizeKokoroSpeech } from './kokoro-runtime'
+
+const mocks = vi.hoisted(() => ({
+  adapter: {
+    state: 'idle' as string,
+    manifest: null as { quantization: string, device: string } | null,
+    loadModel: vi.fn(),
+    generate: vi.fn(),
+    getVoices: vi.fn(),
+  },
+  webgpu: {
+    supported: true,
+    fp16Supported: true,
+  },
+}))
+
+vi.mock('@proj-airi/stage-shared/webgpu', () => ({
+  getCachedWebGPUCapabilities: () => mocks.webgpu,
+}))
+
+vi.mock('./adapters/kokoro', () => ({
+  getKokoroAdapter: async () => mocks.adapter,
+}))
+
+function markLoaded(quantization: string, device: string) {
+  mocks.adapter.state = 'ready'
+  mocks.adapter.manifest = { quantization, device }
+}
+
+describe('kokoro runtime boundary', () => {
+  afterEach(() => {
+    mocks.adapter.state = 'idle'
+    mocks.adapter.manifest = null
+    mocks.webgpu.supported = true
+    mocks.webgpu.fp16Supported = true
+    vi.clearAllMocks()
+  })
+
+  it('switches backends for models that share a quantization', async () => {
+    markLoaded('fp32', 'webgpu')
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
+
+    await loadKokoroModel('fp32')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'wasm')
+
+    await loadKokoroModel('fp32-webgpu')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(2)
+    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp32', 'webgpu')
+  })
+
+  it('reuses a pinned WebGPU-to-WASM fallback and invalidates it after an external load', async () => {
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string) => markLoaded(quantization, 'wasm'))
+
+    await loadKokoroModel('fp32-webgpu')
+    await loadKokoroModel('fp32')
+    await loadKokoroModel('fp32-webgpu')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+
+    // Simulate a direct adapter load outside the runtime producing a new manifest object.
+    markLoaded('fp32', 'wasm')
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
+
+    await loadKokoroModel('fp32-webgpu')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(2)
+    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp32', 'webgpu')
+    expect(mocks.adapter.manifest).toEqual({ quantization: 'fp32', device: 'webgpu' })
+  })
+
+  it('deduplicates concurrent loads across loadKokoroModel, listKokoroVoices, and synthesizeKokoroSpeech', async () => {
+    let resolveLoad!: () => void
+    const deferred = new Promise<void>(resolve => (resolveLoad = resolve))
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => {
+      mocks.adapter.state = 'loading'
+      await deferred
+      markLoaded(quantization, device)
+    })
+    mocks.adapter.getVoices.mockReturnValue({
+      af_heart: { name: 'Heart', language: 'en-us', gender: 'Female' },
+    })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
+
+    const loadA = loadKokoroModel('fp32-webgpu')
+    const loadB = loadKokoroModel('fp32-webgpu')
+    const voicesPromise = listKokoroVoices('fp32-webgpu')
+    const speechPromise = synthesizeKokoroSpeech('fp32-webgpu', 'Hello', 'af_heart')
+
+    await Promise.resolve()
+    resolveLoad()
+
+    const [, , voices, buffer] = await Promise.all([loadA, loadB, voicesPromise, speechPromise])
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu')
+    expect(voices).toHaveLength(1)
+    expect(buffer.byteLength).toBe(8)
+  })
+
+  it('serializes model switches so waiting callers share one new load', async () => {
+    let resolveWebGpu!: () => void
+    const webGpuLoad = new Promise<void>(resolve => (resolveWebGpu = resolve))
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => {
+      mocks.adapter.state = 'loading'
+      if (device === 'webgpu')
+        await webGpuLoad
+      else
+        await Promise.resolve()
+      markLoaded(quantization, device)
+    })
+    mocks.adapter.getVoices.mockReturnValue({
+      af_heart: { name: 'Heart', language: 'en-us', gender: 'Female' },
+    })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
+
+    const webGpuPromise = loadKokoroModel('fp32-webgpu')
+    const wasmLoadPromise = loadKokoroModel('fp32')
+    const voicesPromise = listKokoroVoices('fp32')
+    const speechPromise = synthesizeKokoroSpeech('fp32', 'Hello', 'af_heart')
+
+    await Promise.resolve()
+    resolveWebGpu()
+    await Promise.all([webGpuPromise, wasmLoadPromise, voicesPromise, speechPromise])
+
+    const wasmCalls = mocks.adapter.loadModel.mock.calls.filter(([, device]) => device === 'wasm')
+    expect(wasmCalls).toHaveLength(1)
+    expect(mocks.adapter.manifest).toEqual({ quantization: 'fp32', device: 'wasm' })
+  })
+
+  it('cancels the underlying load when the sole caller aborts without an unhandled rejection', async () => {
+    let adapterSignal: AbortSignal | undefined
+    mocks.adapter.loadModel.mockImplementation(async (_q: string, _d: string, options?: { signal?: AbortSignal }) => {
+      adapterSignal = options?.signal
+      mocks.adapter.state = 'loading'
+      await new Promise<void>((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => {
+          const error = new Error('aborted')
+          error.name = 'AbortError'
+          reject(error)
+        })
+      })
+    })
+
+    const controller = new AbortController()
+    const loadPromise = loadKokoroModel('q8', { signal: controller.signal })
+
+    await vi.waitFor(() => expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1))
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('q8', 'wasm', { signal: expect.any(AbortSignal) })
+
+    controller.abort('cancel preload')
+
+    await expect(loadPromise).rejects.toMatchObject({ name: 'AbortError' })
+    expect(adapterSignal?.aborted).toBe(true)
+  })
+
+  it('isolates caller aborts when another active waiter shares the same load', async () => {
+    let resolveLoad!: () => void
+    let adapterSignal: AbortSignal | undefined
+    const deferred = new Promise<void>(resolve => (resolveLoad = resolve))
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string, options?: { signal?: AbortSignal }) => {
+      adapterSignal = options?.signal
+      mocks.adapter.state = 'loading'
+      await deferred
+      markLoaded(quantization, device)
+    })
+    mocks.adapter.getVoices.mockReturnValue({
+      af_heart: { name: 'Heart', language: 'en-us', gender: 'Female' },
+    })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(12))
+
+    const preloadController = new AbortController()
+    const preloadPromise = loadKokoroModel('fp32-webgpu', { signal: preloadController.signal })
+    await vi.waitFor(() => expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1))
+
+    const speechPromise = synthesizeKokoroSpeech('fp32-webgpu', 'Hello', 'af_heart')
+    await Promise.resolve()
+
+    preloadController.abort('preload cancelled')
+    await expect(preloadPromise).rejects.toMatchObject({ name: 'AbortError' })
+    expect(adapterSignal?.aborted).toBe(false)
+
+    resolveLoad()
+    const audio = await speechPromise
+
+    expect(audio.byteLength).toBe(12)
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+  })
+
+  it('starts a fresh load if a new caller arrives while an aborted load is tearing down', async () => {
+    let finishAbortedLoad!: () => void
+    let callCount = 0
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string, options?: { signal?: AbortSignal }) => {
+      callCount++
+      if (callCount === 1) {
+        mocks.adapter.state = 'loading'
+        await new Promise<void>((_resolve, reject) => {
+          finishAbortedLoad = () => {
+            const error = new Error('aborted')
+            error.name = 'AbortError'
+            reject(error)
+          }
+          expect(options?.signal).toBeDefined()
+        })
+        return
+      }
+      markLoaded(quantization, device)
+    })
+
+    const controller = new AbortController()
+    const firstLoad = loadKokoroModel('q8', { signal: controller.signal })
+    await vi.waitFor(() => expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1))
+
+    controller.abort('cancel first')
+    await expect(firstLoad).rejects.toMatchObject({ name: 'AbortError' })
+
+    const secondLoad = loadKokoroModel('q8')
+    await Promise.resolve()
+    finishAbortedLoad()
+    await secondLoad
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(2)
+    expect(mocks.adapter.manifest).toEqual({ quantization: 'q8', device: 'wasm' })
+  })
+
+  it('cleans up pending state when adapter.loadModel throws synchronously', async () => {
+    mocks.adapter.loadModel.mockImplementationOnce(() => {
+      throw new Error('sync load failure')
+    })
+
+    await expect(loadKokoroModel('q8')).rejects.toThrow('sync load failure')
+
+    mocks.adapter.loadModel.mockImplementationOnce(async (quantization: string, device: string) => markLoaded(quantization, device))
+    await loadKokoroModel('q8')
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(2)
+    expect(mocks.adapter.manifest).toEqual({ quantization: 'q8', device: 'wasm' })
+  })
+
+  it('forwards normalized progress updates to all callers sharing a load', async () => {
+    let emitProgress!: (progress: { phase: 'download', percent: number, file?: string, loaded?: number, total?: number }) => void
+    let resolveLoad!: () => void
+    const deferred = new Promise<void>(resolve => (resolveLoad = resolve))
+    mocks.adapter.loadModel.mockImplementation(async (
+      quantization: string,
+      device: string,
+      options?: { onProgress?: (progress: { phase: 'download', percent: number, file?: string, loaded?: number, total?: number }) => void },
+    ) => {
+      emitProgress = options!.onProgress!
+      mocks.adapter.state = 'loading'
+      await deferred
+      markLoaded(quantization, device)
+    })
+
+    const eventsA: ProgressInfo[] = []
+    const eventsB: ProgressInfo[] = []
+    const loadA = loadKokoroModel('fp32', { onProgress: info => eventsA.push(info) })
+    await vi.waitFor(() => expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1))
+    const loadB = loadKokoroModel('fp32', { onProgress: info => eventsB.push(info) })
+    await Promise.resolve()
+
+    emitProgress({ phase: 'download', percent: 42, file: 'model.onnx', loaded: 420, total: 1000 })
+    resolveLoad()
+    await Promise.all([loadA, loadB])
+
+    expect(eventsA).toEqual([{
+      name: 'model.onnx',
+      file: 'model.onnx',
+      progress: 42,
+      status: 'progress',
+      loaded: 420,
+      total: 1000,
+    }])
+    expect(eventsB).toEqual(eventsA)
+  })
+
+  it('rejects unknown voices during synthesis and normalizes voice catalog entries', async () => {
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
+    mocks.adapter.getVoices.mockReturnValue({
+      af_heart: { name: 'Heart', language: 'en-us', gender: 'Female' },
+      custom_voice: { name: 'Custom', language: 'xx-custom', gender: 'Neutral' },
+    })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(4))
+
+    await expect(synthesizeKokoroSpeech('q8', 'Hello', 'missing_voice')).rejects.toThrow('Unknown Kokoro voice: missing_voice')
+
+    const voices = await listKokoroVoices('q8')
+    expect(voices).toEqual([
+      {
+        id: 'af_heart',
+        name: 'Heart (Female, English)',
+        language: { code: 'en-US', title: 'English (US)' },
+        gender: 'female',
+      },
+      {
+        id: 'custom_voice',
+        name: 'Custom (Neutral, xx-custom)',
+        language: { code: 'xx-custom', title: 'xx-custom' },
+        gender: 'neutral',
+      },
+    ])
+  })
+
+  it('rejects immediately when passed an already-aborted signal or unsupported WebGPU model', async () => {
+    const controller = new AbortController()
+    controller.abort('already aborted')
+
+    await expect(loadKokoroModel('q8', { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    expect(mocks.adapter.loadModel).not.toHaveBeenCalled()
+
+    mocks.webgpu.supported = false
+    await expect(loadKokoroModel('fp32-webgpu')).rejects.toThrow('WebGPU is required for this model')
+  })
+})
