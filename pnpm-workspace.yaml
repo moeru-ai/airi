@@ -72,7 +72,6 @@ overrides:
   side-channel: npm:@nolyfill/side-channel@^1.0.44
   string.prototype.matchall: npm:@nolyfill/string.prototype.matchall@^1.0.44
 patchedDependencies:
-  '@xsai-ext/responses@0.5.1': patches/@xsai-ext__responses@0.5.1.patch
   mineflayer-pathfinder: patches/mineflayer-pathfinder.patch
   pixi-live2d-display: patches/pixi-live2d-display.patch
   sponsorkit@17.1.0: patches/sponsorkit@17.1.0.patch
@@ -286,23 +285,18 @@ catalog:
   '@xsai-apple-vision/vision-electron-plugin': 0.1.0
   '@xsai-apple-vision/vision-native': 0.1.0
   '@xsai-apple-vision/vision-native-darwin-arm64': 0.1.0
-  '@xsai-ext/providers': 0.5.1
-  '@xsai-ext/responses': 0.5.1
+  '@xsai-ext/providers': 1.0.0-beta.12
+  '@xsai-ext/providers-data': 1.0.0-beta.12
   '@xsai-transformers/embed': ^0.1.0
   '@xsai-transformers/shared': ^0.1.0
   '@xsai-transformers/transcription': ^0.1.0
-  '@xsai/embed': 0.5.1
-  '@xsai/generate-speech': 0.5.1
-  '@xsai/generate-text': 0.5.1
-  '@xsai/generate-transcription': 0.5.1
-  '@xsai/model': 0.5.1
-  '@xsai/shared': 0.5.1
-  '@xsai/shared-chat': 0.5.1
-  '@xsai/shared-stream': 0.5.1
-  '@xsai/stream-text': 0.5.1
-  '@xsai/stream-transcription': 0.5.1
-  '@xsai/tool': 0.5.1
-  '@xsai/utils-chat': 0.5.1
+  '@xsai/audio': 1.0.0-beta.12
+  '@xsai/embed': 1.0.0-beta.12
+  '@xsai/model': 1.0.0-beta.12
+  '@xsai/shared': 1.0.0-beta.12
+  '@xsai/text': 1.0.0-beta.12
+  '@xsai/text-chat': 1.0.0-beta.12
+  '@xsai/text-responses': 1.0.0-beta.12
   alien-signals: ^3.2.1
   animejs: ^4.5.0
   async-mutex: 0.5.0
@@ -503,7 +497,7 @@ catalog:
   xast-util-to-xml: ^4.0.0
   xastscript: ^4.0.0
   xsai-chromium-prompt: ^0.3.0
-  xsschema: 0.5.1
+  xsschema: 1.0.0-beta.12
   yaml: ^2.9.1
   yauzl: ^3.4.0
   zod: ^4.4.3
