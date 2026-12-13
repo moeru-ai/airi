@@ -1,5 +1,6 @@
 import type { VoiceCallEndReason, VoiceCallStartOutcome } from '../composables/use-analytics'
 
+import { differenceInMilliseconds } from 'date-fns'
 import { defineStore } from 'pinia'
 import { computed, shallowRef, watch } from 'vue'
 
@@ -72,7 +73,7 @@ export const useVoiceCallStore = defineStore('voice-call', () => {
     pendingEndReason = undefined
     if (start !== undefined) {
       trackVoiceCallEnded({
-        duration_ms: Math.max(0, Date.now() - start),
+        duration_ms: Math.max(0, differenceInMilliseconds(Date.now(), start)),
         end_reason: reason,
         stt_provider_id: callProviderId,
       })
