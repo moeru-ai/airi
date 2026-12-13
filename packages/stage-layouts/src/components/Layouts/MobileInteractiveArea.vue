@@ -659,7 +659,7 @@ onUnmounted(() => {
               @active-change="voiceCovering = $event"
               @recording-change="voiceRecording = $event"
               @pending-change="voicePending = $event"
-              @sent="composer.clearReply()"
+              @sent="composer.markSentElsewhere()"
               @submit="handleSend"
               @configure="route => router.push(route)"
             />

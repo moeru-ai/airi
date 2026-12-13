@@ -64,6 +64,11 @@ export interface ChatComposerController<TAttachment> {
   clearReply: () => void
   /** Clears the reply target when the deleted message owns it. */
   clearReplyForMessage: (message: ChatHistoryItem) => void
+  /**
+   * Call when a message left through another path, for example a waiting voice message with the composer text.
+   * It clears the reply target and the last send error, as a submit does.
+   */
+  markSentElsewhere: () => void
   removeAttachment: (index: number) => void
   selectReply: (target: ChatHistoryReplyPayload) => void
   /** Submits one snapshot and restores it after a recoverable failure. */
@@ -100,6 +105,11 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
   function clearReplyForMessage(message: ChatHistoryItem) {
     if (isChatReplyTargetMessage(replyTarget.value, message))
       clearReply()
+  }
+
+  function markSentElsewhere() {
+    clearReply()
+    sendError.value = ''
   }
 
   function removeAttachment(index: number) {
@@ -174,6 +184,7 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
     addAttachments,
     clearReply,
     clearReplyForMessage,
+    markSentElsewhere,
     removeAttachment,
     selectReply,
     submit,

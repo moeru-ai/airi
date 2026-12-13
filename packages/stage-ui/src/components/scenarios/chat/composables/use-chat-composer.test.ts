@@ -132,6 +132,24 @@ describe('useChatComposer', () => {
     expect(composer.sendError.value).toBe('')
   })
 
+  // A waiting voice message sends the composer text without `submit`. An old failure must not stay on a message that left.
+  it('clears the reason of a failed send when a message leaves through another path', async () => {
+    const composer = useChatComposer({ activeSessionId: shallowRef('session-1'), send: vi.fn().mockRejectedValue(new Error('Chat is not ready')) })
+    composer.draft.value = 'Hello'
+    await composer.submit()
+    const target: ChatHistoryReplyPayload = {
+      label: 'AIRI',
+      message: { id: 'assistant-1', role: 'assistant', content: 'Reply target', slices: [], tool_results: [] },
+    }
+    composer.selectReply(target)
+    expect(composer.sendError.value).toBe('Chat is not ready')
+
+    composer.markSentElsewhere()
+
+    expect(composer.sendError.value).toBe('')
+    expect(composer.replyTarget.value).toBeUndefined()
+  })
+
   it('discards a failed snapshot after the active session changes', async () => {
     const activeSessionId = shallowRef('session-1')
     const send = vi.fn(async () => {

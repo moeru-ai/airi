@@ -268,7 +268,7 @@ watch(replyTarget, async (target) => {
           :reply-to-message-id="replyTarget?.message.id"
           @recording-change="voiceRecording = $event"
           @pending-change="voicePending = $event"
-          @sent="props.composer.clearReply()"
+          @sent="props.composer.markSentElsewhere()"
           @submit="handleSend"
           @configure="route => router.push(route)"
         />

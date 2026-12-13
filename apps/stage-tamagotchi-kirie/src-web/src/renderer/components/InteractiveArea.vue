@@ -560,7 +560,7 @@ defineExpose({
               :tools="requestTools"
               @recording-change="voiceActive = $event"
               @pending-change="voicePending = $event"
-              @sent="composer.clearReply()"
+              @sent="composer.markSentElsewhere()"
               @submit="handleSend"
               @configure="route => openSettings({ route })"
             />
