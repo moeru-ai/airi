@@ -128,3 +128,31 @@ Test missing configuration/adapter before dispatch, default cost settlement, zer
 minimum-balance independence, fallback dispatch validation, interrupted streams, replay and speech-meter regressions.
 Verify independent per-request ceiling, exact decimal boundaries, tiny positive costs, concurrent replay and transaction rollback.
 Apply both migrations locally. Run focused tests, workspace typecheck and lint.
+
+## Amendment: Client-cancelled stream settlement (2026-12-13)
+
+### Decision and scope
+
+When a client cancels a hosted Chat Completions or Responses streaming request (`HTTP 499`) **after** upstream has already delivered output chunks to the client, the gateway settles a conservative estimated USD cost instead of leaving delivered tokens unbilled.
+Upstream-reported terminal usage frames are often absent when clients abort mid-stream; without post-delivery cancellation settlement, clients could intentionally disconnect right before stream completion for zero-cost generation.
+
+Pre-delivery client cancellations (zero delivered output) and upstream failures (`502`) keep the existing non-charging behavior.
+
+### Pricing policy and settlement lifecycle
+
+- **Cost source**: Uses `source: 'model_price_table'` with a conservative rate floor (`$1.00 / 1M` estimated input tokens from non-`data:` text characters, `$4.00 / 1M` estimated output tokens from delivered output characters, `$0.0005` minimum USD cost).
+- **Delivery accounting**: Output characters are counted only after each downstream chunk write succeeds, so buffered or undelivered chunks are never billed.
+- **Idempotent settlement**: Passes through the same `priceLlmCost` decimal ceiling and `settleLlmCost` wallet-lock transaction path. If upstream did not emit a `generationId` before cancellation, `cancelled:<requestId>` is used as the idempotent correlation key.
+
+### Affected files and verification
+
+```text
+server/apps/api/src/routes/openai/v1/
+  request-security.ts
+  middlewares/billing.ts
+  operations/chat-completions/index.ts
+  operations/responses/index.ts
+  route.test.ts
+```
+
+Verify both Chat Completions and Responses settle estimated Flux on post-delivery `499` cancellations while continuing not to debit pre-delivery cancellations.

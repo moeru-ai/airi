@@ -220,7 +220,7 @@ function streamChatCompletion(input: {
   let receivedDone = false
   let invalidReceipt = false
   let firstChunkAt = Number.NaN
-  let observedOutputChars = 0
+  let deliveredOutputChars = 0
   let deliveredChunks = 0
   const content = createResponseContentCapture()
   let streamError = false
@@ -232,6 +232,38 @@ function streamChatCompletion(input: {
   })
   const parserWriter = parser.writable.getWriter()
   const events = parser.readable.getReader()
+  // Track delivered output characters strictly from chunks whose downstream write succeeded.
+  const deliveredParser = new EventSourceParserStream({ onError: () => {} })
+  const deliveredWriter = deliveredParser.writable.getWriter()
+  const deliveredEvents = deliveredParser.readable.getReader()
+  const deliveredObservation = (async () => {
+    while (true) {
+      const { done, value } = await deliveredEvents.read()
+      if (done)
+        break
+      if (value.data === '[DONE]')
+        continue
+      try {
+        const body: unknown = JSON.parse(value.data)
+        const output = safeParse(outputChunkSchema, body)
+        if (output.success) {
+          for (const { delta } of output.output.choices) {
+            if (delta.content)
+              deliveredOutputChars += delta.content.length
+            if (delta.reasoning)
+              deliveredOutputChars += delta.reasoning.length
+            if (delta.reasoning_content)
+              deliveredOutputChars += delta.reasoning_content.length
+            if (delta.tool_calls?.length)
+              deliveredOutputChars += JSON.stringify(delta.tool_calls).length
+          }
+        }
+      }
+      catch {
+        // Malformed frames are already surfaced by the primary usage parser.
+      }
+    }
+  })()
   const usageObservation = (async () => {
     while (true) {
       const { done, value } = await events.read()
@@ -252,21 +284,9 @@ function streamChatCompletion(input: {
           input.observation.errorBody = captureRequestContent(body)
         }
         const output = safeParse(outputChunkSchema, body)
-        if (output.success) {
-          for (const { delta } of output.output.choices) {
-            if (delta.content)
-              observedOutputChars += delta.content.length
-            if (delta.reasoning)
-              observedOutputChars += delta.reasoning.length
-            if (delta.reasoning_content)
-              observedOutputChars += delta.reasoning_content.length
-            if (delta.tool_calls?.length)
-              observedOutputChars += JSON.stringify(delta.tool_calls).length
-          }
-          if (!Number.isFinite(firstChunkAt) && output.output.choices.some(({ delta }) => delta.content || delta.reasoning || delta.reasoning_content || delta.tool_calls?.length)) {
-            firstChunkAt = Date.now()
-            input.telemetry.recordFirstToken({ firstChunkAt, model: input.requestModel, provider: input.routeCtxProvider, startedAt: input.startedAt, operation: 'chat' })
-          }
+        if (!Number.isFinite(firstChunkAt) && output.success && output.output.choices.some(({ delta }) => delta.content || delta.reasoning || delta.reasoning_content || delta.tool_calls?.length)) {
+          firstChunkAt = Date.now()
+          input.telemetry.recordFirstToken({ firstChunkAt, model: input.requestModel, provider: input.routeCtxProvider, startedAt: input.startedAt, operation: 'chat' })
         }
         const observed = extractUsageFromBody(body)
         if (observed.generationId !== undefined) {
@@ -307,6 +327,7 @@ function streamChatCompletion(input: {
         await parserWriter.write(text)
         await writer.write(value)
         deliveredChunks += 1
+        await deliveredWriter.write(text)
         if (receivedDone) {
           streamCompleted = true
           break
@@ -341,6 +362,8 @@ function streamChatCompletion(input: {
       }
       await parserWriter.close()
       await usageObservation
+      await deliveredWriter.close()
+      await deliveredObservation
       observation.completion = content.snapshot(receivedDone && !streamInterrupted && !invalidReceipt)
       observation.errorBody = input.observation.errorBody
       if (!streamInterrupted && (!receivedDone || invalidReceipt)) {
@@ -351,16 +374,18 @@ function streamChatCompletion(input: {
         observation.state = 'failed'
       parserWriter.releaseLock()
       events.releaseLock()
+      deliveredWriter.releaseLock()
+      deliveredEvents.releaseLock()
       if (streamError && !streamInterrupted) {
         await writer.close().catch(err => input.logger.withError(err).warn('Failed to close stream writer'))
       }
       if (streamInterrupted || streamError) {
         let cancelledFeeFlux = 0
-        if (streamInterrupted && downstreamCancelled && deliveredChunks > 0 && observedOutputChars > 0) {
+        if (streamInterrupted && downstreamCancelled && deliveredChunks > 0 && deliveredOutputChars > 0) {
           try {
             const cancelledPrice = input.billing.priceCancelledStreamUsage({
               inputTextChars: input.inputTextChars,
-              outputChars: observedOutputChars,
+              outputChars: deliveredOutputChars,
               generationId: usage.generationId,
               requestId: input.requestId,
             }, input.billingPolicy, input.routeCtxProvider)

@@ -1,4 +1,11 @@
 import { createBadRequestError } from '@proj-airi/backend-shared/http'
+import { array, integer, minValue, number, object, pipe, record, safeParse, string, unknown } from 'valibot'
+
+const gatewayRequestBodySchema = record(string(), unknown())
+const positiveIntegerSchema = pipe(number(), integer(), minValue(1))
+const stringValueSchema = string()
+const unknownArraySchema = array(unknown())
+const mediaUrlObjectSchema = object({ url: string() })
 
 /**
  * Maximum total text characters allowed across messages/input/instructions
@@ -110,10 +117,6 @@ export interface SanitizedRequestResult {
   strippedUnknownKeys: string[]
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function isDataUri(value: string): boolean {
   return value.startsWith('data:')
 }
@@ -218,9 +221,10 @@ function inspectContentTree(root: unknown, maxTextChars: number): number {
 
   while (pending.length > 0) {
     const current = pending.pop()
-    if (typeof current === 'string') {
-      if (!isDataUri(current)) {
-        textChars += current.length
+    const parsedString = safeParse(stringValueSchema, current)
+    if (parsedString.success) {
+      if (!isDataUri(parsedString.output)) {
+        textChars += parsedString.output.length
         if (textChars > maxTextChars) {
           throw createBadRequestError(
             `Generation input exceeds maximum text length of ${maxTextChars} characters`,
@@ -232,24 +236,31 @@ function inspectContentTree(root: unknown, maxTextChars: number): number {
       continue
     }
 
-    if (typeof current !== 'object' || current === null || seen.has(current))
-      continue
-    seen.add(current)
-
-    if (Array.isArray(current)) {
-      for (const item of current)
+    const parsedArray = safeParse(unknownArraySchema, current)
+    if (parsedArray.success) {
+      if (seen.has(parsedArray.output))
+        continue
+      seen.add(parsedArray.output)
+      for (const item of parsedArray.output)
         pending.push(item)
       continue
     }
 
-    for (const [key, value] of Object.entries(current)) {
+    const parsedRecord = safeParse(gatewayRequestBodySchema, current)
+    if (!parsedRecord.success || seen.has(parsedRecord.output))
+      continue
+    seen.add(parsedRecord.output)
+
+    for (const [key, value] of Object.entries(parsedRecord.output)) {
       if (MEDIA_URL_KEYS.has(key)) {
-        if (typeof value === 'string') {
-          validateMediaUrl(value)
+        const directUrl = safeParse(stringValueSchema, value)
+        if (directUrl.success) {
+          validateMediaUrl(directUrl.output)
           continue
         }
-        if (isRecord(value) && typeof value.url === 'string') {
-          validateMediaUrl(value.url)
+        const nestedUrl = safeParse(mediaUrlObjectSchema, value)
+        if (nestedUrl.success) {
+          validateMediaUrl(nestedUrl.output.url)
           continue
         }
       }
@@ -264,10 +275,11 @@ function sanitizeMaxOutputField(body: Record<string, unknown>, fieldName: string
   const value = body[fieldName]
   if (value === undefined || value === null)
     return
-  if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isInteger(value) || value <= 0) {
+  const parsed = safeParse(positiveIntegerSchema, value)
+  if (!parsed.success) {
     throw createBadRequestError(`${fieldName} must be a positive integer`, 'INVALID_GENERATION_REQUEST', { field: fieldName })
   }
-  if (value > MAX_GENERATION_OUTPUT_TOKENS)
+  if (parsed.output > MAX_GENERATION_OUTPUT_TOKENS)
     body[fieldName] = MAX_GENERATION_OUTPUT_TOKENS
 }
 
@@ -333,14 +345,15 @@ export function sanitizeChatCompletionsBody(
   rawBody: unknown,
   options?: { userId?: string, logger?: GatewaySecurityLogger },
 ): SanitizedRequestResult {
-  if (!isRecord(rawBody))
+  const parsed = safeParse(gatewayRequestBodySchema, rawBody)
+  if (!parsed.success)
     throw createBadRequestError('Chat Completions request body must be a JSON object', 'INVALID_CHAT_REQUEST')
 
   return sanitizeGatewayBody({
-    rawBody,
+    rawBody: parsed.output,
     allowedKeys: CHAT_COMPLETIONS_ALLOWED_KEYS,
     protocol: 'chat-completions',
-    contentRoots: [rawBody.messages, rawBody.tools],
+    contentRoots: [parsed.output.messages, parsed.output.tools],
     outputTokenFields: ['max_tokens', 'max_completion_tokens'],
     userId: options?.userId,
     logger: options?.logger,
@@ -349,14 +362,18 @@ export function sanitizeChatCompletionsBody(
 
 /** Validates and allowlist-filters a Responses request body before routing upstream. */
 export function sanitizeResponsesBody(
-  rawBody: Record<string, unknown>,
+  rawBody: unknown,
   options?: { userId?: string, logger?: GatewaySecurityLogger },
 ): SanitizedRequestResult {
+  const parsed = safeParse(gatewayRequestBodySchema, rawBody)
+  if (!parsed.success)
+    throw createBadRequestError('Responses request body must be a JSON object', 'INVALID_RESPONSES_REQUEST')
+
   return sanitizeGatewayBody({
-    rawBody,
+    rawBody: parsed.output,
     allowedKeys: RESPONSES_ALLOWED_KEYS,
     protocol: 'responses',
-    contentRoots: [rawBody.input, rawBody.instructions, rawBody.tools],
+    contentRoots: [parsed.output.input, parsed.output.instructions, parsed.output.tools],
     outputTokenFields: ['max_output_tokens'],
     userId: options?.userId,
     logger: options?.logger,
