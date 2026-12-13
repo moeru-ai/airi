@@ -6,6 +6,9 @@ import { useElementSize, useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onScopeDispose, ref, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import ChatApprovalActions from './approval-actions.vue'
+import ChatApprovalCheck from './approval-check.vue'
+
 import { cardEdgeMotionClasses, cardHeadClasses, cardIconSquareClasses, cardListLineClasses, cardSurfaceClasses, cardTitleClasses, cardTrayClasses, cardWatermarkClasses } from '../../../../libs/cards/classes'
 import { TablerIcon } from '../../../../libs/tabler-icons'
 import { approvalOutcomeOf, approvalStates, decideApproval, forgetApproval, holdApproval, keptUnits } from '../../../../tools/approval'
@@ -29,7 +32,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const { textOf } = useApprovalText()
+const { textOf, paramOf } = useApprovalText()
 const KEY = 'stage.chat.reply-approval'
 
 interface CallEntry {
@@ -250,23 +253,13 @@ function decide(approved: boolean) {
         ]"
         @click="pickUnit(index, $event)"
       >
-        <button
+        <ChatApprovalCheck
           v-if="units.length > 1 && open"
-          type="button"
-          role="checkbox"
-          :aria-checked="picks.includes(index)"
-          :aria-labelledby="labelOf(index)"
-          :class="['mt-px shrink-0 grid place-items-center rounded-full outline-none', 'focus-visible:ring-2 focus-visible:ring-primary-400/60']"
-          @click="toggle(index)"
-        >
-          <span
-            aria-hidden="true"
-            :class="[
-              picks.includes(index) ? 'i-tabler:circle-check-filled text-primary-500' : 'i-tabler:circle text-neutral-300 dark:text-neutral-600',
-              'text-base',
-            ]"
-          />
-        </button>
+          :checked="picks.includes(index)"
+          :labelledby="labelOf(index)"
+          :class="['mt-px shrink-0 rounded-full']"
+          @toggle="toggle(index)"
+        />
         <span :class="['min-w-0 flex flex-1 flex-col gap-2']">
           <!-- An inset row is the content of its unit, such as the steps of a recipe. The light fill copies the rows of the
             small cards. -->
@@ -297,6 +290,29 @@ function decide(approved: boolean) {
               ]"
               @scroll="bodyScrolled(`${index}:${rowIndex}`, $event)"
             >{{ row.body }}</span>
+            <!-- Each label sits light beside its value, in the columns of the table of the small cards. A long list folds
+              like a body. -->
+            <dl
+              v-if="row.fields?.length"
+              :ref="bodyRef(`${index}:${rowIndex}`)"
+              :style="bodyStyle(`${index}:${rowIndex}`)"
+              :class="[
+                'm-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-[11px] leading-4',
+                '[scrollbar-gutter:stable]',
+                'transition-[max-height]', cardEdgeMotionClasses,
+                scrolls(`${index}:${rowIndex}`) ? 'overflow-y-auto' : 'overflow-hidden',
+              ]"
+              @scroll="bodyScrolled(`${index}:${rowIndex}`, $event)"
+            >
+              <template v-for="(field, fieldIndex) in row.fields" :key="fieldIndex">
+                <dt :class="['whitespace-nowrap', 'text-neutral-400 dark:text-neutral-500']">
+                  {{ textOf(field.label) }}
+                </dt>
+                <dd :class="['m-0 break-all', 'text-neutral-700 dark:text-neutral-200']">
+                  {{ paramOf(field.value) }}
+                </dd>
+              </template>
+            </dl>
             <!-- The button of a long table in a small card. -->
             <button
               v-if="folds[`${index}:${rowIndex}`]"
@@ -337,35 +353,16 @@ function decide(approved: boolean) {
               <span aria-hidden="true" :class="[kept.length ? 'i-tabler:check' : 'i-tabler:x', 'text-xs text-primary-500 dark:text-primary-400']" />
               {{ result }}
             </span>
-            <div v-else key="actions" :class="['flex flex-wrap items-center gap-2']">
-              <button
-                type="button"
-                :disabled="!open || picks.length === 0"
-                :class="[
-                  'rounded-md px-2.5 py-1 text-xs font-medium outline-none',
-                  'bg-primary-500 text-white shadow-sm transition-colors duration-150 hover:bg-primary-600',
-                  'disabled:cursor-default disabled:opacity-50 disabled:hover:bg-primary-500',
-                  'focus-visible:ring-2 focus-visible:ring-primary-400/60',
-                ]"
-                @click="decide(true)"
-              >
-                {{ t(labels.approveKey, { count: picks.length }, picks.length) }}
-              </button>
-              <button
-                type="button"
-                :disabled="!open"
-                :class="[
-                  'rounded-md px-2 py-1 text-xs outline-none',
-                  'transition-colors duration-150',
-                  'text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-100',
-                  'disabled:cursor-default disabled:opacity-50',
-                  'focus-visible:ring-2 focus-visible:ring-primary-400/60',
-                ]"
-                @click="decide(false)"
-              >
-                {{ t(labels.rejectKey) }}
-              </button>
-            </div>
+            <ChatApprovalActions
+              v-else
+              key="actions"
+              :approve-label="t(labels.approveKey, { count: picks.length }, picks.length)"
+              :reject-label="t(labels.rejectKey)"
+              :approve-disabled="picks.length === 0"
+              :disabled="!open"
+              @approve="decide(true)"
+              @reject="decide(false)"
+            />
           </Transition>
         </div>
       </div>

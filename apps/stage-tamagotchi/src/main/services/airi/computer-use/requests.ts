@@ -1,25 +1,36 @@
+import type { InvokeEventa } from '@moeru/eventa'
 import type { createContext } from '@moeru/eventa/adapters/electron/main'
-import type { WebContents } from 'electron'
+import type { BrowserWindow, WebContents } from 'electron'
 
-import type { ApprovalPrompt } from '../../../../shared/eventa/terminal-approval'
-import type { I18n } from '../../../libs/i18n'
+import type { ConfirmationApprovalView } from '../../../../shared/eventa/terminal-approval'
 import type { PendingActionManager } from './action-manager'
 import type { InvocationAttribution } from './attribution'
 
 import { defineInvokeHandler } from '@moeru/eventa'
 import { chatRequestSchema } from '@proj-airi/stage-shared/chat-request'
-import { BrowserWindow } from 'electron'
 
 import * as v from 'valibot'
 
-import { approvalGrantModeSchema, chatRequestCancel, chatRequestFinish, chatRequestRegister, sessionApprovalGrant, turboLaneSchema } from '../../../../shared/eventa/terminal-approval'
+import { approvalGrantModeSchema, chatRequestCancel, chatRequestFinish, chatRequestRegister, sessionApprovalGrant, sessionApprovalGrantDetails, sessionApprovalGrantPreview, turboLaneSchema } from '../../../../shared/eventa/terminal-approval'
 import { requireMainFrameSender } from '../../../libs/electron/window-context'
-import { isAutoGrantForegroundDenied } from './auto-policy'
+import { ApprovalGrants } from './approval-grants'
+import { ChatSurfaces } from './chat-surfaces'
+import { RuntimeDocuments } from './runtime-documents'
 
 const sessionGrantSchema = v.strictObject({
   sessionId: chatRequestSchema.entries.sessionId,
   lane: turboLaneSchema,
-  mode: v.optional(approvalGrantModeSchema),
+  mode: approvalGrantModeSchema,
+  token: v.optional(v.string()),
+})
+const sessionGrantPreviewSchema = v.strictObject({
+  sessionId: chatRequestSchema.entries.sessionId,
+  lane: turboLaneSchema,
+  mode: v.picklist(['auto', 'full']),
+})
+const sessionGrantDetailsSchema = v.strictObject({
+  sessionId: chatRequestSchema.entries.sessionId,
+  lane: turboLaneSchema,
 })
 
 export interface ComputerUseApprovalRequest {
@@ -35,135 +46,47 @@ export interface ComputerUseApprovalRequest {
 export function setupChatRequests(context: ReturnType<typeof createContext>['context'], actions: PendingActionManager, sources: {
   getRuntime: () => WebContents | undefined
   isChatWindow: (window: BrowserWindow) => boolean
-  i18n: I18n
-  presentConfirmation: (request: ApprovalPrompt, signal?: AbortSignal) => Promise<boolean>
+  presentConfirmation: (view: ConfirmationApprovalView, signal?: AbortSignal) => Promise<boolean>
   readCommandWorkspace?: () => Promise<string | undefined>
   readForegroundApp?: () => Promise<{ appName: string, windowTitle?: string } | undefined>
 }) {
-  const documents = new WeakMap<WebContents, AbortController>()
-  const turboDialogs = new Map<string, AbortController>()
-
-  function documentSignal(sender: WebContents) {
-    const observed = documents.get(sender)
-    if (observed)
-      return observed.signal
-    const document = new AbortController()
-    const senderId = sender.id
-    documents.set(sender, document)
-    const invalidate = () => {
-      documents.get(sender)?.abort()
-      documents.set(sender, new AbortController())
-      actions.cancelBySender(senderId)
-    }
-    sender.once('destroyed', invalidate)
-    sender.on('render-process-gone', invalidate)
-    sender.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
-      if (isMainFrame && !isSameDocument)
-        invalidate()
-    })
-    return document.signal
-  }
+  const documents = new RuntimeDocuments(senderId => actions.cancelBySender(senderId))
+  const surfaces = new ChatSurfaces(sources)
+  const grants = new ApprovalGrants(actions, sources)
 
   defineInvokeHandler(context, chatRequestRegister, (input, options) => {
     const sender = requireMainFrameSender(options)
     if (sender !== sources.getRuntime())
       return {}
-    documentSignal(sender)
+    documents.signal(sender)
     return { requestId: actions.registerRequest(input, sender.id).id }
   })
-  defineInvokeHandler(context, sessionApprovalGrant, async (input, options) => {
-    const sender = requireMainFrameSender(options)
-    const window = BrowserWindow.fromWebContents(sender)
-    const runtime = sources.getRuntime()
-    if (!runtime || runtime.isDestroyed() || !window || !sources.isChatWindow(window))
-      return false
-    const { sessionId, lane, mode } = v.parse(sessionGrantSchema, input)
-    const key = `${runtime.id}:${sessionId}:${lane}`
-    const currentGrant = () => actions.grantMode(lane, sessionId, runtime.id)
+  /** Answers a chat window for the Runtime that it works for. Any other sender gets `false`. */
+  function answerChatWindow<Res, Req, S extends v.GenericSchema>(event: InvokeEventa<Res | false, Req>, schema: S, answer: (runtime: WebContents, input: v.InferOutput<S>) => Res | false | Promise<Res | false>) {
+    defineInvokeHandler(context, event, async (input, options) => {
+      const runtime = surfaces.runtimeFor(requireMainFrameSender(options))
+      return runtime ? await answer(runtime, v.parse(schema, input)) : false
+    })
+  }
 
-    if (mode === undefined)
-      return currentGrant()
+  answerChatWindow(sessionApprovalGrantPreview, sessionGrantPreviewSchema, (runtime, { sessionId, lane, mode }) => grants.preview(runtime, sessionId, lane, mode))
+  answerChatWindow(sessionApprovalGrantDetails, sessionGrantDetailsSchema, (runtime, { sessionId, lane }) => actions.grantDetails(lane, sessionId, runtime.id))
+  answerChatWindow(sessionApprovalGrant, sessionGrantSchema, (runtime, { sessionId, lane, mode, token }) => grants.grant(runtime, sessionId, lane, mode, token))
 
-    if (mode === 'ask') {
-      turboDialogs.get(key)?.abort()
-      actions.setGrant(lane, sessionId, runtime.id, 'ask')
-      return 'ask'
-    }
-
-    if (currentGrant() === mode)
-      return mode
-
-    let workspaceRoot: string | undefined
-    let frozenAppName: string | undefined
-    if (mode === 'auto' && lane === 'terminal') {
-      workspaceRoot = await sources.readCommandWorkspace?.()
-      if (!workspaceRoot)
-        return { unavailableReason: 'workspace_unavailable' }
-    }
-    if (mode === 'auto' && lane === 'computer_use') {
-      const foreground = await sources.readForegroundApp?.()
-      const appName = foreground?.appName.trim() ?? ''
-      if (!appName)
-        return { unavailableReason: 'foreground_unavailable' }
-      if (isAutoGrantForegroundDenied(appName, foreground?.windowTitle))
-        return { unavailableReason: 'foreground_denied' }
-      frozenAppName = appName
-    }
-
-    turboDialogs.get(key)?.abort()
-    const confirmation = new AbortController()
-    turboDialogs.set(key, confirmation)
-    const signal = AbortSignal.any([documentSignal(sender), documentSignal(runtime), confirmation.signal, ...(options?.abortController ? [options.abortController.signal] : [])])
-    const { t } = sources.i18n
-    const confirmPrefix = lane === 'terminal' ? 'approval-command' : 'approval-computer-use'
-    const modeName = mode === 'auto' ? 'auto' : 'full'
-    try {
-      const approved = await sources.presentConfirmation({
-        title: t(`tamagotchi.stage.chat-window.computer-tools.${confirmPrefix}-${modeName}-confirm`),
-        detail: mode === 'auto' && lane === 'terminal'
-          ? t(`tamagotchi.stage.chat-window.computer-tools.${confirmPrefix}-auto-scope`, { workspace: workspaceRoot ?? '' })
-          : mode === 'auto' && lane === 'computer_use'
-            ? t(`tamagotchi.stage.chat-window.computer-tools.${confirmPrefix}-auto-scope`, { app: frozenAppName ?? '' })
-            : t(`tamagotchi.stage.chat-window.computer-tools.${confirmPrefix}-${modeName}-scope`),
-        cancelLabel: t('tamagotchi.stage.chat-window.computer-tools.cancel'),
-        allowLabel: t(`tamagotchi.stage.chat-window.computer-tools.${confirmPrefix}-${modeName}-allow`),
-        sessionId,
-      }, signal)
-      if (!approved || signal.aborted || runtime !== sources.getRuntime() || !sources.isChatWindow(window))
-        return currentGrant()
-      actions.setGrant(lane, sessionId, runtime.id, mode, {
-        ...(workspaceRoot ? { workspaceRoot } : {}),
-        ...(frozenAppName ? { frozenAppName } : {}),
-      })
-      return mode
-    }
-    finally {
-      if (turboDialogs.get(key) === confirmation)
-        turboDialogs.delete(key)
-    }
-  })
   async function presentComputerUse(request: ComputerUseApprovalRequest, signal?: AbortSignal) {
-    const runtime = sources.getRuntime()
-    const window = runtime ? BrowserWindow.fromWebContents(runtime) : undefined
-    if (!runtime || runtime.isDestroyed() || !window || window.isDestroyed()
-      || request.attribution.senderWebContentsId !== runtime.id) {
+    const runtime = surfaces.runtime()
+    if (!runtime || request.attribution.senderWebContentsId !== runtime.webContents.id)
       return false
-    }
 
     actions.validateRequest(request.requestId, request.attribution, { allowClosed: true })
     const requestSignal = actions.requestSignal(request.requestId, request.attribution)
-    const approvalSignal = AbortSignal.any([requestSignal, documentSignal(runtime), ...(signal ? [signal] : [])])
-    const { t } = sources.i18n
+    const approvalSignal = AbortSignal.any([requestSignal, documents.signal(runtime.webContents), ...(signal ? [signal] : [])])
     let approved: boolean
     try {
       approved = await sources.presentConfirmation({
-        title: t('tamagotchi.stage.chat-window.computer-tools.computer-use-confirm'),
-        detail: [
-          t('tamagotchi.stage.chat-window.computer-tools.computer-use-scope'),
-          request.summary,
-        ].filter(Boolean).join('\n\n'),
-        cancelLabel: t('tamagotchi.stage.chat-window.computer-tools.cancel'),
-        allowLabel: t('tamagotchi.stage.chat-window.computer-tools.computer-use-allow'),
+        kind: 'confirmation',
+        actionId: request.actionId,
+        summary: request.summary,
         sessionId: request.attribution.sessionId,
         turnId: request.attribution.turnId,
         toolCallId: request.attribution.toolCallId,
@@ -177,7 +100,7 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
       throw error
     }
 
-    return approved && !approvalSignal.aborted && runtime === sources.getRuntime() && !window.isDestroyed()
+    return approved && !approvalSignal.aborted && runtime.webContents === sources.getRuntime() && !runtime.window.isDestroyed()
   }
   defineInvokeHandler(context, chatRequestFinish, (input, options) => {
     actions.finishRequest(input.requestId, requireMainFrameSender(options).id)
