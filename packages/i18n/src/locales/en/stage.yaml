@@ -82,9 +82,12 @@ chat:
     walkie: Walkie-talkie
     mode-hint: Long-press or right-click to choose the voice input
     hold-to-talk: Hold to talk
+    hold-too-short: Hold longer to record
     release-to-send: Release to send
     release-to-insert: Release to insert the text
     release-to-cancel: Release to cancel
+    release-to-transcribe: Release to transcribe
+    to-text: To text
     keyboard: Use the keyboard
     listening: Listening…
     processing: Finishing…
