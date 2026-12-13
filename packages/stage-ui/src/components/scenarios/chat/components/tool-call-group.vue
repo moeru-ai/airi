@@ -5,7 +5,7 @@ import type { ChatSlicesToolCallResult } from '../../../../types/chat'
 import type { ToolCallGroupItem, ToolCallState } from './tool-call-group'
 import type { ChatToolCallWidgetRegistry } from './tool-call-renderer'
 
-import { TransitionVertical } from '@proj-airi/ui'
+import { TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
 import { usePreferredReducedMotion } from '@vueuse/core'
 import { animate, createSpring } from 'animejs'
 import { computed, ref, watch } from 'vue'
@@ -115,6 +115,8 @@ const label = computed(() => {
 })
 
 const reducedMotion = usePreferredReducedMotion()
+/** With reduced motion, the rows, the details, and the replies show and hide at once. */
+const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
 // The spring carries a hit past its full size and lets it wobble back, so it lands with a soft bounce.
 const POP_SPRING = createSpring({ bounce: 0.55, duration: 380 })
 
@@ -254,7 +256,7 @@ function rerun(item: ToolCallGroupItem) {
         </span>
       </template>
 
-      <TransitionVertical v-for="call in calls" :key="call.key" :appear="!rowsAtOpen.has(call.key)">
+      <TransitionVertical v-for="call in calls" :key="call.key" :duration="edgeDuration" :appear="!rowsAtOpen.has(call.key)">
         <div>
           <div :class="['flex items-center gap-1']">
             <button
@@ -302,7 +304,7 @@ function rerun(item: ToolCallGroupItem) {
               <span :class="['i-mingcute:refresh-2-line', 'text-xs']" aria-hidden="true" />
             </button>
           </div>
-          <TransitionVertical>
+          <TransitionVertical :duration="edgeDuration">
             <div v-if="openCalls.has(call.key)" :class="['flex flex-col gap-2 px-1.5 pb-2 pt-1']">
               <!-- A row with a summary names the tool here, on the line of the actions. Otherwise the row already names it. -->
               <!-- The line reaches the edge of the row above, so its last button ends where the rerun button ends. -->
@@ -358,7 +360,7 @@ function rerun(item: ToolCallGroupItem) {
       </TransitionVertical>
     </HitPill>
     <template v-for="call in calls" :key="`reply-${call.key}`">
-      <TransitionVertical>
+      <TransitionVertical :duration="edgeDuration">
         <component :is="call.reply.component" v-if="call.reply" v-bind="call.reply.props" />
       </TransitionVertical>
     </template>

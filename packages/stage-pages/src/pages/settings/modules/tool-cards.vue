@@ -76,6 +76,12 @@ const allBubbles = computed(() => {
 
 const bubbles = computed(() => shownTool.value === undefined ? allBubbles.value : allBubbles.value.filter(bubble => bubble.tool === shownTool.value))
 
+// A tool whose last card goes, for example in another window, leaves the filter, and the wall shows every tool again.
+watch(allBubbles, (all) => {
+  if (shownTool.value !== undefined && !all.some(bubble => bubble.tool === shownTool.value))
+    showTool(undefined)
+})
+
 // The switch of the tools stays on one row and scrolls sideways when the tools do not fit. An edge that cuts a tool off
 // fades over the height of the row, as a long card body fades over one line. The scroll position sets it, with no transition.
 const filter = useTemplateRef<HTMLElement>('filter')
