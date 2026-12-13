@@ -1,6 +1,4 @@
-import type { ChatProviderWithExtraOptions } from '@xsai-ext/providers/utils'
-
-import type { ChatRequestOptions } from '../../../types'
+import type { ChatProvider, ChatRequestOptions } from '../../../types'
 
 import { describe, expect, it } from 'vitest'
 
@@ -10,13 +8,13 @@ describe('providerOpenRouterAI', () => {
   it('maps AIRI reasoning modes to OpenRouter request fields', async () => {
     const provider = await providerOpenRouterAI.createProvider({
       apiKey: 'test-key',
-    }) as ChatProviderWithExtraOptions<string, ChatRequestOptions>
+    }) as ChatProvider<ChatRequestOptions>
 
-    expect(provider.chat('openai/gpt-test', { reasoning: 'disabled' })).toMatchObject({
-      reasoning: { effort: 'none' },
+    expect(provider.chat('openai/gpt-test', { reasoning: 'disabled' }).config).toMatchObject({
+      reasoningEffort: 'none',
     })
-    expect(provider.chat('openai/gpt-test', { reasoning: 'enabled' })).toMatchObject({
-      reasoning: { effort: 'medium' },
+    expect(provider.chat('openai/gpt-test', { reasoning: 'enabled' }).config).toMatchObject({
+      reasoningEffort: 'medium',
     })
   })
 })

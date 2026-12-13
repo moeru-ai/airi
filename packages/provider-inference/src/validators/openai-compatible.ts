@@ -3,10 +3,11 @@ import type { ProviderDefinition, ProviderExtraMethods, ProviderInstance } from 
 import isNetworkError from 'is-network-error'
 
 import { errorMessageFrom } from '@moeru/std'
-import { responses } from '@xsai-ext/responses'
-import { generateText } from '@xsai/generate-text'
-import { listModels } from '@xsai/model'
-import { message } from '@xsai/utils-chat'
+import { models as createModels, listModels } from '@xsai/model'
+import { HttpError, XSAIError } from '@xsai/shared'
+import { generateText } from '@xsai/text'
+import { chat } from '@xsai/text-chat'
+import { responses } from '@xsai/text-responses'
 import { Mutex } from 'es-toolkit'
 
 import { getGenerationProvider, isModelProvider, ProviderValidationCheck } from '../types'
@@ -30,7 +31,12 @@ function extractStatusCode(error: unknown): number | null {
   if (!error)
     return null
 
+  if (HttpError.isInstance(error))
+    return error.status
+
   const anyError = error as {
+    status?: unknown
+    statusCode?: unknown
     cause?: {
       status?: unknown
       statusCode?: unknown
@@ -39,6 +45,8 @@ function extractStatusCode(error: unknown): number | null {
   }
 
   const candidates = [
+    anyError.status,
+    anyError.statusCode,
     anyError.cause?.status,
     anyError.cause?.statusCode,
     anyError.cause?.response?.status,
@@ -80,7 +88,7 @@ async function resolveModels<TConfig extends { apiKey?: string | null, baseUrl?:
     return providerExtra.listModels(config, provider)
   }
   if (!isModelProvider(provider)) {
-    return listModels({ baseURL: config.baseUrl!, apiKey: config.apiKey! })
+    return listModels(createModels({ baseURL: config.baseUrl!, apiKey: config.apiKey ?? undefined }))
   }
 
   return listModels(provider.model())
@@ -141,36 +149,43 @@ export function createOpenAICompatibleValidators<TConfig extends { apiKey?: stri
     const generation = getGenerationProvider(provider)?.generation(normalizedModel)
     try {
       if (generation?.protocol === 'responses') {
-        const result = responses({
-          ...generation.config,
+        const model = additionalHeaders
+          ? responses({
+              apiKey: generation.config.apiKey,
+              baseURL: generation.config.baseURL,
+              headers: { ...generation.config.headers, ...additionalHeaders },
+              model: generation.config.model,
+            })
+          : generation.model
+        await generateText(model, {
           input: 'ping',
           maxOutputTokens: 16,
-          store: false,
-          headers: additionalHeaders,
+          providerOptions: { responses: { store: false } },
         })
-        await Promise.all([result.steps, result.input, result.usage, result.totalUsage])
         return { connectivityOk: true, chatOk: true }
       }
-      await generateText({
+      // NOTICE:
+      // Some OpenAI-compatible providers reject output limits below 16.
+      // OpenRouter documents this minimum for some upstream providers.
+      // Source/context: https://openrouter.ai/docs/api/api-reference/chat/send-chat-completion-request
+      // Removal condition: All supported providers accept lower limits, or the probe learns each model's minimum.
+      const useMaxCompletionTokens = options?.chatCompletionTokenParameter === 'max_completion_tokens'
+      const chatModel = chat({
         apiKey: config.apiKey,
         baseURL: config.baseUrl!,
+        extraBody: useMaxCompletionTokens ? { max_completion_tokens: 16, max_tokens: undefined } : undefined,
         headers: additionalHeaders,
         model: normalizedModel,
-        messages: message.messages(message.user('ping')),
-        // NOTICE:
-        // Some OpenAI-compatible providers reject output limits below 16.
-        // OpenRouter documents this minimum for some upstream providers.
-        // Source/context: https://openrouter.ai/docs/api/api-reference/chat/send-chat-completion-request
-        // Removal condition: All supported providers accept lower limits, or the probe learns each model's minimum.
-        ...(options?.chatCompletionTokenParameter === 'max_completion_tokens'
-          ? { max_completion_tokens: 16 }
-          : { max_tokens: 16 }),
+      })
+      await generateText(chatModel, {
+        input: 'ping',
+        ...(useMaxCompletionTokens ? {} : { maxOutputTokens: 16 }),
       })
 
       return { connectivityOk: true, chatOk: true }
     }
     catch (e) {
-      if (isNetworkError(e)) {
+      if (isNetworkError(e) || (XSAIError.isInstance(e) && e.code === 'network-error')) {
         return { connectivityOk: false, chatOk: false, error: e, errorMessage: errorMessageFrom(e) }
       }
 

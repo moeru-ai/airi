@@ -1,8 +1,10 @@
-import type { ChatRequestOptions, ModelInfo, ProviderInstance } from '../../../types'
+import type { ChatRequestOptions, ModelInfo } from '../../../types'
 
-import { createAzure } from '@xsai-ext/providers/special/create'
+import azureData from '@xsai-ext/providers-data/azure'
+
 import { z } from 'zod'
 
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const azureAIFoundryConfigSchema = z.object({
@@ -50,27 +52,12 @@ export const providerAzureAIFoundry = defineProvider<AzureAIFoundryConfig, 'azur
     }),
   }),
   createProvider(config) {
-    const provider = createAzure({
-      apiKey: async () => config.apiKey.trim(),
-      resourceName: config.resourceName.trim(),
-      apiVersion: config.apiVersion?.trim(),
-    }).then(baseProvider => ({
-      ...baseProvider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = baseProvider.chat(model)
-        if (!options?.reasoning)
-          return request
-
-        return { ...request, reasoningEffort: options.reasoning === 'enabled' ? 'medium' : 'none' }
-      },
-    }))
-
-    // NOTICE:
-    // Azure provider creation resolves its authentication-aware client asynchronously.
-    // ProviderDefinition still declares a synchronous result, while the runtime awaits it.
-    // Source: @xsai-ext/providers special/create and stores/providers/provider.ts.
-    // Remove this cast when ProviderDefinition accepts MaybePromise<ProviderInstance>.
-    return provider as unknown as ProviderInstance
+    return createCatalogProvider(azureData, {
+      apiKey: config.apiKey.trim(),
+      reasoningEffort: (_model: string, options?: ChatRequestOptions) =>
+        options?.reasoning ? (options.reasoning === 'enabled' ? 'medium' : 'none') : undefined,
+      variables: { AZURE_RESOURCE_NAME: config.resourceName.trim() },
+    })
   },
 
   extraMethods: {

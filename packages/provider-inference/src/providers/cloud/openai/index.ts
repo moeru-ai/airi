@@ -1,14 +1,14 @@
-import type { ChatRequestOptions, GenerationRequest, ResponsesConfig } from '../../../types'
+import type { ChatRequestOptions } from '../../../types'
 
-import { createOpenAI } from '@xsai-ext/providers/create'
-import { openaiChatModels } from 'model-bank/openai'
-import { MODEL_REASONING_EXTEND_PARAMS, MODEL_REASONING_PARAM_LEVELS } from 'model-bank/types'
+import openaiData from '@xsai-ext/providers-data/openai'
+
 import { z } from 'zod'
 
 import { generationProtocolOptions, openAIProtocols, supportsOpenAIWebSearchEndpoint } from '../../../generation'
 import { listModelCatalog } from '../../../model-catalog'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const configSchema = z.object({
@@ -61,44 +61,25 @@ export const providerOpenAI = defineProvider<Config, 'openai'>({
     }),
   }),
   createProvider(config) {
-    const provider = createOpenAI(config.apiKey, config.baseUrl)
-    return {
-      model: provider.model,
-      generation(model: string, options?: ChatRequestOptions): GenerationRequest {
-        const request = provider.chat(model)
-        const definition = openaiChatModels.find(entry => entry.id === model)
-        const parameter = MODEL_REASONING_EXTEND_PARAMS.find(key => definition?.settings?.extendParams?.includes(key))
-        const effort = options?.reasoning === 'enabled' ? 'medium' : 'none'
-        const supportedEfforts: readonly string[] | undefined = parameter ? MODEL_REASONING_PARAM_LEVELS[parameter] : undefined
-        // Only send an explicit effort supported by this exact model's catalog entry.
-        // Unknown models use server defaults; older reasoning models cannot disable reasoning.
-        const supportsEffort = options?.reasoning && supportedEfforts?.includes(effort)
-        switch (config.api ?? openAIProtocols.defaultProtocol) {
-          case 'responses': {
-            const responseConfig: ResponsesConfig = { ...request }
-            if (supportsEffort)
-              responseConfig.reasoning = { effort, ...(options?.reasoning === 'enabled' ? { summary: 'auto' as const } : {}) }
-
-            return {
-              protocol: 'responses',
-              webSearch: config.webSearch === true && supportsOpenAIWebSearchEndpoint(request.baseURL),
-              config: responseConfig,
-            }
-          }
-          case 'chat-completions':
-            return {
-              protocol: 'chat-completions',
-              config: { ...request, ...(supportsEffort ? { reasoningEffort: effort } : {}) },
-            }
-        }
+    return createCatalogProvider(openaiData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl,
+      protocol: config.api ?? openAIProtocols.defaultProtocol,
+      reasoningEffort(model: string, options?: ChatRequestOptions) {
+        if (!options?.reasoning)
+          return undefined
+        const efforts = openaiData.models[model as keyof typeof openaiData.models]?.capabilities?.reasoning?.effort
+        const effort = options.reasoning === 'enabled' ? 'medium' : 'none'
+        return Array.isArray(efforts) && efforts.includes(effort) ? effort : undefined
       },
-    }
+      webSearch: baseURL => config.webSearch === true && supportsOpenAIWebSearchEndpoint(baseURL),
+    })
   },
 
   extraMethods: {
     listModelCatalog: config => listModelCatalog(
       { apiKey: config.apiKey, baseURL: config.baseUrl ?? 'https://api.openai.com/v1' },
-      { models: openaiChatModels, providerId: 'openai', baseURL: 'https://api.openai.com/v1' },
+      { provider: openaiData, providerId: 'openai', baseURL: 'https://api.openai.com/v1' },
     ),
   },
 

@@ -1,5 +1,7 @@
+import type { SpeechModelOptions } from '@xsai/audio'
+
 import { toWavFromPCM16 } from '@proj-airi/audio/encoding'
-import { generateSpeech } from '@xsai/generate-speech'
+import { generateSpeech } from '@xsai/audio'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { providerOpenRouterAudioSpeech } from './index'
@@ -48,11 +50,15 @@ function chatResponse(chunks = [Uint8Array.from([1, 0, 2, 0])]) {
   })
 }
 
-function getSpeechOptions(provider: Awaited<ReturnType<typeof providerOpenRouterAudioSpeech.createProvider>>, modelId: string) {
+function getSpeechModel(
+  provider: Awaited<ReturnType<typeof providerOpenRouterAudioSpeech.createProvider>>,
+  modelId: string,
+  extraOptions?: Record<string, unknown>,
+) {
   if (!('speech' in provider))
     throw new Error('OpenRouter audio provider has no speech method')
 
-  return provider.speech(modelId)
+  return provider.speech(modelId, extraOptions)
 }
 
 afterEach(() => {
@@ -126,31 +132,27 @@ const listVoices = providerOpenRouterAudioSpeech.extraMethods!.listVoices!
 
 async function synthesize(
   modelId: string,
-  options: Partial<Parameters<typeof generateSpeech>[0]> = {},
+  options: Partial<SpeechModelOptions> & { headers?: HeadersInit } = {},
   expectedContentType?: string,
 ) {
+  const { headers, ...speechOptions } = options
   const provider = await providerOpenRouterAudioSpeech.createProvider(config)
-  const request = getSpeechOptions(provider, modelId)
-  let fetch = request.fetch
+  let speechModel = getSpeechModel(provider, modelId, headers ? { headers } : undefined)
   if (expectedContentType !== undefined) {
-    const fetchSpeech = fetch
-    if (!fetchSpeech)
-      throw new Error('OpenRouter speech request has no custom fetch')
-
-    fetch = async (input: URL, init: RequestInit) => {
-      const response = await fetchSpeech(input, init)
+    const inner = speechModel
+    speechModel = async (requestOptions) => {
+      const response = await inner(requestOptions)
       expect(response.headers.get('Content-Type')).toBe(expectedContentType)
       return response
     }
   }
 
-  return generateSpeech({
-    ...request,
-    fetch,
+  const audio = await generateSpeech(speechModel, {
     input: 'Hello.',
     voice: 'test-voice',
-    ...options,
+    ...speechOptions,
   })
+  return audio.arrayBuffer()
 }
 
 describe('openRouter discovered capabilities', () => {
@@ -171,7 +173,7 @@ describe('openRouter discovered capabilities', () => {
     expect(voices.map(entry => entry.id)).toEqual(['voice-a'])
 
     fetchMock.mockImplementation(async () => new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } }))
-    await generateSpeech({ ...getSpeechOptions(provider, 'openai/gpt-audio-mini'), input: 'Hello.', voice: 'voice-a' })
+    await generateSpeech(getSpeechModel(provider, 'openai/gpt-audio-mini'), { input: 'Hello.', voice: 'voice-a' })
     expect(String(fetchMock.mock.lastCall?.[0])).toBe(`${config.baseUrl}audio/speech`)
   })
 
@@ -196,8 +198,8 @@ describe('openRouter discovered capabilities', () => {
       : new Response('mp3-bytes', { headers: { 'Content-Type': 'audio/mpeg' } }))
     mockCatalog(upstream, [model('openai/gpt-4o-mini-tts-2025-12-15'), model('openai/gpt-audio-mini', 'Chat', 'audio')])
     const provider = await providerOpenRouterAudioSpeech.createProvider(config)
-    const speech = await generateSpeech({ ...getSpeechOptions(provider, 'openai/gpt-4o-mini-tts-2025-12-15'), input: 'Hello.', voice: 'test-voice' })
-    const chat = await generateSpeech({ ...getSpeechOptions(provider, 'openai/gpt-audio-mini'), input: 'Hello.', voice: 'alloy' })
+    const speech = await (await generateSpeech(getSpeechModel(provider, 'openai/gpt-4o-mini-tts-2025-12-15'), { input: 'Hello.', voice: 'test-voice' })).arrayBuffer()
+    const chat = await (await generateSpeech(getSpeechModel(provider, 'openai/gpt-audio-mini'), { input: 'Hello.', voice: 'alloy' })).arrayBuffer()
 
     expect(new TextDecoder().decode(speech)).toBe('mp3-bytes')
     expect(new TextDecoder().decode(chat.slice(0, 4))).toBe('RIFF')
@@ -273,8 +275,7 @@ describe('openRouter voice policy', () => {
     const provider = await providerOpenRouterAudioSpeech.createProvider(config)
     expect(await listVoices(config, provider, 'fish-audio/s2.1-pro-free:free')).toEqual([])
 
-    await generateSpeech({
-      ...getSpeechOptions(provider, 'fish-audio/s2.1-pro-free:free'),
+    await generateSpeech(getSpeechModel(provider, 'fish-audio/s2.1-pro-free:free'), {
       input: 'Hello.',
       voice: 'custom-fish-voice',
     })
@@ -289,8 +290,12 @@ describe('openRouter generateSpeech boundary', () => {
     const requests = mockCatalog(upstream)
     const bytes = await synthesize('minimax/speech-2.8-hd', {
       voice: 'English_Graceful_Lady',
-      instructions: 'Speak softly.',
-      speed: 0.9,
+      providerOptions: {
+        speech: {
+          instructions: 'Speak softly.',
+          speed: 0.9,
+        },
+      },
       headers: { 'X-Test': 'test-value' },
     }, 'audio/mpeg')
 
@@ -397,7 +402,7 @@ describe('openRouter cancellation and catalog ownership', () => {
     const requests = mockCatalog(vi.fn())
     const controller = new AbortController()
     controller.abort()
-    await expect(synthesize('heygen/heygen-voice-1-turbo', { abortSignal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(synthesize('heygen/heygen-voice-1-turbo', { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
     expect(requests).not.toHaveBeenCalled()
   })
 
@@ -422,7 +427,7 @@ describe('openRouter cancellation and catalog ownership', () => {
       }, { highWaterMark: 0 }), { headers: { 'Content-Type': contentType } })
     })
     const requests = mockCatalog(upstream)
-    await expect(synthesize(id, { abortSignal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(synthesize(id, { signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' })
     expect(upstream).toHaveBeenCalledOnce()
     expect(requests.mock.calls.every(([, init]) => init?.signal === controller.signal)).toBe(true)
   })
@@ -447,9 +452,10 @@ describe('openRouter cancellation and catalog ownership', () => {
     const upstream = vi.fn<typeof fetch>(async () => new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } }))
     const requests = mockCatalog(upstream)
     const provider = await providerOpenRouterAudioSpeech.createProvider(config)
-    const options = { ...getSpeechOptions(provider, 'minimax/speech-2.8-hd'), input: 'Hello.', voice: 'test-voice' }
-    await generateSpeech(options)
-    await generateSpeech(options)
+    const speechModel = getSpeechModel(provider, 'minimax/speech-2.8-hd')
+    const options = { input: 'Hello.', voice: 'test-voice' }
+    await generateSpeech(speechModel, options)
+    await generateSpeech(speechModel, options)
     expect(requests).toHaveBeenCalledTimes(3)
     await listModels(config, provider)
     expect(requests).toHaveBeenCalledTimes(4)
@@ -502,12 +508,12 @@ describe('openRouter review regressions for Issue #3456', () => {
       ? jsonResponse(entries)
       : upstream(input, init)))
     const cached = await providerOpenRouterAudioSpeech.createProvider(config)
-    await generateSpeech({ ...getSpeechOptions(cached, entries[0]!.id), input: 'Hello.', voice: 'test-voice' })
+    await generateSpeech(getSpeechModel(cached, entries[0]!.id), { input: 'Hello.', voice: 'test-voice' })
     entries = [...entries, model('fish-audio/s2.1-pro-free:free')]
     const temporary = await providerOpenRouterAudioSpeech.createProvider(config)
     expect((await listModels(config, temporary)).map(entry => entry.id)).toContain('fish-audio/s2.1-pro-free:free')
 
-    const result = await generateSpeech({ ...getSpeechOptions(cached, 'fish-audio/s2.1-pro-free:free'), input: 'Hello.', voice: 'custom-voice' })
+    const result = await (await generateSpeech(getSpeechModel(cached, 'fish-audio/s2.1-pro-free:free'), { input: 'Hello.', voice: 'custom-voice' })).arrayBuffer()
     expect(new TextDecoder().decode(result)).toBe('audio')
     expect(JSON.parse(String(upstream.mock.lastCall?.[1]?.body)).model).toBe('fish-audio/s2.1-pro-free:free')
   })
@@ -536,8 +542,8 @@ describe('openRouter review regressions for Issue #3456', () => {
     await expect(listModels(config, provider)).rejects.toThrow(error)
     expect((await listVoices(config, provider, 'minimax/speech-2.8-hd')).map(voice => voice.id)).toEqual(['speech-voice'])
     expect((await listVoices(config, provider, 'openai/gpt-audio-mini')).map(voice => voice.id)).toEqual(['chat-voice'])
-    await generateSpeech({ ...getSpeechOptions(provider, 'minimax/speech-2.8-hd'), input: 'Hello.', voice: 'speech-voice' })
-    await generateSpeech({ ...getSpeechOptions(provider, 'openai/gpt-audio-mini'), input: 'Hello.', voice: 'chat-voice' })
+    await generateSpeech(getSpeechModel(provider, 'minimax/speech-2.8-hd'), { input: 'Hello.', voice: 'speech-voice' })
+    await generateSpeech(getSpeechModel(provider, 'openai/gpt-audio-mini'), { input: 'Hello.', voice: 'chat-voice' })
     expect(upstream.mock.calls.map(([input]) => new URL(String(input)).pathname)).toEqual(['/v1/audio/speech', '/v1/chat/completions'])
     expect(requests).toHaveBeenCalledTimes(4)
   })
@@ -555,7 +561,7 @@ describe('openRouter review regressions for Issue #3456', () => {
       : upstream(input, init)))
     const provider = await providerOpenRouterAudioSpeech.createProvider(config)
     await listModels(config, provider)
-    await generateSpeech({ ...getSpeechOptions(provider, 'openai/gpt-audio-mini'), input: 'Hello.', voice: 'chat-voice' })
+    await generateSpeech(getSpeechModel(provider, 'openai/gpt-audio-mini'), { input: 'Hello.', voice: 'chat-voice' })
 
     entries = [
       { ...model('openai/gpt-audio-mini', 'Speech entry'), supported_voices: [] },
@@ -566,7 +572,7 @@ describe('openRouter review regressions for Issue #3456', () => {
     expect(models[0]?.name).toBe('Speech entry')
     expect(await listVoices(config, provider, 'openai/gpt-audio-mini')).toEqual([])
     expect((await listVoices(config, provider, 'example/new-speech')).map(voice => voice.id)).toEqual(['new-voice'])
-    await generateSpeech({ ...getSpeechOptions(provider, 'openai/gpt-audio-mini'), input: 'Hello.', voice: 'custom-voice' })
+    await generateSpeech(getSpeechModel(provider, 'openai/gpt-audio-mini'), { input: 'Hello.', voice: 'custom-voice' })
     expect(upstream.mock.calls.map(([input]) => new URL(String(input)).pathname)).toEqual(['/v1/chat/completions', '/v1/audio/speech'])
     await expect(listVoices(config, provider, 'minimax/speech-2.8-hd')).rejects.toThrow('does not advertise')
   })
@@ -585,23 +591,23 @@ describe('openRouter review regressions for Issue #3456', () => {
   it('cancels a successful model-miss response without replacing the synthesis catalog', async () => {
     mockCatalog(async () => new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } }))
     const provider = await providerOpenRouterAudioSpeech.createProvider(config)
-    const options = { ...getSpeechOptions(provider, 'minimax/speech-2.8-hd'), input: 'Hello.', voice: 'test-voice' }
-    await generateSpeech(options)
+    const speechModel = getSpeechModel(provider, 'minimax/speech-2.8-hd')
+    const options = { input: 'Hello.', voice: 'test-voice' }
+    await generateSpeech(speechModel, options)
     const controller = new AbortController()
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (_input, init) => {
       expect(init?.signal).toBe(controller.signal)
       controller.abort()
       return jsonResponse([model('example/new-model')])
     }))
-    await expect(generateSpeech({
-      ...getSpeechOptions(provider, 'example/new-model'),
+    await expect(generateSpeech(getSpeechModel(provider, 'example/new-model'), {
       input: 'Hello.',
       voice: 'test-voice',
-      abortSignal: controller.signal,
+      signal: controller.signal,
     })).rejects.toMatchObject({ name: 'AbortError' })
     const upstream = vi.fn<typeof fetch>(async () => new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } }))
     vi.stubGlobal('fetch', upstream)
-    await generateSpeech(options)
+    await generateSpeech(speechModel, options)
     expect(upstream).toHaveBeenCalledOnce()
     expect(String(upstream.mock.lastCall?.[0])).toBe(`${config.baseUrl}audio/speech`)
   })
@@ -612,7 +618,7 @@ describe('openRouter review regressions for Issue #3456', () => {
   it('accepts the xsai WAV option for chat-audio through generateSpeech', async () => {
     const upstream = vi.fn<typeof fetch>(async () => chatResponse())
     mockCatalog(upstream)
-    const audio = await synthesize('openai/gpt-audio-mini', { responseFormat: 'wav' })
+    const audio = await synthesize('openai/gpt-audio-mini', { providerOptions: { speech: { outputFormat: 'wav' } } })
     expect(new TextDecoder().decode(audio.slice(0, 4))).toBe('RIFF')
     expect(new Uint8Array(audio, 44)).toEqual(Uint8Array.from([1, 0, 2, 0]))
     expect(JSON.parse(String(upstream.mock.lastCall?.[1]?.body)).audio.format).toBe('pcm16')
@@ -621,7 +627,7 @@ describe('openRouter review regressions for Issue #3456', () => {
   it('keeps format validation specific to dedicated speech', async () => {
     const upstream = vi.fn<typeof fetch>()
     mockCatalog(upstream)
-    await expect(synthesize('minimax/speech-2.8-hd', { responseFormat: 'wav' })).rejects.toThrow()
+    await expect(synthesize('minimax/speech-2.8-hd', { providerOptions: { speech: { outputFormat: 'wav' } } })).rejects.toThrow()
     expect(upstream).not.toHaveBeenCalled()
   })
 

@@ -1,10 +1,12 @@
 import type { ChatRequestOptions } from '../../../types'
 
-import { createTogetherAI } from '@xsai-ext/providers/create'
+import togetheraiData from '@xsai-ext/providers-data/togetherai'
+
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const togetherConfigSchema = z.object({
@@ -43,16 +45,26 @@ export const providerTogetherAI = defineProvider<TogetherConfig, 'together-ai'>(
     }),
   }),
   createProvider(config) {
-    const provider = createTogetherAI(config.apiKey, config.baseUrl)
-    return {
-      ...provider,
-      chat(model: string, options?: ChatRequestOptions) {
-        const request = provider.chat(model)
-        if (!options?.reasoning)
-          return request
+    const baseURL = config.baseUrl ?? 'https://api.together.xyz/v1/'
+    const baseProvider = createCatalogProvider(togetheraiData, {
+      apiKey: config.apiKey,
+      baseURL,
+    })
+    const generation = (model: string, options?: ChatRequestOptions) => {
+      if (!options?.reasoning)
+        return baseProvider.generation(model, options)
 
-        return { ...request, reasoning: { enabled: options.reasoning === 'enabled' } }
-      },
+      return createCatalogProvider(togetheraiData, {
+        apiKey: config.apiKey,
+        baseURL,
+        extraBody: { reasoning: { enabled: options.reasoning === 'enabled' } },
+      }).generation(model, options)
+    }
+
+    return {
+      ...baseProvider,
+      chat: generation,
+      generation,
     }
   },
 

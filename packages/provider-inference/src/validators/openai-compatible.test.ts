@@ -1,5 +1,6 @@
 import type { ProviderExtraMethods, ProviderInstance, ProviderTranslator } from '../types'
 
+import { responses } from '@xsai/text-responses'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { providerOpenAI } from '../providers/cloud/openai'
@@ -7,20 +8,39 @@ import { ProviderValidationCheck } from '../types'
 import { createOpenAICompatibleValidators } from './openai-compatible'
 
 const {
+  chatMock,
   generateTextMock,
   listModelsMock,
 } = vi.hoisted(() => ({
+  chatMock: vi.fn((opts: Record<string, unknown>) => ({ __chatOpts: opts })),
   generateTextMock: vi.fn(),
   listModelsMock: vi.fn(),
 }))
 
-vi.mock('@xsai/generate-text', () => ({
-  generateText: generateTextMock,
+vi.mock('@xsai/text', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@xsai/text')>()
+  return {
+    ...actual,
+    generateText: (...args: Parameters<typeof actual.generateText>) => {
+      const [model] = args
+      if (model && typeof model === 'object' && '__chatOpts' in model)
+        return generateTextMock(...args)
+      return actual.generateText(...args)
+    },
+  }
+})
+
+vi.mock('@xsai/text-chat', () => ({
+  chat: chatMock,
 }))
 
-vi.mock('@xsai/model', () => ({
-  listModels: listModelsMock,
-}))
+vi.mock('@xsai/model', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@xsai/model')>()
+  return {
+    ...actual,
+    listModels: listModelsMock,
+  }
+})
 
 const mockT = vi.fn((key: string) => key) as ProviderTranslator
 
@@ -39,8 +59,8 @@ describe('createOpenAICompatibleValidators', () => {
   } satisfies TestConfig
   const provider: ProviderInstance = {
     model: () => ({
-      apiKey: config.apiKey,
-      baseURL: config.baseUrl,
+      list: async () => [],
+      retrieve: async ({ id }) => ({ id }),
     }),
   } as ProviderInstance
   const providerExtra: ProviderExtraMethods<TestConfig> = {}
@@ -127,37 +147,41 @@ describe('createOpenAICompatibleValidators', () => {
     expect(ids).not.toContain('openai-compatible:check-chat-completions')
   })
 
-  // https://github.com/moeru-ai/airi/pull/2477#discussion_r4000309839
-  // ROOT CAUSE:
-  //
-  // Responses validation omitted the output limit used by Chat validation.
-  // Bound the Responses probe too, so validation cannot request unbounded output.
   it('bounds the output of a Responses validation request (PR #2477)', async () => {
     listModelsMock.mockResolvedValue([{ id: 'test-model' }])
-    const requestFetch = vi.fn<typeof fetch>(async (_url, init) => {
-      const body = JSON.parse(String(init?.body))
+    const requestFetch = vi.fn(async (request: Request) => {
+      const body = JSON.parse(await request.clone().text())
       expect(body.max_output_tokens).toBe(16)
-      return new Response(`data: ${JSON.stringify({ type: 'response.completed', response: { output: [] } })}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+      return new Response(`data: ${JSON.stringify({ type: 'response.completed', response: { status: 'completed', output: [] } })}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
     })
-    const responseProvider: ProviderInstance = { generation: model => ({ protocol: 'responses', webSearch: false, config: { model, baseURL: config.baseUrl, apiKey: config.apiKey, fetch: requestFetch } }) }
+    const responseProvider: ProviderInstance = {
+      generation: model => ({
+        protocol: 'responses',
+        webSearch: false,
+        model: responses({ model, baseURL: config.baseUrl, apiKey: config.apiKey, fetch: requestFetch }),
+        config: { model, baseURL: config.baseUrl, apiKey: config.apiKey },
+      }),
+    }
     const [validator] = await getProviderValidators({ checks: [ProviderValidationCheck.ChatCompletions] })
     const result = await validator.validator(config, responseProvider, providerExtra, { t: mockT })
     expect(result.valid).toBe(true)
     expect(requestFetch).toHaveBeenCalledTimes(1)
   })
 
-  // https://github.com/moeru-ai/airi/pull/2477#discussion_r4002606333
   it('probes the configured Responses model before a mixed catalog (PR #2477)', async () => {
-    // ROOT CAUSE:
-    //
-    // Catalog order replaced the configured model and could pick a Chat-only model.
-    // Preserve the user's selection and apply the existing model normalization afterward.
     listModelsMock.mockResolvedValue([{ id: 'chat-only' }, { id: 'responses-model' }])
-    const requestFetch = vi.fn<typeof fetch>(async (_url, init) => {
-      expect(JSON.parse(String(init?.body)).model).toBe('responses-model')
-      return new Response('data: {"type":"response.completed","response":{"output":[]}}\n\n', { headers: { 'content-type': 'text/event-stream' } })
+    const requestFetch = vi.fn(async (request: Request) => {
+      expect(JSON.parse(await request.clone().text()).model).toBe('responses-model')
+      return new Response('data: {"type":"response.completed","response":{"status":"completed","output":[]}}\n\n', { headers: { 'content-type': 'text/event-stream' } })
     })
-    const selectedProvider: ProviderInstance = { generation: model => ({ protocol: 'responses', webSearch: false, config: { model, baseURL: config.baseUrl, fetch: requestFetch } }) }
+    const selectedProvider: ProviderInstance = {
+      generation: model => ({
+        protocol: 'responses',
+        webSearch: false,
+        model: responses({ model, baseURL: config.baseUrl, fetch: requestFetch }),
+        config: { model, baseURL: config.baseUrl },
+      }),
+    }
     const [validator] = await getProviderValidators({ checks: [ProviderValidationCheck.ChatCompletions] })
     const result = await validator.validator({ ...config, model: ' responses-model ' }, selectedProvider, providerExtra, { t: mockT })
     expect(result.valid).toBe(true)
@@ -178,10 +202,13 @@ describe('createOpenAICompatibleValidators', () => {
     const result = await chatValidator.validator(config, provider, providerExtra, { t: mockT })
 
     expect(result.valid).toBe(true)
-    expect(generateTextMock).toHaveBeenCalledWith(expect.objectContaining({
+    expect(chatMock).toHaveBeenCalledWith(expect.objectContaining({
       model: 'seed-2-0-pro-260328',
-      max_tokens: 16,
     }))
+    expect(generateTextMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ maxOutputTokens: 16 }),
+    )
   })
 
   it('uses a provider-compatible output limit for chat probing', async () => {
@@ -195,19 +222,11 @@ describe('createOpenAICompatibleValidators', () => {
 
     const result = await chatValidator.validator(config, provider, providerExtra, { t: mockT })
 
-    // ROOT CAUSE:
-    //
-    // The chat probe requested one output token. Some providers reject requests
-    // with fewer than 16 output tokens.
-    //
-    // max_tokens: 1
-    //
-    // The probe now uses the minimum that these providers accept.
-    // max_tokens: 16
     expect(result.valid).toBe(true)
-    expect(generateTextMock).toHaveBeenCalledWith(expect.objectContaining({
-      max_tokens: 16,
-    }))
+    expect(generateTextMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ maxOutputTokens: 16 }),
+    )
   })
 
   it('uses max_completion_tokens when the provider requires the newer parameter', async () => {
@@ -223,11 +242,11 @@ describe('createOpenAICompatibleValidators', () => {
     const result = await chatValidator.validator(config, provider, providerExtra, { t: mockT })
 
     expect(result.valid).toBe(true)
-    expect(generateTextMock).toHaveBeenCalledWith(expect.objectContaining({
+    expect(chatMock).toHaveBeenCalledWith(expect.objectContaining({
       model: 'gpt-5',
-      max_completion_tokens: 16,
+      extraBody: { max_completion_tokens: 16, max_tokens: undefined },
     }))
-    expect(generateTextMock.mock.calls[0][0]).not.toHaveProperty('max_tokens')
+    expect(generateTextMock.mock.calls[0][1]).not.toHaveProperty('maxOutputTokens')
   })
 
   it('configures the OpenAI provider validation with max_completion_tokens', async () => {
@@ -242,9 +261,9 @@ describe('createOpenAICompatibleValidators', () => {
     const result = await chatValidator!.validator(config, provider, providerExtra, { t: mockT })
 
     expect(result.valid).toBe(true)
-    expect(generateTextMock).toHaveBeenCalledWith(expect.objectContaining({
-      max_completion_tokens: 16,
+    expect(chatMock).toHaveBeenCalledWith(expect.objectContaining({
+      extraBody: { max_completion_tokens: 16, max_tokens: undefined },
     }))
-    expect(generateTextMock.mock.calls[0][0]).not.toHaveProperty('max_tokens')
+    expect(generateTextMock.mock.calls[0][1]).not.toHaveProperty('maxOutputTokens')
   })
 })

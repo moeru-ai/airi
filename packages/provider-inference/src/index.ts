@@ -26,3 +26,4 @@ export { joinTranscriptSegments } from './providers/local/sherpaw-transcription/
 export * from './providers/registry'
 export * from './types'
 export * from './validators'
+export * from './xsai'

@@ -1,10 +1,12 @@
 import type { ModelInfo } from '../../../types'
 
-import { createOpenAI } from '@xsai-ext/providers/create'
+import runcrateData from '@xsai-ext/providers-data/runcrate'
+
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createCatalogProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 export const RUNCRATE_DEFAULT_BASE_URL = 'https://api.runcrate.ai/v1/'
@@ -70,7 +72,10 @@ export const providerRuncrate = defineProvider<RuncrateConfig, 'runcrate'>({
     }),
   }),
   createProvider(config) {
-    return createOpenAI(config.apiKey, config.baseUrl)
+    return createCatalogProvider(runcrateData, {
+      apiKey: config.apiKey,
+      baseURL: config.baseUrl ?? RUNCRATE_DEFAULT_BASE_URL,
+    })
   },
 
   extraMethods: {
