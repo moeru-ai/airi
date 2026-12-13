@@ -6,20 +6,26 @@
     {
       "full_name": "moeru-ai/airi",
       "role": "base",
-      "note": "VRM и Live2D, голос, локальная Ollama, плагины, MIT",
+      "note": "ИИ-компаньон с голосом, VRM и Live2D, локальными моделями, плагинами и играми.",
       "stars": 52267,
       "forks": 5281,
       "pushed_at": "2026-12-12",
-      "license": "MIT"
+      "license": "MIT",
+      "installation": "Windows .exe / winget, macOS .dmg / Homebrew, Linux .deb / .rpm / AppImage / Flatpak / Pacman, Android .apk, iOS .ipa",
+      "installation_url": "https://github.com/moeru-ai/airi/releases/tag/v0.16.1"
     },
     {
       "full_name": "Open-LLM-VTuber/Open-LLM-VTuber",
       "role": "offline-reference",
-      "note": "Голос, Live2D, офлайн. Push снимка — май 2026",
+      "note": "Live2D-компаньон с локальным голосовым диалогом и поддержкой перебивания.",
       "stars": 15251,
       "forks": 1877,
       "pushed_at": "2026-05-15",
-      "license": "NOASSERTION"
+      "license": "NOASSERTION",
+      "installation": "Windows .exe, macOS .dmg, Docker",
+      "installation_url": "https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/releases/tag/v1.2.1",
+      "license_review": "MIT",
+      "license_url": "https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/LICENSE"
     },
     {
       "full_name": "duixcom/Duix-Mobile",
@@ -28,7 +34,11 @@
       "stars": 8376,
       "forks": 1245,
       "pushed_at": "2026-08-05",
-      "license": "NOASSERTION"
+      "license": "NOASSERTION",
+      "installation": "Мобильный SDK и демо из исходников",
+      "installation_url": "https://github.com/duixcom/Duix-Mobile/blob/main/README.md",
+      "license_review": "Duix Community License",
+      "license_url": "https://github.com/duixcom/Duix-Mobile/blob/main/LICENSE"
     },
     {
       "full_name": "AhmadHassan-BTed/B",
@@ -37,25 +47,33 @@
       "stars": 5141,
       "forks": 4,
       "pushed_at": "2026-07-07",
-      "license": "MIT"
+      "license": "MIT",
+      "installation": "Из исходников, Python и pip",
+      "installation_url": "https://github.com/AhmadHassan-BTed/B/blob/main/README.md"
     },
     {
       "full_name": "Pal-AI-Lab/Coopanion",
       "role": "watch",
-      "note": "Питомец на краю экрана, напоминания, клики. AGPL-3.0",
+      "note": "Питомец на краю экрана с чатом, памятью, напоминаниями и управлением окнами.",
       "stars": 4168,
       "forks": 166,
       "pushed_at": "2026-12-11",
-      "license": "NOASSERTION"
+      "license": "NOASSERTION",
+      "installation": "Windows .exe / portable .zip, macOS .dmg, Linux .deb / AppImage",
+      "installation_url": "https://github.com/Pal-AI-Lab/Coopanion/releases/tag/v0.2.28",
+      "license_review": "AGPL-3.0-or-later с дополнительным разрешением",
+      "license_url": "https://github.com/Pal-AI-Lab/Coopanion/blob/main/LICENSE"
     },
     {
       "full_name": "Project-N-E-K-O/N.E.K.O",
       "role": "spare",
-      "note": "Голос, память, Live2D и 3D, плагины, Linux и Steam. Apache-2.0",
+      "note": "Голосовой компаньон со зрением, памятью, Live2D и 3D, играми и плагинами.",
       "stars": 3341,
       "forks": 396,
       "pushed_at": "2026-12-12",
-      "license": "Apache-2.0"
+      "license": "Apache-2.0",
+      "installation": "Steam, Windows и macOS .zip, Docker для Linux, ночные .deb / AppImage / .dmg",
+      "installation_url": "https://github.com/Project-N-E-K-O/N.E.K.O/blob/main/README.MD"
     },
     {
       "full_name": "qianyiai/KuroCat",
@@ -64,16 +82,20 @@
       "stars": 3292,
       "forks": 417,
       "pushed_at": "2026-12-11",
-      "license": "MIT"
+      "license": "MIT",
+      "installation": "Windows .exe / portable .zip, macOS .dmg, Linux .deb / AppImage",
+      "installation_url": "https://github.com/qianyiai/KuroCat/releases/tag/v5.2.4"
     },
     {
       "full_name": "heshengtao/super-agent-party",
       "role": "watch",
-      "note": "Свой Neuro-sama одним пакетом. AGPL-3.0",
+      "note": "Сборка голосового агента и AI VTuber для рабочего стола и стримов.",
       "stars": 2873,
       "forks": 303,
       "pushed_at": "2026-10-27",
-      "license": "AGPL-3.0"
+      "license": "AGPL-3.0",
+      "installation": "Windows .exe / .zip, macOS .dmg / .zip, Linux AppImage, Docker Compose",
+      "installation_url": "https://github.com/heshengtao/super-agent-party/blob/main/README.md"
     },
     {
       "full_name": "pixiv/three-vrm",
@@ -82,7 +104,9 @@
       "stars": 2344,
       "forks": 214,
       "pushed_at": "2026-12-11",
-      "license": "MIT"
+      "license": "MIT",
+      "installation": "Пакет npm @pixiv/three-vrm",
+      "installation_url": "https://github.com/pixiv/three-vrm/blob/dev/README.md"
     },
     {
       "full_name": "Lynpoint/CyberVerse",
@@ -91,7 +115,9 @@
       "stars": 2147,
       "forks": 411,
       "pushed_at": "2026-12-07",
-      "license": "GPL-3.0"
+      "license": "GPL-3.0",
+      "installation": "Из исходников, Python и pip",
+      "installation_url": "https://github.com/Lynpoint/CyberVerse/blob/main/README.md"
     },
     {
       "full_name": "semperai/amica",
@@ -100,16 +126,20 @@
       "stars": 1636,
       "forks": 283,
       "pushed_at": "2026-11-12",
-      "license": "MIT"
+      "license": "MIT",
+      "installation": "Веб-приложение. Desktop-релиз с Windows .exe / .msi, macOS .dmg, Linux .deb / AppImage",
+      "installation_url": "https://github.com/semperai/amica/releases/tag/app-v0.2.1"
     },
     {
       "full_name": "DasterProkio/awesome-ai-companion",
       "role": "adjacent",
-      "note": "Каталог, не программа",
+      "note": "Каталог ИИ-компаньонов, настольных питомцев и проектов памяти.",
       "stars": 1363,
       "forks": 186,
       "pushed_at": "2026-12-11",
-      "license": "CC-BY-4.0"
+      "license": "CC-BY-4.0",
+      "installation": "Каталог в браузере",
+      "installation_url": "https://github.com/DasterProkio/awesome-ai-companion/blob/main/README.md"
     },
     {
       "full_name": "uezo/ChatdollKit",
@@ -118,7 +148,9 @@
       "stars": 1290,
       "forks": 131,
       "pushed_at": "2026-10-31",
-      "license": "Apache-2.0"
+      "license": "Apache-2.0",
+      "installation": "Импорт .unitypackage в Unity",
+      "installation_url": "https://github.com/uezo/ChatdollKit/releases/tag/v0.8.16"
     },
     {
       "full_name": "zeekk0/OpenAmika",
@@ -127,7 +159,11 @@
       "stars": 856,
       "forks": 116,
       "pushed_at": "2026-11-30",
-      "license": "NOASSERTION"
+      "license": "NOASSERTION",
+      "installation": "Windows: исходники .zip / Git, настройка PowerShell, запуск .bat",
+      "installation_url": "https://github.com/zeekk0/OpenAmika/blob/main/README.md",
+      "license_review": "MIT",
+      "license_url": "https://github.com/zeekk0/OpenAmika/blob/main/LICENSE"
     },
     {
       "full_name": "pixiv/ChatVRM",
@@ -137,7 +173,9 @@
       "stars": 846,
       "forks": 274,
       "pushed_at": "2025-05-27",
-      "license": "MIT"
+      "license": "MIT",
+      "installation": "Веб-приложение из исходников, Node.js и npm",
+      "installation_url": "https://github.com/pixiv/ChatVRM/blob/main/README.md"
     },
     {
       "full_name": "Playa-Cyrene/Cyrene-Agent",
@@ -146,16 +184,20 @@
       "stars": 832,
       "forks": 107,
       "pushed_at": "2026-12-10",
-      "license": "MIT"
+      "license": "MIT",
+      "installation": "Windows .exe",
+      "installation_url": "https://github.com/Playa-Cyrene/Cyrene-Agent/releases/tag/v1.3.7"
     },
     {
       "full_name": "JuiceBoxxGames/utsuwa",
       "role": "watch",
-      "note": "VRM, голос, память, MCP по HTTP. AGPL-3.0",
+      "note": "VRM-компаньон с голосом, памятью и MCP по HTTP.",
       "stars": 169,
       "forks": 30,
       "pushed_at": "2026-12-11",
-      "license": "AGPL-3.0"
+      "license": "AGPL-3.0",
+      "installation": "Windows .exe, macOS .dmg, Linux .deb / .rpm / AppImage",
+      "installation_url": "https://github.com/JuiceBoxxGames/utsuwa/releases/tag/v0.22.0"
     },
     {
       "full_name": "Codemarchant/rexclaw",
@@ -164,16 +206,22 @@
       "stars": 28,
       "forks": 3,
       "pushed_at": "2026-12-06",
-      "license": "NOASSERTION"
+      "license": "NOASSERTION",
+      "installation": "Windows .exe / portable .zip, macOS .zip, Linux .tar.gz, Docker Compose",
+      "installation_url": "https://github.com/Codemarchant/rexclaw/releases/tag/v1.0.1",
+      "license_review": "MIT",
+      "license_url": "https://github.com/Codemarchant/rexclaw/blob/main/LICENSE"
     },
     {
       "full_name": "liupig/xiaokeai",
       "role": "watch",
-      "note": "3D-питомец VRM, MMD и Live2D, есть русский",
+      "note": "Настольный компаньон с VRM, MMD, Live2D, памятью, Ollama и русским интерфейсом.",
       "stars": 579,
       "forks": 40,
       "pushed_at": "2026-12-04",
-      "license": "Apache-2.0"
+      "license": "Apache-2.0",
+      "installation": "Windows: распаковать .7z и запустить xiaoke-ai.exe",
+      "installation_url": "https://github.com/liupig/xiaokeai/releases/tag/release-20261129"
     },
     {
       "full_name": "Vanth-Labs/hannah",
@@ -182,7 +230,9 @@
       "stars": 6,
       "forks": 0,
       "pushed_at": "2026-09-06",
-      "license": "MIT"
+      "license": "MIT",
+      "installation": "Windows .exe, macOS .dmg, Linux .deb / AppImage",
+      "installation_url": "https://github.com/Vanth-Labs/hannah/releases/tag/v1.0.17"
     },
     {
       "full_name": "ayangweb/BongoCat",
@@ -191,7 +241,9 @@
       "stars": 25170,
       "forks": 1271,
       "pushed_at": "2026-10-28",
-      "license": null
+      "license": null,
+      "installation": "Windows .exe, macOS .dmg",
+      "installation_url": "https://github.com/ayangweb/BongoCat/releases/tag/v2.4.1"
     },
     {
       "full_name": "LorisYounger/VPet",
@@ -200,7 +252,9 @@
       "stars": 7371,
       "forks": 715,
       "pushed_at": "2026-12-10",
-      "license": null
+      "license": null,
+      "installation": "Steam. Для встраивания в WPF есть пакет NuGet",
+      "installation_url": "https://github.com/LorisYounger/VPet/blob/main/README.md"
     },
     {
       "full_name": "PC2005-cloud/dsh-pet",
@@ -209,7 +263,9 @@
       "stars": 7168,
       "forks": 683,
       "pushed_at": "2026-12-11",
-      "license": null
+      "license": null,
+      "installation": "Распаковать .zip для Windows / macOS или .tar.gz для Linux",
+      "installation_url": "https://github.com/PC2005-cloud/dsh-pet/releases/tag/v0.4.14"
     },
     {
       "full_name": "rullerzhou-afk/clawd-on-desk",
@@ -218,7 +274,9 @@
       "stars": 6907,
       "forks": 733,
       "pushed_at": "2026-12-11",
-      "license": null
+      "license": null,
+      "installation": "Windows .exe, macOS .dmg, Linux .deb / AppImage",
+      "installation_url": "https://github.com/rullerzhou-afk/clawd-on-desk/releases/tag/v1.7.0"
     },
     {
       "full_name": "shinyflvre/Mate-Engine",
@@ -227,7 +285,11 @@
       "stars": 3990,
       "forks": 359,
       "pushed_at": "2026-01-20",
-      "license": null
+      "license": null,
+      "installation": "Windows: архив .zip",
+      "installation_url": "https://github.com/shinyflvre/Mate-Engine/releases/tag/Public-Release-X3.3.0",
+      "license_review": "MateEngine Pro / AGPL",
+      "license_url": "https://github.com/shinyflvre/Mate-Engine/blob/main/LICENSE.md"
     },
     {
       "full_name": "jofizcd/Soul-of-Waifu",
@@ -236,7 +298,11 @@
       "stars": 1521,
       "forks": 84,
       "pushed_at": "2026-12-10",
-      "license": null
+      "license": null,
+      "installation": "Windows .exe, macOS .dmg, Linux .deb / AppImage",
+      "installation_url": "https://github.com/jofizcd/Soul-of-Waifu/releases/tag/v3.0.2",
+      "license_review": "SoW-SAL 1.0",
+      "license_url": "https://github.com/jofizcd/Soul-of-Waifu/blob/main/LICENSE.md"
     },
     {
       "full_name": "morettt/my-neuro",
@@ -245,7 +311,9 @@
       "stars": 1475,
       "forks": 172,
       "pushed_at": "2026-11-07",
-      "license": null
+      "license": null,
+      "installation": "Исходники и отдельный архив Live2D",
+      "installation_url": "https://github.com/morettt/my-neuro/blob/main/README.md"
     },
     {
       "full_name": "OpenPetsHQ/openpets",
@@ -254,7 +322,9 @@
       "stars": 1450,
       "forks": 138,
       "pushed_at": "2026-12-11",
-      "license": "MIT"
+      "license": "MIT",
+      "installation": "Windows .exe, macOS .dmg, Linux .deb / .rpm / AppImage / .tar.gz",
+      "installation_url": "https://github.com/OpenPetsHQ/openpets/releases/tag/v4.1.0"
     },
     {
       "full_name": "elevenyellow/handcrafted-persona-engine",
@@ -263,16 +333,20 @@
       "stars": 1405,
       "forks": 160,
       "pushed_at": "2026-05-20",
-      "license": null
+      "license": null,
+      "installation": "Windows: архив .zip",
+      "installation_url": "https://github.com/elevenyellow/handcrafted-persona-engine/releases/tag/v3.0.2"
     },
     {
       "full_name": "chanke17/KuroCat",
       "role": "watch",
-      "note": "Нативный кот на столе, не агент. Отдельный репозиторий",
+      "note": "Нативный настольный кот с реакцией на ввод и оверлеем для OBS.",
       "stars": 1135,
       "forks": 135,
       "pushed_at": "2026-12-12",
-      "license": "MIT"
+      "license": "MIT",
+      "installation": "Windows .exe / .zip, macOS .zip, Linux .deb / .tar.gz со скриптом",
+      "installation_url": "https://github.com/chanke17/KuroCat/releases/tag/v1.8.0"
     },
     {
       "full_name": "ardha27/AI-Waifu-Vtuber",
@@ -281,25 +355,182 @@
       "stars": 1129,
       "forks": 178,
       "pushed_at": "2026-05-31",
-      "license": null
+      "license": null,
+      "installation": "Из исходников, Python и pip",
+      "installation_url": "https://github.com/ardha27/AI-Waifu-Vtuber/blob/master/README.md"
     },
     {
       "full_name": "ChaozhongLiu/DyberPet",
       "role": "watch",
-      "note": "Настольный питомец на PySide6. GPL-3.0",
+      "note": "Настольный питомец на PySide6.",
       "stars": 1034,
       "forks": 107,
       "pushed_at": "2026-10-16",
-      "license": "GPL-3.0"
+      "license": "GPL-3.0",
+      "installation": "Windows: полный архив .zip и архив обновления",
+      "installation_url": "https://github.com/ChaozhongLiu/DyberPet/releases/tag/v0.11.5"
     },
     {
       "full_name": "Johnson-Durui/Companion-Space",
       "role": "watch",
-      "note": "Голосовой наставник, Ollama. Apache-2.0",
+      "note": "Голосовой наставник с поддержкой Ollama.",
       "stars": 1000,
       "forks": 111,
       "pushed_at": "2026-12-11",
-      "license": "Apache-2.0"
+      "license": "Apache-2.0",
+      "installation": "Windows: архив .zip",
+      "installation_url": "https://github.com/Johnson-Durui/Companion-Space/releases/tag/v1.0.0"
+    },
+    {
+      "full_name": "Ch1rpys/Mirrai",
+      "role": "watch",
+      "note": "ИИ-компаньон с персоной из истории чата",
+      "stars": 1273,
+      "forks": 12,
+      "pushed_at": "2026-12-03",
+      "license": null,
+      "installation": "Windows .exe, macOS .dmg для Apple Silicon",
+      "installation_url": "https://github.com/Ch1rpys/Mirrai/releases/tag/v1.4.0",
+      "license_review": "MIT",
+      "license_url": "https://github.com/Ch1rpys/Mirrai/blob/main/LICENSE"
+    },
+    {
+      "full_name": "Chingyim/Clack-Clack",
+      "role": "watch",
+      "note": "Настольные коты реагируют на клавиатуру и мышь",
+      "stars": 956,
+      "forks": 73,
+      "pushed_at": "2026-12-11",
+      "license": null,
+      "installation": "Windows .exe, macOS .dmg",
+      "installation_url": "https://github.com/Chingyim/Clack-Clack/releases/tag/v0.2.42"
+    },
+    {
+      "full_name": "AkagawaTsurunaki/ZerolanLiveRobot",
+      "role": "watch",
+      "note": "Голосовой VTuber, OCR и Minecraft",
+      "stars": 841,
+      "forks": 71,
+      "pushed_at": "2026-04-14",
+      "license": null,
+      "installation": "Из исходников, Python и pip",
+      "installation_url": "https://github.com/AkagawaTsurunaki/ZerolanLiveRobot/blob/main/README.md",
+      "license_review": "MIT",
+      "license_url": "https://github.com/AkagawaTsurunaki/ZerolanLiveRobot/blob/main/LICENSE"
+    },
+    {
+      "full_name": "lokicorvus/crosspet",
+      "role": "watch",
+      "note": "Настольный питомец отображает состояние ИИ-агентов",
+      "stars": 762,
+      "forks": 60,
+      "pushed_at": "2026-12-10",
+      "license": null,
+      "installation": "Windows .exe / .zip, macOS .zip",
+      "installation_url": "https://github.com/lokicorvus/crosspet/releases/tag/v1.4.3",
+      "license_review": "MIT",
+      "license_url": "https://github.com/lokicorvus/crosspet/blob/main/LICENSE"
+    },
+    {
+      "full_name": "onereality-ai/Miko",
+      "role": "watch",
+      "note": "VRM, Ollama и локальный синтез речи",
+      "stars": 300,
+      "forks": 30,
+      "pushed_at": "2026-12-02",
+      "license": "GPL-3.0",
+      "installation": "Windows: из исходников, настройка и запуск через .bat",
+      "installation_url": "https://github.com/onereality-ai/Miko/blob/main/README.md"
+    },
+    {
+      "full_name": "lshhhhhhh/OpenMeido",
+      "role": "watch",
+      "note": "Live2D, память, TTS и реакция на экран",
+      "stars": 8,
+      "forks": 0,
+      "pushed_at": "2026-09-27",
+      "license": "GPL-3.0",
+      "installation": "Windows .exe",
+      "installation_url": "https://github.com/lshhhhhhh/OpenMeido/releases/tag/v0.4.0"
+    },
+    {
+      "full_name": "companion-lab/companion-desktop",
+      "role": "watch",
+      "note": "VRM, голос, MCP и плагины",
+      "stars": 1,
+      "forks": 1,
+      "pushed_at": "2026-12-13",
+      "license": "MIT",
+      "installation": "Распаковать .zip для Windows, macOS или Linux",
+      "installation_url": "https://github.com/companion-lab/companion-desktop/releases/tag/v0.7.5"
+    },
+    {
+      "full_name": "xianyouxupeng/vrm-desktop-assistant",
+      "role": "watch",
+      "note": "VRM, Ollama, голос, инструменты и память",
+      "stars": 1,
+      "forks": 0,
+      "pushed_at": "2026-10-27",
+      "license": null,
+      "installation": "Windows: из исходников, Node.js и npm",
+      "installation_url": "https://github.com/xianyouxupeng/vrm-desktop-assistant/blob/main/README.md"
+    },
+    {
+      "full_name": "CameronCodesStuff/liqu-companion",
+      "role": "watch",
+      "note": "VRM и голосовой чат через Ollama",
+      "stars": 13,
+      "forks": 2,
+      "pushed_at": "2026-07-02",
+      "license": null,
+      "installation": "Из исходников, Node.js и npm. Скрипты сборки .exe / .dmg / .deb / AppImage",
+      "installation_url": "https://github.com/CameronCodesStuff/liqu-companion/blob/main/README.md"
+    },
+    {
+      "full_name": "methuselahsim/avatar-desk",
+      "role": "watch",
+      "note": "VRM-оверлей с синхронизацией губ по аудио",
+      "stars": 1,
+      "forks": 0,
+      "pushed_at": "2026-08-16",
+      "license": "MIT",
+      "installation": "Windows .exe по ссылке из README",
+      "installation_url": "https://github.com/methuselahsim/avatar-desk/blob/main/README.md"
+    },
+    {
+      "full_name": "photofanz/anicompanion",
+      "role": "watch",
+      "note": "VRM и голосовой диалог на macOS",
+      "stars": 0,
+      "forks": 0,
+      "pushed_at": "2026-10-29",
+      "license": "NOASSERTION",
+      "installation": "macOS: подписанный .dmg по ссылке из README",
+      "installation_url": "https://github.com/photofanz/anicompanion/blob/main/README.md",
+      "license_review": "MIT",
+      "license_url": "https://github.com/photofanz/anicompanion/blob/main/LICENSE"
+    },
+    {
+      "full_name": "levox00/Vtubecord",
+      "role": "watch",
+      "note": "Live2D, голос, Ollama и память",
+      "stars": 1,
+      "forks": 0,
+      "pushed_at": "2026-08-27",
+      "license": null,
+      "installation": "Windows .exe / .msi / portable .zip",
+      "installation_url": "https://github.com/levox00/Vtubecord/releases/tag/v0.1.0"
+    },
+    {
+      "full_name": "pwintri2/ai-companion",
+      "role": "watch",
+      "note": "Live2D, голос и Ollama",
+      "stars": 0,
+      "forks": 0,
+      "pushed_at": "2026-08-25",
+      "license": "NOASSERTION",
+      "installation": "Из исходников. Запуск через .bat в Windows или shell-скрипт в macOS / Linux",
+      "installation_url": "https://github.com/pwintri2/ai-companion/blob/main/README.md"
     }
   ]
 }

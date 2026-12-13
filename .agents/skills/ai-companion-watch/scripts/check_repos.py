@@ -158,8 +158,20 @@ def fmt_num(value: int | None) -> str:
 
 def fmt_license(value: str | None) -> str:
     if not value or value in {"NOASSERTION", "none"}:
-        return "не указана"
-    return value
+        return "— Не подтверждена"
+    if value in {"0BSD", "CC0-1.0", "Unlicense"}:
+        return f"**A+ · {value}**"
+    if value in {"MIT", "MIT-0", "Apache-2.0", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "BSL-1.0"}:
+        return f"**A · {value}**"
+    if value.startswith(("LGPL-", "MPL-", "EPL-")):
+        return f"B · {value}"
+    if value.startswith("GPL-"):
+        return f"C · {value}"
+    if value.startswith("AGPL-"):
+        return f"D · {value}"
+    if value.startswith("CC-"):
+        return f"{value} · Creative Commons"
+    return f"{value} · Без оценки"
 
 
 def write_leaders(report: dict) -> None:
@@ -169,17 +181,31 @@ def write_leaders(report: dict) -> None:
     lines = [
         "# Лидеры",
         "",
-        f"Снято {report['checked_at']}. База: `{report.get('base')}`.",
-        "Числа для сравнения лежат в `baseline.json`. Этот файл скрипт переписывает после каждой команды.",
+        f"Снимок {report['checked_at']}. База — `{report.get('base')}`.",
+        "Градация оценивает свободу повторного использования кода при распространении.",
         "",
-        "| # | Роль | Проект | Звёзды | Форки | Push | Лицензия | Что это |",
-        "|---:|---|---|---:|---:|---|---|---|",
+        "**A+** — отказ от прав или минимум условий. **A** — разрешительная лицензия.",
+        "**B** — слабый copyleft. **C** — сильный copyleft. **D** — сетевой copyleft.",
+        "Creative Commons, особые условия и неподтверждённые лицензии показаны без буквенной оценки.",
+        "Оценка относится к коду. У моделей, голосов и графики могут быть отдельные условия.",
+        "",
+        "| # | Роль | Проект | Звёзды | Форки | Push | Лицензия | Тип установки | Описание |",
+        "|---:|---|---|---:|---:|---|---|---|---|",
     ]
     for index, row in enumerate(ranked, start=1):
         name = row["full_name"]
         url = row.get("html_url") or f"https://github.com/{name}"
+        install = row.get("installation") or "Не подтверждено"
+        if row.get("installation_url"):
+            install = f"[{install}]({row['installation_url']})"
+        license_value = row.get("license")
+        if license_value in {None, "NOASSERTION", "none"}:
+            license_value = row.get("license_review") or license_value
+        license_label = fmt_license(license_value)
+        if row.get("license_url") and license_value == row.get("license_review"):
+            license_label = f"[{license_label}]({row['license_url']})"
         lines.append(
-            "| {n} | {role} | [{name}]({url}) | {stars} | {forks} | {pushed} | {license} | {note} |".format(
+            "| {n} | {role} | [{name}]({url}) | {stars} | {forks} | {pushed} | {license} | {install} | {note} |".format(
                 n=index,
                 role=ROLE_LABEL.get(row.get("role"), row.get("role") or ""),
                 name=name,
@@ -187,8 +213,9 @@ def write_leaders(report: dict) -> None:
                 stars=fmt_num(row.get("stars")),
                 forks=fmt_num(row.get("forks")),
                 pushed=row.get("pushed_at") or "—",
-                license=fmt_license(row.get("license")),
-                note=(row.get("note") or "").replace("|", "/"),
+                license=license_label,
+                install=install.replace("|", "/"),
+                note=(row.get("note") or row.get("description") or "—").replace("|", "/"),
             )
         )
     if aside:
@@ -196,7 +223,7 @@ def write_leaders(report: dict) -> None:
         for row in aside:
             reason = "страница не найдена" if row.get("missing") else (row.get("note") or "")
             lines.append(
-                f"- `{row['full_name']}` — {fmt_num(row.get('stars'))} звёзд, {fmt_num(row.get('forks'))} форков. {reason}"
+                f"- `{row['full_name']}` — {fmt_num(row.get('stars'))} звёзд, {fmt_num(row.get('forks'))} форков. {reason} Установка — {row.get('installation') or 'не подтверждена'}."
             )
     newcomers = report.get("newcomers") or []
     lines.extend(["", "## Новые в последнем поиске", ""])
@@ -205,7 +232,7 @@ def write_leaders(report: dict) -> None:
     else:
         for row in newcomers:
             lines.append(
-                f"- [{row['full_name']}]({row.get('html_url')}) — {fmt_num(row.get('stars'))} звёзд. {row.get('description') or ''}"
+                f"- [{row['full_name']}]({row.get('html_url')}) — {fmt_num(row.get('stars'))} звёзд. {(row.get('description') or '').strip()}"
             )
     lines.append("")
     LEADERS_PATH.write_text("\n".join(lines), encoding="utf-8")
@@ -236,6 +263,9 @@ def main() -> None:
     rows = []
     for repo in baseline["repos"]:
         current = fetch(repo["full_name"], repo.get("role") or "watch", repo.get("note") or "")
+        for field in ("installation", "installation_url", "license_review", "license_url"):
+            if field in repo:
+                current[field] = repo[field]
         current["stars_delta"] = delta(current, previous.get(repo["full_name"]), "stars")
         current["forks_delta"] = delta(current, previous.get(repo["full_name"]), "forks")
         current["signals"] = signals(current, previous.get(repo["full_name"]))

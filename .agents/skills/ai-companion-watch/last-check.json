@@ -1,35 +1,38 @@
 {
-  "checked_at": "2026-12-12T03:37:58Z",
+  "checked_at": "2026-12-13T08:09:01Z",
   "baseline_taken": "2026-12-12",
   "base": "moeru-ai/airi",
   "repos": [
     {
       "full_name": "moeru-ai/airi",
       "role": "base",
-      "note": "VRM и Live2D, голос, локальная Ollama, плагины, MIT",
+      "note": "ИИ-компаньон с голосом, VRM и Live2D, локальными моделями, плагинами и играми.",
       "missing": false,
-      "stars": 52274,
-      "forks": 5282,
-      "pushed_at": "2026-12-12",
+      "stars": 52321,
+      "forks": 5286,
+      "pushed_at": "2026-12-13",
       "license": "MIT",
       "archived": false,
-      "open_issues": 345,
-      "release": "v0.16.0",
+      "open_issues": 347,
+      "release": "v0.16.1",
       "html_url": "https://github.com/moeru-ai/airi",
       "description": "💖🧸 Self hosted, you-owned Grok Companion, a container of souls of waifu, cyber livings to bring them into our worlds, wishing to achieve Neuro-sama's altitude. Capable of realtime ",
-      "stars_delta": 7,
-      "forks_delta": 1,
+      "stars_delta": 54,
+      "forks_delta": 5,
       "signals": [
-        "stars +7",
-        "forks +1"
-      ]
+        "push 2026-12-12 -> 2026-12-13",
+        "stars +54",
+        "forks +5"
+      ],
+      "installation": "Windows .exe / winget, macOS .dmg / Homebrew, Linux .deb / .rpm / AppImage / Flatpak / Pacman, Android .apk, iOS .ipa",
+      "installation_url": "https://github.com/moeru-ai/airi/releases/tag/v0.16.1"
     },
     {
       "full_name": "ayangweb/BongoCat",
       "role": "watch",
       "note": "Настольный питомец, не агент",
       "missing": false,
-      "stars": 25172,
+      "stars": 25188,
       "forks": 1271,
       "pushed_at": "2026-10-28",
       "license": "Apache-2.0",
@@ -38,19 +41,21 @@
       "release": "v2.4.1",
       "html_url": "https://github.com/ayangweb/BongoCat",
       "description": "🐱 BongoCat — A cross-platform interactive desktop pet that brings fun to your desktop!",
-      "stars_delta": 2,
+      "stars_delta": 18,
       "forks_delta": 0,
       "signals": [
-        "stars +2"
-      ]
+        "stars +18"
+      ],
+      "installation": "Windows .exe, macOS .dmg",
+      "installation_url": "https://github.com/ayangweb/BongoCat/releases/tag/v2.4.1"
     },
     {
       "full_name": "Open-LLM-VTuber/Open-LLM-VTuber",
       "role": "offline-reference",
-      "note": "Голос, Live2D, офлайн. Push снимка — май 2026",
+      "note": "Live2D-компаньон с локальным голосовым диалогом и поддержкой перебивания.",
       "missing": false,
-      "stars": 15253,
-      "forks": 1877,
+      "stars": 15268,
+      "forks": 1880,
       "pushed_at": "2026-05-15",
       "license": "NOASSERTION",
       "archived": false,
@@ -58,19 +63,24 @@
       "release": "v1.2.1",
       "html_url": "https://github.com/Open-LLM-VTuber/Open-LLM-VTuber",
       "description": "Talk to any LLM with hands-free voice interaction, voice interruption, and Live2D avatar running locally across platforms",
-      "stars_delta": 2,
-      "forks_delta": 0,
+      "stars_delta": 17,
+      "forks_delta": 3,
       "signals": [
-        "stars +2"
-      ]
+        "stars +17",
+        "forks +3"
+      ],
+      "installation": "Windows .exe, macOS .dmg, Docker",
+      "installation_url": "https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/releases/tag/v1.2.1",
+      "license_review": "MIT",
+      "license_url": "https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/main/LICENSE"
     },
     {
       "full_name": "duixcom/Duix-Mobile",
       "role": "adjacent",
       "note": "Мобильный цифровой аватар",
       "missing": false,
-      "stars": 8376,
-      "forks": 1245,
+      "stars": 8379,
+      "forks": 1246,
       "pushed_at": "2026-08-05",
       "license": "NOASSERTION",
       "archived": false,
@@ -78,74 +88,95 @@
       "release": "v2.0.1",
       "html_url": "https://github.com/duixcom/Duix-Mobile",
       "description": "🚀 The best real-time interactive AI avatar(digital human) with on-premise deployment and <1.5 s latency.",
-      "stars_delta": 0,
-      "forks_delta": 0,
-      "signals": []
+      "stars_delta": 3,
+      "forks_delta": 1,
+      "signals": [
+        "stars +3",
+        "forks +1"
+      ],
+      "installation": "Мобильный SDK и демо из исходников",
+      "installation_url": "https://github.com/duixcom/Duix-Mobile/blob/main/README.md",
+      "license_review": "Duix Community License",
+      "license_url": "https://github.com/duixcom/Duix-Mobile/blob/main/LICENSE"
     },
     {
       "full_name": "LorisYounger/VPet",
       "role": "watch",
       "note": "Виртуальный настольный питомец",
       "missing": false,
-      "stars": 7371,
-      "forks": 715,
-      "pushed_at": "2026-12-10",
+      "stars": 7372,
+      "forks": 717,
+      "pushed_at": "2026-12-12",
       "license": "Apache-2.0",
       "archived": false,
       "open_issues": 19,
       "release": null,
       "html_url": "https://github.com/LorisYounger/VPet",
       "description": "虚拟桌宠模拟器 一个开源的桌宠软件, 可以内置到任何WPF应用程序",
-      "stars_delta": 0,
-      "forks_delta": 0,
-      "signals": []
+      "stars_delta": 1,
+      "forks_delta": 2,
+      "signals": [
+        "push 2026-12-10 -> 2026-12-12",
+        "stars +1",
+        "forks +2"
+      ],
+      "installation": "Steam. Для встраивания в WPF есть пакет NuGet",
+      "installation_url": "https://github.com/LorisYounger/VPet/blob/main/README.md"
     },
     {
       "full_name": "PC2005-cloud/dsh-pet",
       "role": "watch",
       "note": "Прозрачный настольный питомец",
       "missing": false,
-      "stars": 7171,
-      "forks": 683,
-      "pushed_at": "2026-12-11",
+      "stars": 7184,
+      "forks": 686,
+      "pushed_at": "2026-12-12",
       "license": "MIT",
       "archived": false,
-      "open_issues": 8,
-      "release": "v0.4.13",
+      "open_issues": 5,
+      "release": "v0.4.14",
       "html_url": "https://github.com/PC2005-cloud/dsh-pet",
       "description": "DSH 桌面宠物：一行命令装好即用的透明动画小桌宠，支持多开、大小位置随心配置；还内置 DIY 素材链，能用 AI 视频自造专属宠物",
-      "stars_delta": 3,
-      "forks_delta": 0,
+      "stars_delta": 16,
+      "forks_delta": 3,
       "signals": [
-        "stars +3"
-      ]
+        "push 2026-12-11 -> 2026-12-12",
+        "stars +16",
+        "forks +3"
+      ],
+      "installation": "Распаковать .zip для Windows / macOS или .tar.gz для Linux",
+      "installation_url": "https://github.com/PC2005-cloud/dsh-pet/releases/tag/v0.4.14"
     },
     {
       "full_name": "rullerzhou-afk/clawd-on-desk",
       "role": "watch",
       "note": "Пиксельный питомец, следит за агентами в редакторе",
       "missing": false,
-      "stars": 6908,
-      "forks": 733,
-      "pushed_at": "2026-12-11",
+      "stars": 6912,
+      "forks": 732,
+      "pushed_at": "2026-12-13",
       "license": "AGPL-3.0",
       "archived": false,
-      "open_issues": 91,
+      "open_issues": 104,
       "release": "v1.7.0",
       "html_url": "https://github.com/rullerzhou-afk/clawd-on-desk",
       "description": "A pixel desktop pet that watches Claude Code, Codex, Cursor & other AI coding agents — so you don't have to.",
-      "stars_delta": 1,
-      "forks_delta": 0,
+      "stars_delta": 5,
+      "forks_delta": -1,
       "signals": [
-        "stars +1"
-      ]
+        "push 2026-12-11 -> 2026-12-13",
+        "stars +5",
+        "forks -1"
+      ],
+      "installation": "Windows .exe, macOS .dmg, Linux .deb / AppImage",
+      "installation_url": "https://github.com/rullerzhou-afk/clawd-on-desk/releases/tag/v1.7.0"
     },
     {
       "full_name": "AhmadHassan-BTed/B",
       "role": "suspect",
       "note": "Много звёзд при горстке форков",
       "missing": false,
-      "stars": 5141,
+      "stars": 5137,
       "forks": 4,
       "pushed_at": "2026-07-07",
       "license": "MIT",
@@ -154,39 +185,47 @@
       "release": null,
       "html_url": "https://github.com/AhmadHassan-BTed/B",
       "description": "An autonomous, context-aware AI desktop companion. Built with Python, featuring real-time screen vision, custom ONNX voice synthesis, active window tracking, and a dynamic floating",
-      "stars_delta": 0,
+      "stars_delta": -4,
       "forks_delta": 0,
       "signals": [
-        "stars look inflated"
-      ]
+        "stars look inflated",
+        "stars -4"
+      ],
+      "installation": "Из исходников, Python и pip",
+      "installation_url": "https://github.com/AhmadHassan-BTed/B/blob/main/README.md"
     },
     {
       "full_name": "Pal-AI-Lab/Coopanion",
       "role": "watch",
-      "note": "Питомец на краю экрана, напоминания, клики. AGPL-3.0",
+      "note": "Питомец на краю экрана с чатом, памятью, напоминаниями и управлением окнами.",
       "missing": false,
-      "stars": 4169,
-      "forks": 166,
+      "stars": 4179,
+      "forks": 168,
       "pushed_at": "2026-12-11",
       "license": "NOASSERTION",
       "archived": false,
-      "open_issues": 24,
+      "open_issues": 26,
       "release": "v0.2.28",
       "html_url": "https://github.com/Pal-AI-Lab/Coopanion",
       "description": "Your tiny AI desktopet companion, built with Cortico 0 0)",
-      "stars_delta": 1,
-      "forks_delta": 0,
+      "stars_delta": 11,
+      "forks_delta": 2,
       "signals": [
-        "stars +1"
-      ]
+        "stars +11",
+        "forks +2"
+      ],
+      "installation": "Windows .exe / portable .zip, macOS .dmg, Linux .deb / AppImage",
+      "installation_url": "https://github.com/Pal-AI-Lab/Coopanion/releases/tag/v0.2.28",
+      "license_review": "AGPL-3.0-or-later с дополнительным разрешением",
+      "license_url": "https://github.com/Pal-AI-Lab/Coopanion/blob/main/LICENSE"
     },
     {
       "full_name": "shinyflvre/Mate-Engine",
       "role": "watch",
       "note": "Замена Desktop Mate, свой VRM",
       "missing": false,
-      "stars": 3990,
-      "forks": 359,
+      "stars": 3991,
+      "forks": 358,
       "pushed_at": "2026-01-20",
       "license": "NOASSERTION",
       "archived": false,
@@ -194,55 +233,69 @@
       "release": "Public-Release-X3.3.0",
       "html_url": "https://github.com/shinyflvre/Mate-Engine",
       "description": "A free Desktop Mate alternative with a lightweight interface and custom VRM support, though with more features.",
-      "stars_delta": 0,
-      "forks_delta": 0,
-      "signals": []
+      "stars_delta": 1,
+      "forks_delta": -1,
+      "signals": [
+        "stars +1",
+        "forks -1"
+      ],
+      "installation": "Windows: архив .zip",
+      "installation_url": "https://github.com/shinyflvre/Mate-Engine/releases/tag/Public-Release-X3.3.0",
+      "license_review": "MateEngine Pro / AGPL",
+      "license_url": "https://github.com/shinyflvre/Mate-Engine/blob/main/LICENSE.md"
     },
     {
       "full_name": "Project-N-E-K-O/N.E.K.O",
       "role": "spare",
-      "note": "Голос, память, Live2D и 3D, плагины, Linux и Steam. Apache-2.0",
+      "note": "Голосовой компаньон со зрением, памятью, Live2D и 3D, играми и плагинами.",
       "missing": false,
       "stars": 3343,
-      "forks": 396,
-      "pushed_at": "2026-12-12",
+      "forks": 398,
+      "pushed_at": "2026-12-13",
       "license": "Apache-2.0",
       "archived": false,
-      "open_issues": 123,
+      "open_issues": 132,
       "release": "v0.9.1",
       "html_url": "https://github.com/Project-N-E-K-O/N.E.K.O",
       "description": " Open-source companion agents, and the community that raises them: realtime voice & vision, long-term memory, Live2D / 3D avatars, game companions, social visits and a plugin marke",
       "stars_delta": 2,
-      "forks_delta": 0,
+      "forks_delta": 2,
       "signals": [
-        "stars +2"
-      ]
+        "push 2026-12-12 -> 2026-12-13",
+        "stars +2",
+        "forks +2"
+      ],
+      "installation": "Steam, Windows и macOS .zip, Docker для Linux, ночные .deb / AppImage / .dmg",
+      "installation_url": "https://github.com/Project-N-E-K-O/N.E.K.O/blob/main/README.MD"
     },
     {
       "full_name": "qianyiai/KuroCat",
       "role": "watch",
       "note": "Кот на столе, Tauri. Питомец, не агент",
       "missing": false,
-      "stars": 3296,
-      "forks": 418,
-      "pushed_at": "2026-12-11",
+      "stars": 3322,
+      "forks": 424,
+      "pushed_at": "2026-12-13",
       "license": "MIT",
       "archived": false,
-      "open_issues": 91,
-      "release": "v5.2.3",
+      "open_issues": 89,
+      "release": "v5.2.4",
       "html_url": "https://github.com/qianyiai/KuroCat",
       "description": "KuroCat — Free open-source 3D/2D desktop typing cat pet & AI companion (Bongo Cat alternative, Rust/Tauri, Win/Mac/Linux/Android)",
-      "stars_delta": 4,
-      "forks_delta": 1,
+      "stars_delta": 30,
+      "forks_delta": 7,
       "signals": [
-        "stars +4",
-        "forks +1"
-      ]
+        "push 2026-12-11 -> 2026-12-13",
+        "stars +30",
+        "forks +7"
+      ],
+      "installation": "Windows .exe / portable .zip, macOS .dmg, Linux .deb / AppImage",
+      "installation_url": "https://github.com/qianyiai/KuroCat/releases/tag/v5.2.4"
     },
     {
       "full_name": "heshengtao/super-agent-party",
       "role": "watch",
-      "note": "Свой Neuro-sama одним пакетом. AGPL-3.0",
+      "note": "Сборка голосового агента и AI VTuber для рабочего стола и стримов.",
       "missing": false,
       "stars": 2873,
       "forks": 303,
@@ -255,52 +308,62 @@
       "description": "⭐ All-in-one AI companion! Super Agent Party = Self hosted neuro sama + openclaw! ⭐ 全能AI伴侣！超级智能体派对 = 自托管neuro sama + openclaw!",
       "stars_delta": 0,
       "forks_delta": 0,
-      "signals": []
+      "signals": [],
+      "installation": "Windows .exe / .zip, macOS .dmg / .zip, Linux AppImage, Docker Compose",
+      "installation_url": "https://github.com/heshengtao/super-agent-party/blob/main/README.md"
     },
     {
       "full_name": "pixiv/three-vrm",
       "role": "adjacent",
       "note": "Библиотека показа VRM",
       "missing": false,
-      "stars": 2344,
-      "forks": 215,
+      "stars": 2347,
+      "forks": 217,
       "pushed_at": "2026-12-11",
       "license": "MIT",
       "archived": false,
-      "open_issues": 39,
+      "open_issues": 40,
       "release": "v3.6.1",
       "html_url": "https://github.com/pixiv/three-vrm",
       "description": "Use VRM on Three.js",
-      "stars_delta": 0,
-      "forks_delta": 1,
+      "stars_delta": 3,
+      "forks_delta": 3,
       "signals": [
-        "forks +1"
-      ]
+        "stars +3",
+        "forks +3"
+      ],
+      "installation": "Пакет npm @pixiv/three-vrm",
+      "installation_url": "https://github.com/pixiv/three-vrm/blob/dev/README.md"
     },
     {
       "full_name": "Lynpoint/CyberVerse",
       "role": "watch",
       "note": "Голосовые агенты, память, инструменты",
       "missing": false,
-      "stars": 2147,
-      "forks": 411,
+      "stars": 2149,
+      "forks": 412,
       "pushed_at": "2026-12-07",
       "license": "GPL-3.0",
       "archived": false,
-      "open_issues": 8,
+      "open_issues": 9,
       "release": "v0.1.0",
       "html_url": "https://github.com/Lynpoint/CyberVerse",
       "description": "Self hosted, real-time digital human agent platform. Build voice-first AI agents with WebRTC, persona memory, tools, RAG, and optional digital-human video.",
-      "stars_delta": 0,
-      "forks_delta": 0,
-      "signals": []
+      "stars_delta": 2,
+      "forks_delta": 1,
+      "signals": [
+        "stars +2",
+        "forks +1"
+      ],
+      "installation": "Из исходников, Python и pip",
+      "installation_url": "https://github.com/Lynpoint/CyberVerse/blob/main/README.md"
     },
     {
       "full_name": "semperai/amica",
       "role": "watch",
       "note": "VRM и голос в браузере, форк ChatVRM",
       "missing": false,
-      "stars": 1636,
+      "stars": 1637,
       "forks": 283,
       "pushed_at": "2026-11-12",
       "license": "MIT",
@@ -309,29 +372,38 @@
       "release": null,
       "html_url": "https://github.com/semperai/amica",
       "description": "Amica is an open source interface for interactive communication with 3D characters with voice synthesis and speech recognition.",
-      "stars_delta": 0,
+      "stars_delta": 1,
       "forks_delta": 0,
-      "signals": []
+      "signals": [
+        "stars +1"
+      ],
+      "installation": "Веб-приложение. Desktop-релиз с Windows .exe / .msi, macOS .dmg, Linux .deb / AppImage",
+      "installation_url": "https://github.com/semperai/amica/releases/tag/app-v0.2.1"
     },
     {
       "full_name": "jofizcd/Soul-of-Waifu",
       "role": "watch",
       "note": "Настольный ролевой компаньон, голос, комнаты",
       "missing": false,
-      "stars": 1522,
-      "forks": 84,
+      "stars": 1523,
+      "forks": 85,
       "pushed_at": "2026-12-10",
       "license": "NOASSERTION",
       "archived": false,
-      "open_issues": 2,
+      "open_issues": 4,
       "release": "v3.0.2",
       "html_url": "https://github.com/jofizcd/Soul-of-Waifu",
       "description": "🌌 Soul of Waifu is a desktop roleplay & AI companion app. Create characters, chat and call them, bring them together in group rooms, play tabletop RPGs with an AI Game Master, buil",
-      "stars_delta": 1,
-      "forks_delta": 0,
+      "stars_delta": 2,
+      "forks_delta": 1,
       "signals": [
-        "stars +1"
-      ]
+        "stars +2",
+        "forks +1"
+      ],
+      "installation": "Windows .exe, macOS .dmg, Linux .deb / AppImage",
+      "installation_url": "https://github.com/jofizcd/Soul-of-Waifu/releases/tag/v3.0.2",
+      "license_review": "SoW-SAL 1.0",
+      "license_url": "https://github.com/jofizcd/Soul-of-Waifu/blob/main/LICENSE.md"
     },
     {
       "full_name": "morettt/my-neuro",
@@ -349,32 +421,86 @@
       "description": "This project lets you create your own AI desktop companion with customizable characters and voice conversations that respond in just 1 second. Features include long-term memory, vi",
       "stars_delta": 0,
       "forks_delta": 0,
-      "signals": []
+      "signals": [],
+      "installation": "Исходники и отдельный архив Live2D",
+      "installation_url": "https://github.com/morettt/my-neuro/blob/main/README.md"
+    },
+    {
+      "full_name": "OpenPetsHQ/openpets",
+      "role": "watch",
+      "note": "Настольный компаньон, анимированные питомцы, плагины",
+      "missing": false,
+      "stars": 1451,
+      "forks": 139,
+      "pushed_at": "2026-12-12",
+      "license": "MIT",
+      "archived": false,
+      "open_issues": 29,
+      "release": "v4.1.0",
+      "html_url": "https://github.com/OpenPetsHQ/openpets",
+      "description": "Local first, desktop companion platform with animated pets, plugin SDK and coding-agent integrations.",
+      "stars_delta": 1,
+      "forks_delta": 1,
+      "signals": [
+        "push 2026-12-11 -> 2026-12-12",
+        "stars +1",
+        "forks +1"
+      ],
+      "installation": "Windows .exe, macOS .dmg, Linux .deb / .rpm / AppImage / .tar.gz",
+      "installation_url": "https://github.com/OpenPetsHQ/openpets/releases/tag/v4.1.0"
+    },
+    {
+      "full_name": "elevenyellow/handcrafted-persona-engine",
+      "role": "watch",
+      "note": "Live2D, голос, ASR и TTS для стрима",
+      "missing": false,
+      "stars": 1406,
+      "forks": 161,
+      "pushed_at": "2026-05-20",
+      "license": "none",
+      "archived": false,
+      "open_issues": 8,
+      "release": "v3.0.2",
+      "html_url": "https://github.com/elevenyellow/handcrafted-persona-engine",
+      "description": "An AI-powered interactive avatar engine using Live2D, LLM, ASR, TTS, and RVC. Ideal for VTubing, streaming, and virtual assistant applications.",
+      "stars_delta": 1,
+      "forks_delta": 1,
+      "signals": [
+        "stars +1",
+        "forks +1"
+      ],
+      "installation": "Windows: архив .zip",
+      "installation_url": "https://github.com/elevenyellow/handcrafted-persona-engine/releases/tag/v3.0.2"
     },
     {
       "full_name": "DasterProkio/awesome-ai-companion",
       "role": "adjacent",
-      "note": "Каталог, не программа",
+      "note": "Каталог ИИ-компаньонов, настольных питомцев и проектов памяти.",
       "missing": false,
-      "stars": 1363,
+      "stars": 1370,
       "forks": 186,
-      "pushed_at": "2026-12-11",
+      "pushed_at": "2026-12-12",
       "license": "CC-BY-4.0",
       "archived": false,
-      "open_issues": 12,
+      "open_issues": 11,
       "release": "v26.11",
       "html_url": "https://github.com/DasterProkio/awesome-ai-companion",
       "description": "Open-source AI companions, desktop pets, long-term memory & proactive chat. 人机恋开源项目大全。让你的家机能够脱离官端自主存在，拥有记忆和主动性。",
-      "stars_delta": 0,
+      "stars_delta": 7,
       "forks_delta": 0,
-      "signals": []
+      "signals": [
+        "push 2026-12-11 -> 2026-12-12",
+        "stars +7"
+      ],
+      "installation": "Каталог в браузере",
+      "installation_url": "https://github.com/DasterProkio/awesome-ai-companion/blob/main/README.md"
     },
     {
       "full_name": "uezo/ChatdollKit",
       "role": "adjacent",
       "note": "Набор для Unity: 3D-модель становится чат-ботом",
       "missing": false,
-      "stars": 1290,
+      "stars": 1291,
       "forks": 131,
       "pushed_at": "2026-10-31",
       "license": "Apache-2.0",
@@ -383,36 +509,162 @@
       "release": "v0.8.16",
       "html_url": "https://github.com/uezo/ChatdollKit",
       "description": "ChatdollKit enables you to make your 3D model into a chatbot",
+      "stars_delta": 1,
+      "forks_delta": 0,
+      "signals": [
+        "stars +1"
+      ],
+      "installation": "Импорт .unitypackage в Unity",
+      "installation_url": "https://github.com/uezo/ChatdollKit/releases/tag/v0.8.16"
+    },
+    {
+      "full_name": "Ch1rpys/Mirrai",
+      "role": "watch",
+      "note": "ИИ-компаньон с персоной из истории чата",
+      "stars": 1273,
+      "forks": 12,
+      "pushed_at": "2026-12-03",
+      "license": null,
+      "installation": "Windows .exe, macOS .dmg для Apple Silicon",
+      "installation_url": "https://github.com/Ch1rpys/Mirrai/releases/tag/v1.4.0",
+      "html_url": "https://github.com/Ch1rpys/Mirrai",
+      "license_review": "MIT",
+      "license_url": "https://github.com/Ch1rpys/Mirrai/blob/main/LICENSE"
+    },
+    {
+      "full_name": "chanke17/KuroCat",
+      "role": "watch",
+      "note": "Нативный настольный кот с реакцией на ввод и оверлеем для OBS.",
+      "missing": false,
+      "stars": 1142,
+      "forks": 137,
+      "pushed_at": "2026-12-13",
+      "license": "MIT",
+      "archived": false,
+      "open_issues": 25,
+      "release": "v1.8.0",
+      "html_url": "https://github.com/chanke17/KuroCat",
+      "description": "KuroCat — Free open-source native desktop cat pet & OBS overlay (Bongo Cat alternative, Swift/C++, 802 KB)｜开源免费原生桌面萌猫（全平台 macOS·Win·Linux·UOS / 2.5D转头捕猎 / 数位板 / OBS透明绿幕 / 在线皮肤工坊 / ",
+      "stars_delta": 7,
+      "forks_delta": 2,
+      "signals": [
+        "push 2026-12-12 -> 2026-12-13",
+        "stars +7",
+        "forks +2"
+      ],
+      "installation": "Windows .exe / .zip, macOS .zip, Linux .deb / .tar.gz со скриптом",
+      "installation_url": "https://github.com/chanke17/KuroCat/releases/tag/v1.8.0"
+    },
+    {
+      "full_name": "ardha27/AI-Waifu-Vtuber",
+      "role": "watch",
+      "note": "Голосовой VTuber для стрима",
+      "missing": false,
+      "stars": 1131,
+      "forks": 178,
+      "pushed_at": "2026-05-31",
+      "license": "none",
+      "archived": false,
+      "open_issues": 44,
+      "release": null,
+      "html_url": "https://github.com/ardha27/AI-Waifu-Vtuber",
+      "description": "AI Vtuber for Streaming on Youtube/Twitch",
+      "stars_delta": 2,
+      "forks_delta": 0,
+      "signals": [
+        "stars +2"
+      ],
+      "installation": "Из исходников, Python и pip",
+      "installation_url": "https://github.com/ardha27/AI-Waifu-Vtuber/blob/master/README.md"
+    },
+    {
+      "full_name": "ChaozhongLiu/DyberPet",
+      "role": "watch",
+      "note": "Настольный питомец на PySide6.",
+      "missing": false,
+      "stars": 1035,
+      "forks": 107,
+      "pushed_at": "2026-10-16",
+      "license": "GPL-3.0",
+      "archived": false,
+      "open_issues": 23,
+      "release": "v0.11.5",
+      "html_url": "https://github.com/ChaozhongLiu/DyberPet",
+      "description": "Desktop Cyber Pet Framework based on PySide6",
+      "stars_delta": 1,
+      "forks_delta": 0,
+      "signals": [
+        "stars +1"
+      ],
+      "installation": "Windows: полный архив .zip и архив обновления",
+      "installation_url": "https://github.com/ChaozhongLiu/DyberPet/releases/tag/v0.11.5"
+    },
+    {
+      "full_name": "Johnson-Durui/Companion-Space",
+      "role": "watch",
+      "note": "Голосовой наставник с поддержкой Ollama.",
+      "missing": false,
+      "stars": 1000,
+      "forks": 111,
+      "pushed_at": "2026-12-12",
+      "license": "Apache-2.0",
+      "archived": false,
+      "open_issues": 0,
+      "release": "v1.0.0",
+      "html_url": "https://github.com/Johnson-Durui/Companion-Space",
+      "description": "伴学空间 · 用自己的教材和课件上一对一 AI 课。19 位原创导师可选，支持逐页讲解、交互白板和间隔复习。Local-first AI tutoring for your PDFs and slides. Try an interactive lesson in your browser without an API key.",
       "stars_delta": 0,
       "forks_delta": 0,
-      "signals": []
+      "signals": [
+        "push 2026-12-11 -> 2026-12-12"
+      ],
+      "installation": "Windows: архив .zip",
+      "installation_url": "https://github.com/Johnson-Durui/Companion-Space/releases/tag/v1.0.0"
+    },
+    {
+      "full_name": "Chingyim/Clack-Clack",
+      "role": "watch",
+      "note": "Настольные коты реагируют на клавиатуру и мышь",
+      "stars": 956,
+      "forks": 73,
+      "pushed_at": "2026-12-11",
+      "license": null,
+      "installation": "Windows .exe, macOS .dmg",
+      "installation_url": "https://github.com/Chingyim/Clack-Clack/releases/tag/v0.2.42",
+      "html_url": "https://github.com/Chingyim/Clack-Clack"
     },
     {
       "full_name": "zeekk0/OpenAmika",
       "role": "watch",
       "note": "Live2D, голос, память, Ollama",
       "missing": false,
-      "stars": 857,
-      "forks": 116,
-      "pushed_at": "2026-11-30",
+      "stars": 861,
+      "forks": 118,
+      "pushed_at": "2026-12-13",
       "license": "NOASSERTION",
       "archived": false,
-      "open_issues": 15,
+      "open_issues": 14,
       "release": "v1.1.3",
       "html_url": "https://github.com/zeekk0/OpenAmika",
       "description": "OpenAmika: MekaHime's AI companion Amika, open source. Live2D avatar, real-time voice, long-term memory, OpenRouter or Ollama brain.",
-      "stars_delta": 1,
-      "forks_delta": 0,
+      "stars_delta": 5,
+      "forks_delta": 2,
       "signals": [
-        "stars +1"
-      ]
+        "push 2026-11-30 -> 2026-12-13",
+        "stars +5",
+        "forks +2"
+      ],
+      "installation": "Windows: исходники .zip / Git, настройка PowerShell, запуск .bat",
+      "installation_url": "https://github.com/zeekk0/OpenAmika/blob/main/README.md",
+      "license_review": "MIT",
+      "license_url": "https://github.com/zeekk0/OpenAmika/blob/main/LICENSE"
     },
     {
       "full_name": "pixiv/ChatVRM",
       "role": "watch",
       "note": "Браузерное демо VRM и голоса. Архив",
       "missing": false,
-      "stars": 846,
+      "stars": 847,
       "forks": 274,
       "pushed_at": "2025-05-27",
       "license": "MIT",
@@ -421,50 +673,105 @@
       "release": null,
       "html_url": "https://github.com/pixiv/ChatVRM",
       "description": "",
-      "stars_delta": 0,
+      "stars_delta": 1,
       "forks_delta": 0,
-      "signals": []
+      "signals": [
+        "stars +1"
+      ],
+      "installation": "Веб-приложение из исходников, Node.js и npm",
+      "installation_url": "https://github.com/pixiv/ChatVRM/blob/main/README.md"
+    },
+    {
+      "full_name": "AkagawaTsurunaki/ZerolanLiveRobot",
+      "role": "watch",
+      "note": "Голосовой VTuber, OCR и Minecraft",
+      "stars": 841,
+      "forks": 71,
+      "pushed_at": "2026-04-14",
+      "license": null,
+      "installation": "Из исходников, Python и pip",
+      "installation_url": "https://github.com/AkagawaTsurunaki/ZerolanLiveRobot/blob/main/README.md",
+      "html_url": "https://github.com/AkagawaTsurunaki/ZerolanLiveRobot",
+      "license_review": "MIT",
+      "license_url": "https://github.com/AkagawaTsurunaki/ZerolanLiveRobot/blob/main/LICENSE"
     },
     {
       "full_name": "Playa-Cyrene/Cyrene-Agent",
       "role": "watch",
       "note": "Настольный агент",
       "missing": false,
-      "stars": 832,
+      "stars": 835,
       "forks": 107,
-      "pushed_at": "2026-12-10",
+      "pushed_at": "2026-12-12",
       "license": "MIT",
       "archived": false,
       "open_issues": 81,
       "release": "v1.3.7",
       "html_url": "https://github.com/Playa-Cyrene/Cyrene-Agent",
       "description": "一款开源、基于昔涟开发的桌面 AI 智能体/An open-source desktop AI agent based on Cyrene.",
-      "stars_delta": 0,
+      "stars_delta": 3,
       "forks_delta": 0,
-      "signals": []
+      "signals": [
+        "push 2026-12-10 -> 2026-12-12",
+        "stars +3"
+      ],
+      "installation": "Windows .exe",
+      "installation_url": "https://github.com/Playa-Cyrene/Cyrene-Agent/releases/tag/v1.3.7"
+    },
+    {
+      "full_name": "lokicorvus/crosspet",
+      "role": "watch",
+      "note": "Настольный питомец отображает состояние ИИ-агентов",
+      "stars": 762,
+      "forks": 60,
+      "pushed_at": "2026-12-10",
+      "license": null,
+      "installation": "Windows .exe / .zip, macOS .zip",
+      "installation_url": "https://github.com/lokicorvus/crosspet/releases/tag/v1.4.3",
+      "html_url": "https://github.com/lokicorvus/crosspet",
+      "license_review": "MIT",
+      "license_url": "https://github.com/lokicorvus/crosspet/blob/main/LICENSE"
     },
     {
       "full_name": "liupig/xiaokeai",
       "role": "watch",
-      "note": "3D-питомец VRM, MMD и Live2D, есть русский",
+      "note": "Настольный компаньон с VRM, MMD, Live2D, памятью, Ollama и русским интерфейсом.",
       "missing": false,
-      "stars": 579,
-      "forks": 40,
-      "pushed_at": "2026-12-04",
+      "stars": 581,
+      "forks": 41,
+      "pushed_at": "2026-12-12",
       "license": "Apache-2.0",
       "archived": false,
       "open_issues": 2,
       "release": "release-20261129",
       "html_url": "https://github.com/liupig/xiaokeai",
       "description": "Open-source 3D AI companion and transparent desktop pet. Also: 开源 3D AI 伴侣, 本地 3D 陪玩, 虚拟陪玩, 透明桌宠. Desktop VRM / MMD / GLB: voice, lip-sync, motion, dance, camera, tarot, memory on ",
-      "stars_delta": 0,
-      "forks_delta": 0,
-      "signals": []
+      "stars_delta": 2,
+      "forks_delta": 1,
+      "signals": [
+        "push 2026-12-04 -> 2026-12-12",
+        "stars +2",
+        "forks +1"
+      ],
+      "installation": "Windows: распаковать .7z и запустить xiaoke-ai.exe",
+      "installation_url": "https://github.com/liupig/xiaokeai/releases/tag/release-20261129"
+    },
+    {
+      "full_name": "onereality-ai/Miko",
+      "role": "watch",
+      "note": "VRM, Ollama и локальный синтез речи",
+      "stars": 300,
+      "forks": 30,
+      "pushed_at": "2026-12-02",
+      "license": "GPL-3.0",
+      "installation": "Windows: из исходников, настройка и запуск через .bat",
+      "installation_url": "https://github.com/onereality-ai/Miko/blob/main/README.md",
+      "html_url": "https://github.com/onereality-ai/Miko"
     },
     {
       "full_name": "JuiceBoxxGames/utsuwa",
       "role": "watch",
-      "note": "VRM, голос, память, MCP по HTTP. AGPL-3.0",
+      "note": "VRM-компаньон с голосом, памятью и MCP по HTTP.",
       "missing": false,
       "stars": 169,
       "forks": 30,
@@ -477,7 +784,9 @@
       "description": "Utsuwa is an open-source alternative to Grok Companion. This is a platform where you can have a virtual AI waifu that learns and grows with you, bundled with optional mechanics ins",
       "stars_delta": 0,
       "forks_delta": 0,
-      "signals": []
+      "signals": [],
+      "installation": "Windows .exe, macOS .dmg, Linux .deb / .rpm / AppImage",
+      "installation_url": "https://github.com/JuiceBoxxGames/utsuwa/releases/tag/v0.22.0"
     },
     {
       "full_name": "Codemarchant/rexclaw",
@@ -495,7 +804,35 @@
       "description": "Rexclaw companions, realtime voice chat with VRM avatars that have persistent memory, gestures and emotions. Play games with companions, including minecraft.",
       "stars_delta": 0,
       "forks_delta": 0,
-      "signals": []
+      "signals": [],
+      "installation": "Windows .exe / portable .zip, macOS .zip, Linux .tar.gz, Docker Compose",
+      "installation_url": "https://github.com/Codemarchant/rexclaw/releases/tag/v1.0.1",
+      "license_review": "MIT",
+      "license_url": "https://github.com/Codemarchant/rexclaw/blob/main/LICENSE"
+    },
+    {
+      "full_name": "CameronCodesStuff/liqu-companion",
+      "role": "watch",
+      "note": "VRM и голосовой чат через Ollama",
+      "stars": 13,
+      "forks": 2,
+      "pushed_at": "2026-07-02",
+      "license": null,
+      "installation": "Из исходников, Node.js и npm. Скрипты сборки .exe / .dmg / .deb / AppImage",
+      "installation_url": "https://github.com/CameronCodesStuff/liqu-companion/blob/main/README.md",
+      "html_url": "https://github.com/CameronCodesStuff/liqu-companion"
+    },
+    {
+      "full_name": "lshhhhhhh/OpenMeido",
+      "role": "watch",
+      "note": "Live2D, память, TTS и реакция на экран",
+      "stars": 8,
+      "forks": 0,
+      "pushed_at": "2026-09-27",
+      "license": "GPL-3.0",
+      "installation": "Windows .exe",
+      "installation_url": "https://github.com/lshhhhhhh/OpenMeido/releases/tag/v0.4.0",
+      "html_url": "https://github.com/lshhhhhhh/OpenMeido"
     },
     {
       "full_name": "Vanth-Labs/hannah",
@@ -513,14 +850,90 @@
       "description": "Hannah, a local AI assistant with a voice, a 3D body and hands. Backend, avatar, desktop overlay and launchers.",
       "stars_delta": 0,
       "forks_delta": 0,
-      "signals": []
+      "signals": [],
+      "installation": "Windows .exe, macOS .dmg, Linux .deb / AppImage",
+      "installation_url": "https://github.com/Vanth-Labs/hannah/releases/tag/v1.0.17"
+    },
+    {
+      "full_name": "companion-lab/companion-desktop",
+      "role": "watch",
+      "note": "VRM, голос, MCP и плагины",
+      "stars": 1,
+      "forks": 1,
+      "pushed_at": "2026-12-13",
+      "license": "MIT",
+      "installation": "Распаковать .zip для Windows, macOS или Linux",
+      "installation_url": "https://github.com/companion-lab/companion-desktop/releases/tag/v0.7.5",
+      "html_url": "https://github.com/companion-lab/companion-desktop"
+    },
+    {
+      "full_name": "xianyouxupeng/vrm-desktop-assistant",
+      "role": "watch",
+      "note": "VRM, Ollama, голос, инструменты и память",
+      "stars": 1,
+      "forks": 0,
+      "pushed_at": "2026-10-27",
+      "license": null,
+      "installation": "Windows: из исходников, Node.js и npm",
+      "installation_url": "https://github.com/xianyouxupeng/vrm-desktop-assistant/blob/main/README.md",
+      "html_url": "https://github.com/xianyouxupeng/vrm-desktop-assistant"
+    },
+    {
+      "full_name": "methuselahsim/avatar-desk",
+      "role": "watch",
+      "note": "VRM-оверлей с синхронизацией губ по аудио",
+      "stars": 1,
+      "forks": 0,
+      "pushed_at": "2026-08-16",
+      "license": "MIT",
+      "installation": "Windows .exe по ссылке из README",
+      "installation_url": "https://github.com/methuselahsim/avatar-desk/blob/main/README.md",
+      "html_url": "https://github.com/methuselahsim/avatar-desk"
+    },
+    {
+      "full_name": "levox00/Vtubecord",
+      "role": "watch",
+      "note": "Live2D, голос, Ollama и память",
+      "stars": 1,
+      "forks": 0,
+      "pushed_at": "2026-08-27",
+      "license": null,
+      "installation": "Windows .exe / .msi / portable .zip",
+      "installation_url": "https://github.com/levox00/Vtubecord/releases/tag/v0.1.0",
+      "html_url": "https://github.com/levox00/Vtubecord"
+    },
+    {
+      "full_name": "photofanz/anicompanion",
+      "role": "watch",
+      "note": "VRM и голосовой диалог на macOS",
+      "stars": 0,
+      "forks": 0,
+      "pushed_at": "2026-10-29",
+      "license": "NOASSERTION",
+      "installation": "macOS: подписанный .dmg по ссылке из README",
+      "installation_url": "https://github.com/photofanz/anicompanion/blob/main/README.md",
+      "html_url": "https://github.com/photofanz/anicompanion",
+      "license_review": "MIT",
+      "license_url": "https://github.com/photofanz/anicompanion/blob/main/LICENSE"
+    },
+    {
+      "full_name": "pwintri2/ai-companion",
+      "role": "watch",
+      "note": "Live2D, голос и Ollama",
+      "stars": 0,
+      "forks": 0,
+      "pushed_at": "2026-08-25",
+      "license": "NOASSERTION",
+      "installation": "Из исходников. Запуск через .bat в Windows или shell-скрипт в macOS / Linux",
+      "installation_url": "https://github.com/pwintri2/ai-companion/blob/main/README.md",
+      "html_url": "https://github.com/pwintri2/ai-companion"
     }
   ],
   "newcomers": [
     {
       "full_name": "memodb-io/memobase",
-      "stars": 2973,
-      "forks": 239,
+      "stars": 2974,
+      "forks": 240,
       "pushed_at": "2026-01-11",
       "html_url": "https://github.com/memodb-io/memobase",
       "description": "User Profile-Based Long-Term Memory for AI Chatbot Applications. ",
@@ -529,8 +942,8 @@
     {
       "full_name": "felinics/Memoh",
       "stars": 2844,
-      "forks": 270,
-      "pushed_at": "2026-12-11",
+      "forks": 272,
+      "pushed_at": "2026-12-13",
       "html_url": "https://github.com/felinics/Memoh",
       "description": "✨ The open-source multi-agent platform. Every agent gets its own computer, desktop, network, and long-term memory.  You can bring your own key, or host your coding agent like Claud",
       "query": "topic:ai-companion"
@@ -546,7 +959,7 @@
     },
     {
       "full_name": "MemTensor/memmy-agent",
-      "stars": 2387,
+      "stars": 2388,
       "forks": 234,
       "pushed_at": "2026-12-11",
       "html_url": "https://github.com/MemTensor/memmy-agent",
@@ -555,30 +968,12 @@
     },
     {
       "full_name": "xiufengsun/TokenTracker",
-      "stars": 2350,
-      "forks": 264,
-      "pushed_at": "2026-12-12",
+      "stars": 2353,
+      "forks": 266,
+      "pushed_at": "2026-12-13",
       "html_url": "https://github.com/xiufengsun/TokenTracker",
       "description": "Local-first AI token usage & cost tracker for 31 coding tools incl. Claude Code, Codex, Cursor, Gemini & DeepSeek Harness—with native apps. Never reads prompts.",
       "query": "topic:desktop-pet"
-    },
-    {
-      "full_name": "OpenPetsHQ/openpets",
-      "stars": 1450,
-      "forks": 138,
-      "pushed_at": "2026-12-11",
-      "html_url": "https://github.com/OpenPetsHQ/openpets",
-      "description": "Local first, desktop companion platform with animated pets, plugin SDK and coding-agent integrations.",
-      "query": "topic:desktop-pet"
-    },
-    {
-      "full_name": "elevenyellow/handcrafted-persona-engine",
-      "stars": 1405,
-      "forks": 160,
-      "pushed_at": "2026-05-20",
-      "html_url": "https://github.com/elevenyellow/handcrafted-persona-engine",
-      "description": "An AI-powered interactive avatar engine using Live2D, LLM, ASR, TTS, and RVC. Ideal for VTubing, streaming, and virtual assistant applications.",
-      "query": "topic:ai-vtuber"
     },
     {
       "full_name": "Ch1rpys/Mirrai",
@@ -590,40 +985,58 @@
       "query": "topic:ai-companion"
     },
     {
-      "full_name": "chanke17/KuroCat",
-      "stars": 1135,
-      "forks": 135,
-      "pushed_at": "2026-12-12",
-      "html_url": "https://github.com/chanke17/KuroCat",
-      "description": "KuroCat — Free open-source native desktop cat pet & OBS overlay (Bongo Cat alternative, Swift/C++, 802 KB)｜开源免费原生桌面萌猫（全平台 macOS·Win·Linux·UOS / 2.5D转头捕猎 / 数位板 / OBS透明绿幕 / 在线皮肤工坊 / ",
+      "full_name": "Chingyim/Clack-Clack",
+      "stars": 956,
+      "forks": 73,
+      "pushed_at": "2026-12-11",
+      "html_url": "https://github.com/Chingyim/Clack-Clack",
+      "description": "你敲键盘，它也敲键盘。三只猫轮流陪你上班的键鼠同步桌宠。",
       "query": "topic:desktop-pet"
     },
     {
-      "full_name": "ardha27/AI-Waifu-Vtuber",
-      "stars": 1129,
-      "forks": 178,
-      "pushed_at": "2026-05-31",
-      "html_url": "https://github.com/ardha27/AI-Waifu-Vtuber",
-      "description": "AI Vtuber for Streaming on Youtube/Twitch",
+      "full_name": "memex-lab/memex",
+      "stars": 875,
+      "forks": 89,
+      "pushed_at": "2026-12-12",
+      "html_url": "https://github.com/memex-lab/memex",
+      "description": "Open-source, local-first AI journal app for iOS and Android. Capture text, photos, and voice — AI agents organize them into timeline cards and insights. Your data stays on your dev",
+      "query": "topic:ai-companion"
+    },
+    {
+      "full_name": "AkagawaTsurunaki/ZerolanLiveRobot",
+      "stars": 841,
+      "forks": 71,
+      "pushed_at": "2026-04-14",
+      "html_url": "https://github.com/AkagawaTsurunaki/ZerolanLiveRobot",
+      "description": "AI VTuber with LLM, ASR, TTS, OCR, CV and more technologies to live stream or play Minecraft with you.",
       "query": "topic:ai-vtuber"
     },
     {
-      "full_name": "ChaozhongLiu/DyberPet",
-      "stars": 1034,
-      "forks": 107,
-      "pushed_at": "2026-10-16",
-      "html_url": "https://github.com/ChaozhongLiu/DyberPet",
-      "description": "Desktop Cyber Pet Framework based on PySide6",
+      "full_name": "DoomVoss/BASpark",
+      "stars": 810,
+      "forks": 41,
+      "pushed_at": "2026-08-20",
+      "html_url": "https://github.com/DoomVoss/BASpark",
+      "description": "A Windows mouse effect tool reconstructing Blue Archive UI style using HTML5/Canvas || 基于 HTML5/Canvas 深度复刻《蔚蓝档案》UI 风格动效的 Windows 鼠标特效工具",
       "query": "topic:desktop-pet"
     },
     {
-      "full_name": "Johnson-Durui/Companion-Space",
-      "stars": 1000,
-      "forks": 111,
-      "pushed_at": "2026-12-11",
-      "html_url": "https://github.com/Johnson-Durui/Companion-Space",
-      "description": "Local-first 1v1 anime AI tutor — 1 API key or local sub (Antigravity/Codex/Ollama), 16 tutors (4 Flow HD 720p), online/offline mode, Qwen3-TTS, interactive board & live 40-min robo",
-      "query": "topic:ai-companion"
+      "full_name": "lokicorvus/crosspet",
+      "stars": 762,
+      "forks": 60,
+      "pushed_at": "2026-12-10",
+      "html_url": "https://github.com/lokicorvus/crosspet",
+      "description": "跨 AI 桌宠：跟着你用的 AI 换形象、跟着 AI 的工作状态做动作",
+      "query": "topic:desktop-pet"
+    },
+    {
+      "full_name": "sam70361/aora-bot",
+      "stars": 723,
+      "forks": 86,
+      "pushed_at": "2026-12-02",
+      "html_url": "https://github.com/sam70361/aora-bot",
+      "description": "Aora Bot：代码绘制的网页角色引擎。71 个角色、16 种脸、44 种动画状态、三种画风，另有 7 个节日主题共 122 个角色。支持 React、Web Component 与头像接口。（原 Emotion Ball 表情馆）",
+      "query": "topic:desktop-pet"
     }
   ]
 }
