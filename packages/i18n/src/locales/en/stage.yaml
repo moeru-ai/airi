@@ -275,7 +275,6 @@ chat:
   reply-approval:
     label: Needs your approval
     waiting: The reply goes on after your approval
-    show-all: Show all
     result:
       approved: Approved
       partly: Approved {count}/{total}

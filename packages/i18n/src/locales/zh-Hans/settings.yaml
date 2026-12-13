@@ -1669,7 +1669,7 @@ pages:
         high: 经常
       ask-questions: 提问时给出选项
       ask-questions-description: 角色问你问题时，常见的回答会列在回复下面，点一下就能回答。关掉后，角色只用文字提问。
-      page-description: 聊天模型为小组件显示不了的工具结果做的卡片模板。同一个工具返回的数据结构不同，各有一张卡片。删除后，下次遇到这种数据会重新做一份。
+      page-description: 聊天模型为小组件显示不了的工具结果做的卡片模板。同一个工具返回的数据结构不同，各有一张卡片。删除后，同类结果再次出现时，聊天模型会重新生成卡片。
       empty: 还没有卡片。小组件显示不了的工具结果出现后，卡片会出现在这里。
       all: 全部
       shapes:
@@ -1680,7 +1680,7 @@ pages:
       show-template: 看模板
       hide-template: 收起模板
       delete: 删除
-      deleted: '已删除 {tool}「{name}」的模板。下次遇到这种数据会重新做一份。'
+      deleted: '已删除「{name}」的模板。同类结果再次出现时，聊天模型会重新生成。'
     web-search:
       title: 网络搜索
       description: 让 AIRI 联网搜索最新信息

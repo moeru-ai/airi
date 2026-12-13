@@ -1768,7 +1768,7 @@ pages:
         high: Often
       ask-questions: Offer answers when asking
       ask-questions-description: When the character asks you something, the likely answers show under its reply, and you answer with a tap. Off, it asks in text.
-      page-description: The card templates that the chat model made for tool results that no widget shows. Results of a tool with other top-level fields get their own card. After you delete a card, the chat makes a new one at the next result of its kind.
+      page-description: The card templates that the chat model made for tool results that no widget shows. Results of a tool with other top-level fields get their own card. After you delete a card, the chat model makes a new one at the next result of its kind.
       empty: No cards yet. A card appears here after a tool result that no widget shows.
       all: All
       shapes:
@@ -1779,7 +1779,7 @@ pages:
       show-template: Show template
       hide-template: Hide template
       delete: Delete
-      deleted: 'Deleted the "{name}" template of {tool}. The chat makes a new one at the next result of this kind.'
+      deleted: 'Deleted the "{name}" template. The chat model makes a new one at the next result of its kind.'
     web-search:
       title: Web Search
       description: Let AIRI search the web for current information

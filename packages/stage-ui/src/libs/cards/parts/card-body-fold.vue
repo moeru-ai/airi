@@ -9,8 +9,7 @@ import { cardEdgeMotionClasses } from '../classes'
 import { cardBodyFoldMeasureKey } from './card-body-fold-measure'
 
 /**
- * A body of a card that shows four lines until the owner shows all of it, like a long body of the approval card. Shown in
- * full, it scrolls inside ten lines. Only its bottom edge moves, and an edge that cuts text off fades over one line.
+ * A body of a card that shows four lines until the owner shows all of it. Shown in full, it scrolls inside ten lines. Only its bottom edge moves, and an edge that cuts text off fades over one line.
  * A body that is not text, for example a whole card, sets both heights in pixels instead.
  *
  * A body folds only when it hides at least one line, so a body of four lines with its margins never gets a button that

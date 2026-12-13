@@ -12,7 +12,7 @@ import ChatNoticeTaskCard from './notice-task-card.vue'
 import ChatNoticeTerminalCard from './notice-terminal-card.vue'
 
 import { extractMessageText } from '../../../../libs/chat-sync'
-import { readBackgroundTaskNotice } from '../../../../stores/chat/background-task-notice'
+import { backgroundTaskNameOf, readBackgroundTaskNotice } from '../../../../stores/chat/background-task-notice'
 
 /**
  * A stored notice, for example a finished background task. The owner did not write it, so it shows as a pill in the
@@ -28,9 +28,9 @@ const props = withDefaults(defineProps<{
 
 const { t } = useI18n()
 
-// A background task names itself `recipe:<name>`. Other sources show as they are.
-const sourceName = computed(() => props.message.notice?.source.replace(/^recipe:/, '') ?? '')
-const isTask = computed(() => props.message.notice?.source.startsWith('recipe:') ?? false)
+// A background task names itself in its source. Other sources show as they are.
+const taskName = computed(() => props.message.notice ? backgroundTaskNameOf(props.message.notice.source) : undefined)
+const sourceName = computed(() => taskName.value ?? props.message.notice?.source ?? '')
 const text = computed(() => extractMessageText(props.message))
 const terminal = computed(() => {
   if (props.message.notice?.source !== 'airi:terminal-settlement')
@@ -44,7 +44,7 @@ const terminal = computed(() => {
   }
 })
 /** The outcome and the report of a background task. A text in another format shows whole as its report. */
-const task = computed(() => isTask.value ? readBackgroundTaskNotice(sourceName.value, text.value) ?? { ok: undefined, report: text.value } : undefined)
+const task = computed(() => taskName.value === undefined ? undefined : readBackgroundTaskNotice(taskName.value, text.value) ?? { ok: undefined, report: text.value })
 </script>
 
 <template>

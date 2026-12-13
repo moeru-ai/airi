@@ -299,13 +299,10 @@ useResizeObserver(observed, (entries) => {
     void place()
 })
 
-/** Arranges a wall after its first render. */
-function placeAfterRender() {
-  void nextTick(place)
-}
+// A new wall, for example of another tool, arranges after its first render.
 watch(wall, (element) => {
   if (element)
-    placeAfterRender()
+    void nextTick(place)
 })
 
 watch(fits, () => {
@@ -348,7 +345,6 @@ function showTool(tool: string | undefined) {
   placement.value = undefined
   settling = true
   slides = false
-  placeAfterRender()
 }
 
 /** The card gives its place to the line of a deleted card. The bottom edge of the place moves to the height of the line. */
@@ -441,7 +437,7 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
                   leave-to-class="opacity-0"
                 >
                   <p v-if="row.deleted" :key="`${rowKeyOf(row.card)}-deleted`" :class="['py-1', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">
-                    {{ t(`${KEY}.deleted`, { tool: toolOfCard(row.card), name: row.card.name ?? toolOfCard(row.card) }) }}
+                    {{ t(`${KEY}.deleted`, { name: row.card.name ?? toolOfCard(row.card) }) }}
                   </p>
                   <div v-else :key="rowKeyOf(row.card)" :data-settings-search="toolCardSearchKey(row.card.key)">
                     <div :class="['mb-2']">
@@ -457,7 +453,7 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
                         <Button size="sm" icon="i-mingcute:delete-2-line" :label="t(`${KEY}.delete`)" @click="remove(row.card, $event)" />
                       </div>
                       <div :class="['flex items-center gap-3', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
-                        <span v-if="row.card.shape" :class="['min-w-0 truncate', row.card.shape.kind === 'object' ? 'font-mono text-[10.5px]' : '']">{{ shapeTextOf(row.card.shape) }}</span>
+                        <span v-if="row.card.shape" :class="['min-w-0 truncate', row.card.shape.kind === 'object' ? 'font-mono' : '']">{{ shapeTextOf(row.card.shape) }}</span>
                         <span :class="['ms-auto shrink-0']">{{ dateFormat.format(row.card.usedAt) }}</span>
                       </div>
                     </div>
