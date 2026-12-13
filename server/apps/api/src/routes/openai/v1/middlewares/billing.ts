@@ -16,6 +16,7 @@ import { safeParse } from 'valibot'
 import { resolveProviderCostAdapter } from '../../../../services/adapters/llm/cost'
 import { billingPolicySchema, priceLlmCost } from '../../../../services/domain/billing/billing'
 import { availableMicroFlux, MICRO_FLUX_PER_FLUX, microFluxToFlux } from '../../../../services/domain/billing/flux-posting'
+import { estimateCancelledStreamCostUsd } from '../request-security'
 
 export interface ChatFluxDebitInput extends UsageInfo {
   llmBilling: LlmBillingService
@@ -45,6 +46,7 @@ export interface OpenAiRouteBilling {
   authorizeChat: (userId: string) => Promise<ChatBillingPolicy>
   authorizeDispatch: (policy: ChatBillingPolicy, route: { gateway: string, model: string }) => void
   priceChatUsage: (usage: UsageInfo, policy: ChatBillingPolicy, provider: string) => ChatUsagePrice
+  priceCancelledStreamUsage: (input: { inputTextChars: number, outputChars: number, generationId?: string, requestId: string }, policy: ChatBillingPolicy, provider: string) => ChatUsagePrice
   recordChatDebitFailure: (input: {
     amount: number
     model: string
@@ -92,6 +94,28 @@ export function createOpenAiRouteBilling(deps: {
     return { amount, costReceipt: { provider: adapter.provider, usage: costUsage, pricing } }
   }
 
+  function priceCancelledStreamUsage(
+    input: { inputTextChars: number, outputChars: number, generationId?: string, requestId: string },
+    policy: ChatBillingPolicy,
+    provider: string,
+  ): ChatUsagePrice {
+    const adapter = resolveProviderCostAdapter(provider)
+    if (!adapter || !Object.hasOwn(policy.costPricing, adapter.provider))
+      throw createServiceUnavailableError('LLM cost adapter or price is missing', 'LLM_BILLING_UNAVAILABLE')
+    const pricing = policy.costPricing[adapter.provider]
+    const estimate = estimateCancelledStreamCostUsd({ inputTextChars: input.inputTextChars, outputChars: input.outputChars })
+    const costUsage: CostUsage = {
+      source: 'model_price_table',
+      generationId: input.generationId ?? `cancelled:${input.requestId}`,
+      promptTokens: estimate.estimatedPromptTokens,
+      completionTokens: estimate.estimatedCompletionTokens,
+      costUsd: estimate.costUsd,
+    }
+    const charge = priceLlmCost(costUsage, pricing)
+    const amount = microFluxToFlux(charge.costMicroFlux ?? 0)
+    return { amount, costReceipt: { provider: adapter.provider, usage: costUsage, pricing } }
+  }
+
   async function settleChat(input: Omit<ChatFluxDebitInput, 'llmBilling' | 'revenue'>): Promise<number> {
     return debitChatFlux({
       ...input,
@@ -112,7 +136,7 @@ export function createOpenAiRouteBilling(deps: {
     })
   }
 
-  return { authorizeChat, authorizeDispatch, priceChatUsage, recordChatDebitFailure, settleChat }
+  return { authorizeChat, authorizeDispatch, priceChatUsage, priceCancelledStreamUsage, recordChatDebitFailure, settleChat }
 }
 
 export async function debitChatFlux(input: ChatFluxDebitInput): Promise<number> {

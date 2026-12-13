@@ -16,6 +16,7 @@ import { buildSafeErrorResponseHeaders, buildSafeResponseHeaders } from '../../h
 import { createOpenAiRouteBilling } from '../../middlewares/billing'
 import { createRouteTelemetry, newRouteContext } from '../../middlewares/telemetry'
 import { resolveModelAliasPlan, routeModelAliasCandidates } from '../../model-routing'
+import { createUserConcurrencyGuard } from '../../user-concurrency'
 
 type ChatBilling = ReturnType<typeof createOpenAiRouteBilling>
 type ChatBillingPolicy = Awaited<ReturnType<ChatBilling['authorizeChat']>>
@@ -30,6 +31,7 @@ const outputChunkSchema = object({
 export interface ChatCompletionsOperationRequest {
   userId: string
   body: Record<string, unknown>
+  inputTextChars?: number
   sessionId?: string
   roundId?: string
   appSurface?: ChatAppSurface
@@ -43,6 +45,7 @@ export function chatCompletions(deps: V1RouteDeps): GatewayCallback<'chat-comple
     requestLogService: deps.requestLogService,
   })
   const billing = createOpenAiRouteBilling(deps)
+  const concurrency = createUserConcurrencyGuard(deps.redis)
 
   return async (context) => {
     const input = context.input
@@ -53,102 +56,125 @@ export function chatCompletions(deps: V1RouteDeps): GatewayCallback<'chat-comple
     const requestId = nanoid()
 
     const billingPolicy = await billing.authorizeChat(input.userId)
-
-    const body = input.body
-    const requestedAlias = typeof body.model === 'string' && body.model.length > 0 ? body.model : 'auto'
-    const aliasPlan = await resolveModelAliasPlan(deps, requestedAlias, { protocol: 'chat-completions' })
-    let requestModel = aliasPlan.modelIds[0]
-
-    const stream = !!body.stream
-    logger.withFields({
-      requestId,
-      userId: input.userId,
-      model: requestModel,
-      stream,
-      messageCount: Array.isArray(body.messages) ? body.messages.length : undefined,
-    }).log('chat completion request')
-    const startedAt = Date.now()
-    await deps.requestLogService.beginRequest({ userId: input.userId, requestId, model: requestModel, requestedModel: requestedAlias, protocol: 'chat-completions', stream, sessionId: input.sessionId, interactionId: input.roundId, dimensions: { appSurface: input.appSurface }, status: 0, durationMs: 0, prompt: captureRequestContent(body) })
-    const attempts = deps.requestLogService.observeAttempts(input.userId, requestId)
-
-    // Server-connection attrs come from the router (which knows the actual
-    // upstream baseURL it dispatched to) — it enriches the active span with
-    // its own `airi.gen_ai.gateway.*` attrs on success.
-    const span = telemetry.startGenerationSpan({ model: requestModel, stream, operation: 'chat' })
-
-    // Router throws ApiError (502/503/504/400) on full exhaustion or unknown
-    // model. We do NOT catch here — global app.onError renders the ApiError
-    // shape. Span is closed inside the catch so failures show up in traces.
-    // NOTICE:
-    // Propagate the client disconnect signal so an upstream LLM call doesn't
-    // keep generating tokens (and burning paid upstream quota) after the
-    // caller hangs up. Without this the streaming-cancel path records
-    // fluxConsumed: 0 while real cost was incurred — a silent revenue leak.
-    // Source: codex review 2026-05-15 HIGH #1.
-    const clientAbort = input.abortSignal
-    let routeCtx = newRouteContext()
-    let response: Response
+    const releaseSlot = await concurrency.acquire(input.userId)
+    let handoffToStream = false
     try {
-      const routed = await telemetry.runWithSpan(span, () =>
-        routeModelAliasCandidates({
-          deps,
-          body,
-          modelIds: aliasPlan.modelIds,
-          routeCtx,
-          abortSignal: clientAbort,
-          attempts,
-          authorizeDispatch: route => billing.authorizeDispatch(billingPolicy, route),
-        }))
-      response = routed.response
-      routeCtx = routed.routeCtx
-      requestModel = routed.modelId
-    }
-    catch (err) {
-      let status: number = err instanceof ApiError ? err.statusCode : 500
-      if (clientAbort?.aborted)
-        status = 499
-      telemetry.failSpan(span, 'Router exhausted or unknown model')
-      telemetry.recordMetrics({ model: requestModel, status, type: 'chat', provider: routeCtx.provider, durationMs: Date.now() - startedAt, fluxConsumed: 0 })
-      telemetry.recordRequestLog({ userId: input.userId, requestId, model: requestModel, requestedModel: requestedAlias, protocol: 'chat-completions', stream, sessionId: input.sessionId, gateway: routeCtx.provider, upstreamModel: routeCtx.upstreamModel, status, durationMs: Date.now() - startedAt, errorBody: captureErrorMessage(err) })
-      throw err
-    }
+      const body = input.body
+      const requestedAlias = typeof body.model === 'string' && body.model.length > 0 ? body.model : 'auto'
+      const aliasPlan = await resolveModelAliasPlan(deps, requestedAlias, { protocol: 'chat-completions' })
+      let requestModel = aliasPlan.modelIds[0]
 
-    const durationMs = Date.now() - startedAt
-    const observation: RequestObservation = {
-      startedAt: new Date(startedAt),
-      attemptId: routeCtx.attemptId,
-      status: response.status,
-      durationMs,
-      protocol: 'chat-completions',
-      stream,
-      requestedModel: requestedAlias,
-      sessionId: input.sessionId,
-      gateway: routeCtx.provider,
-      upstreamModel: routeCtx.upstreamModel,
-      routing: { triedUpstreams: routeCtx.triedUpstreams, triedKeys: routeCtx.triedKeys, lastStatus: routeCtx.lastStatus ?? undefined },
-    }
-    telemetry.setHttpStatus(span, response.status)
-    if (!response.ok) {
-      observation.errorBody = routeCtx.errorBody ?? await captureErrorResponse(response.clone())
-      telemetry.recordRequestLog({ ...observation, userId: input.userId, requestId, model: requestModel })
-      telemetry.failSpan(span, `Gateway ${response.status}`)
-      telemetry.recordMetrics({ model: requestModel, status: response.status, type: 'chat', provider: routeCtx.provider, durationMs, fluxConsumed: 0 })
-      logger.withFields({ requestId, userId: input.userId, model: requestModel, status: response.status, durationMs })
-        .warn('chat completion delivered with upstream error status')
+      const stream = !!body.stream
+      logger.withFields({
+        requestId,
+        userId: input.userId,
+        model: requestModel,
+        stream,
+        messageCount: Array.isArray(body.messages) ? body.messages.length : undefined,
+      }).log('chat completion request')
+      const startedAt = Date.now()
+      await deps.requestLogService.beginRequest({ userId: input.userId, requestId, model: requestModel, requestedModel: requestedAlias, protocol: 'chat-completions', stream, sessionId: input.sessionId, interactionId: input.roundId, dimensions: { appSurface: input.appSurface }, status: 0, durationMs: 0, prompt: captureRequestContent(body) })
+      const attempts = deps.requestLogService.observeAttempts(input.userId, requestId)
 
-      return new Response(response.body, {
+      // Server-connection attrs come from the router (which knows the actual
+      // upstream baseURL it dispatched to) — it enriches the active span with
+      // its own `airi.gen_ai.gateway.*` attrs on success.
+      const span = telemetry.startGenerationSpan({ model: requestModel, stream, operation: 'chat' })
+
+      // Router throws ApiError (502/503/504/400) on full exhaustion or unknown
+      // model. We do NOT catch here — global app.onError renders the ApiError
+      // shape. Span is closed inside the catch so failures show up in traces.
+      // NOTICE:
+      // Propagate the client disconnect signal so an upstream LLM call doesn't
+      // keep generating tokens (and burning paid upstream quota) after the
+      // caller hangs up. Without this the streaming-cancel path records
+      // fluxConsumed: 0 while real cost was incurred — a silent revenue leak.
+      // Source: codex review 2026-05-15 HIGH #1.
+      const clientAbort = input.abortSignal
+      let routeCtx = newRouteContext()
+      let response: Response
+      try {
+        const routed = await telemetry.runWithSpan(span, () =>
+          routeModelAliasCandidates({
+            deps,
+            body,
+            modelIds: aliasPlan.modelIds,
+            routeCtx,
+            abortSignal: clientAbort,
+            attempts,
+            authorizeDispatch: route => billing.authorizeDispatch(billingPolicy, route),
+          }))
+        response = routed.response
+        routeCtx = routed.routeCtx
+        requestModel = routed.modelId
+      }
+      catch (err) {
+        let status: number = err instanceof ApiError ? err.statusCode : 500
+        if (clientAbort?.aborted)
+          status = 499
+        telemetry.failSpan(span, 'Router exhausted or unknown model')
+        telemetry.recordMetrics({ model: requestModel, status, type: 'chat', provider: routeCtx.provider, durationMs: Date.now() - startedAt, fluxConsumed: 0 })
+        telemetry.recordRequestLog({ userId: input.userId, requestId, model: requestModel, requestedModel: requestedAlias, protocol: 'chat-completions', stream, sessionId: input.sessionId, gateway: routeCtx.provider, upstreamModel: routeCtx.upstreamModel, status, durationMs: Date.now() - startedAt, errorBody: captureErrorMessage(err) })
+        throw err
+      }
+
+      const durationMs = Date.now() - startedAt
+      const observation: RequestObservation = {
+        startedAt: new Date(startedAt),
+        attemptId: routeCtx.attemptId,
         status: response.status,
-        headers: buildSafeErrorResponseHeaders(response),
-      })
-    }
+        durationMs,
+        protocol: 'chat-completions',
+        stream,
+        requestedModel: requestedAlias,
+        sessionId: input.sessionId,
+        gateway: routeCtx.provider,
+        upstreamModel: routeCtx.upstreamModel,
+        routing: { triedUpstreams: routeCtx.triedUpstreams, triedKeys: routeCtx.triedKeys, lastStatus: routeCtx.lastStatus ?? undefined },
+      }
+      telemetry.setHttpStatus(span, response.status)
+      if (!response.ok) {
+        observation.errorBody = routeCtx.errorBody ?? await captureErrorResponse(response.clone())
+        telemetry.recordRequestLog({ ...observation, userId: input.userId, requestId, model: requestModel })
+        telemetry.failSpan(span, `Gateway ${response.status}`)
+        telemetry.recordMetrics({ model: requestModel, status: response.status, type: 'chat', provider: routeCtx.provider, durationMs, fluxConsumed: 0 })
+        logger.withFields({ requestId, userId: input.userId, model: requestModel, status: response.status, durationMs })
+          .warn('chat completion delivered with upstream error status')
 
-    if (stream) {
-      return streamChatCompletion({
+        return new Response(response.body, {
+          status: response.status,
+          headers: buildSafeErrorResponseHeaders(response),
+        })
+      }
+
+      if (stream) {
+        handoffToStream = true
+        return streamChatCompletion({
+          observation,
+          deps,
+          response,
+          span,
+          startedAt,
+          durationMs,
+          requestId,
+          userId: input.userId,
+          requestModel,
+          routeCtxProvider: routeCtx.provider,
+          inputTextChars: input.inputTextChars ?? 0,
+          releaseSlot,
+          billing,
+          billingPolicy,
+          telemetry,
+          logger,
+        })
+      }
+
+      return await completeNonStreamingChat({
         observation,
+        startedAt,
         deps,
         response,
         span,
-        startedAt,
         durationMs,
         requestId,
         userId: input.userId,
@@ -160,23 +186,10 @@ export function chatCompletions(deps: V1RouteDeps): GatewayCallback<'chat-comple
         logger,
       })
     }
-
-    return completeNonStreamingChat({
-      observation,
-      startedAt,
-      deps,
-      response,
-      span,
-      durationMs,
-      requestId,
-      userId: input.userId,
-      requestModel,
-      routeCtxProvider: routeCtx.provider,
-      billing,
-      billingPolicy,
-      telemetry,
-      logger,
-    })
+    finally {
+      if (!handoffToStream)
+        await releaseSlot()
+    }
   }
 }
 
@@ -191,6 +204,8 @@ function streamChatCompletion(input: {
   userId: string
   requestModel: string
   routeCtxProvider: string
+  inputTextChars: number
+  releaseSlot: () => Promise<void>
   billing: ChatBilling
   billingPolicy: ChatBillingPolicy
   telemetry: RouteTelemetry
@@ -205,6 +220,8 @@ function streamChatCompletion(input: {
   let receivedDone = false
   let invalidReceipt = false
   let firstChunkAt = Number.NaN
+  let observedOutputChars = 0
+  let deliveredChunks = 0
   const content = createResponseContentCapture()
   let streamError = false
   // Parse a bounded copy for accounting while forwarding the original bytes, including keep-alives.
@@ -235,9 +252,21 @@ function streamChatCompletion(input: {
           input.observation.errorBody = captureRequestContent(body)
         }
         const output = safeParse(outputChunkSchema, body)
-        if (!Number.isFinite(firstChunkAt) && output.success && output.output.choices.some(({ delta }) => delta.content || delta.reasoning || delta.reasoning_content || delta.tool_calls?.length)) {
-          firstChunkAt = Date.now()
-          input.telemetry.recordFirstToken({ firstChunkAt, model: input.requestModel, provider: input.routeCtxProvider, startedAt: input.startedAt, operation: 'chat' })
+        if (output.success) {
+          for (const { delta } of output.output.choices) {
+            if (delta.content)
+              observedOutputChars += delta.content.length
+            if (delta.reasoning)
+              observedOutputChars += delta.reasoning.length
+            if (delta.reasoning_content)
+              observedOutputChars += delta.reasoning_content.length
+            if (delta.tool_calls?.length)
+              observedOutputChars += JSON.stringify(delta.tool_calls).length
+          }
+          if (!Number.isFinite(firstChunkAt) && output.output.choices.some(({ delta }) => delta.content || delta.reasoning || delta.reasoning_content || delta.tool_calls?.length)) {
+            firstChunkAt = Date.now()
+            input.telemetry.recordFirstToken({ firstChunkAt, model: input.requestModel, provider: input.routeCtxProvider, startedAt: input.startedAt, operation: 'chat' })
+          }
         }
         const observed = extractUsageFromBody(body)
         if (observed.generationId !== undefined) {
@@ -277,6 +306,7 @@ function streamChatCompletion(input: {
         const text = decoder.decode(value, { stream: true })
         await parserWriter.write(text)
         await writer.write(value)
+        deliveredChunks += 1
         if (receivedDone) {
           streamCompleted = true
           break
@@ -325,8 +355,32 @@ function streamChatCompletion(input: {
         await writer.close().catch(err => input.logger.withError(err).warn('Failed to close stream writer'))
       }
       if (streamInterrupted || streamError) {
+        let cancelledFeeFlux = 0
+        if (streamInterrupted && downstreamCancelled && deliveredChunks > 0 && observedOutputChars > 0) {
+          try {
+            const cancelledPrice = input.billing.priceCancelledStreamUsage({
+              inputTextChars: input.inputTextChars,
+              outputChars: observedOutputChars,
+              generationId: usage.generationId,
+              requestId: input.requestId,
+            }, input.billingPolicy, input.routeCtxProvider)
+            cancelledFeeFlux = await input.billing.settleChat({
+              ...usage,
+              ...cancelledPrice,
+              userId: input.userId,
+              requestId: input.requestId,
+              model: input.requestModel,
+              stage: 'streaming',
+              logger: input.logger,
+            })
+            input.telemetry.recordUsageOnSpan(input.span, { ...usage, fluxConsumed: cancelledFeeFlux })
+          }
+          catch (err) {
+            input.logger.withError(err).withFields({ userId: input.userId, requestId: input.requestId }).warn('Failed to settle cancelled chat stream estimate')
+          }
+        }
         input.telemetry.endSpan(input.span)
-        input.telemetry.recordMetrics({ model: input.requestModel, status: input.response.status, type: 'chat', provider: input.routeCtxProvider, durationMs: input.durationMs, fluxConsumed: 0 })
+        input.telemetry.recordMetrics({ model: input.requestModel, status: observation.status, type: 'chat', provider: input.routeCtxProvider, durationMs: observation.durationMs, fluxConsumed: cancelledFeeFlux })
         input.telemetry.recordRequestLog({ ...observation, ...usage, userId: input.userId, requestId: input.requestId, model: input.requestModel })
       }
       else if (streamCompleted) {
@@ -399,6 +453,7 @@ function streamChatCompletion(input: {
       await reader.cancel().catch(error => input.logger.withError(error).warn('Failed to close chat reader'))
       reader.releaseLock()
       writer.releaseLock()
+      await input.releaseSlot()
     }
   })()
 
