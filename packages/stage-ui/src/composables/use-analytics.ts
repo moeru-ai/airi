@@ -22,7 +22,16 @@ export type FluxBalanceBucket = 'zero' | '1_100' | '101_1000' | '1001_10000' | '
 export type PricingViewReason = 'manual_topup' | 'insufficient_balance' | 'checkout_recovery' | 'unknown'
 /** The app that an import came from. `paste` is an import of a pasted reply without an export file. */
 export type ChatMigrationAnalyticsSource = 'chatgpt' | 'claude' | 'paste'
-export type ProductAnalyticsEntry = 'app_start' | 'onboarding' | 'settings' | 'chat' | 'pricing' | 'quota_banner' | 'unknown'
+export type ProductAnalyticsEntry = 'app_start' | 'onboarding' | 'settings' | 'chat' | 'chat_menu' | 'pricing' | 'quota_banner' | 'unknown'
+export type PaymentAnalyticsChannel = 'stripe' | 'revenuecat' | 'apple_iap'
+export type CharacterCreationSource = 'scratch' | 'import' | 'duplicate' | 'template' | 'migration' | 'cloud_dialog'
+export type VoiceCallStartOutcome = 'started' | 'unconfigured' | 'microphone_off' | 'denied' | 'busy'
+export type VoiceCallEndReason = 'user_hangup' | 'unconfigured' | 'microphone_off' | 'disposed'
+export type MemoryApprovalKind = 'memory_share' | 'memory_change' | 'recipe'
+export type MemoryApprovalDecision = 'approved' | 'partially_approved' | 'rejected'
+export type MemoryManagedAction = 'added' | 'updated' | 'deleted' | 'made_general' | 'toggled'
+export type DesktopApprovalLane = 'terminal' | 'computer_use'
+export type ReplyCardInteractionType = 'reply_card' | 'reply_choices'
 /** Stable, low-cardinality actions emitted by the Electron controls island. */
 export type { ControlsIslandAction } from '../libs/product-signals/events/controls-island'
 
@@ -124,7 +133,12 @@ export function useAnalytics() {
    * Pricing funnel — step 2. Fires when the user selects a plan before
    * server-side `checkout_created` and `payment_completed` complete the funnel.
    */
-  function trackPlanSelected(planId: string, properties: { entry_surface: string, price_minor_unit?: number, currency?: string }) {
+  function trackPlanSelected(planId: string, properties: {
+    entry_surface: string
+    price_minor_unit?: number
+    currency?: string
+    payment_channel?: PaymentAnalyticsChannel
+  }) {
     if (!canCapture())
       return
     captureAnalyticsEvent('plan_selected', { plan_id: planId, ...properties })
@@ -235,10 +249,18 @@ export function useAnalytics() {
   }
 
   /** Retention driver — character creation is a strong D7 retention predictor. */
-  function trackCharacterCreated(properties: { character_type: 'built_in' | 'custom', voice_enabled: boolean }) {
+  function trackCharacterCreated(properties: {
+    character_id?: string
+    character_type?: 'built_in' | 'custom' | 'card'
+    source?: CharacterCreationSource
+    voice_enabled?: boolean
+  }) {
     if (!canCapture())
       return
-    captureAnalyticsEvent('character_created', properties)
+    captureAnalyticsEvent('character_created', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
   }
 
   function trackModelSwitched(fromModel: string, toModel: string, reason: 'manual' | 'auto' = 'manual') {
@@ -528,6 +550,90 @@ export function useAnalytics() {
     captureAnalyticsEvent('announcement_action_clicked', properties)
   }
 
+  // ─── Voice call lifecycle ────────────────────────────────────────────
+
+  function trackVoiceCallStarted(properties: {
+    outcome: VoiceCallStartOutcome
+    stt_provider_id: string
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('voice_call_started', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
+  function trackVoiceCallEnded(properties: {
+    duration_ms: number
+    end_reason: VoiceCallEndReason
+    stt_provider_id: string
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('voice_call_ended', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
+  // ─── Long-term memory & recipes ──────────────────────────────────────
+
+  function trackMemoryApprovalResolved(properties: {
+    approval_kind: MemoryApprovalKind
+    decision: MemoryApprovalDecision
+    unit_count: number
+    kept_count: number
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('memory_approval_resolved', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
+  function trackMemoryItemManaged(properties: {
+    item_type: 'memory' | 'recipe'
+    action: MemoryManagedAction
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('memory_item_managed', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
+  // ─── Desktop tool approval ───────────────────────────────────────────
+
+  function trackDesktopToolApprovalResolved(properties: {
+    lane: DesktopApprovalLane
+    outcome: 'approved' | 'rejected'
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('desktop_tool_approval_resolved', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
+  // ─── Rich reply cards & choice questions ─────────────────────────────
+
+  function trackReplyCardInteracted(properties: {
+    card_type: ReplyCardInteractionType
+    question_count?: number
+    answered_count?: number
+  }) {
+    if (!canCapture())
+      return
+    captureAnalyticsEvent('reply_card_interacted', {
+      ...properties,
+      app_surface: getConversationAnalyticsSurface(),
+    })
+  }
+
   return {
     privacyPolicyUrl,
     trackProviderConfigured,
@@ -574,5 +680,11 @@ export function useAnalytics() {
     trackDevicePairingQrShown,
     trackAnnouncementViewed,
     trackAnnouncementActionClicked,
+    trackVoiceCallStarted,
+    trackVoiceCallEnded,
+    trackMemoryApprovalResolved,
+    trackMemoryItemManaged,
+    trackDesktopToolApprovalResolved,
+    trackReplyCardInteracted,
   }
 }

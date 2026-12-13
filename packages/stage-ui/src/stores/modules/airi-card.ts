@@ -39,6 +39,7 @@ import { fetchCloudCharacterTemplate, servesDeviceLanguage } from '../../libs/ch
 import { createDocumentSyncClient, syncedValues, synchronize } from '../../libs/document-sync'
 import { MARKET_CHARACTER_TEMPLATE_FLAG } from '../../libs/feature-flags'
 import { captureAnalyticsEvent } from '../../libs/product-signals'
+import { analyticsSurface } from '../../libs/product-signals/surface'
 import { getCloudUrl, SERVER_URL } from '../../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../../libs/sync-runner'
 import { wakeWordSchema } from '../../libs/voice/wake-words'
@@ -429,7 +430,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   }
 
   /**
-   * `source` feeds the `card_created` analytics event: `scratch` = built in
+   * `source` feeds the `character_created` analytics event: `scratch` = built in
    * the creation dialog, `import` = ccv3 JSON upload, `duplicate` = cloned
    * from an existing card (profile switcher), `template` = created from the
    * character template on a device without characters, `migration` = created
@@ -448,7 +449,12 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     if (!cards.value.has(activeCardId.value))
       await activateCard(newCardId)
 
-    captureAnalyticsEvent('card_created', { card_id: newCardId, source })
+    captureAnalyticsEvent('character_created', {
+      character_id: newCardId,
+      character_type: 'card',
+      source,
+      app_surface: analyticsSurface(),
+    })
     return newCardId
   }
 
