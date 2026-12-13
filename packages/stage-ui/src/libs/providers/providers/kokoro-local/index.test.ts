@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { providerKokoroLocal } from '.'
+import { loadKokoroModel } from '../../../inference/kokoro-runtime'
 
 const mocks = vi.hoisted(() => ({
   adapter: {
@@ -78,6 +79,12 @@ describe('kokoro local speech provider', () => {
     expect(mocks.adapter.loadModel).toHaveBeenCalledWith('q8', 'wasm')
   })
 
+  // https://github.com/moeru-ai/airi/issues/3649
+  // ROOT CAUSE:
+  //
+  // With FP32 loaded on WebGPU, speech fetch checked only manifest.quantization
+  // and skipped loading FP32 on WASM. Pinning readiness and fallback records to
+  // the shared Kokoro runtime forces a reload when the requested backend differs.
   it('issue #3649: reloads FP32 on WASM instead of reusing an already-loaded WebGPU FP32 model', async () => {
     markLoaded('fp32', 'webgpu')
     mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => markLoaded(quantization, device))
@@ -130,7 +137,7 @@ describe('kokoro local speech provider', () => {
     await requestSpeech('fp32-webgpu')
 
     expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
-    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu', { onProgress: undefined })
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu')
 
     await requestSpeech('fp32')
 
@@ -252,6 +259,64 @@ describe('kokoro local speech provider', () => {
     await requestSpeech('fp32')
     await requestSpeech('fp32-webgpu')
 
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+  })
+
+  it('deduplicates concurrent extraMethods.loadModel and speech calls for the same model', async () => {
+    let resolveLoad!: () => void
+    const deferredLoad = new Promise<void>(resolve => (resolveLoad = resolve))
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string, device: string) => {
+      mocks.adapter.state = 'loading'
+      await deferredLoad
+      markLoaded(quantization, device)
+    })
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: {} })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
+
+    const provider = await providerKokoroLocal.createProvider({ model: 'fp32-webgpu', voiceId: '' })
+    const speechPromise = requestSpeech('fp32-webgpu')
+    const loadPromise = providerKokoroLocal.extraMethods!.loadModel!({ model: 'fp32-webgpu', voiceId: '' }, provider)
+
+    await Promise.resolve()
+    resolveLoad()
+    await Promise.all([speechPromise, loadPromise])
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+
+    // Calling loadModel again for the already-ready model reuses it.
+    await providerKokoroLocal.extraMethods!.loadModel!({ model: 'fp32-webgpu', voiceId: '' }, provider)
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+  })
+
+  it('shares a startup preload fallback and isolates preload abort from waiting speech calls', async () => {
+    let resolveLoad!: () => void
+    const deferredLoad = new Promise<void>(resolve => (resolveLoad = resolve))
+    mocks.adapter.loadModel.mockImplementation(async (quantization: string) => {
+      mocks.adapter.state = 'loading'
+      await deferredLoad
+      markLoaded(quantization, 'wasm')
+    })
+    mocks.adapter.getVoices.mockReturnValue({ af_heart: {} })
+    mocks.adapter.generate.mockResolvedValue(new ArrayBuffer(8))
+
+    const preloadController = new AbortController()
+    const preloadPromise = loadKokoroModel('fp32-webgpu', { signal: preloadController.signal })
+    await vi.waitFor(() => expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1))
+
+    const speechPromise = requestSpeech('fp32-webgpu')
+    await Promise.resolve()
+
+    preloadController.abort('preload cancelled')
+    await expect(preloadPromise).rejects.toMatchObject({ name: 'AbortError' })
+
+    resolveLoad()
+    const response = await speechPromise
+
+    expect(response.status).toBe(200)
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+
+    // Subsequent speech reuses the fallback recorded by the shared preload.
+    await requestSpeech('fp32-webgpu')
     expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
   })
 })

@@ -11,7 +11,7 @@
 
 import { detectWebGPU, getCachedWebGPUCapabilities } from '@proj-airi/stage-shared/webgpu'
 
-import { getKokoroAdapter } from '../libs/inference/adapters/kokoro'
+import { loadKokoroModel } from '../libs/inference/kokoro-runtime'
 import { useProviderConfigStore } from '../stores/providers/config'
 import { getDefaultKokoroModel, KOKORO_MODELS } from '../workers/kokoro/constants'
 import { useModelPreload } from './use-model-preload'
@@ -54,8 +54,7 @@ export function useInferencePreload(options: UseInferencePreloadOptions = {}) {
         tasks.push({
           modelId: `kokoro-${modelDef.id}`,
           loader: async (signal) => {
-            const adapter = await getKokoroAdapter()
-            await adapter.loadModel(modelDef.quantization, modelDef.platform, { signal })
+            await loadKokoroModel(modelDef.id, { signal })
           },
         })
       }
