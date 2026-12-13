@@ -137,7 +137,7 @@ export function useMcpRuntime() {
     return async (payload, options) => {
       const attribution = options?.attribution
       const requestId = attribution ? requests.get(keyOf(attribution.sessionId, attribution.turnId)) : undefined
-      const signal = options?.abortSignal
+      const signal = options?.signal
       if (requestId && signal) {
         if (signal.aborted) {
           await cancelRequest({ requestId })

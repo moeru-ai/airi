@@ -1,4 +1,4 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { Tool } from '@xsai/text'
 import type { JsonSchema } from 'xsschema'
 
 import { expect } from 'vitest'
@@ -90,14 +90,14 @@ function collectSchemaIssues(schema: unknown, path: string, issues: StrictToolSc
  * - A provider rejects schemas that omit `required` keys or allow extra object properties
  *
  * Expects:
- * - `tool.function.parameters` contains the provider-facing JSON Schema
+ * - `tool.inputSchema.schema` contains the provider-facing JSON Schema
  *
  * Returns:
  * - A list of path-qualified issues; empty means the schema satisfies the local strict rules
  */
 export function collectStrictToolSchemaIssues(tool: Tool): StrictToolSchemaIssue[] {
   const issues: StrictToolSchemaIssue[] = []
-  collectSchemaIssues(tool.function.parameters, `${tool.function.name}.parameters`, issues)
+  collectSchemaIssues(tool.inputSchema.schema, `${tool.name}.inputSchema`, issues)
   return issues
 }
 
