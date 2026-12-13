@@ -35,11 +35,12 @@ export function arrangeColumns<T>(items: readonly T[], fits: number, heightOf: (
   const counts = Array.from({ length: Math.max(1, Math.min(fits, items.length)) }, (_, index) => index + 1)
   const best = counts.map(arrange).reduce((best, next) =>
     next.tallest < best.tallest || (next.tallest === best.tallest && next.spread < best.spread) ? next : best)
-  const firstIndex = (column: { entries: Array<{ index: number }> }) => Math.min(...column.entries.map(entry => entry.index))
+  // Each column keeps the order of its items, and the columns go by their first item. A column without an item goes last.
+  const columns = best.columns.map(column => column.entries.toSorted((left, right) => left.index - right.index))
   return {
     count: best.count,
-    columns: best.columns
-      .toSorted((left, right) => firstIndex(left) - firstIndex(right))
-      .map(column => column.entries.toSorted((left, right) => left.index - right.index).map(entry => entry.item)),
+    columns: columns
+      .toSorted((left, right) => (left[0]?.index ?? Infinity) - (right[0]?.index ?? Infinity))
+      .map(column => column.map(entry => entry.item)),
   }
 }

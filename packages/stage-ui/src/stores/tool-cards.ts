@@ -43,11 +43,6 @@ export function toolCardShapeOf(data: unknown): ToolCardShape {
   return { kind: 'string' }
 }
 
-/** The key of the card of a tool for the results of one shape. The field names go in as JSON, so a name with a comma stays apart. */
-function cardKeyOf(tool: string, shape: ToolCardShape) {
-  return `${tool}#${shape.kind === 'object' ? JSON.stringify(shape.fields) : shape.kind}`
-}
-
 /**
  * A card that a model made for the results of a tool. The result of the latest call that it draws lives apart, in
  * {@link toolCardDataRepo}, because it can be large.
@@ -65,7 +60,7 @@ export interface SavedToolCard extends Omit<ToolCard, 'name'> {
   usedAt: number
 }
 
-/** A card without `tool` has its tool as its key. */
+/** A card from before the cards of a shape has no `tool`. Its key is its tool. */
 export function toolOfCard(card: SavedToolCard) {
   return card.tool ?? card.key
 }
@@ -91,7 +86,7 @@ export interface ToolCardCall {
    * its card failed to draw.
    */
   callId: string
-  /** The key of the card: the tool and the shape of the result. */
+  /** `<tool>#<shape>`. The field names of an object go in as JSON, so a name with a comma stays apart. */
   key: string
   /** The tool that the card shows: the registered name, or `server::tool` for an MCP tool. */
   tool: string
@@ -198,7 +193,7 @@ export function readToolCardCall(toolName: string, args: string, result: unknown
   if (value === undefined || value === null || value === '')
     return undefined
   const shape = toolCardShapeOf(value)
-  return { key: cardKeyOf(tool, shape), tool, shape, data: value }
+  return { key: `${tool}#${shape.kind === 'object' ? JSON.stringify(shape.fields) : shape.kind}`, tool, shape, data: value }
 }
 
 /**
