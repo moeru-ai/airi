@@ -9,6 +9,7 @@ import { getSpeechBusContext, voiceGenerationEnded } from '@proj-airi/stage-ui/s
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useLlmToolsetPromptsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/toolset-prompts'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
+import { createLiveComputerUseReceipts } from '@proj-airi/stage-ui/stores/live-computer-use-receipts'
 import { useMcpStore } from '@proj-airi/stage-ui/stores/mcp'
 import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
 import { TOOL_ICONS } from '@proj-airi/stage-ui/tools/icons'
@@ -37,6 +38,7 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
   const toolIdPrefix = 'mcp:'
   // Correlation cache only. Main owns the original input, permitted Runtime source and all approval state.
   const requests = new Map<string, string>()
+  const deliveries = createLiveComputerUseReceipts()
   const cancellations = new WeakMap<AbortSignal, Set<string>>()
   let refreshGeneration = 0
   const chat = useChatStore()
@@ -75,15 +77,31 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
     return { status: 'stored' as const, sessionId: receipt.sessionId, messageId: receipt.messageId }
   })
   const keyOf = (sessionId: string, turnId?: string) => JSON.stringify([sessionId, turnId])
-  const stopBeforeSend = chat.onBeforeSend(async (text, { sessionId, turnId }) => {
+  const stopBeforeSend = chat.onBeforeSend(async (text, context) => {
+    const { sessionId, turnId } = context
+    deliveries.clear(sessionId)
     try {
       const { requestId } = await registerRequest({ sessionId, turnId, text })
-      if (requestId)
+      if (requestId) {
         requests.set(keyOf(sessionId, turnId), requestId)
+        deliveries.begin(context, requestId)
+      }
     }
     catch (error) {
       // Main rejects Terminal calls without a request ID. Other Chat tools can still run.
       console.warn('[MCP] Failed to register a Terminal request:', errorMessageFrom(error))
+    }
+  })
+  const stopAssistant = chat.onAssistantMessage(async (message, _, context) => {
+    const requestId = requests.get(keyOf(context.sessionId, context.turnId))
+    if (requestId) {
+      try {
+        deliveries.bind(requestId, context, message, chat.getSessionMessagesIfLoaded(context.sessionId) ?? [])
+      }
+      catch {
+        // A malformed or no longer available local reply cannot fail an otherwise completed generation.
+        deliveries.clear(context.sessionId)
+      }
     }
   })
   // A rerun executes tools without a submission of its own. The chat store announces the rerun with its own turn
@@ -119,6 +137,7 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
     if (!requestId)
       return
     requests.delete(key)
+    deliveries.end(body.sessionId, requestId, body.status === 'finished')
     const end = body.status === 'finished' ? finishRequest : cancelRequest
     void end({ requestId }).catch(error => console.warn('[MCP] Failed to close a Host request:', error))
   })
@@ -126,6 +145,8 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
     stopReview()
     stopNotice()
     stopBeforeSend()
+    stopAssistant()
+    deliveries.reset()
     stopToolCallRerun()
     stopToolCallRerunEnd()
     stopEnded()
@@ -142,6 +163,7 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
 
   async function refresh() {
     const generation = ++refreshGeneration
+    deliveries.reset()
     const [status, catalog] = await Promise.all([
       getRuntimeStatus().catch(() => undefined),
       listMcpTools({}).catch(() => undefined),
@@ -150,6 +172,11 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
       ...(status?.servers.filter(server => server.state === 'running').map(server => server.name) ?? []),
       ...(catalog?.map(tool => tool.serverName) ?? []),
     ])].filter(serverName => serverName !== bundledTerminalServerName)
+    const directAction = catalog?.filter(tool => tool.exposure === 'direct' && tool.toolName === 'computer_act')
+    const action = directAction?.length === 1 && directAction[0]?.serverName === bundledTerminalServerName
+      && directAction[0].name === `${bundledTerminalServerName}::computer_act`
+      ? directAction[0].name
+      : undefined
     const tools = await createMcpTools({
       listTools: name => listMcpTools(name === undefined ? undefined : { name }),
       callTool: async (payload, options) => {
@@ -169,11 +196,26 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
           if (!bound.has(requestId)) {
             bound.add(requestId)
             signal.addEventListener('abort', () => {
+              if (attribution)
+                deliveries.end(attribution.sessionId, requestId, false)
               void cancelRequest({ requestId }).catch(() => {})
             }, { once: true })
           }
         }
-        return callMcpTool({ ...payload, requestId, attribution }, { signal })
+        // Strip the private Eventa field on every route before xsAI sees either the envelope or its image parts.
+        const receive = payload.name === action && generation === refreshGeneration ? deliveries.reserve(requestId, attribution) : undefined
+        const { rendererReceipt, ...result } = await callMcpTool({ ...payload, requestId, attribution }, { signal })
+        if (receive && requestId && attribution && rendererReceipt && generation === refreshGeneration && !signal?.aborted
+          && requests.get(keyOf(attribution.sessionId, attribution.turnId)) === requestId
+          && rendererReceipt.requestId === requestId && rendererReceipt.sessionId === attribution.sessionId
+          && rendererReceipt.turnId === attribution.turnId && rendererReceipt.toolCallId === attribution.toolCallId
+          && options?.toolCallId === attribution.toolCallId && rendererReceipt.executionId
+          && result.dispatchOutcome === 'response_received' && !result.isError
+          && result.content?.length
+          && v.safeParse(v.object({ status: v.literal('executed'), execution: v.object({ executionId: v.literal(rendererReceipt.executionId) }) }), result.structuredContent).success) {
+          receive(rendererReceipt.executionId, result.content.some(part => part.type === 'image'))
+        }
+        return result
       },
     }, {
       servers: status?.servers.filter(server => server.state === 'running').map(server => server.name),
@@ -209,6 +251,7 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
 
   function dispose() {
     refreshGeneration++
+    deliveries.reset()
     llmToolsStore.removeToolsByIds(...registeredToolIds())
     llmToolsetPromptsStore.clearToolsetPrompts('mcp-tools')
   }

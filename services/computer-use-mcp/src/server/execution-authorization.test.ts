@@ -158,6 +158,71 @@ function auditResult(label: string, calls: number) {
 }
 
 describe('public MCP dispatch outcomes', () => {
+  it('does not derive host approval or delivery from an unbound trace record', async () => {
+    const h = await createHarness('actions')
+    const entry = await h.runtime.session.record({
+      event: 'executed',
+      toolName: 'desktop_ensure_chrome',
+      action: { kind: 'desktop_ensure_chrome', input: {} },
+      context: { available: false, platform: 'win32' },
+      policy: { allowed: true, requiresApproval: true, reasons: [], riskLevel: 'low', estimatedOperationUnits: 1 },
+    })
+    expect(entry.contracts?.authorization.status).toBe('granted')
+    const reply = await h.client.callTool({ name: 'desktop_get_session_trace', arguments: {} })
+    expect(reply.structuredContent).toMatchObject({
+      trace: [{ id: entry.id, atEvent: { authorization: 'unknown', dispatch: 'unknown', result: 'unknown' } }],
+    })
+    expect(h.desktop.openApp).not.toHaveBeenCalled()
+  })
+
+  it('projects only the returned events without granting approval or dispatching the pending action', async () => {
+    const h = await createHarness('actions', 'auv')
+    const request = await h.client.callTool({ name: 'desktop_click', arguments: { x: 20, y: 20 } })
+    expect(request.structuredContent).toMatchObject({ status: 'approval_required' })
+    const before = h.runtime.session.getRecentTrace()
+    const reply = await h.client.callTool({ name: 'desktop_get_session_trace', arguments: { limit: 1 } })
+    expect(reply.structuredContent).toMatchObject({
+      trace: [{
+        id: before.at(-1)?.id,
+        event: 'approval_required',
+        atEvent: { authorization: 'pending', dispatch: 'not_dispatched', result: 'not_run' },
+      }],
+    })
+    expect(h.runtime.session.getRecentTrace()).toEqual(before)
+    expect(h.runtime.session.getRecentTrace().at(-1)).not.toHaveProperty('atEvent')
+    expect(h.runtime.session.listPendingActions()).toHaveLength(1)
+    expect(h.desktop.click).not.toHaveBeenCalled()
+    expect(h.terminal.execute).not.toHaveBeenCalled()
+  })
+
+  it('keeps event evidence unchanged after a matching window check', async () => {
+    const h = await createHarness('never')
+    h.desktop.wait.mockResolvedValueOnce({ performed: true, backend: 'dry-run', notes: [] })
+    await h.client.callTool({ name: 'computer_act', arguments: { action: 'wait', durationMs: 0 } })
+    const outcome = h.runtime.session.getRecentTrace().at(-1)
+    const executionId = outcome?.contracts?.execution.executionId
+    expect(executionId).toBeDefined()
+    const trace = { name: 'desktop_get_session_trace', arguments: { limit: 3 } }
+    const before = await h.client.callTool(trace)
+    const check = await h.client.callTool({
+      name: 'computer_verify',
+      arguments: { check: 'foreground_app', expected: 'Terminal', executionId },
+    })
+    expect(check.structuredContent).toMatchObject({ status: 'window_state_matched', executionLink: 'record_found' })
+    const after = await h.client.callTool(trace)
+    expect(after.structuredContent).toEqual(before.structuredContent)
+    expect(after.structuredContent).toMatchObject({
+      trace: [
+        { event: 'requested', atEvent: { authorization: 'unknown', dispatch: 'not_dispatched', result: 'not_run' } },
+        { event: 'dispatching', atEvent: { authorization: 'unknown', dispatch: 'unknown', result: 'unknown' } },
+        { event: 'executed', atEvent: { authorization: 'not_required', dispatch: 'delivered', result: 'unknown' } },
+      ],
+    })
+    expect(h.desktop.wait).toHaveBeenCalledOnce()
+    expect(h.desktop.takeScreenshot).not.toHaveBeenCalled()
+    expect(h.terminal.execute).not.toHaveBeenCalled()
+  })
+
   // https://github.com/moeru-ai/airi/pull/3578
   // The dispatch audit can finish after MCP has cancelled the request.
   it.each([

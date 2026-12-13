@@ -215,6 +215,22 @@ chat:
   web-search-tool-call:
     results: '“{query}” 的搜索结果 · {count} 条'
   tool-calls:
+    computer-use:
+      review: '桌面结果待核实，共 {count} 次工具调用'
+      review-failed: '桌面结果待核实，另有 {failed} 次工具调用失败'
+      rejected: 工具报告：操作已被拒绝。
+      unknown: 结果未知。重试前请先核对当前状态。
+      manual-check: 请在应用里核对预期结果，例如文件是否已保存、数值是否已改变。窗口标题匹配不代表操作成功。如果无法确认，请不要重复操作。
+      cancelled: 工具报告：操作发出前已取消。
+      denied: 工具报告：未获授权，未发出操作。
+      pending: 工具正在等待授权。
+      authorized: 工具报告：已获授权，操作已送达。任务结果尚未核实。
+      delivered: 工具报告：操作已送达。任务结果尚未核实。
+      observed: 观察调用已返回。任务结果尚未核实。
+      matched: 工具报告：窗口状态符合预期。任务结果尚未核实。
+      mismatch: 工具报告：窗口状态与预期不符。任务结果尚未核实。
+      png: 工具报告：PNG 标记符合预期。任务结果尚未核实。
+      invalid-png: 工具报告：PNG 检查未通过。任务结果尚未核实。
     running-one: '正在 {name}'
     failed-one: '{name} 没成功'
     combo-running: '连击 ×{count}'

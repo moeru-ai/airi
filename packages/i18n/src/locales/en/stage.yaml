@@ -209,6 +209,22 @@ chat:
   web-search-tool-call:
     results: 'Results for "{query}" · {count}'
   tool-calls:
+    computer-use:
+      review: 'Check desktop results. Tool calls: {count}.'
+      review-failed: 'Check desktop results. Other tool failures: {failed}.'
+      rejected: The tool reports a rejected action.
+      unknown: Outcome unknown. Check the current state before retrying.
+      manual-check: Check the expected result in the app, such as the saved file or changed value. A matching window title alone does not verify it. If you cannot tell, do not repeat the action.
+      cancelled: The tool reports cancellation before dispatch.
+      denied: The tool reports no authorization or input delivery.
+      pending: The tool is waiting for authorization.
+      authorized: The tool reports authorization and input delivery. Task not verified.
+      delivered: The tool reports input delivery. Task not verified.
+      observed: Observation call returned. Task not verified.
+      matched: The tool reports a window match. Task not verified.
+      mismatch: The tool reports a window mismatch. Task not verified.
+      png: The tool reports matching PNG markers. Task not verified.
+      invalid-png: The tool reports a failed PNG check. Task not verified.
     running-one: 'Using {name}'
     failed-one: "{name} didn't finish"
     combo-running: 'Combo ×{count}'
