@@ -77,10 +77,11 @@ export function getConversationAnalyticsSurface(): ConversationAnalyticsSurface 
 
 export function useAnalytics() {
   const settingsAnalytics = useSettingsAnalytics()
-  const settingsGeneral = useSettingsGeneral()
   const { locale } = useI18n()
 
-  const privacyPolicyUrl = computed(() => getAnalyticsPrivacyPolicyUrl(locale.value || settingsGeneral.language))
+  // Resolve general settings lazily so SSR story builds that initialize stores
+  // calling `useAnalytics()` do not trigger browser-only `localStorage` hooks.
+  const privacyPolicyUrl = computed(() => getAnalyticsPrivacyPolicyUrl(locale.value || useSettingsGeneral().language))
 
   const isAnalyticsEnabled = computed(() => isAnalyticsAvailableInBuild() && settingsAnalytics.analyticsEnabled)
 
