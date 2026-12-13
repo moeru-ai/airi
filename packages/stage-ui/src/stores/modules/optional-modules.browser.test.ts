@@ -1,7 +1,7 @@
 import type { PcmBlock } from '@proj-airi/pipelines-audio'
 import type { LeadershipMode, SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
-import { generateTranscription } from '@xsai/generate-transcription'
+import { generateTranscription } from '@xsai/audio'
 import { createPinia, disposePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
@@ -16,7 +16,7 @@ import { useHearingStore } from './hearing'
 import { useSpeechStore } from './speech'
 import { useVisionStore } from './vision/store'
 
-vi.mock('@xsai/generate-transcription', () => ({ generateTranscription: vi.fn() }))
+vi.mock('@xsai/audio', () => ({ generateTranscription: vi.fn() }))
 
 const contexts: { pinia: ReturnType<typeof createPinia>, runtime?: SyncedPiniaRuntime, pendingCatalogLoads: () => number, unmount: () => void }[] = []
 
@@ -143,12 +143,12 @@ it('issue #3153: cancels an active transcription and rejects a captured transcri
   const reader = transcriber.transcribe({ audio, signal: new AbortController().signal }).getReader()
   const read = reader.read().catch(error => error)
   await vi.waitFor(() => expect(generateTranscription).toHaveBeenCalledTimes(1))
-  const request = vi.mocked(generateTranscription).mock.calls[0][0]
+  const request = vi.mocked(generateTranscription).mock.calls[0][1]
   hearing.enabled = false
-  expect(request.abortSignal?.aborted).toBe(true)
+  expect(request?.signal?.aborted).toBe(true)
   expect(await read).toMatchObject({ name: 'AbortError' })
   expect(() => hearing.createTranscriber()).toThrow()
-  pending.resolve({ text: 'late words', duration: 0, language: 'en', segments: [], words: [] })
+  pending.resolve({ text: 'late words' })
   await expect(reader.read()).rejects.toMatchObject({ name: 'AbortError' })
   expect(useProviderConfigStore(pinia).getProviderConfig(provider)?.apiKey).toBe('saved-key')
 

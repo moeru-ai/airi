@@ -1,3 +1,4 @@
+import type { CommonContentPart } from '@proj-airi/core-agent'
 import type {
   ClientConnector,
   ContextUpdate,
@@ -7,7 +8,6 @@ import type {
   WebSocketEventOptionalSource,
   WebSocketEvents,
 } from '@proj-airi/server-sdk'
-import type { CommonContentPart } from '@xsai/shared-chat'
 
 import { errorMessageFrom } from '@moeru/std'
 import { Client, createTextProtocolConnector, WebSocketEventSource } from '@proj-airi/server-sdk'

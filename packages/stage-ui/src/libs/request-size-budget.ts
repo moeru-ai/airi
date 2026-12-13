@@ -41,6 +41,16 @@ function replaceNativeImages(value: unknown, replace: ReplaceImage): unknown {
   if (!isPlainObject(value))
     return value
 
+  // An xsAI v1 image part.
+  if (value.type === 'image' && isInlineImageUrl(value.data)) {
+    const next = replace(value.data)
+    if (next === undefined)
+      return value
+    return next === null
+      ? { type: 'text', text: LEFT_OUT_IMAGE_TEXT }
+      : { ...value, data: next }
+  }
+  // TODO: Remove persisted v0 Chat Completions and Responses continuation image branches once v0 histories are no longer supported.
   // A Chat Completions content part.
   if (value.type === 'image_url' && isPlainObject(value.image_url) && isInlineImageUrl(value.image_url.url)) {
     const next = replace(value.image_url.url)

@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import type { TranscriptionProvider } from '@proj-airi/provider-inference'
 import type { ServerEvent, ServerEvents } from '@proj-airi/stage-ui/libs/providers/providers/aliyun-nls'
 import type { HearingTranscriptionResult } from '@proj-airi/stage-ui/stores/modules/hearing'
 import type { RemovableRef } from '@vueuse/core'
-import type { TranscriptionProviderWithExtraOptions } from '@xsai-ext/providers/utils'
 
 import vadWorkletUrl from '@proj-airi/stage-ui/workers/vad/process.worklet?worker&url'
 
@@ -212,7 +212,7 @@ async function startStreaming() {
   })
 
   try {
-    const provider = await providersStore.getProviderInstance<TranscriptionProviderWithExtraOptions<string, any>>(providerId)
+    const provider = await providersStore.getProviderInstance<TranscriptionProvider>(providerId)
     if (!provider)
       throw new Error('Failed to initialize Aliyun NLS provider.')
 

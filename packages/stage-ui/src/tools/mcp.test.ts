@@ -1,9 +1,9 @@
-import type { GenerationProvider } from '@proj-airi/provider-inference'
 import type { JsonSchema } from 'xsschema'
 
 import type { McpToolRuntime } from './mcp'
 
 import { streamFrom } from '@proj-airi/core-agent'
+import { createOpenAICompatibleProvider } from '@proj-airi/provider-inference'
 import { describe, expect, it, vi } from 'vitest'
 
 import { withDescribedImages } from '../stores/ai/chat-llm/tool-images'
@@ -30,34 +30,40 @@ describe('mcp tool images', () => {
     const tools = await createMcpTools(runtime, { direct })
     const requests: Record<string, unknown>[][] = []
     const call = { name: 'computer_observe', arguments: '{}' }
-    const fetch: typeof globalThis.fetch = async (_url, init) => {
-      const request = JSON.parse(String(init?.body))
-      requests.push(protocol === 'responses' ? request.input : request.messages)
+    const fetch = async (request: Request) => {
+      const parsed = JSON.parse(await request.clone().text())
+      requests.push(protocol === 'responses' ? parsed.input : parsed.messages)
       const first = requests.length === 1
       const output = first ? [{ type: 'function_call', call_id: 'observe-1', ...call }] : []
       const events = protocol === 'responses'
-        ? [...output.map(item => ({ type: 'response.output_item.done', item })), { type: 'response.completed', response: { output } }]
+        ? [...output.map((item, output_index) => ({ type: 'response.output_item.done', output_index, item })), { type: 'response.completed', response: { status: 'completed', output, usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } } }]
         : [{ choices: [{ index: 0, delta: first
             ? { tool_calls: [{ index: 0, id: 'observe-1', type: 'function', function: call }] }
             : { content: 'Done.' }, finish_reason: first ? 'tool_calls' : 'stop' }] }]
       return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
     }
-    const chatProvider: GenerationProvider = { generation: model => protocol === 'responses'
-      ? { protocol, webSearch: false, config: { model, baseURL: 'https://example.com/v1/', fetch } }
-      : { protocol, config: { model, baseURL: 'https://example.com/v1/', fetch } } }
+    const chatProvider = createOpenAICompatibleProvider({ baseURL: 'https://example.com/v1/', fetch, protocol })
 
-    await streamFrom({ model: 'fixture', chatProvider, conversation: { turns: [] }, options: {
+    const run = streamFrom({ model: 'fixture', chatProvider, conversation: { turns: [] }, options: {
       tools,
       prepareConversation: async context => context,
     } })
 
+    if (protocol === 'chat-completions') {
+      // TODO: Expect the image in the next request once @xsai/text-chat accepts image tool results on Chat Completions.
+      await expect(run).rejects.toThrow('Image tool results are not supported on the Chat Completions API')
+      expect(requests).toHaveLength(1)
+      return
+    }
+
+    await run
+
     expect(requests).toHaveLength(2)
-    const response = requests[1].find(item => protocol === 'responses' ? item.call_id === 'observe-1' && item.type === 'function_call_output' : item.tool_call_id === 'observe-1')
-    const textType = protocol === 'responses' ? 'input_text' : 'text'
-    expect(response?.[protocol === 'responses' ? 'output' : 'content']).toEqual([
-      { type: textType, text: 'Display captured.' },
-      protocol === 'responses' ? { type: 'input_image', image_url: imageUrl } : { type: 'image_url', image_url: { url: imageUrl } },
-      { type: textType, text: JSON.stringify(metadata) },
+    const response = requests[1].find(item => item.call_id === 'observe-1' && item.type === 'function_call_output')
+    expect(response?.output).toEqual([
+      { type: 'input_text', text: 'Display captured.' },
+      { type: 'input_image', image_url: imageUrl },
+      { type: 'input_text', text: JSON.stringify(metadata) },
     ])
     expect(JSON.stringify(requests[1]).split(data)).toHaveLength(2)
   })
@@ -66,9 +72,9 @@ describe('mcp tool images', () => {
     const runtime = createRuntime()
     vi.mocked(runtime.callTool).mockResolvedValue({ content: [{ type: 'image', data: 'aW1hZ2U=', mimeType: 'image/png' }] })
     const tools = await createMcpTools(runtime, { proxy: 'active' })
-    const proxy = tools.find(tool => tool.function.name === MCP_CALL_TOOL_NAME)!
+    const proxy = tools.find(tool => tool.name === MCP_CALL_TOOL_NAME)!
     const describe = vi.fn(async () => 'A settings window.')
-    const result = await withDescribedImages(proxy, describe).execute({ name: 'fixture::capture', arguments: '{}' }, { messages: [], toolCallId: 'describe' })
+    const result = await withDescribedImages(proxy, describe).execute({ name: 'fixture::capture', arguments: '{}' }, { callId: 'describe' })
 
     expect(describe).toHaveBeenCalledExactlyOnceWith('data:image/png;base64,aW1hZ2U=')
     expect(result).toEqual([{ type: 'text', text: '[Image description from the vision model]\nA settings window.\n[End image description]' }])
@@ -100,13 +106,13 @@ describe('tools mcp schema', () => {
   it('keeps generic MCP routing out of the default Agent catalog', async () => {
     const direct = [{ serverName: 'fixture', name: 'fixture::terminal_exec', toolName: 'terminal_exec', exposure: 'direct', inputSchema: { type: 'object', properties: {} } }] as const
 
-    expect((await createMcpTools(createRuntime(), { direct })).map(tool => tool.function.name)).toEqual(['terminal_exec'])
+    expect((await createMcpTools(createRuntime(), { direct })).map(tool => tool.name)).toEqual(['terminal_exec'])
   })
 
   it('registers the secondary route only when the Host opts in', async () => {
     const tools = await createMcpTools(createRuntime(), { proxy: 'explicit' })
-    const list = tools.find(tool => tool.function.name === 'builtIn_mcpListTools')
-    const call = tools.find(tool => tool.function.name === 'builtIn_mcpCallTool')
+    const list = tools.find(tool => tool.name === 'builtIn_mcpListTools')
+    const call = tools.find(tool => tool.name === 'builtIn_mcpCallTool')
 
     expect(list).toMatchObject({ defaultActive: false, requiresExplicitSelection: true })
     expect(call).toMatchObject({ defaultActive: false, requiresExplicitSelection: true })
@@ -142,20 +148,20 @@ describe('tools mcp schema', () => {
       proxy: 'explicit',
       proxyServers: ['filesystem'],
     })
-    const list = tools.find(tool => tool.function.name === MCP_LIST_TOOL_NAME)!
-    const call = tools.find(tool => tool.function.name === MCP_CALL_TOOL_NAME)!
-    const computerAct = tools.find(tool => tool.function.name === 'computer_act')!
+    const list = tools.find(tool => tool.name === MCP_LIST_TOOL_NAME)!
+    const call = tools.find(tool => tool.name === MCP_CALL_TOOL_NAME)!
+    const computerAct = tools.find(tool => tool.name === 'computer_act')!
 
-    expect(await list.execute({ name: null }, { messages: [], toolCallId: 'list' })).toEqual([externalSearch])
-    expect(await call.execute({ name: bundledDesktopClick.name, arguments: '{}' }, { messages: [], toolCallId: 'blocked' }))
+    expect(JSON.parse(String(await list.execute({ name: null }, { callId: 'list' })))).toEqual([externalSearch])
+    expect(JSON.parse(String(await call.execute({ name: bundledDesktopClick.name, arguments: '{}' }, { callId: 'blocked' }))))
       .toMatchObject({ isError: true })
     expect(runtime.callTool).not.toHaveBeenCalled()
 
-    await computerAct.execute({}, { messages: [], toolCallId: 'direct' })
+    await computerAct.execute({}, { callId: 'direct' })
 
     expect(runtime.callTool).toHaveBeenCalledExactlyOnceWith(
       { name: bundledComputerAct.name, arguments: {} },
-      expect.objectContaining({ toolCallId: 'direct' }),
+      expect.objectContaining({ callId: 'direct' }),
     )
   })
 
@@ -187,42 +193,43 @@ describe('tools mcp schema', () => {
       ],
     })
 
-    expect(tools.map(tool => tool.function.name)).toEqual([
+    expect(tools.map(tool => tool.name)).toEqual([
       'computer_observe',
       'mcp__first__search',
       'mcp__second__search',
     ])
 
-    await tools.find(tool => tool.function.name === 'mcp__second__search')?.execute({}, { messages: [], toolCallId: 'collision' })
+    await tools.find(tool => tool.name === 'mcp__second__search')?.execute({}, { callId: 'collision' })
     expect(runtime.callTool).toHaveBeenCalledWith(
       { name: 'second::search', arguments: {} },
-      expect.objectContaining({ toolCallId: 'collision' }),
+      expect.objectContaining({ callId: 'collision' }),
     )
   })
 
   it('emits strict parameter objects', async () => {
     const tools = await createMcpTools(createRuntime(), { proxy: 'active' })
     for (const name of ['builtIn_mcpListTools', 'builtIn_mcpCallTool']) {
-      const t = tools.find(entry => entry.function.name === name)
+      const t = tools.find(entry => entry.name === name)
       expect(t, `missing tool: ${name}`).toBeDefined()
-      expect(t?.function.parameters.additionalProperties).toBe(false)
+      expect(t?.inputSchema.schema.additionalProperties).toBe(false)
+      expect(t?.strict).toBe(true)
     }
   })
 
   it('builtIn_mcpCallTool uses flat name+arguments schema', async () => {
     const tools = await createMcpTools(createRuntime(), { proxy: 'active' })
-    const callTool = tools.find(entry => entry.function.name === 'builtIn_mcpCallTool')
+    const callTool = tools.find(entry => entry.name === 'builtIn_mcpCallTool')
     expect(callTool).toBeDefined()
 
-    const props = (callTool!.function.parameters as JsonSchema).properties!
+    const props = (callTool!.inputSchema.schema as JsonSchema).properties!
     expect((props.name as JsonSchema).type).toBe('string')
     expect((props.arguments as JsonSchema).type).toBe('string')
   })
 
   it('describes Computer Use routing and Host-gated GUI use', async () => {
     const [listTools] = await createMcpTools(createRuntime(), { proxy: 'active' })
-    expect(listTools.function.description).toContain('Do not call Terminal as a preflight')
-    expect(listTools.function.description).toContain('Use Computer Use tools for games, browsers, and GUI tasks')
+    expect(listTools.description).toContain('Do not call Terminal as a preflight')
+    expect(listTools.description).toContain('Use Computer Use tools for games, browsers, and GUI tasks')
   })
 })
 
@@ -290,17 +297,17 @@ describe('mcp discovery', () => {
     ] satisfies Awaited<ReturnType<McpToolRuntime['listTools']>>
     vi.mocked(runtime.listTools).mockResolvedValue(descriptors)
     const tools = await createMcpTools(runtime, { direct: descriptors, proxy: 'active' })
-    const terminal = tools.find(tool => tool.function.name === 'terminal_exec')!
-    expect(terminal.function.strict).toBe(false)
-    expect(terminal.function.parameters).toEqual(descriptors[0].inputSchema)
+    const terminal = tools.find(tool => tool.name === 'terminal_exec')!
+    expect(terminal.strict).toBe(false)
+    expect(terminal.inputSchema.schema).toEqual(descriptors[0].inputSchema)
     expect(runtime.listTools).not.toHaveBeenCalled()
-    const options = { messages: [], toolCallId: 'direct-call', attribution: { sessionId: 's', turnId: 't' }, abortSignal: new AbortController().signal }
+    const options = { callId: 'direct-call', attribution: { sessionId: 's', turnId: 't' }, signal: new AbortController().signal }
 
-    expect(tools.map(tool => tool.function.name)).toEqual(['builtIn_mcpListTools', 'builtIn_mcpCallTool', 'terminal_exec'])
+    expect(tools.map(tool => tool.name)).toEqual(['builtIn_mcpListTools', 'builtIn_mcpCallTool', 'terminal_exec'])
     await terminal.execute({ command: 'fixture' }, options)
     expect(runtime.callTool).toHaveBeenCalledExactlyOnceWith({ name: 'owned::terminal_exec', arguments: { command: 'fixture' } }, options)
     const [list] = tools
-    expect(await list.execute({}, { messages: [], toolCallId: 'list' })).not.toEqual(expect.arrayContaining([expect.objectContaining({ exposure: 'disabled' })]))
+    expect(JSON.parse(String(await list.execute({}, { callId: 'list' })))).not.toEqual(expect.arrayContaining([expect.objectContaining({ exposure: 'disabled' })]))
     expect(runtime.callTool).toHaveBeenCalledTimes(1)
   })
 
@@ -312,9 +319,9 @@ describe('mcp discovery', () => {
     ]
     vi.mocked(runtime.listTools).mockResolvedValue(descriptors)
     const [list] = await createMcpTools(runtime, { proxy: 'active' })
-    expect(await list.execute({ name: 'fixture::a' }, { messages: [], toolCallId: 'exact' })).toEqual([descriptors[0]])
+    expect(JSON.parse(String(await list.execute({ name: 'fixture::a' }, { callId: 'exact' })))).toEqual([descriptors[0]])
     expect(runtime.listTools).toHaveBeenCalledExactlyOnceWith('fixture::a')
-    expect(await list.execute({ name: 'fixture::missing' }, { messages: [], toolCallId: 'missing' })).toMatchObject({ isError: true })
+    expect(JSON.parse(String(await list.execute({ name: 'fixture::missing' }, { callId: 'missing' })))).toMatchObject({ isError: true })
     expect(runtime.callTool).not.toHaveBeenCalled()
   })
 
@@ -328,9 +335,9 @@ describe('mcp discovery', () => {
       throw new Error('Effect occurred, response lost.')
     })
     const [list, , terminal] = await createMcpTools(runtime, { direct, proxy: 'active' })
-    expect(await list.validate!({ name: null })).toEqual({ value: { name: null } })
-    expect(await list.execute({ name: null }, { messages: [], toolCallId: 'catalog' })).toEqual(await runtime.listTools())
-    expect(await terminal.execute({}, { messages: [], toolCallId: 'once' })).toMatchObject({ isError: true, content: [{ text: 'Effect occurred, response lost.' }] })
+    expect(await list.inputSchema.validate!({ name: null })).toEqual({ value: { name: null } })
+    expect(JSON.parse(String(await list.execute({ name: null }, { callId: 'catalog' })))).toEqual(await runtime.listTools())
+    expect(JSON.parse(String(await terminal.execute({}, { callId: 'once' })))).toMatchObject({ isError: true, content: [{ text: 'Effect occurred, response lost.' }] })
     expect(runtime.callTool).toHaveBeenCalledOnce()
     expect(effects).toBe(1)
   })
@@ -345,9 +352,9 @@ describe('mcp discovery', () => {
       structuredContent: { status: 'unknown', doNotReplay: true, pendingActionId: 'pending-1' },
     })
     const tools = await createMcpTools(runtime, { direct })
-    const computerAct = tools.find(tool => tool.function.name === 'computer_act')!
+    const computerAct = tools.find(tool => tool.name === 'computer_act')!
 
-    await expect(computerAct.execute({}, { messages: [], toolCallId: 'once' })).resolves.toMatchObject({
+    expect(JSON.parse(String(await computerAct.execute({}, { callId: 'once' })))).toMatchObject({
       isError: true,
       structuredContent: { status: 'unknown', doNotReplay: true, pendingActionId: 'pending-1' },
     })
@@ -361,7 +368,7 @@ describe('mcp discovery', () => {
 
     const tools = await createMcpTools(runtime, { direct, proxy: 'active' })
 
-    expect(tools.map(tool => tool.function.name)).toEqual(['builtIn_mcpListTools', 'builtIn_mcpCallTool', 'terminal_exec'])
+    expect(tools.map(tool => tool.name)).toEqual(['builtIn_mcpListTools', 'builtIn_mcpCallTool', 'terminal_exec'])
     expect(runtime.listTools).not.toHaveBeenCalled()
     expect(runtime.callTool).not.toHaveBeenCalled()
   })
@@ -377,13 +384,13 @@ describe('mcp discovery', () => {
 
     const [listTools] = await createMcpTools(runtime, { servers: ['fixture'], proxy: 'active' })
 
-    expect(listTools.function.description).toContain('Servers at registration: ["fixture"]')
-    expect(listTools.function.description).not.toContain('fixture::terminal_exec')
+    expect(listTools.description).toContain('Servers at registration: ["fixture"]')
+    expect(listTools.description).not.toContain('fixture::terminal_exec')
     expect(runtime.listTools).not.toHaveBeenCalled()
     expect(runtime.callTool).not.toHaveBeenCalled()
 
     vi.mocked(runtime.listTools).mockResolvedValue([])
-    const result = await listTools.execute({}, { messages: [], toolCallId: 'list-current' })
+    const result = await listTools.execute({}, { callId: 'list-current' })
 
     expect(result).toBe('No MCP tools are available. Do not retry discovery during this assistant turn.')
     expect(runtime.listTools).toHaveBeenCalledOnce()
@@ -408,7 +415,7 @@ describe('mcp discovery', () => {
     const runtime = createRuntime()
     const [listTools] = await createMcpTools(runtime, { proxy: 'active' })
 
-    const result = await listTools.execute({}, { messages: [], toolCallId: 'list-empty' })
+    const result = await listTools.execute({}, { callId: 'list-empty' })
 
     expect(result).toBe('No MCP tools are available. Do not retry discovery during this assistant turn.')
     expect(runtime.listTools).toHaveBeenCalledOnce()
@@ -424,9 +431,9 @@ describe('mcp discovery', () => {
     vi.mocked(runtime.listTools).mockRejectedValue(new Error('MCP connection closed.'))
     const [listTools] = await createMcpTools(runtime, { proxy: 'active' })
 
-    const result = await listTools.execute({}, { messages: [], toolCallId: 'list-failed' })
+    const result = await listTools.execute({}, { callId: 'list-failed' })
 
-    expect(result).toEqual({
+    expect(JSON.parse(String(result))).toEqual({
       isError: true,
       content: [{ type: 'text', text: 'MCP tool discovery failed: MCP connection closed.' }],
     })
@@ -445,10 +452,10 @@ describe('mcp discovery', () => {
     vi.mocked(runtime.listTools).mockResolvedValue(descriptors)
     const [listTools, callTool] = await createMcpTools(runtime, { proxy: 'active' })
 
-    expect(await listTools.execute({}, { messages: [], toolCallId: 'list-success' })).toEqual(descriptors)
-    expect(await callTool.execute({ name: 'memory::read_graph', arguments: '{}' }, { messages: [], toolCallId: 'call-success' }))
+    expect(JSON.parse(String(await listTools.execute({}, { callId: 'list-success' })))).toEqual(descriptors)
+    expect(JSON.parse(String(await callTool.execute({ name: 'memory::read_graph', arguments: '{}' }, { callId: 'call-success' }))))
       .toEqual({ content: [{ type: 'text', text: 'ok' }] })
-    expect(runtime.callTool).toHaveBeenCalledWith({ name: 'memory::read_graph', arguments: {} }, expect.objectContaining({ toolCallId: 'call-success' }))
+    expect(runtime.callTool).toHaveBeenCalledWith({ name: 'memory::read_graph', arguments: {} }, expect.objectContaining({ callId: 'call-success' }))
   })
 
   it('retains invocation failures as MCP error results', async () => {
@@ -457,9 +464,9 @@ describe('mcp discovery', () => {
     vi.mocked(runtime.callTool).mockRejectedValue(new Error('Unknown tool.'))
     const [, callTool] = await createMcpTools(runtime, { proxy: 'active' })
 
-    const result = await callTool.execute({ name: 'memory::missing', arguments: '{}' }, { messages: [], toolCallId: 'call-failed' })
+    const result = await callTool.execute({ name: 'memory::missing', arguments: '{}' }, { callId: 'call-failed' })
 
-    expect(result).toEqual({
+    expect(JSON.parse(String(result))).toEqual({
       dispatchOutcome: 'outcome_unknown',
       isError: true,
       content: [{ type: 'text', text: 'Unknown tool.' }],
@@ -470,14 +477,15 @@ describe('mcp discovery', () => {
     const runtime = createRuntime()
     const [, callTool] = await createMcpTools(runtime, { proxy: 'active' })
 
-    const result = await callTool.execute({ name: 'memory::write', arguments: '{' }, { messages: [], toolCallId: 'invalid-arguments' })
+    const result = await callTool.execute({ name: 'memory::write', arguments: '{' }, { callId: 'invalid-arguments' })
 
-    expect(result).toMatchObject({
+    const parsed = JSON.parse(String(result)) as { content: Array<{ text: string }> }
+    expect(parsed).toMatchObject({
       dispatchOutcome: 'failed_before_dispatch',
       isError: true,
       content: [{ type: 'text' }],
     })
-    expect((result as { content: Array<{ text: string }> }).content[0].text).toContain('JSON')
+    expect(parsed.content[0].text).toContain('JSON')
     expect(runtime.callTool).not.toHaveBeenCalled()
   })
 })

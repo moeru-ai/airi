@@ -25,7 +25,7 @@ const empty = recipe({ id: 'user:draft', name: 'Draft', instructions: '' })
 async function call(recipes: Recipe[], input: unknown, start: StartRecipe = async () => ({ status: 'started' })) {
   const startSpy = vi.fn(start)
   const [tool] = await createUseRecipeTool({ recipes: () => recipes, start: startSpy })
-  return { result: JSON.parse(String(await tool!.execute(input, { messages: [], toolCallId: 'call' }))), start: startSpy, tool: tool! }
+  return { result: JSON.parse(String(await tool!.execute(input, { callId: 'call' }))), start: startSpy, tool: tool! }
 }
 
 describe('recipe tool', () => {
@@ -33,7 +33,7 @@ describe('recipe tool', () => {
   it('loads the steps of a usable recipe, matched by name without letter case', async () => {
     const { result, start, tool } = await call([recipe({})], { name: 'research ', task: '' })
 
-    expect(tool.function.name).toBe(USE_RECIPE_TOOL_NAME)
+    expect(tool.name).toBe(USE_RECIPE_TOOL_NAME)
     expect(start).not.toHaveBeenCalled()
     expect(result).toEqual({ status: 'loaded', name: 'Research', instructions: 'Compare three options with prices.' })
   })
@@ -102,7 +102,7 @@ describe('recipe tool', () => {
   // Strict function calling rejects a schema whose objects leave a property out of `required`.
   it('declares every property as required', async () => {
     const { tool } = await call([], {})
-    const parameters = tool.function.parameters as { required: string[], properties: Record<string, unknown>, additionalProperties: boolean }
+    const parameters = tool.inputSchema.schema as { required: string[], properties: Record<string, unknown>, additionalProperties: boolean }
 
     expect(parameters.required.sort()).toEqual(Object.keys(parameters.properties).sort())
     expect(parameters.additionalProperties).toBe(false)

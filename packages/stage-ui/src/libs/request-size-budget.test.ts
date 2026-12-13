@@ -1,5 +1,4 @@
-import type { Conversation } from '@proj-airi/core-agent'
-import type { Message } from '@xsai/shared-chat'
+import type { Conversation, Message } from '@proj-airi/core-agent'
 
 import { describe, expect, it, vi } from 'vitest'
 

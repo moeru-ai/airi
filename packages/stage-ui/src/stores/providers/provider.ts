@@ -8,7 +8,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { getGenerationProvider, withReasoning } from '@proj-airi/provider-inference'
 import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { computedAsync, useAsyncState, useIntervalFn } from '@vueuse/core'
-import { listModels } from '@xsai/model'
+import { listModels, models } from '@xsai/model'
 import { uniqBy } from 'es-toolkit'
 import { defineStore, getActivePinia } from 'pinia'
 import { computed, onScopeDispose, ref, toRaw, watch } from 'vue'
@@ -724,10 +724,10 @@ export const useProviderStore = defineStore('provider', () => {
         return { models: [] }
 
       return {
-        models: normalizeProviderModels(providerId, await listModels({
+        models: normalizeProviderModels(providerId, await listModels(models({
           baseURL: baseUrl,
           ...(apiKey ? { apiKey } : {}),
-        })),
+        }))),
       }
     }
     finally {

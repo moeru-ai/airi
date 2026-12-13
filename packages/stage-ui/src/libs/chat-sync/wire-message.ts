@@ -1,6 +1,5 @@
-import type { ChatAssistantMessage, ChatHistoryItem } from '@proj-airi/core-agent'
+import type { ChatAssistantMessage, ChatHistoryItem, CommonContentPart } from '@proj-airi/core-agent'
 import type { NewMessagesPayload, WireMessage } from '@proj-airi/server-sdk-shared'
-import type { CommonContentPart } from '@xsai/shared-chat'
 
 import { questionsText } from '../../tools/ask-questions'
 
