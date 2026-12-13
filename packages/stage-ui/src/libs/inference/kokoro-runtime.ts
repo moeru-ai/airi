@@ -129,22 +129,17 @@ function awaitWithSignal(promise: Promise<void>, signal?: AbortSignal): Promise<
 
   return new Promise<void>((resolve, reject) => {
     function onAbort(): void {
-      cleanup()
       reject(toAbortError(signal!))
-    }
-
-    function cleanup(): void {
-      signal!.removeEventListener('abort', onAbort)
     }
 
     signal.addEventListener('abort', onAbort, { once: true })
     promise.then(
       () => {
-        cleanup()
+        signal.removeEventListener('abort', onAbort)
         resolve()
       },
       (error) => {
-        cleanup()
+        signal.removeEventListener('abort', onAbort)
         reject(error)
       },
     )

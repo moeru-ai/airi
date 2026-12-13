@@ -35,11 +35,8 @@ export function useInferencePreload(options: UseInferencePreloadOptions = {}) {
     const providerStore = useProviderConfigStore()
     const tasks: PreloadTask[] = []
 
-    // Check if Kokoro TTS is configured
     if (providerStore.configuredProviders['kokoro-local']) {
       const config = providerStore.getProviderConfig('kokoro-local')
-
-      // Determine which model to preload
       const modelId = (config?.model as string) || getDefaultKokoroModel(capabilities.supported, capabilities.fp16Supported)
       const modelDef = KOKORO_MODELS.find(m => m.id === modelId)
 
