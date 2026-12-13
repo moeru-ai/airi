@@ -3,7 +3,7 @@ export function backgroundTaskNoticeText(name: string, ok: boolean, report: stri
   return `${ok ? `The background task "${name}" finished.` : `The background task "${name}" could not finish.`}\n${report.trim()}`
 }
 
-/** The outcome and the report of a background task notice, or `undefined` for a text that this module did not write. */
+/** Reads a text that {@link backgroundTaskNoticeText} wrote. Another text reads as `undefined`. */
 export function readBackgroundTaskNotice(name: string, text: string): { ok: boolean, report: string } | undefined {
   const [head = '', ...report] = text.split('\n')
   for (const ok of [true, false]) {

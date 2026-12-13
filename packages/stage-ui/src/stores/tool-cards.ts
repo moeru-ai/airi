@@ -408,7 +408,7 @@ export const useToolCardsStore = defineStore('tool-cards', () => {
       .catch(error => console.warn('[tool-cards] Failed to ask for a card:', errorMessageFrom(error)))
   }
 
-  /** The card that draws a call: the card of its shape, or else the card of its whole tool. */
+  /** A card without a shape is keyed by its tool, so it draws the calls of the tool that no card of a shape draws. */
   function cardOf(call: { key: string, tool: string }) {
     return cardsByKey.value.get(call.key) ?? cardsByKey.value.get(call.tool)
   }

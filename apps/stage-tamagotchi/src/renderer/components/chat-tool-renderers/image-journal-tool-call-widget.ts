@@ -14,10 +14,7 @@ const CreatedImageSchema = pipe(string(), parseJson(), looseObject({
   message: optional(string()),
 }))
 
-/**
- * The reply shows the image that a call made, with its title. The row of the call shows every detail: where the image
- * went, the prompt, the image, the title, the gallery entry, and the message to the model.
- */
+/** The reply shows only the image and its title. The row of the call keeps every detail. */
 export const imageJournalToolCallWidget = defineToolCallWidget(ImageJournalToolCallWidget, (result) => {
   const created = safeParse(CreatedImageSchema, result)
   if (!created.success)
