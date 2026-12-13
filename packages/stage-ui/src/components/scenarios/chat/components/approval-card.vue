@@ -3,10 +3,11 @@ import type { MemoryApprovalKind } from '../../../../composables/use-analytics'
 import type { ApprovalDecision, ApprovalRequest } from '../../../../tools/approval'
 import type { ApprovalCall } from './approval-tools'
 
-import { useElementSize, useResizeObserver } from '@vueuse/core'
-import { computed, nextTick, onScopeDispose, ref, useId, useTemplateRef, watch } from 'vue'
+import { useElementSize } from '@vueuse/core'
+import { computed, onScopeDispose, ref, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import CardBodyFold from '../../../../libs/cards/parts/card-body-fold.vue'
 import ChatApprovalActions from './approval-actions.vue'
 import ChatApprovalCheck from './approval-check.vue'
 
@@ -118,77 +119,6 @@ const result = computed(() => {
   return count < units.value.length ? t(`${KEY}.result.partly`, { count, total: units.value.length }) : t(`${KEY}.result.approved`)
 })
 
-/** The lines of a body that the card shows before the owner shows all of it. */
-const FOLDED_LINES = 4
-/** The most lines that a body shown in full takes. A longer one scrolls inside them. */
-const SHOWN_LINES = 10
-
-// A body shows its folded lines. Shown in full, it scrolls inside the shown lines. Only its bottom edge
-// moves, on the curve of the table fold of the small cards. An edge that cuts text off fades over one line.
-const list = useTemplateRef<HTMLElement>('list')
-const bodies = new Map<string, HTMLElement>()
-/** The bodies that are longer than four lines, by `unit:row`, with their full height and their line height in pixels. */
-const folds = ref<Record<string, { full: number, line: number }>>({})
-const unfolded = ref<string[]>([])
-/** Whether an unfolded body has text above or below its scrolled view. */
-const cut = ref<Record<string, { top: boolean, bottom: boolean }>>({})
-
-function measure() {
-  const next: Record<string, { full: number, line: number }> = {}
-  for (const [key, element] of bodies) {
-    const line = Number.parseFloat(getComputedStyle(element).lineHeight)
-    if (line > 0 && element.scrollHeight > line * FOLDED_LINES + 1)
-      next[key] = { full: element.scrollHeight, line }
-  }
-  folds.value = next
-}
-useResizeObserver(list, measure)
-watch(units, () => nextTick(measure))
-
-function bodyRef(key: string) {
-  return (element: unknown) => {
-    if (element instanceof HTMLElement)
-      bodies.set(key, element)
-    else
-      bodies.delete(key)
-  }
-}
-
-function bodyStyle(key: string) {
-  const fold = folds.value[key]
-  // Before the card measures a body, it keeps the body folded, so a long one never shows in full for a frame.
-  if (!fold)
-    return { maxHeight: `${FOLDED_LINES}lh` }
-  const open = unfolded.value.includes(key)
-  const edges = open ? cut.value[key] ?? { top: false, bottom: fold.full > fold.line * SHOWN_LINES } : { top: false, bottom: true }
-  const mask = `linear-gradient(to bottom, transparent 0, black ${edges.top ? fold.line : 0}px, black calc(100% - ${edges.bottom ? fold.line : 0}px), transparent 100%)`
-  return {
-    maxHeight: `${open ? Math.min(fold.full, fold.line * SHOWN_LINES) : fold.line * FOLDED_LINES}px`,
-    maskImage: mask,
-    WebkitMaskImage: mask,
-  }
-}
-
-function scrolls(key: string) {
-  const fold = folds.value[key]
-  return Boolean(fold && unfolded.value.includes(key) && fold.full > fold.line * SHOWN_LINES)
-}
-
-function bodyScrolled(key: string, event: Event) {
-  const element = event.target as HTMLElement
-  cut.value = { ...cut.value, [key]: { top: element.scrollTop > 0, bottom: element.scrollTop + element.clientHeight < element.scrollHeight - 1 } }
-}
-
-function toggleBody(key: string) {
-  if (unfolded.value.includes(key)) {
-    // The edge moves back up over the first four lines, so the view goes back to them while it moves.
-    bodies.get(key)?.scrollTo({ top: 0, behavior: 'smooth' })
-    unfolded.value = unfolded.value.filter(item => item !== key)
-    return
-  }
-  unfolded.value = [...unfolded.value, key]
-}
-
 // The tray changes from the buttons to the result line when the owner decides, here or in another window. The bottom
 // edge of the card moves to the new height on the same curve, and the two lines cross-fade in place, on time.
 const trayInner = useTemplateRef<HTMLElement>('trayInner')
@@ -260,7 +190,7 @@ function decide(approved: boolean) {
 
     <!-- One list item for each unit, such as one memory entry or one recipe. A thin line between the units keeps the
       text as wide as the card allows. The rows of one unit stay together without a line. -->
-    <ul ref="list" :class="['m-0 flex list-none flex-col px-2 py-1']">
+    <ul :class="['m-0 flex list-none flex-col px-2 py-1']">
       <li
         v-for="(unit, index) in units"
         :key="index"
@@ -297,58 +227,24 @@ function decide(approved: boolean) {
             >{{ line }}</span>
             <span v-if="row.text" :id="rowIndex === 0 ? labelOf(index) : undefined" :class="['break-words text-xs font-medium', 'text-neutral-800 dark:text-neutral-100']">{{ row.text }}</span>
             <span v-if="row.meta?.length" :class="['break-words text-[11px]', 'text-neutral-400 dark:text-neutral-500']">{{ row.meta.map(textOf).filter(Boolean).join(' · ') }}</span>
-            <span
+            <CardBodyFold
               v-if="row.body"
-              :ref="bodyRef(`${index}:${rowIndex}`)"
-              :style="bodyStyle(`${index}:${rowIndex}`)"
-              :class="[
-                'break-words text-xs whitespace-pre-wrap',
-                'text-neutral-700 dark:text-neutral-200',
-                '[scrollbar-gutter:stable]',
-                'transition-[max-height]', cardEdgeMotionClasses,
-                scrolls(`${index}:${rowIndex}`) ? 'overflow-y-auto' : 'overflow-hidden',
-              ]"
-              @scroll="bodyScrolled(`${index}:${rowIndex}`, $event)"
-            >{{ row.body }}</span>
+              :body-class="['break-words text-xs whitespace-pre-wrap', 'text-neutral-700 dark:text-neutral-200']"
+            >{{ row.body }}</CardBodyFold>
             <!-- Each label sits light beside its value, in the columns of the table of the small cards. A long list folds
               like a body. -->
-            <dl
-              v-if="row.fields?.length"
-              :ref="bodyRef(`${index}:${rowIndex}`)"
-              :style="bodyStyle(`${index}:${rowIndex}`)"
-              :class="[
-                'm-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-[11px] leading-4',
-                '[scrollbar-gutter:stable]',
-                'transition-[max-height]', cardEdgeMotionClasses,
-                scrolls(`${index}:${rowIndex}`) ? 'overflow-y-auto' : 'overflow-hidden',
-              ]"
-              @scroll="bodyScrolled(`${index}:${rowIndex}`, $event)"
-            >
-              <template v-for="(field, fieldIndex) in row.fields" :key="fieldIndex">
-                <dt :class="['whitespace-nowrap', 'text-neutral-400 dark:text-neutral-500']">
-                  {{ textOf(field.label) }}
-                </dt>
-                <dd :class="['m-0 break-all', 'text-neutral-700 dark:text-neutral-200']">
-                  {{ paramOf(field.value) }}
-                </dd>
-              </template>
-            </dl>
-            <!-- The button of a long table in a small card. -->
-            <button
-              v-if="folds[`${index}:${rowIndex}`]"
-              type="button"
-              :aria-expanded="unfolded.includes(`${index}:${rowIndex}`)"
-              :class="[
-                'self-start flex items-center gap-1 rounded-lg px-1 py-0.5 text-[11px] outline-none',
-                'text-primary-600 transition-colors duration-150 hover:text-primary-700',
-                'dark:text-primary-300 dark:hover:text-primary-200',
-                'focus-visible:ring-2 focus-visible:ring-primary-400/60',
-              ]"
-              @click="toggleBody(`${index}:${rowIndex}`)"
-            >
-              <span aria-hidden="true" :class="[unfolded.includes(`${index}:${rowIndex}`) ? 'i-tabler:chevron-up' : 'i-tabler:chevron-down', 'text-xs']" />
-              {{ unfolded.includes(`${index}:${rowIndex}`) ? t('stage.chat.card.show-less') : t(`${KEY}.show-all`) }}
-            </button>
+            <CardBodyFold v-if="row.fields?.length" :body-class="['text-[11px] leading-4']">
+              <dl :class="['m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3']">
+                <template v-for="(field, fieldIndex) in row.fields" :key="fieldIndex">
+                  <dt :class="['whitespace-nowrap', 'text-neutral-400 dark:text-neutral-500']">
+                    {{ textOf(field.label) }}
+                  </dt>
+                  <dd :class="['m-0 break-all', 'text-neutral-700 dark:text-neutral-200']">
+                    {{ paramOf(field.value) }}
+                  </dd>
+                </template>
+              </dl>
+            </CardBodyFold>
             <span
               v-for="(line, lineIndex) in row.details?.map(textOf).filter(Boolean)"
               :key="`detail-${lineIndex}`"

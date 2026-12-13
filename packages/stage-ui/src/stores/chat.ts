@@ -59,6 +59,7 @@ import { resolveLlmTools } from './ai/chat-llm/tool-resolver'
 import { useLlmToolsStore } from './ai/chat-llm/tools'
 import { useLlmToolsetPromptsStore } from './ai/chat-llm/toolset-prompts'
 import { useAuthStore } from './auth'
+import { backgroundTaskNoticeText, backgroundTaskSource } from './chat/background-task-notice'
 import { createCompactPriority } from './chat/compact-priority'
 import { createMinecraftContext, createRuntimePromptContext, createUserAccountContext } from './chat/context-providers'
 import { useChatContextStore } from './chat/context-store'
@@ -578,8 +579,8 @@ export const useChatStore = defineStore('chat', () => {
   /** Runs one task: its own send without voice, then its status and a notice to the parent conversation. */
   async function runBackgroundTask(recipe: Recipe, sessionId: string, request: { parentSessionId: string, task: string, tools: ChatToolReference[] }) {
     const notify = (ok: boolean, text: string) => notifyConversation(request.parentSessionId, {
-      source: `recipe:${recipe.name}`,
-      text: `${ok ? `The background task "${recipe.name}" finished.` : `The background task "${recipe.name}" could not finish.`}\n${text.trim()}`,
+      source: backgroundTaskSource(recipe.name),
+      text: backgroundTaskNoticeText(recipe.name, ok, text),
     })
     // A cancelled send ends without an error. Only the change that moves the task out of `running` reports, so a stopped task never reports a result.
     try {
@@ -1410,7 +1411,7 @@ export const useChatStore = defineStore('chat', () => {
           content: extractMessageText(message),
         })
       }
-      // Each finished call of a saved reply becomes the latest call on the card of its tool.
+      // Each finished call of a saved reply that the card of its tool draws becomes the latest call on that card.
       for (const slice of message.slices) {
         if (slice.type !== 'tool-call')
           continue
