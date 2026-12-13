@@ -22,9 +22,21 @@ type ChatBilling = ReturnType<typeof createOpenAiRouteBilling>
 type ChatBillingPolicy = Awaited<ReturnType<ChatBilling['authorizeChat']>>
 type RouteTelemetry = ReturnType<typeof createRouteTelemetry>
 
+const toolCallDeltaSchema = object({
+  function: nullish(object({
+    name: nullish(string()),
+    arguments: nullish(string()),
+  })),
+})
+
 const outputChunkSchema = object({
   choices: array(object({
-    delta: object({ content: nullish(string()), reasoning: nullish(string()), reasoning_content: nullish(string()), tool_calls: nullish(array(unknown())) }),
+    delta: object({
+      content: nullish(string()),
+      reasoning: nullish(string()),
+      reasoning_content: nullish(string()),
+      tool_calls: nullish(array(toolCallDeltaSchema)),
+    }),
   })),
 })
 
@@ -257,8 +269,14 @@ function streamChatCompletion(input: {
               deliveredOutputChars += delta.reasoning.length
             if (delta.reasoning_content)
               deliveredOutputChars += delta.reasoning_content.length
-            if (delta.tool_calls?.length)
-              deliveredOutputChars += JSON.stringify(delta.tool_calls).length
+            if (delta.tool_calls?.length) {
+              for (const toolCall of delta.tool_calls) {
+                if (toolCall.function?.name)
+                  deliveredOutputChars += toolCall.function.name.length
+                if (toolCall.function?.arguments)
+                  deliveredOutputChars += toolCall.function.arguments.length
+              }
+            }
           }
         }
       }

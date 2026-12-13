@@ -130,17 +130,33 @@ describe('openAI gateway request security', () => {
     })).toThrow('Generation input exceeds maximum text length')
 
     const largeBase64Image = `data:image/png;base64,${'A'.repeat(MAX_GENERATION_INPUT_TEXT_CHARS + 50_000)}`
+    const largeAudioBase64 = 'B'.repeat(MAX_GENERATION_INPUT_TEXT_CHARS + 50_000)
     const valid = sanitizeChatCompletionsBody({
       model: 'auto',
       messages: [{
         role: 'user',
         content: [
-          { type: 'text', text: 'describe this image' },
+          { type: 'text', text: 'describe this image and audio' },
           { type: 'image_url', image_url: { url: largeBase64Image } },
+          { type: 'input_audio', input_audio: { data: largeAudioBase64, format: 'wav' } },
+          { type: 'file', file: { file_data: largeAudioBase64, filename: 'clip.bin' } },
         ],
       }],
     })
     expect(valid.inputTextChars).toBeLessThan(200)
+
+    const validResponses = sanitizeResponsesBody({
+      model: 'auto',
+      input: [{
+        role: 'user',
+        content: [
+          { type: 'input_text', text: 'transcribe' },
+          { type: 'input_audio', input_audio: { data: largeAudioBase64, format: 'mp3' } },
+          { type: 'input_file', file_data: largeAudioBase64, filename: 'doc.pdf' },
+        ],
+      }],
+    })
+    expect(validResponses.inputTextChars).toBeLessThan(200)
   })
 
   it.each([

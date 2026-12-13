@@ -1,11 +1,32 @@
 import { createBadRequestError } from '@proj-airi/backend-shared/http'
-import { array, integer, minValue, number, object, pipe, record, safeParse, string, unknown } from 'valibot'
+import { array, integer, literal, minValue, number, object, optional, pipe, record, safeParse, string, unknown } from 'valibot'
 
 const gatewayRequestBodySchema = record(string(), unknown())
 const positiveIntegerSchema = pipe(number(), integer(), minValue(1))
 const stringValueSchema = string()
 const unknownArraySchema = array(unknown())
 const mediaUrlObjectSchema = object({ url: string() })
+const inputAudioPartSchema = object({
+  type: literal('input_audio'),
+  input_audio: object({
+    data: string(),
+    format: optional(string()),
+  }),
+})
+const fileContentPartSchema = object({
+  type: literal('file'),
+  file: object({
+    file_data: optional(string()),
+    filename: optional(string()),
+    file_id: optional(string()),
+  }),
+})
+const inputFilePartSchema = object({
+  type: literal('input_file'),
+  file_data: optional(string()),
+  file_url: optional(string()),
+  filename: optional(string()),
+})
 
 /**
  * Maximum total text characters allowed across messages/input/instructions
@@ -98,10 +119,6 @@ const MEDIA_URL_KEYS: ReadonlySet<string> = new Set([
   'video_url',
   'audio_url',
   'file_url',
-])
-
-const MEDIA_INLINE_DATA_KEYS: ReadonlySet<string> = new Set([
-  'file_data',
 ])
 
 /** Conservative USD pricing fallback for client-cancelled (499) streams that already delivered output. */
@@ -253,6 +270,50 @@ function inspectContentTree(root: unknown, maxTextChars: number): number {
       continue
     seen.add(parsedRecord.output)
 
+    // Exempt encoded binary payloads inside recognized audio/file content parts
+    // (still bounded by the HTTP inference body limit) without exempting text.
+    const parsedAudioPart = safeParse(inputAudioPartSchema, parsedRecord.output)
+    if (parsedAudioPart.success) {
+      for (const [key, value] of Object.entries(parsedRecord.output)) {
+        if (key === 'input_audio') {
+          if (parsedAudioPart.output.input_audio.format !== undefined)
+            pending.push(parsedAudioPart.output.input_audio.format)
+          continue
+        }
+        pending.push(value)
+      }
+      continue
+    }
+
+    const parsedFilePart = safeParse(fileContentPartSchema, parsedRecord.output)
+    if (parsedFilePart.success) {
+      for (const [key, value] of Object.entries(parsedRecord.output)) {
+        if (key === 'file') {
+          if (parsedFilePart.output.file.filename !== undefined)
+            pending.push(parsedFilePart.output.file.filename)
+          if (parsedFilePart.output.file.file_id !== undefined)
+            pending.push(parsedFilePart.output.file.file_id)
+          continue
+        }
+        pending.push(value)
+      }
+      continue
+    }
+
+    const parsedInputFilePart = safeParse(inputFilePartSchema, parsedRecord.output)
+    if (parsedInputFilePart.success) {
+      for (const [key, value] of Object.entries(parsedRecord.output)) {
+        if (key === 'file_data')
+          continue
+        if (key === 'file_url' && parsedInputFilePart.output.file_url !== undefined) {
+          validateMediaUrl(parsedInputFilePart.output.file_url)
+          continue
+        }
+        pending.push(value)
+      }
+      continue
+    }
+
     for (const [key, value] of Object.entries(parsedRecord.output)) {
       if (MEDIA_URL_KEYS.has(key)) {
         const directUrl = safeParse(stringValueSchema, value)
@@ -265,11 +326,6 @@ function inspectContentTree(root: unknown, maxTextChars: number): number {
           validateMediaUrl(nestedUrl.output.url)
           continue
         }
-      }
-      if (MEDIA_INLINE_DATA_KEYS.has(key)) {
-        const inlineData = safeParse(stringValueSchema, value)
-        if (inlineData.success && isDataUri(inlineData.output))
-          continue
       }
       pending.push(value)
     }
