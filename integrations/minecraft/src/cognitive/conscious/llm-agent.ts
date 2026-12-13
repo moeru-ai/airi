@@ -1,6 +1,7 @@
-import type { Message } from '@xsai/shared-chat'
+import type { Message } from '@xsai/text'
 
-import { generateText } from '@xsai/generate-text'
+import { generateText } from '@xsai/text'
+import { chat } from '@xsai/text-chat'
 
 export interface LLMConfig {
   baseURL: string
@@ -84,23 +85,33 @@ export class LLMAgent {
       : undefined
 
     try {
-      const response = await generateText({
+      const response = await generateText(chat({
         baseURL: this.config.baseURL,
         apiKey: this.config.apiKey,
         model: this.config.model,
-        messages: options.messages,
         headers: { 'Accept-Encoding': 'identity' },
-        abortSignal: controller.signal,
-        ...(options.responseFormat && { responseFormat: options.responseFormat }),
+        ...(options.responseFormat && { extraBody: { response_format: options.responseFormat } }),
+      }), {
+        input: options.messages,
+        signal: controller.signal,
         ...(shouldSendReasoning && {
           // Enable reasoning with configurable effort (default: low)
-          reasoning: options.reasoning ?? { effort: 'low' },
+          reasoningEffort: options.reasoning?.effort ?? 'low',
         }),
-      } as Parameters<typeof generateText>[0])
+      })
+
+      const reasoning = typeof response.message.content === 'string'
+        ? undefined
+        : response.message.content
+          .filter(part => part.type === 'reasoning')
+          .flatMap(part => part.content)
+          .filter(part => part.type === 'text')
+          .map(part => part.text)
+          .join('') || undefined
 
       return {
         text: response.text ?? '',
-        reasoning: (response as any).reasoningText,
+        reasoning,
         usage: response.usage,
       }
     }
