@@ -3,6 +3,7 @@ import type { Recipe, RecipeFields } from '@proj-airi/stage-ui/stores/recipes'
 
 import { MODEL_DECIDES_STEPS } from '@proj-airi/core-agent'
 import { WIP } from '@proj-airi/stage-ui/components'
+import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { SKILL_ICONS } from '@proj-airi/stage-ui/tools/icons'
 import { Button, Checkbox, FieldCheckbox, GhostButton, SelectTab } from '@proj-airi/ui'
@@ -21,6 +22,7 @@ type RecipeTab = 'conversation' | 'auto-run'
 
 const { t } = useI18n()
 const recipesStore = useRecipesStore()
+const { trackMemoryItemManaged } = useAnalytics()
 const { recipes, proposalsEnabled } = storeToRefs(recipesStore)
 
 const KEY = 'settings.pages.modules.memory-long-term.recipes'
@@ -93,17 +95,25 @@ function grantsOf(recipe: Recipe) {
 
 async function addRecipe(fields: RecipeFields) {
   await recipesStore.add({ ...fields, enabled: true })
+  trackMemoryItemManaged({ item_type: 'recipe', action: 'added' })
   closeForms()
 }
 
 async function saveRecipe(id: string, fields: RecipeFields) {
   await recipesStore.update(id, fields)
+  trackMemoryItemManaged({ item_type: 'recipe', action: 'updated' })
   closeForms()
 }
 
 async function removeRecipe(id: string) {
   await recipesStore.remove(id)
+  trackMemoryItemManaged({ item_type: 'recipe', action: 'deleted' })
   closeForms()
+}
+
+async function toggleRecipeEnabled(id: string, value: boolean) {
+  await recipesStore.setEnabled(id, value)
+  trackMemoryItemManaged({ item_type: 'recipe', action: 'toggled' })
 }
 </script>
 
@@ -209,7 +219,7 @@ async function removeRecipe(id: string) {
               :model-value="recipe.enabled"
               :disabled="!recipe.approved"
               :aria-label="t(`${KEY}.enabled`, { name: recipe.name })"
-              @update:model-value="value => recipesStore.setEnabled(recipe.id, value)"
+              @update:model-value="value => toggleRecipeEnabled(recipe.id, value)"
             />
           </div>
 

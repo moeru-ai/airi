@@ -4,6 +4,7 @@ import type { ApprovalGrantDetails, ApprovalGrantMode, ApprovalGrantScope, AutoG
 
 import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { useLocalStorage } from '@vueuse/core'
 import { millisecondsInMinute } from 'date-fns/constants'
 import { computed, onScopeDispose, ref, shallowRef, toValue, watch } from 'vue'
@@ -120,6 +121,7 @@ export function useAutoExpiryClock(expiries: () => number[], onExpired: () => vo
  */
 export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefined>) {
   const { t } = useI18n()
+  const { trackSettingsChanged } = useAnalytics()
   const grants = useApprovalGrants()
   const consents = useRememberedApprovalConsents()
 
@@ -164,6 +166,7 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
     const id = activeSession()
     if (!id)
       return false
+    const previousMode = details.value[lane].mode
     busy.value = true
     error.value = ''
     // The picker moves at once. The description changes when Main returns the granted mode with its scope.
@@ -184,7 +187,16 @@ export function useSessionApproval(sessionId: MaybeRefOrGetter<string | undefine
       picked.value = rest
       busy.value = false
     }
-    return accepted && id === toValue(sessionId) && details.value[lane].mode === mode
+    const applied = accepted && id === toValue(sessionId) && details.value[lane].mode === mode
+    if (applied && previousMode !== mode) {
+      trackSettingsChanged({
+        setting_name: lane === 'terminal' ? 'desktop_approval_mode_terminal' : 'desktop_approval_mode_computer_use',
+        previous_value: previousMode,
+        new_value: mode,
+        source: 'chat_menu',
+      })
+    }
+    return applied
   }
 
   /** A choice in the picker of one lane. A narrower mode, and a remembered mode, apply at once. */

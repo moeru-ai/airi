@@ -2143,6 +2143,7 @@ describe('chat store contract', () => {
       conversation_id: 'session-1',
       error_code: 'llm_response_failed',
       failure_stage: 'llm_response',
+      input_mode: 'text_input',
       model_id: 'gpt-test',
       provider_id: 'mock-provider',
       round_id: expect.any(String),
