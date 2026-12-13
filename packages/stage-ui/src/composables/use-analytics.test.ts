@@ -431,4 +431,63 @@ describe('useAnalytics product events', () => {
       surface: 'modal',
     })
   })
+
+  it('emits voice call, memory approval, memory management, desktop tool approval, reply card, and unified plan/character events', () => {
+    const analytics = useAnalytics()
+
+    analytics.trackPlanSelected('rc_go_monthly', { entry_surface: 'settings_flux', payment_channel: 'revenuecat' })
+    analytics.trackCharacterCreated({ character_id: 'card-1', character_type: 'card', source: 'scratch' })
+    analytics.trackVoiceCallStarted({ outcome: 'started', stt_provider_id: 'sherpaw' })
+    analytics.trackVoiceCallEnded({ duration_ms: 42_000, end_reason: 'user_hangup', stt_provider_id: 'sherpaw' })
+    analytics.trackMemoryApprovalResolved({ approval_kind: 'memory_share', decision: 'partially_approved', unit_count: 3, kept_count: 2 })
+    analytics.trackMemoryItemManaged({ item_type: 'recipe', action: 'added' })
+    analytics.trackDesktopToolApprovalResolved({ lane: 'terminal', outcome: 'approved' })
+    analytics.trackReplyCardInteracted({ card_type: 'reply_choices', question_count: 2, answered_count: 2 })
+
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(1, 'plan_selected', {
+      plan_id: 'rc_go_monthly',
+      entry_surface: 'settings_flux',
+      payment_channel: 'revenuecat',
+    })
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(2, 'character_created', {
+      character_id: 'card-1',
+      character_type: 'card',
+      source: 'scratch',
+      app_surface: 'web',
+    })
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(3, 'voice_call_started', {
+      outcome: 'started',
+      stt_provider_id: 'sherpaw',
+      app_surface: 'web',
+    })
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(4, 'voice_call_ended', {
+      duration_ms: 42_000,
+      end_reason: 'user_hangup',
+      stt_provider_id: 'sherpaw',
+      app_surface: 'web',
+    })
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(5, 'memory_approval_resolved', {
+      approval_kind: 'memory_share',
+      decision: 'partially_approved',
+      unit_count: 3,
+      kept_count: 2,
+      app_surface: 'web',
+    })
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(6, 'memory_item_managed', {
+      item_type: 'recipe',
+      action: 'added',
+      app_surface: 'web',
+    })
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(7, 'desktop_tool_approval_resolved', {
+      lane: 'terminal',
+      outcome: 'approved',
+      app_surface: 'web',
+    })
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(8, 'reply_card_interacted', {
+      card_type: 'reply_choices',
+      question_count: 2,
+      answered_count: 2,
+      app_surface: 'web',
+    })
+  })
 })

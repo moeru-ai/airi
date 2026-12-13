@@ -65,17 +65,21 @@ export class HostApprovals {
   private readonly settledByMain = new Set<string>()
   private readonly stop: () => void
 
-  constructor(private readonly channel: HostApprovalChannel, private readonly history: {
-    /** The tool calls of the messages that the history shows. A hidden message keeps its rows but shows nothing. */
-    shownToolCalls: () => Set<string>
-    /** The area that the history shows its messages in. */
-    root: MaybeComputedElementRef
-    /**
-     * The insets of the root that other parts cover, for example the composer, as a CSS `rootMargin`. A ref, so the
-     * observers rebuild only when the margin changes.
-     */
-    rootMargin: Readonly<Ref<string>>
-  }) {
+  constructor(
+    private readonly channel: HostApprovalChannel,
+    private readonly history: {
+      /** The tool calls of the messages that the history shows. A hidden message keeps its rows but shows nothing. */
+      shownToolCalls: () => Set<string>
+      /** The area that the history shows its messages in. */
+      root: MaybeComputedElementRef
+      /**
+       * The insets of the root that other parts cover, for example the composer, as a CSS `rootMargin`. A ref, so the
+       * observers rebuild only when the margin changes.
+       */
+      rootMargin: Readonly<Ref<string>>
+    },
+    private readonly onDecided?: (lane: 'terminal' | 'computer_use', approved: boolean) => void,
+  ) {
     this.unplaced = computed(() => {
       const waiting = [...this.approvals.values()].filter(approval => !approval.settled)
       if (!waiting.length)
@@ -126,8 +130,10 @@ export class HostApprovals {
     this.approvals.set(view.actionId, { view, cardId: cardIdOf(view.actionId), toolCallId: view.kind === 'terminal' ? view.snapshot.toolCallId : view.toolCallId, settled: false })
     void this.cards.open(view).then(async (approved) => {
       this.markSettled(view.actionId)
-      if (approved !== undefined && !this.settledByMain.has(view.actionId))
+      if (approved !== undefined && !this.settledByMain.has(view.actionId)) {
+        this.onDecided?.(view.kind === 'terminal' ? 'terminal' : 'computer_use', approved)
         await this.channel.decide({ actionId: view.actionId, approved }).catch(error => console.warn('Failed to send an approval decision:', errorMessageFrom(error)))
+      }
     })
   }
 

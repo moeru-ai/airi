@@ -27,6 +27,7 @@ import { computed, onScopeDispose, ref, shallowRef, toRaw } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 
+import { useAnalytics } from '../../composables/use-analytics'
 import { DEFAULT_ARTISTRY_WIDGET_SPAWNING_PROMPT } from '../../constants/prompts/character-defaults'
 import { formatLive2DActPrompt } from '../../constants/prompts/live2d-act'
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
@@ -235,6 +236,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   // Pinia can then be another one, so keep the Pinia that owns this store.
   const pinia = getActivePinia()
   const { t, locale } = useI18n()
+  const { trackCharacterCreated } = useAnalytics()
   const authStore = useAuthStore()
   const { userId } = storeToRefs(authStore)
   const syncPreferences = useSyncPreferencesStore()
@@ -429,7 +431,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   }
 
   /**
-   * `source` feeds the `card_created` analytics event: `scratch` = built in
+   * `source` feeds the `character_created` analytics event: `scratch` = built in
    * the creation dialog, `import` = ccv3 JSON upload, `duplicate` = cloned
    * from an existing card (profile switcher), `template` = created from the
    * character template on a device without characters, `migration` = created
@@ -448,7 +450,11 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     if (!cards.value.has(activeCardId.value))
       await activateCard(newCardId)
 
-    captureAnalyticsEvent('card_created', { card_id: newCardId, source })
+    trackCharacterCreated({
+      character_id: newCardId,
+      character_type: 'card',
+      source,
+    })
     return newCardId
   }
 

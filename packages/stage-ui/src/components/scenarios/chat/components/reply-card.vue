@@ -7,6 +7,7 @@ import { useI18n } from 'vue-i18n'
 
 import CardView from '../../../../libs/cards/card-view.vue'
 
+import { useAnalytics } from '../../../../composables/use-analytics'
 import { cardRepliesKey } from '../../../../libs/cards/replies'
 import { useSettingsDeveloper } from '../../../../stores/settings/developer'
 import { useReplyActions } from '../composables/use-reply-actions'
@@ -32,8 +33,17 @@ const showProgram = ref(false)
 
 // A Suggestion or an Input of the card is an action of the reply, as the questions of a reply are. The reply locks all
 // of them while one sends.
+const { trackReplyCardInteracted } = useAnalytics()
 const { locked, send } = useReplyActions(() => props.messageId)
-provide(cardRepliesKey, { send: async text => Boolean(await send(text)), disabled: locked })
+provide(cardRepliesKey, {
+  send: async (text) => {
+    const sent = Boolean(await send(text))
+    if (sent)
+      trackReplyCardInteracted({ card_type: 'reply_card' })
+    return sent
+  },
+  disabled: locked,
+})
 </script>
 
 <template>

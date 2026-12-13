@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { SavedToolCard } from '@proj-airi/stage-ui/stores/tool-cards'
 
+import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { CardView } from '@proj-airi/stage-ui/libs/cards'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useToolCardsStore } from '@proj-airi/stage-ui/stores/tool-cards'
@@ -14,8 +15,20 @@ import { useI18n } from 'vue-i18n'
 import { toolCardSearchKey } from './tool-cards.search'
 
 const { t, locale } = useI18n()
+const { trackSettingsChanged } = useAnalytics()
 const toolCards = useToolCardsStore()
 const { enabled, replyCardsEnabled, replyCardFrequency, askQuestionsEnabled, cards } = storeToRefs(toolCards)
+
+watch(replyCardFrequency, (newValue, previousValue) => {
+  if (previousValue === undefined || newValue === previousValue)
+    return
+  trackSettingsChanged({
+    setting_name: 'reply_card_frequency',
+    previous_value: previousValue,
+    new_value: newValue,
+    source: 'settings',
+  })
+})
 const llmTools = useLlmToolsStore()
 
 const KEY = 'settings.pages.modules.tool-cards'

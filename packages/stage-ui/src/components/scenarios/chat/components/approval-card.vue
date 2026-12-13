@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { MemoryApprovalKind } from '../../../../composables/use-analytics'
 import type { ApprovalDecision, ApprovalRequest } from '../../../../tools/approval'
 import type { ApprovalCall } from './approval-tools'
 
@@ -9,6 +10,7 @@ import { useI18n } from 'vue-i18n'
 import ChatApprovalActions from './approval-actions.vue'
 import ChatApprovalCheck from './approval-check.vue'
 
+import { useAnalytics } from '../../../../composables/use-analytics'
 import { cardEdgeMotionClasses, cardHeadClasses, cardIconSquareClasses, cardListLineClasses, cardSurfaceClasses, cardTitleClasses, cardTrayClasses, cardWatermarkClasses } from '../../../../libs/cards/classes'
 import { TablerIcon } from '../../../../libs/tabler-icons'
 import { approvalOutcomeOf, approvalStates, decideApproval, forgetApproval, holdApproval, keptUnits } from '../../../../tools/approval'
@@ -33,7 +35,14 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const { textOf, paramOf } = useApprovalText()
+const { trackMemoryApprovalResolved } = useAnalytics()
 const KEY = 'stage.chat.reply-approval'
+
+const MEMORY_APPROVAL_KINDS: Record<string, MemoryApprovalKind> = {
+  'memory-share': 'memory_share',
+  'memory-change': 'memory_change',
+  'recipe': 'recipe',
+}
 
 interface CallEntry {
   id: string
@@ -214,6 +223,17 @@ function decide(approved: boolean) {
   if (!open.value)
     return
   sent.value = true
+  const totalUnits = units.value.length
+  const keptCount = approved ? picks.value.length : 0
+  const approvalKind = MEMORY_APPROVAL_KINDS[entries.value[0]?.request.kind ?? '']
+  if (approvalKind) {
+    trackMemoryApprovalResolved({
+      approval_kind: approvalKind,
+      decision: keptCount === 0 ? 'rejected' : keptCount < totalUnits ? 'partially_approved' : 'approved',
+      unit_count: totalUnits,
+      kept_count: keptCount,
+    })
+  }
   entries.value.forEach((entry, request) => {
     const items = units.value.flatMap((unit, index) => unit.request === request && picks.value.includes(index) ? [unit.local] : [])
     decideApproval(entry.id, approved && items.length ? { approved: true, items } : { approved: false })

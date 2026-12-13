@@ -168,6 +168,7 @@ async function handleBuy(stripePriceId: string) {
   trackPlanSelected(stripePriceId, {
     currency: selectedCurrency.value,
     entry_surface: 'settings_flux',
+    payment_channel: 'stripe',
   })
 
   loadingPriceId.value = stripePriceId
