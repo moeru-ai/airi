@@ -147,12 +147,12 @@ Pre-delivery client cancellations (zero delivered output) and upstream failures 
 ### Affected files and verification
 
 ```text
-server/apps/api/src/routes/openai/v1/
-  request-security.ts
-  middlewares/billing.ts
-  operations/chat-completions/index.ts
-  operations/responses/index.ts
-  route.test.ts
+server/apps/api/src/
+  services/domain/billing/billing.ts
+  routes/openai/v1/middlewares/billing.ts
+  routes/openai/v1/operations/chat-completions/index.ts
+  routes/openai/v1/operations/responses/index.ts
+  routes/openai/v1/route.test.ts
 ```
 
 Verify both Chat Completions and Responses settle estimated Flux on post-delivery `499` cancellations while continuing not to debit pre-delivery cancellations.

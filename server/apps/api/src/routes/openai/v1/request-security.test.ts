@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { chatCompletionsAdapter } from '../../../services/adapters/llm/chat-completions'
 import { responsesAdapter } from '../../../services/adapters/llm/responses'
+import { estimateCancelledStreamCostUsage } from '../../../services/domain/billing/billing'
 import {
-  estimateCancelledStreamCostUsd,
   MAX_GENERATION_INPUT_TEXT_CHARS,
   MAX_GENERATION_OUTPUT_TOKENS,
   sanitizeChatCompletionsBody,
@@ -68,6 +68,7 @@ describe('openAI gateway request security', () => {
       stream: true,
       stream_options: { include_usage: true },
       temperature: 0.7,
+      max_tokens: MAX_GENERATION_OUTPUT_TOKENS,
     })
     expect(chat.strippedUnknownKeys).toEqual(['user', 'custom_unknown_flag'])
     expect(warn).toHaveBeenCalledTimes(1)
@@ -85,8 +86,26 @@ describe('openAI gateway request security', () => {
       input: 'hello',
       store: false,
       include: ['reasoning.encrypted_content'],
+      max_output_tokens: MAX_GENERATION_OUTPUT_TOKENS,
     })
     expect(resp.strippedUnknownKeys).toEqual(['stop'])
+  })
+
+  it('applies the server ceiling when omitted while keeping smaller explicit output limits', () => {
+    const smallerChat = sanitizeChatCompletionsBody({
+      model: 'auto',
+      messages: [{ role: 'user', content: 'hi' }],
+      max_completion_tokens: 1024,
+    })
+    expect(smallerChat.body.max_completion_tokens).toBe(1024)
+    expect(smallerChat.body.max_tokens).toBeUndefined()
+
+    const smallerResp = sanitizeResponsesBody({
+      model: 'auto',
+      input: 'hi',
+      max_output_tokens: 2048,
+    })
+    expect(smallerResp.body.max_output_tokens).toBe(2048)
   })
 
   it('clamps excessive output token limits and rejects non-positive values', () => {
@@ -227,12 +246,14 @@ describe('openAI gateway request security', () => {
   })
 
   it('estimates a positive conservative USD cost for delivered-then-cancelled streams', () => {
-    const small = estimateCancelledStreamCostUsd({ inputTextChars: 100, outputChars: 20 })
+    const small = estimateCancelledStreamCostUsage({ inputTextChars: 100, outputChars: 20, requestId: 'req-1' })
     expect(small.costUsd).toBe(0.0005)
+    expect(small.generationId).toBe('cancelled:req-1')
 
-    const large = estimateCancelledStreamCostUsd({ inputTextChars: 400_000, outputChars: 16_000 })
-    expect(large.estimatedPromptTokens).toBe(100_000)
-    expect(large.estimatedCompletionTokens).toBe(4_000)
+    const large = estimateCancelledStreamCostUsage({ inputTextChars: 400_000, outputChars: 16_000, generationId: 'gen-1', requestId: 'req-2' })
+    expect(large.promptTokens).toBe(100_000)
+    expect(large.completionTokens).toBe(4_000)
+    expect(large.generationId).toBe('gen-1')
     expect(large.costUsd).toBeCloseTo(0.116, 5)
   })
 })

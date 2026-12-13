@@ -121,11 +121,6 @@ const MEDIA_URL_KEYS: ReadonlySet<string> = new Set([
   'file_url',
 ])
 
-/** Conservative USD pricing fallback for client-cancelled (499) streams that already delivered output. */
-const CANCELLED_INPUT_USD_PER_MILLION_TOKENS = 1.0
-const CANCELLED_OUTPUT_USD_PER_MILLION_TOKENS = 4.0
-const CANCELLED_MIN_COST_USD = 0.0005
-
 export interface GatewaySecurityLogger {
   withFields: (fields: Record<string, unknown>) => {
     warn: (message: string) => void
@@ -352,6 +347,7 @@ function sanitizeGatewayBody(input: {
   protocol: 'chat-completions' | 'responses'
   contentRoots: unknown[]
   outputTokenFields: string[]
+  defaultOutputTokenField: string
   userId?: string
   logger?: GatewaySecurityLogger
 }): SanitizedRequestResult {
@@ -386,8 +382,14 @@ function sanitizeGatewayBody(input: {
     }).warn('Stripped unsupported top-level gateway request parameters')
   }
 
-  for (const field of input.outputTokenFields)
+  let hasExplicitOutputLimit = false
+  for (const field of input.outputTokenFields) {
     sanitizeMaxOutputField(sanitized, field)
+    if (sanitized[field] !== undefined && sanitized[field] !== null)
+      hasExplicitOutputLimit = true
+  }
+  if (!hasExplicitOutputLimit)
+    sanitized[input.defaultOutputTokenField] = MAX_GENERATION_OUTPUT_TOKENS
 
   let inputTextChars = 0
   for (const root of input.contentRoots) {
@@ -418,6 +420,7 @@ export function sanitizeChatCompletionsBody(
     protocol: 'chat-completions',
     contentRoots: [parsed.output.messages, parsed.output.tools],
     outputTokenFields: ['max_tokens', 'max_completion_tokens'],
+    defaultOutputTokenField: 'max_tokens',
     userId: options?.userId,
     logger: options?.logger,
   })
@@ -438,6 +441,7 @@ export function sanitizeResponsesBody(
     protocol: 'responses',
     contentRoots: [parsed.output.input, parsed.output.instructions, parsed.output.tools],
     outputTokenFields: ['max_output_tokens'],
+    defaultOutputTokenField: 'max_output_tokens',
     userId: options?.userId,
     logger: options?.logger,
   })
@@ -464,20 +468,4 @@ export function stripDisallowedUpstreamFields(body: Record<string, unknown>): Re
       cleaned[key] = value
   }
   return cleaned
-}
-
-/**
- * Estimates a conservative USD cost for a streaming request cancelled by the
- * client (HTTP 499) after upstream already delivered output tokens, preventing
- * zero-cost streaming cancellation arbitrage when final usage frames are cut off.
- */
-export function estimateCancelledStreamCostUsd(input: {
-  inputTextChars: number
-  outputChars: number
-}): { costUsd: number, estimatedPromptTokens: number, estimatedCompletionTokens: number } {
-  const estimatedPromptTokens = Math.max(1, Math.ceil(Math.max(0, input.inputTextChars) / 4))
-  const estimatedCompletionTokens = Math.max(1, Math.ceil(Math.max(0, input.outputChars) / 4))
-  const rawUsd = (estimatedPromptTokens * CANCELLED_INPUT_USD_PER_MILLION_TOKENS + estimatedCompletionTokens * CANCELLED_OUTPUT_USD_PER_MILLION_TOKENS) / 1_000_000
-  const costUsd = Math.max(CANCELLED_MIN_COST_USD, Math.round(rawUsd * 1_000_000) / 1_000_000)
-  return { costUsd, estimatedPromptTokens, estimatedCompletionTokens }
 }
