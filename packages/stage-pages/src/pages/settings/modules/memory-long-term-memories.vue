@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { MemoryEntry } from '@proj-airi/stage-ui/types/memory'
 
+import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { useChatMigrationStore } from '@proj-airi/stage-ui/stores/chat-migration'
 import { useMemoryStore } from '@proj-airi/stage-ui/stores/memory'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
@@ -18,6 +19,7 @@ const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const memory = useMemoryStore()
+const { trackMemoryItemManaged } = useAnalytics()
 const { cards } = storeToRefs(useAiriCardStore())
 const { deletedCharacterIds } = storeToRefs(useTrashStore())
 
@@ -67,8 +69,14 @@ function timeOf(entry: MemoryEntry) {
     : t(`${KEY}.saved-on`, { date: format(entry.updatedAt) })
 }
 
+function makeGeneral(entry: MemoryEntry) {
+  void memory.makeGeneral(entry)
+  trackMemoryItemManaged({ item_type: 'memory', action: 'made_general' })
+}
+
 function remove(entry: MemoryEntry) {
   void memory.remove(entry)
+  trackMemoryItemManaged({ item_type: 'memory', action: 'deleted' })
 }
 </script>
 
@@ -116,7 +124,7 @@ function remove(entry: MemoryEntry) {
             icon="i-solar:global-linear"
             :aria-label="t(`${KEY}.make_general`, { name: entry.description || entry.body })"
             :title="t(`${KEY}.make_general`, { name: entry.description || entry.body })"
-            @click="memory.makeGeneral(entry)"
+            @click="makeGeneral(entry)"
           />
           <GhostButton size="sm" icon="i-solar:trash-bin-minimalistic-linear" :aria-label="t(`${KEY}.forget`, { name: entry.description || entry.body })" :title="t(`${KEY}.forget`, { name: entry.description || entry.body })" @click="remove(entry)" />
         </li>
