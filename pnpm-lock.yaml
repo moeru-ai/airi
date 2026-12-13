@@ -4475,9 +4475,6 @@ importers:
       '@proj-airi/extension-protocol':
         specifier: workspace:*
         version: link:../extension-protocol
-      '@xsai/text':
-        specifier: 'catalog:'
-        version: 1.0.0-beta.12
 
   packages/plugin-sdk:
     dependencies:

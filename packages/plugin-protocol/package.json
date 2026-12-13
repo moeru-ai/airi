@@ -34,7 +34,6 @@
   },
   "dependencies": {
     "@moeru/eventa": "catalog:",
-    "@proj-airi/extension-protocol": "workspace:*",
-    "@xsai/text": "catalog:"
+    "@proj-airi/extension-protocol": "workspace:*"
   }
 }
