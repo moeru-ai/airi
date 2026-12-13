@@ -4,6 +4,7 @@ import type { MigrationBatch, MigrationProgress } from '@proj-airi/stage-ui/stor
 
 import { errorMessageFrom } from '@moeru/std'
 import { parseProfileReply, profilePromptFor, readExport, UnknownExportError } from '@proj-airi/chat-importers'
+import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { isEmptyPlan, planMigration } from '@proj-airi/stage-ui/libs/chat-migration'
 import { ExportFileTooLargeError, openExportFile } from '@proj-airi/stage-ui/libs/chat-migration-file'
 import { CHAT_MIGRATION_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
@@ -30,6 +31,7 @@ const featureFlags = useFeatureFlagsStore()
 const enabled = computed(() => featureFlags.isEnabled(CHAT_MIGRATION_FLAG.key))
 const { cards } = storeToRefs(useAiriCardStore())
 const { copy, copied } = useClipboard({ legacy: true })
+const analytics = useAnalytics()
 
 /** The product names of the sources. They are the same in every language. */
 const sourceNames: Record<ChatSource, string> = { chatgpt: 'ChatGPT', claude: 'Claude' }
@@ -147,12 +149,18 @@ async function selectFile(event: Event) {
     exported.value = undefined
     fileName.value = ''
     fileState.value = 'idle'
-    if (error instanceof UnknownExportError)
+    if (error instanceof UnknownExportError) {
       fileError.value = t(`${KEY}.chats.errors.unknown`)
-    else if (error instanceof ExportFileTooLargeError)
+      analytics.trackChatMigrationFailed({ stage: 'file', error_code: 'unknown_export' })
+    }
+    else if (error instanceof ExportFileTooLargeError) {
       fileError.value = t(`${KEY}.chats.errors.too-large`)
-    else
+      analytics.trackChatMigrationFailed({ stage: 'file', error_code: 'file_too_large' })
+    }
+    else {
       fileError.value = t(`${KEY}.chats.errors.read`)
+      analytics.trackChatMigrationFailed({ stage: 'file', error_code: 'file_read_failed' })
+    }
     console.warn('[chat-migration] Failed to read the export file:', errorMessageFrom(error))
   }
 }
@@ -173,13 +181,14 @@ function toggleGroup(id: string, selected: boolean) {
 
 async function runImport() {
   const current = plan.value
+  const source = exported.value?.source ?? 'paste'
   result.value = undefined
   progress.value = { done: 0, total: current.chats.length }
   try {
     const batch = await migration.run(
       current,
       {
-        source: exported.value?.source ?? 'paste',
+        source,
         ...(!exported.value && profile.value.source ? { sourceName: profile.value.source } : {}),
         ...(fileName.value ? { fileName: fileName.value } : {}),
       },
@@ -190,6 +199,12 @@ async function runImport() {
       text: t(`${KEY}.result.done`, { chats: current.chats.length, memories: batch.memoryIds.length, characters: batch.characterIds.length }),
       ...(batch.memoryIds.length ? { memoriesOf: batch.id } : {}),
     }
+    analytics.trackChatMigrationCompleted({
+      source,
+      chat_count: current.chats.length,
+      memory_count: batch.memoryIds.length,
+      character_count: batch.characterIds.length,
+    })
     exported.value = undefined
     fileName.value = ''
     fileState.value = 'idle'
@@ -197,6 +212,7 @@ async function runImport() {
   }
   catch (error) {
     result.value = { tone: 'danger', text: t(`${KEY}.result.failed`) }
+    analytics.trackChatMigrationFailed({ stage: 'import', error_code: 'import_failed', source })
     console.error('[chat-migration] The import failed:', errorMessageFrom(error))
   }
   finally {
@@ -204,10 +220,16 @@ async function runImport() {
   }
 }
 
+function copyPrompt() {
+  void copy(profilePrompt.value)
+  analytics.trackChatMigrationPromptCopied()
+}
+
 async function removeBatch(batch: MigrationBatch) {
   try {
     await migration.remove(batch.id)
     result.value = { tone: 'success', text: t(`${KEY}.batches.deleted`) }
+    analytics.trackChatMigrationDeleted({ source: batch.source })
   }
   catch (error) {
     result.value = { tone: 'danger', text: t('settings.pages.data.status.action_error') }
@@ -319,7 +341,7 @@ function batchTitle(batch: MigrationBatch) {
       <div :class="['flex flex-col', 'gap-2', 'rounded-lg', 'bg-white dark:bg-neutral-900/60', 'p-3']">
         <pre :class="['max-h-40 overflow-y-auto', 'whitespace-pre-wrap break-words', 'font-mono text-xs', 'text-neutral-600 dark:text-neutral-300']">{{ profilePrompt }}</pre>
         <div>
-          <Button size="sm" :icon="copied ? 'i-solar:check-circle-linear' : 'i-solar:copy-linear'" @click="copy(profilePrompt)">
+          <Button size="sm" :icon="copied ? 'i-solar:check-circle-linear' : 'i-solar:copy-linear'" @click="copyPrompt">
             {{ copied ? t(`${KEY}.profile.copied`) : t(`${KEY}.profile.copy`) }}
           </Button>
         </div>
