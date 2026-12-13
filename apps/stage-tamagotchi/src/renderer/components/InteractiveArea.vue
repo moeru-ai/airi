@@ -13,7 +13,7 @@ import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-appr
 import { ChatBackgroundTasks, ChatHistory, JournalPreviewModal } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
 import { ChatApprovalCard, ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
-import { LIST_ROW_TRANSITION, useListReorderMotion } from '@proj-airi/stage-ui/composables'
+import { LIST_ROW_TRANSITION, useAnalytics, useListReorderMotion } from '@proj-airi/stage-ui/composables'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
@@ -344,12 +344,15 @@ const historyMessages = computed(() => messages.value)
 const assistantLabel = computed(() => activeCard.value?.name?.trim() || undefined)
 const isActiveSessionSending = computed(() => activeTurns.value.some(turn => turn.sessionId === activeSessionId.value))
 const visibleStreamingMessage = streamingMessage
+const { trackDesktopToolApprovalResolved } = useAnalytics()
 const hostApprovals = new HostApprovals(useHostApprovalChannel(), {
   // A message that the feed hides keeps its place but takes no input, so its cards wait above the composer.
   shownToolCalls: () => toolCallIdsOf(historyMessages.value.slice(props.expiredBefore), visibleStreamingMessage.value),
   root: computed(() => viewportLayout.value?.historyLayer),
   // The controls at the top and the composer cover the ends of the history, so a card under them is out of view.
   rootMargin: computed(() => `${-props.headInset}px 0px ${-Math.round(viewportLayout.value?.composerCover ?? 0)}px 0px`),
+}, (lane, approved) => {
+  trackDesktopToolApprovalResolved({ lane, outcome: approved ? 'approved' : 'rejected' })
 })
 provide(hostApprovalsKey, hostApprovals)
 onScopeDispose(() => hostApprovals.dispose())

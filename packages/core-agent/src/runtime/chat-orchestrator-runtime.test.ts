@@ -1336,6 +1336,7 @@ describe('createChatOrchestratorRuntime', () => {
       roundId: 'user-id',
       durationMs: 360,
       hasVoice: true,
+      inputMode: 'voice_plugin',
       inputTokens: 12,
       model: 'gpt-test',
       outputTokens: 8,
@@ -1476,12 +1477,28 @@ describe('createChatOrchestratorRuntime', () => {
       conversationId: 'session-1',
       errorCode: 'llm_response_failed',
       failureStage: 'llm_response',
+      inputMode: 'text_input',
       model: 'gpt-test',
       provider: 'mock-provider',
       roundId: 'user-id',
       source: 'text',
       turnIndex: 1,
     }])
+  })
+
+  it('marks explicit voice_call inputMode as voice telemetry without plugin input metadata', async () => {
+    const harness = createHarness()
+
+    await harness.runtime.ingest('hello from voice call', {
+      model: 'gpt-test',
+      chatProvider: provider,
+      inputMode: 'voice_call',
+    })
+
+    expect(harness.telemetry.messageRound).toEqual([expect.objectContaining({
+      hasVoice: true,
+      inputMode: 'voice_call',
+    })])
   })
 
   it('emits a round failure for later turns without repeating activation failure', async () => {
