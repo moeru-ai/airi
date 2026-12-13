@@ -111,11 +111,22 @@ describe('openAI gateway request security', () => {
     expect(() => sanitizeResponsesBody({ model: 'auto', input: 'hi', max_output_tokens: -5 })).toThrow('max_output_tokens must be a positive integer')
   })
 
-  it('rejects oversized text input while exempting inline data URIs', () => {
+  it('rejects oversized text input while exempting inline data URIs only in media fields', () => {
     const oversized = 'a'.repeat(MAX_GENERATION_INPUT_TEXT_CHARS + 1)
     expect(() => sanitizeChatCompletionsBody({
       model: 'auto',
       messages: [{ role: 'user', content: oversized }],
+    })).toThrow('Generation input exceeds maximum text length')
+
+    // Ordinary text starting with `data:` must NOT bypass text length checks or pricing.
+    const spoofedDataPrefix = `data:text/plain,${'a'.repeat(MAX_GENERATION_INPUT_TEXT_CHARS + 1)}`
+    expect(() => sanitizeChatCompletionsBody({
+      model: 'auto',
+      messages: [{ role: 'user', content: spoofedDataPrefix }],
+    })).toThrow('Generation input exceeds maximum text length')
+    expect(() => sanitizeResponsesBody({
+      model: 'auto',
+      input: spoofedDataPrefix,
     })).toThrow('Generation input exceeds maximum text length')
 
     const largeBase64Image = `data:image/png;base64,${'A'.repeat(MAX_GENERATION_INPUT_TEXT_CHARS + 50_000)}`

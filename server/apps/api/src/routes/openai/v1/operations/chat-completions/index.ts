@@ -148,8 +148,9 @@ export function chatCompletions(deps: V1RouteDeps): GatewayCallback<'chat-comple
       }
 
       if (stream) {
-        handoffToStream = true
-        return streamChatCompletion({
+        if (!response.body)
+          throw createBadGatewayError('Chat upstream returned no body')
+        const streamResponse = streamChatCompletion({
           observation,
           deps,
           response,
@@ -167,6 +168,8 @@ export function chatCompletions(deps: V1RouteDeps): GatewayCallback<'chat-comple
           telemetry,
           logger,
         })
+        handoffToStream = true
+        return streamResponse
       }
 
       return await completeNonStreamingChat({

@@ -100,6 +100,10 @@ const MEDIA_URL_KEYS: ReadonlySet<string> = new Set([
   'file_url',
 ])
 
+const MEDIA_INLINE_DATA_KEYS: ReadonlySet<string> = new Set([
+  'file_data',
+])
+
 /** Conservative USD pricing fallback for client-cancelled (499) streams that already delivered output. */
 const CANCELLED_INPUT_USD_PER_MILLION_TOKENS = 1.0
 const CANCELLED_OUTPUT_USD_PER_MILLION_TOKENS = 4.0
@@ -223,15 +227,13 @@ function inspectContentTree(root: unknown, maxTextChars: number): number {
     const current = pending.pop()
     const parsedString = safeParse(stringValueSchema, current)
     if (parsedString.success) {
-      if (!isDataUri(parsedString.output)) {
-        textChars += parsedString.output.length
-        if (textChars > maxTextChars) {
-          throw createBadRequestError(
-            `Generation input exceeds maximum text length of ${maxTextChars} characters`,
-            'INPUT_TOO_LARGE',
-            { maxTextChars },
-          )
-        }
+      textChars += parsedString.output.length
+      if (textChars > maxTextChars) {
+        throw createBadRequestError(
+          `Generation input exceeds maximum text length of ${maxTextChars} characters`,
+          'INPUT_TOO_LARGE',
+          { maxTextChars },
+        )
       }
       continue
     }
@@ -263,6 +265,11 @@ function inspectContentTree(root: unknown, maxTextChars: number): number {
           validateMediaUrl(nestedUrl.output.url)
           continue
         }
+      }
+      if (MEDIA_INLINE_DATA_KEYS.has(key)) {
+        const inlineData = safeParse(stringValueSchema, value)
+        if (inlineData.success && isDataUri(inlineData.output))
+          continue
       }
       pending.push(value)
     }
