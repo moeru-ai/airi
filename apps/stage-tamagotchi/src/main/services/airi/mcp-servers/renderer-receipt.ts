@@ -17,24 +17,23 @@ export function markBundledAction(
 ) {
   if (!connection.bundled || !connection.direct || !connection.current || connection.aborted)
     return
-  const data = result.structuredContent
   // The bundled executor returns one summary and an optional PNG. Neither a nested envelope nor an image is proof.
   const [summary, image] = result.content ?? []
-  if (result.dispatchOutcome !== 'response_received' || result.isError || data?.status !== 'executed' || data.doNotReplay
+  if (result.dispatchOutcome !== 'response_received' || result.isError || result.structuredContent?.status !== 'executed' || result.structuredContent.doNotReplay
     || !result.content || result.content.length > 2 || summary?.type !== 'text' || typeof summary.text !== 'string'
     || !summary.text.trim() || summary.text.trimStart().startsWith('{')
     || (result.content.length === 2 && (image?.type !== 'image' || image.mimeType !== 'image/png' || typeof image.data !== 'string' || !image.data.trim()))) {
     return
   }
 
-  const model = record(data.modelDecision)
-  const auth = record(data.authorization)
-  const execution = record(data.execution)
-  const verification = record(data.businessVerification)
-  const backend = record(data.backendResult)
+  const model = record(result.structuredContent.modelDecision)
+  const auth = record(result.structuredContent.authorization)
+  const execution = record(result.structuredContent.execution)
+  const verification = record(result.structuredContent.businessVerification)
+  const backend = record(result.structuredContent.backendResult)
   if (model?.kind !== 'model_decision' || model.toolName !== 'computer_act'
     || typeof connection.decisionId !== 'string' || !connection.decisionId.trim() || model.decisionId !== connection.decisionId
-    || data.action !== connection.actionKind || record(model.action)?.kind !== connection.actionKind || record(data.policy)?.requiresApproval !== true
+    || result.structuredContent.action !== connection.actionKind || record(model.action)?.kind !== connection.actionKind || record(result.structuredContent.policy)?.requiresApproval !== true
     || auth?.kind !== 'authorization' || auth.source !== 'host' || auth.status !== 'granted'
     || execution?.kind !== 'execution' || execution.status !== 'delivered' || execution.dispatch !== 'accepted' || execution.doNotReplay !== false
     || typeof execution.executionId !== 'string' || !execution.executionId.trim()
@@ -43,7 +42,9 @@ export function markBundledAction(
     return
   }
 
-  Object.defineProperty(result, provenance, { value: { ...owner, executionId: execution.executionId } })
+  const receipt = { ...owner, executionId: execution.executionId }
+  Object.defineProperty(result, provenance, { value: receipt })
+  return receipt
 }
 
 export function forRenderer(result: LocalResult) {

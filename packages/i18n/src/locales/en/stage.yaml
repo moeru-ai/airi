@@ -219,7 +219,6 @@ chat:
       denied: The tool reports no authorization or input delivery.
       pending: The tool is waiting for authorization.
       authorized: The tool reports authorization and input delivery. Task not verified.
-      delivered: The tool reports input delivery. Task not verified.
       observed: Observation call returned. Task not verified.
       matched: The tool reports a window match. Task not verified.
       mismatch: The tool reports a window mismatch. Task not verified.

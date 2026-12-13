@@ -1,6 +1,9 @@
-import type { ChatSlicesToolCall, ChatSlicesToolCallResult } from '../../../../types/chat'
+import type { ChatAssistantMessage, ChatSlicesToolCall, ChatSlicesToolCallResult } from '../../../../types/chat'
 
+import { isComputerUseTool } from '@proj-airi/stage-shared/computer-use'
 import { array, boolean, literal, object, optional, parseJson, picklist, pipe, regex, safeParse, string } from 'valibot'
+
+import { hasLiveInputDelivery } from '../../../../stores/live-computer-use-receipts'
 
 const identifier = pipe(string(), regex(/\S/))
 const check = picklist(['foreground_app', 'window_title', 'screenshot_ready'])
@@ -43,16 +46,38 @@ const envelope = pipe(string(), parseJson(), object({
   })),
 }))
 
-type ReceiptLabel = 'unknown' | 'cancelled' | 'rejected' | 'denied' | 'pending' | 'authorized' | 'delivered' | 'observed' | 'matched' | 'mismatch' | 'png' | 'invalid-png'
+type ReceiptLabel = 'unknown' | 'cancelled' | 'rejected' | 'denied' | 'pending' | 'authorized' | 'observed' | 'matched' | 'mismatch' | 'png' | 'invalid-png'
 
 /**
  * History has no trusted issuer. Attribute results to the tool and never infer task completion from the payload.
  * A generic rerun replaces the stored evidence, even for a read-only observation. A new check needs its own call.
  */
-export function readComputerUseReceipt(call: ChatSlicesToolCall['toolCall'], result?: ChatSlicesToolCallResult) {
-  if (call.toolName !== 'computer_act' && call.toolName !== 'computer_verify' && call.toolName !== 'computer_observe')
-    return undefined
-  return { label: result && receiptLabel(call, result), canRerun: false }
+export function readComputerUseReceipt(call: ChatSlicesToolCall['toolCall'], result?: ChatSlicesToolCallResult, reply?: {
+  owner?: ChatAssistantMessage & { id?: string }
+  index: number
+  streaming?: boolean
+  interrupted?: boolean
+}) {
+  if (!isComputerUseTool(call.toolName))
+    return
+  const interrupted = !result && reply?.interrupted && !reply.streaming
+  let label: ReceiptLabel | undefined
+  if (interrupted) {
+    label = 'unknown'
+  }
+  else if (call.toolName === 'computer_act' && reply?.owner && !reply.streaming && !reply.interrupted
+    && hasLiveInputDelivery(reply.owner, reply.index, call, result)) {
+    label = 'authorized'
+  }
+  else if (result) {
+    label = receiptLabel(call, result)
+  }
+
+  return {
+    label,
+    needsManualCheck: call.toolName === 'computer_act' && label === 'unknown' && !reply?.streaming,
+    interrupted: Boolean(interrupted),
+  }
 }
 
 function receiptLabel(call: ChatSlicesToolCall['toolCall'], result: ChatSlicesToolCallResult): ReceiptLabel {
@@ -113,14 +138,5 @@ function receiptLabel(call: ChatSlicesToolCall['toolCall'], result: ChatSlicesTo
     return matched ? 'matched' : 'mismatch'
   }
 
-  if (data.modelDecision?.toolName !== toolName || data.status !== 'executed' || execution?.status !== 'delivered'
-    || execution.dispatch !== 'accepted' || data.backendResult?.performed === false || data.backendResult?.timedOut
-    || verification.status !== 'not_run' || verification.executionId !== execution.executionId) {
-    return 'unknown'
-  }
-  if (authorization?.status === 'granted')
-    return 'authorized'
-  if (authorization?.status === 'not_required')
-    return 'delivered'
   return 'unknown'
 }

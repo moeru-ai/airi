@@ -1,8 +1,10 @@
+import type { ChatDelivery } from '@proj-airi/stage-shared/chat-request'
 import type { ChatStreamEventContext, StreamingAssistantMessage } from '@proj-airi/stage-ui/types/chat'
 
 import type { ElectronMcpCallToolResult, ElectronMcpRendererReceipt } from '../../../shared/eventa'
 
-import { createChatHooks } from '@proj-airi/core-agent'
+import { chatContentToInputSegments, createChatHooks } from '@proj-airi/core-agent'
+import { useElectronEventaContext } from '@proj-airi/electron-vueuse'
 import { resolveLlmTools } from '@proj-airi/stage-ui/stores/ai/chat-llm/tool-resolver'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { hasLiveInputDelivery } from '@proj-airi/stage-ui/stores/live-computer-use-receipts'
@@ -12,9 +14,11 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import * as v from 'valibot'
 
 import { forRenderer, markBundledAction } from '../../../main/services/airi/mcp-servers/renderer-receipt'
+import { chatDeliveryChanged } from '../../../shared/eventa/terminal-approval'
 import { useTamagotchiMcpToolsStore } from './mcp'
 
 const call = vi.fn<() => Promise<ElectronMcpCallToolResult & { rendererReceipt?: ElectronMcpRendererReceipt }>>()
+const finish = vi.fn<(_: { requestId: string, delivery?: ChatDelivery }) => Promise<void>>()
 let hooks: ReturnType<typeof createChatHooks>
 let stored: StreamingAssistantMessage
 let ended: (event: { body: { sessionId: string, turnId: string, status: string } }) => void
@@ -34,6 +38,8 @@ vi.mock('@proj-airi/electron-vueuse', async () => {
         return async () => ({ servers: [{ name: 'airi-terminal', state: 'running' }] })
       if (id.endsWith('chat-request:register-receive'))
         return async () => ({ requestId: 'request' })
+      if (id.endsWith('chat-request:finish-receive'))
+        return finish
       return async () => ({})
     },
   }
@@ -83,15 +89,22 @@ function shot(capture: boolean) {
   }
 }
 
-it.each(['live', 'text live', 'text unowned', 'text mismatch', 'unowned', 'mismatch', 'duplicate', 'cancelled', 'wrong execution', 'wrong transcript', 'wrong arguments'] as const)('keeps private IPC metadata out of the model and transcript: %s', async (scenario) => {
+// https://github.com/moeru-ai/airi/pull/3803#discussion_r4903329053
+// ROOT CAUSE:
+// The vision model replaces the image before Chat records both copies of the result.
+// Check the same image or description in both copies and require the private Host receipt.
+it.each(['live', 'described', 'unreadable', 'described unowned', 'text live', 'text unowned', 'text mismatch', 'unowned', 'mismatch', 'duplicate', 'cancelled', 'wrong execution', 'wrong transcript', 'wrong arguments'] as const)('keeps private IPC metadata out of the model and transcript: %s', async (scenario) => {
   const pinia = createPinia()
   setActivePinia(pinia)
   onTestFinished(() => disposePinia(pinia))
   hooks = createChatHooks()
+  finish.mockReset().mockResolvedValue(undefined)
   const store = useTamagotchiMcpToolsStore()
   await store.refresh()
   await hooks.emitBeforeSendHooks('Test', context)
+  const described = scenario.startsWith('described') || scenario === 'unreadable'
   const [tool] = await resolveLlmTools({
+    describeImage: described ? async () => scenario === 'unreadable' ? '' : 'An editor.' : undefined,
     builtInTools: [],
     debugTools: [],
     webSearchTools: [],
@@ -111,18 +124,18 @@ it.each(['live', 'text live', 'text unowned', 'text mismatch', 'unowned', 'misma
   expect(parts).toEqual(capture
     ? [
         { type: 'text', text: 'Clicked.' },
-        { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } },
+        described
+          ? { type: 'text', text: scenario === 'unreadable' ? 'The vision model failed to read this image.' : '[Image description from the vision model]\nAn editor.\n[End image description]' }
+          : { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } },
         { type: 'text', text: JSON.stringify({ dispatchOutcome: 'response_received', structuredContent: reply.structuredContent }) },
       ]
     : reply)
   expect(JSON.stringify(parts)).not.toContain('rendererReceipt')
   const textPart = v.object({ type: v.literal('text'), text: v.string() })
   const projected = capture
-    ? v.parse(v.tuple([textPart, v.object({ type: v.literal('image_url'), image_url: v.object({ url: v.string() }) }), textPart]), parts)
+    ? v.parse(v.tuple([textPart, v.union([textPart, v.object({ type: v.literal('image_url'), image_url: v.object({ url: v.string() }) })]), textPart]), parts)
     : JSON.stringify(parts)
-  const output = typeof projected === 'string'
-    ? [{ type: 'text' as const, text: projected }]
-    : [{ ...projected[0] }, { type: 'image' as const, url: projected[1].image_url.url }, { ...projected[2] }]
+  const output = chatContentToInputSegments(projected)
 
   const toolCall = { toolName: 'computer_act', toolCallId: 'call', toolCallType: 'function' as const, args: '{}' }
   const result = { type: 'tool-call-result' as const, id: 'call', result: projected }
@@ -158,7 +171,33 @@ it.each(['live', 'text live', 'text unowned', 'text mismatch', 'unowned', 'misma
   await hooks.emitAssistantMessageHooks({ ...stored }, '', context)
   expect(hasLiveInputDelivery(stored, 0, toolCall, result)).toBe(false)
   ended({ body: { sessionId: 'session', turnId: 'turn', status: scenario === 'cancelled' ? 'cancelled' : 'finished' } })
-  expect(hasLiveInputDelivery(stored, 0, toolCall, result)).toBe(scenario === 'live' || scenario === 'text live')
+  const live = ['live', 'text live', 'described', 'unreadable'].includes(scenario)
+  expect(hasLiveInputDelivery(stored, 0, toolCall, result)).toBe(live)
   expect(JSON.stringify(stored)).toBe(original)
-  expect(hasLiveInputDelivery(structuredClone(stored), 0, toolCall, result)).toBe(false)
+  const delivery = finish.mock.calls[0]?.[0].delivery
+  if (!live) {
+    expect(delivery).toBeUndefined()
+    return
+  }
+  expect(delivery).toEqual({
+    sessionId: 'session',
+    turnId: 'turn',
+    requestId: 'request',
+    replyId: 'reply',
+    calls: [{ callId: 'call', executionId: 'e1', index: 0, invocationId: 'turn/0/call', hasImage: capture }],
+  })
+  const ipc = useElectronEventaContext().value
+  stored = structuredClone(stored)
+  const copy = stored.slices[0]!
+  if (copy.type !== 'tool-call')
+    throw new Error('Expected the replicated call.')
+  const follower = () => hasLiveInputDelivery(stored, 0, copy.toolCall, { type: 'tool-call-result', ...stored.tool_results[0]! })
+  expect(follower()).toBe(false)
+  await ipc.emit(chatDeliveryChanged, structuredClone(delivery!))
+  expect(follower()).toBe(true)
+  await ipc.emit(chatDeliveryChanged, { requestId: 'other' })
+  expect(follower()).toBe(true)
+  await ipc.emit(chatDeliveryChanged, { requestId: 'request' })
+  expect(follower()).toBe(false)
+  expect(JSON.stringify(stored)).toBe(original)
 })

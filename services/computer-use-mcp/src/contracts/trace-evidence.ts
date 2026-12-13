@@ -7,15 +7,13 @@ interface AttemptProjection {
   result: 'not_run' | 'unknown'
 }
 
-function projectAttempt(contracts?: AgentExecutionContracts): AttemptProjection {
-  const authorization = contracts?.authorization.status ?? 'unknown'
-  const execution = contracts?.execution
-  if (execution?.status === 'not_started' && execution.dispatch === 'not_started' && execution.doNotReplay === false
-    && contracts?.businessVerification.status === 'not_run') {
+function projectAttempt({ authorization: { status: authorization }, execution, businessVerification }: AgentExecutionContracts): AttemptProjection {
+  if (execution.status === 'not_started' && execution.dispatch === 'not_started' && execution.doNotReplay === false
+    && businessVerification.status === 'not_run') {
     return { authorization, dispatch: 'not_dispatched', result: 'not_run' }
   }
 
-  if (execution?.status === 'delivered' && execution.dispatch === 'accepted' && execution.doNotReplay === false
+  if (execution.status === 'delivered' && execution.dispatch === 'accepted' && execution.doNotReplay === false
     && (authorization === 'granted' || authorization === 'not_required')) {
     return { authorization, dispatch: 'delivered', result: 'unknown' }
   }

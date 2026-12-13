@@ -1,62 +1,8 @@
-import type { ChatStreamEventContext, StreamingAssistantMessage } from '../types/chat'
-
 import { describe, expect, it } from 'vitest'
+import { computed, nextTick, reactive, shallowRef, watch } from 'vue'
 
-import { createLiveComputerUseReceipts, hasLiveInputDelivery } from './live-computer-use-receipts'
-
-const context: ChatStreamEventContext = {
-  sessionId: 'session',
-  turnId: 'turn',
-  message: { id: 'generation', role: 'user', content: '' },
-  contexts: {},
-  composedMessage: [],
-}
-const attribution = { sessionId: context.sessionId, turnId: context.turnId, toolCallId: 'call' }
-
-const deliveryText = JSON.stringify({
-  dispatchOutcome: 'response_received',
-  structuredContent: {
-    status: 'executed',
-    modelDecision: { kind: 'model_decision', toolName: 'computer_act' },
-    authorization: { kind: 'authorization', source: 'host', status: 'granted' },
-    execution: { kind: 'execution', executionId: 'e1', status: 'delivered', dispatch: 'accepted', doNotReplay: false },
-    businessVerification: { kind: 'business_verification', status: 'not_run', executionId: 'e1' },
-  },
-})
-
-function capturedReply(): StreamingAssistantMessage {
-  return {
-    role: 'assistant',
-    id: 'reply',
-    content: '',
-    slices: [{ type: 'tool-call', toolCall: { toolName: 'computer_act', toolCallId: 'call', toolCallType: 'function', args: '{}' } }],
-    tool_results: [{ id: 'call', result: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } }, { type: 'text', text: deliveryText }] }],
-    generationTranscript: {
-      type: 'assistant',
-      id: 'turn',
-      status: 'completed',
-      rounds: [{
-        id: 'turn/0',
-        modelCall: { model: 'fixture', finishReason: 'stop' },
-        content: [{ type: 'tool', invocationId: 'turn/0/call' }],
-        projectionIssues: [],
-        toolInvocations: [{
-          id: 'turn/0/call',
-          callId: 'call',
-          name: 'computer_act',
-          arguments: '{}',
-          execution: { status: 'succeeded', output: [{ type: 'image', url: 'data:image/png;base64,AA==' }, { type: 'text', text: deliveryText }] },
-        }],
-      }],
-    },
-  }
-}
-
-function delivered(message: StreamingAssistantMessage) {
-  const slice = message.slices[0]
-  const result = message.tool_results[0]
-  return slice?.type === 'tool-call' && hasLiveInputDelivery(message, 0, slice.toolCall, result && { type: 'tool-call-result', ...result })
-}
+import { attribution, capturedReply, context, delivered } from './fixtures/computer-use'
+import { createLiveComputerUseReceipts } from './live-computer-use-receipts'
 
 describe('live Computer Use input delivery', () => {
   function start() {
@@ -81,6 +27,53 @@ describe('live Computer Use input delivery', () => {
     expect(delivered({ ...stored })).toBe(false)
     receipts.begin({ ...context, turnId: 'other' }, 'later')
     expect(delivered(stored)).toBe(false)
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3803#discussion_r4903329047
+  // ROOT CAUSE:
+  // Pinia copies the history without private evidence. Only an independent live receipt can bind that copy.
+  it.each(['receipt first', 'snapshot first'])('binds a follower reply once, with the %s', async (order) => {
+    const { receipts, message, stored, accept } = start()
+    accept!('e1', true)
+    receipts.bind('request', context, message, [stored])
+    const delivery = receipts.end('session', 'request', true)
+    expect(delivery).toBeDefined()
+    const follower = createLiveComputerUseReceipts()
+    const copy = reactive(structuredClone(stored))
+    const history = shallowRef(order === 'receipt first' ? [] : [copy])
+    const visible = computed(() => delivered(copy))
+    let proposals = 0
+    const stop = watch(copy, () => proposals++, { flush: 'sync' })
+    expect(visible.value).toBe(false)
+    follower.follow(structuredClone(delivery!), () => history.value)
+    history.value = [copy]
+    await nextTick()
+    expect(visible.value).toBe(true)
+    const restored = structuredClone(stored)
+    history.value = [restored]
+    await nextTick()
+    expect(delivered(restored)).toBe(false)
+    follower.reset()
+    expect(visible.value).toBe(false)
+    expect(proposals).toBe(0)
+    stop()
+  })
+
+  it('drops a pending receipt on revocation and refuses a different invocation', async () => {
+    const { receipts, message, stored, accept } = start()
+    accept!('e1', true)
+    receipts.bind('request', context, message, [stored])
+    const delivery = receipts.end('session', 'request', true)!
+    const follower = createLiveComputerUseReceipts()
+    const copy = structuredClone(stored)
+    const history = shallowRef<typeof stored[]>([])
+    follower.follow(delivery, () => history.value)
+    follower.forget('request')
+    history.value = [copy]
+    await nextTick()
+    expect(delivered(copy)).toBe(false)
+    follower.follow({ ...delivery, calls: [{ ...delivery.calls[0]!, invocationId: 'different' }] }, () => history.value)
+    expect(delivered(copy)).toBe(false)
   })
 
   it.each(['call', 'result', 'invocation', 'projection', 'missing', 'interrupted', 'elsewhere', 'inline', 'replaced', 'failed', 'duplicate'] as const)('rejects a %s conflict', (kind) => {

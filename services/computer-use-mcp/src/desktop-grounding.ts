@@ -266,11 +266,11 @@ export function formatGroundingForAgent(
   }
   else {
     lines.push(`  Targets (${snapshot.targetCandidates.length}):`)
-    for (const c of snapshot.targetCandidates.slice(0, VISIBLE_TARGET_LIMIT)) {
-      const b = c.bounds
-      const focused = c.focused ? ' [focused]' : ''
-      const disabled = c.enabled === false ? ' [disabled]' : ''
-      lines.push(`    [${c.id}] ${c.source} ${c.role} "${c.label}"${focused}${disabled} @(${b.x},${b.y} ${b.width}x${b.height}) conf=${c.confidence.toFixed(2)}`)
+    for (const candidate of snapshot.targetCandidates.slice(0, VISIBLE_TARGET_LIMIT)) {
+      const { id, source, role, label, bounds, confidence } = candidate
+      const focused = candidate.focused ? ' [focused]' : ''
+      const disabled = candidate.enabled === false ? ' [disabled]' : ''
+      lines.push(`    [${id}] ${source} ${role} "${label}"${focused}${disabled} @(${bounds.x},${bounds.y} ${bounds.width}x${bounds.height}) conf=${confidence.toFixed(2)}`)
     }
     if (snapshot.targetCandidates.length > VISIBLE_TARGET_LIMIT) {
       lines.push(`    ... and ${snapshot.targetCandidates.length - VISIBLE_TARGET_LIMIT} more`)

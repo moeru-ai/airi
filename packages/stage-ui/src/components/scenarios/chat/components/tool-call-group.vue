@@ -18,7 +18,6 @@ import ToolCallPayload from './tool-call-payload.vue'
 import { tablerIconMask } from '../../../../libs/tabler-icons'
 import { readCallSummary } from '../../../../stores/ai/chat-llm/tool-call-summary'
 import { useLlmToolsStore } from '../../../../stores/ai/chat-llm/tools'
-import { hasLiveInputDelivery } from '../../../../stores/live-computer-use-receipts'
 import { canRerunToolCall } from '../../../../stores/tool-call-rerun'
 import { readToolCardCall, useToolCardsStore } from '../../../../stores/tool-cards'
 import { toolIconOf } from '../../../../tools/icons'
@@ -70,21 +69,19 @@ const calls = computed(() => {
     // The icon draws in the element of the tool icon, so it keeps the size and the color of that icon. The tool icon
     // shows when no candidate leads to an icon.
     const result = props.resultOf(item.sliceIndex)
-    const receipt = readComputerUseReceipt(item.toolCall, result)
+    const receipt = readComputerUseReceipt(item.toolCall, result, {
+      owner: props.receiptOwner,
+      index: item.sliceIndex,
+      streaming: props.streaming,
+      interrupted: props.interrupted,
+    })
     const iconMask = receipt ? undefined : tablerIconMask(icons)
-    const interrupted = receipt && !result && props.interrupted && !props.streaming
-    let label = interrupted ? 'unknown' : receipt?.label
-    // A serialized action can look like a Host result. Only the current renderer has the private delivery record.
-    if (item.toolCall.toolName === 'computer_act' && (label === 'unknown' || label === 'authorized' || label === 'delivered')) {
-      const live = !props.streaming && !props.interrupted && props.receiptOwner
-        && hasLiveInputDelivery(props.receiptOwner, item.sliceIndex, item.toolCall, result)
-      label = live ? 'authorized' : 'unknown'
-    }
+    const label = receipt?.label
     const evidence = label && t(`${KEY}.computer-use.${label}`)
     const widget = props.widgets[item.toolCall.toolName]
     const reading = widget?.read(result?.result, item.toolCall.args)
     const title = widget?.title?.(result?.result, item.toolCall.args)
-    const state = interrupted || reading?.failed ? 'error' as const : resolveToolCallBlockState(result)
+    const state = receipt?.interrupted || reading?.failed ? 'error' as const : resolveToolCallBlockState(result)
     // A tool without a widget shows its result on a card. Only a finished call has a result for it. The card store
     // keeps the state of every call in the window, so the call names its message too.
     const read = !receipt && !widget && state === 'done' ? readToolCardCall(item.toolCall.toolName, item.toolCall.args, result?.result) : undefined
@@ -94,8 +91,8 @@ const calls = computed(() => {
       // A model summary can describe an intention. Only the receipt describes the outcome.
       summary: receipt ? undefined : summary,
       evidence,
-      needsManualCheck: !props.streaming && item.toolCall.toolName === 'computer_act' && label === 'unknown',
-      canRerun: (receipt?.canRerun ?? true) && canRerunToolCall(item.toolCall.toolName),
+      needsManualCheck: receipt?.needsManualCheck,
+      canRerun: canRerunToolCall(item.toolCall.toolName),
       name: title ? t(title.key, title.params ?? {}) : toolDisplayName(item.toolCall.toolName),
       // A widget title already says the state of the call.
       titled: Boolean(title),

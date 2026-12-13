@@ -15,8 +15,8 @@ export class ChatSurfaces {
     return webContents && window && !window.isDestroyed() ? { webContents, window } : undefined
   }
 
-  windows(): BrowserWindow[] {
-    const runtime = this.sources.getRuntime()
+  windows(scope: 'all' | 'chat' = 'all'): BrowserWindow[] {
+    const runtime = scope === 'all' ? this.sources.getRuntime() : undefined
     return BrowserWindow.getAllWindows().filter(window => !window.isDestroyed() && (this.sources.isChatWindow(window) || window.webContents === runtime))
   }
 

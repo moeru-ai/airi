@@ -751,7 +751,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
         const reply = normalizeCallToolResult(executed)
         if (serverName === bundledTerminalServerName && toolName === 'computer_act' && requestId && attribution.turnId && attribution.toolCallId) {
           const decision = normalized.structuredContent.modelDecision
-          markBundledAction(reply, {
+          const receipt = markBundledAction(reply, {
             sessionId: attribution.sessionId,
             turnId: attribution.turnId,
             requestId,
@@ -764,6 +764,8 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
             current: sessions.get(serverName) === session && computerUseApprovals.get(pendingActionId) === owner,
             aborted: authorizationSignal?.aborted === true,
           })
+          if (receipt && senderWebContentsId !== undefined)
+            terminalApproval.actions.recordDelivery(receipt, senderWebContentsId)
         }
         return reply
       }
