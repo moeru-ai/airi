@@ -1,7 +1,8 @@
 import type { InferOutput } from 'valibot'
 import type { FunctionalComponent } from 'vue'
 
-import type { BubblePart, BubblePartPlace } from '../../../libs/bubble-cards'
+import type { BubbleCardEntry, BubbleCardOwner, BubblePart, BubblePartPlace } from '../../../libs/bubble-cards'
+import type { CardScript } from '../../../libs/bubble-cards/script'
 import type { ChatSlices } from '../../../types/chat'
 
 import { array, check, number, object, optional, pipe, string } from 'valibot'
@@ -10,9 +11,11 @@ import { h } from 'vue'
 import BubbleImage from './components/bubble-image.vue'
 import ChatReplyCard from './components/reply-card.vue'
 import ChatReplyChoices from './components/reply-choices.vue'
+import ScriptCard from './components/script-card.vue'
 import ChatSticker from './components/sticker.vue'
 
 import { BubbleCards, defineBubbleCard } from '../../../libs/bubble-cards'
+import { evaluateCard } from '../../../libs/cards/program'
 import { questionsText } from '../../../tools/ask-questions'
 
 const imageDataSchema = pipe(
@@ -78,5 +81,30 @@ export function replyPartOf(slice: ChatSlices): BubblePart | undefined {
       return { kind: slice.kind, data: slice.data, text: slice.text }
     default:
       return undefined
+  }
+}
+
+/**
+ * The card of a card script. It draws a part when the script returns a program without problems. Otherwise the part
+ * shows its text, for example when the data comes from an older version of the script.
+ */
+export function defineScriptCard(card: {
+  kind: string
+  replaces?: true
+  owner: BubbleCardOwner
+  script: CardScript
+  example?: { data: unknown, text: string }
+}): BubbleCardEntry {
+  return {
+    kind: card.kind,
+    replaces: card.replaces,
+    owner: card.owner,
+    example: card.example && { kind: card.kind, ...card.example },
+    draw: (part, place) => {
+      const program = card.script.view(part.data)
+      if (!program || evaluateCard(program).problems.length > 0)
+        return undefined
+      return { component: ScriptCard, props: { data: part.data, place, kind: part.kind, program, script: card.script } }
+    },
   }
 }

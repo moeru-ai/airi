@@ -1,6 +1,6 @@
 import { BUILTINS } from '@openuidev/lang-core'
 
-import { cardLibrary, isReplyOnlyPart } from './catalog'
+import { cardLibrary, isReplyOnlyPart, isScriptOnlyPart } from './catalog'
 
 /**
  * How to write a card program: the language, the parts, the built-in functions, and which part fits which data. Tool
@@ -13,7 +13,7 @@ import { cardLibrary, isReplyOnlyPart } from './catalog'
 export function cardLanguagePrompt(card: 'reply' | 'tool') {
   const { components } = cardLibrary.toSpec()
   const parts = Object.entries(components)
-    .filter(([name]) => card === 'reply' || !isReplyOnlyPart(name))
+    .filter(([name]) => !isScriptOnlyPart(name) && (card === 'reply' || !isReplyOnlyPart(name)))
     .map(([, part]) => part)
   return [
     '## openui-lang',

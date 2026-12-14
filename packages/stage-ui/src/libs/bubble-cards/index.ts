@@ -47,10 +47,10 @@ export interface BubbleCard<TData> {
   example?: { data: TData, text: string }
 }
 
-/** What draws one part: the component of its card, with the data that passed the schema. */
+/** What draws one part: the component of its card, and its props. A component card gets the data that passed its schema. */
 export interface BubbleCardView {
   component: Component
-  props: { data: unknown, place: BubblePartPlace }
+  props: { data: unknown, place: BubblePartPlace } & Record<string, unknown>
 }
 
 /**
@@ -62,8 +62,8 @@ export interface BubbleCardEntry {
   replaces?: true
   owner: BubbleCardOwner
   example?: BubblePart
-  /** The view of a part, or `undefined` when its data fails the schema of the card. */
-  draw: (data: unknown, place: BubblePartPlace) => BubbleCardView | undefined
+  /** The view of a part, or `undefined` when the card cannot draw it, and the part shows its text. */
+  draw: (part: BubblePart, place: BubblePartPlace) => BubbleCardView | undefined
 }
 
 /** One kind of the table: the card that draws it, and the cards that it took over, oldest first. */
@@ -79,8 +79,8 @@ export function defineBubbleCard<TData>(card: BubbleCard<TData>): BubbleCardEntr
     replaces: card.replaces,
     owner: card.owner ?? officialOwner,
     example: card.example && { kind: card.kind, ...card.example },
-    draw: (data, place) => {
-      const parsed = safeParse(card.schema, data)
+    draw: (part, place) => {
+      const parsed = safeParse(card.schema, part.data)
       return parsed.success ? { component: card.component, props: { data: parsed.output, place } } : undefined
     },
   }

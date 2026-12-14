@@ -163,21 +163,21 @@ A part never runs code. Code runs in two places:
 
 ```ts
 // A module that runs in QuickJS.
-export function view(data: unknown): CardTree | undefined
+export function view(data: unknown): string | undefined
 export function on(event: CardEvent, data: unknown): CardEffect | undefined
 
 interface CardEvent { name: string, value?: unknown }
 type CardEffect = { send: string } | { update: { data: unknown, text: string } }
 ```
 
-- `view` returns a tree of the parts in `libs/cards/catalog.ts`. The host draws the tree with its own components.
+- `view` returns a card program. It uses the parts of `libs/cards/catalog.ts` in the card language of reply cards. The host draws the program with its own components.
 - Some parts name an event: a board of cells that the owner presses, and a button. When the owner uses one, the host calls `on` with the event.
 - `on` checks the event against the data and returns an effect. The host applies the effect with the actions of the part.
 - A locked card takes no events.
 - The state of a card is its `data`. A script keeps nothing between calls, so a card draws the same after a reload and in an old message.
-- If `view` returns no tree, the core shows `text`.
+- If `view` returns no program, or the program has problems, the core shows `text`.
 
-The catalog gets the parts that name an event: a board of cells and a button.
+The catalog gets the parts that name an event: a board of cells and a button. Only a card script can use them, so the prompt of the model does not list them.
 
 ### A recipe can carry code and cards
 

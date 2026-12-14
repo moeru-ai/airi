@@ -172,7 +172,7 @@ async function setEnabled(plugin: PluginManifestSummary, enabled: boolean) {
         <div :class="['flex items-center gap-1.5', 'pb-2.5', 'text-sm font-medium']">
           <span :class="[tile.icon, 'shrink-0 text-base', 'text-primary-500 dark:text-primary-400']" aria-hidden="true" />
           <span :class="['shrink-0']">{{ tile.name }}</span>
-          <span :class="['min-w-0 truncate font-mono text-[11px] font-normal', 'text-neutral-500 dark:text-neutral-400']">{{ tile.kind }}</span>
+          <span v-if="tile.name !== tile.kind" :class="['min-w-0 truncate font-mono text-[11px] font-normal', 'text-neutral-500 dark:text-neutral-400']">{{ tile.kind }}</span>
           <span
             :class="[
               'ms-auto shrink-0 rounded-md px-1.5 text-[11px] leading-[18px]',

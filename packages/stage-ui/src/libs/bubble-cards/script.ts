@@ -1,0 +1,141 @@
+import type { QuickJSContext, QuickJSHandle, QuickJSRuntime } from 'quickjs-emscripten'
+
+import { getQuickJS, shouldInterruptAfterDeadline } from 'quickjs-emscripten'
+
+/** An event that a part of a card sends to its script, for example a press on a cell of a Board. */
+export interface CardEvent {
+  name: string
+  value?: unknown
+}
+
+/** What a card script asks the chat to do after an event. */
+export type CardEffect
+  = | { send: string }
+    | { update: { data: unknown, text: string } }
+
+/**
+ * A call into a card script runs while the chat draws or answers a press, so a script that loops must not freeze the
+ * chat. A call that takes longer stops, and the card shows the text of its part.
+ */
+const CALL_BUDGET_MS = 100
+
+/**
+ * One card draws one part. The limit stops a script that allocates without end before it takes the memory of the app.
+ */
+const MEMORY_LIMIT_BYTES = 32 * 1024 * 1024
+
+/**
+ * A card script that runs in its own QuickJS runtime. The module exports `view(data)`, which returns the program of the
+ * card, and can export `on(event, data)`, which returns an effect. The script keeps no state between calls: the state
+ * of a card is the data of its part.
+ *
+ * The runtime lives until `dispose`. The table withdraws the card first, so no part draws with a disposed script.
+ */
+export class CardScript {
+  private constructor(
+    private readonly runtime: QuickJSRuntime,
+    private readonly context: QuickJSContext,
+    private readonly exports: QuickJSHandle,
+  ) {}
+
+  /**
+   * Evaluates the module source of a card script.
+   *
+   * @throws {Error} When the module does not evaluate, or does not export `view`.
+   */
+  static async load(source: string, name: string): Promise<CardScript> {
+    const quickjs = await getQuickJS()
+    const runtime = quickjs.newRuntime()
+    runtime.setMemoryLimit(MEMORY_LIMIT_BYTES)
+    runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
+    const context = runtime.newContext()
+    try {
+      const evaluated = context.unwrapResult(context.evalCode(source, name, { type: 'module' }))
+      // A module without top-level await settles at once. Its jobs run here, so its exports are ready.
+      runtime.executePendingJobs()
+      const state = context.getPromiseState(evaluated)
+      if (state.type === 'rejected') {
+        // The runtime refuses to dispose while a handle lives, so the error goes before the throw.
+        const reason = state.error.consume(error => context.dump(error))
+        evaluated.dispose()
+        throw new Error(`The card script ${name} failed to load: ${reason?.message ?? String(reason)}`)
+      }
+      if (state.type === 'pending') {
+        evaluated.dispose()
+        throw new Error(`The card script ${name} did not finish loading.`)
+      }
+      // A settled promise gives its value as a new handle, so the promise itself goes. A module that is no promise is
+      // its own exports.
+      if (!state.notAPromise)
+        evaluated.dispose()
+      const exports = state.value
+      if (context.getProp(exports, 'view').consume(view => context.typeof(view)) !== 'function') {
+        exports.dispose()
+        throw new Error(`The card script ${name} exports no view function.`)
+      }
+      return new CardScript(runtime, context, exports)
+    }
+    catch (error) {
+      context.dispose()
+      runtime.dispose()
+      throw error
+    }
+  }
+
+  /** The program of the card for this data, or `undefined` when the script returns none or fails. */
+  view(data: unknown): string | undefined {
+    const value = this.call('view', [data])
+    return typeof value === 'string' && value.trim() ? value : undefined
+  }
+
+  /** The effect of an event, or `undefined` when the script has no `on`, returns nothing, or fails. */
+  on(event: CardEvent, data: unknown): CardEffect | undefined {
+    const value = this.call('on', [event, data])
+    if (typeof value !== 'object' || value === null)
+      return undefined
+    if ('send' in value && typeof value.send === 'string')
+      return { send: value.send }
+    if ('update' in value && typeof value.update === 'object' && value.update !== null && 'text' in value.update && typeof value.update.text === 'string')
+      return { update: { data: 'data' in value.update ? value.update.data : undefined, text: value.update.text } }
+    return undefined
+  }
+
+  dispose() {
+    this.exports.dispose()
+    this.context.dispose()
+    this.runtime.dispose()
+  }
+
+  /** Calls an export with JSON arguments, and returns its result as JSON, or `undefined` when the call fails. */
+  private call(name: string, args: unknown[]): unknown {
+    const context = this.context
+    this.runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
+    const fn = context.getProp(this.exports, name)
+    const parse = context.getProp(context.global, 'JSON').consume(json => context.getProp(json, 'parse'))
+    const handles: QuickJSHandle[] = []
+    try {
+      if (context.typeof(fn) !== 'function')
+        return undefined
+      // The arguments cross as JSON text, and the script parses them into its own values.
+      for (const arg of args) {
+        const parsed = context.newString(JSON.stringify(arg ?? null)).consume(text => context.callFunction(parse, context.undefined, text))
+        if (parsed.error) {
+          parsed.error.dispose()
+          return undefined
+        }
+        handles.push(parsed.value)
+      }
+      const result = context.callFunction(fn, context.undefined, ...handles)
+      if (result.error) {
+        result.error.dispose()
+        return undefined
+      }
+      return result.value.consume(value => context.dump(value))
+    }
+    finally {
+      handles.forEach(handle => handle.dispose())
+      fn.dispose()
+      parse.dispose()
+    }
+  }
+}

@@ -14,7 +14,7 @@ const props = defineProps<{
   place: BubblePartPlace
 }>()
 
-const view = computed(() => chatBubbleCards.cardOf(props.part.kind)?.draw(props.part.data, props.place))
+const view = computed(() => chatBubbleCards.cardOf(props.part.kind)?.draw(props.part, props.place))
 </script>
 
 <template>

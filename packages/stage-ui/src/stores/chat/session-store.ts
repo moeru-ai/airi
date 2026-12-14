@@ -462,6 +462,28 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     await persistSession(sessionId)
   }
 
+  /**
+   * Replaces the data and the text of one part slice of a stored reply, for a card script that answers an event.
+   * `occurrence` counts the parts of `kind` in the reply, as the bubble counts them. It ignores a reply that the session
+   * no longer has.
+   */
+  async function storePartData(sessionId: string, messageId: string, kind: string, occurrence: number, data: unknown, text: string) {
+    const messages = sessionMessages.value[sessionId]
+    const index = messages?.findIndex(message => message.id === messageId) ?? -1
+    const message = messages?.[index]
+    if (!messages || message?.role !== 'assistant' || !message.slices)
+      return
+    let seen = -1
+    const slices = toRaw(message.slices).map((slice) => {
+      // The bubble reads a sticker, card, or choices slice as the part of the same name, so they count too.
+      if ((slice.type === 'part' ? slice.kind : slice.type) !== kind || ++seen !== occurrence || slice.type !== 'part')
+        return slice
+      return { ...toRaw(slice), data, text }
+    })
+    replaceSessionMessages(sessionId, toRaw(messages).with(index, { ...toRaw(message), slices }), { persist: false })
+    await persistSession(sessionId)
+  }
+
   /** Replaces the history of a loaded session. Resolves after durable storage. */
   async function replaceSessionHistory(sessionId: string, next: ChatHistoryItem[]) {
     if (!sessionMetas.value[sessionId])
@@ -2471,6 +2493,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     commitUserMessage,
     storeMessage,
     storeQuestionAnswers,
+    storePartData,
     updateUserMessage,
     replaceSessionHistory,
     recordInterruption,
@@ -2522,6 +2545,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       'replaceSessionHistory',
       'storeMessage',
       'storeQuestionAnswers',
+      'storePartData',
       'updateUserMessage',
       'recordInterruption',
       'createSession',

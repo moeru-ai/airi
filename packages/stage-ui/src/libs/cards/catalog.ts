@@ -5,6 +5,8 @@ import { createLibrary, defineComponent } from '@openuidev/lang-core'
 import { h } from 'vue'
 import { z } from 'zod'
 
+import CardBoard from './parts/card-board.vue'
+import CardButton from './parts/card-button.vue'
 import CardFitValue from './parts/card-fit-value.vue'
 import CardFold from './parts/card-fold.vue'
 import CardInput from './parts/card-input.vue'
@@ -390,7 +392,21 @@ const Grid = definePart({
   }, props.children.map(child => isPartNode(child) && child.typeName === 'Stat' ? draw(child) : h('div', { class: neutralCell }, [draw(child)]))),
 })
 
-const leaves = [...boxed, Row.ref, Tag.ref, Text.ref, Timeline.ref, Grid.ref] as const
+const Board = definePart({
+  name: 'Board',
+  description: 'A board of cells for a game, as rows of cells. A cell holds "black" or "white" for a stone, a short text, or "". With lines, the cells sit on the crossings of lines, as in gomoku. A press on an empty cell sends the event with { row, column } to the card script.',
+  props: z.object({ cells: z.array(z.array(z.string())), event: z.string().optional(), lines: z.boolean().optional() }),
+  render: props => h(CardBoard, { cells: props.cells, event: props.event, lines: props.lines }),
+})
+
+const Button = definePart({
+  name: 'Button',
+  description: 'A button that sends the event, with the value when it has one, to the card script.',
+  props: z.object({ label: z.string(), event: z.string(), value: z.string().optional() }),
+  render: props => h(CardButton, { label: props.label, event: props.event, value: props.value }),
+})
+
+const leaves = [...boxed, Row.ref, Tag.ref, Text.ref, Timeline.ref, Grid.ref, Board.ref, Button.ref] as const
 
 const Stack = definePart({
   name: 'Stack',
@@ -528,6 +544,14 @@ export function isReplyOnlyPart(name: string) {
   return REPLY_ONLY_PARTS.has(name)
 }
 
+/** The parts that send events. Only a card script handles events, so the model does not write them. */
+const SCRIPT_ONLY_PARTS: ReadonlySet<string> = new Set(['Board', 'Button'])
+
+/** Whether only a card script can use the part of this name. */
+export function isScriptOnlyPart(name: string) {
+  return SCRIPT_ONLY_PARTS.has(name)
+}
+
 /** The parts of a Card that the tray at its bottom holds, wherever the program places them, in the order of the tray. */
 const NEXT_STEP_PARTS = ['Suggestions', 'Input']
 
@@ -618,7 +642,7 @@ const Card = definePart({
  * with them. Every program starts at `Card`.
  */
 export const cardLibrary = createLibrary<DrawPart>({
-  components: [Card, Headline, Stack, Grid, Pages, Page, Tabs, Tab, Fold, Suggestions, Suggestion, Input, Row, Tag, Stat, Facts, Fact, Table, Col, Bars, Bar, Line, Point, Progress, Timeline, Step, Text, Code, Image],
+  components: [Card, Headline, Stack, Grid, Pages, Page, Tabs, Tab, Fold, Suggestions, Suggestion, Input, Row, Tag, Stat, Facts, Fact, Table, Col, Bars, Bar, Line, Point, Progress, Timeline, Step, Text, Code, Image, Board, Button],
   root: 'Card',
 })
 
