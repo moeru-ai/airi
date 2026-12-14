@@ -67,15 +67,23 @@ function screenshotPath(screenshotsDir: string, label?: string) {
   return join(screenshotsDir, `${Date.now()}-${sanitizeFileSegment(label, 'desktop')}-${randomUUID()}.png`)
 }
 
-function buildScreenshotArtifact(params: {
+interface ScreenshotMetadata {
+  publicUrl?: string
+  note?: string
+  executionTarget?: ExecutionTarget
+  sourceWindowId?: string
+}
+
+interface ScreenshotOutput extends ScreenshotMetadata {
+  label?: string
+  screenshotsDir: string
+}
+
+function buildScreenshotArtifact(params: ScreenshotMetadata & {
   outputPath: string
   buffer: Buffer
   capturedAt: string
-  publicUrl?: string
-  note?: string
   placeholder?: boolean
-  executionTarget?: ExecutionTarget
-  sourceWindowId?: string
 }): ScreenshotArtifact {
   const dimensions = readPngDimensions(params.buffer)
 
@@ -97,53 +105,23 @@ function buildScreenshotArtifact(params: {
   }
 }
 
-async function persistScreenshotBuffer(params: {
-  label?: string
-  screenshotsDir: string
+async function persistScreenshotBuffer(params: ScreenshotOutput & {
   buffer: Buffer
-  publicUrl?: string
-  note?: string
   placeholder?: boolean
-  executionTarget?: ExecutionTarget
-  sourceWindowId?: string
 }): Promise<ScreenshotArtifact> {
   const capturedAt = new Date().toISOString()
   const outputPath = screenshotPath(params.screenshotsDir, params.label)
-
   await writeFile(outputPath, params.buffer)
-
-  return buildScreenshotArtifact({
-    outputPath,
-    buffer: params.buffer,
-    capturedAt,
-    publicUrl: params.publicUrl,
-    note: params.note,
-    placeholder: params.placeholder,
-    executionTarget: params.executionTarget,
-    sourceWindowId: params.sourceWindowId,
-  })
+  return buildScreenshotArtifact({ ...params, outputPath, capturedAt })
 }
 
-export async function writeScreenshotArtifact(params: {
-  label?: string
-  screenshotsDir: string
-  dataBase64: string
-  publicUrl?: string
-  note?: string
-  executionTarget?: ExecutionTarget
-  sourceWindowId?: string
-}): Promise<ScreenshotArtifact> {
-  const buffer = Buffer.from(params.dataBase64, 'base64')
+/** Copies the AUV frame or decodes the X11 runner payload before the asynchronous write. */
+export async function writeScreenshotArtifact(params: ScreenshotOutput & ({ data: Uint8Array } | { dataBase64: string })): Promise<ScreenshotArtifact> {
+  const buffer = 'dataBase64' in params
+    ? Buffer.from(params.dataBase64, 'base64')
+    : Buffer.from(params.data)
 
-  return await persistScreenshotBuffer({
-    label: params.label,
-    screenshotsDir: params.screenshotsDir,
-    buffer,
-    publicUrl: params.publicUrl,
-    note: params.note,
-    executionTarget: params.executionTarget,
-    sourceWindowId: params.sourceWindowId,
-  })
+  return await persistScreenshotBuffer({ ...params, buffer, placeholder: false })
 }
 
 export async function captureScreenshotArtifact(params: {
