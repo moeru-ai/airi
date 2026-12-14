@@ -16,7 +16,7 @@ import { useHearingStore } from './hearing'
 import { useSpeechStore } from './speech'
 import { useVisionStore } from './vision/store'
 
-vi.mock('@xsai/audio', () => ({ generateTranscription: vi.fn() }))
+vi.mock('@xsai/audio', async importOriginal => ({ ...await importOriginal<typeof import('@xsai/audio')>(), generateTranscription: vi.fn() }))
 
 const contexts: { pinia: ReturnType<typeof createPinia>, runtime?: SyncedPiniaRuntime, pendingCatalogLoads: () => number, unmount: () => void }[] = []
 

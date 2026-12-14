@@ -187,8 +187,8 @@ it('restores an Issue #3456 custom Fish voice after settings and stores restart'
     speech.end()
     expect(await response.finish()).toBe('finished')
     expect(synthesis).toHaveBeenCalledTimes(3)
-    for (const [input] of synthesis.mock.calls) {
-      const request = input instanceof Request ? input : new Request(String(input))
+    for (const [input, init] of synthesis.mock.calls) {
+      const request = new Request(input, init)
       expect(request.url).toBe(`${config.baseUrl}audio/speech`)
       expect(JSON.parse(await request.clone().text())).toMatchObject({ model: fishModel, voice: 'custom-fish-voice' })
     }
@@ -223,9 +223,8 @@ it('synthesizes an Issue #3456 refreshed dropdown model through the real cached 
   if (!('speech' in selected))
     throw new Error('Provider has no speech method')
   await generateSpeech(selected.speech(fishModel), { input: 'Hello.', voice: 'custom-fish-voice' })
-  const lastRequest = synthesis.mock.lastCall?.[0]
-  expect(lastRequest).toBeInstanceOf(Request)
-  expect(JSON.parse(await (lastRequest as Request).clone().text()).model).toBe(fishModel)
+  const [input, init] = synthesis.mock.lastCall!
+  expect(JSON.parse(await new Request(input, init).text()).model).toBe(fishModel)
 }, 30000)
 
 // https://github.com/moeru-ai/airi/issues/3456
