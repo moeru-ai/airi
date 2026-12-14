@@ -2,6 +2,69 @@ import type { InferOutput } from 'valibot'
 
 import { array, boolean, object, picklist, record, string } from 'valibot'
 
+export type FeatureFlagClient = 'web' | 'desktop' | 'mobile'
+export type FeatureFlagClientVersionProvider = () => Promise<string | null | undefined> | string | null | undefined
+
+const MAX_CLIENT_VERSION_LENGTH = 64
+const SEMVER_2_0_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-z-][0-9a-z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-z-][0-9a-z-]*))*)?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i
+
+let clientVersionProvider: FeatureFlagClientVersionProvider | null = null
+let cachedClientVersionPromise: Promise<string> | undefined
+
+/**
+ * Normalizes an app version for Cloud feature-flag targeting.
+ * Returns empty string for empty, invalid, or `0.0.0` dev placeholder versions so clients
+ * never claim a bogus SemVer when fetching version-gated flags.
+ */
+export function normalizeFeatureFlagClientVersion(raw: string | null | undefined): string {
+  const trimmed = (raw ?? '').trim().replace(/^v/i, '')
+  if (!trimmed || trimmed.length > MAX_CLIENT_VERSION_LENGTH || trimmed === '0.0.0')
+    return ''
+  return SEMVER_2_0_RE.test(trimmed) ? trimmed : ''
+}
+
+/**
+ * Builds the Cloud feature-flag query path with client platform and optional clientVersion.
+ * Web clients omit clientVersion because Cloud treats `client=web` as always running the latest release.
+ */
+export function buildFeatureFlagsPath(client: FeatureFlagClient, clientVersion?: string | null): string {
+  const params = new URLSearchParams({ client })
+  if (client !== 'web') {
+    const normalized = normalizeFeatureFlagClientVersion(clientVersion)
+    if (normalized)
+      params.set('clientVersion', normalized)
+  }
+  return `/v1/feature-flags?${params.toString()}`
+}
+
+/**
+ * Registers the host-specific app version provider (for example Electron IPC or Capacitor App.getInfo)
+ * so feature-flag requests carry the real packaged app version.
+ */
+export function registerFeatureFlagClientVersionProvider(provider: FeatureFlagClientVersionProvider | null): void {
+  clientVersionProvider = provider
+  cachedClientVersionPromise = undefined
+}
+
+/**
+ * Resolves and caches the normalized client version from the registered provider, falling back to
+ * `fallbackVersion` when no provider is registered or the provider fails / returns an unusable version.
+ */
+export function resolveFeatureFlagClientVersion(fallbackVersion?: string | null): Promise<string> {
+  const fallback = normalizeFeatureFlagClientVersion(fallbackVersion)
+  if (!clientVersionProvider)
+    return Promise.resolve(fallback)
+
+  if (!cachedClientVersionPromise) {
+    const provider = clientVersionProvider
+    cachedClientVersionPromise = Promise.resolve()
+      .then(() => provider())
+      .then(version => normalizeFeatureFlagClientVersion(version) || fallback)
+      .catch(() => fallback)
+  }
+  return cachedClientVersionPromise
+}
+
 export const featureFlagPolicySchema = object({
   key: string(),
   mode: picklist(['cloud-opt-in', 'cloud-controlled']),
