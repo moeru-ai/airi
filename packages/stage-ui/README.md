@@ -18,6 +18,10 @@ This keeps them out of the default Agent catalog and blocks generic routing to t
 Registration descriptions contain server counts instead of every tool name. A discovery timeout leaves live discovery available.
 MCP schemas retain optional arguments. Direct definitions use non-strict provider schemas and retain server validation.
 
+If cancellation precedes the call to `runtime.callTool`, Stage reports `failed_before_dispatch`.
+If `runtime.callTool` throws, Stage reports `outcome_unknown`, even on cancellation.
+A Host reply keeps its reported outcome. Before you repeat an uncertain action, inspect the current state.
+
 `projectMcpCatalogHistory` keeps fresh discovery results intact for the next decision.
 Later request copies omit old schemas while retaining tool names, descriptions, identities and result links.
 The projection marks historical catalogs as snapshots and points to live schema discovery.
