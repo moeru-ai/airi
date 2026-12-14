@@ -2505,6 +2505,13 @@ pages:
   connection:
     description: 配置 WebSocket 服务器连接
     title: 连接
+    realtime:
+      answers-calls:
+        label: 接听通话
+        description: 你登录了同一账号的其他设备可以呼叫这台设备上的角色。这台设备聆听来电方的声音并发送回复。
+      calls-host:
+        label: 通过其他设备通话
+        description: 语音通话使用另一台已登录且开启接听的设备上的角色。这台设备只发送麦克风声音并播放回复。
     websocket-url:
       description: 此应用连接本地服务器时使用的地址。
       label: 服务器地址
@@ -2558,6 +2565,9 @@ pages:
         market_character_template:
           title: 使用市场的角色模板
           description: 新设备在线时，会用市场为它的语言提供的角色开始。离线时使用应用内置的角色。
+        realtime_call:
+          title: 给电脑打电话
+          description: 用手机给 AIRI 打电话，对话在你的电脑上运行。在每台设备的「连接」设置里打开。
         memory_sync:
           title: 同步记忆
           description: 登录后，角色在每台设备上都记得它了解到的关于你的事。想让记忆只留在这台设备上，请在「账号 - 同步」里关闭「角色和聊天」。

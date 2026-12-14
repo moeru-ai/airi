@@ -20,6 +20,7 @@ function createTestDeps(webAppUrl = 'https://airi.moeru.ai') {
     characterMemoryService: {} as never,
     characterService: {} as never,
     chatService: {} as never,
+    callAccess: null,
     providerService: {} as never,
     fluxService: {} as never,
     fluxTransactionService: {} as never,

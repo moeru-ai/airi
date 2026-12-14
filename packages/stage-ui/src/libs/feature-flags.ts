@@ -124,8 +124,21 @@ export const MEMORY_SYNC_FLAG: FeatureFlag = {
   availability: 'cloud',
 }
 
+/**
+ * Voice calls to another device of the account: a phone sends its microphone, and a home computer runs the
+ * conversation. Calls need the Cloud relay and a LiveKit server, so the feature starts disabled until Cloud grants
+ * rollout access.
+ */
+export const REALTIME_CALL_FLAG: FeatureFlag = {
+  key: 'realtime-call',
+  titleKey: 'settings.pages.system.experimental.features.realtime_call.title',
+  descriptionKey: 'settings.pages.system.experimental.features.realtime_call.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
+
 /** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
-export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MEMORY_SYNC_FLAG]
+export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MEMORY_SYNC_FLAG, REALTIME_CALL_FLAG]
 
 /** The variant of a feature: the saved one while the feature still offers it, otherwise the first one. */
 export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: string | undefined): string | undefined {

@@ -370,6 +370,7 @@ catalog:
   kysely: 0.29.5
   less: ^4.9.0
   libsodium-wrappers: ^0.8.4
+  livekit-client: ^2.23.0
   localforage: ^1.10.0
   mediabunny: ^1.55.2
   meta-png: ^1.0.6
