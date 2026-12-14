@@ -205,6 +205,9 @@ Restart only restores audit status.
 - `task_memory_update`
 - `task_memory_clear`
 
+A plan, a working assumption, a failure reason, or a completion criterion can start a task without a goal.
+If `newTask` is true, an update with one of these fields replaces the previous task. Empty steps do not count.
+
 ## Authorization
 
 The Desktop Host and this service use different approval settings.
