@@ -14,6 +14,7 @@ import type { AttachmentService } from './services/domain/attachments'
 import type { BillingService } from './services/domain/billing/billing-service'
 import type { LlmBillingService } from './services/domain/billing/llm-billing'
 import type { CharacterCardService } from './services/domain/character-cards'
+import type { CharacterMemoryService } from './services/domain/character-memories'
 import type { CharacterService } from './services/domain/characters'
 import type { ChatService } from './services/domain/chats'
 import type { DisplayModelService } from './services/domain/display-models'
@@ -67,6 +68,7 @@ import { createAttachmentRoutes } from './routes/attachments'
 import { createAudioSpeechWsHandlers } from './routes/audio-speech-ws'
 import { createAudioTranscriptionStreamHandler } from './routes/audio-transcription-stream/route'
 import { createCharacterCardRoutes } from './routes/character-cards'
+import { createCharacterMemoryRoutes } from './routes/character-memories'
 import { createCharacterRoutes } from './routes/characters'
 import { createChatWsRuntime } from './routes/chat-ws/runtime'
 import { createChatWsV1Handlers } from './routes/chat-ws/v1'
@@ -94,6 +96,7 @@ import { createBillingService } from './services/domain/billing/billing-service'
 import { createLlmBillingService } from './services/domain/billing/llm-billing'
 import { SpeechBilling } from './services/domain/billing/speech-billing'
 import { createCharacterCardService } from './services/domain/character-cards'
+import { createCharacterMemoryService } from './services/domain/character-memories'
 import { createCharacterService } from './services/domain/characters'
 import { createChatService } from './services/domain/chats'
 import { createDisplayModelService } from './services/domain/display-models'
@@ -118,6 +121,7 @@ interface AppDeps {
   db: Database
   attachmentService: AttachmentService
   characterCardService: CharacterCardService
+  characterMemoryService: CharacterMemoryService
   characterService: CharacterService
   chatService: ChatService
   providerService: ProviderService
@@ -456,6 +460,7 @@ export async function buildApp(deps: AppDeps) {
      * Character card routes synchronize the cards of a user between devices.
      */
     .route('/api/v1/character-cards', createCharacterCardRoutes(deps.characterCardService))
+    .route('/api/v1/character-memories', createCharacterMemoryRoutes(deps.characterMemoryService))
 
     /**
      * Display model routes sync imported Live2D and VRM originals through private object storage.
@@ -713,6 +718,11 @@ export async function createApp() {
     build: ({ dependsOn }) => createCharacterCardService(dependsOn.db),
   })
 
+  const characterMemoryService = injeca.provide('services:characterMemories', {
+    dependsOn: { db },
+    build: ({ dependsOn }) => createCharacterMemoryService(dependsOn.db),
+  })
+
   // Envelope crypto for at-rest upstream key decryption. Shared by provider
   // config rows, the LLM router (HTTP chat / TTS), and the audio-speech-ws
   // proxy (streaming TTS) so a single master-key change rotates every surface.
@@ -853,7 +863,7 @@ export async function createApp() {
   // Auth publishes `user.deleted` to `account-events`; the stream consumer runs
   // `softDeleteAll` asynchronously without republishing the event.
   const userDeletionService = injeca.provide('services:userDeletion', {
-    dependsOn: { paymentService, fluxService, providerService, characterService, characterCardService, chatService, attachmentService },
+    dependsOn: { paymentService, fluxService, providerService, characterService, characterCardService, characterMemoryService, chatService, attachmentService },
     build: ({ dependsOn }) => {
       const service = createUserDeletionService()
       // priority: 20 = financial / cache state (Flux balance + Redis),
@@ -863,6 +873,7 @@ export async function createApp() {
       service.register({ name: 'providers', priority: 30, softDelete: ({ userId }) => dependsOn.providerService.deleteAllForUser(userId) })
       service.register({ name: 'characters', priority: 30, softDelete: ({ userId }) => dependsOn.characterService.deleteAllForUser(userId) })
       service.register({ name: 'characterCards', priority: 30, softDelete: ({ userId }) => dependsOn.characterCardService.deleteAllForUser(userId) })
+      service.register({ name: 'characterMemories', priority: 30, softDelete: ({ userId }) => dependsOn.characterMemoryService.deleteAllForUser(userId) })
       service.register({ name: 'chats', priority: 30, softDelete: ({ userId }) => dependsOn.chatService.deleteAllForUser(userId) })
       service.register({ name: 'attachments', priority: 30, softDelete: ({ userId }) => dependsOn.attachmentService.deleteAllForUser(userId) })
       return service
@@ -913,6 +924,7 @@ export async function createApp() {
     db,
     attachmentService,
     characterCardService,
+    characterMemoryService,
     characterService,
     chatService,
     providerService,
@@ -953,6 +965,7 @@ export async function createApp() {
     db: resolved.db,
     attachmentService: resolved.attachmentService,
     characterCardService: resolved.characterCardService,
+    characterMemoryService: resolved.characterMemoryService,
     characterService: resolved.characterService,
     chatService: resolved.chatService,
     providerService: resolved.providerService,
