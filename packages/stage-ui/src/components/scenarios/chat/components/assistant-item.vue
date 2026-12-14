@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 
+import type { BubblePart, BubblePartPlace } from '../../../../libs/bubble-cards'
 import type { ToolCallRerunRequest } from '../../../../stores/tool-call-rerun'
 import type { ChatAssistantMessage, ChatHistoryItem, ChatSlices, ChatSlicesText, ChatSlicesToolCallResult } from '../../../../types/chat'
 import type { ChatHistoryReplyPayload } from '../reply'
@@ -13,16 +14,15 @@ import { computed, toRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import ChatApprovalCard from './approval-card.vue'
-import ChatReplyCard from './reply-card.vue'
-import ChatReplyChoices from './reply-choices.vue'
+import ChatBubblePart from './bubble-part.vue'
 import ChatReplyQuote from './reply-quote.vue'
 import ResponseCitations from './response-citations.vue'
 import ChatResponsePart from './response-part.vue'
-import ChatSticker from './sticker.vue'
 import ChatToolCallGroup from './tool-call-group.vue'
 
 import { approvalOutcomeOf, approvalStates, askApproval } from '../../../../tools/approval'
 import { MarkdownRenderer } from '../../../markdown'
+import { replyPartOf } from '../bubble-cards'
 import { useBubbleGrowth } from '../composables/use-bubble-growth'
 import { getChatHistoryItemCopyText } from '../utils'
 import { ChatActionMenu } from './action-menu'
@@ -215,8 +215,35 @@ watch(() => resolvedSlices.value.flatMap((slice, sliceIndex) => slice.type === '
 }, { immediate: true })
 
 const showLoader = computed(() => props.showPlaceholder && resolvedSlices.value.length === 0)
+
+interface PlacedPart {
+  part: BubblePart
+  place: BubblePartPlace
+}
+
+/** The parts of the reply by slice index. Each part counts its place among the parts of its kind. */
+const partsBySlice = computed(() => {
+  const seen = new Map<string, number>()
+  const parts = new Map<number, PlacedPart>()
+  for (const [index, slice] of resolvedSlices.value.entries()) {
+    const part = replyPartOf(slice)
+    if (!part)
+      continue
+    const occurrence = seen.get(part.kind) ?? 0
+    seen.set(part.kind, occurrence + 1)
+    parts.set(index, { part, place: { messageId: props.message.id, occurrence } })
+  }
+  return parts
+})
+
+/** A part that shows at its place in the reply. */
+function inlinePartOf(sliceIndex: number) {
+  const placed = partsBySlice.value.get(sliceIndex)
+  return placed?.part.kind === 'choices' ? undefined : placed
+}
+
 // The answers that a reply offers close it, wherever the model called for them, so they follow the text that asks.
-const choiceSlices = computed(() => resolvedSlices.value.filter(slice => slice.type === 'choices'))
+const choiceParts = computed(() => [...partsBySlice.value.values()].filter(placed => placed.part.kind === 'choices'))
 const spacingClasses = computed(() => props.variant === 'mobile' ? 'px-2 py-2 text-sm' : 'px-3 py-3')
 const surfaceClasses = computed(() => {
   if (props.surface === 'opaque')
@@ -298,11 +325,10 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
                   :result="getToolCallResult(entry.sliceIndex)?.result"
                   @tool-call-rerun="emitToolCallRerun(entry.sliceIndex, $event)"
                 />
-                <ChatSticker v-else-if="entry.slice.type === 'sticker'" :sticker-id="entry.slice.stickerId" />
-                <ChatReplyCard v-else-if="entry.slice.type === 'card'" :card="entry.slice" :message-id="message.id" />
                 <MarkdownRenderer v-else-if="entry.slice.type === 'text'" :content="entry.slice.text" :streaming="streaming" />
+                <ChatBubblePart v-else-if="inlinePartOf(entry.sliceIndex)" v-bind="inlinePartOf(entry.sliceIndex)!" />
               </template>
-              <ChatReplyChoices v-for="(choices, index) in choiceSlices" :key="`choices-${index}`" :choices="choices" :message-id="message.id" :choices-index="index" />
+              <ChatBubblePart v-for="placed in choiceParts" :key="`choices-${placed.place.occurrence}`" v-bind="placed" />
               <div v-if="pendingLabel" :class="['flex items-center gap-1.5 text-[11px]', 'text-neutral-500 dark:text-neutral-400']" aria-live="polite">
                 <span :class="[waitsForOwner ? 'i-tabler:shield' : 'i-svg-spinners:ring-resize', 'text-xs', 'text-primary-500 dark:text-primary-300']" aria-hidden="true" />
                 <span>{{ pendingLabel }}</span>

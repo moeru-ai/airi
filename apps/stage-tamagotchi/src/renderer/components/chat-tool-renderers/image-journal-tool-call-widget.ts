@@ -1,7 +1,6 @@
 import { defineToolCallWidget, restOf } from '@proj-airi/stage-ui/components'
 import { looseObject, optional, parseJson, pipe, safeParse, string } from 'valibot'
 
-import ImageJournalToolCallImage from './image-journal-tool-call-image.vue'
 import ImageJournalToolCallWidget from './image-journal-tool-call-widget.vue'
 
 // A call that made an image returns its gallery entry as a JSON string. Other actions and failures return a plain text,
@@ -14,7 +13,7 @@ const CreatedImageSchema = pipe(string(), parseJson(), looseObject({
   message: optional(string()),
 }))
 
-/** The reply shows only the image and its title. The row of the call keeps every detail. */
+/** The reply shows the image and its title with the image card of the chat. The row of the call keeps every detail. */
 export const imageJournalToolCallWidget = defineToolCallWidget(ImageJournalToolCallWidget, (result) => {
   const created = safeParse(CreatedImageSchema, result)
   if (!created.success)
@@ -24,4 +23,4 @@ export const imageJournalToolCallWidget = defineToolCallWidget(ImageJournalToolC
     props: { entryId, title, prompt, mode, message },
     rest: restOf(created.output, { entryId: true, title: true, prompt: true, mode: true, message: true }),
   }
-}, { reply: ImageJournalToolCallImage })
+}, { reply: ({ entryId, title }) => ({ kind: 'image', data: { entryId, title }, text: title }) })

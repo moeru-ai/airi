@@ -68,8 +68,22 @@ export interface ChatChoice {
   description?: string
 }
 
+/**
+ * Content of a reply that the card of its kind draws. A tool call or an extension adds it. Places that cannot draw it,
+ * such as copy, cloud sync, export, and a chat without a card for the kind, use `text`.
+ */
+export interface ChatSlicesPart {
+  type: 'part'
+  /** An official kind has no prefix, for example `image`. An extension prefixes its own kinds with its extension id. */
+  kind: string
+  /** JSON. The card of the kind owns its shape. */
+  data: unknown
+  /** The part as plain text. */
+  text: string
+}
+
 /** Content that a tool call adds to a reply in place of the call. */
-export type ChatSlicesToolContent = ChatSlicesCard | ChatSlicesChoices
+export type ChatSlicesToolContent = ChatSlicesCard | ChatSlicesChoices | ChatSlicesPart
 
 export type ChatSlices = ChatSlicesText | ChatSlicesToolCall | ChatSlicesToolCallResult | ChatSlicesSticker | ChatSlicesToolContent
 
@@ -88,7 +102,7 @@ export interface ChatAssistantMessage extends AssistantMessage {
    * The kind of content that a tool call is about to add, from the moment the model starts the call until the content
    * arrives or the model writes on. Only a reply that is still written uses it.
    */
-  pendingContent?: ChatSlicesToolContent['type']
+  pendingContent?: string
   slices: ChatSlices[]
   tool_results: {
     id: string

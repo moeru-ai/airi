@@ -312,14 +312,14 @@ interface ChatRoundCorrelation {
 
 /** A tool whose calls add content to the reply in place of the calls. The host owns the tool and its content. */
 export interface ToolContent {
-  /** The kind of content that a call adds. While a call is on its way, the reply names this kind. */
-  kind: ChatSlicesToolContent['type']
+  /** The kind of content that a call adds, for example `card` or the kind of a part. While a call is on its way, the reply names this kind. */
+  kind: string
   /** The content of a finished call. An empty list adds nothing, for example when the model has to try again. */
   contentOf: (args: string, result: unknown) => ChatSlicesToolContent[]
 }
 
 /** Each kind of tool content. The record has a key for every kind, so a new kind fails to compile until it is here. */
-const toolContentTypes: Record<ChatSlicesToolContent['type'], true> = { card: true, choices: true }
+const toolContentTypes: Record<ChatSlicesToolContent['type'], true> = { card: true, choices: true, part: true }
 
 /** Whether a slice is content that a tool call added. */
 function isToolContentSlice(slice: ChatSlices): slice is ChatSlicesToolContent {

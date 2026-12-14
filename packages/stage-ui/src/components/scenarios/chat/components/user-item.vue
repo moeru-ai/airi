@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { BubblePart, BubblePartPlace } from '../../../../libs/bubble-cards'
 import type { ChatHistoryItem } from '../../../../types/chat'
 import type { ChatHistoryReplyPayload } from '../reply'
 
@@ -7,6 +8,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import PoppinText from '../../../widgets/poppin-text/PoppinText.web.vue'
+import ChatBubblePart from './bubble-part.vue'
 import InvokedSkills from './invoked-skills.vue'
 import ChatReplyQuote from './reply-quote.vue'
 import VoiceMessagePlayer from './voice-message-player.vue'
@@ -61,23 +63,37 @@ const content = computed(() => {
 })
 
 const emptySources: readonly string[] = Object.freeze([])
-/** Stored messages reference their images and recordings. A message from before asset references holds the bytes. */
-const images = useChatAssetUrls(() => typeof props.message.content === 'string'
-  ? emptySources
-  : props.message.content.filter(part => part.type === 'image_url').map(part => part.image_url.url))
 const thumbnails = computed(() => {
   const list = props.message.id ? cloudImageThumbnails.get(props.message.id) : undefined
   return list?.map(item => item && { ...item, url: decodeImageThumbnail(item.hash) })
 })
 
-function revealImage(event: Event) {
-  const image = event.currentTarget
-  if (!(image instanceof HTMLImageElement))
-    return
-  void image.decode().catch(() => undefined).then(() => {
-    image.dataset.loaded = ''
-  })
-}
+/**
+ * The images and files of the message, as parts that the card table draws. Stored messages reference their images. A
+ * synced message has the previews of its images before it holds the images, so an image counts when either exists.
+ */
+const sentParts = computed(() => {
+  const stored = props.message.content
+  const imageSources = typeof stored === 'string' ? emptySources : stored.flatMap(part => part.type === 'image_url' ? [part.image_url.url] : [])
+  const previewCount = thumbnails.value?.length ?? 0
+  const parts: { part: BubblePart, place: BubblePartPlace }[] = Array.from({ length: Math.max(imageSources.length, previewCount) }, (_, index) => ({
+    part: { kind: 'image', data: { src: imageSources[index], thumbnail: thumbnails.value?.[index] }, text: t('stage.chat.images.description') },
+    place: { messageId: props.message.id, occurrence: index },
+  }))
+  if (typeof stored === 'string')
+    return parts
+  let files = 0
+  for (const part of stored) {
+    if (part.type !== 'file')
+      continue
+    const name = part.file.filename ?? ''
+    parts.push({
+      part: { kind: 'file', data: { name, src: part.file.file_data }, text: name },
+      place: { messageId: props.message.id, occurrence: files++ },
+    })
+  }
+  return parts
+})
 const voiceControls = useVoiceControlsStore()
 /** Live voice message entry on the voice host while sending or transcribing. */
 const activeVoiceMessage = computed(() => voiceControls.messages.find(item => item.id === props.message.id && (item.phase === 'sending' || item.phase === 'transcribing')))
@@ -102,7 +118,7 @@ const audio = computed(() => audioSources.value.map((source, index) => {
 }))
 
 /** A message that only holds recordings is a voice message. Its bubble fits the player instead of a text block. */
-const voiceOnly = computed(() => audio.value.length > 0 && !images.value.length && !thumbnails.value?.length && !content.value.trim() && !props.replyTarget)
+const voiceOnly = computed(() => audio.value.length > 0 && !sentParts.value.length && !content.value.trim() && !props.replyTarget)
 
 const containerClasses = computed(() => [
   'flex',
@@ -155,25 +171,8 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message))
             <div v-if="variant === 'mobile'">
               <span :class="['inline <sm:hidden text-sm font-normal', 'text-black/60 dark:text-white/65']">{{ label }}</span>
             </div>
-            <div v-if="thumbnails?.length" :class="['flex flex-wrap gap-2 py-2']">
-              <div
-                v-for="(thumb, index) in thumbnails"
-                :key="index"
-                :style="thumb?.url && { aspectRatio: `${thumb.width} / ${thumb.height}`, width: `min(${thumb.width}px, ${16 * thumb.width / thumb.height}rem)`, backgroundImage: `url(${thumb.url})` }"
-                :class="['max-h-64 max-w-full overflow-hidden rounded-xl bg-cover bg-center bg-no-repeat']"
-              >
-                <img
-                  v-if="images[index]"
-                  :key="images[index]"
-                  :src="images[index]"
-                  :alt="t('stage.chat.images.description')"
-                  :class="['block size-full object-contain transition-opacity duration-200 ease-out motion-reduce:transition-none', thumb?.url && 'opacity-0 data-[loaded]:opacity-100']"
-                  @load="thumb?.url && revealImage($event)"
-                >
-              </div>
-            </div>
-            <div v-else-if="images.length" :class="['flex flex-wrap gap-2 py-2']">
-              <img v-for="(image, index) in images" :key="index" :src="image" :alt="t('stage.chat.images.description')" :class="['max-h-64 max-w-full rounded-xl object-contain']">
+            <div v-if="sentParts.length" :class="['flex flex-wrap gap-2 py-2']">
+              <ChatBubblePart v-for="placed in sentParts" :key="`${placed.part.kind}-${placed.place.occurrence}`" v-bind="placed" />
             </div>
             <div v-for="(recording, index) in audio" :key="index" :class="['flex flex-col gap-1', !voiceOnly && 'py-1']">
               <VoiceMessagePlayer :audio="recording.source" surface="none" :aria-label="t('stage.chat.voice-message.preview')" />

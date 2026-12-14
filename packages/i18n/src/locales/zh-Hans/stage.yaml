@@ -387,6 +387,7 @@ chat:
     no-description: '视觉模型没有返回图片描述。请检查“设置 → 模块 → 视觉”后重试。'
     reading: '正在读取图片…'
     description: '图片附件'
+    view-full: 查看大图
   actions:
     reply: 回复
     retry: 重试

@@ -13,6 +13,7 @@ import { Virtualizer } from 'virtua/vue'
 import { computed, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import JournalPreviewModal from '../JournalPreviewModal.vue'
 import ChatAssistantItem from './assistant-item.vue'
 import ChatHistoryScrollContainer from './chat-history-scroll-container.vue'
 import ChatErrorItem from './error-item.vue'
@@ -409,4 +410,6 @@ function emitToolCallRerun(
       </template>
     </Virtualizer>
   </ChatHistoryScrollContainer>
+  <!-- The image viewer of the chat. The image card of every bubble opens it. -->
+  <JournalPreviewModal />
 </template>

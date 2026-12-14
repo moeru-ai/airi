@@ -7,6 +7,7 @@ export type {
   ChatSlices,
   ChatSlicesCard,
   ChatSlicesChoices,
+  ChatSlicesPart,
   ChatSlicesSticker,
   ChatSlicesText,
   ChatSlicesToolCall,

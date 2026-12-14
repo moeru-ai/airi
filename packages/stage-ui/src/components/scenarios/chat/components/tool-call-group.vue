@@ -12,6 +12,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CardView from '../../../../libs/cards/card-view.vue'
+import ChatBubblePart from './bubble-part.vue'
 import HitPill from './hit-pill.vue'
 import ToolCallPayload from './tool-call-payload.vue'
 
@@ -100,7 +101,7 @@ const calls = computed(() => {
       state,
       result: result?.result,
       widget: widget && reading ? { component: widget.component, ...reading } : undefined,
-      reply: widget?.reply && reading ? { component: widget.reply, props: reading.props } : undefined,
+      reply: reading?.reply,
       cardCall,
       card: cardCall ? toolCards.viewOf(cardCall) : undefined,
     }
@@ -387,9 +388,9 @@ function rerun(item: ToolCallGroupItem) {
         </div>
       </TransitionVertical>
     </HitPill>
-    <template v-for="call in calls" :key="`reply-${call.key}`">
+    <template v-for="(call, index) in calls" :key="`reply-${call.key}`">
       <TransitionVertical :duration="edgeDuration">
-        <component :is="call.reply.component" v-if="call.reply" v-bind="call.reply.props" />
+        <ChatBubblePart v-if="call.reply" :part="call.reply" :place="{ messageId, occurrence: index }" />
       </TransitionVertical>
     </template>
   </div>

@@ -381,6 +381,7 @@ chat:
     no-description: 'The vision model returned no image description. Check Settings → Modules → Vision and try again.'
     reading: 'Reading images…'
     description: 'Image attachment'
+    view-full: View full size
   actions:
     reply: Reply
     retry: Retry
