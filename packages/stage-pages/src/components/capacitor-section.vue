@@ -18,7 +18,7 @@ import { capacitorCurve, CURVE_FULL_Y, CURVE_HEIGHT, CURVE_WIDTH } from './capac
 const { t, locale } = useI18n()
 const authStore = useAuthStore()
 const { capacitorPercent, capacitorRechargesAt, fallbackToFlux } = storeToRefs(authStore)
-const { trackCheckoutStarted, trackPricingViewed } = useAnalytics()
+const { trackPlanSelected, trackPricingViewed } = useAnalytics()
 
 /** The funnel names this surface. The Flux page owns both the Capacitor and the Flux packages. */
 const ENTRY_SURFACE = 'settings_flux'
@@ -258,8 +258,8 @@ function handleCapacitor(pkg: CapacitorPackage) {
 async function handleSubscribe(pkg: CapacitorPackage) {
   const version = identityVersion
   message.value = null
-  // The RevenueCat web checkout opens in the page. The webhook confirms the payment on the server.
-  trackCheckoutStarted(pkg.productId, { entry_surface: ENTRY_SURFACE })
+  // Funnel step 2: user picked a Capacitor plan. RevenueCat webhook confirms `payment_completed` on the server.
+  trackPlanSelected(pkg.productId, { entry_surface: ENTRY_SURFACE, payment_channel: 'revenuecat' })
   try {
     const outcome = await subscription.purchaseCapacitor(pkg.packageId)
     if (version !== identityVersion)

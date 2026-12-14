@@ -79,6 +79,7 @@ export const useVoiceMessagesStore = defineStore('voice-messages', () => {
         sessionId: draft.sessionId,
         messageId: draft.messageId,
         text: draft.text,
+        inputMode: 'voice_message',
         attachments: [{ type: 'audio', mimeType: 'audio/wav', data, ...(draft.transcript ? { transcript: draft.transcript } : {}) }],
         audioTranscriptPending: draft.transcriptPending,
         replyToMessageId: command.replyToMessageId,

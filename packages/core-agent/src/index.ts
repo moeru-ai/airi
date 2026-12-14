@@ -24,6 +24,7 @@ export type { AssistantTurn, Citation, ContentSegment, Conversation, GenerationR
 export { createChatHooks } from './runtime/agent-hooks'
 export type {
   ChatAttachment,
+  ChatInputMode,
   ChatOrchestratorLifecycleRecord,
   ChatOrchestratorLLMPort,
   ChatOrchestratorPromptProjection,

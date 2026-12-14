@@ -414,6 +414,16 @@ computer-use-tool-call:
 computer-use-read-image-tool-call:
   description: 视觉模型的描述
   failed: 视觉模型没能读出这张图
+image-journal-tool-call:
+  made: 生成的图片
+  mode: 去向
+  entry: 图库条目
+  message: 给模型的结果
+  modes:
+    inline: 在聊天中
+    widget: 在画布上
+    bg: 作为背景
+    bg_widget: 作为背景和画布
 tool-call-screenshot:
   view-full: 查看大图
 weather-tool-call:
