@@ -2,11 +2,11 @@ import type { RecipeFields } from '../stores/recipes'
 
 import * as v from 'valibot'
 
-import { recipeDecisionActionSchema, recipeDecisionQuestionSchema } from '../composables/data-maintenance-schemas'
+import { recipeCardSchema, recipeDecisionActionSchema, recipeDecisionQuestionSchema } from '../composables/data-maintenance-schemas'
 
 /**
- * A recipe as a file, to share it or move it to another device. The file holds what the recipe does. It holds no id,
- * switch, approval, or source, because those belong to the device that imports it.
+ * A recipe as a file, to share it or move it to another device. The file holds what the recipe does, its code and its
+ * cards included. It holds no id, switch, approval, or source, because those belong to the device that imports it.
  */
 const recipeFileSchema = v.object({
   format: v.literal('airi-recipe'),
@@ -21,6 +21,8 @@ const recipeFileSchema = v.object({
     })),
     keywords: v.array(v.string()),
     background: v.optional(v.boolean()),
+    module: v.optional(v.string()),
+    cards: v.optional(v.array(recipeCardSchema)),
   }),
 })
 
@@ -32,8 +34,8 @@ const recipeFileSchema = v.object({
  * // => '{\n  "format": "airi-recipe",\n  "version": 1,\n  "recipe": { "name": "Morning", ... }\n}'
  */
 export function recipeFileOf(recipe: RecipeFields): string {
-  const { name, description, instructions, decision, keywords, background } = recipe
-  return JSON.stringify({ format: 'airi-recipe', version: 1, recipe: { name, description, instructions, decision, keywords, background } }, null, 2)
+  const { name, description, instructions, decision, keywords, background, module, cards } = recipe
+  return JSON.stringify({ format: 'airi-recipe', version: 1, recipe: { name, description, instructions, decision, keywords, background, module, cards } }, null, 2)
 }
 
 /**

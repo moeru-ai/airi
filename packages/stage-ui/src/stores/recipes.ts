@@ -12,10 +12,10 @@ import { computed, ref, watch } from 'vue'
 
 import { recipesRepo } from '../database/repos/recipes.repo'
 
-export type { DecisionAction, Recipe } from '@proj-airi/core-agent'
+export type { DecisionAction, Recipe, RecipeCard } from '@proj-airi/core-agent'
 
 /** The fields that the owner writes in the recipe editor. */
-export type RecipeFields = Pick<Recipe, 'name' | 'description' | 'instructions' | 'decision' | 'keywords' | 'background'>
+export type RecipeFields = Pick<Recipe, 'name' | 'description' | 'instructions' | 'decision' | 'keywords' | 'background' | 'module' | 'cards'>
 
 const LEGACY_RECIPES_STORAGE_KEY = 'recipes/custom'
 

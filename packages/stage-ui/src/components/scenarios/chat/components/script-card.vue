@@ -17,6 +17,8 @@ const props = defineProps<{
   part: BubblePart
   program: string
   script: CardScript
+  /** The name of the card in the `cards` of the module. Without it, the card sits at the top of the module. */
+  card?: string
 }>()
 
 const { locked, send, update } = useBubbleCardContext()
@@ -30,7 +32,7 @@ async function apply(effect: CardEffect) {
 
 provide(cardEventsKey, {
   emit: (name, value) => {
-    const effect = props.script.on({ name, value }, props.part.data, props.part.state)
+    const effect = props.script.on({ name, value }, props.part.data, props.part.state, props.card)
     if (effect)
       void apply(effect)
   },

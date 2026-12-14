@@ -43,6 +43,13 @@ export const recipeDecisionQuestionSchema = v.union([
   }),
 ])
 
+/** A card of a recipe: its name, an optional template, and an example part. */
+export const recipeCardSchema = v.strictObject({
+  name: v.string(),
+  template: v.optional(v.string()),
+  example: v.strictObject({ data: v.unknown(), text: v.string() }),
+})
+
 const recipeSchema = v.strictObject({
   id: v.string(),
   name: v.string(),
@@ -57,6 +64,8 @@ const recipeSchema = v.strictObject({
   enabled: v.boolean(),
   approved: v.boolean(),
   background: v.optional(v.boolean()),
+  module: v.optional(v.string()),
+  cards: v.optional(v.array(recipeCardSchema)),
 })
 
 export const recipesStateSchema = v.strictObject({

@@ -26,6 +26,7 @@ import { retrySource } from '../../../../stores/chat/retry'
 import { useChatHistoryScroll } from '../composables/use-chat-history-scroll'
 import { useChatHistoryTopFade } from '../composables/use-chat-history-top-fade'
 import { useVirtualizerBottomAlignment, useVirtualizerScroll } from '../composables/use-virtualizer-scroll'
+import { useRecipeCardRegistrations } from '../recipe-cards'
 import { getChatHistoryItemCopyText, getChatHistoryItemKey } from '../utils'
 
 defineOptions({
@@ -110,6 +111,9 @@ const emit = defineEmits<{
   (e: 'retryMessage', payload: { message: ChatHistoryItem, index: number, key: string | number }): void
   (e: 'toolCallRerun', payload: ChatToolCallRerunEvent): void
 }>()
+
+// The cards of the usable recipes draw their parts in the chat.
+useRecipeCardRegistrations()
 
 /** Keeps about two mobile viewports ready so fast flicks do not expose an unmounted gap. */
 const CHAT_HISTORY_OVERSCAN = 600

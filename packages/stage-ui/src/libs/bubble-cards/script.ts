@@ -25,9 +25,10 @@ const CALL_BUDGET_MS = 100
 const MEMORY_LIMIT_BYTES = 32 * 1024 * 1024
 
 /**
- * A card script that runs in its own QuickJS runtime. The module exports `view(data, state)`, which returns the program
- * of the card, and can export `on(event, data, state)`, which returns an effect. The script keeps nothing between calls:
- * the producer made `data`, and the card writes `state` back to its part.
+ * A card script that runs in its own QuickJS runtime. A card exports `view(data, state)`, which returns the program of
+ * the card, and can export `on(event, data, state)`, which returns an effect. A module exports one card at its top, or
+ * several cards by name in `cards`, as the module of a recipe does. The script keeps nothing between calls: the
+ * producer made `data`, and the card writes `state` back to its part.
  *
  * The runtime has no host functions. Each function that a host injects is a permission that the owner grants.
  *
@@ -43,7 +44,7 @@ export class CardScript {
   /**
    * Evaluates the module source of a card script.
    *
-   * @throws {Error} When the module does not evaluate, or does not export `view`.
+   * @throws {Error} When the module does not evaluate, or exports neither `view` nor `cards`.
    */
   static async load(source: string, name: string): Promise<CardScript> {
     const quickjs = await getQuickJS()
@@ -71,9 +72,11 @@ export class CardScript {
       if (!state.notAPromise)
         evaluated.dispose()
       const exports = state.value
-      if (context.getProp(exports, 'view').consume(view => context.typeof(view)) !== 'function') {
+      const hasView = context.getProp(exports, 'view').consume(view => context.typeof(view)) === 'function'
+      const hasCards = context.getProp(exports, 'cards').consume(cards => context.typeof(cards)) === 'object'
+      if (!hasView && !hasCards) {
         exports.dispose()
-        throw new Error(`The card script ${name} exports no view function.`)
+        throw new Error(`The card script ${name} exports neither a view function nor cards.`)
       }
       return new CardScript(runtime, context, exports)
     }
@@ -84,15 +87,22 @@ export class CardScript {
     }
   }
 
-  /** The program of the card for this part, or `undefined` when the script returns none or fails. */
-  view(data: unknown, state: unknown): string | undefined {
-    const value = this.call('view', [data, state])
+  /**
+   * The program of the card for this part, or `undefined` when the script returns none or fails.
+   *
+   * @param data What the producer of the part made.
+   * @param state What the card wrote back, or `undefined`.
+   * @param card The name of the card in `cards`.
+   * @default card the card at the top of the module
+   */
+  view(data: unknown, state: unknown, card?: string): string | undefined {
+    const value = this.call(card ? ['cards', card, 'view'] : ['view'], [data, state])
     return typeof value === 'string' && value.trim() ? value : undefined
   }
 
   /** The effect of an event, or `undefined` when the script has no `on`, returns nothing, or fails. */
-  on(event: CardEvent, data: unknown, state: unknown): CardEffect | undefined {
-    const value = this.call('on', [event, data, state])
+  on(event: CardEvent, data: unknown, state: unknown, card?: string): CardEffect | undefined {
+    const value = this.call(card ? ['cards', card, 'on'] : ['on'], [event, data, state])
     if (typeof value !== 'object' || value === null)
       return undefined
     if ('send' in value && typeof value.send === 'string')
@@ -109,10 +119,17 @@ export class CardScript {
   }
 
   /** Calls an export with JSON arguments, and returns its result as JSON, or `undefined` when the call fails. */
-  private call(name: string, args: unknown[]): unknown {
+  private call(path: readonly string[], args: unknown[]): unknown {
     const context = this.context
     this.runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
-    const fn = context.getProp(this.exports, name)
+    // Each step of the path reads one property. A step on a value that is no object reads undefined.
+    // `context.undefined` is static, so disposing it does nothing.
+    let fn = this.exports.dup()
+    for (const key of path) {
+      const next = context.typeof(fn) === 'object' ? context.getProp(fn, key) : context.undefined
+      fn.dispose()
+      fn = next
+    }
     const parse = context.getProp(context.global, 'JSON').consume(json => context.getProp(json, 'parse'))
     const handles: QuickJSHandle[] = []
     try {

@@ -20,6 +20,17 @@ import { useReplyActions } from '../composables/use-reply-actions'
 const props = defineProps<{
   part: BubblePart
   place: BubblePartPlace
+  /**
+   * The cards that can draw the part, from the top down, for a card that is not in the table yet, for example the card of
+   * a proposed recipe.
+   * @default the stack of the kind in the card table
+   */
+  cards?: readonly BubbleCardEntry[]
+  /**
+   * A preview takes the presses of the owner and keeps its state here. It sends nothing and stores nothing, so the owner
+   * can try a card before saving its recipe.
+   */
+  preview?: boolean
 }>()
 
 const sessions = useChatSessionStore()
@@ -29,7 +40,8 @@ const { activeSessionId } = storeToRefs(sessions)
 // still goes to the session of the part.
 const sessionId = props.place.sessionId ?? activeSessionId.value
 const place = computed(() => ({ ...props.place, sessionId }))
-const { locked, send } = useReplyActions(() => props.place.messageId, sessionId)
+const actions = useReplyActions(() => props.place.messageId, sessionId)
+const locked = computed(() => !props.preview && actions.locked.value)
 
 /**
  * A state that the card wrote while the reply streams. The chat has not stored the reply yet, so the part shows the
@@ -55,7 +67,7 @@ watch(() => props.part, (part) => {
 const context: BubbleCardContext = {
   place,
   locked,
-  send: async text => Boolean(await send(text)),
+  send: async text => !props.preview && Boolean(await actions.send(text)),
   update: async (state, text) => {
     unsaved.value = { state, text }
     await save()
@@ -69,7 +81,8 @@ const failed = shallowReactive(new Set<BubbleCardEntry>())
 watch(() => props.part.kind, () => failed.clear())
 
 const drawn = computed(() => {
-  for (const card of chatBubbleCards.stackOf(shown.value.kind)) {
+  const stack = props.cards?.filter(card => card.kind === shown.value.kind) ?? chatBubbleCards.stackOf(shown.value.kind)
+  for (const card of stack) {
     if (failed.has(card))
       continue
     const view = card.draw(shown.value)

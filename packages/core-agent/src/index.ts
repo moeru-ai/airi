@@ -48,7 +48,7 @@ export {
   streamFrom,
 } from './runtime/llm-service'
 export { decisionOptions, isBackgroundRecipe, judgeDecision, matchKeywordRecipes, MODEL_DECIDES_STEPS, usableRecipes } from './runtime/recipe'
-export type { DecisionAction, DecisionOption, DecisionQuestion, Recipe, RecipeDecision } from './runtime/recipe'
+export type { DecisionAction, DecisionOption, DecisionQuestion, Recipe, RecipeCard, RecipeDecision } from './runtime/recipe'
 export {
   categorizeResponse,
   createStreamingCategorizer,

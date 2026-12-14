@@ -1,4 +1,4 @@
-export { chatBubbleCards, defineScriptCard } from './bubble-cards'
+export { chatBubbleCards, defineScriptCard, defineTemplateCard } from './bubble-cards'
 export { ChatActionMenu } from './components/action-menu'
 export { default as ChatApprovalActions } from './components/approval-actions.vue'
 export { default as ChatApprovalCard } from './components/approval-card.vue'
@@ -46,5 +46,7 @@ export type { ChatOwnerSend } from './composables/use-reply-actions'
 export { useStartVoiceCall } from './composables/use-start-voice-call'
 export { useVoiceInput } from './composables/use-voice-input'
 export { default as JournalPreviewModal } from './JournalPreviewModal.vue'
+export { loadRecipeCards, recipeCardKind, useRecipeCardRegistrations, useRecipeCards } from './recipe-cards'
 export { getChatReplyPreview, isChatReplyTargetMessage, normalizeChatReplyPreview } from './reply'
+
 export type { ChatHistoryReplyPayload } from './reply'

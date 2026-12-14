@@ -38,6 +38,22 @@ export interface RecipeDecision {
   actions: Record<string, DecisionAction>
 }
 
+/**
+ * A card that a recipe brings. It draws the parts of the kind `recipe/<recipe id>/<name>`.
+ * See `docs/ai/adr/2026-12-15-bubble-cards.md`.
+ */
+export interface RecipeCard {
+  /** The name of the card in its recipe. */
+  name: string
+  /**
+   * A card program that reads its part through `Query("part", {}, defaults)`, which gives `{ data, state }`. It suits a
+   * card that only shows its part. A card without a template is a card script: `cards.<name>` of the module.
+   */
+  template?: string
+  /** A part that shows how the card draws, in the preview of a proposal and in Settings. */
+  example: { data: unknown, text: string }
+}
+
 /** One recipe. The user, a model proposal, or a recipe file supplies it. */
 export interface Recipe {
   id: string
@@ -63,6 +79,13 @@ export interface Recipe {
    * Without it, using the recipe gives its steps to the conversation, which follows them itself.
    */
   background?: boolean
+  /**
+   * A module for QuickJS. It exports `cards`, with `view(data, state)` and `on(event, data, state)` for each card script.
+   * It runs without host functions.
+   */
+  module?: string
+  /** The cards of the parts that the recipe makes. */
+  cards?: RecipeCard[]
 }
 
 /**
