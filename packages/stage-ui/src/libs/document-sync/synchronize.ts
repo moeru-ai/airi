@@ -12,6 +12,30 @@ import { applyPushResult, reconcile } from './reconcile'
 const MAX_ROUNDS = 3
 /** Matches the server `parsePushRequest` limit so large documents (for example imported memories) upload in batches. */
 const MAX_PUSH_FIELDS = 256
+/** Keeps serialized push bodies well below the server's 1 MiB JSON request limit. */
+const MAX_PUSH_BYTES = 700 * 1024
+const textEncoder = new TextEncoder()
+
+/** Splits push fields into batches bounded by both field count and serialized UTF-8 byte size. */
+function chunkPushFields(fields: PushField[]): PushField[][] {
+  const chunks: PushField[][] = []
+  let batch: PushField[] = []
+  let batchBytes = 16 // `{"fields":[]}` framing
+
+  for (const field of fields) {
+    const fieldBytes = textEncoder.encode(JSON.stringify(field)).byteLength + 1
+    if (batch.length > 0 && (batch.length >= MAX_PUSH_FIELDS || batchBytes + fieldBytes > MAX_PUSH_BYTES)) {
+      chunks.push(batch)
+      batch = []
+      batchBytes = 16
+    }
+    batch.push(field)
+    batchBytes += fieldBytes
+  }
+  if (batch.length > 0)
+    chunks.push(batch)
+  return chunks
+}
 
 /** The local document changes that one round found. */
 export interface LocalDocumentChanges {
@@ -120,10 +144,11 @@ export async function synchronize(options: SynchronizeOptions): Promise<Synchron
     let needsAnotherRound = plan.conflictCopies.some(copy => !rejected.includes(copy.documentId))
 
     for (const push of plan.pushes) {
-      for (let offset = 0; offset < push.fields.length; offset += MAX_PUSH_FIELDS) {
+      const batches = chunkPushFields(push.fields)
+      for (const [index, batchFields] of batches.entries()) {
         if (!isCurrent())
           return outcome()
-        const chunk = { documentId: push.documentId, fields: push.fields.slice(offset, offset + MAX_PUSH_FIELDS) }
+        const chunk = { documentId: push.documentId, fields: batchFields }
         let result
         try {
           result = await client.push(chunk.documentId, chunk.fields)
@@ -144,7 +169,7 @@ export async function synchronize(options: SynchronizeOptions): Promise<Synchron
         // The state keeps an older document revision when the document has a field from another device
         // that this run has not merged. Another round reads that field.
         needsAnotherRound ||= result.conflicts.length > 0
-          || (offset + MAX_PUSH_FIELDS >= push.fields.length
+          || (index === batches.length - 1
             && state.documents[push.documentId]?.revision !== result.document.revision)
       }
     }

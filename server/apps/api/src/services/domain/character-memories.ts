@@ -14,8 +14,8 @@ export const GENERAL_MEMORY_DOCUMENT_ID = '~general'
 /** `/<memory id>`. The client mints a UUID for each memory. */
 const MEMORY_KEY_PATTERN = /^\/[\w-]{1,64}$/
 
-/** The longest text of one memory. A memory is one fact, so this leaves wide room. */
-const MAX_MEMORY_TEXT = 8 * 1024
+/** The longest text of one memory. Aligned with imported fact chunking in `stage-ui` `chat-migration.ts`. */
+const MAX_MEMORY_TEXT = 64 * 1024
 
 const memorySchema = v.strictObject({
   description: v.pipe(v.string(), v.maxLength(MAX_MEMORY_TEXT)),

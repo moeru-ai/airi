@@ -101,6 +101,51 @@ describe('synchronize', () => {
     expect(Object.keys(result.state.documents['~general'].fields)).toHaveLength(300)
   })
 
+  it('splits a document push by serialized byte size so each request stays under the server body limit', async () => {
+    const serverFields = new Map<string, { revision: number, value: unknown }>()
+    let revision = 0
+    const push = vi.fn<DocumentSyncClient['push']>(async (documentId, fields): Promise<PushResult> => {
+      expect(new TextEncoder().encode(JSON.stringify({ fields })).byteLength).toBeLessThan(1024 * 1024)
+      revision += 1
+      for (const field of fields) {
+        if ('removed' in field)
+          serverFields.delete(field.key)
+        else
+          serverFields.set(field.key, { revision, value: field.value })
+      }
+      return {
+        document: {
+          id: documentId,
+          revision,
+          deletedAt: null,
+          fields: [...serverFields.entries()].map(([key, entry]) => ({ key, revision: entry.revision, value: entry.value })),
+        },
+        conflicts: [],
+      }
+    })
+    const client: DocumentSyncClient = {
+      list: vi.fn(async () => ({ documents: [] })),
+      push,
+      remove: vi.fn(async () => true),
+      history: vi.fn(async () => null),
+      snapshot: vi.fn(async () => null),
+    }
+    const largeBody = 'a'.repeat(4096)
+    const localDoc = Object.fromEntries(Array.from({ length: 256 }, (_, i) => [`/m-${i}`, { body: largeBody }]))
+
+    const result = await synchronize({
+      client,
+      state: emptyState,
+      isCurrent: () => true,
+      saveState: async () => {},
+      readLocal: () => ({ '~general': localDoc }),
+      applyLocal: async () => appliedNothing,
+    })
+
+    expect(push.mock.calls.length).toBeGreaterThan(1)
+    expect(Object.keys(result.state.documents['~general'].fields)).toHaveLength(256)
+  })
+
   it('writes the remote documents locally in the same task as the read', async () => {
     const { client } = createClient(lunaRemote)
     let applied: LocalDocumentChanges | undefined
