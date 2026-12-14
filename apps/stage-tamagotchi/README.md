@@ -190,3 +190,32 @@ an index error.
 When WebStorm returns a saved, single-line named import alias, the command
 can ask about the imported name once. Both lookups share one time limit.
 It does not follow default, namespace, multiline, or ambiguous imports.
+
+## Local TypeScript reference check
+
+Use this separate command for a saved JavaScript or TypeScript snapshot. It
+runs the installed TypeScript language service in memory. It does not start
+WebStorm, add a Chat tool, or fall back to another provider.
+
+Supply the saved reference file's SHA-256, zero-based UTF-16 position, and
+each other file the service can read. With the workspace tools installed,
+run this command from the desktop app directory:
+
+```sh
+node --import tsx scripts/inspect-typescript-reference.ts \
+  --project /home/user/demo --scope src --file app.ts \
+  --line 4 --character 6 --revision <saved-reference-sha256> \
+  --include lib/index.ts --include lib/definition.ts --alias '@app/*=lib/*'
+```
+
+The source and includes are relative to the source directory. The limit is
+64 files, 1 MiB per file, and 4 MiB for the snapshot. The service resolves
+relative specifiers and explicit alias mappings. An alias has an exact key
+and target, or one trailing wildcard on each side. The service does not load
+project configs, plugins, packages, or source outside the selected files.
+
+The index revision identifies the captured bytes and compiler settings.
+It does not identify an editor buffer or a complete project. If a selected
+file has an unresolved import, a single candidate remains partial. Multiple
+returned locations stay ambiguous. See the locations and saved hashes before
+using a result.

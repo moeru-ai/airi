@@ -11,7 +11,8 @@ const fileLimit = 1_048_576
 const reserved = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|node_modules)(?:\.|$)/i
 const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/
 
-function relativePath(path: string) {
+/** Accepts a relative path without hidden, device, or traversal components. */
+export function isScopedRelativePath(path: string) {
   return path.length <= 512 && path.split('/').every(part =>
     /^[\p{L}\p{Nd}_@-][\p{L}\p{M}\p{Nd} .@_-]*$/u.test(part) && !/[. ]$/.test(part) && !reserved.test(part),
   )
@@ -29,6 +30,7 @@ function sameVersion(before: BigIntStats, after: BigIntStats) {
 export interface SavedSource {
   filePath: string
   revision: string
+  text: string
   lines: string[]
   identity: BigIntStats
 }
@@ -45,7 +47,7 @@ export class SavedSourceScope {
 
   static async bind(project: string, scope: string) {
     // The installed server takes a project path in an HTTP header.
-    if (!isAbsolute(project) || !/^[\x20-\x7E]+$/.test(project) || !relativePath(scope)
+    if (!isAbsolute(project) || !/^[\x20-\x7E]+$/.test(project) || !isScopedRelativePath(scope)
       || (platform === 'win32' && !/^[A-Z]:[\\/]/i.test(project))) {
       throw new Error('Use a local project and a relative source directory.')
     }
@@ -85,15 +87,15 @@ export class SavedSourceScope {
     return this.read(normalized.slice(this.scope.length + 1))
   }
 
-  async read(filePath: string): Promise<SavedSource | undefined> {
-    if (!relativePath(filePath) || !sourceExtension.test(filePath))
+  async read(filePath: string, maxBytes = fileLimit): Promise<SavedSource | undefined> {
+    if (!isScopedRelativePath(filePath) || !sourceExtension.test(filePath))
       return
 
     const file = join(this.root, filePath)
     if (await realpath(file) !== file)
       return
     const before = await stat(file, { bigint: true })
-    if (!before.isFile() || before.nlink !== 1n || before.size > BigInt(fileLimit))
+    if (!before.isFile() || before.nlink !== 1n || before.size > BigInt(Math.min(fileLimit, maxBytes)))
       return
 
     const flags = platform === 'win32' ? 'r' : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
@@ -110,9 +112,11 @@ export class SavedSourceScope {
       if (bytesRead !== bytes.length || after.nlink !== 1n || !sameVersion(opened, after) || await realpath(file) !== file)
         return
 
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
       return {
         filePath,
-        lines: new TextDecoder('utf-8', { fatal: true }).decode(bytes).split(/\r\n?|\n/),
+        text,
+        lines: text.split(/\r\n?|\n/),
         revision: createHash('sha256').update(bytes).digest('hex'),
         identity: after,
       }
@@ -123,7 +127,7 @@ export class SavedSourceScope {
   }
 
   async stillMatches(saved: SavedSource) {
-    const current = await this.read(saved.filePath).catch(() => undefined)
+    const current = await this.read(saved.filePath, Number(saved.identity.size)).catch(() => undefined)
     return current !== undefined && current.revision === saved.revision && sameVersion(saved.identity, current.identity)
   }
 }
