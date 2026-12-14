@@ -18,14 +18,13 @@ const props = withDefaults(defineProps<{
   message: ErrorMessage
   label: string
   retryLabel?: string
-  canRetry?: boolean
+  retryState?: 'available' | 'busy' | 'desktop-action'
   canDelete?: boolean
   showPlaceholder?: boolean
   variant?: 'desktop' | 'mobile'
   /** How the bubble paints its background; see `ChatHistory`'s `surface`. */
   surface?: 'translucent' | 'opaque'
 }>(), {
-  canRetry: false,
   canDelete: true,
   showPlaceholder: false,
   variant: 'desktop',
@@ -52,7 +51,12 @@ const summary = computed(() => {
 const failure = computed(() => props.message.failure)
 const known = computed(() => failure.value ? chatErrorKindOf(failure.value) : undefined)
 const official = computed(() => failure.value?.origin === 'upstream' && failure.value.official === true)
-const knownHint = computed(() => {
+const canRetry = computed(() => props.retryState === 'available' && !props.showPlaceholder)
+const hint = computed(() => {
+  if (props.retryState === 'desktop-action')
+    return t('stage.chat.actions.retry-desktop-action')
+  if (props.retryState === 'busy')
+    return t('stage.chat.actions.retry-busy')
   if (!known.value)
     return ''
   // The AIRI service refuses an expired sign-in. A service with the owner's own key refuses the key.
@@ -111,7 +115,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
     <ChatActionMenu
       :copy-text="copyText"
       :can-delete="canDelete && !showPlaceholder"
-      :can-retry="canRetry && !showPlaceholder"
+      :can-retry="canRetry"
       @copy="emit('copy')"
       @retry="emit('retry')"
       @delete="emit('delete')"
@@ -139,17 +143,6 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
               <p :class="['mt-1 mb-0 [overflow-wrap:anywhere] text-sm text-neutral-800 font-medium leading-relaxed dark:text-neutral-100']">
                 {{ t(`stage.chat.error-kinds.${known}.title`) }}
               </p>
-              <p :class="['mt-1 mb-0 [overflow-wrap:anywhere] text-xs text-neutral-500 leading-relaxed dark:text-neutral-400']">
-                {{ knownHint }}
-              </p>
-              <RouterLink v-if="action && 'to' in action" :to="action.to" :class="actionClasses">
-                {{ action.label }}
-                <span aria-hidden="true" :class="['i-solar:arrow-right-linear size-3.5 shrink-0']" />
-              </RouterLink>
-              <BasicButton v-else-if="action" size="unset" :class="actionClasses" @click.stop="action.run()">
-                {{ action.label }}
-                <span aria-hidden="true" :class="['i-solar:arrow-right-linear size-3.5 shrink-0']" />
-              </BasicButton>
             </template>
             <MarkdownRenderer
               v-else-if="!hasDetails"
@@ -161,6 +154,17 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
                 {{ summary }}
               </p>
             </template>
+            <p v-if="!showPlaceholder && hint" :class="['mt-1 mb-0 [overflow-wrap:anywhere] text-xs text-neutral-500 leading-relaxed dark:text-neutral-400']">
+              {{ hint }}
+            </p>
+            <RouterLink v-if="!showPlaceholder && action && 'to' in action" :to="action.to" :class="actionClasses">
+              {{ action.label }}
+              <span aria-hidden="true" :class="['i-solar:arrow-right-linear size-3.5 shrink-0']" />
+            </RouterLink>
+            <BasicButton v-else-if="!showPlaceholder && action && 'run' in action" size="unset" :class="actionClasses" @click.stop="action.run()">
+              {{ action.label }}
+              <span aria-hidden="true" :class="['i-solar:arrow-right-linear size-3.5 shrink-0']" />
+            </BasicButton>
             <!-- The raw text matters only when someone looks into a failure, so its entry is a quiet link in the corner. -->
             <div
               v-if="hasDetails && detailsOpen && !showPlaceholder"
@@ -199,7 +203,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
       </template>
     </ChatActionMenu>
     <div
-      v-if="canRetry && !showPlaceholder"
+      v-if="canRetry"
       :class="['shrink-0']"
     >
       <IconButton

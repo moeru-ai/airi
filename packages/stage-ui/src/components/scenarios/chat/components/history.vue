@@ -254,6 +254,14 @@ function emitDeleteMessage(message: ChatHistoryItem, index: number) {
   })
 }
 
+function retryStateAt(index: number) {
+  const source = retrySource(props.messages, index)
+  if (source === 'desktop-action')
+    return source
+  if (!props.readonly && typeof source === 'number')
+    return props.sending ? 'busy' : 'available'
+}
+
 function emitRetryMessage(message: ChatHistoryItem, index: number) {
   emit('retryMessage', {
     message,
@@ -348,7 +356,7 @@ function emitToolCallRerun(
               :message="message"
               :label="labels.error"
               :retry-label="labels.retry"
-              :can-retry="!readonly && typeof retrySource(renderMessages, index) === 'number'"
+              :retry-state="retryStateAt(index)"
               :can-delete="!readonly"
               :show-placeholder="sending && index === renderMessages.length - 1"
               :variant="variant"

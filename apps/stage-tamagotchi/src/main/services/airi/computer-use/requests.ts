@@ -55,12 +55,13 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
 }) {
   const surfaces = new ChatSurfaces(sources)
   const broadcast = createWindowBroadcast(error => console.warn('Failed to send a desktop receipt:', errorMessageFrom(error)))
-  function publish(delivery: ChatDelivery | { requestId?: string }) {
-    broadcast(surfaces.windows('chat'), chatDeliveryChanged, delivery)
+  function publish(runtimeId: number, delivery: ChatDelivery | { requestId?: string }) {
+    const windows = surfaces.receiptWindows(runtimeId, 'calls' in delivery ? 'deliver' : 'revoke')
+    broadcast(windows, chatDeliveryChanged, delivery)
   }
   const documents = new RuntimeDocuments((senderId) => {
     actions.cancelBySender(senderId)
-    publish({})
+    publish(senderId, {})
   })
   const grants = new ApprovalGrants(actions, sources)
 
@@ -118,12 +119,13 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
     const delivery = actions.finishRequest(input.requestId, sender.id, parsed.success ? parsed.output : undefined)
     if (!delivery || sender !== sources.getRuntime())
       return false
-    publish(delivery)
+    publish(sender.id, delivery)
     return true
   })
   defineInvokeHandler(context, chatRequestRevokeDelivery, ({ requestId }, options) => {
-    if (requireMainFrameSender(options) === sources.getRuntime() && typeof requestId === 'string' && requestId)
-      publish({ requestId })
+    const sender = requireMainFrameSender(options)
+    if (sender === sources.getRuntime() && typeof requestId === 'string' && requestId)
+      publish(sender.id, { requestId })
   })
   defineInvokeHandler(context, chatRequestCancel, (input, options) => {
     actions.cancelRequest(input.requestId, requireMainFrameSender(options).id)

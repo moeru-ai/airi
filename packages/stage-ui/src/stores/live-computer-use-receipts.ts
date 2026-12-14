@@ -2,22 +2,25 @@ import type { ChatDelivery } from '@proj-airi/stage-shared/chat-request'
 
 import type { ChatAssistantMessage, ChatHistoryItem, ChatSlicesToolCall, ChatSlicesToolCallResult, ChatStreamEventContext, ToolAttributionContext } from '../types/chat'
 
-import { shallowReactive, shallowRef, toRaw, watch } from 'vue'
+import { cloneDeep, isEqual } from 'es-toolkit'
+import { computed, shallowReactive, shallowRef, toRaw, watch } from 'vue'
 
 import * as v from 'valibot'
 
+import { replicaRevisionOf } from '../libs/pinia/replicated-chat-history'
 import { parseToolImageDescription } from './ai/chat-llm/tool-images'
 
 type Reply = ChatAssistantMessage & { id?: string }
 type Attribution = ToolAttributionContext & { toolCallId?: string }
 type DeliveryCall = ChatDelivery['calls'][number]
 type History = readonly ChatHistoryItem[] | undefined
+type CallOwners = Map<number, WeakSet<object>>
 
 // Keep proof outside Pinia. A lookup tracks the exact local reply and never proposes a new session snapshot.
 const stamps = shallowReactive(new WeakMap<Reply, {
   delivery: ChatDelivery
   active: { value: boolean }
-  owners: Map<number, WeakSet<object>>
+  owners: CallOwners
 }>())
 
 // xsAI sends either the whole envelope as text, or metadata after the image. The projection can only veto a private receipt.
@@ -93,22 +96,31 @@ function slotOf(reply: Reply, callId: string, executionId: string, hasImage: boo
 
 function replyOf(history: History, id: string) {
   const matches = history?.filter(row => row.id === id)
-  if (matches?.length === 1 && matches[0]?.role === 'assistant' && !matches[0].interrupted)
-    return matches[0]
+  if (!matches?.length)
+    return
+  return matches.length === 1 && matches[0]?.role === 'assistant' && !matches[0].interrupted ? matches[0] : null
 }
 
 function stamp(reply: Reply, delivery: ChatDelivery, active: { value: boolean }) {
   if (reply.generationTranscript?.id !== delivery.turnId || reply.id !== delivery.replyId)
     return
-  const owners = new Map<number, WeakSet<object>>()
+  const owners: CallOwners = new Map()
   for (const call of delivery.calls) {
     const slot = slotOf(reply, call.callId, call.executionId, call.hasImage)
     if (slot?.index !== call.index || slot.invocationId !== call.invocationId || owners.has(call.index))
       return
     owners.set(call.index, new WeakSet(slot.owners.map(owner => toRaw(owner))))
   }
-  if (owners.size)
+  if (owners.size) {
     stamps.set(toRaw(reply), { delivery, active, owners })
+    return owners
+  }
+}
+
+function matchesCall(reply: Reply, binding: DeliveryCall, owners: CallOwners) {
+  const slot = slotOf(reply, binding.callId, binding.executionId, binding.hasImage)
+  return slot?.index === binding.index && slot.invocationId === binding.invocationId
+    && slot.owners.every(owner => owners.get(binding.index)?.has(toRaw(owner)))
 }
 
 /** A serialized receipt cannot prove delivery. Recheck the current call, its result and the original local objects. */
@@ -123,12 +135,10 @@ export function hasLiveInputDelivery(reply: Reply, index: number, call: ChatSlic
     || toRaw(reply.tool_results.find(row => row.id === binding.callId)?.result) !== toRaw(result.result)) {
     return false
   }
-  const slot = slotOf(reply, binding.callId, binding.executionId, binding.hasImage)
-  return slot?.index === index && slot.invocationId === binding.invocationId
-    && slot.owners.every(owner => proof.owners.get(index)?.has(toRaw(owner)))
+  return matchesCall(reply, binding, proof.owners)
 }
 
-/** Stage binds its local reply before settlement. A chat window can bind one snapshot per private Host event. */
+/** Stage owns the live receipt. Followers retain it only while their live reply stays intact. */
 export function createLiveComputerUseReceipts(revoke?: (requestId: string) => void) {
   const sessions = new Map<string, {
     turnId: string
@@ -138,6 +148,7 @@ export function createLiveComputerUseReceipts(revoke?: (requestId: string) => vo
     attempts: Map<string, 'pending' | 'ambiguous' | { executionId: string, hasImage: boolean }>
     sealed: boolean
     delivery?: ChatDelivery
+    stopWatching?: () => void
   }>()
   const followers = new Map<string, { requestId: string, stop: () => void }>()
 
@@ -146,6 +157,7 @@ export function createLiveComputerUseReceipts(revoke?: (requestId: string) => vo
     sessions.delete(sessionId)
     if (old) {
       old.active.value = false
+      old.stopWatching?.()
       // Main can already have sent the receipt to followers while Stage still awaits the reply.
       if (old.delivery)
         revoke?.(old.requestId)
@@ -169,20 +181,48 @@ export function createLiveComputerUseReceipts(revoke?: (requestId: string) => vo
 
   function follow(delivery: ChatDelivery, history: () => History) {
     const { sessionId, requestId, replyId } = delivery
-    followers.get(sessionId)?.stop()
+    const previous = followers.get(sessionId)
+    if (previous?.requestId === requestId)
+      return
+    previous?.stop()
+
     const active = shallowRef(true)
-    // Eventa and Pinia can arrive in either order. Consume the first matching row only, even if it is invalid.
-    const present = () => Boolean(history()?.some(row => row.id === replyId))
-    const bindRow = () => {
-      const reply = replyOf(history(), replyId)
-      if (reply)
-        stamp(reply, delivery, active)
+    const row = computed(() => replyOf(history(), replyId))
+    let replica: { reply: Reply, revision: number, owners: CallOwners } | undefined
+    let original: Reply | undefined
+    function bindReplica(reply: ReturnType<typeof replyOf>) {
+      // Eventa can arrive before the first Pinia snapshot that contains the reply.
+      if (reply === undefined && !replica)
+        return
+      const revision = reply && replicaRevisionOf(history(), reply)
+      if (!reply || typeof revision !== 'number' || (original && !isEqual(toRaw(reply), original))) {
+        forget(requestId)
+        return
+      }
+      if (replica && toRaw(reply) === toRaw(replica.reply)) {
+        if (!delivery.calls.every(call => matchesCall(reply, call, replica!.owners)))
+          forget(requestId)
+        return
+      }
+
+      // Only a newer copy from Pinia can replace a live row. History does not create a receipt.
+      const owners = (!replica || revision > replica.revision) && stamp(reply, delivery, active)
+      if (!owners) {
+        forget(requestId)
+        return
+      }
+      if (replica)
+        stamps.delete(toRaw(replica.reply))
+      original ??= cloneDeep(toRaw(reply))
+      replica = { reply, revision, owners }
     }
-    const stop = present() ? bindRow() : watch(present, bindRow, { once: true })
+
+    const stop = watch(row, bindReplica, { deep: true, flush: 'sync' })
     followers.set(sessionId, { requestId, stop: () => {
       active.value = false
-      stop?.()
+      stop()
     } })
+    bindReplica(row.value)
   }
 
   function begin(context: ChatStreamEventContext, requestId: string) {
@@ -212,12 +252,12 @@ export function createLiveComputerUseReceipts(revoke?: (requestId: string) => vo
     }
   }
 
-  function bind(requestId: string, context: ChatStreamEventContext, reply: Reply, history: History) {
+  function bind(requestId: string, context: ChatStreamEventContext, reply: Reply, history: () => History) {
     const session = sessions.get(context.sessionId)
     if (!session || session.sealed || session.requestId !== requestId || session.turnId !== context.turnId || session.sourceId !== context.message.id)
       return
     session.sealed = true
-    const stored = reply.id && replyOf(history, reply.id)
+    const stored = reply.id && replyOf(history(), reply.id)
     // Chat commits a shallow copy. A replacement from storage or another window cannot originate a receipt.
     if (!stored || !reply.id || reply.interrupted || reply.generationTranscript?.id !== context.turnId
       || toRaw(stored.generationTranscript) !== toRaw(reply.generationTranscript)
@@ -233,10 +273,20 @@ export function createLiveComputerUseReceipts(revoke?: (requestId: string) => vo
       if (slot)
         calls.push({ callId, ...state, index: slot.index, invocationId: slot.invocationId })
     }
-    if (calls.length) {
-      session.delivery = { sessionId: context.sessionId, requestId, turnId: session.turnId, replyId: reply.id, calls }
-      stamp(stored, session.delivery, session.active)
-    }
+    const delivery = { sessionId: context.sessionId, requestId, turnId: session.turnId, replyId: reply.id, calls }
+    const owners = stamp(stored, delivery, session.active)
+    if (!owners)
+      return
+    session.delivery = delivery
+    const original = cloneDeep(toRaw(stored))
+    const row = computed(() => replyOf(history(), delivery.replyId))
+    // Revoke a replaced reply at the source. Its identical serialized contents cannot keep the receipt alive.
+    session.stopWatching = watch(row, (current) => {
+      if (!current || toRaw(current) !== toRaw(stored) || !isEqual(toRaw(current), original)
+        || !calls.every(call => matchesCall(current, call, owners))) {
+        clear(context.sessionId)
+      }
+    }, { deep: true, flush: 'sync' })
   }
 
   function end(sessionId: string, requestId: string, finished: boolean) {

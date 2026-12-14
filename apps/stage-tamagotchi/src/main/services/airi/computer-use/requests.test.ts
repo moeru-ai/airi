@@ -1,4 +1,5 @@
 import type { ElectronMainEmitOptions } from '@moeru/eventa/adapters/electron/main'
+import type { BrowserWindow } from 'electron'
 
 import type { ConfirmationApprovalView } from '../../../../shared/eventa/terminal-approval'
 
@@ -33,16 +34,17 @@ function fixture() {
   const presentConfirmation = vi.fn<(view: ConfirmationApprovalView, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(false)
   const actions = new PendingActionManager()
   const getRuntime = vi.fn(() => runtime.window.webContents)
+  const isChatWindow = vi.fn((window: BrowserWindow) => window === chat.window || window === floating.window)
   const chatRequests = setupChatRequests(main.context, actions, {
     getRuntime,
-    isChatWindow: window => window === chat.window || window === floating.window,
+    isChatWindow,
     presentConfirmation,
   })
   const input = { sessionId: 'session-a', turnId: 'turn-a', text: 'Read the local time.' }
   const register = defineInvoke(runtime.context, chatRequestRegister)
   const sessionGrant = defineInvoke(chat.context, sessionApprovalGrant)
   const attribution = { ...input, senderWebContentsId: runtime.window.webContents.id }
-  return { main, runtime, getRuntime, chat, floating, other, actions, input, attribution, register, sessionGrant, presentConfirmation, presentComputerUse: chatRequests.presentComputerUse }
+  return { main, runtime, getRuntime, isChatWindow, chat, floating, other, actions, input, attribution, register, sessionGrant, presentConfirmation, presentComputerUse: chatRequests.presentComputerUse }
 }
 
 describe('main Chat request IPC', () => {
@@ -97,6 +99,34 @@ describe('main Chat request IPC', () => {
     }
     expect(received[2]).not.toHaveBeenCalled()
     expect(received[3]).not.toHaveBeenCalled()
+    await main.dispose()
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3803
+  // ROOT CAUSE:
+  // A fullscreen Stage is also a chat window. A follower event can replace its local receipt.
+  // Main now excludes Stage and revokes receipts in their original follower windows.
+  it('keeps a fullscreen Runtime out of the follower receipt broadcast', async () => {
+    const { main, runtime, chat, actions, input, register, isChatWindow } = fixture()
+    isChatWindow.mockImplementation(window => window === runtime.window || window === chat.window)
+    const runtimeDelivery = vi.fn()
+    const chatDelivery = vi.fn()
+    runtime.context.on(chatDeliveryChanged, ({ body }) => runtimeDelivery(body))
+    chat.context.on(chatDeliveryChanged, ({ body }) => chatDelivery(body))
+    const requestId = (await register(input)).requestId!
+    const { sessionId, turnId } = input
+    const call = { index: 0, callId: 'call', invocationId: 'invocation', executionId: 'execution', hasImage: false }
+    const delivery = { sessionId, turnId, requestId, replyId: 'reply', calls: [call] }
+    actions.recordDelivery({ sessionId, turnId, requestId, toolCallId: call.callId, executionId: call.executionId }, runtime.window.webContents.id)
+
+    await expect(defineInvoke(runtime.context, chatRequestFinish)({ requestId, delivery })).resolves.toBe(true)
+    expect(runtimeDelivery).not.toHaveBeenCalled()
+    expect(chatDelivery.mock.calls).toEqual([[delivery]])
+
+    isChatWindow.mockReturnValue(false)
+    await defineInvoke(runtime.context, chatRequestRevokeDelivery)({ requestId })
+    expect(runtimeDelivery).not.toHaveBeenCalled()
+    expect(chatDelivery.mock.calls).toEqual([[delivery], [{ requestId }]])
     await main.dispose()
   })
 

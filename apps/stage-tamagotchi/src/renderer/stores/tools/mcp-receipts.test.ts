@@ -5,6 +5,7 @@ import type { ElectronMcpCallToolResult, ElectronMcpRendererReceipt } from '../.
 
 import { chatContentToInputSegments, createChatHooks } from '@proj-airi/core-agent'
 import { useElectronEventaContext } from '@proj-airi/electron-vueuse'
+import { deserializeFollowerSnapshot } from '@proj-airi/stage-ui/libs/pinia/replicated-chat-history'
 import { resolveLlmTools } from '@proj-airi/stage-ui/stores/ai/chat-llm/tool-resolver'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { hasLiveInputDelivery } from '@proj-airi/stage-ui/stores/live-computer-use-receipts'
@@ -21,6 +22,7 @@ const call = vi.fn<() => Promise<ElectronMcpCallToolResult & { rendererReceipt?:
 const finish = vi.fn<(_: { requestId: string, delivery?: ChatDelivery }) => Promise<boolean>>()
 let hooks: ReturnType<typeof createChatHooks>
 let stored: StreamingAssistantMessage
+let followerHistory: readonly StreamingAssistantMessage[] | undefined
 let ended: (event: { body: { sessionId: string, turnId: string, status: string } }) => void
 
 vi.mock('@proj-airi/electron-vueuse', async () => {
@@ -54,7 +56,7 @@ vi.mock('@proj-airi/stage-ui/services/speech/bus', () => ({
     },
   }),
 }))
-vi.mock('@proj-airi/stage-ui/stores/chat', () => ({ useChatStore: () => ({ ...hooks, getSessionMessagesIfLoaded: () => [stored] }) }))
+vi.mock('@proj-airi/stage-ui/stores/chat', () => ({ useChatStore: () => ({ ...hooks, getSessionMessagesIfLoaded: () => followerHistory ?? [stored] }) }))
 vi.mock('@proj-airi/stage-ui/stores/mcp', () => ({ useMcpStore: () => ({}) }))
 vi.mock('@proj-airi/stage-ui/stores/modules/consciousness', () => ({ useConsciousnessStore: () => ({}) }))
 vi.mock('@proj-airi/stage-ui/composables/text-generation', () => ({ useTextGeneration: () => ({}) }))
@@ -98,6 +100,7 @@ it.each(['live', 'declined', 'disconnected', 'described', 'unreadable', 'describ
   setActivePinia(pinia)
   onTestFinished(() => disposePinia(pinia))
   hooks = createChatHooks()
+  followerHistory = undefined
   const confirmation = Promise.withResolvers<boolean>()
   finish.mockReset().mockReturnValue(confirmation.promise)
   const store = useTamagotchiMcpToolsStore()
@@ -198,7 +201,9 @@ it.each(['live', 'declined', 'disconnected', 'described', 'unreadable', 'describ
     calls: [{ callId: 'call', executionId: 'e1', index: 0, invocationId: 'turn/0/call', hasImage: capture }],
   })
   const ipc = useElectronEventaContext().value
-  stored = structuredClone(stored)
+  const snapshot = deserializeFollowerSnapshot({ sessionMessages: { [context.sessionId]: [stored] } })
+  followerHistory = snapshot.sessionMessages[context.sessionId] as StreamingAssistantMessage[]
+  stored = followerHistory[0]!
   const copy = stored.slices[0]!
   if (copy.type !== 'tool-call')
     throw new Error('Expected the replicated call.')

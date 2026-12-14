@@ -63,7 +63,7 @@ export function liveReply() {
   const stored = { ...message }
   receipts.begin(context, 'request')
   receipts.reserve('request', attribution)!('e1', true)
-  receipts.bind('request', context, message, [stored])
+  receipts.bind('request', context, message, () => [stored])
   receipts.confirm(receipts.end('session', 'request', true)!)
   return stored
 }

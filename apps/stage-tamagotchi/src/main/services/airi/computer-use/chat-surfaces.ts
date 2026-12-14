@@ -4,6 +4,8 @@ import { BrowserWindow } from 'electron'
 
 /** Only the chat windows of the Runtime, and the Runtime itself, read and change the approvals of the desktop tools. */
 export class ChatSurfaces {
+  private readonly receiptFollowers = new WeakSet<BrowserWindow>()
+
   constructor(private readonly sources: {
     getRuntime: () => WebContents | undefined
     isChatWindow: (window: BrowserWindow) => boolean
@@ -15,9 +17,24 @@ export class ChatSurfaces {
     return webContents && window && !window.isDestroyed() ? { webContents, window } : undefined
   }
 
-  windows(scope: 'all' | 'chat' = 'all'): BrowserWindow[] {
-    const runtime = scope === 'all' ? this.sources.getRuntime() : undefined
+  windows(): BrowserWindow[] {
+    const runtime = this.sources.getRuntime()
     return BrowserWindow.getAllWindows().filter(window => !window.isDestroyed() && (this.sources.isChatWindow(window) || window.webContents === runtime))
+  }
+
+  /**
+   * Stage confirms its own receipt, even in fullscreen chat.
+   * Revocation also reaches the followers that no longer show a chat.
+   */
+  receiptWindows(runtimeId: number, change: 'deliver' | 'revoke'): BrowserWindow[] {
+    const followers = BrowserWindow.getAllWindows().filter(window => !window.isDestroyed()
+      && (this.sources.isChatWindow(window) || (change === 'revoke' && this.receiptFollowers.has(window)))
+      && window.webContents.id !== runtimeId)
+    if (change === 'deliver') {
+      for (const window of followers)
+        this.receiptFollowers.add(window)
+    }
+    return followers
   }
 
   admits(sender: WebContents): boolean {

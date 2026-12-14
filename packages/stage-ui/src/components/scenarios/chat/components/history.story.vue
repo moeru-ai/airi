@@ -290,9 +290,9 @@ const desktopRetry: ChatHistoryItem[] = [
     slices: [{ type: 'tool-call', toolCall: { toolName: 'computer_act', toolCallId: 'save', toolCallType: 'function', args: '{}' } }],
     tool_results: [],
   },
-  { role: 'error', content: 'The connection closed after the desktop call.' },
+  { role: 'error', content: 'The connection closed after the desktop call.', failure: { origin: 'network', timeout: true } },
   { role: 'user', content: 'What does the document say?' },
-  { role: 'error', content: 'The connection closed before the reply.' },
+  { role: 'error', content: 'The connection closed before the reply.', failure: { origin: 'network', timeout: true } },
 ]
 
 const errorOverflowMessages = ref<ChatHistoryItem[]>([

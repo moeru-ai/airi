@@ -384,6 +384,8 @@ chat:
   actions:
     reply: Reply
     retry: Retry
+    retry-busy: Wait for this chat to finish its current requests before retrying.
+    retry-desktop-action: Check the result in the app before sending a new request. If you cannot tell what happened, do not repeat the action.
     send: Send message
     stop: Stop response
   message:

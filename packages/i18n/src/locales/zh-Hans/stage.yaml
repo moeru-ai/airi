@@ -390,6 +390,8 @@ chat:
   actions:
     reply: 回复
     retry: 重试
+    retry-busy: 请等这个对话处理完当前请求，再重试。
+    retry-desktop-action: 先在应用里核对结果，再发送新请求。如果无法确认，请不要重复操作。
     send: 发送消息
     stop: 停止回复
   message:

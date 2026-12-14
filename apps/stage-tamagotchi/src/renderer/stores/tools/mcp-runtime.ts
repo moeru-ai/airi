@@ -70,7 +70,7 @@ export function useMcpRuntime() {
     const requestId = requests.get(keyOf(context.sessionId, context.turnId))
     if (requestId) {
       try {
-        deliveries.bind(requestId, context, message, chat.getSessionMessagesIfLoaded(context.sessionId))
+        deliveries.bind(requestId, context, message, () => chat.getSessionMessagesIfLoaded(context.sessionId))
       }
       catch {
         // A malformed or no longer available local reply cannot fail an otherwise completed generation.
