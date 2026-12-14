@@ -1,0 +1,2 @@
+CREATE INDEX IF NOT EXISTS "flux_tx_created_at_id_idx" ON "flux_transaction" USING btree ("created_at","id");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "llm_request_log_created_covering_idx" ON "llm_request_log" USING btree ("created_at") INCLUDE ("status","state","model","requested_model","user_id","request_id","prompt_tokens","completion_tokens","cached_tokens","reasoning_tokens");
