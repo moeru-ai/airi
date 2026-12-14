@@ -190,30 +190,22 @@ function startAdapterLoad(
   // Register entry before adapter.loadModel runs, so a synchronous throw cleans it up in finally.
   pendingLoads.set(adapter, entry)
 
-  const onProgress = options?.onProgress
-    ? (progress: ProgressPayload) => {
-        if (progressSubscribers.size === 0)
-          return
-        const info = toProgressInfo(progress)
-        for (const item of progressSubscribers)
-          item.callback(info)
-      }
-    : undefined
+  // Always attach the dispatcher: callers that join later may pass onProgress even when the first caller did not.
+  const onProgress = (progress: ProgressPayload): void => {
+    if (progressSubscribers.size === 0)
+      return
+    const info = toProgressInfo(progress)
+    for (const item of progressSubscribers)
+      item.callback(info)
+  }
 
-  let adapterOptions: Parameters<KokoroAdapter['loadModel']>[2]
-  if (onProgress && abortController)
-    adapterOptions = { onProgress, signal: abortController.signal }
-  else if (onProgress)
-    adapterOptions = { onProgress }
-  else if (abortController)
-    adapterOptions = { signal: abortController.signal }
+  const adapterOptions: Parameters<KokoroAdapter['loadModel']>[2] = abortController
+    ? { onProgress, signal: abortController.signal }
+    : { onProgress }
 
   entry.promise = (async () => {
     try {
-      if (adapterOptions)
-        await adapter.loadModel(model.quantization, model.platform, adapterOptions)
-      else
-        await adapter.loadModel(model.quantization, model.platform)
+      await adapter.loadModel(model.quantization, model.platform, adapterOptions)
 
       loadedModelRecords.set(adapter, { modelId: model.id, manifest: adapter.manifest })
     }

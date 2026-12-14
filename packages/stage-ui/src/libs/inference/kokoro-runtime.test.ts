@@ -47,12 +47,12 @@ describe('kokoro runtime boundary', () => {
     await loadKokoroModel('fp32')
 
     expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
-    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'wasm')
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'wasm', { onProgress: expect.any(Function) })
 
     await loadKokoroModel('fp32-webgpu')
 
     expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(2)
-    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp32', 'webgpu')
+    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp32', 'webgpu', { onProgress: expect.any(Function) })
   })
 
   it('reuses a pinned WebGPU-to-WASM fallback and invalidates it after an external load', async () => {
@@ -71,7 +71,7 @@ describe('kokoro runtime boundary', () => {
     await loadKokoroModel('fp32-webgpu')
 
     expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(2)
-    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp32', 'webgpu')
+    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp32', 'webgpu', { onProgress: expect.any(Function) })
     expect(mocks.adapter.manifest).toEqual({ quantization: 'fp32', device: 'webgpu' })
   })
 
@@ -99,7 +99,7 @@ describe('kokoro runtime boundary', () => {
     const [, , voices, buffer] = await Promise.all([loadA, loadB, voicesPromise, speechPromise])
 
     expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
-    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu')
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu', { onProgress: expect.any(Function) })
     expect(voices).toHaveLength(1)
     expect(buffer.byteLength).toBe(8)
   })
@@ -155,8 +155,8 @@ describe('kokoro runtime boundary', () => {
     await Promise.all([webGpuStarter, webGpuJoiner, wasmSwitcher])
 
     expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(2)
-    expect(mocks.adapter.loadModel).toHaveBeenNthCalledWith(1, 'fp32', 'webgpu')
-    expect(mocks.adapter.loadModel).toHaveBeenNthCalledWith(2, 'fp32', 'wasm')
+    expect(mocks.adapter.loadModel).toHaveBeenNthCalledWith(1, 'fp32', 'webgpu', { onProgress: expect.any(Function) })
+    expect(mocks.adapter.loadModel).toHaveBeenNthCalledWith(2, 'fp32', 'wasm', { onProgress: expect.any(Function) })
     expect(mocks.adapter.manifest).toEqual({ quantization: 'fp32', device: 'wasm' })
   })
 
@@ -217,7 +217,7 @@ describe('kokoro runtime boundary', () => {
     const loadPromise = loadKokoroModel('q8', { signal: controller.signal })
 
     await vi.waitFor(() => expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1))
-    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('q8', 'wasm', { signal: expect.any(AbortSignal) })
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('q8', 'wasm', { onProgress: expect.any(Function), signal: expect.any(AbortSignal) })
 
     controller.abort('cancel preload')
 
@@ -405,5 +405,32 @@ describe('kokoro runtime boundary', () => {
 
     mocks.webgpu.supported = false
     await expect(loadKokoroModel('fp32-webgpu')).rejects.toThrow('WebGPU is required for this model')
+  })
+
+  it('forwards progress to a late joiner when the first caller passed no onProgress', async () => {
+    let emitProgress!: (progress: { phase: 'download', percent: number }) => void
+    let finish!: () => void
+    mocks.adapter.loadModel.mockImplementation((quantization: string, device: string, options?: { onProgress?: typeof emitProgress }) => {
+      emitProgress = options!.onProgress!
+      return new Promise<void>((resolve) => {
+        finish = () => {
+          markLoaded(quantization, device)
+          resolve()
+        }
+      })
+    })
+    const received: ProgressInfo[] = []
+
+    const first = loadKokoroModel('q8')
+    await vi.waitFor(() => expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1))
+    const second = loadKokoroModel('q8', { onProgress: info => received.push(info) })
+    await Promise.resolve()
+    emitProgress({ phase: 'download', percent: 40 })
+    finish()
+    await Promise.all([first, second])
+
+    expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
+    expect(received).toHaveLength(1)
+    expect(received[0]?.progress).toBe(40)
   })
 })

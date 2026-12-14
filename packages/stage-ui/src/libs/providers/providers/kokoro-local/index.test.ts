@@ -52,7 +52,7 @@ describe('kokoro local speech provider', () => {
 
     const response = await requestSpeech('q8')
 
-    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('q8', 'wasm')
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('q8', 'wasm', { onProgress: expect.any(Function) })
     expect(mocks.adapter.generate).toHaveBeenCalledWith('Hello', 'af_heart')
     expect(response.status).toBe(200)
   })
@@ -76,7 +76,7 @@ describe('kokoro local speech provider', () => {
 
     await requestSpeech('q8')
 
-    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('q8', 'wasm')
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('q8', 'wasm', { onProgress: expect.any(Function) })
   })
 
   // https://github.com/moeru-ai/airi/issues/3649
@@ -93,7 +93,7 @@ describe('kokoro local speech provider', () => {
 
     await requestSpeech('fp32')
 
-    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'wasm')
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'wasm', { onProgress: expect.any(Function) })
     expect(mocks.adapter.manifest).toEqual({ quantization: 'fp32', device: 'wasm' })
   })
 
@@ -105,7 +105,7 @@ describe('kokoro local speech provider', () => {
 
     await requestSpeech('fp32-webgpu')
 
-    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu')
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu', { onProgress: expect.any(Function) })
     expect(mocks.adapter.manifest).toEqual({ quantization: 'fp32', device: 'webgpu' })
   })
 
@@ -118,12 +118,12 @@ describe('kokoro local speech provider', () => {
     await requestSpeech('fp32-webgpu')
 
     expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
-    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu')
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu', { onProgress: expect.any(Function) })
 
     await requestSpeech('fp16-webgpu')
 
     expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(2)
-    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp16', 'webgpu')
+    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp16', 'webgpu', { onProgress: expect.any(Function) })
   })
 
   it('issue #3649: keeps extraMethods.loadModel and listVoices synchronized with speech fetch', async () => {
@@ -137,12 +137,12 @@ describe('kokoro local speech provider', () => {
     await requestSpeech('fp32-webgpu')
 
     expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(1)
-    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu')
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'webgpu', { onProgress: expect.any(Function) })
 
     await requestSpeech('fp32')
 
     expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(2)
-    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp32', 'wasm')
+    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp32', 'wasm', { onProgress: expect.any(Function) })
   })
 
   it('reloads when adapter state is not ready or running despite a previous manifest', async () => {
@@ -154,7 +154,7 @@ describe('kokoro local speech provider', () => {
 
     await requestSpeech('fp32')
 
-    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'wasm')
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'wasm', { onProgress: expect.any(Function) })
   })
 
   it('waits for an in-flight load before listing voices instead of returning early', async () => {
@@ -169,7 +169,7 @@ describe('kokoro local speech provider', () => {
     const provider = await providerKokoroLocal.createProvider({ model: 'fp32', voiceId: '' })
     const voices = await providerKokoroLocal.extraMethods!.listVoices!({ model: 'fp32', voiceId: '' }, provider)
 
-    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'wasm')
+    expect(mocks.adapter.loadModel).toHaveBeenCalledWith('fp32', 'wasm', { onProgress: expect.any(Function) })
     expect(voices).toHaveLength(1)
     expect(voices[0].id).toBe('af_heart')
   })
@@ -217,7 +217,7 @@ describe('kokoro local speech provider', () => {
     await requestSpeech('fp32-webgpu')
 
     expect(mocks.adapter.loadModel).toHaveBeenCalledTimes(2)
-    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp32', 'webgpu')
+    expect(mocks.adapter.loadModel).toHaveBeenLastCalledWith('fp32', 'webgpu', { onProgress: expect.any(Function) })
     expect(mocks.adapter.manifest).toEqual({ quantization: 'fp32', device: 'webgpu' })
   })
 
