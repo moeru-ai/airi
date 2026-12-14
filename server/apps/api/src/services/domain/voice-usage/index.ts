@@ -142,7 +142,7 @@ export class VoiceUsageMeter {
   /** Waits for every pending usage record, including records that start while it waits. */
   async drain(): Promise<void> {
     while (this.pending.size > 0)
-      await Promise.allSettled([...this.pending])
+      await Promise.allSettled(this.pending)
   }
 
   private async record(usage: VoiceUsage): Promise<void> {
