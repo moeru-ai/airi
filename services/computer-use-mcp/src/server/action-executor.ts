@@ -32,7 +32,7 @@ import { diagnoseBrowserActionError } from '../browser-dom/browser-repair-contra
 import { isBrowserDomActionSupported } from '../browser-dom/capabilities'
 import { attachAgentExecutionContracts, buildAgentExecutionContracts, createModelDecision } from '../contracts/agent-execution'
 import { resolveDisplayPoint } from '../display'
-import { evaluateActionPolicy } from '../policy'
+import { evaluateActionPolicy, getActionCoordinate, isMutatingAction } from '../policy'
 import { getRuntimePreflight } from '../preflight'
 import { buildCoordinateSpaceInfo } from '../runtime-probes'
 import { resolveSnapByCandidate } from '../snap-resolver'
@@ -81,10 +81,6 @@ export interface ExecuteActionOptions {
 }
 
 export type ExecuteAction = (action: ActionInvocation, toolName: string, options?: ExecuteActionOptions) => Promise<CallToolResult>
-
-function isMutatingAction(action: ActionInvocation) {
-  return !['screenshot', 'observe_windows', 'wait', 'terminal_reset', 'clipboard_read_text', 'secret_read_env_value'].includes(action.kind)
-}
 
 function isAuvWindowBoundAction(action: ActionInvocation) {
   return ['click', 'desktop_click_target', 'type_text', 'press_keys', 'scroll'].includes(action.kind)
@@ -150,25 +146,6 @@ function displaySnapshotFromDisplayInfo(displayInfo: DisplayInfo): MultiDisplayS
   }
 }
 
-function getCoordinateMutationTarget(action: ActionInvocation): { x: number, y: number } | undefined {
-  switch (action.kind) {
-    case 'click':
-      return { x: action.input.x, y: action.input.y }
-    case 'type_text':
-      if (typeof action.input.x === 'number' && typeof action.input.y === 'number') {
-        return { x: action.input.x, y: action.input.y }
-      }
-      return undefined
-    case 'scroll':
-      if (typeof action.input.x === 'number' && typeof action.input.y === 'number') {
-        return { x: action.input.x, y: action.input.y }
-      }
-      return undefined
-    default:
-      return undefined
-  }
-}
-
 function getBrowserDomSelector(action: ActionInvocation): string | undefined {
   switch (action.kind) {
     case 'browser_dom_click':
@@ -195,7 +172,7 @@ function toStructuredDisplayPoint(resolution: DisplayPointResolution) {
 }
 
 function resolveActionDisplayPoint(action: ActionInvocation, displayInfo: DisplayInfo) {
-  const target = getCoordinateMutationTarget(action)
+  const target = getActionCoordinate(action)
   const snapshot = displaySnapshotFromDisplayInfo(displayInfo)
 
   if (!target || !snapshot) {
@@ -330,14 +307,13 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       executionTarget,
       foregroundContext: context,
     })
-    const baseDecision = evaluateActionPolicy({
+    const decision = evaluateActionPolicy({
       action: normalizedAction,
       config: runtime.config,
       context,
       operationsExecuted: budget.operationsExecuted,
       operationUnitsConsumed: budget.operationUnitsConsumed,
     })
-    const decision = baseDecision
     runtime.stateManager.updatePolicyDecision(decision)
 
     // Evaluate strategy advisories.
@@ -381,35 +357,15 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       },
     })
 
-    if (!isBrowserDomAction && preflight.blockingIssues.length > 0) {
-      const deniedDecision = buildDeniedDecision({
-        decision,
-        issues: preflight.blockingIssues,
-      })
-
-      return await publishOutcome({
-        event: 'denied',
-        toolName,
-        action: normalizedAction,
-        context,
-        policy: deniedDecision,
-        result: {
-          executionTarget,
-          coordinateSpace: preflight.coordinateSpace,
-          launchContext: preflight.launchContext,
-        },
-      }, buildDeniedResponse(deniedDecision, context, executionTarget, terminalBackend))
-    }
-
-    const isMutationBlockedByPreflight = !isBrowserDomAction && isMutatingAction(normalizedAction)
+    const needsMutationCheck = isMutatingAction(normalizedAction)
       && (runtime.config.executor !== 'auv' || normalizedAction.kind !== 'terminal_exec')
-      && preflight.mutationReadinessIssues.length > 0
+    // Report a blocked execution target before any screenshot issues.
+    const preflightIssues = needsMutationCheck && preflight.blockingIssues.length === 0
+      ? preflight.mutationReadinessIssues
+      : preflight.blockingIssues
 
-    if (isMutationBlockedByPreflight) {
-      const deniedDecision = buildDeniedDecision({
-        decision,
-        issues: preflight.mutationReadinessIssues,
-      })
+    if (!isBrowserDomAction && preflightIssues.length > 0) {
+      const deniedDecision = buildDeniedDecision({ decision, issues: preflightIssues })
 
       return await publishOutcome({
         event: 'denied',

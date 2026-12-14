@@ -1444,6 +1444,35 @@ describe('createExecuteAction', () => {
     })
   })
 
+  it('checks scroll coordinates only when both axes are present, including zero', async () => {
+    const { runtime, executor } = createRuntimeForActionTest()
+    executor.scroll.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
+    const execute = createExecuteAction(runtime)
+    const partial = await execute({ kind: 'scroll', input: { x: -1, deltaY: 1 } }, 'desktop_scroll')
+    const outside = await execute({ kind: 'scroll', input: { x: -1, y: 0, deltaY: 1 } }, 'desktop_scroll')
+
+    expect(partial.structuredContent).toMatchObject({ status: 'executed' })
+    expect(outside.structuredContent).toMatchObject({
+      status: 'denied',
+      policy: { reasons: ['requested coordinate is outside the allowed bounds'] },
+    })
+    expect(executor.scroll).toHaveBeenCalledOnce()
+  })
+
+  it('reports the wrong execution target before missing screenshot issues', async () => {
+    const { runtime, executor, session } = createRuntimeForActionTest({ executor: 'linux-x11', approvalMode: 'actions' })
+    executor.getExecutionTarget.mockResolvedValue(createLocalExecutionTarget({ sessionTag: runtime.config.sessionTag }))
+
+    const result = await createExecuteAction(runtime)({ kind: 'click', input: { x: 0, y: 0 } }, 'desktop_click')
+
+    expect(result.structuredContent).toMatchObject({
+      status: 'denied',
+      policy: { reasons: ['desktop tools require a remote linux-x11 execution target'] },
+    })
+    expect(session.createPendingAction).not.toHaveBeenCalled()
+    expect(executor.click).not.toHaveBeenCalled()
+  })
+
   it('denies terminal_exec under linux-x11 when remote execution target is tainted', async () => {
     const { runtime, executor } = createRuntimeForActionTest({
       executor: 'linux-x11',
