@@ -67,6 +67,7 @@ const providerAttributesById = {
   'fireworks-ai': paidCloud,
   'google-generative-ai': paidCloud,
   'groq': paidCloud,
+  'hopscotch': paidCloud,
   'index-tts-vllm': freeLocal,
   'kokoro-local': freeLocal,
   'lm-studio': freeLocal,
