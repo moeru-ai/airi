@@ -109,6 +109,7 @@ import { createRequestLogService } from './services/domain/request-log'
 import { createUploadSessionService } from './services/domain/upload-sessions'
 import { createUserDeletionService } from './services/domain/user-deletion'
 import { createVoicePackService } from './services/domain/voice-packs'
+import { VoiceUsageMeter } from './services/domain/voice-usage'
 import { createEnvelopeCrypto } from './utils/envelope-crypto'
 import { nanoid } from './utils/id'
 import { getTrustedOrigin } from './utils/origin'
@@ -296,6 +297,9 @@ export async function buildApp(deps: AppDeps) {
     }
   }))
 
+  // One meter per process: it owns the only callback on the voice session gauge.
+  const voiceUsage = new VoiceUsageMeter(deps.configKV, deps.otel?.voice, deps.otel?.genAi.costUsd)
+
   // Bidirectional streaming TTS proxy. Accepts `?token=` for native clients
   // and a trusted-origin Better Auth session cookie on same-origin BFF upgrades.
   const audioSpeechWsSetup = createAudioSpeechWsHandlers({
@@ -303,6 +307,7 @@ export async function buildApp(deps: AppDeps) {
     envelopeCrypto: deps.envelopeCrypto,
     speechBilling: deps.speechBilling,
     genAi: deps.otel?.genAi,
+    voiceUsage,
   })
   app.get('/api/v1/audio/speech/ws', upgradeWebSocket(async (c) => {
     let session
@@ -334,6 +339,7 @@ export async function buildApp(deps: AppDeps) {
     providerCatalogService: deps.providerCatalogService,
     internalRequestSigner: deps.internalRequestSigner,
     genAi: deps.otel?.genAi,
+    voiceUsage,
   }))
 
   // Cross-instance config invalidation. The subscriber owns its own
@@ -365,6 +371,7 @@ export async function buildApp(deps: AppDeps) {
     genAi: deps.otel?.genAi,
     revenue: deps.otel?.revenue,
     rateLimitMetrics: deps.otel?.rateLimit,
+    voiceUsage,
   })
   const defaultApiBodyLimit = apiBodyLimit(DEFAULT_API_MAX_REQUEST_BYTES)
   const inferenceBodyLimit = apiBodyLimit(INFERENCE_MAX_REQUEST_BYTES)
