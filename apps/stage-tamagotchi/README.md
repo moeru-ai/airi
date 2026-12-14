@@ -241,3 +241,22 @@ To run a lookup, replace `preview` with `lookup` and add
 review the displayed list and type the confirmation for that run. This is a
 local confirmation, not proof of identity. A changed list, directory, or
 listed file invalidates it. No approval is saved.
+
+### Local reference regression checks
+
+With the workspace tools already installed, run the focused checks from the
+desktop app directory:
+
+```sh
+node --import tsx scripts/check-local-reference.ts --scratch /absolute/test-storage
+```
+
+Choose an existing directory with an ASCII path on a drive you allow the test to write. The
+command makes and cleans its own temporary subdirectory. It has no default
+scratch directory, does not start an IDE, and does not run the browser test
+configuration. Run it explicitly. The default Vitest and CI suites do not
+include it.
+
+The checks use the real TypeScript service on synthetic files. They exercise
+the local manifest lifecycle in process. That is separate from testing
+confirmation input through a terminal.
