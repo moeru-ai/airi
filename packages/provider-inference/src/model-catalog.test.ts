@@ -1,9 +1,10 @@
 import openaiData from '@xsai-ext/providers-data/openai'
 import openrouterData from '@xsai-ext/providers-data/openrouter'
 
+import { models } from '@xsai/model'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { listModelCatalog } from './model-catalog'
+import { listDiscoveredModels, listModelCatalog } from './model-catalog'
 
 const route = { provider: openaiData, providerId: 'openai', baseURL: 'https://api.openai.com/v1' }
 const config = { apiKey: 'test-key', baseURL: route.baseURL }
@@ -75,5 +76,19 @@ describe('providers-data catalogs', () => {
       },
     })
     expect(fetch).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('listDiscoveredModels', () => {
+  it('keeps the /models fields that @xsai/model moves into provider metadata', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof globalThis.fetch>(async () => Response.json({ object: 'list', data: [
+      { id: 'model-a', object: 'model', owned_by: 'example', name: 'Model A', description: 'A test model.', context_length: 128000 },
+      { id: 'model-b', object: 'model', name: null, context_length: 'unknown' },
+    ] })))
+
+    await expect(listDiscoveredModels(models({ baseURL: 'https://example.com/v1/' }))).resolves.toEqual([
+      { id: 'model-a', name: 'Model A', description: 'A test model.', context_length: 128000 },
+      { id: 'model-b', name: undefined, context_length: undefined },
+    ])
   })
 })
