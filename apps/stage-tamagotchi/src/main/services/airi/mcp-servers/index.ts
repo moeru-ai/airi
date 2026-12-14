@@ -17,6 +17,7 @@ import type {
 import type { InvocationAttribution } from '../computer-use/attribution'
 import type { GroundingSnapshotLike } from '../computer-use/auto-policy'
 import type { TerminalApprovalOptions } from './terminal-approval'
+import type { McpTransport } from './transport'
 
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -25,7 +26,6 @@ import { env, execPath, platform } from 'node:process'
 
 import { useLogg } from '@guiiai/logg'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { errorMessageFrom } from '@moeru/std'
@@ -52,9 +52,7 @@ import { consultAuto } from '../computer-use/auto-review'
 import { McpClient } from './client'
 import { bindTerminalApproval } from './terminal-approval'
 import { defaultBundledToolExposure } from './tool-exposure'
-
-/** A transport that the MCP client can drive. Both kinds expose `close`. */
-type McpTransport = StdioClientTransport | StreamableHTTPClientTransport
+import { createTransport } from './transport'
 
 /**
  * Picks the Computer Use executor that the current host can actually construct.
@@ -218,35 +216,6 @@ async function closeSession(session: McpServerSession) {
   catch {
     await session.transport.close()
   }
-}
-
-/**
- * Creates the transport for one server configuration.
- *
- * Use when:
- * - Starting a server from `mcp.json` or from a connection test
- *
- * Expects:
- * - `config` already passed the MCP config schema
- *
- * Returns:
- * - A stdio transport that spawns `config.command`, or a streamable HTTP
- *   transport that reaches `config.url` and sends `config.headers` on every request
- */
-function createTransport(config: ElectronMcpServerConfig): McpTransport {
-  if (isHttpServerConfig(config)) {
-    return new StreamableHTTPClientTransport(new URL(config.url), {
-      requestInit: { headers: config.headers },
-    })
-  }
-
-  return new StdioClientTransport({
-    command: config.command,
-    args: config.args ?? [],
-    env: config.env,
-    cwd: config.cwd,
-    stderr: 'pipe',
-  })
 }
 
 /**

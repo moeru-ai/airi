@@ -155,3 +155,34 @@ pnpm -F @proj-airi/stage-tamagotchi exec vitest run src/renderer/stores/fullscre
 Set `AIRI_COMPUTER_USE_LIVE=1` to include the bundled CLI/private-daemon test.
 It invokes help and an invalid argument, without injecting desktop input.
 For renderer verification, launch with `APP_REMOTE_DEBUG=true` and an unused `APP_REMOTE_DEBUG_PORT`, then attach `agent-browser` to the chat CDP target.
+
+## Local WebStorm reference check
+
+The local command asks WebStorm for a declaration at one saved JavaScript or
+TypeScript position. It uses the desktop MCP client and does not register a
+Chat tool. It does not change the AIRI or WebStorm configuration.
+
+Use a trusted WebStorm MCP server on the same machine. Supply its port, the
+canonical ASCII project path, and a source directory relative to that project.
+Use forward slashes for relative paths. Do not run this command through a
+client that forwards private paths or results.
+
+Give the saved reference file's SHA-256, not the target file's hash. Use
+zero-based UTF-16 line and character offsets. The result ranges are half-open.
+
+```sh
+pnpm -F @proj-airi/stage-tamagotchi exec tsx scripts/inspect-ide-reference.ts \
+  --project /home/user/demo --scope src --port 64321 --file app.ts \
+  --line 4 --character 6 --revision <saved-reference-sha256>
+```
+
+The command contacts only the loopback IDE endpoint and calls only its
+read-only symbol lookup. It returns relative paths, saved byte hashes, and
+name ranges. It does not return Quick Documentation or source text.
+
+A resolved result contains one usable WebStorm candidate. Saved byte hashes
+do not identify the WebStorm index or its unsaved buffers. A partial result
+can contain no candidate. It does not prove that the definition is absent.
+Aliases are not forced to match the target's name. The adapter does not
+guess a target when WebStorm reports only an unsupported declaration or
+an index error.
