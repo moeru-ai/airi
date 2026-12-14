@@ -1,0 +1,148 @@
+import { createHash } from 'node:crypto'
+import { posix } from 'node:path'
+import { performance } from 'node:perf_hooks'
+
+import ts from 'typescript'
+
+const root = '/saved'
+
+export interface SourceItem {
+  path: string
+  text: string
+  revision: string
+}
+
+export interface Position {
+  line: number
+  character: number
+}
+
+export type NavigationStatus = 'resolved' | 'ambiguous' | 'partial' | 'stale' | 'unavailable'
+
+export interface Location {
+  filePath: string
+  revision: string
+  range: { start: Position, end: Position }
+}
+
+export function navigation(status: NavigationStatus, revision = 'unknown', source?: Location, candidates: Location[] = []) {
+  return {
+    provider: 'typescript-language-service',
+    coverage: 'explicit_saved_files',
+    status,
+    indexRevision: revision,
+    ...(source ? { source } : {}),
+    candidates,
+  }
+}
+
+function locate(source: SourceItem, file: ts.SourceFile, span: ts.TextSpan): Location | undefined {
+  if (span.length < 1 || span.start < 0 || span.start + span.length > file.text.length)
+    return
+  return {
+    filePath: source.path,
+    revision: source.revision,
+    range: {
+      start: file.getLineAndCharacterOfPosition(span.start),
+      end: file.getLineAndCharacterOfPosition(span.start + span.length),
+    },
+  }
+}
+
+export function inVirtualRoot(path: string) {
+  return posix.join(root, path)
+}
+
+/** TypeScript can resolve only over the captured sources, not the operator's disk. */
+export function resolveSaved(items: SourceItem[], source: SourceItem, position: Position, paths: Record<string, string[]>) {
+  const files = new Map(items.map(item => [inVirtualRoot(item.path), item]))
+  const directories = new Set([root])
+  for (const path of files.keys()) {
+    let parent = posix.dirname(path)
+    while (parent.startsWith(`${root}/`)) {
+      directories.add(parent)
+      parent = posix.dirname(parent)
+    }
+  }
+
+  const aliasKeys = Object.keys(paths)
+  const options: ts.CompilerOptions = {
+    allowJs: true,
+    jsx: ts.JsxEmit.Preserve,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    noEmit: true,
+    noLib: true,
+    types: [],
+    paths,
+  }
+  let incomplete = false
+  const deadline = performance.now() + 5000
+  const host: ts.LanguageServiceHost = {
+    getCurrentDirectory: () => root,
+    getCompilationSettings: () => options,
+    getDefaultLibFileName: () => inVirtualRoot('unavailable.d.ts'),
+    getScriptFileNames: () => [...files.keys()],
+    getScriptVersion: name => files.get(name)?.revision ?? '',
+    getScriptSnapshot: (name) => {
+      const item = files.get(name)
+      return item ? ts.ScriptSnapshot.fromString(item.text) : undefined
+    },
+    useCaseSensitiveFileNames: () => true,
+    fileExists: name => files.has(name),
+    readFile: name => files.get(name)?.text,
+    directoryExists: name => directories.has(name),
+    getDirectories: () => [],
+    readDirectory: () => [],
+    realpath: name => name,
+    getCancellationToken: () => ({ isCancellationRequested: () => performance.now() >= deadline }),
+    resolveModuleNames: (names, sourceFile) => names.map((name) => {
+      const allowed = name.startsWith('./') || name.startsWith('../')
+        || aliasKeys.some(key => key.endsWith('/*') ? name.startsWith(key.slice(0, -1)) : key === name)
+      const found = allowed && !name.includes('\\') ? ts.resolveModuleName(name, sourceFile, options, host).resolvedModule : undefined
+      if (found && files.has(found.resolvedFileName))
+        return found
+      incomplete = true
+      return undefined
+    }),
+  }
+  const stamp = createHash('sha256').update(JSON.stringify({
+    compiler: ts.version,
+    options,
+    files: items.map(item => [item.path, item.revision]),
+  })).digest('hex')
+  const service = ts.createLanguageService(host)
+  try {
+    const fileName = inVirtualRoot(source.path)
+    const program = service.getProgram()
+    const current = program?.getSourceFile(fileName)
+    const lines = source.text.split(/\r\n|[\r\n\u2028\u2029]/)
+    if (!program || !current || (lines[position.line]?.length ?? 0) <= position.character)
+      return navigation('partial', stamp)
+
+    const offset = current.getPositionOfLineAndCharacter(position.line, position.character)
+    const bound = service.getDefinitionAndBoundSpan(fileName, offset)
+    if (!bound || offset < bound.textSpan.start || offset >= bound.textSpan.start + bound.textSpan.length)
+      return navigation('partial', stamp)
+
+    const here = locate(source, current, bound.textSpan)
+    const candidates = new Map<string, Location>()
+    for (const definition of bound.definitions ?? []) {
+      const item = files.get(definition.fileName)
+      const file = program.getSourceFile(definition.fileName)
+      // An unresolved import can return its own alias, not an original definition.
+      const target = item && file && definition.kind !== ts.ScriptElementKind.alias ? locate(item, file, definition.textSpan) : undefined
+      if (target)
+        candidates.set(JSON.stringify([target.filePath, target.range]), target)
+      else
+        incomplete = true
+    }
+    const targets = [...candidates.values()]
+    if (targets.length > 1)
+      return navigation('ambiguous', stamp, here, targets)
+    return navigation(incomplete || !targets.length ? 'partial' : 'resolved', stamp, here, targets)
+  }
+  finally {
+    service.dispose()
+  }
+}

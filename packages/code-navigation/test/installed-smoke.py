@@ -1,0 +1,123 @@
+"""Run the installed CLI in a POSIX terminal. The source and output are synthetic."""
+
+import argparse
+import errno
+import hashlib
+import json
+import os
+from pathlib import Path
+import pty
+import re
+import select
+import subprocess
+import tempfile
+import time
+
+
+def digest(content):
+    return hashlib.sha256(content).hexdigest()
+
+
+def terminal_lookup(args, env):
+    master, slave = pty.openpty()
+    child = subprocess.Popen(args, stdin=slave, stderr=slave, stdout=subprocess.PIPE, env=env)
+    os.close(slave)
+    transcript = bytearray()
+    try:
+        deadline = time.monotonic() + 15
+        token = None
+        while token is None and time.monotonic() < deadline:
+            if not select.select([master], [], [], 0.2)[0]:
+                continue
+            try:
+                transcript.extend(os.read(master, 4096))
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                break
+            token = re.search(rb"Type (inspect [0-9a-f]{8}) to use this list once:", transcript)
+        assert token, transcript.decode(errors="replace")
+        os.write(master, token.group(1) + b"\n")
+        out, _ = child.communicate(timeout=15)
+        while select.select([master], [], [], 0)[0]:
+            try:
+                transcript.extend(os.read(master, 4096))
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                break
+        assert child.returncode == 0, transcript.decode(errors="replace")
+        assert b"Unexpected outbound call" not in transcript
+        return json.loads(out)
+    finally:
+        os.close(master)
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--scratch", required=True, type=Path)
+    args = parser.parse_args()
+    assert args.binary.is_absolute() and args.binary.is_file()
+    assert args.scratch.is_absolute() and args.scratch.is_dir()
+    binary = str(args.binary)
+    guard = Path(__file__).with_name("offline-guard.cjs").resolve()
+    with tempfile.TemporaryDirectory(prefix="airi-code-installed-", dir=args.scratch) as temporary:
+        area = Path(temporary).resolve()
+        project = area / "repository"
+        source = project / "src"
+        copy_parent = area / "private-checks"
+        source.mkdir(parents=True)
+        copy_parent.mkdir(mode=0o700)
+        use = b'import { exported as local } from "@scope/public"\nexport const answer = local()'
+        definition = b"export function calculate() { return 7 }\n"
+        (source / "use.ts").write_bytes(use)
+        (source / "original.ts").write_bytes(definition)
+        (source / "entry.ts").write_text('export { calculate as exported } from "./original"\n')
+        files = ["entry.ts", "original.ts", "use.ts"]
+        (source / "references.json").write_text(json.dumps({
+            "files": files, "aliases": ["@scope/public=entry.ts"],
+        }))
+        env = {
+            "PATH": os.environ["PATH"],
+            "HOME": temporary,
+            "TMPDIR": temporary,
+            "TERM": "xterm",
+            "NODE_OPTIONS": "--require " + json.dumps(str(guard)),
+        }
+        scope = ["--project", str(project), "--scope", "src", "--manifest", "references.json"]
+        query = [
+            "--file", "use.ts", "--line", "1",
+            "--character", str(use.splitlines()[1].index(b"local")),
+            "--revision", digest(use),
+        ]
+        preview = subprocess.run([binary, "preview", *scope], env=env, capture_output=True, check=True)
+        report = json.loads(preview.stdout)
+        assert report["preview"]["files"] == files
+        assert "challenge" not in report
+        refusal = subprocess.run(
+            [binary, "lookup", *scope[:-1], "missing.json", *query],
+            env=env, input=b"yes\n", capture_output=True, check=False,
+        )
+        assert refusal.returncode == 2 and refusal.stdout == b""
+        assert b"requires a local terminal" in refusal.stderr
+
+        captured = terminal_lookup(
+            [binary, "lookup", *scope, *query, "--diagnostics", "offline", "--scratch", str(copy_parent)], env,
+        )
+        nav, lint = captured["navigation"], captured["diagnostics"]
+        assert nav["status"] == "resolved" and nav["source"]["revision"] == digest(use)
+        assert [(item["filePath"], item["revision"]) for item in nav["candidates"]] == [
+            ("original.ts", digest(definition)),
+        ]
+        assert lint["status"] == "findings" and lint["revision"] == digest(use)
+        assert lint["tokens"] == 0 and lint["coverage"] == "saved/final-newline"
+        assert not list(copy_parent.iterdir())
+        print(json.dumps({"preview": "paths_only", "nonTTY": "refused", "installedBin": captured}))
+
+
+if __name__ == "__main__":
+    main()
