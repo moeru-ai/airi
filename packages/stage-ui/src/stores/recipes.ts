@@ -120,6 +120,13 @@ export const useRecipesStore = defineStore('recipes', () => {
     return proposal
   }
 
+  /** Stores a recipe from a file. It waits unapproved and disabled until the owner reviews it, like a proposal. */
+  async function importRecipe(recipe: RecipeFields) {
+    const imported: Recipe = { ...recipe, id: `imported:${nanoid()}`, source: 'imported', approved: false, enabled: false }
+    await insert(imported)
+    return imported
+  }
+
   /**
    * Changes what a recipe does. Its source, switch, and approval stay.
    */
@@ -154,6 +161,7 @@ export const useRecipesStore = defineStore('recipes', () => {
     approve,
     add,
     propose,
+    importRecipe,
     update,
     remove,
     resetState,

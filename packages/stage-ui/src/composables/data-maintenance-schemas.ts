@@ -24,13 +24,13 @@ export const memoryStateSchema = v.pipe(
   }),
 )
 
-const recipeDecisionActionSchema = v.variant('kind', [
+export const recipeDecisionActionSchema = v.variant('kind', [
   v.strictObject({ kind: v.literal('stay-quiet') }),
   v.strictObject({ kind: v.literal('hint'), text: v.string() }),
   v.strictObject({ kind: v.literal('recipe'), recipeId: v.string() }),
 ])
 
-const recipeDecisionQuestionSchema = v.union([
+export const recipeDecisionQuestionSchema = v.union([
   v.strictObject({
     type: v.literal('noul'),
     instructions: v.string(),
@@ -53,7 +53,7 @@ const recipeSchema = v.strictObject({
     actions: v.record(v.string(), recipeDecisionActionSchema),
   })),
   keywords: v.array(v.string()),
-  source: v.picklist(['user', 'model']),
+  source: v.picklist(['user', 'model', 'imported']),
   enabled: v.boolean(),
   approved: v.boolean(),
   background: v.optional(v.boolean()),

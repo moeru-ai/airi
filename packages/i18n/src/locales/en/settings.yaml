@@ -1359,6 +1359,7 @@ pages:
         sources:
           user: Yours
           model: Proposed by the character
+          imported: Imported
         pending: Waits for your approval. After one approval, it never asks again.
         approve: Approve
         remove: Remove
@@ -1395,6 +1396,10 @@ pages:
           title: Recipes
           description: The character's skills, the cues that start them, and the proposals that wait for you.
         add_button: Add recipe
+        import_button: Import recipe
+        export: Export
+        import_done: 'Imported {name}.'
+        import_invalid: This file holds no recipe.
         types:
           title: Choose a recipe type
           instructions:

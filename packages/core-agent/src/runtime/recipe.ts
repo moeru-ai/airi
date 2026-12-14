@@ -38,7 +38,7 @@ export interface RecipeDecision {
   actions: Record<string, DecisionAction>
 }
 
-/** One recipe. The user or a model proposal supplies it. */
+/** One recipe. The user, a model proposal, or a recipe file supplies it. */
 export interface Recipe {
   id: string
   name: string
@@ -50,7 +50,8 @@ export interface Recipe {
   decision?: RecipeDecision
   /** Words in the owner's message that invoke the recipe. Without one, only the conversation run chooses it. */
   keywords: string[]
-  source: 'user' | 'model'
+  /** Who brought the recipe. An imported recipe came from a recipe file, and it waits for approval like a proposal. */
+  source: 'user' | 'model' | 'imported'
   enabled: boolean
   /**
    * The user authorized this recipe once. Later uses need no prompt.

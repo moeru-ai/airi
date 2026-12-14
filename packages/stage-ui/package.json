@@ -38,6 +38,7 @@
     "./libs/inference/adapters/*": "./src/libs/inference/adapters/*.ts",
     "./libs/inference": "./src/libs/inference/index.ts",
     "./libs/product-signals": "./src/libs/product-signals/index.ts",
+    "./libs/recipe-file": "./src/libs/recipe-file.ts",
     "./libs/bubble-cards": "./src/libs/bubble-cards/index.ts",
     "./libs/bubble-cards/script": "./src/libs/bubble-cards/script.ts",
     "./libs/cards": "./src/libs/cards/index.ts",

@@ -3,13 +3,17 @@ import type { Recipe, RecipeFields } from '@proj-airi/stage-ui/stores/recipes'
 
 import { MODEL_DECIDES_STEPS } from '@proj-airi/core-agent'
 import { WIP } from '@proj-airi/stage-ui/components'
+import { useDownload } from '@proj-airi/stage-ui/composables/download'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
+import { readRecipeFile, recipeFileNameOf, recipeFileOf } from '@proj-airi/stage-ui/libs/recipe-file'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { SKILL_ICONS } from '@proj-airi/stage-ui/tools/icons'
 import { Button, Checkbox, FieldCheckbox, GhostButton, SelectTab } from '@proj-airi/ui'
+import { useFileDialog } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { toast } from 'vue-sonner'
 
 import RecipeEditor from './components/recipe-editor.vue'
 
@@ -111,6 +115,25 @@ async function removeRecipe(id: string) {
   closeForms()
 }
 
+// A recipe file carries what a recipe does. It comes in unapproved and off, like a proposal of the character.
+const recipeFiles = useFileDialog({ accept: '.json,application/json', multiple: false, reset: true })
+recipeFiles.onChange(async (files) => {
+  const file = files?.[0]
+  if (!file)
+    return
+  const recipe = readRecipeFile(await file.text(), new Set(recipes.value.map(item => item.id)))
+  if (!recipe) {
+    toast.error(t(`${KEY}.import_invalid`))
+    return
+  }
+  await recipesStore.importRecipe(recipe)
+  toast.success(t(`${KEY}.import_done`, { name: recipe.name }))
+})
+
+function exportRecipe(recipe: Recipe) {
+  useDownload(new Blob([recipeFileOf(recipe)], { type: 'application/json' }), recipeFileNameOf(recipe.name)).download()
+}
+
 async function toggleRecipeEnabled(id: string, value: boolean) {
   await recipesStore.setEnabled(id, value)
   trackMemoryItemManaged({ item_type: 'recipe', action: 'toggled' })
@@ -139,8 +162,11 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
         <p :class="['min-w-0 flex-1', 'text-sm', 'text-neutral-500 dark:text-neutral-400']">
           {{ t(`${KEY}.tabs.conversation_description`) }}
         </p>
-        <!-- The hover outline grows 4px past the button, so the button keeps that space inside the page edge. -->
-        <Button v-if="!adding" :class="['m-1']" size="sm" variant="primary" icon="i-solar:add-circle-linear" :label="t(`${KEY}.add_button`)" @click="startAdding" />
+        <!-- The hover outline grows 4px past the buttons, so they keep that space inside the page edge. -->
+        <div v-if="!adding" :class="['m-1 flex flex-wrap gap-2']">
+          <Button size="sm" icon="i-solar:import-linear" :label="t(`${KEY}.import_button`)" @click="recipeFiles.open()" />
+          <Button size="sm" variant="primary" icon="i-solar:add-circle-linear" :label="t(`${KEY}.add_button`)" @click="startAdding" />
+        </div>
       </div>
 
       <!-- Add flow: choose a type, then fill in its fields. -->
@@ -212,6 +238,7 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
               </span>
             </div>
             <template v-if="editingId !== recipe.id">
+              <GhostButton size="sm" icon="i-solar:export-linear" :aria-label="t(`${KEY}.export`)" :title="t(`${KEY}.export`)" @click="exportRecipe(recipe)" />
               <GhostButton size="sm" icon="i-solar:pen-2-linear" :aria-label="t(`${KEY}.edit`)" :title="t(`${KEY}.edit`)" @click="startEditing(recipe.id)" />
               <GhostButton size="sm" icon="i-solar:trash-bin-minimalistic-linear" :aria-label="t(`${KEY}.remove`)" :title="t(`${KEY}.remove`)" @click="removeRecipe(recipe.id)" />
             </template>

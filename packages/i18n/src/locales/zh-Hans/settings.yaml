@@ -1280,6 +1280,7 @@ pages:
         sources:
           user: 你创建的
           model: 角色提议的
+          imported: 导入的
         pending: 等你批准，批准一次就不再问。
         approve: 批准
         remove: 删除
@@ -1316,6 +1317,10 @@ pages:
           title: 配方
           description: 角色的技能、启动它们的契机，和等你批准的提议。
         add_button: 添加配方
+        import_button: 导入配方
+        export: 导出
+        import_done: '已导入「{name}」。'
+        import_invalid: 这个文件里没有配方。
         types:
           title: 选择配方类型
           instructions:
