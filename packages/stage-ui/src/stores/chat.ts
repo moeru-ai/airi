@@ -30,7 +30,7 @@ import { useAiriRuntimePrompt } from '../composables/use-airi-runtime-prompt'
 import { getTraceSink, LOCAL_AGENT_ACTOR } from '../composables/use-trace'
 import { modelDeclaresImageInput, useChatVision } from '../composables/vision/use-chat-vision'
 import { useVisionInference } from '../composables/vision/use-vision-inference'
-import { chatAssetIdFrom, inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
+import { inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
 import { encodeImageSmaller } from '../libs/encode-image-smaller'
@@ -66,6 +66,7 @@ import { useChatContextStore } from './chat/context-store'
 import { selectContextTokenCounter } from './chat/context-token-request'
 import { describeChatImages, replaceToolResultImages } from './chat/image-projection'
 import { composeRecipeSpacePrompt, composeSystemPrompt } from './chat/prompt-recipe'
+import { retryContentFrom, retrySource } from './chat/retry'
 import { staysLocal } from './chat/session-locality'
 import { useChatSessionStore } from './chat/session-store'
 import { useChatStreamStore } from './chat/stream-store'
@@ -218,69 +219,6 @@ function waitWithSignal<T>(promise: Promise<T>, signal: AbortSignal) {
 /** Whether a consciousness selection can send. The `prompt-api` provider runs without a selected model. */
 function isChatSelectionReady(providerId: string, modelId: string) {
   return !!providerId && (!!modelId || providerId === 'prompt-api')
-}
-
-function retryContentFrom(message: ChatHistoryItem | undefined): Pick<ChatSendPayload, 'attachments' | 'text'> | null {
-  if (!message || message.role !== 'user')
-    return null
-
-  if (typeof message.content === 'string') {
-    const text = message.content.trim()
-    return text ? { text } : null
-  }
-
-  if (!Array.isArray(message.content))
-    return null
-
-  const text = message.content.reduce<string[]>((texts, part) => {
-    if (part.type !== 'text')
-      return texts
-
-    const value = part.text?.trim()
-    if (value)
-      texts.push(value)
-
-    return texts
-  }, []).join('\n\n')
-
-  const attachments = message.content.flatMap((part): ChatAttachment[] => {
-    if (part.type === 'input_audio') {
-      const mimeType = part.input_audio.format === 'wav' ? 'audio/wav' : 'audio/mpeg'
-      return [chatAssetIdFrom(part.input_audio.data)
-        ? { type: 'audio', url: part.input_audio.data, mimeType }
-        : { type: 'audio', data: part.input_audio.data, mimeType }]
-    }
-    if (part.type !== 'image_url')
-      return []
-
-    if (chatAssetIdFrom(part.image_url.url))
-      return [{ type: 'image', url: part.image_url.url }]
-    const match = /^data:([^;,]+);base64,(.+)$/.exec(part.image_url.url)
-    return match ? [{ type: 'image' as const, mimeType: match[1], data: match[2] }] : []
-  })
-
-  return text || attachments.length ? { text, attachments } : null
-}
-
-function retrySourceIndexFrom(messages: ChatHistoryItem[], index: number): number {
-  const targetMessage = messages[index]
-  if (!targetMessage)
-    return -1
-
-  if (targetMessage.role === 'user')
-    return index
-
-  if (targetMessage.role !== 'assistant' && targetMessage.role !== 'error')
-    return -1
-
-  const precedingMessage = messages[index - 1]
-  if (precedingMessage?.role === 'user')
-    return index - 1
-
-  if (precedingMessage?.role === 'assistant' && precedingMessage.interrupted && messages[index - 2]?.role === 'user')
-    return index - 2
-
-  return -1
 }
 
 export type { QueuedSendSnapshot } from '@proj-airi/core-agent'
@@ -1444,6 +1382,8 @@ export const useChatStore = defineStore('chat', () => {
     abort: AbortController
     request: ReturnType<typeof runtime.submit>
   }>()
+  // One Retry owns the cut and its rollback until the new user message is stored.
+  const retryHistoryWrites = new Map<string, { key: string, released: Promise<void>, abort: AbortController }>()
 
   /** Hold queued sends through local persistence, even after the provider stream ends. */
   function trackForegroundSend(
@@ -1454,15 +1394,18 @@ export const useChatStore = defineStore('chat', () => {
     prepare: () => Promise<ChatOrchestratorSendOptions>,
     signal = abort.signal,
   ): ReturnType<typeof runtime.submit> {
+    const retryWrite = retryHistoryWrites.get(sessionId)
     const release = compactPriority.beginForeground()
-    // A cancelled preparation may never return. Release only this queued lease;
-    // once submitted, the runtime's settlement and the actual stream own their leases.
+    // A cancelled preparation can outlive its queued lease. The runtime and stream own their leases after submission.
     signal.addEventListener('abort', release, { once: true })
     if (signal.aborted)
       release()
-    // Read synchronous preferences (such as direct-ingest sticker eligibility) on this call, not a later tick.
     const prepared = (async () => {
       signal.throwIfAborted()
+      // Only the retry's own request can use the cut while it is uncommitted.
+      if (retryWrite && retryWrite.key !== key)
+        await waitWithSignal(retryWrite.released, signal)
+      // Other sends start preparation here. Without a cut, they still read synchronous preferences on this call.
       const options = await prepare()
       signal.throwIfAborted()
       signal.removeEventListener('abort', release)
@@ -1487,10 +1430,14 @@ export const useChatStore = defineStore('chat', () => {
     return [...requests.values()].some(entry => entry.sessionId === sessionId)
   }
 
-  /** Aborts every request of one session, including requests that still prepare. */
-  function abortSessionRequests(sessionId: string, reason: unknown) {
+  /** Aborts requests and history cuts before submission, in one session or all sessions. */
+  function abortSessionRequests(sessionId: string | undefined, reason: unknown) {
+    for (const [id, retryWrite] of retryHistoryWrites) {
+      if (!sessionId || id === sessionId)
+        retryWrite.abort.abort(reason)
+    }
     for (const entry of requests.values()) {
-      if (entry.sessionId === sessionId)
+      if (!sessionId || entry.sessionId === sessionId)
         entry.abort.abort(reason)
     }
   }
@@ -1795,15 +1742,18 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function executeSend(payload: ChatSendPayload, extra: HostSendOptions = {}): Promise<ChatSendResult> {
-    const messageCount = chatSession.getSessionMessages(payload.sessionId).length
+    const { sessionId } = payload
+    const readMessageCount = () => chatSession.getSessionMessages(sessionId).length
+    const retryWrite = retryHistoryWrites.get(sessionId)
+    const messageCount = retryWrite ? retryWrite.released.then(readMessageCount) : readMessageCount()
     await startSend(payload, false, extra).done
-    const completedMessages = chatSession.getSessionMessagesIfLoaded(payload.sessionId)
+    const completedMessages = chatSession.getSessionMessagesIfLoaded(sessionId)
     if (!completedMessages)
       throw new Error('Chat session was removed before send completed')
 
     return {
-      messages: completedMessages.slice(messageCount).map(message => structuredClone(toRaw(message))),
-      sessionId: payload.sessionId,
+      messages: completedMessages.slice(await messageCount).map(message => structuredClone(toRaw(message))),
+      sessionId,
     }
   }
 
@@ -1851,14 +1801,22 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Replaces one stored turn with a new execution of its user message. */
   async function retry(payload: ChatRetryPayload): Promise<ChatSendResult> {
-    assertSessionOpen(payload.sessionId)
-    assertChatReady(payload.sessionId)
-    if (!await chatSession.loadSession(payload.sessionId))
+    const { sessionId } = payload
+    assertSessionOpen(sessionId)
+    assertChatReady(sessionId)
+    if (!await chatSession.loadSession(sessionId))
       throw new Error('Failed to load the target chat session')
 
-    const currentMessages = chatSession.getSessionMessages(payload.sessionId)
-    const sourceIndex = retrySourceIndexFrom(currentMessages, payload.index)
-    if (sourceIndex < 0)
+    assertSessionOpen(sessionId)
+    // The send queue only serializes generation. Retry edits history before its request enters the queue.
+    if (hasLocalRequest(sessionId) || retryHistoryWrites.has(sessionId))
+      throw new Error(t('stage.chat.actions.retry-busy'))
+
+    const currentMessages = chatSession.getSessionMessages(sessionId)
+    const sourceIndex = retrySource(currentMessages, payload.index)
+    if (sourceIndex === 'desktop-action')
+      throw new Error(t('stage.chat.actions.retry-desktop-action'))
+    if (sourceIndex === undefined)
       throw new Error('Retry target has no retriable source message')
 
     const sourceMessage = currentMessages[sourceIndex]
@@ -1866,47 +1824,58 @@ export const useChatStore = defineStore('chat', () => {
     if (!retryContent)
       throw new Error('Retry target has no retriable user message')
 
-    // The new turn must not see the source turn or its replies, so the history ends before the source while it runs.
-    // Raw messages, because a reactive proxy cannot leave this context.
+    // The new turn must not see the turn it replaces. Only plain objects can leave this renderer.
     const storedMessages = toRaw(currentMessages).map(message => toRaw(message))
     const retryHistory = storedMessages.slice(0, sourceIndex)
-    await chatSession.replaceSessionHistory(payload.sessionId, retryHistory)
-    // A retried notice stays a notice, so it never becomes owner speech.
-    const request = startSend({
-      sessionId: payload.sessionId,
-      ...retryContent,
-      replyToMessageId: sourceMessage?.replyToMessageId,
-      tools: payload.tools ?? sourceMessage?.tools?.filter(tool => !requiresToolSelection(tool.name)),
-    }, false, sourceMessage?.notice ? { notice: { source: sourceMessage.notice.source } } : {})
-
+    const generation = chatSession.getSessionGeneration(sessionId)
+    const messageId = nanoid()
+    const release = Promise.withResolvers<void>()
+    const abort = new AbortController()
+    retryHistoryWrites.set(sessionId, { key: JSON.stringify([sessionId, messageId]), released: release.promise, abort })
+    let request: ReturnType<typeof runtime.submit>
     try {
+      await chatSession.replaceSessionHistory(sessionId, retryHistory)
+      abort.signal.throwIfAborted()
+      if (generation !== chatSession.getSessionGeneration(sessionId))
+        throw new DOMException('Chat session changed during retry', 'AbortError')
+      // A retried notice stays a notice, so it never becomes owner speech.
+      request = startSend({
+        sessionId,
+        messageId,
+        ...retryContent,
+        replyToMessageId: sourceMessage?.replyToMessageId,
+        tools: payload.tools ?? sourceMessage?.tools?.filter(tool => !requiresToolSelection(tool.name)),
+      }, false, sourceMessage?.notice ? { notice: { source: sourceMessage.notice.source } } : {})
       await request.accepted
     }
     catch (error) {
-      // The new turn was never stored. The source turn can hold the only copy of a recording or image, so it comes back.
-      // The same message identities mean that nothing else changed the history meanwhile.
-      const historyIds = chatSession.getSessionMessagesIfLoaded(payload.sessionId)?.map(message => message.id)
-      if (isEqual(historyIds, retryHistory.map(message => message.id)))
-        await chatSession.replaceSessionHistory(payload.sessionId, storedMessages)
-      appendSendError(payload.sessionId, error)
+      // Restore the only copy of the old turn's attachments if the new turn was not stored and this cut still owns the history.
+      const historyIds = chatSession.getSessionMessagesIfLoaded(sessionId)?.map(message => message.id)
+      if (generation === chatSession.getSessionGeneration(sessionId) && isEqual(historyIds, retryHistory.map(message => message.id)))
+        await chatSession.replaceSessionHistory(sessionId, storedMessages)
+      appendSendError(sessionId, error)
       throw error
+    }
+    finally {
+      retryHistoryWrites.delete(sessionId)
+      release.resolve()
     }
 
     try {
       await request.done
     }
     catch (error) {
-      appendSendError(payload.sessionId, error)
+      appendSendError(sessionId, error)
       throw error
     }
 
-    const completedMessages = chatSession.getSessionMessagesIfLoaded(payload.sessionId)
+    const completedMessages = chatSession.getSessionMessagesIfLoaded(sessionId)
     if (!completedMessages)
       throw new Error('Chat session was removed before send completed')
 
     return {
       messages: completedMessages.slice(sourceIndex).map(message => structuredClone(toRaw(message))),
-      sessionId: payload.sessionId,
+      sessionId,
     }
   }
 
@@ -1999,10 +1968,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function cancelPendingSends(sessionId?: string) {
-    for (const request of requests.values()) {
-      if (!sessionId || request.sessionId === sessionId)
-        request.abort.abort(new DOMException('Chat turn cancelled', 'AbortError'))
-    }
+    abortSessionRequests(sessionId, new DOMException('Chat turn cancelled', 'AbortError'))
     runtime.cancelPendingSends(sessionId)
   }
 
