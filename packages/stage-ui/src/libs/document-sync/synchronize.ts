@@ -1,4 +1,4 @@
-import type { DocumentSyncClient } from './client'
+import type { DocumentSyncClient, PushField } from './client'
 import type { ConflictCopy, DocumentFields, SyncState } from './reconcile'
 
 import { DocumentSyncRequestError } from './client'

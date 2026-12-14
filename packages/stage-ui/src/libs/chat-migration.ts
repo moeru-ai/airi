@@ -146,12 +146,9 @@ export function planMigration(choices: MigrationChoices): MigrationPlan {
     const text = fact.text.trim()
     if (!text)
       continue
-    // A run always sees the index line, and it reads the body for details. So the body holds only what the index line
-    // does not say. An entry needs a body, so a fact without evidence repeats there.
-    // A long fact does not fit in the index line. Its body then holds the whole fact before the evidence.
+    // The body holds details not in the index line; long facts split only above the sync body cap.
     const evidence = fact.evidence?.trim()
     const fits = text.length <= memoryDescriptionLength
-    // Keep all text of an imported fact, splitting only above the server sync cap so every entry can synchronize.
     const body = fits && evidence ? evidence : [text, evidence].filter(Boolean).join('\n')
     const description = text.slice(0, memoryDescriptionLength)
     for (const part of splitByMaxLength(body, maxSyncedMemoryBodyLength))
