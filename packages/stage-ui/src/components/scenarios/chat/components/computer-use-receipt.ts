@@ -3,6 +3,7 @@ import type { ChatAssistantMessage, ChatSlicesToolCall, ChatSlicesToolCallResult
 import { isComputerUseTool } from '@proj-airi/stage-shared/computer-use'
 import { array, boolean, literal, object, optional, parseJson, picklist, pipe, regex, safeParse, string } from 'valibot'
 
+import { parseToolImageDescription } from '../../../../stores/ai/chat-llm/tool-images'
 import { hasLiveInputDelivery } from '../../../../stores/live-computer-use-receipts'
 
 const identifier = pipe(string(), regex(/\S/))
@@ -86,8 +87,15 @@ function receiptLabel(call: ChatSlicesToolCall['toolCall'], result: ChatSlicesTo
     return 'unknown'
 
   // Observation captures contain image parts, not application checks.
-  if (toolName === 'computer_observe' && Array.isArray(result.result) && !result.isError)
-    return result.result.some(part => part?.type === 'image_url') ? 'observed' : 'unknown'
+  if (toolName === 'computer_observe' && Array.isArray(result.result) && !result.isError) {
+    const captured = result.result.some((part) => {
+      if (part?.type === 'image_url')
+        return true
+      const read = part?.type === 'text' && parseToolImageDescription(part.text)
+      return read && 'description' in read && read.description.trim().length > 0
+    })
+    return captured ? 'observed' : 'unknown'
+  }
 
   const parsed = safeParse(envelope, result.result)
   if (!parsed.success)

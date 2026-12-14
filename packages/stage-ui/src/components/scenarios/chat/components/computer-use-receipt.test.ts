@@ -105,6 +105,21 @@ describe('desktop tool receipts', () => {
     expect(readComputerUseReceipt({ ...call, toolName: 'other::computer_act' }, outcome(delivered))).toBeUndefined()
   })
 
+  it('recognizes a screenshot described by the vision adapter, but not a failed read or a tool error', () => {
+    const observe = { ...call, toolName: 'computer_observe' }
+    const description = '[Image description from the vision model]\nAn open window.\n[End image description]'
+    const label = (text: string, isError = false) => readComputerUseReceipt(observe, {
+      type: 'tool-call-result',
+      id: 'c1',
+      result: [{ type: 'text', text: 'Snapshot' }, { type: 'text', text }],
+      isError,
+    })?.label
+    expect(label(description)).toBe('observed')
+    expect(label(description, true)).toBe('unknown')
+    expect(label(description.replace('An open window.', ' '))).toBe('unknown')
+    expect(label('The vision model failed to read this image.')).toBe('unknown')
+  })
+
   it('does not use text parts or an empty observation as evidence', () => {
     const observe = { ...call, toolName: 'computer_observe', args: '{}' }
     const observation = { type: 'tool-call-result', id: 'c1' } as const

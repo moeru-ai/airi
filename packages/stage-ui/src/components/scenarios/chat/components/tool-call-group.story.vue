@@ -33,7 +33,7 @@ const checks: ToolCallGroupItem[] = [
 const windowCheck = { check: 'window_title', windowState: 'matched', evidenceScope: 'window_state' }
 const evidence: ChatSlicesToolCallResult[] = [
   { type: 'tool-call-result', ...reopened.tool_results[0]! },
-  { type: 'tool-call-result', id: 'observe', result: JSON.stringify({ dispatchOutcome: 'response_received', content: [{ type: 'text', text: 'Snapshot' }] }) },
+  { type: 'tool-call-result', id: 'observe', result: [{ type: 'text', text: '[Image description from the vision model]\nAn editor window.\n[End image description]' }] },
   { type: 'tool-call-result', id: 'verify', result: JSON.stringify({
     dispatchOutcome: 'response_received',
     structuredContent: {

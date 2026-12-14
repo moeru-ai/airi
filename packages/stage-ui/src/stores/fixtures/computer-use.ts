@@ -64,6 +64,6 @@ export function liveReply() {
   receipts.begin(context, 'request')
   receipts.reserve('request', attribution)!('e1', true)
   receipts.bind('request', context, message, [stored])
-  receipts.end('session', 'request', true)
+  receipts.confirm(receipts.end('session', 'request', true)!)
   return stored
 }

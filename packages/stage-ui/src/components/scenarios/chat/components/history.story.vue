@@ -281,6 +281,20 @@ const interruptedResponseMessages = ref<ChatHistoryItem[]>([
   },
 ])
 
+const desktopRetry: ChatHistoryItem[] = [
+  { role: 'user', content: 'Save the file.' },
+  {
+    role: 'assistant',
+    content: '',
+    interrupted: true,
+    slices: [{ type: 'tool-call', toolCall: { toolName: 'computer_act', toolCallId: 'save', toolCallType: 'function', args: '{}' } }],
+    tool_results: [],
+  },
+  { role: 'error', content: 'The connection closed after the desktop call.' },
+  { role: 'user', content: 'What does the document say?' },
+  { role: 'error', content: 'The connection closed before the reply.' },
+]
+
 const errorOverflowMessages = ref<ChatHistoryItem[]>([
   {
     role: 'user',
@@ -399,6 +413,12 @@ const streamingMessage = ref<ChatAssistantMessage>({
         <ChatHistory
           :messages="errorMessages"
         />
+      </div>
+    </Variant>
+
+    <Variant id="desktop-retry" title="Interrupted desktop action and a later retry">
+      <div class="font-cute">
+        <ChatHistory :messages="desktopRetry" />
       </div>
     </Variant>
 

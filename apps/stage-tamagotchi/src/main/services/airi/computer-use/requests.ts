@@ -116,8 +116,10 @@ export function setupChatRequests(context: ReturnType<typeof createContext>['con
     const sender = requireMainFrameSender(options)
     const parsed = v.safeParse(chatDeliverySchema, input.delivery)
     const delivery = actions.finishRequest(input.requestId, sender.id, parsed.success ? parsed.output : undefined)
-    if (delivery && sender === sources.getRuntime())
-      publish(delivery)
+    if (!delivery || sender !== sources.getRuntime())
+      return false
+    publish(delivery)
+    return true
   })
   defineInvokeHandler(context, chatRequestRevokeDelivery, ({ requestId }, options) => {
     if (requireMainFrameSender(options) === sources.getRuntime() && typeof requestId === 'string' && requestId)

@@ -18,7 +18,7 @@ import { chatDeliveryChanged } from '../../../shared/eventa/terminal-approval'
 import { useTamagotchiMcpToolsStore } from './mcp'
 
 const call = vi.fn<() => Promise<ElectronMcpCallToolResult & { rendererReceipt?: ElectronMcpRendererReceipt }>>()
-const finish = vi.fn<(_: { requestId: string, delivery?: ChatDelivery }) => Promise<void>>()
+const finish = vi.fn<(_: { requestId: string, delivery?: ChatDelivery }) => Promise<boolean>>()
 let hooks: ReturnType<typeof createChatHooks>
 let stored: StreamingAssistantMessage
 let ended: (event: { body: { sessionId: string, turnId: string, status: string } }) => void
@@ -93,12 +93,13 @@ function shot(capture: boolean) {
 // ROOT CAUSE:
 // The vision model replaces the image before Chat records both copies of the result.
 // Check the same image or description in both copies and require the private Host receipt.
-it.each(['live', 'described', 'unreadable', 'described unowned', 'text live', 'text unowned', 'text mismatch', 'unowned', 'mismatch', 'duplicate', 'cancelled', 'wrong execution', 'wrong transcript', 'wrong arguments'] as const)('keeps private IPC metadata out of the model and transcript: %s', async (scenario) => {
+it.each(['live', 'declined', 'disconnected', 'described', 'unreadable', 'described unowned', 'text live', 'text unowned', 'text mismatch', 'unowned', 'mismatch', 'duplicate', 'cancelled', 'wrong execution', 'wrong transcript', 'wrong arguments'] as const)('keeps private IPC metadata out of the model and transcript: %s', async (scenario) => {
   const pinia = createPinia()
   setActivePinia(pinia)
   onTestFinished(() => disposePinia(pinia))
   hooks = createChatHooks()
-  finish.mockReset().mockResolvedValue(undefined)
+  const confirmation = Promise.withResolvers<boolean>()
+  finish.mockReset().mockReturnValue(confirmation.promise)
   const store = useTamagotchiMcpToolsStore()
   await store.refresh()
   await hooks.emitBeforeSendHooks('Test', context)
@@ -171,10 +172,20 @@ it.each(['live', 'described', 'unreadable', 'described unowned', 'text live', 't
   await hooks.emitAssistantMessageHooks({ ...stored }, '', context)
   expect(hasLiveInputDelivery(stored, 0, toolCall, result)).toBe(false)
   ended({ body: { sessionId: 'session', turnId: 'turn', status: scenario === 'cancelled' ? 'cancelled' : 'finished' } })
+  expect(hasLiveInputDelivery(stored, 0, toolCall, result)).toBe(false)
+  if (scenario === 'disconnected')
+    confirmation.reject(new Error('Disconnected'))
+  else
+    confirmation.resolve(scenario !== 'declined')
+  await confirmation.promise.catch(() => {})
   const live = ['live', 'text live', 'described', 'unreadable'].includes(scenario)
   expect(hasLiveInputDelivery(stored, 0, toolCall, result)).toBe(live)
   expect(JSON.stringify(stored)).toBe(original)
   const delivery = finish.mock.calls[0]?.[0].delivery
+  if (scenario === 'declined' || scenario === 'disconnected') {
+    expect(delivery).toBeDefined()
+    return
+  }
   if (!live) {
     expect(delivery).toBeUndefined()
     return

@@ -92,10 +92,13 @@ export function useMcpRuntime() {
     requests.delete(key)
     const delivery = deliveries.end(sessionId, requestId, finished)
     try {
-      if (finished)
-        await finishRequest({ requestId, delivery })
-      else
+      if (!finished) {
         await cancelRequest({ requestId })
+        return
+      }
+      const confirmed = await finishRequest({ requestId, delivery })
+      if (delivery && confirmed === true)
+        deliveries.confirm(delivery)
     }
     catch (error) {
       console.warn('[MCP] Failed to close a Host request:', errorMessageFrom(error))

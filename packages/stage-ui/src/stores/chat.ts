@@ -30,7 +30,7 @@ import { useAiriRuntimePrompt } from '../composables/use-airi-runtime-prompt'
 import { getTraceSink, LOCAL_AGENT_ACTOR } from '../composables/use-trace'
 import { modelDeclaresImageInput, useChatVision } from '../composables/vision/use-chat-vision'
 import { useVisionInference } from '../composables/vision/use-vision-inference'
-import { chatAssetIdFrom, inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
+import { inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
 import { encodeImageSmaller } from '../libs/encode-image-smaller'
@@ -66,6 +66,7 @@ import { useChatContextStore } from './chat/context-store'
 import { selectContextTokenCounter } from './chat/context-token-request'
 import { describeChatImages, replaceToolResultImages } from './chat/image-projection'
 import { composeRecipeSpacePrompt, composeSystemPrompt } from './chat/prompt-recipe'
+import { retryContentFrom, retrySource } from './chat/retry'
 import { staysLocal } from './chat/session-locality'
 import { useChatSessionStore } from './chat/session-store'
 import { useChatStreamStore } from './chat/stream-store'
@@ -218,69 +219,6 @@ function waitWithSignal<T>(promise: Promise<T>, signal: AbortSignal) {
 /** Whether a consciousness selection can send. The `prompt-api` provider runs without a selected model. */
 function isChatSelectionReady(providerId: string, modelId: string) {
   return !!providerId && (!!modelId || providerId === 'prompt-api')
-}
-
-function retryContentFrom(message: ChatHistoryItem | undefined): Pick<ChatSendPayload, 'attachments' | 'text'> | null {
-  if (!message || message.role !== 'user')
-    return null
-
-  if (typeof message.content === 'string') {
-    const text = message.content.trim()
-    return text ? { text } : null
-  }
-
-  if (!Array.isArray(message.content))
-    return null
-
-  const text = message.content.reduce<string[]>((texts, part) => {
-    if (part.type !== 'text')
-      return texts
-
-    const value = part.text?.trim()
-    if (value)
-      texts.push(value)
-
-    return texts
-  }, []).join('\n\n')
-
-  const attachments = message.content.flatMap((part): ChatAttachment[] => {
-    if (part.type === 'input_audio') {
-      const mimeType = part.input_audio.format === 'wav' ? 'audio/wav' : 'audio/mpeg'
-      return [chatAssetIdFrom(part.input_audio.data)
-        ? { type: 'audio', url: part.input_audio.data, mimeType }
-        : { type: 'audio', data: part.input_audio.data, mimeType }]
-    }
-    if (part.type !== 'image_url')
-      return []
-
-    if (chatAssetIdFrom(part.image_url.url))
-      return [{ type: 'image', url: part.image_url.url }]
-    const match = /^data:([^;,]+);base64,(.+)$/.exec(part.image_url.url)
-    return match ? [{ type: 'image' as const, mimeType: match[1], data: match[2] }] : []
-  })
-
-  return text || attachments.length ? { text, attachments } : null
-}
-
-function retrySourceIndexFrom(messages: ChatHistoryItem[], index: number): number {
-  const targetMessage = messages[index]
-  if (!targetMessage)
-    return -1
-
-  if (targetMessage.role === 'user')
-    return index
-
-  if (targetMessage.role !== 'assistant' && targetMessage.role !== 'error')
-    return -1
-
-  const precedingMessage = messages[index - 1]
-  if (precedingMessage?.role === 'user')
-    return index - 1
-
-  if (precedingMessage?.role === 'assistant' && precedingMessage.interrupted && messages[index - 2]?.role === 'user')
-    return index - 2
-
-  return -1
 }
 
 export type { QueuedSendSnapshot } from '@proj-airi/core-agent'
@@ -1857,8 +1795,10 @@ export const useChatStore = defineStore('chat', () => {
       throw new Error('Failed to load the target chat session')
 
     const currentMessages = chatSession.getSessionMessages(payload.sessionId)
-    const sourceIndex = retrySourceIndexFrom(currentMessages, payload.index)
-    if (sourceIndex < 0)
+    const sourceIndex = retrySource(currentMessages, payload.index)
+    if (sourceIndex === 'desktop-action')
+      throw new Error('Retry could repeat a desktop action. Check the app before sending a new request.')
+    if (sourceIndex === undefined)
       throw new Error('Retry target has no retriable source message')
 
     const sourceMessage = currentMessages[sourceIndex]

@@ -2206,6 +2206,28 @@ describe('chat store contract', () => {
     }))
   })
 
+  // ROOT CAUSE:
+  // Retry dropped the interrupted call and submitted the same request without its execution history.
+  it('keeps an interrupted desktop action and refuses retry from the prompt, reply or error', async () => {
+    llmStreamMock.mockImplementationOnce(async (_model: string, _provider: GenerationProvider, _messages: Conversation, options: StreamOptions) => {
+      await options.onStreamEvent?.({ type: 'tool-call', toolCallId: 'one', toolCallType: 'function', toolName: 'computer_act', args: '{}' })
+      throw new Error('stream interrupted')
+    })
+    const store = useChatStore()
+    await expect(store.send({ sessionId: 'session-1', text: 'Save this file' })).rejects.toThrow('stream interrupted')
+    const history = sessionMessages['session-1']!
+    expect(history.slice(1)).toMatchObject([
+      { role: 'user' },
+      { role: 'assistant', interrupted: true, slices: [{ type: 'tool-call', toolCall: { toolName: 'computer_act' } }] },
+      { role: 'error' },
+    ])
+    for (const index of [3, 2, 1]) {
+      await expect(store.retry({ sessionId: 'session-1', index })).rejects.toThrow(/desktop action/)
+      expect(sessionMessages['session-1']).toBe(history)
+    }
+    expect(llmStreamMock).toHaveBeenCalledOnce()
+  })
+
   it('rejects retry when an error follows a completed assistant turn', async () => {
     const store = useChatStore()
     sessionMessages['session-1'] = [

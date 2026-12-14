@@ -59,7 +59,7 @@ describe('main Chat request IPC', () => {
     const finish = defineInvoke(runtime.context, chatRequestFinish)
     const { sessionId, turnId } = input
     const call = { index: 0, callId: 'call', invocationId: 'invocation', executionId: 'execution', hasImage: true }
-    for (const scenario of ['absent', 'mismatch', 'duplicate', 'live']) {
+    for (const scenario of ['absent', 'mismatch', 'duplicate', 'cancelled', 'expired', 'live']) {
       const requestId = (await register(input)).requestId!
       const delivery = { sessionId, turnId, requestId, replyId: 'reply', calls: [call] }
       const receipt = { sessionId, turnId, requestId, toolCallId: call.callId, executionId: scenario === 'mismatch' ? 'other' : call.executionId }
@@ -68,7 +68,23 @@ describe('main Chat request IPC', () => {
       if (scenario === 'duplicate')
         actions.recordDelivery(receipt, runtime.window.webContents.id)
       await expect(defineInvoke(other.context, chatRequestFinish)({ requestId, delivery })).rejects.toThrow(/source/)
-      await finish({ requestId, delivery })
+      if (scenario === 'cancelled') {
+        await defineInvoke(runtime.context, chatRequestCancel)({ requestId })
+        await expect(finish({ requestId, delivery })).rejects.toThrow(/source/)
+        continue
+      }
+      if (scenario === 'expired') {
+        const { expiresAt } = actions.validateRequest(requestId, { sessionId, turnId, senderWebContentsId: runtime.window.webContents.id })
+        const now = vi.spyOn(Date, 'now').mockReturnValue(expiresAt)
+        try {
+          await expect(finish({ requestId, delivery })).resolves.toBe(false)
+        }
+        finally {
+          now.mockRestore()
+        }
+        continue
+      }
+      await expect(finish({ requestId, delivery })).resolves.toBe(scenario === 'live')
       if (scenario === 'live') {
         await defineInvoke(other.context, chatRequestRevokeDelivery)({ requestId })
         for (const listener of received.slice(0, 2))

@@ -144,8 +144,9 @@ export function createLiveComputerUseReceipts(revoke?: (requestId: string) => vo
   function clear(sessionId: string) {
     const old = sessions.get(sessionId)
     sessions.delete(sessionId)
-    if (old?.active.value) {
+    if (old) {
       old.active.value = false
+      // Main can already have sent the receipt to followers while Stage still awaits the reply.
       if (old.delivery)
         revoke?.(old.requestId)
     }
@@ -247,9 +248,14 @@ export function createLiveComputerUseReceipts(revoke?: (requestId: string) => vo
       return
     }
     session.attempts.clear()
-    session.active.value = true
     return session.delivery
   }
 
-  return { begin, bind, clear, end, follow, forget, reserve, reset }
+  function confirm(delivery: ChatDelivery) {
+    const session = sessions.get(delivery.sessionId)
+    if (session?.delivery === delivery)
+      session.active.value = true
+  }
+
+  return { begin, bind, clear, confirm, end, follow, forget, reserve, reset }
 }

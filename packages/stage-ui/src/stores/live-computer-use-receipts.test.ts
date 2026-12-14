@@ -20,12 +20,24 @@ describe('live Computer Use input delivery', () => {
     accept!('e1', true)
     receipts.bind('request', context, message, [stored])
     expect(delivered(stored)).toBe(false)
-    receipts.end('session', 'request', true)
+    const delivery = receipts.end('session', 'request', true)!
+    expect(delivered(stored)).toBe(false)
+    receipts.confirm(delivery)
     expect(delivered(stored)).toBe(true)
     expect(JSON.stringify(stored)).toBe(original)
     expect(delivered(structuredClone(stored))).toBe(false)
     expect(delivered({ ...stored })).toBe(false)
     receipts.begin({ ...context, turnId: 'other' }, 'later')
+    expect(delivered(stored)).toBe(false)
+  })
+
+  it('discards a late Host confirmation after the next request has started', () => {
+    const { receipts, message, stored, accept } = start()
+    accept!('e1', true)
+    receipts.bind('request', context, message, [stored])
+    const delivery = receipts.end('session', 'request', true)!
+    receipts.begin({ ...context, turnId: 'other' }, 'later')
+    receipts.confirm(delivery)
     expect(delivered(stored)).toBe(false)
   })
 
@@ -106,7 +118,9 @@ describe('live Computer Use input delivery', () => {
     }
     accept!('e1', true)
     receipts.bind('request', context, message, [stored])
-    receipts.end('session', 'request', true)
+    const delivery = receipts.end('session', 'request', true)
+    if (delivery)
+      receipts.confirm(delivery)
     expect(delivered(stored)).toBe(false)
   })
 
@@ -126,7 +140,9 @@ describe('live Computer Use input delivery', () => {
     receipts.bind(kind === 'wrong request' ? 'wrong' : 'request', source, message, [stored])
     if (kind === 'late promise')
       accept!('e1', true)
-    receipts.end('session', 'request', kind !== 'cancelled')
+    const delivery = receipts.end('session', 'request', kind !== 'cancelled')
+    if (delivery)
+      receipts.confirm(delivery)
     if (kind === 'replacement after bind')
       stored.tool_results = structuredClone(stored.tool_results)
     if (kind === 'reset')
