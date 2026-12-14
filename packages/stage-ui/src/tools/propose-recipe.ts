@@ -16,7 +16,7 @@ import { approvalProblems, approvalSettled, decideApproval, requestApproval } fr
 
 export const PROPOSE_RECIPE_TOOL_NAME = 'builtIn_proposeRecipe'
 
-/** The names of the card parts. A template uses the parts that only show, and a card script also the parts that take presses. */
+/** The names of the parts that a card script draws with. */
 const CARD_PARTS = Object.keys(cardLibrary.toSpec().components).filter(name => !isReplyOnlyPart(name))
 
 /** How to propose a recipe. The tool's description carries it. */
@@ -28,11 +28,8 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   'Use style "instructions" for steps you follow when they fit. Use style "decision" for a question that you judge after a keyword matches, before you reply. You always pick one of its answers, and each answer leads to an action.',
   `When the owner wants you to decide what each run does, use these instructions: "${MODEL_DECIDES_STEPS}"`,
   'Set background for a task that runs on its own and reports a result later, such as research. Leave it false for steps you follow in the conversation, such as a way of answering.',
-  'Give the recipe cards when it shows something in the chat. A card has one of two forms:',
-  '- A template is a card program that reads its part with `q = Query("part", {}, {data: {...}, state: null})`. It draws the data with the parts, and computes with the expressions of the card language. It keeps no state, takes no press, and sends nothing.',
-  '- A card script is `cards.<name>` in `module`, which runs in QuickJS. `view(data, state)` returns a card program, so it draws all that a template draws. `on(event, data, state)` also takes the presses on Board and Button, keeps a state in the card with `{ update: { state, text } }`, sends a message for the owner with `{ send: text }`, and runs any logic in JavaScript. `event` is `{ name, value }`: the name is the event that Board or Button names, and the value is `{ row, column }` for Board, or the value of Button. Board and Button take presses only when they name an event.',
-  '- Neither form reaches the network, the files, or the model.',
-  'Use a template. Use a card script only when the card needs a press, a state, a message, or logic. When a press needs your answer, the card sends a message, and you answer with the next part through `builtIn_showPart`.',
+  'Give the recipe cards when it shows something in the chat. Each card is a card script: `cards.<name>` in `module`, which runs in QuickJS. `view(data, state)` returns a card program. `on(event, data, state)` takes the presses on Board and Button, keeps a state in the card with `{ update: { state, text } }`, sends a message for the owner with `{ send: text }`, and runs any logic in JavaScript. `event` is `{ name, value }`: the name is the event that Board or Button names, and the value is `{ row, column }` for Board, or the value of Button. Board and Button take presses only when they name an event. A card script does not reach the network, the files, or the model.',
+  'When a press needs your answer, the card sends a message, and you answer with the next part through `builtIn_showPart`.',
   'Each card needs an example part, so the owner sees the card work before saving. The owner can also ask you for changes, and the result says what to change. Then propose the whole recipe again, its module and its cards included, with only those changes.',
   'The call shows the recipe on a card and waits for the owner\'s approval. The result tells you the decision. A recipe that the owner did not decide on waits in Settings, under Modules, Long-term memory, Recipes.',
 ].join('\n')
@@ -46,7 +43,6 @@ const answerSchema = strictObject({
 
 const cardSchema = strictObject({
   name: pipe(string(), regex(/^[a-z][a-z0-9-]*$/), maxLength(40), description('The name of the card, in lowercase words with dashes.')),
-  template: nullable(pipe(string(), maxLength(8000), description('A card program that reads its part through Query("part"). Null for a card script in the module.'))),
   exampleData: pipe(string(), maxLength(8000), description('The data of an example part, as JSON text.')),
   exampleText: pipe(string(), minLength(1), maxLength(400), description('The example part as plain text.')),
 })
@@ -61,7 +57,7 @@ const proposeRecipeParameters = strictObject({
   answerType: nullable(pipe(picklist(['noul', 'choice']), description('For decision: noul is yes or no with exactly two answers, yes first. choice picks one answer. Null for instructions.'))),
   answers: nullable(pipe(array(answerSchema), description('For decision: the possible answers and their actions. Null for instructions.'))),
   background: pipe(boolean(), description('For instructions: true for a task that runs in its own space and reports a result later. False for steps you follow in the conversation.')),
-  module: nullable(pipe(string(), maxLength(60000), description('A JavaScript module for QuickJS that exports `cards` with the card scripts. Null when every card is a template or the recipe has no cards.'))),
+  module: nullable(pipe(string(), maxLength(60000), description('A JavaScript module for QuickJS that exports `cards` with the card scripts. Null when the recipe has no cards.'))),
   cards: nullable(pipe(array(cardSchema), description('The cards of the parts that the recipe shows in the chat. Null when it shows none.'))),
 })
 
@@ -105,7 +101,7 @@ function cardsFromInput(input: InferOutput<typeof proposeRecipeParameters>): Rec
     catch {
       return `The exampleData of the card "${card.name}" is not JSON.`
     }
-    cards.push({ name: card.name, ...(card.template?.trim() ? { template: card.template.trim() } : {}), example: { data, text: card.exampleText.trim() } })
+    cards.push({ name: card.name, example: { data, text: card.exampleText.trim() } })
   }
   return cards
 }

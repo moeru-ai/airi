@@ -204,14 +204,13 @@ The catalog has one part for a file: it takes a reference and a name. The app pi
 - A new view in the app serves every card at once, and no card changes.
 - A tool that reads a file under its permission gives the reference. The app resolves it on the device that holds the file. Another device shows the text of the part.
 
-### A card is a template, or a script when it acts
+### A one-off card is a program, and a card that stays is a script
 
-A recipe or an extension gives each of its cards in one of two forms:
+A card program costs little: the model writes it in one try, and it only shows its part. A card script costs more to write and to run, but it can take presses, keep a state, and compute what it shows.
 
-- A template is a card program that reads the part through `Query("part")`, which gives `{ data, state }`. It has no code. It suits a card that only shows its part, for example a weather report or a receipt. The model writes a template in one try, and the cards of tool results already work this way.
-- A card script is a module for QuickJS. It suits a card that answers the owner, or computes what it shows, for example a game or a list that the owner checks.
-
-Use a template while the card only shows its part. Use a script when the card has events or logic. Neither form holds a permission. A template cannot send or update, so it has no reply parts and no event parts.
+- A one-off card is a card program. A reply card and the card of a tool result are one-off cards.
+- A card of a recipe is a card script. A recipe stays, and the owner uses its cards again, so the cost of a script does not count.
+- Neither form holds a permission.
 
 ### A card script draws a program and answers events
 
@@ -248,7 +247,7 @@ The official cards belong to built-in recipes: reply cards, questions, and stick
 
 ### The owner can edit every recipe
 
-The owner can change every part of a recipe, its code included. The editor shows the module and the templates beside the other fields.
+The owner can change every part of a recipe, its code included. The editor shows the module and the cards beside the other fields.
 
 - An edit of the owner needs no new approval, because the owner wrote it. A change that the character proposes waits for approval.
 - An edit changes no permission, because a card holds none.
@@ -258,7 +257,7 @@ The owner can change every part of a recipe, its code included. The editor shows
 
 What the owner can import, the owner can export.
 
-- Every recipe exports as one file: its fields, its module, its templates, and the example of each card. A built-in recipe and a recipe of an extension export too.
+- Every recipe exports as one file: its fields, its module, and the name and the example of each card. A built-in recipe and a recipe of an extension export too.
 - An extension exports as its folder, packed in one archive, from the developer settings where it imports.
 - An export holds no part of the history.
 - An import reads the same package. Its review previews each card with its example.

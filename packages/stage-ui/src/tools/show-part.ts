@@ -89,7 +89,7 @@ export async function createShowPartTool(recipes: readonly Recipe[]): Promise<To
         catch {
           return JSON.stringify({ status: 'problems', problems: ['The data is not JSON text.'] } satisfies ShowPartResult)
         }
-        const problems = await problemsOfRecipeCards(entry.recipe.module, [{ name: entry.card.name, template: entry.card.template, data }])
+        const problems = await problemsOfRecipeCards(entry.recipe.module, [{ name: entry.card.name, data }])
         if (problems.length > 0)
           return JSON.stringify({ status: 'problems', problems } satisfies ShowPartResult)
         return JSON.stringify({ status: 'shown' } satisfies ShowPartResult)

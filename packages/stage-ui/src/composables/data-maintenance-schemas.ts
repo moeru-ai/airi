@@ -43,10 +43,9 @@ export const recipeDecisionQuestionSchema = v.union([
   }),
 ])
 
-/** A card of a recipe: its name, an optional template, and an example part. */
+/** A card of a recipe: the name of its script in the module, and an example part. */
 export const recipeCardSchema = v.strictObject({
   name: v.string(),
-  template: v.optional(v.string()),
   example: v.strictObject({ data: v.unknown(), text: v.string() }),
 })
 

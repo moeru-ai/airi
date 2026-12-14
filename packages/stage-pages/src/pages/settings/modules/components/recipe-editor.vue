@@ -68,10 +68,9 @@ const background = ref(props.recipe?.background ?? false)
 /** The code and the cards of a recipe. The editor shows them when the recipe has them, and the owner can change all of it. */
 const hasCode = Boolean(props.recipe?.module || props.recipe?.cards?.length)
 const module = ref(props.recipe?.module ?? '')
-/** One card: a template, or a card of the module with its name. The example data is JSON text while it is edited. */
+/** One card: the name of its script in the module, and an example. The example data is JSON text while it is edited. */
 const cards = ref((props.recipe?.cards ?? []).map(card => ({
   name: card.name,
-  template: card.template ?? '',
   exampleData: JSON.stringify(card.example.data, null, 2),
   exampleText: card.example.text,
 })))
@@ -184,7 +183,6 @@ function save() {
           module: module.value.trim() || undefined,
           cards: cards.value.map(card => ({
             name: card.name.trim(),
-            ...(card.template.trim() ? { template: card.template.trim() } : {}),
             example: { data: parsedData(card.exampleData)!.value, text: card.exampleText.trim() },
           })),
         }
@@ -216,7 +214,6 @@ function save() {
               :class="['flex flex-col', 'gap-3', 'rounded-lg', 'bg-neutral-100 dark:bg-neutral-900/60', 'p-3']"
             >
               <FieldInput v-model="card.name" :label="t(`${KEY}.code.card_name`)" />
-              <FieldTextArea v-model="card.template" :rows="4" :required="false" :label="t(`${KEY}.code.template`)" :description="t(`${KEY}.code.template_description`)" textarea-class="font-mono text-xs" />
               <FieldTextArea v-model="card.exampleData" :rows="3" :label="t(`${KEY}.code.example_data`)" textarea-class="font-mono text-xs" />
               <p v-if="!parsedData(card.exampleData)" :class="['-mt-2 text-xs', 'text-neutral-500 dark:text-neutral-400']">
                 {{ t(`${KEY}.code.invalid_json`) }}

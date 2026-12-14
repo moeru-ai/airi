@@ -8,7 +8,6 @@ import type { ChatSlices } from '../../../types/chat'
 import { array, check, number, object, optional, pipe, safeParse, string } from 'valibot'
 import { h } from 'vue'
 
-import CardView from '../../../libs/cards/card-view.vue'
 import BubbleImage from './components/bubble-image.vue'
 import ChatReplyCard from './components/reply-card.vue'
 import ChatReplyChoices from './components/reply-choices.vue'
@@ -115,35 +114,6 @@ export function defineScriptCard(card: {
       if (!program || evaluateCard(program, undefined, { scripted: true }).problems.length > 0)
         return undefined
       return { component: ScriptCard, props: { part, program, script: card.script, card: card.name } }
-    },
-  }
-}
-
-/**
- * The card of a template: a card program that reads its part through `Query("part", {}, defaults)`. A template has no
- * code and no actions, so it suits a card that only shows its part. A template that does not draw the part lets it fall
- * to the card under it.
- */
-export function defineTemplateCard(card: {
-  kind: string
-  replaces?: true
-  owner: BubbleCardOwner
-  template: string
-  example?: { data: unknown, text: string }
-  pending?: string
-}): BubbleCardEntry {
-  return {
-    kind: card.kind,
-    replaces: card.replaces,
-    owner: card.owner,
-    example: card.example && { id: 'example', kind: card.kind, ...card.example },
-    pending: card.pending,
-    draw: (part) => {
-      // A part without a state reads `null`, so a template can test for it.
-      const data = { data: part.data, state: part.state ?? null }
-      if (evaluateCard(card.template, data).problems.length > 0)
-        return undefined
-      return { component: CardView, props: { program: card.template, data } }
     },
   }
 }

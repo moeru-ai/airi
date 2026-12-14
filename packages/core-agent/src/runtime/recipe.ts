@@ -39,17 +39,12 @@ export interface RecipeDecision {
 }
 
 /**
- * A card that a recipe brings. It draws the parts of the kind `recipe/<recipe id>/<name>`.
- * See `docs/ai/adr/2026-12-15-bubble-cards.md`.
+ * A card that a recipe brings. It draws the parts of the kind `recipe/<recipe id>/<name>` with the card script
+ * `cards.<name>` of the recipe module. See `docs/ai/adr/2026-12-15-bubble-cards.md`.
  */
 export interface RecipeCard {
-  /** The name of the card in its recipe. */
+  /** The name of the card in its recipe, and of its script in the module. */
   name: string
-  /**
-   * A card program that reads its part through `Query("part", {}, defaults)`, which gives `{ data, state }`. It suits a
-   * card that only shows its part. A card without a template is a card script: `cards.<name>` of the module.
-   */
-  template?: string
   /** A part that shows how the card draws, in the preview of a proposal and in Settings. */
   example: { data: unknown, text: string }
 }
