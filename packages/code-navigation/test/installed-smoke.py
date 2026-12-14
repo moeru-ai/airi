@@ -141,10 +141,31 @@ def main():
         (source / "use.ts").write_bytes(with_reference)
         missing = lookup_source(with_reference, 1)
         assert missing["status"] == "partial" and missing["candidates"] == file_point["candidates"]
+        with_types = b'/// <reference types="./not-listed" />\n' + path_use
+        (source / "use.ts").write_bytes(with_types)
+        missing_type = lookup_source(with_types, 1)
+        assert missing_type["status"] == "partial"
+        assert missing_type["candidates"] == file_point["candidates"]
+
+        namespace = b'import * as ns from "./original"\nns.calculate()'
+        (source / "use.ts").write_bytes(namespace)
+        bound = terminal_lookup([
+            binary, "lookup", *scope, "--file", "use.ts", "--line", "1",
+            "--character", "0", "--revision", digest(namespace),
+        ], env)["navigation"]
+        assert bound["status"] == "resolved"
+        assert bound["candidates"] == [{
+            "filePath": "use.ts", "revision": digest(namespace),
+            "range": {
+                "start": {"line": 0, "character": 12},
+                "end": {"line": 0, "character": 14},
+            },
+        }]
         print(json.dumps({
             "preview": "paths_only", "nonTTY": "refused", "oldFlags": "refused",
             "installedBin": captured, "importFilePoint": file_point["status"],
             "unlistedPathReference": missing["status"],
+            "unlistedTypeReference": missing_type["status"], "namespaceBinding": bound["status"],
         }))
 
 

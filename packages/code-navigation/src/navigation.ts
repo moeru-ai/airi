@@ -96,16 +96,42 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
     readDirectory: () => [],
     realpath: name => name,
     getCancellationToken: () => ({ isCancellationRequested: () => performance.now() >= deadline }),
-    resolveModuleNames: (names, sourceFile) => names.map((name) => {
-      const allowed = name.startsWith('./') || name.startsWith('../')
-        || aliasKeys.some(key => key.endsWith('/*') ? name.startsWith(key.slice(0, -1)) : key === name)
-      const found = allowed && !name.includes('\\') ? ts.resolveModuleName(name, sourceFile, options, host).resolvedModule : undefined
-      if (found && files.has(found.resolvedFileName))
-        return found
+    resolveTypeReferenceDirectiveReferences: (references, containingFile, redirected, compilerOptions, sourceFile) => references.map((reference) => {
+      const name = typeof reference === 'string' ? reference : reference.fileName
+      const mode = ts.getModeForFileReference(reference, sourceFile?.impliedNodeFormat)
+      const result = ts.resolveTypeReferenceDirective(name, containingFile, compilerOptions, host, redirected, undefined, mode)
+      const found = result.resolvedTypeReferenceDirective
+      if (found?.resolvedFileName && files.has(found.resolvedFileName))
+        return result
       incomplete = true
-      return undefined
+      return { resolvedTypeReferenceDirective: undefined }
+    }),
+    resolveModuleNames: (names, sourceFile) => names.map((name) => {
+      const found = resolveApprovedModule(name, sourceFile)
+      if (!found)
+        incomplete = true
+      return found
     }),
   }
+
+  function resolveApprovedModule(name: string, sourceFile: string) {
+    const allowed = name.startsWith('./') || name.startsWith('../')
+      || aliasKeys.some(key => key.endsWith('/*') ? name.startsWith(key.slice(0, -1)) : key === name)
+    const found = allowed && !name.includes('\\') ? ts.resolveModuleName(name, sourceFile, options, host).resolvedModule : undefined
+    return found && files.has(found.resolvedFileName) ? found : undefined
+  }
+
+  function isResolvedNamespaceAlias(file: ts.SourceFile, span: ts.TextSpan) {
+    return file.statements.some((statement) => {
+      if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
+        return false
+      const binding = statement.importClause?.namedBindings
+      return binding && ts.isNamespaceImport(binding)
+        && binding.name.getStart(file) === span.start && binding.name.getWidth(file) === span.length
+        && !!resolveApprovedModule(statement.moduleSpecifier.text, file.fileName)
+    })
+  }
+
   const stamp = createHash('sha256').update(JSON.stringify({
     compiler: ts.version,
     options,
@@ -140,8 +166,10 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
     for (const definition of bound.definitions ?? []) {
       const item = files.get(definition.fileName)
       const file = program.getSourceFile(definition.fileName)
-      // An unresolved import can return its own alias, not an original definition.
-      const target = item && file && definition.kind !== ts.ScriptElementKind.alias ? locate(item, file, definition.textSpan) : undefined
+      // TypeScript can point to the import alias even when its module cannot resolve.
+      const target = item && file && (definition.kind !== ts.ScriptElementKind.alias || isResolvedNamespaceAlias(file, definition.textSpan))
+        ? locate(item, file, definition.textSpan)
+        : undefined
       if (target)
         candidates.set(JSON.stringify([target.filePath, target.range]), target)
       else

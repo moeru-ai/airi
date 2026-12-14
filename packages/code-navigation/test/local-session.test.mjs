@@ -155,6 +155,53 @@ test('standalone saved reference checks', async (suite) => {
     }
   })
 
+  await suite.test('triple-slash type references respect the approved virtual files', async (context) => {
+    const source = '/// <reference types="./overloads" />\nconst known = 1\nknown'
+    const { options, directory } = await project(scratch, 'type-reference', source)
+    const path = join(directory, 'overloads.d.ts')
+    const manifest = join(directory, 'source-list.json')
+    await writeFile(path, 'declare const extra: string\n')
+    await writeFile(manifest, JSON.stringify({ files: ['use.ts'] }))
+    const query = { filePath: 'use.ts', position: { line: 2, character: 1 }, revision: sha(source) }
+    const open = context.mock.method(fs.promises, 'open')
+    syncBuiltinESMExports()
+    try {
+      const plan = await prepareSession(options)
+      const result = await plan.lookup(plan.challenge, query)
+      assert.equal(result.navigation.status, 'partial')
+      assert.deepEqual(result.navigation.candidates.map(item => item.filePath), ['use.ts'])
+      assert(!open.mock.calls.some(call => call.arguments[0] === path))
+    }
+    finally {
+      context.mock.restoreAll()
+      syncBuiltinESMExports()
+    }
+
+    await writeFile(manifest, JSON.stringify({ files: ['overloads.d.ts', 'use.ts'] }))
+    const approved = await prepareSession(options)
+    assert.equal((await approved.lookup(approved.challenge, query)).navigation.status, 'resolved')
+  })
+
+  await suite.test('a namespace reference jumps to its import only when the alias resolves', async () => {
+    const source = 'import * as ns from "./origin"\nns.calculate()'
+    const { options, directory } = await project(scratch, 'namespace', source)
+    const query = { filePath: 'use.ts', position: { line: 1, character: 0 }, revision: sha(source) }
+    const plan = await prepareSession(options)
+    const result = await plan.lookup(plan.challenge, query)
+    assert.equal(result.navigation.status, 'resolved')
+    assert.deepEqual(result.navigation.candidates, [{
+      filePath: 'use.ts',
+      revision: query.revision,
+      range: { start: { line: 0, character: 12 }, end: { line: 0, character: 14 } },
+    }])
+
+    await writeFile(join(directory, 'source-list.json'), JSON.stringify({ files: ['use.ts'] }))
+    const limited = await prepareSession(options)
+    const missing = await limited.lookup(limited.challenge, query)
+    assert.equal(missing.navigation.status, 'partial')
+    assert.deepEqual(missing.navigation.candidates, [])
+  })
+
   await suite.test('changed list or listed source invalidates the approval', async () => {
     for (const path of ['source-list.json', 'origin.ts']) {
       const { options, directory } = await project(scratch, path)
