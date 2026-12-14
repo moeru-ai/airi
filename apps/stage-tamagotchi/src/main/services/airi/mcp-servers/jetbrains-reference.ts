@@ -82,6 +82,65 @@ function targetAnchor(saved: SavedSource, name: string, line: number) {
     return anchor(saved, line, match[0].length - name.length, name.length)
 }
 
+function importAliasOrigin(saved: SavedSource, name: string, line: number) {
+  const text = saved.lines[line]
+  if (!text)
+    return
+  // WebStorm points to the local import binding. Only inspect the named list on that line.
+  const named = /^\s*import(?:\s+type)?\s*\{([^{}]*)\}\s*from\s+(['"])[^'"\r\n]+\2\s*(?:;\s*)?$/du.exec(text)
+  const start = named?.indices?.[1]?.[0]
+  if (!named?.[1] || start === undefined)
+    return
+
+  let origin: { line: number, character: number } | undefined
+  let offset = start
+  const specifiers = named[1].split(',')
+  for (const [index, specifier] of specifiers.entries()) {
+    if (!specifier.trim() && index === specifiers.length - 1)
+      break
+    const spec = /^\s*(?:type\s+)?([$_\p{ID_Start}][$\p{ID_Continue}\u200C\u200D]*)(?:\s+as\s+([$_\p{ID_Start}][$\p{ID_Continue}\u200C\u200D]*))?\s*$/du.exec(specifier)
+    const original = spec?.indices?.[1]?.[0]
+    if (!spec || original === undefined)
+      return
+    if ((spec[2] ?? spec[1]) === name) {
+      if (!spec[2] || origin)
+        return
+      origin = { line, character: offset + original }
+    }
+    offset += specifier.length + 1
+  }
+  return origin
+}
+
+async function lookup(
+  client: McpClient,
+  path: string,
+  position: v.InferOutput<typeof request>['position'],
+  options: RequestOptions,
+) {
+  // The MCP tool takes one-based offsets. The evidence contract uses zero-based UTF-16.
+  const result = await client.callTool({
+    name: nativeTool,
+    arguments: { filePath: path, line: position.line + 1, column: position.character + 1 },
+  }, undefined, options)
+  if (result.isError)
+    return
+  const parsed = v.safeParse(nativeResult, result.structuredContent)
+  return parsed.success ? parsed.output : undefined
+}
+
+async function locate(scope: SavedSourceScope, target: v.InferOutput<typeof nativeResult>['symbolInfo']) {
+  const file = target?.declarationFile
+    ? await scope.readProjectPath(target.declarationFile).catch(() => undefined)
+    : undefined
+  return {
+    file,
+    candidate: file && target?.name && target.declarationLine
+      ? targetAnchor(file, target.name, target.declarationLine - 1)
+      : undefined,
+  }
+}
+
 function restrictedFetch(endpoint: URL, signal: AbortSignal): FetchLike {
   return async (url, init) => {
     if (String(url) !== endpoint.href)
@@ -179,40 +238,42 @@ export async function inspectJetBrainsReference(
       return evidence('stale', 'source_changed')
     signal.throwIfAborted()
 
-    // The MCP tool takes one-based offsets. The evidence contract uses zero-based UTF-16.
-    const result = await client.callTool({
-      name: nativeTool,
-      arguments: {
-        filePath: `${scope.scope}/${saved.filePath}`,
-        line: input.position.line + 1,
-        column: input.position.character + 1,
-      },
-    }, undefined, options)
-    signal.throwIfAborted()
+    const path = [scope.scope, saved.filePath].join('/')
+    const info = await lookup(client, path, input.position, options)
+    let partial = info?.partialResultReason != null
+    let target = await locate(scope, info?.symbolInfo)
 
-    const info = result.isError ? undefined : v.safeParse(nativeResult, result.structuredContent)
-    const target = info?.success ? info.output.symbolInfo : undefined
-    const targetFile = target?.declarationFile
-      ? await scope.readProjectPath(target.declarationFile).catch(() => undefined)
-      : undefined
-    // The returned declaration name can differ from the alias at the source.
-    const candidate = targetFile && target?.name && target.declarationLine
-      ? targetAnchor(targetFile, target.name, target.declarationLine - 1)
-      : undefined
+    const nativeBinding = info?.symbolInfo
+    const name = saved.lines[input.position.line]?.slice(source.range.start.character, source.range.end.character)
+    if (!target.candidate && target.file?.filePath === saved.filePath && target.file.revision === saved.revision
+      && nativeBinding?.name && nativeBinding.name === name && nativeBinding.declarationLine) {
+      const original = importAliasOrigin(saved, nativeBinding.name, nativeBinding.declarationLine - 1)
+      if (original) {
+        await scope.checkBinding()
+        if (!await scope.stillMatches(saved))
+          return evidence('stale', 'source_changed')
+        signal.throwIfAborted()
+
+        // Ask the IDE about the imported name once. The saved import text does not resolve it.
+        const next = await lookup(client, path, original, options)
+        partial ||= next?.partialResultReason != null
+        target = await locate(scope, next?.symbolInfo)
+      }
+    }
 
     await scope.checkBinding()
     if (!await scope.stillMatches(saved))
       return evidence('stale', 'source_changed')
-    if (candidate && targetFile && !await scope.stillMatches(targetFile))
+    if (target.candidate && target.file && !await scope.stillMatches(target.file))
       return evidence('stale', 'target_changed')
     signal.throwIfAborted()
-    if (!info?.success)
+    if (!info)
       return evidence('unavailable', 'provider_unavailable')
-    if (!candidate)
+    if (!target.candidate)
       return evidence('partial', 'no_bounded_candidate', source)
-    if (info.output.partialResultReason != null)
-      return evidence('partial', 'index_partial', source, [candidate])
-    return evidence('resolved', undefined, source, [candidate])
+    if (partial)
+      return evidence('partial', 'index_partial', source, [target.candidate])
+    return evidence('resolved', undefined, source, [target.candidate])
   }
   catch {
     return evidence('unavailable', 'provider_unavailable')

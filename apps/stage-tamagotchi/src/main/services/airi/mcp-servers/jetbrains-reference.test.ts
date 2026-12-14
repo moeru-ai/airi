@@ -153,6 +153,54 @@ describe('local WebStorm reference inspection', () => {
     expect(JSON.stringify(result)).not.toMatch(/private|src\\\\|unrelated/)
   })
 
+  it('asks WebStorm once about the original name in a proved import alias', async () => {
+    const { binding, input, state } = await fixture()
+    state.call.mockResolvedValueOnce({
+      content: [],
+      structuredContent: {
+        symbolInfo: { name: 'localAlias', declarationFile: 'src/usage.ts', declarationLine: 1 },
+        partialResultReason: 'private index detail',
+      },
+    })
+    expect(await inspectJetBrainsReference(binding, input)).toMatchObject({
+      status: 'partial',
+      reason: 'index_partial',
+      candidates: [{ filePath: 'def.ts', revision: hash(targetCode) }],
+    })
+    expect(state.call).toHaveBeenCalledTimes(2)
+    expect(state.call).toHaveBeenNthCalledWith(2, {
+      name: 'get_symbol_info',
+      arguments: { filePath: 'src/usage.ts', line: 1, column: 10 },
+    })
+  })
+
+  it('does not follow an alias that does not match the saved named binding', async () => {
+    const { binding, input, state } = await fixture()
+    state.result = { symbolInfo: { name: 'otherAlias', declarationFile: 'src/usage.ts', declarationLine: 1 } }
+    expect(await inspectJetBrainsReference(binding, input)).toMatchObject({ status: 'partial', candidates: [] })
+    expect(state.call).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not request the imported name after the saved source changes', async () => {
+    const { binding, input, state, source } = await fixture()
+    state.call.mockImplementationOnce(async () => {
+      await writeFile(source, `${sourceCode}// saved during the first lookup`)
+      return {
+        content: [],
+        structuredContent: { symbolInfo: { name: 'localAlias', declarationFile: 'src/usage.ts', declarationLine: 1 } },
+      }
+    })
+    expect(await inspectJetBrainsReference(binding, input)).toMatchObject({ status: 'stale', candidates: [] })
+    expect(state.call).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops instead of following an alias that points back to itself', async () => {
+    const { binding, input, state } = await fixture()
+    state.result = { symbolInfo: { name: 'localAlias', declarationFile: 'src/usage.ts', declarationLine: 1 } }
+    expect(await inspectJetBrainsReference(binding, input)).toMatchObject({ status: 'partial', candidates: [] })
+    expect(state.call).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps a partial scoped candidate without repeating the IDE warning', async () => {
     const { binding, input, state } = await fixture()
     state.result = {

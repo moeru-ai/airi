@@ -186,3 +186,7 @@ can contain no candidate. It does not prove that the definition is absent.
 Aliases are not forced to match the target's name. The adapter does not
 guess a target when WebStorm reports only an unsupported declaration or
 an index error.
+
+When WebStorm returns a saved, single-line named import alias, the command
+can ask about the imported name once. Both lookups share one time limit.
+It does not follow default, namespace, multiline, or ambiguous imports.
