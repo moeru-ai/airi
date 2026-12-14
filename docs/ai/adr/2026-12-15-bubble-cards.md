@@ -89,16 +89,21 @@ interface BubblePartPlace {
   occurrence: number
 }
 
+type BubbleCardOwner = { type: 'official' } | { type: 'extension', id: string } | { type: 'recipe', id: string }
+
 interface BubbleCard<TData> {
   kind: string
   replaces?: true
   schema: GenericSchema<unknown, TData>
   component: Component<{ data: TData, place: BubblePartPlace }>
+  owner?: BubbleCardOwner
+  example?: { data: TData, text: string }
 }
 
 class BubbleCards {
   use: (card: BubbleCardEntry) => () => void
   cardOf: (kind: string) => BubbleCardEntry | undefined
+  kinds: () => BubbleCardKind[]
 }
 ```
 
@@ -107,6 +112,12 @@ class BubbleCards {
 - A kind has one card that draws. If the kind already has a card, `use` refuses a card without `replaces: true`.
 - A card with `replaces: true` takes over the kind. When it is withdrawn, the card under it draws again.
 - The chat creates one table, `chatBubbleCards`, and registers the official cards: `image`, `sticker`, `card`, and `choices`.
+- `owner` names the registration that brings a card. `kinds` lists each kind with the card that draws it and the cards that it took over.
+- `example` is a part that shows how a card draws.
+
+### Settings show the cards and the extensions
+
+The Chat Extensions module in Settings > Modules shows one tile for each kind: its card, its owner, and an example. The tiles of reply cards and questions link to the Tool Cards module, which turns them on. On desktop, the module also lists the extensions, turns them on and off, and imports an extension folder. The import review is the same as the one of the developer settings. The Cloud feature flag `chat-extensions` gates the module.
 
 ### A card acts through the chat
 

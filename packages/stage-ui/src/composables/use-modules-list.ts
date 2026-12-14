@@ -6,6 +6,8 @@ import { useI18n } from 'vue-i18n'
 
 import factorioIcon from '../assets/factorio-simple.png'
 
+import { CHAT_EXTENSIONS_FLAG } from '../libs/feature-flags'
+import { useFeatureFlagsStore } from '../stores/feature-flags'
 import { useMcpStore } from '../stores/mcp'
 import { useArtistryStore } from '../stores/modules/artistry'
 import { useConsciousnessStore } from '../stores/modules/consciousness'
@@ -51,6 +53,7 @@ export function useModulesList() {
   const artistryStore = useArtistryStore()
   const mcpStore = useMcpStore()
   const toolCardsStore = useToolCardsStore()
+  const featureFlags = useFeatureFlagsStore()
   const beatSyncState = ref<BeatSyncDetectorState>()
   const beatSyncSupported = isBeatSyncSupported()
 
@@ -192,6 +195,18 @@ export function useModulesList() {
       configured: mcpStore.connected,
       category: 'essential',
     },
+    ...(featureFlags.isEnabled(CHAT_EXTENSIONS_FLAG.key)
+      ? [{
+          id: 'chat-extensions',
+          name: t('settings.pages.modules.chat-extensions.title'),
+          description: t('settings.pages.modules.chat-extensions.description'),
+          icon: 'i-solar:widget-add-bold-duotone',
+          to: '/settings/modules/chat-extensions',
+          // The official cards always draw, so the chat has content of every read kind.
+          configured: true,
+          category: 'essential',
+        }]
+      : []),
     ...(beatSyncSupported
       ? [{
           id: 'beat-sync',

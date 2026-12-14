@@ -397,6 +397,25 @@ live2d:
       deactivate: 'Deactivate {name}'
       show-to-airi: 'Make {name} available to AIRI'
       hide-from-airi: 'Hide {name} from AIRI'
+extension-import:
+  title: Review Extension Import
+  description: The Extension stays disabled and unloaded after import.
+  source: Source folder
+  runtimes: Runtimes
+  entrypoints: Entrypoints
+  package-size: Package
+  package-size-value: '{fileCount} files · {totalBytes}'
+  permissions: Permissions
+  kits: Kits
+  no-permissions: No permissions declared.
+  no-kits: No Kits declared.
+  imported: 'Imported Extension {extensionId}.'
+  confirm: Import Extension
+  cancel: Cancel
+  errors:
+    prepare: Failed to inspect the Extension folder.
+    commit: 'Failed to import Extension {extensionId}.'
+    cancel: Failed to cancel the Extension import.
 microphone: Microphone
 models: Model
 pages:
@@ -1761,6 +1780,44 @@ pages:
         water_heater: Water heater
         weather: Weather
         zone: Zone
+    chat-extensions:
+      title: Chat Extensions
+      description: Add new content to the chat, or replace how official content draws
+      page-description: Each kind of content in the chat, other than text, has its own way to draw. Extensions can add new content, and can replace the official way.
+      extensions: Extensions
+      import: Import Extension
+      enable: 'Turn on {extensionId}'
+      no-extensions: No extensions yet.
+      adds: 'Adds {kinds}'
+      replaces: 'Replaces how {kinds} draws'
+      examples-description: Each kind of content has an example. Content without a way to draw shows as text in the chat.
+      replaced: 'Replaces the way of {source}'
+      set-in-tool-cards: Set up in Tool Cards
+      errors:
+        enable: 'Could not turn on {extensionId}.'
+        disable: 'Could not turn off {extensionId}.'
+      sources:
+        official: Official
+        extension: 'Extension {name}'
+        recipe: 'Recipe {name}'
+        text: Shows text
+      kinds:
+        image: Image
+        sticker: Sticker
+        card: Reply card
+        choices: Question choices
+        file: File
+      examples:
+        image-title: A cozy tea corner
+        card-title: Good morning card
+        card-headline: Good morning
+        card-body: Have a soft day, and a little luck.
+        question-header: Dinner
+        question: What should we eat tonight?
+        option-1: Ramen
+        option-2: Sushi
+        option-3: Curry
+        file-name: trip-plan.pdf
     tool-cards:
       title: Tool cards
       description: Cards that the chat model makes for tools and for its replies
@@ -2797,6 +2854,9 @@ pages:
         chat_migration:
           title: Move from another AI app
           description: Import chats, memory, and a character from another AI app in Settings, Data.
+        chat_extensions:
+          title: Chat extensions
+          description: Manage the extensions of the chat in Settings, Modules, and see who draws each kind of content.
         cloud_announcements:
           title: Cloud announcements
           description: Show public announcements from AIRI Cloud on the stage.
@@ -2910,27 +2970,9 @@ pages:
                   enable-and-load: Enable and Load
                   disable-and-unload: Disable and Unload
                   import-folder: Import Folder
-                  confirm-import: Import Extension
-                  cancel-import: Cancel
                 errors:
                   enable-and-load: 'Failed to enable and load plugin {extensionId}.'
                   disable-and-unload: 'Failed to disable and unload plugin {extensionId}.'
-                  prepare-import: Failed to inspect the Extension folder.
-                  commit-import: 'Failed to import Extension {extensionId}.'
-                  cancel-import: Failed to cancel the Extension import.
-                import:
-                  title: Review Extension Import
-                  description: The Extension stays disabled and unloaded after import.
-                  source: Source folder
-                  runtimes: Runtimes
-                  entrypoints: Entrypoints
-                  package-size: Package
-                  package-size-value: '{fileCount} files · {totalBytes}'
-                  permissions: Permissions
-                  kits: Kits
-                  no-permissions: No permissions declared.
-                  no-kits: No Kits declared.
-                  imported: 'Imported Extension {extensionId}.'
                 session:
                   waiting-for-kits: 'Waits for Kits: {kitIds}'
               use-magic-keys:

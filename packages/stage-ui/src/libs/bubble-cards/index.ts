@@ -25,6 +25,14 @@ export interface BubblePartPlace {
   occurrence: number
 }
 
+/** The registration that brings a card. The settings page names it on the card. */
+export type BubbleCardOwner
+  = | { type: 'official' }
+    | { type: 'extension', id: string }
+    | { type: 'recipe', id: string }
+
+const officialOwner: BubbleCardOwner = Object.freeze({ type: 'official' })
+
 /** The card of one kind, as its module defines it. */
 export interface BubbleCard<TData> {
   kind: string
@@ -33,6 +41,10 @@ export interface BubbleCard<TData> {
   /** A part whose data fails the schema shows its text. */
   schema: GenericSchema<unknown, TData>
   component: Component<{ data: TData, place: BubblePartPlace }>
+  /** @default the official owner */
+  owner?: BubbleCardOwner
+  /** A part that shows how the card draws. The settings page draws it. */
+  example?: { data: TData, text: string }
 }
 
 /** What draws one part: the component of its card, with the data that passed the schema. */
@@ -48,14 +60,25 @@ export interface BubbleCardView {
 export interface BubbleCardEntry {
   kind: string
   replaces?: true
+  owner: BubbleCardOwner
+  example?: BubblePart
   /** The view of a part, or `undefined` when its data fails the schema of the card. */
   draw: (data: unknown, place: BubblePartPlace) => BubbleCardView | undefined
+}
+
+/** One kind of the table: the card that draws it, and the cards that it took over, oldest first. */
+export interface BubbleCardKind {
+  kind: string
+  card: BubbleCardEntry
+  under: readonly BubbleCardEntry[]
 }
 
 export function defineBubbleCard<TData>(card: BubbleCard<TData>): BubbleCardEntry {
   return {
     kind: card.kind,
     replaces: card.replaces,
+    owner: card.owner ?? officialOwner,
+    example: card.example && { kind: card.kind, ...card.example },
     draw: (data, place) => {
       const parsed = safeParse(card.schema, data)
       return parsed.success ? { component: card.component, props: { data: parsed.output, place } } : undefined
@@ -93,5 +116,13 @@ export class BubbleCards {
 
   cardOf(kind: string): BubbleCardEntry | undefined {
     return this.stacks.get(kind)?.at(-1)
+  }
+
+  /** Every kind that has a card, in the order of its first registration. */
+  kinds(): BubbleCardKind[] {
+    return [...this.stacks].flatMap(([kind, stack]) => {
+      const card = stack.at(-1)
+      return card ? [{ kind, card, under: stack.slice(0, -1) }] : []
+    })
   }
 }
