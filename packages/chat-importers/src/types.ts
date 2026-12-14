@@ -1,5 +1,5 @@
 /** The apps whose export this package reads. */
-export type ChatSource = 'chatgpt' | 'claude'
+export type ChatSource = 'chatgpt' | 'claude' | 'deepseek' | 'grok' | 'sillytavern'
 
 /**
  * The files of an export. The caller owns the archive, for example an opened `.zip`.
