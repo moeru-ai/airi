@@ -1,6 +1,7 @@
 import type { Database } from '../../libs/db'
 import type { ChatSyncOutcome } from './chats'
 
+import { user as authUsers } from '@proj-airi/auth-shared'
 import { asc, eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 
@@ -634,7 +635,11 @@ describe('change records of the socket and chat routes', () => {
   let db: Database
 
   beforeEach(async () => {
-    db = await mockDB({ ...schema, attachments, accountChanges, accountSyncCursors })
+    db = await mockDB({ ...schema, user: authUsers, attachments, accountChanges, accountSyncCursors })
+    await db.insert(authUsers).values([
+      { id: 'owner', name: 'Owner', email: 'owner@example.com', emailVerified: true },
+      { id: 'guest', name: 'Guest', email: 'guest@example.com', emailVerified: true },
+    ])
   })
 
   it('records a message that arrives through chat:send-messages, and each change of a chat row', async () => {
@@ -654,13 +659,20 @@ describe('change records of the socket and chat routes', () => {
     expect(outcomes.at(-1)?.pushes[0].event.changes.chats[0].deletedAt).not.toBeNull()
   })
 
-  it('gives a new user member the messages from before, and refuses a member over the limit', async () => {
+  it('gives a new user member the messages from before lazily in pages, rejects unknown users, and refuses a member over the limit', async () => {
     const service = createChatService(db)
     await service.createChat('owner', { id: 'shared', type: 'group' })
-    await service.pushMessages('owner', 'shared', [{ id: 'm1', role: 'user', content: 'Hello' }])
+    await service.pushMessages('owner', 'shared', [
+      { id: 'm1', role: 'user', content: 'Hello' },
+      { id: 'm2', role: 'user', content: 'Second' },
+      { id: 'm3', role: 'user', content: 'Third' },
+    ])
     const feed = createSyncFeedService(db, service)
     // The guest read the feed before the chat existed for them, so no later read gives old items a change row.
     await feed.readChanges('guest', { since: 0 })
+
+    // Unknown user ids cannot be added or trigger backfill writes.
+    await expect(service.addMember('owner', 'shared', { type: 'user', userId: 'ghost' })).rejects.toMatchObject({ statusCode: 404 })
 
     const outcomes: ChatSyncOutcome[] = []
     const stop = service.onSyncOutcome(outcome => outcomes.push(outcome))
@@ -672,16 +684,48 @@ describe('change records of the socket and chat routes', () => {
     const guestPush = outcomes[0].pushes.find(push => push.userId === 'guest')
     expect(ownerPush?.event.cursor).toBe(ownerPush!.event.fromCursor + 1)
     expect(ownerPush?.event.changes.messages).toEqual([])
-    // The history can be long, so the event of the new member has no content, and its devices read the feed.
+    // The history can be long, so addMember writes no message change rows up front; the guest's feed backfills lazily.
     expect(guestPush?.withoutContent).toBe(true)
+    const guestRowsRightAfterAdd = await db.select().from(accountChanges).where(eq(accountChanges.ownerId, 'guest'))
+    expect(guestRowsRightAfterAdd.map(row => [row.category, row.entityId])).toEqual([['chat', 'shared']])
 
-    const { changes } = await feed.readChanges('guest', { since: 0 })
-    expect(changes.chats.map(chat => chat.id)).toEqual(['shared'])
-    expect(changes.messages.map(message => message.id)).toEqual(['m1'])
+    // Reading with a small page limit backfills and delivers all historical messages across bounded pages.
+    const seenChats: string[] = []
+    const seenMessages: string[] = []
+    let since = 0
+    for (let guard = 0; guard < 10; guard += 1) {
+      const page = await feed.readChanges('guest', { since, limit: 2 })
+      seenChats.push(...page.changes.chats.map(chat => chat.id))
+      seenMessages.push(...page.changes.messages.map(message => message.id))
+      since = page.cursor
+      if (!page.hasMore)
+        break
+    }
+    expect(seenChats).toEqual(['shared'])
+    expect(seenMessages).toEqual(['m1', 'm2', 'm3'])
 
     for (let count = 2; count < 50; count += 1)
       await service.addMember('owner', 'shared', { type: 'character', characterId: `character-${count}` })
     await expect(service.addMember('owner', 'shared', { type: 'character', characterId: 'one-too-many' })).rejects.toMatchObject({ statusCode: 400 })
+  })
+
+  it('records a shared-chat change for surviving members when a member deletes their account', async () => {
+    const service = createChatService(db)
+    const feed = createSyncFeedService(db, service)
+    await service.createChat('owner', { id: 'shared', type: 'group', title: 'Plans', members: [{ type: 'user', userId: 'guest' }] })
+    const { cursor } = await feed.readChanges('owner', { since: 0 })
+
+    const outcomes: ChatSyncOutcome[] = []
+    service.onSyncOutcome(outcome => outcomes.push(outcome))
+    await service.deleteAllForUser('guest')
+
+    const ownerPush = outcomes[0]?.pushes.find(push => push.userId === 'owner')
+    expect(ownerPush?.event.changes.chats[0]?.id).toBe('shared')
+    expect(ownerPush?.event.changes.chats[0]?.members.map(member => member.userId)).toEqual(['owner'])
+
+    const { changes } = await feed.readChanges('owner', { since: cursor })
+    expect(changes.chats.map(chat => chat.id)).toEqual(['shared'])
+    expect(changes.chats[0].members.map(member => member.userId)).toEqual(['owner'])
   })
 
   it('tells the devices of a removed user to drop the chat, and gives them nothing of it', async () => {

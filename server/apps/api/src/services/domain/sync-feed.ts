@@ -56,6 +56,16 @@ export function createSyncFeedService(db: Database, chatService: ChatService) {
         if (options.since > account.cursor)
           throw createConflictError('The cursor is not from this account. Read the changes from 0.', { code: 'SYNC_RESET_REQUIRED' })
 
+        const wantsMessages = !options.categories || options.categories.includes('message')
+        let hasPendingBackfill = false
+        if (wantsMessages) {
+          hasPendingBackfill = await chatService.backfillJoinedChatMessages(tx, userId, limit)
+          ;[account] = await tx
+            .select({ cursor: accountSyncCursors.cursor, backfilledAt: accountSyncCursors.backfilledAt })
+            .from(accountSyncCursors)
+            .where(eq(accountSyncCursors.ownerId, userId))
+        }
+
         // A row that moves to a higher number during this read is after `upTo`, and the next page returns it.
         const upTo = account.cursor
         const rows = await readChanges(tx, userId, { since: options.since, upTo, limit: limit + 1, categories: options.categories })
@@ -104,7 +114,7 @@ export function createSyncFeedService(db: Database, chatService: ChatService) {
           lastSeq = row.seq
         }
 
-        const hasMore = cut || rows.length > limit
+        const hasMore = cut || rows.length > limit || hasPendingBackfill
         return { cursor: hasMore ? lastSeq : upTo, hasMore, changes }
       })
     },

@@ -5,9 +5,10 @@ import type { EngagementMetrics } from '../../otel'
 import type { AccountChange, Transaction } from './account-changes'
 
 import { useLogger } from '@guiiai/logg'
+import { user as authUsers } from '@proj-airi/auth-shared'
 import { createBadRequestError, createConflictError, createForbiddenError, createNotFoundError } from '@proj-airi/backend-shared/http'
 import { isAfter, isEqual as isSameTime, min, parseISO } from 'date-fns'
-import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm'
 import { groupBy, isEqual } from 'es-toolkit'
 
 import { accountChanges, accountSyncCursors } from '../../schemas/account-changes'
@@ -303,7 +304,82 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
       ...chatIds.filter(id => !recordedChatIds.has(id)).map(id => ({ category: 'chat' as const, entityId: id })),
       ...messageRows.filter(row => !recordedMessageIds.has(row.id)).map(row => ({ category: 'message' as const, entityId: row.id, parentId: row.chatId })),
     ])
+    // All existing chats and messages were backfilled above, so clear any per-chat lazy backfill markers.
+    await tx.update(schema.chatMembers)
+      .set({ backfillAfterSeq: null, backfillUpToSeq: null })
+      .where(and(eq(schema.chatMembers.memberType, 'user'), eq(schema.chatMembers.userId, userId), isNotNull(schema.chatMembers.backfillUpToSeq)))
     await tx.update(accountSyncCursors).set({ backfilledAt: new Date() }).where(eq(accountSyncCursors.ownerId, userId))
+  }
+
+  /**
+   * Lazily materializes at most `maxRows` historical messages of a newly joined chat into `account_changes` for `userId`.
+   * Returns whether additional historical messages remain pending for this account.
+   */
+  async function backfillJoinedChatMessages(tx: Transaction, userId: string, maxRows: number): Promise<boolean> {
+    if (maxRows <= 0)
+      return false
+    const [pending] = await tx
+      .select({
+        id: schema.chatMembers.id,
+        chatId: schema.chatMembers.chatId,
+        backfillAfterSeq: schema.chatMembers.backfillAfterSeq,
+        backfillUpToSeq: schema.chatMembers.backfillUpToSeq,
+      })
+      .from(schema.chatMembers)
+      .where(and(
+        eq(schema.chatMembers.memberType, 'user'),
+        eq(schema.chatMembers.userId, userId),
+        isNotNull(schema.chatMembers.backfillUpToSeq),
+      ))
+      .orderBy(asc(schema.chatMembers.chatId), asc(schema.chatMembers.id))
+      .limit(1)
+      .for('update')
+
+    if (!pending || pending.backfillUpToSeq === null)
+      return false
+
+    const rows = await tx
+      .select({ id: schema.messages.id, seq: schema.messages.seq })
+      .from(schema.messages)
+      .where(and(
+        eq(schema.messages.chatId, pending.chatId),
+        gt(schema.messages.seq, pending.backfillAfterSeq ?? 0),
+        lte(schema.messages.seq, pending.backfillUpToSeq),
+      ))
+      .orderBy(asc(schema.messages.seq))
+      .limit(maxRows + 1)
+
+    const batch = rows.slice(0, maxRows)
+    const moreInChat = rows.length > maxRows
+    if (batch.length > 0) {
+      await recordChanges(
+        tx,
+        userId,
+        batch.map(row => ({ category: 'message' as const, entityId: row.id, parentId: pending.chatId })),
+      )
+    }
+
+    if (moreInChat) {
+      await tx.update(schema.chatMembers)
+        .set({ backfillAfterSeq: batch[batch.length - 1].seq ?? pending.backfillUpToSeq })
+        .where(eq(schema.chatMembers.id, pending.id))
+      return true
+    }
+
+    await tx.update(schema.chatMembers)
+      .set({ backfillAfterSeq: null, backfillUpToSeq: null })
+      .where(eq(schema.chatMembers.id, pending.id))
+
+    const [nextPending] = await tx
+      .select({ id: schema.chatMembers.id })
+      .from(schema.chatMembers)
+      .where(and(
+        eq(schema.chatMembers.memberType, 'user'),
+        eq(schema.chatMembers.userId, userId),
+        isNotNull(schema.chatMembers.backfillUpToSeq),
+      ))
+      .limit(1)
+    return Boolean(nextPending)
   }
 
   // ---- public API ---------------------------------------------------------
@@ -367,6 +443,7 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
     readSyncChats,
     readSyncMessages,
     backfillAccountChanges,
+    backfillJoinedChatMessages,
 
     /**
      * Applies many chat writes in one transaction: create, rename, pin, archive, delete, and add, edit, or delete messages.
@@ -652,6 +729,29 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
 
         // The chat row lock makes two additions count the members one after the other.
         await tx.select({ id: schema.chats.id }).from(schema.chats).where(eq(schema.chats.id, chatId)).for('update')
+
+        if (member.type === 'user' && member.userId) {
+          const [targetUser] = await tx
+            .select({ id: authUsers.id })
+            .from(authUsers)
+            .where(eq(authUsers.id, member.userId))
+            .limit(1)
+          if (!targetUser)
+            throw createNotFoundError('User not found')
+
+          const [existing] = await tx
+            .select()
+            .from(schema.chatMembers)
+            .where(and(
+              eq(schema.chatMembers.chatId, chatId),
+              eq(schema.chatMembers.memberType, 'user'),
+              eq(schema.chatMembers.userId, member.userId),
+            ))
+            .limit(1)
+          if (existing)
+            return { result: existing, pushes: [] }
+        }
+
         const [{ memberCount }] = await tx
           .select({ memberCount: sql<number>`count(*)` })
           .from(schema.chatMembers)
@@ -659,25 +759,30 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
         if (Number(memberCount) >= MAX_CHAT_MEMBERS)
           throw createBadRequestError(`A chat has at most ${MAX_CHAT_MEMBERS} members`, 'CHAT_MEMBER_LIMIT')
 
+        // Bound write amplification: record only the highest existing seq on the membership row so the new member's
+        // devices lazily page historical messages through `sync-feed` instead of materializing all rows on add.
+        let maxSeq = 0
+        if (member.type === 'user' && member.userId) {
+          const [{ highest }] = await tx
+            .select({ highest: sql<number>`coalesce(max(${schema.messages.seq}), 0)` })
+            .from(schema.messages)
+            .where(eq(schema.messages.chatId, chatId))
+          maxSeq = Number(highest)
+        }
+
         const [added] = await tx.insert(schema.chatMembers).values({
           chatId,
           memberType: member.type,
           userId: member.type === 'user' ? (member.userId ?? null) : null,
           characterId: member.type !== 'user' ? (member.characterId ?? null) : null,
+          backfillAfterSeq: maxSeq > 0 ? 0 : null,
+          backfillUpToSeq: maxSeq > 0 ? maxSeq : null,
         }).returning()
 
-        // A new user member has no change rows for the messages from before. Without them, the feed of that user
-        // returns the chat and none of its history. Only that account gets them: the other members have the history.
-        // The event of that account carries no content, because the history can be long. Its devices read the feed.
-        const accountOnly: AccountOnlyChanges[] = []
-        if (member.type === 'user' && member.userId) {
-          const messageRows = await tx.select({ id: schema.messages.id }).from(schema.messages).where(eq(schema.messages.chatId, chatId))
-          accountOnly.push({
-            userId: member.userId,
-            changes: messageRows.map(row => ({ category: 'message' as const, entityId: row.id, parentId: chatId })),
-            withoutContent: messageRows.length > 0,
-          })
-        }
+        // The event of the new member carries no content when history awaits lazy backfill, so its devices poll the feed.
+        const accountOnly: AccountOnlyChanges[] = member.type === 'user' && member.userId && maxSeq > 0
+          ? [{ userId: member.userId, changes: [], withoutContent: true }]
+          : []
 
         return { result: added, pushes: await recordChatChanges(tx, [{ chatId, chatChanged: true, messageIds: [] }], accountOnly) }
       }).then(publishAndReturn)
@@ -692,6 +797,10 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
     async removeMember(userId: string, chatId: string, memberId: string) {
       return db.transaction(async (tx) => {
         await verifyMembership(tx, chatId, userId)
+
+        // Lock the chat row before removing the member so a concurrent write cannot read stale membership
+        // and push a live snapshot to the removed account after its revocation.
+        await tx.select({ id: schema.chats.id }).from(schema.chats).where(eq(schema.chats.id, chatId)).for('update')
 
         const [removed] = await tx.delete(schema.chatMembers)
           .where(and(
@@ -931,13 +1040,29 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
       }
 
       if (sharedChatIds.length > 0) {
-        const dropped = await db.delete(schema.chatMembers)
-          .where(and(
-            inArray(schema.chatMembers.chatId, sharedChatIds),
-            eq(schema.chatMembers.userId, userId),
-          ))
-          .returning({ id: schema.chatMembers.id })
-        droppedMemberships = dropped.length
+        const sortedSharedChatIds = [...new Set(sharedChatIds)].sort()
+        const sharedPushes = await db.transaction(async (tx) => {
+          // Lock chats in stable id order before updating memberships and recording surviving-member changes.
+          await tx.select({ id: schema.chats.id })
+            .from(schema.chats)
+            .where(inArray(schema.chats.id, sortedSharedChatIds))
+            .orderBy(asc(schema.chats.id))
+            .for('update')
+
+          const dropped = await tx.delete(schema.chatMembers)
+            .where(and(
+              inArray(schema.chatMembers.chatId, sortedSharedChatIds),
+              eq(schema.chatMembers.userId, userId),
+            ))
+            .returning({ id: schema.chatMembers.id, chatId: schema.chatMembers.chatId })
+          droppedMemberships = dropped.length
+
+          const affectedChatIds = [...new Set(dropped.map(row => row.chatId))]
+          return affectedChatIds.length > 0
+            ? recordChatChanges(tx, affectedChatIds.map(chatId => ({ chatId, chatChanged: true, messageIds: [] })))
+            : []
+        })
+        emitOutcome({ pushes: sharedPushes, newMessages: [] })
 
         // Count (do not mutate) the user's messages in shared chats to make
         // the preservation visible in logs. These rows stay live so other
@@ -946,7 +1071,7 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
         const kept = await db.select({ id: schema.messages.id })
           .from(schema.messages)
           .where(and(
-            inArray(schema.messages.chatId, sharedChatIds),
+            inArray(schema.messages.chatId, sortedSharedChatIds),
             eq(schema.messages.senderId, userId),
             isNull(schema.messages.deletedAt),
           ))

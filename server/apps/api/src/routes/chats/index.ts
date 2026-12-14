@@ -7,6 +7,7 @@ import { Hono } from 'hono'
 import { safeParse } from 'valibot'
 
 import { authGuard } from '../../middlewares/auth'
+import { rateLimiter } from '../../middlewares/rate-limit'
 import { AddMemberSchema, CreateChatSchema, UpdateChatSchema } from './schema'
 
 export function createChatRoutes(chatService: ChatService) {
@@ -54,7 +55,7 @@ export function createChatRoutes(chatService: ChatService) {
       // eslint-disable-next-line no-restricted-syntax -- Known deviation in 2026-10-19-http-response-conventions.md: clients read the deleted chat.
       return c.json(deleted)
     })
-    .post('/:id/members', async (c) => {
+    .post('/:id/members', rateLimiter({ max: 30, windowSec: 60, routeLabel: 'chats.members' }), async (c) => {
       const user = c.get('user')!
       const body = await c.req.json()
       const result = safeParse(AddMemberSchema, body)

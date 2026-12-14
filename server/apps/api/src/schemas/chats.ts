@@ -72,6 +72,10 @@ export const chatMembers = pgTable(
     memberType: text('member_type').notNull().$type<ChatMemberType>(),
     userId: text('user_id'),
     characterId: text('character_id'),
+    /** Highest message `seq` lazily backfilled into `account_changes` after joining an existing chat. */
+    backfillAfterSeq: integer('backfill_after_seq'),
+    /** Upper `seq` bound of that lazy history backfill, frozen at join time; `null` once complete. */
+    backfillUpToSeq: integer('backfill_up_to_seq'),
   },
   table => [
     index('chat_members_user_id_member_type_chat_id_idx').on(table.userId, table.memberType, table.chatId),
