@@ -67,7 +67,11 @@ An import does not keep images, files, tool calls, system messages, or other bra
 - Each fact has the words of the user as evidence, with a date. The prompt asks for stable facts only.
 - The prompt also asks for a description of the assistant, and for a last line that names the source.
 - The prompt has an English and a Chinese text. The language of the interface selects one.
-- The device splits the reply without a model call. The preview groups the facts by category. The user removes one fact or one category before the import.
+- The device splits the reply line by line, without a model call. The preview groups the facts by category. The user removes one fact or one category before the import.
+- When a chat model is set, that model then checks the split. This replaces the first decision, that the import makes no model call. A reply in an unexpected layout gave list items, headings, and closing sentences as facts, and a rule for each layout does not end.
+- The model does not write the facts again. It names the facts that need a change: fragments to join, a half sentence to complete, a line that is no fact to remove. Every other fact keeps its exact words, so a mistake of the model cannot lose it.
+- The preview tells how many places the model repaired. The user can show the facts without the repairs. Without a chat model, or when the requests fail, the preview shows the split.
+- The model reads the facts in requests of some dozen facts, so a long reply fits a small context window.
 - Facts about the user become general memory entries. The fact is the index line, and the evidence is the body. A fact without evidence repeats in the body, because an entry needs one, and the memory list shows such an entry one time. Every character reads them.
 - The memory text of a Claude export becomes one general entry. The memory of a project becomes an entry of the character of that project.
 
