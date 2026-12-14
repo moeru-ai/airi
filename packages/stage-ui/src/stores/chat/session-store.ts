@@ -2594,14 +2594,12 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
     // Route recovery to the elected leader so affected followers get a single shared replacement
     // when an account deletion removed the character's last chat while the leader showed another character.
-    void useChatSessionStore(pinia).ensureCharacterSession(characterId)
-      .then((replacementId) => {
-        if (replacementId && activeSessionId.value === sessionId)
-          return setActiveSession(replacementId)
-      })
-      .catch((error) => {
-        console.error('[chat-session] Failed to recover deleted active session:', error)
-      })
+    void useChatSessionStore(pinia).ensureCharacterSession(characterId).then((replacementId) => {
+      if (replacementId && activeSessionId.value === sessionId)
+        return setActiveSession(replacementId)
+    }).catch((error) => {
+      console.error('[chat-session] Failed to recover deleted active session:', error)
+    })
   })
 
   watch(activeCardId, async () => {
