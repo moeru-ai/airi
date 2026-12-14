@@ -140,21 +140,21 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
             </div>
             <div v-if="showPlaceholder" :class="['i-eos-icons:three-dots-loading']" />
             <template v-else-if="known">
-              <p :class="['mt-1 mb-0 [overflow-wrap:anywhere] text-sm text-neutral-800 font-medium leading-relaxed dark:text-neutral-100']">
+              <p :class="['mt-1 mb-0 break-anywhere text-sm text-neutral-800 font-medium leading-relaxed dark:text-neutral-100']">
                 {{ t(`stage.chat.error-kinds.${known}.title`) }}
               </p>
             </template>
             <MarkdownRenderer
               v-else-if="!hasDetails"
               :content="message.content"
-              :class="['[overflow-wrap:anywhere]', 'text-sm text-neutral-800 font-medium dark:text-neutral-100']"
+              :class="['break-anywhere', 'text-sm text-neutral-800 font-medium dark:text-neutral-100']"
             />
             <template v-else>
-              <p :class="['mt-1 mb-0 [overflow-wrap:anywhere] text-sm text-neutral-800 font-medium leading-relaxed dark:text-neutral-100']">
+              <p :class="['mt-1 mb-0 break-anywhere text-sm text-neutral-800 font-medium leading-relaxed dark:text-neutral-100']">
                 {{ summary }}
               </p>
             </template>
-            <p v-if="!showPlaceholder && hint" :class="['mt-1 mb-0 [overflow-wrap:anywhere] text-xs text-neutral-500 leading-relaxed dark:text-neutral-400']">
+            <p v-if="!showPlaceholder && hint" :class="['mt-1 mb-0 break-anywhere text-xs text-neutral-500 leading-relaxed dark:text-neutral-400']">
               {{ hint }}
             </p>
             <RouterLink v-if="!showPlaceholder && action && 'to' in action" :to="action.to" :class="actionClasses">
