@@ -23,12 +23,11 @@
     "test:run": "pnpm run build && pnpm test"
   },
   "dependencies": {
-    "@alint-js/core": "0.6.0",
     "typescript": "6.0.3",
     "valibot": "1.5.0"
   },
   "devDependencies": {
-    "@types/node": "24.13.3",
+    "@types/node": "catalog:",
     "tsdown": "0.22.14"
   }
 }

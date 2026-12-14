@@ -59,19 +59,17 @@ def terminal_lookup(args, env):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--scratch", required=True, type=Path)
+    parser.add_argument("--test-storage", required=True, type=Path)
     args = parser.parse_args()
     assert args.binary.is_absolute() and args.binary.is_file()
-    assert args.scratch.is_absolute() and args.scratch.is_dir()
+    assert args.test_storage.is_absolute() and args.test_storage.is_dir()
     binary = str(args.binary)
     guard = Path(__file__).with_name("offline-guard.cjs").resolve()
-    with tempfile.TemporaryDirectory(prefix="airi-code-installed-", dir=args.scratch) as temporary:
+    with tempfile.TemporaryDirectory(prefix="airi-code-installed-", dir=args.test_storage) as temporary:
         area = Path(temporary).resolve()
         project = area / "repository"
         source = project / "src"
-        copy_parent = area / "private-checks"
         source.mkdir(parents=True)
-        copy_parent.mkdir(mode=0o700)
         use = b'import { exported as local } from "@scope/public"\nexport const answer = local()'
         definition = b"export function calculate() { return 7 }\n"
         (source / "use.ts").write_bytes(use)
@@ -105,18 +103,23 @@ def main():
         assert refusal.returncode == 2 and refusal.stdout == b""
         assert b"requires a local terminal" in refusal.stderr
 
-        captured = terminal_lookup(
-            [binary, "lookup", *scope, *query, "--diagnostics", "offline", "--scratch", str(copy_parent)], env,
+        old_flags = subprocess.run(
+            [binary, "lookup", *scope, *query, "--diagnostics", "offline", "--scratch", temporary],
+            env=env, input=b"yes\n", capture_output=True, check=False,
         )
-        nav, lint = captured["navigation"], captured["diagnostics"]
+        assert old_flags.returncode == 2 and old_flags.stdout == b""
+        assert b"Use preview or lookup" in old_flags.stderr
+
+        captured = terminal_lookup([binary, "lookup", *scope, *query], env)
+        assert set(captured) == {"navigation"}
+        nav = captured["navigation"]
         assert nav["status"] == "resolved" and nav["source"]["revision"] == digest(use)
         assert [(item["filePath"], item["revision"]) for item in nav["candidates"]] == [
             ("original.ts", digest(definition)),
         ]
-        assert lint["status"] == "findings" and lint["revision"] == digest(use)
-        assert lint["tokens"] == 0 and lint["coverage"] == "saved/final-newline"
-        assert not list(copy_parent.iterdir())
-        print(json.dumps({"preview": "paths_only", "nonTTY": "refused", "installedBin": captured}))
+        assert nav["source"]["range"]["start"] == {"line": 1, "character": 22}
+        assert nav["candidates"][0]["range"]["start"] == {"line": 0, "character": 16}
+        print(json.dumps({"preview": "paths_only", "nonTTY": "refused", "oldFlags": "refused", "installedBin": captured}))
 
 
 if __name__ == "__main__":

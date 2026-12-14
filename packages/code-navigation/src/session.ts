@@ -6,7 +6,6 @@ import * as v from 'valibot'
 
 import { isRelativeName, Witness } from './disk'
 import { inVirtualRoot, navigation, resolveSaved } from './navigation'
-import { notComputed, offlineEvidence } from './offline'
 
 const dataLimit = 4_194_304
 const fileLimit = 1_048_576
@@ -27,7 +26,6 @@ export interface SessionOptions {
   project: string
   scope: string
   manifest: string
-  offlineScratch?: string
 }
 
 function ordered(names: string[]) {
@@ -85,13 +83,11 @@ export async function prepareSession(options: SessionOptions) {
       throw new Error('The source list exceeds its byte limit.')
     witnesses.set(name, item)
   }
-  const offlineScratch = options.offlineScratch
   const preview = Object.freeze({
     project,
     scope: options.scope,
     files: Object.freeze(list.files),
     aliases: Object.freeze(aliases),
-    ...(offlineScratch ? { offlineDiagnostic: 'saved/final-newline', scratch: offlineScratch } : {}),
   })
   const challenge = `inspect ${randomBytes(4).toString('hex')}`
   let used = false
@@ -124,7 +120,7 @@ export async function prepareSession(options: SessionOptions) {
         const sourceBytes = await primary.bytes(fileLimit)
         const revision = digest(sourceBytes)
         if (revision !== query.revision)
-          return { navigation: navigation('stale'), diagnostics: notComputed('source_stale') }
+          return { navigation: navigation('stale') }
 
         const source = { path: query.filePath, text: utf8.decode(sourceBytes), revision }
         const items = []
@@ -138,11 +134,7 @@ export async function prepareSession(options: SessionOptions) {
         }
         const found = resolveSaved(items, source, query.position, paths)
         await checkSelection()
-        const diagnostics = offlineScratch
-          ? await offlineEvidence(project, offlineScratch, source.path, revision, sourceBytes, source.text)
-          : notComputed('not_requested')
-        await checkSelection()
-        return { navigation: found, diagnostics }
+        return { navigation: found }
       }
       catch {
         return { status: 'authorization_invalidated' }

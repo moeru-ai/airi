@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
 import { createHash } from 'node:crypto'
-import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 // eslint-disable-next-line test/no-import-node-test -- These checks use the installed Node runtime without a test loader.
@@ -53,6 +53,7 @@ test('standalone saved reference checks', async (suite) => {
     assert.equal(manifest.private, true)
     assert.equal(manifest.bin['airi-code'], './dist/bin/run.mjs')
     assert.deepEqual(manifest.files, ['LICENSE', 'README.md', 'dist'])
+    assert.deepEqual(Object.keys(manifest.dependencies).sort(), ['typescript', 'valibot'])
   })
 
   await suite.test('preview opens only the list, not its sources', async (context) => {
@@ -81,7 +82,7 @@ test('standalone saved reference checks', async (suite) => {
     assert.equal(result.navigation?.status, 'resolved')
     assert.equal(result.navigation.source.revision, input.revision)
     assert.deepEqual(result.navigation.candidates.map(item => [item.filePath, item.revision]), [['origin.ts', sha(target)]])
-    assert.equal(result.diagnostics.status, 'not_computed')
+    assert.deepEqual(Object.keys(result), ['navigation'])
     assert.deepEqual(await plan.lookup(plan.challenge, input), { status: 'not_approved' })
     const next = await prepareSession(options)
     assert.deepEqual(await next.lookup(next.challenge, { ...input, filePath: 'unlisted.ts' }), { status: 'not_approved' })
@@ -138,45 +139,21 @@ test('standalone saved reference checks', async (suite) => {
     }
   })
 
-  await suite.test('the fixed alint rule shares the approved saved revision', { skip: process.platform === 'win32' }, async () => {
-    const checkRoot = join(scratch, 'private-checks')
-    await mkdir(checkRoot, { mode: 0o700 })
-    const publicRoot = join(scratch, 'shared-checks')
-    await mkdir(publicRoot)
-    await chmod(publicRoot, 0o750)
-    const shared = await project(scratch, 'shared-parent')
-    const refused = await prepareSession({ ...shared.options, offlineScratch: publicRoot })
-    const result = await refused.lookup(refused.challenge, input)
-    assert.equal(result.diagnostics.reason, 'private_copy_unavailable')
-    assert.deepEqual(await readdir(publicRoot), [])
-    for (const source of [use, `${use}\n`]) {
-      const { options } = await project(scratch, source === use ? 'missing-newline' : 'with-newline', source)
-      const plan = await prepareSession({ ...options, offlineScratch: checkRoot })
-      const result = await plan.lookup(plan.challenge, { ...input, revision: sha(source) })
-      assert.equal(result.navigation?.status, 'resolved')
-      assert.equal(result.diagnostics.status, source === use ? 'findings' : 'no_finding')
-      assert.equal(result.diagnostics.revision, result.navigation.source.revision)
-      assert.equal(result.diagnostics.coverage, 'saved/final-newline')
-      assert.equal(result.diagnostics.tokens, 0)
-      assert.equal(result.diagnostics.findings.length, Number(source === use))
-      assert.deepEqual(await readdir(checkRoot), [])
-    }
-
-    const decoded = 'const flag = 1; flag'
-    const withBOM = `\uFEFF${decoded}`
-    const bomFixture = await project(scratch, 'bom', withBOM)
-    const bom = await prepareSession({ ...bomFixture.options, offlineScratch: checkRoot })
-    const bomResult = await bom.lookup(bom.challenge, {
+  await suite.test('UTF-16 coordinates exclude a BOM while the revision includes it', async () => {
+    const decoded = 'const flag = "🌱"; flag'
+    const saved = `\uFEFF${decoded}`
+    const { options } = await project(scratch, 'bom', saved)
+    const plan = await prepareSession(options)
+    const reference = decoded.lastIndexOf('flag')
+    const result = await plan.lookup(plan.challenge, {
       filePath: 'use.ts',
-      position: { line: 0, character: decoded.lastIndexOf('flag') },
-      revision: sha(withBOM),
+      position: { line: 0, character: reference },
+      revision: sha(saved),
     })
-    assert.equal(bomResult.navigation.status, 'resolved')
-    assert.equal(bomResult.diagnostics.status, 'findings')
-    assert.equal(bomResult.diagnostics.revision, bomResult.navigation.source.revision)
-    assert.deepEqual(bomResult.diagnostics.findings[0].range, {
-      start: { line: 0, character: decoded.length },
-      end: { line: 0, character: decoded.length },
-    })
+    assert.equal(result.navigation.status, 'resolved')
+    assert.equal(result.navigation.source.revision, sha(saved))
+    assert.deepEqual(result.navigation.source.range.start, { line: 0, character: reference })
+    assert.deepEqual(result.navigation.candidates[0].range.start, { line: 0, character: 'const '.length })
+    assert.equal(result.navigation.candidates[0].revision, sha(saved))
   })
 })

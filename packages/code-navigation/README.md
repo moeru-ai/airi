@@ -44,24 +44,16 @@ The resolver uses at most 64 listed files, 1 MiB per file, and 4 MiB total.
 It does not load project configs, plugins, packages, or editor buffers. A
 changed list or listed path invalidates the lookup. The index revision
 identifies the selected files and compiler settings, not the whole project.
-Missing context stays partial. Multiple locations stay ambiguous.
-
-## Optional offline diagnostic
-
-Add `--diagnostics offline --scratch /absolute/private-storage` to the lookup
-to check for a final newline. The package includes alint 0.6.0, but only
-loads it for this option. Create a private directory outside the project
-with `mkdir -m 700 /absolute/private-storage`. The directory must be owned
-by the current user. Windows does not run this check. Alint reads a private copy of the same approved saved bytes, then removes the copy.
-It uses one built-in rule with no model, agent, or workspace plugins. Without
-a verified run the result is `not_computed`. `no_finding` covers only the
-final-newline rule.
+Missing context stays partial. Multiple locations stay ambiguous. The
+command reads approved source in memory and does not write source copies.
 
 ## Local checks
 
-With the package dependencies installed, run `npm run build` and `npm test`.
+With the workspace dependencies installed, run
+`pnpm --filter @proj-airi/code-navigation test:run`. To pack the built package,
+run `pnpm pack` from its directory.
 The tests use synthetic files in a temporary directory under `test/`.
 To use a different location, set `AIRI_CODE_TEST_SCRATCH` to an existing
 absolute directory. The runner creates and removes its own subdirectory.
 For an installed binary on Linux, run
-`python3 test/installed-smoke.py /absolute/path/to/airi-code --scratch /absolute/test-storage`.
+`python3 test/installed-smoke.py /absolute/path/to/airi-code --test-storage /absolute/test-storage`.

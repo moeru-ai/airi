@@ -24,8 +24,6 @@ async function main() {
       line: { type: 'string' },
       character: { type: 'string' },
       revision: { type: 'string' },
-      diagnostics: { type: 'string' },
-      scratch: { type: 'string' },
     },
   })
   if (!values.project || !values.scope || !values.manifest)
@@ -40,9 +38,8 @@ async function main() {
 
   const line = position(values.line)
   const character = position(values.character)
-  const wantsDiagnostics = values.diagnostics === 'offline' && Boolean(values.scratch)
-  if (mode !== 'lookup' || tokens.length !== (wantsDiagnostics ? 9 : 7) || !values.file || !values.revision
-    || line === undefined || character === undefined || (!wantsDiagnostics && (values.diagnostics || values.scratch))) {
+  if (mode !== 'lookup' || tokens.length !== 7 || !values.file || !values.revision
+    || line === undefined || character === undefined) {
     throw new Error('Invalid lookup options.')
   }
 
@@ -52,7 +49,7 @@ async function main() {
     return
   }
 
-  const session = await prepareSession({ ...options, offlineScratch: wantsDiagnostics ? values.scratch : undefined })
+  const session = await prepareSession(options)
   if (!session.preview.files.includes(values.file))
     throw new Error('Include the reference file in the list.')
 
