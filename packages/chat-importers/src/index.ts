@@ -2,6 +2,9 @@ import type { ExportFiles, ImportedExport } from './types'
 
 import { readChatGptExport } from './sources/chatgpt'
 import { readClaudeExport } from './sources/claude'
+import { readDeepSeekExport } from './sources/deepseek'
+import { readGrokExport } from './sources/grok'
+import { readSillyTavernExport } from './sources/sillytavern'
 
 export { parseProfileReply, profilePromptFor } from './profile'
 export type { ProfileCategory, ProfileFact, ProfileLanguage, ProfileReply } from './profile'
@@ -16,10 +19,11 @@ export class UnknownExportError extends Error {
 }
 
 /**
- * Both apps name their chat file `conversations.json`, so the content selects the reader.
- * Each reader resolves to `undefined` for the files of the other app.
+ * Several apps name their chat file `conversations.json`, so the content selects the reader.
+ * DeepSeek runs before ChatGPT because both use a `mapping` tree. Each reader resolves to
+ * `undefined` for the files of other apps.
  */
-const readers = [readChatGptExport, readClaudeExport]
+const readers = [readDeepSeekExport, readChatGptExport, readClaudeExport, readGrokExport, readSillyTavernExport]
 
 /**
  * Reads the export of another AI app. The content of the files selects the source.

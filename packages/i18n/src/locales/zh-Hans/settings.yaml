@@ -688,19 +688,19 @@ pages:
     description: 管理存储 AIRI 数据、导出和重置
     migrate:
       title: 从其他 AI 迁移
-      description: 把 ChatGPT 或 Claude 里的聊天、记忆和角色带过来。
+      description: 把 ChatGPT、Claude、DeepSeek、Grok 或 SillyTavern 里的聊天、记忆和角色带过来。
       unavailable: 你的账号还不能使用这个功能。
       chats:
         title: 聊天记录
-        description: 先在 ChatGPT（设置，数据管理）或 Claude（设置，隐私）里导出数据，再在这里选择 .zip 文件。AIRI 导入每个聊天的文字，这些聊天只保存在这台设备上。
+        description: 选择 ChatGPT、Claude、DeepSeek、Grok 或 SillyTavern 的导出文件（.zip、.json 或 .jsonl）。AIRI 导入每个聊天的文字，这些聊天只保存在这台设备上。
         choose: 选择导出文件
         replace: 换一个文件
         reading: 正在读取文件…
         summary: '{source} · 聊天 {chats} 个 · 消息 {messages} 条'
         empty: '没有文字、不会导入的聊天：{count} 个'
         errors:
-          unknown: 这不是 ChatGPT 或 Claude 的导出文件。
-          too-large: 文件超过 512 MB。请先解压，再选择里面的 conversations.json。
+          unknown: 这不是支持的 ChatGPT、Claude、DeepSeek、Grok 或 SillyTavern 导出文件。
+          too-large: 文件超过 512 MB。请先解压，再选择里面的聊天导出文件。
           read: AIRI 读不了这个文件。
       groups:
         title: 项目和自定义 GPT
@@ -711,7 +711,7 @@ pages:
         unnamed-project: '项目 {index}'
       profile:
         title: 记忆
-        description: 把这段提示词复制到 ChatGPT 或 Claude 里发送，再把它的回复粘贴到下面。
+        description: 把这段提示词复制到其他 AI 应用里发送，再把回复粘贴到下面。
         copy: 复制提示词
         copied: 已复制
         reply: 回复
@@ -767,7 +767,7 @@ pages:
         description: 导出或导入保存的聊天会话。
         export: 导出聊天记录
         import: 导入聊天记录
-        migrate: 从 ChatGPT 或 Claude 导入
+        migrate: 从其他 AI 导入
         delete: 删除所有聊天会话
       models:
         title: 模型
@@ -2560,7 +2560,7 @@ pages:
           description: 新设备在线时，会用市场为它的语言提供的角色开始。离线时使用应用内置的角色。
         chat_migration:
           title: 从其他 AI 迁移
-          description: 在「设置 - 数据」里从 ChatGPT 或 Claude 导入聊天、记忆和角色。
+          description: 在「设置 - 数据」里从其他 AI 应用导入聊天、记忆和角色。
         cloud_announcements:
           title: 云端公告
           description: 在舞台页面显示来自 AIRI Cloud 的公共公告。
