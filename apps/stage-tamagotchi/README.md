@@ -219,3 +219,25 @@ It does not identify an editor buffer or a complete project. If a selected
 file has an unresolved import, a single candidate remains partial. Multiple
 returned locations stay ambiguous. See the locations and saved hashes before
 using a result.
+
+For a list you use again, put a JSON file in the source directory. Give sorted
+relative paths, including the reference file. Use sorted explicit aliases if
+needed. A preview does not grant access or open source files.
+
+~~~json
+{
+  "files": ["app.ts", "lib/definition.ts", "lib/index.ts"],
+  "aliases": ["@app/*=lib/*"]
+}
+~~~
+
+~~~sh
+node --import tsx scripts/inspect-typescript-reference-list.ts preview \
+  --project /home/user/demo --scope src --manifest reference-list.json
+~~~
+
+To run a lookup, replace `preview` with `lookup` and add
+`--file`, `--line`, `--character`, and `--revision`. In a local terminal,
+review the displayed list and type the confirmation for that run. This is a
+local confirmation, not proof of identity. A changed list, directory, or
+listed file invalidates it. No approval is saved.

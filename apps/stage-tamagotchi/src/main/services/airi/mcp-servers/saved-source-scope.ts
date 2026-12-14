@@ -3,8 +3,8 @@ import type { BigIntStats } from 'node:fs'
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
-import { open, realpath, stat } from 'node:fs/promises'
-import { isAbsolute, join, resolve } from 'node:path'
+import { lstat, open, realpath, stat } from 'node:fs/promises'
+import { isAbsolute, join, parse, resolve, sep } from 'node:path'
 import { platform } from 'node:process'
 
 const fileLimit = 1_048_576
@@ -27,6 +27,84 @@ function sameVersion(before: BigIntStats, after: BigIntStats) {
     && before.mtimeNs === after.mtimeNs && before.ctimeNs === after.ctimeNs
 }
 
+/** Pins the identity of each literal path component without reading file data. */
+export class SavedPathPin {
+  private constructor(
+    readonly path: string,
+    readonly identity: BigIntStats,
+    private readonly parts: ReadonlyArray<{ path: string, directory: boolean, identity: BigIntStats }>,
+  ) {}
+
+  static async capture(path: string, directory: boolean) {
+    const root = parse(path).root
+    const names = path.slice(root.length).split(sep).filter(Boolean)
+    if (!isAbsolute(path) || resolve(path) !== path || names.length === 0 || names.length > 32)
+      throw new Error('Use a normalized local path.')
+
+    const components = [root]
+    for (const name of names)
+      components.push(join(components.at(-1)!, name))
+
+    const parts: Array<{ path: string, directory: boolean, identity: BigIntStats }> = []
+    // The chosen volume is the anchor. Check every named component below it.
+    for (const [index, component] of components.slice(1).entries()) {
+      const needDirectory = directory || index < components.length - 2
+      const identity = await lstat(component, { bigint: true })
+      if (identity.isSymbolicLink() || (needDirectory ? !identity.isDirectory() : !identity.isFile() || identity.nlink !== 1n))
+        throw new Error('Use regular files and directories without links.')
+      parts.push({ path: component, directory: needDirectory, identity })
+    }
+    return new SavedPathPin(path, parts.at(-1)!.identity, parts)
+  }
+
+  async verify() {
+    for (const part of this.parts) {
+      const now = await lstat(part.path, { bigint: true })
+      const matches = part.directory
+        ? now.isDirectory() && sameFile(part.identity, now)
+        : now.isFile() && now.nlink === 1n && sameVersion(part.identity, now)
+      if (now.isSymbolicLink() || !matches)
+        throw new Error('A previewed path changed.')
+    }
+  }
+
+  async read(maxBytes: number) {
+    return (await readSavedBytes(this.path, this.identity, maxBytes, this))?.bytes
+  }
+}
+
+async function readSavedBytes(file: string, before: BigIntStats, maxBytes: number, pin?: SavedPathPin) {
+  if (!before.isFile() || before.nlink !== 1n || before.size > BigInt(maxBytes))
+    return
+
+  await pin?.verify()
+  if (pin && !sameVersion(pin.identity, before))
+    return
+  const flags = platform === 'win32' ? 'r' : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+  const handle = await open(file, flags)
+  try {
+    const opened = await handle.stat({ bigint: true })
+    if (!opened.isFile() || opened.nlink !== 1n || !sameVersion(before, opened) || await realpath(file) !== file)
+      return
+
+    // Read at most the inspected size, even if another process grows the file.
+    const bytes = Buffer.alloc(Number(opened.size))
+    const { bytesRead } = await handle.read(bytes)
+    const after = await stat(file, { bigint: true })
+    if (bytesRead !== bytes.length || after.nlink !== 1n || !sameVersion(opened, after) || await realpath(file) !== file)
+      return
+    await pin?.verify()
+    return { bytes, identity: after }
+  }
+  finally {
+    await handle.close()
+  }
+}
+
+export function isScopedSourcePath(path: string) {
+  return isScopedRelativePath(path) && sourceExtension.test(path)
+}
+
 export interface SavedSource {
   filePath: string
   revision: string
@@ -43,6 +121,7 @@ export class SavedSourceScope {
     private readonly root: string,
     private readonly projectIdentity: BigIntStats,
     private readonly rootIdentity: BigIntStats,
+    private readonly pins?: ReadonlyMap<string, SavedPathPin>,
   ) {}
 
   static async bind(project: string, scope: string) {
@@ -87,42 +166,32 @@ export class SavedSourceScope {
     return this.read(normalized.slice(this.scope.length + 1))
   }
 
-  async read(filePath: string, maxBytes = fileLimit): Promise<SavedSource | undefined> {
-    if (!isScopedRelativePath(filePath) || !sourceExtension.test(filePath))
-      return
+  withFilePins(pins: ReadonlyMap<string, SavedPathPin>) {
+    return new SavedSourceScope(this.project, this.scope, this.root, this.projectIdentity, this.rootIdentity, new Map(pins))
+  }
 
+  async read(filePath: string, maxBytes = fileLimit): Promise<SavedSource | undefined> {
+    if (!isScopedSourcePath(filePath))
+      return
     const file = join(this.root, filePath)
+    const pin = this.pins?.get(filePath)
+    if (this.pins && pin?.path !== file)
+      return
+    await pin?.verify()
     if (await realpath(file) !== file)
       return
+
     const before = await stat(file, { bigint: true })
-    if (!before.isFile() || before.nlink !== 1n || before.size > BigInt(Math.min(fileLimit, maxBytes)))
+    const saved = await readSavedBytes(file, before, Math.min(fileLimit, maxBytes), pin)
+    if (!saved)
       return
-
-    const flags = platform === 'win32' ? 'r' : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
-    const handle = await open(file, flags)
-    try {
-      const opened = await handle.stat({ bigint: true })
-      if (!opened.isFile() || opened.nlink !== 1n || !sameVersion(before, opened) || await realpath(file) !== file)
-        return
-
-      // Read at most the inspected size, even if another process grows the file.
-      const bytes = Buffer.alloc(Number(opened.size))
-      const { bytesRead } = await handle.read(bytes)
-      const after = await stat(file, { bigint: true })
-      if (bytesRead !== bytes.length || after.nlink !== 1n || !sameVersion(opened, after) || await realpath(file) !== file)
-        return
-
-      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-      return {
-        filePath,
-        text,
-        lines: text.split(/\r\n?|\n/),
-        revision: createHash('sha256').update(bytes).digest('hex'),
-        identity: after,
-      }
-    }
-    finally {
-      await handle.close()
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(saved.bytes)
+    return {
+      filePath,
+      text,
+      lines: text.split(/\r\n?|\n/),
+      revision: createHash('sha256').update(saved.bytes).digest('hex'),
+      identity: saved.identity,
     }
   }
 

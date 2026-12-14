@@ -33,7 +33,7 @@ function virtualPath(filePath: string) {
   return [virtualRoot, filePath].join('/')
 }
 
-function configuredPaths(entries: readonly string[]) {
+export function parseSnapshotAliases(entries: readonly string[]) {
   if (entries.length > 16)
     return
   const paths = new Map<string, string[]>()
@@ -183,9 +183,9 @@ function inspectSnapshot(
  * Resolves a saved reference using only the files the operator lists.
  * The index revision covers this virtual snapshot and options. It does not cover the workspace or editor buffers.
  */
-export async function inspectSavedTypeScriptReference(binding: Binding, value: unknown) {
+export async function inspectSavedTypeScriptReference(binding: Binding, value: unknown, pinnedScope?: SavedSourceScope) {
   const input = v.safeParse(request, value)
-  const paths = configuredPaths(binding.aliases ?? [])
+  const paths = parseSnapshotAliases(binding.aliases ?? [])
   if (!input.success || !paths || binding.files.length >= fileCountLimit)
     return evidence('unavailable')
 
@@ -194,7 +194,9 @@ export async function inspectSavedTypeScriptReference(binding: Binding, value: u
     return evidence('unavailable')
 
   try {
-    const scope = await SavedSourceScope.bind(binding.project, binding.scope)
+    const scope = pinnedScope ?? await SavedSourceScope.bind(binding.project, binding.scope)
+    if (pinnedScope)
+      await scope.checkBinding()
     const source = await scope.read(input.output.filePath)
     if (!source)
       return evidence('unavailable')
