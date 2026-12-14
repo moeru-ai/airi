@@ -2558,6 +2558,9 @@ pages:
         market_character_template:
           title: 使用市场的角色模板
           description: 新设备在线时，会用市场为它的语言提供的角色开始。离线时使用应用内置的角色。
+        memory_sync:
+          title: 同步记忆
+          description: 登录后，角色在每台设备上都记得它了解到的关于你的事。想让记忆只留在这台设备上，请在「账号 - 同步」里关闭「角色和聊天」。
         chat_migration:
           title: 从其他 AI 迁移
           description: 在「设置 - 数据」里从其他 AI 应用导入聊天、记忆和角色。
