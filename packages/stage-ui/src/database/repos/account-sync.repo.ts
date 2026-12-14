@@ -3,8 +3,9 @@ import { prefixStorage } from 'unstorage'
 import { storage } from '../storage'
 
 const records = prefixStorage(storage, 'account-sync')
-const cursorKey = (userId: string) => `cursor/${userId}`
-const chatStatePrefix = (userId: string) => `chats/${userId}/`
+// unstorage normalizes `/` to `:` when listing keys, so use `:` consistently for prefix matching.
+const cursorKey = (userId: string) => `cursor:${userId}`
+const chatStatePrefix = (userId: string) => `chats:${userId}:`
 
 /**
  * What the account holds of one chat, as this device last saw it. Each value is a hash of the compared content.
