@@ -73,7 +73,7 @@ describe('live2D model controls manifest', () => {
   // ROOT CAUSE:
   // The first ZIP entry with a given basename took the short name.
   // Sort the paths before assigning names so repacking the ZIP preserves each binding.
-  it('Issue #3754: keeps expression names stable across ZIP entry orders', async () => {
+  it('issue #3754: keeps expression names stable across ZIP entry orders', async () => {
     const paths = ['faces/smile.exp3.json', 'variants/smile.exp3.json']
     for (const entries of [paths, [...paths].reverse()]) {
       const zip = new JSZip()
@@ -94,7 +94,7 @@ describe('live2D model controls manifest', () => {
   // ROOT CAUSE:
   // When a relative path matched a configured name, the final map dropped the configured expression.
   // Check each candidate against all names in use.
-  it('Issue #3754: keeps configured expressions when the path and first suffix are taken', () => {
+  it('issue #3754: keeps configured expressions when the path and first suffix are taken', () => {
     const { expressions } = resolveLive2DModelControls('avatar.model3.json', {
       Expressions: [
         { Name: 'smile', File: 'variants/smile.exp3.json' },
