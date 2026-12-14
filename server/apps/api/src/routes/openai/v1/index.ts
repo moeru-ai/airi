@@ -1,6 +1,7 @@
 import type { Context } from 'hono'
 
 import type { HonoEnv } from '../../../types/hono'
+import type { GatewaySecurityBlockReason, GatewaySecurityProtocol } from './request-security'
 import type { V1RouteDeps } from './types'
 
 import { useLogger } from '@guiiai/logg'
@@ -29,6 +30,9 @@ export type CreateV1RoutesDeps = V1RouteDeps
 export function createV1Routes(input: CreateV1RoutesDeps) {
   const deps: V1RouteDeps = input
   const securityLogger = useLogger('v1-gateway-security').useGlobalConfig()
+  const onSecurityEvent = (reason: GatewaySecurityBlockReason, protocol: GatewaySecurityProtocol) => {
+    deps.gatewayMetrics?.securityBlocked.add(1, { reason, protocol })
+  }
   const gateway = createV1Gateway(deps)
     .useHono('*', '*', authGuard)
     .useHono('openai', '/chat/*', configGuard(deps.configKV, ['LLM_MINIMUM_BALANCE'], 'Service is not available yet'))
@@ -61,7 +65,7 @@ export function createV1Routes(input: CreateV1RoutesDeps) {
           throw createBadRequestError('Invalid Responses JSON body', 'INVALID_RESPONSES_REQUEST')
         }
         const user = c.get('user')!
-        const request = parseResponsesRequest(body, { userId: user.id, logger: securityLogger })
+        const request = parseResponsesRequest(body, { userId: user.id, logger: securityLogger, onSecurityEvent })
         return {
           userId: user.id,
           ...request,
@@ -84,7 +88,7 @@ export function createV1Routes(input: CreateV1RoutesDeps) {
         catch {
           throw createBadRequestError('Invalid Chat Completions JSON body', 'INVALID_CHAT_REQUEST')
         }
-        const { body, inputTextChars } = sanitizeChatCompletionsBody(rawBody, { userId: user.id, logger: securityLogger })
+        const { body, inputTextChars } = sanitizeChatCompletionsBody(rawBody, { userId: user.id, logger: securityLogger, onSecurityEvent })
 
         return {
           userId: user.id,

@@ -1,5 +1,5 @@
 import type { ChatAppSurface } from '../../analytics'
-import type { GatewaySecurityLogger } from '../../request-security'
+import type { GatewaySecurityOptions } from '../../request-security'
 
 import { createBadRequestError } from '@proj-airi/backend-shared/http'
 
@@ -127,7 +127,7 @@ function enforceResponsesSecurity(body: Record<string, unknown>, input: string |
  */
 export function parseResponsesRequest(
   value: unknown,
-  options?: { userId?: string, logger?: GatewaySecurityLogger },
+  options?: GatewaySecurityOptions,
 ): ParsedResponsesRequest {
   if (!isRecord(value))
     invalidRequest('request body must be a JSON object')

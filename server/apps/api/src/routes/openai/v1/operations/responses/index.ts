@@ -107,7 +107,11 @@ function recoverOpenRouterCompletion(state: OpenRouterStreamState) {
 export function responsesCreate(deps: V1RouteDeps): GatewayCallback<'responses.create'> {
   const billing = createOpenAiRouteBilling(deps)
   const telemetry = createRouteTelemetry(deps)
-  const concurrency = createUserConcurrencyGuard(deps.redis)
+  const concurrency = createUserConcurrencyGuard(deps.redis, {
+    onRejected: () => {
+      deps.gatewayMetrics?.securityBlocked.add(1, { reason: 'concurrency_limit', protocol: 'responses' })
+    },
+  })
   const logger = useLogger('v1-responses').useGlobalConfig()
 
   return async ({ input }) => {

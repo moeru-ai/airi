@@ -57,7 +57,11 @@ export function chatCompletions(deps: V1RouteDeps): GatewayCallback<'chat-comple
     requestLogService: deps.requestLogService,
   })
   const billing = createOpenAiRouteBilling(deps)
-  const concurrency = createUserConcurrencyGuard(deps.redis)
+  const concurrency = createUserConcurrencyGuard(deps.redis, {
+    onRejected: () => {
+      deps.gatewayMetrics?.securityBlocked.add(1, { reason: 'concurrency_limit', protocol: 'chat-completions' })
+    },
+  })
 
   return async (context) => {
     const input = context.input

@@ -1,6 +1,6 @@
 import type Redis from 'ioredis'
 
-import type { GenAiMetrics, RateLimitMetrics, RevenueMetrics } from '../../../otel'
+import type { GatewayMetrics, GenAiMetrics, RateLimitMetrics, RevenueMetrics } from '../../../otel'
 import type { ConfigKVService } from '../../../services/adapters/config-kv'
 import type { BillingService } from '../../../services/domain/billing/billing-service'
 import type { LlmBillingService } from '../../../services/domain/billing/llm-billing'
@@ -25,6 +25,7 @@ export interface V1RouteDeps {
   providerCatalogService: ProviderCatalogService
   redis?: Redis | null
   genAi?: GenAiMetrics | null
+  gatewayMetrics?: GatewayMetrics | null
   revenue?: RevenueMetrics | null
   rateLimitMetrics?: RateLimitMetrics | null
 }

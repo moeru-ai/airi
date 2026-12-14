@@ -59,7 +59,7 @@ export interface UserConcurrencyGuard {
  */
 export function createUserConcurrencyGuard(
   redis?: Redis | null,
-  options?: { maxConcurrent?: number, ttlSeconds?: number, renewIntervalMs?: number, now?: () => number },
+  options?: { maxConcurrent?: number, ttlSeconds?: number, renewIntervalMs?: number, now?: () => number, onRejected?: (userId: string) => void },
 ): UserConcurrencyGuard {
   const maxConcurrent = options?.maxConcurrent ?? DEFAULT_MAX_CONCURRENT_GENERATIONS_PER_USER
   const ttlMs = Math.max(1_000, (options?.ttlSeconds ?? DEFAULT_INFLIGHT_TTL_SECONDS) * 1_000)
@@ -76,6 +76,7 @@ export function createUserConcurrencyGuard(
       const nowMs = now()
       const result = await redis.eval(ACQUIRE_LEASE_SCRIPT, 1, key, maxConcurrent, nowMs, nowMs + ttlMs, leaseId, ttlMs) as number | string
       if (Number(result) < 0) {
+        options?.onRejected?.(userId)
         throw new ApiError(429, 'TOO_MANY_CONCURRENT_REQUESTS', 'Too many concurrent generation requests')
       }
 

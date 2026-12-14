@@ -1,5 +1,5 @@
 import type { Database } from '../../../libs/db'
-import type { GenAiMetrics } from '../../../otel'
+import type { GatewayMetrics, GenAiMetrics } from '../../../otel'
 import type { ConfigKVService } from '../../../services/adapters/config-kv'
 import type { BillingService as WalletBillingService } from '../../../services/domain/billing/billing-service'
 import type { LlmBillingService } from '../../../services/domain/billing/llm-billing'
@@ -386,6 +386,7 @@ function createTestApp(
   voicePackService = createMockVoicePackService(),
   providerCatalogService = createMockProviderCatalogService(),
   genAi: GenAiMetrics | null = null,
+  gatewayMetrics: GatewayMetrics | null = null,
 ) {
   const { openaiRoutes, audioRoutes } = createV1Routes({
     fluxService,
@@ -399,6 +400,7 @@ function createTestApp(
     voicePackService,
     providerCatalogService,
     genAi,
+    gatewayMetrics,
     revenue: null,
     rateLimitMetrics: null,
   })
@@ -3806,13 +3808,15 @@ it('rejects a Responses stream whose generation ID changes', async () => {
 
 describe('openAI gateway security hardening', () => {
   it.each([
-    { path: '/api/v1/openai/chat/completions', body: { model: 'auto', messages: [{ role: 'user', content: 'hi' }], models: ['moonshotai/kimi-k3.1-pro'], provider: { only: ['Moonshot AI'], require_parameters: true } } },
-    { path: '/api/v1/openai/responses', body: { model: 'auto', input: 'hi', models: ['google/gemini-3.1-pro-preview'], provider: { only: ['google-ai-studio'], allow_fallbacks: false } } },
-    { path: '/api/v1/openai/chat/completions', body: { model: 'auto', messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'http://169.254.169.254/latest/meta-data/' } }] }] } },
-  ])('rejects disallowed routing parameters and SSRF media URLs before routing: $path', async ({ path, body }) => {
+    { path: '/api/v1/openai/chat/completions', protocol: 'chat-completions', reason: 'disallowed_parameters', body: { model: 'auto', messages: [{ role: 'user', content: 'hi' }], models: ['moonshotai/kimi-k3.1-pro'], provider: { only: ['Moonshot AI'], require_parameters: true } } },
+    { path: '/api/v1/openai/responses', protocol: 'responses', reason: 'disallowed_parameters', body: { model: 'auto', input: 'hi', models: ['google/gemini-3.1-pro-preview'], provider: { only: ['google-ai-studio'], allow_fallbacks: false } } },
+    { path: '/api/v1/openai/chat/completions', protocol: 'chat-completions', reason: 'disallowed_media_url', body: { model: 'auto', messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'http://169.254.169.254/latest/meta-data/' } }] }] } },
+  ])('rejects disallowed routing parameters and SSRF media URLs before routing: $path', async ({ path, protocol, reason, body }) => {
     const route = vi.fn(async () => Response.json(responsesResult()))
     const router = createMockLlmRouter({ route })
-    const app = createTestApp(createMockFluxService(), createMockConfigKV(), undefined, undefined, undefined, router)
+    const securityBlockedAdd = vi.fn()
+    const gatewayMetrics = { securityBlocked: { add: securityBlockedAdd } } as unknown as GatewayMetrics
+    const app = createTestApp(createMockFluxService(), createMockConfigKV(), undefined, undefined, undefined, router, undefined, undefined, undefined, undefined, null, gatewayMetrics)
 
     const response = await app.request(path, {
       method: 'POST',
@@ -3822,6 +3826,7 @@ describe('openAI gateway security hardening', () => {
 
     expect(response.status).toBe(400)
     expect(route).not.toHaveBeenCalled()
+    expect(securityBlockedAdd).toHaveBeenCalledWith(1, { reason, protocol })
   })
 
   it('settles an estimated Flux debit when a client cancels a Chat Completions stream after receiving output chunks', async () => {

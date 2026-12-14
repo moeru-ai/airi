@@ -1,4 +1,4 @@
-import { createBadRequestError } from '@proj-airi/backend-shared/http'
+import { ApiError, createBadRequestError } from '@proj-airi/backend-shared/http'
 import { array, integer, literal, minValue, number, object, optional, pipe, record, safeParse, string, unknown } from 'valibot'
 
 const gatewayRequestBodySchema = record(string(), unknown())
@@ -121,10 +121,28 @@ const MEDIA_URL_KEYS: ReadonlySet<string> = new Set([
   'file_url',
 ])
 
+export type GatewaySecurityProtocol = 'chat-completions' | 'responses'
+
+export type GatewaySecurityBlockReason
+  = | 'disallowed_parameters'
+    | 'disallowed_media_url'
+    | 'input_too_large'
+    | 'invalid_output_limit'
+    | 'concurrency_limit'
+    | 'stripped_unknown_parameters'
+
+export type GatewaySecurityEventHandler = (reason: GatewaySecurityBlockReason, protocol: GatewaySecurityProtocol) => void
+
 export interface GatewaySecurityLogger {
   withFields: (fields: Record<string, unknown>) => {
     warn: (message: string) => void
   }
+}
+
+export interface GatewaySecurityOptions {
+  userId?: string
+  logger?: GatewaySecurityLogger
+  onSecurityEvent?: GatewaySecurityEventHandler
 }
 
 export interface SanitizedRequestResult {
@@ -341,18 +359,26 @@ function sanitizeMaxOutputField(body: Record<string, unknown>, fieldName: string
     body[fieldName] = MAX_GENERATION_OUTPUT_TOKENS
 }
 
+const SECURITY_ERROR_REASON_BY_CODE: Readonly<Record<string, GatewaySecurityBlockReason>> = {
+  DISALLOWED_MEDIA_URL: 'disallowed_media_url',
+  INPUT_TOO_LARGE: 'input_too_large',
+  INVALID_GENERATION_REQUEST: 'invalid_output_limit',
+}
+
 function sanitizeGatewayBody(input: {
   rawBody: Record<string, unknown>
   allowedKeys: ReadonlySet<string>
-  protocol: 'chat-completions' | 'responses'
+  protocol: GatewaySecurityProtocol
   contentRoots: unknown[]
   outputTokenFields: string[]
   defaultOutputTokenField: string
   userId?: string
   logger?: GatewaySecurityLogger
+  onSecurityEvent?: GatewaySecurityEventHandler
 }): SanitizedRequestResult {
   const disallowedKeys = Object.keys(input.rawBody).filter(key => DISALLOWED_GATEWAY_ROUTING_KEYS.has(key))
   if (disallowedKeys.length > 0) {
+    input.onSecurityEvent?.('disallowed_parameters', input.protocol)
     input.logger?.withFields({
       userId: input.userId,
       protocol: input.protocol,
@@ -375,6 +401,7 @@ function sanitizeGatewayBody(input: {
   }
 
   if (strippedUnknownKeys.length > 0) {
+    input.onSecurityEvent?.('stripped_unknown_parameters', input.protocol)
     input.logger?.withFields({
       userId: input.userId,
       protocol: input.protocol,
@@ -382,33 +409,50 @@ function sanitizeGatewayBody(input: {
     }).warn('Stripped unsupported top-level gateway request parameters')
   }
 
-  let hasExplicitOutputLimit = false
-  for (const field of input.outputTokenFields) {
-    sanitizeMaxOutputField(sanitized, field)
-    if (sanitized[field] !== undefined && sanitized[field] !== null)
-      hasExplicitOutputLimit = true
-  }
-  if (!hasExplicitOutputLimit)
-    sanitized[input.defaultOutputTokenField] = MAX_GENERATION_OUTPUT_TOKENS
+  try {
+    let hasExplicitOutputLimit = false
+    for (const field of input.outputTokenFields) {
+      sanitizeMaxOutputField(sanitized, field)
+      if (sanitized[field] !== undefined && sanitized[field] !== null)
+        hasExplicitOutputLimit = true
+    }
+    if (!hasExplicitOutputLimit)
+      sanitized[input.defaultOutputTokenField] = MAX_GENERATION_OUTPUT_TOKENS
 
-  let inputTextChars = 0
-  for (const root of input.contentRoots) {
-    if (root !== undefined && root !== null) {
-      inputTextChars += inspectContentTree(root, MAX_GENERATION_INPUT_TEXT_CHARS - inputTextChars)
+    let inputTextChars = 0
+    for (const root of input.contentRoots) {
+      if (root !== undefined && root !== null) {
+        inputTextChars += inspectContentTree(root, MAX_GENERATION_INPUT_TEXT_CHARS - inputTextChars)
+      }
+    }
+
+    return {
+      body: sanitized,
+      inputTextChars,
+      strippedUnknownKeys,
     }
   }
-
-  return {
-    body: sanitized,
-    inputTextChars,
-    strippedUnknownKeys,
+  catch (err) {
+    if (err instanceof ApiError) {
+      const reason = SECURITY_ERROR_REASON_BY_CODE[err.errorCode]
+      if (reason) {
+        input.onSecurityEvent?.(reason, input.protocol)
+        input.logger?.withFields({
+          userId: input.userId,
+          protocol: input.protocol,
+          reason,
+          errorCode: err.errorCode,
+        }).warn('Blocked generation request by gateway security policy')
+      }
+    }
+    throw err
   }
 }
 
 /** Validates and allowlist-filters a Chat Completions request body before routing upstream. */
 export function sanitizeChatCompletionsBody(
   rawBody: unknown,
-  options?: { userId?: string, logger?: GatewaySecurityLogger },
+  options?: GatewaySecurityOptions,
 ): SanitizedRequestResult {
   const parsed = safeParse(gatewayRequestBodySchema, rawBody)
   if (!parsed.success)
@@ -423,13 +467,14 @@ export function sanitizeChatCompletionsBody(
     defaultOutputTokenField: 'max_tokens',
     userId: options?.userId,
     logger: options?.logger,
+    onSecurityEvent: options?.onSecurityEvent,
   })
 }
 
 /** Validates and allowlist-filters a Responses request body before routing upstream. */
 export function sanitizeResponsesBody(
   rawBody: unknown,
-  options?: { userId?: string, logger?: GatewaySecurityLogger },
+  options?: GatewaySecurityOptions,
 ): SanitizedRequestResult {
   const parsed = safeParse(gatewayRequestBodySchema, rawBody)
   if (!parsed.success)
@@ -444,6 +489,7 @@ export function sanitizeResponsesBody(
     defaultOutputTokenField: 'max_output_tokens',
     userId: options?.userId,
     logger: options?.logger,
+    onSecurityEvent: options?.onSecurityEvent,
   })
 }
 

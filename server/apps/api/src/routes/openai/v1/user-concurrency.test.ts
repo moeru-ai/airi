@@ -114,4 +114,19 @@ describe('per-user LLM concurrency guard', () => {
       vi.useRealTimers()
     }
   })
+
+  it('invokes onRejected callback when per-user concurrency limit is exceeded', async () => {
+    const redis = createFakeRedis()
+    const onRejected = vi.fn()
+    const guard = createUserConcurrencyGuard(redis as any, { maxConcurrent: 1, ttlSeconds: 30, onRejected })
+
+    const release = await guard.acquire('user-metric')
+    await expect(guard.acquire('user-metric')).rejects.toMatchObject({
+      statusCode: 429,
+      errorCode: 'TOO_MANY_CONCURRENT_REQUESTS',
+    })
+    expect(onRejected).toHaveBeenCalledTimes(1)
+    expect(onRejected).toHaveBeenCalledWith('user-metric')
+    await release()
+  })
 })

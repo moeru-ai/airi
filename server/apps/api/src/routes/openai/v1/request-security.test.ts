@@ -256,4 +256,50 @@ describe('openAI gateway request security', () => {
     expect(large.generationId).toBe('gen-1')
     expect(large.costUsd).toBeCloseTo(0.116, 5)
   })
+
+  it('emits structured security events for every blocked or stripped guardrail reason', () => {
+    const events: Array<{ reason: string, protocol: string }> = []
+    const onSecurityEvent = (reason: string, protocol: string) => {
+      events.push({ reason, protocol })
+    }
+
+    expect(() => sanitizeChatCompletionsBody({
+      model: 'auto',
+      models: ['moonshotai/kimi-k3.1-pro'],
+      messages: [{ role: 'user', content: 'hi' }],
+    }, { onSecurityEvent })).toThrow()
+
+    sanitizeChatCompletionsBody({
+      model: 'auto',
+      custom_unknown_flag: true,
+      messages: [{ role: 'user', content: 'hi' }],
+    }, { onSecurityEvent })
+
+    expect(() => sanitizeChatCompletionsBody({
+      model: 'auto',
+      max_tokens: 0,
+      messages: [{ role: 'user', content: 'hi' }],
+    }, { onSecurityEvent })).toThrow()
+
+    expect(() => sanitizeChatCompletionsBody({
+      model: 'auto',
+      messages: [{ role: 'user', content: 'x'.repeat(MAX_GENERATION_INPUT_TEXT_CHARS + 1) }],
+    }, { onSecurityEvent })).toThrow()
+
+    expect(() => sanitizeResponsesBody({
+      model: 'auto',
+      input: [{
+        role: 'user',
+        content: [{ type: 'input_image', image_url: 'http://169.254.169.254/latest/meta-data/' }],
+      }],
+    }, { onSecurityEvent })).toThrow()
+
+    expect(events).toEqual([
+      { reason: 'disallowed_parameters', protocol: 'chat-completions' },
+      { reason: 'stripped_unknown_parameters', protocol: 'chat-completions' },
+      { reason: 'invalid_output_limit', protocol: 'chat-completions' },
+      { reason: 'input_too_large', protocol: 'chat-completions' },
+      { reason: 'disallowed_media_url', protocol: 'responses' },
+    ])
+  })
 })

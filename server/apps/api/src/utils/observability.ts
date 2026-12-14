@@ -134,6 +134,7 @@ export const METRIC_AIRI_GEN_AI_GATEWAY_CONFIG_INVALID_HMAC = 'airi.gen_ai.gatew
 export const METRIC_AIRI_GEN_AI_GATEWAY_POOL_SLOT_REJECTED = 'airi.gen_ai.gateway.pool.slot_rejected'
 export const METRIC_AIRI_GEN_AI_GATEWAY_POOL_SATURATION_MARKED = 'airi.gen_ai.gateway.pool.saturation_marked'
 export const METRIC_AIRI_GEN_AI_GATEWAY_POOL_INFLIGHT = 'airi.gen_ai.gateway.pool.inflight'
+export const METRIC_AIRI_GEN_AI_GATEWAY_SECURITY_BLOCKED = 'airi.gen_ai.gateway.security.blocked'
 
 // ---------------------------------------------------------------------------
 // Canonical gen_ai.system values

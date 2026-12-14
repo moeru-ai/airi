@@ -40,6 +40,7 @@ import {
   METRIC_AIRI_GEN_AI_GATEWAY_POOL_SATURATION_MARKED,
   METRIC_AIRI_GEN_AI_GATEWAY_POOL_SLOT_REJECTED,
   METRIC_AIRI_GEN_AI_GATEWAY_SAME_STATUS_EXHAUSTION,
+  METRIC_AIRI_GEN_AI_GATEWAY_SECURITY_BLOCKED,
   METRIC_AIRI_GEN_AI_GATEWAY_SUBSCRIBER_STATE,
   METRIC_AIRI_GEN_AI_GATEWAY_UPSTREAM_ERRORS,
   METRIC_AIRI_GEN_AI_STREAM_INTERRUPTED,
@@ -239,6 +240,14 @@ export interface GatewayMetrics {
    * MUST aggregate with `avg()`, NOT `sum()` (see observability-conventions.md).
    */
   poolInflight: ObservableGauge
+  /**
+   * Gateway requests rejected or stripped by request-security or per-user
+   * concurrency guardrails. Labels: `reason` (`disallowed_parameters` |
+   * `disallowed_media_url` | `input_too_large` | `invalid_output_limit` |
+   * `concurrency_limit` | `stripped_unknown_parameters`), `protocol`
+   * (`chat-completions` | `responses`).
+   */
+  securityBlocked: Counter
 }
 
 export interface EmailMetrics {
@@ -477,6 +486,9 @@ export function initOtel(env: Env): OtelInstance | null {
     }),
     poolInflight: meter.createObservableGauge(METRIC_AIRI_GEN_AI_GATEWAY_POOL_INFLIGHT, {
       description: 'In-flight TTS requests per pool sourced from Redis (cluster-wide; dashboard must use avg(), not sum())',
+    }),
+    securityBlocked: meter.createCounter(METRIC_AIRI_GEN_AI_GATEWAY_SECURITY_BLOCKED, {
+      description: 'Gateway requests rejected or stripped by request-security or per-user concurrency guardrails',
     }),
   }
 

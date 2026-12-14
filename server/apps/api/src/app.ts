@@ -363,6 +363,7 @@ export async function buildApp(deps: AppDeps) {
     voicePackService: deps.voicePackService,
     redis: deps.redis,
     genAi: deps.otel?.genAi,
+    gatewayMetrics: deps.otel?.gateway,
     revenue: deps.otel?.revenue,
     rateLimitMetrics: deps.otel?.rateLimit,
   })
