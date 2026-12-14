@@ -93,6 +93,11 @@ export function useBubbleCardContext(): BubbleCardContext {
   return inject(bubbleCardContextKey, lockedContext)
 }
 
+/** The kind of the parts that a card of a recipe draws. A recipe prefixes its kinds with `recipe/` and its id. */
+export function recipeCardKind(recipeId: string, name: string) {
+  return `recipe/${recipeId}/${name}`
+}
+
 /** The registration that brings a card. The table records it, and the settings page names it on the card. */
 export type BubbleCardOwner
   = | { type: 'official' }

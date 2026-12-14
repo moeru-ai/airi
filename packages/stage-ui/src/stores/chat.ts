@@ -52,6 +52,7 @@ import { projectMcpCatalogHistory } from '../tools/mcp-catalog-projection'
 import { composeMemoryPrompt, createMemoryApprovalTools, createMemoryTools } from '../tools/memory'
 import { createProposeRecipeTool } from '../tools/propose-recipe'
 import { createSearchIconsTool } from '../tools/search-icons'
+import { createShowPartTool, SHOW_PART_TOOL_NAME, showPartContent } from '../tools/show-part'
 import { createUseRecipeTool } from '../tools/use-recipe'
 import { createWakeWordTool } from '../tools/wake-words'
 import { useLLM } from './ai/chat-llm/llm'
@@ -734,6 +735,8 @@ export const useChatStore = defineStore('chat', () => {
       // from a search, so the model never guesses an icon name.
       ...(drawsCards(sessionId) ? [...await createDrawCardTool(toolCards.replyCardFrequency), ...await createSearchIconsTool()] : []),
       ...(asksQuestions(sessionId) ? await createAskQuestionsTool() : []),
+      // The cards of the usable recipes draw the parts that their steps show, in the owner's own chat.
+      ...(ownerOnly ? await createShowPartTool(recipes.usable) : []),
     ]
   }
 
@@ -1313,7 +1316,7 @@ export const useChatStore = defineStore('chat', () => {
       createMinecraftContext,
     ],
     // A card that the model draws and the questions that it asks are part of its reply, so the reply shows them, not the calls.
-    toolContents: { [DRAW_CARD_TOOL_NAME]: drawCardContent, [ASK_QUESTIONS_TOOL_NAME]: askQuestionsContent },
+    toolContents: { [DRAW_CARD_TOOL_NAME]: drawCardContent, [ASK_QUESTIONS_TOOL_NAME]: askQuestionsContent, [SHOW_PART_TOOL_NAME]: showPartContent },
     createId: nanoid,
     unwrapMessage: message => toRaw(message),
     onStateChange: syncRuntimeState,

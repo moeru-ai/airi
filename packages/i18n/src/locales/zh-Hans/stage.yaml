@@ -301,6 +301,11 @@ chat:
       partly: 已批准 {count}/{total}
       rejected: 没有批准
       stopped: 回复已停止
+      changes: 已请角色修改
+    revise:
+      placeholder: 想改哪里
+      send: 发给角色
+      cancel: 取消
     memory-share:
       title: 把这条记忆放进共享的秘密 | 把 {count} 条记忆放进共享的秘密
       from: '{name} 的记忆，{time}'
@@ -317,6 +322,7 @@ chat:
       title: 保存配方 | 保存 {count} 个配方
       approve: 保存并启用 | 保存并启用这 {count} 个
       reject: 不保存
+      revise: 改一改
       background: 在后台运行
       answer: '{meaning}：{does}'
       reply: 照常回复

@@ -2,7 +2,7 @@ import type { GenericSchema, InferOutput } from 'valibot'
 
 import { defineEventa } from '@moeru/eventa'
 import { createContext as createBroadcastChannelContext } from '@moeru/eventa/adapters/broadcast-channel'
-import { array, boolean, lazy, literal, number, object, optional, parseJson, picklist, pipe, record, safeParse, string, union } from 'valibot'
+import { array, boolean, lazy, literal, number, object, optional, parseJson, picklist, pipe, record, safeParse, string, union, unknown } from 'valibot'
 import { shallowReactive } from 'vue'
 
 /**
@@ -54,13 +54,31 @@ const rowSchema = object({
   details: optional(array(union([string(), textSchema]))),
   /** The row is the content of its unit, such as the steps of a recipe. It shows on a light fill. */
   inset: optional(boolean()),
+  /**
+   * Cards that the request brings, such as the cards of a proposed recipe. Each card draws its example as a preview that
+   * the owner can try. A preview runs without grants, sends nothing, and stores nothing.
+   */
+  cards: optional(object({
+    /** Names the source of the cards in their kinds, so the cards of two requests never meet. */
+    id: string(),
+    /** A module for QuickJS with the card scripts. */
+    module: optional(string()),
+    cards: array(object({
+      name: string(),
+      template: optional(string()),
+      example: object({ data: unknown(), text: string() }),
+    })),
+  })),
 })
 
 const requestSchema = object({
   /** What kind of change the request asks for, such as `memory-share`. Calls of one kind in one batch share one card. */
   kind: string(),
-  /** The i18n keys of the head and the buttons. Each key takes `count`, the number of units on the card. */
-  labels: object({ titleKey: string(), approveKey: string(), rejectKey: string() }),
+  /**
+   * The i18n keys of the head and the buttons. Each key takes `count`, the number of units on the card. A request with
+   * `reviseKey` lets the owner ask for changes, while the card holds one unit.
+   */
+  labels: object({ titleKey: string(), approveKey: string(), rejectKey: string(), reviseKey: optional(string()) }),
   /**
    * The parts that the owner can keep or leave out, for example one memory entry. The rows of a unit are kept or left
    * out together.
@@ -76,21 +94,25 @@ export type ApprovalRow = InferOutput<typeof rowSchema>
  */
 export type ApprovalRequest = InferOutput<typeof requestSchema>
 
-const decisionSchema = object({ approved: boolean(), items: optional(array(number())) })
+const decisionSchema = object({ approved: boolean(), items: optional(array(number())), feedback: optional(string()) })
 
-/** What the owner decided. `items` holds the indexes of the units that the owner kept. Without it, the owner kept all. */
+/**
+ * What the owner decided. `items` holds the indexes of the units that the owner kept. Without it, the owner kept all.
+ * `feedback` holds the changes that the owner asked for instead of a yes or a no. The change does not happen.
+ */
 export type ApprovalDecision = InferOutput<typeof decisionSchema>
 
 /**
  * What a call that asks for approval returns. The model reads it as JSON, and the card reads the decision from it.
  * - `approved`: the owner allowed the change, and the tool made it.
  * - `rejected`: the owner said no. Nothing changed.
+ * - `changes`: the owner asked for changes in `note`. Nothing changed. The model asks again with the changes.
  * - `stopped`: the run stopped before the owner decided. Nothing changed.
  * - `problems`: the request does not fit. The owner sees nothing. The model fixes the request and asks again.
  */
 const resultSchema = union([
   object({
-    status: picklist(['approved', 'rejected', 'stopped']),
+    status: picklist(['approved', 'rejected', 'changes', 'stopped']),
     note: string(),
     /** Missing for `stopped`. */
     decision: optional(decisionSchema),
@@ -263,9 +285,11 @@ export function approvalSettled(id: string, decision: ApprovalDecision | undefin
   const { request, batch } = state
   if (!decision)
     return JSON.stringify({ status: 'stopped', note: stopped, request, batch })
-  return JSON.stringify(decision.approved
-    ? { status: 'approved', note: `The owner approved. ${done}`, decision, request, batch }
-    : { status: 'rejected', note: 'The owner said no. Nothing changed. Do not ask again unless the owner asks.', decision, request, batch })
+  if (decision.approved)
+    return JSON.stringify({ status: 'approved', note: `The owner approved. ${done}`, decision, request, batch })
+  if (decision.feedback)
+    return JSON.stringify({ status: 'changes', note: `The owner asked for changes before deciding. Nothing changed. Ask again with the whole request: keep every part that the owner did not ask to change, and change only this:\n${decision.feedback}`, decision, request, batch })
+  return JSON.stringify({ status: 'rejected', note: 'The owner said no. Nothing changed. Do not ask again unless the owner asks.', decision, request, batch })
 }
 
 /**

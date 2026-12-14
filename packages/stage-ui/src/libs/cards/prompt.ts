@@ -4,16 +4,16 @@ import { cardLibrary, isReplyOnlyPart, isScriptOnlyPart } from './catalog'
 
 /**
  * How to write a card program: the language, the parts, the built-in functions, and which part fits which data. Tool
- * cards and reply cards share it. Only a reply card can send the next message of the owner, so only its prompt names
- * Suggestions and Input.
+ * cards, reply cards, and card scripts share it. Only a reply card can send the next message of the owner, so only its
+ * prompt names Suggestions and Input. Only a card script handles presses, so only its prompt names Board and Button.
  *
  * OpenUI's own prompt teaches a chat that builds whole apps. It asks the model to call tools, write Mutations, and use
  * charts and forms of another catalog, so a card prompt of its own describes only what a card uses.
  */
-export function cardLanguagePrompt(card: 'reply' | 'tool') {
+export function cardLanguagePrompt(card: 'reply' | 'tool' | 'script') {
   const { components } = cardLibrary.toSpec()
   const parts = Object.entries(components)
-    .filter(([name]) => !isScriptOnlyPart(name) && (card === 'reply' || !isReplyOnlyPart(name)))
+    .filter(([name]) => isScriptOnlyPart(name) ? card === 'script' : card === 'reply' || !isReplyOnlyPart(name))
     .map(([, part]) => part)
   return [
     '## openui-lang',

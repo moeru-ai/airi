@@ -176,7 +176,16 @@ function approvalGroupOf(toolCallId: string, result: unknown) {
   return source ? `${source.request.kind}:${source.batch}` : undefined
 }
 
-type AssistantEntry = ChatSliceEntry | { kind: 'approval', key: string, group: string, calls: ApprovalCall[] }
+type AssistantEntry = ChatSliceEntry | { kind: 'approval', key: string, group: string, requestKind: string, calls: ApprovalCall[] }
+
+/** Whether the owner asked for changes on a call instead of a yes or a no. */
+function askedForChanges(call: ApprovalCall) {
+  const outcome = approvalOutcomeOf(call.result)
+  if (outcome)
+    return outcome.status === 'changes'
+  const state = approvalStates.get(call.toolCallId)
+  return state?.status === 'settled' && Boolean(state.decision?.feedback)
+}
 
 /**
  * The slices in the order they show. The calls of one kind in one batch, for example the share calls of one model step,
@@ -200,9 +209,13 @@ const sliceEntries = computed<AssistantEntry[]>(() => {
     if (card?.kind === 'approval')
       card.calls.push(call)
     else
-      entries.push({ kind: 'approval', key: `approval-${toolCall.toolCallId}`, group, calls: [call] })
+      entries.push({ kind: 'approval', key: `approval-${toolCall.toolCallId}`, group, requestKind: group.slice(0, group.lastIndexOf(':')), calls: [call] })
   }
-  return entries
+  // A card that the owner asked to change gives way to the next version, a later card of the same kind, so the reply
+  // shows one card for one request. Until the next version comes, the card says that the changes went to the model.
+  return entries.filter((entry, index) => entry.kind !== 'approval'
+    || !entry.calls.every(askedForChanges)
+    || !entries.slice(index + 1).some(later => later.kind === 'approval' && later.requestKind === entry.requestKind))
 })
 
 // A card can show before the window that runs its calls told this window about them, for example in a window that

@@ -112,14 +112,72 @@ export class CardScript {
     return undefined
   }
 
+  /**
+   * Explains what `view` makes for this part: the program, or the problem that keeps it from one. The check of a
+   * recipe reads it, so the model learns why a card does not draw.
+   *
+   * @param data What the producer of the part made.
+   * @param state What the card wrote back, or `undefined`.
+   * @param card The name of the card in `cards`.
+   * @default card the card at the top of the module
+   */
+  explainView(data: unknown, state: unknown, card?: string): { program: string } | { problem: string } {
+    const path = card ? ['cards', card, 'view'] : ['view']
+    const outcome = this.invoke(path, [data, state])
+    if ('missing' in outcome) {
+      if (!card)
+        return { problem: 'The module exports no `view` function.' }
+      const names = this.cardNames()
+      return { problem: names.length ? `The module has no \`cards["${card}"].view\`. Its cards are: ${names.join(', ')}. Name the card in \`cards\` as in the recipe.` : 'The module exports no `cards` object.' }
+    }
+    if ('error' in outcome)
+      return { problem: `\`view\` threw: ${outcome.error}` }
+    if (typeof outcome.value !== 'string')
+      return { problem: `\`view\` returned ${outcome.value === null ? 'null' : typeof outcome.value}. It must return the card program as a string.` }
+    if (!outcome.value.trim())
+      return { problem: '`view` returned an empty string. It must return the card program.' }
+    return { program: outcome.value }
+  }
+
   dispose() {
     this.exports.dispose()
     this.context.dispose()
     this.runtime.dispose()
   }
 
+  /** The names in `cards` of the module. */
+  private cardNames(): string[] {
+    const context = this.context
+    const cards = context.getProp(this.exports, 'cards')
+    try {
+      if (context.typeof(cards) !== 'object')
+        return []
+      const keys = context.getProp(context.global, 'Object').consume(object => context.getProp(object, 'keys'))
+      const result = context.callFunction(keys, context.undefined, cards)
+      keys.dispose()
+      if (result.error) {
+        result.error.dispose()
+        return []
+      }
+      const names = result.value.consume(value => context.dump(value))
+      return Array.isArray(names) ? names.map(String) : []
+    }
+    finally {
+      cards.dispose()
+    }
+  }
+
   /** Calls an export with JSON arguments, and returns its result as JSON, or `undefined` when the call fails. */
   private call(path: readonly string[], args: unknown[]): unknown {
+    const outcome = this.invoke(path, args)
+    return 'value' in outcome ? outcome.value : undefined
+  }
+
+  /**
+   * Calls an export with JSON arguments. The outcome says whether the export is missing, threw, or returned a value as
+   * JSON.
+   */
+  private invoke(path: readonly string[], args: unknown[]): { value: unknown } | { error: string } | { missing: true } {
     const context = this.context
     this.runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
     // Each step of the path reads one property. A step on a value that is no object reads undefined.
@@ -134,22 +192,22 @@ export class CardScript {
     const handles: QuickJSHandle[] = []
     try {
       if (context.typeof(fn) !== 'function')
-        return undefined
+        return { missing: true }
       // The arguments cross as JSON text, and the script parses them into its own values.
       for (const arg of args) {
         const parsed = context.newString(JSON.stringify(arg ?? null)).consume(text => context.callFunction(parse, context.undefined, text))
         if (parsed.error) {
           parsed.error.dispose()
-          return undefined
+          return { error: 'an argument did not cross into the script' }
         }
         handles.push(parsed.value)
       }
       const result = context.callFunction(fn, context.undefined, ...handles)
       if (result.error) {
-        result.error.dispose()
-        return undefined
+        const error = result.error.consume(value => context.dump(value))
+        return { error: typeof error === 'object' && error && 'message' in error ? String(error.message) : String(error) }
       }
-      return result.value.consume(value => context.dump(value))
+      return { value: result.value.consume(value => context.dump(value)) }
     }
     finally {
       handles.forEach(handle => handle.dispose())

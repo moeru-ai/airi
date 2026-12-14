@@ -295,6 +295,11 @@ chat:
       partly: Approved {count}/{total}
       rejected: Not approved
       stopped: Reply stopped
+      changes: Asked for changes
+    revise:
+      placeholder: What to change
+      send: Send
+      cancel: Cancel
     memory-share:
       title: Add a memory to shared secrets | Add {count} memories to shared secrets
       from: "{name}'s memory, {time}"
@@ -311,6 +316,7 @@ chat:
       title: Save a recipe | Save {count} recipes
       approve: Save and turn on | Save and turn on {count}
       reject: Do not save
+      revise: Change it
       background: Runs in the background
       answer: '{meaning}: {does}'
       reply: Reply as usual

@@ -7,16 +7,12 @@ import type { Recipe } from '../../../stores/recipes'
 import { errorMessageFrom } from '@moeru/std'
 import { effectScope, onScopeDispose, shallowRef, toValue, watch } from 'vue'
 
+import { recipeCardKind } from '../../../libs/bubble-cards'
 import { useRecipesStore } from '../../../stores/recipes'
 import { chatBubbleCards, defineScriptCard, defineTemplateCard } from './bubble-cards'
 
 /** The fields of a recipe that make its cards. A proposal has them before it has a stored recipe. */
 type RecipeCardSource = Pick<Recipe, 'id' | 'module' | 'cards'>
-
-/** The kind of the parts that a card of a recipe draws. */
-export function recipeCardKind(recipeId: string, name: string) {
-  return `recipe/${recipeId}/${name}`
-}
 
 /**
  * The cards of a recipe, ready for the card table or for a preview. A card script loads the module of the recipe once.
