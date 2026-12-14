@@ -117,7 +117,7 @@ class BubbleCards {
 
 ### Settings show the cards and the extensions
 
-The Chat Extensions module in Settings > Modules shows one tile for each kind: its card, its owner, and an example. The tiles of reply cards and questions link to the Tool Cards module, which turns them on. On desktop, the module also lists the extensions, turns them on and off, and imports an extension folder. The import review is the same as the one of the developer settings. The Cloud feature flag `chat-extensions` gates the module.
+The Chat Extensions module in Settings > Modules shows one tile for each kind: its card, its owner, and an example. The tiles of reply cards and questions link to the Tool Cards module, which turns them on. On desktop, the module also lists the extensions, turns them on and off, and imports an extension folder. The import review is the same as the one of the developer settings.
 
 ### A card acts through the chat
 

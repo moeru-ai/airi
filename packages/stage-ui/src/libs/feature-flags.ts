@@ -125,19 +125,7 @@ export const MEMORY_SYNC_FLAG: FeatureFlag = {
 }
 
 /** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
-/**
- * The chat extensions module in Settings > Modules. It shows who draws each kind of content in the chat, and lets the
- * owner import and turn on the extensions that add content. See `docs/ai/adr/2026-12-15-bubble-cards.md`.
- */
-export const CHAT_EXTENSIONS_FLAG: FeatureFlag = {
-  key: 'chat-extensions',
-  titleKey: 'settings.pages.system.experimental.features.chat_extensions.title',
-  descriptionKey: 'settings.pages.system.experimental.features.chat_extensions.description',
-  defaultEnabled: false,
-  availability: 'cloud',
-}
-
-export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MEMORY_SYNC_FLAG, CHAT_EXTENSIONS_FLAG]
+export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MEMORY_SYNC_FLAG]
 
 /** The variant of a feature: the saved one while the feature still offers it, otherwise the first one. */
 export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: string | undefined): string | undefined {

@@ -2621,9 +2621,6 @@ pages:
         chat_migration:
           title: 从其他 AI 迁移
           description: 在「设置 - 数据」里从其他 AI 应用导入聊天、记忆和角色。
-        chat_extensions:
-          title: 聊天扩展
-          description: 在「设置 - 机体模块」里管理聊天扩展，并查看每种内容由谁来画。
         cloud_announcements:
           title: 云端公告
           description: 在舞台页面显示来自 AIRI Cloud 的公共公告。

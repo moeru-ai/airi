@@ -2854,9 +2854,6 @@ pages:
         chat_migration:
           title: Move from another AI app
           description: Import chats, memory, and a character from another AI app in Settings, Data.
-        chat_extensions:
-          title: Chat extensions
-          description: Manage the extensions of the chat in Settings, Modules, and see who draws each kind of content.
         cloud_announcements:
           title: Cloud announcements
           description: Show public announcements from AIRI Cloud on the stage.
