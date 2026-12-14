@@ -242,8 +242,8 @@ The official cards belong to built-in recipes: reply cards, questions, and stick
 
 What the owner can import, the owner can export.
 
-- A recipe exports as one file: its fields, its module, its templates, and the example of each card.
-- An extension exports as its folder, packed in one archive.
+- Every recipe exports as one file: its fields, its module, its templates, and the example of each card. A built-in recipe and a recipe of an extension export too.
+- An extension exports as its folder, packed in one archive, from the developer settings where it imports.
 - An export holds no part of the history and no grant of the owner. Grants belong to the device that gave them.
 - An import reads the same package. Its review lists what the package asks for, and previews each card with its example, without grants.
 - An imported recipe waits for the approval of the owner, like a proposal of the character.
@@ -277,7 +277,8 @@ A Kit of the extension host lets an extension register its tool contents and its
 
 ### Settings put each thing in one place
 
-- The Recipes page lists the built-in recipes, the recipes of extensions, and the recipes of the owner and the character. Each row shows its source and draws its cards with their examples. A recipe of the owner or the character exports from its row, and the page imports a recipe file. On desktop, the page lists the extensions at the bottom, turns them on and off, imports them, and exports them.
+- The Recipes page lists the built-in recipes, the recipes of extensions, and the recipes of the owner and the character. Each row shows its source, its switch, and its export, and draws its cards with their examples. The page imports a recipe file.
+- The extensions stay in the developer settings, which list, turn on and off, import, and export them.
 - The Tool Cards module keeps only the templates of tool result cards and their switch.
 - The Chat Extensions module goes, because the Recipes page shows the same things.
 

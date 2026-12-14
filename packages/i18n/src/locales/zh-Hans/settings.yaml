@@ -1681,44 +1681,6 @@ pages:
         water_heater: 热水器
         weather: 天气
         zone: 区域
-    chat-extensions:
-      title: 聊天扩展
-      description: 给聊天加新的内容，或换掉官方的画法
-      page-description: 聊天里文字以外的内容，各有各的画法。扩展可以加新的内容，也可以换掉官方的画法。
-      extensions: 扩展
-      import: 导入扩展
-      enable: '启用 {extensionId}'
-      no-extensions: 还没有扩展。
-      adds: '加了 {kinds}'
-      replaces: '换掉 {kinds} 的画法'
-      examples-description: 每种内容配一张示例。没有画法的内容，在聊天里显示文字。
-      replaced: '换掉了{source}的画法'
-      set-in-tool-cards: 在「工具卡片」里设置
-      errors:
-        enable: '无法启用 {extensionId}。'
-        disable: '无法停用 {extensionId}。'
-      sources:
-        official: 官方
-        extension: '扩展「{name}」'
-        recipe: '配方「{name}」'
-        text: 显示文字
-      kinds:
-        image: 图片
-        sticker: 贴纸
-        card: 回复卡片
-        choices: 提问选项
-        file: 文件
-      examples:
-        image-title: 茶角一隅
-        card-title: 早安卡片
-        card-headline: 早安呀
-        card-body: 愿你今天也有软软的心情，和一点点好运。
-        question-header: 晚饭
-        question: 今晚吃什么？
-        option-1: 拉面
-        option-2: 寿司
-        option-3: 咖喱
-        file-name: 旅行计划.pdf
     tool-cards:
       title: 工具卡片
       description: 聊天模型为工具和回答做的卡片

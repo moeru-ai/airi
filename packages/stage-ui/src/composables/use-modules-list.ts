@@ -192,16 +192,6 @@ export function useModulesList() {
       configured: mcpStore.connected,
       category: 'essential',
     },
-    {
-      id: 'chat-extensions',
-      name: t('settings.pages.modules.chat-extensions.title'),
-      description: t('settings.pages.modules.chat-extensions.description'),
-      icon: 'i-solar:widget-add-bold-duotone',
-      to: '/settings/modules/chat-extensions',
-      // The official cards always draw, so the chat has content of every read kind.
-      configured: true,
-      category: 'essential',
-    },
     ...(beatSyncSupported
       ? [{
           id: 'beat-sync',
