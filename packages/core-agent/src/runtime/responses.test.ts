@@ -657,6 +657,7 @@ it('uses one context for Chat and Responses while keeping call and result order'
     { role: 'user', content: 'Domain event: clock\n{\n  "hour": 12\n}' },
     { role: 'assistant', content: '', tool_calls: [{ type: 'function', id: 'call-1', function: { name: 'read', arguments: '{}' } }] },
     { role: 'tool', tool_call_id: 'call-1', content: 'ok' },
+    { role: 'user', content: [{ type: 'text', text: 'Attached image(s) from tool result:' }, { type: 'image_url', image_url: { url: 'https://example.test/result.png' } }] },
     { role: 'assistant', content: '', refusal: 'Cannot do that.' },
   ])
   expect(context).toEqual(snapshot)

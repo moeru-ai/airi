@@ -44,27 +44,32 @@ describe('mcp tool images', () => {
     }
     const chatProvider = createOpenAICompatibleProvider({ baseURL: 'https://example.com/v1/', fetch, protocol })
 
-    const run = streamFrom({ model: 'fixture', chatProvider, conversation: { turns: [] }, options: {
+    await streamFrom({ model: 'fixture', chatProvider, conversation: { turns: [] }, options: {
       tools,
       prepareConversation: async context => context,
     } })
 
-    if (protocol === 'chat-completions') {
-      // TODO: Expect the image in the next request once @xsai/text-chat accepts image tool results on Chat Completions.
-      await expect(run).rejects.toThrow('Image tool results are not supported on the Chat Completions API')
-      expect(requests).toHaveLength(1)
-      return
-    }
-
-    await run
-
     expect(requests).toHaveLength(2)
-    const response = requests[1].find(item => item.call_id === 'observe-1' && item.type === 'function_call_output')
-    expect(response?.output).toEqual([
-      { type: 'input_text', text: 'Display captured.' },
-      { type: 'input_image', image_url: imageUrl },
-      { type: 'input_text', text: JSON.stringify(metadata) },
-    ])
+    if (protocol === 'responses') {
+      const response = requests[1].find(item => item.call_id === 'observe-1' && item.type === 'function_call_output')
+      expect(response?.output).toEqual([
+        { type: 'input_text', text: 'Display captured.' },
+        { type: 'input_image', image_url: imageUrl },
+        { type: 'input_text', text: JSON.stringify(metadata) },
+      ])
+    }
+    else {
+      // Chat Completions tool messages carry only text. The image follows in a user message.
+      const index = requests[1].findIndex(item => item.tool_call_id === 'observe-1')
+      expect(requests[1][index]).toMatchObject({ role: 'tool', content: `Display captured.${JSON.stringify(metadata)}` })
+      expect(requests[1][index + 1]).toEqual({
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Attached image(s) from tool result:' },
+          { type: 'image_url', image_url: { url: imageUrl } },
+        ],
+      })
+    }
     expect(JSON.stringify(requests[1]).split(data)).toHaveLength(2)
   })
 
@@ -239,9 +244,9 @@ describe('mcp cancellation', () => {
   it('keeps a cancelled direct call out of the transport', async () => {
     const runtime = createRuntime()
     const [save] = await createMcpTools(runtime, { direct })
-    const abortSignal = AbortSignal.abort(new Error('Cancelled before dispatch.'))
+    const signal = AbortSignal.abort(new Error('Cancelled before dispatch.'))
 
-    await expect(save.execute({}, { messages: [], toolCallId: 'before', abortSignal })).resolves.toMatchObject({
+    expect(JSON.parse(String(await save.execute({}, { callId: 'before', signal })))).toMatchObject({
       dispatchOutcome: 'failed_before_dispatch',
       isError: true,
     })
@@ -258,10 +263,10 @@ describe('mcp cancellation', () => {
     })
     const tools = await createMcpTools(runtime, { direct, proxy: 'active' })
     const name = route === 'direct' ? 'save' : MCP_CALL_TOOL_NAME
-    const save = tools.find(tool => tool.function.name === name)!
+    const save = tools.find(tool => tool.name === name)!
     const input = route === 'direct' ? {} : { name: 'fixture::save', arguments: '{}' }
 
-    await expect(save.execute(input, { messages: [], toolCallId: 'during', abortSignal: controller.signal })).resolves.toMatchObject({
+    expect(JSON.parse(String(await save.execute(input, { callId: 'during', signal: controller.signal })))).toMatchObject({
       dispatchOutcome: 'outcome_unknown',
       isError: true,
       content: [{ text: 'Response lost.' }],
@@ -282,7 +287,7 @@ describe('mcp cancellation', () => {
     })
     const [save] = await createMcpTools(runtime, { direct })
 
-    await expect(save.execute({}, { messages: [], toolCallId: 'settled', abortSignal: controller.signal })).resolves.toEqual(reply)
+    expect(JSON.parse(String(await save.execute({}, { callId: 'settled', signal: controller.signal })))).toEqual(reply)
     expect(runtime.callTool).toHaveBeenCalledOnce()
   })
 })

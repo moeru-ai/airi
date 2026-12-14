@@ -65,9 +65,7 @@ function toV1ToolResultOutput(
       parts.push({ type: 'text', text: segment.text })
     }
     else if (segment.type === 'image') {
-      // Chat Completions wire does not support image tool results in @xsai/text-chat.
-      if (protocol === 'responses')
-        parts.push({ type: 'image', data: segment.url, ...(segment.detail ? { detail: segment.detail } : {}) })
+      parts.push({ type: 'image', data: segment.url, ...(segment.detail ? { detail: segment.detail } : {}) })
     }
     else if (segment.type === 'audio') {
       if (protocol === 'responses')
