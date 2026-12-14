@@ -164,7 +164,7 @@ export function useMcpRuntime() {
         && requests.get(keyOf(attribution.sessionId, attribution.turnId)) === requestId
         && rendererReceipt.requestId === requestId && rendererReceipt.sessionId === attribution.sessionId
         && rendererReceipt.turnId === attribution.turnId && rendererReceipt.toolCallId === attribution.toolCallId
-        && options?.toolCallId === attribution.toolCallId && rendererReceipt.executionId
+        && options?.callId === attribution.toolCallId && rendererReceipt.executionId
         && result.dispatchOutcome === 'response_received' && !result.isError
         && result.content?.length
         && v.safeParse(v.object({ status: v.literal('executed'), execution: v.object({ executionId: v.literal(rendererReceipt.executionId) }) }), result.structuredContent).success) {
