@@ -182,6 +182,22 @@ describe('memory store', () => {
     expect(await records.getItemRaw(tea.id)).toEqual({ id: tea.id, updatedAt: 3000, deleted: true })
   })
 
+  it('keeps an entry moved to general when the same batch empties its old card document', async () => {
+    const memory = createStore()
+    const tea = (await memory.write({ description: 'Favorite drink', body: 'Likes tea.' }, 'airi'))!
+    const read = await memoryRepo.readForSync()
+    const { persona: _card, ...generalTea } = tea
+
+    const { rejected } = await memoryRepo.applySynced([
+      { documentId: '~general', entries: [{ ...generalTea, updatedAt: 4000 }], added: [] },
+      { documentId: 'airi', entries: [], added: [] },
+    ], read.versions, 5000)
+
+    expect(rejected).toEqual([])
+    expect(await memoryRepo.list()).toEqual([{ ...generalTea, updatedAt: 4000 }])
+    expect(await records.getItemRaw(tea.id)).toEqual({ ...generalTea, updatedAt: 4000 })
+  })
+
   it('forgets the sync state of every account on a reset, so the reset keeps the copies in the account', async () => {
     const memory = createStore()
     await memory.write({ description: 'Favorite drink', body: 'Likes tea.' }, 'airi')

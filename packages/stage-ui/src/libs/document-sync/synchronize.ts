@@ -10,6 +10,8 @@ import { applyPushResult, reconcile } from './reconcile'
  * from holding the run open.
  */
 const MAX_ROUNDS = 3
+/** Matches the server `parsePushRequest` limit so large documents (for example imported memories) upload in batches. */
+const MAX_PUSH_FIELDS = 256
 
 /** The local document changes that one round found. */
 export interface LocalDocumentChanges {
@@ -118,26 +120,33 @@ export async function synchronize(options: SynchronizeOptions): Promise<Synchron
     let needsAnotherRound = plan.conflictCopies.some(copy => !rejected.includes(copy.documentId))
 
     for (const push of plan.pushes) {
-      if (!isCurrent())
-        return outcome()
-      let result
-      try {
-        result = await client.push(push.documentId, push.fields)
+      for (let offset = 0; offset < push.fields.length; offset += MAX_PUSH_FIELDS) {
+        if (!isCurrent())
+          return outcome()
+        const chunk = { documentId: push.documentId, fields: push.fields.slice(offset, offset + MAX_PUSH_FIELDS) }
+        let result
+        try {
+          result = await client.push(chunk.documentId, chunk.fields)
+        }
+        catch (error) {
+          if (!isRefusal(error))
+            throw error
+          refused.add(push.documentId)
+          break
+        }
+        if (!isCurrent())
+          return outcome()
+        state = applyPushResult(state, chunk, result)
+        if (result.document.deletedAt !== null) {
+          needsAnotherRound = true
+          break
+        }
+        // The state keeps an older document revision when the document has a field from another device
+        // that this run has not merged. Another round reads that field.
+        needsAnotherRound ||= result.conflicts.length > 0
+          || (offset + MAX_PUSH_FIELDS >= push.fields.length
+            && state.documents[push.documentId]?.revision !== result.document.revision)
       }
-      catch (error) {
-        if (!isRefusal(error))
-          throw error
-        refused.add(push.documentId)
-        continue
-      }
-      if (!isCurrent())
-        return outcome()
-      state = applyPushResult(state, push, result)
-      // The state keeps an older document revision when the document has a field from another device
-      // that this run has not merged. Another round reads that field.
-      needsAnotherRound ||= result.conflicts.length > 0
-        || result.document.deletedAt !== null
-        || state.documents[push.documentId]?.revision !== result.document.revision
     }
 
     for (const { documentId, revision } of plan.deletions) {

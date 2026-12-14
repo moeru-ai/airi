@@ -79,7 +79,7 @@ export const memoryRepo = {
       const current = versionsOf(stored)
       const live = liveEntries(stored)
       const rejected: string[] = []
-      const writes: Array<Promise<void>> = []
+      const accepted: Array<{ change: MemoryDocumentChange, removed: MemoryEntry[] }> = []
 
       for (const change of changes) {
         const kept = new Set(change.entries.map(entry => entry.id))
@@ -89,11 +89,21 @@ export const memoryRepo = {
           rejected.push(change.documentId)
           continue
         }
+        accepted.push({ change, removed })
+      }
 
+      // A memory moved to another document (for example, made general) leaves its old document and appears in the new
+      // one in the same batch. Do not tombstone ids that another accepted document in the batch keeps.
+      const retained = new Set(accepted.flatMap(({ change }) => change.entries.map(entry => entry.id)))
+      const writes: Array<Promise<void>> = []
+
+      for (const { change, removed } of accepted) {
         for (const entry of change.entries)
           writes.push(records.setItemRaw<MemoryEntry>(entry.id, entry))
-        for (const entry of removed)
-          writes.push(records.setItemRaw<MemoryTombstone>(entry.id, { id: entry.id, updatedAt, deleted: true }))
+        for (const entry of removed) {
+          if (!retained.has(entry.id))
+            writes.push(records.setItemRaw<MemoryTombstone>(entry.id, { id: entry.id, updatedAt, deleted: true }))
+        }
         for (const entry of change.added) {
           const id = uuidv7()
           writes.push(records.setItemRaw<MemoryEntry>(id, { ...entry, id, updatedAt }))
