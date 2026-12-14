@@ -4,13 +4,16 @@ import type { ComputerUseServerRuntime } from './runtime'
 
 import { describe, expect, it, vi } from 'vitest'
 
+import { ComputerUseSession } from '../session'
 import { RunStateManager } from '../state'
 import {
   createDisplayInfo,
+  createLastScreenshot,
   createLocalExecutionTarget,
   createRemoteExecutionTarget,
   createTerminalState,
   createTestConfig,
+  samplePngScreenshot,
 } from '../test-fixtures'
 import { createExecuteAction } from './action-executor'
 import { resolvePendingAction } from './register-tools'
@@ -175,6 +178,24 @@ function createCombinedDisplayBoundsConfig() {
 }
 
 describe('createExecuteAction', () => {
+  it.each([
+    { tool: 'desktop_screenshot', action: { kind: 'screenshot', input: { label: 'preview' } }, placeholder: true },
+    { tool: 'desktop_wait', action: { kind: 'wait', input: { durationMs: 0, captureAfter: true } }, placeholder: undefined },
+  ] as const)('keeps separate metadata snapshots for $tool', async ({ tool, action, placeholder }) => {
+    const { runtime, executor, session } = createRuntimeForActionTest()
+    runtime.session = new ComputerUseSession(runtime.config)
+    vi.spyOn(runtime.session, 'record').mockImplementation(session.record)
+    const info = createLastScreenshot({ note: 'Preview', sourceWindowId: 'window-1', placeholder: placeholder ?? false })
+    executor.takeScreenshot.mockResolvedValue({ ...samplePngScreenshot(), ...info, placeholder, publicUrl: 'https://example.com/frame', observationRef: 'frame' })
+    executor.wait.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
+
+    const result = await createExecuteAction(runtime)(action, tool)
+    expect(result.isError).not.toBe(true)
+    expect(runtime.session.getLastScreenshot()).toStrictEqual(info)
+    expect(runtime.stateManager.getState().lastScreenshot).toStrictEqual(info)
+    expect(runtime.stateManager.getState().lastScreenshot).not.toBe(runtime.session.getLastScreenshot())
+  })
+
   it('denies direct Wayland desktop mutation before probing the target', async () => {
     const { runtime, executor } = createRuntimeForActionTest({ executor: 'auv-wayland', approvalMode: 'actions' })
     const executeAction = createExecuteAction(runtime)

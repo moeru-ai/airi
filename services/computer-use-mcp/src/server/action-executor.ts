@@ -579,20 +579,8 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
             signal: options.executionSignal,
             targetWindowContext,
           })
-          runtime.session.setLastScreenshot(screenshot)
-          runtime.stateManager.updateLastScreenshot({
-            path: screenshot.path,
-            width: screenshot.width,
-            height: screenshot.height,
-            capturedAt: screenshot.capturedAt,
-            placeholder: screenshot.placeholder ?? false,
-            note: screenshot.note,
-            executionTargetMode: screenshot.executionTargetMode,
-            sourceHostName: screenshot.sourceHostName,
-            sourceDisplayId: screenshot.sourceDisplayId,
-            sourceWindowId: screenshot.sourceWindowId,
-            sourceSessionTag: screenshot.sourceSessionTag,
-          })
+          const info = runtime.session.setLastScreenshot(screenshot)
+          runtime.stateManager.updateLastScreenshot(info)
 
           return await publishOutcome({
             event: 'executed',
@@ -967,20 +955,8 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
         postActionCaptureError = errorMessageFromValue(error)
       }
       if (screenshot) {
-        runtime.session.setLastScreenshot(screenshot)
-        runtime.stateManager.updateLastScreenshot({
-          path: screenshot.path,
-          width: screenshot.width,
-          height: screenshot.height,
-          capturedAt: screenshot.capturedAt,
-          placeholder: screenshot.placeholder ?? false,
-          note: screenshot.note,
-          executionTargetMode: screenshot.executionTargetMode,
-          sourceHostName: screenshot.sourceHostName,
-          sourceDisplayId: screenshot.sourceDisplayId,
-          sourceWindowId: screenshot.sourceWindowId,
-          sourceSessionTag: screenshot.sourceSessionTag,
-        })
+        const info = runtime.session.setLastScreenshot(screenshot)
+        runtime.stateManager.updateLastScreenshot(info)
       }
 
       // Transparency: explain what just happened.
