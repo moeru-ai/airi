@@ -2860,6 +2860,34 @@
     {
       "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
       "code": "unused-key",
+      "key": "tamagotchi.stage.image-journal-tool-call.modes.bg",
+      "message": "\"tamagotchi.stage.image-journal-tool-call.modes.bg\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.image-journal-tool-call.modes.bg_widget",
+      "message": "\"tamagotchi.stage.image-journal-tool-call.modes.bg_widget\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.image-journal-tool-call.modes.inline",
+      "message": "\"tamagotchi.stage.image-journal-tool-call.modes.inline\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.image-journal-tool-call.modes.widget",
+      "message": "\"tamagotchi.stage.image-journal-tool-call.modes.widget\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
       "key": "tamagotchi.stage.notice.fade-on-hover.preparing",
       "message": "\"tamagotchi.stage.notice.fade-on-hover.preparing\" is not used.",
       "count": 1

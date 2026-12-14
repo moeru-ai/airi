@@ -12,10 +12,10 @@ import type { ServerForm } from './mcp-config'
 import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
-import { useAnalytics } from '@proj-airi/stage-ui/composables'
-import { Alert, Button, Checkbox, GhostButton, SettingsCard, TransitionVertical } from '@proj-airi/ui'
+import { LIST_ROW_TRANSITION, useAnalytics, useListReorderMotion } from '@proj-airi/stage-ui/composables'
+import { Alert, AnimatedHeight, Button, Checkbox, GhostButton, SettingsCard, TransitionVertical } from '@proj-airi/ui'
 import { useIntervalFn } from '@vueuse/core'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import McpConnectionTestPanel from './components/McpConnectionTestPanel.vue'
@@ -32,6 +32,7 @@ import {
   electronMcpWriteConfigText,
 } from '../../../../shared/eventa'
 import { parseElectronMcpConfigText } from '../../../../shared/mcp-config'
+import { useRememberedApprovalConsents } from '../../../composables/use-session-approval'
 import { useTamagotchiMcpToolsStore } from '../../../stores/tools/mcp'
 import {
   buildConfigFile,
@@ -49,6 +50,16 @@ const { t } = useI18n()
 const { trackMcpServerRemoved, trackMcpConnectionTestRun } = useAnalytics()
 const mcpTools = useTamagotchiMcpToolsStore()
 const tn = (key: string, params?: Record<string, unknown>) => t(`settings.pages.modules.mcp-server.${key}`, params ?? {})
+// The modes whose note the chat menu skips. Each row shows its note again. A row that leaves fades where it was, and
+// the rows below slide up while the height of the list follows.
+const approvalConsents = useRememberedApprovalConsents()
+const consentKeyOf = (item: { lane: string, mode: string }) => `${item.lane}:${item.mode}`
+const consentBox = useTemplateRef<HTMLElement>('consentBox')
+const { holdLeavingItem: holdLeavingConsent } = useListReorderMotion({
+  list: () => consentBox.value?.querySelector('ul'),
+  keys: () => approvalConsents.remembered.value.map(consentKeyOf),
+  keyOf: item => item.dataset.consentKey,
+})
 
 const invokeOpenConfigFile = useElectronEventaInvoke(electronMcpOpenConfigFile)
 const invokeApplyAndRestart = useElectronEventaInvoke(electronMcpApplyAndRestart)
@@ -448,6 +459,52 @@ useIntervalFn(() => {
       <p v-if="runtime?.servers.find(server => server.name === 'airi-terminal')?.lastError" :class="['text-xs', 'text-red-600']" role="alert">
         {{ runtime?.servers.find(server => server.name === 'airi-terminal')?.lastError }}
       </p>
+    </SettingsCard>
+
+    <SettingsCard data-testid="approval-consents">
+      <div :class="['flex flex-col gap-1']">
+        <h3 :class="['text-sm font-semibold']">
+          {{ tn('approval-consents.title') }}
+        </h3>
+        <p :class="['text-xs text-neutral-500 dark:text-neutral-400']">
+          {{ tn('approval-consents.description') }}
+        </p>
+      </div>
+      <AnimatedHeight>
+        <div ref="consentBox">
+          <TransitionGroup
+            v-bind="LIST_ROW_TRANSITION"
+            tag="ul"
+            :class="['relative m-0 flex list-none flex-col gap-2 p-0']"
+            @before-leave="holdLeavingConsent"
+          >
+            <li
+              v-for="item in approvalConsents.remembered.value"
+              :key="consentKeyOf(item)"
+              :data-consent-key="consentKeyOf(item)"
+              :class="['flex items-center gap-2.5 rounded-lg py-1.5 pl-3 pr-1.5', 'bg-white dark:bg-white/5']"
+            >
+              <span aria-hidden="true" :class="[item.lane === 'terminal' ? 'i-mingcute:terminal-box-line' : 'i-mingcute:cursor-line', 'size-4 shrink-0 text-primary-500 dark:text-primary-300']" />
+              <span :class="['text-sm text-neutral-800 dark:text-neutral-100']">{{ tn(`approval-consents.lanes.${item.lane}`) }}</span>
+              <span :class="['text-xs text-neutral-500 dark:text-neutral-400']">{{ tn(`approval-consents.modes.${item.mode}`) }}</span>
+              <GhostButton
+                size="sm"
+                :class="['ml-auto']"
+                :data-testid="`approval-consent-reset-${consentKeyOf(item)}`"
+                :label="tn('approval-consents.reset')"
+                @click="approvalConsents.forget(item)"
+              />
+            </li>
+            <li
+              v-if="!approvalConsents.remembered.value.length"
+              key="empty"
+              :class="['rounded-lg px-3 py-2 text-xs', 'bg-white text-neutral-500 dark:bg-white/5 dark:text-neutral-400']"
+            >
+              {{ tn('approval-consents.none') }}
+            </li>
+          </TransitionGroup>
+        </div>
+      </AnimatedHeight>
     </SettingsCard>
 
     <SettingsCard>

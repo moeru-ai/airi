@@ -744,19 +744,19 @@ pages:
     description: Manage stored AIRI data, exports, and resets
     migrate:
       title: Move from another AI app
-      description: Bring chats, memory, and a character from ChatGPT or Claude.
+      description: Bring chats, memory, and a character from ChatGPT, Claude, DeepSeek, Grok, or SillyTavern.
       unavailable: This feature is not available for your account yet.
       chats:
         title: Chats
-        description: Export your data in ChatGPT (Settings, Data controls) or in Claude (Settings, Privacy). Then select the .zip file here. AIRI imports the text of each chat, and the chats stay on this device.
+        description: Select an export .zip, .json, or .jsonl file from ChatGPT, Claude, DeepSeek, Grok, or SillyTavern. AIRI imports the text of each chat, and the chats stay on this device.
         choose: Select export file
         replace: Select another file
         reading: Reading the file…
         summary: '{source} · Chats: {chats} · Messages: {messages}'
         empty: 'Chats without text that are left out: {count}'
         errors:
-          unknown: This file is not a ChatGPT or Claude export.
-          too-large: The file is larger than 512 MB. Unpack it, then select conversations.json.
+          unknown: This file is not a supported export from ChatGPT, Claude, DeepSeek, Grok, or SillyTavern.
+          too-large: The file is larger than 512 MB. Unpack it, then select the chat file inside.
           read: AIRI could not read this file.
       groups:
         title: Projects and custom GPTs
@@ -767,7 +767,7 @@ pages:
         unnamed-project: 'Project {index}'
       profile:
         title: Memory
-        description: Copy this prompt into ChatGPT or Claude. Then paste the reply below.
+        description: Copy this prompt into another AI app. Then paste the reply below.
         copy: Copy prompt
         copied: Copied
         reply: Reply
@@ -780,6 +780,14 @@ pages:
           events: Events, projects, and plans
           instructions: Instructions
           other: Other
+        review:
+          running: Your chat model is checking these facts…
+          skip: Skip
+          done: 'Your chat model repaired {count} places: it joined split facts and removed lines that are not facts.'
+          failed: Your chat model could not check these facts. They are shown as AIRI split them.
+          split: These facts are shown as AIRI split them, without the repairs of your chat model.
+          use-split: Show without repairs
+          use-review: Show with repairs
         remove-category: Remove all
         show-all: 'Show all {count}'
         remove-fact: 'Remove: {fact}'
@@ -825,7 +833,7 @@ pages:
         description: Export or import saved chat sessions.
         export: Export chats
         import: Import chats
-        migrate: Import from ChatGPT or Claude
+        migrate: Import from another AI app
         delete: Delete all chat sessions
       models:
         title: Models
@@ -1768,7 +1776,7 @@ pages:
       title: Tool cards
       description: Cards that the chat model makes for tools and for its replies
       enable: Make cards for tool results
-      enable-description: When a call of a tool without a widget finishes and the tool has no card yet, the chat model makes one for its results. A call in an old message gets one when you unfold it. Each new card uses the chat model.
+      enable-description: When a tool call finishes and no widget shows its result, the chat model makes a card for that kind of result if it has none yet. A call in an old message gets one when you unfold it. Each new card uses the chat model.
       reply-cards: Draw cards in replies
       reply-cards-description: When a card answers better than text, for example a conversion or a comparison, the chat model draws one in its reply. The card belongs to that reply and is not saved.
       reply-card-frequency: Card frequency
@@ -1779,15 +1787,18 @@ pages:
         high: Often
       ask-questions: Offer answers when asking
       ask-questions-description: When the character asks you something, the likely answers show under its reply, and you answer with a tap. Off, it asks in text.
-      page-description: The card templates that the chat model made for tools without a widget. After you delete one, the chat makes a new one at the next call of its tool, or when you unfold one of its calls.
-      empty: No cards yet. A card appears here after a tool without a widget finishes.
-      source-tool: 'Source: app tool'
-      source-mcp: 'Source: MCP server {server}'
-      used: 'Last used: {date}'
+      page-description: The card templates that the chat model made for tool results that no widget shows. Results of a tool with other top-level fields get their own card. After you delete a card, the chat model makes a new one at the next result of its kind.
+      empty: No cards yet. A card appears here after a tool result that no widget shows.
+      all: All
+      shapes:
+        array: List
+        string: Text
+        number: Number
+        boolean: Yes or no
       show-template: Show template
       hide-template: Hide template
       delete: Delete
-      deleted: 'Deleted the template of {name}. The chat makes a new one at the next call of the tool, or when you unfold one of its calls.'
+      deleted: 'Deleted the "{name}" template. The chat model makes a new one at the next result of its kind.'
     web-search:
       title: Web Search
       description: Let AIRI search the web for current information
@@ -1804,33 +1815,20 @@ pages:
       configured: Web search is ready to use!
     mcp-server:
       title: MCP servers
+      approval-consents:
+        title: Approval notes
+        description: Modes turned on with Remember skip their note next time.
+        lanes:
+          terminal: Command
+          computer_use: Computer Use
+        modes:
+          auto: Auto
+          full: Full
+        none: No remembered modes.
+        reset: Show the note again
       terminal:
         title: Bundled Terminal
         description: Connect the bundled Terminal tools. Commands need approval by default. Enable Turbo for a chat from the chat composer. Save and restart to apply.
-        restore: Show Terminal requests
-        approval: Terminal approval
-        approve: Approve once
-        reject: Reject
-        details: Full executor report
-        pending: Waiting for your approval.
-        scope: This command can change files, start applications, and affect the desktop. Approval applies once to this exact operation.
-        session: Session
-        server: Server
-        tool: Tool
-        turn: Turn
-        call: Call
-        command: Command
-        working-directory: Working directory
-        directory-source: '{source} in the Terminal executor'
-        shell: Shell
-        executor: Executor
-        expires: Expires
-        expires-unlimited: No limit
-        arguments-identity: Full arguments and request identity
-        turn-call: 'Turn {turn} · Call {call}'
-        request-action: 'Request {request} · Action {action}'
-        unavailable: This approval request is unavailable.
-        decision-error: The approval decision could not be sent.
         result:
           executed: Command finished. Review the requested result before continuing.
           failed: Command failed. Earlier effects can remain. Check the executor report before running another command.
@@ -2804,9 +2802,12 @@ pages:
         market_character_template:
           title: Character template from the market
           description: A new device that is online starts with the character that the market offers for its language. Offline, it uses the character built into the app.
+        memory_sync:
+          title: Sync memory
+          description: Characters remember what they learned about you on every signed-in device. Turn off Characters and chats in Account, Sync to keep memory on this device.
         chat_migration:
           title: Move from another AI app
-          description: Import chats, memory, and a character from ChatGPT or Claude in Settings, Data.
+          description: Import chats, memory, and a character from another AI app in Settings, Data.
         account_sync:
           title: Account sync
           description: Sync chats without a live connection, with deleted messages, pins, archives, and imported chats.

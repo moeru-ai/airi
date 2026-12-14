@@ -226,6 +226,60 @@ describe('tools mcp schema', () => {
   })
 })
 
+describe('mcp cancellation', () => {
+  const direct = [{ serverName: 'fixture', name: 'fixture::save', toolName: 'save', exposure: 'direct', inputSchema: { type: 'object', properties: {} } }] as const
+
+  it('keeps a cancelled direct call out of the transport', async () => {
+    const runtime = createRuntime()
+    const [save] = await createMcpTools(runtime, { direct })
+    const abortSignal = AbortSignal.abort(new Error('Cancelled before dispatch.'))
+
+    await expect(save.execute({}, { messages: [], toolCallId: 'before', abortSignal })).resolves.toMatchObject({
+      dispatchOutcome: 'failed_before_dispatch',
+      isError: true,
+    })
+    expect(runtime.callTool).not.toHaveBeenCalled()
+  })
+
+  it.each(['direct', 'proxy'])('leaves the outcome unknown when cancellation interrupts a %s call', async (route) => {
+    const runtime = createRuntime()
+    const controller = new AbortController()
+    vi.mocked(runtime.callTool).mockImplementation(async () => {
+      const error = new Error('Response lost.')
+      controller.abort(error)
+      throw error
+    })
+    const tools = await createMcpTools(runtime, { direct, proxy: 'active' })
+    const name = route === 'direct' ? 'save' : MCP_CALL_TOOL_NAME
+    const save = tools.find(tool => tool.function.name === name)!
+    const input = route === 'direct' ? {} : { name: 'fixture::save', arguments: '{}' }
+
+    await expect(save.execute(input, { messages: [], toolCallId: 'during', abortSignal: controller.signal })).resolves.toMatchObject({
+      dispatchOutcome: 'outcome_unknown',
+      isError: true,
+      content: [{ text: 'Response lost.' }],
+    })
+    expect(runtime.callTool).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    { dispatchOutcome: 'response_received', structuredContent: { status: 'rejected' } },
+    { dispatchOutcome: 'failed_before_dispatch', isError: true, structuredContent: { status: 'cancelled', pendingActionId: 'pending-1' } },
+    { dispatchOutcome: 'outcome_unknown', isError: true, structuredContent: { status: 'unknown', doNotReplay: true, pendingActionId: 'pending-1' } },
+  ] as const)('keeps the Host reply for $dispatchOutcome when cancellation races with it', async (reply) => {
+    const runtime = createRuntime()
+    const controller = new AbortController()
+    vi.mocked(runtime.callTool).mockImplementation(async () => {
+      controller.abort()
+      return reply
+    })
+    const [save] = await createMcpTools(runtime, { direct })
+
+    await expect(save.execute({}, { messages: [], toolCallId: 'settled', abortSignal: controller.signal })).resolves.toEqual(reply)
+    expect(runtime.callTool).toHaveBeenCalledOnce()
+  })
+})
+
 describe('mcp discovery', () => {
   it('exposes only a Host-marked Terminal directly and preserves its runtime execution context', async () => {
     const runtime = createRuntime()

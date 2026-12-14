@@ -1,4 +1,4 @@
-import type { ChatAttachment, ChatInvokedSkill, ChatOrchestratorRuntimeState, ChatOrchestratorSendOptions, CompactMode, Conversation, Recipe, StreamEvent, StreamOptions } from '@proj-airi/core-agent'
+import type { ChatAttachment, ChatFailure, ChatInputMode, ChatInvokedSkill, ChatOrchestratorRuntimeState, ChatOrchestratorSendOptions, CompactMode, Conversation, Recipe, StreamEvent, StreamOptions } from '@proj-airi/core-agent'
 import type { GenerationProvider, GenerationRequest } from '@proj-airi/provider-inference'
 import type { WebSocketEventInputs } from '@proj-airi/server-sdk'
 import type { TraceSpan } from '@proj-airi/trace-kit'
@@ -13,8 +13,9 @@ import type { ToolCallRerunPayload } from './tool-call-rerun'
 import { errorMessageFrom } from '@moeru/std'
 import { decodeBase64 } from '@moeru/std/base64'
 import { fileSource } from '@proj-airi/audio/encoding'
-import { assertRetainedContextFits, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, isBackgroundRecipe, matchKeywordRecipes, measureRequestTokenUsage, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
+import { assertRetainedContextFits, ChatSetupError, classifyFailure, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, isBackgroundRecipe, matchKeywordRecipes, measureRequestTokenUsage, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
 import { supportsResponsesAudioInputEndpoint } from '@proj-airi/provider-inference'
+import { INFERENCE_MAX_REQUEST_BYTES } from '@proj-airi/server-sdk-shared'
 import { ATTR_GEN_AI_AGENT_ID, ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_PROVIDER_NAME, ATTR_GEN_AI_REQUEST_MODEL, ATTR_GEN_AI_TOOL_CALL_ARGUMENTS, ATTR_GEN_AI_TOOL_CALL_ID, ATTR_GEN_AI_TOOL_CALL_RESULT, ATTR_GEN_AI_TOOL_NAME, beginSpan, TraceLinkRelations, trackPath } from '@proj-airi/trace-kit'
 import { AgentAttributes, AgentIdKeys, AgentNames, AgentTracks } from '@proj-airi/trace-kit/agent'
 import { VoiceIdKeys } from '@proj-airi/trace-kit/voice'
@@ -29,9 +30,10 @@ import { useAiriRuntimePrompt } from '../composables/use-airi-runtime-prompt'
 import { getTraceSink, LOCAL_AGENT_ACTOR } from '../composables/use-trace'
 import { modelDeclaresImageInput, useChatVision } from '../composables/vision/use-chat-vision'
 import { useVisionInference } from '../composables/vision/use-vision-inference'
-import { chatAssetIdFrom, inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
+import { inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
+import { encodeImageSmaller } from '../libs/encode-image-smaller'
 import { CONVERSATION_COMPACT_FLAG } from '../libs/feature-flags'
 import { syncedRoles } from '../libs/pinia/synced-context'
 import { createChatAnalyticsHooks, getProviderMode } from '../libs/product-signals/events/chat'
@@ -40,6 +42,7 @@ import {
   AIRI_CHAT_ROUND_ID_HEADER,
   AIRI_CHAT_SESSION_ID_HEADER,
 } from '../libs/product-signals/headers'
+import { fitRequestSize } from '../libs/request-size-budget'
 import { getSpeechBusContext, voiceGenerationEnded } from '../services/speech/bus'
 import { projectApprovalHistory } from '../tools/approval-projection'
 import { ASK_QUESTIONS_TOOL_NAME, askQuestionsContent, composeAskQuestionsPrompt, createAskQuestionsTool } from '../tools/ask-questions'
@@ -57,12 +60,14 @@ import { resolveLlmTools } from './ai/chat-llm/tool-resolver'
 import { useLlmToolsStore } from './ai/chat-llm/tools'
 import { useLlmToolsetPromptsStore } from './ai/chat-llm/toolset-prompts'
 import { useAuthStore } from './auth'
+import { backgroundTaskNoticeText, backgroundTaskSource } from './chat/background-task-notice'
 import { createCompactPriority } from './chat/compact-priority'
 import { createMinecraftContext, createRuntimePromptContext, createUserAccountContext } from './chat/context-providers'
 import { useChatContextStore } from './chat/context-store'
 import { selectContextTokenCounter } from './chat/context-token-request'
 import { describeChatImages, replaceToolResultImages } from './chat/image-projection'
 import { composeRecipeSpacePrompt, composeSystemPrompt } from './chat/prompt-recipe'
+import { retryContentFrom, retrySource } from './chat/retry'
 import { staysLocal } from './chat/session-locality'
 import { useChatSessionStore } from './chat/session-store'
 import { useChatStreamStore } from './chat/stream-store'
@@ -97,6 +102,8 @@ export interface ChatSendPayload {
   attachments?: ChatAttachment[]
   /** Original input metadata for chat hooks and telemetry. */
   input?: WebSocketEventInputs
+  /** Low-cardinality voice/text origin for product analytics. */
+  inputMode?: ChatInputMode
   /** Session that owns the new turn. */
   sessionId: string
   /** Message that the new user turn replies to in the target session. */
@@ -161,6 +168,27 @@ export interface ChatToolCallRerunPayload extends Omit<ToolCallRerunPayload, 'se
 
 type ProviderHistoryMessage = Exclude<ChatHistoryItem, { role: 'error' }>
 
+/**
+ * The measurement covers the messages and the tools. The request also sends its model, stream options, and
+ * sampling settings, which take far less than this.
+ */
+const REQUEST_ENVELOPE_RESERVE_BYTES = 64 * 1024
+
+/**
+ * Keeps a request to the AIRI service under the body limit of its inference routes. The service and the client read
+ * the same limit, so a request with screenshots never fails as too large. A third-party service has its own limit,
+ * which the client does not know, so its requests go out as they are.
+ */
+async function fitServiceRequestSize(conversation: Conversation, target: { providerId?: string, measureContextBytes: (conversation: Conversation) => number }) {
+  if (!target.providerId || getProviderMode(target.providerId) !== 'official')
+    return conversation
+  return await fitRequestSize(conversation, {
+    maxBytes: INFERENCE_MAX_REQUEST_BYTES - REQUEST_ENVELOPE_RESERVE_BYTES,
+    measure: target.measureContextBytes,
+    encode: encodeImageSmaller,
+  })
+}
+
 function toProviderHistory(messages: ChatHistoryItem[]): Message[] {
   return messages.filter((message): message is ProviderHistoryMessage => message.role !== 'error')
 }
@@ -192,69 +220,6 @@ function waitWithSignal<T>(promise: Promise<T>, signal: AbortSignal) {
 /** Whether a consciousness selection can send. The `prompt-api` provider runs without a selected model. */
 function isChatSelectionReady(providerId: string, modelId: string) {
   return !!providerId && (!!modelId || providerId === 'prompt-api')
-}
-
-function retryContentFrom(message: ChatHistoryItem | undefined): Pick<ChatSendPayload, 'attachments' | 'text'> | null {
-  if (!message || message.role !== 'user')
-    return null
-
-  if (typeof message.content === 'string') {
-    const text = message.content.trim()
-    return text ? { text } : null
-  }
-
-  if (!Array.isArray(message.content))
-    return null
-
-  const text = message.content.reduce<string[]>((texts, part) => {
-    if (part.type !== 'text')
-      return texts
-
-    const value = part.text?.trim()
-    if (value)
-      texts.push(value)
-
-    return texts
-  }, []).join('\n\n')
-
-  const attachments = message.content.flatMap((part): ChatAttachment[] => {
-    if (part.type === 'input_audio') {
-      const mimeType = part.input_audio.format === 'wav' ? 'audio/wav' : 'audio/mpeg'
-      return [chatAssetIdFrom(part.input_audio.data)
-        ? { type: 'audio', url: part.input_audio.data, mimeType }
-        : { type: 'audio', data: part.input_audio.data, mimeType }]
-    }
-    if (part.type !== 'image_url')
-      return []
-
-    if (chatAssetIdFrom(part.image_url.url))
-      return [{ type: 'image', url: part.image_url.url }]
-    const match = /^data:([^;,]+);base64,(.+)$/.exec(part.image_url.url)
-    return match ? [{ type: 'image' as const, mimeType: match[1], data: match[2] }] : []
-  })
-
-  return text || attachments.length ? { text, attachments } : null
-}
-
-function retrySourceIndexFrom(messages: ChatHistoryItem[], index: number): number {
-  const targetMessage = messages[index]
-  if (!targetMessage)
-    return -1
-
-  if (targetMessage.role === 'user')
-    return index
-
-  if (targetMessage.role !== 'assistant' && targetMessage.role !== 'error')
-    return -1
-
-  const precedingMessage = messages[index - 1]
-  if (precedingMessage?.role === 'user')
-    return index - 1
-
-  if (precedingMessage?.role === 'assistant' && precedingMessage.interrupted && messages[index - 2]?.role === 'user')
-    return index - 2
-
-  return -1
 }
 
 export type { QueuedSendSnapshot } from '@proj-airi/core-agent'
@@ -555,8 +520,8 @@ export const useChatStore = defineStore('chat', () => {
   /** Runs one task: its own send without voice, then its status and a notice to the parent conversation. */
   async function runBackgroundTask(recipe: Recipe, sessionId: string, request: { parentSessionId: string, task: string, tools: ChatToolReference[] }) {
     const notify = (ok: boolean, text: string) => notifyConversation(request.parentSessionId, {
-      source: `recipe:${recipe.name}`,
-      text: `${ok ? `The background task "${recipe.name}" finished.` : `The background task "${recipe.name}" could not finish.`}\n${text.trim()}`,
+      source: backgroundTaskSource(recipe.name),
+      text: backgroundTaskNoticeText(recipe.name, ok, text),
     })
     // A cancelled send ends without an error. Only the change that moves the task out of `running` reports, so a stopped task never reports a result.
     try {
@@ -890,7 +855,7 @@ export const useChatStore = defineStore('chat', () => {
       // Throws when the provider is not configured, fails, or returns no text.
       const transcribeRecording = async (recording: { data: string, format?: string }) => {
         if (!hearing.configured)
-          throw new Error('Configure a transcription provider to send audio to this model')
+          throw new ChatSetupError('Configure a transcription provider to send audio to this model')
         // The recording belongs to this turn. A voice input of another turn can run at the same time.
         transcriber ??= hearing.createTranscriber(undefined, { ids: turnIds })
 
@@ -1082,7 +1047,7 @@ export const useChatStore = defineStore('chat', () => {
           if (!sessionId) {
             if (tokenBudget.contextWindowTokens)
               assertRetainedContextFits(await measureTokens(projected))
-            return projected
+            return await fitServiceRequestSize(projected, target)
           }
           let compact = conversationCompacts.get(sessionId)
           if (!compact) {
@@ -1122,7 +1087,7 @@ export const useChatStore = defineStore('chat', () => {
             return summary
           }
           const scheduleTokens = tokenBudget.inputBudgetTokens !== undefined
-          const prepared = await compact.prepare(projected, {
+          const compacted = await compact.prepare(projected, {
             ...target,
             tokenSoftLimit: tokenBudget.inputBudgetTokens,
             estimateContextTokens: scheduleTokens ? estimateTokens : undefined,
@@ -1131,6 +1096,7 @@ export const useChatStore = defineStore('chat', () => {
               ? compactPriority.summarize(currentSignal => summarize(snapshot, currentSignal), signal)
               : summarize(snapshot, signal),
           }, options?.abortSignal)
+          const prepared = await fitServiceRequestSize(compacted, target)
           const measured = await measureTokens(prepared)
           if (!fitsContextWindow(measured)) {
             const floor = compactMode.value === 'off' ? prepared : compact.retainedFloor(projected)
@@ -1386,7 +1352,7 @@ export const useChatStore = defineStore('chat', () => {
           content: extractMessageText(message),
         })
       }
-      // Each finished call of a saved reply becomes the latest call on the card of its tool.
+      // Each finished call of a saved reply that the card of its tool draws becomes the latest call on that card.
       for (const slice of message.slices) {
         if (slice.type !== 'tool-call')
           continue
@@ -1419,6 +1385,8 @@ export const useChatStore = defineStore('chat', () => {
     abort: AbortController
     request: ReturnType<typeof runtime.submit>
   }>()
+  // One Retry owns the cut and its rollback until the new user message is stored.
+  const retryHistoryWrites = new Map<string, { key: string, released: Promise<void>, abort: AbortController }>()
 
   /** Hold queued sends through local persistence, even after the provider stream ends. */
   function trackForegroundSend(
@@ -1429,15 +1397,18 @@ export const useChatStore = defineStore('chat', () => {
     prepare: () => Promise<ChatOrchestratorSendOptions>,
     signal = abort.signal,
   ): ReturnType<typeof runtime.submit> {
+    const retryWrite = retryHistoryWrites.get(sessionId)
     const release = compactPriority.beginForeground()
-    // A cancelled preparation may never return. Release only this queued lease;
-    // once submitted, the runtime's settlement and the actual stream own their leases.
+    // A cancelled preparation can outlive its queued lease. The runtime and stream own their leases after submission.
     signal.addEventListener('abort', release, { once: true })
     if (signal.aborted)
       release()
-    // Read synchronous preferences (such as direct-ingest sticker eligibility) on this call, not a later tick.
     const prepared = (async () => {
       signal.throwIfAborted()
+      // Only the retry's own request can use the cut while it is uncommitted.
+      if (retryWrite && retryWrite.key !== key)
+        await waitWithSignal(retryWrite.released, signal)
+      // Other sends start preparation here. Without a cut, they still read synchronous preferences on this call.
       const options = await prepare()
       signal.throwIfAborted()
       signal.removeEventListener('abort', release)
@@ -1462,10 +1433,14 @@ export const useChatStore = defineStore('chat', () => {
     return [...requests.values()].some(entry => entry.sessionId === sessionId)
   }
 
-  /** Aborts every request of one session, including requests that still prepare. */
-  function abortSessionRequests(sessionId: string, reason: unknown) {
+  /** Aborts requests and history cuts before submission, in one session or all sessions. */
+  function abortSessionRequests(sessionId: string | undefined, reason: unknown) {
+    for (const [id, retryWrite] of retryHistoryWrites) {
+      if (!sessionId || id === sessionId)
+        retryWrite.abort.abort(reason)
+    }
     for (const entry of requests.values()) {
-      if (entry.sessionId === sessionId)
+      if (!sessionId || entry.sessionId === sessionId)
         entry.abort.abort(reason)
     }
   }
@@ -1591,15 +1566,30 @@ export const useChatStore = defineStore('chat', () => {
     await chatSession.deleteMessage(payload)
   }
 
+  /**
+   * Tags a failed send with its origin. An upstream failure also records whether the AIRI service answered. The card
+   * then offers sign-in for the AIRI service, and the provider settings for a service with the owner's own key.
+   */
+  function failureOf(sessionId: string, error: unknown): ChatFailure | undefined {
+    const failure = classifyFailure(error)
+    if (failure?.origin !== 'upstream')
+      return failure
+    const [characterId] = chatSession.characterMembersOf(sessionId)
+    const providerId = characterId ? cardStore.getModules(characterId).consciousness.provider : undefined
+    return providerId && getProviderMode(providerId) === 'official' ? { ...failure, official: true } : failure
+  }
+
   function appendSendError(sessionId: string, error: unknown) {
     if (error instanceof DOMException && error.name === 'AbortError')
       return
     if (!chatSession.getSessionMessagesIfLoaded(sessionId))
       return
 
+    const failure = failureOf(sessionId, error)
     void chatSession.storeMessage(sessionId, {
       role: 'error',
       content: errorMessageFrom(error) ?? 'Unknown chat operation failure',
+      ...(failure ? { failure } : {}),
       id: nanoid(),
       createdAt: Date.now(),
     }).catch(storeError => console.error('[chat] Failed to store a send error:', errorMessageFrom(storeError)))
@@ -1624,7 +1614,7 @@ export const useChatStore = defineStore('chat', () => {
     // Selecting another card while this turn waits in the queue cannot redirect it.
     const [characterId] = chatSession.characterMembersOf(payload.sessionId)
     if (!characterId)
-      throw new Error('The target session has no character')
+      throw new ChatSetupError('The target session has no character')
 
     const { provider: providerId, model: modelId } = cardStore.getModules(characterId).consciousness
 
@@ -1643,7 +1633,7 @@ export const useChatStore = defineStore('chat', () => {
 
     // The active-selection readiness check does not cover the session character's selection.
     if (!isChatSelectionReady(providerId, modelId))
-      throw new Error('No chat provider or model configured for this character')
+      throw new ChatSetupError('No chat provider or model configured for this character')
 
     // Credit daily check-in Flux before an official-provider turn so zero-balance accounts can send their first message.
     if (getProviderMode(providerId) === 'official') {
@@ -1658,7 +1648,7 @@ export const useChatStore = defineStore('chat', () => {
     signal.throwIfAborted()
 
     if (!chatProvider)
-      throw new Error(`Failed to resolve chat provider "${providerId}"`)
+      throw new ChatSetupError(`Failed to resolve chat provider "${providerId}"`)
 
     const selectedModel = (await consciousnessStore.getModelsForProvider(providerId)).find(model => model.id === modelId)
 
@@ -1669,11 +1659,11 @@ export const useChatStore = defineStore('chat', () => {
     const resolveStep = async () => {
       const selection = cardStore.getModules(characterId).consciousness
       if (!isChatSelectionReady(selection.provider, selection.model))
-        throw new Error('No chat provider or model configured for this character')
+        throw new ChatSetupError('No chat provider or model configured for this character')
 
       const stepProvider = await consciousnessStore.getChatProviderInstance(selection.provider, selection.model)
       if (!stepProvider)
-        throw new Error(`Failed to resolve chat provider "${selection.provider}"`)
+        throw new ChatSetupError(`Failed to resolve chat provider "${selection.provider}"`)
       const stepModel = (await consciousnessStore.getModelsForProvider(selection.provider)).find(model => model.id === selection.model)
 
       return {
@@ -1702,6 +1692,7 @@ export const useChatStore = defineStore('chat', () => {
       messageId: payload.messageId,
       attachments: await storeChatAttachments(payload.attachments, payload.sessionId),
       input: payload.input,
+      inputMode: payload.inputMode ?? (voice ? 'voice_dictation' : undefined),
       replyToMessageId: payload.replyToMessageId,
       toolReferences: payload.tools,
       // A session with scene bindings answers other people, so its reply never speaks on the host.
@@ -1754,15 +1745,18 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function executeSend(payload: ChatSendPayload, extra: HostSendOptions = {}): Promise<ChatSendResult> {
-    const messageCount = chatSession.getSessionMessages(payload.sessionId).length
+    const { sessionId } = payload
+    const readMessageCount = () => chatSession.getSessionMessages(sessionId).length
+    const retryWrite = retryHistoryWrites.get(sessionId)
+    const messageCount = retryWrite ? retryWrite.released.then(readMessageCount) : readMessageCount()
     await startSend(payload, false, extra).done
-    const completedMessages = chatSession.getSessionMessagesIfLoaded(payload.sessionId)
+    const completedMessages = chatSession.getSessionMessagesIfLoaded(sessionId)
     if (!completedMessages)
       throw new Error('Chat session was removed before send completed')
 
     return {
-      messages: completedMessages.slice(messageCount).map(message => structuredClone(toRaw(message))),
-      sessionId: payload.sessionId,
+      messages: completedMessages.slice(await messageCount).map(message => structuredClone(toRaw(message))),
+      sessionId,
     }
   }
 
@@ -1810,14 +1804,22 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Replaces one stored turn with a new execution of its user message. */
   async function retry(payload: ChatRetryPayload): Promise<ChatSendResult> {
-    assertSessionOpen(payload.sessionId)
-    assertChatReady(payload.sessionId)
-    if (!await chatSession.loadSession(payload.sessionId))
+    const { sessionId } = payload
+    assertSessionOpen(sessionId)
+    assertChatReady(sessionId)
+    if (!await chatSession.loadSession(sessionId))
       throw new Error('Failed to load the target chat session')
 
-    const currentMessages = chatSession.getSessionMessages(payload.sessionId)
-    const sourceIndex = retrySourceIndexFrom(currentMessages, payload.index)
-    if (sourceIndex < 0)
+    assertSessionOpen(sessionId)
+    // The send queue only serializes generation. Retry edits history before its request enters the queue.
+    if (hasLocalRequest(sessionId) || retryHistoryWrites.has(sessionId))
+      throw new Error(t('stage.chat.actions.retry-busy'))
+
+    const currentMessages = chatSession.getSessionMessages(sessionId)
+    const sourceIndex = retrySource(currentMessages, payload.index)
+    if (sourceIndex === 'desktop-action')
+      throw new Error(t('stage.chat.actions.retry-desktop-action'))
+    if (sourceIndex === undefined)
       throw new Error('Retry target has no retriable source message')
 
     const sourceMessage = currentMessages[sourceIndex]
@@ -1825,47 +1827,58 @@ export const useChatStore = defineStore('chat', () => {
     if (!retryContent)
       throw new Error('Retry target has no retriable user message')
 
-    // The new turn must not see the source turn or its replies, so the history ends before the source while it runs.
-    // Raw messages, because a reactive proxy cannot leave this context.
+    // The new turn must not see the turn it replaces. Only plain objects can leave this renderer.
     const storedMessages = toRaw(currentMessages).map(message => toRaw(message))
     const retryHistory = storedMessages.slice(0, sourceIndex)
-    await chatSession.replaceSessionHistory(payload.sessionId, retryHistory)
-    // A retried notice stays a notice, so it never becomes owner speech.
-    const request = startSend({
-      sessionId: payload.sessionId,
-      ...retryContent,
-      replyToMessageId: sourceMessage?.replyToMessageId,
-      tools: payload.tools ?? sourceMessage?.tools?.filter(tool => !requiresToolSelection(tool.name)),
-    }, false, sourceMessage?.notice ? { notice: { source: sourceMessage.notice.source } } : {})
-
+    const generation = chatSession.getSessionGeneration(sessionId)
+    const messageId = nanoid()
+    const release = Promise.withResolvers<void>()
+    const abort = new AbortController()
+    retryHistoryWrites.set(sessionId, { key: JSON.stringify([sessionId, messageId]), released: release.promise, abort })
+    let request: ReturnType<typeof runtime.submit>
     try {
+      await chatSession.replaceSessionHistory(sessionId, retryHistory)
+      abort.signal.throwIfAborted()
+      if (generation !== chatSession.getSessionGeneration(sessionId))
+        throw new DOMException('Chat session changed during retry', 'AbortError')
+      // A retried notice stays a notice, so it never becomes owner speech.
+      request = startSend({
+        sessionId,
+        messageId,
+        ...retryContent,
+        replyToMessageId: sourceMessage?.replyToMessageId,
+        tools: payload.tools ?? sourceMessage?.tools?.filter(tool => !requiresToolSelection(tool.name)),
+      }, false, sourceMessage?.notice ? { notice: { source: sourceMessage.notice.source } } : {})
       await request.accepted
     }
     catch (error) {
-      // The new turn was never stored. The source turn can hold the only copy of a recording or image, so it comes back.
-      // The same message identities mean that nothing else changed the history meanwhile.
-      const historyIds = chatSession.getSessionMessagesIfLoaded(payload.sessionId)?.map(message => message.id)
-      if (isEqual(historyIds, retryHistory.map(message => message.id)))
-        await chatSession.replaceSessionHistory(payload.sessionId, storedMessages)
-      appendSendError(payload.sessionId, error)
+      // Restore the only copy of the old turn's attachments if the new turn was not stored and this cut still owns the history.
+      const historyIds = chatSession.getSessionMessagesIfLoaded(sessionId)?.map(message => message.id)
+      if (generation === chatSession.getSessionGeneration(sessionId) && isEqual(historyIds, retryHistory.map(message => message.id)))
+        await chatSession.replaceSessionHistory(sessionId, storedMessages)
+      appendSendError(sessionId, error)
       throw error
+    }
+    finally {
+      retryHistoryWrites.delete(sessionId)
+      release.resolve()
     }
 
     try {
       await request.done
     }
     catch (error) {
-      appendSendError(payload.sessionId, error)
+      appendSendError(sessionId, error)
       throw error
     }
 
-    const completedMessages = chatSession.getSessionMessagesIfLoaded(payload.sessionId)
+    const completedMessages = chatSession.getSessionMessagesIfLoaded(sessionId)
     if (!completedMessages)
       throw new Error('Chat session was removed before send completed')
 
     return {
       messages: completedMessages.slice(sourceIndex).map(message => structuredClone(toRaw(message))),
-      sessionId: payload.sessionId,
+      sessionId,
     }
   }
 
@@ -1958,10 +1971,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function cancelPendingSends(sessionId?: string) {
-    for (const request of requests.values()) {
-      if (!sessionId || request.sessionId === sessionId)
-        request.abort.abort(new DOMException('Chat turn cancelled', 'AbortError'))
-    }
+    abortSessionRequests(sessionId, new DOMException('Chat turn cancelled', 'AbortError'))
     runtime.cancelPendingSends(sessionId)
   }
 

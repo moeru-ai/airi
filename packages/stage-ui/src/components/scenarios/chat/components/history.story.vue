@@ -3,7 +3,6 @@ import type { ChatAssistantMessage, ChatHistoryItem } from '../../../../types/ch
 
 import { computed, ref } from 'vue'
 
-import ChatScrollVisualizer from '../composables/use-element-scroll-visualize.vue'
 import ChatHistory from './history.vue'
 
 const comprehensiveMessages = ref<ChatHistoryItem[]>([
@@ -251,6 +250,15 @@ const errorMessages = ref<ChatHistoryItem[]>([
     role: 'error',
     content: 'Deployment failed: upstream gateway timed out. Please try again in a minute.',
   },
+  {
+    role: 'user',
+    content: 'Open the browser and read the trending list.',
+  },
+  {
+    role: 'error',
+    content: 'Remote sent 413 response: {"error":"PAYLOAD_TOO_LARGE","message":"Payload Too Large"}',
+    failure: { origin: 'upstream', status: 413, official: true },
+  },
 ])
 
 const interruptedResponseMessages = ref<ChatHistoryItem[]>([
@@ -272,6 +280,20 @@ const interruptedResponseMessages = ref<ChatHistoryItem[]>([
     content: 'The response stream ended unexpectedly. Retry to replace this incomplete response.',
   },
 ])
+
+const desktopRetry: ChatHistoryItem[] = [
+  { role: 'user', content: 'Save the file.' },
+  {
+    role: 'assistant',
+    content: '',
+    interrupted: true,
+    slices: [{ type: 'tool-call', toolCall: { toolName: 'computer_act', toolCallId: 'save', toolCallType: 'function', args: '{}' } }],
+    tool_results: [],
+  },
+  { role: 'error', content: 'The connection closed after the desktop call.', failure: { origin: 'network', timeout: true } },
+  { role: 'user', content: 'What does the document say?' },
+  { role: 'error', content: 'The connection closed before the reply.', failure: { origin: 'network', timeout: true } },
+]
 
 const errorOverflowMessages = ref<ChatHistoryItem[]>([
   {
@@ -394,6 +416,12 @@ const streamingMessage = ref<ChatAssistantMessage>({
       </div>
     </Variant>
 
+    <Variant id="desktop-retry" title="Interrupted desktop action and a later retry">
+      <div class="font-cute">
+        <ChatHistory :messages="desktopRetry" />
+      </div>
+    </Variant>
+
     <Variant
       id="error-overflow"
       title="Error (Overflow)"
@@ -413,13 +441,6 @@ const streamingMessage = ref<ChatAssistantMessage>({
       <div class="font-cute">
         <ChatHistory :messages="interruptedResponseMessages" />
       </div>
-    </Variant>
-
-    <Variant
-      id="scroll-visualizer"
-      title="Scroll Visualizer"
-    >
-      <ChatScrollVisualizer />
     </Variant>
   </Story>
 </template>

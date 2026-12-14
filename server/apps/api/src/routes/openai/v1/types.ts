@@ -1,3 +1,5 @@
+import type Redis from 'ioredis'
+
 import type { GenAiMetrics, RateLimitMetrics, RevenueMetrics } from '../../../otel'
 import type { ConfigKVService } from '../../../services/adapters/config-kv'
 import type { BillingService } from '../../../services/domain/billing/billing-service'
@@ -9,6 +11,7 @@ import type { ProductEventService } from '../../../services/domain/product-event
 import type { ProviderCatalogService } from '../../../services/domain/provider-catalog'
 import type { RequestLogService } from '../../../services/domain/request-log'
 import type { VoicePackService } from '../../../services/domain/voice-packs'
+import type { VoiceUsageMeter } from '../../../services/domain/voice-usage'
 
 export interface V1RouteDeps {
   fluxService: FluxService
@@ -21,7 +24,9 @@ export interface V1RouteDeps {
   llmRouter: LlmRouterService
   voicePackService: VoicePackService
   providerCatalogService: ProviderCatalogService
+  redis?: Redis | null
   genAi?: GenAiMetrics | null
   revenue?: RevenueMetrics | null
   rateLimitMetrics?: RateLimitMetrics | null
+  voiceUsage?: VoiceUsageMeter | null
 }
