@@ -64,6 +64,26 @@ const instructions = ref(props.recipe?.instructions ?? '')
 /** One keyword per row. A form without keywords starts with one empty row. */
 const keywords = ref<string[]>(props.recipe?.keywords.length ? [...props.recipe.keywords] : [''])
 const background = ref(props.recipe?.background ?? false)
+
+/** The code and the cards of a recipe. The editor shows them when the recipe has them, and the owner can change all of it. */
+const hasCode = Boolean(props.recipe?.module || props.recipe?.cards?.length)
+const module = ref(props.recipe?.module ?? '')
+/** One card: a template, or a card of the module with its name. The example data is JSON text while it is edited. */
+const cards = ref((props.recipe?.cards ?? []).map(card => ({
+  name: card.name,
+  template: card.template ?? '',
+  exampleData: JSON.stringify(card.example.data, null, 2),
+  exampleText: card.example.text,
+})))
+
+function parsedData(text: string): { value: unknown } | undefined {
+  try {
+    return { value: JSON.parse(text) }
+  }
+  catch {
+    return undefined
+  }
+}
 const question = ref(decision?.question.instructions ?? '')
 const questionType = ref<QuestionType>(decision?.question.type ?? 'noul')
 const answers = ref<AnswerRow[]>(decision ? rowsFrom(decision) : [emptyRow(), emptyRow()])
@@ -135,7 +155,7 @@ const canSave = computed(() => {
     return Boolean(question.value.trim()) && words.value.length > 0
       && answers.value.every(row => row.meaning.trim() && (row.action !== 'hint' || row.hint.trim()) && (row.action !== 'recipe' || row.recipeId))
   }
-  return Boolean(instructions.value.trim())
+  return Boolean(instructions.value.trim()) && cards.value.every(card => card.name.trim() && card.exampleText.trim() && parsedData(card.exampleData))
 })
 
 function save() {
@@ -159,6 +179,16 @@ function save() {
     decision: undefined,
     keywords: words.value,
     background: background.value || undefined,
+    ...(hasCode
+      ? {
+          module: module.value.trim() || undefined,
+          cards: cards.value.map(card => ({
+            name: card.name.trim(),
+            ...(card.template.trim() ? { template: card.template.trim() } : {}),
+            example: { data: parsedData(card.exampleData)!.value, text: card.exampleText.trim() },
+          })),
+        }
+      : {}),
   })
 }
 </script>
@@ -175,6 +205,27 @@ function save() {
         </template>
       </FieldValues>
       <FieldCheckbox v-model="background" :label="t(`${KEY}.background.label`)" :description="t(`${KEY}.background.description`)" />
+      <template v-if="hasCode">
+        <FieldTextArea v-model="module" :rows="8" :required="false" :label="t(`${KEY}.code.module`)" :description="t(`${KEY}.code.module_description`)" textarea-class="font-mono text-xs" />
+        <div :class="['flex flex-col', 'gap-2']">
+          <span :class="['text-sm font-medium']">{{ t(`${KEY}.code.cards`) }}</span>
+          <ol :class="['flex flex-col', 'gap-3']">
+            <li
+              v-for="(card, index) in cards"
+              :key="index"
+              :class="['flex flex-col', 'gap-3', 'rounded-lg', 'bg-neutral-100 dark:bg-neutral-900/60', 'p-3']"
+            >
+              <FieldInput v-model="card.name" :label="t(`${KEY}.code.card_name`)" />
+              <FieldTextArea v-model="card.template" :rows="4" :required="false" :label="t(`${KEY}.code.template`)" :description="t(`${KEY}.code.template_description`)" textarea-class="font-mono text-xs" />
+              <FieldTextArea v-model="card.exampleData" :rows="3" :label="t(`${KEY}.code.example_data`)" textarea-class="font-mono text-xs" />
+              <p v-if="!parsedData(card.exampleData)" :class="['-mt-2 text-xs', 'text-neutral-500 dark:text-neutral-400']">
+                {{ t(`${KEY}.code.invalid_json`) }}
+              </p>
+              <FieldInput v-model="card.exampleText" :label="t(`${KEY}.code.example_text`)" />
+            </li>
+          </ol>
+        </div>
+      </template>
     </template>
     <template v-else>
       <FieldValues v-model="keywords" :required="false" :label="t(`${KEY}.add.keywords.label`)">

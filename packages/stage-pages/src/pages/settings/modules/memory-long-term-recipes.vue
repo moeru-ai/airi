@@ -3,7 +3,7 @@ import type { BubblePart } from '@proj-airi/stage-ui/libs/bubble-cards'
 import type { Recipe, RecipeFields } from '@proj-airi/stage-ui/stores/recipes'
 
 import { MODEL_DECIDES_STEPS } from '@proj-airi/core-agent'
-import { ChatBubblePart, WIP } from '@proj-airi/stage-ui/components'
+import { ChatBubblePart, ChatRecipeCardsPreview, WIP } from '@proj-airi/stage-ui/components'
 import { useDownload } from '@proj-airi/stage-ui/composables/download'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { readRecipeFile, recipeFileNameOf, recipeFileOf } from '@proj-airi/stage-ui/libs/recipe-file'
@@ -366,6 +366,13 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
             </span>
             <Button size="sm" variant="primary" :label="t(`${KEY}.approve`)" @click="recipesStore.approve(recipe.id)" />
           </div>
+
+          <!-- The cards of the recipe draw their examples. A proposal that waits for approval can be tried, as in the chat. -->
+          <ChatRecipeCardsPreview
+            v-if="recipe.cards?.length && editingId !== recipe.id"
+            :source="{ id: recipe.id, module: recipe.module, cards: recipe.cards }"
+            :interactive="!recipe.approved"
+          />
 
           <div v-if="editingId === recipe.id" :class="['rounded-xl', 'bg-white dark:bg-neutral-900/60', 'p-4']">
             <RecipeEditor

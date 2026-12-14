@@ -1399,6 +1399,16 @@ pages:
         export: Export
         import_done: 'Imported {name}.'
         import_invalid: This file holds no recipe.
+        code:
+          module: Code
+          module_description: The module of the card scripts. It runs in QuickJS.
+          cards: Cards
+          card_name: Name
+          template: Template
+          template_description: When it is empty, the card of the same name in the code draws the card.
+          example_data: Example data (JSON)
+          example_text: Example text
+          invalid_json: This is not valid JSON.
         builtin:
           source: Built in
           reply-cards:

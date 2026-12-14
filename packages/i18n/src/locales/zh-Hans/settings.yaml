@@ -1320,6 +1320,16 @@ pages:
         export: 导出
         import_done: '已导入「{name}」。'
         import_invalid: 这个文件里没有配方。
+        code:
+          module: 代码
+          module_description: 卡片脚本的模块，在 QuickJS 里运行。
+          cards: 卡片
+          card_name: 名称
+          template: 模板
+          template_description: 留空时，由代码里同名的卡片来画。
+          example_data: 示例数据（JSON）
+          example_text: 示例文字
+          invalid_json: 这不是有效的 JSON。
         builtin:
           source: 内置
           reply-cards:
