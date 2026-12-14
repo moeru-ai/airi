@@ -1,13 +1,13 @@
 import type { Database } from '../../libs/db'
 
 import { eq } from 'drizzle-orm'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { mockDB } from '../../libs/mock-db'
 import { accountChanges, accountSyncCursors } from '../../schemas/account-changes'
 import { attachments } from '../../schemas/attachments'
 import { createChatService } from './chats'
-import { createSyncFeedService } from './sync-feed'
+import { createSyncFeedService, FEED_HYDRATION_BATCH_SIZE } from './sync-feed'
 
 import * as schema from '../../schemas/chats'
 
@@ -129,5 +129,20 @@ describe('sync feed', () => {
     expect(changes.messages.map(message => message.id)).toEqual(['mine-1'])
 
     await expect(feed.readChanges('owner', { since: cursor + 1 })).rejects.toMatchObject({ statusCode: 409 })
+  })
+
+  it('hydrates messages in bounded batches and stops once the response byte budget is reached', async () => {
+    const chats = createChatService(db)
+    const feed = createSyncFeedService(db, chats)
+    const totalMessages = FEED_HYDRATION_BATCH_SIZE + 8
+    await chats.batchWriteChats('owner', [chatOf('large', totalMessages, 'x'.repeat(200 * 1024))])
+
+    const readMessagesSpy = vi.spyOn(chats, 'readSyncMessages')
+    const page = await feed.readChanges('owner', { since: 0, limit: 1000 })
+
+    expect(page.hasMore).toBe(true)
+    expect(page.changes.messages.map(message => message.id)).toEqual(['large-1', 'large-2', 'large-3', 'large-4'])
+    expect(readMessagesSpy).toHaveBeenCalledTimes(1)
+    expect(readMessagesSpy.mock.calls[0]?.[1].length).toBeLessThanOrEqual(FEED_HYDRATION_BATCH_SIZE)
   })
 })

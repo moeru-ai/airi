@@ -773,4 +773,46 @@ describe('change records of the socket and chat routes', () => {
 
     expect(outcomes[0].pushes.map(push => push.userId)).toEqual(['guest', 'owner'])
   })
+
+  it('chunks attachment verification and descriptor lookups across large batches', async () => {
+    const ids = ['att-1', 'att-2', 'att-3', 'att-4', 'att-5']
+    await db.insert(attachments).values(ids.map((id, index) => ({
+      id,
+      ownerId: 'owner',
+      objectKey: `attachments/${id}/original`,
+      mimeType: 'image/png',
+      size: index + 1,
+      sha256: String(index + 1).repeat(64),
+      state: 'ready' as const,
+    })))
+
+    const service = createChatService(db, null, { inChunkSize: 2 })
+    const outcomes: ChatSyncOutcome[] = []
+    service.onSyncOutcome(outcome => outcomes.push(outcome))
+
+    await service.batchWriteChats('owner', [{
+      id: 'chunked',
+      messages: [
+        { id: 'm1', role: 'user', content: 'first', mediaIds: ['att-1', 'att-2', 'att-3'] },
+        { id: 'm2', role: 'user', content: 'second', mediaIds: ['att-3', 'att-4', 'att-5'] },
+      ],
+    }])
+
+    const pushed = outcomes[0]?.pushes[0]?.event.changes.messages ?? []
+    expect(pushed.map(message => message.attachments.map(att => att.id))).toEqual([
+      ['att-1', 'att-2', 'att-3'],
+      ['att-3', 'att-4', 'att-5'],
+    ])
+
+    const pulled = await service.pullMessages('owner', 'chunked', 0)
+    expect(pulled.messages.map(message => message.attachments?.map(att => att.id))).toEqual([
+      ['att-1', 'att-2', 'att-3'],
+      ['att-3', 'att-4', 'att-5'],
+    ])
+
+    await expect(service.batchWriteChats('owner', [{
+      id: 'chunked',
+      messages: [{ id: 'm3', role: 'user', content: 'bad', mediaIds: ['att-1', 'att-2', 'missing'] }],
+    }])).rejects.toMatchObject({ statusCode: 400 })
+  })
 })

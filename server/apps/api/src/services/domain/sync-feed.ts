@@ -16,6 +16,12 @@ import { revokedSyncChat } from './chats'
 /** A response stops before this size, so it stays near the 1 MB that a request body can have. */
 const FEED_MAX_RESPONSE_BYTES = 900 * 1024
 
+/**
+ * Hydrate change rows in bounded groups so a history of large messages does not load an entire
+ * 1,000-row page into memory before the response byte budget stops the page.
+ */
+export const FEED_HYDRATION_BATCH_SIZE = 32
+
 export const FEED_DEFAULT_LIMIT = 500
 export const FEED_MAX_LIMIT = 1000
 
@@ -81,37 +87,48 @@ export function createSyncFeedService(db: Database, chatService: ChatService) {
           : []
         const readableChatIds = new Set(memberships.map(row => row.chatId))
 
-        const chats = await chatService.readSyncChats(tx, page.filter(row => row.category === 'chat' && readableChatIds.has(row.entityId)).map(row => row.entityId))
-        const messages = await chatService.readSyncMessages(tx, page.filter(row => row.category === 'message' && row.parentId !== null && readableChatIds.has(row.parentId)).map(row => row.entityId))
-        const chatsById = new Map(chats.map(chat => [chat.id, chat]))
-        // A chat that the user left has a change row and no membership. The device drops it.
-        const readAt = new Date()
-        for (const row of page) {
-          if (row.category === 'chat' && !readableChatIds.has(row.entityId))
-            chatsById.set(row.entityId, revokedSyncChat(row.entityId, readAt))
-        }
-        const messagesById = new Map(messages.map(message => [message.id, message]))
-
         const changes: { chats: SyncChat[], messages: SyncMessage[] } = { chats: [], messages: [] }
+        const readAt = new Date()
         let bytes = 0
         let lastSeq = options.since
         let cut = false
-        for (const row of page) {
-          const item = row.category === 'chat' ? chatsById.get(row.entityId) : messagesById.get(row.entityId)
-          if (item) {
-            const size = Buffer.byteLength(JSON.stringify(item))
-            // The first item of a page is always returned, so a page always moves the cursor.
-            if (bytes > 0 && bytes + size > FEED_MAX_RESPONSE_BYTES) {
-              cut = true
-              break
-            }
-            bytes += size
-            if (row.category === 'chat')
-              changes.chats.push(item as SyncChat)
-            else
-              changes.messages.push(item as SyncMessage)
+
+        for (let start = 0; start < page.length && !cut; start += FEED_HYDRATION_BATCH_SIZE) {
+          const batch = page.slice(start, start + FEED_HYDRATION_BATCH_SIZE)
+          const batchChatIds = batch
+            .filter(row => row.category === 'chat' && readableChatIds.has(row.entityId))
+            .map(row => row.entityId)
+          const batchMessageIds = batch
+            .filter(row => row.category === 'message' && row.parentId !== null && readableChatIds.has(row.parentId))
+            .map(row => row.entityId)
+
+          const chats = batchChatIds.length > 0 ? await chatService.readSyncChats(tx, batchChatIds) : []
+          const messages = batchMessageIds.length > 0 ? await chatService.readSyncMessages(tx, batchMessageIds) : []
+          const chatsById = new Map(chats.map(chat => [chat.id, chat]))
+          // A chat that the user left has a change row and no membership. The device drops it.
+          for (const row of batch) {
+            if (row.category === 'chat' && !readableChatIds.has(row.entityId))
+              chatsById.set(row.entityId, revokedSyncChat(row.entityId, readAt))
           }
-          lastSeq = row.seq
+          const messagesById = new Map(messages.map(message => [message.id, message]))
+
+          for (const row of batch) {
+            const item = row.category === 'chat' ? chatsById.get(row.entityId) : messagesById.get(row.entityId)
+            if (item) {
+              const size = Buffer.byteLength(JSON.stringify(item))
+              // The first item of a page is always returned, so a page always moves the cursor.
+              if (bytes > 0 && bytes + size > FEED_MAX_RESPONSE_BYTES) {
+                cut = true
+                break
+              }
+              bytes += size
+              if (row.category === 'chat')
+                changes.chats.push(item as SyncChat)
+              else
+                changes.messages.push(item as SyncMessage)
+            }
+            lastSeq = row.seq
+          }
         }
 
         const hasMore = cut || rows.length > limit || hasPendingBackfill

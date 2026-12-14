@@ -38,6 +38,9 @@ type PushMessage = SendMessagesRequest['messages'][number]
  */
 export const MAX_CHAT_MEMBERS = 50
 
+/** Postgres takes at most 65,535 bind parameters per statement. */
+const PG_IN_CHUNK_SIZE = 10_000
+
 /** What one committed write sends to the devices of one user. */
 export interface ChatSyncPush {
   userId: string
@@ -102,7 +105,8 @@ export function resolveSenderId(role: string, userId: string): string | null {
 // Service factory
 // ---------------------------------------------------------------------------
 
-export function createChatService(db: Database, metrics?: EngagementMetrics | null) {
+export function createChatService(db: Database, metrics?: EngagementMetrics | null, options?: { inChunkSize?: number }) {
+  const inChunkSize = options?.inChunkSize ?? PG_IN_CHUNK_SIZE
   // ---- internal helpers ---------------------------------------------------
 
   async function verifyMembership(tx: Transaction, chatId: string, userId: string) {
@@ -132,15 +136,19 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
     const attachmentIds = [...new Set(mediaIds)]
     if (attachmentIds.length === 0)
       return
-    const ownedAttachments = await tx
-      .select({ id: attachments.id })
-      .from(attachments)
-      .where(and(
-        inArray(attachments.id, attachmentIds),
-        eq(attachments.ownerId, userId),
-        eq(attachments.state, 'ready'),
-      ))
-    if (ownedAttachments.length !== attachmentIds.length)
+    let ownedCount = 0
+    for (let start = 0; start < attachmentIds.length; start += inChunkSize) {
+      const ownedAttachments = await tx
+        .select({ id: attachments.id })
+        .from(attachments)
+        .where(and(
+          inArray(attachments.id, attachmentIds.slice(start, start + inChunkSize)),
+          eq(attachments.ownerId, userId),
+          eq(attachments.state, 'ready'),
+        ))
+      ownedCount += ownedAttachments.length
+    }
+    if (ownedCount !== attachmentIds.length)
       throw createBadRequestError('Messages can reference only ready attachments owned by the sender')
   }
 
@@ -182,21 +190,22 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
 
   /** The descriptors of the ready attachments with these ids. */
   async function readAttachmentDescriptors(tx: Transaction, attachmentIds: string[]) {
-    const rows = attachmentIds.length > 0
-      ? await tx
-          .select({ id: attachments.id, mimeType: attachments.mimeType, size: attachments.size, thumbnail: attachments.thumbnail })
-          .from(attachments)
-          .where(and(inArray(attachments.id, attachmentIds), eq(attachments.state, 'ready')))
-      : []
+    const uniqueIds = [...new Set(attachmentIds)]
+    const rows: Array<Pick<typeof attachments.$inferSelect, 'id' | 'mimeType' | 'size' | 'thumbnail'>> = []
+    for (let start = 0; start < uniqueIds.length; start += inChunkSize) {
+      rows.push(...await tx
+        .select({ id: attachments.id, mimeType: attachments.mimeType, size: attachments.size, thumbnail: attachments.thumbnail })
+        .from(attachments)
+        .where(and(inArray(attachments.id, uniqueIds.slice(start, start + inChunkSize)), eq(attachments.state, 'ready'))))
+    }
     return new Map(rows.map(({ id, mimeType, size, thumbnail }) => [id, { id, mimeType, size, ...(thumbnail ? { thumbnail } : {}) }]))
   }
 
   /** The messages with these ids in the shape of the change feed. A deleted message has no content. */
   async function readSyncMessages(tx: Transaction, messageIds: string[]): Promise<SyncMessage[]> {
     const rows: Array<typeof schema.messages.$inferSelect> = []
-    // Postgres takes at most 65535 parameters for one statement.
-    for (let start = 0; start < messageIds.length; start += 10000)
-      rows.push(...await tx.select().from(schema.messages).where(inArray(schema.messages.id, messageIds.slice(start, start + 10000))))
+    for (let start = 0; start < messageIds.length; start += inChunkSize)
+      rows.push(...await tx.select().from(schema.messages).where(inArray(schema.messages.id, messageIds.slice(start, start + inChunkSize))))
 
     const attachmentsById = await readAttachmentDescriptors(tx, [...new Set(rows.flatMap(row => row.deletedAt ? [] : row.mediaIds))])
     return rows
@@ -1115,24 +1124,7 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
           .where(eq(schema.messages.chatId, chatId))
 
         const attachmentIds = [...new Set(rows.flatMap(row => row.deletedAt ? [] : row.mediaIds))]
-        const attachmentRows = attachmentIds.length > 0
-          ? await tx
-              .select({
-                id: attachments.id,
-                mimeType: attachments.mimeType,
-                size: attachments.size,
-                thumbnail: attachments.thumbnail,
-              })
-              .from(attachments)
-              .where(and(
-                inArray(attachments.id, attachmentIds),
-                eq(attachments.state, 'ready'),
-              ))
-          : []
-        const attachmentsById = new Map(attachmentRows.map(({ id, mimeType, size, thumbnail }) => [
-          id,
-          { id, mimeType, size, ...(thumbnail ? { thumbnail } : {}) },
-        ]))
+        const attachmentsById = await readAttachmentDescriptors(tx, attachmentIds)
 
         const wireMessages: WireMessage[] = rows.map(r => ({
           id: r.id,
