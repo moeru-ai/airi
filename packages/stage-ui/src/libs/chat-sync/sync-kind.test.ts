@@ -47,7 +47,7 @@ function setup(records: ChatSessionRecord[] = []) {
   const refuse = new Map<string, number>()
   const removed: string[] = []
   let enabled = true
-  const hooks: { afterRead?: () => void } = {}
+  const hooks: { afterRead?: () => void, beforeUpdate?: () => void } = {}
 
   const host: ChatSyncHost = {
     sessionMetas: userId => [...sessions.values()].map(record => record.meta).filter(meta => meta.userId === userId),
@@ -57,6 +57,7 @@ function setup(records: ChatSessionRecord[] = []) {
       return record
     },
     async updateSession(sessionId, change) {
+      hooks.beforeUpdate?.()
       const next = change(structuredClone(sessions.get(sessionId)))
       if (next)
         sessions.set(sessionId, next)
@@ -372,6 +373,22 @@ describe('chat sync apply', () => {
 
     expect(sessions.get('task')!.meta.title).toBeUndefined()
     expect(sessions.has('group')).toBe(false)
+  })
+
+  it('skips creating a session if the account changed while the update waited in the persistence queue', async () => {
+    const { kind, sessions, chatStates, hooks } = setup()
+    let current = true
+    hooks.beforeUpdate = () => {
+      current = false
+    }
+
+    await kind.apply(
+      { chats: [remoteChat('c1', { title: 'Old account chat' })], messages: [remoteMessage('m1', 'One', 1000)] },
+      { userId: 'owner', isCurrent: () => current },
+    )
+
+    expect(sessions.has('c1')).toBe(false)
+    expect(chatStates.has('c1')).toBe(false)
   })
 })
 

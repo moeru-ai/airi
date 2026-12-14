@@ -403,6 +403,8 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
     const conflicted: string[] = []
     if (chatFields || upserts.length > 0 || removals.length > 0 || (!record && remoteChat)) {
       await host.updateSession(chatId, (current) => {
+        if (!context.isCurrent())
+          return undefined
         // A session of the plan that is gone was removed on this device since the plan.
         if (!current && (!remoteChat || record))
           return undefined
@@ -454,6 +456,9 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
         return { meta, messages }
       })
     }
+
+    if (!context.isCurrent())
+      return
 
     for (const id of conflicted)
       nextState.messages[id] = state.messages[id]

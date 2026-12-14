@@ -136,6 +136,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   // not get dropped while reconcile completes.
   const cloudSyncReady = ref(false)
   const outboxPendingCount = ref(0)
+  const tombstonePendingCount = ref(0)
   let wsClient: ChatWsClient | undefined
   let cloudMapper: CloudChatMapper | undefined
   let cloudReconcileTask: Promise<void> | undefined
@@ -1051,6 +1052,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
         if (!local && !options?.fromAccount)
           await enqueuePersist(() => chatSessionsRepo.addTombstone(currentUserId, cloudChatId ?? sessionId))
       }
+      await refreshTombstonePendingCount()
     }
     else if (isCloudUser) {
       for (const { sessionId, cloudChatId } of removed) {
@@ -1732,6 +1734,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     // The outbox count belongs to the prior user. The identity action refreshes
     // this count after it hydrates the next user.
     outboxPendingCount.value = 0
+    tombstonePendingCount.value = 0
   }
 
   function sessionStateMatchesCurrentUser() {
@@ -1779,6 +1782,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   async function ensureCurrentSession(): Promise<string> {
     const sessionId = await ensureActiveSessionForCharacter()
     await refreshOutboxPendingCount()
+    await refreshTombstonePendingCount()
     ensureCloudWsClient()
     return sessionId
   }
@@ -1824,6 +1828,18 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     }
     const entries = await chatSessionsRepo.getOutbox(userId)
     outboxPendingCount.value = entries.length
+  }
+
+  async function refreshTombstonePendingCount() {
+    const userId = getCurrentUserId()
+    if (userId === 'local') {
+      tombstonePendingCount.value = 0
+      return
+    }
+    const ids = await chatSessionsRepo.getTombstones(userId)
+    if (getCurrentUserId() !== userId)
+      return
+    tombstonePendingCount.value = ids.length
   }
 
   async function prepareOutboxMessage(entry: ChatSendOutboxEntry) {
@@ -2147,7 +2163,10 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     },
 
     deletedChatIds: currentUserId => chatSessionsRepo.getTombstones(currentUserId),
-    forgetDeletedChats: (currentUserId, chatIds) => enqueuePersist(() => chatSessionsRepo.removeTombstones(currentUserId, chatIds)),
+    async forgetDeletedChats(currentUserId, chatIds) {
+      await enqueuePersist(() => chatSessionsRepo.removeTombstones(currentUserId, chatIds))
+      await refreshTombstonePendingCount()
+    },
     staysLocal: staysOnDevice,
   }
 
@@ -2159,7 +2178,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const currentUserId = getCurrentUserId()
     if (!accountSyncEnabled.value || currentUserId === 'local')
       return 0
-    let pending = 0
+    let pending = tombstonePendingCount.value
     for (const meta of Object.values(sessionMetas.value)) {
       if (meta.userId === currentUserId && !staysOnDevice(meta))
         pending += meta.syncDirty ?? (meta.cloudChatId ? 0 : 1)
@@ -2188,6 +2207,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     if (outbox.length > 0)
       await enqueuePersist(() => chatSessionsRepo.dequeueOutbox(currentUserId, outbox.map(entry => entry.messageId)))
     await refreshOutboxPendingCount()
+    await refreshTombstonePendingCount()
   }
 
   async function initialize() {
@@ -2708,6 +2728,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
     cloudSyncReady,
     outboxPendingCount,
+    tombstonePendingCount,
     pushMessageToCloud,
 
     accountSyncHost,

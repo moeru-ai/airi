@@ -264,4 +264,19 @@ describe('chat sessions with the account sync', () => {
     expect(await accountSyncRepo.getChatState('other', 'c1')).toEqual({ chat: 'h3', messages: { m3: 'mh3' } })
     await accountSyncRepo.clearChatStates('other')
   })
+
+  it('includes pending chat deletions in accountSyncPending until forgotten', async () => {
+    const store = await signedInStore()
+    const firstId = store.activeSessionId
+    const secondId = await store.createSession('default', { setActive: false })
+    await store.accountSyncHost.markPushed(firstId, store.sessionMetas[firstId].syncDirty)
+    await store.accountSyncHost.markPushed(secondId, store.sessionMetas[secondId].syncDirty)
+    expect(store.accountSyncPending).toBe(0)
+
+    await store.deleteSession(secondId)
+    expect(store.accountSyncPending).toBe(1)
+
+    await store.accountSyncHost.forgetDeletedChats('owner', [secondId])
+    expect(store.accountSyncPending).toBe(0)
+  })
 })
