@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import type { BubblePartPlace } from '../../../../libs/bubble-cards'
 import type { BubbleImageData } from '../bubble-cards'
 
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useChatAssetUrls } from '../../../../composables/use-chat-asset-urls'
-import { useBackgroundStore } from '../../../../stores/background'
+import { bubbleAssets, useBubbleCardContext } from '../../../../libs/bubble-cards'
 import { useJournalPreviewStore } from '../../../../stores/journal-preview'
 
 /**
@@ -15,17 +14,18 @@ import { useJournalPreviewStore } from '../../../../stores/journal-preview'
  */
 const props = defineProps<{
   data: BubbleImageData
-  place: BubblePartPlace
 }>()
 
 const { t } = useI18n()
-const backgroundStore = useBackgroundStore()
+const { asset } = useBubbleCardContext()
 const preview = useJournalPreviewStore()
 
 const noSources: readonly string[] = Object.freeze([])
-const assetUrls = useChatAssetUrls(() => props.data.src ? [props.data.src] : noSources)
-/** An image of the gallery shows while its entry exists. A sent image shows once its asset loads. */
-const url = computed(() => props.data.entryId ? backgroundStore.getBackgroundUrl(props.data.entryId) : assetUrls.value[0])
+/** A reference to a file of this device resolves through its owner. Any other source is a chat asset or a URL. */
+const referenced = computed(() => Boolean(props.data.src && bubbleAssets.handles(props.data.src)))
+const assetUrls = useChatAssetUrls(() => props.data.src && !referenced.value ? [props.data.src] : noSources)
+/** A file of this device shows while its owner holds it. A sent image shows once its asset loads. */
+const url = computed(() => referenced.value ? asset(props.data.src!) : assetUrls.value[0])
 const thumbnail = computed(() => props.data.thumbnail)
 
 function reveal(event: Event) {

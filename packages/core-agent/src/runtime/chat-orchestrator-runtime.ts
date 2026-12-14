@@ -321,6 +321,13 @@ export interface ToolContent {
 /** Each kind of tool content. The record has a key for every kind, so a new kind fails to compile until it is here. */
 const toolContentTypes: Record<ChatSlicesToolContent['type'], true> = { card: true, choices: true, part: true }
 
+/** The parts of a reply that a card changed after the reply, as lines for the model. */
+function changedPartsOf(message: ChatHistoryItem): string[] {
+  if (message.role !== 'assistant' || !message.slices)
+    return []
+  return message.slices.flatMap(slice => slice.type === 'part' && slice.state !== undefined ? [`- ${slice.kind}: ${slice.text}`] : [])
+}
+
 /** Whether a slice is content that a tool call added. */
 function isToolContentSlice(slice: ChatSlices): slice is ChatSlicesToolContent {
   return Object.hasOwn(toolContentTypes, slice.type)
@@ -647,12 +654,20 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
   function buildContext(history: ChatHistoryItem[]): Conversation {
     const nowTs = now()
     const messagesById = new Map(history.flatMap(message => message.id ? [[message.id, message] as const] : []))
+    // A reply joins the context as the turn that the model generated, so it holds nothing that the owner did on its
+    // cards. The next message of the owner tells the model what each changed part shows now.
+    let changedParts: string[] = []
     const turns = history.flatMap((message, historyIndex): Turn[] => {
+      if (message.role === 'assistant')
+        changedParts.push(...changedPartsOf(message))
       if (message.role === 'assistant' && message.generationTranscript)
         return [structuredClone(unwrapMessage(message.generationTranscript))]
       const noticePrefix = message.role === 'user' && message.notice ? `[Notice from ${message.notice.source}, not a message from the owner.]\n` : ''
+      const partsPrefix = message.role === 'user' && changedParts.length ? `[The owner used cards of your replies. Each card shows now:\n${changedParts.join('\n')}]\n` : ''
+      if (message.role === 'user')
+        changedParts = []
       const source = message.role === 'user'
-        ? prependTextToContent(unwrapMessage(message), `${formatTimePrefix(getStablePromptTimestamp(message, nowTs))}${noticePrefix}${formatReplyPromptPrefix(message.replyToMessageId, messagesById)}`)
+        ? prependTextToContent(unwrapMessage(message), `${formatTimePrefix(getStablePromptTimestamp(message, nowTs))}${noticePrefix}${partsPrefix}${formatReplyPromptPrefix(message.replyToMessageId, messagesById)}`)
         : unwrapMessage(message)
       const turns = chatMessagesToTurns(source.role === 'assistant' && source.providerTranscript?.length ? source.providerTranscript : [source], message.id ?? `history-${historyIndex}`)
       const notice = message.role === 'user' ? message.notice : undefined

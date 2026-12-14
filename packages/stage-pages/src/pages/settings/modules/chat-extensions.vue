@@ -45,15 +45,16 @@ const officialExamples = computed<Record<string, BubblePart | undefined>>(() => 
   // The program writes each text as a JSON string, so a quote in a translation stays inside its value.
   const program = `root = Card([Headline(${JSON.stringify(t(`${KEY}.examples.card-headline`))}), Text(${JSON.stringify(t(`${KEY}.examples.card-body`))})], ${JSON.stringify(t(`${KEY}.examples.card-title`))}, "heart")`
   return {
-    image: { kind: 'image', data: { entryId: 'builtin:cozy-tea-corner', title: t(`${KEY}.examples.image-title`) }, text: t(`${KEY}.examples.image-title`) },
-    sticker: sticker ? { kind: 'sticker', data: { stickerId: sticker }, text: sticker } : undefined,
-    card: { kind: 'card', data: { program, text: t(`${KEY}.examples.card-body`) }, text: t(`${KEY}.examples.card-body`) },
+    image: { id: 'example', kind: 'image', data: { src: 'gallery:builtin:cozy-tea-corner', title: t(`${KEY}.examples.image-title`) }, text: t(`${KEY}.examples.image-title`) },
+    sticker: sticker ? { id: 'example', kind: 'sticker', data: { stickerId: sticker }, text: sticker } : undefined,
+    card: { id: 'example', kind: 'card', data: { program, text: t(`${KEY}.examples.card-body`) }, text: t(`${KEY}.examples.card-body`) },
     choices: {
+      id: 'example',
       kind: 'choices',
       data: { questions: [{ header: t(`${KEY}.examples.question-header`), question: t(`${KEY}.examples.question`), options: [1, 2, 3].map(index => ({ label: t(`${KEY}.examples.option-${index}`) })) }] },
       text: t(`${KEY}.examples.question`),
     },
-    file: { kind: 'file', data: { name: t(`${KEY}.examples.file-name`) }, text: t(`${KEY}.examples.file-name`) },
+    file: { id: 'example', kind: 'file', data: { name: t(`${KEY}.examples.file-name`) }, text: t(`${KEY}.examples.file-name`) },
   }
 })
 
@@ -71,7 +72,7 @@ const tiles = computed(() => {
   const kinds = [...new Set<string>([...READ_KINDS, ...registered.keys()])]
   return kinds.map((kind) => {
     const entry = registered.get(kind)
-    const taken = entry?.under.at(-1)
+    const taken = entry?.under[0]
     const official = Object.hasOwn(KIND_ICONS, kind)
     return {
       kind,
@@ -192,7 +193,7 @@ async function setEnabled(plugin: PluginManifestSummary, enabled: boolean) {
           {{ t(`${KEY}.set-in-tool-cards`) }}
         </RouterLink>
         <div :class="['pb-3']">
-          <ChatBubblePart v-if="tile.example" :part="tile.example" :place="{ occurrence: 0 }" />
+          <ChatBubblePart v-if="tile.example" :part="tile.example" :place="{ partId: tile.example.id }" />
         </div>
       </section>
     </div>

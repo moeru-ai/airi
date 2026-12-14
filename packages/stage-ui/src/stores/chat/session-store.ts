@@ -442,44 +442,32 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   }
 
   /**
-   * Keeps the answers of the owner on the questions of one stored reply. `choicesIndex` counts the question slices of
-   * the reply. It ignores a reply that the session no longer has.
+   * Stores what a card wrote back to one part of a stored reply. `partId` names the part as the bubble reads it: the id
+   * of a part slice, or `slice:<index>` for a stored shape of today. The questions of today keep the state as their
+   * answers. It ignores a reply that the session no longer has, and a part that holds no state.
    */
-  async function storeQuestionAnswers(sessionId: string, messageId: string, choicesIndex: number, answers: string[]) {
+  async function storePartState(sessionId: string, messageId: string, partId: string, state: unknown, text: string) {
     const messages = sessionMessages.value[sessionId]
     const index = messages?.findIndex(message => message.id === messageId) ?? -1
     const message = messages?.[index]
     if (!messages || message?.role !== 'assistant' || !message.slices)
       return
-    let seen = -1
-    const slices = toRaw(message.slices).map((slice) => {
-      if (slice.type !== 'choices' || ++seen !== choicesIndex)
-        return slice
-      return { ...toRaw(slice), answers: [...answers] }
+    const position = partId.startsWith('slice:') ? Number(partId.slice('slice:'.length)) : -1
+    let changed = false
+    const slices = toRaw(message.slices).map((slice, sliceIndex) => {
+      if (slice.type === 'part' && (slice.id === partId || sliceIndex === position)) {
+        changed = true
+        return { ...toRaw(slice), state, text }
+      }
+      if (slice.type === 'choices' && sliceIndex === position && Array.isArray(state) && state.every(answer => typeof answer === 'string')) {
+        changed = true
+        return { ...toRaw(slice), answers: [...state] }
+      }
+      return slice
     })
+    if (!changed)
+      return
     // Spreading a reactive message copies its nested arrays as proxies, which `structuredClone` rejects later.
-    replaceSessionMessages(sessionId, toRaw(messages).with(index, { ...toRaw(message), slices }), { persist: false })
-    await persistSession(sessionId)
-  }
-
-  /**
-   * Replaces the data and the text of one part slice of a stored reply, for a card script that answers an event.
-   * `occurrence` counts the parts of `kind` in the reply, as the bubble counts them. It ignores a reply that the session
-   * no longer has.
-   */
-  async function storePartData(sessionId: string, messageId: string, kind: string, occurrence: number, data: unknown, text: string) {
-    const messages = sessionMessages.value[sessionId]
-    const index = messages?.findIndex(message => message.id === messageId) ?? -1
-    const message = messages?.[index]
-    if (!messages || message?.role !== 'assistant' || !message.slices)
-      return
-    let seen = -1
-    const slices = toRaw(message.slices).map((slice) => {
-      // The bubble reads a sticker, card, or choices slice as the part of the same name, so they count too.
-      if ((slice.type === 'part' ? slice.kind : slice.type) !== kind || ++seen !== occurrence || slice.type !== 'part')
-        return slice
-      return { ...toRaw(slice), data, text }
-    })
     replaceSessionMessages(sessionId, toRaw(messages).with(index, { ...toRaw(message), slices }), { persist: false })
     await persistSession(sessionId)
   }
@@ -2492,8 +2480,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     appendSessionMessage,
     commitUserMessage,
     storeMessage,
-    storeQuestionAnswers,
-    storePartData,
+    storePartState,
     updateUserMessage,
     replaceSessionHistory,
     recordInterruption,
@@ -2544,8 +2531,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       'commitUserMessage',
       'replaceSessionHistory',
       'storeMessage',
-      'storeQuestionAnswers',
-      'storePartData',
+      'storePartState',
       'updateUserMessage',
       'recordInterruption',
       'createSession',

@@ -23,4 +23,4 @@ export const imageJournalToolCallWidget = defineToolCallWidget(ImageJournalToolC
     props: { entryId, title, prompt, mode, message },
     rest: restOf(created.output, { entryId: true, title: true, prompt: true, mode: true, message: true }),
   }
-}, { reply: ({ entryId, title }) => ({ kind: 'image', data: { entryId, title }, text: title }) })
+}, { reply: ({ entryId, title }) => ({ kind: 'image', data: { src: `gallery:${entryId}`, title }, text: title }) })

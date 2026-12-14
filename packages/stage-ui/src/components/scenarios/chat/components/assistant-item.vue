@@ -22,7 +22,7 @@ import ChatToolCallGroup from './tool-call-group.vue'
 
 import { approvalOutcomeOf, approvalStates, askApproval } from '../../../../tools/approval'
 import { MarkdownRenderer } from '../../../markdown'
-import { replyPartOf } from '../bubble-cards'
+import { chatBubbleCards, replyPartOf } from '../bubble-cards'
 import { useBubbleGrowth } from '../composables/use-bubble-growth'
 import { getChatHistoryItemCopyText } from '../utils'
 import { ChatActionMenu } from './action-menu'
@@ -74,7 +74,7 @@ const emit = defineEmits<{
   (e: 'toolCallRerun', payload: ToolCallRerunRequest): void
 }>()
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 
 const resolvedSlices = computed<ChatSlices[]>(() => {
   if (props.message.slices?.length) {
@@ -140,11 +140,12 @@ const pendingLabel = computed(() => {
     return undefined
   if (waitsForOwner.value)
     return t('stage.chat.reply-approval.waiting')
-  if (props.message.pendingContent === 'card')
-    return t('stage.chat.reply-card.drawing')
-  if (props.message.pendingContent === 'choices')
-    return t('stage.chat.reply-choices.writing')
-  return undefined
+  const kind = props.message.pendingContent
+  if (!kind)
+    return undefined
+  // A card names its own waiting text. A kind whose cards name none says that a card is on its way.
+  const pending = chatBubbleCards.stackOf(kind).find(card => card.pending)?.pending ?? 'stage.chat.reply-card.drawing'
+  return te(pending) ? t(pending) : pending
 })
 
 // A call with its own renderer shows by itself. Every other call joins a group with the calls next to it.
@@ -221,29 +222,31 @@ interface PlacedPart {
   place: BubblePartPlace
 }
 
-/** The parts of the reply by slice index. Each part counts its place among the parts of its kind. */
+/** The parts of the reply by slice index. */
 const partsBySlice = computed(() => {
-  const seen = new Map<string, number>()
   const parts = new Map<number, PlacedPart>()
   for (const [index, slice] of resolvedSlices.value.entries()) {
-    const part = replyPartOf(slice)
-    if (!part)
-      continue
-    const occurrence = seen.get(part.kind) ?? 0
-    seen.set(part.kind, occurrence + 1)
-    parts.set(index, { part, place: { messageId: props.message.id, occurrence } })
+    const part = replyPartOf(slice, index)
+    if (part)
+      parts.set(index, { part, place: { messageId: props.message.id, partId: part.id } })
   }
   return parts
 })
 
+/** Whether the cards of a kind put its parts at the end of the reply. */
+function goesLast(kind: string) {
+  return chatBubbleCards.stackOf(kind).some(card => card.last)
+}
+
 /** A part that shows at its place in the reply. */
 function inlinePartOf(sliceIndex: number) {
   const placed = partsBySlice.value.get(sliceIndex)
-  return placed?.part.kind === 'choices' ? undefined : placed
+  return placed && goesLast(placed.part.kind) ? undefined : placed
 }
 
-// The answers that a reply offers close it, wherever the model called for them, so they follow the text that asks.
-const choiceParts = computed(() => [...partsBySlice.value.values()].filter(placed => placed.part.kind === 'choices'))
+// Some parts close a reply wherever the model called for them, for example the answers that it offers, so they follow
+// the text that asks.
+const lastParts = computed(() => [...partsBySlice.value.values()].filter(placed => goesLast(placed.part.kind)))
 const spacingClasses = computed(() => props.variant === 'mobile' ? 'px-2 py-2 text-sm' : 'px-3 py-3')
 const surfaceClasses = computed(() => {
   if (props.surface === 'opaque')
@@ -328,7 +331,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
                 <MarkdownRenderer v-else-if="entry.slice.type === 'text'" :content="entry.slice.text" :streaming="streaming" />
                 <ChatBubblePart v-else-if="inlinePartOf(entry.sliceIndex)" v-bind="inlinePartOf(entry.sliceIndex)!" />
               </template>
-              <ChatBubblePart v-for="placed in choiceParts" :key="`choices-${placed.place.occurrence}`" v-bind="placed" />
+              <ChatBubblePart v-for="placed in lastParts" :key="placed.part.id" v-bind="placed" />
               <div v-if="pendingLabel" :class="['flex items-center gap-1.5 text-[11px]', 'text-neutral-500 dark:text-neutral-400']" aria-live="polite">
                 <span :class="[waitsForOwner ? 'i-tabler:shield' : 'i-svg-spinners:ring-resize', 'text-xs', 'text-primary-500 dark:text-primary-300']" aria-hidden="true" />
                 <span>{{ pendingLabel }}</span>

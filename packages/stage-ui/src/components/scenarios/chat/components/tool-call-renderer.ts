@@ -40,7 +40,7 @@ export interface ChatToolCallWidgetReading {
    * What the call made that the owner asked for, for example an image. The reply shows it under the group, drawn by the
    * card of its kind. The row keeps the widget for the details of the call.
    */
-  reply?: BubblePart
+  reply?: Omit<BubblePart, 'id' | 'state'>
 }
 
 /** A translation key with its named values. A widget names its call with it, and the chat translates it. */
@@ -85,7 +85,7 @@ export function defineToolCallWidget<TComponent extends Component>(
   read: (result: unknown, args: string) => { props: PropsOf<TComponent>, rest?: unknown, failed?: boolean } | undefined,
   options?: Pick<ChatToolCallWidget, 'title'> & {
     /** Reads the part that the reply shows from the props of the row, for example the image that the call made. */
-    reply?: (props: PropsOf<TComponent>) => BubblePart
+    reply?: (props: PropsOf<TComponent>) => Omit<BubblePart, 'id' | 'state'>
   },
 ): ChatToolCallWidget {
   const reply = options?.reply

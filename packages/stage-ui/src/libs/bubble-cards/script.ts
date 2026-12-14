@@ -11,7 +11,7 @@ export interface CardEvent {
 /** What a card script asks the chat to do after an event. */
 export type CardEffect
   = | { send: string }
-    | { update: { data: unknown, text: string } }
+    | { update: { state: unknown, text: string } }
 
 /**
  * A call into a card script runs while the chat draws or answers a press, so a script that loops must not freeze the
@@ -25,9 +25,11 @@ const CALL_BUDGET_MS = 100
 const MEMORY_LIMIT_BYTES = 32 * 1024 * 1024
 
 /**
- * A card script that runs in its own QuickJS runtime. The module exports `view(data)`, which returns the program of the
- * card, and can export `on(event, data)`, which returns an effect. The script keeps no state between calls: the state
- * of a card is the data of its part.
+ * A card script that runs in its own QuickJS runtime. The module exports `view(data, state)`, which returns the program
+ * of the card, and can export `on(event, data, state)`, which returns an effect. The script keeps nothing between calls:
+ * the producer made `data`, and the card writes `state` back to its part.
+ *
+ * The runtime has no host functions. Each function that a host injects is a permission that the owner grants.
  *
  * The runtime lives until `dispose`. The table withdraws the card first, so no part draws with a disposed script.
  */
@@ -82,21 +84,21 @@ export class CardScript {
     }
   }
 
-  /** The program of the card for this data, or `undefined` when the script returns none or fails. */
-  view(data: unknown): string | undefined {
-    const value = this.call('view', [data])
+  /** The program of the card for this part, or `undefined` when the script returns none or fails. */
+  view(data: unknown, state: unknown): string | undefined {
+    const value = this.call('view', [data, state])
     return typeof value === 'string' && value.trim() ? value : undefined
   }
 
   /** The effect of an event, or `undefined` when the script has no `on`, returns nothing, or fails. */
-  on(event: CardEvent, data: unknown): CardEffect | undefined {
-    const value = this.call('on', [event, data])
+  on(event: CardEvent, data: unknown, state: unknown): CardEffect | undefined {
+    const value = this.call('on', [event, data, state])
     if (typeof value !== 'object' || value === null)
       return undefined
     if ('send' in value && typeof value.send === 'string')
       return { send: value.send }
     if ('update' in value && typeof value.update === 'object' && value.update !== null && 'text' in value.update && typeof value.update.text === 'string')
-      return { update: { data: 'data' in value.update ? value.update.data : undefined, text: value.update.text } }
+      return { update: { state: 'state' in value.update ? value.update.state : undefined, text: value.update.text } }
     return undefined
   }
 

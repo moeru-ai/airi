@@ -1,6 +1,7 @@
 import type { InjectionKey, MaybeRefOrGetter } from 'vue'
 
 import type { ChatSendPayload } from '../../../../stores/chat'
+import type { ChatHistoryItem } from '../../../../types/chat'
 
 import { nanoid } from 'nanoid'
 import { storeToRefs } from 'pinia'
@@ -29,6 +30,9 @@ export const chatOwnerSendKey: InjectionKey<ChatOwnerSend> = Symbol.for('airi:ch
  */
 const sendingReplies = shallowReactive(new Set<string>())
 
+/** The messages of a session that is not loaded. One frozen array, so a computed that reads it does not change. */
+const noMessages: readonly ChatHistoryItem[] = Object.freeze([])
+
 /**
  * What a reply lets the owner do from inside it: answer its questions, or take a next step of its card. An action sends
  * the next message of the owner in the chat that shows the reply.
@@ -38,18 +42,23 @@ const sendingReplies = shallowReactive(new Set<string>())
  * a composer provides no send, so its replies lock too.
  *
  * @param messageId The reply. A reply that streams now is not in the history yet, so its actions stay open.
+ * @param sessionId The session of the reply.
+ * @default sessionId the session that the chat shows
  */
-export function useReplyActions(messageId: MaybeRefOrGetter<string | undefined>) {
+export function useReplyActions(messageId: MaybeRefOrGetter<string | undefined>, sessionId?: MaybeRefOrGetter<string | undefined>) {
   const ownerSend = inject(chatOwnerSendKey, undefined)
   const { activeChatArchived } = storeToRefs(useChatStore())
   const sessions = useChatSessionStore()
   const { activeSessionId, messages } = storeToRefs(sessions)
 
+  const replySessionId = computed(() => toValue(sessionId) ?? activeSessionId.value)
+  const replyMessages = computed(() => replySessionId.value === activeSessionId.value ? messages.value : sessions.getSessionMessagesIfLoaded(replySessionId.value) ?? noMessages)
+
   /** Whether the owner wrote after the reply. */
   const superseded = computed(() => {
     const id = toValue(messageId)
-    const index = id ? messages.value.findIndex(message => message.id === id) : -1
-    return index >= 0 && messages.value.slice(index + 1).some(message => message.role === 'user')
+    const index = id ? replyMessages.value.findIndex(message => message.id === id) : -1
+    return index >= 0 && replyMessages.value.slice(index + 1).some(message => message.role === 'user')
   })
   const locked = computed(() => {
     const id = toValue(messageId)
@@ -61,7 +70,7 @@ export function useReplyActions(messageId: MaybeRefOrGetter<string | undefined>)
    * still streams, or undefined when the chat did not take it. The send of the view reports a failed reply in the chat.
    */
   async function send(text: string) {
-    const sessionId = activeSessionId.value
+    const sessionId = replySessionId.value
     if (locked.value || !ownerSend || !text.trim())
       return undefined
     const replyId = toValue(messageId)

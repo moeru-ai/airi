@@ -77,19 +77,18 @@ const sentParts = computed(() => {
   const imageSources = typeof stored === 'string' ? emptySources : stored.flatMap(part => part.type === 'image_url' ? [part.image_url.url] : [])
   const previewCount = thumbnails.value?.length ?? 0
   const parts: { part: BubblePart, place: BubblePartPlace }[] = Array.from({ length: Math.max(imageSources.length, previewCount) }, (_, index) => ({
-    part: { kind: 'image', data: { src: imageSources[index], thumbnail: thumbnails.value?.[index] }, text: t('stage.chat.images.description') },
-    place: { messageId: props.message.id, occurrence: index },
+    part: { id: `image:${index}`, kind: 'image', data: { src: imageSources[index], thumbnail: thumbnails.value?.[index] }, text: t('stage.chat.images.description') },
+    place: { messageId: props.message.id, partId: `image:${index}` },
   }))
   if (typeof stored === 'string')
     return parts
-  let files = 0
-  for (const part of stored) {
+  for (const [index, part] of stored.entries()) {
     if (part.type !== 'file')
       continue
     const name = part.file.filename ?? ''
     parts.push({
-      part: { kind: 'file', data: { name, src: part.file.file_data }, text: name },
-      place: { messageId: props.message.id, occurrence: files++ },
+      part: { id: `content:${index}`, kind: 'file', data: { name, src: part.file.file_data }, text: name },
+      place: { messageId: props.message.id, partId: `content:${index}` },
     })
   }
   return parts
@@ -172,7 +171,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message))
               <span :class="['inline <sm:hidden text-sm font-normal', 'text-black/60 dark:text-white/65']">{{ label }}</span>
             </div>
             <div v-if="sentParts.length" :class="['flex flex-wrap gap-2 py-2']">
-              <ChatBubblePart v-for="placed in sentParts" :key="`${placed.part.kind}-${placed.place.occurrence}`" v-bind="placed" />
+              <ChatBubblePart v-for="placed in sentParts" :key="placed.part.id" v-bind="placed" />
             </div>
             <div v-for="(recording, index) in audio" :key="index" :class="['flex flex-col gap-1', !voiceOnly && 'py-1']">
               <VoiceMessagePlayer :audio="recording.source" surface="none" :aria-label="t('stage.chat.voice-message.preview')" />

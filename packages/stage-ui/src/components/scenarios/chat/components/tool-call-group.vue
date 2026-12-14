@@ -388,9 +388,9 @@ function rerun(item: ToolCallGroupItem) {
         </div>
       </TransitionVertical>
     </HitPill>
-    <template v-for="(call, index) in calls" :key="`reply-${call.key}`">
+    <template v-for="call in calls" :key="`reply-${call.key}`">
       <TransitionVertical :duration="edgeDuration">
-        <ChatBubblePart v-if="call.reply" :part="call.reply" :place="{ messageId, occurrence: index }" />
+        <ChatBubblePart v-if="call.reply" :part="{ id: `reply:${call.key}`, ...call.reply }" :place="{ messageId, partId: `reply:${call.key}` }" />
       </TransitionVertical>
     </template>
   </div>

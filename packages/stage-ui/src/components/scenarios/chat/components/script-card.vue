@@ -1,45 +1,36 @@
 <script setup lang="ts">
-import type { BubblePartPlace } from '../../../../libs/bubble-cards'
+import type { BubblePart } from '../../../../libs/bubble-cards'
 import type { CardEffect, CardScript } from '../../../../libs/bubble-cards/script'
 
-import { storeToRefs } from 'pinia'
 import { provide } from 'vue'
 
+import { useBubbleCardContext } from '../../../../libs/bubble-cards'
 import { CardView } from '../../../../libs/cards'
 import { cardEventsKey } from '../../../../libs/cards/replies'
-import { useChatSessionStore } from '../../../../stores/chat/session-store'
-import { useReplyActions } from '../composables/use-reply-actions'
 
 /**
- * A part that a card script draws. The script turned the data into `program`, and it answers the events of the parts
- * of the program. `send` writes the next message of the owner. `update` stores new data and text in the part, and the
+ * A part that a card script draws. The script turned the part into `program`, and it answers the events of the parts of
+ * the program. `send` writes the next message of the owner. `update` stores a new state and text in the part, and the
  * part draws again from them.
  */
 const props = defineProps<{
-  data: unknown
-  place: BubblePartPlace
-  kind: string
+  part: BubblePart
   program: string
   script: CardScript
 }>()
 
-const sessions = useChatSessionStore()
-const { activeSessionId } = storeToRefs(sessions)
-const { locked, send } = useReplyActions(() => props.place.messageId)
+const { locked, send, update } = useBubbleCardContext()
 
 async function apply(effect: CardEffect) {
-  if ('send' in effect) {
+  if ('send' in effect)
     await send(effect.send)
-    return
-  }
-  // A reply that streams now is not stored yet, so it keeps the data that it has.
-  if (props.place.messageId)
-    await sessions.storePartData(activeSessionId.value, props.place.messageId, props.kind, props.place.occurrence, effect.update.data, effect.update.text)
+  else
+    await update(effect.update.state, effect.update.text)
 }
 
 provide(cardEventsKey, {
   emit: (name, value) => {
-    const effect = props.script.on({ name, value }, props.data)
+    const effect = props.script.on({ name, value }, props.part.data, props.part.state)
     if (effect)
       void apply(effect)
   },
@@ -48,5 +39,5 @@ provide(cardEventsKey, {
 </script>
 
 <template>
-  <CardView :program="props.program" />
+  <CardView :program="props.program" scripted />
 </template>

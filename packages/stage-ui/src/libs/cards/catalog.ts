@@ -394,9 +394,15 @@ const Grid = definePart({
 
 const Board = definePart({
   name: 'Board',
-  description: 'A board of cells for a game, as rows of cells. A cell holds "black" or "white" for a stone, a short text, or "". With lines, the cells sit on the crossings of lines, as in gomoku. A press on an empty cell sends the event with { row, column } to the card script.',
-  props: z.object({ cells: z.array(z.array(z.string())), event: z.string().optional(), lines: z.boolean().optional() }),
-  render: props => h(CardBoard, { cells: props.cells, event: props.event, lines: props.lines }),
+  description: 'A grid of cells, as rows of short texts: a game board, a field, or a month. A cell holds "black" or "white" for a stone, a text, or "". With lines, the cells sit on the crossings of lines. picked cells show a ring, and closed cells take no press. A press on another cell sends the event with { row, column } to the card script.',
+  props: z.object({
+    cells: z.array(z.array(z.string())),
+    event: z.string().optional(),
+    lines: z.boolean().optional(),
+    picked: z.array(z.array(z.number())).optional(),
+    closed: z.array(z.array(z.number())).optional(),
+  }),
+  render: props => h(CardBoard, { cells: props.cells, event: props.event, lines: props.lines, picked: props.picked, closed: props.closed }),
 })
 
 const Button = definePart({

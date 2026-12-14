@@ -69,16 +69,24 @@ export interface ChatChoice {
 }
 
 /**
- * Content of a reply that the card of its kind draws. A tool call or an extension adds it. Places that cannot draw it,
- * such as copy, cloud sync, export, and a chat without a card for the kind, use `text`.
+ * Content of a reply that the card of its kind draws. A tool call, a recipe, or an extension adds it. Places that cannot
+ * draw it, such as copy, cloud sync, export, the model, and a chat without a card for the kind, use `text`.
+ * See `docs/ai/adr/2026-12-15-bubble-cards.md`.
  */
 export interface ChatSlicesPart {
   type: 'part'
+  /** Given by the producer. It stays the same while the reply streams and after the reply is stored. */
+  id: string
   /** An official kind has no prefix, for example `image`. An extension prefixes its own kinds with its extension id. */
   kind: string
-  /** JSON. The card of the kind owns its shape. */
+  /** What the producer made, as JSON. The card of the kind owns its shape. Nothing writes it after the part is stored. */
   data: unknown
-  /** The part as plain text. */
+  /**
+   * What the card wrote back, for example the moves of a game. `data` and `state` stay on the device, and the model never
+   * reads them, so a secret lives here and never in `text`.
+   */
+  state?: unknown
+  /** The part as plain text, written again with each `state`. Copy, sync, search, and the model read it. */
   text: string
 }
 

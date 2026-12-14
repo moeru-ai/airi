@@ -12,13 +12,15 @@ import { evaluateCard } from './program'
 const props = defineProps<{
   program: string
   data?: unknown
+  /** Whether a card script wrote the program. Only a script can use the parts that send events. */
+  scripted?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'broken', problems: string[]): void
 }>()
 
-const card = computed(() => evaluateCard(props.program, props.data))
+const card = computed(() => evaluateCard(props.program, props.data, { scripted: props.scripted }))
 
 watch(() => card.value.problems, (problems) => {
   if (problems.length > 0)
