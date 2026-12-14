@@ -7,6 +7,7 @@ import { APICallError } from '@xsai/shared'
 
 import { streamChatCompletions } from './chat-completions'
 import { DecisionStepLimitReached, DEFAULT_MAX_STEPS } from './decision-budget'
+import { NetworkFailure } from './failure'
 import { createContinuationScope, supportsContentArray, supportsTools } from './request-context'
 import { RequestSwitch } from './request-switch'
 import { streamResponses } from './responses'
@@ -116,6 +117,9 @@ async function streamOnce({
       settled = true
       reject(error)
     }
+    // A rejection of the provider request itself, not of an event consumer. `fetch` rejects with a `TypeError` for a
+    // network error (Fetch standard), so only here a `TypeError` means that the request got no response.
+    const rejectFromProvider = (error: unknown) => rejectOnce(error instanceof TypeError ? new NetworkFailure(error) : error)
     // A request switch retries the request, and a caller abort is a cancellation that the caller already knows about.
     // Logging either one as a failure fills the console during normal speech, for example when a voice plugin
     // cancels a judgement because the speaker continued.
@@ -128,7 +132,7 @@ async function streamOnce({
         if (streamEvent != null)
           await options?.onStreamEvent?.(streamEvent)
         if (streamEvent?.type === 'error')
-          rejectOnce(streamEvent.error)
+          rejectFromProvider(streamEvent.error)
       }
       catch (error) {
         rejectOnce(error)
@@ -197,7 +201,7 @@ async function streamOnce({
           resolveOnce()
           return
         }
-        rejectOnce(error)
+        rejectFromProvider(error)
         if (reportsFailure(error))
           console.error('Stream steps error:', error)
       })

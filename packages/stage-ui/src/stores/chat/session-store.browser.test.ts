@@ -9,7 +9,10 @@ import { createApp, defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
+import { deserializeFollowerSnapshot } from '../../libs/pinia/replicated-chat-history'
 import { useAuthStore } from '../auth'
+import { attribution, capturedReply, context, delivered } from '../fixtures/computer-use'
+import { createLiveComputerUseReceipts } from '../live-computer-use-receipts'
 import { useAiriCardStore } from '../modules/airi-card'
 import { useSyncPreferencesStore } from '../sync-preferences'
 
@@ -94,6 +97,7 @@ function createSyncedContext(namespace: string, leadership: LeadershipMode) {
     callTimeout: 1000,
     leadership,
     namespace,
+    ...(leadership === 'follower-only' ? { deserialize: deserializeFollowerSnapshot } : {}),
   })
   pinia.use(runtime.plugin)
   const card = {
@@ -133,6 +137,66 @@ afterEach(() => {
 })
 
 describe('chat session synchronization', () => {
+  // https://github.com/moeru-ai/airi/pull/3803
+  // ROOT CAUSE:
+  // The follower receives a new copy of all replies when any session changes.
+  // A live receipt now tracks the unchanged reply across these snapshots, but stops when its reply disappears.
+  it('keeps a live desktop receipt across unrelated session snapshots, but not after removal', async () => {
+    const namespace = `chat-live-receipt:${crypto.randomUUID()}`
+    const leaderContext = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leaderContext.runtime.isLeader()).toBe(true))
+    const leader = useChatSessionStore(leaderContext.pinia)
+    await leader.initialize()
+
+    const followerContext = createSyncedContext(namespace, 'follower-only')
+    const follower = useChatSessionStore(followerContext.pinia)
+    await vi.waitFor(() => expect(followerContext.runtime.getLeaderId()).toBe(leaderContext.runtime.participantId))
+    await follower.initialize()
+    const sessionId = await leader.createSession('default')
+    const other = await leader.createSession('default')
+    const original = { ...capturedReply(), id: 'reply' }
+    await leader.storeMessage(sessionId, original)
+
+    const leadReceipts = createLiveComputerUseReceipts()
+    const followReceipts = createLiveComputerUseReceipts()
+    try {
+      const turn = { ...context, sessionId }
+      leadReceipts.begin(turn, 'request')
+      leadReceipts.reserve('request', { ...attribution, sessionId })!('e1', true)
+      leadReceipts.bind('request', turn, original, () => leader.getSessionMessagesIfLoaded(sessionId))
+      const delivery = leadReceipts.end(sessionId, 'request', true)!
+      leadReceipts.confirm(delivery)
+
+      const history = () => follower.getSessionMessagesIfLoaded(sessionId)
+      const reply = () => {
+        const message = history()?.at(-1)
+        if (message?.role === 'assistant')
+          return message
+      }
+      await vi.waitFor(() => expect(reply()?.id).toBe(original.id))
+      const firstCopy = reply()!
+      followReceipts.follow(structuredClone(delivery), history)
+      expect(delivered(firstCopy)).toBe(true)
+
+      await follower.setSessionPinned(other, true)
+      await vi.waitFor(() => {
+        expect(reply()).not.toBe(firstCopy)
+        expect(delivered(reply()!)).toBe(true)
+      })
+      expect(delivered(firstCopy)).toBe(false)
+
+      await leader.clearSessionMessages(sessionId)
+      await vi.waitFor(() => expect(history()).toEqual([]))
+      await leader.storeMessage(sessionId, structuredClone(original))
+      await vi.waitFor(() => expect(reply()?.id).toBe(original.id))
+      expect(delivered(reply()!)).toBe(false)
+    }
+    finally {
+      followReceipts.reset()
+      leadReceipts.reset()
+    }
+  })
+
   it('recovers one persistent external session through the leader without changing local selection', async () => {
     const namespace = `chat-binding:${crypto.randomUUID()}`
     const leaderContext = createSyncedContext(namespace, 'leader-only')

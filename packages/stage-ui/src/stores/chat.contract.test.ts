@@ -14,6 +14,7 @@ import { conversationToChatMessages, streamFrom } from '@proj-airi/core-agent'
 import { ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_TOOL_NAME } from '@proj-airi/trace-kit'
 import { AgentAttributes, AgentIdKeys, AgentNames } from '@proj-airi/trace-kit/agent'
 import { VoiceIdKeys } from '@proj-airi/trace-kit/voice'
+import { APICallError } from '@xsai/shared'
 import { createPinia, defineStore, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -174,6 +175,7 @@ vi.mock('./chat/session-store', () => ({
     },
     replaceSessionHistory: async (sessionId: string, messages: ChatHistoryItem[]) => {
       sessionMessages[sessionId] = messages
+      await persistSessionMessagesMock(sessionId)
     },
     commitUserMessage: (async (sessionId, message) => {
       sessionMessages[sessionId] ??= []
@@ -1207,6 +1209,128 @@ describe('chat store contract', () => {
     expect(prompt).not.toContain('Rules of this channel.')
   })
 
+  // https://github.com/moeru-ai/airi/pull/3803
+  // ROOT CAUSE:
+  // Retry edited history before the send queue could serialize it. Check local requests before cutting history.
+  it.each(['preparing', 'generating'] as const)('keeps the failed turn while another request is %s', async (phase) => {
+    const sessionId = 'session-1'
+    sessionMessages[sessionId].push(
+      { role: 'user', content: 'Summarize the note.', id: 'failed-user' },
+      { role: 'error', content: 'The connection closed.', id: 'failed-error' },
+    )
+    const entered = Promise.withResolvers<void>()
+    const released = Promise.withResolvers<void>()
+    if (phase === 'preparing') {
+      loadSessionMock.mockImplementationOnce(async () => {
+        entered.resolve()
+        await released.promise
+        return true
+      })
+    }
+    llmStreamMock.mockImplementation(async (_model: string, _provider: GenerationProvider, _messages: Conversation, options: StreamOptions) => {
+      if (phase === 'generating') {
+        entered.resolve()
+        await released.promise
+      }
+      await options.onStreamEvent?.({ type: 'finish' })
+    })
+
+    const store = useChatStore()
+    const active = store.send({ sessionId, text: 'Read a different note.' })
+    let queued: typeof active | undefined
+    try {
+      await entered.promise
+      if (phase === 'generating') {
+        queued = store.send({ sessionId, text: 'Read the next note.' })
+        await vi.waitFor(() => expect(store.pendingQueuedSendCount).toBe(1))
+      }
+      const history = sessionMessages[sessionId]
+      await expect(store.retry({ sessionId, index: 2 })).rejects.toThrow('stage.chat.actions.retry-busy')
+      expect(sessionMessages[sessionId]).toBe(history)
+      expect(history[2]?.id).toBe('failed-error')
+    }
+    finally {
+      released.resolve()
+      await Promise.all([active, queued])
+    }
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3803
+  // ROOT CAUSE:
+  // Retry wrote a prefix, then waited for storage. Other requests could read it before Retry restored the old turn.
+  it('holds same-chat sends until a failed retry restores its history', async () => {
+    const sessionId = 'session-1'
+    sessionMessages[sessionId].push(
+      { role: 'user', content: 'Summarize the note.', id: 'failed-user' },
+      { role: 'error', content: 'The connection closed.', id: 'failed-error' },
+    )
+    const cut = Promise.withResolvers<void>()
+    const released = Promise.withResolvers<void>()
+    persistSessionMessagesMock.mockImplementationOnce(async () => {
+      cut.resolve()
+      await released.promise
+      throw new Error('Could not store the new history.')
+    })
+    llmStreamMock.mockImplementation(async (_model: string, _provider: GenerationProvider, _messages: Conversation, options: StreamOptions) => {
+      await options.onStreamEvent?.({ type: 'finish' })
+    })
+
+    const store = useChatStore()
+    const retry = expect(store.retry({ sessionId, index: 2 })).rejects.toThrow('Could not store the new history.')
+    let waiting: ReturnType<typeof store.send> | undefined
+    try {
+      await cut.promise
+      await expect(store.retry({ sessionId, index: 2 })).rejects.toThrow('stage.chat.actions.retry-busy')
+      const cancelled = expect(store.send({ sessionId, messageId: 'cancelled', text: 'Open a different note.' })).rejects.toMatchObject({ name: 'AbortError' })
+      await store.cancelTurn({ sessionId, turnId: 'cancelled' })
+      await cancelled
+      waiting = store.send({ sessionId, text: 'Read a different note.' })
+      await store.send({ sessionId: 'session-2', text: 'Look at this note instead.' })
+      expect(llmStreamMock).toHaveBeenCalledOnce()
+      expect(sessionMessages[sessionId].map(message => message.id)).toEqual(['system'])
+    }
+    finally {
+      released.resolve()
+      await retry
+      await waiting
+    }
+
+    expect(sessionMessages[sessionId].some(message => message.id === 'failed-error')).toBe(true)
+    expect(sessionMessages[sessionId].some(message => message.id === 'cancelled')).toBe(false)
+    expect((await waiting)?.messages).toMatchObject([{ role: 'user', content: 'Read a different note.' }])
+    expect(llmStreamMock).toHaveBeenCalledTimes(2)
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3803
+  // ROOT CAUSE:
+  // Retry did not own a cancellable send until after storage. The cut now also listens for session cancellation.
+  it('restores the old turn when a retry is cancelled before submission', async () => {
+    const sessionId = 'session-1'
+    sessionMessages[sessionId].push(
+      { role: 'user', content: 'Summarize the note.', id: 'failed-user' },
+      { role: 'error', content: 'The connection closed.', id: 'failed-error' },
+    )
+    const cut = Promise.withResolvers<void>()
+    const released = Promise.withResolvers<void>()
+    persistSessionMessagesMock.mockImplementationOnce(async () => {
+      cut.resolve()
+      await released.promise
+    })
+
+    const store = useChatStore()
+    const retry = expect(store.retry({ sessionId, index: 2 })).rejects.toMatchObject({ name: 'AbortError' })
+    try {
+      await cut.promise
+      await store.cancelPendingSends(sessionId)
+    }
+    finally {
+      released.resolve()
+      await retry
+    }
+    expect(sessionMessages[sessionId].map(message => message.id)).toEqual(['system', 'failed-user', 'failed-error'])
+    expect(llmStreamMock).not.toHaveBeenCalled()
+  })
+
   it('preserves image attachments when retrying a failed turn', async () => {
     llmStreamMock.mockImplementation(async (_model: string, _provider: GenerationProvider, _context: Conversation, options: StreamOptions) => {
       await options.onStreamEvent?.({ type: 'finish' })
@@ -2142,6 +2266,7 @@ describe('chat store contract', () => {
       conversation_id: 'session-1',
       error_code: 'llm_response_failed',
       failure_stage: 'llm_response',
+      input_mode: 'text_input',
       model_id: 'gpt-test',
       provider_id: 'mock-provider',
       round_id: expect.any(String),
@@ -2187,6 +2312,43 @@ describe('chat store contract', () => {
       { role: 'user', content: 'show partial output' },
       { role: 'assistant', content: 'complete reply' },
     ])
+  })
+
+  it('stores the origin of a failed send with the error, not only its text', async () => {
+    llmStreamMock.mockImplementationOnce(async () => {
+      throw new APICallError('Remote sent 401 response: {}', { response: new Response('{}', { status: 401 }), responseBody: '{}' })
+    })
+
+    const store = useChatStore()
+    await expect(store.send({ sessionId: 'session-1', text: 'hello' })).rejects.toThrow('Remote sent 401 response')
+
+    await vi.waitFor(() => expect(sessionMessages['session-1']?.at(-1)).toMatchObject({
+      role: 'error',
+      content: 'Remote sent 401 response: {}',
+      failure: { origin: 'upstream', status: 401 },
+    }))
+  })
+
+  // ROOT CAUSE:
+  // Retry dropped the interrupted call and submitted the same request without its execution history.
+  it('keeps an interrupted desktop action and refuses retry from the prompt, reply or error', async () => {
+    llmStreamMock.mockImplementationOnce(async (_model: string, _provider: GenerationProvider, _messages: Conversation, options: StreamOptions) => {
+      await options.onStreamEvent?.({ type: 'tool-call', toolCallId: 'one', toolCallType: 'function', toolName: 'computer_act', args: '{}' })
+      throw new Error('stream interrupted')
+    })
+    const store = useChatStore()
+    await expect(store.send({ sessionId: 'session-1', text: 'Save this file' })).rejects.toThrow('stream interrupted')
+    const history = sessionMessages['session-1']!
+    expect(history.slice(1)).toMatchObject([
+      { role: 'user' },
+      { role: 'assistant', interrupted: true, slices: [{ type: 'tool-call', toolCall: { toolName: 'computer_act' } }] },
+      { role: 'error' },
+    ])
+    for (const index of [3, 2, 1]) {
+      await expect(store.retry({ sessionId: 'session-1', index })).rejects.toThrow('stage.chat.actions.retry-desktop-action')
+      expect(sessionMessages['session-1']).toBe(history)
+    }
+    expect(llmStreamMock).toHaveBeenCalledOnce()
   })
 
   it('rejects retry when an error follows a completed assistant turn', async () => {

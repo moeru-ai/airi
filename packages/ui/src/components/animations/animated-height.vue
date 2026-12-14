@@ -10,8 +10,16 @@ const props = withDefaults(defineProps<{
    * @default 'start'
    */
   align?: 'start' | 'end'
+  /**
+   * The content can be empty, for example a group of cards that come and go. The box then grows from a height of 0
+   * and shrinks to 0. A box that mounts hidden measures 0, so it grows when it shows.
+   *
+   * @default false
+   */
+  fromEmpty?: boolean
 }>(), {
   align: 'start',
+  fromEmpty: false,
 })
 
 /**
@@ -29,8 +37,8 @@ const props = withDefaults(defineProps<{
 const inner = useTemplateRef<HTMLElement>('inner')
 const { height } = useElementSize(inner, undefined, { box: 'border-box' })
 
-// Before the first measure the height is 0. The box keeps its natural height until then.
-const style = computed(() => height.value > 0 ? { height: `${height.value}px` } : undefined)
+// Before the first measure the height is 0. The box keeps its natural height until then, unless it starts empty.
+const style = computed(() => height.value > 0 || props.fromEmpty ? { height: `${height.value}px` } : undefined)
 </script>
 
 <template>

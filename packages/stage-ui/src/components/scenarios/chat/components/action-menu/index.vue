@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import type { ComponentPublicInstance, ComputedRef, ShallowRef } from 'vue'
+import type { ComputedRef, ShallowRef } from 'vue'
 
 import type { ChatActionMenuAction } from '.'
 
 import { errorMessageFromValue, isStageCapacitor, isStageWeb } from '@proj-airi/stage-shared'
-import { useElementVisibility, useEventListener } from '@vueuse/core'
+import { useEventListener } from '@vueuse/core'
 import { animate } from 'animejs'
-import { clamp } from 'es-toolkit'
 import {
   ContextMenuContent,
   ContextMenuItem,
@@ -25,7 +24,6 @@ import { useWebHaptics } from 'web-haptics/vue'
 
 import { createChatActionMenuItems, createChatActionMenuTriggerState } from '.'
 import { useBreakpoints } from '../../../../../composables/use-breakpoints'
-import { useElementScroll } from '../../composables/use-element-scroll'
 
 const props = withDefaults(defineProps<{
   canCopy?: boolean
@@ -36,7 +34,6 @@ const props = withDefaults(defineProps<{
   menuLabel?: string
   placement?: 'left' | 'right'
   pressFeedbackEnabled?: boolean
-  scrollContainer?: HTMLElement | null
 }>(), {
   canCopy: true,
   canReply: false,
@@ -46,7 +43,6 @@ const props = withDefaults(defineProps<{
   menuLabel: 'Message actions',
   placement: 'right',
   pressFeedbackEnabled: false,
-  scrollContainer: null,
 })
 
 const emit = defineEmits<{
@@ -56,36 +52,12 @@ const emit = defineEmits<{
   (e: 'delete'): void
 }>()
 defineSlots<{
-  default: (props: { setMeasuredElement: (element: Element | ComponentPublicInstance | null) => void }) => unknown
+  default: () => unknown
 }>()
 
-const measuredElementRef = shallowRef<HTMLElement | null>(null)
 const contextMenuContainerElementRef = useTemplateRef<HTMLElement>('contextMenuContainer')
-const topSentinelRef = useTemplateRef<HTMLDivElement>('topSentinel')
-const bottomSentinelRef = useTemplateRef<HTMLDivElement>('bottomSentinel')
-const scrollTarget = computed(() => props.scrollContainer)
 const contextMenuOpen = shallowRef(false)
 const dropdownMenuOpen = shallowRef(false)
-const {
-  innerHeight,
-  innerTop,
-  elementHeight,
-  elementTop,
-  hasMeasuredElement,
-  isVisible: messageIsVisible,
-  scrollTarget: effectiveScrollTarget,
-} = useElementScroll(measuredElementRef, scrollTarget)
-
-const topSentinelVisible = useElementVisibility(topSentinelRef, {
-  initialValue: false,
-  scrollTarget: effectiveScrollTarget,
-})
-
-const bottomSentinelVisible = useElementVisibility(bottomSentinelRef, {
-  initialValue: false,
-  scrollTarget: effectiveScrollTarget,
-})
-
 const { trigger } = useWebHaptics()
 const { isMobile } = useBreakpoints()
 const { t } = useI18n()
@@ -119,27 +91,6 @@ const itemClasses = [
   'transition-colors duration-150 ease-in-out',
 ]
 
-const topIsVisible = computed(() => topSentinelVisible.value)
-const bottomIsVisible = computed(() => bottomSentinelVisible.value)
-const floatingInMiddle = computed(() => !topIsVisible.value && !bottomIsVisible.value)
-
-const floatingTop = computed(() => {
-  if (!hasMeasuredElement.value || !messageIsVisible.value || !floatingInMiddle.value)
-    return 0
-
-  const buttonSize = 32
-  const relativeInnerMiddle = innerTop.value - elementTop.value + innerHeight.value / 2 - buttonSize / 2
-  return clamp(relativeInnerMiddle, 0, Math.max(elementHeight.value - buttonSize, 0))
-})
-
-const showFloatingTrigger = computed(() => !topIsVisible.value)
-
-const triggerStyle = computed(() => (
-  bottomIsVisible.value
-    ? undefined
-    : { top: `${floatingTop.value}px` }
-))
-
 function handleContextMenuOpenChange(open: boolean) {
   contextMenuOpen.value = open
 
@@ -149,10 +100,6 @@ function handleContextMenuOpenChange(open: boolean) {
 
 function handleDropdownMenuOpenChange(open: boolean) {
   dropdownMenuOpen.value = open
-}
-
-function setMeasuredElement(element: Element | ComponentPublicInstance | null) {
-  measuredElementRef.value = element instanceof HTMLElement ? element : null
 }
 
 /** Cancels long-press feedback after 8 pixels of touch travel. */
@@ -339,50 +286,49 @@ onUnmounted(() => scaleAnimation?.cancel())
           transform: `scale(${pressedAnimatable.scale / 100})`,
         }"
       >
-        <div
-          ref="topSentinel"
-          aria-hidden="true"
-          class="pointer-events-none absolute inset-x-0 top-0 h-px opacity-0"
-        />
-        <div
-          ref="bottomSentinel"
-          aria-hidden="true"
-          class="pointer-events-none absolute inset-x-0 bottom-0 h-px opacity-0"
-        />
-
         <DropdownMenuRoot @update:open="handleDropdownMenuOpenChange">
-          <DropdownMenuTrigger
+          <!--
+            The trigger rides in a column as tall as the message. It sticks where the first message rests, below the
+            controls at the top of the history, so a long message keeps its actions in reach. A message whose top is in
+            view holds it at that top, and the end of the message carries it up. The browser places it in the frame of
+            the scroll, so it moves with the message and never jumps between places.
+          -->
+          <div
             v-if="hasMenuItems && !shouldDisableDropdownMenu"
-            as-child
             :class="[
-              'absolute z-10 opacity-0 transition-opacity duration-200',
-              'group-hover/chat-action:opacity-100 group-focus-within/chat-action:opacity-100',
-              forceVisible ? 'opacity-100' : '',
+              'pointer-events-none absolute inset-y-0 z-10 w-8',
               props.placement === 'left' ? 'left-0 translate-x-[calc(-100%-8px)]' : 'right-0 translate-x-[calc(100%+8px)]',
-              showFloatingTrigger && bottomIsVisible ? 'bottom-0' : 'top-0',
             ]"
-            :style="triggerStyle"
           >
-            <button
+            <DropdownMenuTrigger
+              as-child
               :class="[
-                'h-8 w-8 flex items-center justify-center rounded-lg',
-                'bg-white/85 text-neutral-500 backdrop-blur-sm',
-                'dark:bg-neutral-900/85 dark:text-neutral-300',
-                'transition-colors hover:text-primary-500 dark:hover:text-primary-300',
+                'pointer-events-auto sticky top-[var(--chat-history-top-inset,1rem)] opacity-0 transition-opacity duration-200',
+                'group-hover/chat-action:opacity-100 group-focus-within/chat-action:opacity-100',
+                forceVisible ? 'opacity-100' : '',
               ]"
-              :aria-label="menuLabel"
             >
-              <div
+              <button
                 :class="[
-                  triggerState.icon,
-                  'text-base',
-                  triggerState.tone === 'success' ? 'text-emerald-600 dark:text-emerald-300' : '',
+                  'h-8 w-8 flex items-center justify-center rounded-lg',
+                  'bg-white/85 text-neutral-500 backdrop-blur-sm',
+                  'dark:bg-neutral-900/85 dark:text-neutral-300',
+                  'transition-colors hover:text-primary-500 dark:hover:text-primary-300',
                 ]"
-              />
-            </button>
-          </DropdownMenuTrigger>
+                :aria-label="menuLabel"
+              >
+                <div
+                  :class="[
+                    triggerState.icon,
+                    'text-base',
+                    triggerState.tone === 'success' ? 'text-emerald-600 dark:text-emerald-300' : '',
+                  ]"
+                />
+              </button>
+            </DropdownMenuTrigger>
+          </div>
 
-          <slot :set-measured-element="setMeasuredElement" />
+          <slot />
 
           <DropdownMenuPortal>
             <DropdownMenuContent
