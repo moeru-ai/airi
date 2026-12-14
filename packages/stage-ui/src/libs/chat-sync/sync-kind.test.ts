@@ -388,4 +388,20 @@ describe('chat sync reset', () => {
     await kind.push(context)
     expect(requests.at(-1)!.chats[0].messages).toMatchObject([{ id: 'm1' }])
   })
+
+  it('stops uploading subsequent sessions when sync is disabled mid-push', async () => {
+    const records = Array.from({ length: 55 }, (_, i) => ({ meta: metaOf(`c-${i}`), messages: [userMessage(`m-${i}`, `Msg ${i}`, 1000 + i)] }))
+    const { kind, requests, hooks, setEnabled } = setup(records)
+    let readCount = 0
+    hooks.afterRead = () => {
+      readCount += 1
+      if (readCount >= 2)
+        setEnabled(false)
+    }
+
+    const result = await kind.push(context)
+
+    expect(requests.length).toBe(0)
+    expect(result.pending).toBe(55)
+  })
 })

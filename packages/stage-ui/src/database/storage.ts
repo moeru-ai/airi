@@ -30,6 +30,8 @@ storage.mount('recipes', indexedDbDriver({ dbName: 'airi-recipes', storeName: 'r
 storage.mount('stickers', indexedDbDriver({ dbName: 'airi-sticker-library', storeName: 'records' }))
 /** Recently deleted items of this device, keyed by `<kind>/<item id>`. */
 storage.mount('trash', indexedDbDriver({ dbName: 'airi-trash', storeName: 'items' }))
+/** Account sync cursor and per-chat hashes. Dedicated store without `base`, so `getKeys()` resolves directly. */
+storage.mount('account-sync', indexedDbDriver({ dbName: 'airi-account-sync', storeName: 'state' }))
 
 /**
  * Reads the raw value of each key that starts with `prefix`.

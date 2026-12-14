@@ -1,7 +1,10 @@
+import { prefixStorage } from 'unstorage'
+
 import { storage } from '../storage'
 
-const cursorKey = (userId: string) => `local:account-sync/cursor/${userId}`
-const chatStatePrefix = (userId: string) => `local:account-sync/chats/${userId}/`
+const records = prefixStorage(storage, 'account-sync')
+const cursorKey = (userId: string) => `cursor/${userId}`
+const chatStatePrefix = (userId: string) => `chats/${userId}/`
 
 /**
  * What the account holds of one chat, as this device last saw it. Each value is a hash of the compared content.
@@ -18,28 +21,29 @@ export interface ChatSyncState {
 export const accountSyncRepo = {
   /** The feed cursor of the account. Zero means that the device has read nothing. */
   async getCursor(userId: string) {
-    return await storage.getItemRaw<number>(cursorKey(userId)) ?? 0
+    return await records.getItemRaw<number>(cursorKey(userId)) ?? 0
   },
 
   async saveCursor(userId: string, cursor: number) {
-    await storage.setItemRaw(cursorKey(userId), cursor)
+    await records.setItemRaw(cursorKey(userId), cursor)
   },
 
   async getChatState(userId: string, chatId: string): Promise<ChatSyncState> {
-    return await storage.getItemRaw<ChatSyncState>(`${chatStatePrefix(userId)}${chatId}`) ?? { messages: {} }
+    return await records.getItemRaw<ChatSyncState>(`${chatStatePrefix(userId)}${chatId}`) ?? { messages: {} }
   },
 
   async saveChatState(userId: string, chatId: string, state: ChatSyncState) {
-    await storage.setItemRaw(`${chatStatePrefix(userId)}${chatId}`, state)
+    await records.setItemRaw(`${chatStatePrefix(userId)}${chatId}`, state)
   },
 
   async removeChatState(userId: string, chatId: string) {
-    await storage.removeItem(`${chatStatePrefix(userId)}${chatId}`)
+    await records.removeItem(`${chatStatePrefix(userId)}${chatId}`)
   },
 
   /** Drops what the device knows about the chats of the account. The next run compares each chat again. */
   async clearChatStates(userId: string) {
-    for (const key of await storage.getKeys(chatStatePrefix(userId)))
-      await storage.removeItem(key)
+    const prefix = chatStatePrefix(userId)
+    const keys = (await records.getKeys()).filter(key => key.startsWith(prefix))
+    await Promise.all(keys.map(key => records.removeItem(key)))
   },
 }

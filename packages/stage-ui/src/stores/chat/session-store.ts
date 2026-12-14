@@ -1795,7 +1795,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     if (existing)
       return existing
     const pending = (async () => {
-      const sessionId = getCharacterIndex(characterId)?.activeSessionId ?? await createSession(characterId, { setActive: false })
+      const sessionId = getCharacterIndex(characterId)?.activeSessionId || await createSession(characterId, { setActive: false })
       if (!await loadSession(sessionId))
         throw new Error('Failed to load the character session')
       if (epoch !== ensureActiveEpoch)
@@ -2587,10 +2587,21 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
     if (fallbackSessionId) {
       void setActiveSession(fallbackSessionId)
+      return
     }
-    // If no fallback exists yet, wait for the synchronized delete action.
-    // Its elected leader creates the single replacement; creating here in
-    // every follower would fan one deletion out into several empty chats.
+    if (!characterId || !ready.value || !cards.getCard(characterId))
+      return
+
+    // Route recovery to the elected leader so affected followers get a single shared replacement
+    // when an account deletion removed the character's last chat while the leader showed another character.
+    void useChatSessionStore(pinia).ensureCharacterSession(characterId)
+      .then((replacementId) => {
+        if (replacementId && activeSessionId.value === sessionId)
+          return setActiveSession(replacementId)
+      })
+      .catch((error) => {
+        console.error('[chat-session] Failed to recover deleted active session:', error)
+      })
   })
 
   watch(activeCardId, async () => {

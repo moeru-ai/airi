@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 
+import { accountSyncRepo } from '../../database/repos/account-sync.repo'
 import { useAuthStore } from '../auth'
 import { useAiriCardStore } from '../modules/airi-card'
 
@@ -249,5 +250,18 @@ describe('chat sessions with the account sync', () => {
     expect(wsClients.created).toBe(1)
     expect(store.sessionMetas[sessionId].syncDirty).toBeUndefined()
     expect(store.accountSyncPending).toBe(0)
+  })
+
+  it('clears cached chat hashes for one account without affecting other accounts', async () => {
+    await accountSyncRepo.saveChatState('owner', 'c1', { chat: 'h1', messages: { m1: 'mh1' } })
+    await accountSyncRepo.saveChatState('owner', 'c2', { chat: 'h2', messages: { m2: 'mh2' } })
+    await accountSyncRepo.saveChatState('other', 'c1', { chat: 'h3', messages: { m3: 'mh3' } })
+
+    await accountSyncRepo.clearChatStates('owner')
+
+    expect(await accountSyncRepo.getChatState('owner', 'c1')).toEqual({ messages: {} })
+    expect(await accountSyncRepo.getChatState('owner', 'c2')).toEqual({ messages: {} })
+    expect(await accountSyncRepo.getChatState('other', 'c1')).toEqual({ chat: 'h3', messages: { m3: 'mh3' } })
+    await accountSyncRepo.clearChatStates('other')
   })
 })

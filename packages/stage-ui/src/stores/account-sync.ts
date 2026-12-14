@@ -77,7 +77,10 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
 
   function contextOf(userId: string) {
     const sessionVersion = auth.sessionVersion
-    return { userId, isCurrent: () => !disposed && ownerId.value === userId && auth.sessionVersion === sessionVersion }
+    return {
+      userId,
+      isCurrent: () => !disposed && ownerId.value === userId && auth.sessionVersion === sessionVersion && charactersEnabled.value,
+    }
   }
 
   function applyReport(report: SyncEngineReport) {

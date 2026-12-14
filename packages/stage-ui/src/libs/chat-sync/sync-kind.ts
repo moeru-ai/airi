@@ -244,8 +244,8 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
     const deletedChatIds = await host.deletedChatIds(context.userId)
     for (let start = 0; start < deletedChatIds.length; start += SESSIONS_PER_STEP) {
       const chatIds = deletedChatIds.slice(start, start + SESSIONS_PER_STEP)
-      if (!context.isCurrent())
-        return { pending: 0, refused }
+      if (!context.isCurrent() || !options.isEnabled())
+        return { pending: candidates().filter(needsPush).length, refused }
       await writeBatch(chatIds.map(id => ({ id, deleted: true as const, messages: [] })), context)
       for (const chatId of chatIds)
         await states.removeChatState(context.userId, chatId)
@@ -255,8 +255,8 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
     // Sessions and messages can arrive during a run, for example from an import. Each round reads the marks again.
     const attempted = new Set<string>()
     for (;;) {
-      if (!context.isCurrent())
-        return { pending: 0, refused }
+      if (!context.isCurrent() || !options.isEnabled())
+        return { pending: candidates().filter(needsPush).length, refused }
       const metas = candidates()
         .filter(meta => needsPush(meta) && !attempted.has(meta.sessionId))
         .filter((meta) => {
@@ -274,12 +274,14 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
       const prepared: PreparedSession[] = []
       for (const meta of metas) {
         attempted.add(meta.sessionId)
-        if (!context.isCurrent())
-          return { pending: 0, refused }
+        if (!context.isCurrent() || !options.isEnabled())
+          return { pending: candidates().filter(needsPush).length, refused }
         const item = await prepareSession(meta, context)
         if (item)
           prepared.push(item)
       }
+      if (!context.isCurrent() || !options.isEnabled())
+        return { pending: candidates().filter(needsPush).length, refused }
       await sendPrepared(prepared, context, refused)
     }
 
