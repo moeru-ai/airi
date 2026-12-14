@@ -278,8 +278,8 @@
     {
       "idx": 39,
       "version": "7",
-      "when": 1796587554143,
-      "tag": "0039_account_change_feed",
+      "when": 1797265697043,
+      "tag": "0039_character_memories",
       "breakpoints": true
     }
   ]

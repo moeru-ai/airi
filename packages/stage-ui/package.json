@@ -1,7 +1,7 @@
 {
   "name": "@proj-airi/stage-ui",
   "type": "module",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "private": true,
   "description": "Shared core for stage",
   "author": {
@@ -49,6 +49,7 @@
     "./libs": "./src/libs/index.ts",
     "./models/*": "./src/models/*.ts",
     "./services/*": "./src/services/*.ts",
+    "./tools/approval": "./src/tools/approval.ts",
     "./tools/mcp": "./src/tools/mcp.ts",
     "./tools/home-assistant": "./src/tools/home-assistant.ts",
     "./tools/icons": "./src/tools/icons.ts",

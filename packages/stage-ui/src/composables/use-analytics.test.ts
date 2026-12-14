@@ -349,6 +349,22 @@ describe('useAnalytics product events', () => {
     })
   })
 
+  it('emits the events of an import from another AI app with counts and stable codes', () => {
+    const analytics = useAnalytics()
+
+    analytics.trackChatMigrationCompleted({ source: 'chatgpt', chat_count: 12, memory_count: 30, character_count: 1 })
+    analytics.trackChatMigrationFailed({ stage: 'file', error_code: 'unknown_export' })
+    analytics.trackChatMigrationDeleted({ source: 'paste' })
+    analytics.trackChatMigrationPromptCopied()
+
+    expect(analyticsMocks.captureMock.mock.calls).toEqual([
+      ['chat_migration_completed', { app_surface: 'web', source: 'chatgpt', chat_count: 12, memory_count: 30, character_count: 1 }],
+      ['chat_migration_failed', { app_surface: 'web', stage: 'file', error_code: 'unknown_export' }],
+      ['chat_migration_deleted', { app_surface: 'web', source: 'paste' }],
+      ['chat_migration_prompt_copied', { app_surface: 'web' }],
+    ])
+  })
+
   it('emits stable controls-island actions and flushes reload actions immediately', () => {
     analyticsMocks.isStageTamagotchiMock.mockReturnValue(true)
     const analytics = useAnalytics()
@@ -413,6 +429,65 @@ describe('useAnalytics product events', () => {
       announcement_id: 'rel-16',
       client: 'web',
       surface: 'modal',
+    })
+  })
+
+  it('emits voice call, memory approval, memory management, desktop tool approval, reply card, and unified plan/character events', () => {
+    const analytics = useAnalytics()
+
+    analytics.trackPlanSelected('rc_go_monthly', { entry_surface: 'settings_flux', payment_channel: 'revenuecat' })
+    analytics.trackCharacterCreated({ character_id: 'card-1', character_type: 'card', source: 'scratch' })
+    analytics.trackVoiceCallStarted({ outcome: 'started', stt_provider_id: 'sherpaw' })
+    analytics.trackVoiceCallEnded({ duration_ms: 42_000, end_reason: 'user_hangup', stt_provider_id: 'sherpaw' })
+    analytics.trackMemoryApprovalResolved({ approval_kind: 'memory_share', decision: 'partially_approved', unit_count: 3, kept_count: 2 })
+    analytics.trackMemoryItemManaged({ item_type: 'recipe', action: 'added' })
+    analytics.trackDesktopToolApprovalResolved({ lane: 'terminal', outcome: 'approved' })
+    analytics.trackReplyCardInteracted({ card_type: 'reply_choices', question_count: 2, answered_count: 2 })
+
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(1, 'plan_selected', {
+      plan_id: 'rc_go_monthly',
+      entry_surface: 'settings_flux',
+      payment_channel: 'revenuecat',
+    })
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(2, 'character_created', {
+      character_id: 'card-1',
+      character_type: 'card',
+      source: 'scratch',
+      app_surface: 'web',
+    })
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(3, 'voice_call_started', {
+      outcome: 'started',
+      stt_provider_id: 'sherpaw',
+      app_surface: 'web',
+    })
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(4, 'voice_call_ended', {
+      duration_ms: 42_000,
+      end_reason: 'user_hangup',
+      stt_provider_id: 'sherpaw',
+      app_surface: 'web',
+    })
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(5, 'memory_approval_resolved', {
+      approval_kind: 'memory_share',
+      decision: 'partially_approved',
+      unit_count: 3,
+      kept_count: 2,
+      app_surface: 'web',
+    })
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(6, 'memory_item_managed', {
+      item_type: 'recipe',
+      action: 'added',
+      app_surface: 'web',
+    })
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(7, 'desktop_tool_approval_resolved', {
+      lane: 'terminal',
+      outcome: 'approved',
+      app_surface: 'web',
+    })
+    expect(analyticsMocks.captureMock).toHaveBeenNthCalledWith(8, 'reply_card_interacted', {
+      card_type: 'reply_choices',
+      question_count: 2,
+      answered_count: 2,
+      app_surface: 'web',
     })
   })
 })

@@ -688,19 +688,19 @@ pages:
     description: 管理存储 AIRI 数据、导出和重置
     migrate:
       title: 从其他 AI 迁移
-      description: 把 ChatGPT 或 Claude 里的聊天、记忆和角色带过来。
+      description: 把 ChatGPT、Claude、DeepSeek、Grok 或 SillyTavern 里的聊天、记忆和角色带过来。
       unavailable: 你的账号还不能使用这个功能。
       chats:
         title: 聊天记录
-        description: 先在 ChatGPT（设置，数据管理）或 Claude（设置，隐私）里导出数据，再在这里选择 .zip 文件。AIRI 导入每个聊天的文字，这些聊天只保存在这台设备上。
+        description: 选择 ChatGPT、Claude、DeepSeek、Grok 或 SillyTavern 的导出文件（.zip、.json 或 .jsonl）。AIRI 导入每个聊天的文字，这些聊天只保存在这台设备上。
         choose: 选择导出文件
         replace: 换一个文件
         reading: 正在读取文件…
         summary: '{source} · 聊天 {chats} 个 · 消息 {messages} 条'
         empty: '没有文字、不会导入的聊天：{count} 个'
         errors:
-          unknown: 这不是 ChatGPT 或 Claude 的导出文件。
-          too-large: 文件超过 512 MB。请先解压，再选择里面的 conversations.json。
+          unknown: 这不是支持的 ChatGPT、Claude、DeepSeek、Grok 或 SillyTavern 导出文件。
+          too-large: 文件超过 512 MB。请先解压，再选择里面的聊天导出文件。
           read: AIRI 读不了这个文件。
       groups:
         title: 项目和自定义 GPT
@@ -711,7 +711,7 @@ pages:
         unnamed-project: '项目 {index}'
       profile:
         title: 记忆
-        description: 把这段提示词复制到 ChatGPT 或 Claude 里发送，再把它的回复粘贴到下面。
+        description: 把这段提示词复制到其他 AI 应用里发送，再把回复粘贴到下面。
         copy: 复制提示词
         copied: 已复制
         reply: 回复
@@ -724,6 +724,14 @@ pages:
           events: 事件、项目和计划
           instructions: 指令
           other: 其他
+        review:
+          running: 正在用你的聊天模型检查这些条目…
+          skip: 跳过
+          done: '聊天模型修正了 {count} 处：合并被拆开的条目，去掉不是事实的行。'
+          failed: 聊天模型没能检查这些条目，下面是 AIRI 按行拆分的结果。
+          split: 下面是 AIRI 按行拆分的结果，没有采用聊天模型的修正。
+          use-split: 不用修正
+          use-review: 采用修正
         remove-category: 全部移除
         show-all: '显示全部 {count} 条'
         remove-fact: '移除：{fact}'
@@ -759,7 +767,7 @@ pages:
         description: 导出或导入保存的聊天会话。
         export: 导出聊天记录
         import: 导入聊天记录
-        migrate: 从 ChatGPT 或 Claude 导入
+        migrate: 从其他 AI 导入
         delete: 删除所有聊天会话
       models:
         title: 模型
@@ -1658,7 +1666,7 @@ pages:
       title: 工具卡片
       description: 聊天模型为工具和回答做的卡片
       enable: 为工具结果做卡片
-      enable-description: 没有小组件的工具调用完成后，如果这个工具还没有卡片，聊天模型会为它的结果做一张。旧消息里的调用要展开后才会做。每做一张卡片都会调用聊天模型。
+      enable-description: 工具调用完成后，如果小组件显示不了这个结果，而且这种结果还没有卡片，聊天模型会为它做一张。旧消息里的调用要展开后才会做。每做一张卡片都会调用聊天模型。
       reply-cards: 在回复里画卡片
       reply-cards-description: 回答更适合用卡片时，比如换算或比较，聊天模型会直接在回复里画一张。这张卡片只属于这条回复，不会保存。
       reply-card-frequency: 卡片频率
@@ -1669,15 +1677,18 @@ pages:
         high: 经常
       ask-questions: 提问时给出选项
       ask-questions-description: 角色问你问题时，常见的回答会列在回复下面，点一下就能回答。关掉后，角色只用文字提问。
-      page-description: 聊天模型为没有小组件的工具做的卡片模板。删除后，这个工具下次调用，或你展开它的调用时，会重新做一份。
-      empty: 还没有卡片。没有小组件的工具调用完成后，卡片会出现在这里。
-      source-tool: '来源：应用自带的工具'
-      source-mcp: '来源：MCP 服务 {server}'
-      used: '最近使用：{date}'
+      page-description: 聊天模型为小组件显示不了的工具结果做的卡片模板。同一个工具返回的数据结构不同，各有一张卡片。删除后，同类结果再次出现时，聊天模型会重新生成卡片。
+      empty: 还没有卡片。小组件显示不了的工具结果出现后，卡片会出现在这里。
+      all: 全部
+      shapes:
+        array: 数组
+        string: 文本
+        number: 数字
+        boolean: 是或否
       show-template: 看模板
       hide-template: 收起模板
       delete: 删除
-      deleted: '已删除 {name} 的模板。这个工具下次调用，或你展开它的调用时，会重新做一份。'
+      deleted: '已删除「{name}」的模板。同类结果再次出现时，聊天模型会重新生成。'
     web-search:
       title: 网络搜索
       description: 让 AIRI 联网搜索最新信息
@@ -1694,33 +1705,20 @@ pages:
       configured: 网络搜索已就绪！
     mcp-server:
       title: MCP 集成
+      approval-consents:
+        title: 审批说明
+        description: 勾选「记住」后开启的档位，再次切换时不显示说明。
+        lanes:
+          terminal: 命令
+          computer_use: Computer Use
+        modes:
+          auto: 自动
+          full: 完全
+        none: 暂无已记住的档位。
+        reset: 重新显示说明
       terminal:
         title: 随包 Terminal
         description: 连接应用随附的 Terminal 工具。命令默认需要审批。可在聊天输入框为当前会话开启 Turbo。保存并重启后生效。
-        restore: 显示 Terminal 请求
-        approval: Terminal 审批
-        approve: 单次批准
-        reject: 拒绝
-        details: 完整执行器报告
-        pending: 等待批准。
-        scope: 此命令可以修改文件、启动应用并影响桌面。批准仅适用于这一次具体操作。
-        session: 会话
-        server: 服务器
-        tool: 工具
-        turn: 轮次
-        call: 调用
-        command: 命令
-        working-directory: 工作目录
-        directory-source: Terminal 执行器中的 {source}
-        shell: Shell
-        executor: 执行器
-        expires: 过期时间
-        expires-unlimited: 无限制
-        arguments-identity: 完整参数和请求身份
-        turn-call: '轮次 {turn} · 调用 {call}'
-        request-action: '请求 {request} · 操作 {action}'
-        unavailable: 此审批请求不可用。
-        decision-error: 无法发送审批决定。
         result:
           executed: 命令已完成，请继续核对目标结果。
           failed: 命令失败，之前可能已产生副作用。再次执行前请检查执行报告。
@@ -2560,9 +2558,12 @@ pages:
         market_character_template:
           title: 使用市场的角色模板
           description: 新设备在线时，会用市场为它的语言提供的角色开始。离线时使用应用内置的角色。
+        memory_sync:
+          title: 同步记忆
+          description: 登录后，角色在每台设备上都记得它了解到的关于你的事。想让记忆只留在这台设备上，请在「账号 - 同步」里关闭「角色和聊天」。
         chat_migration:
           title: 从其他 AI 迁移
-          description: 在「设置 - 数据」里从 ChatGPT 或 Claude 导入聊天、记忆和角色。
+          description: 在「设置 - 数据」里从其他 AI 应用导入聊天、记忆和角色。
         cloud_announcements:
           title: 云端公告
           description: 在舞台页面显示来自 AIRI Cloud 的公共公告。

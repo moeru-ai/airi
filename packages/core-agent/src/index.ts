@@ -24,6 +24,7 @@ export type { AssistantTurn, Citation, ContentSegment, Conversation, GenerationR
 export { createChatHooks } from './runtime/agent-hooks'
 export type {
   ChatAttachment,
+  ChatInputMode,
   ChatOrchestratorLifecycleRecord,
   ChatOrchestratorLLMPort,
   ChatOrchestratorPromptProjection,
@@ -38,6 +39,7 @@ export type {
 export { createChatOrchestratorRuntime } from './runtime/chat-orchestrator-runtime'
 export type { ContextHistoryEntry, ContextIngestResult, ContextRegistry } from './runtime/context-registry'
 export { createContextRegistry } from './runtime/context-registry'
+export { ChatSetupError, classifyFailure, NetworkFailure } from './runtime/failure'
 export { useLlmmarkerParser } from './runtime/llm-marker-parser'
 export {
   isContentArrayRelatedError,
@@ -60,6 +62,7 @@ export { mergeLoadedSessionMessages } from './session/merge-loaded-session-messa
 export type {
   ChatAssistantMessage,
   ChatChoice,
+  ChatFailure,
   ChatHistoryItem,
   ChatInvokedSkill,
   ChatMessage,

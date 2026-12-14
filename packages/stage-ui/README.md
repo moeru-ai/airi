@@ -18,6 +18,10 @@ This keeps them out of the default Agent catalog and blocks generic routing to t
 Registration descriptions contain server counts instead of every tool name. A discovery timeout leaves live discovery available.
 MCP schemas retain optional arguments. Direct definitions use non-strict provider schemas and retain server validation.
 
+If cancellation precedes the call to `runtime.callTool`, Stage reports `failed_before_dispatch`.
+If `runtime.callTool` throws, Stage reports `outcome_unknown`, even on cancellation.
+A Host reply keeps its reported outcome. Before you repeat an uncertain action, inspect the current state.
+
 `projectMcpCatalogHistory` keeps fresh discovery results intact for the next decision.
 Later request copies omit old schemas while retaining tool names, descriptions, identities and result links.
 The projection marks historical catalogs as snapshots and points to live schema discovery.
@@ -46,15 +50,18 @@ To add an approval to a tool:
 The texts of a request are i18n keys with params, so a card in the history follows the locale.
 Write each key in full in a field that ends with `Key`, such as `textKey`. Then `pnpm i18n:check` finds it.
 A result keeps its keys, so keep a key in the locale files after a release uses it. A card skips a text whose key is gone.
-A param can be a plain value, another text, a date (`{ date }`), or a list of words (`{ list }`).
+A param can be a plain value, another text, a date (`{ date }`), a time of day (`{ time }`), or a list of words (`{ list }`).
 Plain strings show as they are. Use them for the words of the owner or the model.
+A row can show `fields`: each label is a text, and it sits in a light column beside its value. A value is a param.
 
 The calls of one kind that wait at the same time share one card, for example the calls of one model step.
 A call of a later step starts a new card. Each call gets its own decision.
 A result that is not an approval, such as an older result of the tool, shows as a row of the tool call group.
 
 The card is for changes inside the app, for example memories and recipes. The decision goes between windows as eventa events on a broadcast channel.
-Terminal and Computer Use keep the Desktop Host approval in `apps/stage-tamagotchi/README.md`.
+Any page of the app origin can use that channel, also a plugin frame.
+The Desktop Host also shows its Terminal and Computer Use approvals on this card. `apps/stage-tamagotchi/README.md` describes them.
+It calls `requestLocalApproval`, so each window keeps its host card to itself, and the decision goes to Main over IPC.
 
 ## Account usage
 

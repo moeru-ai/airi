@@ -124,9 +124,14 @@ export type ChatAttachment
     } & ({ data: string, url?: never } | { url: string, data?: never }))
 
 /** Options accepted by the chat orchestrator runtime for one user send. */
+/** Low-cardinality origin of the user turn for product analytics. */
+export type ChatInputMode = 'text_input' | 'voice_call' | 'voice_message' | 'voice_dictation' | 'voice_plugin'
+
 export interface ChatOrchestratorSendOptions {
   /** Identity captured with chatProvider. Omission selects the active provider when the request is enqueued. */
   providerId?: string
+  /** Originating user input channel. Defaults to `voice_plugin` for plugin voice events and `text_input` otherwise. */
+  inputMode?: ChatInputMode
   /** Model capabilities captured before the request enters its session queue. */
   supportsAudioInput?: boolean
   supportsVisionInput?: boolean
@@ -425,6 +430,7 @@ export interface ChatOrchestratorRuntimeDeps {
   onMessageRound?: (event: ChatRoundCorrelation & {
     durationMs: number
     hasVoice: boolean
+    inputMode: ChatInputMode
     model: string
     provider: string
     inputTokens?: number
@@ -435,6 +441,7 @@ export interface ChatOrchestratorRuntimeDeps {
   /** Called whenever a user-to-assistant round fails before completion. */
   onMessageRoundFailed?: (event: ChatRoundCorrelation & {
     source: 'text' | 'voice'
+    inputMode: ChatInputMode
     model: string
     provider: string
     failureStage: 'llm_response'
@@ -808,8 +815,9 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
 
     activeSends.get(sessionId)!.turnId = roundId
     beginStream(sessionId, buildingMessage)
-    const hasVoice = options.input?.type === 'input:voice'
-      || options.input?.type === 'input:text:voice'
+    const inputMode: ChatInputMode = options.inputMode
+      ?? ((options.input?.type === 'input:voice' || options.input?.type === 'input:text:voice') ? 'voice_plugin' : 'text_input')
+    const hasVoice = inputMode !== 'text_input'
     const sendSource = hasVoice ? 'voice' : 'text'
     // The user message is the durable start of a round, so its ID also serves
     // as the correlation key for every telemetry milestone emitted by it.
@@ -1360,6 +1368,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         ...correlation,
         durationMs,
         hasVoice,
+        inputMode,
         model: options.model,
         provider: activeProvider,
         inputTokens: generationUsage.inputTokens,
@@ -1394,6 +1403,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       deps.onMessageRoundFailed?.({
         ...correlation,
         source: sendSource,
+        inputMode,
         model: options.model,
         provider: activeProvider,
         failureStage: 'llm_response',

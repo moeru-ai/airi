@@ -1,8 +1,11 @@
 // The look of the small cards in one place. The cards of a reply and the approval card read these values, so a change
 // here changes every card the same way.
 
-/** The surface of a card. */
-export const cardSurfaceClasses = ['w-full overflow-hidden rounded-2xl', 'bg-white shadow-sm dark:bg-neutral-900']
+/**
+ * The surface of a card. In dark mode the fill sets the card apart, as for the chat bubbles. A card inherits the shadow
+ * color of the bubble around it, and that light color draws a bright edge under a dark card.
+ */
+export const cardSurfaceClasses = ['w-full overflow-hidden rounded-2xl', 'bg-white shadow-sm dark:bg-neutral-900 dark:shadow-none']
 
 /** The head of a card, with the title and the large icon behind it. */
 export const cardHeadClasses = ['relative overflow-hidden px-2.5 pb-2 pt-2.5', 'bg-gradient-to-br from-primary-100 to-primary-50 dark:from-primary-900/70 dark:to-primary-950/50']

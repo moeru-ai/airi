@@ -35,9 +35,10 @@ export function useScrollStrip(track: Readonly<ShallowRef<HTMLElement | null>>, 
 
   const heights = shallowRef<number[]>([])
   const pages = computed(() => [...(track.value?.children ?? [])] as HTMLElement[])
-  useResizeObserver(pages, () => {
+  function measureHeights() {
     heights.value = pages.value.map(page => page.offsetHeight)
-  })
+  }
+  useResizeObserver(pages, measureHeights)
   const height = computed(() => {
     const all = heights.value
     if (!all.length)
@@ -54,11 +55,13 @@ export function useScrollStrip(track: Readonly<ShallowRef<HTMLElement | null>>, 
       position.value = element.scrollLeft / element.clientWidth
   }, { passive: true })
 
-  // A page other than the first shows from the first frame, without a scroll to it.
+  // The first frame shows the start page at its height, without a scroll to it. A resize reports after the first layout,
+  // where a virtual list around the row, such as the chat history, measures it and moves its scroll by the difference.
   onMounted(() => {
     const element = track.value
     if (element)
       element.scrollLeft = clamp(toValue(start)) * element.clientWidth
+    measureHeights()
   })
 
   function show(page: number) {

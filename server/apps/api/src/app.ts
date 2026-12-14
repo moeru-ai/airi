@@ -14,6 +14,7 @@ import type { AttachmentService } from './services/domain/attachments'
 import type { BillingService } from './services/domain/billing/billing-service'
 import type { LlmBillingService } from './services/domain/billing/llm-billing'
 import type { CharacterCardService } from './services/domain/character-cards'
+import type { CharacterMemoryService } from './services/domain/character-memories'
 import type { CharacterService } from './services/domain/characters'
 import type { ChatService } from './services/domain/chats'
 import type { DisplayModelService } from './services/domain/display-models'
@@ -42,6 +43,7 @@ import { httpInstrumentationMiddleware } from '@hono/otel'
 import { createErrorHandler, createPayloadTooLargeError, ok } from '@proj-airi/backend-shared/http'
 import { createInternalRequestSigner, INTERNAL_SERVICES } from '@proj-airi/backend-shared/internal-auth'
 import { accountEventsStream, createStreamPublisher } from '@proj-airi/backend-shared/redis-stream'
+import { INFERENCE_MAX_REQUEST_BYTES } from '@proj-airi/server-sdk-shared'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
@@ -67,6 +69,7 @@ import { createAttachmentRoutes } from './routes/attachments'
 import { createAudioSpeechWsHandlers } from './routes/audio-speech-ws'
 import { createAudioTranscriptionStreamHandler } from './routes/audio-transcription-stream/route'
 import { createCharacterCardRoutes } from './routes/character-cards'
+import { createCharacterMemoryRoutes } from './routes/character-memories'
 import { createCharacterRoutes } from './routes/characters'
 import { createChatWsRuntime } from './routes/chat-ws/runtime'
 import { publishChatSyncOutcome } from './routes/chat-ws/sync-push'
@@ -96,6 +99,7 @@ import { createBillingService } from './services/domain/billing/billing-service'
 import { createLlmBillingService } from './services/domain/billing/llm-billing'
 import { SpeechBilling } from './services/domain/billing/speech-billing'
 import { createCharacterCardService } from './services/domain/character-cards'
+import { createCharacterMemoryService } from './services/domain/character-memories'
 import { createCharacterService } from './services/domain/characters'
 import { createChatService } from './services/domain/chats'
 import { createDisplayModelService } from './services/domain/display-models'
@@ -112,6 +116,7 @@ import { createSyncFeedService } from './services/domain/sync-feed'
 import { createUploadSessionService } from './services/domain/upload-sessions'
 import { createUserDeletionService } from './services/domain/user-deletion'
 import { createVoicePackService } from './services/domain/voice-packs'
+import { VoiceUsageMeter } from './services/domain/voice-usage'
 import { createEnvelopeCrypto } from './utils/envelope-crypto'
 import { nanoid } from './utils/id'
 import { getTrustedOrigin } from './utils/origin'
@@ -120,6 +125,7 @@ interface AppDeps {
   db: Database
   attachmentService: AttachmentService
   characterCardService: CharacterCardService
+  characterMemoryService: CharacterMemoryService
   characterService: CharacterService
   chatService: ChatService
   syncFeedService: SyncFeedService
@@ -152,9 +158,9 @@ interface AppDeps {
 }
 
 const MAX_UNAUTHENTICATED_CHAT_WS_FRAME_BYTES = 8192
-/** Allows one maximum-size inline file plus JSON envelope overhead. */
-const RESPONSES_MAX_REQUEST_BYTES = 40 * 1024 * 1024
 const DEFAULT_API_MAX_REQUEST_BYTES = 1024 * 1024
+/** Inference routes carry inline images and files, so they accept the larger body of the shared contract. */
+const INFERENCE_PATHS: ReadonlySet<string> = new Set(['/api/v1/openai/chat/completions', '/api/v1/openai/responses'])
 
 function apiBodyLimit(maxSize: number) {
   return bodyLimit({
@@ -302,6 +308,9 @@ export async function buildApp(deps: AppDeps) {
     }
   }))
 
+  // One meter per process: it owns the only callback on the voice session gauge.
+  const voiceUsage = new VoiceUsageMeter(deps.configKV, deps.otel?.voice, deps.otel?.genAi.costUsd)
+
   // Bidirectional streaming TTS proxy. Accepts `?token=` for native clients
   // and a trusted-origin Better Auth session cookie on same-origin BFF upgrades.
   const audioSpeechWsSetup = createAudioSpeechWsHandlers({
@@ -309,6 +318,7 @@ export async function buildApp(deps: AppDeps) {
     envelopeCrypto: deps.envelopeCrypto,
     speechBilling: deps.speechBilling,
     genAi: deps.otel?.genAi,
+    voiceUsage,
   })
   app.get('/api/v1/audio/speech/ws', upgradeWebSocket(async (c) => {
     let session
@@ -340,6 +350,7 @@ export async function buildApp(deps: AppDeps) {
     providerCatalogService: deps.providerCatalogService,
     internalRequestSigner: deps.internalRequestSigner,
     genAi: deps.otel?.genAi,
+    voiceUsage,
   }))
 
   // Cross-instance config invalidation. The subscriber owns its own
@@ -367,21 +378,26 @@ export async function buildApp(deps: AppDeps) {
     llmRouter: deps.llmRouter,
     providerCatalogService: deps.providerCatalogService,
     voicePackService: deps.voicePackService,
+    redis: deps.redis,
     genAi: deps.otel?.genAi,
     revenue: deps.otel?.revenue,
     rateLimitMetrics: deps.otel?.rateLimit,
+    voiceUsage,
   })
   const defaultApiBodyLimit = apiBodyLimit(DEFAULT_API_MAX_REQUEST_BYTES)
+  const inferenceBodyLimit = apiBodyLimit(INFERENCE_MAX_REQUEST_BYTES)
 
   const builtApp = app
     .use('*', sessionMiddleware(deps.db, deps.env, deps.internalRequestSigner))
-    // Authenticate before accepting the larger Responses envelope. The route
-    // supports inline image, file, and video data that exceed the default API
+    // Authenticate before accepting the larger inference envelope. These routes
+    // support inline image, file, and video data that exceed the default API
     // limit, but unauthenticated callers must not get the larger allowance.
+    .use('/api/v1/openai/chat/completions', authGuard)
+    .use('/api/v1/openai/chat/completions', inferenceBodyLimit)
     .use('/api/v1/openai/responses', authGuard)
-    .use('/api/v1/openai/responses', apiBodyLimit(RESPONSES_MAX_REQUEST_BYTES))
+    .use('/api/v1/openai/responses', inferenceBodyLimit)
     .use('*', async (c, next) => {
-      if (c.req.path === '/api/v1/openai/responses')
+      if (INFERENCE_PATHS.has(c.req.path))
         return next()
       return defaultApiBodyLimit(c, next)
     })
@@ -451,6 +467,7 @@ export async function buildApp(deps: AppDeps) {
      * Character card routes synchronize the cards of a user between devices.
      */
     .route('/api/v1/character-cards', createCharacterCardRoutes(deps.characterCardService))
+    .route('/api/v1/character-memories', createCharacterMemoryRoutes(deps.characterMemoryService))
 
     /**
      * Display model routes sync imported Live2D and VRM originals through private object storage.
@@ -548,7 +565,7 @@ export async function buildApp(deps: AppDeps) {
     wss.close()
   }
 
-  return { app: builtApp, injectWebSocket, closeWebSockets }
+  return { app: builtApp, injectWebSocket, closeWebSockets, drainVoiceUsage: () => voiceUsage.drain() }
 }
 
 function parseTtsSource(
@@ -709,6 +726,11 @@ export async function createApp() {
     build: ({ dependsOn }) => createCharacterCardService(dependsOn.db),
   })
 
+  const characterMemoryService = injeca.provide('services:characterMemories', {
+    dependsOn: { db },
+    build: ({ dependsOn }) => createCharacterMemoryService(dependsOn.db),
+  })
+
   // Envelope crypto for at-rest upstream key decryption. Shared by provider
   // config rows, the LLM router (HTTP chat / TTS), and the audio-speech-ws
   // proxy (streaming TTS) so a single master-key change rotates every surface.
@@ -854,7 +876,7 @@ export async function createApp() {
   // Auth publishes `user.deleted` to `account-events`; the stream consumer runs
   // `softDeleteAll` asynchronously without republishing the event.
   const userDeletionService = injeca.provide('services:userDeletion', {
-    dependsOn: { paymentService, fluxService, providerService, characterService, characterCardService, chatService, attachmentService },
+    dependsOn: { paymentService, fluxService, providerService, characterService, characterCardService, characterMemoryService, chatService, attachmentService },
     build: ({ dependsOn }) => {
       const service = createUserDeletionService()
       // priority: 20 = financial / cache state (Flux balance + Redis),
@@ -864,6 +886,7 @@ export async function createApp() {
       service.register({ name: 'providers', priority: 30, softDelete: ({ userId }) => dependsOn.providerService.deleteAllForUser(userId) })
       service.register({ name: 'characters', priority: 30, softDelete: ({ userId }) => dependsOn.characterService.deleteAllForUser(userId) })
       service.register({ name: 'characterCards', priority: 30, softDelete: ({ userId }) => dependsOn.characterCardService.deleteAllForUser(userId) })
+      service.register({ name: 'characterMemories', priority: 30, softDelete: ({ userId }) => dependsOn.characterMemoryService.deleteAllForUser(userId) })
       service.register({ name: 'chats', priority: 30, softDelete: ({ userId }) => dependsOn.chatService.deleteAllForUser(userId) })
       service.register({ name: 'attachments', priority: 30, softDelete: ({ userId }) => dependsOn.attachmentService.deleteAllForUser(userId) })
       return service
@@ -914,6 +937,7 @@ export async function createApp() {
     db,
     attachmentService,
     characterCardService,
+    characterMemoryService,
     characterService,
     chatService,
     syncFeedService,
@@ -955,6 +979,7 @@ export async function createApp() {
     db: resolved.db,
     attachmentService: resolved.attachmentService,
     characterCardService: resolved.characterCardService,
+    characterMemoryService: resolved.characterMemoryService,
     characterService: resolved.characterService,
     chatService: resolved.chatService,
     syncFeedService: resolved.syncFeedService,
@@ -986,7 +1011,7 @@ export async function createApp() {
     providerCatalogService: resolved.providerCatalogService,
   }
 
-  const { app, injectWebSocket, closeWebSockets } = await buildApp(appDeps)
+  const { app, injectWebSocket, closeWebSockets, drainVoiceUsage } = await buildApp(appDeps)
 
   logger.withFields({ role: 'api', hostname: resolved.env.HOST, port: resolved.env.PORT }).log('Server started')
 
@@ -994,6 +1019,7 @@ export async function createApp() {
     app,
     injectWebSocket,
     closeWebSockets,
+    drainVoiceUsage,
     port: resolved.env.PORT,
     hostname: resolved.env.HOST,
     stop: () => injeca.stop(),
