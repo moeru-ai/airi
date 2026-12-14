@@ -74,7 +74,7 @@ const emit = defineEmits<{
   (e: 'toolCallRerun', payload: ToolCallRerunRequest): void
 }>()
 
-const { t, te } = useI18n()
+const { t } = useI18n()
 
 const resolvedSlices = computed<ChatSlices[]>(() => {
   if (props.message.slices?.length) {
@@ -144,8 +144,10 @@ const pendingLabel = computed(() => {
   if (!kind)
     return undefined
   // A card names its own waiting text. A kind whose cards name none says that a card is on its way.
-  const pending = chatBubbleCards.stackOf(kind).find(card => card.pending)?.pending ?? 'stage.chat.reply-card.drawing'
-  return te(pending) ? t(pending) : pending
+  const card = chatBubbleCards.stackOf(kind).find(card => card.pendingKey || card.pending)
+  if (card?.pendingKey)
+    return t(card.pendingKey)
+  return card?.pending ?? t('stage.chat.reply-card.drawing')
 })
 
 // A call with its own renderer shows by itself. Every other call joins a group with the calls next to it.

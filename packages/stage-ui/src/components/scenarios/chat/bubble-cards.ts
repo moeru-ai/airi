@@ -62,8 +62,8 @@ const ChoicesCard: CardProps<InferOutput<typeof choicesDataSchema>> = (props) =>
 export const chatBubbleCards = new BubbleCards()
 chatBubbleCards.use(defineBubbleCard({ kind: 'image', schema: imageDataSchema, component: BubbleImage }))
 chatBubbleCards.use(defineBubbleCard({ kind: 'sticker', schema: stickerDataSchema, component: StickerCard }))
-chatBubbleCards.use(defineBubbleCard({ kind: 'card', schema: cardDataSchema, component: ProgramCard, pending: 'stage.chat.reply-card.drawing' }))
-chatBubbleCards.use(defineBubbleCard({ kind: 'choices', schema: choicesDataSchema, component: ChoicesCard, pending: 'stage.chat.reply-choices.writing', last: true }))
+chatBubbleCards.use(defineBubbleCard({ kind: 'card', schema: cardDataSchema, component: ProgramCard, pendingKey: 'stage.chat.reply-card.drawing' }))
+chatBubbleCards.use(defineBubbleCard({ kind: 'choices', schema: choicesDataSchema, component: ChoicesCard, pendingKey: 'stage.chat.reply-choices.writing', last: true }))
 
 // The image gallery holds the images that an image journal call made. A part names one as `gallery:<entryId>`. The store
 // is read when a card asks, because a card draws only inside an app with Pinia.

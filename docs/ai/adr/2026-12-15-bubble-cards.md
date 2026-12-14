@@ -113,6 +113,7 @@ interface BubbleCard<TData> {
   owner?: BubbleCardOwner
   example?: { data: TData, text: string }
   pending?: string
+  pendingKey?: string
   last?: true
 }
 
@@ -129,7 +130,7 @@ class BubbleCards {
 - The chat creates one table, `chatBubbleCards`, and registers the official cards: `image`, `sticker`, `card`, and `choices`.
 - `owner` names the registration that brings a card. The table records it, so an extension cannot show as official or as another owner. `kinds` lists each kind with its stack.
 - `example` is a part that shows how a card draws.
-- `pending` is the text that the bubble shows while the tool of the kind runs. `last` puts the parts of the kind at the end of the reply. The questions card sets it, because the answers close the reply. The core has no branch by the name of a kind.
+- `pending` is the text that the bubble shows while the tool of the kind runs. An official card gives it as `pendingKey`, a key of the translations. `last` puts the parts of the kind at the end of the reply. The questions card sets it, because the answers close the reply. The core has no branch by the name of a kind.
 
 ### A part falls through the stack
 

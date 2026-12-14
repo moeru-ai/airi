@@ -113,8 +113,10 @@ export interface BubbleCard<TData> {
   owner?: BubbleCardOwner
   /** A part that shows how the card draws. The settings page draws it. */
   example?: { data: TData, text: string }
-  /** What the bubble shows while a tool makes a part of the kind: a text, or a key of the translations. */
+  /** What the bubble shows while a tool makes a part of the kind. */
   pending?: string
+  /** The same as `pending`, as a key of the translations. An official card names its text this way. */
+  pendingKey?: string
   /** Puts the parts of the kind at the end of the reply, for example the questions that close it. */
   last?: true
 }
@@ -135,6 +137,7 @@ export interface BubbleCardEntry {
   owner: BubbleCardOwner
   example?: BubblePart
   pending?: string
+  pendingKey?: string
   last?: true
   /** The view of a part, or `undefined` when the card cannot draw it, and the part falls to the next card. */
   draw: (part: BubblePart) => BubbleCardView | undefined
@@ -167,6 +170,7 @@ export function defineBubbleCard<TData>(card: BubbleCard<TData>): BubbleCardEntr
     owner: card.owner ?? officialOwner,
     example: card.example && { id: 'example', kind: card.kind, ...card.example },
     pending: card.pending,
+    pendingKey: card.pendingKey,
     last: card.last,
     draw: (part) => {
       const parsed = safeParse(card.schema, part.data)
