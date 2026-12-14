@@ -37,7 +37,7 @@ export function navigation(status: NavigationStatus, revision = 'unknown', sourc
 }
 
 function locate(source: SourceItem, file: ts.SourceFile, span: ts.TextSpan): Location | undefined {
-  if (span.length < 1 || span.start < 0 || span.start + span.length > file.text.length)
+  if (span.length < 0 || span.start < 0 || span.start + span.length > file.text.length)
     return
   return {
     filePath: source.path,
@@ -119,6 +119,16 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
     const lines = source.text.split(/\r\n|[\r\n\u2028\u2029]/)
     if (!program || !current || (lines[position.line]?.length ?? 0) <= position.character)
       return navigation('partial', stamp)
+
+    // Check only the virtual program: a missing path reference may hide definitions.
+    incomplete ||= program.getSourceFiles().some(file => file.referencedFiles.some((reference) => {
+      const path = ts.resolveTripleslashReference(reference.fileName, file.fileName)
+      const present = (name: string) => files.has(name) && !!program.getSourceFile(name)
+      if (posix.basename(path).includes('.'))
+        return !present(path)
+      // TypeScript tries only the first extension group for extensionless path references.
+      return !['.ts', '.tsx', '.d.ts'].some(extension => present(path + extension))
+    }))
 
     const offset = current.getPositionOfLineAndCharacter(position.line, position.character)
     const bound = service.getDefinitionAndBoundSpan(fileName, offset)

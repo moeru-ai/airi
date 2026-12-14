@@ -119,7 +119,33 @@ def main():
         ]
         assert nav["source"]["range"]["start"] == {"line": 1, "character": 22}
         assert nav["candidates"][0]["range"]["start"] == {"line": 0, "character": 16}
-        print(json.dumps({"preview": "paths_only", "nonTTY": "refused", "oldFlags": "refused", "installedBin": captured}))
+        path_use = b'import { calculate } from "./original"'
+        (source / "use.ts").write_bytes(path_use)
+
+        def lookup_source(content, line):
+            return terminal_lookup([
+                binary, "lookup", *scope, "--file", "use.ts", "--line", str(line),
+                "--character", str(path_use.index(b"original")), "--revision", digest(content),
+            ], env)["navigation"]
+
+        file_point = lookup_source(path_use, 0)
+        start = {"line": 0, "character": 0}
+        assert file_point["status"] == "resolved"
+        assert file_point["candidates"] == [{
+            "filePath": "original.ts", "revision": digest(definition),
+            "range": {"start": start, "end": start},
+        }]
+
+        (source / "not-listed.d.ts").write_text("declare const extra: string\n")
+        with_reference = b'/// <reference path="./not-listed.d.ts" />\n' + path_use
+        (source / "use.ts").write_bytes(with_reference)
+        missing = lookup_source(with_reference, 1)
+        assert missing["status"] == "partial" and missing["candidates"] == file_point["candidates"]
+        print(json.dumps({
+            "preview": "paths_only", "nonTTY": "refused", "oldFlags": "refused",
+            "installedBin": captured, "importFilePoint": file_point["status"],
+            "unlistedPathReference": missing["status"],
+        }))
 
 
 if __name__ == "__main__":

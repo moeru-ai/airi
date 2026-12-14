@@ -104,6 +104,57 @@ test('standalone saved reference checks', async (suite) => {
     assert.deepEqual(stale.navigation.candidates, [])
   })
 
+  await suite.test('unlisted triple-slash paths keep a known definition partial', async (context) => {
+    const source = '/// <reference path="./unlisted" />\nconst known = 1\nknown'
+    const { options, directory } = await project(scratch, 'triple-slash', source)
+    const path = join(directory, 'unlisted.d.ts')
+    const manifest = join(directory, 'source-list.json')
+    await writeFile(path, 'declare const extra: string\n')
+    await writeFile(manifest, JSON.stringify({ files: ['use.ts'] }))
+    const query = { filePath: 'use.ts', position: { line: 2, character: 1 }, revision: sha(source) }
+    const open = context.mock.method(fs.promises, 'open')
+    syncBuiltinESMExports()
+    try {
+      const plan = await prepareSession(options)
+      const result = await plan.lookup(plan.challenge, query)
+      assert.equal(result.navigation.status, 'partial')
+      assert.deepEqual(result.navigation.candidates.map(item => item.filePath), ['use.ts'])
+      assert(!open.mock.calls.some(call => call.arguments[0] === path))
+    }
+    finally {
+      context.mock.restoreAll()
+      syncBuiltinESMExports()
+    }
+
+    await writeFile(manifest, JSON.stringify({ files: ['unlisted.d.ts', 'use.ts'] }))
+    const approved = await prepareSession(options)
+    const result = await approved.lookup(approved.challenge, query)
+    assert.equal(result.navigation.status, 'resolved')
+    assert.deepEqual(result.navigation.candidates.map(item => item.filePath), ['use.ts'])
+  })
+
+  await suite.test('import specifiers preserve the file-start definition point', async () => {
+    for (const [name, source] of [
+      ['static', 'import { calculate } from "./origin"'],
+      ['dynamic', 'const module = import("./origin")'],
+    ]) {
+      const { options } = await project(scratch, name, source)
+      const plan = await prepareSession(options)
+      const result = await plan.lookup(plan.challenge, {
+        filePath: 'use.ts',
+        position: { line: 0, character: source.indexOf('origin') },
+        revision: sha(source),
+      })
+      const start = { line: 0, character: 0 }
+      assert.equal(result.navigation.status, 'resolved')
+      assert.deepEqual(result.navigation.candidates, [{
+        filePath: 'origin.ts',
+        revision: sha(target),
+        range: { start, end: start },
+      }])
+    }
+  })
+
   await suite.test('changed list or listed source invalidates the approval', async () => {
     for (const path of ['source-list.json', 'origin.ts']) {
       const { options, directory } = await project(scratch, path)

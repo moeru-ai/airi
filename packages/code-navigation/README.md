@@ -44,8 +44,10 @@ The resolver uses at most 64 listed files, 1 MiB per file, and 4 MiB total.
 It does not load project configs, plugins, packages, or editor buffers. A
 changed list or listed path invalidates the lookup. The index revision
 identifies the selected files and compiler settings, not the whole project.
-Missing context stays partial. Multiple locations stay ambiguous. The
-command reads approved source in memory and does not write source copies.
+Missing context, such as an unlisted triple-slash path reference, stays
+partial. Multiple locations stay ambiguous. A file-level target can have
+the same start and end position. The command reads approved source in
+memory and does not write source copies.
 
 ## Local checks
 
