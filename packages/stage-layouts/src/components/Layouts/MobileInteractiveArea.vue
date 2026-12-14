@@ -45,6 +45,8 @@ import { useStageChatComposerStore } from '../../stores/chat-composer'
 const props = defineProps<{
   /** Enables Cloud announcements inside the mobile menu drawer when set by the host. */
   announcementsClient?: AnnouncementClient
+  /** Optional SemVer client version forwarded to Cloud (`null` pauses until resolved). */
+  announcementsClientVersion?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -417,6 +419,7 @@ onUnmounted(() => {
           v-model:character-voice-enabled="characterVoiceEnabled"
           :view-controls-available="viewControlsAvailable"
           :announcements-client="props.announcementsClient"
+          :announcements-client-version="props.announcementsClientVersion"
           @open-view-controls="openViewControls"
         />
       </div>

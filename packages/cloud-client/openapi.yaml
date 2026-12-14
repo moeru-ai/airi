@@ -62,6 +62,14 @@ paths:
           required: false
           type: integer
           format: int32
+        - name: clientVersion
+          description: |-
+            Optional SemVer 2.0.0 version of the calling client (for example "0.16.1").
+            Announcements with a minimum version hide from unversioned clients; announcements
+            with only a maximum version still reach unversioned legacy clients.
+          in: query
+          required: false
+          type: string
       tags:
         - AnnouncementService
   /v1/announcements/reads:
