@@ -84,10 +84,12 @@ interface ActiveEntry {
  * Returns:
  * - `openSession` gives an idempotent release function.
  * - `recordUsage` never throws. A missing or invalid price skips only the cost series.
+ * - `drain` waits for every pending `recordUsage`. Shutdown calls it before it stops Redis and Postgres.
  */
 export class VoiceUsageMeter {
   private readonly logger = useLogger('voice-usage').useGlobalConfig()
   private readonly active = new Map<string, ActiveEntry>()
+  private readonly pending = new Set<Promise<void>>()
 
   constructor(
     private readonly configKV: Pick<ConfigKVService, 'getOptional'>,
@@ -128,7 +130,22 @@ export class VoiceUsageMeter {
     }
   }
 
-  async recordUsage(usage: VoiceUsage): Promise<void> {
+  /** Records usage now and the cost after the price lookup. `drain` tracks the lookup. */
+  recordUsage(usage: VoiceUsage): Promise<void> {
+    const recording = this.record(usage).finally(() => {
+      this.pending.delete(recording)
+    })
+    this.pending.add(recording)
+    return recording
+  }
+
+  /** Waits for every pending usage record, including records that start while it waits. */
+  async drain(): Promise<void> {
+    while (this.pending.size > 0)
+      await Promise.allSettled([...this.pending])
+  }
+
+  private async record(usage: VoiceUsage): Promise<void> {
     const attrs: Attributes = {
       [AIRI_ATTR_GEN_AI_OPERATION_KIND]: usage.kind,
       [ATTR_GEN_AI_PROVIDER_NAME]: usage.provider,

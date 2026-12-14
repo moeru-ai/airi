@@ -29,6 +29,7 @@ Grafana owns trend charts (`airi-deploy` ADR 0001). This ADR adds the series. Th
   - A model without a price records usage and no cost. An unreadable entry logs a warning and skips only the cost.
   - The entry never changes what users pay. Flux pricing stays in `FLUX_PER_1K_CHARS_TTS`.
 - `VoiceUsageMeter` (`services/domain/voice-usage`) owns these series. `buildApp` creates one instance per process and passes it to every voice path.
+- The meter tracks each pending cost lookup. Shutdown awaits `drainVoiceUsage()` before it stops Redis and Postgres, so the API keeps no untracked background work.
 - Session lifetime per path:
   - HTTP TTS: from routing until the upstream answers. The audio body then streams without a slot.
   - Streaming TTS: from the accepted start frame until the WebSocket session closes.
@@ -68,7 +69,8 @@ graph LR
 
 ```text
 server/apps/api/src/
-  app.ts                                                      creates the meter and passes it to voice routes
+  app.ts                                                      creates the meter, passes it to voice routes, returns its drain
+  server.ts                                                   drains pending voice cost lookups before stopping dependencies
   otel/index.ts                                               VoiceMetrics and primed counters
   utils/observability.ts                                      voice metric names
   services/adapters/config-kv/definitions.ts                  VOICE_COST_PRICING entry

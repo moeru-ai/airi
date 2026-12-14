@@ -140,6 +140,29 @@ describe('voiceUsageMeter', () => {
     expect(metrics.costUsd.add).not.toHaveBeenCalled()
   })
 
+  it('drains a pending cost lookup before shutdown continues', async () => {
+    const metrics = makeMetrics()
+    let resolvePricing: (value: Record<string, VoiceCostPrice>) => void = () => {}
+    const configKV = {
+      getOptional: vi.fn(() => new Promise<Record<string, VoiceCostPrice>>((resolve) => {
+        resolvePricing = resolve
+      })),
+    } as never
+    const meter = new VoiceUsageMeter(configKV, metrics.voice, metrics.costCounter)
+
+    void meter.recordUsage({ kind: 'tts', provider: 'azure', model: 'tts-a', stream: false, chars: 1_000_000 })
+    let drained = false
+    const draining = meter.drain().then(() => {
+      drained = true
+    })
+    await Promise.resolve()
+    expect(drained).toBe(false)
+
+    resolvePricing({ 'tts-a': { unit: 'char', usdPerMillion: 4 } })
+    await draining
+    expect(metrics.costUsd.add).toHaveBeenCalledWith(4, expect.anything())
+  })
+
   it('records nothing for empty usage', async () => {
     const metrics = makeMetrics()
     const configKV = makeConfigKV({ 'tts-a': { unit: 'char', usdPerMillion: 10 } })

@@ -552,7 +552,7 @@ export async function buildApp(deps: AppDeps) {
     wss.close()
   }
 
-  return { app: builtApp, injectWebSocket, closeWebSockets }
+  return { app: builtApp, injectWebSocket, closeWebSockets, drainVoiceUsage: () => voiceUsage.drain() }
 }
 
 function parseTtsSource(
@@ -983,7 +983,7 @@ export async function createApp() {
     providerCatalogService: resolved.providerCatalogService,
   }
 
-  const { app, injectWebSocket, closeWebSockets } = await buildApp(appDeps)
+  const { app, injectWebSocket, closeWebSockets, drainVoiceUsage } = await buildApp(appDeps)
 
   logger.withFields({ role: 'api', hostname: resolved.env.HOST, port: resolved.env.PORT }).log('Server started')
 
@@ -991,6 +991,7 @@ export async function createApp() {
     app,
     injectWebSocket,
     closeWebSockets,
+    drainVoiceUsage,
     port: resolved.env.PORT,
     hostname: resolved.env.HOST,
     stop: () => injeca.stop(),
