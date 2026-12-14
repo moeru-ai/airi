@@ -1,23 +1,28 @@
 <script setup lang="ts">
+import type { BubblePart } from '@proj-airi/stage-ui/libs/bubble-cards'
 import type { Recipe, RecipeFields } from '@proj-airi/stage-ui/stores/recipes'
 
 import { MODEL_DECIDES_STEPS } from '@proj-airi/core-agent'
-import { WIP } from '@proj-airi/stage-ui/components'
+import { ChatBubblePart, WIP } from '@proj-airi/stage-ui/components'
 import { useDownload } from '@proj-airi/stage-ui/composables/download'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { readRecipeFile, recipeFileNameOf, recipeFileOf } from '@proj-airi/stage-ui/libs/recipe-file'
+import { useStickersStore } from '@proj-airi/stage-ui/stores/modules/stickers'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
+import { useToolCardsStore } from '@proj-airi/stage-ui/stores/tool-cards'
+import { REPLY_CARD_FREQUENCIES } from '@proj-airi/stage-ui/tools/draw-card'
 import { SKILL_ICONS } from '@proj-airi/stage-ui/tools/icons'
-import { Button, Checkbox, FieldCheckbox, GhostButton, SelectTab } from '@proj-airi/ui'
+import { Button, Checkbox, FieldCheckbox, FieldSelect, GhostButton, SelectTab } from '@proj-airi/ui'
 import { useFileDialog } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
 import { toast } from 'vue-sonner'
 
 import RecipeEditor from './components/recipe-editor.vue'
 
-import { recipeSearchKey } from './memory-long-term-recipes.search'
+import { BUILTIN_RECIPES, recipeSearchKey } from './memory-long-term-recipes.search'
 
 /** Recipe types that the owner can write. */
 type RecipeType = 'instructions' | 'decision'
@@ -26,8 +31,11 @@ type RecipeTab = 'conversation' | 'auto-run'
 
 const { t } = useI18n()
 const recipesStore = useRecipesStore()
-const { trackMemoryItemManaged } = useAnalytics()
+const { trackMemoryItemManaged, trackSettingsChanged } = useAnalytics()
 const { recipes, proposalsEnabled } = storeToRefs(recipesStore)
+const toolCards = useToolCardsStore()
+const { replyCardsEnabled, replyCardFrequency, askQuestionsEnabled } = storeToRefs(toolCards)
+const stickers = useStickersStore()
 
 const KEY = 'settings.pages.modules.memory-long-term.recipes'
 const addableTypes: RecipeType[] = ['instructions', 'decision']
@@ -35,13 +43,58 @@ const KEYWORDS_SHOWN = 3
 
 const TYPE_ICONS: Record<RecipeType, string> = SKILL_ICONS
 
+watch(replyCardFrequency, (newValue, previousValue) => {
+  if (previousValue === undefined || newValue === previousValue)
+    return
+  trackSettingsChanged({
+    setting_name: 'reply_card_frequency',
+    previous_value: previousValue,
+    new_value: newValue,
+    source: 'settings',
+  })
+})
+
+const frequencyOptions = computed(() => REPLY_CARD_FREQUENCIES.map(value => ({ value, label: t(`${KEY}.builtin.reply-cards.frequency-options.${value}`) })))
+
+/** The examples of the built-in recipes, drawn as the chat draws them, in the language of the owner. */
+const examples = computed(() => {
+  const body = t(`${KEY}.builtin.examples.card-body`)
+  // The program writes each text as a JSON string, so a quote in a translation stays inside its value.
+  const program = `root = Card([Headline(${JSON.stringify(t(`${KEY}.builtin.examples.card-headline`))}), Text(${JSON.stringify(body)})], ${JSON.stringify(t(`${KEY}.builtin.examples.card-title`))}, "heart")`
+  const question = t(`${KEY}.builtin.examples.question`)
+  const sticker = stickers.entries[0]?.assetId
+  const card: BubblePart = { id: 'example', kind: 'card', data: { program, text: body }, text: body }
+  const choices: BubblePart = {
+    id: 'example',
+    kind: 'choices',
+    data: { questions: [{ header: t(`${KEY}.builtin.examples.question-header`), question, options: [1, 2, 3].map(index => ({ label: t(`${KEY}.builtin.examples.option-${index}`) })) }] },
+    text: question,
+  }
+  const stickerPart: BubblePart | undefined = sticker ? { id: 'example', kind: 'sticker', data: { stickerId: sticker }, text: sticker } : undefined
+  return { card, choices, sticker: stickerPart }
+})
+
+const BUILTIN_ICONS: Record<typeof BUILTIN_RECIPES[number]['id'], string> = {
+  'builtin:reply-cards': 'i-mingcute:layout-4-line',
+  'builtin:questions': 'i-mingcute:question-line',
+  'builtin:stickers': 'i-mingcute:sticker-line',
+}
+
+function exampleOf(id: typeof BUILTIN_RECIPES[number]['id']): BubblePart | undefined {
+  if (id === 'builtin:reply-cards')
+    return examples.value.card
+  if (id === 'builtin:questions')
+    return examples.value.choices
+  return examples.value.sticker
+}
+
 const tab = ref<RecipeTab>('conversation')
 const isAutoRunTab = computed(() => tab.value === 'auto-run')
 /** Recipes that a decision answer can lead to: one with steps, or another decision. */
 const targets = computed(() => recipes.value.filter(recipe => recipe.instructions.trim() || recipe.decision))
 const tabOptions = computed(() => [
-  { label: `${t(`${KEY}.tabs.conversation`)} · ${recipes.value.length}`, value: 'conversation' as const, icon: 'i-solar:chat-round-dots-linear' },
-  { label: t(`${KEY}.tabs.auto_run`), value: 'auto-run' as const, icon: 'i-solar:alarm-linear' },
+  { label: `${t(`${KEY}.tabs.conversation`)} · ${BUILTIN_RECIPES.length + recipes.value.length}`, value: 'conversation' as const, icon: 'i-mingcute:chat-3-line' },
+  { label: t(`${KEY}.tabs.auto_run`), value: 'auto-run' as const, icon: 'i-mingcute:alarm-1-line' },
 ])
 
 // One form is open at a time: the type picker, a new recipe, or one recipe in edit.
@@ -164,8 +217,8 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
         </p>
         <!-- The hover outline grows 4px past the buttons, so they keep that space inside the page edge. -->
         <div v-if="!adding" :class="['m-1 flex flex-wrap gap-2']">
-          <Button size="sm" icon="i-solar:import-linear" :label="t(`${KEY}.import_button`)" @click="recipeFiles.open()" />
-          <Button size="sm" variant="primary" icon="i-solar:add-circle-linear" :label="t(`${KEY}.add_button`)" @click="startAdding" />
+          <Button size="sm" icon="i-mingcute:file-import-line" :label="t(`${KEY}.import_button`)" @click="recipeFiles.open()" />
+          <Button size="sm" variant="primary" icon="i-mingcute:add-circle-line" :label="t(`${KEY}.add_button`)" @click="startAdding" />
         </div>
       </div>
 
@@ -207,7 +260,62 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
         <RecipeEditor :type="adding" :targets="targets" @save="addRecipe" @cancel="closeForms" />
       </section>
 
-      <ul v-if="recipes.length" :class="['flex flex-col', 'gap-2']">
+      <ul :class="['flex flex-col', 'gap-2']">
+        <!-- The built-in recipes. Each one draws an example of its card, as the chat draws it. -->
+        <li
+          v-for="builtin in BUILTIN_RECIPES"
+          :key="builtin.id"
+          :data-settings-search="recipeSearchKey(builtin.id)"
+          :class="['flex flex-col', 'gap-3', 'rounded-xl', 'px-4 py-3', 'bg-neutral-50 dark:bg-neutral-800/60']"
+        >
+          <div :class="['flex items-center', 'gap-3']">
+            <span
+              :class="['size-9 shrink-0', 'rounded-lg', 'flex items-center justify-center', 'bg-primary-100 text-primary-600 dark:bg-primary-900/50 dark:text-primary-300']"
+              aria-hidden="true"
+            >
+              <span :class="[BUILTIN_ICONS[builtin.id], 'text-lg']" />
+            </span>
+            <div :class="['min-w-0 flex-1', 'flex flex-col']">
+              <span :class="['truncate', 'text-sm font-medium']">{{ t(builtin.titleKey) }}</span>
+              <span :class="['truncate', 'text-xs', 'text-neutral-400 dark:text-neutral-500']">{{ t(`${KEY}.builtin.source`) }}</span>
+              <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">{{ t(builtin.descriptionKey) }}</span>
+            </div>
+            <Checkbox
+              v-if="builtin.id === 'builtin:reply-cards'"
+              v-model="replyCardsEnabled"
+              :aria-label="t(`${KEY}.enabled`, { name: t(builtin.titleKey) })"
+            />
+            <Checkbox
+              v-else-if="builtin.id === 'builtin:questions'"
+              v-model="askQuestionsEnabled"
+              :aria-label="t(`${KEY}.enabled`, { name: t(builtin.titleKey) })"
+            />
+            <RouterLink
+              v-else
+              to="/settings/modules/stickers"
+              :class="[
+                'shrink-0 flex items-center gap-0.5 rounded-lg px-2 py-1 text-xs outline-none',
+                'text-neutral-500 transition-colors duration-150 hover:bg-neutral-200/70 hover:text-neutral-800',
+                'dark:text-neutral-400 dark:hover:bg-neutral-700/60 dark:hover:text-neutral-100',
+                'focus-visible:ring-2 focus-visible:ring-primary-400/60',
+              ]"
+            >
+              {{ t(`${KEY}.builtin.stickers.library`) }}
+              <span :class="['i-mingcute:right-line', 'text-sm']" aria-hidden="true" />
+            </RouterLink>
+          </div>
+          <div v-if="builtin.id === 'builtin:reply-cards'" :class="['rounded-xl', 'bg-white dark:bg-neutral-900/60', 'px-4 py-3']">
+            <FieldSelect
+              v-model="replyCardFrequency"
+              :disabled="!replyCardsEnabled"
+              :label="t(`${KEY}.builtin.reply-cards.frequency`)"
+              :description="t(`${KEY}.builtin.reply-cards.frequency-description`)"
+              :options="frequencyOptions"
+            />
+          </div>
+          <ChatBubblePart v-if="exampleOf(builtin.id)" :part="exampleOf(builtin.id)!" :place="{ partId: 'example' }" />
+        </li>
+
         <li
           v-for="recipe in recipes"
           :key="recipe.id"
@@ -238,9 +346,9 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
               </span>
             </div>
             <template v-if="editingId !== recipe.id">
-              <GhostButton size="sm" icon="i-solar:export-linear" :aria-label="t(`${KEY}.export`)" :title="t(`${KEY}.export`)" @click="exportRecipe(recipe)" />
-              <GhostButton size="sm" icon="i-solar:pen-2-linear" :aria-label="t(`${KEY}.edit`)" :title="t(`${KEY}.edit`)" @click="startEditing(recipe.id)" />
-              <GhostButton size="sm" icon="i-solar:trash-bin-minimalistic-linear" :aria-label="t(`${KEY}.remove`)" :title="t(`${KEY}.remove`)" @click="removeRecipe(recipe.id)" />
+              <GhostButton size="sm" icon="i-mingcute:file-export-line" :aria-label="t(`${KEY}.export`)" :title="t(`${KEY}.export`)" @click="exportRecipe(recipe)" />
+              <GhostButton size="sm" icon="i-mingcute:edit-2-line" :aria-label="t(`${KEY}.edit`)" :title="t(`${KEY}.edit`)" @click="startEditing(recipe.id)" />
+              <GhostButton size="sm" icon="i-mingcute:delete-2-line" :aria-label="t(`${KEY}.remove`)" :title="t(`${KEY}.remove`)" @click="removeRecipe(recipe.id)" />
             </template>
             <Checkbox
               :model-value="recipe.enabled"
@@ -251,7 +359,7 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
           </div>
 
           <div v-if="!recipe.approved" :class="['flex flex-wrap items-center', 'gap-3', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">
-            <span :class="['i-solar:shield-check-linear', 'shrink-0 text-base']" aria-hidden="true" />
+            <span :class="['i-mingcute:shield-shape-line', 'shrink-0 text-base']" aria-hidden="true" />
             <span :class="['min-w-0 flex-1', 'flex flex-col', 'gap-0.5']">
               <span>{{ t(`${KEY}.pending`) }}</span>
               <span v-if="grantsOf(recipe).length">{{ t(`${KEY}.grants`, { what: grantsOf(recipe).join(' · ') }) }}</span>
@@ -270,9 +378,6 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
           </div>
         </li>
       </ul>
-      <p v-else-if="!adding" :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
-        {{ t(`${KEY}.empty`) }}
-      </p>
     </template>
   </div>
 </template>

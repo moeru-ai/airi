@@ -238,6 +238,14 @@ A recipe is one thing that the character can do in a chat: when to use it, its s
 
 The official cards belong to built-in recipes: reply cards, questions, and stickers. Their switches and settings are the switches and settings of those recipes.
 
+### The owner can edit every recipe
+
+The owner can change every part of a recipe, its code included. The editor shows the module and the templates beside the other fields.
+
+- An edit of the owner needs no new approval, because the owner wrote it. A change that the character proposes waits for approval.
+- An edit asks for no grant. Code that calls a function without a grant asks the owner in the chat, as always.
+- An edit of a built-in recipe or of a recipe of an extension saves the version of the owner over the original. Restore drops it. An update of the extension keeps the version of the owner.
+
 ### Recipes and extensions export as packages
 
 What the owner can import, the owner can export.

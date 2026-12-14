@@ -2,14 +2,12 @@
 import type { SavedToolCard, ToolCardShape } from '@proj-airi/stage-ui/stores/tool-cards'
 
 import { errorMessageFrom } from '@moeru/std'
-import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { CardBodyFold, cardMeasureKey, CardView } from '@proj-airi/stage-ui/libs/cards'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { toolOfCard, useToolCardsStore } from '@proj-airi/stage-ui/stores/tool-cards'
-import { REPLY_CARD_FREQUENCIES } from '@proj-airi/stage-ui/tools/draw-card'
 import { TOOL_ICONS, toolIconOf } from '@proj-airi/stage-ui/tools/icons'
 import { arrangeColumns } from '@proj-airi/stage-ui/utils'
-import { Button, FieldCheckbox, FieldSelect, TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING, TransitionVertical } from '@proj-airi/ui'
+import { Button, FieldCheckbox, TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING, TransitionVertical } from '@proj-airi/ui'
 import { useElementSize, usePreferredReducedMotion, useResizeObserver, useWindowSize } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { RadioGroupItem, RadioGroupRoot } from 'reka-ui'
@@ -19,20 +17,9 @@ import { useI18n } from 'vue-i18n'
 import { toolCardSearchKey } from './tool-cards.search'
 
 const { t, locale } = useI18n()
-const { trackSettingsChanged } = useAnalytics()
 const toolCards = useToolCardsStore()
-const { enabled, replyCardsEnabled, replyCardFrequency, askQuestionsEnabled, cards } = storeToRefs(toolCards)
+const { enabled, cards } = storeToRefs(toolCards)
 
-watch(replyCardFrequency, (newValue, previousValue) => {
-  if (previousValue === undefined || newValue === previousValue)
-    return
-  trackSettingsChanged({
-    setting_name: 'reply_card_frequency',
-    previous_value: previousValue,
-    new_value: newValue,
-    source: 'settings',
-  })
-})
 const llmTools = useLlmToolsStore()
 const reducedMotion = usePreferredReducedMotion()
 
@@ -45,8 +32,6 @@ const GAP = 12
 const EDGE_MOTION = { duration: TRANSITION_VERTICAL_DURATION, easing: TRANSITION_VERTICAL_EASING }
 /** With reduced motion, the edges of `TransitionVertical` go to their end at once. */
 const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
-
-const frequencyOptions = computed(() => REPLY_CARD_FREQUENCIES.map(value => ({ value, label: t(`${KEY}.reply-card-frequency-options.${value}`) })))
 
 const dateFormat = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }))
 
@@ -386,15 +371,6 @@ async function remove(card: SavedToolCard, event: MouseEvent) {
   <div ref="root" :class="['flex flex-col', 'gap-4']" @pointerdown.capture="stopSettling" @keydown.capture="stopSettling" @wheel.passive="stopSettling">
     <div :class="['flex flex-col gap-4', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900', 'p-4']">
       <FieldCheckbox v-model="enabled" :label="t(`${KEY}.enable`)" :description="t(`${KEY}.enable-description`)" />
-      <FieldCheckbox v-model="replyCardsEnabled" :label="t(`${KEY}.reply-cards`)" :description="t(`${KEY}.reply-cards-description`)" />
-      <FieldSelect
-        v-model="replyCardFrequency"
-        :disabled="!replyCardsEnabled"
-        :label="t(`${KEY}.reply-card-frequency`)"
-        :description="t(`${KEY}.reply-card-frequency-description`)"
-        :options="frequencyOptions"
-      />
-      <FieldCheckbox v-model="askQuestionsEnabled" :label="t(`${KEY}.ask-questions`)" :description="t(`${KEY}.ask-questions-description`)" />
     </div>
 
     <p :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
