@@ -191,9 +191,24 @@ describe('createExecuteAction', () => {
 
     const result = await createExecuteAction(runtime)(action, tool)
     expect(result.isError).not.toBe(true)
+    expect(executor.takeScreenshot).toHaveBeenCalledOnce()
     expect(runtime.session.getLastScreenshot()).toStrictEqual(info)
     expect(runtime.stateManager.getState().lastScreenshot).toStrictEqual(info)
     expect(runtime.stateManager.getState().lastScreenshot).not.toBe(runtime.session.getLastScreenshot())
+  })
+
+  it('skips default capture after an opt-out or a window observation', async () => {
+    const { runtime, executor } = createRuntimeForActionTest({ defaultCaptureAfter: true })
+    executor.wait.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
+    executor.observeWindows.mockResolvedValue({ windows: [], observedAt: '2026-01-02T00:00:00.000Z' })
+    const execute = createExecuteAction(runtime)
+
+    const wait = await execute({ kind: 'wait', input: { durationMs: 0, captureAfter: false } }, 'desktop_wait')
+    const windows = await execute({ kind: 'observe_windows', input: {} }, 'desktop_observe_windows')
+
+    expect(wait.structuredContent?.status).toBe('executed')
+    expect(windows.structuredContent?.status).toBe('executed')
+    expect(executor.takeScreenshot).not.toHaveBeenCalled()
   })
 
   it('denies direct Wayland desktop mutation before probing the target', async () => {

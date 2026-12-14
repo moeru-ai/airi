@@ -5,9 +5,8 @@ import type { ModelDecisionContract } from '../contracts/agent-execution'
 import type { DisplayPointResolution, MultiDisplaySnapshot } from '../display'
 import type {
   ActionInvocation,
-  ComputerUseConfig,
-  DesktopExecutor,
   DisplayInfo,
+  ExecutorCallOptions,
   ForegroundContext,
   PolicyDecision,
   PreparedGroundingBinding,
@@ -85,39 +84,6 @@ export type ExecuteAction = (action: ActionInvocation, toolName: string, options
 
 function isMutatingAction(action: ActionInvocation) {
   return !['screenshot', 'observe_windows', 'wait', 'terminal_reset', 'clipboard_read_text', 'secret_read_env_value'].includes(action.kind)
-}
-
-async function captureOptionalScreenshot(params: {
-  action: ActionInvocation
-  executor: DesktopExecutor
-  config: ComputerUseConfig
-  signal?: AbortSignal
-  targetWindowContext?: ForegroundContext
-}) {
-  let captureAfter = params.config.defaultCaptureAfter
-
-  switch (params.action.kind) {
-    case 'click':
-    case 'type_text':
-    case 'press_keys':
-    case 'scroll':
-    case 'wait':
-      captureAfter = params.action.input.captureAfter ?? params.config.defaultCaptureAfter
-      break
-    case 'screenshot':
-      captureAfter = true
-      break
-    default:
-      captureAfter = false
-      break
-  }
-
-  if (!captureAfter)
-    return undefined
-
-  return await params.executor.takeScreenshot({
-    label: `${params.action.kind}-after`,
-  }, { signal: params.signal, targetWindowContext: params.targetWindowContext })
 }
 
 function isAuvWindowBoundAction(action: ActionInvocation) {
@@ -288,6 +254,26 @@ class OperationBudgetDenied extends Error {
 }
 
 export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteAction {
+  async function captureAfterAction(action: ActionInvocation, options: ExecutorCallOptions) {
+    switch (action.kind) {
+      case 'click':
+      case 'type_text':
+      case 'press_keys':
+      case 'scroll':
+      case 'wait':
+        if (action.input.captureAfter ?? runtime.config.defaultCaptureAfter)
+          return await runtime.executor.takeScreenshot({ label: `${action.kind}-after` }, options)
+    }
+    return undefined
+  }
+
+  function rememberScreenshot(screenshot: ScreenshotArtifact) {
+    runtime.session.setLastScreenshot(screenshot)
+    const metadata = runtime.session.getLastScreenshot()
+    if (metadata)
+      runtime.stateManager.updateLastScreenshot({ ...metadata })
+  }
+
   const executeAction: ExecuteAction = async (action, toolName, options = {}) => {
     options.executionSignal?.throwIfAborted()
     const normalizedAction = normalizeConfiguredAppAction(action, runtime.config.openableApps)
@@ -579,8 +565,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
             signal: options.executionSignal,
             targetWindowContext,
           })
-          const info = runtime.session.setLastScreenshot(screenshot)
-          runtime.stateManager.updateLastScreenshot(info)
+          rememberScreenshot(screenshot)
 
           return await publishOutcome({
             event: 'executed',
@@ -941,10 +926,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       let screenshot: ScreenshotArtifact | undefined
       let postActionCaptureError: string | undefined
       try {
-        screenshot = await captureOptionalScreenshot({
-          action: normalizedAction,
-          executor: runtime.executor,
-          config: runtime.config,
+        screenshot = await captureAfterAction(normalizedAction, {
           signal: options.executionSignal,
           targetWindowContext: isAuvWindowBoundAction(normalizedAction) ? targetWindowContext : undefined,
         })
@@ -954,10 +936,8 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           throw error
         postActionCaptureError = errorMessageFromValue(error)
       }
-      if (screenshot) {
-        const info = runtime.session.setLastScreenshot(screenshot)
-        runtime.stateManager.updateLastScreenshot(info)
-      }
+      if (screenshot)
+        rememberScreenshot(screenshot)
 
       // Transparency: explain what just happened.
       let outcome = explainActionOutcome({

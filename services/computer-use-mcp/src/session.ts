@@ -96,8 +96,7 @@ export class ComputerUseSession {
     this.pointerPosition = point
   }
 
-  /** Returns an independent copy of the session metadata for the run state. */
-  setLastScreenshot(screenshot: ScreenshotArtifact): LastScreenshotInfo {
+  setLastScreenshot(screenshot: ScreenshotArtifact) {
     this.lastScreenshot = {
       path: screenshot.path,
       width: screenshot.width,
@@ -111,7 +110,6 @@ export class ComputerUseSession {
       sourceWindowId: screenshot.sourceWindowId,
       sourceSessionTag: screenshot.sourceSessionTag,
     }
-    return { ...this.lastScreenshot }
   }
 
   getLastScreenshot() {
