@@ -264,15 +264,16 @@ export function formatGroundingForAgent(
     lines.push('  No interactable targets found.')
   }
   else {
+    const visibleTargetLimit = 40
     lines.push(`  Targets (${snapshot.targetCandidates.length}):`)
-    for (const c of snapshot.targetCandidates.slice(0, 40)) {
-      const b = c.bounds
-      const focused = c.focused ? ' [focused]' : ''
-      const disabled = c.enabled === false ? ' [disabled]' : ''
-      lines.push(`    [${c.id}] ${c.source} ${c.role} "${c.label}"${focused}${disabled} @(${b.x},${b.y} ${b.width}x${b.height}) conf=${c.confidence.toFixed(2)}`)
+    for (const candidate of snapshot.targetCandidates.slice(0, visibleTargetLimit)) {
+      const { id, source, role, label, bounds, confidence } = candidate
+      const focused = candidate.focused ? ' [focused]' : ''
+      const disabled = candidate.enabled === false ? ' [disabled]' : ''
+      lines.push(`    [${id}] ${source} ${role} "${label}"${focused}${disabled} @(${bounds.x},${bounds.y} ${bounds.width}x${bounds.height}) conf=${confidence.toFixed(2)}`)
     }
-    if (snapshot.targetCandidates.length > 40) {
-      lines.push(`    ... and ${snapshot.targetCandidates.length - 40} more`)
+    if (snapshot.targetCandidates.length > visibleTargetLimit) {
+      lines.push(`    ... and ${snapshot.targetCandidates.length - visibleTargetLimit} more`)
     }
   }
 

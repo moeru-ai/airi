@@ -277,8 +277,10 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
                   <ChatToolCallGroup
                     :items="entry.items"
                     :result-of="getToolCallResult"
+                    :receipt-owner="message"
                     :widgets="toolCallWidgets"
                     :streaming="streaming"
+                    :interrupted="message.interrupted"
                     :message-id="message.id"
                     :can-rerun="canRerun"
                     @tool-call-rerun="emitToolCallRerun"

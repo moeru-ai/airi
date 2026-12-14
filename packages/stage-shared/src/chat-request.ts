@@ -8,3 +8,20 @@ export const chatRequestSchema = v.strictObject({
 })
 
 export type ChatRequestInput = v.InferOutput<typeof chatRequestSchema>
+
+/** Only the live desktop request can identify a delivered action in a chat snapshot. */
+export const chatDeliverySchema = v.strictObject({
+  sessionId: chatRequestSchema.entries.sessionId,
+  turnId: chatRequestSchema.entries.turnId,
+  requestId: v.string(),
+  replyId: v.pipe(v.string(), v.nonEmpty()),
+  calls: v.array(v.strictObject({
+    index: v.pipe(v.number(), v.integer(), v.minValue(0)),
+    callId: v.string(),
+    invocationId: v.string(),
+    executionId: v.string(),
+    hasImage: v.boolean(),
+  })),
+})
+
+export type ChatDelivery = v.InferOutput<typeof chatDeliverySchema>

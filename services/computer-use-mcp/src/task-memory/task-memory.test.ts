@@ -179,6 +179,43 @@ describe('taskMemoryManager', () => {
     expect(mgr.get()!.goal).toBe('Build feature')
   })
 
+  it.each([
+    { field: 'plan', extraction: { plan: ['Inspect the chart'] }, text: 'Inspect the chart' },
+    { field: 'workingAssumptions', extraction: { workingAssumptions: ['One page'] }, text: 'One page' },
+    { field: 'recentFailureReason', extraction: { recentFailureReason: 'Missing image' }, text: 'Missing image' },
+    { field: 'completionCriteria', extraction: { completionCriteria: ['Check the figures'] }, text: 'Check the figures' },
+  ])('keeps a first update with only $field', ({ extraction, text }) => {
+    const mgr = new TaskMemoryManager()
+    const result = mgr.update(extraction, { sourceTurnId: 'turn-1', sourceTurnIndex: 1 })
+
+    expect(result.status).toBe('updated')
+    expect(mgr.get()).toMatchObject(extraction)
+    expect(mgr.toContextString()).toContain(text)
+  })
+
+  it('replaces a completed task when the new task starts with a plan', () => {
+    const mgr = new TaskMemoryManager()
+    mgr.update({ status: 'done', goal: 'Build', confirmedFacts: ['Build complete'] }, { sourceTurnId: 'turn-1', sourceTurnIndex: 1 })
+
+    mgr.update({ newTask: true, plan: ['Review the report'] }, { sourceTurnId: 'turn-2', sourceTurnIndex: 2 })
+
+    expect(mgr.get()).toMatchObject({
+      status: 'active',
+      goal: null,
+      confirmedFacts: [],
+      plan: ['Review the report'],
+      sourceTurnId: 'turn-2',
+    })
+  })
+
+  it('ignores an update with only blank steps and a blank failure reason', () => {
+    const mgr = new TaskMemoryManager()
+    const result = mgr.update({ plan: ['  '], recentFailureReason: ' ' }, { sourceTurnId: 'turn-1', sourceTurnIndex: 1 })
+
+    expect(result.status).toBe('ignored-empty')
+    expect(mgr.get()).toBeUndefined()
+  })
+
   it('should accumulate facts across updates', () => {
     const mgr = new TaskMemoryManager()
     mgr.update({ goal: 'Test', confirmedFacts: ['A'] }, { sourceTurnId: 'turn-1', sourceTurnIndex: 1 })

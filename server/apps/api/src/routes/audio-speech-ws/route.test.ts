@@ -209,7 +209,13 @@ function makeFakeDeps(overrides: {
     decryptKey: vi.fn(() => Buffer.from(overrides.decryptedKey ?? 'mock-upstream-token', 'utf8')),
   }
 
-  return { configKV, envelopeCrypto, speechBilling, genAi }
+  const releaseVoiceSession = vi.fn()
+  const voiceUsage = {
+    openSession: vi.fn(() => releaseVoiceSession),
+    recordUsage: vi.fn(async () => {}),
+  }
+
+  return { configKV, envelopeCrypto, speechBilling, genAi, voiceUsage, releaseVoiceSession }
 }
 
 /** Drives the WSEvents lifecycle as if a real client had connected. */
@@ -292,8 +298,20 @@ describe('audio-speech-ws route', () => {
     expect(deps.genAi.timeToFirstChunk.record).toHaveBeenCalledTimes(1)
     expect(deps.genAi.operationDuration.record.mock.calls[0][1]).toMatchObject({
       'gen_ai.request.model': 'volcengine/seed-tts-2.0',
+      'gen_ai.provider.name': 'volcengine',
       'http.response.status_code': 200,
     })
+
+    // Upstream usage and the open session follow the same session.
+    expect(deps.voiceUsage.openSession).toHaveBeenCalledWith({ kind: 'tts', model: 'volcengine/seed-tts-2.0', stream: true })
+    expect(deps.voiceUsage.recordUsage).toHaveBeenCalledWith({
+      kind: 'tts',
+      provider: 'volcengine',
+      model: 'volcengine/seed-tts-2.0',
+      stream: true,
+      chars: 42,
+    })
+    expect(deps.releaseVoiceSession).toHaveBeenCalledTimes(1)
   })
 
   it('refuses the session with insufficient_flux when the user is broke', async () => {

@@ -1,6 +1,7 @@
 import type { Attributes } from '@opentelemetry/api'
 
 import type { GenAiMetrics } from '../../otel'
+import type { VoiceUsageMeter } from '../../services/domain/voice-usage'
 
 import { SpanStatusCode, trace } from '@opentelemetry/api'
 import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions'
@@ -9,6 +10,7 @@ import {
   ATTR_GEN_AI_REQUEST_MODEL,
 } from '@proj-airi/trace-kit/semconv'
 
+import { PCM16_16KHZ_MONO_BYTES_PER_SECOND } from '../../services/domain/voice-usage'
 import { AIRI_ATTR_GEN_AI_OPERATION_KIND } from '../../utils/observability'
 
 export type AsrProvider = 'aliyun-nls' | 'dashscope-fun-asr' | 'unknown'
@@ -56,13 +58,19 @@ export function recordAsrOperation(
 
 /**
  * Tracks one realtime ASR stream session and records its terminal status once.
+ *
+ * The session counts as open until it settles. On settle it also records the
+ * audio seconds sent upstream, because the provider bills them on every outcome.
  */
 export function createAsrSessionTelemetry(input: {
   genAi?: AsrMetricsSink | null
+  voiceUsage?: VoiceUsageMeter | null
   provider: AsrProvider
   model: string
 }) {
   const startedAt = Date.now()
+  const releaseSession = input.voiceUsage?.openSession({ kind: 'asr', model: input.model, stream: true })
+  let audioBytes = 0
   const span = tracer.startSpan('llm.gateway.asr', {
     attributes: {
       [ATTR_GEN_AI_REQUEST_MODEL]: input.model,
@@ -76,6 +84,14 @@ export function createAsrSessionTelemetry(input: {
     if (settled)
       return
     settled = true
+    releaseSession?.()
+    void input.voiceUsage?.recordUsage({
+      kind: 'asr',
+      provider: input.provider,
+      model: input.model,
+      stream: true,
+      audioSeconds: audioBytes / PCM16_16KHZ_MONO_BYTES_PER_SECOND,
+    })
 
     span.setAttribute('http.response.status_code', status)
     if (status >= 500)
@@ -92,6 +108,10 @@ export function createAsrSessionTelemetry(input: {
   }
 
   return {
+    /** Counts audio bytes sent to the provider. Call it after each successful upstream send. */
+    addAudioBytes: (bytes: number) => {
+      audioBytes += bytes
+    },
     complete: () => settle(200),
     cancel: () => settle(499, 'client_cancelled'),
     fail: (errorType: AsrErrorType, message?: string) => settle(502, errorType, message),

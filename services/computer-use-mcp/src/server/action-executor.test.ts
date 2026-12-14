@@ -4,13 +4,16 @@ import type { ComputerUseServerRuntime } from './runtime'
 
 import { describe, expect, it, vi } from 'vitest'
 
+import { ComputerUseSession } from '../session'
 import { RunStateManager } from '../state'
 import {
   createDisplayInfo,
+  createLastScreenshot,
   createLocalExecutionTarget,
   createRemoteExecutionTarget,
   createTerminalState,
   createTestConfig,
+  samplePngScreenshot,
 } from '../test-fixtures'
 import { createExecuteAction } from './action-executor'
 import { resolvePendingAction } from './register-tools'
@@ -175,6 +178,39 @@ function createCombinedDisplayBoundsConfig() {
 }
 
 describe('createExecuteAction', () => {
+  it.each([
+    { tool: 'desktop_screenshot', action: { kind: 'screenshot', input: { label: 'preview' } }, placeholder: true },
+    { tool: 'desktop_wait', action: { kind: 'wait', input: { durationMs: 0, captureAfter: true } }, placeholder: undefined },
+  ] as const)('keeps separate metadata snapshots for $tool', async ({ tool, action, placeholder }) => {
+    const { runtime, executor, session } = createRuntimeForActionTest()
+    runtime.session = new ComputerUseSession(runtime.config)
+    vi.spyOn(runtime.session, 'record').mockImplementation(session.record)
+    const info = createLastScreenshot({ note: 'Preview', sourceWindowId: 'window-1', placeholder: placeholder ?? false })
+    executor.takeScreenshot.mockResolvedValue({ ...samplePngScreenshot(), ...info, placeholder, publicUrl: 'https://example.com/frame', observationRef: 'frame' })
+    executor.wait.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
+
+    const result = await createExecuteAction(runtime)(action, tool)
+    expect(result.isError).not.toBe(true)
+    expect(executor.takeScreenshot).toHaveBeenCalledOnce()
+    expect(runtime.session.getLastScreenshot()).toStrictEqual(info)
+    expect(runtime.stateManager.getState().lastScreenshot).toStrictEqual(info)
+    expect(runtime.stateManager.getState().lastScreenshot).not.toBe(runtime.session.getLastScreenshot())
+  })
+
+  it('skips default capture after an opt-out or a window observation', async () => {
+    const { runtime, executor } = createRuntimeForActionTest({ defaultCaptureAfter: true })
+    executor.wait.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
+    executor.observeWindows.mockResolvedValue({ windows: [], observedAt: '2026-01-02T00:00:00.000Z' })
+    const execute = createExecuteAction(runtime)
+
+    const wait = await execute({ kind: 'wait', input: { durationMs: 0, captureAfter: false } }, 'desktop_wait')
+    const windows = await execute({ kind: 'observe_windows', input: {} }, 'desktop_observe_windows')
+
+    expect(wait.structuredContent?.status).toBe('executed')
+    expect(windows.structuredContent?.status).toBe('executed')
+    expect(executor.takeScreenshot).not.toHaveBeenCalled()
+  })
+
   it('denies direct Wayland desktop mutation before probing the target', async () => {
     const { runtime, executor } = createRuntimeForActionTest({ executor: 'auv-wayland', approvalMode: 'actions' })
     const executeAction = createExecuteAction(runtime)
@@ -1406,6 +1442,35 @@ describe('createExecuteAction', () => {
       local: { x: 122, y: 580 },
       backingPixel: { x: 122, y: 580 },
     })
+  })
+
+  it('checks scroll coordinates only when both axes are present, including zero', async () => {
+    const { runtime, executor } = createRuntimeForActionTest()
+    executor.scroll.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
+    const execute = createExecuteAction(runtime)
+    const partial = await execute({ kind: 'scroll', input: { x: -1, deltaY: 1 } }, 'desktop_scroll')
+    const outside = await execute({ kind: 'scroll', input: { x: -1, y: 0, deltaY: 1 } }, 'desktop_scroll')
+
+    expect(partial.structuredContent).toMatchObject({ status: 'executed' })
+    expect(outside.structuredContent).toMatchObject({
+      status: 'denied',
+      policy: { reasons: ['requested coordinate is outside the allowed bounds'] },
+    })
+    expect(executor.scroll).toHaveBeenCalledOnce()
+  })
+
+  it('reports the wrong execution target before missing screenshot issues', async () => {
+    const { runtime, executor, session } = createRuntimeForActionTest({ executor: 'linux-x11', approvalMode: 'actions' })
+    executor.getExecutionTarget.mockResolvedValue(createLocalExecutionTarget({ sessionTag: runtime.config.sessionTag }))
+
+    const result = await createExecuteAction(runtime)({ kind: 'click', input: { x: 0, y: 0 } }, 'desktop_click')
+
+    expect(result.structuredContent).toMatchObject({
+      status: 'denied',
+      policy: { reasons: ['desktop tools require a remote linux-x11 execution target'] },
+    })
+    expect(session.createPendingAction).not.toHaveBeenCalled()
+    expect(executor.click).not.toHaveBeenCalled()
   })
 
   it('denies terminal_exec under linux-x11 when remote execution target is tainted', async () => {

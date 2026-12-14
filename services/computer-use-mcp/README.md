@@ -205,6 +205,9 @@ Restart only restores audit status.
 - `task_memory_update`
 - `task_memory_clear`
 
+A plan, a working assumption, a failure reason, or a completion criterion can start a task without a goal.
+If `newTask` is true, an update with one of these fields replaces the previous task. Empty steps do not count.
+
 ## Authorization
 
 The Desktop Host and this service use different approval settings.
@@ -238,6 +241,7 @@ Each action keeps four records separate.
 A delivered input is not business completion.
 A command exit code of 0 is not business completion.
 `execution.status` of `delivered` does not set `businessVerification.status` to `verified`.
+For a native `targetId` click, the execution record and the trace need a receipt from the native executor to report delivery.
 If the response is lost after dispatch, `execution.status` is `unknown` and `doNotReplay` is true.
 Another dispatch waits for a fresh observation.
 
