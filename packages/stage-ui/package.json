@@ -110,6 +110,8 @@
     "@proj-airi/motion-driver-magic": "workspace:^",
     "@proj-airi/pipelines-audio": "workspace:^",
     "@proj-airi/provider-inference": "workspace:^",
+    "@proj-airi/realtime-protocol": "workspace:^",
+    "@proj-airi/realtime-transport-livekit": "workspace:^",
     "@proj-airi/server-sdk": "workspace:^",
     "@proj-airi/server-sdk-shared": "workspace:^",
     "@proj-airi/stage-shared": "workspace:^",

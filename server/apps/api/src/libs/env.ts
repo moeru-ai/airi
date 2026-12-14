@@ -102,6 +102,14 @@ const EnvSchema = intersect([S3EnvironmentSchema, object({
   // (`GET /internal/auth/session` and `POST /internal/auth/delete-account`).
   // Required so a deploy without internal keys fails at boot.
   INTERNAL_AUTH_PRIVATE_KEY: InternalPrivateKeyEnvSchema,
+
+  // LiveKit media server for realtime calls. When one of the three is unset, the call access route stays
+  // mounted and returns 503 REALTIME_CALLS_DISABLED.
+  LIVEKIT_API_KEY: optional(string()),
+  LIVEKIT_API_SECRET: optional(string()),
+  // The WebSocket URL that clients connect to, for example wss://livekit.example.com.
+  LIVEKIT_URL: optional(string()),
+
   // Envelope-encryption master key for in-process LLM/TTS router (KTD-5).
   // Stored as base64-encoded 32 random bytes. Validator decodes + asserts the
   // 32-byte length at parse time so a misconfigured key fails the deploy
