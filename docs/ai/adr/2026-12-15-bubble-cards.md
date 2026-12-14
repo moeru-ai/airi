@@ -188,13 +188,21 @@ A part never runs code. Code runs in two places:
 - The host creates a runtime when it registers the code, and disposes the runtime when it withdraws the code.
 - A call into a script stops after 100 ms, and a runtime holds at most 32 MB.
 
-### The functions that the host injects are the permissions
+### A card holds no permission
 
-A script can call only the functions that the host injects. Each function is a permission: the network, the files of the owner, the model, and the character on the stage. The owner grants them when the owner approves the recipe. The approval card lists them.
+A card script gets no function from the host. It cannot reach the network, the files of the owner, the computer, or the model.
 
-- A script without a grant gets no function.
-- A recipe in preview gets no function.
-- When code asks for a function that it has no grant for, the host asks the owner with an approval card in the chat. The function runs only after the owner allows it.
+- The tools of the session do that work. The file tools and Computer Use ask the owner with their own approvals, as they do today.
+- A tool hands its result to a card as the data of a part. A file goes in as a reference.
+- So a recipe, its preview, and its edits never ask for a permission of their own.
+
+### One part shows a file of any type
+
+The catalog has one part for a file: it takes a reference and a name. The app picks the view by the type of the file. For example, an image draws and a sound plays. A type without a view shows the name of the file.
+
+- A card never reads the file. It only passes the reference.
+- A new view in the app serves every card at once, and no card changes.
+- A tool that reads a file under its permission gives the reference. The app resolves it on the device that holds the file. Another device shows the text of the part.
 
 ### A card is a template, or a script when it acts
 
@@ -203,7 +211,7 @@ A recipe or an extension gives each of its cards in one of two forms:
 - A template is a card program that reads the part through `Query("part")`, which gives `{ data, state }`. It has no code. It suits a card that only shows its part, for example a weather report or a receipt. The model writes a template in one try, and the cards of tool results already work this way.
 - A card script is a module for QuickJS. It suits a card that answers the owner, or computes what it shows, for example a game or a list that the owner checks.
 
-Use a template while the card only shows its part. Use a script when the card has events or logic. Neither form gets a grant by itself. A template cannot send or update, so it has no reply parts and no event parts.
+Use a template while the card only shows its part. Use a script when the card has events or logic. Neither form holds a permission. A template cannot send or update, so it has no reply parts and no event parts.
 
 ### A card script draws a program and answers events
 
@@ -243,7 +251,7 @@ The official cards belong to built-in recipes: reply cards, questions, and stick
 The owner can change every part of a recipe, its code included. The editor shows the module and the templates beside the other fields.
 
 - An edit of the owner needs no new approval, because the owner wrote it. A change that the character proposes waits for approval.
-- An edit asks for no grant. Code that calls a function without a grant asks the owner in the chat, as always.
+- An edit changes no permission, because a card holds none.
 - An edit of a built-in recipe or of a recipe of an extension saves the version of the owner over the original. Restore drops it. An update of the extension keeps the version of the owner.
 
 ### Recipes and extensions export as packages
@@ -252,13 +260,13 @@ What the owner can import, the owner can export.
 
 - Every recipe exports as one file: its fields, its module, its templates, and the example of each card. A built-in recipe and a recipe of an extension export too.
 - An extension exports as its folder, packed in one archive, from the developer settings where it imports.
-- An export holds no part of the history and no grant of the owner. Grants belong to the device that gave them.
-- An import reads the same package. Its review lists what the package asks for, and previews each card with its example, without grants.
+- An export holds no part of the history.
+- An import reads the same package. Its review previews each card with its example.
 - An imported recipe waits for the approval of the owner, like a proposal of the character.
 
 ### A proposed recipe shows a preview in the chat
 
-The approval card of a proposed recipe draws each of its cards with the example part. The owner can use the preview. The preview runs without grants.
+The approval card of a proposed recipe draws each of its cards with the example part. The owner can use the preview. It sends nothing and stores nothing.
 
 The approval card has three actions:
 

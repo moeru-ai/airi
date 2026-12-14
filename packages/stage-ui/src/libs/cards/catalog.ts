@@ -7,6 +7,7 @@ import { z } from 'zod'
 
 import CardBoard from './parts/card-board.vue'
 import CardButton from './parts/card-button.vue'
+import CardFile from './parts/card-file.vue'
 import CardFitValue from './parts/card-fit-value.vue'
 import CardFold from './parts/card-fold.vue'
 import CardInput from './parts/card-input.vue'
@@ -412,7 +413,14 @@ const Button = definePart({
   render: props => h(CardButton, { label: props.label, event: props.event, value: props.value }),
 })
 
-const leaves = [...boxed, Row.ref, Tag.ref, Text.ref, Timeline.ref, Grid.ref, Board.ref, Button.ref] as const
+const File = definePart({
+  name: 'File',
+  description: 'A file by the reference that a tool gave, with its name. The app shows it by its type: an image draws, a sound or a video plays, and any other file shows its name.',
+  props: z.object({ reference: z.string(), name: z.string() }),
+  render: props => h(CardFile, { reference: props.reference, name: props.name }),
+})
+
+const leaves = [...boxed, Row.ref, Tag.ref, Text.ref, Timeline.ref, Grid.ref, File.ref, Board.ref, Button.ref] as const
 
 const Stack = definePart({
   name: 'Stack',
@@ -648,7 +656,7 @@ const Card = definePart({
  * with them. Every program starts at `Card`.
  */
 export const cardLibrary = createLibrary<DrawPart>({
-  components: [Card, Headline, Stack, Grid, Pages, Page, Tabs, Tab, Fold, Suggestions, Suggestion, Input, Row, Tag, Stat, Facts, Fact, Table, Col, Bars, Bar, Line, Point, Progress, Timeline, Step, Text, Code, Image, Board, Button],
+  components: [Card, Headline, Stack, Grid, Pages, Page, Tabs, Tab, Fold, Suggestions, Suggestion, Input, Row, Tag, Stat, Facts, Fact, Table, Col, Bars, Bar, Line, Point, Progress, Timeline, Step, Text, Code, Image, File, Board, Button],
   root: 'Card',
 })
 
