@@ -33,7 +33,7 @@ const { facts, persona, source } = parseProfileReply(replyOfTheOtherApp)
 
 `readExport` throws `UnknownExportError` when no reader knows the files.
 
-The prompt has an English and a Chinese text. It asks for five categories of facts with evidence, a description of the assistant, and a last line that names the source. `parseProfileReply` reads the headings of both languages, and it accepts a reply without them.
+The prompt has an English and a Chinese text. It asks for five categories of facts with evidence, a description of the assistant, and a last line that names the source. `parseProfileReply` reads the headings of both languages, and it accepts a reply without them. When an entry ends with a colon and has a list under it, the entry and its list become one fact.
 
 To add a source, add a module in `src/sources` that resolves to `undefined` for the files of other apps. Then add it to `readers` in `src/index.ts`.
 

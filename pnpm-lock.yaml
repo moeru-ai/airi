@@ -4056,6 +4056,9 @@ importers:
 
   packages/agents:
     dependencies:
+      '@proj-airi/chat-importers':
+        specifier: workspace:^
+        version: link:../chat-importers
       '@proj-airi/core-agent':
         specifier: workspace:^
         version: link:../core-agent
