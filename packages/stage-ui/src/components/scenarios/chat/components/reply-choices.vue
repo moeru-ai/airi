@@ -10,6 +10,7 @@ import { useI18n } from 'vue-i18n'
 import ReplyAnswerRow from './reply-answer-row.vue'
 import ReplyQuestion from './reply-question.vue'
 
+import { useAnalytics } from '../../../../composables/use-analytics'
 import { useScrollStrip } from '../../../../composables/use-scroll-strip'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
 import { useReplyActions } from '../composables/use-reply-actions'
@@ -40,6 +41,7 @@ const props = defineProps<{
 const { t } = useI18n()
 const KEY = 'stage.chat.reply-choices'
 const sessions = useChatSessionStore()
+const { trackReplyCardInteracted } = useAnalytics()
 const { locked, send } = useReplyActions(() => props.messageId)
 
 const questions = computed(() => props.choices.questions)
@@ -87,8 +89,15 @@ async function sendAnswers(answers: string[]) {
     : answers[0]!
   const sessionId = await send(text)
   // A synced action clones its arguments to the window that runs it, and a reactive array does not clone.
-  if (sessionId && props.messageId)
-    await sessions.storeQuestionAnswers(sessionId, props.messageId, props.choicesIndex, [...answers])
+  if (sessionId) {
+    if (props.messageId)
+      await sessions.storeQuestionAnswers(sessionId, props.messageId, props.choicesIndex, [...answers])
+    trackReplyCardInteracted({
+      card_type: 'reply_choices',
+      question_count: questions.value.length,
+      answered_count: answers.filter(answer => answer.trim().length > 0).length,
+    })
+  }
   return Boolean(sessionId)
 }
 

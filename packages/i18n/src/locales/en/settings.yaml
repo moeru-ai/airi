@@ -1765,7 +1765,7 @@ pages:
       title: Tool cards
       description: Cards that the chat model makes for tools and for its replies
       enable: Make cards for tool results
-      enable-description: When a call of a tool without a widget finishes and the tool has no card yet, the chat model makes one for its results. A call in an old message gets one when you unfold it. Each new card uses the chat model.
+      enable-description: When a tool call finishes and no widget shows its result, the chat model makes a card for that kind of result if it has none yet. A call in an old message gets one when you unfold it. Each new card uses the chat model.
       reply-cards: Draw cards in replies
       reply-cards-description: When a card answers better than text, for example a conversion or a comparison, the chat model draws one in its reply. The card belongs to that reply and is not saved.
       reply-card-frequency: Card frequency
@@ -1776,15 +1776,18 @@ pages:
         high: Often
       ask-questions: Offer answers when asking
       ask-questions-description: When the character asks you something, the likely answers show under its reply, and you answer with a tap. Off, it asks in text.
-      page-description: The card templates that the chat model made for tools without a widget. After you delete one, the chat makes a new one at the next call of its tool, or when you unfold one of its calls.
-      empty: No cards yet. A card appears here after a tool without a widget finishes.
-      source-tool: 'Source: app tool'
-      source-mcp: 'Source: MCP server {server}'
-      used: 'Last used: {date}'
+      page-description: The card templates that the chat model made for tool results that no widget shows. Results of a tool with other top-level fields get their own card. After you delete a card, the chat model makes a new one at the next result of its kind.
+      empty: No cards yet. A card appears here after a tool result that no widget shows.
+      all: All
+      shapes:
+        array: List
+        string: Text
+        number: Number
+        boolean: Yes or no
       show-template: Show template
       hide-template: Hide template
       delete: Delete
-      deleted: 'Deleted the template of {name}. The chat makes a new one at the next call of the tool, or when you unfold one of its calls.'
+      deleted: 'Deleted the "{name}" template. The chat model makes a new one at the next result of its kind.'
     web-search:
       title: Web Search
       description: Let AIRI search the web for current information
@@ -1801,33 +1804,20 @@ pages:
       configured: Web search is ready to use!
     mcp-server:
       title: MCP servers
+      approval-consents:
+        title: Approval notes
+        description: Modes turned on with Remember skip their note next time.
+        lanes:
+          terminal: Command
+          computer_use: Computer Use
+        modes:
+          auto: Auto
+          full: Full
+        none: No remembered modes.
+        reset: Show the note again
       terminal:
         title: Bundled Terminal
         description: Connect the bundled Terminal tools. Commands need approval by default. Enable Turbo for a chat from the chat composer. Save and restart to apply.
-        restore: Show Terminal requests
-        approval: Terminal approval
-        approve: Approve once
-        reject: Reject
-        details: Full executor report
-        pending: Waiting for your approval.
-        scope: This command can change files, start applications, and affect the desktop. Approval applies once to this exact operation.
-        session: Session
-        server: Server
-        tool: Tool
-        turn: Turn
-        call: Call
-        command: Command
-        working-directory: Working directory
-        directory-source: '{source} in the Terminal executor'
-        shell: Shell
-        executor: Executor
-        expires: Expires
-        expires-unlimited: No limit
-        arguments-identity: Full arguments and request identity
-        turn-call: 'Turn {turn} · Call {call}'
-        request-action: 'Request {request} · Action {action}'
-        unavailable: This approval request is unavailable.
-        decision-error: The approval decision could not be sent.
         result:
           executed: Command finished. Review the requested result before continuing.
           failed: Command failed. Earlier effects can remain. Check the executor report before running another command.

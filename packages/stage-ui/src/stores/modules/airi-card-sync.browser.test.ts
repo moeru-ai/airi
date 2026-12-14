@@ -5,7 +5,7 @@ import { PiniaColada } from '@pinia/colada'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp } from 'vue'
+import { createApp, nextTick } from 'vue'
 
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
 import { memoryRepo } from '../../database/repos/memory.repo'
@@ -190,12 +190,19 @@ describe('card synchronization across windows', () => {
   //
   // We fixed this by waiting for the active run of each leader before teardown.
   afterEach(async () => {
+    // End the test sessions before disposing their stores. Auth and card
+    // watchers can still have work queued from the last replicated update.
+    for (const pinia of piniaInstances)
+      useAuthStore(pinia).$patch({ user: null, session: null })
+    await nextTick()
+
     // A call during a run returns that run, so this waits for its last request.
     await Promise.allSettled(leaders.splice(0).map(cards => cards.synchronizeCards()))
     for (const runtime of runtimes.splice(0))
       runtime.dispose()
     for (const pinia of piniaInstances.splice(0))
       disposePinia(pinia)
+    setActivePinia(undefined)
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     localStorage.clear()
