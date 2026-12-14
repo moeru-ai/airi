@@ -1,6 +1,8 @@
 import type { SpeechOutput } from '@proj-airi/core-agent'
 
 import { defineInvoke } from '@moeru/eventa'
+import { BrowserPlayback } from '@proj-airi/audio/browser'
+import { toWav } from '@proj-airi/audio/encoding'
 import { Playback } from '@proj-airi/pipelines-audio'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -9,6 +11,7 @@ import { createI18n } from 'vue-i18n'
 
 import { getSpeechBusContext, voiceInputLevel, voiceLevelMonitor, voiceSpeechCommand } from '../services/speech/bus'
 import { useLlmStreamingControlStore } from './ai/chat-llm/streaming-control'
+import { useAudioContext, useSpeakingStore } from './audio'
 import { useChatStore } from './chat'
 import { useSpeechStore } from './modules/speech'
 import { useSettingsAudioDevice } from './settings/audio-device'
@@ -141,3 +144,53 @@ it('publishes a requested level only while microphone input holds the microphone
 
   await expect.poll(() => track.readyState).toBe('ended')
 })
+
+it('updates the speaking meter from playback with no avatar renderer mounted', async () => {
+  const pinia = createPinia()
+  let voice!: ReturnType<typeof useVoiceStore>
+  const app = createApp({ setup() {
+    voice = useVoiceStore()
+    return () => null
+  } }).use(pinia).use(createI18n({ legacy: false, locale: 'en', messages: { en: {} }, missingWarn: false, fallbackWarn: false }))
+  app.mount(document.createElement('div'))
+  const { audioContext } = useAudioContext(pinia)
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+    void audioContext.close()
+  })
+
+  await audioContext.resume()
+  const mute = audioContext.createGain()
+  mute.gain.value = 0
+  mute.connect(audioContext.destination)
+  const playback = new Playback(new BrowserPlayback(audioContext, { destination: mute }))
+  const { sampleRate } = audioContext
+  const samples = Float32Array.from({ length: 2 * sampleRate }, (_, i) => 0.1 * Math.sin(2 * Math.PI * 600 * i / sampleRate))
+  const audio = new Blob([toWav(samples.buffer, sampleRate)], { type: 'audio/wav' })
+  const speaking = useSpeakingStore(pinia)
+  const idleOpacity = speaking.nowSpeakingAvatarBorderOpacity
+  cleanups.push(voice.connectOutput(() => ({
+    playback,
+    synthesize: async () => audio,
+    onPlaybackStart() {
+      speaking.nowSpeaking = true
+    },
+    onPlaybackEnd() {
+      speaking.nowSpeaking = false
+    },
+  }), playback))
+  useSpeechStore(pinia).enabled = true
+
+  const turn = { sessionId: 'alice', turnId: 'speech-output-meter' }
+  voice.startResponse(turn)
+  await voice.getSpeech(turn)!.write('Hello.')
+  const finished = voice.finishResponse(turn)
+
+  await expect.poll(() => speaking.mouthOpenSize, { timeout: 5000 }).toBeGreaterThan(0)
+  expect(speaking.mouthOpenSize).toBeLessThanOrEqual(1)
+  expect(speaking.nowSpeakingAvatarBorderOpacity).toBeGreaterThan(idleOpacity)
+  await finished
+  await expect.poll(() => speaking.mouthOpenSize).toBe(0)
+  expect(speaking.nowSpeakingAvatarBorderOpacity).toBe(idleOpacity)
+}, 15_000)

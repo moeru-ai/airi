@@ -62,6 +62,7 @@
     "@pixi/ticker": "catalog:",
     "@pixi/utils": "catalog:",
     "@proj-airi/core-character": "workspace:^",
+    "@proj-airi/model-driver-lipsync": "workspace:^",
     "@proj-airi/model-driver-magic-live2d": "workspace:^",
     "@proj-airi/stage-shared": "workspace:^",
     "@proj-airi/ui": "workspace:^",

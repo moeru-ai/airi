@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import type { Live2DLipSync, Live2DLipSyncOptions } from '@proj-airi/model-driver-lipsync'
-import type { Profile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
 import type { CaptionChannelEvent, PresenceBubbleState } from '@proj-airi/stage-shared'
 import type { VrmInteractionTarget } from '@proj-airi/stage-ui-three'
 
@@ -9,8 +7,6 @@ import type { EmotionPayload } from '../../constants/emotions'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { errorMessageFrom, sleep } from '@moeru/std'
 import { BrowserPlayback } from '@proj-airi/audio/browser'
-import { createLive2DLipSync } from '@proj-airi/model-driver-lipsync'
-import { wlipsyncProfile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
 import { normalizeActPayload, Playback } from '@proj-airi/pipelines-audio'
 import { presenceBubbleIdle, presenceBubbleThinking } from '@proj-airi/stage-shared'
 import { createLive2D, Live2DScene, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
@@ -209,17 +205,11 @@ viewUpdateCleanups.push(live2dStore.onShouldUpdateView(async () => {
   }, 100)
 }))
 
-const audioAnalyser = ref<AnalyserNode>()
-const lipSyncStarted = ref(false)
-const lipSyncLoopId = ref<number>()
-const live2dLipSync = ref<Live2DLipSync>()
-const live2dLipSyncOptions: Live2DLipSyncOptions = { mouthUpdateIntervalMs: 50, mouthLerpWindowMs: 50 }
 let playingCount = 0
 
 function resetAssistantSpeechSurface(source: string) {
   if (playingCount === 0)
-    nowSpeaking.value = false
-  mouthOpenSize.value = 0
+    resetSpeakingState()
   assistantCaption.value = ''
 
   try {
@@ -381,8 +371,6 @@ async function playSpecialToken(
     streamId: options?.streamId,
   })
 }
-let disconnectLipSync: (() => void) | undefined
-let disconnectAnalyser: (() => void) | undefined
 
 const voice = useVoiceStore()
 const avatarTouch = useAvatarTouchStore()
@@ -396,12 +384,11 @@ const avatarTouchAggregator = createAvatarTouchAggregator({
     void avatarTouch.notifyTouch(summary).catch(error => console.error('Avatar touch notification failed', error))
   },
 })
-// Lip sync and the spectrum analyser connect to the playback through voice output plugins.
-// The playback connects them before this volume, so a low volume does not change the mouth or the analyser.
+// Speech analysis connects before the user volume, so lowering it does not change mouth motion.
 const speechDestination = audioContext.createGain()
 speechDestination.connect(audioContext.destination)
 /** Connects a renderer node, for example the VRM or MMD lip sync worklet, to the played speech. */
-const connectSpeech = (node: AudioNode) => voice.connectSpeechNode(node)
+const connectSpeech = voice.connectSpeechNode
 // setTargetAtTime smooths slider drags into the gain, so volume changes do not click.
 watch(speechVolume, (volume) => {
   speechDestination.gain.setTargetAtTime(volume, audioContext.currentTime, 0.05)
@@ -474,80 +461,6 @@ const disconnectVoiceOutput = voice.connectOutput((turn) => {
   }
 }, playback)
 
-function startLipSyncLoop() {
-  if (lipSyncLoopId.value)
-    return
-
-  const tick = () => {
-    if (!nowSpeaking.value || !live2dLipSync.value) {
-      mouthOpenSize.value = 0
-    }
-    else {
-      mouthOpenSize.value = live2dLipSync.value.getMouthOpen()
-    }
-    lipSyncLoopId.value = requestAnimationFrame(tick)
-  }
-
-  lipSyncLoopId.value = requestAnimationFrame(tick)
-}
-
-function stopLipSyncLoop() {
-  if (lipSyncLoopId.value) {
-    cancelAnimationFrame(lipSyncLoopId.value)
-    lipSyncLoopId.value = undefined
-  }
-
-  mouthOpenSize.value = 0
-}
-
-function resetLive2dLipSync() {
-  stopLipSyncLoop()
-
-  disconnectLipSync?.()
-  disconnectLipSync = undefined
-  live2dLipSync.value = undefined
-  lipSyncStarted.value = false
-}
-
-function syncLipSyncLoop() {
-  if (stageModelRenderer.value === 'live2d' && !props.paused && lipSyncStarted.value) {
-    startLipSyncLoop()
-    return
-  }
-
-  stopLipSyncLoop()
-}
-
-async function setupLipSync() {
-  if (stageModelRenderer.value !== 'live2d') {
-    resetLive2dLipSync()
-    return
-  }
-
-  if (lipSyncStarted.value)
-    return
-
-  try {
-    const lipSync = await createLive2DLipSync(audioContext, wlipsyncProfile as Profile, live2dLipSyncOptions)
-    live2dLipSync.value = lipSync
-    disconnectLipSync = connectSpeech(lipSync.node)
-    await audioContext.resume()
-    lipSyncStarted.value = true
-    syncLipSyncLoop()
-  }
-  catch (error) {
-    resetLive2dLipSync()
-    console.error('Failed to setup Live2D lip sync', error)
-  }
-}
-
-function setupAnalyser() {
-  if (!audioAnalyser.value) {
-    audioAnalyser.value = audioContext.createAnalyser()
-    disconnectAnalyser = connectSpeech(audioAnalyser.value)
-  }
-}
-
 watch(speechMuted, (muted) => {
   if (muted) {
     for (const turn of voice.activeTurns)
@@ -566,8 +479,6 @@ chatHookCleanups.push(onBeforeMessageComposed(async (_message, context) => {
   voice.startResponse(context)
   if (context.sessionId === chatSession.activeSessionId)
     resetAssistantSpeechSurface('new-message')
-  setupAnalyser()
-  await setupLipSync()
 }))
 
 chatHookCleanups.push(onBeforeSend(async (_message, context) => {
@@ -599,12 +510,10 @@ chatHookCleanups.push(onAssistantResponseEnd(async (_message, context) => {
   void voice.finishResponse(context).catch(error => console.error('Speech response completion failed', error))
 }))
 
-// Resume audio context on first user interaction (browser requirement)
-let audioContextResumed = false
+// The browser can require a gesture to resume audio, including after suspension.
 function resumeAudioContextOnInteraction() {
-  if (audioContextResumed || !audioContext)
+  if (audioContext.state === 'running' || audioContext.state === 'closed')
     return
-  audioContextResumed = true
   audioContext.resume().catch(() => {
     // Ignore errors - audio context will be resumed when needed
   })
@@ -613,7 +522,7 @@ function resumeAudioContextOnInteraction() {
 // The listeners close over this setup scope, so a listener that outlives the
 // stage keeps the whole unmounted stage alive, including its WebGL canvas.
 // `useEventListener` removes them on unmount if no interaction came first.
-useEventListener(['click', 'touchstart', 'keydown'], resumeAudioContextOnInteraction, { once: true, passive: true })
+useEventListener(['click', 'touchstart', 'keydown'], resumeAudioContextOnInteraction, { passive: true })
 
 // NOTICE:
 // DuckDB stays off until a separate layer owns it. Nothing reads it yet,
@@ -623,17 +532,9 @@ useEventListener(['click', 'touchstart', 'keydown'], resumeAudioContextOnInterac
 //   await getDb()
 // })
 
-watch([stageModelRenderer, () => props.paused], ([renderer]) => {
-  if (renderer === 'godot') {
+watch(stageModelRenderer, (renderer) => {
+  if (renderer === 'godot')
     componentState.value = 'mounted'
-  }
-
-  if (renderer !== 'live2d') {
-    resetLive2dLipSync()
-    return
-  }
-
-  syncLipSyncLoop()
 }, { immediate: true })
 
 function canvasElement() {
@@ -677,11 +578,10 @@ onUnmounted(() => {
   avatarTouchAggregator.dispose()
   live2d.dispose()
   disposePlaybackStateHandler()
-  resetLive2dLipSync()
-  disconnectAnalyser?.()
   chatHookCleanups.forEach(dispose => dispose?.())
   viewUpdateCleanups.forEach(dispose => dispose?.())
   disconnectVoiceOutput()
+  resetSpeakingState()
   releaseSpeechPlayerRole()
   speechDestination.disconnect()
 })
@@ -717,8 +617,9 @@ defineExpose({
         :model-id="stageModelSelected"
         :background-url="activeBackgroundUrl"
         :cursor-position="cursorPosition"
-        :mouth-open-size="mouthOpenSize"
-        :now-speaking="nowSpeaking"
+        :audio-context="audioContext"
+        :connect-speech="connectSpeech"
+        :speech-active="nowSpeaking"
         :paused="paused"
         :theme-colors-hue="themeColorsHue"
         :theme-colors-hue-dynamic="themeColorsHueDynamic"
@@ -793,6 +694,7 @@ defineExpose({
         :enable-orbit-controls="props.enableOrbitControls"
         :audio-context="audioContext"
         :connect-speech="connectSpeech"
+        :speech-active="nowSpeaking"
         @error="reportStageRenderError"
       />
       <div

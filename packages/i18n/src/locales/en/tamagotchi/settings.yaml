@@ -244,8 +244,6 @@ devtools:
         signal: Input signal
         mouth-open: Mouth open
         input-volume-threshold: Input volume threshold
-        random-close-delay: Random close delay
-        random-close-probability: Random close probability
         actions:
           start: Start input
           stop: Stop input
