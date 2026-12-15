@@ -1267,7 +1267,7 @@ pages:
         new_version: 有新版本等你批准
         session_mode:
           title: 卡片沿用聊天审批
-          description: 开启后，此配方的卡片引起的操作按聊天的审批档位执行。关闭时，这些操作逐条确认。批准角色对代码的修改后，开关自动关闭。
+          description: 开启后，此配方的卡片引起的操作按聊天的审批档位执行。关闭时，这些操作按「逐条确认」处理。批准角色对代码的修改后，开关自动关闭。
           lanes:
             terminal: 命令
             computer_use: Computer Use

@@ -31,7 +31,7 @@ remote downloads. The Resource Status Island shows transfer progress and errors.
 ## Host approval
 
 The Desktop Host uses `ask`, `auto`, or `full` on each lane.
-Ask confirms every action.
+Ask confirms every action, except a narrow read-only command without path arguments, which runs without a dialog.
 Each action in Ask shows an approval card under its tool call in the reply.
 When that place is out of view, for example after the reader scrolled away, the card shows above the composer.
 When no chat window has focus, a system notification opens the chat at that card.
@@ -39,7 +39,7 @@ Main sends each action to each chat window, and takes the decision only over IPC
 The card stays out of the shared approval channel of the windows, because any page of the app origin can use it.
 Auto stands in for the user until the grant expires, then the lane returns to Ask.
 Full grants session-scoped execution for that lane.
-A turn that a recipe card started asks for each action, unless the owner let the cards of that recipe keep the mode of the session on that lane.
+A turn that a recipe card started uses Ask, unless the owner let the cards of that recipe keep the mode of the session on that lane.
 The owner sets this on the edit page of the recipe, for each lane.
 A card starts a turn with a report, or with a message that it sends when the owner presses it.
 An approved change of the code of the recipe turns that off.

@@ -1346,7 +1346,7 @@ pages:
         new_version: A new version waits for your approval
         session_mode:
           title: Cards follow the chat approval
-          description: When on, the actions that the cards of this recipe cause follow the approval of the chat. When off, you confirm each of these actions. After you approve a change of the code by the character, the switches turn off again.
+          description: When on, the actions that the cards of this recipe cause follow the approval of the chat. When off, these actions use Each time. After you approve a change of the code by the character, the switches turn off again.
           lanes:
             terminal: Command
             computer_use: Computer Use

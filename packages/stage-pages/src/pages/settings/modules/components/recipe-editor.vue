@@ -48,7 +48,7 @@ const PREVIEW_DEBOUNCE_MS = 400
 /** The capabilities that the owner can allow for good, so their rows have a switch. */
 const HELD_KINDS = new Set<string>(CARD_HELD_KINDS)
 
-// The lanes of a recipe use the names of the Host. A lane that one side lacks fails this check.
+// The page lists the lanes of the Host. The assignment fails when the Host names a lane that a recipe cannot keep.
 const LANES: readonly RecipeHostLane[] = HOST_LANES
 const HOST_LANE_ICONS: Record<RecipeHostLane, string> = {
   terminal: 'i-mingcute:terminal-box-line',
