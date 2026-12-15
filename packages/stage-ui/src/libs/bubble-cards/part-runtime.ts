@@ -23,7 +23,8 @@ export type CardCapability = 'missing' | 'ask' | 'allowed'
 /** The part as the runtime reads it. */
 export interface CardPartView {
   data: unknown
-  state: unknown
+  /** Undefined before the first event. */
+  state?: unknown
   text: string
   wake?: ChatPartWake
 }

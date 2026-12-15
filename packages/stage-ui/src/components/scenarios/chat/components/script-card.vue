@@ -47,7 +47,10 @@ const sessions = useChatSessionStore()
 const recipes = useRecipesStore()
 const ownerSend = inject(chatOwnerSendKey, undefined)
 
-const recipe = computed(() => props.owner?.type === 'recipe' ? recipes.recipes.find(entry => entry.id === props.owner?.id) : undefined)
+const recipe = computed(() => {
+  const owner = props.owner
+  return owner?.type === 'recipe' ? recipes.recipes.find(entry => entry.id === owner.id) : undefined
+})
 
 /** Where the part sits in the chat. A preview and a reply that still streams have no place, as the chat stores neither. */
 const place = computed(() => {

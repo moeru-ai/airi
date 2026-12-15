@@ -1,5 +1,6 @@
 import type { Recipe } from '@proj-airi/core-agent'
 import type { Tool } from '@xsai/shared-chat'
+import type { JsonSchema } from 'xsschema'
 
 import type { CardScript } from '../libs/bubble-cards/script'
 
@@ -9,7 +10,7 @@ import { rawTool } from '@xsai/tool'
 import { recipeScriptOf } from '../libs/bubble-cards/recipe-scripts'
 
 /** The JSON Schema of a tool whose module gives none: an object without fields. */
-const EMPTY_PARAMETERS = { type: 'object', properties: {}, additionalProperties: false }
+const EMPTY_PARAMETERS: JsonSchema = { type: 'object', properties: {}, additionalProperties: false }
 
 /**
  * The part of a tool name that names its recipe. It comes from the id of the recipe, so a tool keeps its name when other
@@ -47,7 +48,8 @@ export async function createRecipeTools(recipes: readonly Recipe[]): Promise<Too
       tools.push(rawTool({
         name: `${recipeToolPrefix(recipe.id)}_${name.replace(/\W/g, '_')}`.slice(0, 64),
         description: `${typeof description === 'string' ? description : name} (A tool of the recipe "${recipe.name}".)`,
-        parameters: typeof parameters === 'object' && parameters !== null ? parameters as Record<string, unknown> : EMPTY_PARAMETERS,
+        // The module wrote the schema. The provider checks it, and a wrong schema fails the request of the tool list.
+        parameters: typeof parameters === 'object' && parameters !== null ? parameters as JsonSchema : EMPTY_PARAMETERS,
         execute: async (input) => {
           // The recipe can change its module between turns, so each call reads the module of now.
           const current = await recipeScriptOf(recipe)

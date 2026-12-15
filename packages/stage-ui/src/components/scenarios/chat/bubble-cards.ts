@@ -51,6 +51,7 @@ const answersSchema = array(string())
 
 type CardProps<TData> = FunctionalComponent<{ data: TData, state: unknown }>
 
+const ImageCard: CardProps<BubbleImageData> = props => h(BubbleImage, { data: props.data })
 const StickerCard: CardProps<{ stickerId: string }> = props => h(ChatSticker, { stickerId: props.data.stickerId })
 const ProgramCard: CardProps<{ program: string, text: string }> = props => h(ChatReplyCard, { card: { type: 'card', ...props.data } })
 const ChoicesCard: CardProps<InferOutput<typeof choicesDataSchema>> = (props) => {
@@ -60,7 +61,7 @@ const ChoicesCard: CardProps<InferOutput<typeof choicesDataSchema>> = (props) =>
 
 /** The card table of the chat, with the official cards. */
 export const chatBubbleCards = new BubbleCards()
-chatBubbleCards.use(defineBubbleCard({ kind: 'image', schema: imageDataSchema, component: BubbleImage }))
+chatBubbleCards.use(defineBubbleCard({ kind: 'image', schema: imageDataSchema, component: ImageCard }))
 chatBubbleCards.use(defineBubbleCard({ kind: 'sticker', schema: stickerDataSchema, component: StickerCard }))
 chatBubbleCards.use(defineBubbleCard({ kind: 'card', schema: cardDataSchema, component: ProgramCard, pendingKey: 'stage.chat.reply-card.drawing' }))
 chatBubbleCards.use(defineBubbleCard({ kind: 'choices', schema: choicesDataSchema, component: ChoicesCard, pendingKey: 'stage.chat.reply-choices.writing', last: true }))

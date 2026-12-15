@@ -217,7 +217,7 @@ export class CardScript {
    */
   read(path: readonly string[]): unknown {
     const context = this.context
-    let handle = this.exports.dup()
+    let handle: QuickJSHandle = this.exports.dup()
     try {
       for (const key of path) {
         const next = context.typeof(handle) === 'object' ? context.getProp(handle, key) : context.undefined
@@ -326,7 +326,7 @@ export class CardScript {
     this.runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
     // Each step of the path reads one property. A step on a value that is no object reads undefined.
     // `context.undefined` is static, so disposing it does nothing.
-    let fn = this.exports.dup()
+    let fn: QuickJSHandle = this.exports.dup()
     for (const key of path) {
       const next = context.typeof(fn) === 'object' ? context.getProp(fn, key) : context.undefined
       fn.dispose()
