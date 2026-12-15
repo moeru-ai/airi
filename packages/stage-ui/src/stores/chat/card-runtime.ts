@@ -1,4 +1,4 @@
-import type { CardDispatchResult, CardHeldKind, CardPartHost } from '../../libs/bubble-cards/part-runtime'
+import type { CardDispatchResult, CardHeldUse, CardPartHost } from '../../libs/bubble-cards/part-runtime'
 import type { CardEvent } from '../../libs/bubble-cards/script'
 import type { Recipe } from '../recipes'
 
@@ -78,7 +78,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   const { ask } = useCardAsk()
 
   /** The capability that each part waits for, by the key of its place. Only the context of the runtimes writes it. */
-  const held = ref<Record<string, CardHeldKind>>({})
+  const held = ref<Record<string, CardHeldUse>>({})
 
   /** The runtime of each part, with the account whose sessions held the part when its runtime started. */
   const runtimes = new Map<string, { runtime: CardPartRuntime, host: CardPartHost, userId: string | undefined }>()
@@ -151,9 +151,10 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
           return 'missing'
         return permission.allowed ? 'allowed' : 'ask'
       },
-      hold: (kind) => {
+      purpose: kind => owner()?.recipe.permissions?.find(entry => entry.kind === kind)?.purpose ?? '',
+      hold: (use) => {
         const { [key]: _old, ...rest } = held.value
-        held.value = kind ? { ...rest, [key]: kind } : rest
+        held.value = use ? { ...rest, [key]: use } : rest
       },
       allowAlways: async (kind) => {
         const found = owner()
@@ -281,8 +282,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   }
 
   /**
-   * Runs the events that wait for the stored reply of a turn, in order, as events of the model. A turn that stores no
-   * reply, for example one that the owner stopped, leaves its events here, and none of them runs.
+   * Runs the events that wait for the stored reply of a turn, in order, as events of the model.
    */
   async function settleReply(sessionId: string, turnId: string) {
     const parts = replies.get(turnId)
@@ -297,13 +297,18 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     }
   }
 
+  /** Drops the parts of a turn that ended without a stored reply, with the events that waited for it. */
+  function dropReply(turnId: string) {
+    replies.delete(turnId)
+  }
+
   /** Listens to the reports of the cards. Returns the function that stops it. */
   function onReport(listener: (report: CardReport) => void) {
     reportListeners.add(listener)
     return () => reportListeners.delete(listener)
   }
 
-  return { held, dispatch, decide, resume, resumeAll, onReport, showInReply, partsInReply, dispatchAfterReply, settleReply }
+  return { held, dispatch, decide, resume, resumeAll, onReport, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
 }, {
   synced: {
     // The runtimes, their timers, and their calls live in the context of the chat turns, so each part runs once.

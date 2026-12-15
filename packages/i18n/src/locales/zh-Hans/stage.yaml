@@ -345,6 +345,7 @@ chat:
       reply: 照常回复
       stay-quiet: 不回复
       hint: 回复时记着：{hint}
+      goto: 转到配方：{name}
   reply-choices:
     label: 问题
     other: 或者写下你自己的回答

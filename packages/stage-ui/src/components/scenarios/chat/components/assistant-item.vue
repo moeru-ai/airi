@@ -175,7 +175,15 @@ function approvalGroupOf(toolCallId: string, result: unknown) {
   return source ? `${source.request.kind}:${source.batch}` : undefined
 }
 
-type AssistantEntry = ChatSliceEntry | { kind: 'approval', key: string, group: string, requestKind: string, calls: ApprovalCall[] }
+type AssistantEntry = ChatSliceEntry | { kind: 'approval', key: string, group: string, requestKind: string, subject?: string, calls: ApprovalCall[] }
+
+/** What the request of a call changes, for example a recipe. It stays from one version of the request to the next. */
+function subjectOf(call: ApprovalCall) {
+  const outcome = approvalOutcomeOf(call.result)
+  if (outcome && 'request' in outcome)
+    return outcome.request.subject
+  return approvalStates.get(call.toolCallId)?.request.subject
+}
 
 /** Whether the owner asked for changes on a call instead of a yes or a no. */
 function askedForChanges(call: ApprovalCall) {
@@ -208,13 +216,14 @@ const sliceEntries = computed<AssistantEntry[]>(() => {
     if (card?.kind === 'approval')
       card.calls.push(call)
     else
-      entries.push({ kind: 'approval', key: `approval-${toolCall.toolCallId}`, group, requestKind: group.slice(0, group.lastIndexOf(':')), calls: [call] })
+      entries.push({ kind: 'approval', key: `approval-${toolCall.toolCallId}`, group, requestKind: group.slice(0, group.lastIndexOf(':')), subject: subjectOf(call), calls: [call] })
   }
-  // A card that the owner asked to change gives way to the next version, a later card of the same kind, so the reply
-  // shows one card for one request. Until the next version comes, the card says that the changes went to the model.
+  // A card that the owner asked to change gives way to the next version: a later card of the same kind and subject.
+  // A proposal of another recipe keeps its own card. Until the next version comes, the card says that the changes went
+  // to the model.
   return entries.filter((entry, index) => entry.kind !== 'approval'
     || !entry.calls.every(askedForChanges)
-    || !entries.slice(index + 1).some(later => later.kind === 'approval' && later.requestKind === entry.requestKind))
+    || !entries.slice(index + 1).some(later => later.kind === 'approval' && later.requestKind === entry.requestKind && later.subject === entry.subject))
 })
 
 // A card can show before the window that runs its calls told this window about them, for example in a window that

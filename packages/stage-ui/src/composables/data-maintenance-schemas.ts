@@ -62,8 +62,8 @@ export const recipePermissionSchema = v.strictObject({
   allowed: v.optional(v.boolean()),
 })
 
-const recipeSchema = v.strictObject({
-  id: v.string(),
+/** The fields that say what a recipe does. A change that waits keeps them twice: as it is, and as its recipe was. */
+const recipeContentEntries = {
   name: v.string(),
   description: v.string(),
   instructions: v.string(),
@@ -72,14 +72,20 @@ const recipeSchema = v.strictObject({
     actions: v.record(v.string(), recipeDecisionActionSchema),
   })),
   keywords: v.array(v.string()),
-  source: v.picklist(['user', 'model', 'imported']),
-  enabled: v.boolean(),
-  approved: v.boolean(),
   background: v.optional(v.boolean()),
   module: v.optional(v.string()),
   cards: v.optional(recipeCardsSchema),
   permissions: v.optional(v.array(recipePermissionSchema)),
+}
+
+const recipeSchema = v.strictObject({
+  ...recipeContentEntries,
+  id: v.string(),
+  source: v.picklist(['user', 'model', 'imported']),
+  enabled: v.boolean(),
+  approved: v.boolean(),
   replaces: v.optional(v.string()),
+  base: v.optional(v.strictObject(recipeContentEntries)),
 })
 
 export const recipesStateSchema = v.strictObject({

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { BubbleCardOwner, BubblePart } from '../../../../libs/bubble-cards'
-import type { CardDispatchResult, CardHandEffects, CardHeldKind, CardPartHost } from '../../../../libs/bubble-cards/part-runtime'
+import type { CardDispatchResult, CardHandEffects, CardHeldUse, CardPartHost } from '../../../../libs/bubble-cards/part-runtime'
 import type { CardEvent, CardScript } from '../../../../libs/bubble-cards/script'
 import type { ChatPartWake } from '../../../../types/chat'
 import type { CardEventPhase } from './card-node-view'
@@ -103,9 +103,16 @@ watch(() => node.value.tag === 'card' ? REDRAW_MS[node.value.attrs.redraw ?? '']
 /** The runtime of a preview, and the wake and the held use that it keeps in the view. */
 const previewWake = shallowRef<ChatPartWake>()
 const previewEnded = shallowRef(false)
-const previewHeld = shallowRef<CardHeldKind>()
+const previewHeld = shallowRef<CardHeldUse>()
 const preview = context.preview ? createPreviewRuntime() : undefined
 onBeforeUnmount(() => preview?.dispose())
+// A preview that turns off, for example on an approval card that the owner decided, stops its wake and its held use.
+watch(() => context.preview, (on) => {
+  if (!on) {
+    preview?.dispose()
+    previewHeld.value = undefined
+  }
+})
 
 function createPreviewRuntime() {
   const { ask } = useCardAsk()
@@ -126,8 +133,9 @@ function createPreviewRuntime() {
         return 'missing'
       return permission.allowed ? 'allowed' : 'ask'
     },
-    hold: (kind) => {
-      previewHeld.value = kind
+    purpose: kind => recipe.value?.permissions?.find(entry => entry.kind === kind)?.purpose ?? '',
+    hold: (use) => {
+      previewHeld.value = use
     },
     allowAlways: async (kind) => {
       if (recipe.value)
@@ -152,12 +160,12 @@ onMounted(() => {
 })
 
 /** The capability that a use of the card waits for. */
-const held = computed<CardHeldKind | undefined>(() => {
+/** The use that waits for the owner, with the purpose that the recipe gave when the card asked. */
+const held = computed<CardHeldUse | undefined>(() => {
   if (preview)
     return previewHeld.value
   return place.value ? runtimeStore.held[cardPlaceKey(place.value)] : undefined
 })
-const heldPurpose = computed(() => recipe.value?.permissions?.find(entry => entry.kind === held.value)?.purpose ?? '')
 
 async function decide(choice: 'once' | 'always' | 'deny') {
   if (preview)
@@ -282,8 +290,8 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
       ]"
     >
       <div :class="['flex items-start gap-2']">
-        <span :class="[held === 'network' ? 'i-tabler:world' : 'i-tabler:sparkles', 'shrink-0 text-base', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
-        <span :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ t(`stage.chat.card-permission.${held}`, { purpose: heldPurpose }) }}</span>
+        <span :class="[held.kind === 'network' ? 'i-tabler:world' : 'i-tabler:sparkles', 'shrink-0 text-base', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
+        <span :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ t(`stage.chat.card-permission.${held.kind}`, { purpose: held.purpose }) }}</span>
       </div>
       <div :class="['flex flex-wrap items-center gap-2']">
         <Button size="sm" :label="t('stage.chat.card-permission.allow-once')" @click="decide('once')" />

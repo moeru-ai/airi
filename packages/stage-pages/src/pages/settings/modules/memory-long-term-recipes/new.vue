@@ -12,13 +12,12 @@ import RecipeEditor from '../components/recipe-editor.vue'
 const route = useRoute()
 const router = useRouter()
 const recipesStore = useRecipesStore()
-const { recipes } = storeToRefs(recipesStore)
+const { decisionTargets } = storeToRefs(recipesStore)
 const { trackMemoryItemManaged } = useAnalytics()
 
 /** The type that the owner chose on the Recipes page. Instructions are the default. */
 const type = computed(() => route.query.type === 'decision' ? 'decision' : 'instructions')
 /** Recipes that a decision answer can lead to: one with steps, or another decision. */
-const targets = computed(() => recipes.value.filter(item => item.instructions.trim() || item.decision))
 
 function backToRecipes() {
   void router.replace('/settings/modules/memory-long-term-recipes')
@@ -32,7 +31,7 @@ async function add(fields: RecipeFields) {
 </script>
 
 <template>
-  <RecipeEditor :key="type" :type="type" :targets="targets" @save="add" @discard="backToRecipes" />
+  <RecipeEditor :key="type" :type="type" :targets="decisionTargets" @save="add" @discard="backToRecipes" />
 </template>
 
 <route lang="yaml">

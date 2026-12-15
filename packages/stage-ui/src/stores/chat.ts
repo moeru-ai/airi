@@ -42,7 +42,6 @@ import {
   AIRI_CHAT_ROUND_ID_HEADER,
   AIRI_CHAT_SESSION_ID_HEADER,
 } from '../libs/product-signals/headers'
-import { recipeFileOf } from '../libs/recipe-file'
 import { fitRequestSize } from '../libs/request-size-budget'
 import { getSpeechBusContext, voiceGenerationEnded } from '../services/speech/bus'
 import { projectApprovalHistory } from '../tools/approval-projection'
@@ -744,27 +743,15 @@ export const useChatStore = defineStore('chat', () => {
         ? await createProposeRecipeTool({
             recipes: () => recipes.recipes,
             propose: recipe => recipes.propose(recipe, 'model'),
-            proposeChange: (target, fields) => recipes.proposeChange(target, fields),
-            approve: id => recipes.accept(id),
+            proposeChange: (targetId, fields) => recipes.proposeChange(targetId, fields),
+            versionOf: id => recipes.versionOf(id),
+            approve: (id, version) => recipes.accept(id, version),
             discard: id => recipes.remove(id),
-            watchProposal: (id, settled) => {
-              // An approved change moves into its recipe, and its record goes. A recipe that now says what the change
-              // said tells an approval in Settings from a removal.
-              let last = recipes.recipes.find(recipe => recipe.id === id)
-              return watch(() => recipes.recipes.find(recipe => recipe.id === id), (recipe) => {
-                if (recipe?.approved) {
-                  settled(true)
-                  return
-                }
-                if (recipe) {
-                  last = recipe
-                  return
-                }
-                const change = last
-                const target = change?.replaces ? recipes.recipes.find(entry => entry.id === change.replaces) : undefined
-                settled(Boolean(change && target && recipeFileOf(target) === recipeFileOf(change)))
-              })
-            },
+            // Settings and the store announce each approval and removal by the id of the proposal.
+            watchProposal: (id, settled) => recipes.onDecided((decidedId, approved) => {
+              if (decidedId === id)
+                settled(approved)
+            }),
           })
         : []),
       // Cards show in the owner's own chat only. A scene, such as a Discord channel, gets text. A card names its icons
@@ -1358,6 +1345,9 @@ export const useChatStore = defineStore('chat', () => {
     unwrapMessage: message => toRaw(message),
     onStateChange: syncRuntimeState,
     onSendSettled: (event) => {
+      // The events that the model sent to the parts of the reply ran when the reply was stored. A turn that stored no
+      // reply, for example one that the owner stopped, runs none of them.
+      cardRuntime.dropReply(event.turnId)
       settleOwnedTurnSpan(event)
       getSpeechBusContext().emit(voiceGenerationEnded, event)
     },

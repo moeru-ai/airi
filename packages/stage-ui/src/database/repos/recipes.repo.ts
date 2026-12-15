@@ -1,7 +1,9 @@
-import type { Recipe } from '@proj-airi/core-agent'
+import type { Recipe, RecipeContent } from '@proj-airi/core-agent'
 
+import { isEqual } from 'es-toolkit'
 import { prefixStorage } from 'unstorage'
 
+import { RECIPE_CONTENT_KEYS } from '../../libs/recipe-content'
 import { listRawItems, storage } from '../storage'
 
 /** One recipe, its place in the list, and when it was added and last changed. */
@@ -22,6 +24,15 @@ interface RecipeTombstone {
 }
 
 type StoredRecipe = RecipeRecord | RecipeTombstone
+
+/** What an approval did: it moved the recipe, the recipe is gone, or another write changed the record after its card showed. */
+export type RecipeAcceptResult = 'accepted' | 'gone' | 'stale'
+
+/** The fields of a recipe that say what it does, with each key present, so a copy of them clears what the recipe lacks. */
+function contentOf(recipe: Recipe): RecipeContent {
+  const { name, description, instructions, decision, keywords, background, module, cards, permissions } = recipe
+  return { name, description, instructions, decision, keywords, background, module, cards, permissions }
+}
 
 const records = prefixStorage(storage, 'recipes')
 
@@ -75,6 +86,66 @@ export const recipesRepo = {
         return false
       await records.setItemRaw<RecipeRecord>(id, plain({ ...stored, recipe: { ...stored.recipe, ...fields }, updatedAt }))
       return true
+    })
+  },
+  /**
+   * Stores a change of a recipe that waits for the owner, in one write, so two windows never write a change from what
+   * they read before. A recipe that waits for approval takes the change in place. An approved recipe runs on as it is:
+   * the change goes into the record that waits beside it, or into a new record `id` that names the recipe in `replaces`
+   * and keeps in `base` the fields of the recipe when the change began. Only the fields in `fields` change, so a field
+   * that the change leaves keeps what the owner wrote meanwhile. Resolves to the record that took the change, or
+   * `undefined` when the recipe is gone.
+   */
+  async proposeChange(targetId: string, fields: Partial<RecipeContent>, id: string, updatedAt: number): Promise<RecipeRecord | undefined> {
+    return write(async () => {
+      const live = (await storedRecipes()).filter((record): record is RecipeRecord => !('deleted' in record))
+      const target = live.find(record => record.id === targetId)
+      if (!target)
+        return undefined
+      const waiting = target.recipe.approved ? live.find(record => record.recipe.replaces === targetId) : target
+      if (waiting) {
+        const next = plain({ ...waiting, recipe: { ...waiting.recipe, ...fields }, updatedAt })
+        await records.setItemRaw<RecipeRecord>(waiting.id, next)
+        return next
+      }
+      const recipe: Recipe = { ...contentOf(target.recipe), ...fields, id, source: 'model', approved: false, enabled: false, replaces: targetId, base: contentOf(target.recipe) }
+      const order = live.reduce((max, record) => Math.max(max, record.order), 0) + 1
+      const record = plain<RecipeRecord>({ id, recipe, order, createdAt: updatedAt, updatedAt })
+      await records.setItemRaw<RecipeRecord>(id, record)
+      return record
+    })
+  },
+  /**
+   * Approves a recipe that waits, in one write, and turns it on. A change of an approved recipe moves into that recipe:
+   * only the fields that the change changed since its `base`, so a field that the owner changed meanwhile keeps the
+   * value of the owner. The record of the change goes, and the recipe keeps its id, switch, and source. A capability
+   * keeps the grant of the owner while its kind and purpose stay the same. With `version`, a record that another write
+   * changed since its card showed stays as it is, and the result says `stale`.
+   */
+  async accept(id: string, version: number | undefined, updatedAt: number): Promise<RecipeAcceptResult> {
+    return write(async () => {
+      const stored = await records.getItemRaw<StoredRecipe>(id)
+      if (!stored || 'deleted' in stored)
+        return 'gone'
+      if (version !== undefined && stored.updatedAt !== version)
+        return 'stale'
+      const target = stored.recipe.replaces ? await records.getItemRaw<StoredRecipe>(stored.recipe.replaces) : undefined
+      if (!target || 'deleted' in target) {
+        // A proposal, or a change whose recipe the owner removed meanwhile, becomes a recipe of its own.
+        const { replaces: _replaces, base: _base, ...recipe } = stored.recipe
+        await records.setItemRaw<RecipeRecord>(id, plain({ ...stored, recipe: { ...recipe, approved: true, enabled: true }, updatedAt }))
+        return 'accepted'
+      }
+      const change = stored.recipe
+      const moved = RECIPE_CONTENT_KEYS.filter(key => !isEqual(change[key], change.base?.[key]))
+      const next: Recipe = { ...target.recipe, ...Object.fromEntries(moved.map(key => [key, change[key]])) }
+      if (moved.includes('permissions')) {
+        const granted = new Set(target.recipe.permissions?.filter(permission => permission.allowed).map(permission => `${permission.kind}\n${permission.purpose}`))
+        next.permissions = change.permissions?.map(({ kind, purpose, allowed }) => ({ kind, purpose, ...(allowed || granted.has(`${kind}\n${purpose}`) ? { allowed: true } : {}) }))
+      }
+      await records.setItemRaw<RecipeRecord>(target.id, plain({ ...target, recipe: next, updatedAt }))
+      await records.setItemRaw<RecipeTombstone>(id, { id, updatedAt, deleted: true })
+      return 'accepted'
     })
   },
   /** Replaces each recipe with a tombstone. */

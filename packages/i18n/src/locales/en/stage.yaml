@@ -339,6 +339,7 @@ chat:
       reply: Reply as usual
       stay-quiet: Stay quiet
       hint: 'Reply with this in mind: {hint}'
+      goto: 'Go to the recipe {name}'
   reply-choices:
     label: Questions
     other: Or write your own answer

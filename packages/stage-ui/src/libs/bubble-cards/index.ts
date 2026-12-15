@@ -85,9 +85,10 @@ export interface BubbleCardContext {
   locked: Readonly<Ref<boolean>>
   /**
    * True in a preview, for example of a recipe in Settings. A preview keeps its state in the view and sends nothing.
-   * A card that keeps state runs its events there and not in the chat.
+   * A card that keeps state runs its events there and not in the chat. It turns false when an approval card that shows
+   * the preview settles, and the card takes no more events then.
    */
-  preview: boolean
+  readonly preview: boolean
   /** Sends a message of the owner in the session of the part. Resolves whether the chat took it. */
   send: (text: string) => Promise<boolean>
   /** Stores the state and the text of the part. A reply that streams keeps them until the chat stores it. */

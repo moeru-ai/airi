@@ -13,7 +13,7 @@ import RecipeEditor from '../components/recipe-editor.vue'
 const { t } = useI18n()
 const route = useRoute()
 const recipesStore = useRecipesStore()
-const { recipes } = storeToRefs(recipesStore)
+const { recipes, decisionTargets } = storeToRefs(recipesStore)
 const { trackMemoryItemManaged } = useAnalytics()
 
 const KEY = 'settings.pages.modules.memory-long-term.recipes'
@@ -21,7 +21,6 @@ const KEY = 'settings.pages.modules.memory-long-term.recipes'
 const recipeId = computed(() => String((route.params as { recipeId?: string }).recipeId ?? ''))
 const recipe = computed(() => recipes.value.find(item => item.id === recipeId.value))
 /** Recipes that a decision answer can lead to: one with steps, or another decision. */
-const targets = computed(() => recipes.value.filter(item => item.instructions.trim() || item.decision))
 
 // The recipes load from IndexedDB, so a page opened by a link waits for them before it says that a recipe is gone.
 const loaded = ref(false)
@@ -43,7 +42,7 @@ async function save(fields: RecipeFields) {
     :key="recipe.id"
     :type="recipe.decision ? 'decision' : 'instructions'"
     :recipe="recipe"
-    :targets="targets"
+    :targets="decisionTargets"
     @save="save"
   />
   <p v-else-if="loaded" :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">

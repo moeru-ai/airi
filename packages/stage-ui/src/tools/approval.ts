@@ -74,6 +74,11 @@ const requestSchema = object({
   /** What kind of change the request asks for, such as `memory-share`. Calls of one kind in one batch share one card. */
   kind: string(),
   /**
+   * The id of what the request changes, which stays while the owner asks for changes, for example the id of a recipe.
+   * The next version of a request with the same subject takes the place of a card that the owner asked to change.
+   */
+  subject: optional(string()),
+  /**
    * The i18n keys of the head and the buttons. Each key takes `count`, the number of units on the card. A request with
    * `reviseKey` lets the owner ask for changes, while the card holds one unit.
    */

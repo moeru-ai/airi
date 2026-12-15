@@ -12,6 +12,7 @@ import { toJsonSchema } from 'xsschema'
 
 import { cardElementsPrompt } from '../libs/bubble-cards/card-node'
 import { problemsOfRecipeCards, problemsOfRecipeTools } from '../libs/bubble-cards/recipe-card-check'
+import { RECIPE_CONTENT_KEYS } from '../libs/recipe-content'
 import { approvalProblems, approvalSettled, approvalStates, decideApproval, requestApproval, settleApproval } from './approval'
 
 export const PROPOSE_RECIPE_TOOL_NAME = 'builtIn_proposeRecipe'
@@ -243,7 +244,7 @@ function endOlderCard(proposalId: string) {
 }
 
 /** What a proposal says a recipe does: every field but the ones that the device sets. */
-type ProposedFields = Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled' | 'replaces'>
+type ProposedFields = Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled' | 'replaces' | 'base'>
 
 /** A recipe in the shape of the input of the tool, so the model reads it and changes some of its fields. */
 function inputOf(recipe: Recipe): ProposalInput {
@@ -282,8 +283,8 @@ function recipeNamed(recipes: readonly Recipe[], name: string) {
   return recipes.find(recipe => !recipe.replaces && (recipe.id === name.trim() || recipe.name.trim().toLowerCase() === wanted))
 }
 
-/** The version of a recipe that a change applies to: the change that waits on an approved recipe, or else the recipe. */
-function versionOf(recipes: readonly Recipe[], recipe: Recipe) {
+/** The draft that a change applies to: the change that waits on an approved recipe, or else the recipe. */
+function draftOf(recipes: readonly Recipe[], recipe: Recipe) {
   return (recipe.approved && recipes.find(entry => entry.replaces === recipe.id)) || recipe
 }
 
@@ -303,53 +304,67 @@ function changedInput(version: ProposalInput, input: ProposalInput): ProposalInp
   return { ...version, ...given, recipe: null, moduleEdits: null, module: module || null }
 }
 
-/** The parts of a recipe that a change changes, as the keys of their labels on the approval card. */
-function changedParts(version: Recipe, fields: ProposedFields): string[] {
-  const permissionsOf = (permissions: Recipe['permissions']) => permissions?.map(({ kind, purpose }) => ({ kind, purpose })) ?? []
-  const parts: Array<[string, boolean]> = [
-    ['name', version.name !== fields.name],
-    ['description', version.description !== fields.description],
-    ['keywords', !isEqual(version.keywords, fields.keywords)],
-    ['steps', version.instructions !== fields.instructions || !isEqual(version.decision, fields.decision)],
-    ['background', Boolean(version.background) !== Boolean(fields.background)],
-    ['code', (version.module ?? '') !== (fields.module ?? '')],
-    ['cards', !isEqual(version.cards ?? [], fields.cards ?? [])],
-    ['permissions', !isEqual(permissionsOf(version.permissions), permissionsOf(fields.permissions))],
-  ]
-  return parts.filter(([, changed]) => changed).map(([part]) => part)
+type ContentKey = typeof RECIPE_CONTENT_KEYS[number]
+
+/**
+ * The fields that differ between two versions of what a recipe does. A field that one version lacks equals its empty
+ * value in the other, so a recipe without cards equals one with no cards, and a grant of the owner is no change.
+ */
+function changedKeys(before: Partial<ProposedFields>, after: Partial<ProposedFields>): ContentKey[] {
+  const comparable: { [Key in ContentKey]: (fields: Partial<ProposedFields>) => unknown } = {
+    name: fields => fields.name,
+    description: fields => fields.description,
+    instructions: fields => fields.instructions ?? '',
+    decision: fields => fields.decision,
+    keywords: fields => fields.keywords ?? [],
+    background: fields => Boolean(fields.background),
+    module: fields => fields.module ?? '',
+    cards: fields => fields.cards ?? [],
+    permissions: fields => fields.permissions?.map(({ kind, purpose }) => ({ kind, purpose })) ?? [],
+  }
+  return RECIPE_CONTENT_KEYS.filter(key => !isEqual(comparable[key](before), comparable[key](after)))
+}
+
+/** The labels on the approval card of the fields that a change changes. The steps and a decision share one label. */
+function partsOf(keys: readonly ContentKey[]) {
+  const labels: Record<ContentKey, string> = { name: 'name', description: 'description', instructions: 'steps', decision: 'steps', keywords: 'keywords', background: 'background', module: 'code', cards: 'cards', permissions: 'permissions' }
+  return [...new Set(keys.map(key => labels[key]))]
 }
 
 /**
  * The card of a proposal: one unit, as the recipes page lists a recipe. The name comes first, then a light line with
- * the kind and the code words, then the description. What the recipe does follows on a
- * light fill: the steps, or the question with its answers. The rows hold the words of the call, so the owner reads
- * what the model asked for. A change lists the parts that it changes, and a change of an approved recipe says so in its
- * title and its approve button.
+ * the kind and the code words, then the description. What the recipe does follows on a light fill: the steps, or the
+ * question with its answers. The card shows what the approval saves, so an answer that leads to another recipe names
+ * it. A change lists the parts that the approval changes, and a change of an approved recipe says so in its title and
+ * its approve button.
  */
-function recipeRequestOf(input: ProposalInput, preview?: NonNullable<ApprovalRow['cards']>, change?: { parts: string[], ofApproved: boolean }): ApprovalRequest {
-  const keywords = input.keywords?.map(word => word.trim()).filter(Boolean) ?? []
+function recipeRequestOf(recipe: ProposedFields, subject: string, nameOf: (id: string) => string, preview?: NonNullable<ApprovalRow['cards']>, change?: { parts: string[], ofApproved: boolean }): ApprovalRequest {
   const meta: ApprovalText[] = [
-    { textKey: input.style === 'decision' ? 'settings.pages.modules.memory-long-term.recipes.styles.decision' : 'settings.pages.modules.memory-long-term.recipes.styles.instructions' },
-    ...(keywords.length ? [{ textKey: 'settings.pages.modules.memory-long-term.recipes.keywords_summary', params: { words: { list: keywords } } }] : []),
-    ...(input.background ? [{ textKey: 'stage.chat.reply-approval.recipe.background' }] : []),
+    { textKey: recipe.decision ? 'settings.pages.modules.memory-long-term.recipes.styles.decision' : 'settings.pages.modules.memory-long-term.recipes.styles.instructions' },
+    ...(recipe.keywords.length ? [{ textKey: 'settings.pages.modules.memory-long-term.recipes.keywords_summary', params: { words: { list: recipe.keywords } } }] : []),
+    ...(recipe.background ? [{ textKey: 'stage.chat.reply-approval.recipe.background' }] : []),
   ]
-  const does: ApprovalRow = input.style === 'decision'
+  const actionText = (action: DecisionAction | undefined): ApprovalText => {
+    if (action?.kind === 'hint')
+      return { textKey: 'stage.chat.reply-approval.recipe.hint', params: { hint: action.text } }
+    if (action?.kind === 'recipe')
+      return { textKey: 'stage.chat.reply-approval.recipe.goto', params: { name: nameOf(action.recipeId) } }
+    return { textKey: action?.kind === 'stay-quiet' ? 'stage.chat.reply-approval.recipe.stay-quiet' : 'stage.chat.reply-approval.recipe.reply' }
+  }
+  const decision = recipe.decision
+  const does: ApprovalRow = decision
     ? {
         inset: true,
-        body: input.question?.trim() ?? '',
-        details: (input.answers ?? []).map(answer => ({
+        body: decision.question.instructions,
+        details: Object.entries(decision.question.criteria).map(([key, meaning]) => ({
           textKey: 'stage.chat.reply-approval.recipe.answer',
-          params: {
-            meaning: answer.meaning.trim(),
-            does: answer.action === 'hint'
-              ? { textKey: 'stage.chat.reply-approval.recipe.hint', params: { hint: answer.hint?.trim() ?? '' } }
-              : { textKey: answer.action === 'reply' ? 'stage.chat.reply-approval.recipe.reply' : 'stage.chat.reply-approval.recipe.stay-quiet' },
-          },
+          params: { meaning, does: actionText(decision.actions[key]) },
         })),
       }
-    : { inset: true, body: input.instructions?.trim() ?? '' }
+    : { inset: true, body: recipe.instructions }
   return {
     kind: 'recipe',
+    subject,
     labels: {
       titleKey: change?.ofApproved ? 'stage.chat.reply-approval.recipe.change-title' : 'stage.chat.reply-approval.recipe.title',
       approveKey: change?.ofApproved ? 'stage.chat.reply-approval.recipe.change-approve' : 'stage.chat.reply-approval.recipe.approve',
@@ -358,9 +373,9 @@ function recipeRequestOf(input: ProposalInput, preview?: NonNullable<ApprovalRow
     },
     units: [{
       rows: [
-        { text: input.name.trim(), meta, details: input.description.trim() ? [input.description.trim()] : undefined },
+        { text: recipe.name, meta, details: recipe.description ? [recipe.description] : undefined },
         // A change names the parts that it changes, so the owner knows where to look.
-        ...(change ? [{ meta: change.parts.map(part => ({ textKey: `stage.chat.reply-approval.recipe.changed.${part}` })) }] : []),
+        ...(change?.parts.length ? [{ meta: change.parts.map(part => ({ textKey: `stage.chat.reply-approval.recipe.changed.${part}` })) }] : []),
         does,
         ...(preview?.cards.length ? [{ cards: preview }] : []),
       ],
@@ -374,22 +389,47 @@ interface CreateProposeRecipeToolOptions {
   recipes: () => readonly Recipe[]
   /** Stores the proposal unapproved, so Settings lists it while the owner decides. */
   propose: (recipe: ProposedFields) => Promise<Recipe>
-  /** Stores a change of a recipe unapproved, in the recipe that waits or beside the approved one. */
-  proposeChange: (target: Recipe, fields: ProposedFields) => Promise<Recipe>
-  /** Approves the proposal or the change and turns the recipe on, after the owner allowed it on the card. */
-  approve: (id: string) => Promise<void>
+  /**
+   * Stores the fields that a change changes, in the recipe that waits or beside the approved one, in one write. Resolves
+   * to the record that took them and its version, or `undefined` when the recipe is gone.
+   */
+  proposeChange: (targetId: string, fields: Partial<ProposedFields>) => Promise<{ recipe: Recipe, version: number } | undefined>
+  /** The version of a stored recipe, which changes with each write. */
+  versionOf: (id: string) => number | undefined
+  /**
+   * Approves the proposal or the change and turns the recipe on, after the owner allowed it on the card. `version` is the
+   * version that the card showed. A record that changed since then stays, and the result says `stale`.
+   */
+  approve: (id: string, version: number | undefined) => Promise<'accepted' | 'gone' | 'stale'>
   /** Removes the proposal or the change, after the owner said no on the card. */
   discard: (id: string) => Promise<void>
   /**
-   * Calls `settled` once the owner approves or removes the proposal in Settings, while the card waits. Returns a
-   * function that stops watching.
+   * Calls `settled` once the owner approves or removes the proposal in Settings or on a card of another conversation,
+   * while the card waits. Returns a function that stops listening.
    */
   watchProposal: (id: string, settled: (approved: boolean) => void) => () => void
 }
 
 const readRecipeParameters = strictObject({
-  name: pipe(string(), minLength(1), maxLength(80), description('The name of the recipe.')),
+  name: pipe(string(), minLength(1), maxLength(80), description('The name or the id of the recipe.')),
 })
+
+/**
+ * Restores the answers of a decision that the input of the tool cannot say. An answer can lead to another recipe, and
+ * the input reads such an answer as a plain reply. An answer that the change leaves as it read keeps the action that it
+ * had.
+ */
+function keepDecisionActions(draft: Recipe, input: ProposalInput, recipe: ProposedFields) {
+  if (!draft.decision || !recipe.decision || draft.decision.question.type !== recipe.decision.question.type)
+    return
+  const read = inputOf(draft).answers ?? []
+  const keys = Object.keys(recipe.decision.question.criteria)
+  keys.forEach((key, index) => {
+    const before = draft.decision!.actions[key]
+    if (before?.kind === 'recipe' && isEqual(read[index], input.answers?.[index]))
+      recipe.decision!.actions[key] = before
+  })
+}
 
 /**
  * Creates the tools that let a conversation run save a recipe the owner asked for, and read and change a recipe that
@@ -398,7 +438,8 @@ const readRecipeParameters = strictObject({
  */
 export async function createProposeRecipeTool(options: CreateProposeRecipeToolOptions): Promise<Tool[]> {
   const parameters = await toJsonSchema(proposeRecipeParameters)
-  const names = options.recipes().filter(recipe => !recipe.replaces).map(recipe => recipe.name)
+  const listed = options.recipes().filter(recipe => !recipe.replaces).map(recipe => `${recipe.name} (${recipe.id})`)
+  const nameOf = (id: string) => options.recipes().find(recipe => recipe.id === id)?.name ?? id
 
   return [
     rawTool({
@@ -410,23 +451,21 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         // Some providers do not enforce the schema, so the model learns which field to fix.
         if (!parsed.success)
           return approvalProblems([`Recipe not saved: the input does not match the schema. Every field is required, with null when it does not apply.\n${summarize(parsed.issues)}`])
-        const recipes = options.recipes()
-        const target = parsed.output.recipe === null ? undefined : recipeNamed(recipes, parsed.output.recipe)
+        const read = options.recipes()
+        const target = parsed.output.recipe === null ? undefined : recipeNamed(read, parsed.output.recipe)
         if (parsed.output.recipe !== null && !target)
-          return approvalProblems([`Recipe not saved: no recipe is named "${parsed.output.recipe}". The recipes: ${names.join(', ') || 'none'}.`])
+          return approvalProblems([`Recipe not saved: no recipe is named "${parsed.output.recipe}". The recipes: ${listed.join(', ') || 'none'}.`])
         if (!target && parsed.output.moduleEdits)
           return approvalProblems(['Recipe not saved: moduleEdits changes the code of a recipe that exists, so it needs recipe. A new recipe gives module.'])
-        const version = target && versionOf(recipes, target)
-        const input = version ? changedInput(inputOf(version), parsed.output) : parsed.output
+        const draft = target && draftOf(read, target)
+        const input = draft ? changedInput(inputOf(draft), parsed.output) : parsed.output
         if (typeof input === 'string')
           return approvalProblems([`Recipe not saved: ${input}`])
         const recipe = recipeFromInput(input)
         if (typeof recipe === 'string')
           return approvalProblems([`Recipe not saved: ${recipe}`])
-        // An answer of a decision can lead to another recipe, which the input cannot name. A change that leaves the
-        // question and the answers null keeps the decision as it was.
-        if (version?.decision && recipe.decision && parsed.output.question === null && parsed.output.answerType === null && parsed.output.answers === null)
-          recipe.decision = version.decision
+        if (draft)
+          keepDecisionActions(draft, input, recipe)
         const cards = cardsFromInput(input)
         if (typeof cards === 'string')
           return approvalProblems([`Recipe not saved: ${cards}`])
@@ -437,24 +476,37 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         // The rules of the card language come with the problems of cards, so the model can fix a card without guessing.
         if (cardProblems.length > 0 || toolProblems.length > 0)
           return approvalProblems([...[...cardProblems, ...toolProblems].map(problem => `Recipe not saved: ${problem}`), ...(cardProblems.length ? [cardElementsPrompt()] : [])])
-        const fields: ProposedFields = { ...recipe, module, cards: cards.length ? cards : undefined, permissions: permissions.length ? permissions : undefined }
-        const changed = version && changedParts(version, fields)
-        if (version && changed?.length === 0)
-          return approvalProblems([`Recipe not saved: the change leaves the recipe "${version.name}" as it is.`])
+        const fields: ProposedFields = { ...recipe, background: recipe.background, decision: recipe.decision, module, cards: cards.length ? cards : undefined, permissions: permissions.length ? permissions : undefined }
+        // A change writes only the fields that it changes, so a field that it leaves keeps what the owner wrote meanwhile.
+        const keys = draft ? changedKeys(draft, fields) : []
+        if (draft && keys.length === 0)
+          return approvalProblems([`Recipe not saved: the change leaves the recipe "${draft.name}" as it is.`])
+        let stored: { recipe: Recipe, version: number | undefined }
         if (target) {
-          const current = recipes.find(recipe => recipe.id === target.id) ?? target
-          const waiting = current.approved ? recipes.find(recipe => recipe.replaces === current.id) : current
-          if (waiting)
-            endOlderCard(waiting.id)
+          const written = await options.proposeChange(target.id, Object.fromEntries(keys.map(key => [key, fields[key]])))
+          if (!written)
+            return approvalProblems([`Recipe not saved: the recipe "${target.name}" is gone.`])
+          stored = written
         }
-        const proposal = target ? await options.proposeChange(target, fields) : await options.propose(fields)
+        else {
+          const proposal = await options.propose(fields)
+          stored = { recipe: proposal, version: options.versionOf(proposal.id) }
+        }
+        const proposal = stored.recipe
+        // The record decides which card is live, so a call of another conversation that wrote the same record meanwhile
+        // ends its card now. An approval of that card would find another version anyway.
+        endOlderCard(proposal.id)
         liveCalls.set(proposal.id, toolCallId)
-        // The preview names the stored proposal, so its cards ask for the capabilities that the proposal declares.
-        const request = recipeRequestOf(input, cards.length ? { id: proposal.id, module, cards } : undefined, changed && { parts: changed, ofApproved: Boolean(target?.approved) })
+        // The id that stays while the owner and the model change the recipe: the approved recipe, or the proposal.
+        const subject = proposal.replaces ?? proposal.id
+        // A change of an approved recipe lists what the approval moves into it. A change of a proposal lists what this
+        // call changed.
+        const parts = proposal.replaces && proposal.base ? partsOf(changedKeys(proposal.base, proposal)) : partsOf(keys)
+        const request = recipeRequestOf(proposal, subject, nameOf, cards.length || proposal.cards?.length ? { id: proposal.id, module: proposal.module, cards: proposal.cards ?? [] } : undefined, draft ? { parts, ofApproved: Boolean(proposal.replaces) } : undefined)
         // The proposal waits in Settings too, so the window does not lose it. A decision there ends the card with it.
-        let decidedInSettings: boolean | undefined
+        let decidedElsewhere: boolean | undefined
         const stopWatching = options.watchProposal(proposal.id, (approved) => {
-          decidedInSettings = approved
+          decidedElsewhere = approved
           decideApproval(toolCallId, { approved })
         })
         const decision = await requestApproval(toolCallId, request, abortSignal).finally(() => {
@@ -463,22 +515,31 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
             liveCalls.delete(proposal.id)
         })
         const replaced = replacedCalls.delete(toolCallId)
-        if (decidedInSettings === undefined && decision?.approved)
-          await options.approve(proposal.id)
+        let accepted: 'accepted' | 'gone' | 'stale' | undefined
+        if (decidedElsewhere === undefined && decision?.approved)
+          accepted = await options.approve(proposal.id, stored.version)
         // A request for changes keeps the proposal, so the next call changes only what the owner asked for.
-        else if (decidedInSettings === undefined && decision && !decision.feedback)
+        else if (decidedElsewhere === undefined && decision && !decision.feedback)
           await options.discard(proposal.id)
         const name = proposal.name
+        if (accepted === 'stale' || accepted === 'gone') {
+          return JSON.stringify({
+            status: 'problems',
+            problems: [accepted === 'stale'
+              ? `The owner approved, but the recipe "${name}" changed after the card showed it, so nothing is saved. Read the recipe "${subject}" again, and propose the change on top of it.`
+              : `The owner approved, but the recipe "${name}" is gone, so nothing is saved.`],
+          })
+        }
         return approvalSettled(
           toolCallId,
           decision,
-          decidedInSettings
+          decidedElsewhere
             ? `The owner approved the recipe "${name}" in Settings.`
-            : target?.approved ? `The recipe "${name}" runs with the change now.` : `The recipe "${name}" is saved and on.`,
+            : proposal.replaces ? `The recipe "${name}" runs with the change now.` : `The recipe "${name}" is saved and on.`,
           replaced
-            ? `Another conversation changed the recipe "${name}" meanwhile, so this card ended without a decision. The newer change waits for the owner on its own card. Read the recipe again before you change it.`
-            : `The run stopped before the owner decided. The ${target?.approved ? 'change of the recipe' : 'recipe proposal'} "${name}" waits for the owner's approval in Settings, under Modules, Long-term memory, Recipes.`,
-          feedback => `The owner asked for changes before deciding. The recipe "${name}" waits as it is now. Call ${PROPOSE_RECIPE_TOOL_NAME} again with recipe "${name}", and give only what changes. The owner asked for this:\n${feedback}`,
+            ? `Another conversation changed the recipe "${name}" meanwhile, so this card ended without a decision. The newer change waits for the owner on its own card. Read the recipe "${subject}" again before you change it.`
+            : `The run stopped before the owner decided. The ${proposal.replaces ? 'change of the recipe' : 'recipe proposal'} "${name}" waits for the owner's approval in Settings, under Modules, Long-term memory, Recipes.`,
+          feedback => `The owner asked for changes before deciding. The recipe "${name}" waits as it is now. Call ${PROPOSE_RECIPE_TOOL_NAME} again with recipe "${subject}", and give only what changes. The owner asked for this:\n${feedback}`,
         )
       },
     }),
@@ -486,21 +547,22 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
       name: READ_RECIPE_TOOL_NAME,
       description: [
         `Reads a recipe in the shape that ${PROPOSE_RECIPE_TOOL_NAME} takes, its code and its cards included, so you can change it. A recipe with a change that waits for the owner reads as that change.`,
-        `The recipes: ${names.join(', ') || 'none'}.`,
+        `The recipes, each with its id: ${listed.join(', ') || 'none'}.`,
       ].join('\n'),
       parameters: await toJsonSchema(readRecipeParameters),
       execute: async (rawInput) => {
         const parsed = safeParse(readRecipeParameters, rawInput)
-        const recipes = options.recipes()
-        const recipe = parsed.success ? recipeNamed(recipes, parsed.output.name) : undefined
+        const read = options.recipes()
+        const recipe = parsed.success ? recipeNamed(read, parsed.output.name) : undefined
         if (!recipe)
-          return JSON.stringify({ status: 'problems', problems: [`No recipe is named "${parsed.success ? parsed.output.name : ''}". The recipes: ${names.join(', ') || 'none'}.`] })
-        const version = versionOf(recipes, recipe)
+          return JSON.stringify({ status: 'problems', problems: [`No recipe is named "${parsed.success ? parsed.output.name : ''}". The recipes: ${listed.join(', ') || 'none'}.`] })
+        const draft = draftOf(read, recipe)
         return JSON.stringify({
           status: 'read',
           approved: recipe.approved,
-          ...(version !== recipe ? { waiting: 'A change of this recipe waits for the owner. You read the change, and a new change goes into it.' } : {}),
-          recipe: { ...inputOf(version), recipe: recipe.name },
+          ...(draft !== recipe ? { waiting: 'A change of this recipe waits for the owner. You read the change, and a new change goes into it.' } : {}),
+          // The id stays when a change renames the recipe, so the next call names the recipe by it.
+          recipe: { ...inputOf(draft), recipe: recipe.id },
         })
       },
     }),

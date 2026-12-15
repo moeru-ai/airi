@@ -67,7 +67,10 @@ watch(() => props.part, (part) => {
 const context: BubbleCardContext = {
   place,
   locked,
-  preview: Boolean(props.preview),
+  // An approval card turns its preview off once the owner decides, so a card reads the value each time.
+  get preview() {
+    return Boolean(props.preview)
+  },
   send: async text => !props.preview && Boolean(await actions.send(text)),
   update: async (state, text) => {
     unsaved.value = { state, text }

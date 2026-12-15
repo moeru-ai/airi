@@ -25,6 +25,15 @@ export const CARD_HELD_KINDS = ['model', 'network'] as const
 
 export type CardHeldKind = typeof CARD_HELD_KINDS[number]
 
+/**
+ * A use that waits for the owner, with the purpose that the recipe gave when the card asked. The question shows this
+ * purpose, and the use runs only while the recipe still gives it.
+ */
+export interface CardHeldUse {
+  kind: CardHeldKind
+  purpose: string
+}
+
 /** Whether a recipe can use a capability: it did not declare it, the owner allows each use, or the owner allows it always. */
 export type CardCapability = 'missing' | 'ask' | 'allowed'
 
@@ -39,7 +48,7 @@ export interface CardPartView {
 
 /**
  * Why a use did not run: the owner said no, the recipe did not declare the capability, the card used its calls, or a
- * newer use of the card took the place of one that waited for the owner.
+ * newer use of the card or a new version of its recipe took the place of one that waited for the owner.
  */
 export type CardRefusal = 'owner' | 'missing' | 'limit' | 'replaced'
 
@@ -63,8 +72,10 @@ export interface CardPartHost {
   forget?: () => void
   write: (change: CardPartChange) => Promise<void>
   capability: (kind: CardHeldKind | 'files') => CardCapability
+  /** The purpose that the recipe gives for a capability now. */
+  purpose: (kind: CardHeldKind) => string
   /** Shows that a use waits for the owner, or hides it with undefined. */
-  hold: (kind: CardHeldKind | undefined) => void
+  hold: (use: CardHeldUse | undefined) => void
   allowAlways: (kind: CardHeldKind) => Promise<void>
   ask: (prompt: string, text: string, signal: AbortSignal) => Promise<{ value: unknown } | { error: string }>
   fetch: (request: CardFetchRequest, signal: AbortSignal) => Promise<{ value: unknown } | { error: string }>
@@ -108,6 +119,9 @@ const FREE_CALL_INTERVAL_MS = millisecondsInMinute
 /** A use that waits for the owner. */
 interface HeldUse {
   kind: CardHeldKind
+  /** The purpose and the script of the recipe when the card asked. A use runs only while both stay. */
+  purpose: string
+  script: CardScript
   run: () => Promise<void>
   refuse: (reason: CardRefusal) => Promise<void>
 }
@@ -169,6 +183,11 @@ export class CardPartRuntime {
       return
     if (choice === 'deny')
       return held.refuse('owner')
+    // The owner allowed what the question showed. A recipe that changed its code or its purpose meanwhile asks again,
+    // so an approval never runs a use or grants a capability that the owner did not see.
+    const current = await this.host.script()
+    if (current?.script !== held.script || this.host.purpose(held.kind) !== held.purpose)
+      return held.refuse('replaced')
     if (choice === 'always')
       await this.host.allowAlways(held.kind)
     return held.run()
@@ -263,14 +282,14 @@ export class CardPartRuntime {
     if (askCall) {
       const { prompt, name = 'answer', taken } = askCall
       if (taken)
-        this.use('model', () => this.ask(prompt, name, text, allows), name)
+        this.use('model', () => this.ask(prompt, name, text, allows), name, loaded.script)
       else
         void this.refuse(name, 'limit')
     }
     if (fetchCall) {
       const { request, taken } = fetchCall
       if (taken)
-        this.use('network', () => this.fetch(request, allows), request.name)
+        this.use('network', () => this.fetch(request, allows), request.name, loaded.script)
       else
         void this.refuse(request.name, 'limit')
     }
@@ -298,7 +317,7 @@ export class CardPartRuntime {
   }
 
   /** Runs a use of a capability, or holds it for the owner. A recipe without the capability gets a refusal. */
-  private use(kind: CardHeldKind, run: () => Promise<void>, event: string) {
+  private use(kind: CardHeldKind, run: () => Promise<void>, event: string, script: CardScript) {
     const refuse = (reason: CardRefusal) => this.refuse(event, reason).then(() => {})
     const capability = this.host.capability(kind)
     if (capability === 'missing') {
@@ -311,8 +330,9 @@ export class CardPartRuntime {
     }
     // A newer use replaces the one that waits, and the older one is refused, so its card does not wait forever.
     const replaced = this.held
-    this.held = { kind, run, refuse }
-    this.host.hold(kind)
+    const purpose = this.host.purpose(kind)
+    this.held = { kind, purpose, script, run, refuse }
+    this.host.hold({ kind, purpose })
     if (replaced)
       void replaced.refuse('replaced')
   }

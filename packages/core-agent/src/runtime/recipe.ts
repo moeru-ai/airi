@@ -102,7 +102,15 @@ export interface Recipe {
    * the record goes.
    */
   replaces?: string
+  /**
+   * The fields of the recipe that `replaces` names, when the change began. An approval moves only the fields that the
+   * change changed since then, so an edit of the owner meanwhile stays.
+   */
+  base?: RecipeContent
 }
+
+/** The fields that say what a recipe does, without its id, source, switch, and approval. */
+export type RecipeContent = Pick<Recipe, 'name' | 'description' | 'instructions' | 'decision' | 'keywords' | 'background' | 'module' | 'cards' | 'permissions'>
 
 /**
  * Instructions that let the model decide what each run does, from the recipe's purpose.

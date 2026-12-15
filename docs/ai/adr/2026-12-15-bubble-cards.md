@@ -60,7 +60,7 @@ A place names one part: the session, the message, and the id of the part.
 
 `text` goes everywhere that needs words: copy, cloud sync, search, session summaries, notifications, the fallback of the bubble, and the model. `data` and `state` stay on the device, and the model never reads them. A secret lives in `data` or `state` and never in `text`. Examples are the answer of a guessing game and a gift that waits for a date.
 
-A part that a card has changed syncs as its `text`. Another device shows the text of the change.
+Cloud sync carries the `text` that a part had when its reply was stored. A later change of the part stays on this device: another device keeps showing the text of the stored reply.
 
 So the `text` of each update carries what matters in the state now: the position or the last moves of a game and whose turn it is, the items of a list and their marks, the numbers of a count. A text such as "Your turn" leaves the character blind to what the owner did. The proposal tool tells the model this where it describes `update`.
 
@@ -302,9 +302,12 @@ The character can change every recipe, one that waits for approval included. A c
 - `builtIn_readRecipe` reads a recipe in the shape of a proposal, its code and its cards included.
 - `builtIn_proposeRecipe` with `recipe` set to a name changes that recipe. A null field keeps its value. `moduleEdits` replace text that occurs exactly once in the code, in order, and an edit that does not apply comes back as a problem. `cards` and `permissions` replace their whole list.
 - A recipe that waits for approval takes the change in place.
-- An approved recipe runs on as it is. Its change waits in its own record, which names the recipe in `replaces`, and Settings lists it under the same name as a change that waits. A later change goes into the same record.
-- The approval card of a change names the parts that it changes. For an approved recipe, its title and its approve button say that it changes the recipe.
-- An approval moves the change into the recipe, and the record of the change goes. The recipe keeps its id, its switch, and its source, so its parts in the chat take the new cards. A capability keeps the grant of the owner while its kind and its purpose stay the same. A new or changed purpose asks again.
+- A change writes only the fields that it changes, in one write of the store. A field that it leaves keeps what the owner wrote meanwhile.
+- An approved recipe runs on as it is. Its change waits in its own record, which names the recipe in `replaces` and keeps in `base` the fields of the recipe when the change began. Settings lists it under the same name as a change that waits. A later change goes into the same record. An answer of a decision cannot lead to such a record, because its id goes with the approval.
+- The approval card shows what the approval saves. A change of an approved recipe names the parts that the approval moves into it, and its title and its approve button say that it changes the recipe. An answer of a decision that leads to another recipe keeps that action, also when the change rewrites the question.
+- An approval moves into the recipe only the fields that the change changed since `base`, and the record of the change goes. The recipe keeps its id, its switch, and its source, so its parts in the chat take the new cards. A capability keeps the grant of the owner while its kind and its purpose stay the same. A new or changed purpose asks again.
+- An approval carries the version of the record that its card showed. A record that another write changed since then stays, and the model reads the recipe again. Settings and the store announce each approval and removal by the id of the record, so a card that waits on it ends with the same decision.
+- Each call, its feedback, and the read of a recipe name the recipe by its id, which stays when a change renames it.
 
 ### Every change of a part goes through its card
 
@@ -349,7 +352,9 @@ A part lives in its session, not in a view:
 
 - The runtime of the part runs in the context that runs the chat turns, once for every part, also when two windows show it. The view draws the part and sends the events of the hand. A drag sends the state under the hand with its end.
 - A part takes events until its card returns `end`. Two parts of one kind live side by side, for example two reminders. `builtIn_showPart` returns the id of its part, and `builtIn_cardEvent` takes the id, or uses the latest part of the kind without one. An archived chat takes no events, and the owner cannot press a part of a reply that still streams.
-- A reply stores its parts when the turn ends. An event of the model for a part that the reply of its turn shows waits until then, and the tool answers `waits`. Such a part is the latest of its kind. A turn that stores no reply runs none of its waiting events.
+- A reply stores its parts when the turn ends. An event of the model for a part that the reply of its turn shows waits until then, and the tool answers `waits`. Such a part is the latest of its kind. A turn that stores no reply drops its waiting events when it ends.
+- The preview on an approval card takes events while the card waits. Once the owner decides, the preview stops its wake and its held use and takes no more events.
+- A use that waits for the owner keeps the purpose and the script of its recipe from the moment the card asked. The question shows that purpose, and an approval runs the use or grants the capability only while the recipe still gives both. Otherwise the card gets the refusal `replaced`.
 - A part keeps one wake. A new wake replaces the old one, and a wake fires at least 1 second and at most 1 hour later. A longer timer keeps the time of its end in the state and wakes again until the end comes. The wake is stored in the part, and each account of the device has an index of its parts that wait. The context of the chat turns arms every wake of the index of the account when it starts and after the owner switches accounts, also in sessions that no window opened, and a due wake fires at once. The runtimes of the other account stop, and their wakes stay in the index of that account.
 - An ask or a fetch goes on while the part is off the screen. A use that waits for the owner shows its question in every window that shows the part. A part keeps one use that waits, and a newer use refuses the older one.
 - A preview in Settings runs the same runtime in its view. It keeps its state there and sends nothing.
