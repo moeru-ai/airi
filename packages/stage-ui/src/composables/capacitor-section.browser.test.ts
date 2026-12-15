@@ -39,6 +39,7 @@ beforeAll(() => {
     getIdentityHeaders: () => null,
     identify: () => {},
     registerBuildInfo: () => {},
+    registerFeatureFlags: () => {},
     resetIdentity: () => {},
     setCaptureEnabled: () => true,
   }))

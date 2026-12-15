@@ -1,8 +1,8 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { reactive, ref } from 'vue'
 
-import { CLOUD_ANNOUNCEMENTS_FLAG, registerFeatureFlagClientVersionProvider } from '../libs/feature-flags'
+import { CHAT_MIGRATION_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CONVERSATION_COMPACT_FLAG, registerFeatureFlagClientVersionProvider } from '../libs/feature-flags'
 import { useFeatureFlagsStore } from './feature-flags'
 
 const envState = vi.hoisted(() => ({
@@ -12,6 +12,7 @@ const envState = vi.hoisted(() => ({
 }))
 
 const cloudFetchMock = vi.hoisted(() => vi.fn())
+const registerAnalyticsFeatureFlagsMock = vi.hoisted(() => vi.fn())
 const authState = vi.hoisted(() => ({
   sessionVersion: 0,
   user: null as { id: string } | null,
@@ -40,8 +41,14 @@ vi.mock('../composables/cloud', () => ({
   useCloudFetch: () => cloudFetchMock,
 }))
 
+const reactiveAuth = reactive(authState)
+
+vi.mock('../libs/product-signals', () => ({
+  registerAnalyticsFeatureFlags: registerAnalyticsFeatureFlagsMock,
+}))
+
 vi.mock('./auth', () => ({
-  useAuthStore: () => authState,
+  useAuthStore: () => reactiveAuth,
 }))
 
 async function flushMicrotasks() {
@@ -58,7 +65,11 @@ describe('useFeatureFlagsStore client version reporting', () => {
     authState.sessionVersion = 0
     authState.user = null
     authState.hasCredentials = false
+    reactiveAuth.sessionVersion = 0
+    reactiveAuth.user = null
+    reactiveAuth.hasCredentials = false
     registerFeatureFlagClientVersionProvider(null)
+    registerAnalyticsFeatureFlagsMock.mockReset()
     cloudFetchMock.mockReset()
     cloudFetchMock.mockResolvedValue({
       ok: true,
@@ -140,5 +151,75 @@ describe('useFeatureFlagsStore client version reporting', () => {
       '/v1/feature-flags?client=desktop',
       expect.any(Object),
     )
+  })
+})
+
+describe('useFeatureFlagsStore PostHog super property synchronization', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    envState.desktop = false
+    envState.capacitor = false
+    envState.buildVersion = '0.16.2'
+    reactiveAuth.sessionVersion = 0
+    reactiveAuth.user = { id: 'user-1' }
+    reactiveAuth.hasCredentials = true
+    registerFeatureFlagClientVersionProvider(null)
+    registerAnalyticsFeatureFlagsMock.mockReset()
+    cloudFetchMock.mockReset()
+  })
+
+  afterEach(() => {
+    registerFeatureFlagClientVersionProvider(null)
+  })
+
+  it('registers resolved active flags as super properties and updates when preferences or sessions change', async () => {
+    cloudFetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        flags: [
+          { key: CLOUD_ANNOUNCEMENTS_FLAG.key, mode: 'cloud-controlled', source: 'global' },
+          { key: CHAT_MIGRATION_FLAG.key, mode: 'cloud-opt-in', source: 'account' },
+          { key: 'daily-checkin', mode: 'cloud-controlled', source: 'account' },
+        ],
+      }),
+    })
+
+    const store = useFeatureFlagsStore()
+    // Before policy resolution completes, super property is cleared rather than publishing an empty snapshot.
+    expect(registerAnalyticsFeatureFlagsMock).toHaveBeenCalledWith(null)
+
+    await flushMicrotasks()
+    expect(store.activeFeatureFlags).toEqual(['cloud-announcements', 'daily-checkin'])
+    expect(registerAnalyticsFeatureFlagsMock).toHaveBeenLastCalledWith(['cloud-announcements', 'daily-checkin'])
+
+    // Enabling an opt-in cloud flag and a local experiment updates the registered super property.
+    store.setPreference(CHAT_MIGRATION_FLAG.key, true)
+    expect(registerAnalyticsFeatureFlagsMock).toHaveBeenLastCalledWith(['chat-migration', 'cloud-announcements', 'daily-checkin'])
+
+    store.setPreference(CONVERSATION_COMPACT_FLAG.key, true)
+    expect(registerAnalyticsFeatureFlagsMock).toHaveBeenLastCalledWith(['chat-migration', 'cloud-announcements', 'conversation-compact', 'daily-checkin'])
+
+    // Account logout clears the super property immediately, then publishes the next session's resolved flags.
+    cloudFetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ flags: [] }),
+    })
+    registerAnalyticsFeatureFlagsMock.mockClear()
+    reactiveAuth.user = null
+    reactiveAuth.hasCredentials = false
+    reactiveAuth.sessionVersion = 1
+
+    expect(registerAnalyticsFeatureFlagsMock).toHaveBeenCalledWith(null)
+    await flushMicrotasks()
+    expect(registerAnalyticsFeatureFlagsMock).toHaveBeenLastCalledWith(['conversation-compact'])
+  })
+
+  it('keeps the super property cleared when policy loading fails', async () => {
+    cloudFetchMock.mockResolvedValueOnce({ ok: false, status: 503 })
+
+    useFeatureFlagsStore()
+    await flushMicrotasks()
+
+    expect(registerAnalyticsFeatureFlagsMock).toHaveBeenLastCalledWith(null)
   })
 })
