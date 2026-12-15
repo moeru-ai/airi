@@ -52,7 +52,7 @@ import { composeDrawCardPrompt, createDrawCardTool, DRAW_CARD_TOOL_NAME, drawCar
 import { createJudgeRecipeTool, judgmentSkillText } from '../tools/judge-recipe'
 import { projectMcpCatalogHistory } from '../tools/mcp-catalog-projection'
 import { composeMemoryPrompt, createMemoryApprovalTools, createMemoryTools } from '../tools/memory'
-import { composeRecipeProposalPrompt, createProposeRecipeTool, releaseProposals } from '../tools/propose-recipe'
+import { composeRecipeProposalPrompt, createProposeRecipeTool, dropUnheldProposals, releaseProposals } from '../tools/propose-recipe'
 import { createRecipeTools } from '../tools/recipe-tools'
 import { createSearchIconsTool } from '../tools/search-icons'
 import { createShowPartTool, SHOW_PART_TOOL_NAME, showPartContent } from '../tools/show-part'
@@ -2007,6 +2007,16 @@ export const useChatStore = defineStore('chat', () => {
     return ingest(sendingMessage, options, forkSessionId || baseSessionId)
   }
 
+  /**
+   * Removes each proposal of the character that no call holds, for example one whose call ended with a restart of the
+   * app. It runs where the turns run, because only that context knows the calls that hold a card. Another context that
+   * runs it would remove a proposal that waits on a card here.
+   */
+  async function dropOrphanProposals() {
+    await recipes.ready()
+    await dropUnheldProposals(recipes.recipes, id => recipes.remove(id))
+  }
+
   async function cancelPendingSends(sessionId?: string) {
     abortSessionRequests(sessionId, new DOMException('Chat turn cancelled', 'AbortError'))
     runtime.cancelPendingSends(sessionId)
@@ -2076,6 +2086,7 @@ export const useChatStore = defineStore('chat', () => {
     cancelTurn,
     receiveInterruption,
     cancelPendingSends,
+    dropOrphanProposals,
     getPendingQueuedSendSnapshot,
     openTurnSpan,
 
@@ -2124,6 +2135,7 @@ export const useChatStore = defineStore('chat', () => {
       rerunToolCall: inSpeechPlayer,
       retry: inSpeechPlayer,
       send: inSpeechPlayer,
+      dropOrphanProposals: inSpeechPlayer,
       stopBackgroundTask: inSpeechPlayer,
     },
     state: true,

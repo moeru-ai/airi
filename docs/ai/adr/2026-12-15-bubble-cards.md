@@ -302,7 +302,7 @@ A proposal lives as long as its request:
 - A rejection removes it, and so does a run that stops before the owner decides.
 - A request for changes keeps it until the turn ends, so the next call of the turn changes only what the owner asked for. An approval of a version that changed after its card showed it does the same. The end of the turn removes what no call took.
 - A newer call of another conversation that takes the record keeps it for its own card.
-- When the context of the chat turns starts, it removes each proposal of the character that no call holds, for example one whose call ended with a restart of the app.
+- When a Stage starts, the chat removes each proposal of the character that no call holds, for example one whose call ended with a restart of the app. The sweep is an action of the chat that runs where the turns run, so a second tab or window does not remove a proposal whose card waits in the first.
 - A recipe that the owner imported is no proposal of the character, so it stays.
 
 ### The character changes a recipe with only the changes

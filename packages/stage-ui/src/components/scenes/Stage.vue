@@ -49,12 +49,10 @@ import { useSharedLive2DExpressionPreview } from '../../stores/live2d'
 import { useAiriCardStore } from '../../stores/modules/airi-card'
 import { useSpeechStore } from '../../stores/modules/speech'
 import { useSettingsPresenceBubble } from '../../stores/presence-bubble'
-import { useRecipesStore } from '../../stores/recipes'
 import { useSettings } from '../../stores/settings'
 import { useSettingsStageModel } from '../../stores/settings/stage-model'
 import { useSpeechOutputControlStore } from '../../stores/speech-output-control'
 import { useVoiceStore } from '../../stores/voice'
-import { dropUnheldProposals } from '../../tools/propose-recipe'
 
 const props = withDefaults(defineProps<{
   cursorPosition?: { x: number, y: number }
@@ -164,10 +162,9 @@ watch(() => useChatSessionStore().index?.userId, (userId) => {
   if (userId)
     void cardRuntime.resumeAll()
 }, { immediate: true })
-// A proposal of the character lives as long as its card, and the calls that hold the cards run here. One that a restart
-// left without its call goes once the recipes load.
-const recipesStore = useRecipesStore()
-void recipesStore.ready().then(() => dropUnheldProposals(recipesStore.recipes, id => recipesStore.remove(id)))
+// A proposal of the character lives as long as its card. One that a restart left without its call goes. The chat runs
+// the sweep where its turns run, because another context sees none of the calls that hold the cards.
+void useChatStore().dropOrphanProposals()
 const chatHookCleanups: Array<() => void> = []
 // WORKAROUND: clear previous handlers on unmount to avoid duplicate calls when this component remounts.
 //             We keep per-hook disposers instead of wiping the global chat hooks to play nicely with

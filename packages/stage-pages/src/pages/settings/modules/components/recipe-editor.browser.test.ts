@@ -2,8 +2,9 @@ import type { Recipe, RecipeFields } from '@proj-airi/stage-ui/stores/recipes'
 
 import en from '@proj-airi/i18n/locales/en'
 
-import { describe, expect, it } from 'vitest'
-import { render } from 'vitest-browser-vue'
+import { createPinia, disposePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { cleanup, render } from 'vitest-browser-vue'
 import { createI18n } from 'vue-i18n'
 
 import RecipeEditor from './recipe-editor.vue'
@@ -17,11 +18,14 @@ function recipe(instructions: string, keywords: Recipe['keywords'] = []): Recipe
 
 const RENAMED = 'Owner energy, renamed'
 
+// The editor reads the card storage of the recipe and the account from their stores.
+let pinia: ReturnType<typeof createPinia>
+
 /** Opens a recipe, renames it, and saves it. Save waits for a change, so the rename is the one change. */
 async function saveRenamed(stored: Recipe) {
   const screen = await render(RecipeEditor, {
     props: { type: stored.decision ? 'decision' as const : 'instructions' as const, recipe: stored, targets: [stored] },
-    global: { plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })] },
+    global: { plugins: [pinia, createI18n({ legacy: false, locale: 'en', messages: { en } })] },
   })
   await screen.getByLabelText('Name', { exact: true }).fill(RENAMED)
   await screen.getByRole('button', { name: 'Save' }).click()
@@ -29,6 +33,16 @@ async function saveRenamed(stored: Recipe) {
 }
 
 describe('recipe editor', () => {
+  beforeEach(() => {
+    pinia = createPinia()
+  })
+
+  // The editor unmounts before its Pinia goes, so no store runs on a disposed Pinia.
+  afterEach(() => {
+    cleanup()
+    disposePinia(pinia)
+  })
+
   // Opening a recipe and saving it must keep every field that the owner did not change.
   it('loads instructions with their keywords and saves them back unchanged', async () => {
     const stored = recipe('Start with the next step.', ['adhd', '专注'])
