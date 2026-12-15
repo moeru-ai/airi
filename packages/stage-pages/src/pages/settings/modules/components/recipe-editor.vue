@@ -110,8 +110,11 @@ const declaredStorage = ref<CardStorageDeclaration>()
 watch(() => props.recipe?.module, async (module) => {
   declaredStorage.value = await storageOf(module)
 }, { immediate: true })
-/** What the cards of the recipe stored for the account that is signed in. */
-const storedRecord = computed(() => props.recipe ? recipeStorage.recordOf(props.recipe.id, auth.userId) : undefined)
+/**
+ * What the cards of the recipe stored for the account that is signed in. A change that waits for approval has no
+ * storage of its own: the cards of the recipe that it replaces keep the data.
+ */
+const storedRecord = computed(() => props.recipe ? recipeStorage.recordOf(props.recipe.replaces ?? props.recipe.id, auth.userId) : undefined)
 /** The section shows when the code asks for storage, and also when stored data stays after the code stopped asking. */
 const storageShown = computed(() => Boolean(declaredStorage.value || storedRecord.value))
 const storageSummary = computed(() => {
@@ -130,9 +133,13 @@ const storageUnread = computed(() => {
   const declared = declaredStorage.value
   if (!record)
     return undefined
+  // The code of a waiting change runs only after approval, so its message says what the approval loses.
+  const change = Boolean(props.recipe?.replaces)
   if (!declared)
-    return t(`${KEY}.code.storage.not_declared`)
-  return record.version !== declared.version && !declared.migrates ? t(`${KEY}.code.storage.old_version`) : undefined
+    return t(change ? `${KEY}.code.storage.change_not_declared` : `${KEY}.code.storage.not_declared`)
+  if (record.version === declared.version || declared.migrates)
+    return undefined
+  return t(change ? `${KEY}.code.storage.change_old_version` : `${KEY}.code.storage.old_version`)
 })
 const storageOpen = ref(false)
 // Clearing deletes the data at once, so it takes two presses. Like the delete of a recipe, a mouse that leaves the
@@ -145,7 +152,7 @@ async function clearStorage() {
   }
   clearArmed.value = false
   if (props.recipe)
-    await recipeStorage.clear(props.recipe.id, auth.userId)
+    await recipeStorage.clear(props.recipe.replaces ?? props.recipe.id, auth.userId)
   storageOpen.value = false
 }
 

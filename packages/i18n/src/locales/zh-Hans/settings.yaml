@@ -1342,6 +1342,8 @@ pages:
             clear_confirm: 再点一次清空
             old_version: 这份数据的版本比代码旧，代码又不能转换它，卡片已经读不到了。
             not_declared: 代码已经不再申请存储，卡片读不到这份数据了。
+            change_old_version: 这次修改换了数据版本，又不能转换旧数据。批准后，卡片会读不到这份数据。
+            change_not_declared: 这次修改不再申请存储。批准后，卡片会读不到这份数据。
         builtin:
           source: 内置
           reply-cards:

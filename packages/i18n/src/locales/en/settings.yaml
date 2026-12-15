@@ -1421,6 +1421,8 @@ pages:
             clear_confirm: Click again to clear
             old_version: This data has an older version than the code, and the code cannot convert it. The cards no longer read it.
             not_declared: The code no longer asks for storage, so the cards no longer read this data.
+            change_old_version: This change gives the data a new version and cannot convert the old data. After approval, the cards no longer read it.
+            change_not_declared: This change stops asking for storage. After approval, the cards no longer read this data.
         builtin:
           source: Built in
           reply-cards:
