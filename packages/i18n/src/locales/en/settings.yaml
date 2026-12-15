@@ -397,25 +397,6 @@ live2d:
       deactivate: 'Deactivate {name}'
       show-to-airi: 'Make {name} available to AIRI'
       hide-from-airi: 'Hide {name} from AIRI'
-extension-import:
-  title: Review Extension Import
-  description: The Extension stays disabled and unloaded after import.
-  source: Source folder
-  runtimes: Runtimes
-  entrypoints: Entrypoints
-  package-size: Package
-  package-size-value: '{fileCount} files · {totalBytes}'
-  permissions: Permissions
-  kits: Kits
-  no-permissions: No permissions declared.
-  no-kits: No Kits declared.
-  imported: 'Imported Extension {extensionId}.'
-  confirm: Import Extension
-  cancel: Cancel
-  errors:
-    prepare: Failed to inspect the Extension folder.
-    commit: 'Failed to import Extension {extensionId}.'
-    cancel: Failed to cancel the Extension import.
 microphone: Microphone
 models: Model
 pages:
@@ -1422,6 +1403,7 @@ pages:
           module_description: The module of the card scripts. It runs in QuickJS.
           cards: Cards
           card_name: Name
+          name_taken: Another card of this recipe has this name.
           example_data: Example data (JSON)
           example_text: Example text
           invalid_json: This is not valid JSON.
@@ -2975,9 +2957,27 @@ pages:
                   enable-and-load: Enable and Load
                   disable-and-unload: Disable and Unload
                   import-folder: Import Folder
+                  confirm-import: Import Extension
+                  cancel-import: Cancel
                 errors:
                   enable-and-load: 'Failed to enable and load plugin {extensionId}.'
                   disable-and-unload: 'Failed to disable and unload plugin {extensionId}.'
+                  prepare-import: Failed to inspect the Extension folder.
+                  commit-import: 'Failed to import Extension {extensionId}.'
+                  cancel-import: Failed to cancel the Extension import.
+                import:
+                  title: Review Extension Import
+                  description: The Extension stays disabled and unloaded after import.
+                  source: Source folder
+                  runtimes: Runtimes
+                  entrypoints: Entrypoints
+                  package-size: Package
+                  package-size-value: '{fileCount} files · {totalBytes}'
+                  permissions: Permissions
+                  kits: Kits
+                  no-permissions: No permissions declared.
+                  no-kits: No Kits declared.
+                  imported: 'Imported Extension {extensionId}.'
                 session:
                   waiting-for-kits: 'Waits for Kits: {kitIds}'
               use-magic-keys:

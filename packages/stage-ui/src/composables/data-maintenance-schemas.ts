@@ -49,6 +49,12 @@ export const recipeCardSchema = v.strictObject({
   example: v.strictObject({ data: v.unknown(), text: v.string() }),
 })
 
+/** The cards of a recipe. The chat registers each card by its name, so two cards of one recipe cannot share a name. */
+export const recipeCardsSchema = v.pipe(
+  v.array(recipeCardSchema),
+  v.check(cards => new Set(cards.map(card => card.name)).size === cards.length, 'Two cards of a recipe share a name.'),
+)
+
 /** A capability that the code of a recipe uses, with its purpose and the grant of the owner. */
 export const recipePermissionSchema = v.strictObject({
   kind: v.picklist(['network', 'files', 'model']),
@@ -71,7 +77,7 @@ const recipeSchema = v.strictObject({
   approved: v.boolean(),
   background: v.optional(v.boolean()),
   module: v.optional(v.string()),
-  cards: v.optional(v.array(recipeCardSchema)),
+  cards: v.optional(recipeCardsSchema),
   permissions: v.optional(v.array(recipePermissionSchema)),
 })
 

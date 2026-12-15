@@ -161,6 +161,12 @@ function decisionOf(): NonNullable<Recipe['decision']> {
   }
 }
 
+/** Whether another card of the form has the name of this card. The chat registers each card by its name. */
+function nameTaken(index: number) {
+  const name = form.cards[index]!.name.trim()
+  return Boolean(name) && form.cards.some((other, otherIndex) => otherIndex !== index && other.name.trim() === name)
+}
+
 const canSave = computed(() => {
   if (!form.name.trim())
     return false
@@ -169,7 +175,7 @@ const canSave = computed(() => {
     return Boolean(form.question.trim()) && words.value.length > 0
       && form.answers.every(row => row.meaning.trim() && (row.action !== 'hint' || row.hint.trim()) && (row.action !== 'recipe' || row.recipeId))
   }
-  return Boolean(form.instructions.trim()) && form.cards.every(card => card.name.trim() && card.exampleText.trim() && parsedData(card.exampleData))
+  return Boolean(form.instructions.trim()) && form.cards.every((card, index) => card.name.trim() && !nameTaken(index) && card.exampleText.trim() && parsedData(card.exampleData))
 })
 
 /** The cards as the form holds them, for the preview beside them. A card whose example does not parse waits. */
@@ -346,6 +352,9 @@ function discard() {
           >
             <div :class="['flex flex-col', 'gap-3']">
               <FieldInput v-model="card.name" :label="t(`${KEY}.code.card_name`)" />
+              <p v-if="nameTaken(index)" :class="['-mt-2 text-xs', 'text-neutral-500 dark:text-neutral-400']">
+                {{ t(`${KEY}.code.name_taken`) }}
+              </p>
               <FieldTextArea v-model="card.exampleData" :rows="5" :label="t(`${KEY}.code.example_data`)" textarea-class="font-mono text-xs" />
               <p v-if="!parsedData(card.exampleData)" :class="['-mt-2 text-xs', 'text-neutral-500 dark:text-neutral-400']">
                 {{ t(`${KEY}.code.invalid_json`) }}

@@ -6,14 +6,16 @@ import type { ChatPartWake } from '../../../../types/chat'
 import type { CardEventPhase } from './card-node-view'
 
 import { Button } from '@proj-airi/ui'
+import { useFileDialog } from '@vueuse/core'
 import { nanoid } from 'nanoid'
 import { computed, inject, onBeforeUnmount, onMounted, shallowRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CardNodeView from './card-node-view'
 
+import { useDownload } from '../../../../composables/download'
 import { useBubbleCardContext } from '../../../../libs/bubble-cards'
-import { fetchForCard } from '../../../../libs/bubble-cards/card-fetch'
+import { CARD_READ_LIMIT_BYTES, fetchForCard } from '../../../../libs/bubble-cards/card-fetch'
 import { readCardNode } from '../../../../libs/bubble-cards/card-node'
 import { CardPartRuntime, livePartOf } from '../../../../libs/bubble-cards/part-runtime'
 import { useCardAsk } from '../../../../stores/chat/card-ask'
@@ -37,9 +39,6 @@ const props = defineProps<{
   /** Who brought the card. The recipe of a card gives its capabilities and the steps for an ask. */
   owner?: BubbleCardOwner
 }>()
-
-/** A file that the owner picks reads as text up to this size, the same limit as a response of the network. */
-const OPEN_LIMIT_BYTES = 256 * 1024
 
 const { t } = useI18n()
 const context = useBubbleCardContext()
@@ -178,34 +177,32 @@ async function runHandEffects(hand: CardHandEffects | undefined) {
 }
 
 function saveFile(file: { name: string, text: string, type?: string }) {
-  const url = URL.createObjectURL(new Blob([file.text], { type: file.type ?? 'text/plain' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = file.name
-  link.click()
-  URL.revokeObjectURL(url)
+  useDownload(new Blob([file.text], { type: file.type ?? 'text/plain' }), file.name).download()
 }
 
-/** Lets the owner pick a file, and sends its text to the card as an event of the hand. A file that is too large or not text sends an error. */
+/**
+ * The file picker of the card. It opens on a press, and the event that opened it gets the text of the file as an event
+ * of the hand. A file over the limit sends an error.
+ */
+const fileDialog = useFileDialog({ multiple: false, reset: true })
+let pickingEvent: string | undefined
+fileDialog.onChange(async (files) => {
+  const file = files?.[0]
+  const name = pickingEvent
+  pickingEvent = undefined
+  if (!file || !name)
+    return
+  const value = file.size > CARD_READ_LIMIT_BYTES
+    ? { error: 'The file is too large.', name: file.name }
+    : { name: file.name, type: file.type, text: await file.text() }
+  const result = await dispatch({ name, value })
+  if (result.status === 'done')
+    await runHandEffects({ send: result.hand?.send, save: result.hand?.save })
+})
+
 function openFile(request: { name: string, accept?: string }) {
-  const input = document.createElement('input')
-  input.type = 'file'
-  if (request.accept)
-    input.accept = request.accept
-  input.addEventListener('change', async () => {
-    const file = input.files?.[0]
-    if (!file)
-      return
-    let value: unknown
-    if (file.size > OPEN_LIMIT_BYTES)
-      value = { error: 'The file is too large.', name: file.name }
-    else
-      value = { name: file.name, type: file.type, text: await file.text() }
-    const result = await dispatch({ name: request.name, value })
-    if (result.status === 'done')
-      await runHandEffects({ send: result.hand?.send, save: result.hand?.save })
-  }, { once: true })
-  input.click()
+  pickingEvent = request.name
+  fileDialog.open({ accept: request.accept ?? '*' })
 }
 
 /** Shows the state under the hand until the part stores the state of the end. */

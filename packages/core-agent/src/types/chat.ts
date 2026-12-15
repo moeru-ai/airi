@@ -94,6 +94,14 @@ export interface ChatSlicesPart {
   wake?: ChatPartWake
 }
 
+/** A part of a reply as its card showed it at a moment. */
+export interface ChatCardSnapshot {
+  /** The id of the part. */
+  id: string
+  kind: string
+  text: string
+}
+
 /** An event that a card asked for, at a time. See "Every change of a part goes through its card" in the bubble-card ADR. */
 export interface ChatPartWake {
   /** When the event fires, in milliseconds since the Unix epoch. */
@@ -213,6 +221,11 @@ export type ChatHistoryItem = (ChatMessage | ErrorMessage) & {
    * Requests mark it as a notice, so the model never reads it as owner speech.
    */
   notice?: UserTurn['notice']
+  /**
+   * The parts of earlier replies whose cards changed since the message of the owner before this one, as they showed
+   * when this message was stored. Requests read this copy, so a card that changes later never rewrites an earlier turn.
+   */
+  cards?: ChatCardSnapshot[]
 }
 
 /**

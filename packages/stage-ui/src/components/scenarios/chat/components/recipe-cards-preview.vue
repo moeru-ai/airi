@@ -9,8 +9,9 @@ import { recipeCardKind } from '../../../../libs/bubble-cards'
 import { useRecipeCards } from '../recipe-cards'
 
 /**
- * The cards of a recipe that is not saved yet, each drawn with its example. The owner can press them, and they keep
- * their state here, so the owner sees the cards work before saving the recipe. They send nothing and store nothing.
+ * The cards of a recipe, each drawn with its example: a proposal in the chat, a row of the Recipes page, or the form of
+ * the edit page. The owner can press them, and they keep their state here, so the owner sees the cards work before
+ * saving or while editing the code. They send nothing and store nothing.
  */
 const props = withDefaults(defineProps<{
   source: {
@@ -20,7 +21,7 @@ const props = withDefaults(defineProps<{
     cards: RecipeCard[]
   }
   /**
-   * Whether the cards take presses. Settings shows the cards of a saved recipe without presses.
+   * Whether the cards take presses.
    * @default true
    */
   interactive?: boolean

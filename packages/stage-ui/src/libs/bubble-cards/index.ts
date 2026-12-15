@@ -73,7 +73,10 @@ export const bubbleAssets = new BubbleAssets()
  */
 export interface BubbleCardContext {
   place: Readonly<Ref<Required<Pick<BubblePartPlace, 'sessionId'>> & BubblePartPlace>>
-  /** True after the owner writes after the reply, in an archived chat, while a send runs, and in Settings. */
+  /**
+   * True after the owner writes after the reply, in an archived chat, and while a send runs. A preview is never
+   * locked, so the owner can try its cards in Settings.
+   */
   locked: Readonly<Ref<boolean>>
   /**
    * True in a preview, for example of a recipe in Settings. A preview keeps its state in the view and sends nothing.

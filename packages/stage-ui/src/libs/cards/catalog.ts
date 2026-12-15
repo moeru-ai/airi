@@ -1,6 +1,8 @@
 import type { ElementNode } from '@openuidev/lang-core'
 import type { VNodeChild } from 'vue'
 
+import type { CardTone } from './tones'
+
 import { createLibrary, defineComponent } from '@openuidev/lang-core'
 import { h } from 'vue'
 import { z } from 'zod'
@@ -19,6 +21,7 @@ import CardTray from './parts/card-tray.vue'
 import { SEARCH_ICONS_TOOL_NAME } from '../../tools/search-icons'
 import { TablerIcon } from '../tabler-icons'
 import { cardHeadClasses, cardIconSquareClasses, cardListLineClasses, cardSurfaceClasses, cardTitleClasses, cardWatermarkClasses } from './classes'
+import { CARD_TONE_HUES, CARD_TONES } from './tones'
 
 // The parts that a model can use in a card. A part holds its own look, and the program only arranges parts and writes
 // their values. Pages, Tabs, Fold, a long Table, Suggestions, and Input keep their own state, so they are components.
@@ -520,14 +523,6 @@ const Input = definePart({
   render: props => h(CardInput, { label: props.label, message: props.message }),
 })
 
-/**
- * The tones of a card, as hues of the theme palette. They are the hues of the Tailwind palettes of the same names. A
- * card with a tone sets `--chromatic-hue` on its subtree, so every theme color in it turns to the tone. See the
- * `model` option of `@proj-airi/unocss-preset-chromatic`.
- */
-const TONES = ['sky', 'violet', 'lime', 'rose', 'amber'] as const
-const TONE_HUES: Record<(typeof TONES)[number], number> = { sky: 237, violet: 293, lime: 131, rose: 16, amber: 70 }
-
 /** The parts that only a reply card can use. A tool card shows the result of a call, and a tap sends nothing there. */
 const REPLY_ONLY_PARTS: ReadonlySet<string> = new Set(['Suggestions', 'Suggestion', 'Input'])
 
@@ -570,16 +565,13 @@ const Headline = definePart({
   ]),
 })
 
-/** The tones of a card. Each one sets the hue of the theme colors of the card. */
-export const CARD_TONES = TONES
-
 /**
  * Draws the frame of a card: the surface, the head with its icon, title, and subtitle, the body, and the tray. The Card
  * part of a card program and the elements of a card script both draw through it, so every card of the chat looks the
  * same.
  */
 export function drawCardFrame(
-  frame: { title?: string, icon?: string, subtitle?: string, tone?: (typeof TONES)[number] },
+  frame: { title?: string, icon?: string, subtitle?: string, tone?: CardTone },
   parts: { headline?: VNodeChild, body: VNodeChild[], tray?: VNodeChild[] },
 ) {
   const title = frame.title
@@ -594,7 +586,9 @@ export function drawCardFrame(
   const headlineRow = parts.headline ? h('div', { class: [title ? 'mt-2' : ''] }, [parts.headline]) : null
   return h('div', {
     class: cardSurfaceClasses,
-    style: frame.tone ? { '--chromatic-hue': TONE_HUES[frame.tone] } : undefined,
+    // A tone sets `--chromatic-hue` on the subtree of the card, so every theme color in it turns to the tone. See the
+    // `model` option of `@proj-airi/unocss-preset-chromatic`.
+    style: frame.tone ? { '--chromatic-hue': CARD_TONE_HUES[frame.tone] } : undefined,
   }, [
     title || headlineRow
       ? h('div', { class: cardHeadClasses }, [
@@ -616,7 +610,7 @@ const Card = definePart({
     title: z.string().optional(),
     icon: z.string().optional(),
     subtitle: z.string().optional(),
-    tone: z.enum(TONES).optional(),
+    tone: z.enum(CARD_TONES).optional(),
   }),
   slots: ['children'],
   render: (props, draw) => {

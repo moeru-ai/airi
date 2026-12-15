@@ -2,7 +2,7 @@ import type { RecipeFields } from '../stores/recipes'
 
 import * as v from 'valibot'
 
-import { recipeCardSchema, recipeDecisionActionSchema, recipeDecisionQuestionSchema } from '../composables/data-maintenance-schemas'
+import { recipeCardsSchema, recipeDecisionActionSchema, recipeDecisionQuestionSchema } from '../composables/data-maintenance-schemas'
 
 /**
  * A recipe as a file, to share it or move it to another device. The file holds what the recipe does, its code, its
@@ -23,7 +23,7 @@ const recipeFileSchema = v.object({
     keywords: v.array(v.string()),
     background: v.optional(v.boolean()),
     module: v.optional(v.string()),
-    cards: v.optional(v.array(recipeCardSchema)),
+    cards: v.optional(recipeCardsSchema),
     permissions: v.optional(v.array(v.strictObject({ kind: v.picklist(['network', 'files', 'model']), purpose: v.string() }))),
   }),
 })

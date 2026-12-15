@@ -5,8 +5,11 @@ import { errorMessageFrom } from '@moeru/std'
 /** A card waits this long for a response. Then the card gets an error, so it never waits on a request without end. */
 const FETCH_TIMEOUT_MS = 20_000
 
-/** A card reads this much of a response. A script runs in a small runtime, and its state goes into the chat. */
-const BODY_LIMIT_CHARS = 256 * 1024
+/**
+ * A card reads this much of a response or of a file that the owner picks. A script runs in a small runtime, and its
+ * state goes into the chat.
+ */
+export const CARD_READ_LIMIT_BYTES = 256 * 1024
 
 /**
  * Sends the request of a card to the network and reads the response as the card gets it: the status, and the body as
@@ -35,9 +38,11 @@ export async function fetchForCard(request: CardFetchRequest, signal: AbortSigna
       credentials: 'omit',
       signal: AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]),
     })
-    const text = await response.text()
-    const truncated = text.length > BODY_LIMIT_CHARS
-    let body: unknown = truncated ? text.slice(0, BODY_LIMIT_CHARS) : text
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    const truncated = bytes.byteLength > CARD_READ_LIMIT_BYTES
+    // A cut can split a character, and the decoder turns the half of it into a replacement character.
+    const text = new TextDecoder().decode(truncated ? bytes.subarray(0, CARD_READ_LIMIT_BYTES) : bytes)
+    let body: unknown = text
     if (!truncated && response.headers.get('content-type')?.includes('json')) {
       try {
         body = JSON.parse(text)

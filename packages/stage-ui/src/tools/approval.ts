@@ -65,7 +65,6 @@ const rowSchema = object({
     module: optional(string()),
     cards: array(object({
       name: string(),
-      template: optional(string()),
       example: object({ data: unknown(), text: string() }),
     })),
   })),

@@ -1,4 +1,5 @@
 import { SEARCH_ICONS_TOOL_NAME } from '../../tools/search-icons'
+import { CARD_TONES, isCardTone } from '../cards/tones'
 
 /**
  * The elements that a card script draws. `view` returns them as plain objects, made with `h(tag, props, ...children)`,
@@ -101,8 +102,6 @@ const APP_ATTRIBUTES: Record<string, ReadonlySet<string>> = {
   card: new Set(['title', 'subtitle', 'icon', 'tone', 'redraw']),
   icon: new Set(['name']),
 }
-/** The tones of a card frame. They match the tones of the card programs of the chat. */
-const TONES = new Set(['sky', 'violet', 'lime', 'rose', 'amber'])
 /** How often a card draws again while it shows, to count time from `Date` without storing anything. */
 const REDRAWS = new Set(['second', 'minute'])
 /** A Tabler icon name. */
@@ -177,8 +176,33 @@ const SVG_ATTRIBUTE_NAMES = new Map([...SVG_ATTRIBUTES].map(name => [name.replac
 /** CSS properties whose numbers have no unit. Every other number is in pixels. */
 const UNITLESS = new Set(['opacity', 'z-index', 'flex', 'flex-grow', 'flex-shrink', 'font-weight', 'line-height', 'order', 'zoom', 'aspect-ratio', 'fill-opacity', 'stroke-opacity', 'grid-row', 'grid-column', 'grid-row-start', 'grid-row-end', 'grid-column-start', 'grid-column-end'])
 
-/** Text that could load from the network or run code. A local reference such as `url(#shade)` stays. */
-const UNSAFE_VALUE = /url\s*\((?!\s*['"]?#)|expression\s*\(|javascript:|@import|behavior\s*:/i
+/** A reference to an element of the card, such as `url(#shade)` for a gradient or a clip path. */
+const LOCAL_REFERENCE = /url\(\s*(['"]?)#[\w-]+\1\s*\)/gi
+
+/**
+ * Text of a CSS value that could load from the network or run code. Every CSS function that takes a URL counts, with or
+ * without a vendor prefix, and so does a backslash, because a CSS escape can spell any of them, for example `u\rl(`.
+ */
+const UNSAFE_CSS = /\\|(?:-[a-z]+-)?(?:url|src|image|image-set|cross-fade|element|paint)\s*\(|expression\s*\(|javascript:|@import|behavior\s*:/i
+
+/** A URL in a CSS value as the browser reads it. Only a local reference passes. */
+const PARSED_URL = /url\(\s*(?!['"]?#)/i
+
+/**
+ * Reads a CSS value as the browser does, on an element outside the page, so no request goes out. Undefined without a
+ * page, for example in a test in Node, where the text check alone decides.
+ */
+const parsingStyle = typeof document === 'undefined' ? undefined : document.createElement('div').style
+
+/** Whether the browser reads a value of a property as a URL that loads from outside the card. */
+function loadsAsParsed(property: string, text: string) {
+  if (!parsingStyle)
+    return false
+  parsingStyle.setProperty(property, text)
+  const parsed = parsingStyle.getPropertyValue(property)
+  parsingStyle.removeProperty(property)
+  return PARSED_URL.test(parsed)
+}
 
 /**
  * Props that scripts write from habit and that change nothing on the card, for example the `key` of a React list. They
@@ -214,8 +238,12 @@ export function readCardNode(raw: unknown, idPrefix: string): CardNodeReading {
   const problems: string[] = []
   let count = 0
 
-  function value(text: string, where: string): string | undefined {
-    if (UNSAFE_VALUE.test(text)) {
+  /**
+   * Checks a value that the browser reads as CSS: a style, or an attribute of SVG, which SVG reads as a CSS value too.
+   * `property` names it for the browser. A text attribute of HTML, such as a title, is no CSS and passes as text.
+   */
+  function value(text: string, where: string, property?: string): string | undefined {
+    if (property !== undefined && (UNSAFE_CSS.test(text.replace(LOCAL_REFERENCE, '')) || loadsAsParsed(property, text))) {
       problems.push(`${where} drops: it loads from outside the card or runs code. Use local values, and \`url(#id)\` only for a gradient or a clip path.`)
       return undefined
     }
@@ -241,7 +269,7 @@ export function readCardNode(raw: unknown, idPrefix: string): CardNodeReading {
         problems.push(`The style "${key}" of <${tag}> drops: a style value is a string or a number.`)
         continue
       }
-      const text = value(entry, `The style "${key}" of <${tag}>`)
+      const text = value(entry, `The style "${key}" of <${tag}>`, property)
       if (text !== undefined)
         read[property] = text
     }
@@ -295,8 +323,8 @@ export function readCardNode(raw: unknown, idPrefix: string): CardNodeReading {
         const text = typeof entry === 'string' ? entry.trim() : ''
         if ((key === 'icon' || key === 'name') && !ICON_NAME.test(text))
           problems.push(`The ${key} "${String(entry)}" of <${tag}> drops: it must be a Tabler icon name in lowercase words with dashes.`)
-        else if (key === 'tone' && !TONES.has(text))
-          problems.push(`The tone "${String(entry)}" of <card> drops: use one of ${[...TONES].join(', ')}.`)
+        else if (key === 'tone' && !isCardTone(text))
+          problems.push(`The tone "${String(entry)}" of <card> drops: use one of ${CARD_TONES.join(', ')}.`)
         else if (key === 'redraw' && !REDRAWS.has(text))
           problems.push(`The redraw "${String(entry)}" of <card> drops: use one of ${[...REDRAWS].join(', ')}.`)
         else if (text)
@@ -337,7 +365,7 @@ export function readCardNode(raw: unknown, idPrefix: string): CardNodeReading {
         problems.push(`The attribute "${key}" of <${tag}> drops: its value must be a string or a number.`)
         continue
       }
-      const text = value(String(entry).slice(0, LIMITS.attribute), `The attribute "${key}" of <${tag}>`)
+      const text = value(String(entry).slice(0, LIMITS.attribute), `The attribute "${key}" of <${tag}>`, svg ? name : undefined)
       if (text !== undefined)
         element.attrs[name] = name === 'id' ? `${idPrefix}-${text}` : text
     }
@@ -367,7 +395,7 @@ export function cardElementsPrompt() {
     '## Card elements',
     '',
     '`view` returns one element made with `h(tag, props, ...children)`. `h` exists in every card script. A child is an element, a string, or a number. null, false, and arrays of children work too.',
-    `- Start the card with \`h('card', { title, icon, subtitle, tone }, ...children)\`. It draws the frame that every card of the chat has: a head with a Tabler icon, the title, and a short subtitle, colored by the theme or by tone (${[...TONES].join(', ')}). A card without it gets the plain frame. Name only icons that \`${SEARCH_ICONS_TOOL_NAME}\` found.`,
+    `- Start the card with \`h('card', { title, icon, subtitle, tone }, ...children)\`. It draws the frame that every card of the chat has: a head with a Tabler icon, the title, and a short subtitle, colored by the theme or by tone (${CARD_TONES.join(', ')}). A card without it gets the plain frame. Name only icons that \`${SEARCH_ICONS_TOOL_NAME}\` found.`,
     '- Draw with SVG what the card is about when it has a look, for example a board, a map, a chart, a flag, or a shape. Do not describe it in words. Let a board or a drawing take the width of the card.',
     `- \`h('icon', { name, style })\` draws a Tabler icon by name, for example in a button or a list row.`,
     '- Buttons, headings, paragraphs, small text, and tables already have the look of the app. Style only what the layout needs, and keep the frame: no own border, shadow, or background on the outer element.',

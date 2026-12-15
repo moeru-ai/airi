@@ -4,6 +4,7 @@ import type { CardEvent } from '../../libs/bubble-cards/script'
 import type { ChatPartWake } from '../../types/chat'
 import type { Recipe } from '../recipes'
 
+import { until } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 
@@ -236,15 +237,21 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
    * context that takes the speech player calls it, as the runtimes live there. A part that is gone leaves the index.
    */
   async function resumeAll() {
+    // The session index loads while the app starts. Before it, no part is found, and its wake would leave the index.
+    await until(() => sessions.isReady).toBe(true)
     const index = await loadWakeIndex()
     for (const entry of index.values()) {
       const place = { sessionId: entry.sessionId, messageId: entry.messageId, partId: entry.partId, kind: entry.kind }
       const { runtime, host } = runtimeOf(place)
       await runtime.resume()
-      if (!host.read()?.wake) {
-        settle(place)
+      if (host.read()?.wake)
+        continue
+      // A wake leaves the index only when its part is surely gone: its session was deleted, or its session loaded
+      // without the part. A session that did not load keeps its wakes for the next start.
+      const gone = !sessions.sessionMetas[place.sessionId] || sessions.getSessionMessagesIfLoaded(place.sessionId) !== undefined
+      settle(place)
+      if (gone)
         await noteWake(place, null)
-      }
     }
   }
 

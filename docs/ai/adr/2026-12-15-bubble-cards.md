@@ -79,9 +79,9 @@ A stored message never changes its slices in place, so an id from a position sta
 
 - A sent message keeps its layout. Its images and files wrap in one row, and recordings keep their player in `user-item.vue`.
 
-### The model reads the parts that the owner changed
+### The model reads the parts that changed
 
-When the owner changes a part, the next message of the owner tells the model. `buildContext` adds a note at the start of the next owner turn. The note names the kind of each changed part of the reply before it, and gives its current `text`. A part that nobody changed adds nothing, because the result of its tool already holds what the model made.
+A part changes after its reply, through the owner, the model, or a wake, and a card in an old reply can change while the conversation goes on. So each message of the owner, and each notice, stores `cards`: every part with a state whose `text` differs from its last copy in an earlier message, with its id, its kind, and its `text` at that moment. `buildContext` reads only these stored copies, at the start of their turn. An earlier turn never changes, so the prefix of a request stays the same. A part that nobody changed adds nothing, because the result of its tool already holds what the model made.
 
 ### Messages carry no side effects of parts
 
@@ -163,7 +163,7 @@ interface BubbleCardContext {
 }
 ```
 
-- `locked` is true after the owner writes after the reply, in an archived chat, and while a send runs. A locked card turns its actions off. A card in Settings is always locked. A card script has its own lock, see "Every change of a part goes through its card".
+- `locked` is true after the owner writes after the reply, in an archived chat, and while a send runs. A locked card turns its actions off. A preview, for example in Settings, never locks, so the owner can try its cards. A card script has its own lock, see "Every change of a part goes through its card".
 - `preview` is true in a preview, for example of a recipe in Settings. A card script runs its events in the view there and sends nothing.
 - `send` sends a message of the owner in the session of the part.
 - `update` stores the `state` and the `text` of the part. While the reply streams, the part keeps the new state in memory, and the store writes it when the reply is stored.

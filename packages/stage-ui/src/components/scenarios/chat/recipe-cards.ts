@@ -110,7 +110,19 @@ export function useRecipeCardRegistrations() {
             loaded.dispose()
             return
           }
-          const withdrawals = loaded.entries.map(entry => chatBubbleCards.use(entry))
+          // A card that the table refuses, for example a second card of one name, withdraws the cards of its recipe
+          // that went in before it, so none of them stays in the table without a way out.
+          const withdrawals: Array<() => void> = []
+          try {
+            for (const entry of loaded.entries)
+              withdrawals.push(chatBubbleCards.use(entry))
+          }
+          catch (error) {
+            withdrawals.forEach(withdraw => withdraw())
+            loaded.dispose()
+            console.warn(`[recipes] The cards of the recipe "${id}" did not register:`, errorMessageFrom(error))
+            continue
+          }
           registered.set(id, {
             source,
             withdraw: () => {

@@ -6,6 +6,7 @@ import type { CardEvent } from '../../../../libs/bubble-cards/script'
 import { defineComponent, h } from 'vue'
 
 import { drawCardFrame } from '../../../../libs/cards/catalog'
+import { isCardTone } from '../../../../libs/cards/tones'
 import { TablerIcon } from '../../../../libs/tabler-icons'
 
 /**
@@ -137,7 +138,7 @@ export default defineComponent({
         return node
       // The tags of the app draw through its own components, so a card script looks like every other card.
       if (node.tag === 'card') {
-        const tone = node.attrs.tone as Parameters<typeof drawCardFrame>[0]['tone']
+        const tone = isCardTone(node.attrs.tone) ? node.attrs.tone : undefined
         return drawCardFrame({ title: node.attrs.title, icon: node.attrs.icon, subtitle: node.attrs.subtitle, tone }, { body: [h('div', { class: 'flex flex-col gap-2 px-1 pb-1' }, node.children.map(render))] }) as VNode
       }
       if (node.tag === 'icon')

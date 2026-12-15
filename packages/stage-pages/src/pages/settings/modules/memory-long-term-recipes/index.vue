@@ -42,8 +42,6 @@ const reducedMotion = usePreferredReducedMotion()
 const KEY = 'settings.pages.modules.memory-long-term.recipes'
 const addableTypes: RecipeType[] = ['instructions', 'decision']
 const KEYWORDS_SHOWN = 3
-/** A press on Delete waits this long for the second press that deletes. */
-const DELETE_ARMED_MS = 3000
 /** The list motions of the page move an edge as `TransitionVertical` does. */
 const EDGE_MOTION = { duration: TRANSITION_VERTICAL_DURATION, easing: TRANSITION_VERTICAL_EASING }
 
@@ -203,18 +201,20 @@ async function approve(recipe: Recipe, event: MouseEvent) {
   approvingId.value = undefined
 }
 
-// The first press on Delete arms it, and the button asks for a second press. A second press within a few seconds deletes.
+// The first press on Delete arms it, and the button turns into the confirmation. A second press deletes. The button
+// disarms when the pointer leaves it or it loses focus, as a row menu disarms when it closes.
 const armedId = ref<string>()
-let disarm: ReturnType<typeof setTimeout> | undefined
+
+function disarm(id: string) {
+  if (armedId.value === id)
+    armedId.value = undefined
+}
 
 async function remove(recipe: Recipe, event: MouseEvent) {
   if (armedId.value !== recipe.id) {
     armedId.value = recipe.id
-    clearTimeout(disarm)
-    disarm = setTimeout(() => armedId.value = undefined, DELETE_ARMED_MS)
     return
   }
-  clearTimeout(disarm)
   armedId.value = undefined
   // The recipe gives its place to the line of a deleted recipe. The bottom edge of the place moves to the height of the line.
   const slot = (event.currentTarget as HTMLElement | null)?.closest<HTMLElement>('[data-recipe-cell]')
@@ -412,10 +412,12 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
                 <Button size="sm" icon="i-mingcute:file-export-line" :label="t(`${KEY}.export`)" @click="exportRecipe(recipeOf(item)!)" />
                 <Button
                   size="sm"
-                  :class="['ms-auto']"
-                  icon="i-mingcute:delete-2-line"
+                  :class="['ms-auto', armedId === item ? 'font-semibold text-red-500! dark:text-red-400!' : '']"
+                  :icon="armedId === item ? 'i-mingcute:delete-2-fill' : 'i-mingcute:delete-2-line'"
                   :label="armedId === item ? t(`${KEY}.remove_confirm`) : t(`${KEY}.remove`)"
                   @click="event => remove(recipeOf(item)!, event)"
+                  @pointerleave="disarm(item)"
+                  @blur="disarm(item)"
                 />
               </div>
               <CardBodyFold :folded-height="Math.round(viewHeight / 2)" :shown-height="viewHeight">
