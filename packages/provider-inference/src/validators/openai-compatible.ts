@@ -7,7 +7,6 @@ import { models as createModels, listModels } from '@xsai/model'
 import { HttpError, XSAIError } from '@xsai/shared'
 import { generateText } from '@xsai/text'
 import { chat } from '@xsai/text-chat'
-import { responses } from '@xsai/text-responses'
 import { Mutex } from 'es-toolkit'
 
 import { getGenerationProvider, isModelProvider, ProviderValidationCheck } from '../types'
@@ -149,16 +148,9 @@ export function createOpenAICompatibleValidators<TConfig extends { apiKey?: stri
     const generation = getGenerationProvider(provider)?.generation(normalizedModel)
     try {
       if (generation?.protocol === 'responses') {
-        const model = additionalHeaders
-          ? responses({
-              apiKey: generation.config.apiKey,
-              baseURL: generation.config.baseURL,
-              headers: { ...generation.config.headers, ...additionalHeaders },
-              model: generation.config.model,
-            })
-          : generation.model
-        await generateText(model, {
+        await generateText(generation.model, {
           input: 'ping',
+          headers: additionalHeaders,
           maxOutputTokens: 16,
           providerOptions: { responses: { store: false } },
         })

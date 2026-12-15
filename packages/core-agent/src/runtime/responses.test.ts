@@ -931,6 +931,30 @@ it.each(['chat-completions', 'responses'] as const)('overrides headers without d
   }
 })
 
+it.each(['chat-completions', 'responses'] as const)('sends request headers through the provider fetch for %s', async (protocol) => {
+  // ROOT CAUSE:
+  // Request headers rebuilt the model from its config, so the model lost its own fetch.
+  // The official provider signs requests in that fetch, so requests with session headers lost the sign-in.
+  // xsAI now takes headers per call, and the model keeps its fetch.
+  const requests: Request[] = []
+  const fetch: Fetch = async (request) => {
+    requests.push(request)
+    return protocol === 'responses' ? sse(completed([])) : sse([{ choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] }])
+  }
+  const options = { model: 'test', baseURL: 'https://example.test/v1/', headers: { 'x-configured': 'yes' }, fetch }
+  const chatProvider: GenerationProvider = {
+    generation: model => protocol === 'responses'
+      ? { protocol, webSearch: false, model: responses({ ...options, model }), config: { ...options, model } }
+      : { protocol, model: chat({ ...options, model }), config: { ...options, model } },
+  }
+
+  await streamFrom({ model: 'test', chatProvider, conversation: { turns: [] }, options: { headers: { 'x-airi-round-id': 'round' } } })
+
+  expect(requests).toHaveLength(1)
+  expect(requests[0].headers.get('x-configured')).toBe('yes')
+  expect(requests[0].headers.get('x-airi-round-id')).toBe('round')
+})
+
 // https://github.com/moeru-ai/airi/pull/2477
 it('keeps native history when only request credentials change (PR #2477)', async () => {
   const requests: { input: WireItem[] }[] = []
