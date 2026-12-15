@@ -1275,6 +1275,7 @@ pages:
           approved_note: 打开的项不再问你。关着的项，配方用到时会在对话里问你。
           pending_note: 批准后，配方用到这些时会在对话里问你。
           always: '不再问：{name}'
+          files_note: 配方要打开的文件由你选，给你的文件由你保存。
           kinds:
             network: 联网
             files: 读取文件

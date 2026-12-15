@@ -7,7 +7,7 @@ import { SEARCH_ICONS_TOOL_NAME } from '../../tools/search-icons'
 import { hasTablerIcon } from '../tabler-icons'
 import { readCardNode } from './card-node'
 
-/** A card whose events wake each other runs at most this many in a check. */
+/** A card whose events wake each other runs at most this many different events in a check. */
 const MAX_CHECKED_EVENTS = 64
 
 /** The events that the elements of a card send, made up in the shapes that the host sends, so the check can run `on`. */
@@ -20,9 +20,9 @@ function eventsOf(node: CardNode, events: CardEvent[] = []): CardEvent[] {
     events.push({ name: node.events.drag, value: { phase: 'move', dx: 4, dy: 3 } }, { name: node.events.drag, value: { phase: 'end' } })
   if (node.events.zoom)
     events.push({ name: node.events.zoom, value: { phase: 'move', scale: 1.1 } }, { name: node.events.zoom, value: { phase: 'end' } })
-  // A field sends its text, here a number, because a field of numbers is the one whose script reads the text most.
+  // A field sends its text. The check sends the text that the field shows, which a field of every type can hold.
   if (node.events.input)
-    events.push({ name: node.events.input, value: '12' })
+    events.push({ name: node.events.input, value: node.attrs.value ?? '' })
   for (const child of node.children)
     eventsOf(child, events)
   return events
@@ -97,17 +97,25 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       const seen = new Set<string>()
       // A wake runs with the state that the event before it kept, as it does in the chat.
       const queue = (reading.node ? eventsOf(reading.node) : []).map(event => ({ event, state: null as unknown }))
-      for (let index = 0; index < queue.length && index < MAX_CHECKED_EVENTS; index++) {
-        const { event, state } = queue[index]!
-        const key = `${event.name}:${JSON.stringify(event.value && typeof event.value === 'object' && 'phase' in event.value ? event.value.phase : 'press')}`
+      // The end of a drag or a pinch runs on the state that its move drew, as the hand sends it.
+      const moved = new Map<string, unknown>()
+      for (const { event, state: queued } of queue) {
+        const phase = event.value && typeof event.value === 'object' && 'phase' in event.value ? event.value.phase : undefined
+        const key = `${event.name}:${JSON.stringify(phase ?? 'press')}`
         if (seen.has(key))
           continue
+        if (seen.size === MAX_CHECKED_EVENTS)
+          break
         seen.add(key)
+        const state = phase === 'end' && moved.has(event.name) ? moved.get(event.name) : queued
         const outcome = script.explainOn(event, card.data, state, card.name)
         if ('problem' in outcome) {
           problems.push(`Card "${card.name}": ${outcome.problem}`)
           continue
         }
+        problems.push(...outcome.notes.map(note => `Card "${card.name}": ${note}`))
+        if (phase === 'move')
+          moved.set(event.name, outcome.effects?.update ? outcome.effects.update.state : state)
         const needs: Array<[unknown, string, string]> = [
           [outcome.effects?.ask, 'model', 'asks the character'],
           [outcome.effects?.fetch, 'network', 'fetches from the network'],

@@ -4,6 +4,7 @@ import type { DecisionAction, Recipe, RecipeFields, RecipePermission } from '@pr
 import type { AnswerRow, RecipeForm } from './recipe-drafts'
 
 import { ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
+import { CARD_HELD_KINDS } from '@proj-airi/stage-ui/libs/bubble-cards/part-runtime'
 import { Button, Checkbox, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, FieldValues } from '@proj-airi/ui'
 import { refDebounced } from '@vueuse/core'
 import { computed, onBeforeUnmount, reactive, ref } from 'vue'
@@ -30,6 +31,9 @@ const KEY = 'settings.pages.modules.memory-long-term.recipes'
 
 /** The cards preview waits this long after the last keystroke before it loads the code again. */
 const PREVIEW_DEBOUNCE_MS = 400
+
+/** The capabilities that the owner can allow for good, so their rows have a switch. */
+const HELD_KINDS = new Set<string>(CARD_HELD_KINDS)
 
 const PERMISSION_ICONS: Record<RecipePermission['kind'], string> = {
   network: 'i-mingcute:world-2-line',
@@ -170,12 +174,15 @@ function nameTaken(index: number) {
 const canSave = computed(() => {
   if (!form.name.trim())
     return false
+  // Both styles of recipe can bring code and cards, so the cards of both must read.
+  if (!form.cards.every((card, index) => card.name.trim() && !nameTaken(index) && card.exampleText.trim() && parsedData(card.exampleData)))
+    return false
   // A decision runs only after one of its keywords matches, so it needs keywords.
   if (props.type === 'decision') {
     return Boolean(form.question.trim()) && words.value.length > 0
       && form.answers.every(row => row.meaning.trim() && (row.action !== 'hint' || row.hint.trim()) && (row.action !== 'recipe' || row.recipeId))
   }
-  return Boolean(form.instructions.trim()) && form.cards.every((card, index) => card.name.trim() && !nameTaken(index) && card.exampleText.trim() && parsedData(card.exampleData))
+  return Boolean(form.instructions.trim())
 })
 
 /** The cards as the form holds them, for the preview beside them. A card whose example does not parse waits. */
@@ -201,8 +208,15 @@ function fieldsOf(): RecipeFields {
   const permissions = form.permissions.length
     ? form.permissions.map(permission => ({ kind: permission.kind, purpose: permission.purpose, ...(permission.allowed ? { allowed: true } : {}) }))
     : undefined
+  // The code and the cards belong to both styles of recipe. A recipe without code keeps none.
+  const code = hasCode
+    ? {
+        module: form.module.trim() || undefined,
+        cards: form.cards.map(card => ({ name: card.name.trim(), example: { data: parsedData(card.exampleData)!.value, text: card.exampleText.trim() } })),
+      }
+    : {}
   if (props.type === 'decision') {
-    return { name: form.name.trim(), description: form.description.trim(), instructions: '', decision: decisionOf(), keywords: words.value, background: undefined, permissions }
+    return { name: form.name.trim(), description: form.description.trim(), instructions: '', decision: decisionOf(), keywords: words.value, background: undefined, permissions, ...code }
   }
   return {
     name: form.name.trim(),
@@ -212,12 +226,7 @@ function fieldsOf(): RecipeFields {
     keywords: words.value,
     background: form.background || undefined,
     permissions,
-    ...(hasCode
-      ? {
-          module: form.module.trim() || undefined,
-          cards: form.cards.map(card => ({ name: card.name.trim(), example: { data: parsedData(card.exampleData)!.value, text: card.exampleText.trim() } })),
-        }
-      : {}),
+    ...code,
   }
 }
 
@@ -302,8 +311,12 @@ function discard() {
                 <div :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
                   {{ permission.purpose }}
                 </div>
+                <!-- The owner picks each file to open and saves each file, so files have no switch. -->
+                <div v-if="!HELD_KINDS.has(permission.kind)" :class="['text-xs', 'text-neutral-400 dark:text-neutral-500']">
+                  {{ t(`${KEY}.permissions.files_note`) }}
+                </div>
               </div>
-              <Checkbox v-if="recipe?.approved" v-model="permission.allowed" :aria-label="t(`${KEY}.permissions.always`, { name: t(`${KEY}.permissions.kinds.${permission.kind}`) })" />
+              <Checkbox v-if="recipe?.approved && HELD_KINDS.has(permission.kind)" v-model="permission.allowed" :aria-label="t(`${KEY}.permissions.always`, { name: t(`${KEY}.permissions.kinds.${permission.kind}`) })" />
             </div>
             <p :class="['px-2 pb-1', 'text-xs', 'text-neutral-400 dark:text-neutral-500']">
               {{ recipe?.approved ? t(`${KEY}.permissions.approved_note`) : t(`${KEY}.permissions.pending_note`) }}

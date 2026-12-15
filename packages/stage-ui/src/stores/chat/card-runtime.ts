@@ -80,27 +80,42 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   /** The capability that each part waits for, by the key of its place. Only the context of the runtimes writes it. */
   const held = ref<Record<string, CardHeldKind>>({})
 
-  const runtimes = new Map<string, { runtime: CardPartRuntime, host: CardPartHost }>()
+  /** The runtime of each part, with the account whose sessions held the part when its runtime started. */
+  const runtimes = new Map<string, { runtime: CardPartRuntime, host: CardPartHost, userId: string | undefined }>()
   const reportListeners = new Set<(report: CardReport) => void>()
 
   // A recipe that leaves the usable recipes frees its module. Its parts find no card and take no events until it is back.
   watch(() => recipes.usable.map(recipe => recipe.id), ids => keepRecipeScripts(new Set(ids)))
 
-  const wakes = new CardWakeIndex()
+  /** The index of the wakes of each account. */
+  const wakeIndexes = new Map<string, CardWakeIndex>()
+  function wakesOf(userId: string) {
+    let index = wakeIndexes.get(userId)
+    if (!index) {
+      index = new CardWakeIndex(userId)
+      wakeIndexes.set(userId, index)
+    }
+    return index
+  }
 
-  function hostOf(place: CardPlace): CardPartHost {
+  /**
+   * The host of a part of the account `userId`. After the owner switches accounts, the part reads as gone, and its
+   * runtime stops without a change to the wakes of its account.
+   */
+  function hostOf(place: CardPlace, userId: string | undefined): CardPartHost {
     const key = cardPlaceKey(place)
+    const account = () => (userId !== undefined && sessions.index?.userId === userId ? userId : undefined)
     // The owner reads the usable recipes at each call, so an edit of the recipe reaches a part that lives on.
     const owner = () => cardOfKind(recipes.usable, place.kind)
     const stored = () => {
-      if (sessions.sessionMetas[place.sessionId]?.archivedAt !== undefined)
+      if (!account() || sessions.sessionMetas[place.sessionId]?.archivedAt !== undefined)
         return undefined
       return livePartOf(sessions.getSessionMessagesIfLoaded(place.sessionId) ?? [], place.messageId, place.partId)
     }
     return {
       // A wake can fire in a session that no window opened since the start, so the runtime loads it first.
       load: async () => {
-        if (!sessions.getSessionMessagesIfLoaded(place.sessionId) && sessions.sessionMetas[place.sessionId])
+        if (account() && !sessions.getSessionMessagesIfLoaded(place.sessionId) && sessions.sessionMetas[place.sessionId])
           await sessions.loadSession(place.sessionId)
       },
       script: async () => {
@@ -110,7 +125,9 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       read: stored,
       forget: () => {
         runtimes.delete(key)
-        void wakes.note(place)
+        const current = account()
+        if (current)
+          void wakesOf(current).note(place)
       },
       write: async (change) => {
         const part = stored()
@@ -124,8 +141,9 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
           change.text ?? part.text,
           { ended: change.ended, wake: change.wake },
         )
-        if (change.wake !== undefined)
-          await wakes.note(place, change.wake?.at)
+        const current = account()
+        if (current && change.wake !== undefined)
+          await wakesOf(current).note(place, change.wake?.at)
       },
       capability: (kind) => {
         const permission = owner()?.recipe.permissions?.find(entry => entry.kind === kind)
@@ -162,8 +180,9 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     const key = cardPlaceKey(place)
     let entry = runtimes.get(key)
     if (!entry) {
-      const host = hostOf(place)
-      entry = { runtime: new CardPartRuntime(host), host }
+      const userId = sessions.index?.userId
+      const host = hostOf(place, userId)
+      entry = { runtime: new CardPartRuntime(host), host, userId }
       runtimes.set(key, entry)
     }
     return entry
@@ -198,18 +217,33 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   /** Arms the wake that a part stores, for example when it shows. A due wake fires now. */
   async function resume(place: CardPlace) {
     // A part without a wake needs no runtime until an event comes.
-    if (runtimes.has(cardPlaceKey(place)) || hostOf(place).read()?.wake)
+    if (runtimes.has(cardPlaceKey(place)) || hostOf(place, sessions.index?.userId).read()?.wake)
       await runtimeOf(place).runtime.resume()
   }
 
   /**
-   * Arms the wakes of every part that waits for one, also in sessions that no window opened since the start. The
-   * context that takes the speech player calls it, as the runtimes live there. A part that is gone leaves the index.
+   * Arms the wakes of every part of the current account that waits for one, also in sessions that no window opened since
+   * the start. The context that takes the speech player calls it at the start and after the owner switches accounts, as
+   * the runtimes live there. A part that is gone leaves the index.
    */
   async function resumeAll() {
-    // The session index loads while the app starts. Before it, no part is found, and its wake would leave the index.
-    await until(() => sessions.isReady).toBe(true)
-    for (const entry of await wakes.list()) {
+    // The session index of the account loads while the app starts and after a switch of accounts. Before it, no part is
+    // found, and its wake would leave the index.
+    await until(() => sessions.isReady && Boolean(sessions.index)).toBe(true)
+    const userId = sessions.index?.userId
+    if (!userId)
+      return
+    // The runtimes of another account stop. Their wakes stay in the index of their account for its next start.
+    for (const [key, entry] of runtimes) {
+      if (entry.userId === userId)
+        continue
+      entry.runtime.dispose()
+      runtimes.delete(key)
+    }
+    for (const entry of await wakesOf(userId).list()) {
+      // A switch of accounts during the loop leaves the rest for the resume of that account.
+      if (sessions.index?.userId !== userId)
+        return
       const place = { sessionId: entry.sessionId, messageId: entry.messageId, partId: entry.partId, kind: entry.kind }
       const { runtime, host } = runtimeOf(place)
       await runtime.resume()
@@ -220,7 +254,46 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       const gone = !sessions.sessionMetas[place.sessionId] || sessions.getSessionMessagesIfLoaded(place.sessionId) !== undefined
       settle(place)
       if (gone)
-        await wakes.note(place)
+        await wakesOf(userId).note(place)
+    }
+  }
+
+  /**
+   * The parts that the reply of a turn shows, by the id of the turn, until the reply is stored. The model can send them
+   * events in the same turn. Each event waits until the reply is stored, because the runtime reads and writes stored
+   * parts. The turn and the store of its reply run in this context, so these functions run here without sync.
+   */
+  const replies = new Map<string, Array<{ partId: string, kind: string, events: CardEvent[] }>>()
+
+  /** Notes a part that the reply of a turn shows. */
+  function showInReply(turnId: string, partId: string, kind: string) {
+    replies.set(turnId, [...(replies.get(turnId) ?? []), { partId, kind, events: [] }])
+  }
+
+  /** The parts that the reply of a turn shows and has not stored yet, in the order that they show. */
+  function partsInReply(turnId: string): readonly { partId: string, kind: string }[] {
+    return replies.get(turnId) ?? []
+  }
+
+  /** Keeps an event of the model for a part of the reply of a turn, until the reply is stored. */
+  function dispatchAfterReply(turnId: string, partId: string, event: CardEvent) {
+    replies.get(turnId)?.find(part => part.partId === partId)?.events.push(event)
+  }
+
+  /**
+   * Runs the events that wait for the stored reply of a turn, in order, as events of the model. A turn that stores no
+   * reply, for example one that the owner stopped, leaves its events here, and none of them runs.
+   */
+  async function settleReply(sessionId: string, turnId: string) {
+    const parts = replies.get(turnId)
+    replies.delete(turnId)
+    const messages = sessions.getSessionMessagesIfLoaded(sessionId) ?? []
+    for (const part of parts ?? []) {
+      const message = messages.findLast(entry => entry.role === 'assistant' && entry.slices?.some(slice => slice.type === 'part' && slice.id === part.partId))
+      if (!message?.id)
+        continue
+      for (const event of part.events)
+        await dispatch({ sessionId, messageId: message.id, partId: part.partId, kind: part.kind }, event, 'model')
     }
   }
 
@@ -230,7 +303,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     return () => reportListeners.delete(listener)
   }
 
-  return { held, dispatch, decide, resume, resumeAll, onReport }
+  return { held, dispatch, decide, resume, resumeAll, onReport, showInReply, partsInReply, dispatchAfterReply, settleReply }
 }, {
   synced: {
     // The runtimes, their timers, and their calls live in the context of the chat turns, so each part runs once.

@@ -1,5 +1,6 @@
 import type { QuickJSContext, QuickJSHandle, QuickJSRuntime } from 'quickjs-emscripten'
 
+import { millisecondsInHour, millisecondsInSecond } from 'date-fns/constants'
 import { getQuickJS, shouldInterruptAfterDeadline } from 'quickjs-emscripten'
 
 /** An event that a part of a card sends to its script, for example a press on a cell of a Board. */
@@ -52,9 +53,12 @@ export interface CardFetchRequest {
  * A wake fires at least this late. Each wake writes the part to the chat, which every window stores and draws, so a
  * card ticks at most once a second, as a clock with seconds does.
  */
-const WAKE_MIN_MS = 1000
-/** A wake fires at most this late, so a script cannot keep a timer for hours. */
-const WAKE_MAX_MS = 60 * 60 * 1000
+const WAKE_MIN_MS = millisecondsInSecond
+/**
+ * A wake fires at most this late, so a script cannot keep a timer for hours. A longer timer keeps the time of its end in
+ * the state and wakes again until the end comes.
+ */
+const WAKE_MAX_MS = millisecondsInHour
 
 /** A non-empty string, or undefined. */
 function textOf(value: unknown) {
@@ -62,13 +66,14 @@ function textOf(value: unknown) {
 }
 
 /**
- * Reads the return value of `on` into effects. A field of the wrong shape drops, and the others stay.
+ * Reads the return value of `on` into effects. A field of the wrong shape drops, and the others stay. A wake past the
+ * limit fires at the limit, and `notes` gets a line about it, so the check of a recipe can tell the model.
  *
  * @example
  * effectsOf({ update: { state: { n: 1 } }, wake: { name: 'tick' }, ask: 'Your move?' })
  * // => { update: { state: { n: 1 } }, ask: { prompt: 'Your move?' } }, as a wake without `after` drops
  */
-export function effectsOf(value: unknown): CardEffects | undefined {
+export function effectsOf(value: unknown, notes: string[] = []): CardEffects | undefined {
   if (typeof value !== 'object' || value === null)
     return undefined
   const raw = value as Record<string, unknown>
@@ -88,8 +93,11 @@ export function effectsOf(value: unknown): CardEffects | undefined {
   if (textOf(raw.report))
     effects.report = raw.report as string
   const wake = raw.wake as { after?: unknown, name?: unknown, value?: unknown } | undefined
-  if (typeof wake === 'object' && wake !== null && textOf(wake.name) && typeof wake.after === 'number' && Number.isFinite(wake.after))
+  if (typeof wake === 'object' && wake !== null && textOf(wake.name) && typeof wake.after === 'number' && Number.isFinite(wake.after)) {
+    if (wake.after > WAKE_MAX_MS)
+      notes.push(`The wake "${wake.name as string}" after ${wake.after} ms fires after ${WAKE_MAX_MS} ms, the longest that a wake waits. Keep the time of the end in the state, and wake again until it comes.`)
     effects.wake = { after: Math.min(WAKE_MAX_MS, Math.max(WAKE_MIN_MS, wake.after)), name: wake.name as string, value: wake.value }
+  }
   const request = raw.fetch as Partial<Record<keyof CardFetchRequest, unknown>> | undefined
   if (typeof request === 'object' && request !== null && textOf(request.url) && textOf(request.name)) {
     effects.fetch = {
@@ -290,13 +298,15 @@ export class CardScript {
 
   /**
    * Explains what `on` does with an event: the effects, or the problem when it throws. The check of a recipe sends it the
-   * events that the elements of a card name, so a card that breaks at the first press never reaches the owner.
+   * events that the elements of a card name, so a card that breaks at the first press never reaches the owner. `notes`
+   * say what the host changed in the effects, and the check reports them too.
    */
-  explainOn(event: CardEvent, data: unknown, state: unknown, card?: string): { problem: string } | { effects?: CardEffects } {
+  explainOn(event: CardEvent, data: unknown, state: unknown, card?: string): { problem: string } | { effects?: CardEffects, notes: string[] } {
     const outcome = this.invoke(card ? ['cards', card, 'on'] : ['on'], [event, data, state])
     if ('error' in outcome)
       return { problem: `\`on\` threw on the event "${event.name}" ${JSON.stringify(event.value)}: ${outcome.error}` }
-    return { effects: 'value' in outcome ? effectsOf(outcome.value) : undefined }
+    const notes: string[] = []
+    return { effects: 'value' in outcome ? effectsOf(outcome.value, notes) : undefined, notes }
   }
 
   dispose() {

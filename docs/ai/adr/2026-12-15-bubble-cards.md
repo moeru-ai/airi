@@ -76,7 +76,7 @@ The stored shapes of today stay as they are, and no record is migrated. The core
 | `part` slice | `slice.kind` | `slice.data` | `slice.state` | `slice.id` |
 | Markdown image of the web on its own line of a `text` slice | `image` | `{ src, title }` | none | `slice:<index>:image:<position>` |
 
-A stored message never changes its slices in place, so an id from a position stays the same. The text around a Markdown image stays Markdown, and an image inside a sentence or a code block stays in the text. The images of a sent message count among its images, because a synced message holds only their previews. The store writes the `state` of a `choices` part to `answers`.
+A stored message never changes its slices in place, so an id from a position stays the same. The text around a Markdown image stays Markdown, and an image inside a sentence, a code block, or an HTML block stays in the text. The blocks come from the Markdown parser, so a fence of any length and an indented code block count. The images of a sent message count among its images, because a synced message holds only their previews. The store writes the `state` of a `choices` part to `answers`.
 
 - A sent message keeps its layout. Its images and files wrap in one row, and recordings keep their player in `user-item.vue`.
 
@@ -139,7 +139,7 @@ The bubble asks the cards of the kind from the top of the stack down. The first 
 
 - The data of the part fails the schema of the card, for example a part from an older version of an extension.
 - A card script returns no program, or a program with problems.
-- The component of the card throws while it draws.
+- The component of the card throws while it draws. A card script that returns no element on a state that the bubble did not see, for example under a drag or on a tick of the clock, throws there too.
 
 When no card draws the part, the bubble shows its `text`.
 
@@ -195,7 +195,7 @@ A recipe lists each capability that its code uses: `model` to ask the character,
 
 - The edit page of the recipe lists every capability with its purpose. The list of recipes shows none of them.
 - An approval of the recipe does not grant them. A use of `model` or `network` asks the owner at the moment it happens, with the purpose, unless the owner turned on "no more asking" for that capability on the edit page. That switch waits for Save like every other field.
-- A file opens only through the file picker, and a file saves only through the save of the browser, so the owner acts each time.
+- A file opens only through the file picker, and a file saves only through the save of the browser, so the owner acts each time. The row of `files` on the edit page has no switch for that reason. `CARD_HELD_KINDS` of the part runtime names the capabilities that have one.
 - A use of a capability that the recipe did not declare fails, so the list on the edit page is complete.
 - The file tools and Computer Use of the session keep their own approvals. A file that they read reaches a card as a reference in the data of a part.
 
@@ -246,7 +246,7 @@ interface CardEvent { name: string, value?: unknown }
 - A script keeps nothing between calls, so a card draws the same after a reload and in an old message. Only `Date` differs: it gives the time now, so a card can count the time to a date. The card reads it each time it draws.
 - `redraw: 'second' | 'minute'` on `card` draws the card again at that pace while it shows. A card shows time that passes this way and stores nothing, so a running timer does not write the chat each second.
 
-The check of a recipe runs `view` with the example of each card and reports every element, attribute, and style that drops. The model reads the report and fixes the card before the owner sees it.
+The check of a recipe runs `view` with the example of each card and reports every element, attribute, and style that drops. It also runs `on` once for each different event that the elements name, up to 64 events. A field sends the text that it shows, and the end of a drag or a pinch runs on the state that its move drew. A wake past one hour is a problem too. The model reads the report and fixes the card before the owner sees it.
 
 ### A recipe brings its tools and its cards
 
@@ -325,8 +325,8 @@ interface CardEffects {
 
 The origin of an event decides which effects apply:
 
-- An event of the hand applies every effect. `send`, `open`, and `save` apply only there, because they act for the owner or need the hand of the owner in the view.
-- A press of the owner allows one `ask`, one `fetch`, and one `report` in the events that follow from it: its answers and its wakes. A wake stores what the press still allows.
+- An event of the hand applies every effect. `send`, `open`, and `save` apply only there, because they act for the owner or need the hand of the owner in the view. A press that returns `end` with `send` or `save`, for example "Finish and export", still sends and saves.
+- A press of the owner allows one `ask`, one `fetch`, and one `report` in the events that follow from it: its answers and its wakes. These events share one budget. Each event takes its calls first, and its wake and its answers get what is left. A wake stores what is left, for the start after a restart.
 - Without a press, a part makes each kind of call at most once a minute, for example a fetch on an hourly wake, a daily report, or a retry of an ask whose answer did not fit. A card that loops costs at most one model call and one request a minute.
 - An event that brings a refusal makes no call, so a refusal never starts another one.
 - An event of the model applies `update`, `end`, and `wake`, so the model can start a card that it showed, for example a timer that the owner asked it to set. It makes no call, so a card and the model never call each other in a loop.
@@ -334,8 +334,9 @@ The origin of an event decides which effects apply:
 A part lives in its session, not in a view:
 
 - The runtime of the part runs in the context that runs the chat turns, once for every part, also when two windows show it. The view draws the part and sends the events of the hand. A drag sends the state under the hand with its end.
-- A part takes events until its card returns `end`. Two parts of one kind live side by side, for example two reminders. `builtIn_showPart` returns the id of its part, and `builtIn_cardEvent` takes the id, or uses the latest part of the kind without one. An archived chat and a reply that still streams take no events.
-- A part keeps one wake. A new wake replaces the old one, and a wake fires at least 1 second and at most 1 hour later. The wake is stored in the part, and an index of the parts that wait lives on the device. The context of the chat turns arms every wake of the index when it starts, also in sessions that no window opened, and a due wake fires at once.
+- A part takes events until its card returns `end`. Two parts of one kind live side by side, for example two reminders. `builtIn_showPart` returns the id of its part, and `builtIn_cardEvent` takes the id, or uses the latest part of the kind without one. An archived chat takes no events, and the owner cannot press a part of a reply that still streams.
+- A reply stores its parts when the turn ends. An event of the model for a part that the reply of its turn shows waits until then, and the tool answers `waits`. Such a part is the latest of its kind. A turn that stores no reply runs none of its waiting events.
+- A part keeps one wake. A new wake replaces the old one, and a wake fires at least 1 second and at most 1 hour later. A longer timer keeps the time of its end in the state and wakes again until the end comes. The wake is stored in the part, and each account of the device has an index of its parts that wait. The context of the chat turns arms every wake of the index of the account when it starts and after the owner switches accounts, also in sessions that no window opened, and a due wake fires at once. The runtimes of the other account stop, and their wakes stay in the index of that account.
 - An ask or a fetch goes on while the part is off the screen. A use that waits for the owner shows its question in every window that shows the part. A part keeps one use that waits, and a newer use refuses the older one.
 - A preview in Settings runs the same runtime in its view. It keeps its state there and sends nothing.
 

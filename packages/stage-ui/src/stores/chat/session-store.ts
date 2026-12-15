@@ -457,7 +457,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const position = partId.startsWith('slice:') ? Number(partId.slice('slice:'.length)) : -1
     let changed = false
     const slices = toRaw(message.slices).map((slice, sliceIndex) => {
-      if (slice.type === 'part' && (slice.id === partId || sliceIndex === position)) {
+      if (slice.type === 'part' && slice.id === partId) {
         changed = true
         const { wake: storedWake, ...rest } = toRaw(slice)
         const wake = life?.wake === undefined ? storedWake : life.wake ?? undefined

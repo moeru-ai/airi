@@ -1354,6 +1354,7 @@ pages:
           approved_note: A switched-on item asks no more. A switched-off item asks in the chat when the recipe uses it.
           pending_note: After approval, each use asks in the chat.
           always: 'Stop asking: {name}'
+          files_note: You pick each file that the recipe opens, and you save each file that it gives you.
           kinds:
             network: Network
             files: Read files

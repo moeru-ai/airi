@@ -7,6 +7,7 @@ import type { CardEventPhase } from './card-node-view'
 
 import { Button } from '@proj-airi/ui'
 import { useFileDialog } from '@vueuse/core'
+import { millisecondsInMinute, millisecondsInSecond } from 'date-fns/constants'
 import { nanoid } from 'nanoid'
 import { computed, inject, onBeforeUnmount, onMounted, shallowRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -84,10 +85,15 @@ const idPrefix = `card-${useId()}`
 const clock = shallowRef(0)
 const node = computed(() => {
   void clock.value
-  return readCardNode(props.script.view(props.part.data, state.value, props.card), idPrefix).node
+  const read = readCardNode(props.script.view(props.part.data, state.value, props.card), idPrefix).node
+  // A script can fail on a state that the card table did not see when it chose this card, for example under a drag or on
+  // a tick of the clock. The error reaches the bubble, which draws the part with the card under this one, or its text.
+  if (!read)
+    throw new Error(`The script of "${props.part.kind}" draws nothing for the state of the part.`)
+  return read
 })
-const REDRAW_MS: Record<string, number> = { second: 1000, minute: 60_000 }
-watch(() => node.value?.tag === 'card' ? REDRAW_MS[node.value.attrs.redraw ?? ''] : undefined, (interval, _old, onCleanup) => {
+const REDRAW_MS: Record<string, number> = { second: millisecondsInSecond, minute: millisecondsInMinute }
+watch(() => node.value.tag === 'card' ? REDRAW_MS[node.value.attrs.redraw ?? ''] : undefined, (interval, _old, onCleanup) => {
   if (!interval)
     return
   const timer = setInterval(() => clock.value++, interval)
@@ -187,7 +193,8 @@ async function saveFile(file: NonNullable<CardHandEffects['save']>) {
   const type = file.type ?? 'text/plain'
   const fileName = file.fileName ?? `${recipe.value?.name ?? props.card ?? 'card'}.${EXTENSIONS[type] ?? 'txt'}`
   useDownload(new Blob([file.text], { type }), fileName).download()
-  if (!file.name)
+  // A press that ended the card gives its file last, and an ended card takes no event.
+  if (!file.name || locked.value || previewEnded.value)
     return
   const result = await dispatch({ name: file.name, value: { fileName } })
   if (result.status === 'done')
@@ -263,7 +270,7 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
       'text-sm', 'text-neutral-800 dark:text-neutral-100',
     ]"
   >
-    <CardNodeView v-if="node" :node="node" :disabled="locked" @event="onEvent" />
+    <CardNodeView :node="node" :disabled="locked" @event="onEvent" />
     <!-- The card asks the owner before it uses a capability, at the moment it needs to, with the purpose of the recipe. -->
     <div
       v-if="held && !locked"

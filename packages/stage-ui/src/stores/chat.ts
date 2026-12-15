@@ -702,7 +702,7 @@ export const useChatStore = defineStore('chat', () => {
   function withRunTools(tools: StreamOptions['tools'], correlation: StreamOptions['requestCorrelation']): StreamOptions['tools'] {
     if (!correlation)
       return tools
-    const { conversationId: sessionId } = correlation
+    const { conversationId: sessionId, turnId } = correlation
     // Each character card keeps its own memories and reads the general ones. A scene's card keeps its own as well.
     const persona = personaOf(sessionId)
     const sourceTools = async () => [
@@ -711,12 +711,14 @@ export const useChatStore = defineStore('chat', () => {
     ]
     /** The tools of recipes in this session: the tools of their modules, their cards, and the events of their cards. */
     const recipeTools = async (usable: readonly Recipe[]) => [
-      ...await createShowPartTool(usable),
+      ...await createShowPartTool(usable, (partId, kind) => cardRuntime.showInReply(turnId, partId, kind)),
       ...await createCardEventTool({
         recipes: usable,
         sessionId,
         messages: () => chatSession.getSessionMessages(sessionId),
         dispatch: (place, event) => cardRuntime.dispatch(place, event, 'model'),
+        partsInReply: () => cardRuntime.partsInReply(turnId),
+        dispatchAfterReply: (partId, event) => cardRuntime.dispatchAfterReply(turnId, partId, event),
       }),
       ...await createRecipeTools(usable),
     ]
@@ -1367,6 +1369,8 @@ export const useChatStore = defineStore('chat', () => {
       }
     },
     onAssistantMessageAppended: ({ sessionId, message, roundId }) => {
+      // The parts of the reply are stored now, so the events that the model sent them in this turn run.
+      void cardRuntime.settleReply(sessionId, roundId)
       const source = chatSession.getSessionMessages(sessionId).find(message => message.role === 'user' && message.id === roundId)
       if (source && isCloudSyncableMessage(source) && isCloudSyncableMessage(message) && message.id && syncsToCloud(sessionId)) {
         void chatSession.pushMessageToCloud(sessionId, {

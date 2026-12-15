@@ -57,9 +57,10 @@ export const showPartContent: ToolContent = { kind: 'part', contentOf: partOf }
 
 /**
  * Creates the tool that shows a part in the reply, drawn by a card of a usable recipe. The steps of a recipe tell the
- * model when to show its parts, and the example of each card shows the model the shape of its data.
+ * model when to show its parts, and the example of each card shows the model the shape of its data. `onShown` gets each
+ * part that the reply shows, so the model can send it events before the reply is stored.
  */
-export async function createShowPartTool(recipes: readonly Recipe[]): Promise<Tool[]> {
+export async function createShowPartTool(recipes: readonly Recipe[], onShown: (partId: string, kind: string) => void): Promise<Tool[]> {
   const cards = recipes.flatMap(recipe => (recipe.cards ?? []).map(card => ({ recipe, card, kind: recipeCardKind(recipe.id, card.name) })))
   if (cards.length === 0)
     return []
@@ -90,7 +91,9 @@ export async function createShowPartTool(recipes: readonly Recipe[]): Promise<To
         if (problems.length > 0)
           return JSON.stringify({ status: 'problems', problems } satisfies ShowPartResult)
         // The call names the part now, so the model can send its events to this part later.
-        return JSON.stringify({ status: 'shown', part: nanoid() } satisfies ShowPartResult)
+        const part = nanoid()
+        onShown(part, entry.kind)
+        return JSON.stringify({ status: 'shown', part } satisfies ShowPartResult)
       },
     }),
   ]

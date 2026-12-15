@@ -1,6 +1,9 @@
 import type { ChatHistoryItem, ChatPartWake, ChatSlicesPart } from '../../types/chat'
 import type { CardEffects, CardEvent, CardFetchRequest, CardScript } from './script'
 
+import { addMilliseconds } from 'date-fns'
+import { millisecondsInMinute } from 'date-fns/constants'
+
 /**
  * Where an event comes from. The origin decides which effects of the event apply:
  * - `hand`: a press, the end of a drag or a pinch, a field, or a file that the owner picked. Every effect applies.
@@ -14,8 +17,13 @@ export type CardEventOrigin = 'hand' | 'answer' | 'wake' | 'model'
 /** The effects that call the model or the network. */
 export type CardCall = 'ask' | 'fetch' | 'report'
 
-/** A capability that a card uses at the moment it needs it. The owner allows each use, or allows it always. */
-export type CardHeldKind = 'model' | 'network'
+/**
+ * The capabilities that a card uses at the moment it needs them. The owner allows each use, or allows it always, so the
+ * recipe editor shows a switch for these. Files need no switch, because the owner picks each file and saves each file.
+ */
+export const CARD_HELD_KINDS = ['model', 'network'] as const
+
+export type CardHeldKind = typeof CARD_HELD_KINDS[number]
 
 /** Whether a recipe can use a capability: it did not declare it, the owner allows each use, or the owner allows it always. */
 export type CardCapability = 'missing' | 'ask' | 'allowed'
@@ -95,7 +103,7 @@ const PRESS_ALLOWS: readonly CardCall[] = ['ask', 'fetch', 'report']
  * or a report at the end of a timer that the model started. A card that loops costs at most one model call and one
  * request a minute.
  */
-const FREE_CALL_INTERVAL_MS = 60_000
+const FREE_CALL_INTERVAL_MS = millisecondsInMinute
 
 /** A use that waits for the owner. */
 interface HeldUse {
@@ -110,8 +118,10 @@ interface HeldUse {
  * in Settings. A view only draws the part and sends the events of the hand.
  *
  * A press of the owner allows one ask, one fetch, and one report in the events that follow from it, its answers and
- * its wakes. Without a press, a part makes each kind of call at most once a minute. A call over that comes back to the
- * card as a refusal, and an event that brings a refusal makes no call, so a card never calls in a loop.
+ * its wakes. The events of one press share one budget: each event takes its calls before its wake and its answers get
+ * what is left. A wake that a restart arms again gets what was left when the wake was stored. Without a press, a part
+ * makes each kind of call at most once a minute. A call over that comes back to the card as a refusal, and an event
+ * that brings a refusal makes no call, so a card never calls in a loop.
  *
  * The part keeps at most one wake and one use that waits for the owner. A new one replaces the old one. The wake is
  * stored in the part, so it fires again after a restart. `dispose` stops the wake and the calls on their way, and the
@@ -132,10 +142,11 @@ export class CardPartRuntime {
 
   /**
    * Runs one event. A drag can pass the state that it draws now, so the event reads the state under the hand. An event
-   * that brings a refusal is `quiet`: it makes no call.
+   * that brings a refusal is `quiet`: it makes no call. `allows` is the budget of the press that the event follows
+   * from, and the event takes its calls from that same array.
    */
-  dispatch(event: CardEvent, origin: CardEventOrigin, options: { base?: { state: unknown, text: string }, allows?: readonly CardCall[], quiet?: true } = {}): Promise<CardDispatchResult> {
-    const allows = [...(options.allows ?? (origin === 'hand' ? PRESS_ALLOWS : []))]
+  dispatch(event: CardEvent, origin: CardEventOrigin, options: { base?: { state: unknown, text: string }, allows?: CardCall[], quiet?: true } = {}): Promise<CardDispatchResult> {
+    const allows = options.allows ?? (origin === 'hand' ? [...PRESS_ALLOWS] : [])
     const run = this.queue.then(() => this.run(event, origin, options.base, allows, options.quiet ?? false))
     this.queue = run.catch(() => {})
     return run
@@ -146,7 +157,7 @@ export class CardPartRuntime {
     await this.host.load?.()
     const wake = this.host.read()?.wake
     if (wake && this.armedAt !== wake.at)
-      this.arm(wake)
+      this.arm(wake, [...(wake.allows ?? [])])
   }
 
   /** The answer of the owner to a use that waits. */
@@ -199,6 +210,14 @@ export class CardPartRuntime {
       change.state = update.state
       change.text = text
     }
+    // The model is in a turn already, and an event that brings a refusal must not call again, so neither calls. The
+    // calls take their share of the budget before the wake stores it, so the wake gets only what is left.
+    const calls = origin !== 'model' && !quiet
+    const report = calls && effects.report && this.take(allows, 'report') ? effects.report : undefined
+    // An answer cannot reach a part that ended, so an ended part asks and fetches nothing.
+    const askCall = calls && !effects.end && effects.ask ? { ...effects.ask, taken: this.take(allows, 'ask') } : undefined
+    const fetchCall = calls && !effects.end && effects.fetch ? { request: effects.fetch, taken: this.take(allows, 'fetch') } : undefined
+
     // A wake that fires leaves the part, unless the event asks for the next one.
     if (origin === 'wake')
       change.wake = null
@@ -207,44 +226,19 @@ export class CardPartRuntime {
       change.wake = null
     }
     else if (effects.wake) {
-      change.wake = { at: Date.now() + effects.wake.after, name: effects.wake.name, value: effects.wake.value }
+      change.wake = { at: addMilliseconds(Date.now(), effects.wake.after).getTime(), name: effects.wake.name, value: effects.wake.value }
       if (allows.length)
         change.wake.allows = [...allows]
     }
     if (Object.keys(change).length)
       await this.host.write(change)
 
-    // The model is in a turn already, and an event that brings a refusal must not call again, so neither calls.
-    const calls = origin !== 'model' && !quiet
     // The end of an activity is the moment that a card reports most, so the report goes out before the part closes. A
     // report has no answer, so one over the limit drops.
-    if (calls && effects.report && this.take(allows, 'report'))
-      this.host.report(effects.report)
-    // An answer cannot reach a part that ended, so an ended part asks and fetches nothing.
-    if (effects.end) {
-      this.dispose()
-      return { status: 'done', changed: true, text }
-    }
-    if (change.wake)
-      this.arm(change.wake)
-    else if (change.wake === null)
-      this.disarm()
+    if (report)
+      this.host.report(report)
 
-    if (calls && effects.ask) {
-      const { prompt, name = 'answer' } = effects.ask
-      if (this.take(allows, 'ask'))
-        this.use('model', () => this.ask(prompt, name, text, allows), name)
-      else
-        void this.refuse(name, 'limit')
-    }
-    if (calls && effects.fetch) {
-      const request = effects.fetch
-      if (this.take(allows, 'fetch'))
-        this.use('network', () => this.fetch(request, allows), request.name)
-      else
-        void this.refuse(request.name, 'limit')
-    }
-
+    // The last press of a card can end it and give a file or a message at once, for example "Finish and export".
     const hand: CardHandEffects = {}
     if (origin === 'hand') {
       if (effects.send)
@@ -256,7 +250,31 @@ export class CardPartRuntime {
           hand.save = effects.save
       }
     }
-    return { status: 'done', changed: Boolean(update) || Boolean(change.ended), text, hand: Object.keys(hand).length ? hand : undefined }
+    const done: CardDispatchResult = { status: 'done', changed: Boolean(update) || Boolean(change.ended), text, hand: Object.keys(hand).length ? hand : undefined }
+    if (effects.end) {
+      this.dispose()
+      return done
+    }
+    if (change.wake)
+      this.arm(change.wake, allows)
+    else if (change.wake === null)
+      this.disarm()
+
+    if (askCall) {
+      const { prompt, name = 'answer', taken } = askCall
+      if (taken)
+        this.use('model', () => this.ask(prompt, name, text, allows), name)
+      else
+        void this.refuse(name, 'limit')
+    }
+    if (fetchCall) {
+      const { request, taken } = fetchCall
+      if (taken)
+        this.use('network', () => this.fetch(request, allows), request.name)
+      else
+        void this.refuse(request.name, 'limit')
+    }
+    return done
   }
 
   /** Takes one call: from what the press allows, or else from the minute of the part. */
@@ -315,13 +333,14 @@ export class CardPartRuntime {
     await this.dispatch({ name: request.name, value: 'value' in response ? response.value : { error: response.error } }, 'answer', { allows })
   }
 
-  private arm(wake: ChatPartWake) {
+  /** Arms a wake. It fires with `allows`, the budget of the press that its event follows from. */
+  private arm(wake: ChatPartWake, allows: CardCall[]) {
     this.disarm()
     this.armedAt = wake.at
     this.timer = setTimeout(() => {
       this.timer = undefined
       this.armedAt = undefined
-      void this.dispatch({ name: wake.name, value: wake.value }, 'wake', { allows: wake.allows ?? [] })
+      void this.dispatch({ name: wake.name, value: wake.value }, 'wake', { allows })
     }, Math.max(0, wake.at - Date.now()))
   }
 
