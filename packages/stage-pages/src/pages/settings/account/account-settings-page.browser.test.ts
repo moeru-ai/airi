@@ -127,8 +127,7 @@ describe('sync section', () => {
     const providers = screen.getByRole('switch', { name: 'Providers' })
 
     await expect.element(providers).toHaveAttribute('aria-checked', 'true')
-    await expect.element(screen.getByRole('switch', { name: 'Composio' })).toHaveAttribute('aria-checked', 'true')
-    expect(switches.elements()).toHaveLength(3)
+    expect(switches.elements()).toHaveLength(2)
     for (const item of switches.elements())
       expect(item.getAttribute('aria-checked')).toBe('true')
 

@@ -1,137 +1,56 @@
 import type {
-  ComposioBackendAdapter,
-  ComposioDiscoveredTool,
   ComposioExecuteToolResponse,
   ComposioInitiateConnectionResponse,
   ComposioSearchToolsResponse,
-} from '../../services/composio'
-import type {
-  ComposioSource,
-  ComposioSyncedSettings,
   ComposioToolkitRecord,
-} from '../../services/composio-merge'
+} from '../../services/composio'
 
 import { errorMessageFrom } from '@moeru/std'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
-import { useDebounceFn } from '@vueuse/core'
-import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 
 import { client } from '../../composables/api'
-import {
-  createCloudComposioClient,
-  createLocalComposioAdapter,
-  DEFAULT_COMPOSIO_BASE_URL,
-} from '../../services/composio'
-import {
-  inferToolkitFromToolSlug,
-  mergeComposioSettingsSync,
-  mergeComposioToolkits,
-  normalizeToolkitSlug,
-} from '../../services/composio-merge'
+import { COMPOSIO_FLAG } from '../../libs/feature-flags'
+import { createCloudComposioClient, normalizeToolkitSlug } from '../../services/composio'
 import { COMPOSIO_TOOLSET_PROMPT } from '../../tools/composio'
 import { useLlmToolsetPromptsStore } from '../ai/chat-llm/toolset-prompts'
 import { useAuthStore } from '../auth'
-import { useSyncPreferencesStore } from '../sync-preferences'
+import { useFeatureFlagsStore } from '../feature-flags'
 
-const SYNC_PUSH_DEBOUNCE_MS = 800
 const DEFAULT_TOOLKIT_LIMIT = 40
 
 /**
- * Dual-track Composio store supporting both signed-out local BYOK usage and
- * signed-in AIRI Cloud hosted connections with cross-device settings sync.
+ * Signed-in AIRI Cloud Composio module store.
  *
- * Local state persists in `localStorage`. When the user signs in and sync is
- * enabled for `composio`, preferences merge with the server replica without
- * overwriting a working local BYOK key.
+ * Gated behind {@link COMPOSIO_FLAG}. Composio Cloud is the single source of
+ * truth for connected apps, so the integration activates automatically once
+ * the user is signed in and has at least one connected app.
  */
 export const useComposioStore = defineStore('composio', () => {
   const authStore = useAuthStore()
-  const syncPreferences = useSyncPreferencesStore()
+  const featureFlagsStore = useFeatureFlagsStore()
   const toolsetPromptsStore = useLlmToolsetPromptsStore()
 
-  // Persisted device-local settings (available before sign-in).
-  const enabled = useLocalStorageManualReset<boolean>('settings/composio/enabled', false)
-  const preferredSource = useLocalStorageManualReset<ComposioSource>('settings/composio/preferred-source', 'cloud')
-  const localApiKey = useLocalStorageManualReset<string>('settings/composio/local-api-key', '')
-  const localBaseUrl = useLocalStorageManualReset<string>('settings/composio/local-base-url', DEFAULT_COMPOSIO_BASE_URL)
-  const localUserId = useLocalStorageManualReset<string>('settings/composio/local-user-id', '')
-  const toolkitSourceOverrides = useLocalStorageManualReset<Record<string, ComposioSource>>('settings/composio/toolkit-source-overrides', {})
-  const disabledToolkits = useLocalStorageManualReset<string[]>('settings/composio/disabled-toolkits', [])
-  const settingsUpdatedAt = useLocalStorageManualReset<string | null>('settings/composio/settings-updated-at', null)
-
-  // Runtime-only state (never persisted).
-  const cloudAvailable = ref<boolean>(false)
-  const cloudChecked = ref<boolean>(false)
+  const available = ref<boolean>(false)
+  const checked = ref<boolean>(false)
+  const loaded = ref<boolean>(false)
   const loading = ref<boolean>(false)
-  const syncing = ref<boolean>(false)
   const error = ref<string | null>(null)
-  const cloudError = ref<string | null>(null)
-  const localError = ref<string | null>(null)
-  const cloudToolkits = shallowRef<ComposioToolkitRecord[]>([])
-  const localToolkits = shallowRef<ComposioToolkitRecord[]>([])
+  const toolkits = shallowRef<ComposioToolkitRecord[]>([])
   const busyToolkits = ref<Record<string, boolean>>({})
 
-  // Maps discovered tool slugs -> owning toolkit slug so executeTool routes to one source.
-  const discoveredToolToolkit = new Map<string, string>()
-
   const cloudClient = createCloudComposioClient(client)
-  let localAdapterCache: { cacheKey: string, adapter: ComposioBackendAdapter } | null = null
-  let applyingRemoteSync = false
-  let cloudStatusRequestId = 0
-  let activeCloudStatusCheck: Promise<boolean> | null = null
+  let statusRequestId = 0
+  let activeStatusCheck: Promise<boolean> | null = null
   let refreshRequestId = 0
   let activeRefresh: { key: string, promise: Promise<void> } | null = null
 
-  function ensureLocalUserId(): string {
-    const existing = localUserId.value.trim()
-    if (existing)
-      return existing
+  const featureEnabled = computed(() => featureFlagsStore.isEnabled(COMPOSIO_FLAG.key))
+  const canUseCloud = computed(() => featureEnabled.value && authStore.isAuthenticated)
+  const connectedToolkits = computed(() => toolkits.value.filter(item => item.isConnected))
+  const configured = computed(() => canUseCloud.value && available.value && connectedToolkits.value.length > 0)
 
-    const generated = `airi-local-${nanoid(12)}`
-    localUserId.value = generated
-    return generated
-  }
-
-  function getLocalAdapter(): ComposioBackendAdapter | null {
-    const key = localApiKey.value.trim()
-    if (!key)
-      return null
-
-    const baseUrl = localBaseUrl.value.trim() || DEFAULT_COMPOSIO_BASE_URL
-    const userId = ensureLocalUserId()
-    const cacheKey = `${key}|${baseUrl}|${userId}`
-
-    if (localAdapterCache?.cacheKey === cacheKey)
-      return localAdapterCache.adapter
-
-    const adapter = createLocalComposioAdapter({ apiKey: key, baseUrl, userId })
-    localAdapterCache = { cacheKey, adapter }
-    return adapter
-  }
-
-  const hasLocalConfig = computed(() => localApiKey.value.trim().length > 0)
-  const hasCloudConfig = computed(() => authStore.isAuthenticated && cloudAvailable.value)
-  const configured = computed(() => enabled.value && (hasCloudConfig.value || hasLocalConfig.value))
-
-  const mergedCatalog = computed(() => mergeComposioToolkits(
-    hasCloudConfig.value ? cloudToolkits.value : [],
-    hasLocalConfig.value ? localToolkits.value : [],
-    {
-      preferredSource: hasCloudConfig.value ? preferredSource.value : 'local',
-      toolkitSourceOverrides: toolkitSourceOverrides.value,
-      disabledToolkits: disabledToolkits.value,
-      cloudAvailable: hasCloudConfig.value,
-    },
-  ))
-
-  const toolkits = computed(() => mergedCatalog.value.toolkits)
-  const migrationCandidates = computed(() => mergedCatalog.value.migrationCandidates)
-  const connectedToolkits = computed(() => toolkits.value.filter(item => item.activeSource !== null))
-  const activeToolkitsForAgent = computed(() => toolkits.value.filter(item => item.enabledForAgent))
-
-  // Mount the Composio system-prompt contract iff Composio tools are mounted.
+  // Mount the Composio system-prompt contract only while tools are active.
   watch(configured, (isConfigured) => {
     if (isConfigured)
       toolsetPromptsStore.registerToolsetPrompts('composio', [{ id: 'composio', content: COMPOSIO_TOOLSET_PROMPT }])
@@ -139,215 +58,101 @@ export const useComposioStore = defineStore('composio', () => {
       toolsetPromptsStore.clearToolsetPrompts('composio')
   }, { immediate: true })
 
-  function snapshotSettings(): ComposioSyncedSettings {
-    return {
-      enabled: enabled.value,
-      preferredSource: preferredSource.value,
-      toolkitSourceOverrides: { ...toolkitSourceOverrides.value },
-      disabledToolkits: [...disabledToolkits.value],
-      localApiKey: localApiKey.value.trim() || undefined,
-      localBaseUrl: localBaseUrl.value.trim() || undefined,
-      localUserId: localUserId.value.trim() || undefined,
-    }
+  function clearRuntimeState() {
+    statusRequestId += 1
+    activeStatusCheck = null
+    refreshRequestId += 1
+    activeRefresh = null
+    available.value = false
+    checked.value = false
+    loaded.value = false
+    loading.value = false
+    error.value = null
+    toolkits.value = []
+    busyToolkits.value = {}
   }
 
-  function isSyncActive(): boolean {
-    return authStore.isAuthenticated && syncPreferences.isEnabled('composio')
-  }
-
-  async function pushSettingsNow(): Promise<void> {
-    if (!isSyncActive() || applyingRemoteSync)
-      return
-
-    syncing.value = true
-    try {
-      const saved = await cloudClient.upsertSettings(snapshotSettings())
-      if (saved.updatedAt)
-        settingsUpdatedAt.value = saved.updatedAt
-    }
-    catch (err) {
-      cloudError.value = errorMessageFrom(err) ?? 'Failed to sync Composio settings'
-    }
-    finally {
-      syncing.value = false
-    }
-  }
-
-  const scheduleSettingsPush = useDebounceFn(() => {
-    void pushSettingsNow()
-  }, SYNC_PUSH_DEBOUNCE_MS)
-
-  function markLocalSettingsMutated() {
-    if (applyingRemoteSync)
-      return
-    settingsUpdatedAt.value = new Date().toISOString()
-    scheduleSettingsPush()
-  }
-
-  async function syncSettingsFromCloud(): Promise<void> {
-    if (!isSyncActive())
-      return
-
-    syncing.value = true
-    try {
-      const remote = await cloudClient.getSettings()
-      const merged = mergeComposioSettingsSync(
-        {
-          settings: snapshotSettings(),
-          updatedAt: settingsUpdatedAt.value,
-        },
-        remote.settings ? { settings: remote.settings, updatedAt: remote.updatedAt } : null,
-      )
-
-      applyingRemoteSync = true
-      try {
-        enabled.value = merged.enabled
-        preferredSource.value = merged.preferredSource
-        toolkitSourceOverrides.value = merged.toolkitSourceOverrides
-        disabledToolkits.value = merged.disabledToolkits
-        if (merged.localApiKey !== undefined)
-          localApiKey.value = merged.localApiKey
-        if (merged.localBaseUrl !== undefined)
-          localBaseUrl.value = merged.localBaseUrl
-        if (merged.localUserId !== undefined)
-          localUserId.value = merged.localUserId
-        settingsUpdatedAt.value = remote.updatedAt ?? new Date().toISOString()
-      }
-      finally {
-        applyingRemoteSync = false
-      }
-
-      // Push back merged settings when local had data that cloud did not yet hold.
-      if (!remote.settings || JSON.stringify(remote.settings) !== JSON.stringify(merged)) {
-        const saved = await cloudClient.upsertSettings(merged)
-        if (saved.updatedAt)
-          settingsUpdatedAt.value = saved.updatedAt
-      }
-    }
-    catch (err) {
-      cloudError.value = errorMessageFrom(err) ?? 'Failed to load synced Composio settings'
-    }
-    finally {
-      syncing.value = false
-    }
-  }
-
-  async function checkCloudAvailability(): Promise<boolean> {
-    if (!authStore.isAuthenticated) {
-      cloudStatusRequestId += 1
-      activeCloudStatusCheck = null
-      cloudAvailable.value = false
-      cloudChecked.value = true
-      cloudToolkits.value = []
+  async function checkAvailability(): Promise<boolean> {
+    if (!canUseCloud.value) {
+      clearRuntimeState()
       return false
     }
 
-    if (activeCloudStatusCheck)
-      return await activeCloudStatusCheck
+    if (activeStatusCheck)
+      return await activeStatusCheck
 
-    const requestId = ++cloudStatusRequestId
+    const requestId = ++statusRequestId
     const promise = (async () => {
       try {
         const status = await cloudClient.getStatus()
-        // Ignore stale responses after sign-out or reset.
-        if (requestId !== cloudStatusRequestId || !authStore.isAuthenticated)
-          return cloudAvailable.value
-        cloudAvailable.value = status.available
-        cloudChecked.value = true
+        if (requestId !== statusRequestId || !canUseCloud.value)
+          return available.value
+        available.value = status.available
+        checked.value = true
         return status.available
       }
       catch (err) {
-        if (requestId !== cloudStatusRequestId || !authStore.isAuthenticated)
-          return cloudAvailable.value
-        cloudAvailable.value = false
-        cloudChecked.value = true
-        cloudError.value = errorMessageFrom(err) ?? 'Failed to check AIRI Cloud Composio status'
+        if (requestId !== statusRequestId || !canUseCloud.value)
+          return available.value
+        available.value = false
+        checked.value = true
+        error.value = errorMessageFrom(err) ?? 'Failed to check Composio availability'
         return false
       }
       finally {
-        if (requestId === cloudStatusRequestId)
-          activeCloudStatusCheck = null
+        if (requestId === statusRequestId)
+          activeStatusCheck = null
       }
     })()
 
-    activeCloudStatusCheck = promise
+    activeStatusCheck = promise
     return await promise
   }
 
   async function refreshToolkits(options: { search?: string, connectedOnly?: boolean } = {}): Promise<void> {
+    if (!canUseCloud.value) {
+      clearRuntimeState()
+      return
+    }
+
     const refreshKey = JSON.stringify([
       options.search?.trim() ?? '',
       options.connectedOnly ?? false,
-      hasCloudConfig.value,
-      localApiKey.value.trim(),
-      localBaseUrl.value.trim(),
     ])
     if (activeRefresh && activeRefresh.key === refreshKey)
       return await activeRefresh.promise
 
     const requestId = ++refreshRequestId
-    const run = (async () => {
+    const promise = (async () => {
       loading.value = true
       error.value = null
-      cloudError.value = null
-      localError.value = null
 
       try {
-        if (authStore.isAuthenticated && !cloudChecked.value)
-          await checkCloudAvailability()
-
-        const tasks: Promise<void>[] = []
-
-        if (hasCloudConfig.value) {
-          tasks.push(
-            cloudClient.listToolkits({
-              search: options.search,
-              connectedOnly: options.connectedOnly,
-              limit: DEFAULT_TOOLKIT_LIMIT,
-            }).then((res) => {
-              if (requestId === refreshRequestId)
-                cloudToolkits.value = res.records
-            }).catch((err) => {
-              if (requestId === refreshRequestId)
-                cloudError.value = errorMessageFrom(err) ?? 'Failed to load AIRI Cloud apps'
-            }),
-          )
-        }
-        else {
-          cloudToolkits.value = []
-        }
-
-        const localAdapter = getLocalAdapter()
-        if (localAdapter) {
-          tasks.push(
-            localAdapter.listToolkits({
-              search: options.search,
-              connectedOnly: options.connectedOnly,
-              limit: DEFAULT_TOOLKIT_LIMIT,
-            }).then((res) => {
-              if (requestId === refreshRequestId)
-                localToolkits.value = res.records
-            }).catch((err) => {
-              if (requestId === refreshRequestId)
-                localError.value = errorMessageFrom(err) ?? 'Failed to load local BYOK apps'
-            }),
-          )
-        }
-        else {
-          localToolkits.value = []
-        }
-
-        await Promise.all(tasks)
-
-        if (requestId !== refreshRequestId)
+        const isAvailable = checked.value ? available.value : await checkAvailability()
+        if (requestId !== refreshRequestId || !canUseCloud.value)
           return
 
-        if (cloudError.value && localError.value)
-          error.value = cloudError.value
-        else if (cloudError.value && !hasLocalConfig.value)
-          error.value = cloudError.value
-        else if (localError.value && !hasCloudConfig.value)
-          error.value = localError.value
+        if (!isAvailable) {
+          toolkits.value = []
+          loaded.value = true
+          return
+        }
+
+        const res = await cloudClient.listToolkits({
+          search: options.search,
+          connectedOnly: options.connectedOnly,
+          limit: DEFAULT_TOOLKIT_LIMIT,
+        })
+        if (requestId !== refreshRequestId || !canUseCloud.value)
+          return
+
+        toolkits.value = res.records
+        loaded.value = true
+      }
+      catch (err) {
+        if (requestId !== refreshRequestId || !canUseCloud.value)
+          return
+        error.value = errorMessageFrom(err) ?? 'Failed to load Composio apps'
       }
       finally {
         if (requestId === refreshRequestId) {
@@ -357,354 +162,154 @@ export const useComposioStore = defineStore('composio', () => {
       }
     })()
 
-    activeRefresh = { key: refreshKey, promise: run }
-    return await run
+    activeRefresh = { key: refreshKey, promise }
+    return await promise
   }
 
-  async function connectToolkit(
-    slug: string,
-    source: ComposioSource,
-    callbackUrl?: string,
-  ): Promise<ComposioInitiateConnectionResponse> {
-    const normalized = normalizeToolkitSlug(slug)
-    busyToolkits.value = { ...busyToolkits.value, [normalized]: true }
-    error.value = null
+  async function ensureLoaded(): Promise<void> {
+    if (!canUseCloud.value || loaded.value)
+      return
+    await refreshToolkits()
+  }
 
-    try {
-      const adapter = source === 'cloud'
-        ? (hasCloudConfig.value ? cloudClient : null)
-        : getLocalAdapter()
-
-      if (!adapter) {
-        throw new Error(source === 'cloud'
-          ? 'AIRI Cloud Composio is not available. Sign in first.'
-          : 'Local Composio API key is not configured.')
-      }
-
-      return await adapter.initiateConnection(normalized, callbackUrl)
+  function setBusy(slug: string, busy: boolean) {
+    if (busy) {
+      busyToolkits.value = { ...busyToolkits.value, [slug]: true }
     }
-    catch (err) {
-      error.value = errorMessageFrom(err) ?? 'Failed to start app connection'
-      throw err
-    }
-    finally {
+    else {
       const next = { ...busyToolkits.value }
-      delete next[normalized]
+      delete next[slug]
       busyToolkits.value = next
     }
   }
 
-  async function disconnectToolkit(slug: string, source: ComposioSource): Promise<void> {
+  async function connectToolkit(slug: string, callbackUrl?: string): Promise<ComposioInitiateConnectionResponse> {
     const normalized = normalizeToolkitSlug(slug)
-    const entry = toolkits.value.find(item => item.slug === normalized)
-    const connectedAccountId = source === 'cloud'
-      ? entry?.cloud?.connectedAccountId
-      : entry?.local?.connectedAccountId
+    if (!canUseCloud.value || !available.value)
+      throw new Error('Composio is not available for this account')
 
-    if (!connectedAccountId)
+    setBusy(normalized, true)
+    error.value = null
+    try {
+      return await cloudClient.initiateConnection(normalized, callbackUrl)
+    }
+    catch (err) {
+      error.value = errorMessageFrom(err) ?? `Failed to connect ${normalized}`
+      throw err
+    }
+    finally {
+      setBusy(normalized, false)
+    }
+  }
+
+  async function disconnectToolkit(slug: string): Promise<void> {
+    const normalized = normalizeToolkitSlug(slug)
+    const toolkit = toolkits.value.find(item => item.slug === normalized)
+    if (!toolkit?.connectedAccountId)
       return
 
-    busyToolkits.value = { ...busyToolkits.value, [normalized]: true }
+    setBusy(normalized, true)
     error.value = null
-
     try {
-      const adapter = source === 'cloud'
-        ? (hasCloudConfig.value ? cloudClient : null)
-        : getLocalAdapter()
-
-      if (!adapter)
-        return
-
-      await adapter.disconnectAccount(connectedAccountId)
+      await cloudClient.disconnectAccount(toolkit.connectedAccountId)
       await refreshToolkits()
     }
     catch (err) {
-      error.value = errorMessageFrom(err) ?? 'Failed to disconnect app'
+      error.value = errorMessageFrom(err) ?? `Failed to disconnect ${normalized}`
       throw err
     }
     finally {
-      const next = { ...busyToolkits.value }
-      delete next[normalized]
-      busyToolkits.value = next
+      setBusy(normalized, false)
     }
-  }
-
-  async function migrateToolkitToCloud(slug: string, callbackUrl?: string): Promise<ComposioInitiateConnectionResponse> {
-    const normalized = normalizeToolkitSlug(slug)
-    const link = await connectToolkit(normalized, 'cloud', callbackUrl)
-    setToolkitSourceOverride(normalized, 'cloud')
-    return link
-  }
-
-  function setToolkitSourceOverride(slug: string, source: ComposioSource | null) {
-    const normalized = normalizeToolkitSlug(slug)
-    const next = { ...toolkitSourceOverrides.value }
-    if (source === null)
-      delete next[normalized]
-    else
-      next[normalized] = source
-
-    toolkitSourceOverrides.value = next
-    markLocalSettingsMutated()
-  }
-
-  function toggleToolkitDisabled(slug: string, nextDisabled?: boolean) {
-    const normalized = normalizeToolkitSlug(slug)
-    const set = new Set(disabledToolkits.value.map(normalizeToolkitSlug))
-    const shouldDisable = nextDisabled ?? !set.has(normalized)
-
-    if (shouldDisable)
-      set.add(normalized)
-    else
-      set.delete(normalized)
-
-    disabledToolkits.value = [...set].sort()
-    markLocalSettingsMutated()
-  }
-
-  function resolveSourceForToolkit(toolkitSlug: string | null): ComposioSource {
-    if (toolkitSlug) {
-      const normalized = normalizeToolkitSlug(toolkitSlug)
-      const entry = toolkits.value.find(item => item.slug === normalized)
-      if (entry?.disabled)
-        throw new Error(`Toolkit "${normalized}" is disabled in Composio settings.`)
-      if (entry?.activeSource)
-        return entry.activeSource
-
-      const override = toolkitSourceOverrides.value[normalized]
-      if (override === 'cloud' && hasCloudConfig.value)
-        return 'cloud'
-      if (override === 'local' && hasLocalConfig.value)
-        return 'local'
-    }
-
-    if (preferredSource.value === 'cloud' && hasCloudConfig.value)
-      return 'cloud'
-    if (preferredSource.value === 'local' && hasLocalConfig.value)
-      return 'local'
-    if (hasCloudConfig.value)
-      return 'cloud'
-    if (hasLocalConfig.value)
-      return 'local'
-
-    throw new Error('No Composio source is configured.')
-  }
-
-  function getAdapterForSource(source: ComposioSource): ComposioBackendAdapter {
-    if (source === 'cloud') {
-      if (!hasCloudConfig.value)
-        throw new Error('AIRI Cloud Composio is unavailable.')
-      return cloudClient
-    }
-
-    const local = getLocalAdapter()
-    if (!local)
-      throw new Error('Local Composio API key is not configured.')
-    return local
   }
 
   async function searchTools(
     params: { query: string, toolkits?: string[] },
     signal?: AbortSignal,
   ): Promise<ComposioSearchToolsResponse> {
-    const disabledSet = new Set(disabledToolkits.value.map(normalizeToolkitSlug))
-    const requested = params.toolkits?.map(normalizeToolkitSlug).filter(slug => !disabledSet.has(slug))
-
-    // Partition explicitly requested toolkits by their single resolved activeSource
-    // so the same toolkit is never queried on both cloud and local.
-    const cloudRequested: string[] = []
-    const localRequested: string[] = []
-
-    if (requested?.length) {
-      for (const slug of requested) {
-        const source = resolveSourceForToolkit(slug)
-        if (source === 'cloud')
-          cloudRequested.push(slug)
-        else
-          localRequested.push(slug)
-      }
-    }
-    else {
-      for (const item of activeToolkitsForAgent.value) {
-        if (item.activeSource === 'cloud')
-          cloudRequested.push(item.slug)
-        else if (item.activeSource === 'local')
-          localRequested.push(item.slug)
+    await ensureLoaded()
+    if (!configured.value) {
+      return {
+        success: false,
+        error: 'No Composio apps are connected. Connect an app in Settings > Modules > Composio.',
+        tools: [],
+        toolkitStatuses: [],
+        guidance: [],
       }
     }
 
-    const sourcesToQuery: Array<{ source: ComposioSource, toolkits?: string[] }> = []
-    if (cloudRequested.length > 0 && hasCloudConfig.value)
-      sourcesToQuery.push({ source: 'cloud', toolkits: cloudRequested })
-    if (localRequested.length > 0 && hasLocalConfig.value)
-      sourcesToQuery.push({ source: 'local', toolkits: localRequested })
+    const connectedSlugs = new Set(connectedToolkits.value.map(item => item.slug))
+    const requested = params.toolkits?.length
+      ? params.toolkits.map(normalizeToolkitSlug).filter(slug => connectedSlugs.has(slug))
+      : [...connectedSlugs]
 
-    // Fall back to searching the preferred active source when the toolkit cache has not loaded yet.
-    if (sourcesToQuery.length === 0) {
-      const fallback = resolveSourceForToolkit(null)
-      sourcesToQuery.push({ source: fallback, toolkits: requested })
-    }
-
-    const responses = await Promise.all(sourcesToQuery.map(async ({ source, toolkits: scoped }) => ({
-      source,
-      response: await getAdapterForSource(source).searchTools({
-        query: params.query,
-        toolkits: scoped,
-      }, signal),
-    })))
-
-    const seenTools = new Map<string, ComposioDiscoveredTool>()
-    const seenStatuses = new Map<string, { toolkit: string, hasActiveConnection: boolean, statusMessage: string }>()
-    const guidance = new Set<string>()
-    const errors: string[] = []
-
-    for (const { source, response } of responses) {
-      if (response.error)
-        errors.push(response.error)
-
-      for (const tool of response.tools) {
-        const toolkitSlug = normalizeToolkitSlug(tool.toolkit)
-        if (disabledSet.has(toolkitSlug))
-          continue
-
-        const owner = toolkits.value.find(item => item.slug === toolkitSlug)
-        if (owner?.activeSource && owner.activeSource !== source)
-          continue
-
-        if (!seenTools.has(tool.toolSlug)) {
-          seenTools.set(tool.toolSlug, { ...tool, toolkit: toolkitSlug })
-          discoveredToolToolkit.set(tool.toolSlug, toolkitSlug)
-        }
+    if (requested.length === 0) {
+      return {
+        success: false,
+        error: 'None of the requested apps are connected in Composio.',
+        tools: [],
+        toolkitStatuses: [],
+        guidance: [],
       }
-
-      for (const status of response.toolkitStatuses) {
-        const toolkitSlug = normalizeToolkitSlug(status.toolkit)
-        if (!seenStatuses.has(toolkitSlug))
-          seenStatuses.set(toolkitSlug, { ...status, toolkit: toolkitSlug })
-      }
-
-      for (const tip of response.guidance)
-        guidance.add(tip)
     }
 
-    return {
-      success: responses.some(item => item.response.success),
-      error: errors.length > 0 ? errors.join('; ') : null,
-      tools: [...seenTools.values()],
-      toolkitStatuses: [...seenStatuses.values()],
-      guidance: [...guidance],
-    }
+    return await cloudClient.searchTools({ query: params.query, toolkits: requested }, signal)
   }
 
   async function executeTool(
-    params: { toolSlug: string, toolkit?: string | null, arguments: Record<string, unknown> },
+    params: { toolSlug: string, arguments: Record<string, unknown> },
     signal?: AbortSignal,
   ): Promise<ComposioExecuteToolResponse> {
-    const inferredToolkit = params.toolkit
-      ? normalizeToolkitSlug(params.toolkit)
-      : (discoveredToolToolkit.get(params.toolSlug) ?? inferToolkitFromToolSlug(params.toolSlug))
+    await ensureLoaded()
+    if (!configured.value)
+      throw new Error('No Composio apps are connected')
 
-    const source = resolveSourceForToolkit(inferredToolkit)
-    const adapter = getAdapterForSource(source)
-
-    return await adapter.executeTool({
-      toolSlug: params.toolSlug,
-      arguments: params.arguments,
-    }, signal)
+    return await cloudClient.executeTool(params, signal)
   }
 
   async function listConnectedAppsForAgent(search?: string | null) {
-    if (toolkits.value.length === 0 && (hasCloudConfig.value || hasLocalConfig.value))
-      await refreshToolkits()
-
+    await ensureLoaded()
     const query = search?.trim().toLowerCase() ?? ''
-    return activeToolkitsForAgent.value
+    return connectedToolkits.value
       .filter(item => !query || item.slug.includes(query) || item.name.toLowerCase().includes(query))
       .map(item => ({
         slug: item.slug,
         name: item.name,
-        activeSource: item.activeSource!,
       }))
   }
 
   watch(
-    () => [authStore.isAuthenticated, syncPreferences.isEnabled('composio')] as const,
-    async ([authenticated, syncEnabled]) => {
-      if (!authenticated) {
-        cloudStatusRequestId += 1
-        activeCloudStatusCheck = null
-        cloudAvailable.value = false
-        cloudChecked.value = false
-        cloudToolkits.value = []
-        cloudError.value = null
+    canUseCloud,
+    async (active) => {
+      if (!active) {
+        clearRuntimeState()
         return
       }
 
-      await checkCloudAvailability()
-      if (syncEnabled)
-        await syncSettingsFromCloud()
-      if (enabled.value)
-        await refreshToolkits()
+      await refreshToolkits()
     },
     { immediate: true },
   )
 
-  watch([enabled, preferredSource, localApiKey, localBaseUrl], () => {
-    markLocalSettingsMutated()
-  })
-
-  function resetState() {
-    enabled.reset()
-    preferredSource.reset()
-    localApiKey.reset()
-    localBaseUrl.reset()
-    localUserId.reset()
-    toolkitSourceOverrides.reset()
-    disabledToolkits.reset()
-    settingsUpdatedAt.reset()
-    cloudToolkits.value = []
-    localToolkits.value = []
-    error.value = null
-    cloudError.value = null
-    localError.value = null
-    discoveredToolToolkit.clear()
-    localAdapterCache = null
-  }
-
   return {
-    enabled,
-    preferredSource,
-    localApiKey,
-    localBaseUrl,
-    localUserId,
-    toolkitSourceOverrides,
-    disabledToolkits,
-    cloudAvailable,
-    cloudChecked,
+    featureEnabled,
+    available,
+    checked,
+    loaded,
     loading,
-    syncing,
     error,
-    cloudError,
-    localError,
-    busyToolkits,
-    hasLocalConfig,
-    hasCloudConfig,
-    configured,
     toolkits,
     connectedToolkits,
-    migrationCandidates,
-    activeToolkitsForAgent,
-    checkCloudAvailability,
-    syncSettingsFromCloud,
+    busyToolkits,
+    configured,
+    checkAvailability,
     refreshToolkits,
+    ensureLoaded,
     connectToolkit,
     disconnectToolkit,
-    migrateToolkitToCloud,
-    setToolkitSourceOverride,
-    toggleToolkitDisabled,
     searchTools,
     executeTool,
     listConnectedAppsForAgent,
-    resetState,
+    resetState: clearRuntimeState,
   }
 })

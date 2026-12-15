@@ -8,9 +8,8 @@ import { boolean, parse, record, string } from 'valibot'
  * - `characters`: a character and everything it owns, as one whole. That is the character cards, the chats,
  *   and the imported Live2D and VRM model files.
  * - `providers`: the provider configurations, with their API keys. They are account settings, not character data.
- * - `composio`: Composio preferences, source overrides, and optional BYOK configuration.
  */
-export const syncCategories = ['characters', 'providers', 'composio'] as const
+export const syncCategories = ['characters', 'providers'] as const
 
 export type SyncCategory = typeof syncCategories[number]
 

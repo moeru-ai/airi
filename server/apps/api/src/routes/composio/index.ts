@@ -13,7 +13,6 @@ import {
   InitiateConnectionBodySchema,
   ListToolkitsQuerySchema,
   SearchToolsBodySchema,
-  UpsertComposioSettingsBodySchema,
 } from './schema'
 
 export function createComposioRoutes(
@@ -113,22 +112,5 @@ export function createComposioRoutes(
 
       const result = await composioService.executeTool(user.id, parsed.output)
       return ok(c, result)
-    })
-
-    .get('/settings', async (c) => {
-      const user = c.get('user')!
-      return ok(c, await composioService.getSettings(user.id))
-    })
-
-    .put('/settings', async (c) => {
-      const user = c.get('user')!
-      const body = await c.req.json().catch(() => null)
-      const parsed = safeParse(UpsertComposioSettingsBodySchema, body)
-
-      if (!parsed.success)
-        throw createBadRequestError('Invalid settings payload', 'INVALID_REQUEST', parsed.issues)
-
-      const saved = await composioService.upsertSettings(user.id, parsed.output)
-      return ok(c, saved)
     })
 }

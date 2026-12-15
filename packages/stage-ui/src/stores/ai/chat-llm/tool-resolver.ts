@@ -9,7 +9,10 @@ import { createSparkCommandTool } from '@proj-airi/core-agent/agents/spark-comma
 import { uniqBy } from 'es-toolkit'
 import { getActivePinia } from 'pinia'
 
+import { COMPOSIO_FLAG } from '../../../libs/feature-flags'
 import { createComposioTools, createWebSearchTools, debug, mcp } from '../../../tools'
+import { useAuthStore } from '../../auth'
+import { useFeatureFlagsStore } from '../../feature-flags'
 import { useModsServerChannelStore } from '../../mods/api/channel-server'
 import { useComposioStore } from '../../modules/composio'
 import { useWebSearchStore } from '../../modules/web-search'
@@ -54,9 +57,10 @@ export interface ResolveLlmToolsOptions {
    */
   webSearchTools?: ToolSource
   /**
-   * Composio personal assistant tools. Supplying this also avoids reading the
-   * Composio module store. By default tools mount only when Composio is enabled
-   * and at least one source (AIRI Cloud or local BYOK) is ready.
+   * Composio Cloud personal assistant tools. Supplying this also avoids reading
+   * the Composio module store. By default tools mount only when the rollout
+   * feature flag is enabled, the user is signed in, and at least one app is
+   * connected.
    *
    * @default gated on useComposioStore().configured
    */
@@ -166,7 +170,11 @@ async function resolveComposioTools(composioTools?: ToolSource): Promise<Tool[]>
   if (!getActivePinia())
     return []
 
+  if (!useAuthStore().isAuthenticated || !useFeatureFlagsStore().isEnabled(COMPOSIO_FLAG.key))
+    return []
+
   const composioStore = useComposioStore()
+  await composioStore.ensureLoaded()
   if (!composioStore.configured)
     return []
 

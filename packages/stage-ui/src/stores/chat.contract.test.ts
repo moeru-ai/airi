@@ -298,10 +298,14 @@ vi.mock('./modules/web-search', () => ({
   useWebSearchStore: () => ({}),
 }))
 
-// Tool resolution reads the Composio store to check whether its tools are mounted;
-// stub it for the same reason so it does not invoke the real toolset-prompt watcher.
+// The chat store and tool resolver instantiate the Composio store to mount its
+// toolset prompt when active; stub it so the contract test does not invoke the
+// real store's toolset-prompt watcher.
 vi.mock('./modules/composio', () => ({
-  useComposioStore: () => ({ configured: false }),
+  useComposioStore: () => ({
+    configured: false,
+    ensureLoaded: vi.fn(async () => {}),
+  }),
 }))
 
 const provider: GenerationProvider = {

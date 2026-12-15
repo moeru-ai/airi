@@ -767,8 +767,8 @@ export async function createApp() {
   })
 
   const composioService = injeca.provide('services:composio', {
-    dependsOn: { db, envelopeCrypto, composioAdapter },
-    build: ({ dependsOn }) => createComposioService(dependsOn.db, dependsOn.envelopeCrypto, dependsOn.composioAdapter),
+    dependsOn: { composioAdapter },
+    build: ({ dependsOn }) => createComposioService(dependsOn.composioAdapter),
   })
 
   const stripe = injeca.provide('libs:stripe', {

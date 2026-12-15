@@ -32,7 +32,7 @@ describe('createComposioTools', () => {
 
   it('lists apps, searches tools, and wraps executed output as untrusted content', async () => {
     const listConnectedApps = vi.fn(async () => [
-      { slug: 'gmail', name: 'Gmail', activeSource: 'cloud' as const },
+      { slug: 'gmail', name: 'Gmail' },
     ])
     const searchTools = vi.fn(async () => ({
       success: true,
@@ -68,12 +68,10 @@ describe('createComposioTools', () => {
 
     const executed = await execute.execute({
       tool_slug: 'GMAIL_FETCH_EMAILS',
-      toolkit: 'gmail',
       arguments_json: '{"limit":5}',
     }, execContext)
     expect(executeTool).toHaveBeenCalledWith({
       toolSlug: 'GMAIL_FETCH_EMAILS',
-      toolkit: 'gmail',
       arguments: { limit: 5 },
     }, undefined)
     expect(executed).toContain('<untrusted_content source="composio:GMAIL_FETCH_EMAILS">')
@@ -90,7 +88,6 @@ describe('createComposioTools', () => {
 
     await expect(execute.execute({
       tool_slug: 'GMAIL_FETCH_EMAILS',
-      toolkit: 'gmail',
       arguments_json: '[1, 2, 3]',
     }, execContext)).rejects.toThrow('expected a JSON object')
 

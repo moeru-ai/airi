@@ -1,10 +1,12 @@
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
+import { COMPOSIO_FLAG } from '../../libs/feature-flags'
 import { COMPOSIO_TOOLSET_PROMPT } from '../../tools/composio'
 import { useLlmToolsetPromptsStore } from '../ai/chat-llm/toolset-prompts'
 import { useAuthStore } from '../auth'
+import { useFeatureFlagsStore } from '../feature-flags'
 import { useComposioStore } from './composio'
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -15,50 +17,68 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe('useComposioStore', () => {
+  let pinia: ReturnType<typeof createPinia>
+
   beforeEach(() => {
     localStorage.clear()
-    setActivePinia(createPinia())
+    pinia = createPinia()
+    setActivePinia(pinia)
   })
 
   afterEach(() => {
     vi.restoreAllMocks()
+    disposePinia(pinia)
+    setActivePinia(undefined)
     localStorage.clear()
   })
 
-  it('works signed-out with a local BYOK key and mounts the toolset prompt only when configured', async () => {
+  it('makes no Composio requests when the rollout flag is disabled or signed out', async () => {
+    const composioRequests: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      const { pathname } = new URL(url, window.location.origin)
+      if (pathname.includes('/api/v1/composio'))
+        composioRequests.push(pathname)
+      if (pathname.endsWith('/v1/feature-flags'))
+        return jsonResponse({ flags: [] })
+      return jsonResponse({}, 404)
+    })
+
+    const authStore = useAuthStore()
     const store = useComposioStore()
     const promptsStore = useLlmToolsetPromptsStore()
 
+    await store.ensureLoaded()
     expect(store.configured).toBe(false)
+    expect(composioRequests).toEqual([])
     expect(promptsStore.activeToolsetPrompt).not.toContain(COMPOSIO_TOOLSET_PROMPT)
 
-    store.enabled = true
-    store.localApiKey = 'ak_local_only'
+    // Even after sign-in, a missing cloud rollout grant keeps Composio silent.
+    authStore.user = { id: 'user-1', name: 'Test', email: 'test@example.com' } as never
+    authStore.session = { id: 'session-1', userId: 'user-1' } as never
     await nextTick()
+    await store.ensureLoaded()
 
-    expect(store.configured).toBe(true)
-    expect(promptsStore.activeToolsetPrompt).toContain(COMPOSIO_TOOLSET_PROMPT)
-
-    store.resetState()
-    await nextTick()
     expect(store.configured).toBe(false)
-    expect(promptsStore.activeToolsetPrompt).not.toContain(COMPOSIO_TOOLSET_PROMPT)
+    expect(composioRequests).toEqual([])
   })
 
-  it('merges cloud and local toolkits, routes executeTool to one source, and detects migration candidates', async () => {
-    let cloudExecuteCalls = 0
-    let localExecuteCalls = 0
+  it('activates automatically once signed in with at least one connected app, and deactivates when disconnected', async () => {
+    let connected = false
+    let executeCalls = 0
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
       const { pathname } = new URL(url, window.location.origin)
+      const method = (init?.method ?? 'GET').toUpperCase()
 
-      // AIRI Cloud proxy endpoints (/api/v1/composio/*)
+      if (pathname.endsWith('/v1/feature-flags')) {
+        return jsonResponse({
+          flags: [{ key: COMPOSIO_FLAG.key, mode: 'cloud-controlled', source: 'account' }],
+        })
+      }
       if (pathname.endsWith('/api/v1/composio/status')) {
         return jsonResponse({ available: true })
-      }
-      if (pathname.endsWith('/api/v1/composio/settings')) {
-        return jsonResponse({ settings: null, updatedAt: null })
       }
       if (pathname.endsWith('/api/v1/composio/toolkits')) {
         return jsonResponse({
@@ -67,57 +87,25 @@ describe('useComposioStore', () => {
             name: 'Gmail',
             logo: 'https://example.com/gmail.png',
             isNoAuth: false,
-            isConnected: true,
-            connectedAccountId: 'ca_cloud_gmail',
-            connectionStatus: 'ACTIVE',
+            isConnected: connected,
+            connectedAccountId: connected ? 'ca_cloud_gmail' : null,
+            connectionStatus: connected ? 'ACTIVE' : null,
           }],
           nextCursor: null,
           totalPages: 1,
         })
       }
-      if (pathname.endsWith('/api/v1/composio/tools/execute')) {
-        cloudExecuteCalls += 1
+      if (pathname.endsWith('/api/v1/composio/connections/ca_cloud_gmail') && method === 'DELETE') {
+        connected = false
+        return new Response(null, { status: 204 })
+      }
+      if (pathname.endsWith('/api/v1/composio/tools/execute') && method === 'POST') {
+        executeCalls += 1
         return jsonResponse({
           resultType: 'completed',
-          data: { source: 'cloud' },
+          data: { ok: true },
           error: null,
           logId: 'log_cloud',
-        })
-      }
-
-      // Local BYOK Composio endpoints (https://example.com/api/v3.1/*)
-      if (pathname.endsWith('/api/v3.1/tool_router/session')) {
-        return jsonResponse({ session_id: 'local_sess_1' })
-      }
-      if (pathname.includes('/api/v3.1/') && pathname.endsWith('/toolkits')) {
-        return jsonResponse({
-          items: [
-            {
-              slug: 'gmail',
-              name: 'Gmail',
-              is_no_auth: false,
-              meta: { logo: null },
-              connected_account: { id: 'ca_local_gmail', status: 'ACTIVE' },
-            },
-            {
-              slug: 'notion',
-              name: 'Notion',
-              is_no_auth: false,
-              meta: { logo: 'https://example.com/notion.png' },
-              connected_account: { id: 'ca_local_notion', status: 'ACTIVE' },
-            },
-          ],
-          next_cursor: null,
-          total_pages: 1,
-        })
-      }
-      if (pathname.includes('/api/v3.1/') && pathname.endsWith('/execute')) {
-        localExecuteCalls += 1
-        return jsonResponse({
-          result_type: 'completed',
-          data: { source: 'local' },
-          error: null,
-          log_id: 'log_local',
         })
       }
 
@@ -125,47 +113,42 @@ describe('useComposioStore', () => {
     })
 
     const authStore = useAuthStore()
+    const featureFlagsStore = useFeatureFlagsStore()
+    const promptsStore = useLlmToolsetPromptsStore()
     const store = useComposioStore()
-    store.enabled = true
-    store.preferredSource = 'cloud'
-    store.localApiKey = 'ak_local_test'
-    store.localBaseUrl = 'https://example.com'
 
     authStore.user = { id: 'user-1', name: 'Test', email: 'test@example.com' } as never
     authStore.session = { id: 'session-1', userId: 'user-1' } as never
-
-    await store.checkCloudAvailability()
+    await nextTick()
+    await featureFlagsStore.refresh()
     await store.refreshToolkits()
+    await nextTick()
 
-    expect(store.cloudError).toBeNull()
-    expect(store.localError).toBeNull()
-    expect(store.hasCloudConfig).toBe(true)
-    expect(store.hasLocalConfig).toBe(true)
+    // Signed in with 0 connected apps -> not yet active, no toolset prompt.
+    expect(store.available).toBe(true)
+    expect(store.connectedToolkits).toHaveLength(0)
+    expect(store.configured).toBe(false)
+    expect(promptsStore.activeToolsetPrompt).not.toContain(COMPOSIO_TOOLSET_PROMPT)
 
-    // Gmail is connected on both cloud and local -> preferredSource ('cloud') wins.
-    const gmail = store.toolkits.find(item => item.slug === 'gmail')
-    expect(gmail?.hasBothConnections).toBe(true)
-    expect(gmail?.activeSource).toBe('cloud')
+    // Once at least one app is connected -> active automatically with toolset prompt.
+    connected = true
+    await store.refreshToolkits()
+    await nextTick()
 
-    // Notion is connected on local only -> appears as a migration candidate.
-    expect(store.migrationCandidates).toEqual([{
-      slug: 'notion',
-      name: 'Notion',
-      logo: 'https://example.com/notion.png',
-      localConnectedAccountId: 'ca_local_notion',
-    }])
+    expect(store.connectedToolkits).toHaveLength(1)
+    expect(store.configured).toBe(true)
+    expect(promptsStore.activeToolsetPrompt).toContain(COMPOSIO_TOOLSET_PROMPT)
 
-    // Executing a Gmail tool calls cloud ONLY (never double-executes on local).
-    const gmailResult = await store.executeTool({ toolSlug: 'GMAIL_FETCH_EMAILS', arguments: {} })
-    expect(gmailResult.data).toEqual({ source: 'cloud' })
-    expect(cloudExecuteCalls).toBe(1)
-    expect(localExecuteCalls).toBe(0)
+    const result = await store.executeTool({ toolSlug: 'GMAIL_FETCH_EMAILS', arguments: {} })
+    expect(result.data).toEqual({ ok: true })
+    expect(executeCalls).toBe(1)
 
-    // Executing a Notion tool routes to local ONLY.
-    const notionResult = await store.executeTool({ toolSlug: 'NOTION_SEARCH', arguments: {} })
-    expect(notionResult.data).toEqual({ source: 'local' })
-    expect(cloudExecuteCalls).toBe(1)
-    expect(localExecuteCalls).toBe(1)
-    expect(fetchSpy).toHaveBeenCalled()
+    // Disconnecting the last app deactivates Composio and clears the prompt.
+    await store.disconnectToolkit('gmail')
+    await nextTick()
+
+    expect(store.connectedToolkits).toHaveLength(0)
+    expect(store.configured).toBe(false)
+    expect(promptsStore.activeToolsetPrompt).not.toContain(COMPOSIO_TOOLSET_PROMPT)
   })
 })

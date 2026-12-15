@@ -281,13 +281,6 @@
       "when": 1797265697043,
       "tag": "0039_character_memories",
       "breakpoints": true
-    },
-    {
-      "idx": 40,
-      "version": "7",
-      "when": 1797315951411,
-      "tag": "0040_user_composio_settings",
-      "breakpoints": true
     }
   ]
 }

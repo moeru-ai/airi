@@ -1,26 +1,15 @@
-import type { Database } from '../../libs/db'
 import type { ComposioClientAdapter } from '../../services/adapters/composio'
 import type { HonoEnv } from '../../types/hono'
 
-import { Buffer } from 'node:buffer'
-
 import { ApiError } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createComposioRoutes } from '.'
-import { mockDB } from '../../libs/mock-db'
 import { createComposioService } from '../../services/domain/composio'
-import { createEnvelopeCrypto } from '../../utils/envelope-crypto'
 
-import * as schema from '../../schemas'
-
-function createTestApp(adapter: ComposioClientAdapter, db: Database) {
-  const service = createComposioService(
-    db,
-    createEnvelopeCrypto({ masterKey: Buffer.alloc(32, 9) }),
-    adapter,
-  )
+function createTestApp(adapter: ComposioClientAdapter) {
+  const service = createComposioService(adapter)
   const app = new Hono<HonoEnv>()
 
   app.onError((err, c) => {
@@ -94,31 +83,20 @@ function createMockAdapter(available = true): ComposioClientAdapter {
 }
 
 describe('composioRoutes', () => {
-  let db: Database
-  let testUser: { id: string }
-
-  beforeAll(async () => {
-    db = await mockDB(schema)
-    const [user] = await db.insert(schema.user).values({
-      id: 'user-composio-1',
-      name: 'Test User',
-      email: 'composio@example.com',
-    }).returning()
-    testUser = user
-  })
+  const testUser = { id: 'user-composio-1' }
 
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
   it('rejects unauthenticated requests with 401', async () => {
-    const { app } = createTestApp(createMockAdapter(true), db)
+    const { app } = createTestApp(createMockAdapter(true))
     const res = await app.request('/status')
     expect(res.status).toBe(401)
   })
 
   it('reports unavailable and returns 503 COMPOSIO_DISABLED when server key is missing', async () => {
-    const { app } = createTestApp(createMockAdapter(false), db)
+    const { app } = createTestApp(createMockAdapter(false))
 
     const statusRes = await app.fetch(new Request('http://localhost/status'), { user: testUser } as never)
     expect(statusRes.status).toBe(200)
@@ -131,7 +109,7 @@ describe('composioRoutes', () => {
 
   it('lists toolkits, initiates OAuth links, and enforces disconnect ownership', async () => {
     const adapter = createMockAdapter(true)
-    const { app } = createTestApp(adapter, db)
+    const { app } = createTestApp(adapter)
 
     const listRes = await app.fetch(new Request('http://localhost/toolkits?search=gmail&connectedOnly=true&limit=20'), { user: testUser } as never)
     expect(listRes.status).toBe(200)
@@ -175,7 +153,7 @@ describe('composioRoutes', () => {
 
   it('proxies tool search and execution with Valibot validation', async () => {
     const adapter = createMockAdapter(true)
-    const { app } = createTestApp(adapter, db)
+    const { app } = createTestApp(adapter)
 
     const searchRes = await app.fetch(new Request('http://localhost/tools/search', {
       method: 'POST',
@@ -209,40 +187,11 @@ describe('composioRoutes', () => {
     expect(invalidExec.status).toBe(400)
   })
 
-  it('persists envelope-encrypted user settings and soft-deletes them on account deletion', async () => {
-    const adapter = createMockAdapter(false)
-    const { app, service } = createTestApp(adapter, db)
-
-    const initial = await app.fetch(new Request('http://localhost/settings'), { user: testUser } as never)
-    expect(initial.status).toBe(200)
-    expect(await initial.json()).toEqual({ settings: null, updatedAt: null })
-
-    const payload = {
-      enabled: true,
-      preferredSource: 'cloud',
-      toolkitSourceOverrides: { gmail: 'local' },
-      disabledToolkits: ['slack'],
-      localApiKey: 'ak_local_secret',
-      localBaseUrl: 'https://backend.composio.dev',
-      localUserId: 'airi-local-1',
-    }
-    const saved = await app.fetch(new Request('http://localhost/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }), { user: testUser } as never)
-    expect(saved.status).toBe(200)
-    expect(await saved.json()).toMatchObject({ settings: payload })
-
-    const loaded = await app.fetch(new Request('http://localhost/settings'), { user: testUser } as never)
-    expect(loaded.status).toBe(200)
-    expect(await loaded.json()).toMatchObject({ settings: payload })
+  it('cleans up Composio connections on account deletion', async () => {
+    const adapter = createMockAdapter(true)
+    const { service } = createTestApp(adapter)
 
     await service.deleteAllForUser(testUser.id)
     expect(adapter.deleteAllForUser).toHaveBeenCalledWith(testUser.id)
-
-    const afterDelete = await app.fetch(new Request('http://localhost/settings'), { user: testUser } as never)
-    expect(afterDelete.status).toBe(200)
-    expect(await afterDelete.json()).toEqual({ settings: null, updatedAt: null })
   })
 })

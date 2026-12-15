@@ -1,6 +1,5 @@
 import {
   array,
-  boolean,
   check,
   integer,
   maxLength,
@@ -81,19 +80,4 @@ export const SearchToolsBodySchema = object({
 export const ExecuteToolBodySchema = object({
   toolSlug: pipe(string(), trim(), regex(TOOL_SLUG_PATTERN, 'toolSlug must be a valid slug')),
   arguments: optional(record(string(), unknown()), {}),
-})
-
-export const UpsertComposioSettingsBodySchema = object({
-  enabled: boolean(),
-  preferredSource: picklist(['cloud', 'local']),
-  toolkitSourceOverrides: record(ToolkitSlugSchema, picklist(['cloud', 'local'])),
-  disabledToolkits: pipe(array(ToolkitSlugSchema), maxLength(200)),
-  localApiKey: optional(pipe(string(), maxLength(512))),
-  localBaseUrl: optional(pipe(
-    string(),
-    trim(),
-    check(value => value.length === 0 || isHttpOrHttpsUrl(value), 'localBaseUrl must use http or https'),
-    maxLength(512),
-  )),
-  localUserId: optional(pipe(string(), trim(), maxLength(128))),
 })

@@ -20,7 +20,6 @@ import { useDisplayModelsStore } from '../stores/display-models'
 import { useMcpStore } from '../stores/mcp'
 import { useMemoryStore } from '../stores/memory'
 import { useAiriCardStore } from '../stores/modules/airi-card'
-import { useComposioStore } from '../stores/modules/composio'
 import { useConsciousnessStore } from '../stores/modules/consciousness'
 import { useConsciousnessSettingsStore } from '../stores/modules/consciousness-settings'
 import { useDiscordStore } from '../stores/modules/discord'
@@ -70,7 +69,6 @@ function isNonEmptyString(value: unknown): boolean {
 function moduleBundleContainsCredentials(bundle: ExportStoreBundle): boolean {
   return [
     bundle.webSearch?.apiKey,
-    bundle.composio?.localApiKey,
     bundle.discord?.token,
   ].some(isNonEmptyString)
 }
@@ -115,7 +113,6 @@ export function useDataMaintenance() {
   const consciousnessStore = useConsciousnessStore()
   const consciousnessSettingsStore = useConsciousnessSettingsStore()
   const webSearchStore = useWebSearchStore()
-  const composioStore = useComposioStore()
   const discordStore = useDiscordStore()
   const photonStore = usePhotonStore()
   const factorioStore = useFactorioStore()
@@ -150,7 +147,6 @@ export function useDataMaintenance() {
       () => consciousnessStore.resetState(),
       () => consciousnessSettingsStore.resetState(),
       () => webSearchStore.resetState(),
-      () => composioStore.resetState(),
       () => discordStore.resetState(),
       () => photonStore.resetState(),
       () => factorioStore.resetState(),
@@ -228,7 +224,6 @@ export function useDataMaintenance() {
       },
     },
     webSearch: bindStoreFromSchema(webSearchStore, moduleSettingsSchemas.webSearch),
-    composio: bindStoreFromSchema(composioStore, moduleSettingsSchemas.composio),
     discord: bindStoreFromSchema(discordStore, moduleSettingsSchemas.discord),
     factorio: bindStoreFromSchema(factorioStore, moduleSettingsSchemas.factorio),
     recipes: bindStoreFromSchema(recipesStore, moduleSettingsSchemas.recipes),

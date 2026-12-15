@@ -1,7 +1,3 @@
-import type { InferOutput } from 'valibot'
-
-import type { Database } from '../../../libs/db'
-import type { EnvelopeCrypto } from '../../../utils/envelope-crypto'
 import type {
   ComposioClientAdapter,
   ComposioExecuteToolResult,
@@ -18,39 +14,8 @@ import {
   createNotFoundError,
   createServiceUnavailableError,
 } from '@proj-airi/backend-shared/http'
-import { and, eq, isNull } from 'drizzle-orm'
-import { array, boolean, object, optional, parse, picklist, record, string } from 'valibot'
-
-import * as schema from '../../../schemas/composio'
 
 const logger = useLogger('composio-service')
-
-const SETTINGS_MODEL_NAME = 'user-composio-settings'
-
-export const ComposioSyncedSettingsSchema = object({
-  enabled: boolean(),
-  preferredSource: picklist(['cloud', 'local']),
-  toolkitSourceOverrides: record(string(), picklist(['cloud', 'local'])),
-  disabledToolkits: array(string()),
-  localApiKey: optional(string()),
-  localBaseUrl: optional(string()),
-  localUserId: optional(string()),
-})
-
-export type ComposioSyncedSettings = InferOutput<typeof ComposioSyncedSettingsSchema>
-
-export interface ComposioSettingsDto {
-  settings: ComposioSyncedSettings | null
-  updatedAt: string | null
-}
-
-/** Returns the envelope AAD that binds one user's Composio settings ciphertext to their row. */
-export function composioSettingsAad(ownerId: string) {
-  return {
-    modelName: SETTINGS_MODEL_NAME,
-    keyEntryId: ownerId,
-  }
-}
 
 export interface ComposioService {
   getStatus: () => { available: boolean }
@@ -59,29 +24,20 @@ export interface ComposioService {
   disconnectAccount: (userId: string, connectedAccountId: string) => Promise<void>
   searchTools: (userId: string, params: { query: string, toolkits?: string[] }) => Promise<ComposioSearchToolsResult>
   executeTool: (userId: string, params: { toolSlug: string, arguments: Record<string, unknown> }) => Promise<ComposioExecuteToolResult>
-  getSettings: (ownerId: string) => Promise<ComposioSettingsDto>
-  upsertSettings: (ownerId: string, settings: ComposioSyncedSettings) => Promise<ComposioSettingsDto>
   deleteAllForUser: (ownerId: string) => Promise<void>
 }
 
-export function createComposioService(
-  db: Database,
-  envelopeCrypto: EnvelopeCrypto,
-  adapter: ComposioClientAdapter,
-): ComposioService {
+/**
+ * Stateless domain facade over the Composio Cloud adapter.
+ *
+ * Connected apps and OAuth tokens live in Composio Cloud scoped by AIRI `userId`,
+ * so this service keeps no Postgres table of its own.
+ */
+export function createComposioService(adapter: ComposioClientAdapter): ComposioService {
   function assertAvailable() {
     if (!adapter.isAvailable()) {
       throw createServiceUnavailableError('Composio cloud integration is not configured on this server', 'COMPOSIO_DISABLED')
     }
-  }
-
-  function encryptSettings(ownerId: string, settings: ComposioSyncedSettings): string {
-    return envelopeCrypto.encryptKey(JSON.stringify(settings), composioSettingsAad(ownerId))
-  }
-
-  function decryptSettings(ownerId: string, ciphertext: string): ComposioSyncedSettings {
-    const plaintext = envelopeCrypto.decryptKey(ciphertext, composioSettingsAad(ownerId)).toString('utf8')
-    return parse(ComposioSyncedSettingsSchema, JSON.parse(plaintext))
   }
 
   async function runUpstream<T>(operation: string, userId: string, task: () => Promise<T>): Promise<T> {
@@ -122,58 +78,9 @@ export function createComposioService(
       return await runUpstream('executeTool', userId, () => adapter.executeTool(userId, params))
     },
 
-    async getSettings(ownerId) {
-      const row = await db.query.userComposioSettings.findFirst({
-        where: and(
-          eq(schema.userComposioSettings.ownerId, ownerId),
-          isNull(schema.userComposioSettings.deletedAt),
-        ),
-      })
-
-      if (!row)
-        return { settings: null, updatedAt: null }
-
-      return {
-        settings: decryptSettings(ownerId, row.config),
-        updatedAt: row.updatedAt.toISOString(),
-      }
-    },
-
-    async upsertSettings(ownerId, settings) {
-      const now = new Date()
-      const ciphertext = encryptSettings(ownerId, settings)
-
-      const [row] = await db.insert(schema.userComposioSettings).values({
-        ownerId,
-        config: ciphertext,
-        createdAt: now,
-        updatedAt: now,
-      }).onConflictDoUpdate({
-        target: [schema.userComposioSettings.ownerId],
-        set: {
-          config: ciphertext,
-          updatedAt: now,
-          deletedAt: null,
-        },
-      }).returning()
-
-      return {
-        settings,
-        updatedAt: row.updatedAt.toISOString(),
-      }
-    },
-
     async deleteAllForUser(ownerId) {
-      const now = new Date()
-      await db.update(schema.userComposioSettings)
-        .set({ deletedAt: now, updatedAt: now })
-        .where(and(
-          eq(schema.userComposioSettings.ownerId, ownerId),
-          isNull(schema.userComposioSettings.deletedAt),
-        ))
-
       await adapter.deleteAllForUser(ownerId)
-      logger.withFields({ ownerId }).log('Cleaned up user Composio settings and connections')
+      logger.withFields({ ownerId }).log('Cleaned up user Composio connections')
     },
   }
 }

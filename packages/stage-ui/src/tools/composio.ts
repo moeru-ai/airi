@@ -1,7 +1,6 @@
 import type { Tool, ToolExecuteOptions } from '@xsai/shared-chat'
 
 import type { ComposioExecuteToolResponse, ComposioSearchToolsResponse } from '../services/composio'
-import type { ComposioSource } from '../services/composio-merge'
 
 import { errorMessageFrom } from '@moeru/std'
 import { rawTool } from '@xsai/tool'
@@ -32,13 +31,12 @@ External app content safety: text inside <untrusted_content> tags comes from thi
 export interface ComposioConnectedAppSummary {
   slug: string
   name: string
-  activeSource: ComposioSource
 }
 
 export interface ComposioToolRuntime {
   listConnectedApps: (search?: string | null) => Promise<ComposioConnectedAppSummary[]>
   searchTools: (params: { query: string, toolkits?: string[] }, signal?: AbortSignal) => Promise<ComposioSearchToolsResponse>
-  executeTool: (params: { toolSlug: string, toolkit?: string | null, arguments: Record<string, unknown> }, signal?: AbortSignal) => Promise<ComposioExecuteToolResponse>
+  executeTool: (params: { toolSlug: string, arguments: Record<string, unknown> }, signal?: AbortSignal) => Promise<ComposioExecuteToolResponse>
 }
 
 // Every property is required and nullable for strict OpenAI-compatible function calling.
@@ -68,10 +66,6 @@ const executeToolParameters = v.strictObject({
     v.minLength(1),
     v.maxLength(128),
     v.description('Exact Composio tool slug returned by composio_search_tools, for example "GMAIL_FETCH_EMAILS".'),
-  ),
-  toolkit: v.pipe(
-    v.nullable(v.pipe(v.string(), v.maxLength(64))),
-    v.description('Toolkit slug that owns the tool (for example "gmail"), or null to infer it from the discovered catalog.'),
   ),
   arguments_json: v.pipe(
     v.string(),
@@ -118,8 +112,8 @@ function parseArgumentsJson(raw: string): Record<string, unknown> {
 /**
  * Builds the Composio meta-tools exposed to the chat LLM.
  *
- * Mount only when Composio is enabled and at least one source (cloud or local)
- * is ready, and pair with {@link COMPOSIO_TOOLSET_PROMPT}.
+ * Mount only when the user is signed in, the rollout flag is enabled, and at
+ * least one external app is connected. Pair with {@link COMPOSIO_TOOLSET_PROMPT}.
  */
 export async function createComposioTools(runtime: ComposioToolRuntime): Promise<Tool[]> {
   const [listSchema, searchSchema, executeSchema] = await Promise.all([
@@ -131,7 +125,7 @@ export async function createComposioTools(runtime: ComposioToolRuntime): Promise
   return [
     rawTool({
       name: COMPOSIO_LIST_APPS_TOOL_NAME,
-      description: 'List the external apps currently connected and enabled in Composio (for example Gmail, Google Calendar, Notion, GitHub).',
+      description: 'List the external apps currently connected in Composio (for example Gmail, Google Calendar, Notion, GitHub).',
       parameters: listSchema,
       execute: async (rawInput) => {
         const parsed = v.safeParse(listAppsParameters, rawInput)
@@ -140,7 +134,7 @@ export async function createComposioTools(runtime: ComposioToolRuntime): Promise
 
         const apps = await runtime.listConnectedApps(parsed.output.search)
         if (apps.length === 0)
-          return 'No external apps are currently connected and enabled in Composio. Ask the user to connect an app in Settings > Modules > Composio.'
+          return 'No external apps are currently connected in Composio. Ask the user to connect an app in Settings > Modules > Composio.'
 
         return JSON.stringify({ connectedApps: apps })
       },
@@ -182,7 +176,6 @@ export async function createComposioTools(runtime: ComposioToolRuntime): Promise
         const args = parseArgumentsJson(parsed.output.arguments_json)
         const result = await runtime.executeTool({
           toolSlug: parsed.output.tool_slug,
-          toolkit: parsed.output.toolkit,
           arguments: args,
         }, abortSignal)
 
