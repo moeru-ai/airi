@@ -43,6 +43,7 @@ import { useAudioContext, useSpeakingStore } from '../../stores/audio'
 import { useBackgroundStore } from '../../stores/background'
 import { useAvatarTouchStore } from '../../stores/character/avatar-touch'
 import { useChatStore } from '../../stores/chat'
+import { useCardRuntimeStore } from '../../stores/chat/card-runtime'
 import { useChatSessionStore } from '../../stores/chat/session-store'
 import { useSharedLive2DExpressionPreview } from '../../stores/live2d'
 import { useAiriCardStore } from '../../stores/modules/airi-card'
@@ -154,6 +155,8 @@ function onVRMInteract(target: VrmInteractionTarget) {
 const { onBeforeMessageComposed, onBeforeSend, onTokenLiteral, onTokenSpecial, onStreamEnd, onAssistantResponseEnd } = useChatStore()
 // This context registers the hooks that speak a reply, so chat actions must run here.
 const releaseSpeechPlayerRole = usePiniaSynced().addRole(syncedRoles.speechPlayer)
+// The runtimes of the recipe cards live where the chat turns run, so this context arms the wakes that parts wait for.
+void useCardRuntimeStore().resumeAll()
 const chatHookCleanups: Array<() => void> = []
 // WORKAROUND: clear previous handlers on unmount to avoid duplicate calls when this component remounts.
 //             We keep per-hook disposers instead of wiping the global chat hooks to play nicely with

@@ -78,7 +78,19 @@ const state = computed(() => moving.value ? moving.value.state : props.part.stat
 
 // Gradients and clip paths name each other by id, so every card names its own ids apart from the other cards.
 const idPrefix = `card-${useId()}`
-const node = computed(() => readCardNode(props.script.view(props.part.data, state.value, props.card), idPrefix).node)
+/** Ticks while a card that counts time from `Date` shows, so it draws again. Nothing stores the ticks. */
+const clock = shallowRef(0)
+const node = computed(() => {
+  void clock.value
+  return readCardNode(props.script.view(props.part.data, state.value, props.card), idPrefix).node
+})
+const REDRAW_MS: Record<string, number> = { second: 1000, minute: 60_000 }
+watch(() => node.value?.tag === 'card' ? REDRAW_MS[node.value.attrs.redraw ?? ''] : undefined, (interval, _old, onCleanup) => {
+  if (!interval)
+    return
+  const timer = setInterval(() => clock.value++, interval)
+  onCleanup(() => clearInterval(timer))
+}, { immediate: true })
 
 /** The runtime of a preview, and the wake and the held use that it keeps in the view. */
 const previewWake = shallowRef<ChatPartWake>()

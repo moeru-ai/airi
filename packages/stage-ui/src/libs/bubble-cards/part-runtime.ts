@@ -3,11 +3,11 @@ import type { CardEffects, CardEvent, CardFetchRequest, CardScript } from './scr
 
 /**
  * Where an event comes from. The origin decides which effects of the event apply:
- * - `hand`: a press, the end of a drag or a pinch, or a file that the owner picked. Every effect applies.
+ * - `hand`: a press, the end of a drag or a pinch, a field, or a file that the owner picked. Every effect applies.
  * - `answer`: the answer of an ask or the response of a fetch. Every effect applies, except `send`, `open`, and `save`.
  * - `wake`: a wake of the card. The same effects as an answer apply.
- * - `model`: an event from the model in a turn. Only `update` and `end` apply, so a card and the model never start each
- *   other in a loop.
+ * - `model`: an event from the model in a turn. Only `update`, `end`, and `wake` apply, so the model can start a timer
+ *   that it showed, and a card and the model never call each other in a loop.
  */
 export type CardEventOrigin = 'hand' | 'answer' | 'wake' | 'model'
 
@@ -28,6 +28,12 @@ export interface CardPartView {
   wake?: ChatPartWake
 }
 
+/**
+ * Why a use did not run: the owner said no, the recipe did not declare the capability, the card used its calls, or a
+ * newer use of the card took the place of one that waited for the owner.
+ */
+export type CardRefusal = 'owner' | 'missing' | 'limit' | 'replaced'
+
 /** A change of the part. A `wake` of null removes the wake that waits. */
 export interface CardPartChange {
   state?: unknown
@@ -40,8 +46,12 @@ export interface CardPartChange {
 export interface CardPartHost {
   /** The script of the part. Undefined when its card is gone, for example after the recipe was turned off. */
   script: () => Promise<{ script: CardScript, card?: string } | undefined>
-  /** The part now. Undefined when the part takes no more events: it ended, a newer part of its kind came, or it is gone. */
+  /** Loads what `read` needs, for example the messages of a session that no window opened since the start. */
+  load?: () => Promise<void>
+  /** The part now. Undefined when the part takes no more events: it ended, its chat is archived, or it is gone. */
   read: () => CardPartView | undefined
+  /** The part takes no more events, for example after a wake found it deleted. The owner of the runtime drops it. */
+  forget?: () => void
   write: (change: CardPartChange) => Promise<void>
   capability: (kind: CardHeldKind | 'files') => CardCapability
   /** Shows that a use waits for the owner, or hides it with undefined. */
@@ -65,40 +75,36 @@ export type CardDispatchResult
     | { status: 'problem', problem: string }
 
 /**
- * The part that `partId` names in a stored reply, while it takes events: it did not end, and no newer part of its kind
- * came after it in the session. The latest part of a kind is the one that the model and the owner play on.
+ * The part that `partId` names in a stored reply, while it takes events: its card did not end it. Two parts of one kind
+ * live side by side, for example two reminders, so each event names its part.
  *
  * @example
  * livePartOf(messages, 'reply-1', 'board')
- * // => { type: 'part', id: 'board', kind: 'recipe/user:a/board', ... }, or undefined after a newer board
+ * // => { type: 'part', id: 'board', kind: 'recipe/user:a/board', ... }, or undefined after its card ended it
  */
 export function livePartOf(messages: readonly ChatHistoryItem[], messageId: string, partId: string): ChatSlicesPart | undefined {
-  const index = messages.findIndex(message => message.id === messageId)
-  const message = messages[index]
+  const message = messages.find(entry => entry.id === messageId)
   if (message?.role !== 'assistant' || !message.slices)
     return undefined
-  const position = message.slices.findIndex(slice => slice.type === 'part' && slice.id === partId)
-  const part = message.slices[position]
-  if (part?.type !== 'part' || part.ended)
-    return undefined
-  const newer = (slices: readonly unknown[] | undefined) => slices?.some(slice => (slice as ChatSlicesPart).type === 'part' && (slice as ChatSlicesPart).kind === part.kind)
-  if (newer(message.slices.slice(position + 1)))
-    return undefined
-  for (const later of messages.slice(index + 1)) {
-    if (later.role === 'assistant' && newer(later.slices))
-      return undefined
-  }
-  return part
+  const part = message.slices.find(slice => slice.type === 'part' && slice.id === partId)
+  return part?.type === 'part' && !part.ended ? part : undefined
 }
 
 /** Each press of the owner allows one of each call in the events that follow from it. */
 const PRESS_ALLOWS: readonly CardCall[] = ['ask', 'fetch', 'report']
 
-/** A use that waits for the owner, with the calls that its press still allows. */
+/**
+ * A part calls without a press at most once in this time for each kind of call, for example a fetch on an hourly wake
+ * or a report at the end of a timer that the model started. A card that loops costs at most one model call and one
+ * request a minute.
+ */
+const FREE_CALL_INTERVAL_MS = 60_000
+
+/** A use that waits for the owner. */
 interface HeldUse {
   kind: CardHeldKind
   run: () => Promise<void>
-  refuse: () => Promise<void>
+  refuse: (reason: CardRefusal) => Promise<void>
 }
 
 /**
@@ -107,11 +113,12 @@ interface HeldUse {
  * in Settings. A view only draws the part and sends the events of the hand.
  *
  * A press of the owner allows one ask, one fetch, and one report in the events that follow from it, its answers and
- * its wakes. So a card calls the model or the network only as often as the owner presses, and never in a loop.
+ * its wakes. Without a press, a part makes each kind of call at most once a minute. A call over that comes back to the
+ * card as a refusal, and an event that brings a refusal makes no call, so a card never calls in a loop.
  *
  * The part keeps at most one wake and one use that waits for the owner. A new one replaces the old one. The wake is
- * stored in the part, so it fires again after a restart once the part shows. `dispose` stops the wake and the calls on
- * their way, and the part keeps what it stored.
+ * stored in the part, so it fires again after a restart. `dispose` stops the wake and the calls on their way, and the
+ * part keeps what it stored.
  */
 export class CardPartRuntime {
   private timer: ReturnType<typeof setTimeout> | undefined
@@ -121,18 +128,25 @@ export class CardPartRuntime {
   private calls = new AbortController()
   /** Events run one at a time, so each one reads the state that the one before it wrote. */
   private queue: Promise<unknown> = Promise.resolve()
+  /** When the part last made each kind of call without a press. */
+  private freeCalls: Partial<Record<CardCall, number>> = {}
 
   constructor(private readonly host: CardPartHost) {}
 
-  /** Runs one event. A drag can pass the state that it draws now, so the event reads the state under the hand. */
-  dispatch(event: CardEvent, origin: CardEventOrigin, options: { base?: { state: unknown, text: string }, allows?: readonly CardCall[] } = {}): Promise<CardDispatchResult> {
-    const run = this.queue.then(() => this.run(event, origin, options.base, [...(options.allows ?? (origin === 'hand' ? PRESS_ALLOWS : []))]))
+  /**
+   * Runs one event. A drag can pass the state that it draws now, so the event reads the state under the hand. An event
+   * that brings a refusal is `quiet`: it makes no call.
+   */
+  dispatch(event: CardEvent, origin: CardEventOrigin, options: { base?: { state: unknown, text: string }, allows?: readonly CardCall[], quiet?: true } = {}): Promise<CardDispatchResult> {
+    const allows = [...(options.allows ?? (origin === 'hand' ? PRESS_ALLOWS : []))]
+    const run = this.queue.then(() => this.run(event, origin, options.base, allows, options.quiet ?? false))
     this.queue = run.catch(() => {})
     return run
   }
 
   /** Arms the wake that the part stores, for example after a restart. A wake that is due fires now. */
-  resume() {
+  async resume() {
+    await this.host.load?.()
     const wake = this.host.read()?.wake
     if (wake && this.armedAt !== wake.at)
       this.arm(wake)
@@ -146,7 +160,7 @@ export class CardPartRuntime {
     if (!held)
       return
     if (choice === 'deny')
-      return held.refuse()
+      return held.refuse('owner')
     if (choice === 'always')
       await this.host.allowAlways(held.kind)
     return held.run()
@@ -163,11 +177,13 @@ export class CardPartRuntime {
     this.held = undefined
   }
 
-  private async run(event: CardEvent, origin: CardEventOrigin, base: { state: unknown, text: string } | undefined, allows: CardCall[]): Promise<CardDispatchResult> {
+  private async run(event: CardEvent, origin: CardEventOrigin, base: { state: unknown, text: string } | undefined, allows: CardCall[], quiet: boolean): Promise<CardDispatchResult> {
+    await this.host.load?.()
     const part = this.host.read()
     if (!part) {
       this.dispose()
-      return { status: 'problem', problem: 'The card takes no more events: it ended, or a newer card of its kind came.' }
+      this.host.forget?.()
+      return { status: 'problem', problem: 'The card takes no more events: its card ended it, or its chat is archived.' }
     }
     const loaded = await this.host.script()
     if (!loaded)
@@ -193,7 +209,7 @@ export class CardPartRuntime {
       change.ended = true
       change.wake = null
     }
-    else if (effects.wake && origin !== 'model') {
+    else if (effects.wake) {
       change.wake = { at: Date.now() + effects.wake.after, name: effects.wake.name, value: effects.wake.value }
       if (allows.length)
         change.wake.allows = [...allows]
@@ -201,8 +217,11 @@ export class CardPartRuntime {
     if (Object.keys(change).length)
       await this.host.write(change)
 
-    // The end of an activity is the moment that a card reports most, so the report goes out before the part closes.
-    if (origin !== 'model' && effects.report && this.take(allows, 'report'))
+    // The model is in a turn already, and an event that brings a refusal must not call again, so neither calls.
+    const calls = origin !== 'model' && !quiet
+    // The end of an activity is the moment that a card reports most, so the report goes out before the part closes. A
+    // report has no answer, so one over the limit drops.
+    if (calls && effects.report && this.take(allows, 'report'))
       this.host.report(effects.report)
     // An answer cannot reach a part that ended, so an ended part asks and fetches nothing.
     if (effects.end) {
@@ -214,11 +233,19 @@ export class CardPartRuntime {
     else if (change.wake === null)
       this.disarm()
 
-    if (origin !== 'model') {
-      if (effects.ask && this.take(allows, 'ask'))
-        this.use('model', () => this.ask(effects.ask!.prompt, text, allows))
-      if (effects.fetch && this.take(allows, 'fetch'))
-        this.use('network', () => this.fetch(effects.fetch!, allows), effects.fetch.name)
+    if (calls && effects.ask) {
+      const prompt = effects.ask.prompt
+      if (this.take(allows, 'ask'))
+        this.use('model', () => this.ask(prompt, text, allows), 'answer')
+      else
+        void this.refuse('answer', 'limit')
+    }
+    if (calls && effects.fetch) {
+      const request = effects.fetch
+      if (this.take(allows, 'fetch'))
+        this.use('network', () => this.fetch(request, allows), request.name)
+      else
+        void this.refuse(request.name, 'limit')
     }
 
     const hand: CardHandEffects = {}
@@ -235,23 +262,32 @@ export class CardPartRuntime {
     return { status: 'done', changed: Boolean(update) || Boolean(change.ended), text, hand: Object.keys(hand).length ? hand : undefined }
   }
 
-  /** Takes one call from what the press allows. */
+  /** Takes one call: from what the press allows, or else from the minute of the part. */
   private take(allows: CardCall[], call: CardCall) {
     const index = allows.indexOf(call)
-    if (index < 0)
+    if (index >= 0) {
+      allows.splice(index, 1)
+      return true
+    }
+    const now = Date.now()
+    const last = this.freeCalls[call]
+    if (last !== undefined && now - last < FREE_CALL_INTERVAL_MS)
       return false
-    allows.splice(index, 1)
+    this.freeCalls[call] = now
     return true
   }
 
+  /** Sends the card the refusal of a use, as the event that its answer would have been. */
+  private refuse(event: string, reason: CardRefusal) {
+    return this.dispatch({ name: event, value: { refused: true, reason } }, 'answer', { quiet: true })
+  }
+
   /** Runs a use of a capability, or holds it for the owner. A recipe without the capability gets a refusal. */
-  private use(kind: CardHeldKind, run: () => Promise<void>, refusedEvent = 'answer') {
-    const refuse = async () => {
-      await this.dispatch({ name: refusedEvent, value: { refused: true } }, 'answer')
-    }
+  private use(kind: CardHeldKind, run: () => Promise<void>, event: string) {
+    const refuse = (reason: CardRefusal) => this.refuse(event, reason).then(() => {})
     const capability = this.host.capability(kind)
     if (capability === 'missing') {
-      void refuse()
+      void refuse('missing')
       return
     }
     if (capability === 'allowed') {
@@ -263,7 +299,7 @@ export class CardPartRuntime {
     this.held = { kind, run, refuse }
     this.host.hold(kind)
     if (replaced)
-      void replaced.refuse()
+      void replaced.refuse('replaced')
   }
 
   private async ask(prompt: string, text: string, allows: CardCall[]) {

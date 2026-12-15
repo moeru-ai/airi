@@ -98,11 +98,13 @@ const SVG_TAGS = new Set([
  */
 const APP_TAGS = new Set(['card', 'icon'])
 const APP_ATTRIBUTES: Record<string, ReadonlySet<string>> = {
-  card: new Set(['title', 'subtitle', 'icon', 'tone']),
+  card: new Set(['title', 'subtitle', 'icon', 'tone', 'redraw']),
   icon: new Set(['name']),
 }
 /** The tones of a card frame. They match the tones of the card programs of the chat. */
 const TONES = new Set(['sky', 'violet', 'lime', 'rose', 'amber'])
+/** How often a card draws again while it shows, to count time from `Date` without storing anything. */
+const REDRAWS = new Set(['second', 'minute'])
 /** A Tabler icon name. */
 const ICON_NAME = /^[a-z0-9-]+$/
 
@@ -295,6 +297,8 @@ export function readCardNode(raw: unknown, idPrefix: string): CardNodeReading {
           problems.push(`The ${key} "${String(entry)}" of <${tag}> drops: it must be a Tabler icon name in lowercase words with dashes.`)
         else if (key === 'tone' && !TONES.has(text))
           problems.push(`The tone "${String(entry)}" of <card> drops: use one of ${[...TONES].join(', ')}.`)
+        else if (key === 'redraw' && !REDRAWS.has(text))
+          problems.push(`The redraw "${String(entry)}" of <card> drops: use one of ${[...REDRAWS].join(', ')}.`)
         else if (text)
           element.attrs[key] = text.slice(0, 200)
         continue
@@ -376,7 +380,7 @@ export function cardElementsPrompt() {
     `- Other props are SVG attributes: ${[...SVG_ATTRIBUTES].join(', ')}. HTML elements take only ${[...HTML_ATTRIBUTES].join(', ')}, and progress and meter also take value, min, and max.`,
     '- Events: `onPress: "name"` on any element sends `{ name, value }` to `on` at a press, with the `value` prop of the element. `onDrag: "name"` sends `{ name, value: { phase: "move", dx, dy } }` in pixels on each frame of a drag, and `{ phase: "end" }` at the release. `onZoom: "name"` sends `{ name, value: { phase: "move", scale } }` on a pinch, and `{ phase: "end" }` after it.',
     `- Fields: \`h('input', { type, value, placeholder, onInput: 'name' })\` with a type of ${[...FIELD_TYPES].join(', ')}, or \`h('textarea', { value, rows, onInput: 'name' })\`. \`onInput\` sends \`{ name, value: text }\` as the owner types, and the card stores the state when the field loses focus or the owner presses Enter. Keep the text in the state, and show it as \`value\`.`,
-    '- `Date` gives the time now, so `view` can count the days to a date. The card draws again each time it shows.',
+    `- \`Date\` gives the time now, so \`view\` can count the time to a date. The card draws again each time it shows. To show time that passes, keep the start or the end in the state, count the rest from \`Date\` in \`view\`, and set \`redraw\` on the card to ${[...REDRAWS].join(' or ')}. It draws again while it shows and stores nothing. Use a wake only for a moment that changes the state, for example the end of a timer.`,
     '- No class names, no links, no images from the web, and no url() except `url(#id)` for a gradient or a clip path.',
   ].join('\n')
 }

@@ -16,6 +16,7 @@ const cardEventParameters = strictObject({
   kind: pipe(string(), minLength(1), description('The kind of the card, one of the kinds that the description lists.')),
   name: pipe(string(), minLength(1), description('The name of the event, as the card script reads it in `on`.')),
   value: nullable(pipe(string(), description('The value of the event, as JSON text. Null for none.'))),
+  part: nullable(pipe(string(), description('The part that builtIn_showPart returned, when the conversation shows more than one card of the kind. Null for the latest card of the kind.'))),
 })
 
 /**
@@ -29,13 +30,13 @@ type CardEventResult
     | { status: 'unchanged', text: string }
     | { status: 'problems', problems: string[] }
 
-/** Where the latest part of a kind is in a session, with what it holds now. */
-function latestPartOf(messages: readonly ChatHistoryItem[], kind: string) {
+/** Where a part of a kind is in a session: the part that `partId` names, or else the latest part of the kind. */
+function partOf(messages: readonly ChatHistoryItem[], kind: string, partId: string | null) {
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index]!
     if (message.role !== 'assistant' || !message.id)
       continue
-    const part = message.slices?.findLast(slice => slice.type === 'part' && slice.kind === kind)
+    const part = message.slices?.findLast(slice => slice.type === 'part' && slice.kind === kind && (partId === null || slice.id === partId))
     if (part?.type === 'part')
       return { messageId: message.id, part }
   }
@@ -47,8 +48,9 @@ function latestPartOf(messages: readonly ChatHistoryItem[], kind: string) {
  * next move of the character in a game. The runtime of the part runs it through the card script, and the part changes
  * in place, so a game keeps one board. The model writes no state itself: only the update of the script reaches the part.
  *
- * An event from the model keeps only the update and the end. A send, a report, an ask, a fetch, or a wake from it
- * drops, so a card and the model cannot start each other in a loop. A part that ended takes no events.
+ * An event from the model keeps the update, the end, and the wake, so the model can start a timer that it showed. A
+ * send, a report, an ask, or a fetch from it drops, so a card and the model cannot call each other in a loop. A part
+ * that ended takes no events.
  *
  * Use when:
  * - A usable recipe brings cards, and the run belongs to a session. The caller offers the tool only then.
@@ -66,8 +68,9 @@ export async function createCardEventTool(options: {
     rawTool({
       name: CARD_EVENT_TOOL_NAME,
       description: [
-        'Sends an event to the latest card of a kind in this conversation, as if the card got it, for example your move in a game that its card shows. The card changes in place, so do not show a new part for it.',
-        'Use it when the steps of a recipe say so, or when a card sent you a message that needs your answer in that card.',
+        'Sends an event to a card that this conversation shows, as if the card got it, for example your move in a game that its card shows. The card changes in place, so do not show a new part for it.',
+        'Use it when the steps of a recipe say so, when a card sent you a message that needs your answer in that card, or to start a card that you showed, for example a timer that the owner asked you to set.',
+        'The card keeps the update, the end, and a wake of the event. It asks, fetches, and reports nothing from it.',
         `The kinds: ${cards.map(({ recipe, kind }) => `${kind} (recipe "${recipe.name}")`).join(', ')}.`,
       ].join('\n'),
       parameters: await toJsonSchema(cardEventParameters),
@@ -78,9 +81,13 @@ export async function createCardEventTool(options: {
         const entry = cards.find(({ kind }) => kind === parsed.output.kind)
         if (!entry)
           return JSON.stringify({ status: 'problems', problems: [`No card has the kind "${parsed.output.kind}". Use one of the kinds in the description.`] } satisfies CardEventResult)
-        const found = latestPartOf(options.messages(), entry.kind)
-        if (!found)
-          return JSON.stringify({ status: 'problems', problems: [`This conversation shows no card of the kind "${entry.kind}". Show one first with builtIn_showPart.`] } satisfies CardEventResult)
+        const found = partOf(options.messages(), entry.kind, parsed.output.part)
+        if (!found) {
+          const problem = parsed.output.part === null
+            ? `This conversation shows no card of the kind "${entry.kind}". Show one first with builtIn_showPart.`
+            : `This conversation shows no card of the kind "${entry.kind}" with the part "${parsed.output.part}". Give the part that builtIn_showPart returned, or null for the latest card.`
+          return JSON.stringify({ status: 'problems', problems: [problem] } satisfies CardEventResult)
+        }
         let value: unknown
         try {
           value = parsed.output.value === null ? undefined : JSON.parse(parsed.output.value)

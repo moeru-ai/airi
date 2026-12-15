@@ -14,11 +14,11 @@ export const SHOW_PART_TOOL_NAME = 'builtIn_showPart'
 /**
  * What the tool returns. The model reads it as JSON.
  * - `problems`: the part does not draw with its card. The model fixes the data and calls again.
- * - `shown`: the part shows in the reply.
+ * - `shown`: the part shows in the reply. `part` is its id, which `builtIn_cardEvent` takes to name this part.
  */
 export type ShowPartResult
   = | { status: 'problems', problems: string[] }
-    | { status: 'shown' }
+    | { status: 'shown', part: string }
 
 const showPartParameters = strictObject({
   kind: pipe(string(), minLength(1), description('The kind of the part, one of the kinds that the description lists.')),
@@ -28,7 +28,7 @@ const showPartParameters = strictObject({
 
 const showPartResultSchema = union([
   object({ status: literal('problems'), problems: array(string()) }),
-  object({ status: literal('shown') }),
+  object({ status: literal('shown'), part: string() }),
 ])
 
 // A finished call holds its arguments and its result as JSON text. The arguments also hold the summary that every call
@@ -49,7 +49,7 @@ function partOf(args: string, result: unknown): ChatSlicesPart[] {
   catch {
     return []
   }
-  return [{ type: 'part', id: nanoid(), kind: input.output.kind, data, text: input.output.text.trim() }]
+  return [{ type: 'part', id: outcome.output.part, kind: input.output.kind, data, text: input.output.text.trim() }]
 }
 
 /** Calls of the part tool add their part to the reply in place of the call. */
@@ -92,7 +92,8 @@ export async function createShowPartTool(recipes: readonly Recipe[]): Promise<To
         const problems = await problemsOfRecipeCards(entry.recipe.module, [{ name: entry.card.name, data }], entry.recipe.permissions?.map(permission => permission.kind))
         if (problems.length > 0)
           return JSON.stringify({ status: 'problems', problems } satisfies ShowPartResult)
-        return JSON.stringify({ status: 'shown' } satisfies ShowPartResult)
+        // The call names the part now, so the model can send its events to this part later.
+        return JSON.stringify({ status: 'shown', part: nanoid() } satisfies ShowPartResult)
       },
     }),
   ]

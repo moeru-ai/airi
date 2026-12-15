@@ -248,7 +248,8 @@ interface CardEvent { name: string, value?: unknown }
 - A drag or a pinch sends a move on each frame and an end at the release. The card draws each move from the state that `on` returns, and the part stores only the last state at the end, so a drag never writes the chat on every frame.
 - `on` checks the event against the data and the state, and returns an effect. The host applies the effect with the context of the card.
 - A locked card draws its elements and takes no events.
-- A script keeps nothing between calls, so a card draws the same after a reload and in an old message. Only `Date` differs: it gives the time now, so a card can count the days to a date. The card reads it each time it draws.
+- A script keeps nothing between calls, so a card draws the same after a reload and in an old message. Only `Date` differs: it gives the time now, so a card can count the time to a date. The card reads it each time it draws.
+- `redraw: 'second' | 'minute'` on `card` draws the card again at that pace while it shows. A card shows time that passes this way and stores nothing, so a running timer does not write the chat each second.
 
 The check of a recipe runs `view` with the example of each card and reports every element, attribute, and style that drops. The model reads the report and fixes the card before the owner sees it.
 
@@ -325,19 +326,21 @@ interface CardEffects {
 - `report` delivers one line to the conversation as a notice of the recipe. The character reads it and answers, or stays quiet. The owner sees a notice, not a message of the owner.
 - `fetch` uses the capability `network`. Only `http:` and `https:` go out. The response is `{ status, ok, body }`, with the body as JSON when the response is JSON. A response stops at 256 KB, and a request at 20 seconds.
 - `open` and `save` use the capability `files`.
-- A refused use comes back as `{ refused: true }`, and a failed use as `{ error }`.
+- A refused use comes back as `{ refused: true, reason }`, and a failed use as `{ error }`. The reason is `owner`, `missing` for a capability that the recipe did not declare, `limit` for a call over the limit, or `replaced` for a use that a newer use of the part took the place of. A report has no answer, so a report over the limit drops.
 
 The origin of an event decides which effects apply:
 
 - An event of the hand applies every effect. `send`, `open`, and `save` apply only there, because they act for the owner or need the hand of the owner in the view.
-- A press of the owner allows one `ask`, one `fetch`, and one `report` in the events that follow from it: its answers and its wakes. A wake stores what the press still allows. So a card calls the model or the network only as often as the owner presses, and never in a loop.
-- An event of the model applies only `update` and `end`, so a card and the model never start each other.
+- A press of the owner allows one `ask`, one `fetch`, and one `report` in the events that follow from it: its answers and its wakes. A wake stores what the press still allows.
+- Without a press, a part makes each kind of call at most once a minute, for example a fetch on an hourly wake, a daily report, or a retry of an ask whose answer did not fit. A card that loops costs at most one model call and one request a minute.
+- An event that brings a refusal makes no call, so a refusal never starts another one.
+- An event of the model applies `update`, `end`, and `wake`, so the model can start a card that it showed, for example a timer that the owner asked it to set. It makes no call, so a card and the model never call each other in a loop.
 
 A part lives in its session, not in a view:
 
 - The runtime of the part runs in the context that runs the chat turns, once for every part, also when two windows show it. The view draws the part and sends the events of the hand. A drag sends the state under the hand with its end.
-- A part takes events until its card returns `end`, or until a newer part of its kind comes in the session. The owner can play on while the conversation goes on. An archived chat and a reply that still streams take no events.
-- A part keeps one wake. A new wake replaces the old one, and a wake fires at least 1 second and at most 1 hour later. The wake is stored in the part, so it fires again after a restart once the part shows, at once when it is due.
+- A part takes events until its card returns `end`. Two parts of one kind live side by side, for example two reminders. `builtIn_showPart` returns the id of its part, and `builtIn_cardEvent` takes the id, or uses the latest part of the kind without one. An archived chat and a reply that still streams take no events.
+- A part keeps one wake. A new wake replaces the old one, and a wake fires at least 1 second and at most 1 hour later. The wake is stored in the part, and an index of the parts that wait lives on the device. The context of the chat turns arms every wake of the index when it starts, also in sessions that no window opened, and a due wake fires at once.
 - An ask or a fetch goes on while the part is off the screen. A use that waits for the owner shows its question in every window that shows the part. A part keeps one use that waits, and a newer use refuses the older one.
 - A preview in Settings runs the same runtime in its view. It keeps its state there and sends nothing.
 

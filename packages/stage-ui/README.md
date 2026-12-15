@@ -75,7 +75,7 @@ The chat offers these tools while a usable recipe brings cards or tools:
 
 A card can ask the character through the effect `ask`, fetch through `fetch`, and open or save a file through `open` and `save`. The recipe must declare the capabilities `model`, `network`, and `files`. A use of `model` or `network` asks the owner first unless the owner turned the asking off.
 
-`useCardRuntimeStore` (`stores/chat/card-runtime.ts`) owns every part of a recipe card in the chat. It runs the events in the context of the chat turns, keeps the wakes, and holds the asks and the fetches, also while no window shows the part. The view only draws the part and sends the events of the hand. A part takes events until its card ends it or a newer part of its kind comes. A press of the owner allows one ask, one fetch, and one report in the events that follow it.
+`useCardRuntimeStore` (`stores/chat/card-runtime.ts`) owns every part of a recipe card in the chat. It runs the events in the context of the chat turns, keeps the wakes, and holds the asks and the fetches, also while no window shows the part. The view only draws the part and sends the events of the hand. A part takes events until its card ends it. A press of the owner allows one ask, one fetch, and one report in the events that follow it, and without a press a part makes each kind of call at most once a minute. The context of the chat turns arms every waiting wake when it starts, from an index in `database/repos/card-wakes.repo.ts`.
 
 ## Account usage
 
