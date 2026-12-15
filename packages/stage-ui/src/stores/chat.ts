@@ -473,8 +473,10 @@ export const useChatStore = defineStore('chat', () => {
       // Loaded history binds the original turn in this session. Missing history grants no restricted tools.
       // Resolve synchronously, before startSend owns cancellation, rather than hydrating a stale session here.
       const tools = source?.tools?.filter(tool => continuation?.tools.some(selected => selected.name === tool.name))
-      // A notice that a card started keeps that card, so the Host reads what the owner allowed for the cards of its recipe.
-      const request = startSend({ sessionId, text: notice.text, messageId, tools }, false, { notice: { source: notice.source }, ...(notice.sentByCard ? { sentByCard: { ...notice.sentByCard } } : {}) })
+      // A notice that a card started keeps that card, and so does a notice that continues a turn of a card, for example the
+      // result of a command that the owner approved there. The Host then reads what the owner allowed for that recipe.
+      const sentByCard = notice.sentByCard ?? (source?.role === 'user' ? source.sentByCard : undefined)
+      const request = startSend({ sessionId, text: notice.text, messageId, tools }, false, { notice: { source: notice.source }, ...(sentByCard ? { sentByCard: { ...sentByCard } } : {}) })
       const cancel = () => {
         void cancelTurn({ sessionId, turnId: messageId })
       }
