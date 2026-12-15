@@ -42,7 +42,7 @@ watch(signedIn, (value) => {
     <InboxPanel
       :messages="messages" :now="now" :unread="unread" :loading="loading" :error="error" :has-more="hasMore"
       surface="drawer"
-      @open="inbox.markRead" @read-all="inbox.markAllRead" @retry="inbox.loadFirstPage" @load-more="inbox.loadMore"
+      @open="inbox.markRead" @leave="open = false" @read-all="inbox.markAllRead" @retry="inbox.loadFirstPage" @load-more="inbox.loadMore"
     >
       <template #leading>
         <IconButton

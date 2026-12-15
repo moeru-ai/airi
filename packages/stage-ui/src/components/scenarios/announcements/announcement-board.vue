@@ -31,6 +31,8 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   /** Fired when the user clicks an announcement's external call-to-action link. */
   actionClick: [item: AnnouncementContent]
+  /** The action link changed the page in the same tab, so a host modal or drawer can close. */
+  leave: []
   /** Fired when the user asks to load the list again after it failed. */
   retry: []
 }>()
@@ -148,6 +150,7 @@ function formatShortDate(startsAt: string): string {
       variant="compact"
       :cover-failed="!hasCover(selectedItem)"
       @action-click="emit('actionClick', $event)"
+      @leave="emit('leave')"
       @cover-error="markCoverFailed"
     />
   </div>
@@ -216,6 +219,7 @@ function formatShortDate(startsAt: string): string {
             variant="reading"
             :cover-failed="!hasCover(item)"
             @action-click="emit('actionClick', $event)"
+            @leave="emit('leave')"
             @cover-error="markCoverFailed"
           />
         </TabsContent>
@@ -240,6 +244,7 @@ function formatShortDate(startsAt: string): string {
             variant="reading"
             :cover-failed="!hasCover(selectedItem)"
             @action-click="emit('actionClick', $event)"
+            @leave="emit('leave')"
             @cover-error="markCoverFailed"
           />
         </div>
