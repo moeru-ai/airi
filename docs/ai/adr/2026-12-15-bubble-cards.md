@@ -346,7 +346,7 @@ interface CardEffects {
 ```
 
 - `ask` uses the capability `model`. The host asks the character with its persona, the steps of the recipe, the text of the part, and the prompt. The ask has no tools, and the conversation does not see it. The value of the answer is the parsed JSON when the reply is JSON, else the text.
-- `report` delivers one line to the conversation as a notice of the recipe. The character reads it and answers, or stays quiet. The owner sees a notice labeled as a report of the card, not a message of the owner and not a background task.
+- `report` delivers one line to the conversation as a notice of the recipe. The character reads it and answers, or stays quiet. On the desktop, the Host asks for each terminal and Computer Use action of the turn that a report starts, also in a session with Full or Auto, because the owner did not start that turn. The owner sees a notice labeled as a report of the card, not a message of the owner and not a background task.
 - `fetch` uses the capability `network`. Only `http:` and `https:` go out. The response is `{ status, ok, body }`, with the body as JSON when the response is JSON. A response stops at 256 KB, and a request at 20 seconds.
 - `open` and `save` use the capability `files`.
 - A refused use comes back as `{ refused: true, reason }`, and a failed use as `{ error }`. The reason is `owner`, `missing` for a capability that the recipe did not declare, `limit` for a call over the limit, or `replaced` for a use that a newer use of the part took the place of. A report has no answer, so a report over the limit drops.

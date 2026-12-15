@@ -5,6 +5,12 @@ export const chatRequestSchema = v.strictObject({
   sessionId: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
   turnId: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
   text: v.pipe(v.string(), v.maxLength(1_048_576)),
+  /**
+   * Who started the turn, when the owner did not. `card`: a card of a recipe started it with a report. The Host asks for
+   * each action of such a turn, because Full and Auto stand for the owner, and a card reports on a timer with text that
+   * its code wrote. A request without it keeps the mode of its session.
+   */
+  origin: v.optional(v.picklist(['card'])),
 })
 
 export type ChatRequestInput = v.InferOutput<typeof chatRequestSchema>

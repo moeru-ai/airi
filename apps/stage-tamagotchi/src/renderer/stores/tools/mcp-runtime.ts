@@ -7,6 +7,7 @@ import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-appr
 import { getSpeechBusContext, voiceGenerationEnded } from '@proj-airi/stage-ui/services/speech/bus'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
+import { cardNoticeNameOf } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { createLiveComputerUseReceipts } from '@proj-airi/stage-ui/stores/live-computer-use-receipts'
 import { createMcpTools } from '@proj-airi/stage-ui/tools/mcp'
 import { onScopeDispose } from 'vue'
@@ -60,9 +61,11 @@ export function useMcpRuntime() {
   }
 
   const stopBeforeSend = chat.onBeforeSend(async (text, context) => {
-    const { sessionId, turnId } = context
+    const { sessionId, turnId, message } = context
     deliveries.clear(sessionId)
-    const requestId = await admit({ sessionId, turnId, text })
+    // A report of a card starts this turn, not the owner, so the Host asks for each of its actions.
+    const fromCard = message.role === 'user' && message.notice !== undefined && cardNoticeNameOf(message.notice.source) !== undefined
+    const requestId = await admit({ sessionId, turnId, text, ...(fromCard ? { origin: 'card' as const } : {}) })
     if (requestId)
       deliveries.begin(context, requestId)
   })

@@ -39,6 +39,8 @@ Main sends each action to each chat window, and takes the decision only over IPC
 The card stays out of the shared approval channel of the windows, because any page of the app origin can use it.
 Auto stands in for the user until the grant expires, then the lane returns to Ask.
 Full grants session-scoped execution for that lane.
+A turn that the report of a recipe card started asks for each action on both lanes, whatever the mode of its session.
+Full and Auto stand for the owner. A card can report on a timer, with text that its code wrote.
 Before Auto or Full applies, the chat menu shows a note of what the mode allows.
 The note carries a token. The grant with that token keeps the workspace or the app that the note names.
 With Remember on, the menu skips the note of that mode on this device. Settings > MCP shows the notes again.

@@ -265,6 +265,16 @@ export class PendingActionManager {
     return this.liveGrant(lane, sessionId, senderWebContentsId)?.mode ?? 'ask'
   }
 
+  /**
+   * Ask, Auto, or Full for one action of a request. A turn that a card started asks for each action, so the mode of its
+   * session does not reach it. See `chatRequestSchema.origin`.
+   */
+  modeForRequest(lane: TurboLane, requestId: string, sessionId: string, senderWebContentsId: number | undefined): SessionApprovalMode {
+    if (this.requests.get(requestId)?.record.origin === 'card')
+      return 'ask'
+    return this.grantMode(lane, sessionId, senderWebContentsId)
+  }
+
   /** Auto returns to Ask at `expiresAt`. */
   grantDetails(lane: TurboLane, sessionId: string, senderWebContentsId: number | undefined): ApprovalGrantDetails {
     const grant = this.liveGrant(lane, sessionId, senderWebContentsId)
