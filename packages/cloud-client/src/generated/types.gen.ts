@@ -425,6 +425,12 @@ export type AnnouncementServiceListAnnouncementsData = {
          */
         limit?: number;
         offset?: number;
+        /**
+         * Optional SemVer 2.0.0 version of the calling client (for example "0.16.1").
+         * Announcements with a minimum version hide from unversioned clients; announcements
+         * with only a maximum version still reach unversioned legacy clients.
+         */
+        clientVersion?: string;
     };
     url: '/v1/announcements';
 };

@@ -126,7 +126,7 @@ Entry points show nothing while the user is signed out. Announcements are a sepa
 ## Announcements
 
 Announcements are public Cloud messages for all users on a stage surface.
-`useAnnouncements(client, locale)` in `composables/announcements.ts` reads `GET /v1/announcements` through `getCloudUrl()` without credentials.
+`useAnnouncements(client, locale, options)` in `composables/announcements.ts` reads `GET /v1/announcements` through `getCloudUrl()` without credentials, forwarding an optional normalized SemVer `clientVersion` query parameter when provided (`null` pauses the initial request while an async host such as Electron IPC resolves the installed app version).
 The composable validates each entry and resolves relative cover paths against the Cloud base URL, including the Web BFF `/cloud` prefix.
 It polls every minute and filters expired entries every second.
 Locale or client changes abort in-flight requests and clear previous entries. Refresh failures clear stale entries.
