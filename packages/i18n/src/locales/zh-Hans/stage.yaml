@@ -346,6 +346,7 @@ chat:
       stay-quiet: 不回复
       hint: 回复时记着：{hint}
       goto: 转到配方：{name}
+      storage-lost: 这次修改改变了配方存储的数据结构，又没有转换旧数据。批准后，它的卡片会读不到之前存下的数据。
   reply-choices:
     label: 问题
     other: 或者写下你自己的回答

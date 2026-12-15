@@ -1,12 +1,18 @@
 <script setup lang="ts">
+import type { CardStorageDeclaration } from '@proj-airi/stage-ui/libs/bubble-cards/script'
 import type { DecisionAction, Recipe, RecipeFields, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
 
 import type { AnswerRow, RecipeForm } from './recipe-drafts'
 
 import { ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
 import { CARD_HELD_KINDS } from '@proj-airi/stage-ui/libs/bubble-cards/part-runtime'
+import { storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
+import { formatBytes } from '@proj-airi/stage-ui/libs/inference'
+import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
+import { useRecipeStorageStore } from '@proj-airi/stage-ui/stores/recipe-storage'
 import { Button, Checkbox, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, FieldValues } from '@proj-airi/ui'
 import { refDebounced } from '@vueuse/core'
+import { intlFormatDistance } from 'date-fns'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -26,7 +32,7 @@ const emit = defineEmits<{
   (e: 'discard'): void
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const KEY = 'settings.pages.modules.memory-long-term.recipes'
 
 /** The cards preview waits this long after the last keystroke before it loads the code again. */
@@ -96,6 +102,52 @@ onBeforeUnmount(() => {
 
 /** The code and the cards of a recipe. The page shows them when the recipe has them, and the owner can change all of it. */
 const hasCode = Boolean(props.recipe?.module || props.recipe?.cards?.length)
+
+const auth = useAuthStore()
+const recipeStorage = useRecipeStorageStore()
+/** The storage that the saved code declares. The cards read the storage with the saved code, so a draft does not change it. */
+const declaredStorage = ref<CardStorageDeclaration>()
+watch(() => props.recipe?.module, async (module) => {
+  declaredStorage.value = await storageOf(module)
+}, { immediate: true })
+/** What the cards of the recipe stored for the account that is signed in. */
+const storedRecord = computed(() => props.recipe ? recipeStorage.recordOf(props.recipe.id, auth.userId) : undefined)
+/** The section shows when the code asks for storage, and also when stored data stays after the code stopped asking. */
+const storageShown = computed(() => Boolean(declaredStorage.value || storedRecord.value))
+const storageSummary = computed(() => {
+  const record = storedRecord.value
+  if (!record)
+    return undefined
+  return t(`${KEY}.code.storage.summary`, {
+    size: formatBytes(new TextEncoder().encode(JSON.stringify(record.value)).length),
+    time: intlFormatDistance(record.updatedAt, Date.now(), { locale: locale.value }),
+    version: record.version,
+  })
+})
+/** Why the cards no longer read the stored data, or `undefined` while they read it. */
+const storageUnread = computed(() => {
+  const record = storedRecord.value
+  const declared = declaredStorage.value
+  if (!record)
+    return undefined
+  if (!declared)
+    return t(`${KEY}.code.storage.not_declared`)
+  return record.version !== declared.version && !declared.migrates ? t(`${KEY}.code.storage.old_version`) : undefined
+})
+const storageOpen = ref(false)
+// Clearing deletes the data at once, so it takes two presses. Like the delete of a recipe, a mouse that leaves the
+// button disarms it, and so does a loss of focus.
+const clearArmed = ref(false)
+async function clearStorage() {
+  if (!clearArmed.value) {
+    clearArmed.value = true
+    return
+  }
+  clearArmed.value = false
+  if (props.recipe)
+    await recipeStorage.clear(props.recipe.id, auth.userId)
+  storageOpen.value = false
+}
 
 function parsedData(text: string): { value: unknown } | undefined {
   try {
@@ -390,6 +442,49 @@ function discard() {
               v-if="preview.cards.some(item => item.name === card.name.trim())"
               :source="{ ...preview, cards: preview.cards.filter(item => item.name === card.name.trim()) }"
             />
+          </div>
+        </section>
+
+        <section v-if="storageShown" :class="['flex flex-col', 'gap-2']">
+          <div>
+            <h2 :class="['text-sm font-medium']">
+              {{ t(`${KEY}.code.storage.title`) }}
+            </h2>
+            <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+              {{ t(`${KEY}.code.storage.description`) }}
+            </p>
+          </div>
+          <div :class="['flex flex-col', 'gap-2', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900/60', 'p-3']">
+            <p v-if="!storedRecord" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+              {{ t(`${KEY}.code.storage.empty`) }}
+            </p>
+            <template v-else>
+              <div :class="['flex flex-wrap items-center', 'gap-2']">
+                <span :class="['text-xs', 'text-neutral-600 dark:text-neutral-300']">{{ storageSummary }}</span>
+                <Button
+                  size="sm"
+                  :icon="storageOpen ? 'i-mingcute:up-line' : 'i-mingcute:down-line'"
+                  :label="storageOpen ? t(`${KEY}.code.storage.hide`) : t(`${KEY}.code.storage.show`)"
+                  @click="storageOpen = !storageOpen"
+                />
+                <Button
+                  size="sm"
+                  :class="['ms-auto', clearArmed ? 'font-semibold text-red-500! dark:text-red-400!' : '']"
+                  :icon="clearArmed ? 'i-mingcute:delete-2-fill' : 'i-mingcute:delete-2-line'"
+                  :label="clearArmed ? t(`${KEY}.code.storage.clear_confirm`) : t(`${KEY}.code.storage.clear`)"
+                  @click="clearStorage"
+                  @pointerleave="(event: PointerEvent) => event.pointerType === 'mouse' && (clearArmed = false)"
+                  @blur="clearArmed = false"
+                />
+              </div>
+              <p v-if="storageUnread" :class="['text-xs', 'text-red-600 dark:text-red-400']">
+                {{ storageUnread }}
+              </p>
+              <pre
+                v-if="storageOpen"
+                :class="['max-h-64 overflow-auto', 'rounded-lg', 'bg-white dark:bg-neutral-900', 'p-2', 'font-mono text-xs', 'text-neutral-700 dark:text-neutral-300', 'whitespace-pre-wrap break-all']"
+              >{{ JSON.stringify(storedRecord.value, null, 2) }}</pre>
+            </template>
           </div>
         </section>
       </div>

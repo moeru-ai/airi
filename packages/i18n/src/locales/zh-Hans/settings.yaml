@@ -1331,6 +1331,17 @@ pages:
           example_text: 示例文字
           invalid_json: 这不是有效的 JSON。
           cards_description: 每张卡片由代码里同名的脚本来画。旁边是用示例数据画出的预览。
+          storage:
+            title: 卡片存储
+            description: 这个配方的卡片替你记下的数据，比如历史记录或连续天数。你所有的对话读的是同一份。删除配方时一起删除。
+            empty: 卡片还没有存下数据。
+            summary: '{size}，{time}保存，数据版本 {version}'
+            show: 查看数据
+            hide: 收起数据
+            clear: 清空
+            clear_confirm: 再点一次清空
+            old_version: 这份数据的版本比代码旧，代码又不能转换它，卡片已经读不到了。
+            not_declared: 代码已经不再申请存储，卡片读不到这份数据了。
         builtin:
           source: 内置
           reply-cards:

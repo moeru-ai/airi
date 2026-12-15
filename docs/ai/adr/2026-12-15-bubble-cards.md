@@ -223,11 +223,13 @@ A card program costs little: the model writes it in one try, and it only shows i
 ```ts
 // A module that runs in QuickJS. `h` exists in every card script.
 interface CardScript {
-  view: (data: unknown, state: unknown) => CardElement
-  on: (event: CardEvent, data: unknown, state: unknown) => CardEffects | undefined
+  view: (data: unknown, state: unknown, stored: unknown) => CardElement
+  on: (event: CardEvent, data: unknown, state: unknown, stored: unknown) => CardEffects | undefined
 }
 
 export declare const cards: Record<string, CardScript>
+// Only a recipe that keeps data beyond its parts exports it. See "A recipe keeps a storage only when its code asks".
+export declare const storage: { version: number, migrate?: (value: unknown, fromVersion: number) => unknown } | undefined
 
 declare function h(tag: string, props?: object, ...children: unknown[]): CardElement
 interface CardEvent { name: string, value?: unknown }
@@ -323,6 +325,7 @@ An event returns any set of effects at once:
 ```ts
 interface CardEffects {
   update?: { state: unknown, text?: string } // The new state of the part, and its text. Without a text, the part keeps its text.
+  store?: unknown // The new storage of the recipe, for every part of the recipe.
   end?: true // The activity is over. The part takes no more events.
   send?: string // A message for the owner, as if the owner wrote it.
   ask?: { prompt: string, name?: string } // Ask the character. The answer comes back as the event `name`, or `answer`.
@@ -346,7 +349,7 @@ The origin of an event decides which effects apply:
 - A press of the owner allows one `ask`, one `fetch`, and one `report` in the events that follow from it: its answers and its wakes. These events share one budget. Each event takes its calls first, and its wake and its answers get what is left. A wake stores what is left, for the start after a restart.
 - Without a press, a part makes each kind of call at most once a minute, for example a fetch on an hourly wake, a daily report, or a retry of an ask whose answer did not fit. A card that loops costs at most one model call and one request a minute.
 - An event that brings a refusal makes no call, so a refusal never starts another one.
-- An event of the model applies `update`, `end`, and `wake`, so the model can start a card that it showed, for example a timer that the owner asked it to set. It makes no call, so a card and the model never call each other in a loop.
+- An event of the model applies `update`, `store`, `end`, and `wake`, so the model can start a card that it showed, for example a timer that the owner asked it to set. It makes no call, so a card and the model never call each other in a loop.
 
 A part lives in its session, not in a view:
 
@@ -358,6 +361,18 @@ A part lives in its session, not in a view:
 - A part keeps one wake. A new wake replaces the old one, and a wake fires at least 1 second and at most 1 hour later. A longer timer keeps the time of its end in the state and wakes again until the end comes. The wake is stored in the part, and each account of the device has an index of its parts that wait. The context of the chat turns arms every wake of the index of the account when it starts and after the owner switches accounts, also in sessions that no window opened, and a due wake fires at once. The runtimes of the other account stop, and their wakes stay in the index of that account.
 - An ask or a fetch goes on while the part is off the screen. A use that waits for the owner shows its question in every window that shows the part. A part keeps one use that waits, and a newer use refuses the older one.
 - A preview in Settings runs the same runtime in its view. It keeps its state there and sends nothing.
+
+### A recipe keeps a storage only when its code asks
+
+The state of a part belongs to that part. Some cards need data across parts and chats, for example a history of results, a best score, or a streak. A recipe keeps one value for this, its storage, in each account.
+
+- The module asks for it with `export const storage = { version: 1 }`. Without the export, `stored` is `null` and `store` drops with a note in the check. A card that needs no storage costs nothing.
+- `view`, `on`, and the `run` of a tool get the value as `stored`. `store` replaces it. Every origin of an event applies `store`, because the value stays on the device like the state.
+- The value lives in its own IndexedDB database, `airi-recipe-storage`, with one record for each recipe and account. Each record keeps the value, the version that wrote it, and the time. The value holds at most 256 KB of JSON.
+- A change of the code keeps the value while the version stays. A new version reads an older value through `storage.migrate(value, fromVersion)`. Without `migrate`, the cards read `null`, and the approval card of the change shows a red warning before the owner decides.
+- A preview reads the storage of its recipe and stores only in its view.
+- The edit page of a recipe shows the size, the time, and the version of the value. The owner can read the JSON and clear it. Removing the recipe removes its storage for every account, and deleting all data clears the database.
+- The storage never leaves the device. The file of an exported recipe and the backup of the settings carry no storage, because the value is about the owner, for example a history of results.
 
 ### Kind names
 

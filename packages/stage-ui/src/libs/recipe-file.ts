@@ -37,7 +37,8 @@ const recipeFileSchema = v.object({
  */
 export function recipeFileOf(recipe: RecipeFields): string {
   const { name, description, instructions, decision, keywords, background, module, cards } = recipe
-  // The grants of the owner stay on this device. The device that imports the file asks again.
+  // The grants of the owner and what the cards stored stay on this device. The device that imports the file asks again.
+  // The stored data is about the owner, for example a history of results, so a shared file never carries it.
   const permissions = recipe.permissions?.map(({ kind, purpose }) => ({ kind, purpose }))
   return JSON.stringify({ format: 'airi-recipe', version: 1, recipe: { name, description, instructions, decision, keywords, background, module, cards, permissions } }, null, 2)
 }

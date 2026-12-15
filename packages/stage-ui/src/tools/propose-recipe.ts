@@ -11,7 +11,7 @@ import { array, boolean, description, maxLength, minLength, nullable, picklist, 
 import { toJsonSchema } from 'xsschema'
 
 import { cardElementsPrompt } from '../libs/bubble-cards/card-node'
-import { problemsOfRecipeCards, problemsOfRecipeTools } from '../libs/bubble-cards/recipe-card-check'
+import { problemsOfRecipeCards, problemsOfRecipeTools, storageOf } from '../libs/bubble-cards/recipe-card-check'
 import { RECIPE_CONTENT_KEYS } from '../libs/recipe-content'
 import { approvalProblems, approvalSettled, approvalStates, decideApproval, requestApproval, settleApproval } from './approval'
 
@@ -51,10 +51,11 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '}',
   '```',
   '',
-  '- `view(data, state)` returns the elements of the card. `data` is the data of the part. `state` is what `on` kept, or null before the first event.',
-  '- `on(event, data, state)` takes the events of the elements and returns an object with any of these effects at once, or nothing:',
+  '- `view(data, state, stored)` returns the elements of the card. `data` is the data of the part. `state` is what `on` kept, or null before the first event. `stored` is the storage of the recipe, below.',
+  '- `on(event, data, state, stored)` takes the events of the elements and returns an object with any of these effects at once, or nothing:',
   '  - `update: { state, text }` keeps a new state and the part as plain text. Without `text`, the part keeps its text. During a drag or a pinch, the card shows each new state at once and stores the last one at the end.',
   '  - `text` is all that you read of the part later in the conversation, and all that copy and another device show. The state stays on this device. So each update writes in `text` what matters in the state now: for a game, the position or the last moves and whose turn it is, for a list, its items and their marks, for a count, the numbers. A text such as "Your turn" or "Selected" leaves you blind to what the owner did.',
+  '  - `store: value` keeps a value for the whole recipe beyond this part, for example a history of results, a best score, or a streak. Every card of the recipe reads it as `stored`, in every chat, so a new part starts from it. The value replaces the old one and holds at most 256 KB of JSON. What belongs to this part only stays in `state`.',
   '  - `ask: { prompt, name }` asks you, the character, from inside the card, for example for your move in a game with the owner. Your answer comes back to the same card as the event `{ name, value }`, or `{ name: "answer", value }` without a name. Give each kind of question of a card its own name. The value is the parsed JSON when you answer in JSON, `{ refused: true, reason }` when the ask does not run, or `{ error }`. Ask for JSON when the card needs fields. Show in the state that you are thinking while the ask runs. An ask needs the capability "model" in `permissions`.',
   '  - `report: text` tells the conversation one line in the name of the card, and you answer it there. Every card that has an end or a result reports it.',
   '  - `end: true` ends the activity of the card, for example when a game is over. The card keeps its look and takes no more events. Until then the card takes events, also when newer cards of its kind come.',
@@ -62,7 +63,8 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '  - `fetch: { url, name, method, body, type }` loads from the network. The response comes back as the event `{ name, value }`, where value is `{ status, ok, body }`, `{ refused: true, reason }`, or `{ error }`. A fetch needs the capability "network".',
   '  - `open: { name, accept }` lets the owner pick a file. Its text comes back as the event `{ name, value: { name, type, text } }`. `save: { fileName, text, type, name }` gives the owner a file to save, and with `name` the event `{ name, value: { fileName } }` comes back after it. Both need the capability "files".',
   '  - `send: text` sends a message as if the owner wrote it. Use it only when the owner wants to say that text.',
-  '  - A press of the owner allows one ask, one fetch, and one report in the events that follow it, its answers and its wakes. Without a press, a card makes each of them at most once a minute, for example a fetch on an hourly wake. A call over that comes back as `{ refused: true, reason: "limit" }`, and the event that brings a refusal makes no call. `send`, `open`, and `save` work only on a press. An event from `builtIn_cardEvent` keeps `update`, `end`, and `wake`, so you can start a timer that you showed.',
+  '  - A press of the owner allows one ask, one fetch, and one report in the events that follow it, its answers and its wakes. Without a press, a card makes each of them at most once a minute, for example a fetch on an hourly wake. A call over that comes back as `{ refused: true, reason: "limit" }`, and the event that brings a refusal makes no call. `send`, `open`, and `save` work only on a press. An event from `builtIn_cardEvent` keeps `update`, `store`, `end`, and `wake`, so you can start a timer that you showed.',
+  '- A recipe has a storage only when its module exports `storage = { version: 1 }`. Without it, `stored` is null and `store` drops. Declare it only when a card must remember across parts. When a change gives the stored value a new shape, raise `version` and export `storage.migrate(value, fromVersion)`, which returns the old value in the new shape. Without migrate, the cards lose what they stored, and the approval card tells the owner. When the shape stays, keep the version.',
   '- The script keeps the state and runs any logic in JavaScript, for example the rules of a game or the math of a drawing. It reaches nothing outside its card except through these effects.',
   '- A game with the owner keeps one card: the owner plays on the card, and the card asks you for your move. To change a card that is already in the chat from your reply, call `builtIn_cardEvent` instead of showing a new part. `builtIn_showPart` returns the id of each part, and `builtIn_cardEvent` takes it when the chat shows more than one card of a kind, for example two reminders.',
   '',
@@ -73,7 +75,7 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '- Before you write the card, find where its activity ends or gives a result: a game or a round ends, a goal or a record is reached, a streak grows or breaks, a timer ends, or a puzzle is solved. The event that reaches that moment must return `report` with one line about it, so you answer the owner in the chat. Only a card without an end or a result, such as a reference or a converter, reports nothing.',
   '- A step that the script can compute alone, for example a sum, a count, or a lookup, needs no ask. Each ask costs a model call and a wait.',
   '',
-  '- The module can also export `tools`: `tools.<name> = { description, parameters, run(input) }`, where parameters is a JSON Schema of an object with its `required` fields. While the recipe is on, you can call each tool to compute in JavaScript, for example the rules of a game.',
+  '- The module can also export `tools`: `tools.<name> = { description, parameters, run(input, stored) }`, where parameters is a JSON Schema of an object with its `required` fields. While the recipe is on, you can call each tool to compute in JavaScript, for example the rules of a game, or to read the storage.',
   '- `permissions` lists each capability that the code uses, with one sentence of purpose that the owner reads when the card asks: "model" for ask, "network" for fetch, and "files" for open and save.',
   '- A recipe is used again later, so make it and each card fit the kind of use, not only this request: a timer, not a noodle timer. The card reads what changes between uses from `data`, for example names, numbers, items, durations, or sizes, and the script keeps only the rules. You give the data each time you show the card with `builtIn_showPart`.',
   '- Before you write a card, list what can differ the next time: the players, the items, the amounts, the level, the duration. Each of them comes from `data`, and the example gives this use. Only a card that is the same in every use, for example a breathing circle, reads nothing from `data`.',
@@ -338,7 +340,7 @@ function partsOf(keys: readonly ContentKey[]) {
  * it. A change lists the parts that the approval changes, and a change of an approved recipe says so in its title and
  * its approve button.
  */
-function recipeRequestOf(recipe: ProposedFields, subject: string, nameOf: (id: string) => string, preview?: NonNullable<ApprovalRow['cards']>, change?: { parts: string[], ofApproved: boolean }): ApprovalRequest {
+function recipeRequestOf(recipe: ProposedFields, subject: string, nameOf: (id: string) => string, preview?: NonNullable<ApprovalRow['cards']>, change?: { parts: string[], ofApproved: boolean, losesStorage: boolean }): ApprovalRequest {
   const meta: ApprovalText[] = [
     { textKey: recipe.decision ? 'settings.pages.modules.memory-long-term.recipes.styles.decision' : 'settings.pages.modules.memory-long-term.recipes.styles.instructions' },
     ...(recipe.keywords.length ? [{ textKey: 'settings.pages.modules.memory-long-term.recipes.keywords_summary', params: { words: { list: recipe.keywords } } }] : []),
@@ -376,6 +378,7 @@ function recipeRequestOf(recipe: ProposedFields, subject: string, nameOf: (id: s
         { text: recipe.name, meta, details: recipe.description ? [recipe.description] : undefined },
         // A change names the parts that it changes, so the owner knows where to look.
         ...(change?.parts.length ? [{ meta: change.parts.map(part => ({ textKey: `stage.chat.reply-approval.recipe.changed.${part}` })) }] : []),
+        ...(change?.losesStorage ? [{ warning: { textKey: 'stage.chat.reply-approval.recipe.storage-lost' } }] : []),
         does,
         ...(preview?.cards.length ? [{ cards: preview }] : []),
       ],
@@ -413,6 +416,18 @@ interface CreateProposeRecipeToolOptions {
 const readRecipeParameters = strictObject({
   name: pipe(string(), minLength(1), maxLength(80), description('The name or the id of the recipe.')),
 })
+
+/**
+ * Whether a change leaves the storage of an approved recipe unread: the module of now declares a storage, and the new
+ * module declares none, or another version without `storage.migrate`.
+ */
+async function losesStorageOf(before: string | undefined, after: string | undefined) {
+  const was = await storageOf(before)
+  if (!was)
+    return false
+  const now = await storageOf(after)
+  return !now || (now.version !== was.version && !now.migrates)
+}
 
 /**
  * Restores the answers of a decision that the input of the tool cannot say. An answer can lead to another recipe, and
@@ -502,7 +517,10 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         // A change of an approved recipe lists what the approval moves into it. A change of a proposal lists what this
         // call changed.
         const parts = proposal.replaces && proposal.base ? partsOf(changedKeys(proposal.base, proposal)) : partsOf(keys)
-        const request = recipeRequestOf(proposal, subject, nameOf, cards.length || proposal.cards?.length ? { id: proposal.id, module: proposal.module, cards: proposal.cards ?? [] } : undefined, draft ? { parts, ofApproved: Boolean(proposal.replaces) } : undefined)
+        // The cards read the storage with the code of the approved recipe, so only a change of that code can lose it.
+        const approved = proposal.replaces ? read.find(recipe => recipe.id === proposal.replaces) : undefined
+        const losesStorage = Boolean(approved) && proposal.module !== proposal.base?.module && await losesStorageOf(approved?.module, proposal.module)
+        const request = recipeRequestOf(proposal, subject, nameOf, cards.length || proposal.cards?.length ? { id: proposal.id, module: proposal.module, cards: proposal.cards ?? [] } : undefined, draft ? { parts, ofApproved: Boolean(proposal.replaces), losesStorage } : undefined)
         // The proposal waits in Settings too, so the window does not lose it. A decision there ends the card with it.
         let decidedElsewhere: boolean | undefined
         const stopWatching = options.watchProposal(proposal.id, (approved) => {

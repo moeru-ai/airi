@@ -35,6 +35,20 @@ export interface CardEffects {
    * event `name` comes back once the file is given. Only a press of the owner saves it.
    */
   save?: { fileName?: string, text: string, type?: string, name?: string }
+  /**
+   * The new storage of the recipe, which replaces the old one: what outlives this part, for example a history or a
+   * streak. Every card of the recipe reads it as `stored`, in every conversation. Only a module that declares
+   * `storage` keeps it.
+   */
+  store?: { value: unknown }
+}
+
+/** What a module declares about the storage of its recipe. A module without it keeps nothing beyond its parts. */
+export interface CardStorageDeclaration {
+  /** The shape of the stored value. A module raises it when the shape changes. */
+  version: number
+  /** Whether the module exports `storage.migrate(value, fromVersion)`, which turns a value of an older version into this one. */
+  migrates: boolean
 }
 
 /** A request of a card to the network. */
@@ -59,6 +73,12 @@ const WAKE_MIN_MS = millisecondsInSecond
  * the state and wakes again until the end comes.
  */
 const WAKE_MAX_MS = millisecondsInHour
+
+/**
+ * The storage of one recipe holds at most this much JSON, so a card that writes in a loop stops before it fills the
+ * database of the device. A month of daily records of several numbers each takes a few kilobytes.
+ */
+const STORE_LIMIT_BYTES = 256 * 1024
 
 /** A non-empty string, or undefined. */
 function textOf(value: unknown) {
@@ -111,6 +131,13 @@ export function effectsOf(value: unknown, notes: string[] = []): CardEffects | u
   const open = raw.open as { name?: unknown, accept?: unknown } | undefined
   if (typeof open === 'object' && open !== null && textOf(open.name))
     effects.open = { name: open.name as string, accept: textOf(open.accept) as string | undefined }
+  if ('store' in raw) {
+    const size = new TextEncoder().encode(JSON.stringify(raw.store ?? null)).length
+    if (size > STORE_LIMIT_BYTES)
+      notes.push(`The store of ${size} bytes drops: the storage of a recipe holds at most ${STORE_LIMIT_BYTES} bytes. Keep less, for example the last entries only.`)
+    else
+      effects.store = { value: raw.store ?? null }
+  }
   const save = raw.save as { fileName?: unknown, text?: unknown, type?: unknown, name?: unknown } | undefined
   if (typeof save === 'object' && save !== null && typeof save.text === 'string') {
     effects.save = {
@@ -218,10 +245,12 @@ export class CardScript {
    * @param data What the producer of the part made.
    * @param state What the card wrote back, or `undefined` before its first update.
    * @param card The name of the card in `cards`.
+   * @param stored The storage of the recipe, for a module that declares one.
    * @default card the card at the top of the module
+   * @default stored null
    */
-  view(data: unknown, state: unknown, card?: string): unknown {
-    const outcome = this.invoke(card ? ['cards', card, 'view'] : ['view'], [data, state])
+  view(data: unknown, state: unknown, card?: string, stored: unknown = null): unknown {
+    const outcome = this.invoke(card ? ['cards', card, 'view'] : ['view'], [data, state, stored])
     return 'value' in outcome ? outcome.value : undefined
   }
 
@@ -266,8 +295,8 @@ export class CardScript {
   /**
    * Calls a function of the module with one JSON input, for example a tool of a recipe.
    */
-  run(path: readonly string[], input: unknown): { value: unknown } | { error: string } {
-    const outcome = this.invoke(path, [input])
+  run(path: readonly string[], input: unknown, stored: unknown = null): { value: unknown } | { error: string } {
+    const outcome = this.invoke(path, [input, stored])
     if ('missing' in outcome)
       return { error: `The module has no function at ${path.join('.')}.` }
     return outcome
@@ -280,11 +309,13 @@ export class CardScript {
    * @param data What the producer of the part made.
    * @param state What the card wrote back, or `undefined` before its first update.
    * @param card The name of the card in `cards`.
+   * @param stored The storage of the recipe, for a module that declares one.
    * @default card the card at the top of the module
+   * @default stored null
    */
-  explainView(data: unknown, state: unknown, card?: string): { value: unknown } | { problem: string } {
+  explainView(data: unknown, state: unknown, card?: string, stored: unknown = null): { value: unknown } | { problem: string } {
     const path = card ? ['cards', card, 'view'] : ['view']
-    const outcome = this.invoke(path, [data, state])
+    const outcome = this.invoke(path, [data, state, stored])
     if ('missing' in outcome) {
       if (!card)
         return { problem: 'The module exports no `view` function.' }
@@ -301,12 +332,32 @@ export class CardScript {
    * events that the elements of a card name, so a card that breaks at the first press never reaches the owner. `notes`
    * say what the host changed in the effects, and the check reports them too.
    */
-  explainOn(event: CardEvent, data: unknown, state: unknown, card?: string): { problem: string } | { effects?: CardEffects, notes: string[] } {
-    const outcome = this.invoke(card ? ['cards', card, 'on'] : ['on'], [event, data, state])
+  explainOn(event: CardEvent, data: unknown, state: unknown, card?: string, stored: unknown = null): { problem: string } | { effects?: CardEffects, notes: string[] } {
+    const outcome = this.invoke(card ? ['cards', card, 'on'] : ['on'], [event, data, state, stored])
     if ('error' in outcome)
       return { problem: `\`on\` threw on the event "${event.name}" ${JSON.stringify(event.value)}: ${outcome.error}` }
     const notes: string[] = []
-    return { effects: 'value' in outcome ? effectsOf(outcome.value, notes) : undefined, notes }
+    const effects = 'value' in outcome ? effectsOf(outcome.value, notes) : undefined
+    // A recipe keeps a storage only when its code asks for one, so a card that needs none costs nothing.
+    if (effects?.store && !this.storage()) {
+      notes.push(`\`on\` returns store on the event "${event.name}", but the module declares no storage. Export \`storage = { version: 1 }\` to keep a value beyond the part, or keep it in \`update.state\`.`)
+      delete effects.store
+    }
+    return { effects, notes }
+  }
+
+  /** The storage that the module declares, or `undefined` for a module that keeps nothing beyond its parts. */
+  storage(): CardStorageDeclaration | undefined {
+    const version = this.read(['storage', 'version'])
+    if (typeof version !== 'number' || !Number.isInteger(version) || version < 1)
+      return undefined
+    return { version, migrates: this.typeOf(['storage', 'migrate']) === 'function' }
+  }
+
+  /** Turns a stored value of an older version into the version of this module, with `storage.migrate`. */
+  migrate(value: unknown, fromVersion: number): { value: unknown } | { error: string } {
+    const outcome = this.invoke(['storage', 'migrate'], [value, fromVersion])
+    return 'missing' in outcome ? { error: 'The module has no storage.migrate.' } : outcome
   }
 
   dispose() {

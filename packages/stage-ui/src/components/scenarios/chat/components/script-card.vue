@@ -23,6 +23,7 @@ import { useCardAsk } from '../../../../stores/chat/card-ask'
 import { cardPlaceKey, useCardRuntimeStore } from '../../../../stores/chat/card-runtime'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
 import { useRecipesStore } from '../../../../stores/recipes'
+import { storedOfCard } from '../card-stored'
 import { chatOwnerSendKey } from '../composables/use-reply-actions'
 
 /**
@@ -81,11 +82,17 @@ const state = computed(() => moving.value ? moving.value.state : props.part.stat
 
 // Gradients and clip paths name each other by id, so every card names its own ids apart from the other cards.
 const idPrefix = `card-${useId()}`
+/** The storage of the recipe, as the script reads it. */
+const sharedStored = computed(() => props.owner ? storedOfCard(props.script, props.owner) : null)
+/** What a preview stored, which stays in the view. Until the preview stores, it reads the storage of the recipe. */
+const previewStored = shallowRef<{ value: unknown }>()
+const stored = computed(() => previewStored.value ? previewStored.value.value : sharedStored.value)
+
 /** Ticks while a card that counts time from `Date` shows, so it draws again. Nothing stores the ticks. */
 const clock = shallowRef(0)
 const node = computed(() => {
   void clock.value
-  const read = readCardNode(props.script.view(props.part.data, state.value, props.card), idPrefix).node
+  const read = readCardNode(props.script.view(props.part.data, state.value, props.card, stored.value), idPrefix).node
   // A script can fail on a state that the card table did not see when it chose this card, for example under a drag or on
   // a tick of the clock. The error reaches the bubble, which draws the part with the card under this one, or its text.
   if (!read)
@@ -134,6 +141,11 @@ function createPreviewRuntime() {
       return permission.allowed ? 'allowed' : 'ask'
     },
     purpose: kind => recipe.value?.permissions?.find(entry => entry.kind === kind)?.purpose ?? '',
+    stored: async () => stored.value,
+    // A preview stores nothing: what its card keeps stays in this view.
+    store: async (_script, value) => {
+      previewStored.value = { value }
+    },
     hold: (use) => {
       previewHeld.value = use
     },
@@ -251,7 +263,7 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
     return
   if (phase === 'move') {
     // A move only draws. Every other effect waits for the end, so a drag never sends on each frame.
-    const outcome = props.script.explainOn(event, props.part.data, state.value, props.card)
+    const outcome = props.script.explainOn(event, props.part.data, state.value, props.card, stored.value)
     const update = 'effects' in outcome ? outcome.effects?.update : undefined
     if (update)
       moving.value = { state: update.state, text: update.text ?? props.part.text }

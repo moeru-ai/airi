@@ -18,6 +18,7 @@ import { bubbleAssets, BubbleCards, defineBubbleCard } from '../../../libs/bubbl
 import { readCardNode } from '../../../libs/bubble-cards/card-node'
 import { useBackgroundStore } from '../../../stores/background'
 import { questionsText } from '../../../tools/ask-questions'
+import { storedOfCard } from './card-stored'
 
 const imageDataSchema = pipe(
   object({
@@ -108,7 +109,7 @@ export function defineScriptCard(card: {
     owner: card.owner,
     // A part whose script returns no element falls to the next card, and at last to its text.
     draw: (part) => {
-      if (!readCardNode(card.script.view(part.data, part.state, card.name), 'draw').node)
+      if (!readCardNode(card.script.view(part.data, part.state, card.name, storedOfCard(card.script, card.owner)), 'draw').node)
         return undefined
       return { component: ScriptCard, props: { part, script: card.script, card: card.name, owner: card.owner } }
     },

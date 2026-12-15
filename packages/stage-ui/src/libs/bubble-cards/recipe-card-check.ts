@@ -1,5 +1,5 @@
 import type { CardNode } from './card-node'
-import type { CardEvent, CardScript } from './script'
+import type { CardEvent, CardScript, CardStorageDeclaration } from './script'
 
 import { errorMessageFrom } from '@moeru/std'
 
@@ -41,15 +41,15 @@ function iconsOf(node: CardNode, names = new Set<string>()): Set<string> {
   return names
 }
 
-/** Loads a module for a check, runs `use` on it, and frees it. A module that does not load is the one problem. */
-async function withModule(module: string, use: (script: CardScript) => string[] | Promise<string[]>): Promise<string[]> {
+/** Loads a module for a check, runs `use` on it, and frees it. A module that does not load gives what `failed` makes. */
+async function withModule<T>(module: string, use: (script: CardScript) => T | Promise<T>, failed: (message: string) => T): Promise<T> {
   let script: CardScript
   try {
     const { CardScript } = await import('./script')
     script = await CardScript.load(module, 'recipe-check.js')
   }
   catch (error) {
-    return [`The module does not load: ${errorMessageFrom(error) ?? 'unknown error'}`]
+    return failed(`The module does not load: ${errorMessageFrom(error) ?? 'unknown error'}`)
   }
   try {
     return await use(script)
@@ -99,6 +99,8 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       const queue = (reading.node ? eventsOf(reading.node) : []).map(event => ({ event, state: null as unknown }))
       // The end of a drag or a pinch runs on the state that its move drew, as the hand sends it.
       const moved = new Map<string, unknown>()
+      // The storage of the recipe starts empty, and each event reads what the events before it kept.
+      let stored: unknown = null
       for (const { event, state: queued } of queue) {
         const phase = event.value && typeof event.value === 'object' && 'phase' in event.value ? event.value.phase : undefined
         const key = `${event.name}:${JSON.stringify(phase ?? 'press')}`
@@ -108,12 +110,14 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
           break
         seen.add(key)
         const state = phase === 'end' && moved.has(event.name) ? moved.get(event.name) : queued
-        const outcome = script.explainOn(event, card.data, state, card.name)
+        const outcome = script.explainOn(event, card.data, state, card.name, stored)
         if ('problem' in outcome) {
           problems.push(`Card "${card.name}": ${outcome.problem}`)
           continue
         }
         problems.push(...outcome.notes.map(note => `Card "${card.name}": ${note}`))
+        if (outcome.effects?.store)
+          stored = outcome.effects.store.value
         if (phase === 'move')
           moved.set(event.name, outcome.effects?.update ? outcome.effects.update.state : state)
         const needs: Array<[unknown, string, string]> = [
@@ -130,7 +134,7 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       }
     }
     return problems
-  })
+  }, problem => [problem])
 }
 
 /** Whether a value is a JSON Schema of an object, as a tool of a chat takes its parameters. */
@@ -163,5 +167,16 @@ export async function problemsOfRecipeTools(module: string | undefined): Promise
         problems.push(`Tool "${name}": \`parameters\` must be a JSON Schema of an object, for example { type: 'object', properties: { row: { type: 'integer' } }, required: ['row'] }.`)
     }
     return problems
-  })
+  }, problem => [problem])
+}
+
+/**
+ * The storage that a module declares, for the approval of a change: a change that raises the version of the storage
+ * without `storage.migrate` leaves the stored value unread. `undefined` for a module without a storage or one that does
+ * not load.
+ */
+export async function storageOf(module: string | undefined): Promise<CardStorageDeclaration | undefined> {
+  if (!module)
+    return undefined
+  return withModule<CardStorageDeclaration | undefined>(module, script => script.storage(), () => undefined)
 }

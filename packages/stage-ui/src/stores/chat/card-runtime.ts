@@ -8,9 +8,11 @@ import { ref, watch } from 'vue'
 
 import { CardWakeIndex } from '../../database/repos/card-wakes.repo'
 import { fetchForCard } from '../../libs/bubble-cards/card-fetch'
+import { storedFor } from '../../libs/bubble-cards/card-storage'
 import { CardPartRuntime, livePartOf } from '../../libs/bubble-cards/part-runtime'
 import { keepRecipeScripts, recipeScriptOf } from '../../libs/bubble-cards/recipe-scripts'
 import { syncedRoles } from '../../libs/pinia/synced-context'
+import { useRecipeStorageStore } from '../recipe-storage'
 import { useRecipesStore } from '../recipes'
 import { useCardAsk } from './card-ask'
 import { useChatSessionStore } from './session-store'
@@ -75,6 +77,7 @@ const inSpeechPlayer = { roles: [syncedRoles.speechPlayer] }
 export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   const sessions = useChatSessionStore()
   const recipes = useRecipesStore()
+  const storage = useRecipeStorageStore()
   const { ask } = useCardAsk()
 
   /** The capability that each part waits for, by the key of its place. Only the context of the runtimes writes it. */
@@ -152,6 +155,19 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
         return permission.allowed ? 'allowed' : 'ask'
       },
       purpose: kind => owner()?.recipe.permissions?.find(entry => entry.kind === kind)?.purpose ?? '',
+      // The storage belongs to the recipe and the account, so every part of the recipe in every session reads one value.
+      stored: async (script) => {
+        const found = owner()
+        const current = account()
+        return found && current ? storedFor(script, await storage.load(found.recipe.id, current)) : null
+      },
+      store: async (script, value) => {
+        const found = owner()
+        const current = account()
+        const declared = script.storage()
+        if (found && current && declared)
+          await storage.write(found.recipe.id, current, value, declared.version)
+      },
       hold: (use) => {
         const { [key]: _old, ...rest } = held.value
         held.value = use ? { ...rest, [key]: use } : rest

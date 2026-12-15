@@ -1410,6 +1410,17 @@ pages:
           example_text: Example text
           invalid_json: This is not valid JSON.
           cards_description: The script of the same name in the code draws each card. The preview beside it draws the example data.
+          storage:
+            title: Card storage
+            description: Data that the cards of this recipe keep for you, for example a history or a streak. All your chats read the same data. Deleting the recipe also deletes it.
+            empty: The cards have not stored anything yet.
+            summary: '{size}, saved {time}, data version {version}'
+            show: Show data
+            hide: Hide data
+            clear: Clear
+            clear_confirm: Click again to clear
+            old_version: This data has an older version than the code, and the code cannot convert it. The cards no longer read it.
+            not_declared: The code no longer asks for storage, so the cards no longer read this data.
         builtin:
           source: Built in
           reply-cards:

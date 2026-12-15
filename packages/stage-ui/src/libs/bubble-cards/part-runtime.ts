@@ -74,6 +74,10 @@ export interface CardPartHost {
   capability: (kind: CardHeldKind | 'files') => CardCapability
   /** The purpose that the recipe gives for a capability now. */
   purpose: (kind: CardHeldKind) => string
+  /** The storage of the recipe as `script` reads it, or `null` for a module that declares none. */
+  stored: (script: CardScript) => Promise<unknown>
+  /** Keeps a new storage of the recipe with the version that `script` declares. */
+  store: (script: CardScript, value: unknown) => Promise<void>
   /** Shows that a use waits for the owner, or hides it with undefined. */
   hold: (use: CardHeldUse | undefined) => void
   allowAlways: (kind: CardHeldKind) => Promise<void>
@@ -216,7 +220,8 @@ export class CardPartRuntime {
     if (!loaded)
       return { status: 'problem', problem: 'The card of the part is not there now.' }
     const state = base ? base.state : part.state
-    const outcome = loaded.script.explainOn(event, part.data, state, loaded.card)
+    const stored = await this.host.stored(loaded.script)
+    const outcome = loaded.script.explainOn(event, part.data, state, loaded.card, stored)
     if ('problem' in outcome)
       return { status: 'problem', problem: outcome.problem }
     const effects: CardEffects = outcome.effects ?? {}
@@ -249,6 +254,9 @@ export class CardPartRuntime {
       if (allows.length)
         change.wake.allows = [...allows]
     }
+    // The storage is local data like the state, so every origin keeps it, an event of the model included.
+    if (effects.store)
+      await this.host.store(loaded.script, effects.store.value)
     if (Object.keys(change).length)
       await this.host.write(change)
 

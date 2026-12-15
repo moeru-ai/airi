@@ -340,6 +340,7 @@ chat:
       stay-quiet: Stay quiet
       hint: 'Reply with this in mind: {hint}'
       goto: 'Go to the recipe {name}'
+      storage-lost: The change gives the stored data of this recipe a new shape and does not convert the old data. After approval, its cards no longer read what they stored.
   reply-choices:
     label: Questions
     other: Or write your own answer

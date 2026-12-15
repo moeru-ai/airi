@@ -55,8 +55,13 @@ const rowSchema = object({
   /** The row is the content of its unit, such as the steps of a recipe. It shows on a light fill. */
   inset: optional(boolean()),
   /**
+   * What the approval loses that the owner cannot get back, such as the stored data of a recipe whose change gives it a
+   * new shape. The card shows it in red, so the owner reads it before deciding.
+   */
+  warning: optional(textSchema),
+  /**
    * Cards that the request brings, such as the cards of a proposed recipe. Each card draws its example as a preview that
-   * the owner can try. A preview runs without grants, sends nothing, and stores nothing.
+   * the owner can try. A preview asks for each use of a capability, sends nothing, and stores nothing.
    */
   cards: optional(object({
     /** Names the source of the cards in their kinds, so the cards of two requests never meet. */

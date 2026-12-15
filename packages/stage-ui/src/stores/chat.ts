@@ -30,6 +30,7 @@ import { useAiriRuntimePrompt } from '../composables/use-airi-runtime-prompt'
 import { getTraceSink, LOCAL_AGENT_ACTOR } from '../composables/use-trace'
 import { modelDeclaresImageInput, useChatVision } from '../composables/vision/use-chat-vision'
 import { useVisionInference } from '../composables/vision/use-vision-inference'
+import { storedFor } from '../libs/bubble-cards/card-storage'
 import { inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
@@ -84,6 +85,7 @@ import { useConsciousnessStore } from './modules/consciousness'
 import { useHearingStore } from './modules/hearing'
 import { useStickersStore } from './modules/stickers'
 import { useWebSearchStore } from './modules/web-search'
+import { useRecipeStorageStore } from './recipe-storage'
 import { useRecipesStore } from './recipes'
 import { executeToolCallRerun } from './tool-call-rerun'
 import { useToolCardsStore } from './tool-cards'
@@ -276,6 +278,7 @@ export const useChatStore = defineStore('chat', () => {
   // The runtime of the recipe cards runs in the context of the chat turns, so its synced actions must exist there too.
   // A report of a card reaches its conversation as a notice, and the character answers it or stays quiet.
   const cardRuntime = useCardRuntimeStore()
+  const recipeStorage = useRecipeStorageStore()
   cardRuntime.onReport(report => void notifyConversation(report.sessionId, { source: cardNoticeSource(report.recipe), text: report.text }, { waitForCompletion: false }))
 
   /** The persona of a session. A session without one uses the selected card. */
@@ -720,7 +723,10 @@ export const useChatStore = defineStore('chat', () => {
         partsInReply: () => cardRuntime.partsInReply(turnId),
         dispatchAfterReply: (partId, event) => cardRuntime.dispatchAfterReply(turnId, partId, event),
       }),
-      ...await createRecipeTools(usable),
+      ...await createRecipeTools(usable, async (recipe, script) => {
+        const userId = chatSession.index?.userId
+        return userId ? storedFor(script, await recipeStorage.load(recipe.id, userId)) : null
+      }),
     ]
     // A recipe's own session runs only that recipe, with its tools and its cards. It cannot start recipes, save them, or
     // choose silence.

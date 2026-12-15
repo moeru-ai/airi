@@ -10,6 +10,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 
 import { recipesRepo } from '../database/repos/recipes.repo'
+import { useRecipeStorageStore } from './recipe-storage'
 
 export type { DecisionAction, Recipe, RecipeCard, RecipePermission } from '@proj-airi/core-agent'
 
@@ -198,14 +199,17 @@ export const useRecipesStore = defineStore('recipes', () => {
     await change(id, { permissions: recipe.permissions.map(permission => permission.kind === kind ? { kind, purpose: permission.purpose, ...(allowed ? { allowed: true } : {}) } : permission) })
   }
 
+  /** Removes a recipe, with what its cards stored for every account. */
   async function remove(id: string) {
     await recipesRepo.remove([id], Date.now())
+    await useRecipeStorageStore().removeRecipe(id)
     await publish([id])
     announce(id, false)
   }
 
   async function resetState() {
     await recipesRepo.clear()
+    await useRecipeStorageStore().clearAll()
     await load()
     post([])
   }

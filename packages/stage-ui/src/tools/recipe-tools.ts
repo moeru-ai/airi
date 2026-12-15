@@ -29,9 +29,9 @@ export function recipeToolPrefix(recipeId: string) {
  * rules of a game, and returns JSON for the model. It reaches nothing outside the runtime.
  *
  * A tool is named `<recipeToolPrefix>_<name>`, so two recipes can each have a tool of the same name. A module that does
- * not load gives no tools.
+ * not load gives no tools. `run(input, stored)` also reads the storage of its recipe, and only reads it.
  */
-export async function createRecipeTools(recipes: readonly Recipe[]): Promise<Tool[]> {
+export async function createRecipeTools(recipes: readonly Recipe[], stored: (recipe: Recipe, script: CardScript) => Promise<unknown>): Promise<Tool[]> {
   const tools: Tool[] = []
   for (const recipe of recipes.filter(recipe => recipe.module)) {
     let script: CardScript
@@ -55,7 +55,8 @@ export async function createRecipeTools(recipes: readonly Recipe[]): Promise<Too
         execute: async (input) => {
           // The recipe can change its module between turns, so each call reads the module of now.
           const current = await recipeScriptOf(recipe)
-          const outcome = current.run(['tools', name, 'run'], input)
+          // A tool reads the storage of its recipe, so the character can answer from a history that the cards keep.
+          const outcome = current.run(['tools', name, 'run'], input, await stored(recipe, current))
           return JSON.stringify('error' in outcome ? { error: outcome.error } : { result: outcome.value ?? null })
         },
       }))

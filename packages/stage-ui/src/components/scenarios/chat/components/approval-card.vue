@@ -277,6 +277,11 @@ function decide(approved: boolean) {
               :key="`detail-${lineIndex}`"
               :class="['break-words text-[11px]', 'text-neutral-500 dark:text-neutral-400']"
             >{{ line }}</span>
+            <!-- A loss that the approval cannot undo, in red, so the owner reads it before deciding. -->
+            <span v-if="row.warning && textOf(row.warning)" role="alert" :class="['flex items-start gap-1 break-words text-[11px] font-medium', 'text-red-600 dark:text-red-400']">
+              <TablerIcon name="alert-triangle" :class="['mt-px shrink-0 text-xs']" />
+              <span>{{ textOf(row.warning) }}</span>
+            </span>
             <!-- The cards of the request draw their examples. While the card waits, the owner can try them. -->
             <RecipeCardsPreview v-if="row.cards" :source="row.cards" :interactive="open" />
           </span>
