@@ -59,6 +59,20 @@ export interface MigrationPlan {
 /** The longest index line and the longest body that the memory tool writes. Imported entries keep the same limits. */
 const memoryDescriptionLength = 150
 const memoryBodyLength = 2000
+/** Matches the server `character-memories` sync body cap so long imported facts split without losing text. */
+const maxSyncedMemoryBodyLength = 64 * 1024
+
+function splitByMaxLength(text: string, maxLength: number): string[] {
+  if (text.length <= maxLength)
+    return [text]
+  const parts: string[] = []
+  for (let start = 0; start < text.length; start += maxLength) {
+    const part = text.slice(start, start + maxLength).trim()
+    if (part)
+      parts.push(part)
+  }
+  return parts
+}
 
 /**
  * Splits a long memory text into bodies that fit one entry. It cuts between paragraphs, then between lines.
@@ -132,14 +146,13 @@ export function planMigration(choices: MigrationChoices): MigrationPlan {
     const text = fact.text.trim()
     if (!text)
       continue
-    // A run always sees the index line, and it reads the body for details. So the body holds only what the index line
-    // does not say. An entry needs a body, so a fact without evidence repeats there.
-    // A long fact does not fit in the index line. Its body then holds the whole fact before the evidence.
+    // The body holds details not in the index line; long facts split only above the sync body cap.
     const evidence = fact.evidence?.trim()
     const fits = text.length <= memoryDescriptionLength
-    // The body keeps its whole text. Only the memory tool limits the length of a body that a model writes.
     const body = fits && evidence ? evidence : [text, evidence].filter(Boolean).join('\n')
-    plan.memories.push({ description: text.slice(0, memoryDescriptionLength), body, ...(fact.date ? { date: fact.date } : {}) })
+    const description = text.slice(0, memoryDescriptionLength)
+    for (const part of splitByMaxLength(body, maxSyncedMemoryBodyLength))
+      plan.memories.push({ description, body: part, ...(fact.date ? { date: fact.date } : {}) })
   }
 
   if (choices.includeExportMemory) {
