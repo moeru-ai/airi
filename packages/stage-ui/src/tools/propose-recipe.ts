@@ -599,13 +599,14 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         )
       },
     }),
-    rawTool({
+    tool({
       name: READ_RECIPE_TOOL_NAME,
       description: [
         `Reads a recipe in the shape that ${PROPOSE_RECIPE_TOOL_NAME} takes, its code and its cards included, so you can change it. A recipe with a change that waits for the owner reads as that change.`,
         `The recipes, each with its id: ${listed.join(', ') || 'none'}.`,
       ].join('\n'),
-      parameters: await toJsonSchema(readRecipeParameters),
+      inputSchema: await toJsonSchema(readRecipeParameters) as JSONSchema7,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(readRecipeParameters, rawInput)
         const read = options.recipes()

@@ -1,16 +1,15 @@
 import type { Recipe } from '@proj-airi/core-agent'
-import type { Tool } from '@xsai/shared-chat'
-import type { JsonSchema } from 'xsschema'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
 import type { CardScript } from '../libs/bubble-cards/script'
 
 import { errorMessageFrom } from '@moeru/std'
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 
 import { recipeScriptOf } from '../libs/bubble-cards/recipe-scripts'
 
 /** The JSON Schema of a tool whose module gives none: an object without fields. */
-const EMPTY_PARAMETERS: JsonSchema = { type: 'object', properties: {}, additionalProperties: false }
+const EMPTY_PARAMETERS: JSONSchema7 = { type: 'object', properties: {}, additionalProperties: false }
 
 /**
  * The part of a tool name that names its recipe. It comes from the id of the recipe, so a tool keeps its name when other
@@ -60,8 +59,8 @@ function freeToolName(name: string, taken: Set<string>) {
  * load gives no tools. `run(input, stored)` also reads the storage of its recipe, and only reads it. The tools keep the
  * module of the turn. A call runs only while `current` gives the recipe with that module.
  */
-export async function createRecipeTools(recipes: readonly Recipe[], current: (id: string) => Recipe | undefined, stored: (recipe: Recipe, script: CardScript) => Promise<unknown>): Promise<Tool[]> {
-  const tools: Tool[] = []
+export async function createRecipeTools(recipes: readonly Recipe[], current: (id: string) => Recipe | undefined, stored: (recipe: Recipe, script: CardScript) => Promise<unknown>): Promise<ExecutableTool[]> {
+  const tools: ExecutableTool[] = []
   const taken = new Set<string>()
   for (const recipe of recipes.filter(recipe => recipe.module)) {
     let script: CardScript
@@ -75,10 +74,10 @@ export async function createRecipeTools(recipes: readonly Recipe[], current: (id
     for (const name of script.keys(['tools'])) {
       const description = script.read(['tools', name, 'description'])
       const parameters = script.read(['tools', name, 'parameters'])
-      tools.push(rawTool({
+      tools.push(tool({
         name: freeToolName(recipeToolName(recipeToolPrefix(recipe.id), name), taken),
         description: `${typeof description === 'string' ? description : name} (A tool of the recipe "${recipe.name}".)`,
-        parameters: typeof parameters === 'object' && parameters !== null ? parameters as JsonSchema : EMPTY_PARAMETERS,
+        inputSchema: typeof parameters === 'object' && parameters !== null ? parameters as JSONSchema7 : EMPTY_PARAMETERS,
         // The module wrote the schema. Strict function calling needs every property in `required`, which a schema of a
         // module often leaves out, and a schema that the provider refuses fails every request of the chat.
         strict: false,
