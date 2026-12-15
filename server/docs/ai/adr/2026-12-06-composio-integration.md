@@ -34,8 +34,8 @@ Composio provides hosted OAuth connection management and a Tool Router session A
 ### Client Integration and Rollout (`packages/stage-ui` and `packages/stage-pages`)
 
 - Gate the module behind a Cloud rollout feature flag (`COMPOSIO_FLAG`, `key: 'composio'`, `availability: 'cloud'`, `defaultEnabled: false`). Disabled clients hide the module entry and make no requests to `/api/v1/composio/*`.
-- Activate automatically when the rollout flag is enabled, the user is signed in, the server reports `available: true`, and at least one external app is connected. No separate local enable toggle or settings sync table is needed.
-- Register three strict-schema tools in `resolveLlmTools`: `composio_list_apps`, `composio_search_tools`, and `composio_execute_tool`. Wrap returned external data in `<untrusted_content>` tags and mount the paired toolset prompt only while configured.
+- Mount `composio_request_connection` with lightweight connection-guidance prompt as soon as the rollout flag is enabled, the user is signed in, and the server reports `available: true`, so chat can surface an inline connection card when the user asks for an unconnected app.
+- Activate the full toolset (`composio_list_apps`, `composio_search_tools`, `composio_execute_tool`, and `composio_request_connection`) automatically once at least one external app is connected. Wrap returned external data in `<untrusted_content>` tags and mount the paired toolset prompt.
 
 ## Scope
 

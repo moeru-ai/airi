@@ -3,11 +3,13 @@ import type { ToolResultCoverage } from './tool-call-widget-reading'
 
 import { array, looseObject, number, optional, parseJson, pipe, record, safeParse, string, unknown } from 'valibot'
 
+import ToolCallComposioConnectCard from './tool-call-composio-connect-card.vue'
 import ToolCallHomeAssistantWidget from './tool-call-home-assistant-widget.vue'
 import ToolCallJudgmentWidget from './tool-call-judgment-widget.vue'
 import ToolCallRecipeWidget from './tool-call-recipe-widget.vue'
 import ToolCallWebSearchWidget from './tool-call-web-search-widget.vue'
 
+import { COMPOSIO_REQUEST_CONNECTION_TOOL_NAME, parseComposioConnectionRequestResult } from '../../../../tools/composio'
 import { HOME_ASSISTANT_TOOL_NAMES } from '../../../../tools/home-assistant'
 import { JUDGE_RECIPE_TOOL_NAME, parseJson as parseRecordedJson, readJudgment } from '../../../../tools/judge-recipe'
 import { readRecipeUse, USE_RECIPE_TOOL_NAME } from '../../../../tools/use-recipe'
@@ -87,6 +89,33 @@ export const builtinToolCallWidgets: ChatToolCallWidgetRegistry = {
     title: (result, args) => {
       const judgment = readJudgment(args, result)
       return { key: `stage.chat.judgment.${judgment.outcome?.status ?? (result === undefined ? 'running' : 'judged')}`, params: { name: judgment.name } }
+    },
+  }),
+  [COMPOSIO_REQUEST_CONNECTION_TOOL_NAME]: defineToolCallWidget(ToolCallComposioConnectCard, (result) => {
+    const request = parseComposioConnectionRequestResult(result)
+    if (!request)
+      return undefined
+    return {
+      props: {
+        toolkit: request.toolkit,
+        name: request.name,
+        reason: request.reason,
+        followUpPrompt: request.followUpPrompt,
+        initialConnected: request.status === 'already_connected',
+      },
+    }
+  }, {
+    reply: ToolCallComposioConnectCard,
+    title: (result) => {
+      const request = parseComposioConnectionRequestResult(result)
+      if (!request)
+        return undefined
+      return {
+        key: request.status === 'already_connected'
+          ? 'stage.chat.composio-connect.connected-title'
+          : 'stage.chat.composio-connect.title',
+        params: { name: request.name },
+      }
     },
   }),
 }

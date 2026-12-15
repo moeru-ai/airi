@@ -1807,6 +1807,9 @@ importers:
       '@iconify-json/eos-icons':
         specifier: 'catalog:'
         version: 1.2.4
+      '@iconify-json/logos':
+        specifier: 'catalog:'
+        version: 1.2.13
       '@iconify-json/lucide':
         specifier: 'catalog:'
         version: 1.2.125
@@ -2030,6 +2033,9 @@ importers:
       '@iconify-json/eos-icons':
         specifier: 'catalog:'
         version: 1.2.4
+      '@iconify-json/logos':
+        specifier: 'catalog:'
+        version: 1.2.13
       '@iconify-json/lucide':
         specifier: 'catalog:'
         version: 1.2.125
@@ -5561,6 +5567,9 @@ importers:
       '@iconify-json/eos-icons':
         specifier: 'catalog:'
         version: 1.2.4
+      '@iconify-json/logos':
+        specifier: 'catalog:'
+        version: 1.2.13
       '@iconify-json/lucide':
         specifier: 'catalog:'
         version: 1.2.125

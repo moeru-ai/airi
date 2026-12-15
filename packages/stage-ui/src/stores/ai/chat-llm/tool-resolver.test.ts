@@ -298,7 +298,8 @@ describe('resolveLlmTools', () => {
       setActivePinia(undefined)
     })
 
-    it('mounts Composio tools only when the rollout flag is enabled, signed in, and at least one app is connected', async () => {
+    it('mounts connection guidance at 0 connected apps and full Composio tools once an app is connected', async () => {
+      let gmailConnected = false
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
         const pathname = new URL(url, 'http://localhost').pathname
@@ -317,9 +318,9 @@ describe('resolveLlmTools', () => {
               name: 'Gmail',
               logo: null,
               isNoAuth: false,
-              isConnected: true,
-              connectedAccountId: 'ca_gmail',
-              connectionStatus: 'ACTIVE',
+              isConnected: gmailConnected,
+              connectedAccountId: gmailConnected ? 'ca_gmail' : null,
+              connectionStatus: gmailConnected ? 'ACTIVE' : null,
             }],
             nextCursor: null,
             totalPages: 1,
@@ -342,6 +343,23 @@ describe('resolveLlmTools', () => {
       authStore.session = { id: 'session-1', userId: 'user-1' } as never
       await useFeatureFlagsStore().refresh()
 
+      // 0 connected apps -> mounts only the lightweight inline connection-guidance tool.
+      const guidanceOnlyTools = await resolveLlmTools({
+        builtInTools: [],
+        debugTools: [],
+        sparkCommandTools: [],
+        webSearchTools: [],
+        activeTools: [],
+      })
+      expect(guidanceOnlyTools.map(toolNameFrom)).toEqual([
+        'composio_request_connection',
+      ])
+
+      // Once at least one app is connected -> mounts all 4 Composio tools.
+      gmailConnected = true
+      const { useComposioStore } = await import('../../modules/composio')
+      await useComposioStore().refreshToolkits()
+
       const tools = await resolveLlmTools({
         builtInTools: [],
         debugTools: [],
@@ -353,6 +371,7 @@ describe('resolveLlmTools', () => {
         'composio_list_apps',
         'composio_search_tools',
         'composio_execute_tool',
+        'composio_request_connection',
       ])
       expect(fetchSpy).toHaveBeenCalled()
     })

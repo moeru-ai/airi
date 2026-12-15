@@ -12,7 +12,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { client } from '../../composables/api'
 import { COMPOSIO_FLAG } from '../../libs/feature-flags'
 import { createCloudComposioClient, normalizeToolkitSlug } from '../../services/composio'
-import { COMPOSIO_TOOLSET_PROMPT } from '../../tools/composio'
+import { COMPOSIO_CONNECT_GUIDANCE_PROMPT, COMPOSIO_TOOLSET_PROMPT } from '../../tools/composio'
 import { useLlmToolsetPromptsStore } from '../ai/chat-llm/toolset-prompts'
 import { useAuthStore } from '../auth'
 import { useFeatureFlagsStore } from '../feature-flags'
@@ -47,13 +47,16 @@ export const useComposioStore = defineStore('composio', () => {
 
   const featureEnabled = computed(() => featureFlagsStore.isEnabled(COMPOSIO_FLAG.key))
   const canUseCloud = computed(() => featureEnabled.value && authStore.isAuthenticated)
+  const serviceReady = computed(() => canUseCloud.value && available.value)
   const connectedToolkits = computed(() => toolkits.value.filter(item => item.isConnected))
-  const configured = computed(() => canUseCloud.value && available.value && connectedToolkits.value.length > 0)
+  const configured = computed(() => serviceReady.value && connectedToolkits.value.length > 0)
 
-  // Mount the Composio system-prompt contract only while tools are active.
-  watch(configured, (isConfigured) => {
+  // Mount full toolset prompt once apps are connected, or lightweight connection guidance while ready with 0 apps.
+  watch([serviceReady, configured], ([isReady, isConfigured]) => {
     if (isConfigured)
       toolsetPromptsStore.registerToolsetPrompts('composio', [{ id: 'composio', content: COMPOSIO_TOOLSET_PROMPT }])
+    else if (isReady)
+      toolsetPromptsStore.registerToolsetPrompts('composio', [{ id: 'composio', content: COMPOSIO_CONNECT_GUIDANCE_PROMPT }])
     else
       toolsetPromptsStore.clearToolsetPrompts('composio')
   }, { immediate: true })
@@ -278,6 +281,19 @@ export const useComposioStore = defineStore('composio', () => {
       }))
   }
 
+  async function findToolkitForAgent(slug: string) {
+    await ensureLoaded()
+    const normalized = normalizeToolkitSlug(slug)
+    const match = toolkits.value.find(item => normalizeToolkitSlug(item.slug) === normalized)
+    if (!match)
+      return undefined
+    return {
+      slug: match.slug,
+      name: match.name,
+      isConnected: match.isConnected,
+    }
+  }
+
   watch(
     canUseCloud,
     async (active) => {
@@ -294,6 +310,7 @@ export const useComposioStore = defineStore('composio', () => {
   return {
     featureEnabled,
     available,
+    serviceReady,
     checked,
     loaded,
     loading,
@@ -310,6 +327,7 @@ export const useComposioStore = defineStore('composio', () => {
     searchTools,
     executeTool,
     listConnectedAppsForAgent,
+    findToolkitForAgent,
     resetState: clearRuntimeState,
   }
 })

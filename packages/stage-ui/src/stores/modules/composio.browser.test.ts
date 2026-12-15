@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import { COMPOSIO_FLAG } from '../../libs/feature-flags'
-import { COMPOSIO_TOOLSET_PROMPT } from '../../tools/composio'
+import { COMPOSIO_CONNECT_GUIDANCE_PROMPT, COMPOSIO_TOOLSET_PROMPT } from '../../tools/composio'
 import { useLlmToolsetPromptsStore } from '../ai/chat-llm/toolset-prompts'
 import { useAuthStore } from '../auth'
 import { useFeatureFlagsStore } from '../feature-flags'
@@ -124,13 +124,15 @@ describe('useComposioStore', () => {
     await store.refreshToolkits()
     await nextTick()
 
-    // Signed in with 0 connected apps -> not yet active, no toolset prompt.
+    // Signed in with 0 connected apps -> service is ready for connection guidance, not yet configured for execution.
     expect(store.available).toBe(true)
+    expect(store.serviceReady).toBe(true)
     expect(store.connectedToolkits).toHaveLength(0)
     expect(store.configured).toBe(false)
+    expect(promptsStore.activeToolsetPrompt).toContain(COMPOSIO_CONNECT_GUIDANCE_PROMPT)
     expect(promptsStore.activeToolsetPrompt).not.toContain(COMPOSIO_TOOLSET_PROMPT)
 
-    // Once at least one app is connected -> active automatically with toolset prompt.
+    // Once at least one app is connected -> active automatically with full toolset prompt.
     connected = true
     await store.refreshToolkits()
     await nextTick()
@@ -143,12 +145,13 @@ describe('useComposioStore', () => {
     expect(result.data).toEqual({ ok: true })
     expect(executeCalls).toBe(1)
 
-    // Disconnecting the last app deactivates Composio and clears the prompt.
+    // Disconnecting the last app returns to lightweight connection guidance while still signed in.
     await store.disconnectToolkit('gmail')
     await nextTick()
 
     expect(store.connectedToolkits).toHaveLength(0)
     expect(store.configured).toBe(false)
+    expect(promptsStore.activeToolsetPrompt).toContain(COMPOSIO_CONNECT_GUIDANCE_PROMPT)
     expect(promptsStore.activeToolsetPrompt).not.toContain(COMPOSIO_TOOLSET_PROMPT)
   })
 })

@@ -3,8 +3,11 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   COMPOSIO_EXECUTE_TOOL_NAME,
   COMPOSIO_LIST_APPS_TOOL_NAME,
+  COMPOSIO_REQUEST_CONNECTION_TOOL_NAME,
   COMPOSIO_SEARCH_TOOLS_TOOL_NAME,
+  createComposioConnectTool,
   createComposioTools,
+  parseComposioConnectionRequestResult,
 } from './composio'
 
 const execContext = { toolCallId: 'call_1', messages: [] }
@@ -21,6 +24,7 @@ describe('createComposioTools', () => {
       COMPOSIO_LIST_APPS_TOOL_NAME,
       COMPOSIO_SEARCH_TOOLS_TOOL_NAME,
       COMPOSIO_EXECUTE_TOOL_NAME,
+      COMPOSIO_REQUEST_CONNECTION_TOOL_NAME,
     ])
 
     for (const tool of tools) {
@@ -92,5 +96,39 @@ describe('createComposioTools', () => {
     }, execContext)).rejects.toThrow('expected a JSON object')
 
     expect(executeTool).not.toHaveBeenCalled()
+  })
+
+  it('builds connection request payloads and parses them for the inline chat card', async () => {
+    const connectTool = await createComposioConnectTool({
+      findToolkit: async slug => slug === 'github'
+        ? { slug: 'github', name: 'GitHub', isConnected: false }
+        : { slug: 'gmail', name: 'Gmail', isConnected: true },
+    })
+
+    const requested = await connectTool.execute({
+      toolkit: 'GitHub',
+      reason: 'Connect GitHub so I can check open pull requests for you.',
+      follow_up_prompt: 'Show my open pull requests',
+    }, execContext)
+    expect(parseComposioConnectionRequestResult(requested)).toEqual({
+      status: 'connection_requested',
+      toolkit: 'github',
+      name: 'GitHub',
+      reason: 'Connect GitHub so I can check open pull requests for you.',
+      followUpPrompt: 'Show my open pull requests',
+    })
+
+    const alreadyConnected = await connectTool.execute({
+      toolkit: 'gmail',
+      reason: 'Check unread emails.',
+      follow_up_prompt: null,
+    }, execContext)
+    expect(parseComposioConnectionRequestResult(alreadyConnected)).toEqual({
+      status: 'already_connected',
+      toolkit: 'gmail',
+      name: 'Gmail',
+      reason: 'Check unread emails.',
+      followUpPrompt: null,
+    })
   })
 })

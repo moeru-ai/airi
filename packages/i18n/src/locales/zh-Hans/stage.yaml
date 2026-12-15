@@ -242,6 +242,17 @@ chat:
     shown: '显示 {count} / {total} 个设备'
   web-search-tool-call:
     results: '“{query}” 的搜索结果 · {count} 条'
+  composio-connect:
+    title: '连接 {name}'
+    connected-title: '{name} 已连接'
+    subtitle: AIRI Cloud 外部应用 · 随时可在设置中断开
+    connect: '连接 {name}'
+    dismiss: 暂不连接
+    dismissed: 已跳过，之后随时可以在「设置 → 模块 → 外部应用」里连接。
+    waiting: 请在新打开的浏览器标签页完成授权，返回后这里会自动更新。
+    connected-status: '{name} 已连接，已在对话中生效'
+    continue: 继续刚才的请求
+    failed: 暂时无法发起授权，请稍后重试。
   tool-calls:
     computer-use:
       review: '桌面结果待核实，共 {count} 次工具调用'

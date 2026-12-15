@@ -10,7 +10,7 @@ import { uniqBy } from 'es-toolkit'
 import { getActivePinia } from 'pinia'
 
 import { COMPOSIO_FLAG } from '../../../libs/feature-flags'
-import { createComposioTools, createWebSearchTools, debug, mcp } from '../../../tools'
+import { createComposioConnectTool, createComposioTools, createWebSearchTools, debug, mcp } from '../../../tools'
 import { useAuthStore } from '../../auth'
 import { useFeatureFlagsStore } from '../../feature-flags'
 import { useModsServerChannelStore } from '../../mods/api/channel-server'
@@ -175,13 +175,20 @@ async function resolveComposioTools(composioTools?: ToolSource): Promise<Tool[]>
 
   const composioStore = useComposioStore()
   await composioStore.ensureLoaded()
-  if (!composioStore.configured)
+  if (!composioStore.serviceReady)
     return []
+
+  if (!composioStore.configured) {
+    return [await createComposioConnectTool({
+      findToolkit: slug => composioStore.findToolkitForAgent(slug),
+    })]
+  }
 
   return createComposioTools({
     listConnectedApps: search => composioStore.listConnectedAppsForAgent(search),
     searchTools: (params, signal) => composioStore.searchTools(params, signal),
     executeTool: (params, signal) => composioStore.executeTool(params, signal),
+    findToolkit: slug => composioStore.findToolkitForAgent(slug),
   })
 }
 

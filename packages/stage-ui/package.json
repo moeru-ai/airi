@@ -223,6 +223,7 @@
     "@histoire/plugin-vue": "catalog:",
     "@iconify-json/carbon": "catalog:",
     "@iconify-json/eos-icons": "catalog:",
+    "@iconify-json/logos": "catalog:",
     "@iconify-json/lucide": "catalog:",
     "@iconify-json/ph": "catalog:",
     "@iconify-json/simple-icons": "catalog:",

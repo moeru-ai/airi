@@ -389,7 +389,7 @@ function rerun(item: ToolCallGroupItem) {
     </HitPill>
     <template v-for="call in calls" :key="`reply-${call.key}`">
       <TransitionVertical :duration="edgeDuration">
-        <component :is="call.reply.component" v-if="call.reply" v-bind="call.reply.props" />
+        <component :is="call.reply.component" v-if="call.reply" v-bind="call.reply.props" :message-id="props.messageId" />
       </TransitionVertical>
     </template>
   </div>

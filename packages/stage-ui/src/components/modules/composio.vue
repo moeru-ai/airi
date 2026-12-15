@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { Alert, Button, SettingsCard, Skeleton } from '@proj-airi/ui'
+import type { ComposioFilterId } from '../../libs/composio-catalog'
+import type { ComposioToolkitRecord } from '../../services/composio'
+
+import { Alert, Button, GhostButton, SettingsCard, Skeleton } from '@proj-airi/ui'
 import { useEventListener, usePreferredReducedMotion } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import IconStatusItem from '../menu/icon-status-item.vue'
+
+import { COMPOSIO_FILTER_OPTIONS, describeComposioToolkit } from '../../libs/composio-catalog'
 import { useAuthStore } from '../../stores/auth'
 import { useComposioStore } from '../../stores/modules/composio'
 
@@ -27,27 +33,64 @@ const {
 
 const searchOpen = ref(false)
 const searchQuery = ref('')
-const filterMode = ref<'all' | 'connected'>('all')
+const activeCategory = ref<ComposioFilterId>('all')
+const onlyConnected = ref(false)
 const authNotice = ref<string | null>(null)
 const pendingDisconnectSlug = ref<string | null>(null)
 const awaitingOAuthReturn = ref(false)
 
 const searchInput = useTemplateRef<HTMLInputElement>('searchInput')
-const searchButton = useTemplateRef<HTMLButtonElement>('searchButton')
+const searchButtonWrap = useTemplateRef<HTMLElement>('searchButtonWrap')
+
+const presentedToolkits = computed(() => {
+  return toolkits.value.map(item => ({
+    item,
+    meta: describeComposioToolkit(item.slug),
+  }))
+})
 
 const visibleToolkits = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
-  return toolkits.value.filter((item) => {
-    if (filterMode.value === 'connected' && !item.isConnected)
+  return presentedToolkits.value.filter(({ item, meta }) => {
+    if (onlyConnected.value && !item.isConnected)
       return false
-    if (!query)
+    if (query) {
+      const desc = meta.descriptionKey ? t(meta.descriptionKey).toLowerCase() : ''
+      return item.slug.includes(query)
+        || item.name.toLowerCase().includes(query)
+        || desc.includes(query)
+    }
+    if (activeCategory.value === 'all')
       return true
-    return item.slug.includes(query) || item.name.toLowerCase().includes(query)
+    if (activeCategory.value === 'popular')
+      return meta.popular
+    return meta.category === activeCategory.value
   })
 })
 
 const skeletonAnimation = computed(() => reducedMotion.value === 'reduce' ? 'none' : 'wave')
 const showInitialSkeleton = computed(() => loading.value && !loaded.value && toolkits.value.length === 0)
+
+function descriptionOf(item: ComposioToolkitRecord, descriptionKey?: string): string {
+  if (descriptionKey)
+    return t(descriptionKey)
+  return t('settings.pages.modules.composio.apps.generic-description', { name: item.name })
+}
+
+function showLogoImage(item: ComposioToolkitRecord, hasPackIcon: boolean): boolean {
+  return Boolean(!hasPackIcon && item.logo)
+}
+
+function colorIconClassOf(iconColor?: string, invertInDark?: boolean): string | undefined {
+  if (!iconColor)
+    return undefined
+  return invertInDark ? `${iconColor} dark:invert` : iconColor
+}
+
+function selectCategory(category: ComposioFilterId) {
+  onlyConnected.value = false
+  activeCategory.value = category
+}
 
 function openSearch() {
   searchOpen.value = true
@@ -57,7 +100,7 @@ function openSearch() {
 function closeSearch() {
   searchQuery.value = ''
   searchOpen.value = false
-  void nextTick(() => searchButton.value?.focus())
+  void nextTick(() => searchButtonWrap.value?.querySelector('button')?.focus())
 }
 
 function handleSearchKeydown(event: KeyboardEvent) {
@@ -80,7 +123,7 @@ async function handleRefresh() {
   awaitingOAuthReturn.value = false
   await composioStore.refreshToolkits({
     search: searchQuery.value.trim() || undefined,
-    connectedOnly: filterMode.value === 'connected' ? true : undefined,
+    connectedOnly: onlyConnected.value ? true : undefined,
   })
 }
 
@@ -105,6 +148,8 @@ async function handleDisconnectClick(slug: string) {
 
   pendingDisconnectSlug.value = null
   await composioStore.disconnectToolkit(slug)
+  if (connectedToolkits.value.length === 0)
+    onlyConnected.value = false
 }
 
 function refreshOnOAuthReturn() {
@@ -130,7 +175,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div :class="['flex flex-col gap-4']">
+  <div :class="['flex flex-col gap-4 pb-8']">
     <!-- Signed-out state -->
     <SettingsCard v-if="!authStore.isAuthenticated">
       <div :class="['flex flex-col gap-3']">
@@ -163,201 +208,182 @@ onMounted(() => {
     <!-- Signed-in and available -->
     <template v-else>
       <Alert
-        v-if="configured"
-        tone="success"
-        :title="t('settings.pages.modules.composio.configured', { count: connectedToolkits.length })"
-      />
+        :tone="configured ? 'success' : 'info'"
+        :title="configured
+          ? t('settings.pages.modules.composio.configured', { count: connectedToolkits.length })
+          : t('settings.pages.modules.composio.summary-empty')"
+        actions-placement="end"
+      >
+        {{ t('settings.pages.modules.composio.summary-sync-note') }}
+        <template v-if="connectedToolkits.length > 0" #actions>
+          <GhostButton
+            size="sm"
+            :active="onlyConnected"
+            :aria-pressed="onlyConnected"
+            @click="onlyConnected = !onlyConnected"
+          >
+            {{ t('settings.pages.modules.composio.apps.filter-connected-count', { count: connectedToolkits.length }) }}
+          </GhostButton>
+        </template>
+      </Alert>
 
-      <SettingsCard>
-        <!-- Header row with quiet inline search -->
-        <div :class="['flex flex-wrap items-center justify-between gap-2 min-h-8']">
-          <template v-if="searchOpen">
-            <div :class="['flex flex-1 items-center gap-2 rounded-lg px-2.5 py-1 bg-neutral-100 dark:bg-neutral-800/80 focus-within:ring-2 focus-within:ring-primary-500/40']">
-              <div :class="['i-solar:magnifer-linear size-4 shrink-0 text-neutral-500 dark:text-neutral-400']" />
-              <input
-                ref="searchInput"
-                v-model="searchQuery"
-                type="text"
-                :placeholder="t('settings.pages.modules.composio.apps.search-placeholder')"
-                :class="['w-full bg-transparent text-sm text-neutral-800 dark:text-neutral-100 placeholder:text-neutral-400 outline-none']"
-                @keydown="handleSearchKeydown"
-              >
-              <button
-                type="button"
-                :aria-label="t('settings.pages.modules.composio.apps.clear-search')"
-                :class="['inline-flex items-center justify-center rounded-md p-1 text-neutral-500 hover:bg-neutral-200/70 dark:text-neutral-400 dark:hover:bg-neutral-700/70']"
-                @click="closeSearch"
-              >
-                <div :class="['i-solar:close-circle-linear size-4']" />
-              </button>
-            </div>
-          </template>
-          <template v-else>
-            <div :class="['flex items-center gap-2']">
-              <span :class="['text-sm font-medium text-neutral-800 dark:text-neutral-100']">
-                {{ t('settings.pages.modules.composio.apps.title') }}
-              </span>
-              <span
-                v-if="connectedToolkits.length > 0"
-                :class="['rounded-full px-2 py-0.5 text-xs bg-primary-500/12 text-primary-700 dark:text-primary-300']"
-              >
-                {{ connectedToolkits.length }}
-              </span>
-            </div>
-
-            <div :class="['flex items-center gap-1.5']">
-              <button
-                ref="searchButton"
-                type="button"
-                :aria-label="t('settings.pages.modules.composio.apps.search-action')"
-                :class="['inline-flex items-center justify-center rounded-lg p-1.5 text-neutral-500 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800']"
-                @click="openSearch"
-              >
-                <div :class="['i-solar:magnifer-linear size-4']" />
-              </button>
-              <Button
-                :variant="filterMode === 'all' ? 'primary' : 'secondary'"
-                size="sm"
-                :label="t('settings.pages.modules.composio.apps.filter-all')"
-                @click="filterMode = 'all'"
-              />
-              <Button
-                :variant="filterMode === 'connected' ? 'primary' : 'secondary'"
-                size="sm"
-                :label="t('settings.pages.modules.composio.apps.filter-connected')"
-                @click="filterMode = 'connected'"
-              />
-              <Button
-                variant="secondary"
-                size="sm"
-                icon="i-solar:refresh-linear"
-                :loading="loading"
-                :label="t('settings.pages.modules.composio.apps.refresh')"
-                @click="handleRefresh"
-              />
-            </div>
-          </template>
-        </div>
-
-        <Alert
-          v-if="authNotice"
-          tone="info"
-          :title="authNotice"
-        />
-
-        <Alert
-          v-if="error"
-          tone="danger"
-          :title="error"
-        >
-          <div :class="['mt-2']">
-            <Button
-              variant="secondary"
+      <!-- Category filter bar with quiet inline search -->
+      <div :class="['flex flex-wrap items-center justify-between gap-2 min-h-8']">
+        <template v-if="searchOpen">
+          <div :class="['flex flex-1 items-center gap-2 rounded-lg px-2.5 py-1 bg-neutral-100 dark:bg-neutral-800/80 focus-within:ring-2 focus-within:ring-primary-500/40']">
+            <div :class="['i-solar:magnifer-linear size-4 shrink-0 text-neutral-500 dark:text-neutral-400']" />
+            <input
+              ref="searchInput"
+              v-model="searchQuery"
+              type="text"
+              :placeholder="t('settings.pages.modules.composio.apps.search-placeholder')"
+              :class="['w-full bg-transparent text-sm text-neutral-800 dark:text-neutral-100 placeholder:text-neutral-400 outline-none']"
+              @keydown="handleSearchKeydown"
+            >
+            <GhostButton
               size="sm"
-              :label="t('settings.pages.modules.composio.apps.retry')"
+              icon="i-solar:close-circle-linear"
+              :aria-label="t('settings.pages.modules.composio.apps.clear-search')"
+              @click="closeSearch"
+            />
+          </div>
+        </template>
+        <template v-else>
+          <div :class="['flex flex-wrap items-center gap-1']" role="tablist" :aria-label="t('settings.pages.modules.composio.apps.title')">
+            <GhostButton
+              v-for="option in COMPOSIO_FILTER_OPTIONS"
+              :key="option.id"
+              size="sm"
+              :active="!onlyConnected && activeCategory === option.id"
+              :aria-pressed="!onlyConnected && activeCategory === option.id"
+              @click="selectCategory(option.id)"
+            >
+              {{ t(option.labelKey) }}
+            </GhostButton>
+          </div>
+
+          <div ref="searchButtonWrap" :class="['flex items-center gap-1']">
+            <GhostButton
+              size="sm"
+              icon="i-solar:magnifer-linear"
+              :aria-label="t('settings.pages.modules.composio.apps.search-action')"
+              :title="t('settings.pages.modules.composio.apps.search-action')"
+              @click="openSearch"
+            />
+            <GhostButton
+              size="sm"
+              icon="i-solar:refresh-linear"
+              :loading="loading"
+              :aria-label="t('settings.pages.modules.composio.apps.refresh')"
+              :title="t('settings.pages.modules.composio.apps.refresh')"
               @click="handleRefresh"
             />
           </div>
-        </Alert>
+        </template>
+      </div>
 
-        <!-- Loading skeleton -->
-        <div v-if="showInitialSkeleton" :class="['flex flex-col gap-2']">
-          <div
-            v-for="idx in 4"
-            :key="idx"
-            :class="['flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 bg-neutral-50 dark:bg-neutral-900/60']"
-          >
-            <div :class="['flex items-center gap-3']">
-              <Skeleton :animation="skeletonAnimation" :class="['h-8 w-8 rounded-lg']" />
-              <div :class="['flex flex-col gap-1.5']">
-                <Skeleton :animation="skeletonAnimation" :class="['h-3.5 w-28 rounded']" />
-                <Skeleton :animation="skeletonAnimation" :class="['h-3 w-16 rounded']" />
-              </div>
-            </div>
-            <Skeleton :animation="skeletonAnimation" :class="['h-7 w-20 rounded-lg']" />
-          </div>
-        </div>
+      <Alert
+        v-if="authNotice"
+        tone="info"
+        :title="authNotice"
+      />
 
-        <!-- Empty state -->
+      <Alert
+        v-if="error"
+        tone="danger"
+        :title="error"
+      >
+        <template #actions>
+          <Button
+            variant="secondary"
+            size="sm"
+            :label="t('settings.pages.modules.composio.apps.retry')"
+            @click="handleRefresh"
+          />
+        </template>
+      </Alert>
+
+      <!-- Loading skeleton matching the 2-column IconStatusItem grid -->
+      <div v-if="showInitialSkeleton" :class="['grid grid-cols-1 gap-3 sm:grid-cols-2']">
         <div
-          v-else-if="visibleToolkits.length === 0"
-          :class="['rounded-xl px-4 py-6 text-center text-sm bg-neutral-50 dark:bg-neutral-900/60 text-neutral-500 dark:text-neutral-400']"
+          v-for="idx in 4"
+          :key="idx"
+          :class="['flex flex-col overflow-hidden rounded-xl border-2 border-neutral-100 bg-neutral-50 dark:border-neutral-800/25 dark:bg-neutral-800']"
         >
-          {{ filterMode === 'connected' && !searchQuery
-            ? t('settings.pages.modules.composio.apps.empty-connected')
-            : t('settings.pages.modules.composio.apps.empty-no-results') }}
-        </div>
-
-        <!-- App rows -->
-        <div v-else :class="['flex flex-col gap-2']">
-          <div
-            v-for="item in visibleToolkits"
-            :key="item.slug"
-            :class="[
-              'flex flex-wrap items-center justify-between gap-3 rounded-xl px-3 py-2.5 transition-colors',
-              item.isConnected
-                ? 'bg-primary-500/8 dark:bg-primary-500/12'
-                : 'bg-neutral-50 dark:bg-neutral-900/60 hover:bg-neutral-100/80 dark:hover:bg-neutral-800/70',
-            ]"
-          >
-            <div :class="['flex items-center gap-3 min-w-0']">
-              <img
-                v-if="item.logo"
-                :src="item.logo"
-                :alt="item.name"
-                :class="['h-8 w-8 rounded-lg object-contain bg-white p-1 shrink-0']"
-              >
-              <div
-                v-else
-                :class="['flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-neutral-200/70 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400']"
-              >
-                <div :class="['i-solar:widget-add-bold-duotone size-4']" />
-              </div>
-
-              <div :class="['flex flex-col min-w-0']">
-                <div :class="['flex items-center gap-2']">
-                  <span :class="['truncate text-sm font-medium text-neutral-800 dark:text-neutral-100']">
-                    {{ item.name }}
-                  </span>
-                  <span
-                    v-if="item.isConnected"
-                    :class="['inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs bg-emerald-500/15 text-emerald-700 dark:text-emerald-300']"
-                  >
-                    <span :class="['i-solar:check-circle-bold size-3']" />
-                    {{ t('settings.pages.modules.composio.apps.connected') }}
-                  </span>
-                </div>
-                <span :class="['truncate font-mono text-xs text-neutral-500 dark:text-neutral-400']">
-                  {{ item.slug }}
-                </span>
-              </div>
+          <div :class="['flex items-center justify-between gap-4 rounded-lg bg-white p-4 dark:bg-neutral-900']">
+            <div :class="['flex flex-1 flex-col gap-1.5']">
+              <Skeleton :animation="skeletonAnimation" :class="['h-4 w-28 rounded']" />
+              <Skeleton :animation="skeletonAnimation" :class="['h-3 w-full rounded']" />
+              <Skeleton :animation="skeletonAnimation" :class="['h-3 w-4/5 rounded']" />
             </div>
-
-            <div :class="['flex items-center gap-2']">
-              <Button
-                v-if="!item.isConnected"
-                variant="primary"
-                size="sm"
-                :loading="Boolean(busyToolkits[item.slug])"
-                :label="t('settings.pages.modules.composio.apps.connect')"
-                @click="handleConnect(item.slug)"
-              />
-              <Button
-                v-else
-                variant="secondary"
-                size="sm"
-                :loading="Boolean(busyToolkits[item.slug])"
-                :icon="pendingDisconnectSlug === item.slug ? 'i-solar:trash-bin-trash-bold' : 'i-solar:link-broken-minimalistic-linear'"
-                :class="pendingDisconnectSlug === item.slug ? '!text-red-600 dark:!text-red-400 font-semibold' : ''"
-                :label="pendingDisconnectSlug === item.slug
-                  ? t('settings.pages.modules.composio.apps.confirm-disconnect')
-                  : t('settings.pages.modules.composio.apps.disconnect')"
-                @click="handleDisconnectClick(item.slug)"
-              />
-            </div>
+            <Skeleton :animation="skeletonAnimation" :class="['size-10 shrink-0 rounded-lg']" />
+          </div>
+          <div :class="['flex items-center justify-between gap-2 px-4 py-2.5']">
+            <Skeleton :animation="skeletonAnimation" :class="['h-3.5 w-24 rounded-full']" />
+            <Skeleton :animation="skeletonAnimation" :class="['h-7 w-18 rounded-lg']" />
           </div>
         </div>
-      </SettingsCard>
+      </div>
+
+      <!-- Empty state -->
+      <div
+        v-else-if="visibleToolkits.length === 0"
+        :class="['rounded-xl bg-neutral-50 px-4 py-8 text-center text-sm text-neutral-500 dark:bg-neutral-900/60 dark:text-neutral-400']"
+      >
+        {{ onlyConnected && !searchQuery
+          ? t('settings.pages.modules.composio.apps.empty-connected')
+          : t('settings.pages.modules.composio.apps.empty-no-results') }}
+      </div>
+
+      <!-- 2-column IconStatusItem catalog grid -->
+      <div v-else :class="['grid grid-cols-1 gap-3 sm:grid-cols-2']">
+        <IconStatusItem
+          v-for="{ item, meta } in visibleToolkits"
+          :key="item.slug"
+          :title="item.name"
+          :description="descriptionOf(item, meta.descriptionKey)"
+          :icon="meta.icon ?? (!showLogoImage(item, Boolean(meta.iconColor || meta.icon)) ? 'i-solar:widget-add-bold-duotone' : undefined)"
+          :icon-color="colorIconClassOf(meta.iconColor, meta.invertInDark)"
+          :icon-image="showLogoImage(item, Boolean(meta.iconColor || meta.icon)) ? item.logo ?? undefined : undefined"
+          :configured="item.isConnected"
+        >
+          <template #tray>
+            <span
+              :class="[
+                'min-w-0 flex-1 truncate text-xs',
+                item.isConnected
+                  ? 'font-medium text-neutral-700 dark:text-neutral-200'
+                  : 'text-neutral-400 dark:text-neutral-500',
+              ]"
+            >
+              {{ item.isConnected
+                ? t('settings.pages.modules.composio.apps.connected')
+                : t('settings.pages.modules.composio.apps.not-connected') }}
+            </span>
+
+            <Button
+              v-if="!item.isConnected"
+              variant="primary"
+              size="sm"
+              :loading="Boolean(busyToolkits[item.slug])"
+              :label="t('settings.pages.modules.composio.apps.connect')"
+              @click="handleConnect(item.slug)"
+            />
+            <Button
+              v-else
+              variant="secondary"
+              size="sm"
+              :loading="Boolean(busyToolkits[item.slug])"
+              :icon="pendingDisconnectSlug === item.slug ? 'i-solar:trash-bin-trash-bold' : undefined"
+              :class="pendingDisconnectSlug === item.slug ? '!text-red-600 dark:!text-red-400 font-semibold' : ''"
+              :label="pendingDisconnectSlug === item.slug
+                ? t('settings.pages.modules.composio.apps.confirm-disconnect')
+                : t('settings.pages.modules.composio.apps.disconnect')"
+              @click="handleDisconnectClick(item.slug)"
+            />
+          </template>
+        </IconStatusItem>
+      </div>
     </template>
   </div>
 </template>

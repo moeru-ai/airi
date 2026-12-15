@@ -236,6 +236,17 @@ chat:
     shown: 'Showing {count} of {total} devices'
   web-search-tool-call:
     results: 'Results for "{query}" · {count}'
+  composio-connect:
+    title: 'Connect {name}'
+    connected-title: '{name} connected'
+    subtitle: AIRI Cloud external app · disconnect anytime in Settings
+    connect: 'Connect {name}'
+    dismiss: Not now
+    dismissed: Skipped. You can connect this app anytime in Settings.
+    waiting: Complete sign-in in the opened tab. This card updates when you return.
+    connected-status: '{name} is connected and ready in chat'
+    continue: Continue request
+    failed: Could not start the connection. Try again.
   tool-calls:
     computer-use:
       review: 'Check desktop results. Tool calls: {count}.'
