@@ -136,12 +136,11 @@ export const recipesRepo = {
         await records.setItemRaw<RecipeRecord>(id, plain({ ...stored, recipe: { ...recipe, approved: true, enabled: true }, updatedAt }))
         return 'accepted'
       }
-      const change = stored.recipe
-      const moved = RECIPE_CONTENT_KEYS.filter(key => !isEqual(change[key], change.base?.[key]))
-      const next: Recipe = { ...target.recipe, ...Object.fromEntries(moved.map(key => [key, change[key]])) }
+      const moved = RECIPE_CONTENT_KEYS.filter(key => !isEqual(stored.recipe[key], stored.recipe.base?.[key]))
+      const next: Recipe = { ...target.recipe, ...Object.fromEntries(moved.map(key => [key, stored.recipe[key]])) }
       if (moved.includes('permissions')) {
         const granted = new Set(target.recipe.permissions?.filter(permission => permission.allowed).map(permission => `${permission.kind}\n${permission.purpose}`))
-        next.permissions = change.permissions?.map(({ kind, purpose, allowed }) => ({ kind, purpose, ...(allowed || granted.has(`${kind}\n${purpose}`) ? { allowed: true } : {}) }))
+        next.permissions = stored.recipe.permissions?.map(({ kind, purpose, allowed }) => ({ kind, purpose, ...(allowed || granted.has(`${kind}\n${purpose}`) ? { allowed: true } : {}) }))
       }
       await records.setItemRaw<RecipeRecord>(target.id, plain({ ...target, recipe: next, updatedAt }))
       await records.setItemRaw<RecipeTombstone>(id, { id, updatedAt, deleted: true })

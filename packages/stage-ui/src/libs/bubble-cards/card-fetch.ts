@@ -12,9 +12,7 @@ const FETCH_TIMEOUT_MS = 20_000
 export const CARD_READ_LIMIT_BYTES = 256 * 1024
 
 /**
- * Sends the request of a card to the network and reads the response as the card gets it: the status, and the body as
- * JSON when the response is JSON, or as text. Only `http:` and `https:` go out. The page sends the request, so a server
- * that does not allow other sites gives the card an error.
+ * The page sends the request, so a server that does not allow other sites gives the card an error.
  *
  * @example
  * await fetchForCard({ url: 'https://example.com/a.json', name: 'loaded' }, signal)

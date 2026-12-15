@@ -47,9 +47,6 @@ async function moveLegacyRecipes() {
  *
  * Expects:
  * - Only the owner approves a recipe. A model proposal stays unapproved until then.
- *
- * Returns:
- * - All recipes, the usable ones, `ready` for the first read, and actions that change them.
  */
 export const useRecipesStore = defineStore('recipes', () => {
   const records = ref<RecipeRecord[]>([])

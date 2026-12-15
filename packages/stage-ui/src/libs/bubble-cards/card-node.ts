@@ -384,10 +384,7 @@ export function readCardNode(raw: unknown, idPrefix: string): CardNodeReading {
   return { node, problems }
 }
 
-/**
- * How a card script draws, for the model that writes one. It lists the tags and attributes from the allow-lists above,
- * so the model writes only what the host draws.
- */
+/** How a card script draws, for the model that writes one, so the model writes only what the host draws. */
 export function cardElementsPrompt() {
   return [
     '## Card elements',

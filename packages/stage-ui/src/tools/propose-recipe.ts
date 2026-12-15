@@ -290,10 +290,7 @@ function draftOf(recipes: readonly Recipe[], recipe: Recipe) {
   return (recipe.approved && recipes.find(entry => entry.replaces === recipe.id)) || recipe
 }
 
-/**
- * The input of a call that changes a recipe: each field of the call that is not null, over the version that the change
- * applies to. `moduleEdits` then change the code in order. Returns a problem for the model when an edit does not apply.
- */
+/** A null field of the call keeps the value of `version`. Returns a problem for the model when an edit does not apply. */
 function changedInput(version: ProposalInput, input: ProposalInput): ProposalInput | string {
   const given = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== null)) as Partial<ProposalInput>
   let module = given.module ?? version.module ?? ''
@@ -334,11 +331,8 @@ function partsOf(keys: readonly ContentKey[]) {
 }
 
 /**
- * The card of a proposal: one unit, as the recipes page lists a recipe. The name comes first, then a light line with
- * the kind and the code words, then the description. What the recipe does follows on a light fill: the steps, or the
- * question with its answers. The card shows what the approval saves, so an answer that leads to another recipe names
- * it. A change lists the parts that the approval changes, and a change of an approved recipe says so in its title and
- * its approve button.
+ * The card of a proposal, laid out as the recipes page lists a recipe. It shows what the approval saves, so an answer
+ * that leads to another recipe names it.
  */
 function recipeRequestOf(recipe: ProposedFields, subject: string, nameOf: (id: string) => string, preview?: NonNullable<ApprovalRow['cards']>, change?: { parts: string[], ofApproved: boolean, losesStorage: boolean }): ApprovalRequest {
   const meta: ApprovalText[] = [
@@ -386,7 +380,6 @@ function recipeRequestOf(recipe: ProposedFields, subject: string, nameOf: (id: s
   }
 }
 
-/** Options for the recipe proposal tool. */
 interface CreateProposeRecipeToolOptions {
   /** Every recipe of the owner, the ones that wait for approval included, so the model can read and change them. */
   recipes: () => readonly Recipe[]
@@ -539,25 +532,24 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         // A request for changes keeps the proposal, so the next call changes only what the owner asked for.
         else if (decidedElsewhere === undefined && decision && !decision.feedback)
           await options.discard(proposal.id)
-        const name = proposal.name
         if (accepted === 'stale' || accepted === 'gone') {
           return JSON.stringify({
             status: 'problems',
             problems: [accepted === 'stale'
-              ? `The owner approved, but the recipe "${name}" changed after the card showed it, so nothing is saved. Read the recipe "${subject}" again, and propose the change on top of it.`
-              : `The owner approved, but the recipe "${name}" is gone, so nothing is saved.`],
+              ? `The owner approved, but the recipe "${proposal.name}" changed after the card showed it, so nothing is saved. Read the recipe "${subject}" again, and propose the change on top of it.`
+              : `The owner approved, but the recipe "${proposal.name}" is gone, so nothing is saved.`],
           })
         }
         return approvalSettled(
           toolCallId,
           decision,
           decidedElsewhere
-            ? `The owner approved the recipe "${name}" in Settings.`
-            : proposal.replaces ? `The recipe "${name}" runs with the change now.` : `The recipe "${name}" is saved and on.`,
+            ? `The owner approved the recipe "${proposal.name}" in Settings.`
+            : proposal.replaces ? `The recipe "${proposal.name}" runs with the change now.` : `The recipe "${proposal.name}" is saved and on.`,
           replaced
-            ? `Another conversation changed the recipe "${name}" meanwhile, so this card ended without a decision. The newer change waits for the owner on its own card. Read the recipe "${subject}" again before you change it.`
-            : `The run stopped before the owner decided. The ${proposal.replaces ? 'change of the recipe' : 'recipe proposal'} "${name}" waits for the owner's approval in Settings, under Modules, Long-term memory, Recipes.`,
-          feedback => `The owner asked for changes before deciding. The recipe "${name}" waits as it is now. Call ${PROPOSE_RECIPE_TOOL_NAME} again with recipe "${subject}", and give only what changes. The owner asked for this:\n${feedback}`,
+            ? `Another conversation changed the recipe "${proposal.name}" meanwhile, so this card ended without a decision. The newer change waits for the owner on its own card. Read the recipe "${subject}" again before you change it.`
+            : `The run stopped before the owner decided. The ${proposal.replaces ? 'change of the recipe' : 'recipe proposal'} "${proposal.name}" waits for the owner's approval in Settings, under Modules, Long-term memory, Recipes.`,
+          feedback => `The owner asked for changes before deciding. The recipe "${proposal.name}" waits as it is now. Call ${PROPOSE_RECIPE_TOOL_NAME} again with recipe "${subject}", and give only what changes. The owner asked for this:\n${feedback}`,
         )
       },
     }),

@@ -19,7 +19,6 @@ export function recipeScriptOf(recipe: Pick<Recipe, 'id' | 'module'>): Promise<C
     void cached.script.then(script => script.dispose(), () => {})
   const script = import('./script').then(({ CardScript }) => CardScript.load(module, `recipe-${recipe.id}.js`))
   loaded.set(recipe.id, { module, script })
-  // A module that does not load leaves the cache, so a fixed module loads again.
   script.catch(() => {
     if (loaded.get(recipe.id)?.script === script)
       loaded.delete(recipe.id)
@@ -27,7 +26,7 @@ export function recipeScriptOf(recipe: Pick<Recipe, 'id' | 'module'>): Promise<C
   return script
 }
 
-/** Frees the modules of the recipes that are not in `ids`. The runtime of the parts calls it when the usable recipes change. */
+/** The runtime of the parts calls it when the usable recipes change, so a recipe that leaves frees its QuickJS runtime. */
 export function keepRecipeScripts(ids: ReadonlySet<string>) {
   for (const [id, entry] of loaded) {
     if (ids.has(id))

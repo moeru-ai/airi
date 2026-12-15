@@ -96,7 +96,6 @@ export interface ChatSlicesPart {
 
 /** A part of a reply as its card showed it at a moment. */
 export interface ChatCardSnapshot {
-  /** The id of the part. */
   id: string
   kind: string
   text: string

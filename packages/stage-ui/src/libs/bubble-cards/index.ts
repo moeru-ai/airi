@@ -111,7 +111,7 @@ export function useBubbleCardContext(): BubbleCardContext {
   return inject(bubbleCardContextKey, lockedContext)
 }
 
-/** The kind of the parts that a card of a recipe draws. A recipe prefixes its kinds with `recipe/` and its id. */
+/** The kind of the parts that a card of a recipe draws. The id keeps the kinds of two recipes apart. */
 export function recipeCardKind(recipeId: string, name: string) {
   return `recipe/${recipeId}/${name}`
 }
@@ -140,7 +140,7 @@ export interface BubbleCard<TData> {
   last?: true
 }
 
-/** What `draw` returns when its card takes a part. A card that does not take it returns `undefined`. */
+/** The component that draws a part, with its props. */
 export interface BubbleCardView {
   component: Component
   props: Record<string, unknown>
