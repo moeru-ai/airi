@@ -199,6 +199,7 @@ const contactsOpen = shallowRef(false)
 const { activeCard, activeCardId } = storeToRefs(useAiriCardStore())
 const characterPreviews = useCharacterPreviews()
 const activeCharacterName = computed(() => activeCard.value?.name ?? t('stage.character-switcher.empty'))
+const assistantLabel = computed(() => activeCard.value?.name?.trim() || undefined)
 const cardsReady = computed(() => useAiriCardStore().ready)
 /** A device without characters shows how to create one in place of the history. */
 const noCharacter = computed(() => cardsReady.value && !activeCard.value)
@@ -461,6 +462,7 @@ onUnmounted(() => {
             v-if="!viewControlsEnabled && !noCharacter"
             variant="mobile"
             :messages="historyMessages"
+            :assistant-label="assistantLabel"
             :sending="isActiveSessionSending"
             :streaming-message="visibleStreamingMessage"
             :readonly="chatArchived"
