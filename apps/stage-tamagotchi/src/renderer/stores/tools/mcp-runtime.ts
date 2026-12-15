@@ -7,8 +7,8 @@ import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-appr
 import { getSpeechBusContext, voiceGenerationEnded } from '@proj-airi/stage-ui/services/speech/bus'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
-import { cardNoticeNameOf } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { createLiveComputerUseReceipts } from '@proj-airi/stage-ui/stores/live-computer-use-receipts'
+import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { createMcpTools } from '@proj-airi/stage-ui/tools/mcp'
 import { onScopeDispose } from 'vue'
 
@@ -22,6 +22,7 @@ export const mcpToolIdPrefix = 'mcp:'
 /** Stage owns admission and execution. Chat windows receive only the Host's live delivery events. */
 export function useMcpRuntime() {
   const chat = useChatStore()
+  const recipes = useRecipesStore()
   const llmToolsStore = useLlmToolsStore()
   const listMcpTools = useElectronEventaInvoke(electronMcpListTools)
   const getRuntimeStatus = useElectronEventaInvoke(electronMcpGetRuntimeStatus)
@@ -63,9 +64,11 @@ export function useMcpRuntime() {
   const stopBeforeSend = chat.onBeforeSend(async (text, context) => {
     const { sessionId, turnId, message } = context
     deliveries.clear(sessionId)
-    // A report of a card starts this turn, not the owner, so the Host asks for each of its actions.
-    const fromCard = message.role === 'user' && message.notice !== undefined && cardNoticeNameOf(message.notice.source) !== undefined
-    const requestId = await admit({ sessionId, turnId, text, ...(fromCard ? { origin: 'card' as const } : {}) })
+    // A card wrote the text of this turn, with a report or for the owner's press. The Host asks for each of its actions,
+    // except on the lanes where the owner let the cards of that recipe keep the mode of the session.
+    const card = message.role === 'user' ? message.sentByCard : undefined
+    const keeps = card ? recipes.recipes.find(recipe => recipe.id === card.recipeId)?.keepsSessionMode : undefined
+    const requestId = await admit({ sessionId, turnId, text, ...(card ? { origin: { kind: 'card' as const, recipeId: card.recipeId, ...(keeps?.length ? { keeps: [...keeps] } : {}) } } : {}) })
     if (requestId)
       deliveries.begin(context, requestId)
   })

@@ -126,7 +126,7 @@ export const useRecipesStore = defineStore('recipes', () => {
   /**
    * Changes what a recipe does. Its source, switch, and approval stay.
    */
-  async function update(id: string, fields: RecipeFields) {
+  async function update(id: string, fields: RecipeFields & Pick<Recipe, 'keepsSessionMode'>) {
     await change(id, fields)
   }
 

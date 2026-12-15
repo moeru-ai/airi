@@ -266,11 +266,12 @@ export class PendingActionManager {
   }
 
   /**
-   * Ask, Auto, or Full for one action of a request. A turn that a card started asks for each action, so the mode of its
-   * session does not reach it. See `chatRequestSchema.origin`.
+   * Ask, Auto, or Full for one action of a request. A turn that a card started asks for each action, unless the owner let
+   * the cards of its recipe keep the mode of the session on this lane. See `chatRequestSchema.origin`.
    */
   modeForRequest(lane: TurboLane, requestId: string, sessionId: string, senderWebContentsId: number | undefined): SessionApprovalMode {
-    if (this.requests.get(requestId)?.record.origin === 'card')
+    const origin = this.requests.get(requestId)?.record.origin
+    if (origin?.kind === 'card' && !origin.keeps?.includes(lane))
       return 'ask'
     return this.grantMode(lane, sessionId, senderWebContentsId)
   }

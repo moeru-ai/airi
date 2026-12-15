@@ -31,6 +31,8 @@ export interface CardReport {
   sessionId: string
   /** The name of the recipe, which the notice shows as its source. */
   recipe: string
+  /** The id of the recipe, so the Host reads what the owner allowed for its cards. */
+  recipeId: string
   text: string
 }
 
@@ -187,7 +189,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       report: (text) => {
         const found = owner()
         if (found)
-          reportListeners.forEach(listener => listener({ sessionId: place.sessionId, recipe: found.recipe.name, text }))
+          reportListeners.forEach(listener => listener({ sessionId: place.sessionId, recipe: found.recipe.name, recipeId: found.recipe.id, text }))
       },
     }
   }

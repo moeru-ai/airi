@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import type { RecipeHostLane } from '@proj-airi/core-agent'
 import type { CardStorageDeclaration } from '@proj-airi/stage-ui/libs/bubble-cards/script'
 import type { DecisionAction, Recipe, RecipeFields, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
 
 import type { AnswerRow, RecipeForm } from './recipe-drafts'
 
+import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
 import { CARD_HELD_KINDS } from '@proj-airi/stage-ui/libs/bubble-cards/part-runtime'
 import { storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
@@ -27,7 +29,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'save', fields: RecipeFields): void
+  (e: 'save', fields: RecipeFields & Pick<Recipe, 'keepsSessionMode'>): void
   /** The owner drops the edits. A new recipe leaves the page, and a stored one shows its saved fields again. */
   (e: 'discard'): void
   /** The owner approves the stored recipe, a proposal or a new version. */
@@ -44,6 +46,13 @@ const PREVIEW_DEBOUNCE_MS = 400
 
 /** The capabilities that the owner can allow for good, so their rows have a switch. */
 const HELD_KINDS = new Set<string>(CARD_HELD_KINDS)
+
+/** The lanes of the desktop Host, in the order of the edit page. */
+const HOST_LANES = ['terminal', 'computer_use'] as const satisfies readonly RecipeHostLane[]
+const HOST_LANE_ICONS: Record<RecipeHostLane, string> = {
+  terminal: 'i-mingcute:terminal-box-line',
+  computer_use: 'i-mingcute:computer-line',
+}
 
 const PERMISSION_ICONS: Record<RecipePermission['kind'], string> = {
   network: 'i-mingcute:world-2-line',
@@ -87,6 +96,7 @@ function formOf(recipe: Recipe | undefined): RecipeForm {
     questionType: decision?.question.type ?? 'noul',
     answers: decision ? rowsFrom(decision) : [emptyRow(), emptyRow()],
     permissions: (recipe?.permissions ?? []).map(permission => ({ kind: permission.kind, purpose: permission.purpose, allowed: permission.allowed ?? false })),
+    keepsSessionMode: { terminal: recipe?.keepsSessionMode?.includes('terminal') ?? false, computer_use: recipe?.keepsSessionMode?.includes('computer_use') ?? false },
   }
 }
 
@@ -116,6 +126,11 @@ const waiting = computed(() => {
 
 /** The code and the cards of a recipe. The page shows them when the recipe has them, and the owner can change all of it. */
 const hasCode = Boolean(props.recipe?.module || props.recipe?.cards?.length)
+/**
+ * Only the desktop Host runs terminal commands and Computer Use, and only an approved recipe with cards starts turns,
+ * so the lanes show there. Elsewhere the page saves no lanes, and the stored ones stay.
+ */
+const sessionModeShown = isStageTamagotchi() && Boolean(props.recipe?.approved) && hasCode
 
 const auth = useAuthStore()
 const recipeStorage = useRecipeStorageStore()
@@ -289,7 +304,12 @@ function syncGutter(event: Event) {
     gutter.value.scrollTop = (event.target as HTMLTextAreaElement).scrollTop
 }
 
-function fieldsOf(): RecipeFields {
+function fieldsOf(): RecipeFields & Pick<Recipe, 'keepsSessionMode'> {
+  const lanes = HOST_LANES.filter(lane => form.keepsSessionMode[lane])
+  return { ...contentOf(), ...(sessionModeShown ? { keepsSessionMode: lanes.length ? lanes : undefined } : {}) }
+}
+
+function contentOf(): RecipeFields {
   const permissions = form.permissions.length
     ? form.permissions.map(permission => ({ kind: permission.kind, purpose: permission.purpose, ...(permission.allowed ? { allowed: true } : {}) }))
     : undefined
@@ -424,6 +444,27 @@ function discard() {
             <p :class="['px-2 pb-1', 'text-xs', 'text-neutral-400 dark:text-neutral-500']">
               {{ recipe?.approved ? t(`${KEY}.permissions.approved_note`) : t(`${KEY}.permissions.pending_note`) }}
             </p>
+          </div>
+        </section>
+
+        <!-- The desktop lanes on which a turn that a card of this recipe started keeps the Auto or Full of its session. -->
+        <section v-if="sessionModeShown" :class="['flex flex-col', 'gap-2']">
+          <div>
+            <h2 :class="['text-sm font-medium']">
+              {{ t(`${KEY}.session_mode.title`) }}
+            </h2>
+            <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+              {{ t(`${KEY}.session_mode.description`) }}
+            </p>
+          </div>
+          <div :class="['flex flex-col', 'gap-1', 'rounded-lg', 'bg-neutral-100 dark:bg-neutral-900/60', 'p-1.5']">
+            <div v-for="lane in HOST_LANES" :key="lane" :class="['flex items-center', 'gap-3', 'px-2 py-1.5']">
+              <span :class="[HOST_LANE_ICONS[lane], 'shrink-0 text-lg', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
+              <div :class="['min-w-0 flex-1', 'text-sm font-medium']">
+                {{ t(`${KEY}.session_mode.lanes.${lane}`) }}
+              </div>
+              <Checkbox v-model="form.keepsSessionMode[lane]" :aria-label="t(`${KEY}.session_mode.keep`, { name: t(`${KEY}.session_mode.lanes.${lane}`) })" />
+            </div>
           </div>
         </section>
       </div>

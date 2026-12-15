@@ -128,6 +128,8 @@ export interface ChatSendPayload {
   temperature?: number
   /** Request-specific top_p override. */
   topP?: number
+  /** The text comes from a card that the owner pressed, not from the owner. See `sentByCard` of a stored message. */
+  sentByCard?: { source: string, recipeId: string }
 }
 
 /** One background task for the task list: its own session, its recipe, and where it stands. */
@@ -279,7 +281,7 @@ export const useChatStore = defineStore('chat', () => {
   // A report of a card reaches its conversation as a notice, and the character answers it or stays quiet.
   const cardRuntime = useCardRuntimeStore()
   const recipeStorage = useRecipeStorageStore()
-  cardRuntime.onReport(report => void notifyConversation(report.sessionId, { source: cardNoticeSource(report.recipe), text: report.text }, { waitForCompletion: false }))
+  cardRuntime.onReport(report => void notifyConversation(report.sessionId, { source: cardNoticeSource(report.recipe), text: report.text, card: { recipeId: report.recipeId } }, { waitForCompletion: false }))
 
   /** The persona of a session. A session without one uses the selected card. */
   function personaOf(sessionId: string) {
@@ -449,7 +451,7 @@ export const useChatStore = defineStore('chat', () => {
    * Tells a conversation about finished background work. The main agent reads the notice and decides what to say, or stays quiet.
    * Only the owner's own conversation gets a notice, so background results never reach a scene.
    */
-  async function notifyConversation(sessionId: string, notice: { source: string, text: string, messageId?: string }, options: {
+  async function notifyConversation(sessionId: string, notice: { source: string, text: string, messageId?: string, card?: { recipeId: string } }, options: {
     waitForCompletion?: boolean
     signal?: AbortSignal
     /** Continue with only the source turn's tools that the current request selection still permits. */
@@ -464,7 +466,8 @@ export const useChatStore = defineStore('chat', () => {
       // Loaded history binds the original turn in this session. Missing history grants no restricted tools.
       // Resolve synchronously, before startSend owns cancellation, rather than hydrating a stale session here.
       const tools = source?.tools?.filter(tool => continuation?.tools.some(selected => selected.name === tool.name))
-      const request = startSend({ sessionId, text: notice.text, messageId, tools }, false, { notice: { source: notice.source } })
+      // A report of a card keeps its recipe, so the Host reads what the owner allowed for the cards of that recipe.
+      const request = startSend({ sessionId, text: notice.text, messageId, tools }, false, { notice: { source: notice.source }, ...(notice.card ? { sentByCard: { source: notice.source, recipeId: notice.card.recipeId } } : {}) })
       const cancel = () => {
         void cancelTurn({ sessionId, turnId: messageId })
       }
@@ -1770,7 +1773,7 @@ export const useChatStore = defineStore('chat', () => {
       await Promise.all([recipes.ready(), memory.ready()])
       abort.signal.throwIfAborted()
       invoked = keywordRecipesFor(payload, extra)
-      return prepareSend({ ...payload, messageId }, abort.signal, voice, { ...extra, skills: invokedSkillsOf(invoked) }, invoked)
+      return prepareSend({ ...payload, messageId }, abort.signal, voice, { ...extra, skills: invokedSkillsOf(invoked), ...(payload.sentByCard ? { sentByCard: { ...payload.sentByCard } } : {}) }, invoked)
     })
     // A background recipe starts once the owner's message is stored, so its task never runs for a refused send.
     void request.accepted.then(() => {

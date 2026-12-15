@@ -1344,6 +1344,13 @@ pages:
         reject: Reject
         pending_short: Waiting for approval
         new_version: A new version waits for your approval
+        session_mode:
+          title: Cards follow the chat approval
+          description: When on, the actions that the cards of this recipe cause follow the approval of the chat. When off, you confirm each of these actions. After you approve a change of the code by the character, the switches turn off again.
+          lanes:
+            terminal: Command
+            computer_use: Computer Use
+          keep: '{name} follows the chat approval'
         new_version_note: This is a new version that waits for your approval. Approval puts it in place of the recipe.
         approve_unsaved: Save or discard your edits first, then approve.
         remove_confirm: Click again to delete
@@ -1430,7 +1437,7 @@ pages:
           source: Built in
           reply-cards:
             name: Reply cards
-            description: When a card answers better than text, for example a conversion or a comparison, the chat model draws one in its reply with OpenUI. OpenUI builds the card from ready components, so it draws fast. The card belongs to that reply, is not saved, and runs no code. A card that you use again and that keeps its state comes from a recipe.
+            description: When a card fits the answer, for example a conversion or a comparison, the character draws one in the reply with OpenUI. The card belongs to that reply. It is not saved and runs no code. For a card that you reuse or that keeps its state, make a recipe.
             frequency: Card frequency
             frequency-description: How often the character answers with a card. The character still decides whether a card fits.
             frequency-options:

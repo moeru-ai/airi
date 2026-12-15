@@ -221,6 +221,12 @@ export type ChatHistoryItem = (ChatMessage | ErrorMessage) & {
    */
   notice?: UserTurn['notice']
   /**
+   * Set on a message that a card of a recipe wrote: a report, which is also a notice, or a message that the card sent
+   * when the owner pressed it. Requests tell the model so. The desktop Host asks for each action of its turn, unless the
+   * recipe keeps the mode of the session on that lane.
+   */
+  sentByCard?: { source: string, recipeId: string }
+  /**
    * The parts of earlier replies whose cards changed since the message of the owner before this one, as they showed
    * when this message was stored. Requests read this copy, so a card that changes later never rewrites an earlier turn.
    */

@@ -20,7 +20,7 @@ import { CARD_READ_LIMIT_BYTES, fetchForCard } from '../../../../libs/bubble-car
 import { readCardNode } from '../../../../libs/bubble-cards/card-node'
 import { CardPartRuntime, livePartOf } from '../../../../libs/bubble-cards/part-runtime'
 import { useCardAsk } from '../../../../stores/chat/card-ask'
-import { cardPlaceKey, useCardRuntimeStore } from '../../../../stores/chat/card-runtime'
+import { cardNoticeSource, cardPlaceKey, useCardRuntimeStore } from '../../../../stores/chat/card-runtime'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
 import { useRecipesStore } from '../../../../stores/recipes'
 import { storedOfCard } from '../card-stored'
@@ -199,8 +199,9 @@ function dispatch(event: CardEvent, base?: { state: unknown, text: string }): Pr
 async function runHandEffects(hand: CardHandEffects | undefined) {
   if (!hand)
     return
+  // The owner pressed, and the card wrote the text, so the message keeps its card. The Host then asks for each action.
   if (hand.send && place.value && ownerSend)
-    await ownerSend({ sessionId: place.value.sessionId, text: hand.send, messageId: nanoid() })
+    await ownerSend({ sessionId: place.value.sessionId, text: hand.send, messageId: nanoid(), sentByCard: { source: cardNoticeSource(recipe.value?.name ?? props.part.kind), recipeId: recipe.value?.id ?? props.part.kind } })
   if (hand.save)
     await saveFile(hand.save)
   if (hand.open)

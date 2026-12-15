@@ -80,6 +80,7 @@ const recipeContentEntries = {
 
 const recipeSchema = v.strictObject({
   ...recipeContentEntries,
+  keepsSessionMode: v.optional(v.array(v.picklist(['terminal', 'computer_use']))),
   id: v.string(),
   source: v.picklist(['user', 'model', 'imported']),
   enabled: v.boolean(),
