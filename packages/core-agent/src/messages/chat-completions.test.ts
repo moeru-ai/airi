@@ -11,7 +11,7 @@ it('preserves v2 native provider extensions on matching scope and falls back for
     role: 'assistant',
     content: [
       { type: 'reasoning', content: [{ type: 'text', text: 'thought' }], providerMetadata: { chat: { reasoning_field: 'reasoning_content' } } },
-      { type: 'tool-call', id: 'call', callId: 'call', name: 'lookup', arguments: '{}' },
+      { type: 'tool-call', callId: 'call', name: 'lookup', arguments: '{}' },
     ],
   }]
   const v2Result = conversationToV1Messages({

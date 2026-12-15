@@ -285,18 +285,18 @@ catalog:
   '@xsai-apple-vision/vision-electron-plugin': 0.1.0
   '@xsai-apple-vision/vision-native': 0.1.0
   '@xsai-apple-vision/vision-native-darwin-arm64': 0.1.0
-  '@xsai-ext/providers': 1.0.0-beta.13
-  '@xsai-ext/providers-data': 1.0.0-beta.13
+  '@xsai-ext/providers': 1.0.0-beta.14
+  '@xsai-ext/providers-data': 1.0.0-beta.14
   '@xsai-transformers/embed': ^0.1.0
   '@xsai-transformers/shared': ^0.1.0
   '@xsai-transformers/transcription': ^0.1.0
-  '@xsai/audio': 1.0.0-beta.13
-  '@xsai/embed': 1.0.0-beta.13
-  '@xsai/model': 1.0.0-beta.13
-  '@xsai/shared': 1.0.0-beta.13
-  '@xsai/text': 1.0.0-beta.13
-  '@xsai/text-chat': 1.0.0-beta.13
-  '@xsai/text-responses': 1.0.0-beta.13
+  '@xsai/audio': 1.0.0-beta.14
+  '@xsai/embed': 1.0.0-beta.14
+  '@xsai/model': 1.0.0-beta.14
+  '@xsai/shared': 1.0.0-beta.14
+  '@xsai/text': 1.0.0-beta.14
+  '@xsai/text-chat': 1.0.0-beta.14
+  '@xsai/text-responses': 1.0.0-beta.14
   alien-signals: ^3.2.1
   animejs: ^4.5.0
   async-mutex: 0.5.0
@@ -497,7 +497,7 @@ catalog:
   xast-util-to-xml: ^4.0.0
   xastscript: ^4.0.0
   xsai-chromium-prompt: ^0.3.0
-  xsschema: 1.0.0-beta.13
+  xsschema: 1.0.0-beta.14
   yaml: ^2.9.1
   yauzl: ^3.4.0
   zod: ^4.4.3

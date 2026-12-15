@@ -83,7 +83,7 @@ function flattenV1Message(message: Message): Message {
   if (typeof message.content === 'string')
     return message
 
-  if (message.role === 'system' || message.role === 'developer')
+  if (message.role === 'system')
     return { ...message, content: message.content.map(part => part.text).join('') }
 
   if (message.role === 'assistant') {
@@ -156,7 +156,8 @@ function renderV1Entry(
       if (role === 'system' || role === 'developer') {
         if (userParts.some(part => part.type !== 'text'))
           throw new Error(`${role} messages require text content`)
-        result.push({ role, content: userParts.map(part => part.type === 'text' ? part.text : '').join('') })
+        // xsAI v1 has no developer role. Every wire takes system, and OpenAI reads system as developer on reasoning models.
+        result.push({ role: 'system', content: userParts.map(part => part.type === 'text' ? part.text : '').join('') })
       }
       else {
         const content = !supportsContentArray || userParts.every(part => part.type === 'text')
@@ -185,7 +186,6 @@ function renderV1Entry(
       flushToolResults()
       assistantParts.push({
         type: 'tool-call',
-        id: segment.callId,
         callId: segment.callId,
         name: segment.name,
         arguments: segment.arguments,
@@ -249,10 +249,10 @@ export function conversationToV1Messages(
 
 function toResponsesWireInput(messages: Message[]): unknown[] {
   return messages.flatMap((message) => {
-    if (message.role === 'system' || message.role === 'developer') {
+    if (message.role === 'system') {
       return [{
         type: 'message',
-        role: message.role,
+        role: 'system',
         content: typeof message.content === 'string'
           ? message.content
           : message.content.map(part => ({ type: 'input_text', text: part.text })),
@@ -309,7 +309,7 @@ function toResponsesWireInput(messages: Message[]): unknown[] {
     const flush = () => {
       if (content.length === 0)
         return
-      items.push({ type: 'message', role: 'assistant', ...(message.id ? { id: message.id } : {}), content })
+      items.push({ type: 'message', role: 'assistant', content })
       content = []
     }
     for (const part of message.content) {
@@ -320,12 +320,13 @@ function toResponsesWireInput(messages: Message[]): unknown[] {
       else if (part.type === 'reasoning') {
         flush()
         const summary = part.content.filter(item => item.type === 'summary').map(item => ({ type: 'summary_text', text: item.text }))
-        const encrypted = part.content.find(item => item.type === 'encrypted' || item.type === 'redacted')?.text
-        items.push({ type: 'reasoning', ...(part.id ? { id: part.id } : {}), summary, ...(encrypted !== undefined ? { encrypted_content: encrypted } : {}) })
+        const { encryptedContent, itemId } = part.providerMetadata?.responses ?? {}
+        items.push({ type: 'reasoning', ...(itemId ? { id: itemId } : {}), summary, ...(encryptedContent !== undefined ? { encrypted_content: encryptedContent } : {}) })
       }
       else if (part.type === 'tool-call') {
         flush()
-        items.push({ type: 'function_call', id: part.id, call_id: part.callId, name: part.name, arguments: part.arguments })
+        const itemId = part.providerMetadata?.responses?.itemId
+        items.push({ type: 'function_call', ...(itemId ? { id: itemId } : {}), call_id: part.callId, name: part.name, arguments: part.arguments })
       }
       else if (part.type === 'refusal') {
         content.push({ type: 'refusal', refusal: part.refusal })

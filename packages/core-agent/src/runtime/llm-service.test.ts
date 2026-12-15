@@ -56,14 +56,14 @@ it('reads edited model, prompt, provider and tools before a tool continuation re
     if (snapshots.length === 1) {
       return eventsStream([
         { type: 'step.start' },
-        { type: 'content.end', index: 0, content: { type: 'tool-call', id: 'call-1', callId: 'call-1', name: 'first_tool', arguments: '{}' } },
+        { type: 'content.end', index: 0, content: { type: 'tool-call', callId: 'call-1', name: 'first_tool', arguments: '{}' } },
         {
           type: 'step.end',
           status: 'completed',
           reason: 'tool-calls',
           message: {
             role: 'assistant',
-            content: [{ type: 'tool-call', id: 'call-1', callId: 'call-1', name: 'first_tool', arguments: '{}' }],
+            content: [{ type: 'tool-call', callId: 'call-1', name: 'first_tool', arguments: '{}' }],
           },
         },
       ])
@@ -139,7 +139,7 @@ it('clears provider credentials and request transport after a tool switches prov
           type: 'step.end',
           status: 'completed',
           reason: 'tool-calls',
-          message: { role: 'assistant', content: [{ type: 'tool-call', id: 'c1', callId: 'c1', name: 'switch', arguments: '{}' }] },
+          message: { role: 'assistant', content: [{ type: 'tool-call', callId: 'c1', name: 'switch', arguments: '{}' }] },
         },
       ])
     }
@@ -218,7 +218,7 @@ describe('streamFrom tool errors', () => {
                 type: 'step.end',
                 status: 'completed',
                 reason: 'tool-calls',
-                message: { role: 'assistant', content: [{ type: 'tool-call', id: 'call-1', callId: 'call-1', name: 'lookup', arguments: '{}' }] },
+                message: { role: 'assistant', content: [{ type: 'tool-call', callId: 'call-1', name: 'lookup', arguments: '{}' }] },
               },
             ])
           }
@@ -266,7 +266,7 @@ describe('streamFrom tool errors', () => {
     expect(requests).toHaveLength(2)
     expect(requests[1]).toEqual([
       { role: 'user', content: 'Spoken request' },
-      { role: 'assistant', content: [{ type: 'tool-call', id: 'call-1', callId: 'call-1', name: 'lookup', arguments: '{}' }] },
+      { role: 'assistant', content: [{ type: 'tool-call', callId: 'call-1', name: 'lookup', arguments: '{}' }] },
       { role: 'user', content: [{ type: 'tool-result', callId: 'call-1', output: 'lookup result' }] },
     ])
     expect(conversation.turns).toHaveLength(1)
@@ -285,7 +285,7 @@ describe('streamFrom tool errors', () => {
             type: 'step.end',
             status: 'completed',
             reason: 'tool-calls',
-            message: { role: 'assistant', content: [{ type: 'tool-call', id: 'call-weather', callId: 'call-weather', name: 'weather', arguments: '{}' }] },
+            message: { role: 'assistant', content: [{ type: 'tool-call', callId: 'call-weather', name: 'weather', arguments: '{}' }] },
           },
         ])
       }
@@ -425,7 +425,7 @@ describe('streamFrom tool errors', () => {
             type: 'step.end',
             status: 'completed',
             reason: 'tool-calls',
-            message: { role: 'assistant', content: [{ type: 'tool-call', id: 'call-1', callId: 'call-1', name: 'play_chess', arguments: '{}' }] },
+            message: { role: 'assistant', content: [{ type: 'tool-call', callId: 'call-1', name: 'play_chess', arguments: '{}' }] },
           },
         ])
       }

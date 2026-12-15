@@ -2064,7 +2064,7 @@ describe('responses generated turn ownership', () => {
     const [generatedTurn] = chatMessagesToTurns([{ role: 'assistant', content: 'answer' }])
     if (generatedTurn.type !== 'assistant')
       throw new Error('Expected assistant turn')
-    generatedTurn.rounds[0].continuation = { protocol: 'responses', version: 2, scope: 'adapter-scope', data: [{ role: 'assistant', content: [{ type: 'reasoning', content: [{ type: 'encrypted', text: 'opaque' }] }] }] }
+    generatedTurn.rounds[0].continuation = { protocol: 'responses', version: 2, scope: 'adapter-scope', data: [{ role: 'assistant', content: [{ type: 'reasoning', content: [], providerMetadata: { responses: { encryptedContent: 'opaque' } } }] }] }
     harness.stream.mockImplementationOnce(async (_model, _provider, _context, options) => {
       await options?.onGeneratedTurn?.(generatedTurn)
       await options?.onStreamEvent?.({ type: 'text-delta', text: 'answer' })

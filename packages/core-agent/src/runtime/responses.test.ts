@@ -649,7 +649,7 @@ it('uses one context for Chat and Responses while keeping call and result order'
   })
   expect(requests[0].input).toEqual([
     { type: 'message', role: 'user', content: 'Domain event: clock\n{\n  "hour": 12\n}' },
-    { type: 'function_call', id: 'call-1', call_id: 'call-1', name: 'read', arguments: '{}' },
+    { type: 'function_call', call_id: 'call-1', name: 'read', arguments: '{}' },
     { type: 'function_call_output', call_id: 'call-1', output: [{ type: 'input_text', text: 'ok' }, { type: 'input_image', image_url: 'https://example.test/result.png' }] },
     { type: 'message', role: 'assistant', content: [{ type: 'refusal', refusal: 'Cannot do that.' }] },
   ])

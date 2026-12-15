@@ -68,7 +68,7 @@ export function v1MessageToProjectionEntries(message: Message, idPrefix: string)
             const value = part.value as { type?: unknown } | null | undefined
             if (value && typeof value === 'object' && typeof value.type === 'string' && NON_PORTABLE_RESPONSES_TYPES.has(value.type))
               break
-            throw new Error(`Unsupported provider output item: ${typeof value?.type === 'string' ? value.type : part.source}`)
+            throw new Error(`Unsupported provider output item: ${typeof value?.type === 'string' ? value.type : 'unknown'}`)
           }
         }
       }
