@@ -2,7 +2,6 @@
 import type { ProviderDeployment, ProviderPricing } from '../../libs/providers/attributes'
 
 import { computed } from 'vue'
-import { RouterLink } from 'vue-router'
 
 const props = defineProps<{
   title: string
@@ -10,7 +9,7 @@ const props = defineProps<{
   icon?: string
   iconColor?: string
   iconImage?: string
-  to?: string
+  to: string
   configured?: boolean
   syncState?: 'synced' | 'pending' | 'not-uploaded'
   pricing?: ProviderPricing
@@ -34,33 +33,29 @@ const syncIcons = {
 } as const
 
 const syncIcon = computed(() => props.syncState ? syncIcons[props.syncState] : undefined)
-/** True when `iconColor` carries an icon class (for example `i-logos:*`), not a text color utility. */
-const hasColorIconClass = computed(() => Boolean(props.iconColor && /(?:^|\s)i-/.test(props.iconColor)))
 </script>
 
 <template>
   <div
     flex="~ col"
     bg="neutral-50 dark:neutral-800"
-    :class="[
-      'menu-icon-status-item',
-      'h-full w-full of-hidden rounded-xl border-2 border-solid border-neutral-100 dark:border-neutral-800/25',
-      'transition-all duration-400 ease-in-out',
-      props.to ? 'menu-icon-status-item-interactive cursor-pointer hover:border-primary-500/30 dark:hover:border-primary-400/30 hover:drop-shadow-[0px_4px_4px_rgba(220,220,220,0.4)] active:drop-shadow-[0px_0px_0px_rgba(220,220,220,0.25)] dark:hover:drop-shadow-none' : '',
-    ]"
+    border="neutral-100 dark:neutral-800/25 hover:primary-500/30 dark:hover:primary-400/30 solid 2"
+    drop-shadow="none hover:[0px_4px_4px_rgba(220,220,220,0.4)] active:[0px_0px_0px_rgba(220,220,220,0.25)] dark:hover:none"
+    class="menu-icon-status-item"
+    transition="all ease-in-out duration-400"
+    h-full w-full cursor-pointer of-hidden rounded-xl
   >
-    <component
-      :is="props.to ? RouterLink : 'div'"
-      :to="props.to"
+    <RouterLink
       flex="~ row"
       class="menu-icon-status-item-link"
       bg="white dark:neutral-900"
       transition="all ease-in-out duration-400"
-      relative w-full flex-1 items-center justify-between gap-4 overflow-hidden rounded-lg p-4 text-left
+      relative w-full flex-1 items-start overflow-hidden rounded-lg p-5 text-left
+      :to=" props.to"
     >
-      <div z-1 min-w-0 flex-1>
+      <div z-1 flex-1>
         <div
-          text-base font-medium
+          text-lg font-normal
           class="menu-icon-status-item-title"
           transition="all ease-in-out duration-400"
         >
@@ -68,7 +63,7 @@ const hasColorIconClass = computed(() => Boolean(props.iconColor && /(?:^|\s)i-/
         </div>
         <div
           text="sm neutral-500 dark:neutral-400"
-          class="menu-icon-status-item-description mt-0.5 leading-snug"
+          class="menu-icon-status-item-description"
           transition="all ease-in-out duration-400"
         >
           <span>{{ props.description || '' }}</span>
@@ -101,40 +96,36 @@ const hasColorIconClass = computed(() => Boolean(props.iconColor && /(?:^|\s)i-/
           </div>
         </div>
       </div>
-      <template v-if="hasColorIconClass">
+      <template v-if="props.icon">
         <div
-          class="menu-icon-status-item-icon-color z-1 shrink-0"
+          class="menu-icon-status-item-icon"
           transition="all ease-in-out duration-400"
-          size-10
+          absolute right-0 size-16 translate-y-2
+          text="neutral-400/50 dark:neutral-600/50"
+          grayscale-100
+          :class="props.icon"
+        />
+      </template>
+      <template v-if="props.iconColor">
+        <div
+          class="menu-icon-status-item-icon-color"
+          transition="all ease-in-out duration-400"
+          absolute right-0 size-16 translate-y-2
+          text="neutral-400/50 dark:neutral-600/50"
+          grayscale-100
           :class="[props.iconColor]"
-          aria-hidden="true"
         />
       </template>
-      <template v-else-if="props.icon">
-        <div
-          class="menu-icon-status-item-icon z-1 shrink-0"
-          transition="all ease-in-out duration-400"
-          size-10
-          :class="[
-            props.icon,
-            props.iconColor
-              ? props.iconColor
-              : props.configured
-                ? 'text-neutral-700 dark:text-neutral-200'
-                : 'text-neutral-400/75 dark:text-neutral-500/75',
-          ]"
-          aria-hidden="true"
-        />
-      </template>
-      <template v-else-if="props.iconImage">
+      <template v-if="props.iconImage">
         <img
           :src="props.iconImage"
-          :alt="props.title"
-          class="menu-icon-status-item-icon-image z-1 size-10 shrink-0 object-contain"
+          class="menu-icon-status-item-icon-image"
           transition="all ease-in-out duration-400"
+          absolute right-0 size-16 translate-y-2
+          grayscale-100
         >
       </template>
-    </component>
+    </RouterLink>
     <span
       v-if="syncIcon"
       role="img"
@@ -146,10 +137,9 @@ const hasColorIconClass = computed(() => Boolean(props.iconColor && /(?:^|\s)i-/
         'text-neutral-400 dark:text-neutral-500',
       ]"
     />
-    <div :class="['flex items-center gap-2 px-4 py-2.5']">
-      <div v-if="props.configured" size-3.5 shrink-0 bg="green-500" rounded-full />
-      <div v-else size-3.5 shrink-0 border="2 neutral-200 dark:neutral-700" rounded-full bg="white dark:neutral-900" />
-      <slot name="tray" />
+    <div p-2>
+      <div v-if="props.configured" size-4 bg="green-500" rounded-full shadow="lg" />
+      <div v-else size-4 border="2 neutral-200 dark:neutral-700" rounded-full bg="white dark:neutral-900" />
     </div>
   </div>
 </template>
@@ -160,7 +150,7 @@ const hasColorIconClass = computed(() => Boolean(props.iconColor && /(?:^|\s)i-/
   overflow: hidden;
 }
 
-.menu-icon-status-item-interactive::before {
+.menu-icon-status-item::before {
   --at-apply: 'bg-gradient-to-r from-primary-500/0 to-primary-500/0 dark:from-primary-400/0 dark:to-primary-400/0';
   content: '';
   position: absolute;
@@ -173,14 +163,14 @@ const hasColorIconClass = computed(() => Boolean(props.iconColor && /(?:^|\s)i-/
   opacity: 0;
 }
 
-.menu-icon-status-item-interactive:hover::before,
-.menu-icon-status-item-interactive._hover::before {
+.menu-icon-status-item:hover::before,
+.menu-icon-status-item._hover::before {
   --at-apply: 'bg-gradient-to-r from-primary-500/20 via-primary-500/10 to-transparent dark:from-primary-400/20 dark:via-primary-400/10 dark:to-transparent';
   width: 50%;
   opacity: 1;
 }
 
-.menu-icon-status-item-interactive .menu-icon-status-item-link::after {
+.menu-icon-status-item-link::after {
   --at-apply: 'bg-dotted-[neutral-200/80] hover:bg-dotted-[primary-300/50] dark:bg-dotted-[neutral-700/40] dark:hover:bg-dotted-[primary-200/20]';
   position: absolute;
   inset: 0;
@@ -193,41 +183,44 @@ const hasColorIconClass = computed(() => Boolean(props.iconColor && /(?:^|\s)i-/
   transition: all 0.4s ease-in-out;
 }
 
-.menu-icon-status-item-interactive:hover .menu-icon-status-item-title,
-.menu-icon-status-item-interactive._hover .menu-icon-status-item-title {
+.menu-icon-status-item-icon-color {
+  opacity: 0.5;
+}
+
+.menu-icon-status-item:hover .menu-icon-status-item-title,
+.menu-icon-status-item._hover .menu-icon-status-item-title {
   --at-apply: text-primary-600;
 }
 
-.menu-icon-status-item-interactive:hover .menu-icon-status-item-description,
-.menu-icon-status-item-interactive._hover .menu-icon-status-item-description {
+.menu-icon-status-item:hover .menu-icon-status-item-description,
+.menu-icon-status-item._hover .menu-icon-status-item-description {
   --at-apply: text-primary-600;
   opacity: 0.8;
 }
 
-.menu-icon-status-item-interactive:hover .menu-icon-status-item-icon,
-.menu-icon-status-item-interactive._hover .menu-icon-status-item-icon {
+.menu-icon-status-item:hover .menu-icon-status-item-icon,
+.menu-icon-status-item._hover .menu-icon-status-item-icon,
+.menu-icon-status-item:hover .menu-icon-status-item-icon-color,
+.menu-icon-status-item._hover .menu-icon-status-item-icon-color {
   --at-apply: text-primary-500;
-  scale: 1.08;
+  scale: 1.2;
 }
 
-.menu-icon-status-item-interactive:hover .menu-icon-status-item-icon-color,
-.menu-icon-status-item-interactive._hover .menu-icon-status-item-icon-color {
-  scale: 1.08;
-}
-
-.dark .menu-icon-status-item-interactive:hover .menu-icon-status-item-title,
-.dark .menu-icon-status-item-interactive._hover .menu-icon-status-item-title {
+.dark .menu-icon-status-item:hover .menu-icon-status-item-title,
+.dark .menu-icon-status-item._hover .menu-icon-status-item-title {
   --at-apply: text-primary-300;
 }
 
-.dark .menu-icon-status-item-interactive:hover .menu-icon-status-item-description,
-.dark .menu-icon-status-item-interactive._hover .menu-icon-status-item-description {
+.dark .menu-icon-status-item:hover .menu-icon-status-item-description,
+.dark .menu-icon-status-item._hover .menu-icon-status-item-description {
   --at-apply: text-primary-300;
   opacity: 0.8;
 }
 
-.dark .menu-icon-status-item-interactive:hover .menu-icon-status-item-icon,
-.dark .menu-icon-status-item-interactive._hover .menu-icon-status-item-icon {
+.dark .menu-icon-status-item:hover .menu-icon-status-item-icon,
+.dark .menu-icon-status-item._hover .menu-icon-status-item-icon,
+.dark .menu-icon-status-item:hover .menu-icon-status-item-icon-color,
+.dark .menu-icon-status-item._hover .menu-icon-status-item-icon-color {
   --at-apply: text-primary-400;
 }
 </style>

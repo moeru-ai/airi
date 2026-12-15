@@ -8,8 +8,6 @@ import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import IconStatusItem from '../menu/icon-status-item.vue'
-
 import { COMPOSIO_FILTER_OPTIONS, describeComposioToolkit } from '../../libs/composio-catalog'
 import { useAuthStore } from '../../stores/auth'
 import { useComposioStore } from '../../stores/modules/composio'
@@ -75,10 +73,6 @@ function descriptionOf(item: ComposioToolkitRecord, descriptionKey?: string): st
   if (descriptionKey)
     return t(descriptionKey)
   return t('settings.pages.modules.composio.apps.generic-description', { name: item.name })
-}
-
-function showLogoImage(item: ComposioToolkitRecord, hasPackIcon: boolean): boolean {
-  return Boolean(!hasPackIcon && item.logo)
 }
 
 function colorIconClassOf(iconColor?: string, invertInDark?: boolean): string | undefined {
@@ -303,7 +297,7 @@ onMounted(() => {
         </template>
       </Alert>
 
-      <!-- Loading skeleton matching the 2-column IconStatusItem grid -->
+      <!-- Loading skeleton matching the 2-column app catalog grid -->
       <div v-if="showInitialSkeleton" :class="['grid grid-cols-1 gap-3 sm:grid-cols-2']">
         <div
           v-for="idx in 4"
@@ -335,19 +329,59 @@ onMounted(() => {
           : t('settings.pages.modules.composio.apps.empty-no-results') }}
       </div>
 
-      <!-- 2-column IconStatusItem catalog grid -->
+      <!-- 2-column app catalog grid -->
       <div v-else :class="['grid grid-cols-1 gap-3 sm:grid-cols-2']">
-        <IconStatusItem
+        <div
           v-for="{ item, meta } in visibleToolkits"
           :key="item.slug"
-          :title="item.name"
-          :description="descriptionOf(item, meta.descriptionKey)"
-          :icon="meta.icon ?? (!showLogoImage(item, Boolean(meta.iconColor || meta.icon)) ? 'i-solar:widget-add-bold-duotone' : undefined)"
-          :icon-color="colorIconClassOf(meta.iconColor, meta.invertInDark)"
-          :icon-image="showLogoImage(item, Boolean(meta.iconColor || meta.icon)) ? item.logo ?? undefined : undefined"
-          :configured="item.isConnected"
+          :class="[
+            'flex h-full w-full flex-col overflow-hidden rounded-xl',
+            'border-2 border-neutral-100 bg-neutral-50 dark:border-neutral-800/25 dark:bg-neutral-800',
+          ]"
         >
-          <template #tray>
+          <div :class="['flex w-full flex-1 items-center gap-4 rounded-lg bg-white p-4 text-left dark:bg-neutral-900']">
+            <div :class="['min-w-0 flex-1']">
+              <div :class="['text-base font-medium text-neutral-900 dark:text-neutral-100']">
+                {{ item.name }}
+              </div>
+              <div :class="['mt-0.5 text-sm leading-snug text-neutral-500 dark:text-neutral-400']">
+                {{ descriptionOf(item, meta.descriptionKey) }}
+              </div>
+            </div>
+            <div
+              v-if="meta.iconColor"
+              :class="['size-10 shrink-0', colorIconClassOf(meta.iconColor, meta.invertInDark)]"
+              aria-hidden="true"
+            />
+            <div
+              v-else-if="meta.icon"
+              :class="['size-10 shrink-0 text-neutral-500 dark:text-neutral-400', meta.icon]"
+              aria-hidden="true"
+            />
+            <img
+              v-else-if="item.logo"
+              :src="item.logo"
+              :alt="item.name"
+              :class="['size-10 shrink-0 object-contain']"
+            >
+            <div
+              v-else
+              :class="['i-solar:widget-add-bold-duotone size-10 shrink-0 text-neutral-500 dark:text-neutral-400']"
+              aria-hidden="true"
+            />
+          </div>
+
+          <div :class="['flex items-center gap-2 px-4 py-2.5']">
+            <div
+              v-if="item.isConnected"
+              :class="['size-3.5 shrink-0 rounded-full bg-green-500']"
+              aria-hidden="true"
+            />
+            <div
+              v-else
+              :class="['size-3.5 shrink-0 rounded-full border-2 border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900']"
+              aria-hidden="true"
+            />
             <span
               :class="[
                 'min-w-0 flex-1 truncate text-xs',
@@ -381,8 +415,8 @@ onMounted(() => {
                 : t('settings.pages.modules.composio.apps.disconnect')"
               @click="handleDisconnectClick(item.slug)"
             />
-          </template>
-        </IconStatusItem>
+          </div>
+        </div>
       </div>
     </template>
   </div>
