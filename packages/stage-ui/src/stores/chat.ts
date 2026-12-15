@@ -292,10 +292,10 @@ export const useChatStore = defineStore('chat', () => {
   function sessionSystemPrompt(sessionId: string) {
     const persona = personaOf(sessionId)
     const identity = composeSystemPrompt(cardStore.getSystemPrompt(persona))
-      + (memory.enabled ? composeMemoryPrompt(memory.indexFor(persona), { approvals: asksApprovals(sessionId), recipes: isOwnerSession(sessionId) && recipes.proposalsEnabled }) : '')
+      + (memory.enabled ? composeMemoryPrompt(memory.indexFor(persona), { approvals: asksApprovals(sessionId), recipes: isOwnerSession(sessionId) }) : '')
       + (drawsCards(sessionId) ? composeDrawCardPrompt(toolCards.replyCardFrequency, { askQuestions: asksQuestions(sessionId) }) : '')
       + (asksQuestions(sessionId) ? composeAskQuestionsPrompt() : '')
-      + (isOwnerSession(sessionId) && !isTaskSession(sessionId) && recipes.proposalsEnabled ? composeRecipeProposalPrompt() : '')
+      + (isOwnerSession(sessionId) && !isTaskSession(sessionId) ? composeRecipeProposalPrompt() : '')
     const recipeId = chatSession.sessionMetas[sessionId]?.recipeId
     const recipe = recipeId ? recipes.recipes.find(entry => entry.id === recipeId) : undefined
     return recipe ? identity + composeRecipeSpacePrompt(recipe) : identity
@@ -738,8 +738,8 @@ export const useChatStore = defineStore('chat', () => {
         ? await createMemoryApprovalTools({ read: id => memory.read(id, persona), nameOf: owner => cardStore.cards.get(owner)?.name || owner, makeGeneral: id => memory.makeGeneral({ id }), changeGeneral: changes => memory.changeGeneral(changes) })
         : []),
       ...(ownerOnly ? await createUseRecipeTool({ recipes: () => recipes.recipes, start: (recipe, task) => startRecipe(recipe, { parentSessionId: sessionId, task }) }) : []),
-      // The owner can turn proposals off. Every proposal waits for the owner's approval.
-      ...(ownerOnly && recipes.proposalsEnabled
+      // Every proposal waits for the owner's approval.
+      ...(ownerOnly
         ? await createProposeRecipeTool({
             propose: recipe => recipes.propose(recipe, 'model'),
             approve: async (id) => {

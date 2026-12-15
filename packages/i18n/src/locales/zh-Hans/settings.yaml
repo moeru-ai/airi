@@ -1334,7 +1334,7 @@ pages:
           source: 内置
           reply-cards:
             name: 回复卡片
-            description: 回答更适合用卡片时，比如换算或比较，聊天模型会直接在回复里画一张。这张卡片只属于这条回复，不会保存。
+            description: 回答更适合用卡片时，比如换算或比较，聊天模型会用 OpenUI 在回复里直接画一张。OpenUI 用现成的组件拼出卡片，所以画得快。这张卡片只属于这条回复，不会保存，也不运行代码。要反复使用、能记住状态的卡片，就做成配方。
             frequency: 卡片频率
             frequency-description: 调整角色在回复里画卡片的多少。角色仍会判断这条回答适不适合用卡片。
             frequency-options:
@@ -1381,9 +1381,6 @@ pages:
           label: 在后台运行
           description: 适合查资料这类要花时间的事。在后台做完，再把结果带回对话。
           tag: 后台
-        proposals:
-          label: 允许角色提议配方
-          description: 你让角色建配方时，它会先存成提议，你批准后才生效。
         model_flow: 每次做什么由角色决定
     memory-short-term:
       description: 短期记忆

@@ -13,7 +13,7 @@ import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { useToolCardsStore } from '@proj-airi/stage-ui/stores/tool-cards'
 import { REPLY_CARD_FREQUENCIES } from '@proj-airi/stage-ui/tools/draw-card'
 import { SKILL_ICONS } from '@proj-airi/stage-ui/tools/icons'
-import { Button, Checkbox, FieldCheckbox, FieldSelect, SelectTab, TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING } from '@proj-airi/ui'
+import { Button, Checkbox, FieldSelect, SelectTab, TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING } from '@proj-airi/ui'
 import { useElementSize, useFileDialog, usePreferredReducedMotion, useWindowSize } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
@@ -33,7 +33,7 @@ const { t } = useI18n()
 const router = useRouter()
 const recipesStore = useRecipesStore()
 const { trackMemoryItemManaged, trackSettingsChanged } = useAnalytics()
-const { recipes, proposalsEnabled } = storeToRefs(recipesStore)
+const { recipes } = storeToRefs(recipesStore)
 const toolCards = useToolCardsStore()
 const { replyCardsEnabled, replyCardFrequency, askQuestionsEnabled } = storeToRefs(toolCards)
 const stickers = useStickersStore()
@@ -268,10 +268,6 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
     </template>
 
     <template v-else>
-      <div :class="['rounded-xl', 'bg-neutral-100 dark:bg-neutral-900', 'p-4']">
-        <FieldCheckbox v-model="proposalsEnabled" :label="t(`${KEY}.proposals.label`)" :description="t(`${KEY}.proposals.description`)" />
-      </div>
-
       <div :class="['flex flex-wrap items-start justify-between', 'gap-3']">
         <p :class="['min-w-0 flex-1', 'text-sm', 'text-neutral-500 dark:text-neutral-400']">
           {{ t(`${KEY}.tabs.conversation_description`) }}
@@ -351,6 +347,7 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
               <div v-if="item === 'builtin:reply-cards'" :class="['rounded-lg', 'bg-white dark:bg-neutral-900/60', 'px-3 py-2']">
                 <FieldSelect
                   v-model="replyCardFrequency"
+                  :disabled="!replyCardsEnabled"
                   :label="t(`${KEY}.builtin.reply-cards.frequency`)"
                   :description="t(`${KEY}.builtin.reply-cards.frequency-description`)"
                   :options="frequencyOptions"

@@ -1136,22 +1136,6 @@ describe('chat store contract', () => {
     ])
   })
 
-  // The owner's switch decides whether the character can propose recipes at all.
-  it('drops the recipe proposal tool when the owner turns proposals off', async () => {
-    const toolNames: string[][] = []
-    llmStreamMock.mockImplementation(async (_model: string, _chatProvider: GenerationProvider, _messages: Conversation, options: any) => {
-      const tools = typeof options.tools === 'function' ? await options.tools() : options.tools
-      toolNames.push(tools.map((tool: Tool) => tool.function.name))
-      await options.onStreamEvent({ type: 'finish' })
-    })
-    useRecipesStore().proposalsEnabled = false
-
-    await useChatStore().send({ sessionId: 'session-1', text: 'make a recipe' })
-
-    expect(toolNames[0]).not.toContain('builtIn_proposeRecipe')
-    expect(toolNames[0]).toContain('builtIn_useRecipe')
-  })
-
   // Like a slash command, a keyword gives a skill's steps to the owner's message. They stay with it for later turns.
   it('stores the steps of a keyword-invoked skill with the owner message', async () => {
     const prompts: string[] = []

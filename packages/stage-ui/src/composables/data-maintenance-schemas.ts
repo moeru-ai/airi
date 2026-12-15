@@ -83,7 +83,12 @@ const recipeSchema = v.strictObject({
 
 export const recipesStateSchema = v.strictObject({
   recipes: v.array(recipeSchema),
-  proposalsEnabled: v.boolean(),
+  // NOTICE:
+  // Module settings of version 1 carry `proposalsEnabled`, the switch that let the character propose recipes.
+  // The switch is gone, because every proposal waits for the approval of the owner anyway.
+  // The owner of the recipes in `use-data-maintenance.ts` reads the field of an old file and drops it.
+  // Remove the field when module settings move to version 2.
+  proposalsEnabled: v.optional(v.boolean()),
 })
 
 const finiteNumber = v.pipe(v.number(), v.finite())

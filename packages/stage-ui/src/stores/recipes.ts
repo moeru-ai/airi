@@ -4,7 +4,6 @@ import type { RecipeRecord } from '../database/repos/recipes.repo'
 
 import { errorMessageFrom } from '@moeru/std'
 import { usableRecipes } from '@proj-airi/core-agent'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
 import { useBroadcastChannel } from '@vueuse/core'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
@@ -53,8 +52,6 @@ async function moveLegacyRecipes() {
  */
 export const useRecipesStore = defineStore('recipes', () => {
   const records = ref<RecipeRecord[]>([])
-  /** Whether the character can propose recipes in conversation. Every proposal still waits for approval. */
-  const proposalsEnabled = useLocalStorageManualReset<boolean>('recipes/proposals-enabled', true)
   const { data: changed, post } = useBroadcastChannel<string[], string[]>({ name: 'airi:recipes' })
   let pendingLoad = moveLegacyRecipes()
     .catch(error => console.warn('[recipes] Failed to move the recipes from localStorage:', errorMessageFrom(error)))
@@ -147,7 +144,6 @@ export const useRecipesStore = defineStore('recipes', () => {
   }
 
   async function resetState() {
-    proposalsEnabled.reset()
     await recipesRepo.clear()
     await load()
     post([])
@@ -162,7 +158,6 @@ export const useRecipesStore = defineStore('recipes', () => {
   return {
     recipes,
     usable,
-    proposalsEnabled,
     ready,
     setEnabled,
     approve,

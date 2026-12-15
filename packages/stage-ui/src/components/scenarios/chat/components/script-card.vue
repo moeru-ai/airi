@@ -272,18 +272,24 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
   >
     <CardNodeView :node="node" :disabled="locked" @event="onEvent" />
     <!-- The card asks the owner before it uses a capability, at the moment it needs to, with the purpose of the recipe. -->
+    <!-- The question has the surface of a card, so it stands apart on a reply and on a row of Settings. Its text keeps
+      the full width, and the answers sit under it, as in the approval card of a reply. -->
     <div
       v-if="held && !locked"
       :class="[
-        'mt-2 flex flex-wrap items-center gap-2', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-800', 'px-3 py-2',
+        'mt-2 flex flex-col gap-2', 'rounded-xl', 'bg-white dark:bg-neutral-900', 'px-3 py-2.5',
         'text-xs', 'text-neutral-700 dark:text-neutral-300',
       ]"
     >
-      <span :class="[held === 'network' ? 'i-tabler:world' : 'i-tabler:sparkles', 'shrink-0 text-base', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
-      <span :class="['min-w-0 flex-1']">{{ t(`stage.chat.card-permission.${held}`, { purpose: heldPurpose }) }}</span>
-      <Button size="sm" :label="t('stage.chat.card-permission.allow-once')" @click="decide('once')" />
-      <Button size="sm" :label="t('stage.chat.card-permission.allow-always')" @click="decide('always')" />
-      <Button size="sm" variant="secondary" :label="t('stage.chat.card-permission.deny')" @click="decide('deny')" />
+      <div :class="['flex items-start gap-2']">
+        <span :class="[held === 'network' ? 'i-tabler:world' : 'i-tabler:sparkles', 'shrink-0 text-base', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
+        <span :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ t(`stage.chat.card-permission.${held}`, { purpose: heldPurpose }) }}</span>
+      </div>
+      <div :class="['flex flex-wrap items-center gap-2']">
+        <Button size="sm" :label="t('stage.chat.card-permission.allow-once')" @click="decide('once')" />
+        <Button size="sm" :label="t('stage.chat.card-permission.allow-always')" @click="decide('always')" />
+        <Button size="sm" variant="secondary" :label="t('stage.chat.card-permission.deny')" @click="decide('deny')" />
+      </div>
     </div>
   </div>
 </template>

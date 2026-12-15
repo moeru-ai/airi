@@ -1413,7 +1413,7 @@ pages:
           source: Built in
           reply-cards:
             name: Reply cards
-            description: When a card answers better than text, for example a conversion or a comparison, the chat model draws one in its reply. The card belongs to that reply and is not saved.
+            description: When a card answers better than text, for example a conversion or a comparison, the chat model draws one in its reply with OpenUI. OpenUI builds the card from ready components, so it draws fast. The card belongs to that reply, is not saved, and runs no code. A card that you use again and that keeps its state comes from a recipe.
             frequency: Card frequency
             frequency-description: How often the character answers with a card. The character still decides whether a card fits.
             frequency-options:
@@ -1460,9 +1460,6 @@ pages:
           label: Run in the background
           description: For tasks that take time, such as research. It works in the background and brings the result back.
           tag: Background
-        proposals:
-          label: Let the character propose recipes
-          description: A recipe that you ask for is saved as a proposal. It works only after you approve it.
         model_flow: The character decides what each run does
     memory-short-term:
       description: Short-term memory specific settings and management
