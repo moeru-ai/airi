@@ -836,6 +836,15 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
     const contentCalls = new Map<string, { content: ToolContent, args: string, flushed: Promise<unknown> }>()
     // Content calls from their start until their result or error. Text in this time was written before the call.
     const openContentCalls = new Set<string>()
+    // The calls of other tools that the model started, by id, until their slices join the reply.
+    const startedCalls = new Map<string, string>()
+
+    function markStartedCalls() {
+      if (startedCalls.size)
+        buildingMessage.pendingCalls = [...startedCalls.values()]
+      else
+        delete buildingMessage.pendingCalls
+    }
 
     function preservePendingSlices() {
       buildingMessage.slices.push(...pendingSlices)
@@ -1063,6 +1072,8 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
               if (!pendingSlices.delete(ctx.data))
                 return
               buildingMessage.slices.push(ctx.data)
+              if (startedCalls.delete(ctx.data.toolCall.toolCallId))
+                markStartedCalls()
               updateStream(sessionId, buildingMessage)
               return
             }
@@ -1223,8 +1234,12 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
               if (content) {
                 openContentCalls.add(event.toolCallId)
                 buildingMessage.pendingContent = content.kind
-                updateStream(sessionId, buildingMessage)
               }
+              else {
+                startedCalls.set(event.toolCallId, event.toolName)
+                markStartedCalls()
+              }
+              updateStream(sessionId, buildingMessage)
               break
             }
             case 'tool-call': {
