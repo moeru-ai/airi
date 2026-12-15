@@ -287,7 +287,7 @@ What the owner can import, the owner can export.
 
 ### A proposed recipe shows a preview in the chat
 
-The approval card of a proposed recipe draws each of its cards with the example part. The owner can use the preview. It sends nothing and stores nothing. Once the owner acts on a preview, a line under it says so, because a count that starts from the stored data and later goes back reads as a fault otherwise.
+The approval card of a proposed recipe draws each of its cards with the example part. The owner can use the preview. It sends nothing and stores nothing. When the recipe keeps a storage, a line under the preview says so once the owner acts on it, because a count that starts from the stored data and later goes back reads as a fault otherwise. A card without a storage starts empty each time, so its preview shows no line.
 
 The approval card has three actions:
 

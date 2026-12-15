@@ -88,6 +88,11 @@ const sharedStored = computed(() => props.owner ? storedOfCard(props.script, pro
 const previewStored = shallowRef<{ value: unknown }>()
 /** Set once the owner acts on a preview, which then says that nothing it does is saved. */
 const previewTouched = shallowRef(false)
+/**
+ * The note shows only on a card whose recipe keeps a storage. Its preview starts from data that the owner stored, so a
+ * count that goes back after the preview reads as a fault. A card without a storage starts empty every time.
+ */
+const declaresStorage = computed(() => Boolean(props.script.storage()))
 const stored = computed(() => previewStored.value ? previewStored.value.value : sharedStored.value)
 
 /** Ticks while a card that counts time from `Date` shows, so it draws again. Nothing stores the ticks. */
@@ -319,7 +324,7 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
     <!-- A preview reads the stored data of its recipe and keeps what it does in this view. Once the owner acts on it,
       it says so, so a count that goes back later does not read as a fault. -->
     <!-- A div, because the card styles reset the margin of each paragraph that a script draws. -->
-    <div v-if="context.preview && previewTouched" :class="['mt-3 flex items-center gap-1 px-3', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
+    <div v-if="context.preview && previewTouched && declaresStorage" :class="['mt-3 flex items-center gap-1 px-3', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
       <span :class="['i-mingcute:information-line', 'shrink-0 text-xs']" aria-hidden="true" />
       {{ t('stage.chat.card-preview-note') }}
     </div>
