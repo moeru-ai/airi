@@ -24,6 +24,7 @@ import { approvalOutcomeOf, approvalStates, askApproval } from '../../../../tool
 import { MarkdownRenderer } from '../../../markdown'
 import { chatBubbleCards, replyPartOf } from '../bubble-cards'
 import { useBubbleGrowth } from '../composables/use-bubble-growth'
+import { splitTextImages } from '../text-images'
 import { getChatHistoryItemCopyText } from '../utils'
 import { ChatActionMenu } from './action-menu'
 import { builtinApprovalTools } from './approval-tools'
@@ -248,6 +249,28 @@ const partsBySlice = computed(() => {
   return parts
 })
 
+/**
+ * The text slices of the reply, cut at the images that stand on their own lines. Each image becomes a part of the kind
+ * `image`, so the image card of the card table draws it, with its viewer, as it draws every other image of the chat.
+ */
+const textSegments = computed(() => {
+  const segments = new Map<number, Array<{ type: 'text', text: string } | { type: 'image', placed: PlacedPart }>>()
+  for (const [index, slice] of resolvedSlices.value.entries()) {
+    if (slice.type !== 'text')
+      continue
+    segments.set(index, splitTextImages(slice.text).map((segment, position) => segment.type === 'text'
+      ? segment
+      : {
+          type: 'image' as const,
+          placed: {
+            part: { id: `slice:${index}:image:${position}`, kind: 'image', data: { src: segment.src, ...(segment.alt ? { title: segment.alt } : {}) }, text: segment.alt || segment.src },
+            place: { messageId: props.message.id, partId: `slice:${index}:image:${position}` },
+          },
+        }))
+  }
+  return segments
+})
+
 /** Whether the cards of a kind put its parts at the end of the reply. */
 function goesLast(kind: string) {
   return chatBubbleCards.stackOf(kind).some(card => card.last)
@@ -343,7 +366,12 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
                   :result="getToolCallResult(entry.sliceIndex)?.result"
                   @tool-call-rerun="emitToolCallRerun(entry.sliceIndex, $event)"
                 />
-                <MarkdownRenderer v-else-if="entry.slice.type === 'text'" :content="entry.slice.text" :streaming="streaming" />
+                <template v-else-if="entry.slice.type === 'text'">
+                  <template v-for="(segment, position) in textSegments.get(entry.sliceIndex)" :key="position">
+                    <MarkdownRenderer v-if="segment.type === 'text'" :content="segment.text" :streaming="streaming" />
+                    <ChatBubblePart v-else v-bind="segment.placed" />
+                  </template>
+                </template>
                 <ChatBubblePart v-else-if="inlinePartOf(entry.sliceIndex)" v-bind="inlinePartOf(entry.sliceIndex)!" />
               </template>
               <ChatBubblePart v-for="placed in lastParts" :key="placed.part.id" v-bind="placed" />

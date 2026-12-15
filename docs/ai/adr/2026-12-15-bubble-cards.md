@@ -74,8 +74,9 @@ The stored shapes of today stay as they are, and no record is migrated. The core
 | `card` slice | `card` | `{ program, text }` | none | `slice:<index>` |
 | `choices` slice | `choices` | `{ questions }` | `answers` | `slice:<index>` |
 | `part` slice | `slice.kind` | `slice.data` | `slice.state` | `slice.id` |
+| Markdown image of the web on its own line of a `text` slice | `image` | `{ src, title }` | none | `slice:<index>:image:<position>` |
 
-A stored message never changes its slices in place, so an id from a position stays the same. The images of a sent message count among its images, because a synced message holds only their previews. The store writes the `state` of a `choices` part to `answers`.
+A stored message never changes its slices in place, so an id from a position stays the same. The text around a Markdown image stays Markdown, and an image inside a sentence or a code block stays in the text. The images of a sent message count among its images, because a synced message holds only their previews. The store writes the `state` of a `choices` part to `answers`.
 
 - A sent message keeps its layout. Its images and files wrap in one row, and recordings keep their player in `user-item.vue`.
 
