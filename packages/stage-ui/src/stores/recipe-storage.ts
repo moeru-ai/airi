@@ -20,7 +20,12 @@ export const useRecipeStorageStore = defineStore('recipe-storage', () => {
   const records = ref<Record<string, RecipeStorageRecord | undefined>>({})
   /** The latest read or write of each key, so a reader after a write gets the written record. */
   const reads = new Map<string, Promise<RecipeStorageRecord | undefined>>()
-  const { data: changed, post } = useBroadcastChannel<string, string>({ name: 'airi:recipe-storage' })
+  // NOTICE:
+  // Each message is a new array. The channel keeps the last message in a `shallowRef`, so the same string key a second
+  // time does not run `watch`.
+  // Source: `useBroadcastChannel` in `@vueuse/core` 14.4.0.
+  // Removal condition: the composable triggers on every message.
+  const { data: changed, post } = useBroadcastChannel<string[], string[]>({ name: 'airi:recipe-storage' })
 
   function read(key: string, recipeId: string, userId: string) {
     const pending = recipeStorageRepo.get(recipeId, userId).then((record) => {
@@ -55,7 +60,7 @@ export const useRecipeStorageStore = defineStore('recipe-storage', () => {
     reads.set(key, Promise.resolve(record))
     records.value = { ...records.value, [key]: record }
     await recipeStorageRepo.set(recipeId, userId, value, version, record.updatedAt)
-    post(key)
+    post([key])
   }
 
   /** Clears the storage of a recipe for one account, from the edit page. */
@@ -63,21 +68,21 @@ export const useRecipeStorageStore = defineStore('recipe-storage', () => {
     const key = keyOf(recipeId, userId)
     await recipeStorageRepo.remove(recipeId, userId)
     forget(key)
-    post(key)
+    post([key])
   }
 
   /** Removes the storage of a recipe for every account, when the owner removes the recipe. */
   async function removeRecipe(recipeId: string) {
     await recipeStorageRepo.removeRecipe(recipeId)
     forget(`${recipeId}:`)
-    post(`${recipeId}:`)
+    post([`${recipeId}:`])
   }
 
   /** Deletes the storage of every recipe, when the owner deletes all data. */
   async function clearAll() {
     await recipeStorageRepo.clear()
     forget('')
-    post('')
+    post([''])
   }
 
   /** Drops the kept records whose keys start with `prefix`, so the next card that draws reads them again. */
@@ -92,8 +97,9 @@ export const useRecipeStorageStore = defineStore('recipe-storage', () => {
 
   // Another window wrote or cleared a record, or removed records by a prefix that ends with `:`. A key that this window
   // never read needs nothing.
-  watch(changed, (key) => {
-    if (key === undefined || key === null)
+  watch(changed, (message) => {
+    const key = message?.[0]
+    if (key === undefined)
       return
     if (key === '' || key.endsWith(':')) {
       forget(key)

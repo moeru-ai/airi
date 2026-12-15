@@ -3,7 +3,7 @@ import type { Recipe, RecipeContent } from '@proj-airi/core-agent'
 import { isEqual } from 'es-toolkit'
 import { prefixStorage } from 'unstorage'
 
-import { RECIPE_CONTENT_KEYS } from '../../libs/recipe-content'
+import { changedKeys, RECIPE_CONTENT_KEYS } from '../../libs/recipe-content'
 import { listRawItems, storage } from '../storage'
 
 /** One recipe, its place in the list, and when it was added and last changed. */
@@ -119,15 +119,16 @@ export const recipesRepo = {
    * Approves a recipe that waits, in one write, and turns it on. A change of an approved recipe moves into that recipe:
    * only the fields that the change changed since its `base`, so a field that the owner changed meanwhile keeps the
    * value of the owner. The record of the change goes, and the recipe keeps its id, switch, and source. A capability
-   * keeps the grant of the owner while its kind and purpose stay the same. With `version`, a record that another write
-   * changed since its card showed stays as it is, and the result says `stale`.
+   * keeps the grant of the owner while its kind and purpose stay the same. With `shown`, a record whose content another
+   * write changed since its card showed it stays as it is, and the result says `stale`. A grant on the card changes no
+   * content, so it never makes the record stale.
    */
-  async accept(id: string, version: number | undefined, updatedAt: number): Promise<RecipeAcceptResult> {
+  async accept(id: string, shown: RecipeContent | undefined, updatedAt: number): Promise<RecipeAcceptResult> {
     return write(async () => {
       const stored = await records.getItemRaw<StoredRecipe>(id)
       if (!stored || 'deleted' in stored)
         return 'gone'
-      if (version !== undefined && stored.updatedAt !== version)
+      if (shown && changedKeys(shown, stored.recipe).length > 0)
         return 'stale'
       const target = stored.recipe.replaces ? await records.getItemRaw<StoredRecipe>(stored.recipe.replaces) : undefined
       if (!target || 'deleted' in target) {

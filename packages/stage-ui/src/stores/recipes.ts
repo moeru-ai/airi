@@ -1,4 +1,4 @@
-import type { Recipe, RecipePermission } from '@proj-airi/core-agent'
+import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 
 import type { RecipeAcceptResult, RecipeRecord } from '../database/repos/recipes.repo'
 
@@ -15,7 +15,7 @@ import { useRecipeStorageStore } from './recipe-storage'
 export type { DecisionAction, Recipe, RecipeCard, RecipePermission } from '@proj-airi/core-agent'
 
 /** The fields that the owner writes in the recipe editor. */
-export type RecipeFields = Pick<Recipe, 'name' | 'description' | 'instructions' | 'decision' | 'keywords' | 'background' | 'module' | 'cards' | 'permissions'>
+export type RecipeFields = RecipeContent
 
 const LEGACY_RECIPES_STORAGE_KEY = 'recipes/custom'
 
@@ -133,28 +133,23 @@ export const useRecipesStore = defineStore('recipes', () => {
   /**
    * Stores a change that the model proposes to a recipe, with only the fields that the change changes. It waits
    * unapproved until the owner decides. See `recipesRepo.proposeChange` for where it goes. Resolves to the record that
-   * took it, with its version for the approval, or `undefined` when the recipe is gone.
+   * took it, or `undefined` when the recipe is gone.
    */
-  async function proposeChange(targetId: string, fields: Partial<RecipeFields>): Promise<{ recipe: Recipe, version: number } | undefined> {
+  async function proposeChange(targetId: string, fields: Partial<RecipeFields>): Promise<Recipe | undefined> {
     const record = await recipesRepo.proposeChange(targetId, fields, `model:${nanoid()}`, Date.now())
     if (!record)
       return undefined
     await publish([record.id])
-    return { recipe: record.recipe, version: record.updatedAt }
-  }
-
-  /** The version of a stored recipe, which changes with each write. An approval checks it against what its card showed. */
-  function versionOf(id: string) {
-    return records.value.find(record => record.id === id)?.updatedAt
+    return record.recipe
   }
 
   /**
    * Approves a recipe that waits, and turns it on. A change of an approved recipe moves into that recipe. See
-   * `recipesRepo.accept`. With `version`, a record that changed after its card showed stays, and the result says `stale`.
-   * Every window and conversation that waits on the recipe hears the decision.
+   * `recipesRepo.accept`. With `shown`, a record whose content differs from what its card showed stays, and the result
+   * says `stale`. Every window and conversation that waits on the recipe hears the decision.
    */
-  async function accept(id: string, version?: number): Promise<RecipeAcceptResult> {
-    const result = await recipesRepo.accept(id, version, Date.now())
+  async function accept(id: string, shown?: RecipeContent): Promise<RecipeAcceptResult> {
+    const result = await recipesRepo.accept(id, shown, Date.now())
     const target = recipes.value.find(recipe => recipe.id === id)?.replaces
     await publish(target ? [id, target] : [id])
     if (result === 'accepted')
@@ -227,7 +222,6 @@ export const useRecipesStore = defineStore('recipes', () => {
     add,
     propose,
     proposeChange,
-    versionOf,
     accept,
     onDecided,
     update,

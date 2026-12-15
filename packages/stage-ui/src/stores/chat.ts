@@ -750,8 +750,7 @@ export const useChatStore = defineStore('chat', () => {
             recipes: () => recipes.recipes,
             propose: recipe => recipes.propose(recipe, 'model'),
             proposeChange: (targetId, fields) => recipes.proposeChange(targetId, fields),
-            versionOf: id => recipes.versionOf(id),
-            approve: (id, version) => recipes.accept(id, version),
+            approve: (id, shown) => recipes.accept(id, shown),
             discard: id => recipes.remove(id),
             // Settings and the store announce each approval and removal by the id of the proposal.
             watchProposal: (id, settled) => recipes.onDecided((decidedId, approved) => {

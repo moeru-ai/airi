@@ -19,7 +19,7 @@ async function proposeWith(input: unknown, decision: ApprovalDecision = { approv
     proposals.push(recipe)
     return { ...recipe, id: 'model:1', source: 'model', approved: false, enabled: false }
   })
-  const approve = vi.fn(async (_id: string, _version: number | undefined) => 'accepted' as const)
+  const approve = vi.fn(async (_id: string, _shown: Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled'>) => 'accepted' as const)
   const discard = vi.fn(async () => {})
   let settled: ((approved: boolean) => void) | undefined
   const stopWatching = vi.fn()
@@ -27,7 +27,7 @@ async function proposeWith(input: unknown, decision: ApprovalDecision = { approv
     settled = listener
     return stopWatching
   })
-  const [tool] = await createProposeRecipeTool({ recipes: () => [], propose, proposeChange: async () => undefined, versionOf: () => undefined, approve, discard, watchProposal })
+  const [tool] = await createProposeRecipeTool({ recipes: () => [], propose, proposeChange: async () => undefined, approve, discard, watchProposal })
   const toolCallId = `call-${++calls}`
   let done = false
   // A new recipe changes no recipe, so the fields of a change are null.
@@ -74,7 +74,8 @@ describe('recipe proposal tool', () => {
       keywords: ['总结一下'],
     }])
     expect(result).toContain('"status":"approved"')
-    expect(approve).toHaveBeenCalledWith('model:1', undefined)
+    // The approval carries what the card showed, so a record that differs from it stays unsaved.
+    expect(approve).toHaveBeenCalledWith('model:1', expect.objectContaining({ name: 'Summarize context', instructions: proposals[0]!.instructions }))
   })
 
   it('removes the proposal when the owner says no on the card', async () => {
