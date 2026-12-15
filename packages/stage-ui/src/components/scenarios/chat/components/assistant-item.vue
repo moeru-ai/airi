@@ -136,6 +136,17 @@ const approvalTools = new Set(Object.keys(builtinApprovalTools))
 /** The reply waits for the owner on an approval card, and goes on only after the decision. */
 const waitsForOwner = computed(() => props.streaming && resolvedSlices.value.some(slice => slice.type === 'tool-call' && approvalStates.get(slice.toolCall.toolCallId)?.status === 'waiting'))
 
+// The approval tools that the model writes a call of now: calls that it started and that did not join yet, and joined
+// calls whose tool did not send its request yet. Until the approval card can show, the reply says that it goes on.
+const writtenApprovals = computed(() => [
+  ...(props.message.pendingCalls ?? []),
+  ...resolvedSlices.value.flatMap((slice, sliceIndex) => slice.type === 'tool-call'
+    && !getToolCallResult(sliceIndex)
+    && !approvalGroupOf(slice.toolCall.toolCallId, undefined)
+    ? [slice.toolCall.toolName]
+    : []),
+].filter(name => approvalTools.has(name)))
+
 // The model writes a card, questions, or a recipe for this reply now. Until they arrive, the reply says so, so it never
 // looks empty.
 // A reply that waits for the owner says so with the shield of the approval card, and no spinner.
@@ -150,8 +161,7 @@ const pendingLabel = computed(() => {
     const pendingKey = chatBubbleCards.stackOf(kind).find(card => card.pendingKey)?.pendingKey
     return t(pendingKey ?? 'stage.chat.reply-card.drawing')
   }
-  const call = props.message.pendingCall
-  const callKey = call && approvalTools.has(call) ? builtinApprovalTools[call].pendingKey : undefined
+  const callKey = writtenApprovals.value.map(name => builtinApprovalTools[name].pendingKey).find(Boolean)
   return callKey ? t(callKey) : undefined
 })
 
@@ -351,7 +361,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
             <div :class="['<sm:hidden']">
               <span :class="['text-sm font-normal', 'text-black/60 dark:text-white/65']">{{ label }}</span>
             </div>
-            <div v-if="resolvedSlices.length > 0" :class="['flex flex-col gap-2 break-words', 'text-primary-700 dark:text-primary-100']">
+            <div v-if="resolvedSlices.length > 0 || pendingLabel" :class="['flex flex-col gap-2 break-words', 'text-primary-700 dark:text-primary-100']">
               <template v-for="entry in sliceEntries" :key="entry.kind === 'slice' ? entry.sliceIndex : `group-${entry.key}`">
                 <div v-if="entry.kind === 'tool-group'" :class="['flex flex-col']">
                   <ChatToolCallGroup
@@ -393,7 +403,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
               </div>
             </div>
             <ResponseCitations v-if="message.citations?.length" :citations="message.citations" />
-            <div v-if="!resolvedSlices.length && showLoader" :class="['i-eos-icons:three-dots-loading']" />
+            <div v-if="!resolvedSlices.length && showLoader && !pendingLabel" :class="['i-eos-icons:three-dots-loading']" />
           </div>
         </div>
       </template>

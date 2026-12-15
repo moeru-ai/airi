@@ -133,11 +133,11 @@ export interface ChatAssistantMessage extends AssistantMessage {
    */
   pendingContent?: string
   /**
-   * The tool of a call that the model writes now, from the moment it starts the call until the call joins the reply. The
-   * arguments of a call can take long, for example the code of a recipe, so the chat can show that the reply goes on.
-   * Only a reply that is still written uses it.
+   * The tools of the calls that the model started and that have not joined the reply yet, in the order that they
+   * started. The arguments of a call can take long, for example the code of a recipe, so the chat can show that the
+   * reply goes on. The calls of one step join together when the step ends. Only a reply that is still written uses it.
    */
-  pendingCall?: string
+  pendingCalls?: string[]
   slices: ChatSlices[]
   tool_results: {
     id: string

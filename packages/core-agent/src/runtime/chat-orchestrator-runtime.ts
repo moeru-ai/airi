@@ -836,8 +836,15 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
     const contentCalls = new Map<string, { content: ToolContent, args: string, flushed: Promise<unknown> }>()
     // Content calls from their start until their result or error. Text in this time was written before the call.
     const openContentCalls = new Set<string>()
-    // The call of another tool that the model writes now, until its slice joins the reply.
-    let pendingCallId: string | undefined
+    // The calls of other tools that the model started, by id, until their slices join the reply.
+    const startedCalls = new Map<string, string>()
+
+    function markStartedCalls() {
+      if (startedCalls.size)
+        buildingMessage.pendingCalls = [...startedCalls.values()]
+      else
+        delete buildingMessage.pendingCalls
+    }
 
     function preservePendingSlices() {
       buildingMessage.slices.push(...pendingSlices)
@@ -1065,10 +1072,8 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
               if (!pendingSlices.delete(ctx.data))
                 return
               buildingMessage.slices.push(ctx.data)
-              if (ctx.data.toolCall.toolCallId === pendingCallId) {
-                delete buildingMessage.pendingCall
-                pendingCallId = undefined
-              }
+              if (startedCalls.delete(ctx.data.toolCall.toolCallId))
+                markStartedCalls()
               updateStream(sessionId, buildingMessage)
               return
             }
@@ -1231,8 +1236,8 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
                 buildingMessage.pendingContent = content.kind
               }
               else {
-                pendingCallId = event.toolCallId
-                buildingMessage.pendingCall = event.toolName
+                startedCalls.set(event.toolCallId, event.toolName)
+                markStartedCalls()
               }
               updateStream(sessionId, buildingMessage)
               break
