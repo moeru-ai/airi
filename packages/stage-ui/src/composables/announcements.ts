@@ -13,23 +13,13 @@ import { array, boolean, isoTimestamp, nonEmpty, object, optional, parse, pickli
 import { computed, onScopeDispose, shallowRef, toValue, watch } from 'vue'
 
 import { authedFetch } from '../libs/auth-fetch'
+import { normalizeClientVersion } from '../libs/client-version'
 import { getCloudUrl } from '../libs/server'
 
 /** Cloud accepts one concrete client surface per announcement query. */
 export type AnnouncementClient = 'web' | 'desktop' | 'mobile'
 
-const SEMVER_CLIENT_VERSION_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-z-][0-9a-z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-z-][0-9a-z-]*))*)?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i
-
-/**
- * Normalizes a client application version into a canonical SemVer 2.0.0 string for Cloud targeting.
- * Returns `''` for empty values, the `0.0.0` dev placeholder, or non-SemVer strings.
- */
-export function normalizeAnnouncementClientVersion(raw: string | null | undefined): string {
-  const trimmed = (raw ?? '').trim().replace(/^v/i, '')
-  if (!trimmed || trimmed === '0.0.0' || trimmed.length > 64)
-    return ''
-  return SEMVER_CLIENT_VERSION_RE.test(trimmed) ? trimmed : ''
-}
+export const normalizeAnnouncementClientVersion = normalizeClientVersion
 
 export interface UseAnnouncementsOptions {
   /**
