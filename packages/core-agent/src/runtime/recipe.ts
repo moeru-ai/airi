@@ -49,6 +49,19 @@ export interface RecipeCard {
   example: { data: unknown, text: string }
 }
 
+/**
+ * A capability that the code of a recipe uses. The edit page of the recipe lists each one with its purpose. A use asks
+ * the owner in the chat, unless the owner allowed it for good.
+ */
+export interface RecipePermission {
+  /** `network` fetches from the web. `files` reads a file that the owner gives in the chat. `model` asks the model. */
+  kind: 'network' | 'files' | 'model'
+  /** What the recipe uses it for, in one sentence. The edit page and each request in the chat show it. */
+  purpose: string
+  /** The owner allowed it for good, so a use asks no more. */
+  allowed?: boolean
+}
+
 /** One recipe. The user, a model proposal, or a recipe file supplies it. */
 export interface Recipe {
   id: string
@@ -81,6 +94,8 @@ export interface Recipe {
   module?: string
   /** The cards of the parts that the recipe makes. */
   cards?: RecipeCard[]
+  /** The capabilities that the code uses. */
+  permissions?: RecipePermission[]
 }
 
 /**

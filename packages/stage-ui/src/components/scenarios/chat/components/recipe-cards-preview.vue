@@ -12,7 +12,7 @@ import { useRecipeCards } from '../recipe-cards'
  * The cards of a recipe that is not saved yet, each drawn with its example. The owner can press them, and they keep
  * their state here, so the owner sees the cards work before saving the recipe. They send nothing and store nothing.
  */
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   source: {
     /** Names the source of the cards in their kinds, so the cards of two previews never meet. */
     id: string
@@ -24,7 +24,7 @@ const props = defineProps<{
    * @default true
    */
   interactive?: boolean
-}>()
+}>(), { interactive: true })
 
 const entries = useRecipeCards(() => props.source)
 const parts = computed(() => props.source.cards.map(card => ({ id: `example:${card.name}`, kind: recipeCardKind(props.source.id, card.name), ...card.example })))
@@ -38,7 +38,7 @@ const parts = computed(() => props.source.cards.map(card => ({ id: `example:${ca
       :part="part"
       :place="{ partId: part.id }"
       :cards="entries"
-      :preview="props.interactive !== false"
+      :preview="props.interactive"
     />
   </div>
 </template>

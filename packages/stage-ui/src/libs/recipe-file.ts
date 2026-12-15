@@ -5,8 +5,9 @@ import * as v from 'valibot'
 import { recipeCardSchema, recipeDecisionActionSchema, recipeDecisionQuestionSchema } from '../composables/data-maintenance-schemas'
 
 /**
- * A recipe as a file, to share it or move it to another device. The file holds what the recipe does, its code and its
- * cards included. It holds no id, switch, approval, or source, because those belong to the device that imports it.
+ * A recipe as a file, to share it or move it to another device. The file holds what the recipe does, its code, its
+ * cards, and the permissions that its code uses. It holds no id, switch, approval, source, or grant, because those
+ * belong to the device that imports it.
  */
 const recipeFileSchema = v.object({
   format: v.literal('airi-recipe'),
@@ -23,6 +24,7 @@ const recipeFileSchema = v.object({
     background: v.optional(v.boolean()),
     module: v.optional(v.string()),
     cards: v.optional(v.array(recipeCardSchema)),
+    permissions: v.optional(v.array(v.strictObject({ kind: v.picklist(['network', 'files', 'model']), purpose: v.string() }))),
   }),
 })
 
@@ -35,7 +37,9 @@ const recipeFileSchema = v.object({
  */
 export function recipeFileOf(recipe: RecipeFields): string {
   const { name, description, instructions, decision, keywords, background, module, cards } = recipe
-  return JSON.stringify({ format: 'airi-recipe', version: 1, recipe: { name, description, instructions, decision, keywords, background, module, cards } }, null, 2)
+  // The grants of the owner stay on this device. The device that imports the file asks again.
+  const permissions = recipe.permissions?.map(({ kind, purpose }) => ({ kind, purpose }))
+  return JSON.stringify({ format: 'airi-recipe', version: 1, recipe: { name, description, instructions, decision, keywords, background, module, cards, permissions } }, null, 2)
 }
 
 /**

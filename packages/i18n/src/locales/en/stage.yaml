@@ -48,6 +48,12 @@ mobile-tools:
   menu: Menu
   menu-unread: Menu, {count} unread notifications
 chat:
+  card-permission:
+    model: 'This card asks the character: {purpose}'
+    network: 'This card loads from the network: {purpose}'
+    allow-once: Allow once
+    allow-always: Always allow
+    deny: Don't allow
   audio:
     hearing-disabled: '[Audio recording: transcription is disabled.]'
     transcription-unavailable: '[Audio recording: transcription is unavailable.]'

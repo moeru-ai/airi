@@ -1,6 +1,8 @@
 import type { GenericSchema } from 'valibot'
 import type { Component, InjectionKey, Ref } from 'vue'
 
+import type { ChatPartWake } from '../../types/chat'
+
 import { safeParse } from 'valibot'
 import { computed, inject, shallowReactive } from 'vue'
 
@@ -19,6 +21,10 @@ export interface BubblePart {
   state?: unknown
   /** The part as plain text. The bubble shows it when no card draws the part. */
   text: string
+  /** True after the card said that its activity is over. */
+  ended?: true
+  /** The next event that the card asked for itself. */
+  wake?: ChatPartWake
 }
 
 /** Where a part sits. The actions of a card go to this session, message, and part. */
@@ -69,6 +75,11 @@ export interface BubbleCardContext {
   place: Readonly<Ref<Required<Pick<BubblePartPlace, 'sessionId'>> & BubblePartPlace>>
   /** True after the owner writes after the reply, in an archived chat, while a send runs, and in Settings. */
   locked: Readonly<Ref<boolean>>
+  /**
+   * True in a preview, for example of a recipe in Settings. A preview keeps its state in the view and sends nothing.
+   * A card that keeps state runs its events there and not in the chat.
+   */
+  preview: boolean
   /** Sends a message of the owner in the session of the part. Resolves whether the chat took it. */
   send: (text: string) => Promise<boolean>
   /** Stores the state and the text of the part. A reply that streams keeps them until the chat stores it. */
@@ -83,6 +94,7 @@ export const bubbleCardContextKey: InjectionKey<BubbleCardContext> = Symbol.for(
 const lockedContext: BubbleCardContext = {
   place: computed(() => ({ sessionId: '', partId: '' })),
   locked: computed(() => true),
+  preview: false,
   send: async () => false,
   update: async () => {},
   asset: reference => bubbleAssets.resolve(reference),

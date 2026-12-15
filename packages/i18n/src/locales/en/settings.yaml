@@ -1359,8 +1359,24 @@ pages:
           user: Yours
           model: Proposed by the character
           imported: Imported
-        pending: Waits for your approval. After one approval, it never asks again.
         approve: Approve
+        pending_short: Waiting for approval
+        remove_confirm: Click again to delete
+        deleted: 'Deleted {name}.'
+        discard: Discard changes
+        edit_title: Edit recipe
+        new_title: New recipe
+        missing: This recipe is gone.
+        permissions:
+          title: Permissions
+          description: The code of the recipe uses these capabilities.
+          approved_note: A switched-on item asks no more. A switched-off item asks in the chat when the recipe uses it.
+          pending_note: After approval, each use asks in the chat.
+          always: 'Stop asking: {name}'
+          kinds:
+            network: Network
+            files: Read files
+            model: Use AI
         remove: Remove
         add:
           name: Name
@@ -1391,6 +1407,8 @@ pages:
           target_recipe: Recipe
           keywords: The character judges only after you say a code word.
           note: After a code word, the character reads the conversation, picks one answer, and acts on it.
+          'yes': 'Yes'
+          'no': 'No'
         entry:
           title: Recipes
           description: The character's skills, the cards that they draw, the cues that start them, and the proposals that wait for you.
@@ -1407,6 +1425,7 @@ pages:
           example_data: Example data (JSON)
           example_text: Example text
           invalid_json: This is not valid JSON.
+          cards_description: The script of the same name in the code draws each card. The preview beside it draws the example data.
         builtin:
           source: Built in
           reply-cards:
@@ -1435,7 +1454,6 @@ pages:
             option-2: Sushi
             option-3: Curry
         types:
-          title: Choose a recipe type
           instructions:
             title: Instructions
             description: Steps that the character uses when they fit, or when you say a code word.
@@ -1459,7 +1477,6 @@ pages:
           label: Run in the background
           description: For tasks that take time, such as research. It works in the background and brings the result back.
           tag: Background
-        grants: 'Approving lets it: {what}'
         proposals:
           label: Let the character propose recipes
           description: A recipe that you ask for is saved as a proposal. It works only after you approve it.

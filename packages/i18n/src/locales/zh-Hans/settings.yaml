@@ -1280,8 +1280,24 @@ pages:
           user: 你创建的
           model: 角色提议的
           imported: 导入的
-        pending: 等你批准，批准一次就不再问。
         approve: 批准
+        pending_short: 等你批准
+        remove_confirm: 再点一次删除
+        deleted: '已删除「{name}」。'
+        discard: 放弃修改
+        edit_title: 编辑配方
+        new_title: 新的配方
+        missing: 这个配方已经不在了。
+        permissions:
+          title: 权限
+          description: 配方的代码会用到这些能力。
+          approved_note: 打开的项不再问你。关着的项，配方用到时会在对话里问你。
+          pending_note: 批准后，配方用到这些时会在对话里问你。
+          always: '不再问：{name}'
+          kinds:
+            network: 联网
+            files: 读取文件
+            model: 使用 AI
         remove: 删除
         add:
           name: 名称
@@ -1312,6 +1328,8 @@ pages:
           target_recipe: 配方
           keywords: 消息里说出暗号，角色才会做这道判断。
           note: 对上暗号后，角色会看完整段对话，选定一个答案，然后照着做。
+          'yes': 是
+          'no': 否
         entry:
           title: 配方
           description: 角色的技能、它们画的卡片、启动它们的契机，和等你批准的提议。
@@ -1328,6 +1346,7 @@ pages:
           example_data: 示例数据（JSON）
           example_text: 示例文字
           invalid_json: 这不是有效的 JSON。
+          cards_description: 每张卡片由代码里同名的脚本来画。旁边是用示例数据画出的预览。
         builtin:
           source: 内置
           reply-cards:
@@ -1356,7 +1375,6 @@ pages:
             option-2: 寿司
             option-3: 咖喱
         types:
-          title: 选择配方类型
           instructions:
             title: 指令
             description: 一套做事的步骤。角色觉得合适就会用，说出暗号也行。
@@ -1380,7 +1398,6 @@ pages:
           label: 在后台运行
           description: 适合查资料这类要花时间的事。在后台做完，再把结果带回对话。
           tag: 后台
-        grants: '批准后它可以：{what}'
         proposals:
           label: 允许角色提议配方
           description: 你让角色建配方时，它会先存成提议，你批准后才生效。

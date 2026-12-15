@@ -1,8 +1,49 @@
-import type { CardScript } from './script'
+import type { CardElement, CardNode } from './card-node'
+import type { CardEvent, CardScript } from './script'
 
 import { errorMessageFrom } from '@moeru/std'
 
-import { evaluateCard } from '../cards/program'
+import { SEARCH_ICONS_TOOL_NAME } from '../../tools/search-icons'
+import { hasTablerIcon } from '../tabler-icons'
+import { readCardNode } from './card-node'
+
+/** A card whose events wake each other runs at most this many in a check. */
+const MAX_CHECKED_EVENTS = 64
+
+/**
+ * The events that the elements of a card send, as the host sends them: a press with its value, the move and the end of
+ * a drag, and the move and the end of a pinch.
+ */
+function eventsOf(node: CardNode, events: CardEvent[] = []): CardEvent[] {
+  if (typeof node === 'string')
+    return events
+  const element: CardElement = node
+  if (element.events.press)
+    events.push({ name: element.events.press, value: element.value })
+  if (element.events.drag)
+    events.push({ name: element.events.drag, value: { phase: 'move', dx: 4, dy: 3 } }, { name: element.events.drag, value: { phase: 'end' } })
+  if (element.events.zoom)
+    events.push({ name: element.events.zoom, value: { phase: 'move', scale: 1.1 } }, { name: element.events.zoom, value: { phase: 'end' } })
+  // A field sends its text, here a number, because a field of numbers is the one whose script reads the text most.
+  if (element.events.input)
+    events.push({ name: element.events.input, value: '12' })
+  for (const child of element.children)
+    eventsOf(child, events)
+  return events
+}
+
+/** The Tabler icon names that the elements name: the icon of a card frame, and each `icon` element. */
+function iconsOf(node: CardNode, names = new Set<string>()): Set<string> {
+  if (typeof node === 'string')
+    return names
+  if (node.tag === 'card' && node.attrs.icon)
+    names.add(node.attrs.icon)
+  if (node.tag === 'icon' && node.attrs.name)
+    names.add(node.attrs.name)
+  for (const child of node.children)
+    iconsOf(child, names)
+  return names
+}
 
 /** A card of a recipe, with the data of the part to check it on. */
 export interface RecipeCardCheck {
@@ -11,12 +52,14 @@ export interface RecipeCardCheck {
 }
 
 /**
- * What keeps the cards of a recipe from drawing parts with the given data. The module must load, and the `view` of
- * each card script must return a program that draws. The model reads the problems and fixes the cards or the data.
+ * What keeps the cards of a recipe from drawing parts with the given data. The module must load, the `view` of each card
+ * script must return elements that the host draws in full, and `on` must take every event that the elements name. An
+ * effect that uses a capability needs the capability in `capabilities`. The model reads the problems and fixes the
+ * cards or the data.
  *
  * A part has no state when a tool makes it, so each check reads `state` as `null`.
  */
-export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[]): Promise<string[]> {
+export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], capabilities: readonly string[] = []): Promise<string[]> {
   if (cards.length === 0)
     return []
   if (!module)
@@ -37,7 +80,40 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
         problems.push(`Card "${card.name}": ${view.problem}`)
         continue
       }
-      problems.push(...evaluateCard(view.program, undefined, { scripted: true }).problems.map(problem => `Card "${card.name}": ${problem}`))
+      const reading = readCardNode(view.value, 'check')
+      problems.push(...reading.problems.map(problem => `Card "${card.name}": ${problem}`))
+      // An unknown icon draws nothing, so the card would show an empty square in its head.
+      for (const icon of reading.node ? iconsOf(reading.node) : []) {
+        if (!await hasTablerIcon(icon))
+          problems.push(`Card "${card.name}": the icon "${icon}" is not a Tabler icon. Find one with ${SEARCH_ICONS_TOOL_NAME}.`)
+      }
+      // Each kind of event runs once, so a list of a hundred cells costs one call. A wake that an event sets runs too.
+      const seen = new Set<string>()
+      // A wake runs with the state that the event before it kept, as it does in the chat.
+      const queue = (reading.node ? eventsOf(reading.node) : []).map(event => ({ event, state: null as unknown }))
+      for (let index = 0; index < queue.length && index < MAX_CHECKED_EVENTS; index++) {
+        const { event, state } = queue[index]!
+        const key = `${event.name}:${JSON.stringify(event.value && typeof event.value === 'object' && 'phase' in event.value ? event.value.phase : 'press')}`
+        if (seen.has(key))
+          continue
+        seen.add(key)
+        const outcome = script.explainOn(event, card.data, state, card.name)
+        if ('problem' in outcome) {
+          problems.push(`Card "${card.name}": ${outcome.problem}`)
+          continue
+        }
+        const needs: Array<[unknown, string, string]> = [
+          [outcome.effects?.ask, 'model', 'asks the character'],
+          [outcome.effects?.fetch, 'network', 'fetches from the network'],
+          [outcome.effects?.open ?? outcome.effects?.save, 'files', 'opens or saves a file'],
+        ]
+        for (const [effect, capability, use] of needs) {
+          if (effect && !capabilities.includes(capability))
+            problems.push(`Card "${card.name}": \`on\` ${use} on "${event.name}", so the recipe must declare the capability "${capability}" in permissions, with its purpose.`)
+        }
+        if (outcome.effects?.wake)
+          queue.push({ event: { name: outcome.effects.wake.name, value: outcome.effects.wake.value }, state: outcome.effects.update ? outcome.effects.update.state : state })
+      }
     }
   }
   finally {

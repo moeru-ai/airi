@@ -46,11 +46,13 @@ import { fitRequestSize } from '../libs/request-size-budget'
 import { getSpeechBusContext, voiceGenerationEnded } from '../services/speech/bus'
 import { projectApprovalHistory } from '../tools/approval-projection'
 import { ASK_QUESTIONS_TOOL_NAME, askQuestionsContent, composeAskQuestionsPrompt, createAskQuestionsTool } from '../tools/ask-questions'
+import { createCardEventTool } from '../tools/card-event'
 import { composeDrawCardPrompt, createDrawCardTool, DRAW_CARD_TOOL_NAME, drawCardContent } from '../tools/draw-card'
 import { createJudgeRecipeTool, judgmentSkillText } from '../tools/judge-recipe'
 import { projectMcpCatalogHistory } from '../tools/mcp-catalog-projection'
 import { composeMemoryPrompt, createMemoryApprovalTools, createMemoryTools } from '../tools/memory'
-import { createProposeRecipeTool } from '../tools/propose-recipe'
+import { composeRecipeProposalPrompt, createProposeRecipeTool } from '../tools/propose-recipe'
+import { createRecipeTools } from '../tools/recipe-tools'
 import { createSearchIconsTool } from '../tools/search-icons'
 import { createShowPartTool, SHOW_PART_TOOL_NAME, showPartContent } from '../tools/show-part'
 import { createUseRecipeTool } from '../tools/use-recipe'
@@ -61,6 +63,7 @@ import { useLlmToolsStore } from './ai/chat-llm/tools'
 import { useLlmToolsetPromptsStore } from './ai/chat-llm/toolset-prompts'
 import { useAuthStore } from './auth'
 import { backgroundTaskNoticeText, backgroundTaskSource } from './chat/background-task-notice'
+import { cardNoticeSource, useCardRuntimeStore } from './chat/card-runtime'
 import { createCompactPriority } from './chat/compact-priority'
 import { createMinecraftContext, createRuntimePromptContext, createUserAccountContext } from './chat/context-providers'
 import { useChatContextStore } from './chat/context-store'
@@ -270,6 +273,10 @@ export const useChatStore = defineStore('chat', () => {
   // The leader makes the cards of tool calls for every window, so its synced action must exist in the leader even when
   // the leader shows no tool call. Every window creates the chat store, so the chat store creates the card store too.
   const toolCards = useToolCardsStore()
+  // The runtime of the recipe cards runs in the context of the chat turns, so its synced actions must exist there too.
+  // A report of a card reaches its conversation as a notice, and the character answers it or stays quiet.
+  const cardRuntime = useCardRuntimeStore()
+  cardRuntime.onReport(report => void notifyConversation(report.sessionId, { source: cardNoticeSource(report.recipe), text: report.text }, { waitForCompletion: false }))
 
   /** The persona of a session. A session without one uses the selected card. */
   function personaOf(sessionId: string) {
@@ -285,9 +292,10 @@ export const useChatStore = defineStore('chat', () => {
   function sessionSystemPrompt(sessionId: string) {
     const persona = personaOf(sessionId)
     const identity = composeSystemPrompt(cardStore.getSystemPrompt(persona))
-      + (memory.enabled ? composeMemoryPrompt(memory.indexFor(persona), { approvals: asksApprovals(sessionId) }) : '')
+      + (memory.enabled ? composeMemoryPrompt(memory.indexFor(persona), { approvals: asksApprovals(sessionId), recipes: isOwnerSession(sessionId) && recipes.proposalsEnabled }) : '')
       + (drawsCards(sessionId) ? composeDrawCardPrompt(toolCards.replyCardFrequency, { askQuestions: asksQuestions(sessionId) }) : '')
       + (asksQuestions(sessionId) ? composeAskQuestionsPrompt() : '')
+      + (isOwnerSession(sessionId) && !isTaskSession(sessionId) && recipes.proposalsEnabled ? composeRecipeProposalPrompt() : '')
     const recipeId = chatSession.sessionMetas[sessionId]?.recipeId
     const recipe = recipeId ? recipes.recipes.find(entry => entry.id === recipeId) : undefined
     return recipe ? identity + composeRecipeSpacePrompt(recipe) : identity
@@ -701,9 +709,23 @@ export const useChatStore = defineStore('chat', () => {
       ...(typeof tools === 'function' ? await tools() ?? [] : tools ?? []),
       ...memory.enabled ? await createMemoryTools({ read: id => memory.read(id, persona), write: entry => memory.write(entry, persona), forget: id => memory.forget(id, persona) }) : [],
     ]
-    // A recipe's own session runs only that recipe. It cannot start recipes, save them, or choose silence.
-    if (isTaskSession(sessionId))
-      return sourceTools
+    /** The tools of recipes in this session: the tools of their modules, their cards, and the events of their cards. */
+    const recipeTools = async (usable: readonly Recipe[]) => [
+      ...await createShowPartTool(usable),
+      ...await createCardEventTool({
+        recipes: usable,
+        sessionId,
+        messages: () => chatSession.getSessionMessages(sessionId),
+        dispatch: (place, event) => cardRuntime.dispatchFromModel(place, event),
+      }),
+      ...await createRecipeTools(usable),
+    ]
+    // A recipe's own session runs only that recipe, with its tools and its cards. It cannot start recipes, save them, or
+    // choose silence.
+    if (isTaskSession(sessionId)) {
+      const recipeId = chatSession.sessionMetas[sessionId]?.recipeId
+      return async () => [...await sourceTools(), ...await recipeTools(recipes.usable.filter(recipe => recipe.id === recipeId))]
+    }
     // Only the owner's private conversations start or save recipes. Each recipe runs in its own space.
     const ownerOnly = isOwnerSession(sessionId)
     return async () => [
@@ -735,8 +757,9 @@ export const useChatStore = defineStore('chat', () => {
       // from a search, so the model never guesses an icon name.
       ...(drawsCards(sessionId) ? [...await createDrawCardTool(toolCards.replyCardFrequency), ...await createSearchIconsTool()] : []),
       ...(asksQuestions(sessionId) ? await createAskQuestionsTool() : []),
-      // The cards of the usable recipes draw the parts that their steps show, in the owner's own chat.
-      ...(ownerOnly ? await createShowPartTool(recipes.usable) : []),
+      // The cards of the usable recipes draw the parts that their steps show, and the model sends events to the cards
+      // that are already in the chat, in the owner's own chat.
+      ...(ownerOnly ? await recipeTools(recipes.usable) : []),
     ]
   }
 

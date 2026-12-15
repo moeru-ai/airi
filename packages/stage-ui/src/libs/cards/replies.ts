@@ -12,15 +12,3 @@ export interface CardReplies {
 }
 
 export const cardRepliesKey: InjectionKey<CardReplies> = Symbol('card-replies')
-
-/**
- * How a part of a card script sends an event to its script, for example a press on a cell of a Board. Only the card of
- * a script provides it, so a card that the model wrote draws a Board without presses and a Button turned off.
- */
-export interface CardEvents {
-  emit: (name: string, value?: unknown) => void
-  /** True while the card takes no events, for example after the owner wrote after the reply. */
-  disabled: ComputedRef<boolean>
-}
-
-export const cardEventsKey: InjectionKey<CardEvents> = Symbol('card-events')

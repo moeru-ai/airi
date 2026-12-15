@@ -13,6 +13,7 @@ import ChatNoticeTerminalCard from './notice-terminal-card.vue'
 
 import { extractMessageText } from '../../../../libs/chat-sync'
 import { backgroundTaskNameOf, readBackgroundTaskNotice } from '../../../../stores/chat/background-task-notice'
+import { cardNoticeNameOf } from '../../../../stores/chat/card-runtime'
 
 /**
  * A stored notice, for example a finished background task. The owner did not write it, so it shows as a pill in the
@@ -28,9 +29,12 @@ const props = withDefaults(defineProps<{
 
 const { t } = useI18n()
 
-// A background task names itself in its source. Other sources show as they are.
+// A background task and a card name their recipe in their source. Other sources show as they are.
 const taskName = computed(() => props.message.notice ? backgroundTaskNameOf(props.message.notice.source) : undefined)
-const sourceName = computed(() => taskName.value ?? props.message.notice?.source ?? '')
+const sourceName = computed(() => {
+  const source = props.message.notice?.source ?? ''
+  return taskName.value ?? cardNoticeNameOf(source) ?? source
+})
 const text = computed(() => extractMessageText(props.message))
 const terminal = computed(() => {
   if (props.message.notice?.source !== 'airi:terminal-settlement')

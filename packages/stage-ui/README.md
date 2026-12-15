@@ -63,6 +63,20 @@ Any page of the app origin can use that channel, also a plugin frame.
 The Desktop Host also shows its Terminal and Computer Use approvals on this card. `apps/stage-tamagotchi/README.md` describes them.
 It calls `requestLocalApproval`, so each window keeps its host card to itself, and the decision goes to Main over IPC.
 
+## Recipe cards
+
+A recipe can bring cards. Each card is a card script in the module of the recipe. It runs in QuickJS and draws its own HTML and SVG elements, which the host reads through an allow-list. The tag `card` gives it the frame of the other cards, and `icon` gives it a Tabler icon. `docs/ai/adr/2026-12-15-bubble-cards.md` gives the full contract.
+
+The chat offers these tools while a usable recipe brings cards or tools:
+
+- `builtIn_showPart` shows a new part that a card of a recipe draws.
+- `builtIn_cardEvent` sends an event to the latest card of a kind in the conversation. The card script changes the part in place, so a game keeps one board.
+- `recipe_<n>_<name>` runs a tool that the module of a recipe exports in `tools`. It computes in QuickJS and returns JSON.
+
+A card can ask the character through the effect `ask`, fetch through `fetch`, and open or save a file through `open` and `save`. The recipe must declare the capabilities `model`, `network`, and `files`. A use of `model` or `network` asks the owner first unless the owner turned the asking off.
+
+`useCardRuntimeStore` (`stores/chat/card-runtime.ts`) owns every part of a recipe card in the chat. It runs the events in the context of the chat turns, keeps the wakes, and holds the asks and the fetches, also while no window shows the part. The view only draws the part and sends the events of the hand. A part takes events until its card ends it or a newer part of its kind comes. A press of the owner allows one ask, one fetch, and one report in the events that follow it.
+
 ## Account usage
 
 `FluxUsagePanel` loads and displays account summaries and activity. Its details link opens the separate usage page.

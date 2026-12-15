@@ -6,7 +6,7 @@ import { createParser, createStore, evaluate, evaluateElementProps } from '@open
 
 import { SEARCH_ICONS_TOOL_NAME } from '../../tools/search-icons'
 import { hasTablerIcon } from '../tabler-icons'
-import { cardLibrary, drawCard, isPartNode, isReplyOnlyPart, isScriptOnlyPart, partProblem } from './catalog'
+import { cardLibrary, drawCard, isPartNode, isReplyOnlyPart, partProblem } from './catalog'
 
 const programParser = createParser(cardLibrary.toJSONSchema(), 'Card')
 /** A tool name in a Query is a string literal, so it evaluates without state or references. */
@@ -44,15 +44,10 @@ function partsOf(value: unknown, parts: ElementNode[] = []) {
  *
  * A Query reads `data`, the result of one tool call. A reply card has no Query, so it evaluates without data.
  *
- * Only a card script handles events, so a program of the model that uses a part that sends events has a problem.
- *
  * @param program The program to draw.
  * @param data The result of one tool call, for a Query.
- * @param options How the program came.
- * @param options.scripted Whether a card script wrote the program.
- * @default options.scripted false
  */
-export function evaluateCard(program: string, data?: unknown, options?: { scripted?: boolean }): EvaluatedCard {
+export function evaluateCard(program: string, data?: unknown): EvaluatedCard {
   const parsed = programParser.parse(program)
   const problems = parsed.meta.errors.map(error => `${error.statementId ?? error.component}${error.path ? ` ${error.path}` : ''}: ${error.message}`)
   if (!parsed.root) {
@@ -82,10 +77,6 @@ export function evaluateCard(program: string, data?: unknown, options?: { script
       const problem = partProblem(part.typeName, part.props)
       if (problem)
         problems.push(problem)
-    }
-    if (!options?.scripted) {
-      for (const name of new Set(partsOf(root).map(part => part.typeName).filter(isScriptOnlyPart)))
-        problems.push(`Remove ${name}. Only a card script can use it.`)
     }
     if (problems.length > 0)
       return { parsed, root, problems }

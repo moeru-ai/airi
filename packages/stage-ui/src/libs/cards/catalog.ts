@@ -5,8 +5,6 @@ import { createLibrary, defineComponent } from '@openuidev/lang-core'
 import { h } from 'vue'
 import { z } from 'zod'
 
-import CardBoard from './parts/card-board.vue'
-import CardButton from './parts/card-button.vue'
 import CardFile from './parts/card-file.vue'
 import CardFitValue from './parts/card-fit-value.vue'
 import CardFold from './parts/card-fold.vue'
@@ -393,26 +391,6 @@ const Grid = definePart({
   }, props.children.map(child => isPartNode(child) && child.typeName === 'Stat' ? draw(child) : h('div', { class: neutralCell }, [draw(child)]))),
 })
 
-const Board = definePart({
-  name: 'Board',
-  description: 'A grid of cells, as rows of short texts: a game board, a field, or a month. A cell holds "black" or "white" for a stone, a text, or "". With lines, the cells sit on the crossings of lines. picked cells show a ring, and closed cells take no press. A press on another cell sends the event with { row, column } to the card script.',
-  props: z.object({
-    cells: z.array(z.array(z.string())),
-    event: z.string().optional(),
-    lines: z.boolean().optional(),
-    picked: z.array(z.array(z.number())).optional(),
-    closed: z.array(z.array(z.number())).optional(),
-  }),
-  render: props => h(CardBoard, { cells: props.cells, event: props.event, lines: props.lines, picked: props.picked, closed: props.closed }),
-})
-
-const Button = definePart({
-  name: 'Button',
-  description: 'A button that sends the event, with the value when it has one, to the card script.',
-  props: z.object({ label: z.string(), event: z.string(), value: z.string().optional() }),
-  render: props => h(CardButton, { label: props.label, event: props.event, value: props.value }),
-})
-
 const File = definePart({
   name: 'File',
   description: 'A file by the reference that a tool gave, with its name. The app shows it by its type: an image draws, a sound or a video plays, and any other file shows its name.',
@@ -420,7 +398,7 @@ const File = definePart({
   render: props => h(CardFile, { reference: props.reference, name: props.name }),
 })
 
-const leaves = [...boxed, Row.ref, Tag.ref, Text.ref, Timeline.ref, Grid.ref, File.ref, Board.ref, Button.ref] as const
+const leaves = [...boxed, Row.ref, Tag.ref, Text.ref, Timeline.ref, Grid.ref, File.ref] as const
 
 const Stack = definePart({
   name: 'Stack',
@@ -558,14 +536,6 @@ export function isReplyOnlyPart(name: string) {
   return REPLY_ONLY_PARTS.has(name)
 }
 
-/** The parts that send events. Only a card script handles events, so the model does not write them. */
-const SCRIPT_ONLY_PARTS: ReadonlySet<string> = new Set(['Board', 'Button'])
-
-/** Whether only a card script can use the part of this name. */
-export function isScriptOnlyPart(name: string) {
-  return SCRIPT_ONLY_PARTS.has(name)
-}
-
 /** The parts of a Card that the tray at its bottom holds, wherever the program places them, in the order of the tray. */
 const NEXT_STEP_PARTS = ['Suggestions', 'Input']
 
@@ -600,6 +570,44 @@ const Headline = definePart({
   ]),
 })
 
+/** The tones of a card. Each one sets the hue of the theme colors of the card. */
+export const CARD_TONES = TONES
+
+/**
+ * Draws the frame of a card: the surface, the head with its icon, title, and subtitle, the body, and the tray. The Card
+ * part of a card program and the elements of a card script both draw through it, so every card of the chat looks the
+ * same.
+ */
+export function drawCardFrame(
+  frame: { title?: string, icon?: string, subtitle?: string, tone?: (typeof TONES)[number] },
+  parts: { headline?: VNodeChild, body: VNodeChild[], tray?: VNodeChild[] },
+) {
+  const title = frame.title
+    ? h('div', { class: ['relative flex items-center gap-2'] }, [
+        frame.icon ? h('span', { class: cardIconSquareClasses }, [iconOf(frame.icon, 'text-base')]) : null,
+        h('span', { class: ['min-w-0 flex flex-col'] }, [
+          h('span', { class: cardTitleClasses }, frame.title),
+          frame.subtitle ? h('span', { class: ['truncate text-[11px]', mutedText] }, frame.subtitle) : null,
+        ]),
+      ])
+    : null
+  const headlineRow = parts.headline ? h('div', { class: [title ? 'mt-2' : ''] }, [parts.headline]) : null
+  return h('div', {
+    class: cardSurfaceClasses,
+    style: frame.tone ? { '--chromatic-hue': TONE_HUES[frame.tone] } : undefined,
+  }, [
+    title || headlineRow
+      ? h('div', { class: cardHeadClasses }, [
+          iconOf(frame.icon, cardWatermarkClasses),
+          title,
+          headlineRow,
+        ])
+      : null,
+    parts.body.length > 0 ? h('div', { class: ['flex flex-col gap-2 p-2'] }, parts.body) : null,
+    parts.tray?.length ? h(CardTray, null, { default: () => parts.tray }) : null,
+  ])
+}
+
 const Card = definePart({
   name: 'Card',
   description: `The whole card. Every other part goes inside it. The title line has an icon, a Tabler icon name that \`${SEARCH_ICONS_TOOL_NAME}\` found, and a subtitle with small facts such as a date or a place. The tone colors the card. Leave it out for the theme color.`,
@@ -618,34 +626,11 @@ const Card = definePart({
     // The buttons come first and the sentence to fill last, as the tray reads from the quick steps to the one that takes words.
     const nextSteps = props.children.filter(isNextStep)
       .sort((first, second) => NEXT_STEP_PARTS.indexOf(first.typeName) - NEXT_STEP_PARTS.indexOf(second.typeName))
-    const title = props.title
-      ? h('div', { class: ['relative flex items-center gap-2'] }, [
-          props.icon ? h('span', { class: cardIconSquareClasses }, [iconOf(props.icon, 'text-base')]) : null,
-          h('span', { class: ['min-w-0 flex flex-col'] }, [
-            h('span', { class: cardTitleClasses }, props.title),
-            props.subtitle ? h('span', { class: ['truncate text-[11px]', mutedText] }, props.subtitle) : null,
-          ]),
-        ])
-      : null
-    const headlineRow = headline ? h('div', { class: [title ? 'mt-2' : ''] }, [draw(headline)]) : null
-    return h('div', {
-      class: cardSurfaceClasses,
-      style: props.tone ? { '--chromatic-hue': TONE_HUES[props.tone] } : undefined,
-    }, [
-      title || headlineRow
-        ? h('div', { class: cardHeadClasses }, [
-            iconOf(props.icon, cardWatermarkClasses),
-            title,
-            headlineRow,
-          ])
-        : null,
-      body.length > 0
-        ? h('div', { class: ['flex flex-col gap-2 p-2'] }, drawParts(body, draw))
-        : null,
-      nextSteps.length > 0
-        ? h(CardTray, null, { default: () => nextSteps.map(child => draw(child)) })
-        : null,
-    ])
+    return drawCardFrame(props, {
+      headline: headline ? draw(headline) : undefined,
+      body: body.length > 0 ? drawParts(body, draw) : [],
+      tray: nextSteps.map(child => draw(child)),
+    })
   },
 })
 
@@ -656,7 +641,7 @@ const Card = definePart({
  * with them. Every program starts at `Card`.
  */
 export const cardLibrary = createLibrary<DrawPart>({
-  components: [Card, Headline, Stack, Grid, Pages, Page, Tabs, Tab, Fold, Suggestions, Suggestion, Input, Row, Tag, Stat, Facts, Fact, Table, Col, Bars, Bar, Line, Point, Progress, Timeline, Step, Text, Code, Image, File, Board, Button],
+  components: [Card, Headline, Stack, Grid, Pages, Page, Tabs, Tab, Fold, Suggestions, Suggestion, Input, Row, Tag, Stat, Facts, Fact, Table, Col, Bars, Bar, Line, Point, Progress, Timeline, Step, Text, Code, Image, File],
   root: 'Card',
 })
 

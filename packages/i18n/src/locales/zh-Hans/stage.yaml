@@ -48,6 +48,12 @@ mobile-tools:
   menu: 菜单
   menu-unread: 菜单，{count} 条未读通知
 chat:
+  card-permission:
+    model: 这张卡片想请角色出手：{purpose}
+    network: 这张卡片想联网：{purpose}
+    allow-once: 允许这次
+    allow-always: 总是允许
+    deny: 不允许
   audio:
     hearing-disabled: '[语音录音：转写已停用。]'
   provider-configuration:

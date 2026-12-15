@@ -49,6 +49,13 @@ export const recipeCardSchema = v.strictObject({
   example: v.strictObject({ data: v.unknown(), text: v.string() }),
 })
 
+/** A capability that the code of a recipe uses, with its purpose and the grant of the owner. */
+export const recipePermissionSchema = v.strictObject({
+  kind: v.picklist(['network', 'files', 'model']),
+  purpose: v.string(),
+  allowed: v.optional(v.boolean()),
+})
+
 const recipeSchema = v.strictObject({
   id: v.string(),
   name: v.string(),
@@ -65,6 +72,7 @@ const recipeSchema = v.strictObject({
   background: v.optional(v.boolean()),
   module: v.optional(v.string()),
   cards: v.optional(v.array(recipeCardSchema)),
+  permissions: v.optional(v.array(recipePermissionSchema)),
 })
 
 export const recipesStateSchema = v.strictObject({

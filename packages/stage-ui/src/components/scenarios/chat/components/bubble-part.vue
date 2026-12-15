@@ -67,6 +67,7 @@ watch(() => props.part, (part) => {
 const context: BubbleCardContext = {
   place,
   locked,
+  preview: Boolean(props.preview),
   send: async text => !props.preview && Boolean(await actions.send(text)),
   update: async (state, text) => {
     unsaved.value = { state, text }

@@ -1,4 +1,4 @@
-import type { Recipe } from '@proj-airi/core-agent'
+import type { Recipe, RecipePermission } from '@proj-airi/core-agent'
 
 import type { RecipeRecord } from '../database/repos/recipes.repo'
 
@@ -12,10 +12,10 @@ import { computed, ref, watch } from 'vue'
 
 import { recipesRepo } from '../database/repos/recipes.repo'
 
-export type { DecisionAction, Recipe, RecipeCard } from '@proj-airi/core-agent'
+export type { DecisionAction, Recipe, RecipeCard, RecipePermission } from '@proj-airi/core-agent'
 
 /** The fields that the owner writes in the recipe editor. */
-export type RecipeFields = Pick<Recipe, 'name' | 'description' | 'instructions' | 'decision' | 'keywords' | 'background' | 'module' | 'cards'>
+export type RecipeFields = Pick<Recipe, 'name' | 'description' | 'instructions' | 'decision' | 'keywords' | 'background' | 'module' | 'cards' | 'permissions'>
 
 const LEGACY_RECIPES_STORAGE_KEY = 'recipes/custom'
 
@@ -134,6 +134,17 @@ export const useRecipesStore = defineStore('recipes', () => {
     await change(id, fields)
   }
 
+  /**
+   * Turns the asking of one capability off or on, from the card that asked. The owner answered "always allow" there,
+   * so this changes no other field of the recipe.
+   */
+  async function setPermissionAllowed(id: string, kind: RecipePermission['kind'], allowed: boolean) {
+    const recipe = recipes.value.find(entry => entry.id === id)
+    if (!recipe?.permissions?.some(permission => permission.kind === kind))
+      return
+    await change(id, { permissions: recipe.permissions.map(permission => permission.kind === kind ? { kind, purpose: permission.purpose, ...(allowed ? { allowed: true } : {}) } : permission) })
+  }
+
   async function remove(id: string) {
     await recipesRepo.remove([id], Date.now())
     await publish([id])
@@ -163,6 +174,7 @@ export const useRecipesStore = defineStore('recipes', () => {
     propose,
     importRecipe,
     update,
+    setPermissionAllowed,
     remove,
     resetState,
   }

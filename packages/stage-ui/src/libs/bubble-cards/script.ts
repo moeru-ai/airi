@@ -8,10 +8,103 @@ export interface CardEvent {
   value?: unknown
 }
 
-/** What a card script asks the chat to do after an event. */
-export type CardEffect
-  = | { send: string }
-    | { update: { state: unknown, text: string } }
+/**
+ * What a card script asks the chat to do after an event. One event can return any set of them. See "Every change of a
+ * part goes through its card" in `docs/ai/adr/2026-12-15-bubble-cards.md`.
+ */
+export interface CardEffects {
+  /** The new state and text of the part. */
+  update?: { state: unknown, text: string }
+  /** The activity of the card is over. The part keeps its look and takes no more events. */
+  end?: true
+  /** A message for the owner, as if the owner wrote it. Only a press of the owner sends it. */
+  send?: string
+  /** A question for the character. The answer comes back as the event `answer`. */
+  ask?: { prompt: string }
+  /** A line for the conversation, which the character answers in a new turn. */
+  report?: string
+  /** An event of this card after `after` milliseconds. A new wake replaces the one that waits. */
+  wake?: { after: number, name: string, value?: unknown }
+  /** A request to the network. The response comes back as the event `name`. */
+  fetch?: CardFetchRequest
+  /** A file that the owner picks. Its text comes back as the event `name`. Only a press of the owner opens it. */
+  open?: { name: string, accept?: string }
+  /** A file that the card gives the owner to save. Only a press of the owner saves it. */
+  save?: { name: string, text: string, type?: string }
+}
+
+/** A request of a card to the network. */
+export interface CardFetchRequest {
+  url: string
+  /** The event that gets the response. */
+  name: string
+  /** @default 'GET' */
+  method?: 'GET' | 'POST'
+  body?: string
+  /** The content type of the body. */
+  type?: string
+}
+
+/**
+ * A wake fires at least this late. Each wake writes the part to the chat, which every window stores and draws, so a
+ * card ticks at most once a second, as a clock with seconds does.
+ */
+const WAKE_MIN_MS = 1000
+/** A wake fires at most this late, so a script cannot keep a timer for hours. */
+const WAKE_MAX_MS = 60 * 60 * 1000
+
+/** A non-empty string, or undefined. */
+function textOf(value: unknown) {
+  return typeof value === 'string' && value.trim() ? value : undefined
+}
+
+/**
+ * Reads the return value of `on` into effects. A field of the wrong shape drops, and the others stay.
+ *
+ * @example
+ * effectsOf({ update: { state: { n: 1 }, text: 'One' }, ask: { prompt: 'Your move?' } })
+ * // => { update: { state: { n: 1 }, text: 'One' }, ask: { prompt: 'Your move?' } }
+ */
+export function effectsOf(value: unknown): CardEffects | undefined {
+  if (typeof value !== 'object' || value === null)
+    return undefined
+  const raw = value as Record<string, unknown>
+  const effects: CardEffects = {}
+  const update = raw.update as { state?: unknown, text?: unknown } | undefined
+  if (typeof update === 'object' && update !== null && typeof update.text === 'string')
+    effects.update = { state: update.state, text: update.text }
+  if (raw.end === true)
+    effects.end = true
+  if (textOf(raw.send))
+    effects.send = raw.send as string
+  const ask = raw.ask as { prompt?: unknown } | string | undefined
+  if (textOf(ask))
+    effects.ask = { prompt: ask as string }
+  else if (typeof ask === 'object' && ask !== null && textOf(ask.prompt))
+    effects.ask = { prompt: ask.prompt as string }
+  if (textOf(raw.report))
+    effects.report = raw.report as string
+  const wake = raw.wake as { after?: unknown, name?: unknown, value?: unknown } | undefined
+  if (typeof wake === 'object' && wake !== null && textOf(wake.name) && typeof wake.after === 'number' && Number.isFinite(wake.after))
+    effects.wake = { after: Math.min(WAKE_MAX_MS, Math.max(WAKE_MIN_MS, wake.after)), name: wake.name as string, value: wake.value }
+  const request = raw.fetch as Partial<Record<keyof CardFetchRequest, unknown>> | undefined
+  if (typeof request === 'object' && request !== null && textOf(request.url) && textOf(request.name)) {
+    effects.fetch = {
+      url: request.url as string,
+      name: request.name as string,
+      method: request.method === 'POST' ? 'POST' : 'GET',
+      body: typeof request.body === 'string' ? request.body : undefined,
+      type: textOf(request.type) as string | undefined,
+    }
+  }
+  const open = raw.open as { name?: unknown, accept?: unknown } | undefined
+  if (typeof open === 'object' && open !== null && textOf(open.name))
+    effects.open = { name: open.name as string, accept: textOf(open.accept) as string | undefined }
+  const save = raw.save as { name?: unknown, text?: unknown, type?: unknown } | undefined
+  if (typeof save === 'object' && save !== null && textOf(save.name) && typeof save.text === 'string')
+    effects.save = { name: save.name as string, text: save.text, type: textOf(save.type) as string | undefined }
+  return Object.keys(effects).length ? effects : undefined
+}
 
 /**
  * A call into a card script runs while the chat draws or answers a press, so a script that loops must not freeze the
@@ -25,8 +118,18 @@ const CALL_BUDGET_MS = 100
 const MEMORY_LIMIT_BYTES = 32 * 1024 * 1024
 
 /**
- * A card script that runs in its own QuickJS runtime. A card exports `view(data, state)`, which returns the program of
- * the card, and can export `on(event, data, state)`, which returns an effect. A module exports one card at its top, or
+ * The helper that every card script has: `h(tag, props, ...children)` makes one element for `view`. It is plain
+ * JavaScript inside the runtime, so it gives the script no reach outside.
+ */
+const PRELUDE = `globalThis.h = (tag, props, ...children) => ({
+  tag,
+  props: props ?? {},
+  children: children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false && child !== true && child !== ''),
+})`
+
+/**
+ * A card script that runs in its own QuickJS runtime. A card exports `view(data, state)`, which returns the elements of
+ * the card (see `card-node.ts`), and can export `on(event, data, state)`, which returns an effect. A module exports one card at its top, or
  * several cards by name in `cards`, as the module of a recipe does. The script keeps nothing between calls: the
  * producer made `data`, and the card writes `state` back to its part.
  *
@@ -44,7 +147,7 @@ export class CardScript {
   /**
    * Evaluates the module source of a card script.
    *
-   * @throws {Error} When the module does not evaluate, or exports neither `view` nor `cards`.
+   * @throws {Error} When the module does not evaluate, or exports none of `view`, `cards`, and `tools`.
    */
   static async load(source: string, name: string): Promise<CardScript> {
     const quickjs = await getQuickJS()
@@ -53,6 +156,7 @@ export class CardScript {
     runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
     const context = runtime.newContext()
     try {
+      context.unwrapResult(context.evalCode(PRELUDE, 'prelude.js')).dispose()
       const evaluated = context.unwrapResult(context.evalCode(source, name, { type: 'module' }))
       // A module without top-level await settles at once. Its jobs run here, so its exports are ready.
       runtime.executePendingJobs()
@@ -74,9 +178,10 @@ export class CardScript {
       const exports = state.value
       const hasView = context.getProp(exports, 'view').consume(view => context.typeof(view)) === 'function'
       const hasCards = context.getProp(exports, 'cards').consume(cards => context.typeof(cards)) === 'object'
-      if (!hasView && !hasCards) {
+      const hasTools = context.getProp(exports, 'tools').consume(tools => context.typeof(tools)) === 'object'
+      if (!hasView && !hasCards && !hasTools) {
         exports.dispose()
-        throw new Error(`The card script ${name} exports neither a view function nor cards.`)
+        throw new Error(`The module ${name} exports no view function, no cards, and no tools.`)
       }
       return new CardScript(runtime, context, exports)
     }
@@ -88,40 +193,72 @@ export class CardScript {
   }
 
   /**
-   * The program of the card for this part, or `undefined` when the script returns none or fails.
+   * What `view` returns for this part, as JSON, or `undefined` when the script fails. `readCardNode` reads it.
    *
    * @param data What the producer of the part made.
    * @param state What the card wrote back, or `undefined`.
    * @param card The name of the card in `cards`.
    * @default card the card at the top of the module
    */
-  view(data: unknown, state: unknown, card?: string): string | undefined {
-    const value = this.call(card ? ['cards', card, 'view'] : ['view'], [data, state])
-    return typeof value === 'string' && value.trim() ? value : undefined
+  view(data: unknown, state: unknown, card?: string): unknown {
+    return this.call(card ? ['cards', card, 'view'] : ['view'], [data, state])
   }
 
-  /** The effect of an event, or `undefined` when the script has no `on`, returns nothing, or fails. */
-  on(event: CardEvent, data: unknown, state: unknown, card?: string): CardEffect | undefined {
-    const value = this.call(card ? ['cards', card, 'on'] : ['on'], [event, data, state])
-    if (typeof value !== 'object' || value === null)
-      return undefined
-    if ('send' in value && typeof value.send === 'string')
-      return { send: value.send }
-    if ('update' in value && typeof value.update === 'object' && value.update !== null && 'text' in value.update && typeof value.update.text === 'string')
-      return { update: { state: 'state' in value.update ? value.update.state : undefined, text: value.update.text } }
-    return undefined
+  /** The effects of an event, or `undefined` when the script has no `on`, returns nothing, or fails. */
+  on(event: CardEvent, data: unknown, state: unknown, card?: string): CardEffects | undefined {
+    return effectsOf(this.call(card ? ['cards', card, 'on'] : ['on'], [event, data, state]))
   }
 
   /**
-   * Explains what `view` makes for this part: the program, or the problem that keeps it from one. The check of a
-   * recipe reads it, so the model learns why a card does not draw.
+   * Reads a value that the module exports, as JSON, for example the description of a tool. A function reads as
+   * `undefined`.
+   *
+   * @param path The keys from the exports, for example `['tools', 'rules', 'description']`.
+   */
+  read(path: readonly string[]): unknown {
+    const context = this.context
+    let handle = this.exports.dup()
+    try {
+      for (const key of path) {
+        const next = context.typeof(handle) === 'object' ? context.getProp(handle, key) : context.undefined
+        handle.dispose()
+        handle = next
+      }
+      return context.typeof(handle) === 'function' ? undefined : context.dump(handle)
+    }
+    finally {
+      handle.dispose()
+    }
+  }
+
+  /** The names under an export that is an object, for example the tools of a module. */
+  keys(path: readonly string[]): string[] {
+    const value = this.read(path)
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? Object.keys(value) : []
+  }
+
+  /**
+   * Calls a function of the module with one JSON input, for example a tool of a recipe.
+   *
+   * @returns The result as JSON, or the error that the call threw.
+   */
+  run(path: readonly string[], input: unknown): { value: unknown } | { error: string } {
+    const outcome = this.invoke(path, [input])
+    if ('missing' in outcome)
+      return { error: `The module has no function at ${path.join('.')}.` }
+    return outcome
+  }
+
+  /**
+   * Explains what `view` makes for this part: what it returned, or the problem that keeps it from returning. The check
+   * of a recipe reads it, so the model learns why a card does not draw.
    *
    * @param data What the producer of the part made.
    * @param state What the card wrote back, or `undefined`.
    * @param card The name of the card in `cards`.
    * @default card the card at the top of the module
    */
-  explainView(data: unknown, state: unknown, card?: string): { program: string } | { problem: string } {
+  explainView(data: unknown, state: unknown, card?: string): { value: unknown } | { problem: string } {
     const path = card ? ['cards', card, 'view'] : ['view']
     const outcome = this.invoke(path, [data, state])
     if ('missing' in outcome) {
@@ -132,11 +269,18 @@ export class CardScript {
     }
     if ('error' in outcome)
       return { problem: `\`view\` threw: ${outcome.error}` }
-    if (typeof outcome.value !== 'string')
-      return { problem: `\`view\` returned ${outcome.value === null ? 'null' : typeof outcome.value}. It must return the card program as a string.` }
-    if (!outcome.value.trim())
-      return { problem: '`view` returned an empty string. It must return the card program.' }
-    return { program: outcome.value }
+    return { value: outcome.value }
+  }
+
+  /**
+   * Explains what `on` does with an event: the effects, or the problem when it throws. The check of a recipe sends it the
+   * events that the elements of a card name, so a card that breaks at the first press never reaches the owner.
+   */
+  explainOn(event: CardEvent, data: unknown, state: unknown, card?: string): { problem: string } | { effects?: CardEffects } {
+    const outcome = this.invoke(card ? ['cards', card, 'on'] : ['on'], [event, data, state])
+    if ('error' in outcome)
+      return { problem: `\`on\` threw on the event "${event.name}" ${JSON.stringify(event.value)}: ${outcome.error}` }
+    return { effects: 'value' in outcome ? effectsOf(outcome.value) : undefined }
   }
 
   dispose() {

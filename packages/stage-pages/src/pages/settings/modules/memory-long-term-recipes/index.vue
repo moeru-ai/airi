@@ -1,0 +1,454 @@
+<script setup lang="ts">
+import type { BubblePart } from '@proj-airi/stage-ui/libs/bubble-cards'
+import type { DecisionAction, Recipe } from '@proj-airi/stage-ui/stores/recipes'
+
+import { MODEL_DECIDES_STEPS } from '@proj-airi/core-agent'
+import { CardWall, ChatBubblePart, ChatRecipeCardsPreview, WIP } from '@proj-airi/stage-ui/components'
+import { useDownload } from '@proj-airi/stage-ui/composables/download'
+import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
+import { CardBodyFold } from '@proj-airi/stage-ui/libs/cards'
+import { readRecipeFile, recipeFileNameOf, recipeFileOf } from '@proj-airi/stage-ui/libs/recipe-file'
+import { useStickersStore } from '@proj-airi/stage-ui/stores/modules/stickers'
+import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
+import { useToolCardsStore } from '@proj-airi/stage-ui/stores/tool-cards'
+import { REPLY_CARD_FREQUENCIES } from '@proj-airi/stage-ui/tools/draw-card'
+import { SKILL_ICONS } from '@proj-airi/stage-ui/tools/icons'
+import { Button, Checkbox, FieldCheckbox, FieldSelect, SelectTab, TRANSITION_VERTICAL_DURATION, TRANSITION_VERTICAL_EASING } from '@proj-airi/ui'
+import { useElementSize, useFileDialog, usePreferredReducedMotion, useWindowSize } from '@vueuse/core'
+import { storeToRefs } from 'pinia'
+import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { RouterLink, useRouter } from 'vue-router'
+import { toast } from 'vue-sonner'
+
+import { BUILTIN_RECIPES, recipeSearchKey } from '../memory-long-term-recipes.search'
+
+/** Recipe types that the owner can write. */
+type RecipeType = 'instructions' | 'decision'
+/** Conversation recipes work inside a reply. Auto-run recipes are still in development, so their tab shows a banner. */
+type RecipeTab = 'conversation' | 'auto-run'
+type BuiltinId = typeof BUILTIN_RECIPES[number]['id']
+
+const { t } = useI18n()
+const router = useRouter()
+const recipesStore = useRecipesStore()
+const { trackMemoryItemManaged, trackSettingsChanged } = useAnalytics()
+const { recipes, proposalsEnabled } = storeToRefs(recipesStore)
+const toolCards = useToolCardsStore()
+const { replyCardsEnabled, replyCardFrequency, askQuestionsEnabled } = storeToRefs(toolCards)
+const stickers = useStickersStore()
+const reducedMotion = usePreferredReducedMotion()
+
+const KEY = 'settings.pages.modules.memory-long-term.recipes'
+const addableTypes: RecipeType[] = ['instructions', 'decision']
+const KEYWORDS_SHOWN = 3
+/** A press on Delete waits this long for the second press that deletes. */
+const DELETE_ARMED_MS = 3000
+/** The list motions of the page move an edge as `TransitionVertical` does. */
+const EDGE_MOTION = { duration: TRANSITION_VERTICAL_DURATION, easing: TRANSITION_VERTICAL_EASING }
+
+const TYPE_ICONS: Record<RecipeType, string> = SKILL_ICONS
+
+watch(replyCardFrequency, (newValue, previousValue) => {
+  if (previousValue === undefined || newValue === previousValue)
+    return
+  trackSettingsChanged({
+    setting_name: 'reply_card_frequency',
+    previous_value: previousValue,
+    new_value: newValue,
+    source: 'settings',
+  })
+})
+
+const frequencyOptions = computed(() => REPLY_CARD_FREQUENCIES.map(value => ({ value, label: t(`${KEY}.builtin.reply-cards.frequency-options.${value}`) })))
+
+/** The examples of the built-in recipes, drawn as the chat draws them, in the language of the owner. */
+const examples = computed(() => {
+  const body = t(`${KEY}.builtin.examples.card-body`)
+  // The program writes each text as a JSON string, so a quote in a translation stays inside its value.
+  const program = `root = Card([Headline(${JSON.stringify(t(`${KEY}.builtin.examples.card-headline`))}), Text(${JSON.stringify(body)})], ${JSON.stringify(t(`${KEY}.builtin.examples.card-title`))}, "heart")`
+  const question = t(`${KEY}.builtin.examples.question`)
+  const sticker = stickers.entries[0]?.assetId
+  const card: BubblePart = { id: 'example', kind: 'card', data: { program, text: body }, text: body }
+  const choices: BubblePart = {
+    id: 'example',
+    kind: 'choices',
+    data: { questions: [{ header: t(`${KEY}.builtin.examples.question-header`), question, options: [1, 2, 3].map(index => ({ label: t(`${KEY}.builtin.examples.option-${index}`) })) }] },
+    text: question,
+  }
+  const stickerPart: BubblePart | undefined = sticker ? { id: 'example', kind: 'sticker', data: { stickerId: sticker }, text: sticker } : undefined
+  return { card, choices, sticker: stickerPart }
+})
+
+const BUILTIN_ICONS: Record<BuiltinId, string> = {
+  'builtin:reply-cards': 'i-mingcute:layout-4-line',
+  'builtin:questions': 'i-mingcute:question-line',
+  'builtin:stickers': 'i-mingcute:sticker-line',
+}
+
+function exampleOf(id: BuiltinId): BubblePart | undefined {
+  if (id === 'builtin:reply-cards')
+    return examples.value.card
+  if (id === 'builtin:questions')
+    return examples.value.choices
+  return examples.value.sticker
+}
+
+const tab = ref<RecipeTab>('conversation')
+const tabOptions = computed(() => [
+  { label: `${t(`${KEY}.tabs.conversation`)} · ${BUILTIN_RECIPES.length + recipes.value.length}`, value: 'conversation' as const, icon: 'i-mingcute:chat-3-line' },
+  { label: t(`${KEY}.tabs.auto_run`), value: 'auto-run' as const, icon: 'i-mingcute:alarm-1-line' },
+])
+const choosingType = ref(false)
+
+function typeOf(recipe: Recipe): RecipeType {
+  return recipe.decision ? 'decision' : 'instructions'
+}
+
+/** One line of facts: type, source, background, and the keywords. */
+function metaOf(recipe: Recipe) {
+  // A recipe whose runs the model decides has preset instructions, so it says that instead of a style.
+  const parts = recipe.instructions === MODEL_DECIDES_STEPS ? [] : [t(`${KEY}.styles.${typeOf(recipe)}`)]
+  parts.push(t(`${KEY}.sources.${recipe.source}`))
+  if (recipe.background)
+    parts.push(t(`${KEY}.background.tag`))
+  if (recipe.instructions === MODEL_DECIDES_STEPS)
+    parts.push(t(`${KEY}.model_flow`))
+  if (recipe.keywords.length) {
+    const extra = recipe.keywords.length - KEYWORDS_SHOWN
+    parts.push(t(`${KEY}.keywords_summary`, { words: recipe.keywords.slice(0, KEYWORDS_SHOWN).join(', ') }) + (extra > 0 ? ` +${extra}` : ''))
+  }
+  return parts.join(' · ')
+}
+
+/** What one answer of a decision does, in the words of the editor. */
+function actionText(action: DecisionAction | undefined) {
+  if (!action)
+    return t(`${KEY}.decision.action.reply`)
+  if (action.kind === 'hint')
+    return `${t(`${KEY}.decision.action.hint`)}: ${action.text}`
+  if (action.kind === 'recipe')
+    return `${t(`${KEY}.decision.action.recipe`)}: ${recipes.value.find(recipe => recipe.id === action.recipeId)?.name ?? action.recipeId}`
+  return t(`${KEY}.decision.action.stay_quiet`)
+}
+
+/** The answers of a decision, with what each one does. */
+function answersOf(decision: NonNullable<Recipe['decision']>) {
+  const { question, actions } = decision
+  if (question.type === 'noul') {
+    return [
+      { label: t(`${KEY}.decision.yes`), meaning: question.criteria.true, action: actionText(actions.true) },
+      { label: t(`${KEY}.decision.no`), meaning: question.criteria.false, action: actionText(actions.false) },
+    ]
+  }
+  return Object.entries(question.criteria).map(([key, meaning], index) => ({ label: String(index + 1), meaning, action: actionText(actions[key]) }))
+}
+
+// A deleted recipe keeps its place until the page closes, with a line that says it is gone, as a deleted tool card does.
+const deleted = ref<ReadonlyMap<string, string>>(new Map())
+/** Every recipe the page has shown, in the order it came. A deleted one keeps its place in this order. */
+const seen = ref<string[]>([])
+watch(() => recipes.value.map(recipe => recipe.id), (ids) => {
+  const known = new Set(seen.value)
+  seen.value = [...seen.value, ...ids.filter(id => !known.has(id))]
+}, { immediate: true })
+
+const items = computed(() => [
+  ...BUILTIN_RECIPES.map(recipe => recipe.id),
+  ...seen.value.filter(id => deleted.value.has(id) || recipes.value.some(recipe => recipe.id === id)),
+])
+const builtinOf = (id: string) => BUILTIN_RECIPES.find(recipe => recipe.id === id)
+const recipeOf = (id: string) => recipes.value.find(recipe => recipe.id === id)
+
+// A long preview folds to half of the visible page and shows at most the visible page in full, as on the Tool Cards page.
+const root = useTemplateRef<HTMLElement>('root')
+const scroller = shallowRef<HTMLElement>()
+const { height: scrollerHeight } = useElementSize(scroller)
+const { height: windowHeight } = useWindowSize()
+const viewHeight = computed(() => scrollerHeight.value || windowHeight.value)
+
+/** The nearest ancestor that scrolls the page. A page that the window scrolls has none. */
+function scrollParentOf(element: HTMLElement | null) {
+  for (let node = element?.parentElement; node; node = node.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(node).overflowY))
+      return node
+  }
+  return undefined
+}
+onMounted(() => scroller.value = scrollParentOf(root.value))
+
+function editRecipe(id: string) {
+  void router.push(`/settings/modules/memory-long-term-recipes/${encodeURIComponent(id)}`)
+}
+
+function addRecipe(type: RecipeType) {
+  choosingType.value = false
+  void router.push({ path: '/settings/modules/memory-long-term-recipes/new', query: { type } })
+}
+
+// The approve button turns into the switch of the recipe in place: it narrows to the switch, its label fades, and the
+// thumb shows on the right. The recipe saves its approval when the button has become the switch.
+const approvingId = ref<string>()
+
+async function approve(recipe: Recipe, event: MouseEvent) {
+  const button = event.currentTarget as HTMLElement
+  if (reducedMotion.value !== 'reduce') {
+    button.style.width = `${button.offsetWidth}px`
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    approvingId.value = recipe.id
+    await new Promise(resolve => setTimeout(resolve, TRANSITION_VERTICAL_DURATION))
+  }
+  await recipesStore.approve(recipe.id)
+  await recipesStore.setEnabled(recipe.id, true)
+  approvingId.value = undefined
+}
+
+// The first press on Delete arms it, and the button asks for a second press. A second press within a few seconds deletes.
+const armedId = ref<string>()
+let disarm: ReturnType<typeof setTimeout> | undefined
+
+async function remove(recipe: Recipe, event: MouseEvent) {
+  if (armedId.value !== recipe.id) {
+    armedId.value = recipe.id
+    clearTimeout(disarm)
+    disarm = setTimeout(() => armedId.value = undefined, DELETE_ARMED_MS)
+    return
+  }
+  clearTimeout(disarm)
+  armedId.value = undefined
+  // The recipe gives its place to the line of a deleted recipe. The bottom edge of the place moves to the height of the line.
+  const slot = (event.currentTarget as HTMLElement | null)?.closest<HTMLElement>('[data-recipe-cell]')
+  const from = slot?.offsetHeight
+  deleted.value = new Map([...deleted.value, [recipe.id, recipe.name]])
+  await nextTick()
+  if (slot && from !== undefined && reducedMotion.value !== 'reduce') {
+    slot.style.overflow = 'hidden'
+    slot.animate([{ height: `${from}px` }, { height: `${slot.offsetHeight}px` }], EDGE_MOTION)
+      .finished
+      .finally(() => slot.style.overflow = '')
+  }
+  await recipesStore.remove(recipe.id)
+  trackMemoryItemManaged({ item_type: 'recipe', action: 'deleted' })
+}
+
+// A recipe file carries what a recipe does. It comes in unapproved and off, like a proposal of the character.
+const recipeFiles = useFileDialog({ accept: '.json,application/json', multiple: false, reset: true })
+recipeFiles.onChange(async (files) => {
+  const file = files?.[0]
+  if (!file)
+    return
+  const recipe = readRecipeFile(await file.text(), new Set(recipes.value.map(item => item.id)))
+  if (!recipe) {
+    toast.error(t(`${KEY}.import_invalid`))
+    return
+  }
+  await recipesStore.importRecipe(recipe)
+  toast.success(t(`${KEY}.import_done`, { name: recipe.name }))
+})
+
+function exportRecipe(recipe: Recipe) {
+  useDownload(new Blob([recipeFileOf(recipe)], { type: 'application/json' }), recipeFileNameOf(recipe.name)).download()
+}
+
+async function toggleRecipeEnabled(id: string, value: boolean) {
+  await recipesStore.setEnabled(id, value)
+  trackMemoryItemManaged({ item_type: 'recipe', action: 'toggled' })
+}
+</script>
+
+<template>
+  <div ref="root" :class="['flex flex-col', 'gap-4']">
+    <SelectTab v-model="tab" :options="tabOptions" size="sm" />
+
+    <template v-if="tab === 'auto-run'">
+      <p :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
+        {{ t(`${KEY}.tabs.auto_run_description`) }}
+      </p>
+      <WIP />
+    </template>
+
+    <template v-else>
+      <div :class="['rounded-xl', 'bg-neutral-100 dark:bg-neutral-900', 'p-4']">
+        <FieldCheckbox v-model="proposalsEnabled" :label="t(`${KEY}.proposals.label`)" :description="t(`${KEY}.proposals.description`)" />
+      </div>
+
+      <div :class="['flex flex-wrap items-start justify-between', 'gap-3']">
+        <p :class="['min-w-0 flex-1', 'text-sm', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t(`${KEY}.tabs.conversation_description`) }}
+        </p>
+        <!-- The hover outline grows 4px past the buttons, so they keep that space inside the page edge. -->
+        <div :class="['m-1 flex flex-wrap gap-2']">
+          <Button size="sm" icon="i-mingcute:file-import-line" :label="t(`${KEY}.import_button`)" @click="recipeFiles.open()" />
+          <Button size="sm" variant="primary" icon="i-mingcute:add-circle-line" :label="t(`${KEY}.add_button`)" @click="choosingType = !choosingType" />
+        </div>
+      </div>
+
+      <!-- Add flow: choose a type, then its edit page opens. -->
+      <div v-if="choosingType" :class="['grid grid-cols-1 sm:grid-cols-2', 'gap-3']">
+        <button
+          v-for="type in addableTypes"
+          :key="type"
+          type="button"
+          :class="[
+            'flex items-start', 'gap-3', 'text-left',
+            'rounded-xl', 'p-3',
+            'bg-neutral-100 dark:bg-neutral-800',
+            'border-2 border-transparent', 'transition-colors duration-200',
+            'hover:border-primary-300 dark:hover:border-primary-500/60',
+            'outline-none focus-visible:border-primary-400',
+          ]"
+          @click="addRecipe(type)"
+        >
+          <span :class="[TYPE_ICONS[type], 'shrink-0 text-xl', 'text-primary-500 dark:text-primary-400']" aria-hidden="true" />
+          <span :class="['flex flex-col', 'gap-0.5']">
+            <span :class="['text-sm font-medium']">{{ t(`${KEY}.types.${type}.title`) }}</span>
+            <span :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">{{ t(`${KEY}.types.${type}.description`) }}</span>
+          </span>
+        </button>
+      </div>
+
+      <CardWall v-slot="{ item }" :items="items">
+        <section
+          data-recipe-cell
+          :data-settings-search="recipeSearchKey(item)"
+          :aria-label="builtinOf(item) ? t(builtinOf(item)!.titleKey) : (recipeOf(item)?.name ?? deleted.get(item))"
+          :class="['rounded-xl', 'bg-neutral-100 dark:bg-neutral-800', 'px-3 pt-3']"
+        >
+          <Transition
+            enter-active-class="transition-opacity duration-150 ease-linear motion-reduce:transition-none"
+            enter-from-class="opacity-0"
+            leave-active-class="absolute inset-x-0 top-0 transition-opacity duration-150 ease-linear motion-reduce:transition-none"
+            leave-to-class="opacity-0"
+          >
+            <p v-if="deleted.has(item)" :key="`${item}-deleted`" :class="['pb-3', 'text-xs', 'text-neutral-500 dark:text-neutral-400']">
+              {{ t(`${KEY}.deleted`, { name: deleted.get(item) }) }}
+            </p>
+
+            <!-- A built-in recipe: its switch or its library, its setting, and its example. -->
+            <div v-else-if="builtinOf(item)" :key="`${item}-builtin`" :class="['flex flex-col', 'gap-2', 'pb-3']">
+              <div :class="['min-h-7 flex items-center gap-1.5', 'text-sm font-medium']">
+                <span :class="[BUILTIN_ICONS[item as BuiltinId], 'shrink-0 text-base', 'text-primary-500 dark:text-primary-400']" aria-hidden="true" />
+                <span :class="['min-w-0 flex-1 truncate']">{{ t(builtinOf(item)!.titleKey) }}</span>
+                <Checkbox v-if="item === 'builtin:reply-cards'" v-model="replyCardsEnabled" :aria-label="t(`${KEY}.enabled`, { name: t(builtinOf(item)!.titleKey) })" />
+                <Checkbox v-else-if="item === 'builtin:questions'" v-model="askQuestionsEnabled" :aria-label="t(`${KEY}.enabled`, { name: t(builtinOf(item)!.titleKey) })" />
+                <RouterLink
+                  v-else
+                  to="/settings/modules/stickers"
+                  :class="[
+                    'flex items-center gap-0.5', 'rounded-lg', 'py-1 pl-2 pr-1',
+                    'text-xs font-normal', 'text-neutral-500 dark:text-neutral-400',
+                    'transition-colors duration-150', 'hover:bg-neutral-200 hover:text-neutral-800 dark:hover:bg-neutral-700 dark:hover:text-neutral-100',
+                  ]"
+                >
+                  {{ t(`${KEY}.builtin.stickers.library`) }}
+                  <span :class="['i-mingcute:right-line', 'text-sm']" aria-hidden="true" />
+                </RouterLink>
+              </div>
+              <span :class="['-mt-1.5', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">{{ t(`${KEY}.builtin.source`) }}</span>
+              <p :class="['text-xs', 'text-neutral-700 dark:text-neutral-300']">
+                {{ t(builtinOf(item)!.descriptionKey) }}
+              </p>
+              <div v-if="item === 'builtin:reply-cards'" :class="['rounded-lg', 'bg-white dark:bg-neutral-900/60', 'px-3 py-2']">
+                <FieldSelect
+                  v-model="replyCardFrequency"
+                  :label="t(`${KEY}.builtin.reply-cards.frequency`)"
+                  :description="t(`${KEY}.builtin.reply-cards.frequency-description`)"
+                  :options="frequencyOptions"
+                  layout="horizontal"
+                />
+              </div>
+              <CardBodyFold v-if="exampleOf(item as BuiltinId)" :folded-height="Math.round(viewHeight / 2)" :shown-height="viewHeight">
+                <ChatBubblePart :part="exampleOf(item as BuiltinId)!" :place="{ partId: 'example' }" />
+              </CardBodyFold>
+            </div>
+
+            <!-- A recipe of the owner or the character. -->
+            <div v-else-if="recipeOf(item)" :key="`${item}-recipe`" :class="['flex flex-col', 'gap-2', 'pb-3']">
+              <div :class="['min-h-7 flex items-center gap-1.5', 'text-sm font-medium']">
+                <span :class="[TYPE_ICONS[typeOf(recipeOf(item)!)], 'shrink-0 text-base', 'text-primary-500 dark:text-primary-400']" aria-hidden="true" />
+                <span :class="['min-w-0 flex-1 truncate']">{{ recipeOf(item)!.name }}</span>
+                <Checkbox
+                  v-if="recipeOf(item)!.approved"
+                  :model-value="recipeOf(item)!.enabled"
+                  :aria-label="t(`${KEY}.enabled`, { name: recipeOf(item)!.name })"
+                  @update:model-value="value => toggleRecipeEnabled(item, value)"
+                />
+                <!-- The approve button narrows into the switch, with the thumb on the right, before the switch takes its place. -->
+                <button
+                  v-else
+                  type="button"
+                  :class="[
+                    'relative shrink-0 overflow-hidden', 'h-7', 'text-xs font-medium',
+                    'transition-[width,border-radius,background-color,padding] duration-250 ease-in-out motion-reduce:transition-none',
+                    approvingId === item
+                      ? '!w-12.5 rounded-full px-0 bg-primary-400 dark:bg-primary-400/80'
+                      : 'rounded-lg px-2.5 bg-neutral-900 text-white hover:bg-neutral-700 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-300',
+                  ]"
+                  @click="event => approve(recipeOf(item)!, event)"
+                >
+                  <span :class="['transition-opacity duration-120 ease-linear', approvingId === item ? 'opacity-0' : '']">{{ t(`${KEY}.approve`) }}</span>
+                  <span
+                    aria-hidden="true"
+                    :class="[
+                      'absolute right-0.5 top-0.5', 'size-6', 'rounded-full bg-white',
+                      'transition-[opacity,transform] duration-250 ease-in-out',
+                      approvingId === item ? 'opacity-100 scale-100' : 'opacity-0 scale-40',
+                    ]"
+                  />
+                </button>
+              </div>
+              <span :class="['-mt-1.5 flex items-center gap-1', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
+                <template v-if="!recipeOf(item)!.approved">
+                  <span :class="['i-mingcute:shield-shape-line', 'shrink-0 text-xs']" aria-hidden="true" />
+                  <span :class="['shrink-0']">{{ t(`${KEY}.pending_short`) }} ·</span>
+                </template>
+                <span :class="['min-w-0 truncate']">{{ metaOf(recipeOf(item)!) }}</span>
+              </span>
+              <p v-if="recipeOf(item)!.description" :class="['text-xs', 'text-neutral-700 dark:text-neutral-300']">
+                {{ recipeOf(item)!.description }}
+              </p>
+              <div :class="['flex flex-wrap items-center', 'gap-1.5']">
+                <Button size="sm" icon="i-mingcute:edit-2-line" :label="t(`${KEY}.edit`)" @click="editRecipe(item)" />
+                <Button size="sm" icon="i-mingcute:file-export-line" :label="t(`${KEY}.export`)" @click="exportRecipe(recipeOf(item)!)" />
+                <Button
+                  size="sm"
+                  :class="['ms-auto']"
+                  icon="i-mingcute:delete-2-line"
+                  :label="armedId === item ? t(`${KEY}.remove_confirm`) : t(`${KEY}.remove`)"
+                  @click="event => remove(recipeOf(item)!, event)"
+                />
+              </div>
+              <CardBodyFold :folded-height="Math.round(viewHeight / 2)" :shown-height="viewHeight">
+                <ChatRecipeCardsPreview
+                  v-if="recipeOf(item)!.cards?.length"
+                  :source="{ id: item, module: recipeOf(item)!.module, cards: recipeOf(item)!.cards! }"
+                />
+                <div v-else-if="recipeOf(item)!.decision" :class="['flex flex-col', 'gap-1', 'rounded-lg', 'bg-white dark:bg-neutral-900/60', 'px-3 py-2', 'text-xs', 'text-neutral-700 dark:text-neutral-300']">
+                  <p>{{ recipeOf(item)!.decision!.question.instructions }}</p>
+                  <p v-for="answer in answersOf(recipeOf(item)!.decision!)" :key="answer.label" :class="['flex items-center gap-1.5']">
+                    <span :class="['font-medium']">{{ answer.label }}</span>
+                    <span>{{ answer.meaning }}</span>
+                    <span :class="['i-tabler:arrow-right', 'shrink-0', 'text-neutral-400']" aria-hidden="true" />
+                    <span>{{ answer.action }}</span>
+                  </p>
+                </div>
+                <p v-else :class="['rounded-lg', 'bg-white dark:bg-neutral-900/60', 'px-3 py-2', 'text-xs leading-relaxed whitespace-pre-wrap', 'text-neutral-700 dark:text-neutral-300']">
+                  {{ recipeOf(item)!.instructions === MODEL_DECIDES_STEPS ? t(`${KEY}.model_flow`) : recipeOf(item)!.instructions }}
+                </p>
+              </CardBodyFold>
+            </div>
+          </Transition>
+        </section>
+      </CardWall>
+    </template>
+  </div>
+</template>
+
+<route lang="yaml">
+meta:
+  layout: settings
+  titleKey: settings.pages.modules.memory-long-term.recipes.title
+  subtitleKey: settings.pages.memory.title
+  stageTransition:
+    name: slide
+</route>

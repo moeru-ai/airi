@@ -88,6 +88,20 @@ export interface ChatSlicesPart {
   state?: unknown
   /** The part as plain text, written again with each `state`. Copy, sync, search, and the model read it. */
   text: string
+  /** True after the card of the part said that its activity is over. The part keeps its look and takes no more events. */
+  ended?: true
+  /** The next event that the card of the part asked for itself. It fires at `at` again after a restart of the app. */
+  wake?: ChatPartWake
+}
+
+/** An event that a card asked for, at a time. See "Every change of a part goes through its card" in the bubble-card ADR. */
+export interface ChatPartWake {
+  /** When the event fires, in milliseconds since the Unix epoch. */
+  at: number
+  name: string
+  value?: unknown
+  /** The calls of the model or the network that the press of the owner before it still allows. */
+  allows?: Array<'ask' | 'fetch' | 'report'>
 }
 
 /** Content that a tool call adds to a reply in place of the call. */

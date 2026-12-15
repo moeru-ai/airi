@@ -41,6 +41,8 @@ interface ChatSlicesPart {
   data: unknown
   state?: unknown
   text: string
+  ended?: true
+  wake?: { at: number, name: string, value?: unknown, allows?: Array<'ask' | 'fetch' | 'report'> }
 }
 ```
 
@@ -49,6 +51,8 @@ interface ChatSlicesPart {
 - `data`: what the producer made, as JSON. The card of the kind owns its shape. Nothing writes `data` after the part is stored.
 - `state`: what the card writes back, for example the moves of a game or the checked items of a list. A part without `state` shows its `data` as it was made.
 - `text`: the content as plain text. The card writes it again with each `state`.
+- `ended`: the card of the part ended its activity. The part keeps its look and takes no more events.
+- `wake`: the next event that the card asked for itself, with the calls that the press before it still allows.
 
 A place names one part: the session, the message, and the id of the part.
 
@@ -152,13 +156,15 @@ The bubble gives each card the same context. An official card has no other way i
 interface BubbleCardContext {
   place: { sessionId: string, messageId?: string, partId: string }
   locked: Readonly<Ref<boolean>>
+  preview: boolean
   send: (text: string) => Promise<boolean>
   update: (state: unknown, text: string) => Promise<void>
   asset: (reference: string) => string | undefined
 }
 ```
 
-- `locked` is true after the owner writes after the reply, in an archived chat, and while a send runs. A locked card turns its actions off. A card in Settings is always locked.
+- `locked` is true after the owner writes after the reply, in an archived chat, and while a send runs. A locked card turns its actions off. A card in Settings is always locked. A card script has its own lock, see "Every change of a part goes through its card".
+- `preview` is true in a preview, for example of a recipe in Settings. A card script runs its events in the view there and sends nothing.
 - `send` sends a message of the owner in the session of the part.
 - `update` stores the `state` and the `text` of the part. While the reply streams, the part keeps the new state in memory, and the store writes it when the reply is stored.
 - `asset` turns a reference to a file of this device into a URL. It reads reactive state, so a card draws again when the file arrives. The `image` card uses it, so it reads no store of its own.
@@ -188,13 +194,15 @@ A part never runs code. Code runs in two places:
 - The host creates a runtime when it registers the code, and disposes the runtime when it withdraws the code.
 - A call into a script stops after 100 ms, and a runtime holds at most 32 MB.
 
-### A card holds no permission
+### A recipe declares the capabilities that its code uses
 
-A card script gets no function from the host. It cannot reach the network, the files of the owner, the computer, or the model.
+A recipe lists each capability that its code uses: `model` to ask the character, `network` to fetch, and `files` to open a file that the owner picks or to give the owner a file to save. Each entry carries one sentence of purpose, written by the recipe.
 
-- The tools of the session do that work. The file tools and Computer Use ask the owner with their own approvals, as they do today.
-- A tool hands its result to a card as the data of a part. A file goes in as a reference.
-- So a recipe, its preview, and its edits never ask for a permission of their own.
+- The edit page of the recipe lists every capability with its purpose. The list of recipes shows none of them.
+- An approval of the recipe does not grant them. A use of `model` or `network` asks the owner at the moment it happens, with the purpose, unless the owner turned on "no more asking" for that capability on the edit page. That switch waits for Save like every other field.
+- A file opens only through the file picker, and a file saves only through the save of the browser, so the owner acts each time.
+- A use of a capability that the recipe did not declare fails, so the list on the edit page is complete.
+- The file tools and Computer Use of the session keep their own approvals. A file that they read reaches a card as a reference in the data of a part.
 
 ### One part shows a file of any type
 
@@ -204,44 +212,57 @@ The catalog has one part for a file: it takes a reference and a name. The app pi
 - A new view in the app serves every card at once, and no card changes.
 - A tool that reads a file under its permission gives the reference. The app resolves it on the device that holds the file. Another device shows the text of the part.
 
-### A one-off card is a program, and a card that stays is a script
+### A one-off card is a program, and a card of a recipe is a script
 
-A card program costs little: the model writes it in one try, and it only shows its part. A card script costs more to write and to run, but it can take presses, keep a state, and compute what it shows.
+A card program costs little: the model writes it in one try, and it only shows its part. A card script costs more to write and to run, but it can take presses and drags, keep a state, compute what it shows, and draw anything with HTML and SVG.
 
 - A one-off card is a card program. A reply card and the card of a tool result are one-off cards.
 - A card of a recipe is a card script. A recipe stays, and the owner uses its cards again, so the cost of a script does not count.
-- Neither form holds a permission.
+- A card script uses no card program. The model writes one language for a recipe card: JavaScript.
 
-### A card script draws a program and answers events
+### A card script draws its own elements and answers events
 
 ```ts
-// A module that runs in QuickJS.
-export function view(data: unknown, state: unknown): string | undefined
-export function on(event: CardEvent, data: unknown, state: unknown): CardEffect | undefined
+// A module that runs in QuickJS. `h` exists in every card script.
+interface CardScript {
+  view: (data: unknown, state: unknown) => CardElement
+  on: (event: CardEvent, data: unknown, state: unknown) => CardEffects | undefined
+}
 
+export declare const cards: Record<string, CardScript>
+
+declare function h(tag: string, props?: object, ...children: unknown[]): CardElement
 interface CardEvent { name: string, value?: unknown }
-type CardEffect = { send: string } | { update: { state: unknown, text: string } }
+// CardEffects: see "Every change of a part goes through its card".
 ```
 
-- `view` returns a card program. It uses the parts of `libs/cards/catalog.ts` in the card language of reply cards. The host draws the program with its own components.
-- Some parts name an event: a board of cells that the owner presses, and a button. When the owner uses one, the host calls `on` with the event.
+- `view` returns plain objects: a tag, its props, and its children. The script never touches the page.
+- The host reads the objects with `readCardNode` (`libs/bubble-cards/card-node.ts`) and builds HTML and SVG from them. Only the tags, the attributes, and the styles of its allow-lists pass. A value that loads from outside the card or runs code drops. Each card prefixes its ids, so the gradients of two cards never meet.
+- The host draws the elements inside a frame that clips them and is the box of fixed elements, so a card never covers the app.
+- The frame gives the colors of the app as CSS variables, for example `var(--accent)` and `var(--muted)`. They follow the theme and dark mode.
+- Two tags belong to the app. `card` draws the frame of every card of the chat: the surface, and a head with a Tabler icon, a title, a subtitle, and a tone. `icon` draws a Tabler icon by name. A script without `card` gets the plain frame, so every card has the same surface.
+- Buttons, headings, paragraphs, small text, and tables without a style get the look of the app. A style of the script wins.
+- A recipe is used again later. Its cards read what changes between uses from `data`, and the script keeps only the rules.
+- Four props name an event: `onPress` for a press, `onDrag` for a drag, `onZoom` for a pinch, and `onInput` for typing in an `input` or a `textarea`. The host calls `on` with the event.
+- A field sends its text as the owner types, and the card only draws it. The field sends it again when it loses focus or the owner presses Enter, and the part stores it then.
+- A drag or a pinch sends a move on each frame and an end at the release. The card draws each move from the state that `on` returns, and the part stores only the last state at the end, so a drag never writes the chat on every frame.
 - `on` checks the event against the data and the state, and returns an effect. The host applies the effect with the context of the card.
-- A locked card takes no events.
-- A script keeps nothing between calls, so a card draws the same after a reload and in an old message.
+- A locked card draws its elements and takes no events.
+- A script keeps nothing between calls, so a card draws the same after a reload and in an old message. Only `Date` differs: it gives the time now, so a card can count the days to a date. The card reads it each time it draws.
 
-The catalog gets the parts that name an event: a board of cells and a button. Only a card script can use them. The prompt of the model does not list them, and a program that the model writes with them has a problem.
-
-The board is a grid of short texts. A cell can also hold `black` or `white` for a stone. With `lines`, the cells sit on the crossings of lines. A board can mark cells as picked or closed. A press on an open cell sends the event with the row and the column. The same board draws gomoku, go, a chess board, a minesweeper field, and a calendar month.
+The check of a recipe runs `view` with the example of each card and reports every element, attribute, and style that drops. The model reads the report and fixes the card before the owner sees it.
 
 ### A recipe brings its tools and its cards
 
 A recipe is one thing that the character can do in a chat: when to use it, its steps, its tools, and the cards that draw its parts.
 
 - A recipe can carry a module for QuickJS with its tools and its card scripts. The model writes the module with the recipe.
+- A tool of the module is `tools.<name>`, with a `description`, the JSON Schema of its `parameters`, and `run(input)`. While the recipe is on, the conversation gets each tool as `recipe_<id>_<name>`, where `<id>` is the start of the recipe id, so a tool keeps its name when other recipes change. A tool computes, for example the rules of a game, and returns JSON for the model.
 - A recipe declares the kinds that its tools make. Its kinds start with `recipe/` and its id.
 - A tool of the recipe returns a result for the model and parts for the reply. The model reads only the result.
 - Each card of a recipe brings an example part.
 - When the recipe is on, the host registers its tools and its cards. When the recipe is off or deleted, the host withdraws them. Its parts stay in the history and show their text.
+- The owner's own conversation gets the tools and the cards of every usable recipe. The session of a background recipe gets the tools and the cards of its own recipe.
 
 The official cards belong to built-in recipes: reply cards, questions, and stickers. Their switches and settings are the switches and settings of those recipes.
 
@@ -250,7 +271,7 @@ The official cards belong to built-in recipes: reply cards, questions, and stick
 The owner can change every part of a recipe, its code included. The editor shows the module and the cards beside the other fields.
 
 - An edit of the owner needs no new approval, because the owner wrote it. A change that the character proposes waits for approval.
-- An edit changes no permission, because a card holds none.
+- An edit of the owner can change the capabilities that the code uses. The owner wrote the edit, so it needs no new approval, and each use still asks unless the owner turned the asking off.
 - An edit of a built-in recipe or of a recipe of an extension saves the version of the owner over the original. Restore drops it. An update of the extension keeps the version of the owner.
 
 ### Recipes and extensions export as packages
@@ -275,9 +296,50 @@ The approval card has three actions:
 
 Settings shows the same preview on the row of the proposal. An approval in one place settles the other.
 
-### A card that needs the model runs its recipe in the background
+### Every change of a part goes through its card
 
-A card that asks the model, for example the next move of a game, does not write into the conversation. Its event starts the background run of its recipe, or goes to the run that is open. The run has its own context and the tools of the recipe. It updates the part through the context of the card. When the run ends, it gives the conversation a summary.
+The state of a part has one writer: its card script. Four sources send it events, and `on` turns each event into effects.
+
+- The hand of the owner: a press, the end of a drag or a pinch, or a file that the owner picked.
+- The model: `builtIn_cardEvent` sends an event to the latest card of a kind in the conversation, for example the next move of the character. The card changes in place, so a game keeps one board.
+- An answer: the reply to an `ask` as the event `answer`, and the response to a `fetch` as the event that it names.
+- Time: the event of a `wake` arrives after its delay.
+
+An event returns any set of effects at once:
+
+```ts
+interface CardEffects {
+  update?: { state: unknown, text: string } // The new state and text of the part.
+  end?: true // The activity is over. The part takes no more events.
+  send?: string // A message for the owner, as if the owner wrote it.
+  ask?: { prompt: string } // Ask the character. The answer comes back as the event `answer`.
+  report?: string // Tell the conversation. The character answers in a new turn.
+  wake?: { after: number, name: string, value?: unknown } // An event of this card after `after` milliseconds.
+  fetch?: { url: string, name: string, method?: 'GET' | 'POST', body?: string, type?: string } // Load from the network.
+  open?: { name: string, accept?: string } // The owner picks a file. Its text comes back as the event `name`.
+  save?: { name: string, text: string, type?: string } // The owner saves a file.
+}
+```
+
+- `ask` uses the capability `model`. The host asks the character with its persona, the steps of the recipe, the text of the part, and the prompt. The ask has no tools, and the conversation does not see it. The value of the answer is the parsed JSON when the reply is JSON, else the text.
+- `report` delivers one line to the conversation as a notice of the recipe. The character reads it and answers, or stays quiet. The owner sees a notice, not a message of the owner.
+- `fetch` uses the capability `network`. Only `http:` and `https:` go out. The response is `{ status, ok, body }`, with the body as JSON when the response is JSON. A response stops at 256 KB, and a request at 20 seconds.
+- `open` and `save` use the capability `files`.
+- A refused use comes back as `{ refused: true }`, and a failed use as `{ error }`.
+
+The origin of an event decides which effects apply:
+
+- An event of the hand applies every effect. `send`, `open`, and `save` apply only there, because they act for the owner or need the hand of the owner in the view.
+- A press of the owner allows one `ask`, one `fetch`, and one `report` in the events that follow from it: its answers and its wakes. A wake stores what the press still allows. So a card calls the model or the network only as often as the owner presses, and never in a loop.
+- An event of the model applies only `update` and `end`, so a card and the model never start each other.
+
+A part lives in its session, not in a view:
+
+- The runtime of the part runs in the context that runs the chat turns, once for every part, also when two windows show it. The view draws the part and sends the events of the hand. A drag sends the state under the hand with its end.
+- A part takes events until its card returns `end`, or until a newer part of its kind comes in the session. The owner can play on while the conversation goes on. An archived chat and a reply that still streams take no events.
+- A part keeps one wake. A new wake replaces the old one, and a wake fires at least 1 second and at most 1 hour later. The wake is stored in the part, so it fires again after a restart once the part shows, at once when it is due.
+- An ask or a fetch goes on while the part is off the screen. A use that waits for the owner shows its question in every window that shows the part. A part keeps one use that waits, and a newer use refuses the older one.
+- A preview in Settings runs the same runtime in its view. It keeps its state there and sends nothing.
 
 ### Kind names
 
@@ -305,12 +367,11 @@ A Kit of the extension host lets an extension register its tool contents and its
 
 These need their own decisions later. The contract above leaves room for them:
 
-- Time: timers, events at a set time, catching up after the app was closed, and content that opens at a date.
+- Time: events at a set time of day, and content that opens at a date.
 - The stage: motions, expressions, speech, and clothes from a card, and a view for clients without a character.
 - Parts outside the bubble: fullscreen, pins, buttons in notifications, and desktop widgets.
 - Parts that refer to each other, and views that collect parts from many messages, for example an album.
 - The sync of `data` and `state` between devices.
-- Budgets: a rate limit on `send`, a depth limit on chained runs, and a budget of model calls.
 
 ## Consequences
 

@@ -15,7 +15,7 @@ import ScriptCard from './components/script-card.vue'
 import ChatSticker from './components/sticker.vue'
 
 import { bubbleAssets, BubbleCards, defineBubbleCard } from '../../../libs/bubble-cards'
-import { evaluateCard } from '../../../libs/cards/program'
+import { readCardNode } from '../../../libs/bubble-cards/card-node'
 import { useBackgroundStore } from '../../../stores/background'
 import { questionsText } from '../../../tools/ask-questions'
 
@@ -83,15 +83,15 @@ export function replyPartOf(slice: ChatSlices, index: number): BubblePart | unde
     case 'choices':
       return { id, kind: 'choices', data: { questions: slice.questions }, state: slice.answers, text: questionsText(slice) }
     case 'part':
-      return { id: slice.id, kind: slice.kind, data: slice.data, state: slice.state, text: slice.text }
+      return { id: slice.id, kind: slice.kind, data: slice.data, state: slice.state, text: slice.text, ended: slice.ended, wake: slice.wake }
     default:
       return undefined
   }
 }
 
 /**
- * The card of a card script. It draws a part when the script returns a program without problems. Otherwise the part
- * falls to the card under it, for example when the data comes from an older version of the script.
+ * The card of a card script. It draws a part when the script returns an element. Otherwise the part falls to the card
+ * under it, for example when the data comes from an older version of the script.
  */
 export function defineScriptCard(card: {
   kind: string
@@ -109,11 +109,11 @@ export function defineScriptCard(card: {
     owner: card.owner,
     example: card.example && { id: 'example', kind: card.kind, ...card.example },
     pending: card.pending,
+    // A part whose script returns no element falls to the next card, and at last to its text.
     draw: (part) => {
-      const program = card.script.view(part.data, part.state, card.name)
-      if (!program || evaluateCard(program, undefined, { scripted: true }).problems.length > 0)
+      if (!readCardNode(card.script.view(part.data, part.state, card.name), 'draw').node)
         return undefined
-      return { component: ScriptCard, props: { part, program, script: card.script, card: card.name } }
+      return { component: ScriptCard, props: { part, script: card.script, card: card.name, owner: card.owner } }
     },
   }
 }

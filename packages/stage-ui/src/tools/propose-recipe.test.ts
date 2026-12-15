@@ -62,6 +62,7 @@ describe('recipe proposal tool', () => {
       background: false,
       module: null,
       cards: null,
+      permissions: null,
     })
 
     expect(tool.function.name).toBe(PROPOSE_RECIPE_TOOL_NAME)
@@ -76,7 +77,7 @@ describe('recipe proposal tool', () => {
   })
 
   it('removes the proposal when the owner says no on the card', async () => {
-    const input = { name: 'Recap', description: '', style: 'instructions', instructions: 'List the goals.', keywords: null, question: null, answerType: null, answers: null, background: false, module: null, cards: null }
+    const input = { name: 'Recap', description: '', style: 'instructions', instructions: 'List the goals.', keywords: null, question: null, answerType: null, answers: null, background: false, module: null, cards: null, permissions: null }
     const { result, approve, discard } = await proposeWith(input, { approved: false })
 
     expect(result).toContain('"status":"rejected"')
@@ -85,7 +86,7 @@ describe('recipe proposal tool', () => {
   })
 
   it('ends the card with the decision that the owner made in Settings', async () => {
-    const input = { name: 'Recap', description: '', style: 'instructions', instructions: 'List the goals.', keywords: null, question: null, answerType: null, answers: null, background: false, module: null, cards: null }
+    const input = { name: 'Recap', description: '', style: 'instructions', instructions: 'List the goals.', keywords: null, question: null, answerType: null, answers: null, background: false, module: null, cards: null, permissions: null }
 
     // Approved in Settings: the card ends approved, and the tool leaves the recipe as Settings left it.
     const approved = await proposeWith(input, undefined, true)
@@ -103,7 +104,7 @@ describe('recipe proposal tool', () => {
   })
 
   it('explains what is missing instead of saving an incomplete recipe', async () => {
-    const nulls = { instructions: null, keywords: null, question: null, answerType: null, answers: null, background: false, module: null, cards: null }
+    const nulls = { instructions: null, keywords: null, question: null, answerType: null, answers: null, background: false, module: null, cards: null, permissions: null }
     expect(problemsOf((await proposeWith({ ...nulls, name: 'Empty', description: '', style: 'instructions' })).result)).toEqual(['Recipe not saved: An instructions recipe needs instructions.'])
     expect(problemsOf((await proposeWith({ ...nulls, name: 'Odd', description: '', style: 'decision', keywords: ['ok'], question: 'Yes?', answerType: 'noul', answers: [{ meaning: 'a', action: 'reply', hint: null }, { meaning: 'b', action: 'reply', hint: null }, { meaning: 'c', action: 'reply', hint: null }] })).result))
       .toEqual(['Recipe not saved: A yes-or-no decision needs exactly two answers, yes first.'])
@@ -131,6 +132,7 @@ describe('recipe proposal tool', () => {
       background: false,
       module: null,
       cards: null,
+      permissions: null,
     }
     const { proposals } = await proposeWith(input)
 
@@ -144,7 +146,7 @@ describe('recipe proposal tool', () => {
 
   // A task with a result runs in the background.
   it('marks a task as a background recipe', async () => {
-    const base = { name: 'Research', description: 'Researches a purchase.', style: 'instructions', instructions: 'Compare three options.', keywords: null, question: null, answerType: null, answers: null, background: true, module: null, cards: null }
+    const base = { name: 'Research', description: 'Researches a purchase.', style: 'instructions', instructions: 'Compare three options.', keywords: null, question: null, answerType: null, answers: null, background: true, module: null, cards: null, permissions: null }
     expect((await proposeWith(base)).proposals[0]?.background).toBe(true)
   })
 
