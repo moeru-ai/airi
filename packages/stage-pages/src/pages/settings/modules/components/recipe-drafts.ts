@@ -1,0 +1,32 @@
+import type { DecisionAction, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
+
+/** The fields of the edit page as the owner edits them. Text that must parse, for example example data, stays text. */
+export interface RecipeForm {
+  name: string
+  description: string
+  instructions: string
+  /** One keyword per row. A form without keywords starts with one empty row. */
+  keywords: string[]
+  background: boolean
+  module: string
+  /** One card: the name of its script in the module, and an example. The example data is JSON text while it is edited. */
+  cards: { name: string, exampleData: string, exampleText: string }[]
+  question: string
+  questionType: 'noul' | 'choice'
+  answers: AnswerRow[]
+  permissions: { kind: RecipePermission['kind'], purpose: string, allowed: boolean }[]
+}
+
+/** One answer row of a decision and the action it leads to. `reply` replies as usual, so it stores no action. */
+export interface AnswerRow {
+  meaning: string
+  action: DecisionAction['kind'] | 'reply'
+  hint: string
+  recipeId: string
+}
+
+/**
+ * The unsaved forms of the recipe edit pages, by recipe. Leaving the page keeps the form, so the next visit shows the
+ * same edits. Save and Discard drop it. The forms live in this window only, and a reload drops them.
+ */
+export const recipeDrafts = new Map<string, RecipeForm>()

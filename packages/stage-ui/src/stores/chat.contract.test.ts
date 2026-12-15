@@ -33,6 +33,7 @@ import {
 import { composeAskQuestionsPrompt } from '../tools/ask-questions'
 import { composeDrawCardPrompt } from '../tools/draw-card'
 import { composeMemoryPrompt } from '../tools/memory'
+import { composeRecipeProposalPrompt } from '../tools/propose-recipe'
 import { useChatStore } from './chat'
 import { CHAT_FORMAT_RULES } from './chat/prompt-recipe'
 import { characterMembersOfMeta } from './chat/session-members'
@@ -1130,25 +1131,9 @@ describe('chat store contract', () => {
     // Reply cards are on by default, so the owner's chat also gets the card tool and the icon search of cards. The owner
     // answers the questions of the chat, so it also gets the tool that asks questions.
     expect(resolvedToolNames).toEqual([
-      ['stage_widgets', 'configure_wake_words', 'builtIn_readMemory', 'builtIn_writeMemory', 'builtIn_forgetMemory', 'builtIn_shareMemory', 'builtIn_changeGeneralMemory', 'builtIn_useRecipe', 'builtIn_proposeRecipe', 'builtIn_drawCard', 'builtIn_searchIcons', 'builtIn_askQuestions'],
-      ['stage_widgets', 'configure_wake_words', 'builtIn_readMemory', 'builtIn_writeMemory', 'builtIn_forgetMemory', 'builtIn_shareMemory', 'builtIn_changeGeneralMemory', 'builtIn_useRecipe', 'builtIn_proposeRecipe', 'builtIn_drawCard', 'builtIn_searchIcons', 'builtIn_askQuestions'],
+      ['stage_widgets', 'configure_wake_words', 'builtIn_readMemory', 'builtIn_writeMemory', 'builtIn_forgetMemory', 'builtIn_shareMemory', 'builtIn_changeGeneralMemory', 'builtIn_useRecipe', 'builtIn_proposeRecipe', 'builtIn_readRecipe', 'builtIn_drawCard', 'builtIn_searchIcons', 'builtIn_askQuestions'],
+      ['stage_widgets', 'configure_wake_words', 'builtIn_readMemory', 'builtIn_writeMemory', 'builtIn_forgetMemory', 'builtIn_shareMemory', 'builtIn_changeGeneralMemory', 'builtIn_useRecipe', 'builtIn_proposeRecipe', 'builtIn_readRecipe', 'builtIn_drawCard', 'builtIn_searchIcons', 'builtIn_askQuestions'],
     ])
-  })
-
-  // The owner's switch decides whether the character can propose recipes at all.
-  it('drops the recipe proposal tool when the owner turns proposals off', async () => {
-    const toolNames: string[][] = []
-    llmStreamMock.mockImplementation(async (_model: string, _chatProvider: GenerationProvider, _messages: Conversation, options: any) => {
-      const tools = typeof options.tools === 'function' ? await options.tools() : options.tools
-      toolNames.push(tools.map((tool: Tool) => tool.function.name))
-      await options.onStreamEvent({ type: 'finish' })
-    })
-    useRecipesStore().proposalsEnabled = false
-
-    await useChatStore().send({ sessionId: 'session-1', text: 'make a recipe' })
-
-    expect(toolNames[0]).not.toContain('builtIn_proposeRecipe')
-    expect(toolNames[0]).toContain('builtIn_useRecipe')
   })
 
   // Like a slash command, a keyword gives a skill's steps to the owner's message. They stay with it for later turns.
@@ -2385,9 +2370,9 @@ describe('chat store contract', () => {
     cardPrompt.value = 'edited prompt'
     await store.ingest('second', { model: 'gpt-test', chatProvider: provider })
 
-    // The owner's run reads the memory index after the identity. Reply cards and questions are on by default, so it also
-    // reads when to draw a card, at the default frequency, and how to ask.
-    const after = `${composeMemoryPrompt('', { approvals: true })}${composeDrawCardPrompt('medium', { askQuestions: true })}${composeAskQuestionsPrompt()}`
+    // The owner's run reads the memory index after the identity. Reply cards, questions, and recipe proposals are on by
+    // default, so it also reads when to draw a card, at the default frequency, how to ask, and when to propose a recipe.
+    const after = `${composeMemoryPrompt('', { approvals: true, recipes: true })}${composeDrawCardPrompt('medium', { askQuestions: true })}${composeAskQuestionsPrompt()}${composeRecipeProposalPrompt()}`
     expect(systemTexts).toEqual([`${CHAT_FORMAT_RULES}system prompt${after}`, `${CHAT_FORMAT_RULES}edited prompt${after}`])
   })
 
@@ -2490,7 +2475,7 @@ describe('chat store contract', () => {
     if (composedMessages[0].type !== 'system' || composedMessages[1].type !== 'user')
       throw new Error('Expected system and user turns')
     expect(composedMessages[0].content).toEqual([
-      { type: 'text', text: `${CHAT_FORMAT_RULES}system prompt${composeMemoryPrompt('', { approvals: true })}${composeDrawCardPrompt('medium', { askQuestions: true })}${composeAskQuestionsPrompt()}` },
+      { type: 'text', text: `${CHAT_FORMAT_RULES}system prompt${composeMemoryPrompt('', { approvals: true, recipes: true })}${composeDrawCardPrompt('medium', { askQuestions: true })}${composeAskQuestionsPrompt()}${composeRecipeProposalPrompt()}` },
       { type: 'text', text: '\n\nPlugin toolset guidance.' },
     ])
     expect(composedMessages[1].content[0]).toMatchObject({

@@ -18,6 +18,29 @@ import { getCloudUrl } from '../libs/server'
 /** Cloud accepts one concrete client surface per announcement query. */
 export type AnnouncementClient = 'web' | 'desktop' | 'mobile'
 
+const SEMVER_CLIENT_VERSION_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-z-][0-9a-z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-z-][0-9a-z-]*))*)?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i
+
+/**
+ * Normalizes a client application version into a canonical SemVer 2.0.0 string for Cloud targeting.
+ * Returns `''` for empty values, the `0.0.0` dev placeholder, or non-SemVer strings.
+ */
+export function normalizeAnnouncementClientVersion(raw: string | null | undefined): string {
+  const trimmed = (raw ?? '').trim().replace(/^v/i, '')
+  if (!trimmed || trimmed === '0.0.0' || trimmed.length > 64)
+    return ''
+  return SEMVER_CLIENT_VERSION_RE.test(trimmed) ? trimmed : ''
+}
+
+export interface UseAnnouncementsOptions {
+  /**
+   * Optional client SemVer string sent to Cloud for version-targeted announcements.
+   * - `undefined` or `''`: omit `clientVersion` (e.g. Web, which Cloud always treats as latest).
+   * - `null`: version is still resolving asynchronously (for example Electron IPC); wait before
+   *   sending the first request so the client never flashes an unversioned response.
+   */
+  clientVersion?: MaybeRefOrGetter<string | null | undefined>
+}
+
 /** Polling cadence for public announcements while a stage stays open. */
 const REFRESH_INTERVAL_MS = 60_000
 /** Expiry check cadence so finished announcements disappear without waiting for a poll. */
@@ -177,6 +200,7 @@ export function isAnnouncementActive(item: AnnouncementContent, now: Date): bool
 export function useAnnouncements(
   client: MaybeRefOrGetter<AnnouncementClient>,
   locale: MaybeRefOrGetter<string>,
+  options: UseAnnouncementsOptions = {},
 ) {
   const baseUrl = getCloudUrl()
   const entries = shallowRef<AnnouncementContent[]>([])
@@ -188,15 +212,41 @@ export function useAnnouncements(
   let controller: AbortController | undefined
   let disposed = false
 
+  function resolvedClientVersion(): string | null | undefined {
+    const raw = toValue(options.clientVersion)
+    if (raw === null)
+      return null
+    if (raw === undefined)
+      return undefined
+    return normalizeAnnouncementClientVersion(raw)
+  }
+
   async function refresh() {
+    const version = resolvedClientVersion()
+    if (version === null)
+      return
+
     controller?.abort()
     const request = new AbortController()
     controller = request
 
     try {
+      const query: {
+        client: AnnouncementClient
+        locale: string
+        limit: number
+        clientVersion?: string
+      } = {
+        client: toValue(client),
+        locale: toValue(locale),
+        limit: 100,
+      }
+      if (version)
+        query.clientVersion = version
+
       const { data } = await announcementServiceListAnnouncements({
         baseUrl,
-        query: { client: toValue(client), locale: toValue(locale), limit: 100 },
+        query,
         credentials: 'omit',
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
         throwOnError: true,
@@ -217,9 +267,12 @@ export function useAnnouncements(
     }
   }
 
-  watch([() => toValue(client), () => toValue(locale)], () => {
+  watch([() => toValue(client), () => toValue(locale), resolvedClientVersion], ([, , version]) => {
+    controller?.abort()
     entries.value = []
     loading.value = true
+    if (version === null)
+      return
     void refresh()
   }, { immediate: true })
 

@@ -4,12 +4,13 @@ import type { ApprovalDecision, ApprovalRequest } from '../../../../tools/approv
 import type { ApprovalCall } from './approval-tools'
 
 import { useElementSize } from '@vueuse/core'
-import { computed, onScopeDispose, ref, useId, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CardBodyFold from '../../../../libs/cards/parts/card-body-fold.vue'
 import ChatApprovalActions from './approval-actions.vue'
 import ChatApprovalCheck from './approval-check.vue'
+import RecipeCardsPreview from './recipe-cards-preview.vue'
 
 import { useAnalytics } from '../../../../composables/use-analytics'
 import { cardEdgeMotionClasses, cardHeadClasses, cardIconSquareClasses, cardListLineClasses, cardSurfaceClasses, cardTitleClasses, cardTrayClasses, cardWatermarkClasses } from '../../../../libs/cards/classes'
@@ -110,9 +111,13 @@ const kept = computed(() => {
   })
 })
 
+/** The owner asked for changes instead of a yes or a no. */
+const changesAsked = computed(() => entries.value.some(entry => entry.decision?.feedback))
 const result = computed(() => {
   if (stopped.value)
     return t(`${KEY}.result.stopped`)
+  if (changesAsked.value)
+    return t(`${KEY}.result.changes`)
   const count = kept.value.length
   if (!count)
     return t(`${KEY}.result.rejected`)
@@ -147,6 +152,28 @@ function toggle(unit: number) {
   picks.value = picks.value.includes(unit)
     ? picks.value.filter(item => item !== unit)
     : [...picks.value, unit].sort((first, second) => first - second)
+}
+
+/** Whether the tray holds the field of the changes that the owner asks for. */
+const revising = ref(false)
+const feedback = ref('')
+const feedbackInput = useTemplateRef<HTMLTextAreaElement>('feedbackInput')
+
+function startRevising() {
+  if (!open.value)
+    return
+  revising.value = true
+  void nextTick(() => feedbackInput.value?.focus())
+}
+
+/** Sends the changes to the call. The change does not happen, and the model asks again with the changes. */
+function askChanges() {
+  const text = feedback.value.trim()
+  if (!open.value || !text)
+    return
+  sent.value = true
+  revising.value = false
+  entries.value.forEach(entry => decideApproval(entry.id, { approved: false, feedback: text }))
 }
 
 function decide(approved: boolean) {
@@ -250,6 +277,13 @@ function decide(approved: boolean) {
               :key="`detail-${lineIndex}`"
               :class="['break-words text-[11px]', 'text-neutral-500 dark:text-neutral-400']"
             >{{ line }}</span>
+            <!-- A loss that the approval cannot undo, in red, so the owner reads it before deciding. -->
+            <span v-if="row.warning && textOf(row.warning)" role="alert" :class="['flex items-start gap-1 break-words text-[11px] font-medium', 'text-red-600 dark:text-red-400']">
+              <TablerIcon name="alert-triangle" :class="['mt-px shrink-0 text-xs']" />
+              <span>{{ textOf(row.warning) }}</span>
+            </span>
+            <!-- The cards of the request draw their examples. While the card waits, the owner can try them. -->
+            <RecipeCardsPreview v-if="row.cards" :source="row.cards" :interactive="open" />
           </span>
         </span>
       </li>
@@ -266,18 +300,52 @@ function decide(approved: boolean) {
             leave-to-class="opacity-0"
           >
             <span v-if="settled" key="result" :class="['flex items-center gap-1 text-[11px] font-medium', 'text-neutral-600 dark:text-neutral-300']">
-              <span aria-hidden="true" :class="[kept.length ? 'i-tabler:check' : 'i-tabler:x', 'text-xs text-primary-500 dark:text-primary-400']" />
+              <span aria-hidden="true" :class="[changesAsked ? 'i-tabler:pencil' : kept.length ? 'i-tabler:check' : 'i-tabler:x', 'text-xs text-primary-500 dark:text-primary-400']" />
               {{ result }}
             </span>
+            <form v-else-if="revising" key="revise" :class="['flex flex-col gap-2']" @submit.prevent="askChanges">
+              <textarea
+                ref="feedbackInput"
+                v-model="feedback"
+                rows="2"
+                :placeholder="t(`${KEY}.revise.placeholder`)"
+                :aria-label="t(`${KEY}.revise.placeholder`)"
+                :class="[
+                  'w-full resize-none rounded-md px-2 py-1.5 text-xs outline-none',
+                  'bg-white text-neutral-800 shadow-sm dark:bg-neutral-800 dark:text-neutral-100 dark:shadow-none',
+                  'focus-visible:ring-2 focus-visible:ring-primary-400/60',
+                ]"
+                @keydown.enter.exact.prevent="askChanges"
+                @keydown.esc.prevent="revising = false"
+              />
+              <div :class="['flex items-center justify-end gap-2']">
+                <button
+                  type="button"
+                  :class="['rounded-md px-2 py-1 text-xs outline-none', 'text-neutral-500 transition-colors duration-150 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-100', 'focus-visible:ring-2 focus-visible:ring-primary-400/60']"
+                  @click="revising = false"
+                >
+                  {{ t(`${KEY}.revise.cancel`) }}
+                </button>
+                <button
+                  type="submit"
+                  :disabled="!feedback.trim()"
+                  :class="['rounded-md px-2.5 py-1 text-xs font-medium outline-none', 'bg-primary-500 text-white shadow-sm transition-colors duration-150 hover:bg-primary-600', 'disabled:cursor-default disabled:opacity-50 disabled:hover:bg-primary-500', 'focus-visible:ring-2 focus-visible:ring-primary-400/60']"
+                >
+                  {{ t(`${KEY}.revise.send`) }}
+                </button>
+              </div>
+            </form>
             <ChatApprovalActions
               v-else
               key="actions"
               :approve-label="t(labels.approveKey, { count: picks.length }, picks.length)"
               :reject-label="t(labels.rejectKey)"
+              :revise-label="labels.reviseKey && units.length === 1 ? t(labels.reviseKey) : undefined"
               :approve-disabled="picks.length === 0"
               :disabled="!open"
               @approve="decide(true)"
               @reject="decide(false)"
+              @revise="startRevising"
             />
           </Transition>
         </div>

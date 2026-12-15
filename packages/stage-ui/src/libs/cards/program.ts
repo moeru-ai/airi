@@ -43,6 +43,9 @@ function partsOf(value: unknown, parts: ElementNode[] = []) {
  * A part that fails while it draws counts as a problem too.
  *
  * A Query reads `data`, the result of one tool call. A reply card has no Query, so it evaluates without data.
+ *
+ * @param program The program to draw.
+ * @param data The result of one tool call, for a Query.
  */
 export function evaluateCard(program: string, data?: unknown): EvaluatedCard {
   const parsed = programParser.parse(program)

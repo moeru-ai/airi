@@ -414,6 +414,7 @@ catalog:
   prismarine-viewer: ^1.33.0
   prismarine-windows: ^2.10.0
   publint: ^0.3.25
+  quickjs-emscripten: ^0.32.0
   rehype-katex: ^7.0.1
   rehype-parse: ^9.0.1
   rehype-stringify: ^10.0.1

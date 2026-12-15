@@ -5,7 +5,7 @@ import type { AgentContextPort } from '../contracts/context-port'
 import type { AgentLLMPort } from '../contracts/llm-port'
 import type { AgentForegroundStreamPort } from '../contracts/stream-port'
 import type { AssistantTurn, Conversation, Turn } from '../messages/types'
-import type { ChatHistoryItem, ChatInvokedSkill, ChatSlices, ChatSlicesToolCall, ChatSlicesToolContent, ChatStreamEventContext, ChatToolReference, ContextMessage, StreamingAssistantMessage } from '../types/chat'
+import type { ChatCardSnapshot, ChatHistoryItem, ChatInvokedSkill, ChatSlices, ChatSlicesToolCall, ChatSlicesToolContent, ChatStreamEventContext, ChatToolReference, ContextMessage, StreamingAssistantMessage } from '../types/chat'
 import type { LlmUsage, StreamEvent, StreamOptions } from '../types/llm'
 
 import { createQueue } from '@proj-airi/stream-kit'
@@ -312,14 +312,33 @@ interface ChatRoundCorrelation {
 
 /** A tool whose calls add content to the reply in place of the calls. The host owns the tool and its content. */
 export interface ToolContent {
-  /** The kind of content that a call adds. While a call is on its way, the reply names this kind. */
-  kind: ChatSlicesToolContent['type']
+  /** The kind of content that a call adds, for example `card` or the kind of a part. While a call is on its way, the reply names this kind. */
+  kind: string
   /** The content of a finished call. An empty list adds nothing, for example when the model has to try again. */
   contentOf: (args: string, result: unknown) => ChatSlicesToolContent[]
 }
 
 /** Each kind of tool content. The record has a key for every kind, so a new kind fails to compile until it is here. */
-const toolContentTypes: Record<ChatSlicesToolContent['type'], true> = { card: true, choices: true }
+const toolContentTypes: Record<ChatSlicesToolContent['type'], true> = { card: true, choices: true, part: true }
+
+/**
+ * The parts of the history whose cards changed since the model last read them: each part with a state whose text differs
+ * from its latest snapshot in a message of the owner, or that has none yet. A new message of the owner stores them.
+ *
+ * @example
+ * changedCardsOf([reply with a board whose state shows 'Black to move'])
+ * // => [{ id: 'board', kind: 'recipe/user:a/board', text: 'Black to move' }]
+ */
+function changedCardsOf(history: readonly ChatHistoryItem[]): ChatCardSnapshot[] {
+  const known = new Map<string, string>()
+  for (const message of history) {
+    if (message.role === 'user')
+      message.cards?.forEach(card => known.set(card.id, card.text))
+  }
+  return history.flatMap(message => message.role === 'assistant' && message.slices
+    ? message.slices.flatMap(slice => slice.type === 'part' && slice.state !== undefined && known.get(slice.id) !== slice.text ? [{ id: slice.id, kind: slice.kind, text: slice.text }] : [])
+    : [])
+}
 
 /** Whether a slice is content that a tool call added. */
 function isToolContentSlice(slice: ChatSlices): slice is ChatSlicesToolContent {
@@ -647,12 +666,15 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
   function buildContext(history: ChatHistoryItem[]): Conversation {
     const nowTs = now()
     const messagesById = new Map(history.flatMap(message => message.id ? [[message.id, message] as const] : []))
+    // A reply joins the context as the turn that the model generated, so it holds nothing that happened on its cards
+    // later. Each message of the owner carries what the changed cards showed when it was stored.
     const turns = history.flatMap((message, historyIndex): Turn[] => {
       if (message.role === 'assistant' && message.generationTranscript)
         return [structuredClone(unwrapMessage(message.generationTranscript))]
       const noticePrefix = message.role === 'user' && message.notice ? `[Notice from ${message.notice.source}, not a message from the owner.]\n` : ''
+      const partsPrefix = message.role === 'user' && message.cards?.length ? `[Cards of your replies changed since the last message. Each card shows now:\n${message.cards.map(card => `- ${card.kind}: ${card.text}`).join('\n')}]\n` : ''
       const source = message.role === 'user'
-        ? prependTextToContent(unwrapMessage(message), `${formatTimePrefix(getStablePromptTimestamp(message, nowTs))}${noticePrefix}${formatReplyPromptPrefix(message.replyToMessageId, messagesById)}`)
+        ? prependTextToContent(unwrapMessage(message), `${formatTimePrefix(getStablePromptTimestamp(message, nowTs))}${noticePrefix}${partsPrefix}${formatReplyPromptPrefix(message.replyToMessageId, messagesById)}`)
         : unwrapMessage(message)
       const turns = chatMessagesToTurns(source.role === 'assistant' && source.providerTranscript?.length ? source.providerTranscript : [source], message.id ?? `history-${historyIndex}`)
       const notice = message.role === 'user' ? message.notice : undefined
@@ -890,6 +912,8 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       else
         delete streamingMessageContext.message.replyToMessageId
 
+      // The cards that changed since the last message of the owner go into this message as they show now.
+      const cards = changedCardsOf(deps.session.getSessionMessages(sessionId))
       // A notice is stored with its source, so later requests still know it, and none read it as owner speech.
       const userMessage = {
         role: 'user' as const,
@@ -901,6 +925,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         ...(options.skills?.length ? { skills: options.skills.map(skill => ({ ...skill })) } : {}),
         ...(audioTranscripts?.some(Boolean) ? { audioTranscripts } : {}),
         ...(options.notice ? { notice: { source: options.notice.source } } : {}),
+        ...(cards.length ? { cards } : {}),
       }
       const receipt = await deps.session.commitUserMessage(sessionId, userMessage)
       accepted.resolve({ sessionId, messageId: receipt.messageId })
