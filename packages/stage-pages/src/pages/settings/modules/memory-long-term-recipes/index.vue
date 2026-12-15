@@ -242,7 +242,7 @@ recipeFiles.onChange(async (files) => {
     toast.error(t(`${KEY}.import_invalid`))
     return
   }
-  await recipesStore.importRecipe(recipe)
+  await recipesStore.propose(recipe, 'imported')
   toast.success(t(`${KEY}.import_done`, { name: recipe.name }))
 })
 

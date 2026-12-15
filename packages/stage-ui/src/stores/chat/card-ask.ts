@@ -55,9 +55,7 @@ export function useCardAsk() {
   const { generateText } = useTextGeneration()
 
   async function ask(request: CardAsk, signal?: AbortSignal): Promise<{ value: unknown } | { error: string }> {
-    const providerId = consciousness.activeProvider
-    const model = consciousness.activeModel
-    if (!providerId || !model)
+    if (!consciousness.activeProvider || !consciousness.activeModel)
       return { error: 'No chat model is configured.' }
     const [member] = request.sessionId ? sessions.characterMembersOf(request.sessionId) : []
     const persona = member || characters.activeCardId
@@ -70,7 +68,7 @@ export function useCardAsk() {
       'Answer the request in one reply. When the request asks for JSON, write only the JSON.',
     ].join('\n')
     try {
-      const reply = await generateText({ providerId, model })({ turns: [
+      const reply = await generateText({ providerId: consciousness.activeProvider, model: consciousness.activeModel })({ turns: [
         { id: 'card-ask-instructions', type: 'system', authority: 'system', content: [{ type: 'text', text: system }] },
         { id: 'card-ask-request', type: 'user', content: [{ type: 'text', text: `The card "${request.card}" shows:\n${request.text}\n\nIt asks you:\n${request.prompt}` }] },
       ] }, signal ?? new AbortController().signal)

@@ -221,10 +221,6 @@ const EVENT_PROPS = { onPress: 'press', onDrag: 'drag', onZoom: 'zoom', onInput:
  */
 const LIMITS = { nodes: 4000, depth: 48, text: 4000, attribute: 12000 }
 
-function kebab(key: string) {
-  return key.startsWith('--') ? key : key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)
-}
-
 /**
  * Reads the return value of `view` into elements that the host can draw. Every tag, attribute, and style outside the
  * allow-lists drops, with a problem that says what dropped, so the check of a recipe can tell the model. The ids of the
@@ -260,7 +256,9 @@ export function readCardNode(raw: unknown, idPrefix: string): CardNodeReading {
     }
     const read: Record<string, string> = {}
     for (const [key, entry] of Object.entries(style)) {
-      const property = kebab(key)
+      // A script writes a property in camel case, as React does, and `WebkitMask` becomes `-webkit-mask`. A custom
+      // property keeps its name.
+      const property = key.startsWith('--') ? key : key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)
       if (typeof entry === 'number' && Number.isFinite(entry)) {
         read[property] = UNITLESS.has(property) || property.startsWith('--') ? String(entry) : `${entry}px`
         continue

@@ -38,10 +38,7 @@ export async function loadRecipeCards(recipe: RecipeCardSource): Promise<{ entri
   return { entries, dispose: () => script?.dispose() }
 }
 
-/**
- * The cards of one recipe, for a preview or a row of Settings. They draw outside the card table. A new recipe loads
- * new cards, and the old module goes.
- */
+/** The cards of one recipe, outside the card table, for a preview that draws a recipe before it is usable. */
 export function useRecipeCards(recipe: MaybeRefOrGetter<RecipeCardSource | undefined>) {
   const entries = shallowRef<readonly BubbleCardEntry[]>([])
   let release = () => {}

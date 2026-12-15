@@ -65,8 +65,8 @@ function textOf(value: unknown) {
  * Reads the return value of `on` into effects. A field of the wrong shape drops, and the others stay.
  *
  * @example
- * effectsOf({ update: { state: { n: 1 }, text: 'One' }, ask: { prompt: 'Your move?' } })
- * // => { update: { state: { n: 1 }, text: 'One' }, ask: { prompt: 'Your move?' } }
+ * effectsOf({ update: { state: { n: 1 } }, wake: { name: 'tick' }, ask: 'Your move?' })
+ * // => { update: { state: { n: 1 } }, ask: { prompt: 'Your move?' } }, as a wake without `after` drops
  */
 export function effectsOf(value: unknown): CardEffects | undefined {
   if (typeof value !== 'object' || value === null)
@@ -114,6 +114,9 @@ export function effectsOf(value: unknown): CardEffects | undefined {
   }
   return Object.keys(effects).length ? effects : undefined
 }
+
+/** What a call into a script gives: the value as JSON, the error that it threw, or that the export is missing. */
+type CallOutcome = { value: unknown } | { error: string } | { missing: true }
 
 /**
  * A call into a card script runs while the chat draws or answers a press, so a script that loops must not freeze the
@@ -205,12 +208,13 @@ export class CardScript {
    * What `view` returns for this part, as JSON, or `undefined` when the script fails. `readCardNode` reads it.
    *
    * @param data What the producer of the part made.
-   * @param state What the card wrote back, or `undefined`.
+   * @param state What the card wrote back, or `undefined` before its first update.
    * @param card The name of the card in `cards`.
    * @default card the card at the top of the module
    */
   view(data: unknown, state: unknown, card?: string): unknown {
-    return this.call(card ? ['cards', card, 'view'] : ['view'], [data, state])
+    const outcome = this.invoke(card ? ['cards', card, 'view'] : ['view'], [data, state])
+    return 'value' in outcome ? outcome.value : undefined
   }
 
   /**
@@ -230,11 +234,11 @@ export class CardScript {
 
   /** Walks the keys of a path from the exports and reads the value there with `use`. A step on no object reads undefined. */
   private at<T>(path: readonly string[], use: (handle: QuickJSHandle) => T): T {
-    const context = this.context
+    // `context.undefined` is static, so disposing it does nothing.
     let handle: QuickJSHandle = this.exports.dup()
     try {
       for (const key of path) {
-        const next: QuickJSHandle = context.typeof(handle) === 'object' ? context.getProp(handle, key) : context.undefined
+        const next: QuickJSHandle = this.context.typeof(handle) === 'object' ? this.context.getProp(handle, key) : this.context.undefined
         handle.dispose()
         handle = next
       }
@@ -253,8 +257,6 @@ export class CardScript {
 
   /**
    * Calls a function of the module with one JSON input, for example a tool of a recipe.
-   *
-   * @returns The result as JSON, or the error that the call threw.
    */
   run(path: readonly string[], input: unknown): { value: unknown } | { error: string } {
     const outcome = this.invoke(path, [input])
@@ -268,7 +270,7 @@ export class CardScript {
    * of a recipe reads it, so the model learns why a card does not draw.
    *
    * @param data What the producer of the part made.
-   * @param state What the card wrote back, or `undefined`.
+   * @param state What the card wrote back, or `undefined` before its first update.
    * @param card The name of the card in `cards`.
    * @default card the card at the top of the module
    */
@@ -305,19 +307,18 @@ export class CardScript {
 
   /** The names in `cards` of the module. */
   private cardNames(): string[] {
-    const context = this.context
-    const cards = context.getProp(this.exports, 'cards')
+    const cards = this.context.getProp(this.exports, 'cards')
     try {
-      if (context.typeof(cards) !== 'object')
+      if (this.context.typeof(cards) !== 'object')
         return []
-      const keys = context.getProp(context.global, 'Object').consume(object => context.getProp(object, 'keys'))
-      const result = context.callFunction(keys, context.undefined, cards)
+      const keys = this.context.getProp(this.context.global, 'Object').consume(object => this.context.getProp(object, 'keys'))
+      const result = this.context.callFunction(keys, this.context.undefined, cards)
       keys.dispose()
       if (result.error) {
         result.error.dispose()
         return []
       }
-      const names = result.value.consume(value => context.dump(value))
+      const names = result.value.consume(value => this.context.dump(value))
       return Array.isArray(names) ? names.map(String) : []
     }
     finally {
@@ -325,52 +326,35 @@ export class CardScript {
     }
   }
 
-  /** Calls an export with JSON arguments, and returns its result as JSON, or `undefined` when the call fails. */
-  private call(path: readonly string[], args: unknown[]): unknown {
-    const outcome = this.invoke(path, args)
-    return 'value' in outcome ? outcome.value : undefined
-  }
-
-  /**
-   * Calls an export with JSON arguments. The outcome says whether the export is missing, threw, or returned a value as
-   * JSON.
-   */
-  private invoke(path: readonly string[], args: unknown[]): { value: unknown } | { error: string } | { missing: true } {
-    const context = this.context
+  /** Calls an export with JSON arguments, within the time budget of a call. */
+  private invoke(path: readonly string[], args: unknown[]): CallOutcome {
     this.runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
-    // Each step of the path reads one property. A step on a value that is no object reads undefined.
-    // `context.undefined` is static, so disposing it does nothing.
-    let fn: QuickJSHandle = this.exports.dup()
-    for (const key of path) {
-      const next: QuickJSHandle = context.typeof(fn) === 'object' ? context.getProp(fn, key) : context.undefined
-      fn.dispose()
-      fn = next
-    }
-    const parse = context.getProp(context.global, 'JSON').consume(json => context.getProp(json, 'parse'))
-    const handles: QuickJSHandle[] = []
-    try {
-      if (context.typeof(fn) !== 'function')
+    return this.at<CallOutcome>(path, (fn) => {
+      if (this.context.typeof(fn) !== 'function')
         return { missing: true }
-      // The arguments cross as JSON text, and the script parses them into its own values.
-      for (const arg of args) {
-        const parsed = context.newString(JSON.stringify(arg ?? null)).consume(text => context.callFunction(parse, context.undefined, text))
-        if (parsed.error) {
-          parsed.error.dispose()
-          return { error: 'an argument did not cross into the script' }
+      const parse = this.context.getProp(this.context.global, 'JSON').consume(json => this.context.getProp(json, 'parse'))
+      const handles: QuickJSHandle[] = []
+      try {
+        // The arguments cross as JSON text, and the script parses them into its own values.
+        for (const arg of args) {
+          const parsed = this.context.newString(JSON.stringify(arg ?? null)).consume(text => this.context.callFunction(parse, this.context.undefined, text))
+          if (parsed.error) {
+            parsed.error.dispose()
+            return { error: 'an argument did not cross into the script' }
+          }
+          handles.push(parsed.value)
         }
-        handles.push(parsed.value)
+        const result = this.context.callFunction(fn, this.context.undefined, ...handles)
+        if (result.error) {
+          const error = result.error.consume(value => this.context.dump(value))
+          return { error: typeof error === 'object' && error && 'message' in error ? String(error.message) : String(error) }
+        }
+        return { value: result.value.consume(value => this.context.dump(value)) }
       }
-      const result = context.callFunction(fn, context.undefined, ...handles)
-      if (result.error) {
-        const error = result.error.consume(value => context.dump(value))
-        return { error: typeof error === 'object' && error && 'message' in error ? String(error.message) : String(error) }
+      finally {
+        handles.forEach(handle => handle.dispose())
+        parse.dispose()
       }
-      return { value: result.value.consume(value => context.dump(value)) }
-    }
-    finally {
-      handles.forEach(handle => handle.dispose())
-      fn.dispose()
-      parse.dispose()
-    }
+    })
   }
 }

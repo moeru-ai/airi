@@ -1,14 +1,12 @@
-import type { CardWakeEntry } from '../../database/repos/card-wakes.repo'
 import type { CardDispatchResult, CardHeldKind, CardPartHost } from '../../libs/bubble-cards/part-runtime'
 import type { CardEvent } from '../../libs/bubble-cards/script'
-import type { ChatPartWake } from '../../types/chat'
 import type { Recipe } from '../recipes'
 
 import { until } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 
-import { cardWakesRepo } from '../../database/repos/card-wakes.repo'
+import { CardWakeIndex } from '../../database/repos/card-wakes.repo'
 import { fetchForCard } from '../../libs/bubble-cards/card-fetch'
 import { CardPartRuntime, livePartOf } from '../../libs/bubble-cards/part-runtime'
 import { keepRecipeScripts, recipeScriptOf } from '../../libs/bubble-cards/recipe-scripts'
@@ -29,7 +27,7 @@ export interface CardPlace {
 /** A line that a card reports to its conversation. The chat delivers it as a notice that the character answers. */
 export interface CardReport {
   sessionId: string
-  /** The name of the recipe of the card. */
+  /** The name of the recipe, which the notice shows as its source. */
   recipe: string
   text: string
 }
@@ -88,33 +86,11 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   // A recipe that leaves the usable recipes frees its module. Its parts find no card and take no events until it is back.
   watch(() => recipes.usable.map(recipe => recipe.id), ids => keepRecipeScripts(new Set(ids)))
 
-  /**
-   * The parts that wait for a wake, by the key of their place. It loads once, and each change saves it in order, so the
-   * saves of two parts never cross. Only the context of the runtimes writes it.
-   */
-  let wakeIndex: Promise<Map<string, CardWakeEntry>> | undefined
-  let wakeSaves: Promise<void> = Promise.resolve()
-  function loadWakeIndex() {
-    wakeIndex ??= cardWakesRepo.list().then(entries => new Map(entries.map(entry => [cardPlaceKey(entry), entry])))
-    return wakeIndex
-  }
-  async function noteWake(place: CardPlace, wake: ChatPartWake | null) {
-    const index = await loadWakeIndex()
-    const key = cardPlaceKey(place)
-    if (wake)
-      index.set(key, { sessionId: place.sessionId, messageId: place.messageId, partId: place.partId, kind: place.kind, at: wake.at })
-    else if (index.has(key))
-      index.delete(key)
-    else
-      return
-    wakeSaves = wakeSaves.then(() => cardWakesRepo.save([...index.values()])).catch((error) => {
-      console.warn('[cards] The wakes of the cards did not save:', error)
-    })
-    await wakeSaves
-  }
+  const wakes = new CardWakeIndex()
 
   function hostOf(place: CardPlace): CardPartHost {
     const key = cardPlaceKey(place)
+    // The owner reads the usable recipes at each call, so an edit of the recipe reaches a part that lives on.
     const owner = () => cardOfKind(recipes.usable, place.kind)
     const stored = () => {
       if (sessions.sessionMetas[place.sessionId]?.archivedAt !== undefined)
@@ -134,7 +110,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       read: stored,
       forget: () => {
         runtimes.delete(key)
-        void noteWake(place, null)
+        void wakes.note(place)
       },
       write: async (change) => {
         const part = stored()
@@ -149,7 +125,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
           { ended: change.ended, wake: change.wake },
         )
         if (change.wake !== undefined)
-          await noteWake(place, change.wake)
+          await wakes.note(place, change.wake?.at)
       },
       capability: (kind) => {
         const permission = owner()?.recipe.permissions?.find(entry => entry.kind === kind)
@@ -204,18 +180,12 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   }
 
   /**
-   * Runs an event of the hand of the owner. The result carries the effects that need the hand in the view: a message of
-   * the owner, a file to open, and a file to save. A drag passes the state that it draws now as `base`.
+   * Runs an event in the runtime of a part. An event of the hand returns the effects that need the hand in the view: a
+   * message of the owner, a file to open, and a file to save. A drag passes the state that it draws now as `base`. An
+   * event of the model, in a turn, applies only its update, its end, and its wake.
    */
-  async function dispatch(place: CardPlace, event: CardEvent, base?: { state: unknown, text: string }): Promise<CardDispatchResult> {
-    const result = await runtimeOf(place).runtime.dispatch(event, 'hand', { base })
-    settle(place)
-    return result
-  }
-
-  /** Runs an event of the model in a turn. Only its update and its end apply. */
-  async function dispatchFromModel(place: CardPlace, event: CardEvent): Promise<CardDispatchResult> {
-    const result = await runtimeOf(place).runtime.dispatch(event, 'model')
+  async function dispatch(place: CardPlace, event: CardEvent, origin: 'hand' | 'model', base?: { state: unknown, text: string }): Promise<CardDispatchResult> {
+    const result = await runtimeOf(place).runtime.dispatch(event, origin, { base })
     settle(place)
     return result
   }
@@ -239,8 +209,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   async function resumeAll() {
     // The session index loads while the app starts. Before it, no part is found, and its wake would leave the index.
     await until(() => sessions.isReady).toBe(true)
-    const index = await loadWakeIndex()
-    for (const entry of index.values()) {
+    for (const entry of await wakes.list()) {
       const place = { sessionId: entry.sessionId, messageId: entry.messageId, partId: entry.partId, kind: entry.kind }
       const { runtime, host } = runtimeOf(place)
       await runtime.resume()
@@ -251,7 +220,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       const gone = !sessions.sessionMetas[place.sessionId] || sessions.getSessionMessagesIfLoaded(place.sessionId) !== undefined
       settle(place)
       if (gone)
-        await noteWake(place, null)
+        await wakes.note(place)
     }
   }
 
@@ -261,7 +230,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     return () => reportListeners.delete(listener)
   }
 
-  return { held, dispatch, dispatchFromModel, decide, resume, resumeAll, onReport }
+  return { held, dispatch, decide, resume, resumeAll, onReport }
 }, {
   synced: {
     // The runtimes, their timers, and their calls live in the context of the chat turns, so each part runs once.

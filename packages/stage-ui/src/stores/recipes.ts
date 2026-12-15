@@ -113,18 +113,14 @@ export const useRecipesStore = defineStore('recipes', () => {
     await insert({ ...recipe, id: `user:${nanoid()}`, source: 'user', approved: true })
   }
 
-  /** Stores a model proposal. It waits unapproved and disabled until the owner reviews it. */
-  async function propose(recipe: Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled'>) {
-    const proposal: Recipe = { ...recipe, id: `model:${nanoid()}`, source: 'model', approved: false, enabled: false }
+  /**
+   * Stores a recipe that the owner did not write: a proposal of the model, or a recipe from a file. It waits
+   * unapproved and disabled until the owner reviews it.
+   */
+  async function propose(recipe: RecipeFields, source: 'model' | 'imported') {
+    const proposal: Recipe = { ...recipe, id: `${source}:${nanoid()}`, source, approved: false, enabled: false }
     await insert(proposal)
     return proposal
-  }
-
-  /** Stores a recipe from a file. It waits unapproved and disabled until the owner reviews it, like a proposal. */
-  async function importRecipe(recipe: RecipeFields) {
-    const imported: Recipe = { ...recipe, id: `imported:${nanoid()}`, source: 'imported', approved: false, enabled: false }
-    await insert(imported)
-    return imported
   }
 
   /**
@@ -172,7 +168,6 @@ export const useRecipesStore = defineStore('recipes', () => {
     approve,
     add,
     propose,
-    importRecipe,
     update,
     setPermissionAllowed,
     remove,

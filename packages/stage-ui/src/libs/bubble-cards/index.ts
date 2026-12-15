@@ -55,13 +55,18 @@ export class BubbleAssets {
 
   /** Whether a resolver takes the reference. A string without a registered prefix is a URL or a chat asset. */
   handles(reference: string): boolean {
-    return this.resolvers.has(reference.slice(0, reference.indexOf(':')))
+    return this.resolverOf(reference) !== undefined
   }
 
   /** The URL of a reference, or `undefined` while the file is not there. */
   resolve(reference: string): string | undefined {
+    return this.resolverOf(reference)?.(reference.slice(reference.indexOf(':') + 1))
+  }
+
+  /** The resolver of the prefix of a reference. A reference without a prefix has none. */
+  private resolverOf(reference: string): ((id: string) => string | undefined) | undefined {
     const colon = reference.indexOf(':')
-    return colon > 0 ? this.resolvers.get(reference.slice(0, colon))?.(reference.slice(colon + 1)) : undefined
+    return colon > 0 ? this.resolvers.get(reference.slice(0, colon)) : undefined
   }
 }
 
@@ -100,7 +105,7 @@ const lockedContext: BubbleCardContext = {
   update: async () => {},
 }
 
-/** The context of the card that draws now. */
+/** The context of the card that draws now. Outside a bubble, for example in a story, a card gets a locked context. */
 export function useBubbleCardContext(): BubbleCardContext {
   return inject(bubbleCardContextKey, lockedContext)
 }
@@ -134,7 +139,7 @@ export interface BubbleCard<TData> {
   last?: true
 }
 
-/** What draws one part: a component, and its props. */
+/** What `draw` returns when its card takes a part. A card that does not take it returns `undefined`. */
 export interface BubbleCardView {
   component: Component
   props: Record<string, unknown>

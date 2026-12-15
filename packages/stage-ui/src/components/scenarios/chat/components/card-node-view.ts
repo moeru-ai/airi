@@ -33,10 +33,8 @@ export default defineComponent({
     event: (_event: CardEvent, _phase: CardEventPhase) => true,
   },
   setup(props, { emit }) {
-    const report = (event: CardEvent, phase: CardEventPhase) => emit('event', event, phase)
-
     function pressListeners(element: CardElement, name: string) {
-      const press = () => report({ name, value: element.value }, 'press')
+      const press = () => emit('event', { name, value: element.value }, 'press')
       // A button takes the keyboard by itself. Another element gets the role and the keys of one.
       const keyboard = element.tag === 'button'
         ? {}
@@ -73,7 +71,7 @@ export default defineComponent({
             frame = 0
             if (moved.dx === 0 && moved.dy === 0)
               return
-            report({ name, value: { phase: 'move', ...moved } }, 'move')
+            emit('event', { name, value: { phase: 'move', ...moved } }, 'move')
             moved = { dx: 0, dy: 0 }
           }
           const move = (next: PointerEvent) => {
@@ -87,7 +85,7 @@ export default defineComponent({
             ended = true
             cancelAnimationFrame(frame)
             flush()
-            report({ name, value: { phase: 'end' } }, 'end')
+            emit('event', { name, value: { phase: 'end' } }, 'end')
             target.removeEventListener('pointermove', move as EventListener)
             for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
               target.removeEventListener(type, end)
@@ -111,11 +109,11 @@ export default defineComponent({
           if (!event.ctrlKey)
             return
           event.preventDefault()
-          report({ name, value: { phase: 'move', scale: Math.exp(-event.deltaY / 100) } }, 'move')
+          emit('event', { name, value: { phase: 'move', scale: Math.exp(-event.deltaY / 100) } }, 'move')
           clearTimeout(pinchEnds.get(name))
           pinchEnds.set(name, setTimeout(() => {
             pinchEnds.delete(name)
-            report({ name, value: { phase: 'end' } }, 'end')
+            emit('event', { name, value: { phase: 'end' } }, 'end')
           }, PINCH_END_MS))
         },
       }
@@ -128,8 +126,8 @@ export default defineComponent({
     function inputListeners(name: string) {
       const text = (event: Event) => (event.target as HTMLInputElement | HTMLTextAreaElement).value
       return {
-        onInput: (event: Event) => report({ name, value: text(event) }, 'move'),
-        onChange: (event: Event) => report({ name, value: text(event) }, 'end'),
+        onInput: (event: Event) => emit('event', { name, value: text(event) }, 'move'),
+        onChange: (event: Event) => emit('event', { name, value: text(event) }, 'end'),
       }
     }
 

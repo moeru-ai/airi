@@ -44,11 +44,10 @@ export function useExtensionImport() {
   }
 
   async function cancel() {
-    const current = plan.value
-    if (!current)
+    if (!plan.value)
       return
     try {
-      await store.cancelDirectoryImport({ planId: current.planId })
+      await store.cancelDirectoryImport({ planId: plan.value.planId })
       plan.value = undefined
     }
     catch (error) {

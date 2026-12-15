@@ -55,7 +55,7 @@ export const recipeCardsSchema = v.pipe(
   v.check(cards => new Set(cards.map(card => card.name)).size === cards.length, 'Two cards of a recipe share a name.'),
 )
 
-/** A capability that the code of a recipe uses, with its purpose and the grant of the owner. */
+/** A capability that the code of a recipe uses. `allowed` stays on this device and never goes into a file. */
 export const recipePermissionSchema = v.strictObject({
   kind: v.picklist(['network', 'files', 'model']),
   purpose: v.string(),

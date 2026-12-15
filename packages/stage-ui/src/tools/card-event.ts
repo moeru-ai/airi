@@ -51,9 +51,6 @@ function partOf(messages: readonly ChatHistoryItem[], kind: string, partId: stri
  * An event from the model keeps the update, the end, and the wake, so the model can start a timer that it showed. A
  * send, a report, an ask, or a fetch from it drops, so a card and the model cannot call each other in a loop. A part
  * that ended takes no events.
- *
- * Use when:
- * - A usable recipe brings cards, and the run belongs to a session. The caller offers the tool only then.
  */
 export async function createCardEventTool(options: {
   recipes: readonly Recipe[]

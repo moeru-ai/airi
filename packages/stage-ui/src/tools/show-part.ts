@@ -57,10 +57,7 @@ export const showPartContent: ToolContent = { kind: 'part', contentOf: partOf }
 
 /**
  * Creates the tool that shows a part in the reply, drawn by a card of a usable recipe. The steps of a recipe tell the
- * model when to show its parts. The description lists every card with an example of its data.
- *
- * Use when:
- * - A usable recipe brings cards. The caller offers the tool only then.
+ * model when to show its parts, and the example of each card shows the model the shape of its data.
  */
 export async function createShowPartTool(recipes: readonly Recipe[]): Promise<Tool[]> {
   const cards = recipes.flatMap(recipe => (recipe.cards ?? []).map(card => ({ recipe, card, kind: recipeCardKind(recipe.id, card.name) })))

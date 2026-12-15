@@ -78,10 +78,6 @@ export type CardDispatchResult
 /**
  * The part that `partId` names in a stored reply, while it takes events: its card did not end it. Two parts of one kind
  * live side by side, for example two reminders, so each event names its part.
- *
- * @example
- * livePartOf(messages, 'reply-1', 'board')
- * // => { type: 'part', id: 'board', kind: 'recipe/user:a/board', ... }, or undefined after its card ended it
  */
 export function livePartOf(messages: readonly ChatHistoryItem[], messageId: string, partId: string): ChatSlicesPart | undefined {
   const message = messages.find(entry => entry.id === messageId)

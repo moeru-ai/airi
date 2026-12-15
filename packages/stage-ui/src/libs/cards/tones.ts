@@ -6,7 +6,6 @@ export type CardTone = (typeof CARD_TONES)[number]
 /** The hue of each tone, in OKLCH degrees. The frame of a card sets it as `--chromatic-hue`. */
 export const CARD_TONE_HUES: Record<CardTone, number> = { sky: 237, violet: 293, lime: 131, rose: 16, amber: 70 }
 
-/** Whether a text names a tone. */
 export function isCardTone(value: unknown): value is CardTone {
   return CARD_TONES.includes(value as CardTone)
 }

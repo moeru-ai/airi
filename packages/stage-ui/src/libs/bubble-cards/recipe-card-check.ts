@@ -1,4 +1,4 @@
-import type { CardElement, CardNode } from './card-node'
+import type { CardNode } from './card-node'
 import type { CardEvent, CardScript } from './script'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -10,29 +10,25 @@ import { readCardNode } from './card-node'
 /** A card whose events wake each other runs at most this many in a check. */
 const MAX_CHECKED_EVENTS = 64
 
-/**
- * The events that the elements of a card send, as the host sends them: a press with its value, the move and the end of
- * a drag, and the move and the end of a pinch.
- */
+/** The events that the elements of a card send, made up in the shapes that the host sends, so the check can run `on`. */
 function eventsOf(node: CardNode, events: CardEvent[] = []): CardEvent[] {
   if (typeof node === 'string')
     return events
-  const element: CardElement = node
-  if (element.events.press)
-    events.push({ name: element.events.press, value: element.value })
-  if (element.events.drag)
-    events.push({ name: element.events.drag, value: { phase: 'move', dx: 4, dy: 3 } }, { name: element.events.drag, value: { phase: 'end' } })
-  if (element.events.zoom)
-    events.push({ name: element.events.zoom, value: { phase: 'move', scale: 1.1 } }, { name: element.events.zoom, value: { phase: 'end' } })
+  if (node.events.press)
+    events.push({ name: node.events.press, value: node.value })
+  if (node.events.drag)
+    events.push({ name: node.events.drag, value: { phase: 'move', dx: 4, dy: 3 } }, { name: node.events.drag, value: { phase: 'end' } })
+  if (node.events.zoom)
+    events.push({ name: node.events.zoom, value: { phase: 'move', scale: 1.1 } }, { name: node.events.zoom, value: { phase: 'end' } })
   // A field sends its text, here a number, because a field of numbers is the one whose script reads the text most.
-  if (element.events.input)
-    events.push({ name: element.events.input, value: '12' })
-  for (const child of element.children)
+  if (node.events.input)
+    events.push({ name: node.events.input, value: '12' })
+  for (const child of node.children)
     eventsOf(child, events)
   return events
 }
 
-/** The Tabler icon names that the elements name: the icon of a card frame, and each `icon` element. */
+/** The icon names of a card, which must be Tabler names, as an unknown name draws an empty square. */
 function iconsOf(node: CardNode, names = new Set<string>()): Set<string> {
   if (typeof node === 'string')
     return names
@@ -43,6 +39,24 @@ function iconsOf(node: CardNode, names = new Set<string>()): Set<string> {
   for (const child of node.children)
     iconsOf(child, names)
   return names
+}
+
+/** Loads a module for a check, runs `use` on it, and frees it. A module that does not load is the one problem. */
+async function withModule(module: string, use: (script: CardScript) => string[] | Promise<string[]>): Promise<string[]> {
+  let script: CardScript
+  try {
+    const { CardScript } = await import('./script')
+    script = await CardScript.load(module, 'recipe-check.js')
+  }
+  catch (error) {
+    return [`The module does not load: ${errorMessageFrom(error) ?? 'unknown error'}`]
+  }
+  try {
+    return await use(script)
+  }
+  finally {
+    script.dispose()
+  }
 }
 
 /** A card of a recipe, with the data of the part to check it on. */
@@ -64,16 +78,8 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
     return []
   if (!module)
     return cards.map(card => `The card "${card.name}" needs a module that exports \`cards.${card.name}\`.`)
-  let script: CardScript
-  try {
-    const { CardScript } = await import('./script')
-    script = await CardScript.load(module, 'recipe-check.js')
-  }
-  catch (error) {
-    return [`The module does not load: ${errorMessageFrom(error) ?? 'unknown error'}`]
-  }
-  const problems: string[] = []
-  try {
+  return withModule(module, async (script) => {
+    const problems: string[] = []
     for (const card of cards) {
       const view = script.explainView(card.data, null, card.name)
       if ('problem' in view) {
@@ -115,11 +121,8 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
           queue.push({ event: { name: outcome.effects.wake.name, value: outcome.effects.wake.value }, state: outcome.effects.update ? outcome.effects.update.state : state })
       }
     }
-  }
-  finally {
-    script.dispose()
-  }
-  return problems
+    return problems
+  })
 }
 
 /** Whether a value is a JSON Schema of an object, as a tool of a chat takes its parameters. */
@@ -140,16 +143,8 @@ function isObjectSchema(value: unknown) {
 export async function problemsOfRecipeTools(module: string | undefined): Promise<string[]> {
   if (!module)
     return []
-  let script: CardScript
-  try {
-    const { CardScript } = await import('./script')
-    script = await CardScript.load(module, 'recipe-check.js')
-  }
-  catch (error) {
-    return [`The module does not load: ${errorMessageFrom(error) ?? 'unknown error'}`]
-  }
-  const problems: string[] = []
-  try {
+  return withModule(module, (script) => {
+    const problems: string[] = []
     for (const name of script.keys(['tools'])) {
       if (typeof script.read(['tools', name, 'description']) !== 'string')
         problems.push(`Tool "${name}" needs a description: a string that says what it computes.`)
@@ -159,9 +154,6 @@ export async function problemsOfRecipeTools(module: string | undefined): Promise
       if (parameters !== undefined && !isObjectSchema(parameters))
         problems.push(`Tool "${name}": \`parameters\` must be a JSON Schema of an object, for example { type: 'object', properties: { row: { type: 'integer' } }, required: ['row'] }.`)
     }
-  }
-  finally {
-    script.dispose()
-  }
-  return problems
+    return problems
+  })
 }

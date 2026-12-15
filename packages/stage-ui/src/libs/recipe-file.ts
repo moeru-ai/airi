@@ -59,8 +59,6 @@ export function recipeFileNameOf(name: string): string {
  *
  * A decision answer that leads to another recipe names that recipe by its id on the device that exported it. The
  * answers whose recipe this device does not have drop, so they reply as usual.
- *
- * @returns The recipe, or `undefined` when the text is not a recipe file.
  */
 export function readRecipeFile(text: string, knownRecipeIds: ReadonlySet<string>): RecipeFields | undefined {
   let json: unknown

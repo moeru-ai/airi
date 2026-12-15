@@ -164,7 +164,7 @@ async function decide(choice: 'once' | 'always' | 'deny') {
 function dispatch(event: CardEvent, base?: { state: unknown, text: string }): Promise<CardDispatchResult> {
   if (preview)
     return preview.dispatch(event, 'hand', { base })
-  return runtimeStore.dispatch(place.value!, event, base)
+  return runtimeStore.dispatch(place.value!, event, 'hand', base)
 }
 
 /** Runs the effects that need the hand of the owner in this view. */

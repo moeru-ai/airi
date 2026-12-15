@@ -716,7 +716,7 @@ export const useChatStore = defineStore('chat', () => {
         recipes: usable,
         sessionId,
         messages: () => chatSession.getSessionMessages(sessionId),
-        dispatch: (place, event) => cardRuntime.dispatchFromModel(place, event),
+        dispatch: (place, event) => cardRuntime.dispatch(place, event, 'model'),
       }),
       ...await createRecipeTools(usable),
     ]
@@ -739,7 +739,7 @@ export const useChatStore = defineStore('chat', () => {
       // The owner can turn proposals off. Every proposal waits for the owner's approval.
       ...(ownerOnly && recipes.proposalsEnabled
         ? await createProposeRecipeTool({
-            propose: recipe => recipes.propose(recipe),
+            propose: recipe => recipes.propose(recipe, 'model'),
             approve: async (id) => {
               await recipes.approve(id)
               await recipes.setEnabled(id, true)

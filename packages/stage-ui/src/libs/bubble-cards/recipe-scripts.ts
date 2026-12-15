@@ -9,7 +9,7 @@ import type { CardScript } from './script'
  */
 const loaded = new Map<string, { module: string, script: Promise<CardScript> }>()
 
-/** The loaded module of a recipe. It rejects when the module does not load. */
+/** The loaded module of a recipe. A module that failed leaves the cache, so a fixed module loads on the next call. */
 export function recipeScriptOf(recipe: Pick<Recipe, 'id' | 'module'>): Promise<CardScript> {
   const module = recipe.module ?? ''
   const cached = loaded.get(recipe.id)
@@ -27,7 +27,7 @@ export function recipeScriptOf(recipe: Pick<Recipe, 'id' | 'module'>): Promise<C
   return script
 }
 
-/** Frees the modules of the recipes that are not in `ids`. */
+/** Frees the modules of the recipes that are not in `ids`. The runtime of the parts calls it when the usable recipes change. */
 export function keepRecipeScripts(ids: ReadonlySet<string>) {
   for (const [id, entry] of loaded) {
     if (ids.has(id))
