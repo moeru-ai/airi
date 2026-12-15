@@ -1662,7 +1662,7 @@ export const useChatStore = defineStore('chat', () => {
    * Freeze request settings before asynchronous provider and session startup.
    * `invoked` holds the recipes that this message invoked by keyword.
    */
-  async function prepareSend(payload: ChatSendPayload, signal: AbortSignal, voice: boolean, extra: HostSendOptions = {}, invoked: readonly Recipe[] = []): Promise<ChatOrchestratorSendOptions> {
+  async function prepareSend(payload: ChatSendPayload & { messageId: string }, signal: AbortSignal, voice: boolean, extra: HostSendOptions = {}, invoked: readonly Recipe[] = []): Promise<ChatOrchestratorSendOptions> {
     if (!await chatSession.loadSession(payload.sessionId))
       throw new Error('Failed to load the target chat session')
     const reachable = reachableRecipesFor(payload, extra, invoked)
@@ -1772,8 +1772,8 @@ export const useChatStore = defineStore('chat', () => {
                 decisions,
                 recipes: recipes.usable,
                 start: (recipe) => {
-                  // The stored message names the card that wrote it, whichever way the send came: a press, a report, or a retry.
-                  const card = payload.messageId ? cardOfTurn(payload.sessionId, payload.messageId) : undefined
+                  // The stored message names the card that wrote it, whichever way the send came: a press of the card, or a retry.
+                  const card = cardOfTurn(payload.sessionId, payload.messageId)
                   return startRecipe(recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card), sentByCard: card })
                 },
               })
@@ -1804,7 +1804,7 @@ export const useChatStore = defineStore('chat', () => {
     })
     // A background recipe starts once the owner's message is stored, so its task never runs for a refused send.
     void request.accepted.then(() => {
-      // The stored message names the card that wrote it, whichever way the send came: a press, a report, or a retry.
+      // The stored message names the card that wrote it, whichever way the send came: a press of the card, or a retry.
       const card = cardOfTurn(payload.sessionId, messageId)
       for (const recipe of invoked.filter(isBackgroundRecipe))
         void startRecipe(recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card), sentByCard: card })
