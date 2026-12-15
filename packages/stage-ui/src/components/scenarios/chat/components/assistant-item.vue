@@ -27,7 +27,7 @@ import { useBubbleGrowth } from '../composables/use-bubble-growth'
 import { splitTextImages } from '../text-images'
 import { getChatHistoryItemCopyText } from '../utils'
 import { ChatActionMenu } from './action-menu'
-import { approvalCallsPending, builtinApprovalTools } from './approval-tools'
+import { builtinApprovalTools } from './approval-tools'
 import { groupToolCallSlices } from './tool-call-group'
 import { createToolCallResultLookup, resolveToolCallBlockState } from './tool-call-results'
 import { builtinToolCallWidgets } from './tool-call-widgets'
@@ -131,6 +131,8 @@ function emitToolCallRerun(sliceIndex: number, payload: ToolCallRerunRequest) {
 
 const toolCallWidgets = computed<ChatToolCallWidgetRegistry>(() => ({ ...builtinToolCallWidgets, ...props.toolCallWidgets }))
 
+const approvalTools = new Set(Object.keys(builtinApprovalTools))
+
 /** The reply waits for the owner on an approval card, and goes on only after the decision. */
 const waitsForOwner = computed(() => props.streaming && resolvedSlices.value.some(slice => slice.type === 'tool-call' && approvalStates.get(slice.toolCall.toolCallId)?.status === 'waiting'))
 
@@ -149,13 +151,12 @@ const pendingLabel = computed(() => {
     return t(pendingKey ?? 'stage.chat.reply-card.drawing')
   }
   const call = props.message.pendingCall
-  const callKey = call ? approvalCallsPending[call]?.pendingKey : undefined
+  const callKey = call && approvalTools.has(call) ? builtinApprovalTools[call].pendingKey : undefined
   return callKey ? t(callKey) : undefined
 })
 
 // A call with its own renderer shows by itself. Every other call joins a group with the calls next to it.
 // A call that asks the owner to allow a change shows as an approval card, in every chat.
-const approvalTools = new Set(builtinApprovalTools)
 
 /**
  * Whether a call of an approval tool shows as a card. A call that runs or waits does, once its tool sends the request.
