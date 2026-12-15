@@ -231,7 +231,7 @@ export function useDataMaintenance() {
       state: () => ({ recipes: recipesStore.recipes }),
       restore: (state) => {
         const { recipes } = state as v.InferOutput<typeof moduleSettingsSchemas.recipes>
-        recipesStore.$patch(current => Object.assign(current, { recipes }))
+        recipesStore.$patch((current: object) => Object.assign(current, { recipes }))
       },
     },
     memory: {
