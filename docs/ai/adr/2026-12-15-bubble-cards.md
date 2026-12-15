@@ -287,7 +287,7 @@ What the owner can import, the owner can export.
 
 ### A proposed recipe shows a preview in the chat
 
-The approval card of a proposed recipe draws each of its cards with the example part. The owner can use the preview. It sends nothing and stores nothing.
+The approval card of a proposed recipe draws each of its cards with the example part. The owner can use the preview. It sends nothing and stores nothing. Once the owner acts on a preview, a line under it says so, because a count that starts from the stored data and later goes back reads as a fault otherwise.
 
 The approval card has three actions:
 
@@ -297,6 +297,14 @@ The approval card has three actions:
 
 Settings shows the same preview on the row of the proposal. An approval in one place settles the other.
 
+A proposal lives as long as its request:
+
+- A rejection removes it, and so does a run that stops before the owner decides.
+- A request for changes keeps it until the turn ends, so the next call of the turn changes only what the owner asked for. An approval of a version that changed after its card showed it does the same. The end of the turn removes what no call took.
+- A newer call of another conversation that takes the record keeps it for its own card.
+- When the context of the chat turns starts, it removes each proposal of the character that no call holds, for example one whose call ended with a restart of the app.
+- A recipe that the owner imported is no proposal of the character, so it stays.
+
 ### The character changes a recipe with only the changes
 
 The character can change every recipe, one that waits for approval included. A change sends only what changes, because a whole recipe repeats its code: on the recipes of one device, the code was 70 to 92 percent of a proposal, and a whole proposal was 800 to 2900 tokens where a change of one line was 50 to 110.
@@ -305,7 +313,7 @@ The character can change every recipe, one that waits for approval included. A c
 - `builtIn_proposeRecipe` with `recipe` set to a name changes that recipe. A null field keeps its value. `moduleEdits` replace text that occurs exactly once in the code, in order, and an edit that does not apply comes back as a problem. `cards` and `permissions` replace their whole list.
 - A recipe that waits for approval takes the change in place.
 - A change writes only the fields that it changes, in one write of the store. A field that it leaves keeps what the owner wrote meanwhile.
-- An approved recipe runs on as it is. Its change waits in its own record, which names the recipe in `replaces` and keeps in `base` the fields of the recipe when the change began. Settings lists it under the same name as a change that waits. A later change goes into the same record. An answer of a decision cannot lead to such a record, because its id goes with the approval.
+- An approved recipe runs on as it is. Its change waits in its own record, which names the recipe in `replaces` and keeps in `base` the fields of the recipe when the change began. Settings shows no row of its own for it: the row of the recipe says in red that a new version waits, and the owner opens the new version on its edit page, where the owner approves or rejects it. A later change goes into the same record. An answer of a decision cannot lead to such a record, because its id goes with the approval.
 - The approval card shows what the approval saves. A change of an approved recipe names the parts that the approval moves into it, and its title and its approve button say that it changes the recipe. An answer of a decision that leads to another recipe keeps that action, also when the change rewrites the question.
 - An approval moves into the recipe only the fields that the change changed since `base`, and the record of the change goes. The recipe keeps its id, its switch, and its source, so its parts in the chat take the new cards. A capability keeps the grant of the owner while its kind and its purpose stay the same. A new or changed purpose asks again.
 - An approval carries the content that its card showed. A record whose content another write changed since then stays, and the model reads the recipe again. The content compares as the card lists changes, so a grant of the owner on the card is no change. Settings and the store announce each approval and removal by the id of the record, so a card that waits on it ends with the same decision.

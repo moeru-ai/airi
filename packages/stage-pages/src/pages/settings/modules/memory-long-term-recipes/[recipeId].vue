@@ -6,12 +6,13 @@ import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import RecipeEditor from '../components/recipe-editor.vue'
 
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const recipesStore = useRecipesStore()
 const { recipes, decisionTargets } = storeToRefs(recipesStore)
 const { trackMemoryItemManaged } = useAnalytics()
@@ -29,6 +30,31 @@ onMounted(async () => {
   loaded.value = true
 })
 
+/**
+ * Approves the stored version. A new version moves into its recipe and leaves no record of its own, so the page goes
+ * on with that recipe.
+ */
+async function approve() {
+  const current = recipe.value
+  if (!current)
+    return
+  await recipesStore.accept(current.id)
+  if (current.replaces)
+    void router.replace(`/settings/modules/memory-long-term-recipes/${encodeURIComponent(current.replaces)}`)
+}
+
+/**
+ * Rejects the proposal or the new version. It goes, and a card in the chat that waits on it ends with the rejection. The
+ * page goes on with the recipe that a new version replaced, or back to the list.
+ */
+async function reject() {
+  const current = recipe.value
+  if (!current)
+    return
+  await recipesStore.remove(current.id)
+  void router.replace(current.replaces ? `/settings/modules/memory-long-term-recipes/${encodeURIComponent(current.replaces)}` : '/settings/modules/memory-long-term-recipes')
+}
+
 /** Saves the edits. The page stays, so the owner can go on with the recipe. */
 async function save(fields: RecipeFields) {
   await recipesStore.update(recipeId.value, fields)
@@ -44,6 +70,8 @@ async function save(fields: RecipeFields) {
     :recipe="recipe"
     :targets="decisionTargets"
     @save="save"
+    @approve="approve"
+    @reject="reject"
   />
   <p v-else-if="loaded" :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
     {{ t(`${KEY}.missing`) }}

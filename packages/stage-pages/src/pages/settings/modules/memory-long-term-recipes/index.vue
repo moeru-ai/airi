@@ -94,7 +94,7 @@ function exampleOf(id: BuiltinId): BubblePart | undefined {
 
 const tab = ref<RecipeTab>('conversation')
 const tabOptions = computed(() => [
-  { label: `${t(`${KEY}.tabs.conversation`)} · ${BUILTIN_RECIPES.length + recipes.value.length}`, value: 'conversation' as const, icon: 'i-mingcute:chat-3-line' },
+  { label: `${t(`${KEY}.tabs.conversation`)} · ${BUILTIN_RECIPES.length + recipes.value.filter(recipe => !recipe.replaces).length}`, value: 'conversation' as const, icon: 'i-mingcute:chat-3-line' },
   { label: t(`${KEY}.tabs.auto_run`), value: 'auto-run' as const, icon: 'i-mingcute:alarm-1-line' },
 ])
 const choosingType = ref(false)
@@ -146,7 +146,8 @@ function answersOf(decision: NonNullable<Recipe['decision']>) {
 const deleted = ref<ReadonlyMap<string, string>>(new Map())
 /** Every recipe the page has shown, in the order it came. A deleted one keeps its place in this order. */
 const seen = ref<string[]>([])
-watch(() => recipes.value.map(recipe => recipe.id), (ids) => {
+// A new version that waits for approval shows inside the cell of its recipe, so it takes no place of its own.
+watch(() => recipes.value.filter(recipe => !recipe.replaces).map(recipe => recipe.id), (ids) => {
   const known = new Set(seen.value)
   seen.value = [...seen.value, ...ids.filter(id => !known.has(id))]
 }, { immediate: true })
@@ -157,6 +158,8 @@ const items = computed(() => [
 ])
 const builtinOf = (id: string) => BUILTIN_RECIPES.find(recipe => recipe.id === id)
 const recipeOf = (id: string) => recipes.value.find(recipe => recipe.id === id)
+/** The new version of a recipe that waits for approval. The owner approves it on its edit page. */
+const newVersionOf = (id: string) => recipes.value.find(recipe => recipe.replaces === id)
 
 // A long preview folds to half of the visible page and shows at most the visible page in full, as on the Tool Cards page.
 const root = useTemplateRef<HTMLElement>('root')
@@ -396,11 +399,23 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
               <span :class="['-mt-1.5 flex items-center gap-1', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
                 <template v-if="!recipeOf(item)!.approved">
                   <span :class="['i-mingcute:shield-shape-line', 'shrink-0 text-xs']" aria-hidden="true" />
-                  <!-- A change of an approved recipe waits beside it, under the same name, until the owner approves it. -->
-                  <span :class="['shrink-0']">{{ t(recipeOf(item)!.replaces ? `${KEY}.pending_change` : `${KEY}.pending_short`) }} ·</span>
+                  <span :class="['shrink-0']">{{ t(`${KEY}.pending_short`) }} ·</span>
                 </template>
                 <span :class="['min-w-0 truncate']">{{ metaOf(recipeOf(item)!) }}</span>
               </span>
+              <!-- The new version opens on its edit page, where the owner reads it and approves it. -->
+              <button
+                v-if="newVersionOf(item)"
+                type="button"
+                :class="[
+                  '-mt-1 self-start flex items-center gap-1', 'text-xs font-medium',
+                  'text-red-600 dark:text-red-400', 'transition-colors duration-150', 'hover:text-red-700 dark:hover:text-red-300',
+                ]"
+                @click="editRecipe(newVersionOf(item)!.id)"
+              >
+                {{ t(`${KEY}.new_version`) }}
+                <span :class="['i-mingcute:right-line', 'text-sm']" aria-hidden="true" />
+              </button>
               <p v-if="recipeOf(item)!.description" :class="['text-xs', 'text-neutral-700 dark:text-neutral-300']">
                 {{ recipeOf(item)!.description }}
               </p>

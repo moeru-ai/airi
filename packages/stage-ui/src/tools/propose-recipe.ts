@@ -89,7 +89,7 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '- cards and permissions replace the whole list when you give them.',
   '- An approved recipe runs on as it is until the owner approves the change. Its parts in the chat take the new cards then.',
   '- The owner can also ask for changes on the card. Then the recipe waits as it is, and you change it the same way, with only those changes.',
-  'The call shows the recipe on a card and waits for the owner\'s approval. The result tells you the decision. A recipe that the owner did not decide on waits in Settings, under Modules, Long-term memory, Recipes.',
+  'The call shows the recipe on a card and waits for the owner\'s approval. The result tells you the decision. The proposal lives as long as its card: when the card ends without an approval, the proposal goes.',
   '',
   cardElementsPrompt(),
 ].join('\n')
@@ -246,7 +246,34 @@ function endOlderCard(proposalId: string) {
   }
 }
 
-/** What a proposal says a recipe does: every field but the ones that the device sets. */
+/**
+ * The proposals that a turn keeps after their card ended, by id. A request for changes, and an approval of a version
+ * that changed after the card showed it, keep the proposal for the next call of the same turn. The end of the turn
+ * removes what no call took.
+ */
+const keptProposals = new Map<string, { turnId: string, discard: (id: string) => Promise<void> }>()
+
+/** Removes the proposals that the turn kept and that no call took since. The chat calls it when the turn settles. */
+export async function releaseProposals(turnId: string) {
+  for (const [id, kept] of keptProposals) {
+    if (kept.turnId !== turnId)
+      continue
+    keptProposals.delete(id)
+    if (!liveCalls.has(id))
+      await kept.discard(id)
+  }
+}
+
+/**
+ * Removes each proposal of the model that no call holds, for example one whose call ended with a restart of the app. A
+ * proposal lives as long as its card. The calls run where the chat turns run, so only that context can call it.
+ */
+export async function dropUnheldProposals(recipes: readonly Recipe[], discard: (id: string) => Promise<void>) {
+  for (const recipe of recipes) {
+    if (recipe.source === 'model' && !recipe.approved && !liveCalls.has(recipe.id) && !keptProposals.has(recipe.id))
+      await discard(recipe.id)
+  }
+}
 
 /** A recipe in the shape of the input of the tool, so the model reads it and changes some of its fields. */
 function inputOf(recipe: Recipe): ProposalInput {
@@ -360,6 +387,8 @@ function recipeRequestOf(recipe: RecipeContent, subject: string, nameOf: (id: st
 }
 
 interface CreateProposeRecipeToolOptions {
+  /** The turn that offers the tool. A proposal that its card leaves for a next call goes when this turn settles. */
+  turnId: string
   /** Every recipe of the owner, the ones that wait for approval included, so the model can read and change them. */
   recipes: () => readonly Recipe[]
   /** Stores the proposal unapproved, so Settings lists it while the owner decides. */
@@ -480,6 +509,7 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         // ends its card now. An approval of that card would find another version anyway.
         endOlderCard(proposal.id)
         liveCalls.set(proposal.id, toolCallId)
+        keptProposals.delete(proposal.id)
         // The id that stays while the owner and the model change the recipe: the approved recipe, or the proposal.
         const subject = proposal.replaces ?? proposal.id
         // A change of an approved recipe lists what the approval moves into it. A change of a proposal lists what this
@@ -489,7 +519,7 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         const approved = proposal.replaces ? read.find(recipe => recipe.id === proposal.replaces) : undefined
         const losesStorage = Boolean(approved) && proposal.module !== proposal.base?.module && await losesStorageOf(approved?.module, proposal.module)
         const request = recipeRequestOf(proposal, subject, nameOf, cards.length || proposal.cards?.length ? { id: proposal.id, module: proposal.module, cards: proposal.cards ?? [] } : undefined, draft ? { parts, ofApproved: Boolean(proposal.replaces), losesStorage } : undefined)
-        // The proposal waits in Settings too, so the window does not lose it. A decision there ends the card with it.
+        // Settings shows the proposal while the card waits. A decision there ends the card with it.
         let decidedElsewhere: boolean | undefined
         const stopWatching = options.watchProposal(proposal.id, (approved) => {
           decidedElsewhere = approved
@@ -504,8 +534,12 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         let accepted: 'accepted' | 'gone' | 'stale' | undefined
         if (decidedElsewhere === undefined && decision?.approved)
           accepted = await options.approve(proposal.id, proposal)
-        // A request for changes keeps the proposal, so the next call changes only what the owner asked for.
-        else if (decidedElsewhere === undefined && decision && !decision.feedback)
+        // The proposal lives as long as its request. A request for changes and a stale approval keep it until this turn
+        // ends, for the next call. A decision in Settings already settled it, a newer call owns a replaced one, and an
+        // imported recipe stays.
+        if (decision?.feedback || accepted === 'stale')
+          keptProposals.set(proposal.id, { turnId: options.turnId, discard: options.discard })
+        else if (decidedElsewhere === undefined && !replaced && accepted === undefined && proposal.source === 'model')
           await options.discard(proposal.id)
         if (accepted === 'stale' || accepted === 'gone') {
           return JSON.stringify({
@@ -523,8 +557,8 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
             : proposal.replaces ? `The recipe "${proposal.name}" runs with the change now.` : `The recipe "${proposal.name}" is saved and on.`,
           replaced
             ? `Another conversation changed the recipe "${proposal.name}" meanwhile, so this card ended without a decision. The newer change waits for the owner on its own card. Read the recipe "${subject}" again before you change it.`
-            : `The run stopped before the owner decided. The ${proposal.replaces ? 'change of the recipe' : 'recipe proposal'} "${proposal.name}" waits for the owner's approval in Settings, under Modules, Long-term memory, Recipes.`,
-          feedback => `The owner asked for changes before deciding. The recipe "${proposal.name}" waits as it is now. Call ${PROPOSE_RECIPE_TOOL_NAME} again with recipe "${subject}", and give only what changes. The owner asked for this:\n${feedback}`,
+            : `The run stopped before the owner decided, so the ${proposal.replaces ? 'change of the recipe' : 'recipe proposal'} "${proposal.name}" is gone.`,
+          feedback => `The owner asked for changes before deciding. The recipe "${proposal.name}" waits as it is now until this turn ends. Call ${PROPOSE_RECIPE_TOOL_NAME} again with recipe "${subject}", and give only what changes. The owner asked for this:\n${feedback}`,
         )
       },
     }),

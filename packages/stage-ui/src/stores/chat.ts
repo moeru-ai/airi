@@ -52,7 +52,7 @@ import { composeDrawCardPrompt, createDrawCardTool, DRAW_CARD_TOOL_NAME, drawCar
 import { createJudgeRecipeTool, judgmentSkillText } from '../tools/judge-recipe'
 import { projectMcpCatalogHistory } from '../tools/mcp-catalog-projection'
 import { composeMemoryPrompt, createMemoryApprovalTools, createMemoryTools } from '../tools/memory'
-import { composeRecipeProposalPrompt, createProposeRecipeTool } from '../tools/propose-recipe'
+import { composeRecipeProposalPrompt, createProposeRecipeTool, releaseProposals } from '../tools/propose-recipe'
 import { createRecipeTools } from '../tools/recipe-tools'
 import { createSearchIconsTool } from '../tools/search-icons'
 import { createShowPartTool, SHOW_PART_TOOL_NAME, showPartContent } from '../tools/show-part'
@@ -747,6 +747,7 @@ export const useChatStore = defineStore('chat', () => {
       // Every proposal waits for the owner's approval.
       ...(ownerOnly
         ? await createProposeRecipeTool({
+            turnId,
             recipes: () => recipes.recipes,
             propose: recipe => recipes.propose(recipe, 'model'),
             proposeChange: (targetId, fields) => recipes.proposeChange(targetId, fields),
@@ -1353,6 +1354,8 @@ export const useChatStore = defineStore('chat', () => {
       // The events that the model sent to the parts of the reply ran when the reply was stored. A turn that stored no
       // reply, for example one that the owner stopped, runs none of them.
       cardRuntime.dropReply(event.turnId)
+      // A proposal lives as long as its card. One that the turn kept for a next call that never came goes now.
+      void releaseProposals(event.turnId)
       settleOwnedTurnSpan(event)
       getSpeechBusContext().emit(voiceGenerationEnded, event)
     },

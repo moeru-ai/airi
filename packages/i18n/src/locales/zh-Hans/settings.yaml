@@ -1262,8 +1262,11 @@ pages:
           model: 角色提议的
           imported: 导入的
         approve: 批准
+        reject: 拒绝
         pending_short: 等你批准
-        pending_change: 修改等你批准
+        new_version: 有新版本等你批准
+        new_version_note: 这是等你批准的新版本。批准后，它会替换现在的配方。
+        approve_unsaved: 先保存或放弃修改，再批准。
         remove_confirm: 再点一次删除
         deleted: '已删除「{name}」。'
         discard: 放弃修改

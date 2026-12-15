@@ -86,6 +86,8 @@ const idPrefix = `card-${useId()}`
 const sharedStored = computed(() => props.owner ? storedOfCard(props.script, props.owner) : null)
 /** What a preview stored, which stays in the view. Until the preview stores, it reads the storage of the recipe. */
 const previewStored = shallowRef<{ value: unknown }>()
+/** Set once the owner acts on a preview, which then says that nothing it does is saved. */
+const previewTouched = shallowRef(false)
 const stored = computed(() => previewStored.value ? previewStored.value.value : sharedStored.value)
 
 /** Ticks while a card that counts time from `Date` shows, so it draws again. Nothing stores the ticks. */
@@ -261,6 +263,8 @@ function releaseMoving(before: BubblePart) {
 async function onEvent(event: CardEvent, phase: CardEventPhase) {
   if (locked.value)
     return
+  if (context.preview)
+    previewTouched.value = true
   if (phase === 'move') {
     // A move only draws. Every other effect waits for the end, so a drag never sends on each frame.
     const outcome = props.script.explainOn(event, props.part.data, state.value, props.card, stored.value)
@@ -310,6 +314,13 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
         <Button size="sm" :label="t('stage.chat.card-permission.allow-always')" @click="decide('always')" />
         <Button size="sm" variant="secondary" :label="t('stage.chat.card-permission.deny')" @click="decide('deny')" />
       </div>
+    </div>
+    <!-- A preview reads the stored data of its recipe and keeps what it does in this view. Once the owner acts on it,
+      it says so, so a count that goes back later does not read as a fault. -->
+    <!-- A div, because the card styles reset the margin of each paragraph that a script draws. -->
+    <div v-if="context.preview && previewTouched" :class="['mt-3 flex items-center gap-1 px-3', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
+      <span :class="['i-mingcute:information-line', 'shrink-0 text-xs']" aria-hidden="true" />
+      {{ t('stage.chat.card-preview-note') }}
     </div>
   </div>
 </template>

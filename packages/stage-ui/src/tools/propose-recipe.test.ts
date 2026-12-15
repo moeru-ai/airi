@@ -27,7 +27,7 @@ async function proposeWith(input: unknown, decision: ApprovalDecision = { approv
     settled = listener
     return stopWatching
   })
-  const [tool] = await createProposeRecipeTool({ recipes: () => [], propose, proposeChange: async () => undefined, approve, discard, watchProposal })
+  const [tool] = await createProposeRecipeTool({ turnId: 'turn-1', recipes: () => [], propose, proposeChange: async () => undefined, approve, discard, watchProposal })
   const toolCallId = `call-${++calls}`
   let done = false
   // A new recipe changes no recipe, so the fields of a change are null.

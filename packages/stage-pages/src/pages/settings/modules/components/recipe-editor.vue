@@ -30,6 +30,10 @@ const emit = defineEmits<{
   (e: 'save', fields: RecipeFields): void
   /** The owner drops the edits. A new recipe leaves the page, and a stored one shows its saved fields again. */
   (e: 'discard'): void
+  /** The owner approves the stored recipe, a proposal or a new version. */
+  (e: 'approve'): void
+  /** The owner rejects the proposal or the new version, which then goes. */
+  (e: 'reject'): void
 }>()
 
 const { t, locale } = useI18n()
@@ -98,6 +102,16 @@ onBeforeUnmount(() => {
     drafts.set(draftKey, form)
   else
     drafts.delete(draftKey)
+})
+
+/**
+ * A recipe that waits for approval: a new version of a recipe, or a proposal. The approval takes the stored version, so
+ * the owner saves or discards the edits first.
+ */
+const waiting = computed(() => {
+  if (!props.recipe || props.recipe.approved)
+    return undefined
+  return props.recipe.replaces ? 'version' : 'proposal'
 })
 
 /** The code and the cards of a recipe. The page shows them when the recipe has them, and the owner can change all of it. */
@@ -318,6 +332,24 @@ function discard() {
 
 <template>
   <div :class="['flex flex-col', 'gap-6']">
+    <div v-if="waiting" :class="['flex flex-wrap items-center', 'gap-3', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900/60', 'px-3 py-2.5']">
+      <span
+        :class="['i-mingcute:shield-shape-line', 'shrink-0 text-base', waiting === 'version' ? 'text-red-600 dark:text-red-400' : 'text-neutral-500 dark:text-neutral-400']"
+        aria-hidden="true"
+      />
+      <div :class="['min-w-0 flex-1', 'flex flex-col', 'gap-0.5']">
+        <p :class="['text-xs font-medium', waiting === 'version' ? 'text-red-600 dark:text-red-400' : 'text-neutral-700 dark:text-neutral-300']">
+          {{ waiting === 'version' ? t(`${KEY}.new_version_note`) : t(`${KEY}.pending_short`) }}
+        </p>
+        <p v-if="dirty" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t(`${KEY}.approve_unsaved`) }}
+        </p>
+      </div>
+      <div :class="['flex items-center', 'gap-2']">
+        <Button size="sm" icon="i-mingcute:close-line" :label="t(`${KEY}.reject`)" @click="emit('reject')" />
+        <Button size="sm" variant="primary" icon="i-mingcute:check-line" :label="t(`${KEY}.approve`)" :disabled="dirty" @click="emit('approve')" />
+      </div>
+    </div>
     <div :class="['grid items-start', 'gap-8', hasCode ? 'grid-cols-1 lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)]' : 'grid-cols-1 max-w-2xl']">
       <div :class="['flex flex-col', 'gap-4']">
         <FieldInput v-model="form.name" :label="t(`${KEY}.add.name`)" />

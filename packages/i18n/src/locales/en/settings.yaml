@@ -1341,8 +1341,11 @@ pages:
           model: Proposed by the character
           imported: Imported
         approve: Approve
+        reject: Reject
         pending_short: Waiting for approval
-        pending_change: Change waiting for approval
+        new_version: A new version waits for your approval
+        new_version_note: This is a new version that waits for your approval. Approval puts it in place of the recipe.
+        approve_unsaved: Save or discard your edits first, then approve.
         remove_confirm: Click again to delete
         deleted: 'Deleted {name}.'
         discard: Discard changes
