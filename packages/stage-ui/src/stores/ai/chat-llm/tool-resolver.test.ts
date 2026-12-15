@@ -3,6 +3,9 @@ import type { Tool } from '@xsai/shared-chat'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { COMPOSIO_FLAG } from '../../../libs/feature-flags'
+import { useAuthStore } from '../../auth'
+import { useFeatureFlagsStore } from '../../feature-flags'
 import { useWebSearchStore } from '../../modules/web-search'
 import { resolveLlmTools, toolNameFrom } from './tool-resolver'
 
@@ -145,6 +148,7 @@ describe('resolveLlmTools', () => {
 
     afterEach(() => {
       disposePinia(pinia)
+      setActivePinia(undefined)
       vi.unstubAllGlobals()
     })
 
@@ -199,6 +203,7 @@ describe('resolveLlmTools', () => {
         builtInTools: [],
         debugTools: [],
         webSearchTools: [],
+        composioTools: [],
         customTools: [],
         activeTools: [],
       })
@@ -255,6 +260,7 @@ describe('resolveLlmTools', () => {
       debugTools: [],
       sparkCommandTools: [],
       webSearchTools: [],
+      composioTools: [],
       customTools: [mockTool],
       activeTools: [],
       attribution: {
@@ -275,6 +281,80 @@ describe('resolveLlmTools', () => {
         turnId: 'round-turn-456',
         toolCallId: 'call_model_789',
       },
+    })
+  })
+
+  describe('default composio branch (module store gate)', () => {
+    let pinia: ReturnType<typeof createPinia>
+
+    beforeEach(() => {
+      pinia = createPinia()
+      setActivePinia(pinia)
+    })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+      disposePinia(pinia)
+      setActivePinia(undefined)
+    })
+
+    it('mounts Composio tools only when the rollout flag is enabled, signed in, and at least one app is connected', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+        const pathname = new URL(url, 'http://localhost').pathname
+        if (pathname.endsWith('/v1/feature-flags')) {
+          return new Response(JSON.stringify({
+            flags: [{ key: COMPOSIO_FLAG.key, mode: 'cloud-controlled', source: 'account' }],
+          }), { status: 200, headers: { 'content-type': 'application/json' } })
+        }
+        if (pathname.endsWith('/api/v1/composio/status')) {
+          return new Response(JSON.stringify({ available: true }), { status: 200, headers: { 'content-type': 'application/json' } })
+        }
+        if (pathname.endsWith('/api/v1/composio/toolkits')) {
+          return new Response(JSON.stringify({
+            records: [{
+              slug: 'gmail',
+              name: 'Gmail',
+              logo: null,
+              isNoAuth: false,
+              isConnected: true,
+              connectedAccountId: 'ca_gmail',
+              connectionStatus: 'ACTIVE',
+            }],
+            nextCursor: null,
+            totalPages: 1,
+          }), { status: 200, headers: { 'content-type': 'application/json' } })
+        }
+        return new Response('{}', { status: 404 })
+      })
+
+      // Signed-out with flag not granted yet -> mounts nothing and makes no Composio request.
+      expect(await resolveLlmTools({
+        builtInTools: [],
+        debugTools: [],
+        sparkCommandTools: [],
+        webSearchTools: [],
+        activeTools: [],
+      })).toEqual([])
+
+      const authStore = useAuthStore()
+      authStore.user = { id: 'user-1', name: 'Test', email: 'test@example.com' } as never
+      authStore.session = { id: 'session-1', userId: 'user-1' } as never
+      await useFeatureFlagsStore().refresh()
+
+      const tools = await resolveLlmTools({
+        builtInTools: [],
+        debugTools: [],
+        sparkCommandTools: [],
+        webSearchTools: [],
+        activeTools: [],
+      })
+      expect(tools.map(toolNameFrom)).toEqual([
+        'composio_list_apps',
+        'composio_search_tools',
+        'composio_execute_tool',
+      ])
+      expect(fetchSpy).toHaveBeenCalled()
     })
   })
 })

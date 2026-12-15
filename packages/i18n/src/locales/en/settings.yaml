@@ -1802,6 +1802,32 @@ pages:
       api-key-description: Web search is powered by Tavily. Get a free API key at tavily.com.
       api-key-placeholder: Enter your Tavily API key
       configured: Web search is ready to use!
+    composio:
+      title: Composio Apps
+      description: Connect Gmail, Calendar, Notion, GitHub, and other external apps
+      unavailable: Composio apps are not open to this account yet.
+      server-unavailable: Composio is not enabled on this server.
+      configured: 'Active in chat ({count} app connected) | Active in chat ({count} apps connected)'
+      signed-out:
+        title: Sign in to connect external apps
+        description: Sign in to AIRI Cloud to link Gmail, Calendar, Notion, GitHub, and other apps. Once an app is connected, AIRI can use it in chat across your devices.
+        action: Sign in
+      apps:
+        title: External apps
+        search-action: Search apps
+        search-placeholder: Search apps (for example Gmail, Notion, GitHub)
+        clear-search: Clear search
+        filter-all: All
+        filter-connected: Connected
+        refresh: Refresh
+        empty-connected: No apps connected yet. Switch to All and connect an app to start using it in chat.
+        empty-no-results: No apps matched this filter.
+        retry: Retry
+        connected: Connected
+        connect: Connect
+        disconnect: Disconnect
+        confirm-disconnect: Click again to disconnect
+        open-auth-popup: Complete sign-in in the opened browser tab. This list refreshes when you return.
     mcp-server:
       title: MCP servers
       approval-consents:
@@ -2800,6 +2826,9 @@ pages:
         cloud_announcements:
           title: Cloud announcements
           description: Show public announcements from AIRI Cloud on the stage.
+        composio:
+          title: Composio apps
+          description: Connect external apps such as Gmail, Calendar, Notion, and GitHub through your signed-in AIRI Cloud account.
         conversation_compact:
           title: Conversation compaction
           description: Off by default. When a chat gets long, AIRI summarizes its older replies and images.
