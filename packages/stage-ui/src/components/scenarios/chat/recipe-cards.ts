@@ -33,7 +33,7 @@ export async function loadRecipeCards(recipe: RecipeCardSource): Promise<{ entri
     }
   }
   const entries = script
-    ? cards.map(card => defineScriptCard({ kind: recipeCardKind(recipe.id, card.name), owner, script: script!, name: card.name, example: card.example }))
+    ? cards.map(card => defineScriptCard({ kind: recipeCardKind(recipe.id, card.name), owner, script: script!, name: card.name }))
     : []
   return { entries, dispose: () => script?.dispose() }
 }

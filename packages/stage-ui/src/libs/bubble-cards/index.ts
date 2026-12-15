@@ -87,8 +87,6 @@ export interface BubbleCardContext {
   send: (text: string) => Promise<boolean>
   /** Stores the state and the text of the part. A reply that streams keeps them until the chat stores it. */
   update: (state: unknown, text: string) => Promise<void>
-  /** The URL of a reference to a file of this device, for example `gallery:<id>`. It reads reactive state. */
-  asset: (reference: string) => string | undefined
 }
 
 export const bubbleCardContextKey: InjectionKey<BubbleCardContext> = Symbol.for('airi:bubble-card-context')
@@ -100,7 +98,6 @@ const lockedContext: BubbleCardContext = {
   preview: false,
   send: async () => false,
   update: async () => {},
-  asset: reference => bubbleAssets.resolve(reference),
 }
 
 /** The context of the card that draws now. */
@@ -131,11 +128,7 @@ export interface BubbleCard<TData> {
   component: Component<{ data: TData, state: unknown }>
   /** @default the official owner */
   owner?: BubbleCardOwner
-  /** A part that shows how the card draws. The settings page draws it. */
-  example?: { data: TData, text: string }
-  /** What the bubble shows while a tool makes a part of the kind. */
-  pending?: string
-  /** The same as `pending`, as a key of the translations. An official card names its text this way. */
+  /** The key of the translation that the bubble shows while a tool makes a part of the kind. */
   pendingKey?: string
   /** Puts the parts of the kind at the end of the reply, for example the questions that close it. */
   last?: true
@@ -155,8 +148,6 @@ export interface BubbleCardEntry {
   kind: string
   replaces?: true
   owner: BubbleCardOwner
-  example?: BubblePart
-  pending?: string
   pendingKey?: string
   last?: true
   /** The view of a part, or `undefined` when the card cannot draw it, and the part falls to the next card. */
@@ -176,20 +167,11 @@ export function cardKeyOf(card: BubbleCardEntry): number {
   return key
 }
 
-/** One kind of the table: the card that draws it, and the cards under it, from the top down. */
-export interface BubbleCardKind {
-  kind: string
-  card: BubbleCardEntry
-  under: readonly BubbleCardEntry[]
-}
-
 export function defineBubbleCard<TData>(card: BubbleCard<TData>): BubbleCardEntry {
   return {
     kind: card.kind,
     replaces: card.replaces,
     owner: card.owner ?? officialOwner,
-    example: card.example && { id: 'example', kind: card.kind, ...card.example },
-    pending: card.pending,
     pendingKey: card.pendingKey,
     last: card.last,
     draw: (part) => {
@@ -230,10 +212,5 @@ export class BubbleCards {
   /** The cards of a kind, from the top down. */
   stackOf(kind: string): readonly BubbleCardEntry[] {
     return this.stacks.get(kind) ?? []
-  }
-
-  /** Every kind that has a card, in the order of its first registration. */
-  kinds(): BubbleCardKind[] {
-    return [...this.stacks].flatMap(([kind, [card, ...under]]) => card ? [{ kind, card, under }] : [])
   }
 }

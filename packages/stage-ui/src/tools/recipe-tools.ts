@@ -48,8 +48,10 @@ export async function createRecipeTools(recipes: readonly Recipe[]): Promise<Too
       tools.push(rawTool({
         name: `${recipeToolPrefix(recipe.id)}_${name.replace(/\W/g, '_')}`.slice(0, 64),
         description: `${typeof description === 'string' ? description : name} (A tool of the recipe "${recipe.name}".)`,
-        // The module wrote the schema. The provider checks it, and a wrong schema fails the request of the tool list.
         parameters: typeof parameters === 'object' && parameters !== null ? parameters as JsonSchema : EMPTY_PARAMETERS,
+        // The module wrote the schema. Strict function calling needs every property in `required`, which a schema of a
+        // module often leaves out, and a schema that the provider refuses fails every request of the chat.
+        strict: false,
         execute: async (input) => {
           // The recipe can change its module between turns, so each call reads the module of now.
           const current = await recipeScriptOf(recipe)

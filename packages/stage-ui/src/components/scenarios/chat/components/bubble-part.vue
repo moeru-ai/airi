@@ -5,7 +5,7 @@ import { isEqual } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
 import { computed, onErrorCaptured, provide, shallowReactive, shallowRef, watch } from 'vue'
 
-import { bubbleAssets, bubbleCardContextKey, cardKeyOf } from '../../../../libs/bubble-cards'
+import { bubbleCardContextKey, cardKeyOf } from '../../../../libs/bubble-cards'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
 import { chatBubbleCards } from '../bubble-cards'
 import { useReplyActions } from '../composables/use-reply-actions'
@@ -73,7 +73,6 @@ const context: BubbleCardContext = {
     unsaved.value = { state, text }
     await save()
   },
-  asset: reference => bubbleAssets.resolve(reference),
 }
 provide(bubbleCardContextKey, context)
 

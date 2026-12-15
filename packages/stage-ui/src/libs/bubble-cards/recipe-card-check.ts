@@ -121,3 +121,47 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
   }
   return problems
 }
+
+/** Whether a value is a JSON Schema of an object, as a tool of a chat takes its parameters. */
+function isObjectSchema(value: unknown) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    return false
+  const schema = value as { type?: unknown, properties?: unknown, required?: unknown }
+  const properties = schema.properties === undefined || (typeof schema.properties === 'object' && schema.properties !== null && !Array.isArray(schema.properties))
+  const required = schema.required === undefined || (Array.isArray(schema.required) && schema.required.every(key => typeof key === 'string'))
+  return schema.type === 'object' && properties && required
+}
+
+/**
+ * What keeps the tools of a recipe module from working in a chat. Each tool needs a description, `run` as a function,
+ * and parameters that are a JSON Schema of an object, because the chat sends the tools of usable recipes with every
+ * request, and a broken tool fails the request. The model reads the problems and fixes the module.
+ */
+export async function problemsOfRecipeTools(module: string | undefined): Promise<string[]> {
+  if (!module)
+    return []
+  let script: CardScript
+  try {
+    const { CardScript } = await import('./script')
+    script = await CardScript.load(module, 'recipe-check.js')
+  }
+  catch (error) {
+    return [`The module does not load: ${errorMessageFrom(error) ?? 'unknown error'}`]
+  }
+  const problems: string[] = []
+  try {
+    for (const name of script.keys(['tools'])) {
+      if (typeof script.read(['tools', name, 'description']) !== 'string')
+        problems.push(`Tool "${name}" needs a description: a string that says what it computes.`)
+      if (script.typeOf(['tools', name, 'run']) !== 'function')
+        problems.push(`Tool "${name}" needs \`run(input)\`, a function that returns JSON.`)
+      const parameters = script.read(['tools', name, 'parameters'])
+      if (parameters !== undefined && !isObjectSchema(parameters))
+        problems.push(`Tool "${name}": \`parameters\` must be a JSON Schema of an object, for example { type: 'object', properties: { row: { type: 'integer' } }, required: ['row'] }.`)
+    }
+  }
+  finally {
+    script.dispose()
+  }
+  return problems
+}

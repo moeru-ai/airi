@@ -10,7 +10,7 @@ import { array, boolean, description, maxLength, minLength, nullable, picklist, 
 import { toJsonSchema } from 'xsschema'
 
 import { cardElementsPrompt } from '../libs/bubble-cards/card-node'
-import { problemsOfRecipeCards } from '../libs/bubble-cards/recipe-card-check'
+import { problemsOfRecipeCards, problemsOfRecipeTools } from '../libs/bubble-cards/recipe-card-check'
 import { approvalProblems, approvalSettled, decideApproval, requestApproval } from './approval'
 
 export const PROPOSE_RECIPE_TOOL_NAME = 'builtIn_proposeRecipe'
@@ -50,13 +50,13 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '',
   '- `view(data, state)` returns the elements of the card. `data` is the data of the part. `state` is what `on` kept, or null before the first event.',
   '- `on(event, data, state)` takes the events of the elements and returns an object with any of these effects at once, or nothing:',
-  '  - `update: { state, text }` keeps a new state and the part as plain text. During a drag or a pinch, the card shows each new state at once and stores the last one at the end.',
-  '  - `ask: { prompt }` asks you, the character, from inside the card, for example for your move in a game with the owner. Your answer comes back to the same card as the event `{ name: "answer", value }`, where value is the parsed JSON when you answer in JSON, `{ refused: true, reason }` when the ask does not run, or `{ error }`. Ask for JSON when the card needs fields. Show in the state that you are thinking while the ask runs. An ask needs the capability "model" in `permissions`.',
+  '  - `update: { state, text }` keeps a new state and the part as plain text. Without `text`, the part keeps its text. During a drag or a pinch, the card shows each new state at once and stores the last one at the end.',
+  '  - `ask: { prompt, name }` asks you, the character, from inside the card, for example for your move in a game with the owner. Your answer comes back to the same card as the event `{ name, value }`, or `{ name: "answer", value }` without a name. Give each kind of question of a card its own name. The value is the parsed JSON when you answer in JSON, `{ refused: true, reason }` when the ask does not run, or `{ error }`. Ask for JSON when the card needs fields. Show in the state that you are thinking while the ask runs. An ask needs the capability "model" in `permissions`.',
   '  - `report: text` tells the conversation one line in the name of the card, and you answer it there. Every card that has an end or a result reports it.',
   '  - `end: true` ends the activity of the card, for example when a game is over. The card keeps its look and takes no more events. Until then the card takes events, also when newer cards of its kind come.',
   '  - `wake: { after, name, value }` sends the card the event `{ name, value }` after `after` milliseconds, at least 1000, for example for the end of a timer or an hourly check. The card keeps one wake, and a new one replaces it. The wake goes on while the card is off the screen and after a restart. To show time that passes, use `redraw` and no wake on each second.',
   '  - `fetch: { url, name, method, body, type }` loads from the network. The response comes back as the event `{ name, value }`, where value is `{ status, ok, body }`, `{ refused: true, reason }`, or `{ error }`. A fetch needs the capability "network".',
-  '  - `open: { name, accept }` lets the owner pick a file. Its text comes back as the event `{ name, value: { name, type, text } }`. `save: { name, text, type }` gives the owner a file to save. Both need the capability "files".',
+  '  - `open: { name, accept }` lets the owner pick a file. Its text comes back as the event `{ name, value: { name, type, text } }`. `save: { fileName, text, type, name }` gives the owner a file to save, and with `name` the event `{ name, value: { fileName } }` comes back after it. Both need the capability "files".',
   '  - `send: text` sends a message as if the owner wrote it. Use it only when the owner wants to say that text.',
   '  - A press of the owner allows one ask, one fetch, and one report in the events that follow it, its answers and its wakes. Without a press, a card makes each of them at most once a minute, for example a fetch on an hourly wake. A call over that comes back as `{ refused: true, reason: "limit" }`, and the event that brings a refusal makes no call. `send`, `open`, and `save` work only on a press. An event from `builtIn_cardEvent` keeps `update`, `end`, and `wake`, so you can start a timer that you showed.',
   '- The script keeps the state and runs any logic in JavaScript, for example the rules of a game or the math of a drawing. It reaches nothing outside its card except through these effects.',
@@ -69,7 +69,7 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '- Before you write the card, find where its activity ends or gives a result: a game or a round ends, a goal or a record is reached, a streak grows or breaks, a timer ends, or a puzzle is solved. The event that reaches that moment must return `report` with one line about it, so you answer the owner in the chat. Only a card without an end or a result, such as a reference or a converter, reports nothing.',
   '- A step that the script can compute alone, for example a sum, a count, or a lookup, needs no ask. Each ask costs a model call and a wait.',
   '',
-  '- The module can also export `tools`: `tools.<name> = { description, parameters, run(input) }`, where parameters is a JSON Schema. While the recipe is on, you can call each tool to compute in JavaScript, for example the rules of a game.',
+  '- The module can also export `tools`: `tools.<name> = { description, parameters, run(input) }`, where parameters is a JSON Schema of an object with its `required` fields. While the recipe is on, you can call each tool to compute in JavaScript, for example the rules of a game.',
   '- `permissions` lists each capability that the code uses, with one sentence of purpose that the owner reads when the card asks: "model" for ask, "network" for fetch, and "files" for open and save.',
   '- A recipe is used again later, so make it and each card fit the kind of use, not only this request: a timer, not a noodle timer. The card reads what changes between uses from `data`, for example names, numbers, items, durations, or sizes, and the script keeps only the rules. You give the data each time you show the card with `builtIn_showPart`.',
   '- Before you write a card, list what can differ the next time: the players, the items, the amounts, the level, the duration. Each of them comes from `data`, and the example gives this use. Only a card that is the same in every use, for example a breathing circle, reads nothing from `data`.',
@@ -292,9 +292,10 @@ export async function createProposeRecipeTool(options: CreateProposeRecipeToolOp
         const module = parsed.output.module?.trim() || undefined
         const permissions = parsed.output.permissions?.map(permission => ({ kind: permission.kind, purpose: permission.purpose.trim() })) ?? []
         const cardProblems = await problemsOfRecipeCards(module, cards.map(card => ({ ...card, data: card.example.data })), permissions.map(permission => permission.kind))
-        // The rules of the card language come with the problems, so the model can fix a card without guessing.
-        if (cardProblems.length > 0)
-          return approvalProblems([...cardProblems.map(problem => `Recipe not saved: ${problem}`), cardElementsPrompt()])
+        const toolProblems = await problemsOfRecipeTools(module)
+        // The rules of the card language come with the problems of cards, so the model can fix a card without guessing.
+        if (cardProblems.length > 0 || toolProblems.length > 0)
+          return approvalProblems([...[...cardProblems, ...toolProblems].map(problem => `Recipe not saved: ${problem}`), ...(cardProblems.length ? [cardElementsPrompt()] : [])])
         const proposal = await options.propose({ ...recipe, ...(module ? { module } : {}), ...(cards.length ? { cards } : {}), ...(permissions.length ? { permissions } : {}) })
         const request = recipeRequestOf(parsed.output, cards.length ? { id: `proposal:${toolCallId}`, module, cards } : undefined)
         // The proposal waits in Settings too, so the window does not lose it. A decision there ends the card with it.

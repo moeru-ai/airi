@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 
 import { useChatAssetUrls } from '../../../composables/use-chat-asset-urls'
-import { bubbleAssets, useBubbleCardContext } from '../../bubble-cards'
+import { bubbleAssets } from '../../bubble-cards'
 
 /**
  * A file by its reference. The app picks the view by the type that the name tells: an image draws, a sound and a video
@@ -33,12 +33,11 @@ const VIEWS: Record<string, 'image' | 'audio' | 'video'> = {
   mov: 'video',
 }
 
-const { asset } = useBubbleCardContext()
 /** A reference to a file of this device resolves through its owner. Any other one is a chat asset or a URL. */
 const resolvesThroughOwner = computed(() => bubbleAssets.handles(props.reference))
 const noReferences: readonly string[] = Object.freeze([])
 const chatUrls = useChatAssetUrls(() => resolvesThroughOwner.value ? noReferences : [props.reference])
-const url = computed(() => resolvesThroughOwner.value ? asset(props.reference) : chatUrls.value[0])
+const url = computed(() => resolvesThroughOwner.value ? bubbleAssets.resolve(props.reference) : chatUrls.value[0])
 const view = computed(() => VIEWS[props.name.split('.').pop()?.toLowerCase() ?? ''])
 </script>
 

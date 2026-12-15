@@ -145,10 +145,8 @@ const pendingLabel = computed(() => {
   if (!kind)
     return undefined
   // A card names its own waiting text. A kind whose cards name none says that a card is on its way.
-  const card = chatBubbleCards.stackOf(kind).find(card => card.pendingKey || card.pending)
-  if (card?.pendingKey)
-    return t(card.pendingKey)
-  return card?.pending ?? t('stage.chat.reply-card.drawing')
+  const pendingKey = chatBubbleCards.stackOf(kind).find(card => card.pendingKey)?.pendingKey
+  return t(pendingKey ?? 'stage.chat.reply-card.drawing')
 })
 
 // A call with its own renderer shows by itself. Every other call joins a group with the calls next to it.

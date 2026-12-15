@@ -160,7 +160,6 @@ interface BubbleCardContext {
   preview: boolean
   send: (text: string) => Promise<boolean>
   update: (state: unknown, text: string) => Promise<void>
-  asset: (reference: string) => string | undefined
 }
 ```
 
@@ -168,11 +167,10 @@ interface BubbleCardContext {
 - `preview` is true in a preview, for example of a recipe in Settings. A card script runs its events in the view there and sends nothing.
 - `send` sends a message of the owner in the session of the part.
 - `update` stores the `state` and the `text` of the part. While the reply streams, the part keeps the new state in memory, and the store writes it when the reply is stored.
-- `asset` turns a reference to a file of this device into a URL. It reads reactive state, so a card draws again when the file arrives. The `image` card uses it, so it reads no store of its own.
 
 ### A reference names a file of this device
 
-A part refers to a file that only this device holds with a reference: a prefix, a colon, and an id, for example `gallery:<entryId>`. Each prefix has one resolver. The chat registers `gallery`, the images of the background store. An extension or a recipe registers its own. A part never stores a URL of a blob, because the URL dies with the page.
+A part refers to a file that only this device holds with a reference: a prefix, a colon, and an id, for example `gallery:<entryId>`. Each prefix has one resolver. The chat registers `gallery`, the images of the background store. An extension or a recipe registers its own. A card turns a reference into a URL with `bubbleAssets.resolve`, which reads reactive state, so the card draws again when the file arrives. A part never stores a URL of a blob, because the URL dies with the page.
 
 ### A part that no card draws shows its text
 
@@ -304,22 +302,22 @@ The state of a part has one writer: its card script. Four sources send it events
 
 - The hand of the owner: a press, the end of a drag or a pinch, or a file that the owner picked.
 - The model: `builtIn_cardEvent` sends an event to the latest card of a kind in the conversation, for example the next move of the character. The card changes in place, so a game keeps one board.
-- An answer: the reply to an `ask` as the event `answer`, and the response to a `fetch` as the event that it names.
+- An answer: the reply to an `ask` and the response to a `fetch`, each as the event that it names. An ask without a name answers as `answer`.
 - Time: the event of a `wake` arrives after its delay.
 
 An event returns any set of effects at once:
 
 ```ts
 interface CardEffects {
-  update?: { state: unknown, text: string } // The new state and text of the part.
+  update?: { state: unknown, text?: string } // The new state of the part, and its text. Without a text, the part keeps its text.
   end?: true // The activity is over. The part takes no more events.
   send?: string // A message for the owner, as if the owner wrote it.
-  ask?: { prompt: string } // Ask the character. The answer comes back as the event `answer`.
+  ask?: { prompt: string, name?: string } // Ask the character. The answer comes back as the event `name`, or `answer`.
   report?: string // Tell the conversation. The character answers in a new turn.
   wake?: { after: number, name: string, value?: unknown } // An event of this card after `after` milliseconds.
   fetch?: { url: string, name: string, method?: 'GET' | 'POST', body?: string, type?: string } // Load from the network.
   open?: { name: string, accept?: string } // The owner picks a file. Its text comes back as the event `name`.
-  save?: { name: string, text: string, type?: string } // The owner saves a file.
+  save?: { fileName?: string, text: string, type?: string, name?: string } // The owner saves a file. The event `name` follows.
 }
 ```
 

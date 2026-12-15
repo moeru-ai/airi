@@ -67,7 +67,7 @@ export interface CardPartHost {
 export interface CardHandEffects {
   send?: string
   open?: { name: string, accept?: string }
-  save?: { name: string, text: string, type?: string }
+  save?: { fileName?: string, text: string, type?: string, name?: string }
 }
 
 /** What an event did. */
@@ -201,7 +201,7 @@ export class CardPartRuntime {
     const change: CardPartChange = {}
     if (update) {
       change.state = update.state
-      change.text = update.text
+      change.text = text
     }
     // A wake that fires leaves the part, unless the event asks for the next one.
     if (origin === 'wake')
@@ -235,11 +235,11 @@ export class CardPartRuntime {
       this.disarm()
 
     if (calls && effects.ask) {
-      const prompt = effects.ask.prompt
+      const { prompt, name = 'answer' } = effects.ask
       if (this.take(allows, 'ask'))
-        this.use('model', () => this.ask(prompt, text, allows), 'answer')
+        this.use('model', () => this.ask(prompt, name, text, allows), name)
       else
-        void this.refuse('answer', 'limit')
+        void this.refuse(name, 'limit')
     }
     if (calls && effects.fetch) {
       const request = effects.fetch
@@ -303,12 +303,12 @@ export class CardPartRuntime {
       void replaced.refuse('replaced')
   }
 
-  private async ask(prompt: string, text: string, allows: CardCall[]) {
+  private async ask(prompt: string, name: string, text: string, allows: CardCall[]) {
     const signal = this.calls.signal
     const answer = await this.host.ask(prompt, text, signal)
     if (signal.aborted)
       return
-    await this.dispatch({ name: 'answer', value: 'value' in answer ? answer.value : { error: answer.error } }, 'answer', { allows })
+    await this.dispatch({ name, value: 'value' in answer ? answer.value : { error: answer.error } }, 'answer', { allows })
   }
 
   private async fetch(request: CardFetchRequest, allows: CardCall[]) {

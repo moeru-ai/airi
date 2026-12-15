@@ -101,15 +101,11 @@ export function defineScriptCard(card: {
   script: CardScript
   /** The name of the card in the `cards` of the module. */
   name?: string
-  example?: { data: unknown, text: string }
-  pending?: string
 }): BubbleCardEntry {
   return {
     kind: card.kind,
     replaces: card.replaces,
     owner: card.owner,
-    example: card.example && { id: 'example', kind: card.kind, ...card.example },
-    pending: card.pending,
     // A part whose script returns no element falls to the next card, and at last to its text.
     draw: (part) => {
       if (!readCardNode(card.script.view(part.data, part.state, card.name), 'draw').node)

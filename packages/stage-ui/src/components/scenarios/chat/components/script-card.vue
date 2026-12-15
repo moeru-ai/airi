@@ -174,13 +174,24 @@ async function runHandEffects(hand: CardHandEffects | undefined) {
   if (hand.send && place.value && ownerSend)
     await ownerSend({ sessionId: place.value.sessionId, text: hand.send, messageId: nanoid() })
   if (hand.save)
-    saveFile(hand.save)
+    await saveFile(hand.save)
   if (hand.open)
     openFile(hand.open)
 }
 
-function saveFile(file: { name: string, text: string, type?: string }) {
-  useDownload(new Blob([file.text], { type: file.type ?? 'text/plain' }), file.name).download()
+/** The file extension of a content type, for the name of a saved file that the card did not name. */
+const EXTENSIONS: Record<string, string> = { 'text/markdown': 'md', 'application/json': 'json', 'text/csv': 'csv', 'text/html': 'html' }
+
+/** Gives the owner the file to save. With a `name`, the card gets the event once the file is given. */
+async function saveFile(file: NonNullable<CardHandEffects['save']>) {
+  const type = file.type ?? 'text/plain'
+  const fileName = file.fileName ?? `${recipe.value?.name ?? props.card ?? 'card'}.${EXTENSIONS[type] ?? 'txt'}`
+  useDownload(new Blob([file.text], { type }), fileName).download()
+  if (!file.name)
+    return
+  const result = await dispatch({ name: file.name, value: { fileName } })
+  if (result.status === 'done')
+    await runHandEffects({ send: result.hand?.send })
 }
 
 /**
@@ -226,8 +237,9 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
   if (phase === 'move') {
     // A move only draws. Every other effect waits for the end, so a drag never sends on each frame.
     const outcome = props.script.explainOn(event, props.part.data, state.value, props.card)
-    if ('effects' in outcome && outcome.effects?.update)
-      moving.value = outcome.effects.update
+    const update = 'effects' in outcome ? outcome.effects?.update : undefined
+    if (update)
+      moving.value = { state: update.state, text: update.text ?? props.part.text }
     return
   }
   const before = props.part

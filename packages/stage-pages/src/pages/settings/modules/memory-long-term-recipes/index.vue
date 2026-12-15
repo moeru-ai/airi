@@ -201,8 +201,8 @@ async function approve(recipe: Recipe, event: MouseEvent) {
   approvingId.value = undefined
 }
 
-// The first press on Delete arms it, and the button turns into the confirmation. A second press deletes. The button
-// disarms when the pointer leaves it or it loses focus, as a row menu disarms when it closes.
+// The first press on Delete arms it as the confirmation, and a second press deletes. A mouse that leaves the button
+// disarms it, and so does a loss of focus. A touch leaves the button after each tap, so only focus disarms a touch.
 const armedId = ref<string>()
 
 function disarm(id: string) {
@@ -416,7 +416,7 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
                   :icon="armedId === item ? 'i-mingcute:delete-2-fill' : 'i-mingcute:delete-2-line'"
                   :label="armedId === item ? t(`${KEY}.remove_confirm`) : t(`${KEY}.remove`)"
                   @click="(event: MouseEvent) => remove(recipeOf(item)!, event)"
-                  @pointerleave="disarm(item)"
+                  @pointerleave="(event: PointerEvent) => event.pointerType === 'mouse' && disarm(item)"
                   @blur="disarm(item)"
                 />
               </div>

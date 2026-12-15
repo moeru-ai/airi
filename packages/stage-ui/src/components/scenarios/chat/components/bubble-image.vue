@@ -5,7 +5,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useChatAssetUrls } from '../../../../composables/use-chat-asset-urls'
-import { bubbleAssets, useBubbleCardContext } from '../../../../libs/bubble-cards'
+import { bubbleAssets } from '../../../../libs/bubble-cards'
 import { useJournalPreviewStore } from '../../../../stores/journal-preview'
 
 /**
@@ -17,7 +17,6 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const { asset } = useBubbleCardContext()
 const preview = useJournalPreviewStore()
 
 const noSources: readonly string[] = Object.freeze([])
@@ -25,7 +24,7 @@ const noSources: readonly string[] = Object.freeze([])
 const referenced = computed(() => Boolean(props.data.src && bubbleAssets.handles(props.data.src)))
 const assetUrls = useChatAssetUrls(() => props.data.src && !referenced.value ? [props.data.src] : noSources)
 /** A file of this device shows while its owner holds it. A sent image shows once its asset loads. */
-const url = computed(() => referenced.value ? asset(props.data.src!) : assetUrls.value[0])
+const url = computed(() => referenced.value ? bubbleAssets.resolve(props.data.src!) : assetUrls.value[0])
 const thumbnail = computed(() => props.data.thumbnail)
 
 function reveal(event: Event) {

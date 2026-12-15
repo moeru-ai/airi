@@ -13,14 +13,14 @@ export interface CardEvent {
  * part goes through its card" in `docs/ai/adr/2026-12-15-bubble-cards.md`.
  */
 export interface CardEffects {
-  /** The new state and text of the part. */
-  update?: { state: unknown, text: string }
+  /** The new state of the part, and its text. Without a text, the part keeps the text that it has. */
+  update?: { state: unknown, text?: string }
   /** The activity of the card is over. The part keeps its look and takes no more events. */
   end?: true
   /** A message for the owner, as if the owner wrote it. Only a press of the owner sends it. */
   send?: string
-  /** A question for the character. The answer comes back as the event `answer`. */
-  ask?: { prompt: string }
+  /** A question for the character. The answer comes back as the event `name`, or `answer` without a name. */
+  ask?: { prompt: string, name?: string }
   /** A line for the conversation, which the character answers in a new turn. */
   report?: string
   /** An event of this card after `after` milliseconds. A new wake replaces the one that waits. */
@@ -29,8 +29,11 @@ export interface CardEffects {
   fetch?: CardFetchRequest
   /** A file that the owner picks. Its text comes back as the event `name`. Only a press of the owner opens it. */
   open?: { name: string, accept?: string }
-  /** A file that the card gives the owner to save. Only a press of the owner saves it. */
-  save?: { name: string, text: string, type?: string }
+  /**
+   * A file that the card gives the owner to save, with a name from `fileName` or from the recipe. With a `name`, the
+   * event `name` comes back once the file is given. Only a press of the owner saves it.
+   */
+  save?: { fileName?: string, text: string, type?: string, name?: string }
 }
 
 /** A request of a card to the network. */
@@ -71,17 +74,17 @@ export function effectsOf(value: unknown): CardEffects | undefined {
   const raw = value as Record<string, unknown>
   const effects: CardEffects = {}
   const update = raw.update as { state?: unknown, text?: unknown } | undefined
-  if (typeof update === 'object' && update !== null && typeof update.text === 'string')
-    effects.update = { state: update.state, text: update.text }
+  if (typeof update === 'object' && update !== null && 'state' in update)
+    effects.update = { state: update.state, ...(typeof update.text === 'string' ? { text: update.text } : {}) }
   if (raw.end === true)
     effects.end = true
   if (textOf(raw.send))
     effects.send = raw.send as string
-  const ask = raw.ask as { prompt?: unknown } | string | undefined
+  const ask = raw.ask as { prompt?: unknown, name?: unknown } | string | undefined
   if (textOf(ask))
     effects.ask = { prompt: ask as string }
   else if (typeof ask === 'object' && ask !== null && textOf(ask.prompt))
-    effects.ask = { prompt: ask.prompt as string }
+    effects.ask = { prompt: ask.prompt as string, ...(textOf(ask.name) ? { name: ask.name as string } : {}) }
   if (textOf(raw.report))
     effects.report = raw.report as string
   const wake = raw.wake as { after?: unknown, name?: unknown, value?: unknown } | undefined
@@ -100,9 +103,15 @@ export function effectsOf(value: unknown): CardEffects | undefined {
   const open = raw.open as { name?: unknown, accept?: unknown } | undefined
   if (typeof open === 'object' && open !== null && textOf(open.name))
     effects.open = { name: open.name as string, accept: textOf(open.accept) as string | undefined }
-  const save = raw.save as { name?: unknown, text?: unknown, type?: unknown } | undefined
-  if (typeof save === 'object' && save !== null && textOf(save.name) && typeof save.text === 'string')
-    effects.save = { name: save.name as string, text: save.text, type: textOf(save.type) as string | undefined }
+  const save = raw.save as { fileName?: unknown, text?: unknown, type?: unknown, name?: unknown } | undefined
+  if (typeof save === 'object' && save !== null && typeof save.text === 'string') {
+    effects.save = {
+      text: save.text,
+      ...(textOf(save.fileName) ? { fileName: save.fileName as string } : {}),
+      ...(textOf(save.type) ? { type: save.type as string } : {}),
+      ...(textOf(save.name) ? { name: save.name as string } : {}),
+    }
+  }
   return Object.keys(effects).length ? effects : undefined
 }
 
@@ -204,11 +213,6 @@ export class CardScript {
     return this.call(card ? ['cards', card, 'view'] : ['view'], [data, state])
   }
 
-  /** The effects of an event, or `undefined` when the script has no `on`, returns nothing, or fails. */
-  on(event: CardEvent, data: unknown, state: unknown, card?: string): CardEffects | undefined {
-    return effectsOf(this.call(card ? ['cards', card, 'on'] : ['on'], [event, data, state]))
-  }
-
   /**
    * Reads a value that the module exports, as JSON, for example the description of a tool. A function reads as
    * `undefined`.
@@ -216,6 +220,16 @@ export class CardScript {
    * @param path The keys from the exports, for example `['tools', 'rules', 'description']`.
    */
   read(path: readonly string[]): unknown {
+    return this.at(path, handle => this.context.typeof(handle) === 'function' ? undefined : this.context.dump(handle))
+  }
+
+  /** The JavaScript type of a value that the module exports, for example `function` for the `run` of a tool. */
+  typeOf(path: readonly string[]): string {
+    return this.at(path, handle => this.context.typeof(handle))
+  }
+
+  /** Walks the keys of a path from the exports and reads the value there with `use`. A step on no object reads undefined. */
+  private at<T>(path: readonly string[], use: (handle: QuickJSHandle) => T): T {
     const context = this.context
     let handle: QuickJSHandle = this.exports.dup()
     try {
@@ -224,7 +238,7 @@ export class CardScript {
         handle.dispose()
         handle = next
       }
-      return context.typeof(handle) === 'function' ? undefined : context.dump(handle)
+      return use(handle)
     }
     finally {
       handle.dispose()
