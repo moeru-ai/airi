@@ -56,9 +56,17 @@ async function flushMicrotasks() {
     await Promise.resolve()
 }
 
+let activePinia: ReturnType<typeof createPinia> | undefined
+
+function mountPinia() {
+  activePinia?._e.stop()
+  activePinia = createPinia()
+  setActivePinia(activePinia)
+}
+
 describe('useFeatureFlagsStore client version reporting', () => {
   beforeEach(() => {
-    setActivePinia(createPinia())
+    mountPinia()
     envState.desktop = false
     envState.capacitor = false
     envState.buildVersion = '0.0.0'
@@ -78,6 +86,8 @@ describe('useFeatureFlagsStore client version reporting', () => {
   })
 
   afterEach(() => {
+    activePinia?._e.stop()
+    activePinia = undefined
     registerFeatureFlagClientVersionProvider(null)
   })
 
@@ -127,7 +137,7 @@ describe('useFeatureFlagsStore client version reporting', () => {
     )
 
     cloudFetchMock.mockClear()
-    setActivePinia(createPinia())
+    mountPinia()
     registerFeatureFlagClientVersionProvider(async () => {
       throw new Error('native bridge unavailable')
     })
@@ -156,7 +166,7 @@ describe('useFeatureFlagsStore client version reporting', () => {
 
 describe('useFeatureFlagsStore PostHog super property synchronization', () => {
   beforeEach(() => {
-    setActivePinia(createPinia())
+    mountPinia()
     envState.desktop = false
     envState.capacitor = false
     envState.buildVersion = '0.16.2'
@@ -169,6 +179,8 @@ describe('useFeatureFlagsStore PostHog super property synchronization', () => {
   })
 
   afterEach(() => {
+    activePinia?._e.stop()
+    activePinia = undefined
     registerFeatureFlagClientVersionProvider(null)
   })
 
