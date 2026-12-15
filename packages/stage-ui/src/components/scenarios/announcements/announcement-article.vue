@@ -6,6 +6,8 @@ import { intlFormat, parseISO } from 'date-fns'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { useActionLink } from '../../../composables/use-action-link'
+
 /**
  * One announcement: date, title, body, optional cover, and optional action.
  *
@@ -23,21 +25,26 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** The user opened the action link. */
   actionClick: [item: AnnouncementContent]
+  /** The action link changed the page in the same tab, so a host modal or drawer can close. */
+  leave: []
   /** The cover image failed to load. */
   coverError: [coverUrl: string]
 }>()
 
 const { locale, t } = useI18n()
+const { openActionLink } = useActionLink()
 
 const hasCover = computed(() => Boolean(props.item.coverUrl) && !props.coverFailed)
 const sideCover = computed(() => props.item.layout === 'portrait' && hasCover.value)
 const hasAction = computed(() => Boolean(props.item.actionUrl && props.item.actionLabel))
 const date = computed(() => intlFormat(parseISO(props.item.startsAt), { year: 'numeric', month: '2-digit', day: '2-digit' }, { locale: locale.value }))
 
-// The action is an external HTTPS link. A new browsing context opens it: the system browser on Desktop and Pocket.
+// The action is an HTTPS link. An app link, such as a settings page, opens inside AIRI. Other links open in the browser.
 function openAction() {
-  window.open(props.item.actionUrl, '_blank', 'noopener,noreferrer')
+  const inApp = openActionLink(props.item.actionUrl)
   emit('actionClick', props.item)
+  if (inApp)
+    emit('leave')
 }
 </script>
 

@@ -3,6 +3,8 @@ import type { InboxMessageView } from './inbox-presentation'
 
 import { Button } from '@proj-airi/ui'
 
+import { useActionLink } from '../../../composables/use-action-link'
+
 const props = defineProps<{
   message: InboxMessageView
   age: string
@@ -10,13 +12,18 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   open: []
+  /** The action link changed the page in the same tab, so a host popover or drawer can close. */
+  leave: []
 }>()
 
-// The action is an external HTTPS link. A new browsing context opens it: the system browser on Desktop and Pocket.
+const { openActionLink } = useActionLink()
+
+// The action is an HTTPS link. An app link, such as a settings page, opens inside AIRI. Other links open in the browser.
 function openAction() {
-  if (props.message.action)
-    window.open(props.message.action.url, '_blank', 'noopener,noreferrer')
+  const inApp = props.message.action ? openActionLink(props.message.action.url) : false
   emit('open')
+  if (inApp)
+    emit('leave')
 }
 </script>
 
