@@ -34,6 +34,8 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   open: [id: string]
+  /** A message link changed the page in the same tab, so a host popover or drawer can close. */
+  leave: []
   readAll: []
   retry: []
   loadMore: []
@@ -115,6 +117,7 @@ useIntersectionObserver(listEnd, ([entry]) => {
         v-for="view in views" :key="view.id"
         :message="view" :age="formatAge(view.createdAt, now, locale, t)"
         @open="emit('open', view.id)"
+        @leave="emit('leave')"
       />
       <li v-if="hasMore" ref="listEnd" :class="['flex flex-col gap-2 px-4 py-3']" :aria-label="t('stage.notifications.loading')">
         <Skeleton :class="['h-4 w-1/2 rounded-md']" />
