@@ -1,3 +1,4 @@
+import type { RecipeHostLane } from '@proj-airi/core-agent'
 import type { DecisionAction, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
 
 /** The fields of the edit page as the owner edits them. Text that must parse, for example example data, stays text. */
@@ -15,6 +16,8 @@ export interface RecipeForm {
   questionType: 'noul' | 'choice'
   answers: AnswerRow[]
   permissions: { kind: RecipePermission['kind'], purpose: string, allowed: boolean }[]
+  /** Whether the turns that the cards of the recipe start keep the mode of the session, by lane of the desktop Host. */
+  keepsSessionMode: Record<RecipeHostLane, boolean>
 }
 
 /** One answer row of a decision and the action it leads to. `reply` replies as usual, so it stores no action. */

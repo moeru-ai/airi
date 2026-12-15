@@ -1,3 +1,5 @@
+import { turboLaneSchema } from '@proj-airi/stage-shared/terminal-approval'
+
 import * as v from 'valibot'
 
 const memoryEntrySchema = v.strictObject({
@@ -80,6 +82,7 @@ const recipeContentEntries = {
 
 const recipeSchema = v.strictObject({
   ...recipeContentEntries,
+  keepsSessionMode: v.optional(v.array(turboLaneSchema)),
   id: v.string(),
   source: v.picklist(['user', 'model', 'imported']),
   enabled: v.boolean(),

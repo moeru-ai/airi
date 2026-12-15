@@ -14,7 +14,7 @@ import { useChatSessionStore } from '../../../../stores/chat/session-store'
  * How a chat view sends a message of the owner. The view that shows the chat provides the function that its composer
  * uses, so a message from a reply gets the same tools and the same error handling as a typed one.
  */
-export type ChatOwnerSend = (payload: Pick<ChatSendPayload, 'sessionId' | 'text'> & { messageId: string }) => Promise<unknown>
+export type ChatOwnerSend = (payload: Pick<ChatSendPayload, 'sessionId' | 'text' | 'sentByCard'> & { messageId: string }) => Promise<unknown>
 
 // NOTICE:
 // The key comes from the global symbol registry, so every copy of this module gives the same key.
