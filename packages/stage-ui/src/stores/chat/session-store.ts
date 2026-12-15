@@ -3,7 +3,7 @@ import type {} from 'pinia-plugin-synced'
 
 import type { ChatSendOutboxEntry } from '../../database/repos/chat-sessions.repo'
 import type { ChatWsClient, CloudChatMapper } from '../../libs/chat-sync'
-import type { ChatHistoryItem } from '../../types/chat'
+import type { ChatHistoryItem, ChatPartWake } from '../../types/chat'
 import type { ChatSessionImportOrigin, ChatSessionMeta, ChatSessionRecord, ChatSessionsExport, ChatSessionsIndex, ChatSessionTask, StoredVoiceInterruption } from '../../types/chat-session'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -442,21 +442,35 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   }
 
   /**
-   * Keeps the answers of the owner on the questions of one stored reply. `choicesIndex` counts the question slices of
-   * the reply. It ignores a reply that the session no longer has.
+   * Stores what a card wrote back to one part of a stored reply. `partId` names the part as the bubble reads it: the id
+   * of a part slice, or `slice:<index>` for a stored shape of today. The questions of today keep the state as their
+   * answers. It ignores a reply that the session no longer has, and a part that holds no state.
+   *
+   * `life` marks the part as ended, or sets or removes (null) the wake that its card asked for.
    */
-  async function storeQuestionAnswers(sessionId: string, messageId: string, choicesIndex: number, answers: string[]) {
+  async function storePartState(sessionId: string, messageId: string, partId: string, state: unknown, text: string, life?: { ended?: true, wake?: ChatPartWake | null }) {
     const messages = sessionMessages.value[sessionId]
     const index = messages?.findIndex(message => message.id === messageId) ?? -1
     const message = messages?.[index]
     if (!messages || message?.role !== 'assistant' || !message.slices)
       return
-    let seen = -1
-    const slices = toRaw(message.slices).map((slice) => {
-      if (slice.type !== 'choices' || ++seen !== choicesIndex)
-        return slice
-      return { ...toRaw(slice), answers: [...answers] }
+    const position = partId.startsWith('slice:') ? Number(partId.slice('slice:'.length)) : -1
+    let changed = false
+    const slices = toRaw(message.slices).map((slice, sliceIndex) => {
+      if (slice.type === 'part' && slice.id === partId) {
+        changed = true
+        const { wake: storedWake, ...rest } = toRaw(slice)
+        const wake = life?.wake === undefined ? storedWake : life.wake ?? undefined
+        return { ...rest, state, text, ...(life?.ended ? { ended: true as const } : {}), ...(wake ? { wake } : {}) }
+      }
+      if (slice.type === 'choices' && sliceIndex === position && Array.isArray(state) && state.every(answer => typeof answer === 'string')) {
+        changed = true
+        return { ...toRaw(slice), answers: [...state] }
+      }
+      return slice
     })
+    if (!changed)
+      return
     // Spreading a reactive message copies its nested arrays as proxies, which `structuredClone` rejects later.
     replaceSessionMessages(sessionId, toRaw(messages).with(index, { ...toRaw(message), slices }), { persist: false })
     await persistSession(sessionId)
@@ -2470,7 +2484,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     appendSessionMessage,
     commitUserMessage,
     storeMessage,
-    storeQuestionAnswers,
+    storePartState,
     updateUserMessage,
     replaceSessionHistory,
     recordInterruption,
@@ -2521,7 +2535,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       'commitUserMessage',
       'replaceSessionHistory',
       'storeMessage',
-      'storeQuestionAnswers',
+      'storePartState',
       'updateUserMessage',
       'recordInterruption',
       'createSession',
