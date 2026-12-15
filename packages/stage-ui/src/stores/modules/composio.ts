@@ -1,5 +1,4 @@
 import type {
-  CloudComposioClient,
   ComposioBackendAdapter,
   ComposioDiscoveredTool,
   ComposioExecuteToolResponse,
@@ -77,10 +76,11 @@ export const useComposioStore = defineStore('composio', () => {
   // Maps discovered tool slugs -> owning toolkit slug so executeTool routes to one source.
   const discoveredToolToolkit = new Map<string, string>()
 
-  let cloudClient: CloudComposioClient = createCloudComposioClient(client)
+  const cloudClient = createCloudComposioClient(client)
   let localAdapterCache: { cacheKey: string, adapter: ComposioBackendAdapter } | null = null
   let applyingRemoteSync = false
   let cloudStatusRequestId = 0
+  let activeCloudStatusCheck: Promise<boolean> | null = null
   let refreshRequestId = 0
   let activeRefresh: { key: string, promise: Promise<void> } | null = null
 
@@ -233,31 +233,45 @@ export const useComposioStore = defineStore('composio', () => {
   }
 
   async function checkCloudAvailability(): Promise<boolean> {
-    const requestId = ++cloudStatusRequestId
     if (!authStore.isAuthenticated) {
+      cloudStatusRequestId += 1
+      activeCloudStatusCheck = null
       cloudAvailable.value = false
       cloudChecked.value = true
       cloudToolkits.value = []
       return false
     }
 
-    try {
-      const status = await cloudClient.getStatus()
-      // Ignore stale responses after a newer check or sign-out.
-      if (requestId !== cloudStatusRequestId || !authStore.isAuthenticated)
-        return cloudAvailable.value
-      cloudAvailable.value = status.available
-      cloudChecked.value = true
-      return status.available
-    }
-    catch (err) {
-      if (requestId !== cloudStatusRequestId || !authStore.isAuthenticated)
-        return cloudAvailable.value
-      cloudAvailable.value = false
-      cloudChecked.value = true
-      cloudError.value = errorMessageFrom(err) ?? 'Failed to check AIRI Cloud Composio status'
-      return false
-    }
+    if (activeCloudStatusCheck)
+      return await activeCloudStatusCheck
+
+    const requestId = ++cloudStatusRequestId
+    const promise = (async () => {
+      try {
+        const status = await cloudClient.getStatus()
+        // Ignore stale responses after sign-out or reset.
+        if (requestId !== cloudStatusRequestId || !authStore.isAuthenticated)
+          return cloudAvailable.value
+        cloudAvailable.value = status.available
+        cloudChecked.value = true
+        return status.available
+      }
+      catch (err) {
+        if (requestId !== cloudStatusRequestId || !authStore.isAuthenticated)
+          return cloudAvailable.value
+        cloudAvailable.value = false
+        cloudChecked.value = true
+        cloudError.value = errorMessageFrom(err) ?? 'Failed to check AIRI Cloud Composio status'
+        return false
+      }
+      finally {
+        if (requestId === cloudStatusRequestId)
+          activeCloudStatusCheck = null
+      }
+    })()
+
+    activeCloudStatusCheck = promise
+    return await promise
   }
 
   async function refreshToolkits(options: { search?: string, connectedOnly?: boolean } = {}): Promise<void> {
@@ -617,6 +631,8 @@ export const useComposioStore = defineStore('composio', () => {
     () => [authStore.isAuthenticated, syncPreferences.isEnabled('composio')] as const,
     async ([authenticated, syncEnabled]) => {
       if (!authenticated) {
+        cloudStatusRequestId += 1
+        activeCloudStatusCheck = null
         cloudAvailable.value = false
         cloudChecked.value = false
         cloudToolkits.value = []
@@ -636,10 +652,6 @@ export const useComposioStore = defineStore('composio', () => {
   watch([enabled, preferredSource, localApiKey, localBaseUrl], () => {
     markLocalSettingsMutated()
   })
-
-  function setCloudClientForTesting(nextClient: CloudComposioClient) {
-    cloudClient = nextClient
-  }
 
   function resetState() {
     enabled.reset()
@@ -694,6 +706,5 @@ export const useComposioStore = defineStore('composio', () => {
     executeTool,
     listConnectedAppsForAgent,
     resetState,
-    setCloudClientForTesting,
   }
 })

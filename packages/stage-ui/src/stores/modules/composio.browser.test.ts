@@ -1,5 +1,3 @@
-import type { CloudComposioClient } from '../../services/composio'
-
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
@@ -9,50 +7,11 @@ import { useLlmToolsetPromptsStore } from '../ai/chat-llm/toolset-prompts'
 import { useAuthStore } from '../auth'
 import { useComposioStore } from './composio'
 
-function createMockCloudClient(overrides: Partial<CloudComposioClient> = {}): CloudComposioClient {
-  return {
-    getStatus: vi.fn(async () => ({ available: true })),
-    listToolkits: vi.fn(async () => ({
-      records: [{
-        slug: 'gmail',
-        name: 'Gmail',
-        logo: 'https://example.com/gmail.png',
-        isNoAuth: false,
-        isConnected: true,
-        connectedAccountId: 'ca_cloud_gmail',
-        connectionStatus: 'ACTIVE',
-      }],
-      nextCursor: null,
-      totalPages: 1,
-    })),
-    initiateConnection: vi.fn(async toolkit => ({
-      connectedAccountId: `ca_cloud_${toolkit}`,
-      redirectUrl: `https://connect.example.com/${toolkit}`,
-      toolkit,
-    })),
-    disconnectAccount: vi.fn(async () => {}),
-    searchTools: vi.fn(async () => ({
-      success: true,
-      error: null,
-      tools: [{
-        toolSlug: 'GMAIL_FETCH_EMAILS',
-        toolkit: 'gmail',
-        description: 'Fetch emails from Gmail',
-        inputSchema: { type: 'object', properties: {} },
-      }],
-      toolkitStatuses: [{ toolkit: 'gmail', hasActiveConnection: true, statusMessage: 'Connected' }],
-      guidance: [],
-    })),
-    executeTool: vi.fn(async () => ({
-      resultType: 'completed' as const,
-      data: { source: 'cloud' },
-      error: null,
-      logId: 'log_cloud',
-    })),
-    getSettings: vi.fn(async () => ({ settings: null, updatedAt: null })),
-    upsertSettings: vi.fn(async settings => ({ settings, updatedAt: '2026-12-06T09:00:00.000Z' })),
-    ...overrides,
-  }
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
 }
 
 describe('useComposioStore', () => {
@@ -87,13 +46,51 @@ describe('useComposioStore', () => {
   })
 
   it('merges cloud and local toolkits, routes executeTool to one source, and detects migration candidates', async () => {
+    let cloudExecuteCalls = 0
+    let localExecuteCalls = 0
+
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
-      if (url.endsWith('/api/v3.1/tool_router/session')) {
-        return new Response(JSON.stringify({ session_id: 'local_sess_1' }), { status: 200 })
+      const { pathname } = new URL(url, window.location.origin)
+
+      // AIRI Cloud proxy endpoints (/api/v1/composio/*)
+      if (pathname.endsWith('/api/v1/composio/status')) {
+        return jsonResponse({ available: true })
       }
-      if (url.includes('/toolkits')) {
-        return new Response(JSON.stringify({
+      if (pathname.endsWith('/api/v1/composio/settings')) {
+        return jsonResponse({ settings: null, updatedAt: null })
+      }
+      if (pathname.endsWith('/api/v1/composio/toolkits')) {
+        return jsonResponse({
+          records: [{
+            slug: 'gmail',
+            name: 'Gmail',
+            logo: 'https://example.com/gmail.png',
+            isNoAuth: false,
+            isConnected: true,
+            connectedAccountId: 'ca_cloud_gmail',
+            connectionStatus: 'ACTIVE',
+          }],
+          nextCursor: null,
+          totalPages: 1,
+        })
+      }
+      if (pathname.endsWith('/api/v1/composio/tools/execute')) {
+        cloudExecuteCalls += 1
+        return jsonResponse({
+          resultType: 'completed',
+          data: { source: 'cloud' },
+          error: null,
+          logId: 'log_cloud',
+        })
+      }
+
+      // Local BYOK Composio endpoints (https://example.com/api/v3.1/*)
+      if (pathname.endsWith('/api/v3.1/tool_router/session')) {
+        return jsonResponse({ session_id: 'local_sess_1' })
+      }
+      if (pathname.includes('/api/v3.1/') && pathname.endsWith('/toolkits')) {
+        return jsonResponse({
           items: [
             {
               slug: 'gmail',
@@ -112,23 +109,23 @@ describe('useComposioStore', () => {
           ],
           next_cursor: null,
           total_pages: 1,
-        }), { status: 200 })
+        })
       }
-      if (url.includes('/execute')) {
-        return new Response(JSON.stringify({
+      if (pathname.includes('/api/v3.1/') && pathname.endsWith('/execute')) {
+        localExecuteCalls += 1
+        return jsonResponse({
           result_type: 'completed',
           data: { source: 'local' },
           error: null,
           log_id: 'log_local',
-        }), { status: 200 })
+        })
       }
-      return new Response('{}', { status: 404 })
+
+      return jsonResponse({}, 404)
     })
 
     const authStore = useAuthStore()
-    const cloudClient = createMockCloudClient()
     const store = useComposioStore()
-    store.setCloudClientForTesting(cloudClient)
     store.enabled = true
     store.preferredSource = 'cloud'
     store.localApiKey = 'ak_local_test'
@@ -161,12 +158,14 @@ describe('useComposioStore', () => {
     // Executing a Gmail tool calls cloud ONLY (never double-executes on local).
     const gmailResult = await store.executeTool({ toolSlug: 'GMAIL_FETCH_EMAILS', arguments: {} })
     expect(gmailResult.data).toEqual({ source: 'cloud' })
-    expect(cloudClient.executeTool).toHaveBeenCalledTimes(1)
+    expect(cloudExecuteCalls).toBe(1)
+    expect(localExecuteCalls).toBe(0)
 
     // Executing a Notion tool routes to local ONLY.
     const notionResult = await store.executeTool({ toolSlug: 'NOTION_SEARCH', arguments: {} })
     expect(notionResult.data).toEqual({ source: 'local' })
-    expect(cloudClient.executeTool).toHaveBeenCalledTimes(1)
+    expect(cloudExecuteCalls).toBe(1)
+    expect(localExecuteCalls).toBe(1)
     expect(fetchSpy).toHaveBeenCalled()
   })
 })
