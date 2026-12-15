@@ -36,7 +36,13 @@ const analytics = useAnalytics()
 const factsReview = useProfileFactsReview()
 
 /** The product names of the sources. They are the same in every language. */
-const sourceNames: Record<ChatSource, string> = { chatgpt: 'ChatGPT', claude: 'Claude' }
+const sourceNames: Record<ChatSource, string> = {
+  chatgpt: 'ChatGPT',
+  claude: 'Claude',
+  deepseek: 'DeepSeek',
+  grok: 'Grok',
+  sillytavern: 'SillyTavern',
+}
 
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
 const fileName = shallowRef('')
@@ -345,7 +351,7 @@ function batchTitle(batch: MigrationBatch) {
           {{ fileName }}
         </span>
       </div>
-      <input ref="fileInput" type="file" accept=".zip,.json,application/zip,application/json" :class="['hidden']" @change="selectFile">
+      <input ref="fileInput" type="file" accept=".zip,.json,.jsonl,application/zip,application/json" :class="['hidden']" @change="selectFile">
 
       <Alert v-if="fileError" tone="danger">
         {{ fileError }}

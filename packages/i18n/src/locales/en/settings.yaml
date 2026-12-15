@@ -733,19 +733,19 @@ pages:
     description: Manage stored AIRI data, exports, and resets
     migrate:
       title: Move from another AI app
-      description: Bring chats, memory, and a character from ChatGPT or Claude.
+      description: Bring chats, memory, and a character from ChatGPT, Claude, DeepSeek, Grok, or SillyTavern.
       unavailable: This feature is not available for your account yet.
       chats:
         title: Chats
-        description: Export your data in ChatGPT (Settings, Data controls) or in Claude (Settings, Privacy). Then select the .zip file here. AIRI imports the text of each chat, and the chats stay on this device.
+        description: Select an export .zip, .json, or .jsonl file from ChatGPT, Claude, DeepSeek, Grok, or SillyTavern. AIRI imports the text of each chat, and the chats stay on this device.
         choose: Select export file
         replace: Select another file
         reading: Reading the file…
         summary: '{source} · Chats: {chats} · Messages: {messages}'
         empty: 'Chats without text that are left out: {count}'
         errors:
-          unknown: This file is not a ChatGPT or Claude export.
-          too-large: The file is larger than 512 MB. Unpack it, then select conversations.json.
+          unknown: This file is not a supported export from ChatGPT, Claude, DeepSeek, Grok, or SillyTavern.
+          too-large: The file is larger than 512 MB. Unpack it, then select the chat file inside.
           read: AIRI could not read this file.
       groups:
         title: Projects and custom GPTs
@@ -756,7 +756,7 @@ pages:
         unnamed-project: 'Project {index}'
       profile:
         title: Memory
-        description: Copy this prompt into ChatGPT or Claude. Then paste the reply below.
+        description: Copy this prompt into another AI app. Then paste the reply below.
         copy: Copy prompt
         copied: Copied
         reply: Reply
@@ -822,7 +822,7 @@ pages:
         description: Export or import saved chat sessions.
         export: Export chats
         import: Import chats
-        migrate: Import from ChatGPT or Claude
+        migrate: Import from another AI app
         delete: Delete all chat sessions
       models:
         title: Models
@@ -2791,9 +2791,12 @@ pages:
         market_character_template:
           title: Character template from the market
           description: A new device that is online starts with the character that the market offers for its language. Offline, it uses the character built into the app.
+        memory_sync:
+          title: Sync memory
+          description: Characters remember what they learned about you on every signed-in device. Turn off Characters and chats in Account, Sync to keep memory on this device.
         chat_migration:
           title: Move from another AI app
-          description: Import chats, memory, and a character from ChatGPT or Claude in Settings, Data.
+          description: Import chats, memory, and a character from another AI app in Settings, Data.
         cloud_announcements:
           title: Cloud announcements
           description: Show public announcements from AIRI Cloud on the stage.

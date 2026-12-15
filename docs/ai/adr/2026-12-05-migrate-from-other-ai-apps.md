@@ -31,7 +31,7 @@ The export formats have no official schema. This design takes the fields from th
 
 `packages/chat-importers` reads an export and returns one neutral shape: chats, groups, and memory text. It has no Vue, no Pinia, and no AIRI storage type.
 
-- One module for each source finds its own files and reads them. The first sources are ChatGPT and Claude.
+- One module for each source finds its own files and reads them. Supported sources are ChatGPT, Claude, DeepSeek, Grok, and SillyTavern (`.jsonl`, which also covers Character.AI exports converted to SillyTavern format).
 - The caller gives the list of file paths and a function that reads one file as text. The package does not open a `.zip`.
 - The package finds the source from the content of the files. The user does not select a source.
 - The package also holds the prompt for the other app, and the function that reads the reply.
@@ -39,9 +39,9 @@ The export formats have no official schema. This design takes the fields from th
 ### What an import keeps
 
 - Text of the user and of the assistant, with the time of each message.
-- The thinking text of Claude, as the reasoning of the reply.
+- The thinking text of Claude, DeepSeek (`THINK` fragments), Grok (`thinking_trace`), and SillyTavern (`extra.reasoning`), as the reasoning of the reply.
 - The title and the times of each chat.
-- From a ChatGPT chat with branches, the branch that the export marks as current (`current_node`).
+- From a branched chat (ChatGPT `current_node`, DeepSeek `mapping`, or Grok `parent_response_id`), the active or newest branch.
 
 An import does not keep images, files, tool calls, system messages, or other branches. The preview shows how many chats have no text and are left out.
 

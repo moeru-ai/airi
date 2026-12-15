@@ -151,11 +151,260 @@ describe('readExport with a Claude export', () => {
   })
 })
 
+describe('readExport with a DeepSeek export', () => {
+  const chat = {
+    id: 'ds-chat-1',
+    title: 'Prime numbers',
+    inserted_at: '2026-02-01T10:00:00.000Z',
+    updated_at: '2026-02-01T10:05:00.000Z',
+    mapping: {
+      root: { id: 'root', parent: null, children: ['1'], message: null },
+      1: {
+        id: '1',
+        parent: 'root',
+        children: ['2', '3'],
+        message: {
+          model: 'deepseek-reasoner',
+          inserted_at: '2026-02-01T10:00:01.000Z',
+          fragments: [{ type: 'REQUEST', content: 'Is 97 prime?' }],
+        },
+      },
+      2: {
+        id: '2',
+        parent: '1',
+        children: [],
+        message: {
+          model: 'deepseek-reasoner',
+          inserted_at: '2026-02-01T10:00:05.000Z',
+          fragments: [{ type: 'RESPONSE', content: 'Old branch answer.' }],
+        },
+      },
+      3: {
+        id: '3',
+        parent: '1',
+        children: [],
+        message: {
+          model: 'deepseek-reasoner',
+          inserted_at: '2026-02-01T10:00:10.000Z',
+          fragments: [
+            { type: 'THINK', content: 'Check divisors up to 9.' },
+            { type: 'SEARCH', content: 'ignored search fragment' },
+            { type: 'RESPONSE', content: 'Yes, 97 is prime.' },
+          ],
+        },
+      },
+    },
+  }
+
+  it('reads the newest branch, with THINK fragments as reasoning', async () => {
+    const empty = {
+      id: 'ds-empty',
+      title: '',
+      inserted_at: '2026-02-01T11:00:00.000Z',
+      mapping: { root: { id: 'root', parent: null, children: [], message: null } },
+    }
+    const result = await readExport(filesOf({ 'export/conversations.json': [chat, empty] }))
+
+    expect(result.source).toBe('deepseek')
+    expect(result.emptyChats).toBe(1)
+    expect(result.chats).toHaveLength(1)
+    expect(result.chats[0]).toMatchObject({
+      id: 'ds-chat-1',
+      title: 'Prime numbers',
+      createdAt: 1769940000000,
+      updatedAt: 1769940300000,
+    })
+    expect(result.chats[0].messages).toEqual([
+      { role: 'user', text: 'Is 97 prime?', createdAt: 1769940001000 },
+      { role: 'assistant', text: 'Yes, 97 is prime.', createdAt: 1769940010000, reasoning: 'Check divisors up to 9.' },
+    ])
+  })
+
+  it('reads a renamed single JSON file', async () => {
+    const result = await readExport(filesOf({ 'deepseek-backup.json': { conversations: [chat] } }))
+
+    expect(result.source).toBe('deepseek')
+    expect(result.chats).toHaveLength(1)
+  })
+})
+
+describe('readExport with a Grok export', () => {
+  const grokData = {
+    projects: [
+      { id: 'proj-1', name: 'Research', custom_instructions: 'Cite primary sources.' },
+    ],
+    conversations: [
+      {
+        conversation: {
+          id: 'grok-1',
+          title: 'Orbital mechanics',
+          create_time: '2026-03-01T08:00:00.000Z',
+          modify_time: '2026-03-01T08:10:00.000Z',
+          workspace_id: 'proj-1',
+        },
+        responses: [
+          {
+            response: {
+              _id: 'r1',
+              sender: 'human',
+              message: 'Explain Hohmann transfer.',
+              create_time: { $date: { $numberLong: '1772352000000' } },
+            },
+          },
+          {
+            response: {
+              _id: 'r2',
+              parent_response_id: 'r1',
+              sender: 'ASSISTANT',
+              message: 'Old draft reply.',
+              create_time: { $date: { $numberLong: '1772352010000' } },
+            },
+          },
+          {
+            response: {
+              _id: 'r3',
+              parent_response_id: 'r1',
+              sender: 'grok-3',
+              message: 'It uses two engine burns on an elliptical orbit.',
+              thinking_trace: 'Start with delta-v overview.',
+              create_time: { $date: { $numberLong: '1772352020000' } },
+            },
+          },
+          {
+            response: {
+              _id: 'r4',
+              parent_response_id: 'r3',
+              sender: 'human',
+              message: 'Deleted draft.',
+              soft_deleted: true,
+              create_time: { $date: { $numberLong: '1772352030000' } },
+            },
+          },
+        ],
+      },
+      {
+        conversation: { id: 'grok-empty', title: 'Empty' },
+        responses: [],
+      },
+    ],
+  }
+
+  it('reads prod-grok-backend.json with branches, MongoDB dates, thinking traces, and projects', async () => {
+    const result = await readExport(filesOf({
+      'ttl/30d/export_data/user-1/prod-grok-backend.json': grokData,
+      'ttl/30d/export_data/user-1/other.json': { unrelated: true },
+    }))
+
+    expect(result.source).toBe('grok')
+    expect(result.emptyChats).toBe(1)
+    expect(result.groups).toEqual([{ id: 'proj-1', kind: 'project', name: 'Research', instructions: 'Cite primary sources.' }])
+    expect(result.chats).toHaveLength(1)
+    expect(result.chats[0]).toMatchObject({
+      id: 'grok-1',
+      title: 'Orbital mechanics',
+      groupId: 'proj-1',
+      createdAt: 1772352000000,
+      updatedAt: 1772352600000,
+    })
+    expect(result.chats[0].messages).toEqual([
+      { role: 'user', text: 'Explain Hohmann transfer.', createdAt: 1772352000000 },
+      {
+        role: 'assistant',
+        text: 'It uses two engine burns on an elliptical orbit.',
+        createdAt: 1772352020000,
+        reasoning: 'Start with delta-v overview.',
+      },
+    ])
+  })
+
+  it('reads a linear renamed Grok JSON export in chronological order', async () => {
+    const result = await readExport(filesOf({
+      'my-grok-export.json': {
+        conversations: [{
+          conversation: { id: 'grok-2', title: 'Linear chat' },
+          responses: [
+            { response: { sender: 'assistant', message: 'Hi there.', create_time: '2026-03-02T00:00:05.000Z' } },
+            { response: { sender: 'human', message: 'Hello.', create_time: '2026-03-02T00:00:00.000Z' } },
+          ],
+        }],
+      },
+    }))
+
+    expect(result.source).toBe('grok')
+    expect(result.chats[0].messages.map(message => [message.role, message.text])).toEqual([
+      ['user', 'Hello.'],
+      ['assistant', 'Hi there.'],
+    ])
+  })
+})
+
+describe('readExport with a SillyTavern export', () => {
+  const jsonl = [
+    JSON.stringify({ user_name: 'Lin', character_name: 'Aria', create_date: '2026-06-06@12h00m00s', chat_metadata: { title: 'Evening tea' } }),
+    JSON.stringify({ name: 'System', is_user: false, is_system: true, mes: 'Hidden note.', send_date: '2026-06-06T12:00:01.000Z' }),
+    JSON.stringify({ name: 'Lin', is_user: true, is_system: false, mes: 'Good evening.', send_date: '1780747205000' }),
+    JSON.stringify({
+      name: 'Aria',
+      is_user: false,
+      is_system: false,
+      mes: 'Welcome back. Tea is ready.',
+      send_date: 'February 20, 2024 12:34pm',
+      extra: { reasoning: 'Keep the greeting warm.' },
+    }),
+  ].join('\n')
+
+  it('reads .jsonl chats with metadata, reasoning, and skips system messages and macOS metadata files', async () => {
+    const emptyJsonl = JSON.stringify({ user_name: 'Lin', character_name: 'EmptyChar', chat_metadata: {} })
+    const result = await readExport(filesOf({
+      'chats/Aria/2026-06-06.jsonl': jsonl,
+      'chats/Empty/empty.jsonl': emptyJsonl,
+      '__MACOSX/chats/Aria/._2026-06-06.jsonl': 'not json',
+    }))
+
+    expect(result.source).toBe('sillytavern')
+    expect(result.emptyChats).toBe(1)
+    expect(result.chats).toHaveLength(1)
+    expect(result.chats[0]).toMatchObject({
+      id: 'chats/Aria/2026-06-06.jsonl',
+      title: 'Evening tea',
+    })
+    expect(result.chats[0].createdAt).toBeTypeOf('number')
+    expect(result.chats[0].messages).toHaveLength(2)
+    expect(result.chats[0].messages[0]).toEqual({
+      role: 'user',
+      text: 'Good evening.',
+      createdAt: 1780747205000,
+    })
+    expect(result.chats[0].messages[1]).toMatchObject({
+      role: 'assistant',
+      text: 'Welcome back. Tea is ready.',
+      reasoning: 'Keep the greeting warm.',
+    })
+    expect(result.chats[0].messages[1].createdAt).toBeTypeOf('number')
+  })
+
+  it('reads headerless Character.AI-style SillyTavern .jsonl files and falls back to file stem as title', async () => {
+    const headerless = [
+      JSON.stringify({ is_user: true, mes: 'Hello!' }),
+      JSON.stringify({ is_user: false, mes: 'Hi there.' }),
+    ].join('\n')
+    const result = await readExport(filesOf({ 'aria-history.jsonl': headerless }))
+
+    expect(result.source).toBe('sillytavern')
+    expect(result.chats[0].title).toBe('aria-history')
+    expect(result.chats[0].messages).toEqual([
+      { role: 'user', text: 'Hello!', createdAt: undefined },
+      { role: 'assistant', text: 'Hi there.', createdAt: undefined },
+    ])
+  })
+})
+
 describe('readExport with other files', () => {
   it('rejects files of an unknown app', async () => {
     await expect(readExport(filesOf({ 'conversations.json': [{ messages: [] }] }))).rejects.toBeInstanceOf(UnknownExportError)
     await expect(readExport(filesOf({ 'conversations.json': '{ broken' }))).rejects.toBeInstanceOf(UnknownExportError)
     await expect(readExport(filesOf({ 'notes.txt': 'hello' }))).rejects.toBeInstanceOf(UnknownExportError)
+    await expect(readExport(filesOf({ 'dataset.jsonl': '{"messages":[{"role":"user","content":"hi"}]}\n' }))).rejects.toBeInstanceOf(UnknownExportError)
   })
 })
 
