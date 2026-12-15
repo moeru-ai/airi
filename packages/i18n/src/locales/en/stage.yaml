@@ -165,6 +165,7 @@ chat:
     configure-description: Select a transcription provider and model in Hearing to start a voice call.
   notice:
     label: 'Background report from {name}'
+    card: 'Card report from {name}'
     report: Full report
     task:
       subtitle: Background task

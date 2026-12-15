@@ -171,6 +171,7 @@ chat:
     configure-description: 请在听觉设置中选择转录服务和模型，才能开始语音通话。
   notice:
     label: '后台汇报 {name}'
+    card: '卡片汇报 {name}'
     report: 完整报告
     task:
       subtitle: 后台任务
