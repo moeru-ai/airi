@@ -12,7 +12,7 @@ import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { useCloudFetch } from '../composables/cloud'
 import { useBuildInfo } from '../composables/use-build-info'
 import { buildFeatureFlagsPath, collectActiveFeatureFlagKeys, featureFlagPreferencesSchema, featureFlagResponseSchema, featureFlagVariantPreferencesSchema, offeredFeatureFlags, resolveFeatureFlag, resolveFeatureFlagClientVersion, resolveFeatureVariant } from '../libs/feature-flags'
-import { registerAnalyticsFeatureFlags } from '../libs/product-signals'
+import { registerAnalyticsFeatureFlags } from '../libs/product-signals/client'
 import { useAuthStore } from './auth'
 
 /** Owns device preferences and a non-persisted policy snapshot for the current account. */

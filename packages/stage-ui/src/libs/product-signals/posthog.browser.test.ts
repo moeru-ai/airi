@@ -85,6 +85,11 @@ describe('posthog browser adapter', () => {
     expect(captured.some(event => event.event === 'disabled_event')).toBe(false)
     expect(captured.some(event => event.event === '$opt_in')).toBe(false)
     expect(captured.some(event => event.event === '$autocapture')).toBe(false)
-    adapter.setCaptureEnabled(false)
+
+    // Re-initializing after a reload must clear persisted active_feature_flags until the new run resolves them.
+    const reloadedAdapter = createPosthogAdapter({ enabled: true, userId: 'alice' })
+    expect(reloadedAdapter.capture('after_reload', {})).toBe(true)
+    expect(lastEvent('after_reload')?.properties).not.toHaveProperty('active_feature_flags')
+    reloadedAdapter.setCaptureEnabled(false)
   })
 })

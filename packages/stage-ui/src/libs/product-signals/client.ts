@@ -202,8 +202,9 @@ export class AnalyticsClient {
       .then((adapter) => {
         this.adapter = adapter
         this.loadState = 'ready'
-        if (this.featureFlags !== null)
-          this.adapter.registerFeatureFlags(this.featureFlags)
+        // Always sync the current state (including `null`) so persisted super properties
+        // from an earlier run are cleared before queued events flush.
+        this.adapter.registerFeatureFlags(this.featureFlags)
         this.flush()
         return true
       })

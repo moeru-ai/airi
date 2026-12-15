@@ -174,4 +174,30 @@ describe('analytics client', () => {
     client.registerFeatureFlags(null)
     expect(adapter.registerFeatureFlags).toHaveBeenLastCalledWith(null)
   })
+
+  it('clears persisted feature flags on adapter load when policies are still unresolved', async () => {
+    const adapter = createAdapter()
+    const order: string[] = []
+    adapter.registerFeatureFlags = vi.fn((flags) => {
+      order.push(`flags:${flags ? flags.join(',') : 'null'}`)
+    })
+    adapter.capture = vi.fn((name) => {
+      order.push(`capture:${name}`)
+      return true
+    })
+    const client = new AnalyticsClient(async () => adapter)
+
+    client.holdForIdentity()
+    client.syncCapture(true)
+    client.capture('app_loaded', { platform: 'web' })
+    client.resolveIdentity('user-1')
+
+    await vi.waitFor(() => {
+      expect(adapter.capture).toHaveBeenCalledWith('app_loaded', { platform: 'web' }, undefined)
+    })
+    expect(order).toEqual([
+      'flags:null',
+      'capture:app_loaded',
+    ])
+  })
 })

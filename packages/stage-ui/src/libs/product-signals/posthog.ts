@@ -69,6 +69,9 @@ export function createPosthogAdapter(options: AnalyticsAdapterOptions): Analytic
     posthog.opt_in_capturing({ captureEventName: false })
   else if (!options.enabled && !posthog.has_opted_out_capturing())
     posthog.opt_out_capturing()
+  // Clear any persisted flag snapshot from a prior page load until the current run resolves flags.
+  if (!posthog.has_opted_out_capturing())
+    posthog.unregister(ACTIVE_FEATURE_FLAGS_SUPER_PROPERTY)
   syncSuperProperties()
   // The account is known before the provider loads. Identify it before the first product event.
   if (options.enabled && options.userId)

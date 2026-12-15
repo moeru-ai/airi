@@ -43,7 +43,7 @@ vi.mock('../composables/cloud', () => ({
 
 const reactiveAuth = reactive(authState)
 
-vi.mock('../libs/product-signals', () => ({
+vi.mock('../libs/product-signals/client', () => ({
   registerAnalyticsFeatureFlags: registerAnalyticsFeatureFlagsMock,
 }))
 
