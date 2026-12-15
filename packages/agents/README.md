@@ -8,6 +8,7 @@ Each agent owns one prompt, one request shape, and one reply parser. An agent do
 
 | Agent | Entry | Use |
 | --- | --- | --- |
+| Profile facts review | `@proj-airi/agents/profile-facts-review` | Checks the facts that the import from another AI app split from a pasted reply. It joins fragments and removes lines that are no facts. |
 | Tool card | `@proj-airi/agents/tool-card` | Writes an OpenUI Lang card that shows the results of one tool. It can search icons with the tools that the caller passes. |
 | Voice end judge | `@proj-airi/agents/voice-end-judge` | Decides whether a paused spoken message is finished. |
 | Voice transcription rephrase | `@proj-airi/agents/voice-transcription-rephrase` | Cleans up the speech recognition text of one spoken message. |

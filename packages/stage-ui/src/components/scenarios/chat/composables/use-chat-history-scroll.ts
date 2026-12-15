@@ -5,7 +5,7 @@ import type { ChatSendFlight } from './chat-send-flight'
 import { useEventListener, usePreferredReducedMotion, useResizeObserver } from '@vueuse/core'
 import { computed, shallowRef, watch } from 'vue'
 
-import { MOVE_TIMING } from './use-list-reorder-motion'
+import { MOVE_TIMING } from '../../../../composables/use-list-reorder-motion'
 
 interface ChatHistoryScrollOptions<TMessage> {
   container: Readonly<Ref<HTMLElement | null>>

@@ -68,8 +68,51 @@ export interface ChatChoice {
   description?: string
 }
 
+/**
+ * Content of a reply that the card of its kind draws. A tool call, a recipe, or an extension adds it. Places that cannot
+ * draw it, such as copy, cloud sync, export, the model, and a chat without a card for the kind, use `text`.
+ * See `docs/ai/adr/2026-12-15-bubble-cards.md`.
+ */
+export interface ChatSlicesPart {
+  type: 'part'
+  /** Given by the producer. It stays the same while the reply streams and after the reply is stored. */
+  id: string
+  /** An official kind has no prefix, for example `image`. An extension prefixes its own kinds with its extension id. */
+  kind: string
+  /** What the producer made, as JSON. The card of the kind owns its shape. Nothing writes it after the part is stored. */
+  data: unknown
+  /**
+   * What the card wrote back, for example the moves of a game. `data` and `state` stay on the device, and the model never
+   * reads them, so a secret lives here and never in `text`.
+   */
+  state?: unknown
+  /** The part as plain text, written again with each `state`. Copy, sync, search, and the model read it. */
+  text: string
+  /** True after the card of the part said that its activity is over. The part keeps its look and takes no more events. */
+  ended?: true
+  /** The next event that the card of the part asked for itself. It fires at `at` again after a restart of the app. */
+  wake?: ChatPartWake
+}
+
+/** A part of a reply as its card showed it at a moment. */
+export interface ChatCardSnapshot {
+  id: string
+  kind: string
+  text: string
+}
+
+/** An event that a card asked for, at a time. See "Every change of a part goes through its card" in the bubble-card ADR. */
+export interface ChatPartWake {
+  /** When the event fires, in milliseconds since the Unix epoch. */
+  at: number
+  name: string
+  value?: unknown
+  /** The calls of the model or the network that the press of the owner before it still allows. */
+  allows?: Array<'ask' | 'fetch' | 'report'>
+}
+
 /** Content that a tool call adds to a reply in place of the call. */
-export type ChatSlicesToolContent = ChatSlicesCard | ChatSlicesChoices
+export type ChatSlicesToolContent = ChatSlicesCard | ChatSlicesChoices | ChatSlicesPart
 
 export type ChatSlices = ChatSlicesText | ChatSlicesToolCall | ChatSlicesToolCallResult | ChatSlicesSticker | ChatSlicesToolContent
 
@@ -88,7 +131,7 @@ export interface ChatAssistantMessage extends AssistantMessage {
    * The kind of content that a tool call is about to add, from the moment the model starts the call until the content
    * arrives or the model writes on. Only a reply that is still written uses it.
    */
-  pendingContent?: ChatSlicesToolContent['type']
+  pendingContent?: string
   slices: ChatSlices[]
   tool_results: {
     id: string
@@ -177,6 +220,11 @@ export type ChatHistoryItem = (ChatMessage | ErrorMessage) & {
    * Requests mark it as a notice, so the model never reads it as owner speech.
    */
   notice?: UserTurn['notice']
+  /**
+   * The parts of earlier replies whose cards changed since the message of the owner before this one, as they showed
+   * when this message was stored. Requests read this copy, so a card that changes later never rewrites an earlier turn.
+   */
+  cards?: ChatCardSnapshot[]
 }
 
 /**

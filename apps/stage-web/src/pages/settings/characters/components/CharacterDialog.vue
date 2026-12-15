@@ -170,6 +170,7 @@ async function handleSubmit() {
       // — the tts capability is always emitted but is inert without one.
       trackCharacterCreated({
         character_type: 'custom',
+        source: 'cloud_dialog',
         voice_enabled: !!form.ttsVoiceId,
       })
     }

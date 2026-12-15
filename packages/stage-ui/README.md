@@ -18,6 +18,10 @@ This keeps them out of the default Agent catalog and blocks generic routing to t
 Registration descriptions contain server counts instead of every tool name. A discovery timeout leaves live discovery available.
 MCP schemas retain optional arguments. Direct definitions use non-strict provider schemas and retain server validation.
 
+If cancellation precedes the call to `runtime.callTool`, Stage reports `failed_before_dispatch`.
+If `runtime.callTool` throws, Stage reports `outcome_unknown`, even on cancellation.
+A Host reply keeps its reported outcome. Before you repeat an uncertain action, inspect the current state.
+
 `projectMcpCatalogHistory` keeps fresh discovery results intact for the next decision.
 Later request copies omit old schemas while retaining tool names, descriptions, identities and result links.
 The projection marks historical catalogs as snapshots and points to live schema discovery.
@@ -46,15 +50,32 @@ To add an approval to a tool:
 The texts of a request are i18n keys with params, so a card in the history follows the locale.
 Write each key in full in a field that ends with `Key`, such as `textKey`. Then `pnpm i18n:check` finds it.
 A result keeps its keys, so keep a key in the locale files after a release uses it. A card skips a text whose key is gone.
-A param can be a plain value, another text, a date (`{ date }`), or a list of words (`{ list }`).
+A param can be a plain value, another text, a date (`{ date }`), a time of day (`{ time }`), or a list of words (`{ list }`).
 Plain strings show as they are. Use them for the words of the owner or the model.
+A row can show `fields`: each label is a text, and it sits in a light column beside its value. A value is a param.
 
 The calls of one kind that wait at the same time share one card, for example the calls of one model step.
 A call of a later step starts a new card. Each call gets its own decision.
 A result that is not an approval, such as an older result of the tool, shows as a row of the tool call group.
 
 The card is for changes inside the app, for example memories and recipes. The decision goes between windows as eventa events on a broadcast channel.
-Terminal and Computer Use keep the Desktop Host approval in `apps/stage-tamagotchi/README.md`.
+Any page of the app origin can use that channel, also a plugin frame.
+The Desktop Host also shows its Terminal and Computer Use approvals on this card. `apps/stage-tamagotchi/README.md` describes them.
+It calls `requestLocalApproval`, so each window keeps its host card to itself, and the decision goes to Main over IPC.
+
+## Recipe cards
+
+A recipe can bring cards. Each card is a card script in the module of the recipe. It runs in QuickJS and draws its own HTML and SVG elements, which the host reads through an allow-list. The tag `card` gives it the frame of the other cards, and `icon` gives it a Tabler icon. `docs/ai/adr/2026-12-15-bubble-cards.md` gives the full contract.
+
+The chat offers these tools while a usable recipe brings cards or tools:
+
+- `builtIn_showPart` shows a new part that a card of a recipe draws.
+- `builtIn_cardEvent` sends an event to the latest card of a kind in the conversation. The card script changes the part in place, so a game keeps one board.
+- `recipe_<n>_<name>` runs a tool that the module of a recipe exports in `tools`. It computes in QuickJS and returns JSON.
+
+A card can ask the character through the effect `ask`, fetch through `fetch`, and open or save a file through `open` and `save`. The recipe must declare the capabilities `model`, `network`, and `files`. A use of `model` or `network` asks the owner first unless the owner turned the asking off.
+
+`useCardRuntimeStore` (`stores/chat/card-runtime.ts`) owns every part of a recipe card in the chat. It runs the events in the context of the chat turns, keeps the wakes, and holds the asks and the fetches, also while no window shows the part. The view only draws the part and sends the events of the hand. A part takes events until its card ends it. A press of the owner allows one ask, one fetch, and one report in the events that follow it, and without a press a part makes each kind of call at most once a minute. The context of the chat turns arms every waiting wake when it starts, from an index in `database/repos/card-wakes.repo.ts`.
 
 ## Account usage
 

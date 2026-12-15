@@ -48,6 +48,12 @@ mobile-tools:
   menu: 菜单
   menu-unread: 菜单，{count} 条未读通知
 chat:
+  card-permission:
+    model: 这张卡片想请角色出手：{purpose}
+    network: 这张卡片想联网：{purpose}
+    allow-once: 允许这次
+    allow-always: 总是允许
+    deny: 不允许
   audio:
     hearing-disabled: '[语音录音：转写已停用。]'
   provider-configuration:
@@ -81,9 +87,12 @@ chat:
     walkie: 对讲
     mode-hint: 长按或右键选择语音输入方式
     hold-to-talk: 按住说话
+    hold-too-short: 说话时间太短
     release-to-send: 松开发送
     release-to-insert: 松开填入文字
     release-to-cancel: 松开取消
+    release-to-transcribe: 松开转文字
+    to-text: 转文字
     keyboard: 切换到键盘
     listening: 正在聆听…
     processing: 正在完成…
@@ -160,8 +169,38 @@ chat:
     microphone-off: 麦克风已关闭。请在听觉设置中打开麦克风，再开始语音通话。
     busy: 请先结束或取消录音，再开始语音通话。
     configure-description: 请在听觉设置中选择转录服务和模型，才能开始语音通话。
+  card-preview-note: 这是预览，这里的操作不会保存，卡片存储的数据也不会变。
   notice:
     label: '后台汇报 {name}'
+    card: '卡片汇报 {name}'
+    report: 完整报告
+    task:
+      subtitle: 后台任务
+    terminal:
+      title: 终端命令
+      exit-code: 退出码
+      duration: 用时
+      timed-out: '{duration}，已到时间上限'
+      error: 错误
+      output: 输出
+      error-output: 错误输出
+      truncated: '输出太长，只保留了前 {shown} 个字符，共 {total} 个。'
+      ids:
+        session: 会话
+        turn: 轮次
+        call: 调用
+        request: 请求
+        action: 操作
+      outcome:
+        executed: '已执行 · 退出码 {code}'
+        executed-plain: 已执行
+        failed: '执行失败 · 退出码 {code}'
+        failed-plain: 执行失败
+        timed-out: '已超时 · 退出码 {code}'
+        rejected: 已拒绝，没有执行
+        cancelled: 执行前已取消
+        expired: 授权已过期，没有执行
+        unknown: 结果未知
   background-tasks:
     label: 后台任务
     stop: '停止{name}'
@@ -212,6 +251,21 @@ chat:
   web-search-tool-call:
     results: '“{query}” 的搜索结果 · {count} 条'
   tool-calls:
+    computer-use:
+      review: '桌面结果待核实，共 {count} 次工具调用'
+      review-failed: '桌面结果待核实，另有 {failed} 次工具调用失败'
+      rejected: 工具报告：操作已被拒绝。
+      unknown: 结果未知。重试前请先核对当前状态。
+      manual-check: 请在应用里核对预期结果，例如文件是否已保存、数值是否已改变。窗口标题匹配不代表操作成功。如果无法确认，请不要重复操作。
+      cancelled: 工具报告：操作发出前已取消。
+      denied: 工具报告：未获授权，未发出操作。
+      pending: 工具正在等待授权。
+      authorized: 工具报告：已获授权，操作已送达。任务结果尚未核实。
+      observed: 观察调用已返回。任务结果尚未核实。
+      matched: 工具报告：窗口状态符合预期。任务结果尚未核实。
+      mismatch: 工具报告：窗口状态与预期不符。任务结果尚未核实。
+      png: 工具报告：PNG 标记符合预期。任务结果尚未核实。
+      invalid-png: 工具报告：PNG 检查未通过。任务结果尚未核实。
     running-one: '正在 {name}'
     failed-one: '{name} 没成功'
     combo-running: '连击 ×{count}'
@@ -244,17 +298,22 @@ chat:
     page: '第 {current} 页，共 {total} 页'
     show-all: '展开全部 {count} 行'
     show-less: 收起
+    show-full: 展开全部
     send: 发送
     next-steps: 接着聊
   reply-approval:
     label: 需要你批准
     waiting: 等你批准后继续回复
-    show-all: 展开全部
     result:
       approved: 已批准
       partly: 已批准 {count}/{total}
       rejected: 没有批准
       stopped: 回复已停止
+      changes: 已请角色修改
+    revise:
+      placeholder: 想改哪里
+      send: 发给角色
+      cancel: 取消
     memory-share:
       title: 把这条记忆放进共享的秘密 | 把 {count} 条记忆放进共享的秘密
       from: '{name} 的记忆，{time}'
@@ -269,13 +328,27 @@ chat:
       forget: 删除
     recipe:
       title: 保存配方 | 保存 {count} 个配方
+      change-title: 修改配方 | 修改 {count} 个配方
       approve: 保存并启用 | 保存并启用这 {count} 个
+      change-approve: 保存修改 | 保存这 {count} 个修改
+      changed:
+        name: 改了名称
+        description: 改了适用时机
+        keywords: 改了暗号
+        steps: 改了做法
+        background: 改了后台运行
+        code: 改了代码
+        cards: 改了卡片
+        permissions: 改了权限
       reject: 不保存
+      revise: 改一改
       background: 在后台运行
       answer: '{meaning}：{does}'
       reply: 照常回复
       stay-quiet: 不回复
       hint: 回复时记着：{hint}
+      goto: 转到配方：{name}
+      storage-lost: 这次修改改变了配方存储的数据结构，又没有转换旧数据。批准后，它的卡片会读不到之前存下的数据。
   reply-choices:
     label: 问题
     other: 或者写下你自己的回答
@@ -341,9 +414,12 @@ chat:
     no-description: '视觉模型没有返回图片描述。请检查“设置 → 模块 → 视觉”后重试。'
     reading: '正在读取图片…'
     description: '图片附件'
+    view-full: 查看大图
   actions:
     reply: 回复
     retry: 重试
+    retry-busy: 请等这个对话处理完当前请求，再重试。
+    retry-desktop-action: 先在应用里核对结果，再发送新请求。如果无法确认，请不要重复操作。
     send: 发送消息
     stop: 停止回复
   message:

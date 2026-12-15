@@ -65,7 +65,10 @@ jobs:
           docs_only=false godot=true swift=true lockfile=true markdown='[]'
 
           if [ "$EVENT_NAME" = pull_request ]; then
-            files_json=$(gh api --paginate --slurp "repos/$REPOSITORY/pulls/$PR_NUMBER/files" | jq 'add')
+            if ! files_json=$(gh api --paginate --slurp "repos/$REPOSITORY/pulls/$PR_NUMBER/files" | jq 'add // []'); then
+              echo "::warning::Cannot list pull request files. Use the default checks."
+              files_json='[]'
+            fi
             listed=$(jq 'length' <<<"$files_json")
             # A rename also changes its old path, so check both names.
             paths=$(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$files_json")

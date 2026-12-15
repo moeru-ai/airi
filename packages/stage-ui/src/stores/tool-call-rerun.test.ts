@@ -4,7 +4,7 @@ import type { ChatAssistantMessage, ChatHistoryItem } from '../types/chat'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { executeToolCallRerun, replaceToolCallResult } from './tool-call-rerun'
+import { canRerunToolCall, executeToolCallRerun, replaceToolCallResult } from './tool-call-rerun'
 
 function assistantMessage(overrides: Partial<ChatAssistantMessage> = {}): ChatAssistantMessage {
   return {
@@ -227,6 +227,19 @@ describe('replaceToolCallResult', () => {
 })
 
 describe('executeToolCallRerun', () => {
+  it.each(['computer_act', 'computer_observe', 'computer_verify'])('keeps the original %s evidence without resolving a rerun', async (toolName) => {
+    const payload = { messageId: 'reply', toolName, toolCallId: 'call', args: '{}' }
+    const message = assistantMessage({
+      slices: [{ type: 'tool-call', toolCall: { ...payload, toolCallType: 'function' } }],
+      tool_results: [{ id: 'call', result: 'unknown' }],
+    })
+    const resolveTools = vi.fn(async () => [tool(toolName, async () => 'repeated')])
+    await expect(executeToolCallRerun({ messages: [{ ...message, id: 'reply' }], payload, resolveTools })).rejects.toThrow(/rerun/)
+    expect(resolveTools).not.toHaveBeenCalled()
+    expect(canRerunToolCall(toolName)).toBe(false)
+    expect(canRerunToolCall('web_search')).toBe(true)
+  })
+
   it('executes the matching tool and writes the result', async () => {
     const execute = vi.fn<Tool['execute']>(async () => 'clear skies')
     const targetMessage: ChatHistoryItem = {

@@ -1,0 +1,3 @@
+approval:
+  command: A command is waiting for approval.
+  computer-use: A desktop action is waiting for approval.
