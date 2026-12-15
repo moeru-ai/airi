@@ -132,6 +132,13 @@ export interface ChatSendPayload {
   sentByCard?: { source: string, recipeId: string }
 }
 
+/** What starts a background recipe: the conversation that gets its result, its task, and the card that started it, if one did. */
+interface BackgroundTaskRequest {
+  parentSessionId: string
+  task: string
+  sentByCard?: ChatSendPayload['sentByCard']
+}
+
 /** One background task for the task list: its own session, its recipe, and where it stands. */
 export interface BackgroundTask {
   sessionId: string
@@ -281,7 +288,7 @@ export const useChatStore = defineStore('chat', () => {
   // A report of a card reaches its conversation as a notice, and the character answers it or stays quiet.
   const cardRuntime = useCardRuntimeStore()
   const recipeStorage = useRecipeStorageStore()
-  cardRuntime.onReport(report => void notifyConversation(report.sessionId, { source: cardNoticeSource(report.recipe), text: report.text, card: { recipeId: report.recipeId } }, { waitForCompletion: false }))
+  cardRuntime.onReport(report => void notifyConversation(report.sessionId, { source: cardNoticeSource(report.recipe), text: report.text, sentByCard: { source: cardNoticeSource(report.recipe), recipeId: report.recipeId } }, { waitForCompletion: false }))
 
   /** The persona of a session. A session without one uses the selected card. */
   function personaOf(sessionId: string) {
@@ -451,7 +458,7 @@ export const useChatStore = defineStore('chat', () => {
    * Tells a conversation about finished background work. The main agent reads the notice and decides what to say, or stays quiet.
    * Only the owner's own conversation gets a notice, so background results never reach a scene.
    */
-  async function notifyConversation(sessionId: string, notice: { source: string, text: string, messageId?: string, card?: { recipeId: string } }, options: {
+  async function notifyConversation(sessionId: string, notice: { source: string, text: string, messageId?: string, sentByCard?: ChatSendPayload['sentByCard'] }, options: {
     waitForCompletion?: boolean
     signal?: AbortSignal
     /** Continue with only the source turn's tools that the current request selection still permits. */
@@ -466,8 +473,8 @@ export const useChatStore = defineStore('chat', () => {
       // Loaded history binds the original turn in this session. Missing history grants no restricted tools.
       // Resolve synchronously, before startSend owns cancellation, rather than hydrating a stale session here.
       const tools = source?.tools?.filter(tool => continuation?.tools.some(selected => selected.name === tool.name))
-      // A report of a card keeps its recipe, so the Host reads what the owner allowed for the cards of that recipe.
-      const request = startSend({ sessionId, text: notice.text, messageId, tools }, false, { notice: { source: notice.source }, ...(notice.card ? { sentByCard: { source: notice.source, recipeId: notice.card.recipeId } } : {}) })
+      // A notice that a card started keeps that card, so the Host reads what the owner allowed for the cards of its recipe.
+      const request = startSend({ sessionId, text: notice.text, messageId, tools }, false, { notice: { source: notice.source }, ...(notice.sentByCard ? { sentByCard: { ...notice.sentByCard } } : {}) })
       const cancel = () => {
         void cancelTurn({ sessionId, turnId: messageId })
       }
@@ -529,11 +536,24 @@ export const useChatStore = defineStore('chat', () => {
     return Boolean(meta && !staysLocal(meta))
   }
 
+  /** The card that wrote the message of a turn, so the work that the turn starts keeps it. */
+  function cardOfTurn(sessionId: string, turnId: string) {
+    const message = chatSession.getSessionMessagesIfLoaded(sessionId)?.find(item => item.id === turnId)
+    return message?.role === 'user' ? message.sentByCard : undefined
+  }
+
+  /** The task of a background recipe that a message starts. A card that wrote the message stays named, so the run never reads it as the owner's words. */
+  function taskOf(payload: ChatSendPayload) {
+    return payload.sentByCard ? `The card ${payload.sentByCard.source} sent this when the owner pressed it: ${payload.text}` : `The owner said: ${payload.text}`
+  }
+
   /** Runs one task: its own send without voice, then its status and a notice to the parent conversation. */
-  async function runBackgroundTask(recipe: Recipe, sessionId: string, request: { parentSessionId: string, task: string, tools: ChatToolReference[] }) {
+  async function runBackgroundTask(recipe: Recipe, sessionId: string, request: BackgroundTaskRequest & { tools: ChatToolReference[] }) {
+    // A task that a card started reports with that card, so the turn of its result keeps the approval of a card turn.
     const notify = (ok: boolean, text: string) => notifyConversation(request.parentSessionId, {
       source: backgroundTaskSource(recipe.name),
       text: backgroundTaskNoticeText(recipe.name, ok, text),
+      ...(request.sentByCard ? { sentByCard: { ...request.sentByCard } } : {}),
     })
     // A cancelled send ends without an error. Only the change that moves the task out of `running` reports, so a stopped task never reports a result.
     try {
@@ -560,7 +580,7 @@ export const useChatStore = defineStore('chat', () => {
    * Starts a task recipe in a new session of its own, without voice. Each task starts with an empty history.
    * Resolves once the task starts or is refused. When it settles, its result reaches the parent conversation as a notice.
    */
-  async function startRecipe(recipe: Recipe, request: { parentSessionId: string, task: string }): Promise<{ status: 'started' } | { status: 'refused', reason: string }> {
+  async function startRecipe(recipe: Recipe, request: BackgroundTaskRequest): Promise<{ status: 'started' } | { status: 'refused', reason: string }> {
     // An empty send never runs, so an empty task ends as done without doing anything.
     if (!request.task.trim())
       return { status: 'refused', reason: 'A background recipe needs a task.' }
@@ -584,7 +604,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /** Each task runs in its own session, so tasks run at the same time and never wait for each other. */
-  function runInBackground(recipe: Recipe, sessionId: string, request: { parentSessionId: string, task: string, tools: ChatToolReference[] }) {
+  function runInBackground(recipe: Recipe, sessionId: string, request: BackgroundTaskRequest & { tools: ChatToolReference[] }) {
     void runBackgroundTask(recipe, sessionId, request).catch((error: unknown) => {
       console.warn('[chat] Background task failed:', errorMessageFrom(error))
     })
@@ -746,7 +766,7 @@ export const useChatStore = defineStore('chat', () => {
       ...(ownerOnly && memory.enabled
         ? await createMemoryApprovalTools({ read: id => memory.read(id, persona), nameOf: owner => cardStore.cards.get(owner)?.name || owner, makeGeneral: id => memory.makeGeneral({ id }), changeGeneral: changes => memory.changeGeneral(changes) })
         : []),
-      ...(ownerOnly ? await createUseRecipeTool({ recipes: () => recipes.recipes, start: (recipe, task) => startRecipe(recipe, { parentSessionId: sessionId, task }) }) : []),
+      ...(ownerOnly ? await createUseRecipeTool({ recipes: () => recipes.recipes, start: (recipe, task) => startRecipe(recipe, { parentSessionId: sessionId, task, sentByCard: cardOfTurn(sessionId, turnId) }) }) : []),
       // Every proposal waits for the owner's approval.
       ...(ownerOnly
         ? await createProposeRecipeTool({
@@ -1751,7 +1771,7 @@ export const useChatStore = defineStore('chat', () => {
             ? await createJudgeRecipeTool({
                 decisions,
                 recipes: recipes.usable,
-                start: recipe => startRecipe(recipe, { parentSessionId: payload.sessionId, task: `The owner said: ${payload.text}` }),
+                start: recipe => startRecipe(recipe, { parentSessionId: payload.sessionId, task: taskOf(payload), sentByCard: payload.sentByCard }),
               })
             : []),
         ]
@@ -1778,7 +1798,7 @@ export const useChatStore = defineStore('chat', () => {
     // A background recipe starts once the owner's message is stored, so its task never runs for a refused send.
     void request.accepted.then(() => {
       for (const recipe of invoked.filter(isBackgroundRecipe))
-        void startRecipe(recipe, { parentSessionId: payload.sessionId, task: `The owner said: ${payload.text}` })
+        void startRecipe(recipe, { parentSessionId: payload.sessionId, task: taskOf(payload), sentByCard: payload.sentByCard })
     }).catch(() => {})
 
     return request
@@ -1881,14 +1901,17 @@ export const useChatStore = defineStore('chat', () => {
       abort.signal.throwIfAborted()
       if (generation !== chatSession.getSessionGeneration(sessionId))
         throw new DOMException('Chat session changed during retry', 'AbortError')
-      // A retried notice stays a notice, so it never becomes owner speech.
+      // A retried notice stays a notice, and a message that a card wrote keeps its card, so neither becomes owner speech.
       request = startSend({
         sessionId,
         messageId,
         ...retryContent,
         replyToMessageId: sourceMessage?.replyToMessageId,
         tools: payload.tools ?? sourceMessage?.tools?.filter(tool => !requiresToolSelection(tool.name)),
-      }, false, sourceMessage?.notice ? { notice: { source: sourceMessage.notice.source } } : {})
+      }, false, {
+        ...(sourceMessage?.notice ? { notice: { source: sourceMessage.notice.source } } : {}),
+        ...(sourceMessage?.sentByCard ? { sentByCard: { ...sourceMessage.sentByCard } } : {}),
+      })
       await request.accepted
     }
     catch (error) {

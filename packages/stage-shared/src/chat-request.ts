@@ -1,5 +1,7 @@
 import * as v from 'valibot'
 
+import { turboLaneSchema } from './terminal-approval'
+
 /** The submitted text and fixed routing labels captured before provider execution. These labels are not user authentication. */
 export const chatRequestSchema = v.strictObject({
   sessionId: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
@@ -15,7 +17,7 @@ export const chatRequestSchema = v.strictObject({
   origin: v.optional(v.strictObject({
     kind: v.literal('card'),
     recipeId: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
-    keeps: v.optional(v.array(v.picklist(['terminal', 'computer_use']))),
+    keeps: v.optional(v.array(turboLaneSchema)),
   })),
 })
 

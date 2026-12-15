@@ -116,7 +116,7 @@ export interface Recipe {
 }
 
 /** The fields that say what a recipe does, without its id, source, switch, and approval. */
-/** A lane of the desktop Host: terminal commands, or Computer Use. The names are the lanes of the Host. */
+/** A lane of the desktop Host: terminal commands, or Computer Use. `HOST_LANES` in `@proj-airi/stage-shared/terminal-approval` holds the same names. */
 export type RecipeHostLane = 'terminal' | 'computer_use'
 
 export type RecipeContent = Pick<Recipe, 'name' | 'description' | 'instructions' | 'decision' | 'keywords' | 'background' | 'module' | 'cards' | 'permissions'>

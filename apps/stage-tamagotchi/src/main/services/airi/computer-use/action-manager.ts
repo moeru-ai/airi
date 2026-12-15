@@ -5,7 +5,7 @@
  */
 
 import type { ChatDelivery, ChatRequestInput } from '@proj-airi/stage-shared/chat-request'
-import type { TerminalSnapshot } from '@proj-airi/stage-shared/terminal-approval'
+import type { TerminalSnapshot, TurboLane } from '@proj-airi/stage-shared/terminal-approval'
 
 import type { ElectronMcpRendererReceipt } from '../../../../shared/eventa'
 import type { ExecutionState } from '../../../../shared/eventa/computer-use'
@@ -152,7 +152,6 @@ export function verifyExecutionPreconditions(command: string, argv: readonly str
  * Consumed actions never regain approval and accept exactly one execution settlement.
  * All public records are detached snapshots. Source, session, turn, call and arguments bind each approval.
  */
-export type TurboLane = 'terminal' | 'computer_use'
 export type SessionApprovalMode = 'ask' | 'auto' | 'full'
 
 /** Auto stands in for the user only until this deadline, then the lane returns to Ask. */

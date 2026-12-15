@@ -6,6 +6,7 @@ import type { DecisionAction, Recipe, RecipeFields, RecipePermission } from '@pr
 import type { AnswerRow, RecipeForm } from './recipe-drafts'
 
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
+import { HOST_LANES } from '@proj-airi/stage-shared/terminal-approval'
 import { ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
 import { CARD_HELD_KINDS } from '@proj-airi/stage-ui/libs/bubble-cards/part-runtime'
 import { storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
@@ -47,8 +48,8 @@ const PREVIEW_DEBOUNCE_MS = 400
 /** The capabilities that the owner can allow for good, so their rows have a switch. */
 const HELD_KINDS = new Set<string>(CARD_HELD_KINDS)
 
-/** The lanes of the desktop Host, in the order of the edit page. */
-const HOST_LANES = ['terminal', 'computer_use'] as const satisfies readonly RecipeHostLane[]
+// The lanes of a recipe use the names of the Host. A lane that one side lacks fails this check.
+const LANES: readonly RecipeHostLane[] = HOST_LANES
 const HOST_LANE_ICONS: Record<RecipeHostLane, string> = {
   terminal: 'i-mingcute:terminal-box-line',
   computer_use: 'i-mingcute:computer-line',
@@ -305,7 +306,7 @@ function syncGutter(event: Event) {
 }
 
 function fieldsOf(): RecipeFields & Pick<Recipe, 'keepsSessionMode'> {
-  const lanes = HOST_LANES.filter(lane => form.keepsSessionMode[lane])
+  const lanes = LANES.filter(lane => form.keepsSessionMode[lane])
   return { ...contentOf(), ...(sessionModeShown ? { keepsSessionMode: lanes.length ? lanes : undefined } : {}) }
 }
 
@@ -458,7 +459,7 @@ function discard() {
             </p>
           </div>
           <div :class="['flex flex-col', 'gap-1', 'rounded-lg', 'bg-neutral-100 dark:bg-neutral-900/60', 'p-1.5']">
-            <div v-for="lane in HOST_LANES" :key="lane" :class="['flex items-center', 'gap-3', 'px-2 py-1.5']">
+            <div v-for="lane in LANES" :key="lane" :class="['flex items-center', 'gap-3', 'px-2 py-1.5']">
               <span :class="[HOST_LANE_ICONS[lane], 'shrink-0 text-lg', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
               <div :class="['min-w-0 flex-1', 'text-sm font-medium']">
                 {{ t(`${KEY}.session_mode.lanes.${lane}`) }}
