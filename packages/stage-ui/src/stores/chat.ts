@@ -543,8 +543,8 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /** The task of a background recipe that a message starts. A card that wrote the message stays named, so the run never reads it as the owner's words. */
-  function taskOf(payload: ChatSendPayload) {
-    return payload.sentByCard ? `The card ${payload.sentByCard.source} sent this when the owner pressed it: ${payload.text}` : `The owner said: ${payload.text}`
+  function taskOf(text: string, card: ChatSendPayload['sentByCard']) {
+    return card ? `The card ${card.source} sent this when the owner pressed it: ${text}` : `The owner said: ${text}`
   }
 
   /** Runs one task: its own send without voice, then its status and a notice to the parent conversation. */
@@ -1656,7 +1656,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /** Options that only the host sets: a background recipe task, a notice, and what keyword-matched recipes gave the message. */
-  type HostSendOptions = Pick<ChatOrchestratorSendOptions, 'background' | 'notice' | 'skills'>
+  type HostSendOptions = Pick<ChatOrchestratorSendOptions, 'background' | 'notice' | 'skills' | 'sentByCard'>
 
   /**
    * Freeze request settings before asynchronous provider and session startup.
@@ -1771,7 +1771,11 @@ export const useChatStore = defineStore('chat', () => {
             ? await createJudgeRecipeTool({
                 decisions,
                 recipes: recipes.usable,
-                start: recipe => startRecipe(recipe, { parentSessionId: payload.sessionId, task: taskOf(payload), sentByCard: payload.sentByCard }),
+                start: (recipe) => {
+                  // The stored message names the card that wrote it, whichever way the send came: a press, a report, or a retry.
+                  const card = payload.messageId ? cardOfTurn(payload.sessionId, payload.messageId) : undefined
+                  return startRecipe(recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card), sentByCard: card })
+                },
               })
             : []),
         ]
@@ -1781,6 +1785,9 @@ export const useChatStore = defineStore('chat', () => {
 
   function startSend(payload: ChatSendPayload, voice = false, extra: HostSendOptions = {}): ReturnType<typeof runtime.submit> {
     const messageId = payload.messageId ?? nanoid()
+    // The card that wrote the text reaches the runtime one way, in the options of the send. A press of a card names it in
+    // the payload, and a report and a retry name it in the options.
+    const cardSend: HostSendOptions = payload.sentByCard && !extra.sentByCard ? { ...extra, sentByCard: { ...payload.sentByCard } } : extra
     const key = JSON.stringify([payload.sessionId, messageId])
     const existing = requests.get(key)
     if (existing)
@@ -1792,13 +1799,15 @@ export const useChatStore = defineStore('chat', () => {
       // A keyword invokes its recipes like slash commands. The first send waits for recipes and memory.
       await Promise.all([recipes.ready(), memory.ready()])
       abort.signal.throwIfAborted()
-      invoked = keywordRecipesFor(payload, extra)
-      return prepareSend({ ...payload, messageId }, abort.signal, voice, { ...extra, skills: invokedSkillsOf(invoked), ...(payload.sentByCard ? { sentByCard: { ...payload.sentByCard } } : {}) }, invoked)
+      invoked = keywordRecipesFor(payload, cardSend)
+      return prepareSend({ ...payload, messageId }, abort.signal, voice, { ...cardSend, skills: invokedSkillsOf(invoked) }, invoked)
     })
     // A background recipe starts once the owner's message is stored, so its task never runs for a refused send.
     void request.accepted.then(() => {
+      // The stored message names the card that wrote it, whichever way the send came: a press, a report, or a retry.
+      const card = cardOfTurn(payload.sessionId, messageId)
       for (const recipe of invoked.filter(isBackgroundRecipe))
-        void startRecipe(recipe, { parentSessionId: payload.sessionId, task: taskOf(payload), sentByCard: payload.sentByCard })
+        void startRecipe(recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card), sentByCard: card })
     }).catch(() => {})
 
     return request
