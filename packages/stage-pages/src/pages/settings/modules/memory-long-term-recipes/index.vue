@@ -415,7 +415,7 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
                   :class="['ms-auto', armedId === item ? 'font-semibold text-red-500! dark:text-red-400!' : '']"
                   :icon="armedId === item ? 'i-mingcute:delete-2-fill' : 'i-mingcute:delete-2-line'"
                   :label="armedId === item ? t(`${KEY}.remove_confirm`) : t(`${KEY}.remove`)"
-                  @click="event => remove(recipeOf(item)!, event)"
+                  @click="(event: MouseEvent) => remove(recipeOf(item)!, event)"
                   @pointerleave="disarm(item)"
                   @blur="disarm(item)"
                 />
