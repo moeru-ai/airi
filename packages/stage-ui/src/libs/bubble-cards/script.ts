@@ -220,7 +220,7 @@ export class CardScript {
     let handle: QuickJSHandle = this.exports.dup()
     try {
       for (const key of path) {
-        const next = context.typeof(handle) === 'object' ? context.getProp(handle, key) : context.undefined
+        const next: QuickJSHandle = context.typeof(handle) === 'object' ? context.getProp(handle, key) : context.undefined
         handle.dispose()
         handle = next
       }
@@ -328,7 +328,7 @@ export class CardScript {
     // `context.undefined` is static, so disposing it does nothing.
     let fn: QuickJSHandle = this.exports.dup()
     for (const key of path) {
-      const next = context.typeof(fn) === 'object' ? context.getProp(fn, key) : context.undefined
+      const next: QuickJSHandle = context.typeof(fn) === 'object' ? context.getProp(fn, key) : context.undefined
       fn.dispose()
       fn = next
     }
