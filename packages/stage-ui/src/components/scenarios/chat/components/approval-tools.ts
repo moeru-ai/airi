@@ -17,3 +17,11 @@ export interface ApprovalCall {
  * tool call group.
  */
 export const builtinApprovalTools: readonly string[] = [SHARE_MEMORY_TOOL_NAME, CHANGE_GENERAL_MEMORY_TOOL_NAME, PROPOSE_RECIPE_TOOL_NAME]
+
+/**
+ * The waiting text of a reply while the model writes a call of an approval tool, for a tool whose arguments take long.
+ * The code of a recipe can take half a minute, and the approval card shows only when the call is complete.
+ */
+export const approvalCallsPending: Readonly<Record<string, { pendingKey: string }>> = {
+  [PROPOSE_RECIPE_TOOL_NAME]: { pendingKey: 'stage.chat.reply-approval.writing-recipe' },
+}

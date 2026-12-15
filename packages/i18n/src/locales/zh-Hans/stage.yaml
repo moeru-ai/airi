@@ -304,6 +304,7 @@ chat:
   reply-approval:
     label: 需要你批准
     waiting: 等你批准后继续回复
+    writing-recipe: 正在写配方…
     result:
       approved: 已批准
       partly: 已批准 {count}/{total}

@@ -27,7 +27,7 @@ import { useBubbleGrowth } from '../composables/use-bubble-growth'
 import { splitTextImages } from '../text-images'
 import { getChatHistoryItemCopyText } from '../utils'
 import { ChatActionMenu } from './action-menu'
-import { builtinApprovalTools } from './approval-tools'
+import { approvalCallsPending, builtinApprovalTools } from './approval-tools'
 import { groupToolCallSlices } from './tool-call-group'
 import { createToolCallResultLookup, resolveToolCallBlockState } from './tool-call-results'
 import { builtinToolCallWidgets } from './tool-call-widgets'
@@ -134,7 +134,8 @@ const toolCallWidgets = computed<ChatToolCallWidgetRegistry>(() => ({ ...builtin
 /** The reply waits for the owner on an approval card, and goes on only after the decision. */
 const waitsForOwner = computed(() => props.streaming && resolvedSlices.value.some(slice => slice.type === 'tool-call' && approvalStates.get(slice.toolCall.toolCallId)?.status === 'waiting'))
 
-// The model writes a card or questions for this reply now. Until they arrive, the reply says so, so it never looks empty.
+// The model writes a card, questions, or a recipe for this reply now. Until they arrive, the reply says so, so it never
+// looks empty.
 // A reply that waits for the owner says so with the shield of the approval card, and no spinner.
 const pendingLabel = computed(() => {
   if (!props.streaming)
@@ -142,11 +143,14 @@ const pendingLabel = computed(() => {
   if (waitsForOwner.value)
     return t('stage.chat.reply-approval.waiting')
   const kind = props.message.pendingContent
-  if (!kind)
-    return undefined
-  // A card names its own waiting text. A kind whose cards name none says that a card is on its way.
-  const pendingKey = chatBubbleCards.stackOf(kind).find(card => card.pendingKey)?.pendingKey
-  return t(pendingKey ?? 'stage.chat.reply-card.drawing')
+  if (kind) {
+    // A card names its own waiting text. A kind whose cards name none says that a card is on its way.
+    const pendingKey = chatBubbleCards.stackOf(kind).find(card => card.pendingKey)?.pendingKey
+    return t(pendingKey ?? 'stage.chat.reply-card.drawing')
+  }
+  const call = props.message.pendingCall
+  const callKey = call ? approvalCallsPending[call]?.pendingKey : undefined
+  return callKey ? t(callKey) : undefined
 })
 
 // A call with its own renderer shows by itself. Every other call joins a group with the calls next to it.
