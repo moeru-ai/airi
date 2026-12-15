@@ -79,15 +79,16 @@ const recipeSchema = v.strictObject({
   module: v.optional(v.string()),
   cards: v.optional(recipeCardsSchema),
   permissions: v.optional(v.array(recipePermissionSchema)),
+  replaces: v.optional(v.string()),
 })
 
 export const recipesStateSchema = v.strictObject({
   recipes: v.array(recipeSchema),
   // NOTICE:
-  // Module settings of version 1 carry `proposalsEnabled`, the switch that let the character propose recipes.
-  // The switch is gone, because every proposal waits for the approval of the owner anyway.
-  // The owner of the recipes in `use-data-maintenance.ts` reads the field of an old file and drops it.
-  // Remove the field when module settings move to version 2.
+  // Module settings of version 1 carry `proposalsEnabled`, a switch for recipe proposals.
+  // The switch is gone, as every proposal waits for approval.
+  // The recipes owner in `use-data-maintenance.ts` drops the field of an old file.
+  // Remove it when module settings move to version 2.
   proposalsEnabled: v.optional(v.boolean()),
 })
 

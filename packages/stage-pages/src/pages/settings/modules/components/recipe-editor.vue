@@ -7,7 +7,7 @@ import { ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
 import { CARD_HELD_KINDS } from '@proj-airi/stage-ui/libs/bubble-cards/part-runtime'
 import { Button, Checkbox, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, FieldValues } from '@proj-airi/ui'
 import { refDebounced } from '@vueuse/core'
-import { computed, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { recipeDrafts as drafts } from './recipe-drafts'
@@ -185,9 +185,12 @@ const canSave = computed(() => {
   return Boolean(form.instructions.trim())
 })
 
-/** The cards as the form holds them, for the preview beside them. A card whose example does not parse waits. */
+/**
+ * The cards as the form holds them, for the preview beside them. A card whose example does not parse waits. The preview
+ * of a stored recipe names it, so its cards ask for the capabilities that the recipe declares.
+ */
 const previewSource = computed(() => ({
-  id: `draft:${draftKey}`,
+  id: props.recipe?.id ?? `draft:${draftKey}`,
   module: form.module.trim() || undefined,
   cards: form.cards.flatMap((card) => {
     const data = parsedData(card.exampleData)
@@ -195,6 +198,15 @@ const previewSource = computed(() => ({
   }),
 }))
 const preview = refDebounced(previewSource, PREVIEW_DEBOUNCE_MS)
+
+// "Always allow" on a card of the preview saves the grant at once, as it does on every card. The switch of that
+// capability turns on too, so Save keeps the grant.
+watch(() => props.recipe?.permissions?.filter(permission => permission.allowed).map(permission => permission.kind).join(','), (kinds) => {
+  for (const permission of form.permissions) {
+    if (kinds?.split(',').includes(permission.kind))
+      permission.allowed = true
+  }
+})
 
 const codeLines = computed(() => Array.from({ length: form.module.split('\n').length }, (_, index) => index + 1).join('\n'))
 const gutter = ref<HTMLElement>()

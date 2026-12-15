@@ -96,6 +96,12 @@ export interface Recipe {
   cards?: RecipeCard[]
   /** The capabilities that the code uses. */
   permissions?: RecipePermission[]
+  /**
+   * The id of the approved recipe that this record changes. The model proposes the change, and the record waits
+   * unapproved beside the recipe, which runs as it was. An approval moves the fields of the record into the recipe, and
+   * the record goes.
+   */
+  replaces?: string
 }
 
 /**

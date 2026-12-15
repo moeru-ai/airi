@@ -276,8 +276,15 @@ export function requestApproval(id: string, request: ApprovalRequest, signal?: A
  * @param decision - The decision of the owner, or undefined when the run stopped.
  * @param done - What the tool made, for an approved call.
  * @param stopped - What the model reads when the run stopped first.
+ * @param changes - What the model reads when the owner asked for changes. By default, it asks again with the whole request.
  */
-export function approvalSettled(id: string, decision: ApprovalDecision | undefined, done: string, stopped = 'The run stopped before the owner decided. Nothing changed.') {
+export function approvalSettled(
+  id: string,
+  decision: ApprovalDecision | undefined,
+  done: string,
+  stopped = 'The run stopped before the owner decided. Nothing changed.',
+  changes = (feedback: string) => `The owner asked for changes before deciding. Nothing changed. Ask again with the whole request: keep every part that the owner did not ask to change, and change only this:\n${feedback}`,
+) {
   const state = approvalStates.get(id)
   if (!state)
     throw new Error(`No approval request for the call "${id}".`)
@@ -287,7 +294,7 @@ export function approvalSettled(id: string, decision: ApprovalDecision | undefin
   if (decision.approved)
     return JSON.stringify({ status: 'approved', note: `The owner approved. ${done}`, decision, request, batch })
   if (decision.feedback)
-    return JSON.stringify({ status: 'changes', note: `The owner asked for changes before deciding. Nothing changed. Ask again with the whole request: keep every part that the owner did not ask to change, and change only this:\n${decision.feedback}`, decision, request, batch })
+    return JSON.stringify({ status: 'changes', note: changes(decision.feedback), decision, request, batch })
   return JSON.stringify({ status: 'rejected', note: 'The owner said no. Nothing changed. Do not ask again unless the owner asks.', decision, request, batch })
 }
 

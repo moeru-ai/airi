@@ -1263,6 +1263,7 @@ pages:
           imported: 导入的
         approve: 批准
         pending_short: 等你批准
+        pending_change: 修改等你批准
         remove_confirm: 再点一次删除
         deleted: '已删除「{name}」。'
         discard: 放弃修改

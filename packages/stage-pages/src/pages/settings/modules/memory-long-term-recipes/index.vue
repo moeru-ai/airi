@@ -196,8 +196,7 @@ async function approve(recipe: Recipe, event: MouseEvent) {
     approvingId.value = recipe.id
     await new Promise(resolve => setTimeout(resolve, TRANSITION_VERTICAL_DURATION))
   }
-  await recipesStore.approve(recipe.id)
-  await recipesStore.setEnabled(recipe.id, true)
+  await recipesStore.accept(recipe.id)
   approvingId.value = undefined
 }
 
@@ -397,7 +396,8 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
               <span :class="['-mt-1.5 flex items-center gap-1', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
                 <template v-if="!recipeOf(item)!.approved">
                   <span :class="['i-mingcute:shield-shape-line', 'shrink-0 text-xs']" aria-hidden="true" />
-                  <span :class="['shrink-0']">{{ t(`${KEY}.pending_short`) }} ·</span>
+                  <!-- A change of an approved recipe waits beside it, under the same name, until the owner approves it. -->
+                  <span :class="['shrink-0']">{{ t(recipeOf(item)!.replaces ? `${KEY}.pending_change` : `${KEY}.pending_short`) }} ·</span>
                 </template>
                 <span :class="['min-w-0 truncate']">{{ metaOf(recipeOf(item)!) }}</span>
               </span>

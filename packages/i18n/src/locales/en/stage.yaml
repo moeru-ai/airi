@@ -320,7 +320,18 @@ chat:
       forget: Delete
     recipe:
       title: Save a recipe | Save {count} recipes
+      change-title: Change a recipe | Change {count} recipes
       approve: Save and turn on | Save and turn on {count}
+      change-approve: Save the change | Save {count} changes
+      changed:
+        name: Name changed
+        description: When to use changed
+        keywords: Code words changed
+        steps: Steps changed
+        background: Background run changed
+        code: Code changed
+        cards: Cards changed
+        permissions: Permissions changed
       reject: Do not save
       revise: Change it
       background: Runs in the background

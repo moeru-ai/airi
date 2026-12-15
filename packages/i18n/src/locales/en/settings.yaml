@@ -1342,6 +1342,7 @@ pages:
           imported: Imported
         approve: Approve
         pending_short: Waiting for approval
+        pending_change: Change waiting for approval
         remove_confirm: Click again to delete
         deleted: 'Deleted {name}.'
         discard: Discard changes

@@ -27,10 +27,11 @@ async function proposeWith(input: unknown, decision: ApprovalDecision = { approv
     settled = listener
     return stopWatching
   })
-  const [tool] = await createProposeRecipeTool({ propose, approve, discard, watchProposal })
+  const [tool] = await createProposeRecipeTool({ recipes: () => [], propose, proposeChange: propose, approve, discard, watchProposal })
   const toolCallId = `call-${++calls}`
   let done = false
-  const running = Promise.resolve(tool!.execute(input, { messages: [], toolCallId })).finally(() => done = true)
+  // A new recipe changes no recipe, so the fields of a change are null.
+  const running = Promise.resolve(tool!.execute({ recipe: null, moduleEdits: null, ...input as object }, { messages: [], toolCallId })).finally(() => done = true)
   const answered = () => done
   // A proposal that fits starts to wait on its card. One that does not returns at once.
   while (!answered() && approvalStates.get(toolCallId)?.status !== 'waiting')

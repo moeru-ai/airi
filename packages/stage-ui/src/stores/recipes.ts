@@ -128,6 +128,48 @@ export const useRecipesStore = defineStore('recipes', () => {
   }
 
   /**
+   * Stores a change that the model proposes to a recipe. It waits unapproved until the owner decides.
+   * - A recipe that waits for approval takes the change in place: a proposal, or a change that waits.
+   * - An approved recipe runs on as it is. Its change waits in a record that names it in `replaces`, and a later change
+   *   goes into the same record.
+   */
+  async function proposeChange(target: Recipe, fields: RecipeFields): Promise<Recipe> {
+    // The owner can approve the target while the model writes the change, so the stored state decides. A change never
+    // lands in an approved recipe without its own approval.
+    const current = recipes.value.find(recipe => recipe.id === target.id) ?? target
+    const waiting = current.approved ? recipes.value.find(recipe => recipe.replaces === current.id) : current
+    if (waiting) {
+      await change(waiting.id, fields)
+      return { ...waiting, ...fields }
+    }
+    const record: Recipe = { ...fields, id: `model:${nanoid()}`, source: 'model', approved: false, enabled: false, replaces: current.id }
+    await insert(record)
+    return record
+  }
+
+  /**
+   * Approves a recipe that waits, and turns it on. A change of an approved recipe moves into that recipe, and its record
+   * goes. The recipe keeps its id, switch, and source, so its parts in the chat keep their cards. A permission keeps the
+   * grant of the owner while its kind and its purpose stay the same.
+   */
+  async function accept(id: string) {
+    const record = recipes.value.find(recipe => recipe.id === id)
+    if (!record)
+      return
+    const target = record.replaces ? recipes.value.find(recipe => recipe.id === record.replaces) : undefined
+    if (!target) {
+      // A change whose recipe the owner deleted meanwhile becomes a recipe of its own.
+      await change(id, { approved: true, enabled: true, replaces: undefined })
+      return
+    }
+    const granted = new Set(target.permissions?.filter(permission => permission.allowed).map(permission => `${permission.kind}\n${permission.purpose}`))
+    const permissions = record.permissions?.map(({ kind, purpose, allowed }) => ({ kind, purpose, ...(allowed || granted.has(`${kind}\n${purpose}`) ? { allowed: true } : {}) }))
+    const { name, description, instructions, decision, keywords, background, module, cards } = record
+    await change(target.id, { name, description, instructions, decision, keywords, background, module, cards, permissions })
+    await remove(id)
+  }
+
+  /**
    * Turns the asking of one capability off or on, from the card that asked. The owner answered "always allow" there,
    * so this changes no other field of the recipe.
    */
@@ -163,6 +205,8 @@ export const useRecipesStore = defineStore('recipes', () => {
     approve,
     add,
     propose,
+    proposeChange,
+    accept,
     update,
     setPermissionAllowed,
     remove,

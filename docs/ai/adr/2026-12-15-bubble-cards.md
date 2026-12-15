@@ -62,6 +62,8 @@ A place names one part: the session, the message, and the id of the part.
 
 A part that a card has changed syncs as its `text`. Another device shows the text of the change.
 
+So the `text` of each update carries what matters in the state now: the position or the last moves of a game and whose turn it is, the items of a list and their marks, the numbers of a count. A text such as "Your turn" leaves the character blind to what the owner did. The proposal tool tells the model this where it describes `update`.
+
 ### The stored shapes of today read as parts
 
 The stored shapes of today stay as they are, and no record is migrated. The core has one fixed read table:
@@ -195,6 +197,7 @@ A recipe lists each capability that its code uses: `model` to ask the character,
 
 - The edit page of the recipe lists every capability with its purpose. The list of recipes shows none of them.
 - An approval of the recipe does not grant them. A use of `model` or `network` asks the owner at the moment it happens, with the purpose, unless the owner turned on "no more asking" for that capability on the edit page. That switch waits for Save like every other field.
+- A preview asks the same way, before an approval too: the approval card, the row in Settings, and the edit page. The app only asks, as a prompt of the system asks before a program acts. "Always allow" in the preview of the edit page turns on the switch of that capability.
 - A file opens only through the file picker, and a file saves only through the save of the browser, so the owner acts each time. The row of `files` on the edit page has no switch for that reason. `CARD_HELD_KINDS` of the part runtime names the capabilities that have one.
 - A use of a capability that the recipe did not declare fails, so the list on the edit page is complete.
 - The file tools and Computer Use of the session keep their own approvals. A file that they read reaches a card as a reference in the data of a part.
@@ -266,7 +269,7 @@ The official cards belong to built-in recipes: reply cards, questions, and stick
 
 The owner can change every part of a recipe, its code included. The editor shows the module and the cards beside the other fields.
 
-- An edit of the owner needs no new approval, because the owner wrote it. A change that the character proposes waits for approval.
+- An edit of the owner needs no new approval, because the owner wrote it. A change that the character proposes waits for approval, as the next section says.
 - An edit of the owner can change the capabilities that the code uses. The owner wrote the edit, so it needs no new approval, and each use still asks unless the owner turned the asking off.
 - An edit of a built-in recipe or of a recipe of an extension saves the version of the owner over the original. Restore drops it. An update of the extension keeps the version of the owner.
 
@@ -287,10 +290,21 @@ The approval card of a proposed recipe draws each of its cards with the example 
 The approval card has three actions:
 
 - Save and turn on.
-- Change it: the owner writes what to change. The text goes back to the model as the result of the proposal, and the model proposes the next version. The card of the old version shows the result.
+- Change it: the owner writes what to change. The proposal waits as it is, and the text goes back to the model as the result of the proposal. The model changes the proposal as it changes a recipe, and a new card shows the next version. The card of the old version shows the result.
 - Do not save.
 
 Settings shows the same preview on the row of the proposal. An approval in one place settles the other.
+
+### The character changes a recipe with only the changes
+
+The character can change every recipe, one that waits for approval included. A change sends only what changes, because a whole recipe repeats its code: on the recipes of one device, the code was 70 to 92 percent of a proposal, and a whole proposal was 800 to 2900 tokens where a change of one line was 50 to 110.
+
+- `builtIn_readRecipe` reads a recipe in the shape of a proposal, its code and its cards included.
+- `builtIn_proposeRecipe` with `recipe` set to a name changes that recipe. A null field keeps its value. `moduleEdits` replace text that occurs exactly once in the code, in order, and an edit that does not apply comes back as a problem. `cards` and `permissions` replace their whole list.
+- A recipe that waits for approval takes the change in place.
+- An approved recipe runs on as it is. Its change waits in its own record, which names the recipe in `replaces`, and Settings lists it under the same name as a change that waits. A later change goes into the same record.
+- The approval card of a change names the parts that it changes. For an approved recipe, its title and its approve button say that it changes the recipe.
+- An approval moves the change into the recipe, and the record of the change goes. The recipe keeps its id, its switch, and its source, so its parts in the chat take the new cards. A capability keeps the grant of the owner while its kind and its purpose stay the same. A new or changed purpose asks again.
 
 ### Every change of a part goes through its card
 

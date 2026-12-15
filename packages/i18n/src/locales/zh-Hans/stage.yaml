@@ -326,7 +326,18 @@ chat:
       forget: 删除
     recipe:
       title: 保存配方 | 保存 {count} 个配方
+      change-title: 修改配方 | 修改 {count} 个配方
       approve: 保存并启用 | 保存并启用这 {count} 个
+      change-approve: 保存修改 | 保存这 {count} 个修改
+      changed:
+        name: 改了名称
+        description: 改了适用时机
+        keywords: 改了暗号
+        steps: 改了做法
+        background: 改了后台运行
+        code: 改了代码
+        cards: 改了卡片
+        permissions: 改了权限
       reject: 不保存
       revise: 改一改
       background: 在后台运行
