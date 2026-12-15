@@ -1257,12 +1257,33 @@ pages:
           description: 每个角色的小秘密，和大家共享的秘密。
       recipes:
         title: 配方
-        empty: 还没有配方。
         sources:
           user: 你创建的
           model: 角色提议的
-        pending: 等你批准，批准一次就不再问。
+          imported: 导入的
         approve: 批准
+        reject: 拒绝
+        pending_short: 等你批准
+        new_version: 有新版本等你批准
+        new_version_note: 这是等你批准的新版本。批准后，它会替换现在的配方。
+        approve_unsaved: 先保存或放弃修改，再批准。
+        remove_confirm: 再点一次删除
+        deleted: '已删除「{name}」。'
+        discard: 放弃修改
+        edit_title: 编辑配方
+        new_title: 新的配方
+        missing: 这个配方已经不在了。
+        permissions:
+          title: 权限
+          description: 配方的代码会用到这些能力。
+          approved_note: 打开的项不再问你。关着的项，配方用到时会在对话里问你。
+          pending_note: 批准后，配方用到这些时会在对话里问你。
+          always: '不再问：{name}'
+          files_note: 配方要打开的文件由你选，给你的文件由你保存。
+          kinds:
+            network: 联网
+            files: 读取文件
+            model: 使用 AI
         remove: 删除
         add:
           name: 名称
@@ -1293,12 +1314,67 @@ pages:
           target_recipe: 配方
           keywords: 消息里说出暗号，角色才会做这道判断。
           note: 对上暗号后，角色会看完整段对话，选定一个答案，然后照着做。
+          'yes': 是
+          'no': 否
         entry:
           title: 配方
-          description: 角色的技能、启动它们的契机，和等你批准的提议。
+          description: 角色的技能、它们画的卡片、启动它们的契机，和等你批准的提议。
         add_button: 添加配方
+        import_button: 导入配方
+        export: 导出
+        import_done: '已导入「{name}」。'
+        import_invalid: 这个文件里没有配方。
+        code:
+          module: 代码
+          module_description: 卡片脚本的模块，在 QuickJS 里运行。
+          cards: 卡片
+          card_name: 名称
+          name_taken: 这个配方里已有一张卡片用了这个名字。
+          example_data: 示例数据（JSON）
+          example_text: 示例文字
+          invalid_json: 这不是有效的 JSON。
+          cards_description: 每张卡片由代码里同名的脚本来画。旁边是用示例数据画出的预览。
+          storage:
+            title: 卡片存储
+            description: 这个配方的卡片替你记下的数据，比如历史记录或连续天数。你所有的对话读的是同一份。删除配方时一起删除。
+            empty: 卡片还没有存下数据。
+            summary: '{size}，{time}保存，数据版本 {version}'
+            show: 查看数据
+            hide: 收起数据
+            clear: 清空
+            clear_confirm: 再点一次清空
+            old_version: 这份数据的版本比代码旧，代码又不能转换它，卡片已经读不到了。
+            not_declared: 代码已经不再申请存储，卡片读不到这份数据了。
+            change_old_version: 这次修改换了数据版本，又不能转换旧数据。批准后，卡片会读不到这份数据。
+            change_not_declared: 这次修改不再申请存储。批准后，卡片会读不到这份数据。
+        builtin:
+          source: 内置
+          reply-cards:
+            name: 回复卡片
+            description: 回答更适合用卡片时，比如换算或比较，聊天模型会用 OpenUI 在回复里直接画一张。OpenUI 用现成的组件拼出卡片，所以画得快。这张卡片只属于这条回复，不会保存，也不运行代码。要反复使用、能记住状态的卡片，就做成配方。
+            frequency: 卡片频率
+            frequency-description: 调整角色在回复里画卡片的多少。角色仍会判断这条回答适不适合用卡片。
+            frequency-options:
+              low: 偶尔
+              medium: 适中
+              high: 经常
+          questions:
+            name: 提问选项
+            description: 角色问你问题时，常见的回答会列在回复下面，点一下就能回答。关掉后，角色只用文字提问。
+          stickers:
+            name: 表情包
+            description: 合适的时候，角色会在回复里发一张表情包。
+            library: 表情包库
+          examples:
+            card-title: 早安卡
+            card-headline: 早上好
+            card-body: 祝你今天过得柔软，再多一点好运。
+            question-header: 晚饭
+            question: 今晚吃什么？
+            option-1: 拉面
+            option-2: 寿司
+            option-3: 咖喱
         types:
-          title: 选择配方类型
           instructions:
             title: 指令
             description: 一套做事的步骤。角色觉得合适就会用，说出暗号也行。
@@ -1322,10 +1398,6 @@ pages:
           label: 在后台运行
           description: 适合查资料这类要花时间的事。在后台做完，再把结果带回对话。
           tag: 后台
-        grants: '批准后它可以：{what}'
-        proposals:
-          label: 允许角色提议配方
-          description: 你让角色建配方时，它会先存成提议，你批准后才生效。
         model_flow: 每次做什么由角色决定
     memory-short-term:
       description: 短期记忆
@@ -1664,19 +1736,9 @@ pages:
         zone: 区域
     tool-cards:
       title: 工具卡片
-      description: 聊天模型为工具和回答做的卡片
+      description: 聊天模型为工具结果做的卡片
       enable: 为工具结果做卡片
       enable-description: 工具调用完成后，如果小组件显示不了这个结果，而且这种结果还没有卡片，聊天模型会为它做一张。旧消息里的调用要展开后才会做。每做一张卡片都会调用聊天模型。
-      reply-cards: 在回复里画卡片
-      reply-cards-description: 回答更适合用卡片时，比如换算或比较，聊天模型会直接在回复里画一张。这张卡片只属于这条回复，不会保存。
-      reply-card-frequency: 卡片频率
-      reply-card-frequency-description: 调整角色在回复里画卡片的多少。角色仍会判断这条回答适不适合用卡片。
-      reply-card-frequency-options:
-        low: 偶尔
-        medium: 适中
-        high: 经常
-      ask-questions: 提问时给出选项
-      ask-questions-description: 角色问你问题时，常见的回答会列在回复下面，点一下就能回答。关掉后，角色只用文字提问。
       page-description: 聊天模型为小组件显示不了的工具结果做的卡片模板。同一个工具返回的数据结构不同，各有一张卡片。删除后，同类结果再次出现时，聊天模型会重新生成卡片。
       empty: 还没有卡片。小组件显示不了的工具结果出现后，卡片会出现在这里。
       all: 全部
