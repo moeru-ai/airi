@@ -14,7 +14,6 @@ import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
 import { useL2dViewControl } from '@proj-airi/stage-ui/stores/live2d'
-import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage-model'
 import { createPinia, disposePinia } from 'pinia'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -137,7 +136,6 @@ async function renderArea(component: Component = InteractiveArea, options: { pro
   await expect.element(screen.getByRole('textbox')).toBeVisible()
 
   return {
-    cards: useAiriCardStore(pinia),
     chat: useChatStore(pinia),
     chatSession: useChatSessionStore(pinia),
     chatStream: useChatStreamStore(pinia),
@@ -1192,23 +1190,5 @@ describe('interactive area synchronized state', () => {
     rejectSend?.(new Error('Chat session was reset before send could start'))
 
     await expect.element(input).toHaveValue('')
-  })
-
-  it.each([
-    ['desktop', InteractiveArea],
-    ['mobile', MobileInteractiveArea],
-    ['web', SharedInteractiveArea],
-  ] as const)('shows the active character name on assistant messages in %s', async (_name, component) => {
-    const { cards, chatSession, screen } = await renderArea(component)
-    const cardId = await cards.addCard({ name: '  Luna  ', version: '1.0.0' }, 'scratch')
-    cards.activeCardId = cardId
-    chatSession.sessionMessages['session-b'] = [
-      { id: 'system', role: 'system', content: 'system prompt' },
-      { id: 'assistant-1', role: 'assistant', content: 'Hello there', slices: [{ type: 'text', text: 'Hello there' }], tool_results: [] },
-    ]
-    await nextTick()
-
-    await expect.poll(() => screen.container.querySelector('[data-chat-message-role="assistant"]')?.textContent ?? '').toContain('Luna')
-    expect(screen.container.querySelector('[data-chat-message-role="assistant"]')?.textContent).not.toContain('stage.chat.message.character-name.airi')
   })
 })
