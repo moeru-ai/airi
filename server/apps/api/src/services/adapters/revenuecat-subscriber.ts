@@ -138,6 +138,7 @@ export function createRevenuecatSubscriberClient(input: {
   const configured = Boolean(input.apiKey && input.projectId)
   const sandboxUserIds = new Set(input.sandboxUserIds)
   let cachedEntitlementProducts: { items: EntitlementProducts[], fetchedAt: number } | null = null
+  let inFlightEntitlementProducts: Promise<EntitlementProducts[]> | null = null
 
   /**
    * Whether a subscription of this environment can grant the user anything here.
@@ -275,7 +276,8 @@ export function createRevenuecatSubscriberClient(input: {
 
   /**
    * Lists every entitlement in the project with its active attached store product identifiers.
-   * Cached briefly so catalog reads stay well within RevenueCat's project configuration rate limit.
+   * Cached briefly and coalesced across concurrent callers so catalog reads stay well within
+   * RevenueCat's project configuration rate limit.
    * Returns an empty list when RevenueCat is not configured.
    */
   async function fetchEntitlementProducts(): Promise<EntitlementProducts[]> {
@@ -286,47 +288,60 @@ export function createRevenuecatSubscriberClient(input: {
     if (cachedEntitlementProducts && now - cachedEntitlementProducts.fetchedAt < ENTITLEMENT_PRODUCTS_CACHE_TTL_MS)
       return cachedEntitlementProducts.items
 
-    const items: EntitlementProducts[] = []
-    let url: string | null = projectUrl(`/entitlements?limit=${PAGE_LIMIT}&expand=items.product`)
-    for (let page = 0; url !== null && page < MAX_ENTITLEMENT_PAGES; page++) {
-      const body = await read(url)
-      if (body === null)
-        break
-      const parsed = safeParse(entitlementProductsListSchema, body)
-      if (!parsed.success)
-        throw createBadGatewayError('RevenueCat entitlement response is invalid')
-      for (const entitlement of parsed.output.items) {
-        const productIds: string[] = []
-        let productPage = entitlement.products ?? null
-        let productPageUrl: string | null = url
-        for (let prodPage = 0; productPage !== null && prodPage < MAX_ENTITLEMENT_PAGES; prodPage++) {
-          for (const product of productPage.items) {
-            if (product.state == null || product.state === 'active')
-              productIds.push(product.store_identifier)
-          }
-          const nextProductPage = productPage.next_page ?? null
-          if (nextProductPage === null)
-            break
-          productPageUrl = new URL(nextProductPage, productPageUrl!).toString()
-          const nextBody = await read(productPageUrl)
-          if (nextBody === null)
-            break
-          const nextParsed = safeParse(entitlementProductPageSchema, nextBody)
-          if (!nextParsed.success)
-            throw createBadGatewayError('RevenueCat entitlement product response is invalid')
-          productPage = nextParsed.output
-        }
-        items.push({
-          lookupKey: entitlement.lookup_key,
-          archived: entitlement.state != null && entitlement.state !== 'active',
-          productIds,
-        })
-      }
-      url = parsed.output.next_page === null ? null : new URL(parsed.output.next_page, url).toString()
-    }
+    if (inFlightEntitlementProducts)
+      return inFlightEntitlementProducts
 
-    cachedEntitlementProducts = { items, fetchedAt: nowImpl() }
-    return items
+    const refresh = (async (): Promise<EntitlementProducts[]> => {
+      const items: EntitlementProducts[] = []
+      let url: string | null = projectUrl(`/entitlements?limit=${PAGE_LIMIT}&expand=items.product`)
+      for (let page = 0; url !== null && page < MAX_ENTITLEMENT_PAGES; page++) {
+        const body = await read(url)
+        if (body === null)
+          break
+        const parsed = safeParse(entitlementProductsListSchema, body)
+        if (!parsed.success)
+          throw createBadGatewayError('RevenueCat entitlement response is invalid')
+        for (const entitlement of parsed.output.items) {
+          const productIds: string[] = []
+          let productPage = entitlement.products ?? null
+          let productPageUrl: string | null = url
+          for (let prodPage = 0; productPage !== null && prodPage < MAX_ENTITLEMENT_PAGES; prodPage++) {
+            for (const product of productPage.items) {
+              if (product.state == null || product.state === 'active')
+                productIds.push(product.store_identifier)
+            }
+            const nextProductPage = productPage.next_page ?? null
+            if (nextProductPage === null)
+              break
+            productPageUrl = new URL(nextProductPage, productPageUrl!).toString()
+            const nextBody = await read(productPageUrl)
+            if (nextBody === null)
+              break
+            const nextParsed = safeParse(entitlementProductPageSchema, nextBody)
+            if (!nextParsed.success)
+              throw createBadGatewayError('RevenueCat entitlement product response is invalid')
+            productPage = nextParsed.output
+          }
+          items.push({
+            lookupKey: entitlement.lookup_key,
+            archived: entitlement.state != null && entitlement.state !== 'active',
+            productIds,
+          })
+        }
+        url = parsed.output.next_page === null ? null : new URL(parsed.output.next_page, url).toString()
+      }
+
+      cachedEntitlementProducts = { items, fetchedAt: nowImpl() }
+      return items
+    })()
+
+    inFlightEntitlementProducts = refresh
+    try {
+      return await refresh
+    }
+    finally {
+      inFlightEntitlementProducts = null
+    }
   }
 
   return { countsFor, fetchEntitlements, fetchEntitlementProducts, hasRenewingSubscription }

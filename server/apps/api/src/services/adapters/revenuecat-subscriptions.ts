@@ -50,6 +50,9 @@ export function createRevenuecatSubscriptionSync(
     & Partial<Pick<RevenuecatSubscriberClient, 'fetchEntitlementProducts'>>,
 ) {
   async function loadQuotaConfig() {
+    // NOTICE: Temporary zero-downtime migration fallback to legacy `REVENUECAT_CAPACITORS`.
+    // Remove this fallback, `capacitorQuota()`, and the `REVENUECAT_CAPACITORS` schema once
+    // production ConfigKV has migrated to `CAPACITOR_PLAN_QUOTAS` and `REVENUECAT_CAPACITORS` is deleted.
     const [planQuotas, legacyCapacitors] = await Promise.all([
       configKV.getOptional('CAPACITOR_PLAN_QUOTAS'),
       configKV.getOptional('REVENUECAT_CAPACITORS'),
@@ -76,6 +79,7 @@ export function createRevenuecatSubscriptionSync(
       const [current] = (await subscriber.fetchEntitlements(userId))
         .filter(item => item.accessUntil != null && item.accessUntil > now)
         .flatMap((item) => {
+          // NOTICE: Remove legacy `capacitorQuota(legacyCapacitors!, item)` branch when `REVENUECAT_CAPACITORS` is retired.
           const quota = planQuotas
             ? (planQuotas[item.entitlementId] ?? null)
             : capacitorQuota(legacyCapacitors!, item)
@@ -116,6 +120,8 @@ export function createRevenuecatSubscriptionSync(
       }
       return [...byProduct.entries()].map(([productId, quota]) => ({ productId, quota }))
     }
+    // NOTICE: Temporary fallback while `REVENUECAT_CAPACITORS` is still populated in production ConfigKV.
+    // Remove once `CAPACITOR_PLAN_QUOTAS` is written and `REVENUECAT_CAPACITORS` is deleted.
     if (legacyCapacitors)
       return Object.entries(legacyCapacitors).map(([productId, capacitor]) => ({ productId, quota: capacitor.quota }))
     return []
