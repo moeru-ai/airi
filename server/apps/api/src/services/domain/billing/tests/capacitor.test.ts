@@ -196,6 +196,33 @@ describe('capacitor Flux bucket', () => {
       expect(await wallet()).toMatchObject({ capacitorFlux: 70, capacitorQuota: 2000 })
       expect(await db.select().from(fluxTransaction).where(eq(fluxTransaction.description, 'capacitor_quota_increase'))).toHaveLength(0)
     })
+
+    it('does not re-grant spent Flux after a mid-period quota decrease and return', async () => {
+      await billing.syncCapacitor('wallet', async () => activeCapacitor(100))
+      await spend('a', 80_000_000)
+      await billing.syncCapacitor('wallet', async () => activeCapacitor(50))
+      await billing.syncCapacitor('wallet', async () => activeCapacitor(100))
+
+      expect(await wallet()).toMatchObject({ capacitorFlux: 20, capacitorQuota: 100 })
+      expect(await db.select().from(fluxTransaction).where(eq(fluxTransaction.description, 'capacitor_quota_increase'))).toHaveLength(0)
+
+      // Only the net increase above the original 100-Flux baseline is granted.
+      await billing.syncCapacitor('wallet', async () => activeCapacitor(150))
+      expect(await wallet()).toMatchObject({ capacitorFlux: 70, capacitorQuota: 150 })
+      expect(await db.select().from(fluxTransaction).where(eq(fluxTransaction.description, 'capacitor_quota_increase'))).toMatchObject([
+        { type: 'credit', pool: 'capacitor', amount: 50, balanceBefore: 20, balanceAfter: 70 },
+      ])
+    })
+
+    it('does not grant a quota delta when returning to an earlier larger period after a refund', async () => {
+      await billing.syncCapacitor('wallet', async () => activeCapacitor(500))
+      await billing.syncCapacitor('wallet', async () => activeCapacitor(100, nextPeriodStart))
+      await spend('a', 100_000_000)
+      await billing.syncCapacitor('wallet', async () => activeCapacitor(500))
+
+      expect(await wallet()).toMatchObject({ capacitorFlux: 0, capacitorQuota: 500 })
+      expect(await db.select().from(fluxTransaction).where(eq(fluxTransaction.description, 'capacitor_quota_increase'))).toHaveLength(0)
+    })
   })
 
   describe('settlement', () => {
