@@ -1,19 +1,4 @@
 {
-  "apps/stage-pocket/src/pages/devtools/performance-playground.vue": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "apps/stage-pocket/src/workers/vad/vad.ts": {
-    "ts/no-explicit-any": {
-      "count": 4
-    }
-  },
-  "apps/stage-pocket/vite.config.ts": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
   "apps/stage-tamagotchi-kirie/src-web/src/renderer/stores/tools/builtin/image-journal.ts": {
     "ts/no-explicit-any": {
       "count": 1
@@ -329,36 +314,6 @@
       "count": 3
     }
   },
-  "integrations/telegram-bot/src/bots/telegram/index.ts": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "integrations/telegram-bot/src/index.ts": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "integrations/telegram-bot/src/models/chat-completions-history.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "integrations/twitter-services/src/adapters/mcp-adapter.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "integrations/twitter-services/src/types/services.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "integrations/twitter-services/src/utils/error.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
   "packages/plugin-sdk/src/channels/index.ts": {
     "ts/no-explicit-any": {
       "count": 6
@@ -541,7 +496,7 @@
   },
   "packages/stage-ui-live2d/src/components/scenes/live2d/Model.vue": {
     "ts/no-explicit-any": {
-      "count": 9
+      "count": 8
     }
   },
   "packages/stage-ui-live2d/src/composables/live2d/animation.ts": {

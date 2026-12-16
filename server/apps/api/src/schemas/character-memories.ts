@@ -1,0 +1,48 @@
+import { foreignKey, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
+
+import { jsonValue } from '../libs/json-value'
+
+/**
+ * The long-term memories of a user, synchronized between devices.
+ *
+ * The tables follow the contract of `createFieldSyncStore`. One document holds
+ * the memories of one character card, and its id is the card id. The document
+ * `~general` holds the memories that belong to no card. One field is one memory.
+ */
+export const characterMemories = pgTable(
+  'character_memories',
+  {
+    ownerId: text('owner_id').notNull(),
+    /** The card id, or `~general`. */
+    documentId: text('document_id').notNull(),
+    revision: integer('revision').notNull().default(0),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+    deletedAt: timestamp('deleted_at'),
+  },
+  table => [
+    primaryKey({ name: 'character_memories_pk', columns: [table.ownerId, table.documentId] }),
+  ],
+)
+
+/** One row for each change to a memory. The key is `/<memory id>`. A `null` value means that the revision removed it. */
+export const characterMemoryFields = pgTable(
+  'character_memories_fields',
+  {
+    ownerId: text('owner_id').notNull(),
+    documentId: text('document_id').notNull(),
+    key: text('key').notNull(),
+    value: jsonValue('value'),
+    revision: integer('revision').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  table => [
+    primaryKey({ name: 'character_memories_fields_pk', columns: [table.ownerId, table.documentId, table.key, table.revision] }),
+    foreignKey({
+      // The generated name exceeds the 63-character limit of PostgreSQL identifiers.
+      name: 'character_memories_fields_document_fk',
+      columns: [table.ownerId, table.documentId],
+      foreignColumns: [characterMemories.ownerId, characterMemories.documentId],
+    }).onDelete('cascade'),
+  ],
+)

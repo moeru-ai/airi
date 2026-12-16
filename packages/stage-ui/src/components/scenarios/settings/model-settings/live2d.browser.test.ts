@@ -74,6 +74,8 @@ describe('live2D model settings', () => {
         },
       },
     })
+    // No card is built in, so the test selects the card that it stored.
+    cards.activeCardId = 'default'
     cards.selectedAvatarModelId = 'test-avatar'
     cards.activeLive2DModelControls = {
       expressions: [

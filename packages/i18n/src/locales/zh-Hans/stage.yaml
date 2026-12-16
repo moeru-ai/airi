@@ -19,8 +19,17 @@ background-picker:
 character-switcher:
   title: 切换角色
   manage: 管理角色
+  on-stage: '{name} · 在舞台上'
   empty: 暂无角色
   failed: 无法切换角色，请重试。
+  edit: 编辑角色卡
+no-character:
+  title: 还没有角色
+  description: 创建一个角色，就可以聊天，也能在舞台上看到它。
+  create: 从模板创建
+  creating: 正在创建…
+  manage: 新建或导入
+  failed: 角色没有创建成功，请重试。
 mobile-tools:
   sign-in: 登录 AIRI
   account-description: 账户与偏好
@@ -39,6 +48,12 @@ mobile-tools:
   menu: 菜单
   menu-unread: 菜单，{count} 条未读通知
 chat:
+  card-permission:
+    model: 这张卡片想请角色出手：{purpose}
+    network: 这张卡片想联网：{purpose}
+    allow-once: 允许这次
+    allow-always: 总是允许
+    deny: 不允许
   audio:
     hearing-disabled: '[语音录音：转写已停用。]'
   provider-configuration:
@@ -49,6 +64,15 @@ chat:
     sign-in-description: 登录即可使用 AIRI 官方 Provider，也可以在设置中配置你自己的 Provider。
     sign-in-description-official-only: 登录即可使用 AIRI 官方 Provider。
     sign-in-action: 登录
+  archived-session:
+    description: 这个对话已归档，取消归档后才能继续。
+    restore: 取消归档
+    restore-failed: 没能取消归档
+  daily-check-in:
+    granted: '每日签到 · +{amount} Flux'
+    granted-with-streak: '每日签到 · +{amount} Flux · 已连续 {streak} 天'
+    dont-show-again: 不再提示
+    dismiss: 关闭
   voice-message:
     recording: 正在录制
     starting: 正在启动麦克风
@@ -63,9 +87,12 @@ chat:
     walkie: 对讲
     mode-hint: 长按或右键选择语音输入方式
     hold-to-talk: 按住说话
+    hold-too-short: 说话时间太短
     release-to-send: 松开发送
     release-to-insert: 松开填入文字
     release-to-cancel: 松开取消
+    release-to-transcribe: 松开转文字
+    to-text: 转文字
     keyboard: 切换到键盘
     listening: 正在聆听…
     processing: 正在完成…
@@ -142,8 +169,38 @@ chat:
     microphone-off: 麦克风已关闭。请在听觉设置中打开麦克风，再开始语音通话。
     busy: 请先结束或取消录音，再开始语音通话。
     configure-description: 请在听觉设置中选择转录服务和模型，才能开始语音通话。
+  card-preview-note: 这是预览，这里的操作不会保存，卡片存储的数据也不会变。
   notice:
     label: '后台汇报 {name}'
+    card: '卡片汇报 {name}'
+    report: 完整报告
+    task:
+      subtitle: 后台任务
+    terminal:
+      title: 终端命令
+      exit-code: 退出码
+      duration: 用时
+      timed-out: '{duration}，已到时间上限'
+      error: 错误
+      output: 输出
+      error-output: 错误输出
+      truncated: '输出太长，只保留了前 {shown} 个字符，共 {total} 个。'
+      ids:
+        session: 会话
+        turn: 轮次
+        call: 调用
+        request: 请求
+        action: 操作
+      outcome:
+        executed: '已执行 · 退出码 {code}'
+        executed-plain: 已执行
+        failed: '执行失败 · 退出码 {code}'
+        failed-plain: 执行失败
+        timed-out: '已超时 · 退出码 {code}'
+        rejected: 已拒绝，没有执行
+        cancelled: 执行前已取消
+        expired: 授权已过期，没有执行
+        unknown: 结果未知
   background-tasks:
     label: 后台任务
     stop: '停止{name}'
@@ -194,6 +251,21 @@ chat:
   web-search-tool-call:
     results: '“{query}” 的搜索结果 · {count} 条'
   tool-calls:
+    computer-use:
+      review: '桌面结果待核实，共 {count} 次工具调用'
+      review-failed: '桌面结果待核实，另有 {failed} 次工具调用失败'
+      rejected: 工具报告：操作已被拒绝。
+      unknown: 结果未知。重试前请先核对当前状态。
+      manual-check: 请在应用里核对预期结果，例如文件是否已保存、数值是否已改变。窗口标题匹配不代表操作成功。如果无法确认，请不要重复操作。
+      cancelled: 工具报告：操作发出前已取消。
+      denied: 工具报告：未获授权，未发出操作。
+      pending: 工具正在等待授权。
+      authorized: 工具报告：已获授权，操作已送达。任务结果尚未核实。
+      observed: 观察调用已返回。任务结果尚未核实。
+      matched: 工具报告：窗口状态符合预期。任务结果尚未核实。
+      mismatch: 工具报告：窗口状态与预期不符。任务结果尚未核实。
+      png: 工具报告：PNG 标记符合预期。任务结果尚未核实。
+      invalid-png: 工具报告：PNG 检查未通过。任务结果尚未核实。
     running-one: '正在 {name}'
     failed-one: '{name} 没成功'
     combo-running: '连击 ×{count}'
@@ -220,9 +292,115 @@ chat:
     drawing: 正在画卡片…
     raw: 原始数据
     card: 卡片
+  card:
+    previous-page: 上一页
+    next-page: 下一页
+    page: '第 {current} 页，共 {total} 页'
+    show-all: '展开全部 {count} 行'
+    show-less: 收起
+    show-full: 展开全部
+    send: 发送
+    next-steps: 接着聊
+  reply-approval:
+    label: 需要你批准
+    waiting: 等你批准后继续回复
+    writing-recipe: 正在写配方…
+    result:
+      approved: 已批准
+      partly: 已批准 {count}/{total}
+      rejected: 没有批准
+      stopped: 回复已停止
+      changes: 已请角色修改
+    revise:
+      placeholder: 想改哪里
+      send: 发给角色
+      cancel: 取消
+    memory-share:
+      title: 把这条记忆放进共享的秘密 | 把 {count} 条记忆放进共享的秘密
+      from: '{name} 的记忆，{time}'
+      approve: 共享 | 共享这 {count} 条
+      reject: 不共享
+    memory-change:
+      title: 改一处共享的秘密 | 改 {count} 处共享的秘密
+      approve: 改 | 改这 {count} 处
+      reject: 不改
+      rewrite: 改写
+      merge: 合并
+      forget: 删除
+    recipe:
+      title: 保存配方 | 保存 {count} 个配方
+      change-title: 修改配方 | 修改 {count} 个配方
+      approve: 保存并启用 | 保存并启用这 {count} 个
+      change-approve: 保存修改 | 保存这 {count} 个修改
+      changed:
+        name: 改了名称
+        description: 改了适用时机
+        keywords: 改了暗号
+        steps: 改了做法
+        background: 改了后台运行
+        code: 改了代码
+        cards: 改了卡片
+        permissions: 改了权限
+      reject: 不保存
+      revise: 改一改
+      background: 在后台运行
+      answer: '{meaning}：{does}'
+      reply: 照常回复
+      stay-quiet: 不回复
+      hint: 回复时记着：{hint}
+      goto: 转到配方：{name}
+      storage-lost: 这次修改改变了配方存储的数据结构，又没有转换旧数据。批准后，它的卡片会读不到之前存下的数据。
+  reply-choices:
+    label: 问题
+    other: 或者写下你自己的回答
+    send: 发送
+    next: 下一题
+    send-answers: 发送回答
+    review: 确认
+    answer-line: '{header}：{answer}'
+    writing: 正在准备问题…
+  error-kinds:
+    setup:
+      title: 聊天还没设置好
+      hint: 检查这个角色的聊天模型和服务来源。
+    agent-loop:
+      title: 这一轮没能做完
+      hint: 重试一次，或者换个说法再问。
+    too-large:
+      title: 这条消息太大，发不出去
+      hint: 这一轮的截图或附件超过了服务允许的大小。减少内容后重试。
+    auth:
+      title: 模型服务拒绝了登录
+      hint: 检查服务来源里这个服务的 API Key。
+      hint-signed-out: 登录已失效。重新登录后重试。
+      action-sign-in: 登录
+      action-providers: 打开服务来源
+    no-credit:
+      title: 额度用完了
+      hint: 去订阅页面补充或订阅后重试。
+      hint-provider: 你自己的服务额度用完了，去对方那里充值后重试。
+      action: 打开订阅
+    rate-limit:
+      title: 请求太频繁了
+      hint: 稍等一会儿再重试。
+    not-found:
+      title: 找不到模型或服务地址
+      hint: 检查服务商设置里的模型名称和 Base URL。
+    bad-request:
+      title: 模型服务拒绝了这次请求
+      hint: 查看详情，了解服务给出的原因。
+    server:
+      title: 模型服务出了问题
+      hint: 问题出在服务那边，稍后再试。
+    timeout:
+      title: 服务没有及时响应
+      hint: 重试一次。如果反复出现，检查一下网络。
+    network:
+      title: 连不上服务
+      hint: 检查网络连接后重试。
   error-details:
-    show: 查看详情
-    hide: 收起详情
+    show: 详情
+    hide: 收起
   images:
     empty: 聊聊你的想法，或分享一张图片。
     use-vision: 使用视觉模型理解聊天图片
@@ -237,9 +415,12 @@ chat:
     no-description: '视觉模型没有返回图片描述。请检查“设置 → 模块 → 视觉”后重试。'
     reading: '正在读取图片…'
     description: '图片附件'
+    view-full: 查看大图
   actions:
     reply: 回复
     retry: 重试
+    retry-busy: 请等这个对话处理完当前请求，再重试。
+    retry-desktop-action: 先在应用里核对结果，再发送新请求。如果无法确认，请不要重复操作。
     send: 发送消息
     stop: 停止回复
   message:
@@ -263,14 +444,16 @@ chat:
     confirm-delete-short: 确认删除
     title: 对话
     new: 新建对话
+    new-with-character: 新建 {name} 的对话
     current: 当前
     confirm-delete: 删除此对话及其中的消息？
     cancel: 取消
-    empty: 暂无对话
-    cloud-badge: 已同步到云
-    new-chat-fallback: 新建对话
+    empty: 还没有对话。点上面的“新建对话”开始。
+    empty-character: 还没有和 {name} 的对话。点上面的按钮开始第一段。
+    new-chat-fallback: 新对话
     delete: 删除对话
     rename: 重命名对话
+    rename-short: 重命名
     rename-input: 对话名称
     rename-placeholder: 输入对话名称
     save-rename: 保存对话名称
@@ -281,6 +464,29 @@ chat:
     done-selecting: 完成
     delete-selected: 删除 {count} 个对话
     confirm-delete-selected: 确认删除 {count} 个对话
+    all-conversations: 全部对话
+    last-message-you: '你：{text}'
+    character-settings: 角色设置
+    switch-place: 切换位置
+    unknown-character: 未知角色
+    pinned: 置顶
+    archived: 归档
+    more-actions: 更多操作
+    pin: 置顶
+    unpin: 取消置顶
+    archive: 归档
+    unarchive: 取消归档
+    selected: 已选 {count} 个
+    empty-archive: 没有归档的对话。归档的对话放在这里。
+    search: 搜索对话
+    search-close: 关闭搜索
+    search-clear: 清除搜索
+    search-empty: '没有包含“{query}”的对话'
+    searching: 正在搜索对话…
+    search-failed: 部分对话无法搜索
+    save-failed: 这次修改没能保存
+  panel:
+    resize: 拖拽调节聊天面板宽度，双击恢复默认宽度
 avatar-model-missing:
   title: 还没有选择模型
   unavailable-title: 这台设备上没有这个模型
@@ -359,51 +565,11 @@ profile-switcher:
   save-as-new: 存为新角色
   new-profile-name: 角色名称
   manage: 管理角色
-promo-banner:
-  items:
-    signin:
-      watermark: 月石
-      fallbackLabel: 月石礼包
-      title: 7日签到
-      eventName: 登录后可以申请星尘、头像框和登录礼物。
-      reward: 最多120个星尘
-      cta: 登录
-    build:
-      watermark: 建造
-      fallbackLabel: 建造奖励
-      title: 补给箱奖励
-      eventName: 完成建造任务即可获得奖励券和双倍材料。
-      reward: 5 张补给券 + 升级材料
-      cta: 查看任务
-    spring:
-      watermark: 春日
-      fallbackLabel: 春日抽奖
-      title: 扭蛋嘉年华
-      eventName: 参与春日抽奖，解锁气泡、挂饰和主题家具。
-      reward: 首抽半价 + 稀有挂饰
-      cta: 立即抽取
-    coupon:
-      watermark: 对话
-      fallbackLabel: 优惠券
-      title: 充值优惠券
-      eventName: 完成聊天互动即可领取扩展包和语音包优惠券。
-      reward: 满 30 减 6 / 满 68 减 15
-      cta: 领取优惠券
-    home:
-      watermark: 首页
-      fallbackLabel: 房间主题
-      title: 春日主题更新
-      eventName: 解锁窗户、书桌和夜灯主题，焕新你的房间。
-      reward: 登录即赠主题抽奖券
-      cta: 查看主题
 waiting: 等待中
 websocket-status:
   connected: 已连接
   disconnected: 无网络连接
   open-settings: 打开连接设置
-computer-use:
-  label: 使用电脑
-  description: 允许此聊天窗口查看和操作本机应用。
 status:
   preparing: 正在准备麦克风
   listening: 正在听
@@ -446,3 +612,13 @@ notifications:
       title: 续费扣款失败
       body: 将于 {retryAt} 重试。请更新付款方式以继续使用 {plan}。
       body-no-retry: 请更新付款方式以继续使用 {plan}。
+
+announcements:
+  cover: 公告封面
+  title: 公告
+  open: 打开公告
+  close: 关闭公告
+  loading: 正在加载公告
+  empty: 现在没有公告。
+  error: 公告加载失败。
+  retry: 重试

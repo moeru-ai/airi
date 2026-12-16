@@ -1,5 +1,3 @@
-import process, { env } from 'node:process'
-
 /**
  * Auth-server OpenTelemetry preload.
  *
@@ -8,6 +6,7 @@ import process, { env } from 'node:process'
  * imports those clients.
  */
 import { randomUUID } from 'node:crypto'
+import { env } from 'node:process'
 
 import { diag, DiagConsoleLogger, DiagLogLevel } from '@opentelemetry/api'
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-proto'
@@ -24,6 +23,8 @@ import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics'
 import { NodeSDK } from '@opentelemetry/sdk-node'
 import { BatchSpanProcessor, ParentBasedSampler, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace-node'
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions'
+
+import { registerTelemetryShutdown } from './src/process-shutdown'
 
 if (!env.OTEL_SEMCONV_STABILITY_OPT_IN)
   env.OTEL_SEMCONV_STABILITY_OPT_IN = 'http'
@@ -100,6 +101,5 @@ else {
     }
   }
 
-  process.once('SIGTERM', () => void shutdown().finally(() => process.exit(0)))
-  process.once('SIGINT', () => void shutdown().finally(() => process.exit(0)))
+  registerTelemetryShutdown(shutdown)
 }

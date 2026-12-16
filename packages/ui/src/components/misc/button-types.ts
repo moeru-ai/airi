@@ -10,10 +10,18 @@ export type ButtonColor = 'neutral' | 'primary' | 'cyan' | 'blue' | 'green' | 'l
 /** Visual emphasis within a button color family. */
 export type ButtonVariant = 'primary' | 'secondary'
 
+/** Side of the label where a button icon renders. */
+export type ButtonIconPosition = 'start' | 'end'
+
 /** Shared interaction and content props implemented by {@link BasicButton}. */
 export interface BasicButtonProps {
-  /** UnoCSS/Iconify class rendered before the label or default slot. */
+  /** UnoCSS/Iconify class rendered next to the label or default slot. */
   icon?: string
+  /**
+   * Side of the label for the icon and the loading spinner. Use `end` for an arrow that points onward, such as an
+   * external link. @default 'start'
+   */
+  iconPosition?: ButtonIconPosition
   /** Text content used instead of the default slot. */
   label?: string
   /** Prevents interaction. */

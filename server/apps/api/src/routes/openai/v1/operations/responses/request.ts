@@ -1,6 +1,9 @@
 import type { ChatAppSurface } from '../../analytics'
+import type { GatewaySecurityLogger } from '../../request-security'
 
-import { createBadRequestError } from '@proj-airi/http-error-shared'
+import { createBadRequestError } from '@proj-airi/backend-shared/http'
+
+import { sanitizeResponsesBody } from '../../request-security'
 
 const MAX_INPUT_TEXT_LENGTH = 10_485_760
 
@@ -14,6 +17,7 @@ interface ResponsesRequestPolicy {
 
 interface ParsedResponsesRequest {
   body: Record<string, unknown>
+  inputTextChars: number
   policy: ResponsesRequestPolicy
 }
 
@@ -117,10 +121,14 @@ function enforceResponsesSecurity(body: Record<string, unknown>, input: string |
 }
 
 /**
- * Reads gateway policy fields without rebuilding the provider request.
- * Unknown protocol fields stay in the returned wire body.
+ * Reads gateway policy fields, enforces stateless security rules, and filters
+ * top-level parameters through the Responses allowlist so provider-routing
+ * overrides cannot reach upstream.
  */
-export function parseResponsesRequest(value: unknown): ParsedResponsesRequest {
+export function parseResponsesRequest(
+  value: unknown,
+  options?: { userId?: string, logger?: GatewaySecurityLogger },
+): ParsedResponsesRequest {
   if (!isRecord(value))
     invalidRequest('request body must be a JSON object')
 
@@ -128,12 +136,14 @@ export function parseResponsesRequest(value: unknown): ParsedResponsesRequest {
   const model = readModel(value.model)
   const stream = readStream(value.stream)
   const security = enforceResponsesSecurity(value, input)
+  const sanitized = sanitizeResponsesBody(value, options)
 
   return {
     body: {
-      ...value,
+      ...sanitized.body,
       store: false,
     },
+    inputTextChars: sanitized.inputTextChars,
     policy: {
       input,
       model,
@@ -147,6 +157,7 @@ export function parseResponsesRequest(value: unknown): ParsedResponsesRequest {
 export interface ResponsesOperationRequest {
   userId: string
   body: Record<string, unknown>
+  inputTextChars?: number
   policy: ResponsesRequestPolicy
   sessionId?: string
   roundId?: string

@@ -99,6 +99,23 @@ export function customTitleBarWindowConfig(): BrowserWindowConstructorOptions {
   }
 }
 
+/**
+ * A window whose page draws the window glass on macOS, as the chat window. The window is transparent there, so the
+ * backdrop of the page shows behind its frame. Other platforms keep an opaque window.
+ *
+ * Expects:
+ * - `showGlassWindowButtons` runs on the new window.
+ */
+export function glassWindowConfig(): BrowserWindowConstructorOptions {
+  return isMacOS ? { transparent: true, backgroundColor: '#00000000' } : {}
+}
+
+/** Shows the traffic lights of a window that `glassWindowConfig` made, on macOS. */
+export function showGlassWindowButtons(window: BrowserWindow): void {
+  if (isMacOS)
+    window.setWindowButtonVisibility(true)
+}
+
 export function blurryWindowConfig(): BrowserWindowConstructorOptions {
   return {
     vibrancy: 'hud',

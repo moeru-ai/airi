@@ -19,6 +19,14 @@ export interface ChatSessionTask {
   endedAt?: number
 }
 
+/** The import that added a session from another AI app. See `docs/ai/adr/2026-12-05-migrate-from-other-ai-apps.md`. */
+export interface ChatSessionImportOrigin {
+  /** The app that the chat comes from, for example `chatgpt`. */
+  source: string
+  /** The import. Its deletion removes each session with this id. */
+  batchId: string
+}
+
 export interface ChatSessionMeta {
   sessionId: string
   userId: string
@@ -54,6 +62,37 @@ export interface ChatSessionMeta {
    * @default undefined
    */
   cloudMaxSeq?: number
+  /** When the owner pinned the conversation. The conversation list shows pinned conversations first. This device only. */
+  pinnedAt?: number
+  /**
+   * The text of the conversation for its row in the list. The session store writes it with each save of the messages,
+   * so the list needs no message records. This device only.
+   */
+  summary?: ChatSessionSummary
+  /** When the owner archived the conversation. The conversation list moves it to its archive. This device only. */
+  archivedAt?: number
+  /** Set on a session that an import from another AI app added. Such a session stays on this device. */
+  imported?: ChatSessionImportOrigin
+}
+
+/**
+ * Where the conversation list looks. The title of the list switches it.
+ *
+ * - `all`: every conversation that is not archived.
+ * - `archive`: the archived conversations.
+ */
+export type ChatSessionsPlace = { kind: 'all' } | { kind: 'archive' }
+
+/** What the row of a conversation shows. See {@link ChatSessionMeta.summary}. */
+export interface ChatSessionSummary {
+  /** The first message with text. An untitled conversation shows it as its title. */
+  firstText?: string
+  /** The last message with text. */
+  lastText?: string
+  /** Whether the user wrote the last message with text. */
+  lastFromUser?: boolean
+  /** The time of the last message of the user or the character. */
+  lastAt?: number
 }
 
 export interface ChatSessionRecord {
