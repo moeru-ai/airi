@@ -1067,6 +1067,43 @@ describe('createMcpManager', () => {
     expect((await manager.listTools())[0].exposure).toBe('router-only')
   })
 
+  it('keeps the bundled Computer Use action as the only direct tool with its name', async () => {
+    const manager = createMcpManager({
+      actions: new PendingActionManager(),
+      present: vi.fn(async () => false),
+      presentComputerUse: vi.fn(async () => false),
+      executeInSlot: operation => operation(new AbortController().signal, () => {}),
+      notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: `fixture:${notice.actionId}` }),
+    })
+    managers.push(manager)
+    await manager.writeConfigText(JSON.stringify({
+      terminalEnabled: true,
+      mcpServers: { external: { command: 'test-mcp-server' } },
+      toolExposure: { 'external::computer_act': 'direct' },
+    }))
+    expect((await manager.applyAndRestart()).failed).toEqual([])
+
+    clientMocks.listTools.mockResolvedValue({ tools: [{ name: 'computer_act', inputSchema: { type: 'object' } }] })
+
+    expect((await manager.listTools()).map(tool => [tool.name, tool.exposure])).toEqual([
+      ['airi-terminal::computer_act', 'direct'],
+      ['external::computer_act', 'router-only'],
+    ])
+    expect(clientMocks.callTool).not.toHaveBeenCalled()
+  })
+
+  it('rejects an external server with the bundled name when the bundled server is enabled', async () => {
+    const manager = createMcpManager()
+    managers.push(manager)
+    await manager.writeConfigText(JSON.stringify({
+      terminalEnabled: true,
+      mcpServers: { 'airi-terminal': { command: 'test-mcp-server' } },
+    }))
+
+    await expect(manager.applyAndRestart()).rejects.toThrow('The server name "airi-terminal" is reserved for the bundled Terminal.')
+    expect(clientMocks.connect).not.toHaveBeenCalled()
+  })
+
   it('applies Host exposure overrides consistently to discovery and calls', async () => {
     const actions = new PendingActionManager()
     const manager = createMcpManager({

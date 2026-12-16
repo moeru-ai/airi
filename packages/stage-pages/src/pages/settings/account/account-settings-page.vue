@@ -136,10 +136,12 @@ function scrollToSection(id: SectionId) {
  * They refresh the token once and retry. A second 401 signs the user out.
  */
 const refreshOn401 = { customFetchImpl: authedFetch }
+// The API deletes the account through Auth and the billing checks before it answers, so it waits longer than the default.
+const ACCOUNT_DELETION_RESPONSE_TIMEOUT_MS = 60_000
 
 // Account deletion and `changePassword` require an authoritative active session.
-// A 401 means the token has no active session, and a refresh cannot fix that,
-// so they keep direct fetch instead of `authedFetch`.
+// A 401 means the token has no active session, and a refresh cannot fix that.
+// Account deletion calls `authedFetch` with `refreshOn401: false`. `changePassword` uses the auth client default.
 const linkedAccountsClient: LinkedAccountsClient = {
   listAccounts: () => authClient.listAccounts({ fetchOptions: refreshOn401 }),
   unlinkAccount: args => authClient.unlinkAccount({ ...args, fetchOptions: refreshOn401 }),
@@ -433,21 +435,13 @@ async function handleConfirmDelete(event: Event) {
 
   try {
     trackAccountDeletionRequested()
-    const accessToken = authStore.authMode === 'cookie' ? null : await authStore.getAccessToken(version)
-    if (request.signal.aborted || version !== authStore.sessionVersion)
-      return
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    }
-    if (authStore.authMode !== 'cookie' && accessToken)
-      headers.Authorization = `Bearer ${accessToken}`
-    const response = await fetch(new URL('/api/v1/account/delete', SERVER_URL), {
+    // A 401 here means "sign in again". A refreshed token cannot change that, so the request does not retry.
+    const response = await authedFetch(new URL('/api/v1/account/delete', SERVER_URL), {
       method: 'POST',
-      headers,
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ confirm: true }),
       signal: request.signal,
-      ...(authStore.authMode === 'cookie' ? { credentials: 'include' as const } : {}),
-    })
+    }, { refreshOn401: false, responseTimeoutMs: ACCOUNT_DELETION_RESPONSE_TIMEOUT_MS })
     if (request.signal.aborted || version !== authStore.sessionVersion)
       return
     const payload = await response.json().catch(() => null) as { success?: boolean, error?: string, code?: string } | null

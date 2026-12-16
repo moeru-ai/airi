@@ -2,6 +2,7 @@ import type { Database } from '../../libs/db'
 import type { RateLimitMetrics } from '../../otel'
 import type { ConfigKVService } from '../../services/adapters/config-kv'
 import type { PaymentService } from '../../services/domain/payment'
+import type { ProductEventService } from '../../services/domain/product-events'
 import type { HonoEnv } from '../../types/hono'
 import type { Verifier } from './verifier'
 
@@ -28,10 +29,11 @@ export function createAppleIapRoutes(
   configKV: ConfigKVService,
   rateLimitMetrics?: RateLimitMetrics | null,
   sandboxUserIds: readonly string[] = [],
+  productEventService: Pick<ProductEventService, 'track'> | null = null,
 ) {
   const accountToken = createAccountTokenOperation(db, verifier)
-  const transactions = createTransactionsOperation(payment, db, verifier, configKV, sandboxUserIds)
-  const notifications = createNotificationsOperation(payment, db, verifier, configKV, sandboxUserIds)
+  const transactions = createTransactionsOperation(payment, db, verifier, configKV, sandboxUserIds, productEventService)
+  const notifications = createNotificationsOperation(payment, db, verifier, configKV, sandboxUserIds, productEventService)
 
   return new Hono<HonoEnv>()
     .post(

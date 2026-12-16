@@ -1,8 +1,7 @@
 import type { App } from 'vue'
 
 import { errorMessageFrom } from '@moeru/std'
-
-import { isAnalyticsAvailableInBuild } from './client'
+import { getAppDeployment, isUnhostedWebPage } from '@proj-airi/stage-shared'
 
 /**
  * Provider contract behind error reports. Each app implements it with the Sentry SDK of its platform, after `init`.
@@ -47,7 +46,9 @@ class ErrorReporting {
   private readonly pendingErrors: Array<{ error: unknown, vue: Record<string, unknown> }> = []
 
   start(app: App, isEnabled: () => boolean, loader: ErrorReportingAdapterLoader): void {
-    if (!isAnalyticsAvailableInBuild())
+    // Error reports carry page addresses and server errors. A self-hosted deployment, and a web page outside the
+    // hosted domains, keep them.
+    if (import.meta.env.DEV || getAppDeployment() === 'self-hosted' || isUnhostedWebPage())
       return
 
     this.installVueErrorHandler(app)

@@ -38,9 +38,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       VITE_DISTRIBUTION: steam
-      VITE_DISABLE_CUSTOM_PROVIDERS: 'true'
-      VITE_DISABLE_FLUX_PURCHASE: 'true'
-      VITE_ENABLE_ANALYTICS: 'false'
+      # Uploads source maps to Sentry. The build skips the upload when the secret is absent.
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
     strategy:
       fail-fast: false
       matrix:

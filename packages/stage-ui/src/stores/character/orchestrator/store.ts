@@ -10,6 +10,7 @@ import { useCharacterNotebookStore, useCharacterStore } from '../'
 import { useAiriRuntimePrompt } from '../../../composables/use-airi-runtime-prompt'
 import { useLLM } from '../../ai/chat-llm/llm'
 import { useModsServerChannelStore } from '../../mods/api/channel-server'
+import { useAiriCardStore } from '../../modules/airi-card'
 import { useConsciousnessStore } from '../../modules/consciousness'
 
 export { sparkNotifyCommandSchema } from '@proj-airi/core-agent/agents/spark-notify'
@@ -19,6 +20,7 @@ export const useCharacterOrchestratorStore = defineStore('character-orchestrator
   const consciousnessStore = useConsciousnessStore()
   const { activeProvider, activeModel } = storeToRefs(consciousnessStore)
   const characterStore = useCharacterStore()
+  const cardStore = useAiriCardStore()
   const notebookStore = useCharacterNotebookStore()
   const { systemPrompt } = storeToRefs(characterStore)
   const runtimePrompt = useAiriRuntimePrompt()
@@ -124,6 +126,11 @@ export const useCharacterOrchestratorStore = defineStore('character-orchestrator
     const model = activeModel.value
     if (!providerId || !model) {
       console.warn('Spark notify ignored: missing active provider or model')
+      return undefined
+    }
+    // A device without characters has nobody to answer with.
+    if (!cardStore.activeCard) {
+      console.warn('Spark notify ignored: no active character')
       return undefined
     }
 

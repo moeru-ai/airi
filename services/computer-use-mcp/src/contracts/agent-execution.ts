@@ -95,9 +95,12 @@ function preDispatchContracts(modelDecision: ModelDecisionContract, requiresAppr
 }
 
 export function hasConfirmedDelivery(backendResult: Record<string, unknown> | undefined) {
+  const nativePerformed = recordOf(backendResult?.osInputResult)?.performed
   return backendResult?.performed !== false
     && backendResult?.timedOut !== true
     && backendResult?.terminalLifecycle !== 'unknown'
+    && nativePerformed !== false
+    && (backendResult?.executionRoute !== 'os_input' || nativePerformed === true)
 }
 
 export function buildTraceContracts(params: {

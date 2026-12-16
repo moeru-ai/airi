@@ -42,6 +42,8 @@ function storeDefaultCharacter(provider: string, model: string) {
     speech: { provider: '', model: '', voice_id: '' },
   }
   localStorage.setItem('airi-cards', JSON.stringify([['default', { name: 'Character', version: '1.0', extensions: { airi: { agents: {}, modules } } }]]))
+  // A returning device opens the chat of its stored selection before the card store initializes.
+  localStorage.setItem('airi-card-active-id', 'default')
   localStorage.setItem('airi-card-module-defaults', JSON.stringify(modules))
 }
 
@@ -57,10 +59,13 @@ afterEach(() => {
   localStorage.removeItem('settings/consciousness/active-provider')
   localStorage.removeItem('settings/consciousness/active-model')
   localStorage.removeItem('airi-cards')
+  localStorage.removeItem('airi-card-active-id')
   localStorage.removeItem('airi-card-module-defaults')
 })
 
 it('captures the direct ingest session, provider, and supplement before waiting for the library', async () => {
+  // A returning device opens the chat of its stored selection before the card store initializes.
+  localStorage.setItem('airi-card-active-id', 'default')
   const pinia = setupChat()
   const chat = useChatStore(pinia)
   const sessions = useChatSessionStore(pinia)

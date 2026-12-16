@@ -38,7 +38,31 @@ export interface RecipeDecision {
   actions: Record<string, DecisionAction>
 }
 
-/** One recipe. The user or a model proposal supplies it. */
+/**
+ * A card that a recipe brings. It draws the parts of the kind `recipe/<recipe id>/<name>` with the card script
+ * `cards.<name>` of the recipe module. See `docs/ai/adr/2026-12-15-bubble-cards.md`.
+ */
+export interface RecipeCard {
+  /** The name of the card in its recipe, and of its script in the module. */
+  name: string
+  /** A part that shows how the card draws, in the preview of a proposal and in Settings. */
+  example: { data: unknown, text: string }
+}
+
+/**
+ * A capability that the code of a recipe uses. The edit page of the recipe lists each one with its purpose. A use asks
+ * the owner in the chat, unless the owner allowed it for good.
+ */
+export interface RecipePermission {
+  /** `network` fetches from the web. `files` reads a file that the owner gives in the chat. `model` asks the model. */
+  kind: 'network' | 'files' | 'model'
+  /** What the recipe uses it for, in one sentence. The edit page and each request in the chat show it. */
+  purpose: string
+  /** The owner allowed it for good, so a use asks no more. */
+  allowed?: boolean
+}
+
+/** One recipe. The user, a model proposal, or a recipe file supplies it. */
 export interface Recipe {
   id: string
   name: string
@@ -50,7 +74,8 @@ export interface Recipe {
   decision?: RecipeDecision
   /** Words in the owner's message that invoke the recipe. Without one, only the conversation run chooses it. */
   keywords: string[]
-  source: 'user' | 'model'
+  /** Who brought the recipe. An imported recipe came from a recipe file, and it waits for approval like a proposal. */
+  source: 'user' | 'model' | 'imported'
   enabled: boolean
   /**
    * The user authorized this recipe once. Later uses need no prompt.
@@ -62,7 +87,39 @@ export interface Recipe {
    * Without it, using the recipe gives its steps to the conversation, which follows them itself.
    */
   background?: boolean
+  /**
+   * A module for QuickJS. It exports `cards`, with `view(data, state)` and `on(event, data, state)` for each card script.
+   * It runs without host functions.
+   */
+  module?: string
+  /** The cards of the parts that the recipe makes. */
+  cards?: RecipeCard[]
+  /** The capabilities that the code uses. */
+  permissions?: RecipePermission[]
+  /**
+   * The desktop lanes on which a turn that a card of this recipe started keeps the Auto or Full of its session. Without
+   * a lane, the Host asks for each action of such a turn on it. The owner sets it on the edit page. An approved change
+   * of the code drops it, because the owner trusted the code that was there.
+   */
+  keepsSessionMode?: RecipeHostLane[]
+  /**
+   * The id of the approved recipe that this record changes. The model proposes the change, and the record waits
+   * unapproved beside the recipe, which runs as it was. An approval moves the fields of the record into the recipe, and
+   * the record goes.
+   */
+  replaces?: string
+  /**
+   * The fields of the recipe that `replaces` names, when the change began. An approval moves only the fields that the
+   * change changed since then, so an edit of the owner meanwhile stays.
+   */
+  base?: RecipeContent
 }
+
+/** A lane of the desktop Host: terminal commands, or Computer Use. `HOST_LANES` in `@proj-airi/stage-shared/terminal-approval` holds the same names. */
+export type RecipeHostLane = 'terminal' | 'computer_use'
+
+/** The fields that say what a recipe does, without its id, source, switch, and approval. */
+export type RecipeContent = Pick<Recipe, 'name' | 'description' | 'instructions' | 'decision' | 'keywords' | 'background' | 'module' | 'cards' | 'permissions'>
 
 /**
  * Instructions that let the model decide what each run does, from the recipe's purpose.

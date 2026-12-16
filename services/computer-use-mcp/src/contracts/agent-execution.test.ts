@@ -46,6 +46,18 @@ describe('agent execution contracts', () => {
     expect(contracts.businessVerification).toMatchObject({ status: 'not_run' })
   })
 
+  it.each([null, undefined])('keeps a native target click without a receipt unconfirmed (%s)', (osInputResult) => {
+    const contracts = buildTraceContracts({
+      event: 'executed',
+      toolName: 'computer_act',
+      action: { kind: 'desktop_click_target', input: { candidateId: 't_0' } },
+      requiresApproval: false,
+      backendResult: { executionRoute: 'os_input', osInputResult },
+    })
+
+    expect(contracts.execution).toMatchObject({ status: 'unknown', dispatch: 'unknown', doNotReplay: true })
+  })
+
   it('marks a dispatch marker as unconfirmed and not replayable', () => {
     const contracts = buildTraceContracts({
       event: 'dispatching',
