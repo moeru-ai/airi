@@ -141,6 +141,61 @@ describe('capacitor Flux bucket', () => {
 
       expect(await wallet()).toMatchObject({ capacitorFlux: 97, unsettledMicroFlux: 500_000 })
     })
+
+    it('adds the quota delta when the quota increases mid-period while preserving spent Flux', async () => {
+      await billing.syncCapacitor('wallet', async () => activeCapacitor(100))
+      await spend('a', 9_000_000)
+      await billing.syncCapacitor('wallet', async () => activeCapacitor(2000))
+      // Repeating the same sync is a no-op and does not double-credit.
+      await billing.syncCapacitor('wallet', async () => activeCapacitor(2000))
+
+      expect(await wallet()).toMatchObject({ capacitorFlux: 1991, capacitorQuota: 2000 })
+      expect(await db.select().from(fluxTransaction).where(eq(fluxTransaction.description, 'capacitor_quota_increase'))).toMatchObject([
+        {
+          type: 'credit',
+          pool: 'capacitor',
+          amount: 1900,
+          balanceBefore: 91,
+          balanceAfter: 1991,
+          metadata: { source: 'capacitor.quota_increase', previousQuota: 100, quota: 2000 },
+        },
+      ])
+      expect(await db.select().from(fluxTransaction).where(eq(fluxTransaction.description, 'capacitor_refill'))).toHaveLength(1)
+    })
+
+    it('settles outstanding fees from a mid-period quota increase', async () => {
+      await billing.syncCapacitor('wallet', async () => activeCapacitor(10))
+      await spend('a', 12_500_000)
+      expect(await wallet()).toMatchObject({ capacitorFlux: 0, unsettledMicroFlux: 2_500_000 })
+
+      await billing.syncCapacitor('wallet', async () => activeCapacitor(100))
+
+      expect(await wallet()).toMatchObject({ capacitorFlux: 88, capacitorQuota: 100, unsettledMicroFlux: 500_000 })
+      expect(await db.select().from(fluxTransaction).where(eq(fluxTransaction.description, 'capacitor_quota_increase'))).toMatchObject([
+        { type: 'credit', pool: 'capacitor', amount: 90, balanceBefore: 0, balanceAfter: 90 },
+      ])
+    })
+
+    it('does not record a quota increase when a refill is already due for the new period', async () => {
+      await billing.syncCapacitor('wallet', async () => activeCapacitor(100))
+      await spend('a', 30_000_000)
+      await billing.syncCapacitor('wallet', async () => activeCapacitor(2000, nextPeriodStart))
+
+      expect(await wallet()).toMatchObject({ capacitorFlux: 2000, capacitorQuota: 2000 })
+      expect(await db.select().from(fluxTransaction).where(eq(fluxTransaction.description, 'capacitor_quota_increase'))).toHaveLength(0)
+      expect(await db.select().from(fluxTransaction).where(eq(fluxTransaction.description, 'capacitor_refill'))).toHaveLength(2)
+    })
+
+    it('does not add a quota delta to an already expired capacitor for the same period', async () => {
+      await billing.syncCapacitor('wallet', async () => activeCapacitor(100))
+      await spend('a', 30_000_000)
+      await billing.syncCapacitor('wallet', async () => null)
+
+      await billing.syncCapacitor('wallet', async () => activeCapacitor(2000))
+
+      expect(await wallet()).toMatchObject({ capacitorFlux: 70, capacitorQuota: 2000 })
+      expect(await db.select().from(fluxTransaction).where(eq(fluxTransaction.description, 'capacitor_quota_increase'))).toHaveLength(0)
+    })
   })
 
   describe('settlement', () => {
