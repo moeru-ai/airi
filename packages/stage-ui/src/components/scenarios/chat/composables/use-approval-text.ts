@@ -11,6 +11,7 @@ import { useI18n } from 'vue-i18n'
  *   locale too.
  *
  * Returns:
+ * - `paramOf`, which formats one param, such as a date, in the current locale.
  * - `textOf`, which returns a plain string as it is. A text whose key is in no locale file returns an empty string, so a
  *   card in the history never shows a raw key.
  */
@@ -22,6 +23,8 @@ export function useApprovalText() {
       return param
     if ('date' in param)
       return intlFormat(typeof param.date === 'string' ? parseISO(param.date) : param.date, { dateStyle: 'medium' }, { locale: locale.value })
+    if ('time' in param)
+      return intlFormat(typeof param.time === 'string' ? parseISO(param.time) : param.time, { timeStyle: 'short' }, { locale: locale.value })
     if ('list' in param)
       return new Intl.ListFormat(locale.value, { type: 'conjunction', style: 'narrow' }).format(param.list)
     return textOf(param)
@@ -35,5 +38,5 @@ export function useApprovalText() {
     return t(value.textKey, Object.fromEntries(Object.entries(value.params ?? {}).map(([name, param]) => [name, paramOf(param)])))
   }
 
-  return { textOf }
+  return { textOf, paramOf }
 }

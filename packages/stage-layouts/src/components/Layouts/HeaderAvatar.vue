@@ -22,6 +22,8 @@ const props = defineProps<{
   compact?: boolean
   /** Enables Cloud announcements inside the account dropdown menu when set by the host. */
   announcementsClient?: AnnouncementClient
+  /** Optional SemVer client version forwarded to Cloud (`null` pauses until resolved). */
+  announcementsClientVersion?: string | null
   /** Prevents announcements from auto-opening on non-stage pages such as settings. @default false */
   suppressAnnouncementAutoOpen?: boolean
 }>()
@@ -351,6 +353,7 @@ const menuItemClasses = [
     v-if="props.announcementsClient"
     v-model:open="announcementsOpen"
     :client="props.announcementsClient"
+    :client-version="props.announcementsClientVersion"
     presentation="modal"
     hide-trigger
     :suppress-auto-open="suppressAnnouncementAutoOpen"

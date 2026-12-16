@@ -10,7 +10,8 @@ function includesPattern(value: string | undefined, patterns: string[]) {
   return patterns.some(pattern => normalizedValue.includes(pattern.toLowerCase()))
 }
 
-function isMutatingAction(action: ActionInvocation) {
+/** Some reads still need approval even though they do not mutate the desktop. */
+export function isMutatingAction(action: ActionInvocation) {
   return !['screenshot', 'observe_windows', 'wait', 'terminal_reset', 'clipboard_read_text', 'secret_read_env_value'].includes(action.kind)
 }
 
@@ -20,15 +21,12 @@ function isUiInteractionAction(action: ActionInvocation) {
     || ['click', 'desktop_click_target', 'type_text', 'press_keys', 'scroll', 'open_app', 'focus_app'].includes(action.kind)
 }
 
-function getCoordinate(action: ActionInvocation) {
+/** Bounds checks and display routing use the same point. A single axis does not specify a point. */
+export function getActionCoordinate(action: ActionInvocation): { x: number, y: number } | undefined {
   switch (action.kind) {
     case 'click':
       return { x: action.input.x, y: action.input.y }
     case 'type_text':
-      if (typeof action.input.x === 'number' && typeof action.input.y === 'number') {
-        return { x: action.input.x, y: action.input.y }
-      }
-      return undefined
     case 'scroll':
       if (typeof action.input.x === 'number' && typeof action.input.y === 'number') {
         return { x: action.input.x, y: action.input.y }
@@ -130,7 +128,7 @@ export function evaluateActionPolicy(params: {
     allowed = false
   }
 
-  const coordinate = getCoordinate(params.action)
+  const coordinate = getActionCoordinate(params.action)
   if (coordinate && params.config.allowedBounds) {
     const { x, y } = coordinate
     const { allowedBounds } = params.config

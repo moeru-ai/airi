@@ -4,6 +4,7 @@ import { any, array, boolean, check, finite, integer, isoTimestamp, minValue, no
 
 import { generationProtocolSchema } from '../../../schemas/generation-protocol'
 import { costPricingSchema } from '../../domain/billing/billing'
+import { voiceCostPriceSchema } from '../../domain/voice-usage'
 
 /**
  * LLM/TTS router config tree. Single composite entry under configKV holds the
@@ -263,6 +264,9 @@ export const configEntrySchemas = {
   LLM_MINIMUM_BALANCE: optional(pipe(number(), finite(), integer(), minValue(1)), 5),
   INITIAL_USER_FLUX: optional(number(), 0),
   FLUX_PER_1K_CHARS_TTS: number(),
+  // Metric model label → upstream USD price. Feeds the estimated TTS and ASR cost series only.
+  // A model without a price records usage but no cost. It never changes what users pay.
+  VOICE_COST_PRICING: optional(record(pipe(string(), nonEmpty()), voiceCostPriceSchema), {}),
   // App Store product id → Flux amount to grant. AIRI and AIRI Lite each have
   // their own product ids.
   APPLE_FLUX_PACKS: optional(record(

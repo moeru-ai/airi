@@ -30,7 +30,6 @@ import type {
 } from '../types'
 import type { AuvExecutorRuntime, AuvSession } from './auv-runtime'
 
-import { Buffer } from 'node:buffer'
 import { hostname } from 'node:os'
 import { platform } from 'node:process'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -234,7 +233,7 @@ export function createAuvExecutor(config: ComputerUseConfig, options: AuvExecuto
     return await writeScreenshotArtifact({
       label: request.label,
       screenshotsDir: config.screenshotsDir,
-      dataBase64: Buffer.from(image.data).toString('base64'),
+      data: image.data,
       note: `AUV display capture (${COORDINATE_SPACE}) at global origin (${displayBounds?.x ?? 0}, ${displayBounds?.y ?? 0}); foreground window ${sourceWindowId || 'unbound'}`,
       executionTarget: target,
       sourceWindowId,
