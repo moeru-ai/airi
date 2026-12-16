@@ -1,21 +1,21 @@
-import type { Recipe } from '@proj-airi/core-agent'
+import type { Recipe, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 
-import type { RecipeRecord } from '../database/repos/recipes.repo'
+import type { RecipeAcceptResult, RecipeRecord } from '../database/repos/recipes.repo'
 
 import { errorMessageFrom } from '@moeru/std'
 import { usableRecipes } from '@proj-airi/core-agent'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
 import { useBroadcastChannel } from '@vueuse/core'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 
 import { recipesRepo } from '../database/repos/recipes.repo'
+import { useRecipeStorageStore } from './recipe-storage'
 
-export type { DecisionAction, Recipe } from '@proj-airi/core-agent'
+export type { DecisionAction, Recipe, RecipeCard, RecipePermission } from '@proj-airi/core-agent'
 
 /** The fields that the owner writes in the recipe editor. */
-export type RecipeFields = Pick<Recipe, 'name' | 'description' | 'instructions' | 'decision' | 'keywords' | 'background'>
+export type RecipeFields = RecipeContent
 
 const LEGACY_RECIPES_STORAGE_KEY = 'recipes/custom'
 
@@ -47,20 +47,20 @@ async function moveLegacyRecipes() {
  *
  * Expects:
  * - Only the owner approves a recipe. A model proposal stays unapproved until then.
- *
- * Returns:
- * - All recipes, the usable ones, `ready` for the first read, and actions that change them.
  */
 export const useRecipesStore = defineStore('recipes', () => {
   const records = ref<RecipeRecord[]>([])
-  /** Whether the character can propose recipes in conversation. Every proposal still waits for approval. */
-  const proposalsEnabled = useLocalStorageManualReset<boolean>('recipes/proposals-enabled', true)
   const { data: changed, post } = useBroadcastChannel<string[], string[]>({ name: 'airi:recipes' })
   let pendingLoad = moveLegacyRecipes()
     .catch(error => console.warn('[recipes] Failed to move the recipes from localStorage:', errorMessageFrom(error)))
 
   const recipes = computed(() => records.value.map(record => record.recipe))
   const usable = computed(() => usableRecipes(recipes.value))
+  /**
+   * The recipes that an answer of a decision can lead to: each one with steps or a decision. A change that waits is no
+   * target, because an approval moves it into its recipe and its id goes.
+   */
+  const decisionTargets = computed(() => recipes.value.filter(recipe => !recipe.replaces && (recipe.instructions.trim() || recipe.decision)))
 
   /** Reads the recipes again, after the reads that started before. */
   function load() {
@@ -113,9 +113,12 @@ export const useRecipesStore = defineStore('recipes', () => {
     await insert({ ...recipe, id: `user:${nanoid()}`, source: 'user', approved: true })
   }
 
-  /** Stores a model proposal. It waits unapproved and disabled until the owner reviews it. */
-  async function propose(recipe: Omit<Recipe, 'id' | 'source' | 'approved' | 'enabled'>) {
-    const proposal: Recipe = { ...recipe, id: `model:${nanoid()}`, source: 'model', approved: false, enabled: false }
+  /**
+   * Stores a recipe that the owner did not write: a proposal of the model, or a recipe from a file. It waits
+   * unapproved and disabled until the owner reviews it.
+   */
+  async function propose(recipe: RecipeFields, source: 'model' | 'imported') {
+    const proposal: Recipe = { ...recipe, id: `${source}:${nanoid()}`, source, approved: false, enabled: false }
     await insert(proposal)
     return proposal
   }
@@ -123,18 +126,82 @@ export const useRecipesStore = defineStore('recipes', () => {
   /**
    * Changes what a recipe does. Its source, switch, and approval stay.
    */
-  async function update(id: string, fields: RecipeFields) {
+  async function update(id: string, fields: RecipeFields & Pick<Recipe, 'keepsSessionMode'>) {
     await change(id, fields)
   }
 
+  /**
+   * Stores a change that the model proposes to a recipe, with only the fields that the change changes. It waits
+   * unapproved until the owner decides. See `recipesRepo.proposeChange` for where it goes. Resolves to the record that
+   * took it, or `undefined` when the recipe is gone.
+   */
+  async function proposeChange(targetId: string, fields: Partial<RecipeFields>): Promise<Recipe | undefined> {
+    const record = await recipesRepo.proposeChange(targetId, fields, `model:${nanoid()}`, Date.now())
+    if (!record)
+      return undefined
+    await publish([record.id])
+    return record.recipe
+  }
+
+  /**
+   * Approves a recipe that waits, and turns it on. A change of an approved recipe moves into that recipe. See
+   * `recipesRepo.accept`. With `shown`, a record whose content differs from what its card showed stays, and the result
+   * says `stale`. Every window and conversation that waits on the recipe hears the decision.
+   */
+  async function accept(id: string, shown?: RecipeContent): Promise<RecipeAcceptResult> {
+    const result = await recipesRepo.accept(id, shown, Date.now())
+    const target = recipes.value.find(recipe => recipe.id === id)?.replaces
+    await publish(target ? [id, target] : [id])
+    if (result === 'accepted')
+      announce(id, true)
+    return result
+  }
+
+  /** The listeners of the decisions of the owner, in this window. Other windows hear them over the channel. */
+  const deciders = new Set<(id: string, approved: boolean) => void>()
+  const { data: decided, post: postDecision } = useBroadcastChannel<{ id: string, approved: boolean }, { id: string, approved: boolean }>({ name: 'airi:recipe-decisions' })
+  watch(decided, (decision) => {
+    if (decision)
+      deciders.forEach(listener => listener(decision.id, decision.approved))
+  })
+
+  /** Tells every window that the owner approved or removed a recipe that waits, by its id. */
+  function announce(id: string, approved: boolean) {
+    deciders.forEach(listener => listener(id, approved))
+    postDecision({ id, approved })
+  }
+
+  /**
+   * Listens to the decisions of the owner on recipes that wait, from Settings or a card of any conversation. An approval
+   * card that waits on the same recipe ends with the decision. Returns the function that stops it.
+   */
+  function onDecided(listener: (id: string, approved: boolean) => void) {
+    deciders.add(listener)
+    return () => deciders.delete(listener)
+  }
+
+  /**
+   * Turns the asking of one capability off or on, from the card that asked. The owner answered "always allow" there,
+   * so this changes no other field of the recipe.
+   */
+  async function setPermissionAllowed(id: string, kind: RecipePermission['kind'], allowed: boolean) {
+    const recipe = recipes.value.find(entry => entry.id === id)
+    if (!recipe?.permissions?.some(permission => permission.kind === kind))
+      return
+    await change(id, { permissions: recipe.permissions.map(permission => permission.kind === kind ? { kind, purpose: permission.purpose, ...(allowed ? { allowed: true } : {}) } : permission) })
+  }
+
+  /** Removes a recipe, with what its cards stored for every account. */
   async function remove(id: string) {
     await recipesRepo.remove([id], Date.now())
+    await useRecipeStorageStore().removeRecipe(id)
     await publish([id])
+    announce(id, false)
   }
 
   async function resetState() {
-    proposalsEnabled.reset()
     await recipesRepo.clear()
+    await useRecipeStorageStore().clearAll()
     await load()
     post([])
   }
@@ -148,13 +215,17 @@ export const useRecipesStore = defineStore('recipes', () => {
   return {
     recipes,
     usable,
-    proposalsEnabled,
+    decisionTargets,
     ready,
     setEnabled,
     approve,
     add,
     propose,
+    proposeChange,
+    accept,
+    onDecided,
     update,
+    setPermissionAllowed,
     remove,
     resetState,
   }

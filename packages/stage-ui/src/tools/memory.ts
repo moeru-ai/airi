@@ -8,6 +8,7 @@ import { array, description, maxLength, minLength, nullable, picklist, pipe, saf
 import { toJsonSchema } from 'xsschema'
 
 import { approvalProblems, approvalSettled, keptUnits, requestApproval } from './approval'
+import { PROPOSE_RECIPE_TOOL_NAME } from './propose-recipe'
 
 export const READ_MEMORY_TOOL_NAME = 'builtIn_readMemory'
 export const WRITE_MEMORY_TOOL_NAME = 'builtIn_writeMemory'
@@ -57,7 +58,7 @@ const changeGeneralParameters = strictObject({
  * The memory part of a run's prompt: how to use memory, and the index of the run's persona.
  * The index changes only when an entry changes, so it stays in the cacheable prefix.
  */
-export function composeMemoryPrompt(index: string, options: { approvals?: boolean } = {}) {
+export function composeMemoryPrompt(index: string, options: { approvals?: boolean, recipes?: boolean } = {}) {
   return [
     '',
     '',
@@ -65,6 +66,7 @@ export function composeMemoryPrompt(index: string, options: { approvals?: boolea
     `Read entries with ${READ_MEMORY_TOOL_NAME} when they matter for your reply. An index line that already states the fact needs no read.`,
     `Save with ${WRITE_MEMORY_TOOL_NAME} only when someone asks you to remember something, or states a lasting fact. Most turns save nothing.`,
     'One fact per entry. To update an entry, write it with its id instead of adding a near copy. Never save what a recipe already holds, your own rules, codes, passwords, or secrets.',
+    ...(options.recipes ? [`A rule for how you act later, such as "when I say X, do Y", is a recipe and no memory. Propose it with ${PROPOSE_RECIPE_TOOL_NAME}.`] : []),
     `Forget an entry by its id with ${FORGET_MEMORY_TOOL_NAME} when it turns out wrong or someone asks.`,
     options.approvals
       ? `General entries belong to the owner. To rewrite, merge, or forget them, ask with ${CHANGE_GENERAL_MEMORY_TOOL_NAME}. To make your own entries general, so every character knows them, ask with ${SHARE_MEMORY_TOOL_NAME}. Put every entry of a request in one call, because each call shows one card to the owner and waits. Nothing changes until the owner approves, and the result tells you the decision.`

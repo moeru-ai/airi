@@ -1,7 +1,7 @@
 # computer-use-mcp
 
 This package executes desktop, terminal, browser, and workflow operations for AIRI.
-AIRI owns planning and the Desktop Host approval window.
+AIRI owns planning and the Desktop Host approval in the chat.
 This package owns execution, workflow steps, trace, and the service approval mode.
 
 Windows observation and input use the AUV runner.
@@ -205,6 +205,9 @@ Restart only restores audit status.
 - `task_memory_update`
 - `task_memory_clear`
 
+A plan, a working assumption, a failure reason, or a completion criterion can start a task without a goal.
+If `newTask` is true, an update with one of these fields replaces the previous task. Empty steps do not count.
+
 ## Authorization
 
 The Desktop Host and this service use different approval settings.
@@ -212,7 +215,7 @@ One list does not replace the other.
 
 The Host settings are `ask`, `auto`, and `full`.
 They live in the desktop app and are documented in `apps/stage-tamagotchi/README.md`.
-A direct MCP client does not receive that approval window.
+A direct MCP client does not receive that approval.
 
 This service reads `COMPUTER_USE_APPROVAL_MODE`:
 
@@ -224,7 +227,7 @@ In `actions` and `all`, a caller cannot approve its own pending action or claim 
 Workflow `autoApprove` cannot weaken the server mode.
 Unrestricted CDP evaluation, navigation, and delegated browser execution stay closed while the server requires approval.
 `desktop_approve_pending_action` returns denied in those modes.
-These restrictions are not the Desktop Host approval window.
+These restrictions are not the Desktop Host approval.
 
 ## Execution records
 
@@ -238,6 +241,7 @@ Each action keeps four records separate.
 A delivered input is not business completion.
 A command exit code of 0 is not business completion.
 `execution.status` of `delivered` does not set `businessVerification.status` to `verified`.
+For a native `targetId` click, the execution record and the trace need a receipt from the native executor to report delivery.
 If the response is lost after dispatch, `execution.status` is `unknown` and `doNotReplay` is true.
 Another dispatch waits for a fresh observation.
 
@@ -384,8 +388,8 @@ Example Windows AUV entry:
 }
 ```
 
-The Desktop Host binds a private credential and uses its own approval window.
-An external MCP client does not receive that window.
+The Desktop Host binds a private credential and asks the owner in its own chat.
+An external MCP client does not receive that approval.
 In `actions` and `all`, `desktop_approve_pending_action` still returns denied.
 
 For browser DOM automation, `computer-use-mcp` also exposes a local WebSocket bridge that matches the user's Chrome extension bridge pattern:

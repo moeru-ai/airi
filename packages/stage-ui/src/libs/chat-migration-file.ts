@@ -19,8 +19,8 @@ export class ExportFileTooLargeError extends Error {
 /**
  * Opens the export file of another AI app for `readExport` of `@proj-airi/chat-importers`.
  *
- * A `.zip` gives its files. Each other file counts as the chat file itself, so a user can also select the
- * `conversations.json` of an export that is already unpacked. Nothing is written to the device.
+ * A `.zip` gives its files. Each other file counts as the chat file itself, so a user can also select an
+ * unpacked `.json` or `.jsonl` file directly. Nothing is written to the device.
  *
  * This does not use `decodeZipFile` of `data-transfer`. That reader refuses a `.zip` with folder entries,
  * which is correct for an AIRI archive, and the exports of other apps have such entries.
@@ -33,7 +33,7 @@ export async function openExportFile(file: File): Promise<ExportFiles> {
 
   if (!file.name.toLowerCase().endsWith('.zip')) {
     return {
-      paths: ['conversations.json'],
+      paths: [file.name || 'conversations.json'],
       readText: () => file.text(),
     }
   }

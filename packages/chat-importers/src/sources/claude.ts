@@ -2,7 +2,7 @@ import type { ExportFiles, ImportedChat, ImportedExport, ImportedGroup, Imported
 
 import * as v from 'valibot'
 
-import { fileNameOf, readJson, timeOf } from '../json'
+import { candidateJsonPaths, fileNameOf, readJson, timeOf } from '../json'
 
 /**
  * The export of Claude (Settings, Privacy, Export data). Anthropic publishes no schema for it.
@@ -93,7 +93,7 @@ async function readProjects(files: ExportFiles): Promise<ImportedGroup[]> {
 
 /** Reads a Claude export. Resolves to `undefined` when the files are not a Claude export. */
 export async function readClaudeExport(files: ExportFiles): Promise<ImportedExport | undefined> {
-  const chatsPath = files.paths.find(path => fileNameOf(path) === 'conversations.json')
+  const chatsPath = candidateJsonPaths(files, /^conversations\.json$/)[0]
   if (!chatsPath)
     return undefined
   const items = v.safeParse(v.array(v.unknown()), await readJson(files, chatsPath))

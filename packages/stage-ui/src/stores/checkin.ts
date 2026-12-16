@@ -16,6 +16,7 @@ import { array, boolean, number, object, optional, parse, picklist, string, unio
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 
 import { authedFetch } from '../libs/auth-fetch'
+import { analyticsSurface } from '../libs/product-signals/surface'
 import { getCloudUrl } from '../libs/server'
 import { currentUtcMonth } from '../utils/checkin-calendar'
 import { useAuthStore } from './auth'
@@ -474,6 +475,7 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
           baseUrl,
           body: {},
           fetch: authedFetch,
+          headers: { 'x-airi-client': analyticsSurface() },
           signal: requestController.signal,
           throwOnError: true,
         })
@@ -522,6 +524,7 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
       baseUrl,
       body: {},
       fetch: authedFetch,
+      headers: { 'x-airi-client': analyticsSurface() },
       signal: controller.signal,
       throwOnError: true,
     })

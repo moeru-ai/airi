@@ -15,18 +15,19 @@ export interface CapacitorCatalog {
 
 /**
  * The Capacitor quota of one entitlement, or null when it grants no Capacitor.
- * A store subscription uses the quota of its product, if the product grants this entitlement.
- * A promotional subscription has no product. It uses the one quota that the products of its entitlement share.
- * When those products have different quotas, the grant names no Capacitor, so it grants none.
+ * A mapped store product uses its own quota, if the product grants this entitlement.
+ * Any other subscription uses the plan quota: the one quota that the mapped products of its entitlement share.
+ * This covers promotional grants, which have no product, and store products outside the map,
+ * for example a yearly or replaced product of the same plan.
+ * When the mapped products of the plan have different quotas, or none is mapped, it grants none.
  */
 export function capacitorQuota(
   capacitors: NonNullable<ConfigDefinitions['REVENUECAT_CAPACITORS']>,
   entitlement: Pick<SubscriberEntitlement, 'entitlementId' | 'productId'>,
 ): number | null {
-  if (entitlement.productId !== null) {
-    const capacitor = capacitors[entitlement.productId]
-    return capacitor?.entitlementId === entitlement.entitlementId ? capacitor.quota : null
-  }
+  const capacitor = entitlement.productId === null ? undefined : capacitors[entitlement.productId]
+  if (capacitor)
+    return capacitor.entitlementId === entitlement.entitlementId ? capacitor.quota : null
   const quotas = new Set(Object.values(capacitors)
     .filter(capacitor => capacitor.entitlementId === entitlement.entitlementId)
     .map(capacitor => capacitor.quota))
