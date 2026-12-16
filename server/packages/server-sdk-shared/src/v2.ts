@@ -5,19 +5,31 @@ import { defineInvokeEventa, defineOutboundEventa } from '@moeru/eventa'
 import * as v from 'valibot'
 
 export type {
+  CreateAttachmentRequest,
+  CreateAttachmentResponse,
+  DownloadAttachmentResponse,
+  ImageThumbnail,
   MessageRole,
   NewMessagesPayload,
   PullMessagesRequest,
   PullMessagesResponse,
   SendMessagesRequest,
   SendMessagesResponse,
+  WireAttachment,
   WireMessage,
 } from './chat'
 export {
+  ChatImageMimeTypeSchema,
+  CreateAttachmentRequestSchema,
+  CreateAttachmentResponseSchema,
+  DownloadAttachmentResponseSchema,
+  ImageThumbnailSchema,
+  NewMessagesPayloadSchema,
   parsePullMessagesRequest,
   parseSendMessagesRequest,
   PullMessagesRequestSchema,
   SendMessagesRequestSchema,
+  WireAttachmentSchema,
 } from './chat'
 
 export const AuthenticateRequestSchema = v.object({

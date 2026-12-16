@@ -8,6 +8,8 @@ import { createI18n } from 'vue-i18n'
 
 import ProfileSwitcherPopover from './profile-switcher-popover.vue'
 
+import { useAiriCardStore } from '../../stores/modules/airi-card'
+
 function createTestI18n() {
   return createI18n({
     legacy: false,
@@ -68,11 +70,16 @@ function createHarness() {
 }
 
 async function renderProfileSwitcher() {
-  return render(createHarness(), {
+  const pinia = createPinia()
+  const screen = await render(createHarness(), {
     global: {
-      plugins: [createPinia(), createTestI18n()],
+      plugins: [pinia, createTestI18n()],
     },
   })
+  // "Save as New Profile" copies the active character, so the device needs one.
+  const cards = useAiriCardStore(pinia)
+  await cards.addCard({ name: 'Iru', version: '1.0.0' }, 'scratch')
+  return screen
 }
 
 async function selectCreateAction(screen: Awaited<ReturnType<typeof render>>) {

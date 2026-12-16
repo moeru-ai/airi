@@ -18,16 +18,16 @@ export type { UserDeletionContext, UserDeletionExecutor, UserDeletionHandler, Us
  *
  * Call stack:
  *
- * better-auth `/delete-user/callback`
+ * better-auth `/delete-user/callback` or `/delete-account`
  *   -> `user.deleteUser.beforeDelete` (`server/apps/auth/src/auth.ts`)
- *     -> Auth `RemoteUserDeletionService`
- *       -> `POST /internal/auth/user-deletion`
+ *     -> Redis Stream `account-events` (`user.deleted`)
+ *       -> `api-user-deletion` stream consumer (`server/apps/api/src/consumers/index.ts`)
  *         -> {@link UserDeletionService.softDeleteAll}
  *           -> handler.softDelete (per registered module)
  *
- * Failure model: a thrown error from any handler aborts before
- * `internalAdapter.deleteUser`, leaving the user row intact. The next retry
- * is expected to re-run already-completed handlers as no-ops.
+ * Failure model: a thrown error from any handler leaves the Redis Stream entry
+ * pending so `XAUTOCLAIM` retries it. The next retry re-runs already-completed
+ * handlers as no-ops.
  */
 export function createUserDeletionService(): UserDeletionService {
   const handlers: UserDeletionHandler[] = []

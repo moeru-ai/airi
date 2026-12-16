@@ -67,6 +67,15 @@ const starIcon = computed(() => favorited.value ? 'i-ph:star-fill' : 'i-ph:star'
       </div>
     </Variant>
 
+    <Variant id="icon-position" title="Icon Position">
+      <div :class="['flex flex-wrap items-center gap-4 p-4']">
+        <Button label="Back" icon="i-solar:arrow-left-linear" color="primary" />
+        <Button label="Read the release notes" icon="i-solar:arrow-right-up-linear" icon-position="end" shape="rounded" color="primary" />
+        <GhostButton label="View receipt" icon="i-solar:arrow-right-up-linear" icon-position="end" size="sm" />
+        <Button label="Saving" loading icon-position="end" color="primary" variant="primary" />
+      </div>
+    </Variant>
+
     <Variant id="ghost-button" title="Ghost Button">
       <div :class="['flex flex-wrap items-center gap-4 p-4']">
         <GhostButton label="Action" icon="i-solar:pen-new-square-linear" />

@@ -232,9 +232,10 @@ async function applySelection(isImport = false) {
             type="button"
             :class="[
               'background-option group relative rounded-xl p-2 text-left transition-colors',
-              'border-2 bg-neutral-100/80 dark:bg-neutral-900/80',
-              // Only the selected option draws a border. The others keep a transparent one, so selection does not move the layout.
-              option.id === selectedId ? 'selected border-primary-500/80 shadow-primary-500/10 shadow-lg' : 'border-transparent',
+              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500',
+              option.id === selectedId
+                ? 'selected bg-primary-500/12 dark:bg-primary-400/16'
+                : 'bg-neutral-100/80 hover:bg-neutral-200/70 dark:bg-neutral-800/45 dark:hover:bg-neutral-800/75',
             ]"
             @click="selectedId = option.id"
           >
@@ -256,7 +257,14 @@ async function applySelection(isImport = false) {
               </div>
             </div>
             <div :class="['mt-2 flex flex-col gap-1']">
-              <span :class="['text-base text-neutral-800 font-medium dark:text-neutral-100']">{{ option.label }}</span>
+              <div :class="['flex items-center justify-between gap-2']">
+                <span :class="['text-base text-neutral-800 font-medium dark:text-neutral-100']">{{ option.label }}</span>
+                <span
+                  v-if="option.id === selectedId"
+                  aria-hidden="true"
+                  :class="['i-mingcute:check-circle-fill size-4.5 shrink-0 text-primary-500 dark:text-primary-400']"
+                />
+              </div>
               <span v-if="option.description" :class="['text-xs text-neutral-500 dark:text-neutral-400']">
                 {{ option.description }}
               </span>

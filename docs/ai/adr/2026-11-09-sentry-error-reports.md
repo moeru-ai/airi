@@ -29,7 +29,7 @@ Only errors are on. Tracing, Session Replay, logs, profiling, and user feedback 
 | --- | --- | --- |
 | App wiring | `configureAnalyticsAdapter(loader)` | `startErrorReporting(app, isEnabled, loader)` |
 | Provider contract | `AnalyticsAdapter` | `ErrorReportingAdapter`: the `captureException` and `setUser` of the SDK, and an optional `setEnabled` |
-| Build switch | `VITE_ENABLE_ANALYTICS` | The same |
+| Build switch | Every build except a local Vite dev build | The same, and not a self-hosted deployment (see the [distribution ADR](./2026-12-08-distribution-and-deployment.md)) |
 | User switch | `settings/analytics/enabled` | The same, read for each event by `beforeSend` |
 | Identity | `identify` and `reset` from the auth lifecycle | `setUser({ id })` and `setUser(null)` from the same calls |
 | Loading | Own chunk, bounded queue | Own chunk, bounded queue of Vue errors |
@@ -132,5 +132,5 @@ sequenceDiagram
 - `stage-shared/analytics/sentry.test.ts`: the session integrations and console breadcrumbs are removed.
 - `stage-ui/libs/product-signals/error-reporting.browser.test.ts`: Vue errors, the user, and the switch that arrive before the adapter loads reach it. `beforeSend` follows the switch for each event.
 - `stage-web/src/modules/sentry.browser.test.ts`: with the real SDK, no event while the switch is off, no session or client report envelope, no URL query value, no log line.
-- Typecheck and build of each app with `VITE_ENABLE_ANALYTICS=true`. An Electron build with an invalid token leaves no `.map` file.
+- Typecheck and build of each app. An Electron build with an invalid token leaves no `.map` file.
 - Before the release: add the `SENTRY_AUTH_TOKEN` secret. Send a test error from each app and confirm it in Sentry with readable frames. Turn the switch off and confirm that no event arrives. Update the privacy notice.

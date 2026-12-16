@@ -417,6 +417,7 @@ const classes = computed(() => [
 
 const basicProps = computed(() => ({
   icon: props.icon,
+  iconPosition: props.iconPosition,
   label: props.label,
   disabled: props.disabled,
   loading: props.loading,
