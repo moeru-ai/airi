@@ -19,6 +19,10 @@ const claimedTodayData: DailyCheckInCalendarData = {
   totalDays: 18,
   totalGrantedFlux: 90,
   lastClaimedDay: '2026-12-08',
+  baseRewardFlux: 5,
+  streakBonusFlux: 1,
+  maxRewardFlux: 30,
+  nextRewardFlux: 9,
   days: [
     { day: '2026-12-01', grantedFlux: 5, streakDays: 1, claimedAt: '2026-12-01T08:15:00Z' },
     { day: '2026-12-02', grantedFlux: 5, streakDays: 2, claimedAt: '2026-12-02T09:10:00Z' },
