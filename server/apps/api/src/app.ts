@@ -21,6 +21,7 @@ import type { DocumentStores } from './services/domain/document-stores'
 import type { FluxService } from './services/domain/flux'
 import type { FluxTransactionService } from './services/domain/flux-transaction'
 import type { LlmRouterService } from './services/domain/llm-router'
+import type { MembershipService } from './services/domain/membership'
 import type { PaymentService } from './services/domain/payment'
 import type { ProductEventService } from './services/domain/product-events'
 import type { ProviderCatalogService } from './services/domain/provider-catalog'
@@ -106,6 +107,7 @@ import { createDocumentStores, documentKinds } from './services/domain/document-
 import { createFluxService } from './services/domain/flux'
 import { createFluxTransactionService } from './services/domain/flux-transaction'
 import { createConcurrencyLedger, createConfigSyncSubscriber, createLlmRouterService } from './services/domain/llm-router'
+import { createMembershipService } from './services/domain/membership'
 import { createPaymentService } from './services/domain/payment'
 import { createPaymentReceiptService } from './services/domain/payment/receipt'
 import { createProductEventService } from './services/domain/product-events'
@@ -131,6 +133,7 @@ interface AppDeps {
   providerService: ProviderService
   fluxService: FluxService
   fluxTransactionService: FluxTransactionService
+  membershipService: MembershipService
   paymentService: PaymentService
   appleIapVerifier: AppleIapVerifier | null
   stripe: Stripe | null
@@ -468,6 +471,7 @@ export async function buildApp(deps: AppDeps) {
 
     .route('/api/v1/account', createAccountRoutes({
       revenuecatSubscriber: deps.revenuecatSubscriber,
+      membershipService: deps.membershipService,
       authInternalClient: deps.authInternalClient,
     }))
 
@@ -538,6 +542,7 @@ export async function buildApp(deps: AppDeps) {
       deps.otel?.revenue ?? null,
       deps.otel?.rateLimit ?? null,
       deps.productEventService,
+      deps.membershipService,
     ))
 
     /**
@@ -872,6 +877,11 @@ export async function createApp() {
     build: ({ dependsOn }) => createPaymentService(dependsOn.db, dependsOn.billingService),
   })
 
+  const membershipService = injeca.provide('services:membership', {
+    dependsOn: { db, billingService },
+    build: ({ dependsOn }) => createMembershipService(dependsOn.db, dependsOn.billingService),
+  })
+
   const revenuecatSubscriber = injeca.provide('adapters:revenuecatSubscriber', {
     dependsOn: { env: parsedEnv },
     build: ({ dependsOn }) => createRevenuecatSubscriberClient({
@@ -890,11 +900,12 @@ export async function createApp() {
   })
 
   const subscriptionSync = injeca.provide('services:revenuecatSubscriptionSync', {
-    dependsOn: { billingService, configKV, revenuecatSubscriber },
+    dependsOn: { billingService, configKV, revenuecatSubscriber, membershipService },
     build: ({ dependsOn }) => createRevenuecatSubscriptionSync(
       dependsOn.billingService,
       dependsOn.configKV,
       dependsOn.revenuecatSubscriber,
+      dependsOn.membershipService,
     ),
   })
 
@@ -918,12 +929,13 @@ export async function createApp() {
   // Auth publishes `user.deleted` to `account-events`; the stream consumer runs
   // `softDeleteAll` asynchronously without republishing the event.
   const userDeletionService = injeca.provide('services:userDeletion', {
-    dependsOn: { paymentService, fluxService, providerService, characterService, documentStores, accountFileService, chatService, attachmentService },
+    dependsOn: { paymentService, membershipService, fluxService, providerService, characterService, documentStores, accountFileService, chatService, attachmentService },
     build: ({ dependsOn }) => {
       const service = createUserDeletionService()
       // priority: 20 = financial / cache state (Flux balance + Redis),
       //           30 = pure DB soft-delete (no external touch).
       service.register({ name: 'payment', priority: 30, softDelete: ({ userId }) => dependsOn.paymentService.deleteAllForUser(userId) })
+      service.register({ name: 'membership', priority: 30, softDelete: ({ userId }) => dependsOn.membershipService.deleteAllForUser(userId) })
       service.register({ name: 'flux', priority: 20, softDelete: ({ userId }) => dependsOn.fluxService.deleteAllForUser(userId) })
       service.register({ name: 'providers', priority: 30, softDelete: ({ userId }) => dependsOn.providerService.deleteAllForUser(userId) })
       service.register({ name: 'characters', priority: 30, softDelete: ({ userId }) => dependsOn.characterService.deleteAllForUser(userId) })
@@ -991,6 +1003,7 @@ export async function createApp() {
     displayModelService,
     accountFileService,
     productEventService,
+    membershipService,
     paymentService,
     subscriptionSync,
     accountEvents,
@@ -1028,6 +1041,7 @@ export async function createApp() {
     providerService: resolved.providerService,
     fluxService: resolved.fluxService,
     fluxTransactionService: resolved.fluxTransactionService,
+    membershipService: resolved.membershipService,
     paymentService: resolved.paymentService,
     subscriptionSync: resolved.subscriptionSync,
     accountEvents: resolved.accountEvents,

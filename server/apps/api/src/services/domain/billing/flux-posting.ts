@@ -89,6 +89,19 @@ export interface CapacitorResetPolicy {
 }
 
 const RESET_INTERVAL_MS = { day: 86_400_000, week: 604_800_000 }
+/** Refill cycle for multi-month periods (for example 90-day passes or stacked passes) when no shorter reset interval is set. */
+const MULTI_MONTH_REFILL_INTERVAL_MS = 30 * 86_400_000
+/** Any period longer than 35 days spans multiple monthly cycles; single calendar months (28–31 days) stay below this. */
+const MULTI_MONTH_PERIOD_THRESHOLD_MS = 35 * 86_400_000
+
+function effectiveResetIntervalMs(capacitor: Pick<CapacitorBucket, 'capacitorPeriodStart' | 'capacitorExpiresAt'>, policy: CapacitorResetPolicy): number | null {
+  if (policy.intervalMs !== null)
+    return policy.intervalMs
+  if (capacitor.capacitorPeriodStart === null || capacitor.capacitorExpiresAt === null)
+    return null
+  const spanMs = capacitor.capacitorExpiresAt.getTime() - capacitor.capacitorPeriodStart.getTime()
+  return spanMs > MULTI_MONTH_PERIOD_THRESHOLD_MS ? MULTI_MONTH_REFILL_INTERVAL_MS : null
+}
 
 export async function readCapacitorResetPolicy(configKV: Pick<ConfigKVService, 'getOptional'>): Promise<CapacitorResetPolicy> {
   const interval = await configKV.getOptional('CAPACITOR_RESET_INTERVAL')
@@ -110,8 +123,9 @@ function capacitorRefillBoundary(capacitor: CapacitorBucket, policy: CapacitorRe
     return null
   const start = capacitor.capacitorPeriodStart.getTime()
   let boundary = start
-  if (policy.intervalMs !== null && now.getTime() > start)
-    boundary = start + Math.floor((now.getTime() - start) / policy.intervalMs) * policy.intervalMs
+  const intervalMs = effectiveResetIntervalMs(capacitor, policy)
+  if (intervalMs !== null && now.getTime() > start)
+    boundary = start + Math.floor((now.getTime() - start) / intervalMs) * intervalMs
   for (const resetAt of [policy.resetAt, capacitor.capacitorResetAt]) {
     if (resetAt !== null && resetAt <= now)
       boundary = Math.max(boundary, resetAt.getTime())
@@ -139,14 +153,17 @@ export function refillCapacitor<T extends CapacitorBucket>(capacitor: T, policy:
 
 /**
  * The start of the next reset window, for display.
- * Null without a reset interval, without an active capacitor, or when the capacitor expires before that window.
+ * Null without a reset interval (and for single-month periods), without an active capacitor, or when the capacitor expires before that window.
  */
 export function nextCapacitorRecharge(capacitor: CapacitorBucket, policy: CapacitorResetPolicy, now: Date = new Date()): Date | null {
-  if (policy.intervalMs === null || capacitor.capacitorPeriodStart === null || capacitor.capacitorExpiresAt === null || capacitor.capacitorExpiresAt <= now)
+  if (capacitor.capacitorPeriodStart === null || capacitor.capacitorExpiresAt === null || capacitor.capacitorExpiresAt <= now)
+    return null
+  const intervalMs = effectiveResetIntervalMs(capacitor, policy)
+  if (intervalMs === null)
     return null
   const start = capacitor.capacitorPeriodStart.getTime()
-  const windows = Math.floor(Math.max(0, now.getTime() - start) / policy.intervalMs) + 1
-  const next = start + windows * policy.intervalMs
+  const windows = Math.floor(Math.max(0, now.getTime() - start) / intervalMs) + 1
+  const next = start + windows * intervalMs
   return next < capacitor.capacitorExpiresAt.getTime() ? new Date(next) : null
 }
 

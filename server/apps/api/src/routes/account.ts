@@ -1,5 +1,6 @@
 import type { AuthInternalClient } from '../services/adapters/auth-internal'
 import type { RevenuecatSubscriberClient } from '../services/adapters/revenuecat-subscriber'
+import type { MembershipService } from '../services/domain/membership'
 import type { HonoEnv } from '../types/hono'
 
 import { createBadRequestError, createSubscriptionActiveError, ok } from '@proj-airi/backend-shared/http'
@@ -14,6 +15,7 @@ const DeleteAccountRequestSchema = strictObject({
 
 export interface AccountRoutesDeps {
   revenuecatSubscriber: Pick<RevenuecatSubscriberClient, 'hasRenewingSubscription'>
+  membershipService?: Pick<MembershipService, 'hasRenewingStripeSubscription'>
   authInternalClient: AuthInternalClient
 }
 
@@ -32,8 +34,11 @@ export function createAccountRoutes(deps: AccountRoutesDeps) {
 
       const user = c.get('user')!
       // A deleted user cannot open subscription management URLs, so block deletion
-      // while a RevenueCat subscription can still renew.
+      // while a RevenueCat or Stripe subscription can still auto-renew.
+      // Prepaid passes do not auto-renew and therefore do not block deletion.
       if (await deps.revenuecatSubscriber.hasRenewingSubscription(user.id))
+        throw createSubscriptionActiveError()
+      if (deps.membershipService && await deps.membershipService.hasRenewingStripeSubscription(user.id))
         throw createSubscriptionActiveError()
 
       const result = await deps.authInternalClient.deleteAccount({
