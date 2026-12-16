@@ -16,8 +16,11 @@ function createMockDb(existingRowsByCall: unknown[][] = []) {
   }
 
   const capturedValues: any[] = []
-  const values = vi.fn(async (value: any) => {
+  const values = vi.fn((value: any) => {
     capturedValues.push(value)
+    return Object.assign(Promise.resolve(), {
+      onConflictDoNothing: vi.fn(async () => {}),
+    })
   })
 
   const db = {
@@ -44,47 +47,15 @@ describe('createAuth', () => {
   // Report: deletion emails with callbackURL=/ hide the result after confirmation.
   // ROOT CAUSE:
   // The email hook forwarded the library default unchanged. It now assigns the service result page.
-  it.each([
-    [undefined, 'https://api.airi.test/auth/delete-account'],
-    ['', 'https://api.airi.test/auth/delete-account'],
-    ['/', 'https://api.airi.test/auth/delete-account'],
-    ['/auth/delete-account', '/auth/delete-account'],
-    ['https://accounts.airi.test/ui/delete-account?source=desktop', 'https://accounts.airi.test/ui/delete-account?source=desktop'],
-    ['ai.moeru.airi-pocket://auth/result', 'ai.moeru.airi-pocket://auth/result'],
-  ])('delivers deletion result callbacks without replacing explicit destinations: %s', async (callbackURL, expected) => {
-    const sendDeletion = vi.fn<(params: { to: string, url: string }) => Promise<void>>()
+  it('disables public Better Auth user deletion endpoints so deletions go through Resource API', () => {
     const auth = createAuth({} as unknown as AuthDatabase, {
       PUBLIC_URL: 'https://api.airi.test',
       BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
       ADDITIONAL_TRUSTED_ORIGINS: [],
-    } as unknown as AuthEnv, {
-      send: vi.fn(),
-      sendVerification: vi.fn(),
-      sendPasswordReset: vi.fn(),
-      sendMagicLink: vi.fn(),
-      sendChangeEmailConfirmation: vi.fn(),
-      sendDeleteAccountVerification: sendDeletion,
-    })
-    const url = new URL('https://api.airi.test/api/auth/delete-user/callback?token=test-token&extra=keep')
-    if (callbackURL !== undefined)
-      url.searchParams.set('callbackURL', callbackURL)
+    } as unknown as AuthEnv)
 
-    const hook = auth.options.user?.deleteUser?.sendDeleteAccountVerification
-    if (!hook)
-      throw new TypeError('Expected deletion email hook')
-    await hook({
-      user: { id: 'user-1', name: 'Test', email: 'test@example.com', emailVerified: true, createdAt: new Date(), updatedAt: new Date() },
-      url: url.toString(),
-      token: 'test-token',
-    }, new Request('https://api.airi.test/api/auth/delete-user'))
-
-    expect(sendDeletion).toHaveBeenCalledOnce()
-    const delivered = new URL(sendDeletion.mock.calls[0][0].url)
-    expect(delivered.searchParams.get('callbackURL')).toBe(expected)
-    expect(delivered.searchParams.get('token')).toBe('test-token')
-    expect(delivered.searchParams.get('extra')).toBe('keep')
-    expect(delivered.pathname).toBe('/api/auth/delete-user/callback')
-    expect(sendDeletion.mock.calls[0][0].to).toBe('test@example.com')
+    expect(auth.options.user?.deleteUser).toBeUndefined()
+    expect(auth.options.plugins?.some(plugin => plugin.id === 'account-deletion')).toBe(false)
   })
 
   // Report: verification emails with callbackURL=/ hide the result after confirmation.
@@ -311,8 +282,10 @@ describe('createAuth', () => {
     expect(await trustedOrigins(new Request('http://localhost:3000/api/auth/sign-in/social'))).toContain('https://appleid.apple.com')
   })
 
-  it('revokes external authorizations before deleting resource data', async () => {
-    const calls: string[] = []
+  it('publishes user.signed_up to auth-events after user creation without blocking signup on failure', async () => {
+    const publishAuthEvent = vi.fn(async () => {
+      throw new Error('redis down')
+    })
     const auth = createAuth(
       {} as unknown as AuthDatabase,
       {
@@ -327,36 +300,31 @@ describe('createAuth', () => {
       undefined,
       undefined,
       {
-        async checkUserDeletion() {
-          calls.push('deletion-check')
-        },
-        async softDeleteUserData() {
-          calls.push('resource-data')
-        },
-        async trackAuthEvent() {},
-      },
-      {
-        async revokeForUser() {
-          calls.push('external-authorizations')
-        },
+        authEvents: { publish: publishAuthEvent },
       },
     )
 
-    const beforeDelete = auth.options.user?.deleteUser?.beforeDelete
-    if (!beforeDelete)
-      throw new TypeError('Expected account-deletion hook')
+    const afterCreate = auth.options.databaseHooks?.user?.create?.after
+    if (!afterCreate)
+      throw new TypeError('Expected user.create.after hook')
 
-    await beforeDelete({
-      id: 'user-1',
-      name: 'User One',
-      email: 'user@example.com',
-      emailVerified: true,
+    await expect(afterCreate({
+      id: 'user-new',
+      name: 'New User',
+      email: 'new@example.com',
+      emailVerified: false,
       image: null,
       createdAt: new Date(),
       updatedAt: new Date(),
-    }, new Request('http://localhost:3000/api/auth/delete-user'))
+    }, null)).resolves.toBeUndefined()
 
-    expect(calls).toEqual(['deletion-check', 'external-authorizations', 'resource-data'])
+    expect(publishAuthEvent).toHaveBeenCalledWith('user.signed_up', {
+      id: 'user-signup:user-new',
+      payload: {
+        userId: 'user-new',
+        source: 'better-auth.user.create',
+      },
+    })
   })
 
   it('uses the Caddy public API origin as the Better Auth base URL', () => {
@@ -372,6 +340,23 @@ describe('createAuth', () => {
 
     expect(auth.options.baseURL).toBe('https://api.airi.build')
   })
+
+  it('configures a 30-second refresh token reuse grace interval on oauthProvider', () => {
+    const auth = createAuth({} as unknown as AuthDatabase, {
+      PUBLIC_URL: 'https://api.airi.build',
+      AUTH_GOOGLE_CLIENT_ID: 'google-client',
+      AUTH_GOOGLE_CLIENT_SECRET: 'google-secret',
+      AUTH_GITHUB_CLIENT_ID: 'github-client',
+      AUTH_GITHUB_CLIENT_SECRET: 'github-secret',
+      BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
+      ADDITIONAL_TRUSTED_ORIGINS: [],
+    } as unknown as AuthEnv)
+
+    const oauthPlugin = auth.options.plugins?.find(plugin => plugin.id === 'oauth-provider') as
+      | { options?: { refreshTokenReuseInterval?: number } }
+      | undefined
+    expect(oauthPlugin?.options?.refreshTokenReuseInterval).toBe(30)
+  })
 })
 
 describe('seedTrustedClients', () => {
@@ -382,7 +367,8 @@ describe('seedTrustedClients', () => {
       PUBLIC_URL: 'http://localhost:3000',
     } as any)
 
-    expect(values).toHaveBeenCalledTimes(3)
+    // 3 trusted clients + 1 API resource + 3 client-resource links
+    expect(values).toHaveBeenCalledTimes(7)
 
     // Web — public client (no secret, PKCE only)
     const webClient = capturedValues[0]
@@ -391,6 +377,7 @@ describe('seedTrustedClients', () => {
 
     expect(webClient.clientId).toBe('airi-stage-web')
     expect(webClient.clientSecret).toBeNull()
+    expect(webClient.applicationType).toBe('web')
     expect(webClient.public).toBe(true)
     // Includes default URIs + derived from PUBLIC_URL (localhost:3000)
     expect(webClient.redirectUris).toEqual([
@@ -432,6 +419,20 @@ describe('seedTrustedClients', () => {
       'capacitor://localhost/auth/callback',
       'ai.moeru.airi-pocket://links/auth/callback',
     ])
+
+    const apiResource = capturedValues[3]
+    expect(apiResource).toMatchObject({
+      identifier: 'http://localhost:3000',
+      name: 'AIRI API',
+      disabled: false,
+    })
+
+    const resourceLinks = capturedValues.slice(4)
+    expect(resourceLinks.map(link => ({ clientId: link.clientId, resourceId: link.resourceId }))).toEqual([
+      { clientId: 'airi-stage-web', resourceId: 'http://localhost:3000' },
+      { clientId: 'airi-stage-electron', resourceId: 'http://localhost:3000' },
+      { clientId: 'airi-stage-pocket', resourceId: 'http://localhost:3000' },
+    ])
   })
 
   it('updates existing clients to match current config', async () => {
@@ -452,7 +453,8 @@ describe('seedTrustedClients', () => {
       PUBLIC_URL: 'http://localhost:3000',
     } as any)
 
-    expect(values).toHaveBeenCalledTimes(2)
+    // 2 inserted clients + 1 API resource + 3 client-resource links
+    expect(values).toHaveBeenCalledTimes(6)
     expect(set).toHaveBeenCalledTimes(1)
     expect(setCalls[0].public).toBe(true)
     expect(setCalls[0].tokenEndpointAuthMethod).toBe('none')

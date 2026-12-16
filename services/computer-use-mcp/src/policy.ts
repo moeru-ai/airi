@@ -10,23 +10,23 @@ function includesPattern(value: string | undefined, patterns: string[]) {
   return patterns.some(pattern => normalizedValue.includes(pattern.toLowerCase()))
 }
 
-function isMutatingAction(action: ActionInvocation) {
+/** Some reads still need approval even though they do not mutate the desktop. */
+export function isMutatingAction(action: ActionInvocation) {
   return !['screenshot', 'observe_windows', 'wait', 'terminal_reset', 'clipboard_read_text', 'secret_read_env_value'].includes(action.kind)
 }
 
 function isUiInteractionAction(action: ActionInvocation) {
-  return ['click', 'desktop_click_target', 'type_text', 'press_keys', 'scroll', 'open_app', 'focus_app'].includes(action.kind)
+  // Browser DOM writes share the same denyApps / denyWindowTitles gate as desktop input.
+  return action.kind.startsWith('browser_dom_')
+    || ['click', 'desktop_click_target', 'type_text', 'press_keys', 'scroll', 'open_app', 'focus_app'].includes(action.kind)
 }
 
-function getCoordinate(action: ActionInvocation) {
+/** Bounds checks and display routing use the same point. A single axis does not specify a point. */
+export function getActionCoordinate(action: ActionInvocation): { x: number, y: number } | undefined {
   switch (action.kind) {
     case 'click':
       return { x: action.input.x, y: action.input.y }
     case 'type_text':
-      if (typeof action.input.x === 'number' && typeof action.input.y === 'number') {
-        return { x: action.input.x, y: action.input.y }
-      }
-      return undefined
     case 'scroll':
       if (typeof action.input.x === 'number' && typeof action.input.y === 'number') {
         return { x: action.input.x, y: action.input.y }
@@ -66,6 +66,13 @@ function estimateOperationUnits(action: ActionInvocation) {
       return Math.max(4, Math.ceil(action.input.command.length / 48))
     case 'terminal_reset':
       return 1
+    case 'browser_dom_click':
+    case 'browser_dom_check_checkbox':
+    case 'browser_dom_select_option':
+    case 'browser_dom_trigger_event':
+      return 1
+    case 'browser_dom_set_input_value':
+      return Math.max(2, Math.ceil(action.input.value.length / 48))
   }
 }
 
@@ -121,7 +128,7 @@ export function evaluateActionPolicy(params: {
     allowed = false
   }
 
-  const coordinate = getCoordinate(params.action)
+  const coordinate = getActionCoordinate(params.action)
   if (coordinate && params.config.allowedBounds) {
     const { x, y } = coordinate
     const { allowedBounds } = params.config
@@ -157,7 +164,6 @@ export function evaluateActionPolicy(params: {
       reasons.push('linux-x11 executor does not support app open/focus actions in this legacy path')
       allowed = false
     }
-
     const resolvedApp = resolveConfiguredOpenableApp(params.action.input.app, params.config.openableApps)
     if (!resolvedApp) {
       reasons.push(`app is not in COMPUTER_USE_OPENABLE_APPS: ${params.action.input.app}`)
@@ -202,6 +208,10 @@ export function evaluateActionPolicy(params: {
   if (params.action.kind === 'type_text') {
     riskLevel = 'high'
   }
+
+  const isBrowserDomAction = params.action.kind.startsWith('browser_dom_')
+  if (isBrowserDomAction)
+    riskLevel = params.action.kind === 'browser_dom_set_input_value' && params.action.input.value.length > 160 ? 'high' : 'medium'
 
   if (params.config.approvalMode === 'never') {
     // NOTICE: 'never' mode overrides all per-action approval flags.

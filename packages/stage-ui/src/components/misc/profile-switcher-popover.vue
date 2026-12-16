@@ -105,11 +105,14 @@ const selectOptions = computed(() => [
   {
     groupLabel: '',
     children: [
-      {
-        label: t('stage.profile-switcher.save-as-new'),
-        value: CREATE_PROFILE_ACTION,
-        icon: 'i-solar:add-circle-bold-duotone',
-      },
+      // "Save as new" copies the active character. A device without characters has nothing to copy.
+      ...(activeCard.value
+        ? [{
+            label: t('stage.profile-switcher.save-as-new'),
+            value: CREATE_PROFILE_ACTION,
+            icon: 'i-solar:add-circle-bold-duotone',
+          }]
+        : []),
       {
         label: t('stage.profile-switcher.manage'),
         value: MANAGE_PROFILE_ACTION,

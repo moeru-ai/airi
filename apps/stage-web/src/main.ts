@@ -10,9 +10,10 @@ import { settingsSearchModules } from '@proj-airi/stage-pages/settings-search'
 import { isEnvTruthy } from '@proj-airi/stage-shared'
 import { pushToTalkTriggerKey } from '@proj-airi/stage-ui/composables/push-to-talk-trigger'
 import { trackButtonPlugin } from '@proj-airi/stage-ui/directives/track-button'
-import { browserAuthorizationHandler, registerAuthorizationHandler } from '@proj-airi/stage-ui/libs/auth'
+import { browserAuthorizationHandler, registerAuthorizationHandler, registerAuthSessionBackend } from '@proj-airi/stage-ui/libs/auth'
 import { piniaPluginTracing, setupSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { configureAnalyticsAdapter, startErrorReporting } from '@proj-airi/stage-ui/libs/product-signals'
+import { IS_WEB_BFF_AUTH } from '@proj-airi/stage-ui/libs/server'
 import { settingsSearch } from '@proj-airi/stage-ui/libs/settings-search'
 import { useSettingsAnalytics } from '@proj-airi/stage-ui/stores/settings/analytics'
 import { useMediaQuery } from '@vueuse/core'
@@ -25,6 +26,7 @@ import { routes } from 'vue-router/auto-routes'
 
 import App from './App.vue'
 
+import { createWebBffAuthBackend } from './libs/web-bff-auth-backend'
 import { i18n } from './modules/i18n'
 
 import '@proj-airi/font-cjkfonts-allseto/index.css'
@@ -39,7 +41,11 @@ configureAnalyticsAdapter(async (options) => {
   const { loadAnalyticsProviders } = await import('@proj-airi/stage-ui/libs/product-signals/providers')
   return loadAnalyticsProviders(options)
 })
-registerAuthorizationHandler(browserAuthorizationHandler)
+const useWebBffAuth = IS_WEB_BFF_AUTH && !isEnvTruthy(import.meta.env.VITE_APP_TARGET_HUGGINGFACE_SPACE)
+if (useWebBffAuth)
+  registerAuthSessionBackend(createWebBffAuthBackend())
+else
+  registerAuthorizationHandler(browserAuthorizationHandler)
 
 // The settings search lists only what these modules hold. Each module decides at runtime whether it is on.
 for (const [name, source] of Object.entries({

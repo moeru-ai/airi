@@ -8,12 +8,79 @@ Shared character behavior belongs in `packages/stage-ui`. Use `stage-web` for br
 From the repository root, run `pnpm install`, then `pnpm dev:tamagotchi`.
 Run `pnpm -F @proj-airi/stage-tamagotchi build` to build the app.
 
+The root install builds shared packages and the desktop dependency graph, including the Terminal MCP service.
+If you install with `--ignore-scripts`, run `pnpm build:packages` before typecheck, development, or build.
+This generates the MCP package entry point and declarations. Do not copy `dist` from another worktree.
+
+Responses SDK extensions come from the versioned patch in [`patches/README.md`](../../patches/README.md).
+A fresh install applies it through `patchedDependencies`. Do not restore dependency files from another worktree.
+If an installation has unexpected dependency bytes, preserve the evidence and reproduce with an isolated store and virtual store.
+For example, run `pnpm install --frozen-lockfile --store-dir <empty-store> --virtual-store-dir <empty-virtual-store>`.
+The root lint command runs Oxlint and ESLint. Their rule handoff is explicit, including with an external virtual store.
+
+Desktop builds download model artifacts. They need network access and space for downloads, unpacked assets, and output.
+Keep download caches and generated assets separate from frozen experiment evidence.
+
 ## Local model files
 
 Sherpaw downloads remote model files into the app user data directory. The main
 process serves installed files to the renderer through `airi-model`. The desktop
 release bundles X-ASR through `airi-sherpaw`. Sherpaw settings control
 remote downloads. The Resource Status Island shows transfer progress and errors.
+
+## Host approval
+
+The Desktop Host uses `ask`, `auto`, or `full` on each lane.
+Ask confirms every action, except a narrow read-only command without path arguments, which runs without a dialog.
+Each action in Ask shows an approval card under its tool call in the reply.
+When that place is out of view, for example after the reader scrolled away, the card shows above the composer.
+When no chat window has focus, a system notification opens the chat at that card.
+Main sends each action to each chat window, and takes the decision only over IPC from a chat window.
+The card stays out of the shared approval channel of the windows, because any page of the app origin can use it.
+Auto stands in for the user until the grant expires, then the lane returns to Ask.
+Full grants session-scoped execution for that lane.
+A turn that a recipe card started uses Ask, unless the owner let the cards of that recipe keep the mode of the session on that lane.
+The owner sets this on the edit page of the recipe, for each lane.
+A card starts a turn with a report, or with a message that it sends when the owner presses it.
+An approved change of the code of the recipe turns that off.
+Full and Auto stand for the owner. A card can report on a timer, and its code writes the text of both.
+The Auto review does not count a message that a card sent as text of the owner.
+Before Auto or Full applies, the chat menu shows a note of what the mode allows.
+The note carries a token. The grant with that token keeps the workspace or the app that the note names.
+With Remember on, the menu skips the note of that mode on this device. Settings > MCP shows the notes again.
+Terminal and Computer Use are separate lanes.
+These three modes do not change the MCP service settings `actions`, `all`, and `never`.
+Those settings are in `services/computer-use-mcp/README.md`.
+
+Chat request correlation identifies the application request.
+It is not permission.
+Electron reads the source window from the IPC sender, not from the model payload.
+The Host copies the arguments when it creates a pending action.
+It consumes that approval once, before execution.
+Cancellation invalidates waiting approvals for the same source, session, and turn.
+A committed operation keeps its actual result.
+Cancellation does not report that the operation never ran.
+
+For `computer_act`, Stage matches the Host receipt to the completed reply.
+Main checks the execution IDs and sends the receipt to other open chat windows over Eventa.
+Stage waits for Main to confirm the same delivery before it shows the receipt.
+A chat window retains the receipt across synchronized copies of the same reply.
+A change to the reply, the next request in that session, or a Stage reload revokes it.
+The transcript retains the tool result. A reopened reply asks the owner to check the app before another action.
+Delivery alone cannot confirm the task result. Desktop tools need a new call because a rerun replaces the original evidence.
+Chat also blocks a turn retry if it would discard a `computer_act` call, even when the stream ended before a result arrived.
+Check the app before sending a new request.
+
+A new MCP config leaves the bundled Terminal off.
+`terminalEnabled: true` starts it with the packaged Electron executable.
+`APP_USER_DATA_PATH` selects the profile directory before the instance lock.
+
+On Linux with a nonblank `WAYLAND_DISPLAY`, the bundled MCP server uses AUV Wayland automatically.
+Chat can use `computer_observe` to get a full-display screenshot.
+`computer_verify` with `screenshot_ready` requests a screenshot and returns PNG metadata. AUV can reuse a frame.
+The portal can prompt for screen sharing. The Host allows 130 seconds for an observation or PNG verification response.
+Terminal and PTY access do not depend on AUV startup or capture.
+The Wayland backend does not send desktop input.
 
 ## Computer use
 
@@ -23,14 +90,11 @@ Turn it off before sending messages that must not receive computer-use tools.
 
 Only the current selection grants access, including retries and tool reruns. Historical messages do not grant access.
 The selected request receives `computer_use` and `computer_use_read_image`.
-The first tool accepts AUV arguments, such as `["invoke", "window.list"]`.
+The first tool accepts AUV arguments for command help.
 Use `["invoke", "--help"]` and command-specific help to discover supported operations.
-The image tool returns a screenshot as model image content. It accepts PNG, JPEG, and WebP artifacts inside the app's computer-use store.
-WebP artifacts convert to PNG. PNG and JPEG artifacts keep their original bytes.
-Use a model and provider that support tool calls for visual tasks.
-With **Use the vision model for tool images** on, the vision model reads the screenshot first for a chat model whose provider does not report image input.
-The chat model then gets a text description. It has the visible text and layout, but no pixel positions.
-Use AUV commands such as `display.findText` to get coordinates.
+Native observation, screenshot reads, and history previews are currently denied without trusted observation scope and capture provenance.
+Trusted window capture requires lifecycle binding at dispatch. Window titles and model-supplied targets do not grant access.
+This containment does not establish admission for visual tasks. See `docs/ai/adr/2026-11-09-native-observation-admission.md`.
 
 Electron starts a private AUV daemon with the matching AUV SDK and CLI 0.0.43 on demand, over a private Unix socket or Windows named pipe.
 Each CLI call runs its command on that daemon. The CLI and the daemon both write their traces and artifacts to the same store.
@@ -41,7 +105,7 @@ Nonzero exits retain AUV output and failure details as tool errors. A zero exit 
 On macOS, grant Accessibility and Screen Recording permissions to AIRI when the OS requests them.
 The packaged app is its own TCC responsible process, also when a terminal or Steam starts it.
 A development run uses the permissions of the terminal that starts it.
-Some application actions also need Automation permission. If `permission.probe` reports missing screen-recording permission, a capture can contain only the desktop background despite exit code zero. Available commands depend on the OS and AUV backend.
+Some application actions also need Automation permission. Available commands depend on the OS and AUV backend.
 Use this feature for local native applications. It does not expose a remote-device gateway or replace the separate `services/computer-use-mcp` service.
 
 The desktop package includes the platform CLI as an optional dependency and unpacks its executable from ASAR.

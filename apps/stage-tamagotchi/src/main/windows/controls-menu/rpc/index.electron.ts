@@ -4,6 +4,7 @@ import type { ControlsMenuAction } from '../../../../shared/eventa'
 import type { createWindowContext } from '../../../libs/electron/window-context'
 import type { I18n } from '../../../libs/i18n'
 import type { ServerChannel } from '../../../services/airi/channel-server'
+import type { OpenAnnouncementsWindow } from '../../announcements'
 import type { NoticeWindowManager } from '../../notice'
 import type { SettingsWindowManager } from '../../settings'
 
@@ -14,6 +15,7 @@ import {
   electronControlsMenuClosed,
   electronControlsMenuNotificationsRead,
   electronControlsMenuPageMounted,
+  electronOpenAnnouncements,
   electronOpenSettings,
   noticeWindowEventa,
 } from '../../../../shared/eventa'
@@ -27,6 +29,7 @@ export async function setupControlsMenuWindowInvokes(params: {
   i18n: I18n
   settingsWindow: SettingsWindowManager
   noticeWindow: NoticeWindowManager
+  openAnnouncementsWindow: OpenAnnouncementsWindow
   onPageMounted: () => void
   onClosed: (action: ControlsMenuAction | undefined) => void
   onNotificationsRead: () => void
@@ -50,4 +53,5 @@ export async function setupControlsMenuWindowInvokes(params: {
   defineInvokeHandler(context, electronControlsMenuNotificationsRead, () => params.onNotificationsRead())
   defineInvokeHandler(context, electronOpenSettings, payload => params.settingsWindow.openWindow(payload?.route))
   defineInvokeHandler(context, noticeWindowEventa.openWindow, payload => params.noticeWindow.open(payload))
+  defineInvokeHandler(context, electronOpenAnnouncements, payload => params.openAnnouncementsWindow(payload?.announcementId))
 }

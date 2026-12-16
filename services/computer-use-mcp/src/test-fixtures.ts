@@ -7,11 +7,15 @@ import type {
   TerminalState,
 } from './types'
 
+import { join } from 'node:path'
+import { platform } from 'node:process'
+
 export function createTestConfig(overrides: Partial<ComputerUseConfig> = {}): ComputerUseConfig {
+  const sessionRoot = overrides.sessionRoot || '/tmp/computer-use-mcp'
   const baseConfig: ComputerUseConfig = {
-    sessionRoot: '/tmp/computer-use-mcp',
-    screenshotsDir: '/tmp/computer-use-mcp/screenshots',
-    auditLogPath: '/tmp/computer-use-mcp/audit.jsonl',
+    sessionRoot,
+    screenshotsDir: join(sessionRoot, 'screenshots'),
+    auditLogPath: join(sessionRoot, 'audit.jsonl'),
     executor: 'linux-x11',
     approvalMode: 'actions',
     defaultCaptureAfter: true,
@@ -30,8 +34,8 @@ export function createTestConfig(overrides: Partial<ComputerUseConfig> = {}): Co
     requireSessionTagForMutatingActions: true,
     requireAllowedBoundsForMutatingActions: true,
     requireCoordinateAlignmentForMutatingActions: true,
-    terminalShell: '/bin/zsh',
-    remoteSshHost: '20.196.212.37',
+    terminalShell: platform === 'win32' ? 'powershell.exe' : platform === 'darwin' ? 'zsh' : 'bash',
+    remoteSshHost: '192.0.2.10',
     remoteSshUser: 'airi',
     remoteSshPort: 22,
     remoteRunnerCommand: '$HOME/.local/bin/airi-desktop-runner',
@@ -42,6 +46,12 @@ export function createTestConfig(overrides: Partial<ComputerUseConfig> = {}): Co
     remoteObservationBaseUrl: undefined,
     remoteObservationServePort: undefined,
     remoteObservationToken: undefined,
+    auv: {
+      binaryPath: undefined,
+      storeRoot: join(sessionRoot, 'auv'),
+      startupTimeoutMs: 10_000,
+      shutdownTimeoutMs: 5_000,
+    },
     browserDomBridge: {
       enabled: true,
       host: '127.0.0.1',
@@ -138,6 +148,19 @@ export function createPermissionInfo(): PermissionInfo {
       target: ':99 linux-x11 session',
       note: 'linux-x11 runner does not use System Events',
     },
+  }
+}
+
+/** Returns a complete 2 × 2 PNG for observation and verification tests. */
+export function samplePngScreenshot() {
+  return {
+    dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8DwnwGMgRQAH+4D/dJQfRoAAAAASUVORK5CYII=',
+    mimeType: 'image/png' as const,
+    path: 'verify-shot.png',
+    capturedAt: '2026-01-02T00:00:00.000Z',
+    placeholder: false,
+    width: 2,
+    height: 2,
   }
 }
 
