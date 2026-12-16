@@ -1,12 +1,18 @@
 import type { InferOutput } from 'valibot'
 
 import { createBadGatewayError, createServiceUnavailableError } from '@proj-airi/backend-shared/http'
-import { array, boolean, nullable, number, object, safeParse, string } from 'valibot'
+import { array, boolean, nullable, number, object, optional, safeParse, string } from 'valibot'
 
 const REQUEST_TIMEOUT_MS = 5_000
 
 /** The largest page that the API returns. A customer has a few subscriptions, so one page is the usual case. */
 const PAGE_LIMIT = 100
+
+/** Maximum pages read when listing project entitlements. */
+const MAX_ENTITLEMENT_PAGES = 10
+
+/** Project configuration has a 60 req/min rate limit, so entitlement-product mappings are cached briefly. */
+const ENTITLEMENT_PRODUCTS_CACHE_TTL_MS = 60_000
 
 const subscriptionSchema = object({
   /**
@@ -46,6 +52,30 @@ const activeEntitlementListSchema = object({
 })
 
 const productSchema = object({ store_identifier: string() })
+
+const entitlementProductsListSchema = object({
+  items: array(object({
+    lookup_key: string(),
+    state: optional(string()),
+    products: optional(object({
+      items: array(object({
+        store_identifier: string(),
+        state: optional(string()),
+      })),
+    })),
+  })),
+  next_page: nullable(string()),
+})
+
+/** One RevenueCat entitlement with the active store product identifiers attached to it. */
+export interface EntitlementProducts {
+  /** The entitlement lookup key, for example `airi_go`. */
+  lookupKey: string
+  /** True when the entitlement is archived (`state` is not `active`). */
+  archived: boolean
+  /** Active store product identifiers attached to this entitlement. */
+  productIds: string[]
+}
 
 type Subscription = InferOutput<typeof subscriptionSchema>
 
@@ -96,10 +126,13 @@ export function createRevenuecatSubscriberClient(input: {
    */
   sellsSubscriptions: boolean
   fetch?: typeof globalThis.fetch
+  now?: () => number
 }) {
   const fetchImpl = input.fetch ?? globalThis.fetch
+  const nowImpl = input.now ?? Date.now
   const configured = Boolean(input.apiKey && input.projectId)
   const sandboxUserIds = new Set(input.sandboxUserIds)
+  let cachedEntitlementProducts: { items: EntitlementProducts[], fetchedAt: number } | null = null
 
   /**
    * Whether a subscription of this environment can grant the user anything here.
@@ -235,7 +268,46 @@ export function createRevenuecatSubscriberClient(input: {
     return (await fetchSubscriptions(userId)).some(subscription => countsFor(userId, subscription.environment) && canCharge(subscription))
   }
 
-  return { countsFor, fetchEntitlements, hasRenewingSubscription }
+  /**
+   * Lists every entitlement in the project with its active attached store product identifiers.
+   * Cached briefly so catalog reads stay well within RevenueCat's project configuration rate limit.
+   * Returns an empty list when RevenueCat is not configured.
+   */
+  async function fetchEntitlementProducts(): Promise<EntitlementProducts[]> {
+    if (!configured)
+      return []
+
+    const now = nowImpl()
+    if (cachedEntitlementProducts && now - cachedEntitlementProducts.fetchedAt < ENTITLEMENT_PRODUCTS_CACHE_TTL_MS)
+      return cachedEntitlementProducts.items
+
+    const items: EntitlementProducts[] = []
+    let url: string | null = projectUrl(`/entitlements?limit=${PAGE_LIMIT}&expand=items.product`)
+    for (let page = 0; url !== null && page < MAX_ENTITLEMENT_PAGES; page++) {
+      const body = await read(url)
+      if (body === null)
+        break
+      const parsed = safeParse(entitlementProductsListSchema, body)
+      if (!parsed.success)
+        throw createBadGatewayError('RevenueCat entitlement response is invalid')
+      for (const entitlement of parsed.output.items) {
+        const productIds = (entitlement.products?.items ?? [])
+          .filter(product => product.state == null || product.state === 'active')
+          .map(product => product.store_identifier)
+        items.push({
+          lookupKey: entitlement.lookup_key,
+          archived: entitlement.state != null && entitlement.state !== 'active',
+          productIds,
+        })
+      }
+      url = parsed.output.next_page === null ? null : new URL(parsed.output.next_page, url).toString()
+    }
+
+    cachedEntitlementProducts = { items, fetchedAt: nowImpl() }
+    return items
+  }
+
+  return { countsFor, fetchEntitlements, fetchEntitlementProducts, hasRenewingSubscription }
 }
 
 export type RevenuecatSubscriberClient = ReturnType<typeof createRevenuecatSubscriberClient>
