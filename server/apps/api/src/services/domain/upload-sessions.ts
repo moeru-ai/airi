@@ -5,6 +5,7 @@ import type { ObjectStore } from '../adapters/object-store'
 import { Buffer } from 'node:buffer'
 
 import { ApiError, createConflictError } from '@proj-airi/backend-shared/http'
+import { addHours, addSeconds, isBefore } from 'date-fns'
 import { and, eq, gt, ne, sql } from 'drizzle-orm'
 
 import { uploadSessions } from '../../schemas/upload-sessions'
@@ -15,7 +16,7 @@ import { signWriteOnceUpload, uploadedObjectMismatch } from './direct-upload'
 export type DatabaseExecutor = Pick<Database, 'select' | 'insert' | 'update' | 'execute'>
 
 /** Lifetime of a reservation. Signed URLs are re-issued on replay and expire sooner. */
-const SESSION_TTL_MS = 60 * 60 * 1000
+const SESSION_TTL_HOURS = 1
 
 export interface ReserveUploadInput {
   ownerId: string
@@ -80,17 +81,16 @@ export function createUploadSessionService(objectStore: ObjectStore) {
       return session
     },
 
-    /** Sums bytes that unexpired pending sessions of this purpose reserve, except for one subject. */
-    async reservedBytes(executor: DatabaseExecutor, ownerId: string, purpose: string, exceptSubjectId: string) {
+    /** Issued URLs stay usable after abort. Count them until their reservation expires. */
+    async reservedBytes(executor: DatabaseExecutor, ownerId: string, purpose: string) {
       const [row] = await executor
         .select({ total: sql<number>`coalesce(sum(${uploadSessions.expectedSize}), 0)::float8` })
         .from(uploadSessions)
         .where(and(
           eq(uploadSessions.ownerId, ownerId),
           eq(uploadSessions.purpose, purpose),
-          eq(uploadSessions.status, 'pending'),
+          ne(uploadSessions.status, 'completed'),
           gt(uploadSessions.expiresAt, new Date()),
-          ne(uploadSessions.subjectId, exceptSubjectId),
         ))
       return row.total
     },
@@ -107,14 +107,24 @@ export function createUploadSessionService(objectStore: ObjectStore) {
         contentType: input.contentType,
         expectedSize: input.size,
         expectedSha256: input.sha256,
-        expiresAt: new Date(Date.now() + SESSION_TTL_MS),
+        expiresAt: addHours(new Date(), SESSION_TTL_HOURS),
       }).returning()
       return session
     },
 
     /** Signs a write-once PUT. The store rejects wrong bytes and existing keys. */
     async createTarget(session: UploadSession) {
-      const target = await signWriteOnceUpload(objectStore, session.objectKey, session.contentType, session.expectedSha256)
+      if (session.status !== 'pending')
+        throw createConflictError('The upload is no longer pending. Start a new upload.')
+      const signingDate = new Date()
+      if (isBefore(session.expiresAt, addSeconds(signingDate, 1)))
+        throw new ApiError(410, 'UPLOAD_EXPIRED', 'The upload session expired')
+      const target = await signWriteOnceUpload(objectStore, {
+        objectKey: session.objectKey,
+        contentType: session.contentType,
+        contentLength: session.expectedSize,
+        sha256: session.expectedSha256,
+      }, { expiresAt: session.expiresAt, signingDate })
       return { uploadId: session.id, method: 'PUT' as const, url: target.url, headers: target.headers, expiresAt: session.expiresAt }
     },
 
@@ -123,7 +133,7 @@ export function createUploadSessionService(objectStore: ObjectStore) {
      * A missing object returns a retryable conflict. Wrong bytes remove the object and abort the session.
      */
     async verify(executor: DatabaseExecutor, session: UploadSession, options: VerifyUploadOptions = {}) {
-      if (session.expiresAt.getTime() < Date.now())
+      if (isBefore(session.expiresAt, new Date()))
         throw new ApiError(410, 'UPLOAD_EXPIRED', 'The upload session expired')
 
       let head
@@ -145,8 +155,12 @@ export function createUploadSessionService(objectStore: ObjectStore) {
       }
 
       if (problem) {
-        await executor.update(uploadSessions).set({ status: 'aborted' }).where(eq(uploadSessions.id, session.id))
-        await objectStore.deleteObject(session.objectKey)
+        const [aborted] = await executor.update(uploadSessions)
+          .set({ status: 'aborted' })
+          .where(and(eq(uploadSessions.id, session.id), eq(uploadSessions.status, 'pending')))
+          .returning({ id: uploadSessions.id })
+        if (aborted)
+          await objectStore.deleteObject(session.objectKey)
         throw new ApiError(422, 'UPLOAD_VERIFICATION_FAILED', problem)
       }
     },
