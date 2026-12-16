@@ -40,13 +40,17 @@ describe('services characters', () => {
    * @example
    * await charactersService.fetchRemote(client, { all: true })
    */
-  it('fetches remote characters and parses them', async () => {
+  it('parses a discovery list with a redacted capability', async () => {
     const built = charactersService.buildLocal('user-1', payload)
+    const shared = charactersService.buildLocal('user-2', {
+      ...payload,
+      capabilities: [{ type: 'llm', config: { apiKey: '', apiBaseUrl: '' } }],
+    })
     const client = {
       api: {
         v1: {
           characters: {
-            '$get': vi.fn(async () => ({ ok: true, json: async () => [built] })),
+            '$get': vi.fn(async () => ({ ok: true, json: async () => [shared, built] })),
             '$post': vi.fn(async () => ({ ok: true, json: async () => built })),
             ':id': {
               $delete: vi.fn(async () => ({ ok: true })),
@@ -64,7 +68,7 @@ describe('services characters', () => {
       },
     }
 
-    await expect(charactersService.fetchRemote(client, { all: true })).resolves.toEqual([built])
+    await expect(charactersService.fetchRemote(client, { all: true })).resolves.toEqual([shared, built])
     expect(client.api.v1.characters.$get).toHaveBeenCalledWith({ query: { all: 'true' } }, undefined)
   })
 

@@ -39,15 +39,25 @@ The autofix.ci workflow updates the baseline on each pull request. It drops the 
 
 Do not run `x18n check --update-baseline` or edit the baseline yourself. The update also writes new errors into the baseline, and then CI does not report them.
 
+### Keys that x18n finds
+
+x18n reads a literal key of a translate call, such as `t('stage.message')`. A plugin for this repository, `.github/scripts/x18n-translation-keys.ts`, also finds these keys:
+
+- A key built from a string constant of the same file, for example `` t(`${KEY}.title`) ``.
+- A key that a helper of the same file completes, for example `tn('title')` with `` tn = key => t(`prefix.${key}`) ``.
+- A key in a field, an attribute, or a route field whose name ends with `Key`, for example `titleKey`.
+
+x18n does not report a missing key in these forms:
+
+- A key that contains a runtime value, for example `` t(`stage.status.${state}`) ``.
+- A key that a helper of another file completes, or a helper that does not end its key with its parameter.
+- A key in a field with another name, for example `text`.
+
 ### Unused keys
 
-x18n cannot follow a key that the code builds at runtime. It reports these keys as unused:
+x18n cannot see each use of the forms above, so it can report their keys as unused. An unused key is a warning, so it does not fail CI. Before you delete a key that x18n reports, search the code for its parent key.
 
-- A key built from a constant, for example `` t(`${KEY}.title`) ``.
-- A key that a wrapper function completes, for example `` tt = key => t(`prefix.${key}`) ``.
-- A key that the code gives to a component or a route as a string.
-
-An unused key is a warning, so it does not fail CI. Before you delete a key that x18n reports, search the code for its parent key.
+On a pull request, the i18n locale check shows a warning for each new English key that no code uses. Such a key is often in the wrong file, or the code asks for another key. Find the code that shows the text before you ignore the warning.
 
 ## Do not use this package
 

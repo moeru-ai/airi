@@ -1,7 +1,8 @@
 import type { AuthRoutesDeps } from '../routes'
 
 import { user } from '@proj-airi/auth-shared'
-import { ApiError } from '@proj-airi/http-error-shared'
+import { ApiError } from '@proj-airi/backend-shared/http'
+import { createInternalRequestVerifier, INTERNAL_SERVICES } from '@proj-airi/backend-shared/internal-auth'
 import { Hono } from 'hono'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -17,6 +18,12 @@ async function buildRoute(rows: Array<Array<{ id: string, emailVerified?: unknow
     auth: { handler: vi.fn(), api: { getSession: vi.fn() } },
     db: { select },
     env: { PUBLIC_URL: 'https://api.airi.test', AUTH_UI_URL: 'https://accounts.airi.test/ui', ADDITIONAL_TRUSTED_ORIGINS: [] },
+    internalAuthVerifier: createInternalRequestVerifier({
+      audience: INTERNAL_SERVICES.AUTH,
+      callers: [],
+    }),
+    socialAuthorization: { revokeForUser: vi.fn(async () => {}) },
+    accountEvents: { publish: vi.fn(async () => '1-0') },
     rateLimitMetrics: null,
   } as unknown as AuthRoutesDeps
   const app = new Hono().route('/', await createAuthRoutes(deps)).onError((error, c) => {

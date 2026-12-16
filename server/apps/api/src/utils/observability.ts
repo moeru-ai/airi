@@ -59,7 +59,8 @@ export const METRIC_STRIPE_EVENTS = 'stripe.events'
 export const METRIC_FLUX_INSUFFICIENT_BALANCE = 'flux.insufficient_balance'
 
 // GenAI semconv metric names come from `@proj-airi/trace-kit/semconv`.
-// The conventions have no cost metric. This counter is the provider-reported upstream cost in USD.
+// The conventions have no cost metric. This counter is the upstream cost in USD.
+// Chat and Responses use the cost that the provider reports. TTS and ASR use `VOICE_COST_PRICING`.
 export const METRIC_AIRI_GEN_AI_CLIENT_COST = 'airi.gen_ai.client.cost'
 export const METRIC_FLUX_CONSUMED = 'airi.billing.flux.consumed'
 
@@ -71,6 +72,14 @@ export const METRIC_AIRI_FLUX_CREDITED = 'airi.billing.flux.credited'
 export const METRIC_AIRI_FLUX_UNBILLED = 'airi.billing.flux.unbilled'
 export const METRIC_AIRI_TTS_CHARS = 'airi.billing.tts.chars'
 export const METRIC_AIRI_TTS_PREFLIGHT_REJECTIONS = 'airi.billing.tts.preflight_rejections'
+
+// AIRI voice — upstream usage and live sessions for TTS and ASR
+// Raw input characters sent to a TTS provider. `airi.billing.tts.chars` counts billed units instead.
+export const METRIC_AIRI_VOICE_TTS_INPUT_CHARS = 'airi.voice.tts.input_chars'
+// Audio seconds sent to an ASR provider.
+export const METRIC_AIRI_VOICE_ASR_AUDIO_DURATION = 'airi.voice.asr.audio_duration'
+// Open TTS and ASR sessions in this process. Dashboards sum it across replicas.
+export const METRIC_AIRI_VOICE_SESSIONS_ACTIVE = 'airi.voice.sessions.active'
 
 // AIRI observability — self-monitoring for the metric pipeline
 export const METRIC_AIRI_OBSERVABILITY_READ_ERRORS = 'airi.observability.read_errors'

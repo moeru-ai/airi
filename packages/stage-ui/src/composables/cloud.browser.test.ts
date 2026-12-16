@@ -29,7 +29,10 @@ describe('cloud request boundary', () => {
     expect(String(url)).toBe('https://cloud.example.test/v1/feature-flags')
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer test-access-token')
     expect(init?.credentials).toBe('omit')
-    expect(init?.signal).toBe(controller.signal)
+    // The response timeout combines its own signal with the caller's. Cancelling the caller still cancels the request.
+    expect(init?.signal?.aborted).toBe(false)
+    controller.abort()
+    expect(init?.signal?.aborted).toBe(true)
   })
 
   it('supports anonymous requests and does not invent a bearer', async () => {

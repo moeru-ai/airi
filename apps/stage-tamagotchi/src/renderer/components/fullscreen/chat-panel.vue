@@ -5,6 +5,7 @@ import { ChatSessionsDrawer } from '@proj-airi/stage-ui/components'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { storeToRefs } from 'pinia'
 import { shallowRef, useTemplateRef } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 import ChatSpeechMuteButton from '../chat-window/chat-speech-mute-button.vue'
 import ChatWindowStyleMenu from '../chat-window/chat-window-style-menu.vue'
@@ -15,6 +16,7 @@ import { useFullscreenCarry } from '../../composables/use-fullscreen-carry'
 
 // The page of the chat surface: the legacy chat window, inside the fullscreen panel. The header takes the place of its
 // title bar, because the panel is not a window to drag.
+const { t } = useI18n()
 const { activeCard } = storeToRefs(useAiriCardStore())
 const sessionsDrawerOpen = shallowRef(false)
 const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('interactive-area')
@@ -44,7 +46,7 @@ useFullscreenCarry<ChatDraftHandover>('chat', {
         @click="sessionsDrawerOpen = true"
       >
         <div :class="['i-solar:chat-line-bold', 'text-neutral-400 dark:text-neutral-500']" />
-        <span :class="['whitespace-nowrap text-sm']">{{ activeCard?.name || 'AIRI' }}</span>
+        <span :class="['whitespace-nowrap text-sm']">{{ activeCard?.name || t('stage.character-switcher.empty') }}</span>
       </button>
       <div :class="['flex-1']" />
       <ChatSpeechMuteButton />

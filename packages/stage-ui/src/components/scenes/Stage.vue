@@ -28,6 +28,7 @@ import { useBroadcastChannel, useEventListener } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 
+import NoCharacterState from '../scenarios/characters/no-character-state.vue'
 import StageAvatarModelMissing from './stage-avatar-model-missing.vue'
 import StageRenderError from './stage-render-error.vue'
 
@@ -42,6 +43,7 @@ import { useAudioContext, useSpeakingStore } from '../../stores/audio'
 import { useBackgroundStore } from '../../stores/background'
 import { useAvatarTouchStore } from '../../stores/character/avatar-touch'
 import { useChatStore } from '../../stores/chat'
+import { useCardRuntimeStore } from '../../stores/chat/card-runtime'
 import { useChatSessionStore } from '../../stores/chat/session-store'
 import { useSharedLive2DExpressionPreview } from '../../stores/live2d'
 import { useAiriCardStore } from '../../stores/modules/airi-card'
@@ -56,9 +58,15 @@ const props = withDefaults(defineProps<{
   cursorPosition?: { x: number, y: number }
   enableOrbitControls?: boolean
   paused?: boolean
+  /**
+   * Shows how to create a character when the device has none. A host whose chat panel already shows it passes
+   * `false`, so the empty state does not appear twice.
+   */
+  noCharacterState?: boolean
 }>(), {
   enableOrbitControls: true,
   paused: false,
+  noCharacterState: true,
 })
 
 const emit = defineEmits<{
@@ -67,6 +75,8 @@ const emit = defineEmits<{
   reset: []
   /** The active card has no model. The app opens the model settings. */
   selectAvatarModel: []
+  /** The device has no character. The app opens the character settings, where the user creates or imports one. */
+  manageCharacters: []
 }>()
 const componentState = defineModel<'pending' | 'loading' | 'mounted'>('state', { default: 'pending' })
 
@@ -145,6 +155,16 @@ function onVRMInteract(target: VrmInteractionTarget) {
 const { onBeforeMessageComposed, onBeforeSend, onTokenLiteral, onTokenSpecial, onStreamEnd, onAssistantResponseEnd } = useChatStore()
 // This context registers the hooks that speak a reply, so chat actions must run here.
 const releaseSpeechPlayerRole = usePiniaSynced().addRole(syncedRoles.speechPlayer)
+// The runtimes of the recipe cards live where the chat turns run, so this context arms the wakes that parts wait for,
+// at the start and after the owner switches accounts.
+const cardRuntime = useCardRuntimeStore()
+watch(() => useChatSessionStore().index?.userId, (userId) => {
+  if (userId)
+    void cardRuntime.resumeAll()
+}, { immediate: true })
+// A proposal of the character lives as long as its card. One that a restart left without its call goes. The chat runs
+// the sweep where its turns run, because another context sees none of the calls that hold the cards.
+void useChatStore().dropOrphanProposals()
 const chatHookCleanups: Array<() => void> = []
 // WORKAROUND: clear previous handlers on unmount to avoid duplicate calls when this component remounts.
 //             We keep per-hook disposers instead of wiping the global chat hooks to play nicely with
@@ -234,6 +254,9 @@ const { stageModelUnavailable } = storeToRefs(useSettingsStageModel())
 // `missing`: the card has no model. `unavailable`: this device cannot load the model of the card.
 const avatarModelPrompt = computed<'missing' | 'unavailable' | undefined>(() => {
   if (!cardsReady.value || stageModelRenderer.value !== 'disabled' || stageRenderError.value)
+    return undefined
+  // A device without characters shows how to create one, not a missing model.
+  if (!activeCard.value)
     return undefined
   if (!selectedAvatarModel.value)
     return 'missing'
@@ -551,7 +574,7 @@ function holdsVoice(context: { speaks?: boolean }) {
 chatHookCleanups.push(onBeforeMessageComposed(async (_message, context) => {
   if (!holdsVoice(context))
     return
-  voice.startResponse(context)
+  voice.startResponse(context, { notice: context.message.role === 'user' && Boolean(context.message.notice) })
   if (context.sessionId === chatSession.activeSessionId)
     resetAssistantSpeechSurface('new-message')
   setupAnalyser()
@@ -804,6 +827,15 @@ defineExpose({
         </div>
       </div>
 
+      <div
+        v-if="props.noCharacterState && cardsReady && !activeCard && !stageRenderError"
+        :class="['absolute inset-0 flex items-center justify-center p-4']"
+      >
+        <NoCharacterState
+          :class="['rounded-2xl', 'bg-white/90 dark:bg-neutral-900/90']"
+          @manage="emit('manageCharacters')"
+        />
+      </div>
       <StageAvatarModelMissing
         v-if="avatarModelPrompt"
         :reason="avatarModelPrompt"

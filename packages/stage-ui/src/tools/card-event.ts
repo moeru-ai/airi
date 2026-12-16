@@ -1,0 +1,119 @@
+import type { ChatHistoryItem, Recipe } from '@proj-airi/core-agent'
+import type { Tool } from '@xsai/shared-chat'
+
+import type { CardDispatchResult } from '../libs/bubble-cards/part-runtime'
+import type { CardEvent } from '../libs/bubble-cards/script'
+import type { CardPlace } from '../stores/chat/card-runtime'
+
+import { rawTool } from '@xsai/tool'
+import { description, minLength, nullable, pipe, safeParse, strictObject, string } from 'valibot'
+import { toJsonSchema } from 'xsschema'
+
+import { recipeCardKind } from '../libs/bubble-cards'
+
+export const CARD_EVENT_TOOL_NAME = 'builtIn_cardEvent'
+
+const cardEventParameters = strictObject({
+  kind: pipe(string(), minLength(1), description('The kind of the card, one of the kinds that the description lists.')),
+  name: pipe(string(), minLength(1), description('The name of the event, as the card script reads it in `on`.')),
+  value: nullable(pipe(string(), description('The value of the event, as JSON text. Null for none.'))),
+  part: nullable(pipe(string(), description('The part that builtIn_showPart returned, when the conversation shows more than one card of the kind. Null for the latest card of the kind.'))),
+})
+
+/**
+ * What the tool returns. The model reads it as JSON.
+ * - `updated`: the card took the event and shows `text` now.
+ * - `unchanged`: the card took the event and changed nothing.
+ * - `waits`: the card shows in the reply that the model writes now. It takes the event when the reply ends.
+ * - `problems`: the event did not reach a card. Nothing changed.
+ */
+type CardEventResult
+  = | { status: 'updated', text: string }
+    | { status: 'unchanged', text: string }
+    | { status: 'waits' }
+    | { status: 'problems', problems: string[] }
+
+/** Where a part of a kind is in a session: the part that `partId` names, or else the latest part of the kind. */
+function partOf(messages: readonly ChatHistoryItem[], kind: string, partId: string | null) {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]!
+    if (message.role !== 'assistant' || !message.id)
+      continue
+    const part = message.slices?.findLast(slice => slice.type === 'part' && slice.kind === kind && (partId === null || slice.id === partId))
+    if (part?.type === 'part')
+      return { messageId: message.id, part }
+  }
+  return undefined
+}
+
+/**
+ * Creates the tool that sends an event from the model to a card that is already in the conversation, for example the
+ * next move of the character in a game. The runtime of the part runs it through the card script, and the part changes
+ * in place, so a game keeps one board. The model writes no state itself: only the update of the script reaches the part.
+ *
+ * An event from the model keeps the update, the end, and the wake, so the model can start a timer that it showed. A
+ * send, a report, an ask, or a fetch from it drops, so a card and the model cannot call each other in a loop. A part
+ * that ended takes no events.
+ *
+ * A part that the reply of this turn shows is stored only when the reply ends, and the runtime reads stored parts. Its
+ * events wait in `dispatchAfterReply` until then. Such a part is the latest of its kind, so an event without a part goes
+ * to it.
+ */
+export async function createCardEventTool(options: {
+  recipes: readonly Recipe[]
+  sessionId: string
+  messages: () => readonly ChatHistoryItem[]
+  dispatch: (place: CardPlace, event: CardEvent) => Promise<CardDispatchResult>
+  /** The parts that the reply of this turn shows, in order. */
+  partsInReply: () => readonly { partId: string, kind: string }[]
+  dispatchAfterReply: (partId: string, event: CardEvent) => void
+}): Promise<Tool[]> {
+  const cards = options.recipes.flatMap(recipe => (recipe.module ? recipe.cards ?? [] : []).map(card => ({ recipe, card, kind: recipeCardKind(recipe.id, card.name) })))
+  if (cards.length === 0)
+    return []
+  return [
+    rawTool({
+      name: CARD_EVENT_TOOL_NAME,
+      description: [
+        'Sends an event to a card that this conversation shows, as if the card got it, for example your move in a game that its card shows. The card changes in place, so do not show a new part for it.',
+        'Use it when the steps of a recipe say so, when a card sent you a message that needs your answer in that card, or to start a card that you showed, for example a timer that the owner asked you to set.',
+        'The card keeps the update, the end, and a wake of the event. It asks, fetches, and reports nothing from it.',
+        'A card that you show in this reply takes the event when the reply ends, so the result does not say its text yet.',
+        `The kinds: ${cards.map(({ recipe, kind }) => `${kind} (recipe "${recipe.name}")`).join(', ')}.`,
+      ].join('\n'),
+      parameters: await toJsonSchema(cardEventParameters),
+      execute: async (rawInput) => {
+        const parsed = safeParse(cardEventParameters, rawInput)
+        if (!parsed.success)
+          return JSON.stringify({ status: 'problems', problems: ['The input does not match the schema. Give kind, name, and value as JSON text or null.'] } satisfies CardEventResult)
+        const entry = cards.find(({ kind }) => kind === parsed.output.kind)
+        if (!entry)
+          return JSON.stringify({ status: 'problems', problems: [`No card has the kind "${parsed.output.kind}". Use one of the kinds in the description.`] } satisfies CardEventResult)
+        let value: unknown
+        try {
+          value = parsed.output.value === null ? undefined : JSON.parse(parsed.output.value)
+        }
+        catch {
+          return JSON.stringify({ status: 'problems', problems: ['The value is not JSON text.'] } satisfies CardEventResult)
+        }
+        const event = { name: parsed.output.name, value }
+        const inReply = options.partsInReply().findLast(part => part.kind === entry.kind && (parsed.output.part === null || part.partId === parsed.output.part))
+        if (inReply) {
+          options.dispatchAfterReply(inReply.partId, event)
+          return JSON.stringify({ status: 'waits' } satisfies CardEventResult)
+        }
+        const found = partOf(options.messages(), entry.kind, parsed.output.part)
+        if (!found) {
+          const problem = parsed.output.part === null
+            ? `This conversation shows no card of the kind "${entry.kind}". Show one first with builtIn_showPart.`
+            : `This conversation shows no card of the kind "${entry.kind}" with the part "${parsed.output.part}". Give the part that builtIn_showPart returned, or null for the latest card.`
+          return JSON.stringify({ status: 'problems', problems: [problem] } satisfies CardEventResult)
+        }
+        const result = await options.dispatch({ sessionId: options.sessionId, messageId: found.messageId, partId: found.part.id, kind: entry.kind }, event)
+        if (result.status === 'problem')
+          return JSON.stringify({ status: 'problems', problems: [result.problem] } satisfies CardEventResult)
+        return JSON.stringify({ status: result.changed ? 'updated' : 'unchanged', text: result.text } satisfies CardEventResult)
+      },
+    }),
+  ]
+}

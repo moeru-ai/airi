@@ -99,6 +99,13 @@ export function useMotionUpdatePluginBreathControl(
   }
 }
 
+export function readSelectedIdleMotion(): { group: string, index: number } | undefined {
+  const group = localStorage.getItem('selected-runtime-motion-group')
+  const index = Number.parseInt(localStorage.getItem('selected-runtime-motion-index') ?? '', 10)
+  if (group !== null && Number.isInteger(index) && index >= 0)
+    return { group, index }
+}
+
 export function useLive2DMotionManagerUpdate(options: UseLive2DMotionManagerUpdateOptions) {
   const {
     internalModel,
@@ -136,10 +143,11 @@ export function useLive2DMotionManagerUpdate(options: UseLive2DMotionManagerUpda
 
   function hookUpdate(model: CubismModel, now: number, hookedUpdate?: (model: CubismModel, now: number) => boolean) {
     const timeDelta = lastUpdateTime.value ? now - lastUpdateTime.value : 0
-    const selectedMotionGroup = localStorage.getItem('selected-runtime-motion-group')
-    const isIdleMotion = !motionManager.state.currentGroup
-      || motionManager.state.currentGroup === motionManager.groups.idle
-      || (!!selectedMotionGroup && motionManager.state.currentGroup === selectedMotionGroup)
+    const selectedIdle = readSelectedIdleMotion()
+    const { currentGroup, currentIndex } = motionManager.state
+    const isIdleMotion = currentGroup === undefined
+      || currentGroup === motionManager.groups.idle
+      || (selectedIdle !== undefined && currentGroup === selectedIdle.group && currentIndex === selectedIdle.index)
 
     const ctx: MotionManagerPluginContext = {
       model,
