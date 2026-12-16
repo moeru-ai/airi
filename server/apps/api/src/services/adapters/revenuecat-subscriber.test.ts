@@ -272,4 +272,70 @@ describe('revenuecat subscriber client', () => {
       expect(await statusOf(client.hasRenewingSubscription('user-1'))).toBe(502)
     })
   })
+
+  describe('fetchEntitlementProducts', () => {
+    it('expands active products per entitlement, marks inactive entitlements archived, and caches for 60s', async () => {
+      let now = 1_000
+      let calls = 0
+      const client = createRevenuecatSubscriberClient({
+        ...production,
+        apiKey: 'sk_v2',
+        projectId: 'proj1',
+        sellsSubscriptions: true,
+        now: () => now,
+        fetch: async (input) => {
+          calls++
+          expect(String(input)).toBe('https://api.revenuecat.com/v2/projects/proj1/entitlements?limit=100&expand=items.product')
+          return Response.json({
+            items: [
+              {
+                lookup_key: 'airi_go',
+                state: 'active',
+                products: {
+                  items: [
+                    { store_identifier: 'airi_go_monthly_v3', state: 'active' },
+                    { store_identifier: 'airi_go_legacy', state: 'inactive' },
+                  ],
+                },
+              },
+              {
+                lookup_key: 'airi_pro',
+                state: 'inactive',
+                products: { items: [] },
+              },
+            ],
+            next_page: null,
+          })
+        },
+      })
+
+      const first = await client.fetchEntitlementProducts()
+      expect(first).toEqual([
+        { lookupKey: 'airi_go', archived: false, productIds: ['airi_go_monthly_v3'] },
+        { lookupKey: 'airi_pro', archived: true, productIds: [] },
+      ])
+      expect(calls).toBe(1)
+
+      // Within 60s TTL, cached response is reused.
+      now += 30_000
+      expect(await client.fetchEntitlementProducts()).toEqual(first)
+      expect(calls).toBe(1)
+
+      // After TTL expires, RevenueCat is queried again.
+      now += 31_000
+      expect(await client.fetchEntitlementProducts()).toEqual(first)
+      expect(calls).toBe(2)
+    })
+
+    it('returns an empty list when RevenueCat is not configured', async () => {
+      const client = createRevenuecatSubscriberClient({
+        ...production,
+        apiKey: null,
+        projectId: null,
+        sellsSubscriptions: false,
+      })
+
+      expect(await client.fetchEntitlementProducts()).toEqual([])
+    })
+  })
 })

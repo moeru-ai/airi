@@ -99,3 +99,12 @@ A subscriber of an unmapped product got the entitlement but no Capacitor, so the
 - The admin API applies the same rule when it reports the Capacitor of a subscription.
 
 Tests: `revenuecat-subscriptions.test.ts` syncs the plan quota for an unmapped product, syncs nothing when the plan has different quotas, and ignores a mapped product of another entitlement.
+
+## Amendment 2026-12-16: decouple plan quotas from store products (`CAPACITOR_PLAN_QUOTAS`)
+
+Status: accepted. The requester confirmed on 2026-12-16 that plan quotas and store product listings should be separated so RevenueCat owns product-to-entitlement membership while ConfigKV owns only entitlement quotas.
+
+- New ConfigKV key `CAPACITOR_PLAN_QUOTAS` maps each entitlement lookup key directly to its positive whole-number Capacitor Flux quota (for example `{"airi_go":100,"airi_plus":250}`).
+- When `CAPACITOR_PLAN_QUOTAS` is non-empty, reconciliation reads `CAPACITOR_PLAN_QUOTAS[entitlementId]` directly regardless of store product ID (including promotional-only plans with no store products).
+- `GET /api/v1/revenuecat/catalog` and `GET /api/v1/revenuecat/capacitors` join active RevenueCat entitlements' attached products (fetched from RevenueCat API v2 with a 60s in-memory cache) with `CAPACITOR_PLAN_QUOTAS`, preserving the existing client response contract while removing manual product ID mapping.
+- When `CAPACITOR_PLAN_QUOTAS` is unset or empty, the server falls back to legacy `REVENUECAT_CAPACITORS` for zero-downtime rollout.

@@ -275,8 +275,15 @@ export const configEntrySchemas = {
       fluxAmount: pipe(number(), minValue(1, 'APPLE_FLUX_PACKS fluxAmount must be >= 1')),
     }),
   ), {}),
-  // RevenueCat subscription product id → entitlement and per-period capacitor Flux.
-  // Unused capacitor Flux dies with the billing period.
+  // RevenueCat entitlement lookup key → per-period capacitor Flux quota.
+  // When set (non-empty), this overrides REVENUECAT_CAPACITORS and decouples plan quotas
+  // from store product listings. Unused capacitor Flux dies with the billing period.
+  CAPACITOR_PLAN_QUOTAS: optional(record(
+    pipe(string(), nonEmpty('CAPACITOR_PLAN_QUOTAS entitlement ids must not be empty')),
+    pipe(number(), safeInteger('CAPACITOR_PLAN_QUOTAS quota must be a safe whole number'), minValue(1, 'CAPACITOR_PLAN_QUOTAS quota must be >= 1')),
+  ), {}),
+  // Legacy fallback: RevenueCat subscription product id → entitlement and per-period capacitor Flux.
+  // Used only when CAPACITOR_PLAN_QUOTAS is unset or empty.
   REVENUECAT_CAPACITORS: optional(record(
     pipe(string(), nonEmpty('REVENUECAT_CAPACITORS product ids must not be empty')),
     object({

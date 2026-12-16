@@ -1,6 +1,6 @@
 import type { CapacitorPeriod } from '../domain/billing/billing-service'
 import type { ConfigDefinitions, ConfigKVService } from './config-kv'
-import type { SubscriberEntitlement } from './revenuecat-subscriber'
+import type { EntitlementProducts, SubscriberEntitlement } from './revenuecat-subscriber'
 
 import { describe, expect, it, vi } from 'vitest'
 
@@ -15,8 +15,11 @@ const starterCapacitors: ConfigDefinitions['REVENUECAT_CAPACITORS'] = {
 function createConfigKV(
   capacitors: ConfigDefinitions['REVENUECAT_CAPACITORS'] | null = starterCapacitors,
   resetInterval: ConfigDefinitions['CAPACITOR_RESET_INTERVAL'] | null = null,
+  planQuotas: ConfigDefinitions['CAPACITOR_PLAN_QUOTAS'] | null = null,
 ): ConfigKVService {
   const values = new Map<string, string>()
+  if (planQuotas)
+    values.set('CAPACITOR_PLAN_QUOTAS', JSON.stringify(planQuotas))
   if (capacitors)
     values.set('REVENUECAT_CAPACITORS', JSON.stringify(capacitors))
   if (resetInterval)
@@ -196,5 +199,57 @@ describe('revenuecat capacitor catalog', () => {
     const catalog = createCatalog(createConfigKV(null))
 
     expect(await catalog.listCapacitors()).toEqual({ capacitors: [], resetInterval: null })
+  })
+})
+
+describe('plan-quota mode (CAPACITOR_PLAN_QUOTAS)', () => {
+  it('syncs quotas directly by entitlement without consulting product IDs or legacy map', async () => {
+    const configKV = createConfigKV(null, 'day', { airi_go: 100, airi_plus: 250 })
+    const { synced } = await reconcile([
+      { ...goEntitlement, productId: 'any_future_v4_product' },
+    ], configKV)
+    expect(synced).toEqual([{ quota: 100, periodStart: goEntitlement.purchasedAt, expiresAt: future }])
+
+    // Promotional grant with no store product gets the plan quota directly.
+    const promo = await reconcile([
+      { ...goEntitlement, entitlementId: 'airi_plus', productId: null },
+    ], configKV)
+    expect(promo.synced).toEqual([{ quota: 250, periodStart: goEntitlement.purchasedAt, expiresAt: future }])
+  })
+
+  it('prefers CAPACITOR_PLAN_QUOTAS over legacy REVENUECAT_CAPACITORS when both are present', async () => {
+    const configKV = createConfigKV(starterCapacitors, 'day', { airi_go: 150 })
+    const { synced } = await reconcile([goEntitlement], configKV)
+    expect(synced).toEqual([{ quota: 150, periodStart: goEntitlement.purchasedAt, expiresAt: future }])
+  })
+
+  it('derives catalog product quotas from RevenueCat entitlement products and skips archived entitlements', async () => {
+    const configKV = createConfigKV(null, 'day', { airi_go: 100, airi_plus: 250, airi_pro: 500 })
+    const entitlementProducts: EntitlementProducts[] = [
+      { lookupKey: 'airi_go', archived: false, productIds: ['airi_go_monthly_v3', 'ai.moeru.airi.capacitor.go.monthly', 'airi_go_monthly_v3'] },
+      { lookupKey: 'airi_plus', archived: false, productIds: ['airi_plus_monthly_v3'] },
+      { lookupKey: 'airi_pro', archived: true, productIds: ['airi_pro_monthly'] },
+      { lookupKey: 'unconfigured', archived: false, productIds: ['other_product'] },
+    ]
+    const fetchEntitlementProducts = vi.fn(async () => entitlementProducts)
+    const sync = createRevenuecatSubscriptionSync(
+      { syncCapacitor: vi.fn(async () => null) },
+      configKV,
+      { fetchEntitlements: vi.fn(async () => []), fetchEntitlementProducts },
+    )
+
+    expect(await sync.listCapacitors()).toEqual({
+      capacitors: [
+        { productId: 'airi_go_monthly_v3', quota: 100 },
+        { productId: 'ai.moeru.airi.capacitor.go.monthly', quota: 100 },
+        { productId: 'airi_plus_monthly_v3', quota: 250 },
+      ],
+      resetInterval: 'day',
+    })
+    expect(await sync.listProductIds()).toEqual([
+      'airi_go_monthly_v3',
+      'ai.moeru.airi.capacitor.go.monthly',
+      'airi_plus_monthly_v3',
+    ])
   })
 })
