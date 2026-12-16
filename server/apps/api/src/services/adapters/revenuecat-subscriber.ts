@@ -53,16 +53,21 @@ const activeEntitlementListSchema = object({
 
 const productSchema = object({ store_identifier: string() })
 
+const entitlementProductItemSchema = object({
+  store_identifier: string(),
+  state: optional(string()),
+})
+
+const entitlementProductPageSchema = object({
+  items: array(entitlementProductItemSchema),
+  next_page: optional(nullable(string())),
+})
+
 const entitlementProductsListSchema = object({
   items: array(object({
     lookup_key: string(),
     state: optional(string()),
-    products: optional(object({
-      items: array(object({
-        store_identifier: string(),
-        state: optional(string()),
-      })),
-    })),
+    products: optional(entitlementProductPageSchema),
   })),
   next_page: nullable(string()),
 })
@@ -291,9 +296,26 @@ export function createRevenuecatSubscriberClient(input: {
       if (!parsed.success)
         throw createBadGatewayError('RevenueCat entitlement response is invalid')
       for (const entitlement of parsed.output.items) {
-        const productIds = (entitlement.products?.items ?? [])
-          .filter(product => product.state == null || product.state === 'active')
-          .map(product => product.store_identifier)
+        const productIds: string[] = []
+        let productPage = entitlement.products ?? null
+        let productPageUrl: string | null = url
+        for (let prodPage = 0; productPage !== null && prodPage < MAX_ENTITLEMENT_PAGES; prodPage++) {
+          for (const product of productPage.items) {
+            if (product.state == null || product.state === 'active')
+              productIds.push(product.store_identifier)
+          }
+          const nextProductPage = productPage.next_page ?? null
+          if (nextProductPage === null)
+            break
+          productPageUrl = new URL(nextProductPage, productPageUrl!).toString()
+          const nextBody = await read(productPageUrl)
+          if (nextBody === null)
+            break
+          const nextParsed = safeParse(entitlementProductPageSchema, nextBody)
+          if (!nextParsed.success)
+            throw createBadGatewayError('RevenueCat entitlement product response is invalid')
+          productPage = nextParsed.output
+        }
         items.push({
           lookupKey: entitlement.lookup_key,
           archived: entitlement.state != null && entitlement.state !== 'active',
