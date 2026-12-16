@@ -139,6 +139,9 @@ export const recipesRepo = {
       }
       const moved = RECIPE_CONTENT_KEYS.filter(key => !isEqual(stored.recipe[key], stored.recipe.base?.[key]))
       const next: Recipe = { ...target.recipe, ...Object.fromEntries(moved.map(key => [key, stored.recipe[key]])) }
+      // The owner let the cards of this code keep the mode of a session. New code has to earn that again.
+      if (moved.includes('module'))
+        delete next.keepsSessionMode
       if (moved.includes('permissions')) {
         const granted = new Set(target.recipe.permissions?.filter(permission => permission.allowed).map(permission => `${permission.kind}\n${permission.purpose}`))
         next.permissions = stored.recipe.permissions?.map(({ kind, purpose, allowed }) => ({ kind, purpose, ...(allowed || granted.has(`${kind}\n${purpose}`) ? { allowed: true } : {}) }))

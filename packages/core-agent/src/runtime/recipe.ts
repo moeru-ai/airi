@@ -97,6 +97,12 @@ export interface Recipe {
   /** The capabilities that the code uses. */
   permissions?: RecipePermission[]
   /**
+   * The desktop lanes on which a turn that a card of this recipe started keeps the Auto or Full of its session. Without
+   * a lane, the Host asks for each action of such a turn on it. The owner sets it on the edit page. An approved change
+   * of the code drops it, because the owner trusted the code that was there.
+   */
+  keepsSessionMode?: RecipeHostLane[]
+  /**
    * The id of the approved recipe that this record changes. The model proposes the change, and the record waits
    * unapproved beside the recipe, which runs as it was. An approval moves the fields of the record into the recipe, and
    * the record goes.
@@ -108,6 +114,9 @@ export interface Recipe {
    */
   base?: RecipeContent
 }
+
+/** A lane of the desktop Host: terminal commands, or Computer Use. `HOST_LANES` in `@proj-airi/stage-shared/terminal-approval` holds the same names. */
+export type RecipeHostLane = 'terminal' | 'computer_use'
 
 /** The fields that say what a recipe does, without its id, source, switch, and approval. */
 export type RecipeContent = Pick<Recipe, 'name' | 'description' | 'instructions' | 'decision' | 'keywords' | 'background' | 'module' | 'cards' | 'permissions'>

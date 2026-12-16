@@ -106,7 +106,7 @@ Cloud decides whether each granted Cloud flag allows account opt-in or uses dire
 `cloud-opt-in` flags expose switches only after Cloud grants access to a verified account. They start disabled and retain choices per account on this device.
 `cloud-controlled` flags follow Cloud grants directly and never expose a switch.
 Missing Cloud grants disable Cloud features. Refresh failures and account changes clear grants, not local choices.
-`useCloudFetch()` in `composables/cloud.ts` shares the Cloud origin and authenticated fetch boundary. The store reads `GET /v1/feature-flags`.
+`useCloudFetch()` in `composables/cloud.ts` shares the Cloud origin and authenticated fetch boundary. The store reads `GET /v1/feature-flags` with `client` (`web`, `desktop`, or `mobile`) and, on desktop and mobile builds, the normalized SemVer `clientVersion`.
 Set `VITE_CLOUD_URL` for a custom Cloud origin. Deploy its migration and API before the client.
 Keep authorization checks on the server.
 
@@ -126,7 +126,7 @@ Entry points show nothing while the user is signed out. Announcements are a sepa
 ## Announcements
 
 Announcements are public Cloud messages for all users on a stage surface.
-`useAnnouncements(client, locale)` in `composables/announcements.ts` reads `GET /v1/announcements` through `getCloudUrl()` without credentials.
+`useAnnouncements(client, locale, options)` in `composables/announcements.ts` reads `GET /v1/announcements` through `getCloudUrl()` without credentials, forwarding an optional normalized SemVer `clientVersion` query parameter when provided (`null` pauses the initial request while an async host such as Electron IPC resolves the installed app version).
 The composable validates each entry and resolves relative cover paths against the Cloud base URL, including the Web BFF `/cloud` prefix.
 It polls every minute and filters expired entries every second.
 Locale or client changes abort in-flight requests and clear previous entries. Refresh failures clear stale entries.

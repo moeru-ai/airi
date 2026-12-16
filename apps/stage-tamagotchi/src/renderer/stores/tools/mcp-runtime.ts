@@ -8,6 +8,7 @@ import { getSpeechBusContext, voiceGenerationEnded } from '@proj-airi/stage-ui/s
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { createLiveComputerUseReceipts } from '@proj-airi/stage-ui/stores/live-computer-use-receipts'
+import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { createMcpTools } from '@proj-airi/stage-ui/tools/mcp'
 import { onScopeDispose } from 'vue'
 
@@ -21,6 +22,7 @@ export const mcpToolIdPrefix = 'mcp:'
 /** Stage owns admission and execution. Chat windows receive only the Host's live delivery events. */
 export function useMcpRuntime() {
   const chat = useChatStore()
+  const recipes = useRecipesStore()
   const llmToolsStore = useLlmToolsStore()
   const listMcpTools = useElectronEventaInvoke(electronMcpListTools)
   const getRuntimeStatus = useElectronEventaInvoke(electronMcpGetRuntimeStatus)
@@ -60,9 +62,13 @@ export function useMcpRuntime() {
   }
 
   const stopBeforeSend = chat.onBeforeSend(async (text, context) => {
-    const { sessionId, turnId } = context
+    const { sessionId, turnId, message } = context
     deliveries.clear(sessionId)
-    const requestId = await admit({ sessionId, turnId, text })
+    // A card wrote the text of this turn, with a report or for the owner's press. The Host asks for each of its actions,
+    // except on the lanes where the owner let the cards of that recipe keep the mode of the session.
+    const card = message.role === 'user' ? message.sentByCard : undefined
+    const keeps = card ? recipes.recipes.find(recipe => recipe.id === card.recipeId)?.keepsSessionMode : undefined
+    const requestId = await admit({ sessionId, turnId, text, ...(card ? { origin: { kind: 'card' as const, recipeId: card.recipeId, ...(keeps?.length ? { keeps: [...keeps] } : {}) } } : {}) })
     if (requestId)
       deliveries.begin(context, requestId)
   })

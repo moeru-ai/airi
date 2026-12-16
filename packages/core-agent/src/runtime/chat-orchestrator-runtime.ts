@@ -192,6 +192,8 @@ export interface ChatOrchestratorSendOptions {
     /** What sent the notice, for the reply's trace. */
     source: string
   }
+  /** A card of a recipe wrote the text. The message keeps it, see `sentByCard` of a stored message. */
+  sentByCard?: { source: string, recipeId: string }
 }
 
 interface QueuedSend {
@@ -672,9 +674,11 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       if (message.role === 'assistant' && message.generationTranscript)
         return [structuredClone(unwrapMessage(message.generationTranscript))]
       const noticePrefix = message.role === 'user' && message.notice ? `[Notice from ${message.notice.source}, not a message from the owner.]\n` : ''
+      // A report already says that it is a notice, so only a message that a card sent for the owner gets this line.
+      const cardPrefix = message.role === 'user' && message.sentByCard && !message.notice ? `[The owner pressed a button of ${message.sentByCard.source}, and the card sent this text. The card wrote it, not the owner.]\n` : ''
       const partsPrefix = message.role === 'user' && message.cards?.length ? `[Cards of your replies changed since the last message. Each card shows now:\n${message.cards.map(card => `- ${card.kind}: ${card.text}`).join('\n')}]\n` : ''
       const source = message.role === 'user'
-        ? prependTextToContent(unwrapMessage(message), `${formatTimePrefix(getStablePromptTimestamp(message, nowTs))}${noticePrefix}${partsPrefix}${formatReplyPromptPrefix(message.replyToMessageId, messagesById)}`)
+        ? prependTextToContent(unwrapMessage(message), `${formatTimePrefix(getStablePromptTimestamp(message, nowTs))}${noticePrefix}${cardPrefix}${partsPrefix}${formatReplyPromptPrefix(message.replyToMessageId, messagesById)}`)
         : unwrapMessage(message)
       const turns = chatMessagesToTurns(source.role === 'assistant' && source.providerTranscript?.length ? source.providerTranscript : [source], message.id ?? `history-${historyIndex}`)
       const notice = message.role === 'user' ? message.notice : undefined
@@ -787,6 +791,9 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         createdAt: sendingCreatedAt,
         id: streamContextMessageId,
         ...(replyToMessageId ? { replyToMessageId } : {}),
+        // The hooks learn who wrote the text. The desktop Host asks for each action of a turn that a card started.
+        ...(options.notice ? { notice: { source: options.notice.source } } : {}),
+        ...(options.sentByCard ? { sentByCard: { ...options.sentByCard } } : {}),
       },
       contexts: deps.context.snapshot(),
       composedMessage: [],
@@ -829,6 +836,15 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
     const contentCalls = new Map<string, { content: ToolContent, args: string, flushed: Promise<unknown> }>()
     // Content calls from their start until their result or error. Text in this time was written before the call.
     const openContentCalls = new Set<string>()
+    // The calls of other tools that the model started, by id, until their slices join the reply.
+    const startedCalls = new Map<string, string>()
+
+    function markStartedCalls() {
+      if (startedCalls.size)
+        buildingMessage.pendingCalls = [...startedCalls.values()]
+      else
+        delete buildingMessage.pendingCalls
+    }
 
     function preservePendingSlices() {
       buildingMessage.slices.push(...pendingSlices)
@@ -925,6 +941,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         ...(options.skills?.length ? { skills: options.skills.map(skill => ({ ...skill })) } : {}),
         ...(audioTranscripts?.some(Boolean) ? { audioTranscripts } : {}),
         ...(options.notice ? { notice: { source: options.notice.source } } : {}),
+        ...(options.sentByCard ? { sentByCard: { ...options.sentByCard } } : {}),
         ...(cards.length ? { cards } : {}),
       }
       const receipt = await deps.session.commitUserMessage(sessionId, userMessage)
@@ -1055,6 +1072,8 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
               if (!pendingSlices.delete(ctx.data))
                 return
               buildingMessage.slices.push(ctx.data)
+              if (startedCalls.delete(ctx.data.toolCall.toolCallId))
+                markStartedCalls()
               updateStream(sessionId, buildingMessage)
               return
             }
@@ -1215,8 +1234,12 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
               if (content) {
                 openContentCalls.add(event.toolCallId)
                 buildingMessage.pendingContent = content.kind
-                updateStream(sessionId, buildingMessage)
               }
+              else {
+                startedCalls.set(event.toolCallId, event.toolName)
+                markStartedCalls()
+              }
+              updateStream(sessionId, buildingMessage)
               break
             }
             case 'tool-call': {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { RecipeFields } from '@proj-airi/stage-ui/stores/recipes'
+import type { Recipe, RecipeFields } from '@proj-airi/stage-ui/stores/recipes'
 
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
@@ -56,7 +56,7 @@ async function reject() {
 }
 
 /** Saves the edits. The page stays, so the owner can go on with the recipe. */
-async function save(fields: RecipeFields) {
+async function save(fields: RecipeFields & Pick<Recipe, 'keepsSessionMode'>) {
   await recipesStore.update(recipeId.value, fields)
   trackMemoryItemManaged({ item_type: 'recipe', action: 'updated' })
 }
