@@ -792,6 +792,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         id: streamContextMessageId,
         ...(replyToMessageId ? { replyToMessageId } : {}),
         // The hooks learn who wrote the text. The desktop Host asks for each action of a turn that a card started.
+        // A notice reply waits for the reply that the owner hears.
         ...(options.notice ? { notice: { source: options.notice.source } } : {}),
         ...(options.sentByCard ? { sentByCard: { ...options.sentByCard } } : {}),
       },
