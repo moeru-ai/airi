@@ -1,7 +1,11 @@
 import type { QuickJSContext, QuickJSHandle, QuickJSRuntime } from 'quickjs-emscripten'
 
-import { millisecondsInHour, millisecondsInSecond } from 'date-fns/constants'
+import type { Emotion } from '../../constants/emotions'
+
+import { millisecondsInSecond } from 'date-fns/constants'
 import { getQuickJS, shouldInterruptAfterDeadline } from 'quickjs-emscripten'
+
+import { EMOTION_VALUES } from '../../constants/emotions'
 
 /** An event that a part of a card sends to its script, for example a press on a cell of a Board. */
 export interface CardEvent {
@@ -24,8 +28,13 @@ export interface CardEffects {
   ask?: { prompt: string, name?: string }
   /** A line for the conversation, which the character answers in a new turn. */
   report?: string
-  /** An event of this card after `after` milliseconds. A new wake replaces the one that waits. */
-  wake?: { after: number, name: string, value?: unknown }
+  /** The character beside the chat shows `emotion`, one of the emotions of a reply. */
+  act?: { emotion: Emotion }
+  /**
+   * An event of this card after `after` milliseconds, or at the time `at`, in milliseconds since the epoch, for example
+   * the next 8:00 that the script computes with `Date`. A new wake replaces the one that waits.
+   */
+  wake?: { after: number, name: string, value?: unknown } | { at: number, name: string, value?: unknown }
   /** A request to the network. The response comes back as the event `name`. */
   fetch?: CardFetchRequest
   /** A file that the owner picks. Its text comes back as the event `name`. Only a press of the owner opens it. */
@@ -41,6 +50,20 @@ export interface CardEffects {
    * `storage` keeps it.
    */
   store?: { value: unknown }
+}
+
+/**
+ * One thing that the character can do on a card for the owner, in the shape of a tool of a recipe. The model sends it
+ * with `builtIn_cardEvent`, and `on` gets it as the event `name`.
+ */
+export interface CardAction {
+  name: string
+  /** One sentence for the model. */
+  description: string
+  /** The JSON Schema of the value. An action without it sends no value. */
+  parameters?: Record<string, unknown>
+  /** A value that the check of a recipe sends to `on`. */
+  example?: unknown
 }
 
 /** What a module declares about the storage of its recipe. A module without it keeps nothing beyond its parts. */
@@ -67,12 +90,7 @@ export interface CardFetchRequest {
  * A wake fires at least this late. Each wake writes the part to the chat, which every window stores and draws, so a
  * card ticks at most once a second, as a clock with seconds does.
  */
-const WAKE_MIN_MS = millisecondsInSecond
-/**
- * A wake fires at most this late, so a script cannot keep a timer for hours. A longer timer keeps the time of its end in
- * the state and wakes again until the end comes.
- */
-const WAKE_MAX_MS = millisecondsInHour
+export const WAKE_MIN_MS = millisecondsInSecond
 
 /**
  * The storage of one recipe holds at most this much JSON, so a card that writes in a loop stops before it fills the
@@ -112,11 +130,20 @@ export function effectsOf(value: unknown, notes: string[] = []): CardEffects | u
     effects.ask = { prompt: ask.prompt as string, ...(textOf(ask.name) ? { name: ask.name as string } : {}) }
   if (textOf(raw.report))
     effects.report = raw.report as string
-  const wake = raw.wake as { after?: unknown, name?: unknown, value?: unknown } | undefined
-  if (typeof wake === 'object' && wake !== null && textOf(wake.name) && typeof wake.after === 'number' && Number.isFinite(wake.after)) {
-    if (wake.after > WAKE_MAX_MS)
-      notes.push(`The wake "${wake.name as string}" after ${wake.after} ms fires after ${WAKE_MAX_MS} ms, the longest that a wake waits. Keep the time of the end in the state, and wake again until it comes.`)
-    effects.wake = { after: Math.min(WAKE_MAX_MS, Math.max(WAKE_MIN_MS, wake.after)), name: wake.name as string, value: wake.value }
+  const act = raw.act as { emotion?: unknown } | undefined
+  if (typeof act === 'object' && act !== null) {
+    const emotion = EMOTION_VALUES.find(value => value === act.emotion)
+    if (emotion)
+      effects.act = { emotion }
+    else if (act.emotion !== undefined)
+      notes.push(`The emotion ${JSON.stringify(act.emotion)} drops. Use one of ${EMOTION_VALUES.join(', ')}.`)
+  }
+  const wake = raw.wake as { after?: unknown, at?: unknown, name?: unknown, value?: unknown } | undefined
+  if (typeof wake === 'object' && wake !== null && textOf(wake.name)) {
+    if (typeof wake.at === 'number' && Number.isFinite(wake.at))
+      effects.wake = { at: wake.at, name: wake.name as string, value: wake.value }
+    else if (typeof wake.after === 'number' && Number.isFinite(wake.after))
+      effects.wake = { after: Math.max(WAKE_MIN_MS, wake.after), name: wake.name as string, value: wake.value }
   }
   const request = raw.fetch as Partial<Record<keyof CardFetchRequest, unknown>> | undefined
   if (typeof request === 'object' && request !== null && textOf(request.url) && textOf(request.name)) {
@@ -176,7 +203,8 @@ const PRELUDE = `globalThis.h = (tag, props, ...children) => ({
 
 /**
  * A card script that runs in its own QuickJS runtime. A card exports `view(data, state)`, which returns the elements of
- * the card (see `card-node.ts`), and can export `on(event, data, state)`, which returns an effect. A module exports one card at its top, or
+ * the card (see `card-node.ts`), and can export `on(event, data, state)`, which returns an effect, and
+ * `actions(data, state)`, which lists what the character can do on it. A module exports one card at its top, or
  * several cards by name in `cards`, as the module of a recipe does. The script keeps nothing between calls: the
  * producer made `data`, and the card writes `state` back to its part.
  *
@@ -344,6 +372,37 @@ export class CardScript {
       delete effects.store
     }
     return { effects, notes }
+  }
+
+  /**
+   * What `actions` lists for this part: the things that the character can do on the card now. A card without `actions`
+   * lists none, and the model reads its events from the module. `notes` name each entry that drops, and the check of a
+   * recipe reports them.
+   */
+  explainActions(data: unknown, state: unknown, card?: string, stored: unknown = null): { actions: CardAction[], notes: string[] } | { problem: string } {
+    const outcome = this.invoke(card ? ['cards', card, 'actions'] : ['actions'], [data, state, stored])
+    if ('missing' in outcome)
+      return { actions: [], notes: [] }
+    if ('error' in outcome)
+      return { problem: `\`actions\` threw: ${outcome.error}` }
+    if (!Array.isArray(outcome.value))
+      return { problem: '`actions` returns no list. Return a list of { name, description, parameters, example }.' }
+    const actions: CardAction[] = []
+    const notes: string[] = []
+    for (const entry of outcome.value as unknown[]) {
+      const raw = entry as Partial<Record<keyof CardAction, unknown>> | null
+      if (typeof raw !== 'object' || raw === null || !textOf(raw.name) || !textOf(raw.description)) {
+        notes.push(`The action ${JSON.stringify(entry)} drops: an action needs a name and a description.`)
+        continue
+      }
+      actions.push({
+        name: raw.name as string,
+        description: raw.description as string,
+        ...(typeof raw.parameters === 'object' && raw.parameters !== null ? { parameters: raw.parameters as Record<string, unknown> } : {}),
+        ...('example' in raw ? { example: raw.example } : {}),
+      })
+    }
+    return { actions, notes }
   }
 
   /** The storage that the module declares, or `undefined` for a module that keeps nothing beyond its parts. */

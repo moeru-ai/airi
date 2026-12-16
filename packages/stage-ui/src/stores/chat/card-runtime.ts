@@ -1,3 +1,4 @@
+import type { Emotion } from '../../constants/emotions'
 import type { CardDispatchResult, CardHeldUse, CardPartHost } from '../../libs/bubble-cards/part-runtime'
 import type { CardEvent } from '../../libs/bubble-cards/script'
 import type { Recipe } from '../recipes'
@@ -34,6 +35,13 @@ export interface CardReport {
   /** The id of the recipe, so the Host reads what the owner allowed for its cards. */
   recipeId: string
   text: string
+}
+
+/** What a card plays on the character of its session: an emotion, and the line of an answer to the card. */
+export interface CardAct {
+  sessionId: string
+  emotion?: Emotion
+  line?: string
 }
 
 const NOTICE_PREFIX = 'card:'
@@ -88,6 +96,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   /** The runtime of each part, with the account whose sessions held the part when its runtime started. */
   const runtimes = new Map<string, { runtime: CardPartRuntime, host: CardPartHost, userId: string | undefined }>()
   const reportListeners = new Set<(report: CardReport) => void>()
+  const actListeners = new Set<(act: CardAct) => void>()
 
   // A recipe that leaves the usable recipes frees its module. Its parts find no card and take no events until it is back.
   watch(() => recipes.usable.map(recipe => recipe.id), ids => keepRecipeScripts(new Set(ids)))
@@ -191,6 +200,8 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
         if (found)
           reportListeners.forEach(listener => listener({ sessionId: place.sessionId, recipe: found.recipe.name, recipeId: found.recipe.id, text }))
       },
+      // The stage holds the voice and the model of the character, so it plays an act as it plays a reply.
+      act: act => actListeners.forEach(listener => listener({ sessionId: place.sessionId, ...act })),
     }
   }
 
@@ -326,7 +337,13 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     return () => reportListeners.delete(listener)
   }
 
-  return { held, dispatch, decide, resume, resumeAll, onReport, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
+  /** Listens to what the cards play on the character. Returns the function that stops it. */
+  function onAct(listener: (act: CardAct) => void) {
+    actListeners.add(listener)
+    return () => actListeners.delete(listener)
+  }
+
+  return { held, dispatch, decide, resume, resumeAll, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
 }, {
   synced: {
     // The runtimes, their timers, and their calls live in the context of the chat turns, so each part runs once.

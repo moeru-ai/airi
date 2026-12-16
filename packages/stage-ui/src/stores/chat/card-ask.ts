@@ -63,9 +63,10 @@ export function useCardAsk() {
     const system = [
       composeSystemPrompt(characters.getSystemPrompt(persona)),
       '',
-      `A card of your recipe "${request.recipe.name}" asks you something. Your reply goes back to the card, not to the chat, and nobody else reads it.`,
+      `A card of your recipe "${request.recipe.name}" asks you something. Your reply goes back to the card, not to the chat.`,
       steps ? `The steps of the recipe:\n${steps}` : '',
       'Answer the request in one reply. When the request asks for JSON, write only the JSON.',
+      'When your JSON has a `line`, you say that line to the owner with your voice. Write it as one short sentence to say aloud.',
     ].join('\n')
     try {
       const reply = await generateText({ providerId: consciousness.activeProvider, model: consciousness.activeModel })({ turns: [

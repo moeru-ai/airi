@@ -67,7 +67,8 @@ export interface RecipeCardCheck {
 
 /**
  * What keeps the cards of a recipe from drawing parts with the given data. The module must load, the `view` of each card
- * script must return elements that the host draws in full, and `on` must take every event that the elements name. An
+ * script must return elements that the host draws in full, and `on` must take every event that the elements and the
+ * actions of the card name. An
  * effect that uses a capability needs the capability in `capabilities`. The model reads the problems and fixes the
  * cards or the data.
  *
@@ -97,6 +98,19 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       const seen = new Set<string>()
       // A wake runs with the state that the event before it kept, as it does in the chat.
       const queue = (reading.node ? eventsOf(reading.node) : []).map(event => ({ event, state: null as unknown }))
+      // The actions of the card run with their examples, as the model sends them.
+      const listed = script.explainActions(card.data, null, card.name)
+      if ('problem' in listed) {
+        problems.push(`Card "${card.name}": ${listed.problem}`)
+      }
+      else {
+        problems.push(...listed.notes.map(note => `Card "${card.name}": ${note}`))
+        for (const action of listed.actions) {
+          if (action.parameters && !('example' in action))
+            problems.push(`Card "${card.name}": the action "${action.name}" has parameters and no example. Give an example of its value, so the check sends it to \`on\`.`)
+          queue.push({ event: { name: action.name, ...('example' in action ? { value: action.example } : {}) }, state: null })
+        }
+      }
       // The end of a drag or a pinch runs on the state that its move drew, as the hand sends it.
       const moved = new Map<string, unknown>()
       // The storage of the recipe starts empty, and each event reads what the events before it kept.

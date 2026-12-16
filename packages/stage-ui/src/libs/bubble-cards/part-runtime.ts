@@ -1,16 +1,19 @@
+import type { Emotion } from '../../constants/emotions'
 import type { ChatHistoryItem, ChatPartWake, ChatSlicesPart } from '../../types/chat'
-import type { CardEffects, CardEvent, CardFetchRequest, CardScript } from './script'
+import type { CardAction, CardEffects, CardEvent, CardFetchRequest, CardScript } from './script'
 
 import { addMilliseconds } from 'date-fns'
 import { millisecondsInMinute } from 'date-fns/constants'
+
+import { WAKE_MIN_MS } from './script'
 
 /**
  * Where an event comes from. The origin decides which effects of the event apply:
  * - `hand`: a press, the end of a drag or a pinch, a field, or a file that the owner picked. Every effect applies.
  * - `answer`: the answer of an ask or the response of a fetch. Every effect applies, except `send`, `open`, and `save`.
  * - `wake`: a wake of the card. The same effects as an answer apply.
- * - `model`: an event from the model in a turn. Only `update`, `end`, and `wake` apply, so the model can start a timer
- *   that it showed, and a card and the model never call each other in a loop.
+ * - `model`: an event from the model in a turn, for the owner. The effects of a press apply, except `send`, `open`, and
+ *   `save`. Its ask and its report go back to the model in the result, because the model is in the turn.
  */
 export type CardEventOrigin = 'hand' | 'answer' | 'wake' | 'model'
 
@@ -84,6 +87,8 @@ export interface CardPartHost {
   ask: (prompt: string, text: string, signal: AbortSignal) => Promise<{ value: unknown } | { error: string }>
   fetch: (request: CardFetchRequest, signal: AbortSignal) => Promise<{ value: unknown } | { error: string }>
   report: (text: string) => void
+  /** Shows an emotion on the character beside the chat, and says the line of an answer with its voice. */
+  act: (act: { emotion?: Emotion, line?: string }) => void
 }
 
 /** The effects that the view of the part runs, because they need the hand of the owner in that view. */
@@ -93,9 +98,20 @@ export interface CardHandEffects {
   save?: { fileName?: string, text: string, type?: string, name?: string }
 }
 
+/**
+ * What an event of the model gives back to the model in place of doing it. The model is in its turn: it answers an ask
+ * with the event `ask.name`, reads a report, and asks the owner to press for `press`.
+ */
+export interface CardModelEffects {
+  ask?: { prompt: string, name: string }
+  report?: string
+  /** The effects that wait for a press of the owner in the view. */
+  press?: Array<'send' | 'open' | 'save'>
+}
+
 /** What an event did. */
 export type CardDispatchResult
-  = | { status: 'done', changed: boolean, text: string, hand?: CardHandEffects }
+  = | { status: 'done', changed: boolean, text: string, hand?: CardHandEffects, model?: CardModelEffects, actions?: CardAction[] }
     | { status: 'problem', problem: string }
 
 /**
@@ -109,6 +125,22 @@ export function livePartOf(messages: readonly ChatHistoryItem[], messageId: stri
   const part = message.slices.find(slice => slice.type === 'part' && slice.id === partId)
   return part?.type === 'part' && !part.ended ? part : undefined
 }
+
+/**
+ * The line that the character says with its voice in an answer to a card: the `line` field of an answer in JSON. A
+ * card asks for this field when it wants the character to speak, so the voice reads no other field.
+ *
+ * @example
+ * lineOf({ index: 112, line: 'Your move.' })
+ * // => 'Your move.'
+ */
+function lineOf(answer: unknown) {
+  const line = typeof answer === 'object' && answer !== null ? (answer as { line?: unknown }).line : undefined
+  return typeof line === 'string' && line.trim() ? line : undefined
+}
+
+/** The longest time between two reads of the clock while a wake waits. A reminder is right to the minute. */
+const WAKE_CHECK_MS = millisecondsInMinute
 
 /** Each press of the owner allows one of each call in the events that follow from it. */
 const PRESS_ALLOWS: readonly CardCall[] = ['ask', 'fetch', 'report']
@@ -161,11 +193,12 @@ export class CardPartRuntime {
   /**
    * Runs one event. A drag can pass the state that it draws now, so the event reads the state under the hand. An event
    * that brings a refusal is `quiet`: it makes no call. `allows` is the budget of the press that the event follows
-   * from, and the event takes its calls from that same array.
+   * from, and the event takes its calls from that same array. `line` is the line of the answer of an ask, which the
+   * character says with the emotion of the event.
    */
-  dispatch(event: CardEvent, origin: CardEventOrigin, options: { base?: { state: unknown, text: string }, allows?: CardCall[], quiet?: true } = {}): Promise<CardDispatchResult> {
+  dispatch(event: CardEvent, origin: CardEventOrigin, options: { base?: { state: unknown, text: string }, allows?: CardCall[], quiet?: true, line?: string } = {}): Promise<CardDispatchResult> {
     const allows = options.allows ?? (origin === 'hand' ? [...PRESS_ALLOWS] : [])
-    const run = this.queue.then(() => this.run(event, origin, options.base, allows, options.quiet ?? false))
+    const run = this.queue.then(() => this.run(event, origin, options.base, allows, options.quiet ?? false, options.line))
     this.queue = run.catch(() => {})
     return run
   }
@@ -208,7 +241,7 @@ export class CardPartRuntime {
     this.held = undefined
   }
 
-  private async run(event: CardEvent, origin: CardEventOrigin, base: { state: unknown, text: string } | undefined, allows: CardCall[], quiet: boolean): Promise<CardDispatchResult> {
+  private async run(event: CardEvent, origin: CardEventOrigin, base: { state: unknown, text: string } | undefined, allows: CardCall[], quiet: boolean, line: string | undefined): Promise<CardDispatchResult> {
     await this.host.load?.()
     const part = this.host.read()
     if (!part) {
@@ -234,13 +267,14 @@ export class CardPartRuntime {
       change.state = update.state
       change.text = text
     }
-    // The model is in a turn already, and an event that brings a refusal must not call again, so neither calls. The
-    // calls take their share of the budget before the wake stores it, so the wake gets only what is left.
-    const calls = origin !== 'model' && !quiet
+    // An event that brings a refusal calls nothing. The model is in its turn, so its ask and its report go back to it in
+    // the result. The calls take their share before the wake stores what is left.
+    const fromModel = origin === 'model'
+    const calls = !fromModel && !quiet
     const report = calls && effects.report && this.take(allows, 'report') ? effects.report : undefined
     // An answer cannot reach a part that ended, so an ended part asks and fetches nothing.
     const askCall = calls && !effects.end && effects.ask ? { ...effects.ask, taken: this.take(allows, 'ask') } : undefined
-    const fetchCall = calls && !effects.end && effects.fetch ? { request: effects.fetch, taken: this.take(allows, 'fetch') } : undefined
+    const fetchCall = !quiet && !effects.end && effects.fetch ? { request: effects.fetch, taken: this.take(allows, 'fetch') } : undefined
 
     // A wake that fires leaves the part, unless the event asks for the next one.
     if (origin === 'wake')
@@ -250,7 +284,9 @@ export class CardPartRuntime {
       change.wake = null
     }
     else if (effects.wake) {
-      change.wake = { at: addMilliseconds(Date.now(), effects.wake.after).getTime(), name: effects.wake.name, value: effects.wake.value }
+      // A wake at a time comes no sooner than the shortest wake after now.
+      const at = 'at' in effects.wake ? Math.max(effects.wake.at, Date.now() + WAKE_MIN_MS) : addMilliseconds(Date.now(), effects.wake.after).getTime()
+      change.wake = { at, name: effects.wake.name, value: effects.wake.value }
       if (allows.length)
         change.wake.allows = [...allows]
     }
@@ -264,6 +300,22 @@ export class CardPartRuntime {
     // report has no answer, so one over the limit drops.
     if (report)
       this.host.report(report)
+    // An emotion costs nothing, so every event shows it. A line comes only with the answer of an ask, so the ask paid
+    // for it.
+    if (effects.act || line)
+      this.host.act({ ...effects.act, ...(line ? { line } : {}) })
+    const model: CardModelEffects = {}
+    if (fromModel) {
+      if (effects.ask && !effects.end)
+        model.ask = { prompt: effects.ask.prompt, name: effects.ask.name ?? 'answer' }
+      if (effects.report)
+        model.report = effects.report
+      const press = (['send', 'open', 'save'] as const).filter(effect => effects[effect] !== undefined)
+      if (press.length)
+        model.press = press
+    }
+    // The model reads the actions of the part as the event left it, where it acts next.
+    const listed = fromModel && !effects.end ? loaded.script.explainActions(part.data, update ? update.state : state, loaded.card, effects.store ? effects.store.value : stored) : undefined
 
     // The last press of a card can end it and give a file or a message at once, for example "Finish and export".
     const hand: CardHandEffects = {}
@@ -277,7 +329,14 @@ export class CardPartRuntime {
           hand.save = effects.save
       }
     }
-    const done: CardDispatchResult = { status: 'done', changed: Boolean(update) || Boolean(change.ended), text, hand: Object.keys(hand).length ? hand : undefined }
+    const done: CardDispatchResult = {
+      status: 'done',
+      changed: Boolean(update) || Boolean(change.ended),
+      text,
+      hand: Object.keys(hand).length ? hand : undefined,
+      model: Object.keys(model).length ? model : undefined,
+      actions: listed && 'actions' in listed && listed.actions.length ? listed.actions : undefined,
+    }
     if (effects.end) {
       this.dispose()
       return done
@@ -350,7 +409,11 @@ export class CardPartRuntime {
     const answer = await this.host.ask(prompt, text, signal)
     if (signal.aborted)
       return
-    await this.dispatch({ name, value: 'value' in answer ? answer.value : { error: answer.error } }, 'answer', { allows })
+    if ('error' in answer) {
+      await this.dispatch({ name, value: { error: answer.error } }, 'answer', { allows })
+      return
+    }
+    await this.dispatch({ name, value: answer.value }, 'answer', { allows, line: lineOf(answer.value) })
   }
 
   private async fetch(request: CardFetchRequest, allows: CardCall[]) {
@@ -365,11 +428,18 @@ export class CardPartRuntime {
   private arm(wake: ChatPartWake, allows: CardCall[]) {
     this.disarm()
     this.armedAt = wake.at
-    this.timer = setTimeout(() => {
+    const fire = () => {
       this.timer = undefined
       this.armedAt = undefined
       void this.dispatch({ name: wake.name, value: wake.value }, 'wake', { allows })
-    }, Math.max(0, wake.at - Date.now()))
+    }
+    // A timer counts the time that the device is awake, and a delay past 24.8 days overflows. The wake reads the clock
+    // at least once a minute, so it fires within a minute of its time after a sleep or a change of the clock.
+    const check = () => {
+      const left = wake.at - Date.now()
+      this.timer = left > WAKE_CHECK_MS ? setTimeout(check, WAKE_CHECK_MS) : setTimeout(fire, Math.max(0, left))
+    }
+    check()
   }
 
   private disarm() {

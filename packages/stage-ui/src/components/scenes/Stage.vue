@@ -25,6 +25,7 @@ import { useBroadcastChannel, useEventListener } from '@vueuse/core'
 // import { createTransformers } from '@xsai-transformers/embed'
 // import embedWorkerURL from '@xsai-transformers/embed/worker?worker&url'
 // import { embed } from '@xsai/embed'
+import { nanoid } from 'nanoid'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 
@@ -608,6 +609,32 @@ chatHookCleanups.push(onAssistantResponseEnd(async (_message, context) => {
   if (!holdsVoice(context))
     return
   void voice.finishResponse(context).catch(error => console.error('Speech response completion failed', error))
+}))
+
+// A card plays an emotion and a line on the character as a reply does. The line does not answer a message of the
+// owner, so it plays as a notice: it waits for the reply that the character says now, and does not stop it.
+chatHookCleanups.push(cardRuntime.onAct(({ sessionId, emotion, line }) => {
+  const token = emotion ? `<|ACT ${JSON.stringify({ emotion: { name: emotion, intensity: 1 } })}|>` : undefined
+  if (!line || speechMuted.value) {
+    if (token)
+      void playSpecialToken(token)
+    return
+  }
+  void (async () => {
+    const turn = { sessionId, turnId: nanoid() }
+    voice.startResponse(turn, { notice: true })
+    try {
+      setupAnalyser()
+      await setupLipSync()
+      const speech = voice.getSpeech(turn)
+      if (token)
+        speech?.special(token)
+      await speech?.write(line)
+    }
+    finally {
+      await voice.finishResponse(turn)
+    }
+  })().catch(error => console.error('[card] The line of a card did not play:', errorMessageFrom(error)))
 }))
 
 // Resume audio context on first user interaction (browser requirement)

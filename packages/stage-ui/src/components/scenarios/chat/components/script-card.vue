@@ -168,6 +168,8 @@ function createPreviewRuntime() {
     fetch: fetchForCard,
     // A preview sends nothing to the chat.
     report: () => {},
+    // A preview has no stage of a character.
+    act: () => {},
   }
   return new CardPartRuntime(host)
 }

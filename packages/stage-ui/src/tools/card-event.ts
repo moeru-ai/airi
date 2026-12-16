@@ -1,8 +1,8 @@
 import type { ChatHistoryItem, Recipe } from '@proj-airi/core-agent'
 import type { Tool } from '@xsai/shared-chat'
 
-import type { CardDispatchResult } from '../libs/bubble-cards/part-runtime'
-import type { CardEvent } from '../libs/bubble-cards/script'
+import type { CardDispatchResult, CardModelEffects } from '../libs/bubble-cards/part-runtime'
+import type { CardAction, CardEvent } from '../libs/bubble-cards/script'
 import type { CardPlace } from '../stores/chat/card-runtime'
 
 import { rawTool } from '@xsai/tool'
@@ -24,12 +24,13 @@ const cardEventParameters = strictObject({
  * What the tool returns. The model reads it as JSON.
  * - `updated`: the card took the event and shows `text` now.
  * - `unchanged`: the card took the event and changed nothing.
+ *
+ * Both carry what the card gives back to the model (see `CardModelEffects`) and the actions that the card takes now.
  * - `waits`: the card shows in the reply that the model writes now. It takes the event when the reply ends.
  * - `problems`: the event did not reach a card. Nothing changed.
  */
 type CardEventResult
-  = | { status: 'updated', text: string }
-    | { status: 'unchanged', text: string }
+  = | ({ status: 'updated' | 'unchanged', text: string, actions?: CardAction[] } & CardModelEffects)
     | { status: 'waits' }
     | { status: 'problems', problems: string[] }
 
@@ -51,9 +52,9 @@ function partOf(messages: readonly ChatHistoryItem[], kind: string, partId: stri
  * next move of the character in a game. The runtime of the part runs it through the card script, and the part changes
  * in place, so a game keeps one board. The model writes no state itself: only the update of the script reaches the part.
  *
- * An event from the model keeps the update, the end, and the wake, so the model can start a timer that it showed. A
- * send, a report, an ask, or a fetch from it drops, so a card and the model cannot call each other in a loop. A part
- * that ended takes no events.
+ * An event from the model works as a press of the owner, because the model acts for the owner. Its ask and its report
+ * come back in the result, and the model answers an ask with the event that it names. A send, an open, or a save waits
+ * for a press of the owner. A part that ended takes no events.
  *
  * A part that the reply of this turn shows is stored only when the reply ends, and the runtime reads stored parts. Its
  * events wait in `dispatchAfterReply` until then. Such a part is the latest of its kind, so an event without a part goes
@@ -76,8 +77,9 @@ export async function createCardEventTool(options: {
       name: CARD_EVENT_TOOL_NAME,
       description: [
         'Sends an event to a card that this conversation shows, as if the card got it, for example your move in a game that its card shows. The card changes in place, so do not show a new part for it.',
-        'Use it when the steps of a recipe say so, when a card sent you a message that needs your answer in that card, or to start a card that you showed, for example a timer that the owner asked you to set.',
-        'The card keeps the update, the end, and a wake of the event. It asks, fetches, and reports nothing from it.',
+        'Use it when the owner asks you to do something on a card, when the steps of a recipe say so, when a card sent you a message that needs your answer in that card, or to start a card that you showed.',
+        'A card that lists actions takes them as events: the results of builtIn_showPart and of this tool list them, with the shape of their values. For a card without actions, read its events with builtIn_readRecipe.',
+        'The event works as a press of the owner. The result gives back what the card asks you, which you answer with the event that `ask.name` names, what it reports, and in `press` what waits for the owner to press on the card.',
         'A card that you show in this reply takes the event when the reply ends, so the result does not say its text yet.',
         `The kinds: ${cards.map(({ recipe, kind }) => `${kind} (recipe "${recipe.name}")`).join(', ')}.`,
       ].join('\n'),
@@ -112,7 +114,7 @@ export async function createCardEventTool(options: {
         const result = await options.dispatch({ sessionId: options.sessionId, messageId: found.messageId, partId: found.part.id, kind: entry.kind }, event)
         if (result.status === 'problem')
           return JSON.stringify({ status: 'problems', problems: [result.problem] } satisfies CardEventResult)
-        return JSON.stringify({ status: result.changed ? 'updated' : 'unchanged', text: result.text } satisfies CardEventResult)
+        return JSON.stringify({ status: result.changed ? 'updated' : 'unchanged', text: result.text, ...result.model, ...(result.actions ? { actions: result.actions } : {}) } satisfies CardEventResult)
       },
     }),
   ]

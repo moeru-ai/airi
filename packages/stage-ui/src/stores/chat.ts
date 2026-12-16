@@ -31,6 +31,7 @@ import { getTraceSink, LOCAL_AGENT_ACTOR } from '../composables/use-trace'
 import { modelDeclaresImageInput, useChatVision } from '../composables/vision/use-chat-vision'
 import { useVisionInference } from '../composables/vision/use-vision-inference'
 import { storedFor } from '../libs/bubble-cards/card-storage'
+import { recipeScriptOf } from '../libs/bubble-cards/recipe-scripts'
 import { inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
@@ -744,7 +745,13 @@ export const useChatStore = defineStore('chat', () => {
     ]
     /** The tools of recipes in this session: the tools of their modules, their cards, and the events of their cards. */
     const recipeTools = async (usable: readonly Recipe[]) => [
-      ...await createShowPartTool(usable, (partId, kind) => cardRuntime.showInReply(turnId, partId, kind)),
+      ...await createShowPartTool(usable, (partId, kind) => cardRuntime.showInReply(turnId, partId, kind), async (recipe, card, data) => {
+        // A new part has no state yet. Its actions can read the storage of the recipe.
+        const script = await recipeScriptOf(recipe)
+        const userId = chatSession.index?.userId
+        const listed = script.explainActions(data, undefined, card, userId ? storedFor(script, await recipeStorage.load(recipe.id, userId)) : null)
+        return 'actions' in listed ? listed.actions : []
+      }),
       ...await createCardEventTool({
         recipes: usable,
         sessionId,

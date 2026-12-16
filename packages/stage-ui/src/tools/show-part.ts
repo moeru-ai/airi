@@ -1,6 +1,8 @@
 import type { ChatSlicesPart, Recipe, ToolContent } from '@proj-airi/core-agent'
 import type { Tool } from '@xsai/shared-chat'
 
+import type { CardAction } from '../libs/bubble-cards/script'
+
 import { rawTool } from '@xsai/tool'
 import { nanoid } from 'nanoid'
 import { array, description, literal, minLength, object, parseJson, pipe, safeParse, strictObject, string, union } from 'valibot'
@@ -18,7 +20,7 @@ export const SHOW_PART_TOOL_NAME = 'builtIn_showPart'
  */
 export type ShowPartResult
   = | { status: 'problems', problems: string[] }
-    | { status: 'shown', part: string }
+    | { status: 'shown', part: string, actions?: CardAction[] }
 
 const showPartParameters = strictObject({
   kind: pipe(string(), minLength(1), description('The kind of the part, one of the kinds that the description lists.')),
@@ -58,9 +60,10 @@ export const showPartContent: ToolContent = { kind: 'part', contentOf: partOf }
 /**
  * Creates the tool that shows a part in the reply, drawn by a card of a usable recipe. The steps of a recipe tell the
  * model when to show its parts, and the example of each card shows the model the shape of its data. `onShown` gets each
- * part that the reply shows, so the model can send it events before the reply is stored.
+ * part that the reply shows, so the model can send it events before the reply is stored. `actionsOf` lists what the
+ * model can do on the new part, so the model knows it before its first event.
  */
-export async function createShowPartTool(recipes: readonly Recipe[], onShown: (partId: string, kind: string) => void): Promise<Tool[]> {
+export async function createShowPartTool(recipes: readonly Recipe[], onShown: (partId: string, kind: string) => void, actionsOf: (recipe: Recipe, card: string, data: unknown) => Promise<CardAction[]>): Promise<Tool[]> {
   const cards = recipes.flatMap(recipe => (recipe.cards ?? []).map(card => ({ recipe, card, kind: recipeCardKind(recipe.id, card.name) })))
   if (cards.length === 0)
     return []
@@ -69,6 +72,7 @@ export async function createShowPartTool(recipes: readonly Recipe[], onShown: (p
       name: SHOW_PART_TOOL_NAME,
       description: [
         'Shows a part in your reply, drawn by a card of a recipe. Use it when the steps of a recipe say to show something. The card draws the data, so the owner sees it instead of text.',
+        'The result lists the actions of a card that has them. When the owner asks you to do something on the card, send one with builtIn_cardEvent.',
         'The cards, with an example of their data:',
         ...cards.map(({ recipe, card, kind }) => `- ${kind} (recipe "${recipe.name}", card "${card.name}"): ${JSON.stringify(card.example.data)}`),
       ].join('\n'),
@@ -93,7 +97,8 @@ export async function createShowPartTool(recipes: readonly Recipe[], onShown: (p
         // The call names the part now, so the model can send its events to this part later.
         const part = nanoid()
         onShown(part, entry.kind)
-        return JSON.stringify({ status: 'shown', part } satisfies ShowPartResult)
+        const actions = await actionsOf(entry.recipe, entry.card.name, data)
+        return JSON.stringify({ status: 'shown', part, ...(actions.length ? { actions } : {}) } satisfies ShowPartResult)
       },
     }),
   ]
