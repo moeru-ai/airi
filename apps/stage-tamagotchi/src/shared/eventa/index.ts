@@ -44,6 +44,13 @@ export const electronCenterMainWindow = defineInvokeEventa<Rectangle>('eventa:in
 export const electronOpenEditor = defineInvokeEventa<void>('eventa:invoke:electron:windows:editor:open')
 export const electronOpenSettings = defineInvokeEventa<void, { route?: string }>('eventa:invoke:electron:windows:settings:open')
 /**
+ * Opens the Cloud announcements in a window of their own. `announcementId` selects one, for example the
+ * announcement that an operator marked to open by itself on desktop.
+ */
+export const electronOpenAnnouncements = defineInvokeEventa<void, { announcementId?: string } | undefined>('eventa:invoke:electron:windows:announcements:open')
+/** Selects one announcement in the announcements window that is already open. */
+export const electronAnnouncementsSelect = defineEventa<{ announcementId: string }>('eventa:event:electron:windows:announcements:select')
+/**
  * What the fullscreen mode shows on the right, in either window that hosts it.
  *
  * - `settings`: the settings pages.
@@ -656,6 +663,15 @@ export interface ElectronMcpCallToolPayload {
   attribution?: import('./computer-use').InvocationAttributionPayload
 }
 
+/** Private Eventa return only. Never part of the model-facing MCP result. */
+export interface ElectronMcpRendererReceipt {
+  sessionId: string
+  turnId: string
+  requestId: string
+  toolCallId: string
+  executionId: string
+}
+
 export interface ElectronMcpCallToolResult {
   content?: Array<Record<string, unknown>>
   structuredContent?: Record<string, unknown>
@@ -685,7 +701,7 @@ export const electronMcpOpenConfigFile = defineInvokeEventa<{ path: string }>('e
 export const electronMcpApplyAndRestart = defineInvokeEventa<ElectronMcpApplyResult>('eventa:invoke:electron:mcp:apply-and-restart')
 export const electronMcpGetRuntimeStatus = defineInvokeEventa<ElectronMcpRuntimeStatus>('eventa:invoke:electron:mcp:get-runtime-status')
 export const electronMcpListTools = defineInvokeEventa<ElectronMcpToolDescriptor[], { name?: string } | undefined>('eventa:invoke:electron:mcp:list-tools')
-export const electronMcpCallTool = defineInvokeEventa<ElectronMcpCallToolResult, ElectronMcpCallToolPayload>('eventa:invoke:electron:mcp:call-tool')
+export const electronMcpCallTool = defineInvokeEventa<ElectronMcpCallToolResult & { rendererReceipt?: ElectronMcpRendererReceipt }, ElectronMcpCallToolPayload>('eventa:invoke:electron:mcp:call-tool')
 export const electronMcpReadConfigText = defineInvokeEventa<ElectronMcpConfigText>('eventa:invoke:electron:mcp:read-config-text')
 export const electronMcpWriteConfigText = defineInvokeEventa<ElectronMcpConfigText, { text: string }>('eventa:invoke:electron:mcp:write-config-text')
 export const electronMcpTestServer = defineInvokeEventa<ElectronMcpTestResult, ElectronMcpTestPayload>('eventa:invoke:electron:mcp:test-server')

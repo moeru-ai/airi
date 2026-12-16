@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useElementSize } from '@vueuse/core'
-import { useTemplateRef, watch } from 'vue'
+import { useElementSize, useMutationObserver } from '@vueuse/core'
+import { nextTick, useTemplateRef, watch } from 'vue'
 
 import { drawWaveformBars, RECORDING_WAVEFORM_BARS, waveformSlots } from '../../../../libs/voice/waveform'
 
@@ -8,6 +8,8 @@ const props = defineProps<{
   /** The newest microphone level, from 0 to 1. Each new value adds one bar while `active` is true. */
   level: number
   active: boolean
+  /** Optional tone token from the host. Changing it redraws bars with the updated text color. */
+  tone?: string
 }>()
 
 /** Levels kept for a wide canvas. At the host's 20 Hz level rate, 240 levels are 12 seconds. */
@@ -48,6 +50,10 @@ watch(() => props.active, (active) => {
 })
 
 watch([width, height], draw)
+watch(() => props.tone, () => {
+  void nextTick(draw)
+})
+useMutationObserver(() => typeof document === 'undefined' ? null : document.documentElement, draw, { attributes: true, attributeFilter: ['class'] })
 </script>
 
 <template>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { OnboardingDialog, OnboardingStepAnalyticsNotice, StartupOverlay, ToasterRoot } from '@proj-airi/stage-ui/components'
+import { useStagePush } from '@proj-airi/stage-layouts/composables/use-stage-push'
+import { OnboardingDialog, OnboardingStepAnalyticsNotice, StartupOverlay, ToasterPWAUpdateReady, ToasterRoot } from '@proj-airi/stage-ui/components'
 import { useInferencePreload } from '@proj-airi/stage-ui/composables'
 import { useStartupResourceTimeout } from '@proj-airi/stage-ui/composables/use-startup-resource-timeout'
 import { usePiniaSynced } from '@proj-airi/stage-ui/libs/pinia'
@@ -23,8 +24,9 @@ import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage
 import { useStartupResourcesStore } from '@proj-airi/stage-ui/stores/startup-resources'
 import { ErrorBoundary, useTheme } from '@proj-airi/ui'
 import { StageTransitionGroup } from '@proj-airi/ui-transitions'
+import { useElementSize } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterView, useRouter } from 'vue-router'
 import { toast, Toaster } from 'vue-sonner'
@@ -34,7 +36,58 @@ import PerformanceOverlay from './components/Devtools/PerformanceOverlay.vue'
 import { useDevicePermissions } from './composables/device-permissions'
 import { usePWAStore } from './stores/pwa'
 
-usePWAStore()
+const pwa = usePWAStore()
+const { status: pwaStatus, progress: pwaProgress, isPromptVisible: pwaPromptVisible, promptLayout: pwaPromptLayout } = storeToRefs(pwa)
+/** On the phone stage, the side drawer pushes the island with the stage. */
+const stagePush = useStagePush()
+/** The prompt slides in from the edge that it stands at. The 400 ms of its transition are its own timing. */
+const pwaPromptOffscreen = computed(() => pwaPromptLayout.value === 'mobile' ? '-translate-y-full opacity-0' : 'translate-y-full opacity-0')
+
+/**
+ * Where the toaster stands, as its own list says: the offsets and the layer that vue-sonner gives it. The list stays in
+ * the page also without toasts. The update prompt stands where the toasts stand, so it follows the toaster and has no
+ * numbers of its own.
+ */
+const toasterPlace = shallowRef<{ right: string, bottom: string, mobileTop: string, mobileLeft: string, mobileRight: string, layer: string }>()
+function readToasterPlace() {
+  const list = document.querySelector<HTMLElement>('[data-sonner-toaster]')
+  if (!list)
+    return
+  const style = getComputedStyle(list)
+  const read = (name: string) => style.getPropertyValue(name).trim()
+  toasterPlace.value = {
+    right: read('--offset-right'),
+    bottom: read('--offset-bottom'),
+    mobileTop: read('--mobile-offset-top'),
+    mobileLeft: read('--mobile-offset-left'),
+    mobileRight: read('--mobile-offset-right'),
+    layer: style.zIndex,
+  }
+}
+onMounted(readToasterPlace)
+watch(pwaPromptVisible, (visible) => {
+  if (visible)
+    readToasterPlace()
+})
+
+const pwaPromptElement = useTemplateRef<HTMLElement>('pwaPrompt')
+const { height: pwaPromptHeight } = useElementSize(pwaPromptElement, undefined, { box: 'border-box' })
+/** On a phone the island stands where a toast at the top stands. On a wide screen the card stands where the toasts stand. */
+const pwaPromptStyle = computed(() => {
+  const place = toasterPlace.value
+  if (!place)
+    return undefined
+  return pwaPromptLayout.value === 'mobile'
+    ? { top: `calc(${place.mobileTop} + max(env(safe-area-inset-top), 0px))`, left: place.mobileLeft, right: place.mobileRight, zIndex: place.layer }
+    : { right: place.right, bottom: place.bottom, zIndex: place.layer }
+})
+/**
+ * On a wide screen the update card stays until the user answers, so the toasts make room above it and it covers none of
+ * them. The toaster moves up by the height of the card and by its own gap between toasts.
+ */
+const toasterStyle = computed(() => pwaPromptVisible.value && pwaPromptLayout.value === 'desktop' && pwaPromptHeight.value > 0
+  ? { translate: `0 calc(-1 * (${Math.ceil(pwaPromptHeight.value)}px + var(--gap)))` }
+  : undefined)
 
 const contextBridgeStore = useContextBridgeStore()
 const authStore = useAuthStore()
@@ -242,8 +295,42 @@ watch(() => router.currentRoute.value.meta.onboarding, (onboarding, previous) =>
     </StageTransitionGroup>
 
     <ToasterRoot @close="id => toast.dismiss(id)">
-      <Toaster />
+      <Toaster
+        :theme="isDark ? 'dark' : 'light'"
+        :mobile-offset="{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)', left: '16px', right: '16px' }"
+        :style="toasterStyle"
+      />
     </ToasterRoot>
+
+    <!--
+      The update prompt stays until the user answers, and its height changes with its state, so it has a layer of its own
+      instead of a toast: a toast spans the whole top of a phone and keeps its first height. It stands where the toasts
+      stand, as the toaster reports it. On a phone only the island takes the pointer, so the buttons beside it work.
+    -->
+    <Transition
+      enter-active-class="transition-[transform,opacity] duration-400 ease-[ease] motion-reduce:transition-none"
+      leave-active-class="transition-[transform,opacity] duration-400 ease-[ease] motion-reduce:transition-none"
+      :enter-from-class="pwaPromptOffscreen"
+      :leave-to-class="pwaPromptOffscreen"
+    >
+      <div
+        v-if="pwaPromptVisible"
+        ref="pwaPrompt"
+        :style="pwaPromptStyle"
+        :class="['fixed', pwaPromptLayout === 'mobile' ? 'pointer-events-none' : '']"
+      >
+        <div :style="pwaPromptLayout === 'mobile' ? stagePush : undefined">
+          <ToasterPWAUpdateReady
+            :status="pwaStatus === 'idle' ? 'ready' : pwaStatus"
+            :progress="pwaProgress"
+            :layout="pwaPromptLayout"
+            @update="pwa.acceptUpdate()"
+            @dismiss="pwa.dismissPrompt()"
+            @retry="pwa.retryUpdate()"
+          />
+        </div>
+      </div>
+    </Transition>
 
     <!-- First Time Setup Dialog -->
     <OnboardingDialog

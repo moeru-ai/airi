@@ -48,6 +48,7 @@ async function openReceipt() {
     size="sm"
     :label="t('settings.pages.billing.viewReceipt')"
     icon="i-solar:arrow-right-up-linear"
+    icon-position="end"
     :loading="loading"
     :aria-busy="loading"
     @click="openReceipt"

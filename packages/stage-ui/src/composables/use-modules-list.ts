@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n'
 
 import factorioIcon from '../assets/factorio-simple.png'
 
-import { useMemoryStore } from '../stores/memory'
+import { useMcpStore } from '../stores/mcp'
 import { useArtistryStore } from '../stores/modules/artistry'
 import { useConsciousnessStore } from '../stores/modules/consciousness'
 import { useDiscordStore } from '../stores/modules/discord'
@@ -49,7 +49,7 @@ export function useModulesList() {
   const factorioStore = useFactorioStore()
   const homeAssistantStore = useHomeAssistantStore()
   const artistryStore = useArtistryStore()
-  const memoryStore = useMemoryStore()
+  const mcpStore = useMcpStore()
   const toolCardsStore = useToolCardsStore()
   const beatSyncState = ref<BeatSyncDetectorState>()
   const beatSyncSupported = isBeatSyncSupported()
@@ -130,15 +130,6 @@ export function useModulesList() {
       category: 'essential',
     },
     {
-      id: 'memory-long-term',
-      name: t('settings.pages.modules.memory-long-term.title'),
-      description: t('settings.pages.modules.memory-long-term.description'),
-      icon: 'i-solar:book-bookmark-bold-duotone',
-      to: '/settings/modules/memory-long-term',
-      configured: memoryStore.enabled,
-      category: 'essential',
-    },
-    {
       id: 'tool-cards',
       name: t('settings.pages.modules.tool-cards.title'),
       description: t('settings.pages.modules.tool-cards.description'),
@@ -198,7 +189,7 @@ export function useModulesList() {
       description: t('settings.pages.modules.mcp-server.description'),
       icon: 'i-solar:server-bold-duotone',
       to: '/settings/modules/mcp',
-      configured: false,
+      configured: mcpStore.connected,
       category: 'essential',
     },
     ...(beatSyncSupported

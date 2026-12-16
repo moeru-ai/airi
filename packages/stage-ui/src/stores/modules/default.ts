@@ -15,6 +15,50 @@ const officialModuleDefaults = {
 } as const
 
 /**
+ * Reads the last known official transcription catalog.
+ *
+ * Use when:
+ * - Authentication defaults decide whether official transcription can be configured and selected.
+ *   The decision must not wait for the network. {@link refreshOfficialTranscriptionCatalog} updates the state later.
+ *
+ * Returns:
+ * - `listed: false` only after the server answered with no models, that is, the operator delisted it.
+ * - The server default model and the listed model ids, or `null` for both before a catalog loaded.
+ */
+function readOfficialTranscriptionListing(): { listed: boolean, defaultModel: string | null, modelIds: string[] | null } {
+  const providerStore = useProviderStore()
+  const listed = providerStore.providerAvailabilityOverrides[OFFICIAL_TRANSCRIPTION_PROVIDER_ID] !== false
+  const models = providerStore.getModelsForProvider(OFFICIAL_TRANSCRIPTION_PROVIDER_ID)
+  if (models.length === 0)
+    return { listed, defaultModel: null, modelIds: null }
+
+  return {
+    listed,
+    defaultModel: providerStore.getDefaultModelForProvider(OFFICIAL_TRANSCRIPTION_PROVIDER_ID),
+    modelIds: models.map(model => model.id),
+  }
+}
+
+/**
+ * Loads the official transcription catalog from the server and stores its availability.
+ *
+ * Use when:
+ * - A signed-in session starts. Run it outside the authentication queue, then apply the defaults again.
+ *
+ * Returns:
+ * - `true` when the server answered. A failed request returns `false` and keeps the last known state.
+ */
+export async function refreshOfficialTranscriptionCatalog(): Promise<boolean> {
+  const providerStore = useProviderStore()
+  const catalog = await providerStore.fetchModelsForProvider(OFFICIAL_TRANSCRIPTION_PROVIDER_ID)
+  if (catalog.available === undefined)
+    return false
+
+  await providerStore.setProviderAvailabilityOverride(OFFICIAL_TRANSCRIPTION_PROVIDER_ID, catalog.available)
+  return true
+}
+
+/**
  * Applies official defaults to empty inference modules.
  *
  * The caller must own synchronized Pinia leadership. This command keeps the
@@ -43,8 +87,25 @@ export async function configureAsDefaultsIfEmpty(): Promise<boolean> {
   const providerStore = useProviderStore()
   const providerConfigStore = useProviderConfigStore()
   const managedOfficialProviders = new Set<string>(Object.values(officialModuleDefaults).map(module => module.provider))
+  const officialTranscription = readOfficialTranscriptionListing()
+  const hearingDefaultModel = officialTranscription.defaultModel ?? officialModuleDefaults.hearing.model
 
   let changed = false
+  // The server can delist official transcription. Then it is neither configured nor selected.
+  if (!officialTranscription.listed) {
+    managedOfficialProviders.delete(OFFICIAL_TRANSCRIPTION_PROVIDER_ID)
+    if (providerConfigStore.configuredProviders[OFFICIAL_TRANSCRIPTION_PROVIDER_ID] || providerConfigStore.addedProviders[OFFICIAL_TRANSCRIPTION_PROVIDER_ID]) {
+      await providerStore.setProviderUnconfigured(OFFICIAL_TRANSCRIPTION_PROVIDER_ID)
+      changed = true
+    }
+    if (usesOfficialHearing) {
+      hearingStore.activeTranscriptionProvider = ''
+      hearingStore.activeTranscriptionModel = ''
+      hearingStore.activeCustomModelName = ''
+      changed = true
+    }
+  }
+
   for (const provider of managedOfficialProviders) {
     if (providerConfigStore.configuredProviders[provider] && providerConfigStore.addedProviders[provider])
       continue
@@ -66,15 +127,21 @@ export async function configureAsDefaultsIfEmpty(): Promise<boolean> {
     changed = true
   }
 
-  if (needsHearingDefault) {
+  // A delisted provider gets no default. The hearing selection stays empty.
+  if (officialTranscription.listed && needsHearingDefault) {
     hearingStore.activeCustomModelName = ''
     hearingStore.activeTranscriptionProvider = officialModuleDefaults.hearing.provider
-    hearingStore.activeTranscriptionModel = officialModuleDefaults.hearing.model
+    hearingStore.activeTranscriptionModel = hearingDefaultModel
     changed = true
   }
-  else if (usesOfficialHearing && !hearingStore.activeTranscriptionModel) {
+  // A model that the server no longer lists is replaced with the server default.
+  // Before a catalog loads, there are no model ids, so the selection stays.
+  else if (officialTranscription.listed && usesOfficialHearing && (
+    !hearingStore.activeTranscriptionModel
+    || (officialTranscription.modelIds !== null && !officialTranscription.modelIds.includes(hearingStore.activeTranscriptionModel))
+  )) {
     hearingStore.activeCustomModelName = ''
-    hearingStore.activeTranscriptionModel = officialModuleDefaults.hearing.model
+    hearingStore.activeTranscriptionModel = hearingDefaultModel
     changed = true
   }
 

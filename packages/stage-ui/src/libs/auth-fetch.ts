@@ -1,7 +1,21 @@
+import type { ResponseTimeoutOptions } from '@proj-airi/stage-shared/request-timeout'
+
+import { DEFAULT_RESPONSE_TIMEOUT_MS, fetchWithResponseTimeout } from '@proj-airi/stage-shared/request-timeout'
+
 import { useAuthStore } from '../stores/auth'
 import { getAuthSessionBackend } from './auth-backend'
 import { getAnalyticsIdentityHeaders } from './product-signals'
 import { SERVER_URL } from './server'
+
+export interface AuthedFetchOptions extends ResponseTimeoutOptions {
+  /**
+   * Refreshes the access token and retries once after a 401. Default `true`.
+   *
+   * Set `false` for a request that needs a fresh sign-in, for example account deletion.
+   * Its 401 means "sign in again", and a refreshed token cannot change that.
+   */
+  refreshOn401?: boolean
+}
 
 /**
  * Fetch wrapper that attaches platform credentials and, in token mode, refreshes
@@ -12,13 +26,19 @@ import { SERVER_URL } from './server'
  *
  * Request headers apply unless `init.headers` replaces them. Each attempt clones
  * the Request so its body stays available for the retry.
+ *
+ * Each attempt fails with a `TimeoutError` when the response headers do not arrive
+ * within `options.responseTimeoutMs`. The default is {@link DEFAULT_RESPONSE_TIMEOUT_MS}.
+ * `options.refreshOn401: false` returns the first 401 without a refresh or a retry.
  */
 export async function authedFetch(
   input: RequestInfo | URL,
   init?: RequestInit,
+  options?: AuthedFetchOptions,
 ): Promise<Response> {
   const backend = getAuthSessionBackend()
   const request = input instanceof Request ? input : undefined
+  const timeoutMs = options?.responseTimeoutMs === undefined ? DEFAULT_RESPONSE_TIMEOUT_MS : options.responseTimeoutMs
 
   if (backend?.mode === 'cookie') {
     const apiTarget = isApiRequest(input)
@@ -28,12 +48,12 @@ export async function authedFetch(
       for (const [name, value] of Object.entries(identityHeaders))
         headers.set(name, value)
     }
-    const response = await fetch(request ? request.clone() : input, {
+    const response = await fetchWithResponseTimeout(fetch, request ? request.clone() : input, {
       ...init,
       headers,
       credentials: apiTarget ? 'include' : 'omit',
-    })
-    if (response.status === 401 && apiTarget)
+    }, timeoutMs)
+    if (response.status === 401 && apiTarget && options?.refreshOn401 !== false)
       void backend.fetchSession()
     return response
   }
@@ -50,7 +70,7 @@ export async function authedFetch(
       for (const [name, value] of Object.entries(identityHeaders))
         headers.set(name, value)
     }
-    return fetch(request ? request.clone() : input, { ...init, headers, credentials: 'omit' })
+    return fetchWithResponseTimeout(fetch, request ? request.clone() : input, { ...init, headers, credentials: 'omit' }, timeoutMs)
   }
 
   const attemptedToken = backend
@@ -60,7 +80,7 @@ export async function authedFetch(
     return new Response(null, { status: 401, statusText: 'Session changed before request' })
 
   const response = await doFetch(attemptedToken)
-  if (response.status !== 401)
+  if (response.status !== 401 || options?.refreshOn401 === false)
     return response
 
   // Don't recurse on the token endpoint itself

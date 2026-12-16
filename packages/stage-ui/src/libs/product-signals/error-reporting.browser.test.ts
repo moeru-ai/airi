@@ -12,7 +12,9 @@ afterEach(() => {
 
 describe('error reporting', () => {
   it('queues Vue errors and lifecycle values until the adapter loads, then applies them', async () => {
-    vi.stubEnv('VITE_ENABLE_ANALYTICS', 'true')
+    // Only an official release build sends error reports. An installed app on the official server is one.
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('RUNTIME_ENVIRONMENT', 'electron')
     vi.spyOn(console, 'error').mockImplementation(() => {})
     let consent = true
     let resolveAdapter!: (adapter: ErrorReportingAdapter) => void
@@ -43,5 +45,15 @@ describe('error reporting', () => {
 
     setErrorReportingUser(null)
     expect(adapter.setUser).toHaveBeenLastCalledWith(null)
+  })
+
+  it('does not start on a web page outside the hosted domains', () => {
+    // The test page runs on a local host, which the AIRI team does not host.
+    vi.stubEnv('DEV', false)
+    const loader = vi.fn()
+
+    startErrorReporting(createApp({}), () => true, loader)
+
+    expect(loader).not.toHaveBeenCalled()
   })
 })

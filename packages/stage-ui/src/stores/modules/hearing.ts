@@ -382,9 +382,13 @@ export const useHearingStore = defineStore('hearing-store', () => {
     if (providersStore.findProviderDefinition(provider)?.requiresCredentials === false)
       await providersStore.initializeProvider(provider)
 
-    if (providersStore.supportsModelListing(provider)) {
-      await providersStore.fetchModelsForProvider(provider)
-    }
+    if (!providersStore.supportsModelListing(provider))
+      return
+
+    const catalog = await providersStore.fetchModelsForProvider(provider)
+    // The server can delist an account-owned provider. Hide it until the server lists it again.
+    if (catalog.available !== undefined)
+      await providersStore.setProviderAvailabilityOverride(provider, catalog.available)
   }
 
   async function getModelsForProvider(provider: string) {

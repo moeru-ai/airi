@@ -11,6 +11,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { createOpenAiSpeechService } from './index'
 
 function makeSpeechService(routeTts: LlmRouterService['routeTts']) {
+  const releaseVoiceSession = vi.fn()
+  const voiceUsage = {
+    openSession: vi.fn(() => releaseVoiceSession),
+    recordUsage: vi.fn(async () => {}),
+  }
   const operationDurationRecord = vi.fn()
   const fluxConsumedAdd = vi.fn()
   const genAi = Object.assign({} as GenAiMetrics, {
@@ -38,9 +43,10 @@ function makeSpeechService(routeTts: LlmRouterService['routeTts']) {
       assertTtsVoiceEnabled: vi.fn(async () => {}),
     }),
     genAi,
+    voiceUsage: voiceUsage as never,
   })
 
-  return { service, operationDurationRecord }
+  return { service, operationDurationRecord, voiceUsage, releaseVoiceSession }
 }
 
 describe('createOpenAiSpeechService telemetry', () => {
@@ -97,5 +103,44 @@ describe('createOpenAiSpeechService telemetry', () => {
       'http.response.status_code': 502,
       [ATTR_ERROR_TYPE]: '502',
     })
+  })
+
+  it('records raw characters and UTF-8 bytes after the upstream answers, and closes the session', async () => {
+    const { service, voiceUsage, releaseVoiceSession } = makeSpeechService(vi.fn(async (_req, ctx) => {
+      if (ctx)
+        ctx.provider = 'api.stepfun.ai'
+      return new Response('audio', { status: 200, headers: { 'content-type': 'audio/mpeg' } })
+    }))
+
+    const response = await service.handleSpeechRequest({
+      userId: 'user-1',
+      body: { model: 'stepfun/stepaudio-2.5-tts', input: 'hi 你好', voice: 'cixingnansheng' },
+    })
+
+    expect(response.status).toBe(200)
+    expect(voiceUsage.openSession).toHaveBeenCalledWith({ kind: 'tts', model: 'stepfun/stepaudio-2.5-tts', stream: false })
+    expect(releaseVoiceSession).toHaveBeenCalledTimes(1)
+    expect(voiceUsage.recordUsage).toHaveBeenCalledWith({
+      kind: 'tts',
+      provider: 'api.stepfun.ai',
+      model: 'stepfun/stepaudio-2.5-tts',
+      stream: false,
+      chars: 5,
+      utf8Bytes: 9,
+    })
+  })
+
+  it('closes the session without usage when routing fails', async () => {
+    const { service, voiceUsage, releaseVoiceSession } = makeSpeechService(vi.fn(async () => {
+      throw new Error('upstream down')
+    }))
+
+    await expect(service.handleSpeechRequest({
+      userId: 'user-1',
+      body: { model: 'stepfun/stepaudio-2.5-tts', input: 'hello', voice: 'cixingnansheng' },
+    })).rejects.toBeDefined()
+
+    expect(releaseVoiceSession).toHaveBeenCalledTimes(1)
+    expect(voiceUsage.recordUsage).not.toHaveBeenCalled()
   })
 })

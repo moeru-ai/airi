@@ -2,6 +2,8 @@ import type { ChatAssistantMessage, ChatHistoryItem } from '@proj-airi/core-agen
 import type { NewMessagesPayload, WireMessage } from '@proj-airi/server-sdk-shared'
 import type { CommonContentPart } from '@xsai/shared-chat'
 
+import { questionsText } from '../../tools/ask-questions'
+
 const EMPTY_ATTACHMENT_REFS: ReadonlyMap<string, string> = new Map()
 
 /**
@@ -15,7 +17,8 @@ const EMPTY_ATTACHMENT_REFS: ReadonlyMap<string, string> = new Map()
  * Expects:
  * - Tool-result and tool-call slices are dropped silently. If you need full
  *   fidelity, wait until the server-side schema grows structured content.
- * - A card uploads as its text, in its own paragraph.
+ * - A card and a part upload as their text, each in its own paragraph. Questions upload with the labels of their
+ *   answers, in one paragraph.
  *
  * Returns:
  * - The text and card slices for assistant messages with slice arrays; otherwise
@@ -28,15 +31,19 @@ export function extractMessageText(message: ChatHistoryItem): string {
     // `as` cast.
     const assistant: ChatAssistantMessage = message
     if (Array.isArray(assistant.slices) && assistant.slices.length > 0) {
-      // Text slices of one run join as they streamed. A card ends the run and adds its text as a paragraph.
+      // Text slices of one run join as they streamed. A card or a part ends the run and adds its text as a paragraph.
       const blocks: string[] = []
       let run = ''
       for (const slice of assistant.slices) {
         if (slice.type === 'text') {
           run += slice.text
         }
-        else if (slice.type === 'card') {
+        else if (slice.type === 'card' || slice.type === 'part') {
           blocks.push(run, slice.text)
+          run = ''
+        }
+        else if (slice.type === 'choices') {
+          blocks.push(run, questionsText(slice))
           run = ''
         }
       }

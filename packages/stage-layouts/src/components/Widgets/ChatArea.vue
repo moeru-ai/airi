@@ -5,6 +5,7 @@ import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerVoiceInput
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
+import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useVoiceCallStore } from '@proj-airi/stage-ui/stores/voice-call'
 import { BasicButton, BasicTextarea } from '@proj-airi/ui'
@@ -49,6 +50,9 @@ const lastEnterTime = ref(0)
 
 const { themeColorsHueDynamic } = storeToRefs(useSettings())
 const { activeChatReady: chatReady, activeChatArchived: chatArchived } = storeToRefs(useChatStore())
+const cardStore = useAiriCardStore()
+// Without a character the history shows the empty state. A provider callout would point at the wrong fix.
+const noCharacter = computed(() => cardStore.ready && !cardStore.activeCard)
 const authStore = useAuthStore()
 
 const replyTarget = props.composer.replyTarget
@@ -167,7 +171,7 @@ watch(replyTarget, async (target) => {
     </VoicePresence>
   </div>
   <div
-    v-if="!chatReady"
+    v-if="!chatReady && !noCharacter"
     :class="[
       'mb-1 px-2',
       // The callout takes the panel width. Its content must not widen the panel.
@@ -183,7 +187,8 @@ watch(replyTarget, async (target) => {
     The composer keeps a 0.5rem inset from the panel edges, like the chat history above it.
     The corner radius is the `rounded-xl` of ChatContainer minus this inset, so the two corners stay concentric.
   -->
-  <div ref="composer" :class="['flex gap-2 px-2 pb-2 <md:h-full', 'ph-no-capture']">
+  <!-- A device without characters has nobody to write to. The history shows how to create one instead. -->
+  <div v-show="!noCharacter" ref="composer" :class="['flex gap-2 px-2 pb-2 <md:h-full', 'ph-no-capture']">
     <div
       :class="[
         'relative w-full overflow-hidden rounded',

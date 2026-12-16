@@ -249,7 +249,7 @@ export async function bindTerminalApproval(params: {
   async function admit(): Promise<'commit' | 'dialog' | 'refuse'> {
     if (!connection.bundledTerminal)
       return 'dialog'
-    const mode = options.actions.grantMode('terminal', attribution.sessionId, attribution.senderWebContentsId)
+    const mode = options.actions.modeForRequest('terminal', snapshot.requestId, attribution.sessionId, attribution.senderWebContentsId)
     if (mode === 'full') {
       inlineApproval = 'turbo'
       inlineSignal = options.actions.terminalTurboSignal(attribution.sessionId, attribution.senderWebContentsId)

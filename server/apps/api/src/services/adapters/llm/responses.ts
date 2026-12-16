@@ -2,6 +2,7 @@ import type { GenerationAdapter } from './types'
 
 import { openaiChatModels } from 'model-bank/openai'
 
+import { stripDisallowedUpstreamFields } from '../../../routes/openai/v1/request-security'
 import { generationProtocols } from '../../../schemas/generation-protocol'
 import { upstreamHeaders } from './headers'
 
@@ -41,9 +42,10 @@ export const responsesAdapter: GenerationAdapter = {
   request: ({ upstream, request, apiKey }) => {
     // OpenRouter names its Responses server tool differently from OpenAI.
     // https://openrouter.ai/docs/guides/features/server-tools/web-search
+    const cleaned = stripDisallowedUpstreamFields(request.body)
     const body = endpointMatches(upstream.baseURL, 'https://openrouter.ai', /^\/api\/v1\/?$/)
-      ? mapOpenRouterWebSearch(request.body)
-      : request.body
+      ? mapOpenRouterWebSearch(cleaned)
+      : cleaned
     return {
       url: `${upstream.baseURL.replace(/\/+$/, '')}${generationProtocols.responses.createPath}`,
       init: {
