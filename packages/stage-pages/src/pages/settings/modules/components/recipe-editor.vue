@@ -1,39 +1,65 @@
 <script setup lang="ts">
-import type { DecisionAction, Recipe, RecipeFields } from '@proj-airi/stage-ui/stores/recipes'
+import type { RecipeHostLane } from '@proj-airi/core-agent'
+import type { CardStorageDeclaration } from '@proj-airi/stage-ui/libs/bubble-cards/script'
+import type { DecisionAction, Recipe, RecipeFields, RecipePermission } from '@proj-airi/stage-ui/stores/recipes'
 
-import { Button, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, FieldValues } from '@proj-airi/ui'
-import { computed, ref } from 'vue'
+import type { AnswerRow, RecipeForm } from './recipe-drafts'
+
+import { isStageTamagotchi } from '@proj-airi/stage-shared'
+import { HOST_LANES } from '@proj-airi/stage-shared/terminal-approval'
+import { ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
+import { CARD_HELD_KINDS } from '@proj-airi/stage-ui/libs/bubble-cards/part-runtime'
+import { storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
+import { formatBytes } from '@proj-airi/stage-ui/libs/inference'
+import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
+import { useRecipeStorageStore } from '@proj-airi/stage-ui/stores/recipe-storage'
+import { Button, Checkbox, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, FieldValues } from '@proj-airi/ui'
+import { refDebounced } from '@vueuse/core'
+import { intlFormatDistance } from 'date-fns'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-/** Recipe types that the owner can write. */
-type RecipeType = 'instructions' | 'decision'
-type QuestionType = 'noul' | 'choice'
-/** What an answer row does. `reply` replies as usual, so it stores no action. */
-type ActionKind = DecisionAction['kind'] | 'reply'
+import { recipeDrafts as drafts } from './recipe-drafts'
 
 const props = defineProps<{
-  type: RecipeType
-  /** The recipe to edit. Without it, the form starts empty. */
+  type: 'instructions' | 'decision'
+  /** The recipe to edit. Without it, the form starts empty and adds a new recipe. */
   recipe?: Recipe
   /** Recipes that an answer can point to. */
   targets: readonly Recipe[]
 }>()
 
 const emit = defineEmits<{
-  (e: 'save', fields: RecipeFields): void
-  (e: 'cancel'): void
+  (e: 'save', fields: RecipeFields & Pick<Recipe, 'keepsSessionMode'>): void
+  /** The owner drops the edits. A new recipe leaves the page, and a stored one shows its saved fields again. */
+  (e: 'discard'): void
+  /** The owner approves the stored recipe, a proposal or a new version. */
+  (e: 'approve'): void
+  /** The owner rejects the proposal or the new version, which then goes. */
+  (e: 'reject'): void
 }>()
 
-/** One answer row of a decision and the action it leads to. */
-interface AnswerRow {
-  meaning: string
-  action: ActionKind
-  hint: string
-  recipeId: string
+const { t, locale } = useI18n()
+const KEY = 'settings.pages.modules.memory-long-term.recipes'
+
+/** The cards preview waits this long after the last keystroke before it loads the code again. */
+const PREVIEW_DEBOUNCE_MS = 400
+
+/** The capabilities that the owner can allow for good, so their rows have a switch. */
+const HELD_KINDS = new Set<string>(CARD_HELD_KINDS)
+
+// The page lists the lanes of the Host. The assignment fails when the Host names a lane that a recipe cannot keep.
+const LANES: readonly RecipeHostLane[] = HOST_LANES
+const HOST_LANE_ICONS: Record<RecipeHostLane, string> = {
+  terminal: 'i-mingcute:terminal-box-line',
+  computer_use: 'i-mingcute:computer-line',
 }
 
-const { t } = useI18n()
-const KEY = 'settings.pages.modules.memory-long-term.recipes'
+const PERMISSION_ICONS: Record<RecipePermission['kind'], string> = {
+  network: 'i-mingcute:world-2-line',
+  files: 'i-mingcute:folder-open-line',
+  model: 'i-mingcute:ai-line',
+}
 
 function emptyRow(): AnswerRow {
   return { meaning: '', action: 'reply', hint: '', recipeId: '' }
@@ -56,25 +82,126 @@ function rowsFrom(decision: NonNullable<Recipe['decision']>): AnswerRow[] {
   return Object.entries(question.criteria).map(([key, meaning]) => rowFrom(meaning, actions[key]))
 }
 
-const decision = props.recipe?.decision
-
-const name = ref(props.recipe?.name ?? '')
-const description = ref(props.recipe?.description ?? '')
-const instructions = ref(props.recipe?.instructions ?? '')
-/** One keyword per row. A form without keywords starts with one empty row. */
-const keywords = ref<string[]>(props.recipe?.keywords.length ? [...props.recipe.keywords] : [''])
-const background = ref(props.recipe?.background ?? false)
-const question = ref(decision?.question.instructions ?? '')
-const questionType = ref<QuestionType>(decision?.question.type ?? 'noul')
-const answers = ref<AnswerRow[]>(decision ? rowsFrom(decision) : [emptyRow(), emptyRow()])
-
-/** Yes or no has two fixed answers. Choices and levels start with two and can grow. */
-function setQuestionType(type: QuestionType) {
-  questionType.value = type
-  answers.value = [emptyRow(), emptyRow()]
+/** The form of a stored recipe, or of a new one. It is also the baseline that tells whether the form changed. */
+function formOf(recipe: Recipe | undefined): RecipeForm {
+  const decision = recipe?.decision
+  return {
+    name: recipe?.name ?? '',
+    description: recipe?.description ?? '',
+    instructions: recipe?.instructions ?? '',
+    keywords: recipe?.keywords.length ? [...recipe.keywords] : [''],
+    background: recipe?.background ?? false,
+    module: recipe?.module ?? '',
+    cards: (recipe?.cards ?? []).map(card => ({ name: card.name, exampleData: JSON.stringify(card.example.data, null, 2), exampleText: card.example.text })),
+    question: decision?.question.instructions ?? '',
+    questionType: decision?.question.type ?? 'noul',
+    answers: decision ? rowsFrom(decision) : [emptyRow(), emptyRow()],
+    permissions: (recipe?.permissions ?? []).map(permission => ({ kind: permission.kind, purpose: permission.purpose, allowed: permission.allowed ?? false })),
+    keepsSessionMode: { terminal: recipe?.keepsSessionMode?.includes('terminal') ?? false, computer_use: recipe?.keepsSessionMode?.includes('computer_use') ?? false },
+  }
 }
 
-const words = computed(() => keywords.value.map(word => word.trim()).filter(Boolean))
+const draftKey = props.recipe?.id ?? `new:${props.type}`
+const form = reactive<RecipeForm>(drafts.get(draftKey) ?? formOf(props.recipe))
+const baseline = computed(() => JSON.stringify(formOf(props.recipe)))
+const dirty = computed(() => JSON.stringify(form) !== baseline.value)
+/** Set when the form is saved as a new recipe, so the page that leaves keeps no draft of it. */
+let added = false
+// A form with edits stays for the next visit. A form without edits has nothing to keep.
+onBeforeUnmount(() => {
+  if (dirty.value && !added)
+    drafts.set(draftKey, form)
+  else
+    drafts.delete(draftKey)
+})
+
+/**
+ * A recipe that waits for approval: a new version of a recipe, or a proposal. The approval takes the stored version, so
+ * the owner saves or discards the edits first.
+ */
+const waiting = computed(() => {
+  if (!props.recipe || props.recipe.approved)
+    return undefined
+  return props.recipe.replaces ? 'version' : 'proposal'
+})
+
+/** The code and the cards of a recipe. The page shows them when the recipe has them, and the owner can change all of it. */
+const hasCode = Boolean(props.recipe?.module || props.recipe?.cards?.length)
+/**
+ * Only the desktop Host runs terminal commands and Computer Use, and only an approved recipe with cards starts turns,
+ * so the lanes show there. Elsewhere the page saves no lanes, and the stored ones stay.
+ */
+const sessionModeShown = isStageTamagotchi() && Boolean(props.recipe?.approved) && hasCode
+
+const auth = useAuthStore()
+const recipeStorage = useRecipeStorageStore()
+/** The storage that the saved code declares. The cards read the storage with the saved code, so a draft does not change it. */
+const declaredStorage = ref<CardStorageDeclaration>()
+watch(() => props.recipe?.module, async (module) => {
+  declaredStorage.value = await storageOf(module)
+}, { immediate: true })
+/**
+ * What the cards of the recipe stored for the account that is signed in. A change that waits for approval has no
+ * storage of its own: the cards of the recipe that it replaces keep the data.
+ */
+const storedRecord = computed(() => props.recipe ? recipeStorage.recordOf(props.recipe.replaces ?? props.recipe.id, auth.userId) : undefined)
+/** The section shows when the code asks for storage, and also when stored data stays after the code stopped asking. */
+const storageShown = computed(() => Boolean(declaredStorage.value || storedRecord.value))
+const storageSummary = computed(() => {
+  const record = storedRecord.value
+  if (!record)
+    return undefined
+  return t(`${KEY}.code.storage.summary`, {
+    size: formatBytes(new TextEncoder().encode(JSON.stringify(record.value)).length),
+    time: intlFormatDistance(record.updatedAt, Date.now(), { locale: locale.value }),
+    version: record.version,
+  })
+})
+/** Why the cards no longer read the stored data, or `undefined` while they read it. */
+const storageUnread = computed(() => {
+  const record = storedRecord.value
+  const declared = declaredStorage.value
+  if (!record)
+    return undefined
+  // The code of a waiting change runs only after approval, so its message says what the approval loses.
+  const change = Boolean(props.recipe?.replaces)
+  if (!declared)
+    return t(change ? `${KEY}.code.storage.change_not_declared` : `${KEY}.code.storage.not_declared`)
+  if (record.version === declared.version || declared.migrates)
+    return undefined
+  return t(change ? `${KEY}.code.storage.change_old_version` : `${KEY}.code.storage.old_version`)
+})
+const storageOpen = ref(false)
+// Clearing deletes the data at once, so it takes two presses. Like the delete of a recipe, a mouse that leaves the
+// button disarms it, and so does a loss of focus.
+const clearArmed = ref(false)
+async function clearStorage() {
+  if (!clearArmed.value) {
+    clearArmed.value = true
+    return
+  }
+  clearArmed.value = false
+  if (props.recipe)
+    await recipeStorage.clear(props.recipe.replaces ?? props.recipe.id, auth.userId)
+  storageOpen.value = false
+}
+
+function parsedData(text: string): { value: unknown } | undefined {
+  try {
+    return { value: JSON.parse(text) }
+  }
+  catch {
+    return undefined
+  }
+}
+
+/** Yes or no has two fixed answers. Choices start with two and can grow. */
+function setQuestionType(type: RecipeForm['questionType']) {
+  form.questionType = type
+  form.answers = [emptyRow(), emptyRow()]
+}
+
+const words = computed(() => form.keywords.map(word => word.trim()).filter(Boolean))
 
 const questionTypeOptions = computed(() => (['noul', 'choice'] as const).map(type => ({ label: t(`${KEY}.decision.type.${type}`), value: type })))
 const actionOptions = computed(() => [
@@ -86,14 +213,14 @@ const actionOptions = computed(() => [
 const recipeOptions = computed(() => props.targets.filter(target => target.id !== props.recipe?.id).map(target => ({ label: target.name, value: target.id })))
 
 function answerLabel(index: number) {
-  if (questionType.value === 'noul')
+  if (form.questionType === 'noul')
     return t(index === 0 ? `${KEY}.decision.yes_means` : `${KEY}.decision.no_means`)
   return t(`${KEY}.decision.option`)
 }
 
 /** Answer keys are true and false, or option names. */
 function answerKey(index: number) {
-  if (questionType.value === 'noul')
+  if (form.questionType === 'noul')
     return index === 0 ? 'true' : 'false'
   return `option_${index + 1}`
 }
@@ -113,9 +240,9 @@ function rowAction(row: AnswerRow): DecisionAction | undefined {
 }
 
 function decisionOf(): NonNullable<Recipe['decision']> {
-  const rows = answers.value
-  const text = question.value.trim()
-  const questionShape = questionType.value === 'noul'
+  const rows = form.answers
+  const text = form.question.trim()
+  const questionShape = form.questionType === 'noul'
     ? { type: 'noul' as const, instructions: text, criteria: { true: rows[0]!.meaning.trim(), false: rows[1]!.meaning.trim() } }
     : { type: 'choice' as const, instructions: text, criteria: Object.fromEntries(rows.map((row, index) => [answerKey(index), row.meaning.trim()])) }
   return {
@@ -127,88 +254,344 @@ function decisionOf(): NonNullable<Recipe['decision']> {
   }
 }
 
+/** Whether another card of the form has the name of this card. The chat registers each card by its name. */
+function nameTaken(index: number) {
+  const name = form.cards[index]!.name.trim()
+  return Boolean(name) && form.cards.some((other, otherIndex) => otherIndex !== index && other.name.trim() === name)
+}
+
 const canSave = computed(() => {
-  if (!name.value.trim())
+  if (!form.name.trim())
+    return false
+  // Both styles of recipe can bring code and cards, so the cards of both must read.
+  if (!form.cards.every((card, index) => card.name.trim() && !nameTaken(index) && card.exampleText.trim() && parsedData(card.exampleData)))
     return false
   // A decision runs only after one of its keywords matches, so it needs keywords.
   if (props.type === 'decision') {
-    return Boolean(question.value.trim()) && words.value.length > 0
-      && answers.value.every(row => row.meaning.trim() && (row.action !== 'hint' || row.hint.trim()) && (row.action !== 'recipe' || row.recipeId))
+    return Boolean(form.question.trim()) && words.value.length > 0
+      && form.answers.every(row => row.meaning.trim() && (row.action !== 'hint' || row.hint.trim()) && (row.action !== 'recipe' || row.recipeId))
   }
-  return Boolean(instructions.value.trim())
+  return Boolean(form.instructions.trim())
 })
+
+/**
+ * The cards as the form holds them, for the preview beside them. A card whose example does not parse waits. The preview
+ * of a stored recipe names it, so its cards ask for the capabilities that the recipe declares.
+ */
+const previewSource = computed(() => ({
+  id: props.recipe?.id ?? `draft:${draftKey}`,
+  module: form.module.trim() || undefined,
+  cards: form.cards.flatMap((card) => {
+    const data = parsedData(card.exampleData)
+    return data && card.name.trim() ? [{ name: card.name.trim(), example: { data: data.value, text: card.exampleText } }] : []
+  }),
+}))
+const preview = refDebounced(previewSource, PREVIEW_DEBOUNCE_MS)
+
+// "Always allow" on a card of the preview saves the grant at once, as it does on every card. The switch of that
+// capability turns on too, so Save keeps the grant.
+watch(() => props.recipe?.permissions?.filter(permission => permission.allowed).map(permission => permission.kind).join(','), (kinds) => {
+  for (const permission of form.permissions) {
+    if (kinds?.split(',').includes(permission.kind))
+      permission.allowed = true
+  }
+})
+
+const codeLines = computed(() => Array.from({ length: form.module.split('\n').length }, (_, index) => index + 1).join('\n'))
+const gutter = ref<HTMLElement>()
+
+function syncGutter(event: Event) {
+  if (gutter.value)
+    gutter.value.scrollTop = (event.target as HTMLTextAreaElement).scrollTop
+}
+
+function fieldsOf(): RecipeFields & Pick<Recipe, 'keepsSessionMode'> {
+  const lanes = LANES.filter(lane => form.keepsSessionMode[lane])
+  return { ...contentOf(), ...(sessionModeShown ? { keepsSessionMode: lanes.length ? lanes : undefined } : {}) }
+}
+
+function contentOf(): RecipeFields {
+  const permissions = form.permissions.length
+    ? form.permissions.map(permission => ({ kind: permission.kind, purpose: permission.purpose, ...(permission.allowed ? { allowed: true } : {}) }))
+    : undefined
+  // The code and the cards belong to both styles of recipe. A recipe without code keeps none.
+  const code = hasCode
+    ? {
+        module: form.module.trim() || undefined,
+        cards: form.cards.map(card => ({ name: card.name.trim(), example: { data: parsedData(card.exampleData)!.value, text: card.exampleText.trim() } })),
+      }
+    : {}
+  if (props.type === 'decision') {
+    return { name: form.name.trim(), description: form.description.trim(), instructions: '', decision: decisionOf(), keywords: words.value, background: undefined, permissions, ...code }
+  }
+  return {
+    name: form.name.trim(),
+    description: form.description.trim(),
+    instructions: form.instructions.trim(),
+    decision: undefined,
+    keywords: words.value,
+    background: form.background || undefined,
+    permissions,
+    ...code,
+  }
+}
 
 function save() {
   if (!canSave.value)
     return
-  if (props.type === 'decision') {
-    emit('save', {
-      name: name.value.trim(),
-      description: description.value.trim(),
-      instructions: '',
-      decision: decisionOf(),
-      keywords: words.value,
-      background: undefined,
-    })
-    return
-  }
-  emit('save', {
-    name: name.value.trim(),
-    description: description.value.trim(),
-    instructions: instructions.value.trim(),
-    decision: undefined,
-    keywords: words.value,
-    background: background.value || undefined,
-  })
+  added = !props.recipe
+  emit('save', fieldsOf())
+  drafts.delete(draftKey)
+}
+
+function discard() {
+  Object.assign(form, formOf(props.recipe))
+  drafts.delete(draftKey)
+  emit('discard')
 }
 </script>
 
 <template>
-  <div :class="['flex flex-col', 'gap-4']">
-    <FieldInput v-model="name" :label="t(`${KEY}.add.name`)" />
-    <FieldInput v-model="description" :label="t(`${KEY}.add.description`)" />
-    <template v-if="type === 'instructions'">
-      <FieldTextArea v-model="instructions" :rows="5" :required="false" :label="t(`${KEY}.add.instructions`)" />
-      <FieldValues v-model="keywords" :required="false" :label="t(`${KEY}.add.keywords.label`)">
-        <template #description>
-          <span :class="['text-wrap']">{{ t(`${KEY}.add.keywords.description`) }}</span>
-        </template>
-      </FieldValues>
-      <FieldCheckbox v-model="background" :label="t(`${KEY}.background.label`)" :description="t(`${KEY}.background.description`)" />
-    </template>
-    <template v-else>
-      <FieldValues v-model="keywords" :required="false" :label="t(`${KEY}.add.keywords.label`)">
-        <template #description>
-          <span :class="['text-wrap']">{{ t(`${KEY}.decision.keywords`) }}</span>
-        </template>
-      </FieldValues>
-      <FieldInput v-model="question" :label="t(`${KEY}.decision.question`)" />
-      <FieldSelect :model-value="questionType" :label="t(`${KEY}.decision.type.label`)" :options="questionTypeOptions" @update:model-value="value => setQuestionType(value as QuestionType)" />
-      <ol :class="['flex flex-col', 'gap-3']">
-        <li
-          v-for="(row, index) in answers"
-          :key="index"
-          :class="['flex flex-col', 'gap-3', 'rounded-lg', 'bg-neutral-100 dark:bg-neutral-900/60', 'p-3']"
-        >
-          <FieldInput v-model="row.meaning" :label="answerLabel(index)" />
-          <FieldSelect v-model="row.action" :label="t(`${KEY}.decision.action.label`)" :options="actionOptions" />
-          <FieldInput v-if="row.action === 'hint'" v-model="row.hint" :label="t(`${KEY}.decision.hint_text`)" />
-          <FieldSelect v-if="row.action === 'recipe'" v-model="row.recipeId" :label="t(`${KEY}.decision.target_recipe`)" :options="recipeOptions" />
-          <div v-if="questionType !== 'noul' && answers.length > 2">
-            <Button size="sm" icon="i-solar:trash-bin-minimalistic-linear" :label="t(`${KEY}.decision.remove_option`)" @click="answers.splice(index, 1)" />
-          </div>
-        </li>
-      </ol>
-      <div v-if="questionType !== 'noul'">
-        <Button size="sm" icon="i-solar:add-circle-linear" :label="t(`${KEY}.decision.add_option`)" @click="answers.push(emptyRow())" />
+  <div :class="['flex flex-col', 'gap-6']">
+    <div v-if="waiting" :class="['flex flex-wrap items-center', 'gap-3', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900/60', 'px-3 py-2.5']">
+      <span
+        :class="['i-mingcute:shield-shape-line', 'shrink-0 text-base', waiting === 'version' ? 'text-red-600 dark:text-red-400' : 'text-neutral-500 dark:text-neutral-400']"
+        aria-hidden="true"
+      />
+      <div :class="['min-w-0 flex-1', 'flex flex-col', 'gap-0.5']">
+        <p :class="['text-xs font-medium', waiting === 'version' ? 'text-red-600 dark:text-red-400' : 'text-neutral-700 dark:text-neutral-300']">
+          {{ waiting === 'version' ? t(`${KEY}.new_version_note`) : t(`${KEY}.pending_short`) }}
+        </p>
+        <p v-if="dirty" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t(`${KEY}.approve_unsaved`) }}
+        </p>
       </div>
-      <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
-        {{ t(`${KEY}.decision.note`) }}
-      </p>
-    </template>
-    <div :class="['flex flex-wrap justify-end', 'gap-2']">
-      <Button size="sm" :label="t(`${KEY}.cancel`)" @click="emit('cancel')" />
-      <Button size="sm" variant="primary" :label="t(recipe ? `${KEY}.save` : `${KEY}.add.submit`)" :disabled="!canSave" @click="save" />
+      <div :class="['flex items-center', 'gap-2']">
+        <Button size="sm" icon="i-mingcute:close-line" :label="t(`${KEY}.reject`)" @click="emit('reject')" />
+        <Button size="sm" variant="primary" icon="i-mingcute:check-line" :label="t(`${KEY}.approve`)" :disabled="dirty" @click="emit('approve')" />
+      </div>
+    </div>
+    <div :class="['grid items-start', 'gap-8', hasCode ? 'grid-cols-1 lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)]' : 'grid-cols-1 max-w-2xl']">
+      <div :class="['flex flex-col', 'gap-4']">
+        <FieldInput v-model="form.name" :label="t(`${KEY}.add.name`)" />
+        <FieldInput v-model="form.description" :label="t(`${KEY}.add.description`)" />
+        <template v-if="type === 'instructions'">
+          <FieldValues v-model="form.keywords" :required="false" :label="t(`${KEY}.add.keywords.label`)">
+            <template #description>
+              <span :class="['text-wrap']">{{ t(`${KEY}.add.keywords.description`) }}</span>
+            </template>
+          </FieldValues>
+          <FieldTextArea v-model="form.instructions" :rows="6" :required="false" :label="t(`${KEY}.add.instructions`)" />
+          <FieldCheckbox v-model="form.background" :label="t(`${KEY}.background.label`)" :description="t(`${KEY}.background.description`)" />
+        </template>
+        <template v-else>
+          <FieldInput v-model="form.question" :label="t(`${KEY}.decision.question`)" />
+          <FieldSelect :model-value="form.questionType" :label="t(`${KEY}.decision.type.label`)" :options="questionTypeOptions" @update:model-value="value => setQuestionType(value as RecipeForm['questionType'])" />
+          <ol :class="['flex flex-col', 'gap-3']">
+            <li
+              v-for="(row, index) in form.answers"
+              :key="index"
+              :class="['flex flex-col', 'gap-3', 'rounded-lg', 'bg-neutral-100 dark:bg-neutral-900/60', 'p-3']"
+            >
+              <FieldInput v-model="row.meaning" :label="answerLabel(index)" />
+              <FieldSelect v-model="row.action" :label="t(`${KEY}.decision.action.label`)" :options="actionOptions" />
+              <FieldInput v-if="row.action === 'hint'" v-model="row.hint" :label="t(`${KEY}.decision.hint_text`)" />
+              <FieldSelect v-if="row.action === 'recipe'" v-model="row.recipeId" :label="t(`${KEY}.decision.target_recipe`)" :options="recipeOptions" />
+              <div v-if="form.questionType !== 'noul' && form.answers.length > 2">
+                <Button size="sm" icon="i-mingcute:delete-2-line" :label="t(`${KEY}.decision.remove_option`)" @click="form.answers.splice(index, 1)" />
+              </div>
+            </li>
+          </ol>
+          <div v-if="form.questionType !== 'noul'">
+            <Button size="sm" icon="i-mingcute:add-circle-line" :label="t(`${KEY}.decision.add_option`)" @click="form.answers.push(emptyRow())" />
+          </div>
+          <FieldValues v-model="form.keywords" :required="false" :label="t(`${KEY}.add.keywords.label`)">
+            <template #description>
+              <span :class="['text-wrap']">{{ t(`${KEY}.decision.keywords`) }}</span>
+            </template>
+          </FieldValues>
+          <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+            {{ t(`${KEY}.decision.note`) }}
+          </p>
+        </template>
+
+        <!-- Every permission of the recipe, with its purpose. A switch waits for Save like every other field. -->
+        <section v-if="form.permissions.length" :class="['flex flex-col', 'gap-2']">
+          <div>
+            <h2 :class="['text-sm font-medium']">
+              {{ t(`${KEY}.permissions.title`) }}
+            </h2>
+            <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+              {{ t(`${KEY}.permissions.description`) }}
+            </p>
+          </div>
+          <div :class="['flex flex-col', 'gap-1', 'rounded-lg', 'bg-neutral-100 dark:bg-neutral-900/60', 'p-1.5']">
+            <div v-for="(permission, index) in form.permissions" :key="index" :class="['flex items-center', 'gap-3', 'px-2 py-1.5']">
+              <span :class="[PERMISSION_ICONS[permission.kind], 'shrink-0 text-lg', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
+              <div :class="['min-w-0 flex-1']">
+                <div :class="['text-sm font-medium']">
+                  {{ t(`${KEY}.permissions.kinds.${permission.kind}`) }}
+                </div>
+                <div :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+                  {{ permission.purpose }}
+                </div>
+                <!-- The owner picks each file to open and saves each file, so files have no switch. -->
+                <div v-if="!HELD_KINDS.has(permission.kind)" :class="['text-xs', 'text-neutral-400 dark:text-neutral-500']">
+                  {{ t(`${KEY}.permissions.files_note`) }}
+                </div>
+              </div>
+              <Checkbox v-if="recipe?.approved && HELD_KINDS.has(permission.kind)" v-model="permission.allowed" :aria-label="t(`${KEY}.permissions.always`, { name: t(`${KEY}.permissions.kinds.${permission.kind}`) })" />
+            </div>
+            <p :class="['px-2 pb-1', 'text-xs', 'text-neutral-400 dark:text-neutral-500']">
+              {{ recipe?.approved ? t(`${KEY}.permissions.approved_note`) : t(`${KEY}.permissions.pending_note`) }}
+            </p>
+          </div>
+        </section>
+
+        <!-- The desktop lanes on which a turn that a card of this recipe started keeps the Auto or Full of its session. -->
+        <section v-if="sessionModeShown" :class="['flex flex-col', 'gap-2']">
+          <div>
+            <h2 :class="['text-sm font-medium']">
+              {{ t(`${KEY}.session_mode.title`) }}
+            </h2>
+            <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+              {{ t(`${KEY}.session_mode.description`) }}
+            </p>
+          </div>
+          <div :class="['flex flex-col', 'gap-1', 'rounded-lg', 'bg-neutral-100 dark:bg-neutral-900/60', 'p-1.5']">
+            <div v-for="lane in LANES" :key="lane" :class="['flex items-center', 'gap-3', 'px-2 py-1.5']">
+              <span :class="[HOST_LANE_ICONS[lane], 'shrink-0 text-lg', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
+              <div :class="['min-w-0 flex-1', 'text-sm font-medium']">
+                {{ t(`${KEY}.session_mode.lanes.${lane}`) }}
+              </div>
+              <Checkbox v-model="form.keepsSessionMode[lane]" :aria-label="t(`${KEY}.session_mode.keep`, { name: t(`${KEY}.session_mode.lanes.${lane}`) })" />
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div v-if="hasCode" :class="['flex flex-col', 'gap-6']">
+        <section :class="['flex flex-col', 'gap-2']">
+          <div>
+            <h2 :class="['text-sm font-medium']">
+              {{ t(`${KEY}.code.module`) }}
+            </h2>
+            <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+              {{ t(`${KEY}.code.module_description`) }}
+            </p>
+          </div>
+          <!-- The lines do not wrap, so the numbers in the gutter stay beside their lines. The gutter follows the scroll. -->
+          <div :class="['grid grid-cols-[auto_minmax(0,1fr)]', 'h-[32rem]', 'overflow-hidden', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900/60', 'font-mono text-xs leading-relaxed', 'focus-within:ring-2 focus-within:ring-primary-300/60']">
+            <pre ref="gutter" :class="['m-0', 'overflow-hidden', 'select-none', 'py-2.5 pl-3 pr-2', 'text-right', 'text-neutral-400 dark:text-neutral-500']" aria-hidden="true">{{ codeLines }}</pre>
+            <textarea
+              v-model="form.module"
+              spellcheck="false"
+              wrap="off"
+              :aria-label="t(`${KEY}.code.module`)"
+              :class="['resize-none', 'border-none bg-transparent outline-none', 'py-2.5 px-3', 'whitespace-pre', 'text-neutral-800 dark:text-neutral-100']"
+              @scroll="syncGutter"
+            />
+          </div>
+        </section>
+
+        <section :class="['flex flex-col', 'gap-2']">
+          <div>
+            <h2 :class="['text-sm font-medium']">
+              {{ t(`${KEY}.code.cards`) }}
+            </h2>
+            <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+              {{ t(`${KEY}.code.cards_description`) }}
+            </p>
+          </div>
+          <div
+            v-for="(card, index) in form.cards"
+            :key="index"
+            :class="['grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_22.5rem]', 'items-start gap-4', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900/60', 'p-3']"
+          >
+            <div :class="['flex flex-col', 'gap-3']">
+              <FieldInput v-model="card.name" :label="t(`${KEY}.code.card_name`)" />
+              <p v-if="nameTaken(index)" :class="['-mt-2 text-xs', 'text-neutral-500 dark:text-neutral-400']">
+                {{ t(`${KEY}.code.name_taken`) }}
+              </p>
+              <FieldTextArea v-model="card.exampleData" :rows="5" :label="t(`${KEY}.code.example_data`)" textarea-class="font-mono text-xs" />
+              <p v-if="!parsedData(card.exampleData)" :class="['-mt-2 text-xs', 'text-neutral-500 dark:text-neutral-400']">
+                {{ t(`${KEY}.code.invalid_json`) }}
+              </p>
+              <FieldInput v-model="card.exampleText" :label="t(`${KEY}.code.example_text`)" />
+            </div>
+            <ChatRecipeCardsPreview
+              v-if="preview.cards.some(item => item.name === card.name.trim())"
+              :source="{ ...preview, cards: preview.cards.filter(item => item.name === card.name.trim()) }"
+            />
+          </div>
+        </section>
+
+        <section v-if="storageShown" :class="['flex flex-col', 'gap-2']">
+          <div>
+            <h2 :class="['text-sm font-medium']">
+              {{ t(`${KEY}.code.storage.title`) }}
+            </h2>
+            <p :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+              {{ t(`${KEY}.code.storage.description`) }}
+            </p>
+          </div>
+          <div :class="['flex flex-col', 'gap-2', 'rounded-xl', 'bg-neutral-100 dark:bg-neutral-900/60', 'p-3']">
+            <p v-if="!storedRecord" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+              {{ t(`${KEY}.code.storage.empty`) }}
+            </p>
+            <template v-else>
+              <div :class="['flex flex-wrap items-center', 'gap-2']">
+                <span :class="['text-xs', 'text-neutral-600 dark:text-neutral-300']">{{ storageSummary }}</span>
+                <Button
+                  size="sm"
+                  :icon="storageOpen ? 'i-mingcute:up-line' : 'i-mingcute:down-line'"
+                  :label="storageOpen ? t(`${KEY}.code.storage.hide`) : t(`${KEY}.code.storage.show`)"
+                  @click="storageOpen = !storageOpen"
+                />
+                <Button
+                  size="sm"
+                  :class="['ms-auto', clearArmed ? 'font-semibold text-red-500! dark:text-red-400!' : '']"
+                  :icon="clearArmed ? 'i-mingcute:delete-2-fill' : 'i-mingcute:delete-2-line'"
+                  :label="clearArmed ? t(`${KEY}.code.storage.clear_confirm`) : t(`${KEY}.code.storage.clear`)"
+                  @click="clearStorage"
+                  @pointerleave="(event: PointerEvent) => event.pointerType === 'mouse' && (clearArmed = false)"
+                  @blur="clearArmed = false"
+                />
+              </div>
+              <p v-if="storageUnread" :class="['text-xs', 'text-red-600 dark:text-red-400']">
+                {{ storageUnread }}
+              </p>
+              <pre
+                v-if="storageOpen"
+                :class="['max-h-64 overflow-auto', 'rounded-lg', 'bg-white dark:bg-neutral-900', 'p-2', 'font-mono text-xs', 'text-neutral-700 dark:text-neutral-300', 'whitespace-pre-wrap break-all']"
+              >{{ JSON.stringify(storedRecord.value, null, 2) }}</pre>
+            </template>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Save and Discard stay at the bottom of the page. They wait for the first change, except on a new recipe. -->
+    <div
+      :class="[
+        'sticky bottom-0 z-10', '-mx-3 xl:-mx-4', 'px-3 xl:px-4 py-3',
+        'flex justify-end gap-2',
+        'bg-white/90 dark:bg-neutral-950/90 backdrop-blur',
+      ]"
+    >
+      <Button
+        size="sm"
+        :label="recipe ? t(`${KEY}.discard`) : t(`${KEY}.cancel`)"
+        :disabled="recipe ? !dirty : false"
+        @click="discard"
+      />
+      <Button
+        size="sm"
+        variant="primary"
+        :label="recipe ? t(`${KEY}.save`) : t(`${KEY}.add.submit`)"
+        :disabled="!canSave || (recipe ? !dirty : false)"
+        @click="save"
+      />
     </div>
   </div>
 </template>

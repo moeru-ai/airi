@@ -3,6 +3,8 @@ import type { ApprovalMode, Bounds, ComputerUseConfig, DisplaySize, ExecutorKind
 import { join } from 'node:path'
 import { cwd, env, platform } from 'node:process'
 
+import { waylandCaptureTimeoutMs } from '@proj-airi/stage-shared/computer-use'
+
 const defaultDeniedApps = [
   '1password',
   'keychain',
@@ -27,6 +29,10 @@ function normalizeHomePathToken(value: string) {
 }
 
 function resolveDefaultOpenableApps(executor: ExecutorKind, hostPlatform: NodeJS.Platform) {
+  if (executor === 'auv' || executor === 'auv-wayland') {
+    return []
+  }
+
   if (executor === 'linux-x11') {
     return ['Terminal', 'Visual Studio Code', 'Google Chrome']
   }
@@ -52,10 +58,10 @@ function resolveDefaultTerminalShell(hostPlatform: NodeJS.Platform) {
   }
 
   if (hostPlatform === 'linux') {
-    return '/bin/bash'
+    return 'bash'
   }
 
-  return '/bin/zsh'
+  return 'zsh'
 }
 
 function parseBoolean(value: string | undefined, fallback: boolean) {
@@ -106,7 +112,7 @@ function parseBounds(value: string | undefined): Bounds | undefined {
 }
 
 function parseExecutor(value: string | undefined): ExecutorKind {
-  if (value === 'linux-x11' || value === 'macos-local')
+  if (value === 'auv' || value === 'auv-wayland' || value === 'linux-x11' || value === 'macos-local')
     return value
   return 'dry-run'
 }
@@ -154,11 +160,21 @@ function inferPortFromUrl(value: string | undefined) {
 export function resolveComputerUseConfig(): ComputerUseConfig {
   const hostPlatform = platform
   const executor = parseExecutor(env.COMPUTER_USE_EXECUTOR)
+  const configuredTimeout = env.COMPUTER_USE_TIMEOUT_MS
   const sessionRoot = env.COMPUTER_USE_SESSION_ROOT?.trim() || join(cwd(), '.computer-use-mcp')
   const launchHostProcess = env.COMPUTER_USE_LAUNCH_HOST_PROCESS?.trim()
     || env.TERM_PROGRAM?.trim()
     || env.SHELL?.split('/').at(-1)
     || 'node'
+  const permissionChainHint = env.COMPUTER_USE_PERMISSION_CHAIN_HINT?.trim() || (() => {
+    switch (executor) {
+      case 'linux-x11': return `${launchHostProcess} -> ssh -> remote desktop-runner`
+      case 'macos-local': return `${launchHostProcess} -> swift/quartz + open`
+      case 'auv': return `${launchHostProcess} -> AUV daemon -> local Windows Runner`
+      case 'auv-wayland': return `${launchHostProcess} -> AUV daemon -> local Wayland Runner`
+      default: return `${launchHostProcess} -> local dry-run`
+    }
+  })()
 
   const remoteSshHost = env.COMPUTER_USE_REMOTE_SSH_HOST?.trim() || undefined
   const remoteSshUser = env.COMPUTER_USE_REMOTE_SSH_USER?.trim() || undefined
@@ -202,19 +218,18 @@ export function resolveComputerUseConfig(): ComputerUseConfig {
     denyApps: parseList(env.COMPUTER_USE_DENY_APPS, defaultDeniedApps),
     denyWindowTitles: parseList(env.COMPUTER_USE_DENY_WINDOW_TITLES),
     openableApps: parseList(env.COMPUTER_USE_OPENABLE_APPS, resolveDefaultOpenableApps(executor, hostPlatform)),
-    timeoutMs: parseInteger(env.COMPUTER_USE_TIMEOUT_MS, 15_000),
+    timeoutMs: parseInteger(configuredTimeout, 15_000),
+    screenshotTimeoutMs: executor === 'auv-wayland' ? parseInteger(configuredTimeout, waylandCaptureTimeoutMs) : undefined,
     sessionTag: env.COMPUTER_USE_SESSION_TAG?.trim() || undefined,
     launchHostProcess,
-    permissionChainHint: env.COMPUTER_USE_PERMISSION_CHAIN_HINT?.trim()
-      || (executor === 'linux-x11'
-        ? `${launchHostProcess} -> ssh -> remote desktop-runner`
-        : executor === 'macos-local'
-          ? `${launchHostProcess} -> swift/quartz + open`
-          : `${launchHostProcess} -> local dry-run`),
+    permissionChainHint,
     requireSessionTagForMutatingActions,
     requireAllowedBoundsForMutatingActions,
     requireCoordinateAlignmentForMutatingActions,
-    terminalShell: env.COMPUTER_USE_TERMINAL_SHELL?.trim() || env.SHELL?.trim() || resolveDefaultTerminalShell(hostPlatform),
+    terminalShell: env.COMPUTER_USE_TERMINAL_SHELL?.trim()
+      || (hostPlatform === 'win32'
+        ? resolveDefaultTerminalShell(hostPlatform)
+        : (env.SHELL?.trim() || resolveDefaultTerminalShell(hostPlatform))),
     remoteSshHost,
     remoteSshUser,
     remoteSshPort: parseInteger(env.COMPUTER_USE_REMOTE_SSH_PORT, 22),
@@ -223,6 +238,12 @@ export function resolveComputerUseConfig(): ComputerUseConfig {
     remoteObservationBaseUrl,
     remoteObservationServePort,
     remoteObservationToken: env.COMPUTER_USE_REMOTE_OBSERVATION_TOKEN?.trim() || undefined,
+    auv: {
+      binaryPath: env.COMPUTER_USE_AUV_BINARY_PATH?.trim() || undefined,
+      storeRoot: env.COMPUTER_USE_AUV_STORE_ROOT?.trim() || join(sessionRoot, 'auv'),
+      startupTimeoutMs: parseInteger(env.COMPUTER_USE_AUV_STARTUP_TIMEOUT_MS, 10_000),
+      shutdownTimeoutMs: parseInteger(env.COMPUTER_USE_AUV_SHUTDOWN_TIMEOUT_MS, 5_000),
+    },
     browserDomBridge: {
       enabled: parseBoolean(env.COMPUTER_USE_BROWSER_DOM_BRIDGE_ENABLED, true),
       host: env.COMPUTER_USE_BROWSER_DOM_BRIDGE_HOST?.trim() || '127.0.0.1',

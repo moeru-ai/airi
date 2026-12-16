@@ -35,7 +35,6 @@ export function useProviderValidation(providerId: string) {
   const {
     trackProviderConfigured,
     trackProviderConnectionTestCompleted,
-    trackProviderConnectionTestStarted,
   } = useAnalytics()
   const { configs: providers } = storeToRefs(providerStore) as { configs: RemovableRef<Record<string, any>> }
 
@@ -162,7 +161,6 @@ export function useProviderValidation(providerId: string) {
     isManualTesting.value = true
     manualTestMessage.value = ''
     const startedAt = performance.now()
-    trackProviderConnectionTestStarted(providerConnectionTestAnalyticsBase())
 
     try {
       const result = await providersStore.validateProviderConfig(providerId, configToValidate(), {

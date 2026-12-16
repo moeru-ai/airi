@@ -1,15 +1,20 @@
+import type { InternalRequestSigner } from '@proj-airi/backend-shared/internal-auth'
+import type { AccountEventPublisher } from '@proj-airi/backend-shared/redis-stream'
+
 import type { Database } from './libs/db'
 import type { Env } from './libs/env'
 import type { OtelInstance } from './otel'
 import type { Verifier as AppleIapVerifier } from './routes/apple-iap/verifier'
 import type { StreamingTtsVoiceType } from './routes/audio-speech-ws/session'
-import type { AccountEventPublisher } from './services/adapters/account-events'
+import type { AuthInternalClient } from './services/adapters/auth-internal'
 import type { ConfigKVService } from './services/adapters/config-kv'
 import type { RevenuecatSubscriberClient } from './services/adapters/revenuecat-subscriber'
 import type { RevenuecatSubscriptionSync } from './services/adapters/revenuecat-subscriptions'
+import type { AttachmentService } from './services/domain/attachments'
 import type { BillingService } from './services/domain/billing/billing-service'
 import type { LlmBillingService } from './services/domain/billing/llm-billing'
 import type { CharacterCardService } from './services/domain/character-cards'
+import type { CharacterMemoryService } from './services/domain/character-memories'
 import type { CharacterService } from './services/domain/characters'
 import type { ChatService } from './services/domain/chats'
 import type { DisplayModelService } from './services/domain/display-models'
@@ -34,7 +39,10 @@ import Stripe from 'stripe'
 import { initLogger, LoggerFormat, LoggerLevel, setGlobalHookPostLog, useLogger } from '@guiiai/logg'
 import { createNodeWebSocket } from '@hono/node-ws'
 import { httpInstrumentationMiddleware } from '@hono/otel'
-import { createErrorHandler, createPayloadTooLargeError } from '@proj-airi/http-error-shared'
+import { createErrorHandler, createPayloadTooLargeError, ok } from '@proj-airi/backend-shared/http'
+import { createInternalRequestSigner, INTERNAL_SERVICES } from '@proj-airi/backend-shared/internal-auth'
+import { accountEventsStream, createStreamPublisher } from '@proj-airi/backend-shared/redis-stream'
+import { INFERENCE_MAX_REQUEST_BYTES } from '@proj-airi/server-sdk-shared'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { cors } from 'hono/cors'
@@ -42,22 +50,25 @@ import { logger as honoLogger } from 'hono/logger'
 import { parseAccept } from 'hono/utils/accept'
 import { createLoggLogger, injeca } from 'injeca'
 
+import { createApiStreamConsumers } from './consumers'
 import { createDrizzle, migrateDatabase } from './libs/db'
 import { parsedEnv } from './libs/env'
 import { initializeExternalDependency } from './libs/external-dependency'
-import { createStreamPublisher } from './libs/redis/stream'
 import { resolveRequestAuth } from './libs/request-auth'
-import { createUnauthorizedWsEvents } from './libs/ws-auth'
+import { createRetryableWsEvents, createUnauthorizedWsEvents } from './libs/ws-auth'
 import { authGuard, sessionMiddleware } from './middlewares/auth'
 import { emitOtelLog, initOtel } from './otel'
 import { registerDbPoolGauge } from './otel/gauges/db-pool'
 import { registerTtsPoolGauge } from './otel/gauges/tts-pool'
 import { registerWsOnlineUsersGauge } from './otel/gauges/ws-online-users'
+import { createAccountRoutes } from './routes/account'
 import { createAppleIapRoutes } from './routes/apple-iap'
 import { createVerifier as createAppleIapVerifier } from './routes/apple-iap/verifier'
+import { createAttachmentRoutes } from './routes/attachments'
 import { createAudioSpeechWsHandlers } from './routes/audio-speech-ws'
 import { createAudioTranscriptionStreamHandler } from './routes/audio-transcription-stream/route'
 import { createCharacterCardRoutes } from './routes/character-cards'
+import { createCharacterMemoryRoutes } from './routes/character-memories'
 import { createCharacterRoutes } from './routes/characters'
 import { createChatWsRuntime } from './routes/chat-ws/runtime'
 import { createChatWsV1Handlers } from './routes/chat-ws/v1'
@@ -66,26 +77,26 @@ import { createChatWsPayloadLimit } from './routes/chat-ws/v2/payload-limit'
 import { createChatRoutes } from './routes/chats'
 import { createDisplayModelRoutes } from './routes/display-models'
 import { createFluxRoutes } from './routes/flux'
-import { createInternalAuthRoutes } from './routes/internal-auth'
 import { createLlmRequestRoutes } from './routes/llm-requests'
 import { createV1Routes } from './routes/openai/v1'
+import { createPaymentRoutes } from './routes/payments'
 import { createProviderRoutes } from './routes/providers'
 import { createRevenuecatRoutes } from './routes/revenuecat'
 import { createStripeRoutes } from './routes/stripe'
 import { createVoicePackRoutes } from './routes/voice-packs'
-import { accountEventsStream, createUserDeletedEventHandler } from './services/adapters/account-events'
+import { createAuthInternalClient } from './services/adapters/auth-internal'
 import { createConfigKVService } from './services/adapters/config-kv'
 import { createConfigKVStore } from './services/adapters/config-kv/store'
 import { createS3ObjectStore } from './services/adapters/object-store'
-import { createOpenpanelSink } from './services/adapters/openpanel'
 import { createPosthogSink } from './services/adapters/posthog'
-import { createFanoutSink } from './services/adapters/product-analytics'
 import { createRevenuecatSubscriberClient } from './services/adapters/revenuecat-subscriber'
 import { createRevenuecatSubscriptionSync } from './services/adapters/revenuecat-subscriptions'
+import { createAttachmentService } from './services/domain/attachments'
 import { createBillingService } from './services/domain/billing/billing-service'
 import { createLlmBillingService } from './services/domain/billing/llm-billing'
 import { SpeechBilling } from './services/domain/billing/speech-billing'
 import { createCharacterCardService } from './services/domain/character-cards'
+import { createCharacterMemoryService } from './services/domain/character-memories'
 import { createCharacterService } from './services/domain/characters'
 import { createChatService } from './services/domain/chats'
 import { createDisplayModelService } from './services/domain/display-models'
@@ -93,6 +104,7 @@ import { createFluxService } from './services/domain/flux'
 import { createFluxTransactionService } from './services/domain/flux-transaction'
 import { createConcurrencyLedger, createConfigSyncSubscriber, createLlmRouterService } from './services/domain/llm-router'
 import { createPaymentService } from './services/domain/payment'
+import { createPaymentReceiptService } from './services/domain/payment/receipt'
 import { createProductEventService } from './services/domain/product-events'
 import { createProviderCatalogService } from './services/domain/provider-catalog'
 import { createProviderService } from './services/domain/providers'
@@ -100,13 +112,16 @@ import { createRequestLogService } from './services/domain/request-log'
 import { createUploadSessionService } from './services/domain/upload-sessions'
 import { createUserDeletionService } from './services/domain/user-deletion'
 import { createVoicePackService } from './services/domain/voice-packs'
+import { VoiceUsageMeter } from './services/domain/voice-usage'
 import { createEnvelopeCrypto } from './utils/envelope-crypto'
 import { nanoid } from './utils/id'
 import { getTrustedOrigin } from './utils/origin'
 
 interface AppDeps {
   db: Database
+  attachmentService: AttachmentService
   characterCardService: CharacterCardService
+  characterMemoryService: CharacterMemoryService
   characterService: CharacterService
   chatService: ChatService
   providerService: ProviderService
@@ -120,6 +135,8 @@ interface AppDeps {
   speechBilling: SpeechBilling
   subscriptionSync: RevenuecatSubscriptionSync
   accountEvents: AccountEventPublisher
+  internalRequestSigner: InternalRequestSigner
+  authInternalClient: AuthInternalClient
   revenuecatSubscriber: RevenuecatSubscriberClient
   requestLogService: RequestLogService
   voicePackService: VoicePackService
@@ -136,9 +153,9 @@ interface AppDeps {
 }
 
 const MAX_UNAUTHENTICATED_CHAT_WS_FRAME_BYTES = 8192
-/** Allows one maximum-size inline file plus JSON envelope overhead. */
-const RESPONSES_MAX_REQUEST_BYTES = 40 * 1024 * 1024
 const DEFAULT_API_MAX_REQUEST_BYTES = 1024 * 1024
+/** Inference routes carry inline images and files, so they accept the larger body of the shared contract. */
+const INFERENCE_PATHS: ReadonlySet<string> = new Set(['/api/v1/openai/chat/completions', '/api/v1/openai/responses'])
 
 function apiBodyLimit(maxSize: number) {
   return bodyLimit({
@@ -153,6 +170,7 @@ export async function buildApp(deps: AppDeps) {
   const logger = useLogger('app').useGlobalConfig()
   const webAppUrl = deps.env.WEB_APP_URL
   const docsUrl = new URL('/docs', webAppUrl).toString()
+  const paymentReceipts = createPaymentReceiptService(deps.db, deps.stripe)
 
   const app = new Hono<HonoEnv>()
     .use('*', async (c, next) => {
@@ -230,47 +248,79 @@ export async function buildApp(deps: AppDeps) {
   )
   const chatWsV1Setup = createChatWsV1Handlers(deps.chatService, deps.redis, instanceId, deps.otel?.engagement ?? null, chatWsRuntime)
 
-  // `/ws/chat` keeps query-token authentication for deployed clients. The
-  // Eventa beta.15 adapter accepts their beta.13 envelopes. `/ws/v2/chat`
-  // authenticates after the connection opens.
-  app.get('/ws/chat', upgradeWebSocket(async (c) => {
-    const token = c.req.query('token')
-    if (!token)
-      return createUnauthorizedWsEvents()
-
-    const session = await resolveRequestAuth(
+  async function resolveWsUpgradeAuth(headers: Headers, queryToken: string | undefined) {
+    if (queryToken) {
+      return await resolveRequestAuth(
+        deps.db,
+        deps.env,
+        new Headers({ Authorization: `Bearer ${queryToken}` }),
+      )
+    }
+    return await resolveRequestAuth(
       deps.db,
       deps.env,
-      new Headers({ Authorization: `Bearer ${token}` }),
+      headers,
+      {
+        requireTrustedOriginForCookie: true,
+        internalRequestSigner: deps.internalRequestSigner,
+      },
     )
+  }
+
+  // `/ws/chat` keeps query-token authentication for deployed clients and also
+  // accepts a trusted-origin Better Auth session cookie on upgrade.
+  app.get('/ws/chat', upgradeWebSocket(async (c) => {
+    let session
+    try {
+      session = await resolveWsUpgradeAuth(c.req.raw.headers, c.req.query('token'))
+    }
+    catch {
+      return createRetryableWsEvents()
+    }
     if (!session?.user)
       return createUnauthorizedWsEvents()
 
     return chatWsV1Setup(session.user.id)
   }))
 
-  app.get('/ws/v2/chat', upgradeWebSocket(() => chatWsV2Setup()))
+  app.get('/ws/v2/chat', upgradeWebSocket(async (c) => {
+    try {
+      const session = await resolveRequestAuth(
+        deps.db,
+        deps.env,
+        c.req.raw.headers,
+        {
+          requireTrustedOriginForCookie: true,
+          internalRequestSigner: deps.internalRequestSigner,
+        },
+      )
+      return chatWsV2Setup(session?.user?.id)
+    }
+    catch {
+      return createRetryableWsEvents()
+    }
+  }))
 
-  // Bidirectional streaming TTS proxy. The handler factory builds one ws-to-ws
-  // bridge per connection: client ↔ server/apps/api ↔ unspeech ↔ upstream
-  // (Volcengine bidirection etc.). Auth via ?token= mirrors /ws/chat —
-  // browsers can't set Authorization headers on WebSocket constructors.
+  // One meter per process: it owns the only callback on the voice session gauge.
+  const voiceUsage = new VoiceUsageMeter(deps.configKV, deps.otel?.voice, deps.otel?.genAi.costUsd)
+
+  // Bidirectional streaming TTS proxy. Accepts `?token=` for native clients
+  // and a trusted-origin Better Auth session cookie on same-origin BFF upgrades.
   const audioSpeechWsSetup = createAudioSpeechWsHandlers({
     configKV: deps.configKV,
     envelopeCrypto: deps.envelopeCrypto,
     speechBilling: deps.speechBilling,
     genAi: deps.otel?.genAi,
+    voiceUsage,
   })
   app.get('/api/v1/audio/speech/ws', upgradeWebSocket(async (c) => {
-    const token = c.req.query('token')
-    if (!token)
-      return createUnauthorizedWsEvents()
-
-    const session = await resolveRequestAuth(
-      deps.db,
-      deps.env,
-      new Headers({ Authorization: `Bearer ${token}` }),
-    )
+    let session
+    try {
+      session = await resolveWsUpgradeAuth(c.req.raw.headers, c.req.query('token'))
+    }
+    catch {
+      return createRetryableWsEvents()
+    }
     if (!session?.user)
       return createUnauthorizedWsEvents()
 
@@ -291,6 +341,9 @@ export async function buildApp(deps: AppDeps) {
     configKV: deps.configKV,
     envelopeCrypto: deps.envelopeCrypto,
     providerCatalogService: deps.providerCatalogService,
+    internalRequestSigner: deps.internalRequestSigner,
+    genAi: deps.otel?.genAi,
+    voiceUsage,
   }))
 
   // Cross-instance config invalidation. The subscriber owns its own
@@ -318,21 +371,26 @@ export async function buildApp(deps: AppDeps) {
     llmRouter: deps.llmRouter,
     providerCatalogService: deps.providerCatalogService,
     voicePackService: deps.voicePackService,
+    redis: deps.redis,
     genAi: deps.otel?.genAi,
     revenue: deps.otel?.revenue,
     rateLimitMetrics: deps.otel?.rateLimit,
+    voiceUsage,
   })
   const defaultApiBodyLimit = apiBodyLimit(DEFAULT_API_MAX_REQUEST_BYTES)
+  const inferenceBodyLimit = apiBodyLimit(INFERENCE_MAX_REQUEST_BYTES)
 
   const builtApp = app
-    .use('*', sessionMiddleware(deps.db, deps.env))
-    // Authenticate before accepting the larger Responses envelope. The route
-    // supports inline image, file, and video data that exceed the default API
+    .use('*', sessionMiddleware(deps.db, deps.env, deps.internalRequestSigner))
+    // Authenticate before accepting the larger inference envelope. These routes
+    // support inline image, file, and video data that exceed the default API
     // limit, but unauthenticated callers must not get the larger allowance.
+    .use('/api/v1/openai/chat/completions', authGuard)
+    .use('/api/v1/openai/chat/completions', inferenceBodyLimit)
     .use('/api/v1/openai/responses', authGuard)
-    .use('/api/v1/openai/responses', apiBodyLimit(RESPONSES_MAX_REQUEST_BYTES))
+    .use('/api/v1/openai/responses', inferenceBodyLimit)
     .use('*', async (c, next) => {
-      if (c.req.path === '/api/v1/openai/responses')
+      if (INFERENCE_PATHS.has(c.req.path))
         return next()
       return defaultApiBodyLimit(c, next)
     })
@@ -344,6 +402,7 @@ export async function buildApp(deps: AppDeps) {
      * dependency: a single upstream blip should NOT cause Railway to
      * recycle the pod (R13/R14).
      */
+    // eslint-disable-next-line no-restricted-syntax -- The health probe contract owns this body.
     .on('GET', '/livez', c => c.json({ status: 'live' }))
     /**
      * Readiness probe (K8s convention). Verifies the instance can serve
@@ -363,6 +422,7 @@ export async function buildApp(deps: AppDeps) {
       const redisReady = redisResult.status === 'fulfilled'
       const ready = dbReady && redisReady
 
+      // eslint-disable-next-line no-restricted-syntax -- The health probe contract owns this body and its 503.
       return c.json(
         {
           status: ready ? 'ready' : 'not_ready',
@@ -378,7 +438,7 @@ export async function buildApp(deps: AppDeps) {
       if (accept && parseAccept(accept).some(media => media.type.toLowerCase() === 'text/html' && media.q > 0))
         return context.redirect(webAppUrl, 302)
 
-      return context.json({
+      return ok(context, {
         service: 'airi-api',
         message: `This is the Project AIRI API server. Visit ${webAppUrl} to use the product, or see the docs at ${docsUrl}.`,
         docs: docsUrl,
@@ -386,10 +446,9 @@ export async function buildApp(deps: AppDeps) {
       })
     })
 
-    .route('/internal/auth', createInternalAuthRoutes({
-      userDeletionService: deps.userDeletionService,
-      productEventService: deps.productEventService,
+    .route('/api/v1/account', createAccountRoutes({
       revenuecatSubscriber: deps.revenuecatSubscriber,
+      authInternalClient: deps.authInternalClient,
     }))
 
     /**
@@ -401,6 +460,7 @@ export async function buildApp(deps: AppDeps) {
      * Character card routes synchronize the cards of a user between devices.
      */
     .route('/api/v1/character-cards', createCharacterCardRoutes(deps.characterCardService))
+    .route('/api/v1/character-memories', createCharacterMemoryRoutes(deps.characterMemoryService))
 
     /**
      * Display model routes sync imported Live2D and VRM originals through private object storage.
@@ -422,6 +482,8 @@ export async function buildApp(deps: AppDeps) {
      */
     .route('/api/v1/chats', createChatRoutes(deps.chatService))
 
+    .route('/api/v1/attachments', createAttachmentRoutes(deps.attachmentService))
+
     /**
      * V1 OpenAI-compatible and audio routes. The factory returns two
      * sibling routers because the audio surface deliberately lives outside
@@ -435,6 +497,7 @@ export async function buildApp(deps: AppDeps) {
      * Flux routes.
      */
     .route('/api/v1/flux', createFluxRoutes(deps.fluxService, deps.fluxTransactionService, deps.billingService))
+    .route('/api/v1/payments', createPaymentRoutes(paymentReceipts))
     .route('/api/v1/llm-requests', createLlmRequestRoutes(deps.requestLogService))
 
     /**
@@ -460,6 +523,7 @@ export async function buildApp(deps: AppDeps) {
       deps.revenuecatSubscriber,
       deps.env,
       deps.otel?.rateLimit ?? null,
+      deps.productEventService,
     ))
 
     /**
@@ -472,6 +536,7 @@ export async function buildApp(deps: AppDeps) {
       deps.configKV,
       deps.otel?.rateLimit ?? null,
       deps.env.APPLE_IAP_SANDBOX_USER_IDS,
+      deps.productEventService,
     ))
 
     /**
@@ -479,13 +544,20 @@ export async function buildApp(deps: AppDeps) {
      * Found" so unmatched routes (typos, stale email links, scanners) get a
      * structured response and a hint at where to go for the real product UI.
      */
+    // eslint-disable-next-line no-restricted-syntax -- Known deviation in 2026-10-19-http-response-conventions.md: the API 404 adds `ui`.
     .notFound(c => c.json({
       error: 'NOT_FOUND',
       message: `No route matched ${c.req.method} ${new URL(c.req.url).pathname}. This is the airi-api server; the product UI lives at ${webAppUrl}.`,
       ui: webAppUrl,
     }, 404))
 
-  return { app: builtApp, injectWebSocket }
+  const closeWebSockets = () => {
+    for (const client of wss.clients)
+      client.close(1001, 'Server shutting down')
+    wss.close()
+  }
+
+  return { app: builtApp, injectWebSocket, closeWebSockets, drainVoiceUsage: () => voiceUsage.drain() }
 }
 
 function parseTtsSource(
@@ -614,18 +686,6 @@ export async function createApp() {
     build: ({ dependsOn }) => createConfigKVService(createConfigKVStore(dependsOn.db, dependsOn.redis)),
   })
 
-  const openpanelSink = injeca.provide('services:openpanelSink', {
-    dependsOn: { env: parsedEnv },
-    build: ({ dependsOn }) => {
-      const { OPENPANEL_API_URL: apiUrl, OPENPANEL_CLIENT_ID: clientId, OPENPANEL_CLIENT_SECRET: clientSecret } = dependsOn.env
-      if (!apiUrl && !clientId && !clientSecret)
-        return null
-      if (!apiUrl || !clientId || !clientSecret)
-        throw new Error('OpenPanel requires API URL, client id, and client secret')
-      return createOpenpanelSink({ apiUrl, clientId, clientSecret })
-    },
-  })
-
   const posthogSink = injeca.provide('services:posthogSink', {
     dependsOn: { env: parsedEnv },
     build: ({ dependsOn, on }) => {
@@ -639,15 +699,13 @@ export async function createApp() {
   })
 
   const productEventService = injeca.provide('services:productEvents', {
-    dependsOn: { openpanelSink, posthogSink },
-    build: ({ dependsOn }) => {
-      // Each provider is on when its env is set. Both run in parallel while the data sets are compared.
-      const sinks = [
-        ...(dependsOn.openpanelSink ? [{ name: 'openpanel', sink: dependsOn.openpanelSink }] : []),
-        ...(dependsOn.posthogSink ? [{ name: 'posthog', sink: dependsOn.posthogSink }] : []),
-      ]
-      return createProductEventService(createFanoutSink(sinks))
-    },
+    dependsOn: { posthogSink },
+    build: ({ dependsOn }) => createProductEventService(dependsOn.posthogSink),
+  })
+
+  const attachmentService = injeca.provide('services:attachments', {
+    dependsOn: { db, objectStore },
+    build: ({ dependsOn }) => createAttachmentService(dependsOn.db, dependsOn.objectStore),
   })
 
   const characterService = injeca.provide('services:characters', {
@@ -658,6 +716,11 @@ export async function createApp() {
   const characterCardService = injeca.provide('services:characterCards', {
     dependsOn: { db },
     build: ({ dependsOn }) => createCharacterCardService(dependsOn.db),
+  })
+
+  const characterMemoryService = injeca.provide('services:characterMemories', {
+    dependsOn: { db },
+    build: ({ dependsOn }) => createCharacterMemoryService(dependsOn.db),
   })
 
   // Envelope crypto for at-rest upstream key decryption. Shared by provider
@@ -780,28 +843,56 @@ export async function createApp() {
     ),
   })
 
-  // NOTICE:
-  // The deletion service is a thin scheduler that delegates to each business
-  // service's own `deleteAllForUser` method. Adding a new business module:
-  //   1. give it a `deleteAllForUser(userId)` method
-  //   2. add one `service.register(...)` line below
-  // Domain knowledge stays inside each service instead of being copied into
-  // a parallel handler file.
+  const internalRequestSigner = injeca.provide('security:internalRequestSigner', {
+    dependsOn: { env: parsedEnv },
+    build: ({ dependsOn }) => createInternalRequestSigner({
+      issuer: INTERNAL_SERVICES.API,
+      privateKey: dependsOn.env.INTERNAL_AUTH_PRIVATE_KEY,
+    }),
+  })
+
+  const authInternalClient = injeca.provide('adapters:authInternalClient', {
+    dependsOn: { env: parsedEnv, internalRequestSigner },
+    build: ({ dependsOn }) => createAuthInternalClient(
+      dependsOn.env.AUTH_SERVER_INTERNAL_URL ?? dependsOn.env.AUTH_SERVER_URL,
+      dependsOn.internalRequestSigner,
+    ),
+  })
+
+  // Delegates cleanup to each business service's `deleteAllForUser(userId)`.
+  // Auth publishes `user.deleted` to `account-events`; the stream consumer runs
+  // `softDeleteAll` asynchronously without republishing the event.
   const userDeletionService = injeca.provide('services:userDeletion', {
-    dependsOn: { paymentService, fluxService, providerService, characterService, characterCardService, chatService, accountEvents },
+    dependsOn: { paymentService, fluxService, providerService, characterService, characterCardService, characterMemoryService, chatService, attachmentService },
     build: ({ dependsOn }) => {
       const service = createUserDeletionService()
       // priority: 20 = financial / cache state (Flux balance + Redis),
-      //           30 = pure DB soft-delete (no external touch),
-      //           40 = account event for Cloud, after every soft delete.
+      //           30 = pure DB soft-delete (no external touch).
       service.register({ name: 'payment', priority: 30, softDelete: ({ userId }) => dependsOn.paymentService.deleteAllForUser(userId) })
       service.register({ name: 'flux', priority: 20, softDelete: ({ userId }) => dependsOn.fluxService.deleteAllForUser(userId) })
       service.register({ name: 'providers', priority: 30, softDelete: ({ userId }) => dependsOn.providerService.deleteAllForUser(userId) })
       service.register({ name: 'characters', priority: 30, softDelete: ({ userId }) => dependsOn.characterService.deleteAllForUser(userId) })
       service.register({ name: 'characterCards', priority: 30, softDelete: ({ userId }) => dependsOn.characterCardService.deleteAllForUser(userId) })
+      service.register({ name: 'characterMemories', priority: 30, softDelete: ({ userId }) => dependsOn.characterMemoryService.deleteAllForUser(userId) })
       service.register({ name: 'chats', priority: 30, softDelete: ({ userId }) => dependsOn.chatService.deleteAllForUser(userId) })
-      service.register(createUserDeletedEventHandler(dependsOn.accountEvents))
+      service.register({ name: 'attachments', priority: 30, softDelete: ({ userId }) => dependsOn.attachmentService.deleteAllForUser(userId) })
       return service
+    },
+  })
+
+  const streamConsumers = injeca.provide('consumers:streams', {
+    dependsOn: { env: parsedEnv, redis, userDeletionService, productEventService },
+    build: ({ dependsOn, on }) => {
+      const consumerName = dependsOn.env.RAILWAY_REPLICA_ID ?? `${dependsOn.env.OTEL_SERVICE_NAME}-${nanoid(8)}`
+      const consumers = createApiStreamConsumers({
+        redis: dependsOn.redis,
+        userDeletionService: dependsOn.userDeletionService,
+        productEventService: dependsOn.productEventService,
+        consumerName,
+      })
+      on('start', () => consumers.start())
+      on('stop', () => consumers.stop())
+      return consumers
     },
   })
 
@@ -831,7 +922,9 @@ export async function createApp() {
   const resolved = await injeca.resolve({
     objectStore,
     db,
+    attachmentService,
     characterCardService,
+    characterMemoryService,
     characterService,
     chatService,
     providerService,
@@ -844,6 +937,9 @@ export async function createApp() {
     paymentService,
     subscriptionSync,
     accountEvents,
+    internalRequestSigner,
+    authInternalClient,
+    streamConsumers,
     appleIapVerifier,
     stripe,
     billingService,
@@ -867,7 +963,9 @@ export async function createApp() {
 
   const appDeps = {
     db: resolved.db,
+    attachmentService: resolved.attachmentService,
     characterCardService: resolved.characterCardService,
+    characterMemoryService: resolved.characterMemoryService,
     characterService: resolved.characterService,
     chatService: resolved.chatService,
     providerService: resolved.providerService,
@@ -876,6 +974,8 @@ export async function createApp() {
     paymentService: resolved.paymentService,
     subscriptionSync: resolved.subscriptionSync,
     accountEvents: resolved.accountEvents,
+    internalRequestSigner: resolved.internalRequestSigner,
+    authInternalClient: resolved.authInternalClient,
     appleIapVerifier: resolved.appleIapVerifier,
     stripe: resolved.stripe,
     voicePackService: resolved.voicePackService,
@@ -896,14 +996,17 @@ export async function createApp() {
     providerCatalogService: resolved.providerCatalogService,
   }
 
-  const { app, injectWebSocket } = await buildApp(appDeps)
+  const { app, injectWebSocket, closeWebSockets, drainVoiceUsage } = await buildApp(appDeps)
 
   logger.withFields({ role: 'api', hostname: resolved.env.HOST, port: resolved.env.PORT }).log('Server started')
 
   return {
     app,
     injectWebSocket,
+    closeWebSockets,
+    drainVoiceUsage,
     port: resolved.env.PORT,
     hostname: resolved.env.HOST,
+    stop: () => injeca.stop(),
   }
 }

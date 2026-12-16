@@ -2,8 +2,10 @@
 import type { ChatSlicesToolCallResult } from '../../../../types/chat'
 import type { ToolCallGroupItem } from './tool-call-group'
 
+import AssistantItem from './assistant-item.vue'
 import ChatToolCallGroup from './tool-call-group.vue'
 
+import { capturedReply, liveReply } from '../../../../stores/fixtures/computer-use'
 import { builtinToolCallWidgets } from './tool-call-widgets'
 
 const items: ToolCallGroupItem[] = [
@@ -19,6 +21,34 @@ const done: Record<number, ChatSlicesToolCallResult> = {
 }
 const failed: Record<number, ChatSlicesToolCallResult> = { ...done, 1: { type: 'tool-call-result', id: 'spark', isError: true, result: 'The module did not respond.' } }
 const running: Record<number, ChatSlicesToolCallResult> = { 0: done[0]! }
+
+const live = liveReply()
+const reopened = capturedReply()
+const action = { sliceIndex: 0, key: 'call#0', toolCall: { toolCallId: 'call', toolCallType: 'function' as const, toolName: 'computer_act', args: '{}' } }
+const checks: ToolCallGroupItem[] = [
+  action,
+  { sliceIndex: 1, key: 'observe#0', toolCall: { toolCallId: 'observe', toolCallType: 'function', toolName: 'computer_observe', args: '{}' } },
+  { sliceIndex: 2, key: 'verify#0', toolCall: { toolCallId: 'verify', toolCallType: 'function', toolName: 'computer_verify', args: '{"check":"window_title","expected":"Editor"}' } },
+]
+const windowCheck = { check: 'window_title', windowState: 'matched', evidenceScope: 'window_state' }
+const evidence: ChatSlicesToolCallResult[] = [
+  { type: 'tool-call-result', ...reopened.tool_results[0]! },
+  { type: 'tool-call-result', id: 'observe', result: [{ type: 'text', text: '[Image description from the vision model]\nAn editor window.\n[End image description]' }] },
+  { type: 'tool-call-result', id: 'verify', result: JSON.stringify({
+    dispatchOutcome: 'response_received',
+    structuredContent: {
+      status: 'window_state_matched',
+      ...windowCheck,
+      businessVerification: { ...windowCheck, kind: 'business_verification', status: 'unknown' },
+    },
+  }) },
+]
+const repeated = [action, { ...action, sliceIndex: 1, key: 'call#1' }, items[2]!]
+const mixed: ChatSlicesToolCallResult[] = [
+  { type: 'tool-call-result', id: 'call', result: JSON.stringify({ dispatchOutcome: 'failed_before_dispatch', isError: true, structuredContent: { status: 'cancelled', pendingActionId: 'pending' } }) },
+  evidence[0]!,
+  { type: 'tool-call-result', id: 'search', isError: true, result: 'Timeout' },
+]
 </script>
 
 <template>
@@ -29,6 +59,20 @@ const running: Record<number, ChatSlicesToolCallResult> = { 0: done[0]! }
         <ChatToolCallGroup :items="items.slice(0, 2)" :result-of="index => running[index]" :widgets="builtinToolCallWidgets" />
         <ChatToolCallGroup :items="items" :result-of="index => done[index]" :widgets="builtinToolCallWidgets" />
         <ChatToolCallGroup :items="items" :result-of="index => failed[index]" :widgets="builtinToolCallWidgets" />
+      </div>
+    </Variant>
+    <Variant id="desktop" title="Desktop input, live and reopened">
+      <div :class="['flex max-w-lg flex-col gap-4 p-4']">
+        <AssistantItem label="AIRI" :message="live" />
+        <AssistantItem label="AIRI" :message="reopened" />
+      </div>
+    </Variant>
+    <Variant id="desktop-recovery" title="Running, interrupted, checked and repeated calls">
+      <div :class="['flex max-w-lg flex-col gap-4 p-4']">
+        <ChatToolCallGroup :items="[action]" :result-of="() => undefined" :widgets="builtinToolCallWidgets" streaming />
+        <ChatToolCallGroup :items="[action]" :result-of="() => undefined" :widgets="builtinToolCallWidgets" interrupted />
+        <ChatToolCallGroup :items="checks" :result-of="index => evidence[index]" :widgets="builtinToolCallWidgets" />
+        <ChatToolCallGroup :items="repeated" :result-of="index => mixed[index]" :widgets="builtinToolCallWidgets" />
       </div>
     </Variant>
   </Story>

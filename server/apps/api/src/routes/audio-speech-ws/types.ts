@@ -1,6 +1,7 @@
 import type { GenAiMetrics } from '../../otel'
 import type { ConfigKVService } from '../../services/adapters/config-kv'
 import type { SpeechBilling } from '../../services/domain/billing/speech-billing'
+import type { VoiceUsageMeter } from '../../services/domain/voice-usage'
 import type { EnvelopeCrypto } from '../../utils/envelope-crypto'
 
 /**
@@ -16,4 +17,6 @@ export interface AudioSpeechWsHandlersOptions {
   speechBilling: SpeechBilling
   /** Records session duration and time to first audio. */
   genAi?: GenAiMetrics | null
+  /** Records upstream characters, estimated cost, and open sessions. */
+  voiceUsage?: VoiceUsageMeter | null
 }

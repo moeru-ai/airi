@@ -25,5 +25,5 @@ export const i18n = createI18n({
   legacy: false,
   locale,
   messages,
-  ...createFallbackOptions(console.warn),
+  ...createFallbackOptions(console.error),
 })

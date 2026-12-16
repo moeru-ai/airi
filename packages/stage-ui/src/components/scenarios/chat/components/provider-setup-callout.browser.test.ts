@@ -40,7 +40,7 @@ describe('chat provider setup callout', () => {
   })
 
   it('offers only sign-in when the build turns off custom providers', async () => {
-    vi.stubEnv('VITE_DISABLE_CUSTOM_PROVIDERS', 'true')
+    vi.stubEnv('VITE_DISTRIBUTION', 'steam')
     const { screen } = await renderCallout()
 
     await expect.element(screen.getByRole('button', { name: 'Sign in' })).toBeVisible()

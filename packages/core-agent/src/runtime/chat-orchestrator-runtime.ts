@@ -5,7 +5,7 @@ import type { AgentContextPort } from '../contracts/context-port'
 import type { AgentLLMPort } from '../contracts/llm-port'
 import type { AgentForegroundStreamPort } from '../contracts/stream-port'
 import type { AssistantTurn, Conversation, Turn } from '../messages/types'
-import type { ChatHistoryItem, ChatInvokedSkill, ChatSlices, ChatSlicesToolCall, ChatSlicesToolContent, ChatStreamEventContext, ChatToolReference, ContextMessage, StreamingAssistantMessage } from '../types/chat'
+import type { ChatCardSnapshot, ChatHistoryItem, ChatInvokedSkill, ChatSlices, ChatSlicesToolCall, ChatSlicesToolContent, ChatStreamEventContext, ChatToolReference, ContextMessage, StreamingAssistantMessage } from '../types/chat'
 import type { LlmUsage, StreamEvent, StreamOptions } from '../types/llm'
 
 import { createQueue } from '@proj-airi/stream-kit'
@@ -124,12 +124,20 @@ export type ChatAttachment
     } & ({ data: string, url?: never } | { url: string, data?: never }))
 
 /** Options accepted by the chat orchestrator runtime for one user send. */
+/** Low-cardinality origin of the user turn for product analytics. */
+export type ChatInputMode = 'text_input' | 'voice_call' | 'voice_message' | 'voice_dictation' | 'voice_plugin'
+
 export interface ChatOrchestratorSendOptions {
   /** Identity captured with chatProvider. Omission selects the active provider when the request is enqueued. */
   providerId?: string
+  /** Originating user input channel. Defaults to `voice_plugin` for plugin voice events and `text_input` otherwise. */
+  inputMode?: ChatInputMode
   /** Model capabilities captured before the request enters its session queue. */
   supportsAudioInput?: boolean
   supportsVisionInput?: boolean
+  /** Context and output limits reported by the initial model catalog entry. */
+  contextWindowTokens?: number
+  modelMaxOutputTokens?: number
   /** Request-owned character instructions, captured before waiting in the session queue. */
   systemPromptSupplement?: string
   /** Eligible catalog for this request. Omission disables stickers. The queue copies entries before waiting. */
@@ -148,6 +156,11 @@ export interface ChatOrchestratorSendOptions {
   attachments?: ChatAttachment[]
   /** Tool definitions passed through to the LLM stream port. */
   tools?: StreamOptions['tools']
+  /**
+   * Maximum model decision steps. Each step can contain any number of tool calls.
+   * @default 30
+   */
+  maxSteps?: StreamOptions['maxSteps']
   /**
    * Reads the current settings of the request owner before each model request.
    * The runtime appends this request's system prompt supplement to the returned prompt.
@@ -179,6 +192,8 @@ export interface ChatOrchestratorSendOptions {
     /** What sent the notice, for the reply's trace. */
     source: string
   }
+  /** A card of a recipe wrote the text. The message keeps it, see `sentByCard` of a stored message. */
+  sentByCard?: { source: string, recipeId: string }
 }
 
 interface QueuedSend {
@@ -297,17 +312,44 @@ interface ChatRoundCorrelation {
   turnIndex: number
 }
 
-/**
- * Dependency surface used by the platform-agnostic chat orchestrator runtime.
- */
 /** A tool whose calls add content to the reply in place of the calls. The host owns the tool and its content. */
 export interface ToolContent {
-  /** The kind of content that a call adds. While a call is on its way, the reply names this kind. */
-  kind: ChatSlicesToolContent['type']
+  /** The kind of content that a call adds, for example `card` or the kind of a part. While a call is on its way, the reply names this kind. */
+  kind: string
   /** The content of a finished call. An empty list adds nothing, for example when the model has to try again. */
   contentOf: (args: string, result: unknown) => ChatSlicesToolContent[]
 }
 
+/** Each kind of tool content. The record has a key for every kind, so a new kind fails to compile until it is here. */
+const toolContentTypes: Record<ChatSlicesToolContent['type'], true> = { card: true, choices: true, part: true }
+
+/**
+ * The parts of the history whose cards changed since the model last read them: each part with a state whose text differs
+ * from its latest snapshot in a message of the owner, or that has none yet. A new message of the owner stores them.
+ *
+ * @example
+ * changedCardsOf([reply with a board whose state shows 'Black to move'])
+ * // => [{ id: 'board', kind: 'recipe/user:a/board', text: 'Black to move' }]
+ */
+function changedCardsOf(history: readonly ChatHistoryItem[]): ChatCardSnapshot[] {
+  const known = new Map<string, string>()
+  for (const message of history) {
+    if (message.role === 'user')
+      message.cards?.forEach(card => known.set(card.id, card.text))
+  }
+  return history.flatMap(message => message.role === 'assistant' && message.slices
+    ? message.slices.flatMap(slice => slice.type === 'part' && slice.state !== undefined && known.get(slice.id) !== slice.text ? [{ id: slice.id, kind: slice.kind, text: slice.text }] : [])
+    : [])
+}
+
+/** Whether a slice is content that a tool call added. */
+function isToolContentSlice(slice: ChatSlices): slice is ChatSlicesToolContent {
+  return Object.hasOwn(toolContentTypes, slice.type)
+}
+
+/**
+ * Dependency surface used by the platform-agnostic chat orchestrator runtime.
+ */
 export interface ChatOrchestratorRuntimeDeps {
   /** Session persistence and generation guard port. */
   session: ChatOrchestratorSessionPort
@@ -409,6 +451,7 @@ export interface ChatOrchestratorRuntimeDeps {
   onMessageRound?: (event: ChatRoundCorrelation & {
     durationMs: number
     hasVoice: boolean
+    inputMode: ChatInputMode
     model: string
     provider: string
     inputTokens?: number
@@ -419,6 +462,7 @@ export interface ChatOrchestratorRuntimeDeps {
   /** Called whenever a user-to-assistant round fails before completion. */
   onMessageRoundFailed?: (event: ChatRoundCorrelation & {
     source: 'text' | 'voice'
+    inputMode: ChatInputMode
     model: string
     provider: string
     failureStage: 'llm_response'
@@ -624,14 +668,23 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
   function buildContext(history: ChatHistoryItem[]): Conversation {
     const nowTs = now()
     const messagesById = new Map(history.flatMap(message => message.id ? [[message.id, message] as const] : []))
+    // A reply joins the context as the turn that the model generated, so it holds nothing that happened on its cards
+    // later. Each message of the owner carries what the changed cards showed when it was stored.
     const turns = history.flatMap((message, historyIndex): Turn[] => {
       if (message.role === 'assistant' && message.generationTranscript)
         return [structuredClone(unwrapMessage(message.generationTranscript))]
       const noticePrefix = message.role === 'user' && message.notice ? `[Notice from ${message.notice.source}, not a message from the owner.]\n` : ''
+      // A report already says that it is a notice, so only a message that a card sent for the owner gets this line.
+      const cardPrefix = message.role === 'user' && message.sentByCard && !message.notice ? `[The owner pressed a button of ${message.sentByCard.source}, and the card sent this text. The card wrote it, not the owner.]\n` : ''
+      const partsPrefix = message.role === 'user' && message.cards?.length ? `[Cards of your replies changed since the last message. Each card shows now:\n${message.cards.map(card => `- ${card.kind}: ${card.text}`).join('\n')}]\n` : ''
       const source = message.role === 'user'
-        ? prependTextToContent(unwrapMessage(message), `${formatTimePrefix(getStablePromptTimestamp(message, nowTs))}${noticePrefix}${formatReplyPromptPrefix(message.replyToMessageId, messagesById)}`)
+        ? prependTextToContent(unwrapMessage(message), `${formatTimePrefix(getStablePromptTimestamp(message, nowTs))}${noticePrefix}${cardPrefix}${partsPrefix}${formatReplyPromptPrefix(message.replyToMessageId, messagesById)}`)
         : unwrapMessage(message)
       const turns = chatMessagesToTurns(source.role === 'assistant' && source.providerTranscript?.length ? source.providerTranscript : [source], message.id ?? `history-${historyIndex}`)
+      const notice = message.role === 'user' ? message.notice : undefined
+      const noticeTurn = notice ? turns.find(turn => turn.type === 'user') : undefined
+      if (notice && noticeTurn?.type === 'user')
+        noticeTurn.notice = { ...notice }
       // An invoked skill joins its message as the owner's own instruction, like a slash command.
       if (message.role === 'user' && message.skills?.length) {
         const userTurn = turns.find(turn => turn.type === 'user')
@@ -738,6 +791,9 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         createdAt: sendingCreatedAt,
         id: streamContextMessageId,
         ...(replyToMessageId ? { replyToMessageId } : {}),
+        // The hooks learn who wrote the text. The desktop Host asks for each action of a turn that a card started.
+        ...(options.notice ? { notice: { source: options.notice.source } } : {}),
+        ...(options.sentByCard ? { sentByCard: { ...options.sentByCard } } : {}),
       },
       contexts: deps.context.snapshot(),
       composedMessage: [],
@@ -780,6 +836,15 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
     const contentCalls = new Map<string, { content: ToolContent, args: string, flushed: Promise<unknown> }>()
     // Content calls from their start until their result or error. Text in this time was written before the call.
     const openContentCalls = new Set<string>()
+    // The calls of other tools that the model started, by id, until their slices join the reply.
+    const startedCalls = new Map<string, string>()
+
+    function markStartedCalls() {
+      if (startedCalls.size)
+        buildingMessage.pendingCalls = [...startedCalls.values()]
+      else
+        delete buildingMessage.pendingCalls
+    }
 
     function preservePendingSlices() {
       buildingMessage.slices.push(...pendingSlices)
@@ -788,8 +853,9 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
 
     activeSends.get(sessionId)!.turnId = roundId
     beginStream(sessionId, buildingMessage)
-    const hasVoice = options.input?.type === 'input:voice'
-      || options.input?.type === 'input:text:voice'
+    const inputMode: ChatInputMode = options.inputMode
+      ?? ((options.input?.type === 'input:voice' || options.input?.type === 'input:text:voice') ? 'voice_plugin' : 'text_input')
+    const hasVoice = inputMode !== 'text_input'
     const sendSource = hasVoice ? 'voice' : 'text'
     // The user message is the durable start of a round, so its ID also serves
     // as the correlation key for every telemetry milestone emitted by it.
@@ -862,6 +928,8 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       else
         delete streamingMessageContext.message.replyToMessageId
 
+      // The cards that changed since the last message of the owner go into this message as they show now.
+      const cards = changedCardsOf(deps.session.getSessionMessages(sessionId))
       // A notice is stored with its source, so later requests still know it, and none read it as owner speech.
       const userMessage = {
         role: 'user' as const,
@@ -873,6 +941,8 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         ...(options.skills?.length ? { skills: options.skills.map(skill => ({ ...skill })) } : {}),
         ...(audioTranscripts?.some(Boolean) ? { audioTranscripts } : {}),
         ...(options.notice ? { notice: { source: options.notice.source } } : {}),
+        ...(options.sentByCard ? { sentByCard: { ...options.sentByCard } } : {}),
+        ...(cards.length ? { cards } : {}),
       }
       const receipt = await deps.session.commitUserMessage(sessionId, userMessage)
       accepted.resolve({ sessionId, messageId: receipt.messageId })
@@ -1002,6 +1072,8 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
               if (!pendingSlices.delete(ctx.data))
                 return
               buildingMessage.slices.push(ctx.data)
+              if (startedCalls.delete(ctx.data.toolCall.toolCallId))
+                markStartedCalls()
               updateStream(sessionId, buildingMessage)
               return
             }
@@ -1012,7 +1084,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
               return
             }
 
-            if (ctx.data.type === 'card') {
+            if (isToolContentSlice(ctx.data)) {
               if (!pendingSlices.delete(ctx.data))
                 return
               buildingMessage.slices.push(ctx.data)
@@ -1117,6 +1189,8 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
           : undefined,
         supportsAudioInput: options.supportsAudioInput,
         supportsVisionInput: options.supportsVisionInput,
+        contextWindowTokens: options.contextWindowTokens,
+        modelMaxOutputTokens: options.modelMaxOutputTokens,
         abortSignal,
         onGeneratedTurn: (turn) => { generatedTurn = structuredClone(turn) },
         requestCorrelation: {
@@ -1124,6 +1198,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
           turnId: correlation.roundId,
         },
         tools: options.tools,
+        maxSteps: options.maxSteps,
         temperature: options.temperature,
         topP: options.topP,
         waitForTools: true,
@@ -1159,8 +1234,12 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
               if (content) {
                 openContentCalls.add(event.toolCallId)
                 buildingMessage.pendingContent = content.kind
-                updateStream(sessionId, buildingMessage)
               }
+              else {
+                startedCalls.set(event.toolCallId, event.toolName)
+                markStartedCalls()
+              }
+              updateStream(sessionId, buildingMessage)
               break
             }
             case 'tool-call': {
@@ -1251,6 +1330,8 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
             }
             case 'finish':
               break
+            case 'step-limit':
+              break
             case 'error':
               throw event.error ?? new Error('Stream error')
           }
@@ -1280,9 +1361,9 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         console.error('Assistant response observer failed:', error)
       }
 
-      // A notice lets the conversation stay quiet. Only rendered text, stickers, cards, and tool calls count as a reply.
+      // A notice lets the conversation stay quiet. Only rendered text, stickers, cards, choices, and tool calls count as a reply.
       const hasVisibleReply = buildingMessage.slices.some(slice => slice.type === 'sticker'
-        || slice.type === 'card'
+        || isToolContentSlice(slice)
         || slice.type === 'tool-call'
         || (slice.type === 'text' && Boolean(slice.text.trim())))
       const silent = Boolean(options.notice) && !hasVisibleReply
@@ -1335,6 +1416,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         ...correlation,
         durationMs,
         hasVoice,
+        inputMode,
         model: options.model,
         provider: activeProvider,
         inputTokens: generationUsage.inputTokens,
@@ -1369,6 +1451,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       deps.onMessageRoundFailed?.({
         ...correlation,
         source: sendSource,
+        inputMode,
         model: options.model,
         provider: activeProvider,
         failureStage: 'llm_response',
