@@ -6,9 +6,11 @@ import type { AiriExtension } from '../../types/airiCard'
 import type { VoiceCatalogConfiguration, VoiceCatalogIdentity, VoiceInfo } from '../providers/provider'
 
 import { errorMessageFrom } from '@moeru/std'
+import { decodePcm16, detectEncodedAudio, ENCODED_AUDIO_HEADER_BYTES, readHead } from '@proj-airi/audio/encoding'
 import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
 import { refManualReset } from '@vueuse/core'
 import { generateSpeech } from '@xsai/generate-speech'
+import { postJSON } from '@xsai/shared'
 import { isEqual } from 'es-toolkit'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
 import { computed, hasInjectionContext, inject, onScopeDispose, toRaw, watch } from 'vue'
@@ -30,6 +32,9 @@ export function toSignedPercent(value: number): string {
     return `-${Math.abs(value)}%`
   return '0%'
 }
+
+/** The OpenAI speech API returns `pcm` audio as mono 16-bit samples at 24 kHz. */
+const OPENAI_PCM_SAMPLE_RATE = 24000
 
 /** A field that a speech selection needs before it can speak. */
 export type MissingSpeechField = 'model' | 'voice'
@@ -703,6 +708,8 @@ export const useSpeechStore = defineStore('speech', () => {
     const voice = selectedVoice ? structuredClone(toRaw(selectedVoice)) : undefined
     const { model, voiceId, streaming, streamingModel } = resolveSpeechSelection(selection, config, () => providersStore.getDefaultModelForProvider(providerId))
     const useSSML = ssmlEnabled.value
+    const streamPcm = providerId === 'openai-compatible-audio-speech' && config.streamPcm === true
+    let warnedEncodedAudio = false
     const canUseSSML = ['elevenlabs', 'microsoft-speech', 'azure-speech'].includes(providerId) || (providerId === 'alibaba-cloud-model-studio' && model === 'cosyvoice-v2')
     const pitchValue = pitch.value
     const language = voice?.languages[0]?.code
@@ -737,7 +744,23 @@ export const useSpeechStore = defineStore('speech', () => {
       const settings = providerId === OFFICIAL_SPEECH_PROVIDER_ID
         ? { ...config, extraBody: { ...(config.extraBody as Record<string, unknown> | undefined), airi_analytics: { trigger: 'auto', source: 'chat_auto_tts', voice_type: voiceType, turn_id: turn.turnId } } }
         : config
-      const audio = await generateSpeech({ ...client.speech(model, settings), input, voice: voiceId, abortSignal: signal })
+      const options = { ...client.speech(model, settings), input, voice: voiceId, abortSignal: signal }
+      if (streamPcm) {
+        // Playback of this segment starts at its first bytes, not after its complete file arrives.
+        const response = await postJSON('audio/speech', { ...options, responseFormat: 'pcm' })
+        const { head, bytes } = await readHead(response.body!, ENCODED_AUDIO_HEADER_BYTES)
+        signal.throwIfAborted()
+        // Some servers ignore `pcm` and send their default format. Played as samples, an MP3 file is loud noise.
+        const format = detectEncodedAudio(head, response.headers.get('content-type'))
+        if (!format)
+          return decodePcm16(bytes, { sampleRate: OPENAI_PCM_SAMPLE_RATE })
+        if (!warnedEncodedAudio) {
+          warnedEncodedAudio = true
+          console.warn(`[Speech] The server ignored the pcm format and sent ${format}. Speech plays after each complete file.`)
+        }
+        return new Blob([await new Response(bytes).arrayBuffer()])
+      }
+      const audio = await generateSpeech(options)
       signal.throwIfAborted()
       return new Blob([audio])
     } }
