@@ -177,6 +177,7 @@ describe('createApiStreamConsumers', () => {
         currentStreak: 3,
         longestStreak: 7,
         totalDays: 12,
+        client: 'desktop',
       },
     })
 
@@ -195,6 +196,7 @@ describe('createApiStreamConsumers', () => {
         current_streak: 3,
         longest_streak: 7,
         total_days: 12,
+        client: 'desktop',
       },
     })
   })

@@ -120,6 +120,8 @@ jobs:
     # release builds nothing, and promote-to-stable moves canary to stable.
     if: ${{ needs.updates.outputs.build-installers == 'true' }}
     continue-on-error: ${{ matrix.skip }} # WORKAROUND: Skipping subsequent steps without failing the whole workflow
+    # A normal build takes less than one hour. A stuck build stops after two hours, not after the 6-hour default.
+    timeout-minutes: 120
     env:
       # Uploads source maps to Sentry. The build skips the upload when the secret is absent.
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -228,8 +230,11 @@ jobs:
           cache: true
           install: false
 
+      # Intel macOS skips this step. Homebrew builds no bottles for Intel macOS, so brew compiles these libraries from
+      # source, and the job runs past its time limit. canvas does not need them there: its prebuilt darwin-x64 binary
+      # contains these libraries.
       - name: Install macOS System Dependencies for node-canvas
-        if: runner.os == 'macOS'
+        if: matrix.os == 'macos-26'
         run: |
           brew install pkg-config cairo pango jpeg giflib librsvg
 

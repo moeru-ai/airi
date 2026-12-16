@@ -24,6 +24,8 @@ const props = defineProps<{
   viewControlsAvailable: boolean
   /** Enables Cloud announcements inside the mobile menu when the host turns the rollout flag on. */
   announcementsClient?: AnnouncementClient
+  /** Optional SemVer client version forwarded to Cloud (`null` pauses until resolved). */
+  announcementsClientVersion?: string | null
 }>()
 const emit = defineEmits<{
   openViewControls: []
@@ -486,6 +488,7 @@ const characterVoiceIcon = computed(() => {
     v-if="props.announcementsClient"
     v-model:open="announcementsOpen"
     :client="props.announcementsClient"
+    :client-version="props.announcementsClientVersion"
     presentation="drawer"
     hide-trigger
     :show-back="announcementsOpenedFromMenu"

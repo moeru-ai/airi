@@ -226,7 +226,14 @@ export function useDataMaintenance() {
     webSearch: bindStoreFromSchema(webSearchStore, moduleSettingsSchemas.webSearch),
     discord: bindStoreFromSchema(discordStore, moduleSettingsSchemas.discord),
     factorio: bindStoreFromSchema(factorioStore, moduleSettingsSchemas.factorio),
-    recipes: bindStoreFromSchema(recipesStore, moduleSettingsSchemas.recipes),
+    // An old file also carries `proposalsEnabled`, which nothing reads. See `recipesStateSchema`.
+    recipes: {
+      state: () => ({ recipes: recipesStore.recipes }),
+      restore: (state) => {
+        const { recipes } = state as v.InferOutput<typeof moduleSettingsSchemas.recipes>
+        recipesStore.$patch((current: object) => Object.assign(current, { recipes }))
+      },
+    },
     memory: {
       ...bindStoreFromSchema(memoryStore, moduleSettingsSchemas.memory),
       restore: (state) => {

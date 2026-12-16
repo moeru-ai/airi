@@ -4,60 +4,60 @@ import type { ChatHistoryItem } from '../../../../types/chat'
 import type { ChatHistoryReplyPayload } from '../reply'
 
 import { errorMessageFrom } from '@moeru/std'
+import { nanoid } from 'nanoid'
 import { shallowReadonly, shallowRef, watch } from 'vue'
 
 import { isChatReplyTargetMessage } from '../reply'
 
-/** One immutable snapshot passed from a composer to the chat domain. */
+/** An immutable snapshot of a composer when a send starts, which the composer passes to the chat domain. */
 export interface ChatComposerSubmission<TAttachment> {
-  /** Attachments captured when the send starts. */
   attachments: TAttachment[]
-  /** Session captured when the send starts. */
+  /** Identity of the user message that the submission becomes, for `ChatSendPayload.messageId`. */
+  messageId: string
   sessionId: string
-  /** Message that the new user turn replies to. */
   replyToMessageId?: string
   /** User text without reply presentation text. */
   text: string
 }
 
-/** The observable result of one composer submission attempt. */
+/**
+ * `sent`: the chat took the submission. `restored`: the send failed, and the composer has the draft again. `discarded`:
+ * the send failed after the active session changed, or a reset or a removal of the session cancelled it. `ignored`: the
+ * composer had nothing to send, or an input method was composing.
+ */
 export type ChatComposerSubmitResult = 'discarded' | 'ignored' | 'restored' | 'sent'
 
-/** Work that must finish after the draft is captured and before it is sent. */
+/** Hooks around the start of a send. The send waits for `beforeSend`, and `afterSendStarted` runs before the send settles. */
 export interface ChatComposerSubmitOptions<TAttachment> {
-  /** Runs with the immutable submission, before the chat send begins. */
   beforeSend?: (submission: ChatComposerSubmission<TAttachment>) => Promise<void>
-  /** Runs immediately after the chat send has been started. */
   afterSendStarted?: (submission: ChatComposerSubmission<TAttachment>) => void
 }
 
-/** Dependencies and runtime ownership for one local composer. */
 export interface UseChatComposerOptions<TAttachment> {
-  /** The session selection for this window or view. */
+  /** A change clears the reply target. A failed send gives its draft back only while its session stays active. */
   activeSessionId: Readonly<Ref<string>>
-  /** Sends one composer snapshot through the chat domain. */
+  /**
+   * When it rejects, the composer gets the draft back. The draft is discarded when the session changed meanwhile, or when
+   * a reset or a removal of the session cancelled the send.
+   */
   send: (submission: ChatComposerSubmission<TAttachment>) => Promise<unknown>
+  /** Runs when a submission leaves the composer, before the composer clears the draft. */
+  onSubmit?: (submission: ChatComposerSubmission<TAttachment>) => void
+  /** Runs when the send of a submission fails, before the composer gives the draft back or drops it. */
+  onSubmitFailed?: (submission: ChatComposerSubmission<TAttachment>) => void
 }
 
-/** Controls the transient state and submission lifecycle of one chat input. */
 export interface ChatComposerController<TAttachment> {
-  /** Attachments currently shown in the composer. */
   attachments: ShallowRef<TAttachment[]>
-  /** User text currently shown in the composer. */
   draft: ShallowRef<string>
-  /** Whether an input method editor is composing text. */
+  /** A submit while it is true is ignored, so the Enter that ends a composition sends nothing. */
   isComposing: ShallowRef<boolean>
-  /** Message currently selected as the reply target. */
   replyTarget: Readonly<Ref<ChatHistoryReplyPayload | undefined>>
-  /** Adds attachments to the current draft. */
   addAttachments: (...attachments: TAttachment[]) => void
-  /** Clears the current reply target. */
   clearReply: () => void
   /** Clears the reply target when the deleted message owns it. */
   clearReplyForMessage: (message: ChatHistoryItem) => void
-  /** Removes one attachment. */
   removeAttachment: (index: number) => void
-  /** Selects a message as the reply target. */
   selectReply: (target: ChatHistoryReplyPayload) => void
   /** Submits one snapshot and restores it after a recoverable failure. */
   submit: (options?: ChatComposerSubmitOptions<TAttachment>) => Promise<ChatComposerSubmitResult>
@@ -112,6 +112,7 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
 
     const submission: ChatComposerSubmission<TAttachment> = {
       attachments: [...attachments.value],
+      messageId: nanoid(),
       sessionId: options.activeSessionId.value,
       replyToMessageId: replyTarget.value?.message.id,
       text: draft.value,
@@ -119,6 +120,7 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
     const submittedDraft = draft.value
     const submittedReply = replyTarget.value
 
+    options.onSubmit?.(submission)
     attachments.value = []
     draft.value = ''
     replyTarget.value = undefined
@@ -131,6 +133,7 @@ export function useChatComposer<TAttachment = never>(options: UseChatComposerOpt
       return 'sent'
     }
     catch (error) {
+      options.onSubmitFailed?.(submission)
       const canRestore = !isCancelledSessionSend(error)
         && options.activeSessionId.value === submission.sessionId
 
