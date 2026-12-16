@@ -5,13 +5,16 @@ export type { AgentSessionPort } from './contracts/session-port'
 export type { AgentForegroundStreamPort } from './contracts/stream-port'
 export { chatContentToInputSegments, chatMessagesToTurns, conversationToChatMessages } from './messages/chat-completions'
 export type { ContextCompactionContract } from './messages/compaction-contract'
-export type { ContextBudget, ContextBudgetLimits } from './messages/context-budget'
-export { DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, measureContextBudget, resolveContextBudgetLimits } from './messages/context-budget'
+export type { ContextBudget, ContextBudgetLimits, ContextTokenBudget } from './messages/context-budget'
+export { DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, measureContextBudget, resolveContextBudgetLimits, resolveContextTokenBudget } from './messages/context-budget'
 export {
   buildContextPromptMessage,
   formatContextPromptText,
 } from './messages/context-prompt'
 export type { ContextSnapshot } from './messages/context-prompt'
+export { createOpenAiInputTokenCounter } from './messages/context-token-counters'
+export type { ContextTokenCounter, ContextTokenSource, ContextTokenUsage, LocalTokenTokenizer } from './messages/context-token-usage'
+export { assertRetainedContextFits, ContextAdmissionError, createContextTokenCountCache, estimateContextTokenUsage, fitsContextWindow, measureRequestTokenUsage } from './messages/context-token-usage'
 export type { CompactMode, CompactOptions, CompactRequest } from './messages/conversation-compact'
 export { ConversationCompact } from './messages/conversation-compact'
 
@@ -21,6 +24,7 @@ export type { AssistantTurn, Citation, ContentSegment, Conversation, GenerationR
 export { createChatHooks } from './runtime/agent-hooks'
 export type {
   ChatAttachment,
+  ChatInputMode,
   ChatOrchestratorLifecycleRecord,
   ChatOrchestratorLLMPort,
   ChatOrchestratorPromptProjection,
@@ -35,6 +39,7 @@ export type {
 export { createChatOrchestratorRuntime } from './runtime/chat-orchestrator-runtime'
 export type { ContextHistoryEntry, ContextIngestResult, ContextRegistry } from './runtime/context-registry'
 export { createContextRegistry } from './runtime/context-registry'
+export { ChatSetupError, classifyFailure, NetworkFailure } from './runtime/failure'
 export { useLlmmarkerParser } from './runtime/llm-marker-parser'
 export {
   isContentArrayRelatedError,
@@ -43,7 +48,7 @@ export {
   streamFrom,
 } from './runtime/llm-service'
 export { decisionOptions, isBackgroundRecipe, judgeDecision, matchKeywordRecipes, MODEL_DECIDES_STEPS, usableRecipes } from './runtime/recipe'
-export type { DecisionAction, DecisionOption, DecisionQuestion, Recipe, RecipeDecision } from './runtime/recipe'
+export type { DecisionAction, DecisionOption, DecisionQuestion, Recipe, RecipeCard, RecipeContent, RecipeDecision, RecipeHostLane, RecipePermission } from './runtime/recipe'
 export {
   categorizeResponse,
   createStreamingCategorizer,
@@ -56,11 +61,18 @@ export type {
 export { mergeLoadedSessionMessages } from './session/merge-loaded-session-messages'
 export type {
   ChatAssistantMessage,
+  ChatCardSnapshot,
+  ChatChoice,
+  ChatFailure,
   ChatHistoryItem,
   ChatInvokedSkill,
   ChatMessage,
+  ChatPartWake,
+  ChatQuestion,
   ChatSlices,
   ChatSlicesCard,
+  ChatSlicesChoices,
+  ChatSlicesPart,
   ChatSlicesSticker,
   ChatSlicesText,
   ChatSlicesToolCall,

@@ -1,6 +1,7 @@
 import type { ElectronMainEmitOptions } from '@moeru/eventa/adapters/electron/main'
+import type { BrowserWindow } from 'electron'
 
-import type { ApprovalPrompt } from '../../../../shared/eventa/terminal-approval'
+import type { ConfirmationApprovalView } from '../../../../shared/eventa/terminal-approval'
 
 import { EventEmitter } from 'node:events'
 
@@ -8,16 +9,16 @@ import { defineInvoke } from '@moeru/eventa'
 import { createContext } from '@moeru/eventa/adapters/electron/main'
 import { describe, expect, it, vi } from 'vitest'
 
-import { chatRequestCancel, chatRequestFinish, chatRequestRegister, sessionApprovalGrant } from '../../../../shared/eventa/terminal-approval'
+import { chatDeliveryChanged, chatRequestCancel, chatRequestFinish, chatRequestRegister, chatRequestRevokeDelivery, sessionApprovalGrant, sessionApprovalGrantDetails, sessionApprovalGrantPreview } from '../../../../shared/eventa/terminal-approval'
 import { createWindowIpc } from '../../../libs/electron/testing/window-ipc'
 import { requireMainFrameSender } from '../../../libs/electron/window-context'
-import { createI18n } from '../../../libs/i18n'
 import { PendingActionManager } from './action-manager'
 import { setupChatRequests } from './requests'
 
-const electron = vi.hoisted(() => ({ fromWebContents: vi.fn() }))
-vi.mock('electron', () => ({
-  BrowserWindow: { fromWebContents: electron.fromWebContents },
+const electron = vi.hoisted(() => ({ fromWebContents: vi.fn(), getAllWindows: vi.fn() }))
+vi.mock('electron', async () => ({
+  ipcMain: new (await import('node:events')).EventEmitter(),
+  BrowserWindow: electron,
 }))
 
 function fixture() {
@@ -25,24 +26,123 @@ function fixture() {
   const main = createContext(ipc as never)
   const runtime = createWindowIpc(ipc)
   const chat = createWindowIpc(ipc)
+  const floating = createWindowIpc(ipc)
   const other = createWindowIpc(ipc)
-  electron.fromWebContents.mockImplementation(sender => [runtime, chat, other].find(window => window.window.webContents === sender)?.window)
-  const presentConfirmation = vi.fn<(request: ApprovalPrompt, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(false)
+  const windows = [runtime.window, chat.window, floating.window, other.window]
+  electron.getAllWindows.mockReturnValue(windows)
+  electron.fromWebContents.mockImplementation(sender => windows.find(window => window.webContents === sender))
+  const presentConfirmation = vi.fn<(view: ConfirmationApprovalView, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(false)
   const actions = new PendingActionManager()
+  const getRuntime = vi.fn(() => runtime.window.webContents)
+  const isChatWindow = vi.fn((window: BrowserWindow) => window === chat.window || window === floating.window)
   const chatRequests = setupChatRequests(main.context, actions, {
-    getRuntime: () => runtime.window.webContents,
-    isChatWindow: window => window === chat.window,
-    i18n: createI18n({ locale: 'en', messages: { en: {} } }),
+    getRuntime,
+    isChatWindow,
     presentConfirmation,
   })
   const input = { sessionId: 'session-a', turnId: 'turn-a', text: 'Read the local time.' }
   const register = defineInvoke(runtime.context, chatRequestRegister)
   const sessionGrant = defineInvoke(chat.context, sessionApprovalGrant)
   const attribution = { ...input, senderWebContentsId: runtime.window.webContents.id }
-  return { main, runtime, chat, other, actions, input, attribution, register, sessionGrant, presentConfirmation, presentComputerUse: chatRequests.presentComputerUse }
+  return { main, runtime, getRuntime, isChatWindow, chat, floating, other, actions, input, attribution, register, sessionGrant, presentConfirmation, presentComputerUse: chatRequests.presentComputerUse }
 }
 
 describe('main Chat request IPC', () => {
+  // https://github.com/moeru-ai/airi/pull/3803#discussion_r4903329047
+  // ROOT CAUSE:
+  // Pinia copies the history to both chat windows. The Host now confirms each call over their private Eventa channels.
+  it('sends only confirmed delivery to both chat windows and revokes it when Stage reloads', async () => {
+    const { main, runtime, chat, floating, other, actions, input, register } = fixture()
+    const received = [chat, floating, runtime, other].map(({ context }) => {
+      const listener = vi.fn()
+      context.on(chatDeliveryChanged, ({ body }) => listener(body))
+      return listener
+    })
+    const finish = defineInvoke(runtime.context, chatRequestFinish)
+    const { sessionId, turnId } = input
+    const call = { index: 0, callId: 'call', invocationId: 'invocation', executionId: 'execution', hasImage: true }
+    for (const scenario of ['absent', 'mismatch', 'duplicate', 'cancelled', 'expired', 'live']) {
+      const requestId = (await register(input)).requestId!
+      const delivery = { sessionId, turnId, requestId, replyId: 'reply', calls: [call] }
+      const receipt = { sessionId, turnId, requestId, toolCallId: call.callId, executionId: scenario === 'mismatch' ? 'other' : call.executionId }
+      if (scenario !== 'absent')
+        actions.recordDelivery(receipt, runtime.window.webContents.id)
+      if (scenario === 'duplicate')
+        actions.recordDelivery(receipt, runtime.window.webContents.id)
+      await expect(defineInvoke(other.context, chatRequestFinish)({ requestId, delivery })).rejects.toThrow(/source/)
+      if (scenario === 'cancelled') {
+        await defineInvoke(runtime.context, chatRequestCancel)({ requestId })
+        await expect(finish({ requestId, delivery })).rejects.toThrow(/source/)
+        continue
+      }
+      if (scenario === 'expired') {
+        const { expiresAt } = actions.validateRequest(requestId, { sessionId, turnId, senderWebContentsId: runtime.window.webContents.id })
+        const now = vi.spyOn(Date, 'now').mockReturnValue(expiresAt)
+        try {
+          await expect(finish({ requestId, delivery })).resolves.toBe(false)
+        }
+        finally {
+          now.mockRestore()
+        }
+        continue
+      }
+      await expect(finish({ requestId, delivery })).resolves.toBe(scenario === 'live')
+      if (scenario === 'live') {
+        await defineInvoke(other.context, chatRequestRevokeDelivery)({ requestId })
+        for (const listener of received.slice(0, 2))
+          expect(listener.mock.calls).toEqual([[delivery]])
+        await defineInvoke(runtime.context, chatRequestRevokeDelivery)({ requestId })
+        runtime.window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+        for (const listener of received.slice(0, 2))
+          expect(listener.mock.calls).toEqual([[delivery], [{ requestId }], [{}]])
+      }
+    }
+    expect(received[2]).not.toHaveBeenCalled()
+    expect(received[3]).not.toHaveBeenCalled()
+    await main.dispose()
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3803
+  // ROOT CAUSE:
+  // A fullscreen Stage is also a chat window. A follower event can replace its local receipt.
+  // Main now excludes Stage and revokes receipts in their original follower windows.
+  it('keeps a fullscreen Runtime out of the follower receipt broadcast', async () => {
+    const { main, runtime, chat, actions, input, register, isChatWindow } = fixture()
+    isChatWindow.mockImplementation(window => window === runtime.window || window === chat.window)
+    const runtimeDelivery = vi.fn()
+    const chatDelivery = vi.fn()
+    runtime.context.on(chatDeliveryChanged, ({ body }) => runtimeDelivery(body))
+    chat.context.on(chatDeliveryChanged, ({ body }) => chatDelivery(body))
+    const requestId = (await register(input)).requestId!
+    const { sessionId, turnId } = input
+    const call = { index: 0, callId: 'call', invocationId: 'invocation', executionId: 'execution', hasImage: false }
+    const delivery = { sessionId, turnId, requestId, replyId: 'reply', calls: [call] }
+    actions.recordDelivery({ sessionId, turnId, requestId, toolCallId: call.callId, executionId: call.executionId }, runtime.window.webContents.id)
+
+    await expect(defineInvoke(runtime.context, chatRequestFinish)({ requestId, delivery })).resolves.toBe(true)
+    expect(runtimeDelivery).not.toHaveBeenCalled()
+    expect(chatDelivery.mock.calls).toEqual([[delivery]])
+
+    isChatWindow.mockReturnValue(false)
+    await defineInvoke(runtime.context, chatRequestRevokeDelivery)({ requestId })
+    expect(runtimeDelivery).not.toHaveBeenCalled()
+    expect(chatDelivery.mock.calls).toEqual([[delivery], [{ requestId }]])
+    await main.dispose()
+  })
+
+  it('clears the followers without reading webContents from the destroyed Stage window', async () => {
+    const { main, runtime, getRuntime, chat, register, input } = fixture()
+    const cleared = vi.fn()
+    chat.context.on(chatDeliveryChanged, ({ body }) => cleared(body))
+    await register(input)
+    getRuntime.mockImplementation(() => {
+      throw new Error('Object has been destroyed')
+    })
+    runtime.window.webContents.emit('destroyed')
+    expect(cleared).toHaveBeenCalledWith({})
+    await main.dispose()
+  })
+
   it('admits only the designated Runtime and binds its independently observed source', async () => {
     const { main, runtime, other, actions, input, register, attribution } = fixture()
     const refused = await defineInvoke(other.context, chatRequestRegister)(input)
@@ -64,22 +164,20 @@ describe('main Chat request IPC', () => {
     await main.dispose()
   })
 
-  it('confines AIRI Turbo confirmation to its conversation across multiple turns', async () => {
-    const { main, runtime, other, actions, input, attribution, register, sessionGrant, presentConfirmation } = fixture()
+  it('confines a Full grant to its conversation across multiple turns', async () => {
+    const { main, runtime, chat, other, actions, input, attribution, register, sessionGrant, presentConfirmation } = fixture()
     const { sessionId } = input
     await expect(defineInvoke(other.context, sessionApprovalGrant)({ sessionId, lane: 'terminal', mode: 'full' })).resolves.toBe(false)
-    await expect(sessionGrant({ sessionId, lane: 'terminal' })).resolves.toBe('ask')
-    expect(presentConfirmation).not.toHaveBeenCalled()
-    presentConfirmation.mockResolvedValueOnce(false)
-    await expect(sessionGrant({ sessionId, lane: 'terminal', mode: 'full' })).resolves.toBe('ask')
-    expect(actions.terminalTurboSignal(sessionId, attribution.senderWebContentsId)).toBeUndefined()
-    presentConfirmation.mockResolvedValueOnce(true)
+    await expect(defineInvoke(other.context, sessionApprovalGrantDetails)({ sessionId, lane: 'terminal' })).resolves.toBe(false)
+    const readDetails = defineInvoke(chat.context, sessionApprovalGrantDetails)
+    await expect(readDetails({ sessionId, lane: 'terminal' })).resolves.toEqual({ mode: 'ask' })
+    // The chat shows the consent in its menu, and Main grants the mode that the chat sends.
     await expect(sessionGrant({ sessionId, lane: 'terminal', mode: 'full' })).resolves.toBe('full')
-    expect(presentConfirmation).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId }), expect.any(AbortSignal))
+    expect(presentConfirmation).not.toHaveBeenCalled()
     const signal = actions.terminalTurboSignal(sessionId, attribution.senderWebContentsId)
     expect(signal?.aborted).toBe(false)
     expect(actions.terminalTurboSignal(sessionId, other.window.webContents.id)).toBeUndefined()
-    await expect(sessionGrant({ sessionId: 'session-b', lane: 'terminal' })).resolves.toBe('ask')
+    await expect(readDetails({ sessionId: 'session-b', lane: 'terminal' })).resolves.toEqual({ mode: 'ask' })
     const first = await register(input)
     await defineInvoke(runtime.context, chatRequestFinish)({ requestId: first.requestId! })
     const next = await register({ ...input, turnId: 'turn-b' })
@@ -92,12 +190,10 @@ describe('main Chat request IPC', () => {
   })
 
   it('keeps Terminal and Computer Use Turbo grants independent', async () => {
-    const { main, actions, input, attribution, sessionGrant, presentConfirmation } = fixture()
-    presentConfirmation.mockResolvedValueOnce(true)
+    const { main, actions, input, attribution, sessionGrant } = fixture()
     await expect(sessionGrant({ sessionId: input.sessionId, lane: 'terminal', mode: 'full' })).resolves.toBe('full')
     expect(actions.terminalTurboSignal(input.sessionId, attribution.senderWebContentsId)?.aborted).toBe(false)
     expect(actions.computerUseTurboSignal(input.sessionId, attribution.senderWebContentsId)).toBeUndefined()
-    presentConfirmation.mockResolvedValueOnce(true)
     await expect(sessionGrant({ sessionId: input.sessionId, lane: 'computer_use', mode: 'full' })).resolves.toBe('full')
     expect(actions.computerUseTurboSignal(input.sessionId, attribution.senderWebContentsId)?.aborted).toBe(false)
     await expect(sessionGrant({ sessionId: input.sessionId, lane: 'terminal', mode: 'ask' })).resolves.toBe('ask')
@@ -126,12 +222,11 @@ describe('main Chat request IPC', () => {
     const runtime = createWindowIpc(ipc)
     const chat = createWindowIpc(ipc)
     electron.fromWebContents.mockImplementation(sender => [runtime, chat].find(window => window.window.webContents === sender)?.window)
-    const presentConfirmation = vi.fn<(request: ApprovalPrompt, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(true)
+    const presentConfirmation = vi.fn<(view: ConfirmationApprovalView, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(true)
     const actions = new PendingActionManager()
     setupChatRequests(main.context, actions, {
       getRuntime: () => runtime.window.webContents,
       isChatWindow: window => window === chat.window,
-      i18n: createI18n({ locale: 'en', messages: { en: {} } }),
       presentConfirmation,
       readForegroundApp: async () => ({ appName: '   ', windowTitle: 'Notes' }),
     })
@@ -147,12 +242,11 @@ describe('main Chat request IPC', () => {
     const runtime = createWindowIpc(ipc)
     const chat = createWindowIpc(ipc)
     electron.fromWebContents.mockImplementation(sender => [runtime, chat].find(window => window.window.webContents === sender)?.window)
-    const presentConfirmation = vi.fn<(request: ApprovalPrompt, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(true)
+    const presentConfirmation = vi.fn<(view: ConfirmationApprovalView, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(true)
     const actions = new PendingActionManager()
     setupChatRequests(main.context, actions, {
       getRuntime: () => runtime.window.webContents,
       isChatWindow: window => window === chat.window,
-      i18n: createI18n({ locale: 'en', messages: { en: {} } }),
       presentConfirmation,
       readForegroundApp: async () => ({ appName: 'Windows Terminal', windowTitle: 'PowerShell' }),
     })
@@ -162,30 +256,35 @@ describe('main Chat request IPC', () => {
     await main.dispose()
   })
 
-  it('confirms Computer Use Auto against the frozen application', async () => {
+  it('grants Computer Use Auto for the app that its consent named', async () => {
     const ipc = new EventEmitter()
     const main = createContext(ipc as never)
     const runtime = createWindowIpc(ipc)
     const chat = createWindowIpc(ipc)
     electron.fromWebContents.mockImplementation(sender => [runtime, chat].find(window => window.window.webContents === sender)?.window)
-    const presentConfirmation = vi.fn<(request: ApprovalPrompt, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(true)
+    const presentConfirmation = vi.fn<(view: ConfirmationApprovalView, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(true)
     const actions = new PendingActionManager()
+    let foregroundApp = 'Notes'
     setupChatRequests(main.context, actions, {
       getRuntime: () => runtime.window.webContents,
       isChatWindow: window => window === chat.window,
-      i18n: createI18n({ locale: 'en', messages: { en: {} } }),
       presentConfirmation,
-      readForegroundApp: async () => ({ appName: 'Notes', windowTitle: 'Notes' }),
+      readForegroundApp: async () => ({ appName: foregroundApp, windowTitle: foregroundApp }),
     })
     const sessionGrant = defineInvoke(chat.context, sessionApprovalGrant)
     const sessionId = 'session-computer-auto'
-    await expect(sessionGrant({ sessionId, lane: 'computer_use', mode: 'auto' })).resolves.toBe('auto')
-    expect(presentConfirmation).toHaveBeenCalledWith(expect.objectContaining({ sessionId }), expect.any(AbortSignal))
+    const preview = await defineInvoke(chat.context, sessionApprovalGrantPreview)({ sessionId, lane: 'computer_use', mode: 'auto' })
+    expect(preview).toEqual({ token: expect.any(String), appName: 'Notes' })
+    const token = preview && 'token' in preview ? preview.token : undefined
+    // The owner agreed to Notes. Another app in front before the grant does not change that scope.
+    foregroundApp = 'Safari'
+    await expect(sessionGrant({ sessionId, lane: 'computer_use', mode: 'auto', token })).resolves.toBe('auto')
+    expect(presentConfirmation).not.toHaveBeenCalled()
     expect(actions.autoGrant('computer_use', sessionId, runtime.window.webContents.id)?.frozenAppName).toBe('Notes')
     await main.dispose()
   })
 
-  it('confirms Command Auto against the frozen workspace and returns to Ask when it expires', async () => {
+  it('grants Command Auto for the workspace that it reads, and returns to Ask when it expires', async () => {
     const startedAt = 1_700_000_000_000
     const now = vi.spyOn(Date, 'now').mockReturnValue(startedAt)
     const ipc = new EventEmitter()
@@ -193,31 +292,32 @@ describe('main Chat request IPC', () => {
     const runtime = createWindowIpc(ipc)
     const chat = createWindowIpc(ipc)
     electron.fromWebContents.mockImplementation(sender => [runtime, chat].find(window => window.window.webContents === sender)?.window)
-    const presentConfirmation = vi.fn<(request: ApprovalPrompt, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(true)
+    const presentConfirmation = vi.fn<(view: ConfirmationApprovalView, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(true)
     const actions = new PendingActionManager({ autoGrantTtlMs: 30_000 })
     setupChatRequests(main.context, actions, {
       getRuntime: () => runtime.window.webContents,
       isChatWindow: window => window === chat.window,
-      i18n: createI18n({ locale: 'en', messages: { en: {} } }),
       presentConfirmation,
       readCommandWorkspace: async () => '/workspace/app',
     })
     const sessionGrant = defineInvoke(chat.context, sessionApprovalGrant)
     const sessionId = 'session-auto'
+    // A remembered consent shows no preview, so Main reads the workspace when it grants.
     await expect(sessionGrant({ sessionId, lane: 'terminal', mode: 'auto' })).resolves.toBe('auto')
-    expect(presentConfirmation).toHaveBeenCalledWith(expect.objectContaining({ sessionId }), expect.any(AbortSignal))
+    expect(presentConfirmation).not.toHaveBeenCalled()
     expect(actions.autoGrant('terminal', sessionId, runtime.window.webContents.id)?.workspaceRoot).toBe('/workspace/app')
+    await expect(defineInvoke(chat.context, sessionApprovalGrantDetails)({ sessionId, lane: 'terminal' })).resolves.toEqual({ mode: 'auto', expiresAt: startedAt + 30_000, workspaceRoot: '/workspace/app' })
     expect(actions.grantMode('terminal', sessionId, runtime.window.webContents.id)).toBe('auto')
     expect(actions.terminalTurboSignal(sessionId, runtime.window.webContents.id)).toBeUndefined()
     const signal = actions.autoGrant('terminal', sessionId, runtime.window.webContents.id)?.signal
     vi.spyOn(Date, 'now').mockReturnValue(startedAt + 30_000)
-    await expect(sessionGrant({ sessionId, lane: 'terminal' })).resolves.toBe('ask')
+    await expect(defineInvoke(chat.context, sessionApprovalGrantDetails)({ sessionId, lane: 'terminal' })).resolves.toEqual({ mode: 'ask' })
     expect(signal?.aborted).toBe(true)
     await main.dispose()
     now.mockRestore()
   })
 
-  it('uses the same AIRI approval window for a Computer Use change when Turbo is off', async () => {
+  it('asks the owner about a Computer Use change when Turbo is off', async () => {
     const { main, input, attribution, register, presentConfirmation, presentComputerUse } = fixture()
     const request = await register(input)
     presentConfirmation.mockResolvedValueOnce(true)
@@ -234,22 +334,6 @@ describe('main Chat request IPC', () => {
       sessionId: input.sessionId,
       toolName: 'desktop_click',
     }), expect.any(AbortSignal))
-    await main.dispose()
-  })
-
-  it.each(['navigate', 'turn Turbo off'] as const)('discards a late Turbo confirmation when the user chooses to %s', async (action) => {
-    const { main, runtime, actions, input, attribution, sessionGrant, presentConfirmation } = fixture()
-    const decision = Promise.withResolvers<boolean>()
-    presentConfirmation.mockReturnValueOnce(decision.promise)
-    const confirmed = sessionGrant({ sessionId: input.sessionId, lane: 'terminal', mode: 'full' })
-    await vi.waitFor(() => expect(presentConfirmation).toHaveBeenCalledOnce())
-    if (action === 'navigate')
-      runtime.window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
-    else
-      await expect(sessionGrant({ sessionId: input.sessionId, lane: 'terminal', mode: 'ask' })).resolves.toBe('ask')
-    decision.resolve(true)
-    await expect(confirmed).resolves.toBe('ask')
-    expect(actions.terminalTurboSignal(input.sessionId, attribution.senderWebContentsId)).toBeUndefined()
     await main.dispose()
   })
 

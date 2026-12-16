@@ -1,12 +1,14 @@
 import type { Database } from '../../../libs/db'
 import type { ConfigKVService } from '../../../services/adapters/config-kv'
 import type { PaymentService } from '../../../services/domain/payment'
+import type { ProductEventService } from '../../../services/domain/product-events'
 import type { Verifier } from '../verifier'
 
 import { useLogger } from '@guiiai/logg'
-import { createBadRequestError, createForbiddenError } from '@proj-airi/http-shared'
+import { createBadRequestError, createForbiddenError } from '@proj-airi/backend-shared/http'
 import { minLength, object, pipe, safeParse, string } from 'valibot'
 
+import { milliToMinorCurrencyUnit } from '../../../services/domain/product-events'
 import {
   APPLE_IAP_PROCESSOR,
   canCreditTransaction,
@@ -33,6 +35,7 @@ export function createTransactionsOperation(
   verifier: Verifier | null,
   configKV: ConfigKVService,
   sandboxUserIds: readonly string[] = [],
+  productEventService: Pick<ProductEventService, 'track'> | null = null,
 ) {
   return async (userId: string, body: unknown) => {
     const apple = requireVerifier(verifier)
@@ -63,6 +66,28 @@ export function createTransactionsOperation(
     }
 
     const result = await payment.settle(evidenceReceiptFromTransaction(payload, fields, userId, pack))
+    if (result.applied) {
+      const currency = payload.currency ? payload.currency.toLowerCase() : null
+      const amountTotal = currency && payload.price != null && Number.isFinite(payload.price)
+        ? milliToMinorCurrencyUnit(payload.price, currency)
+        : null
+      void productEventService?.track({
+        userId,
+        feature: 'billing',
+        action: 'payment_completed',
+        status: 'succeeded',
+        source: 'apple_iap.transactions',
+        eventId: `${APPLE_IAP_PROCESSOR}:${fields.transactionId}`,
+        metadata: {
+          processor: APPLE_IAP_PROCESSOR,
+          billing_type: 'one_time',
+          product_id: fields.productId,
+          flux_amount: result.fluxAmount,
+          ...(currency && { currency }),
+          ...(amountTotal != null && { amount_total: amountTotal }),
+        },
+      })
+    }
     logger.withFields({
       userId,
       transactionId: fields.transactionId,

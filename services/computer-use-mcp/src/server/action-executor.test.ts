@@ -4,13 +4,16 @@ import type { ComputerUseServerRuntime } from './runtime'
 
 import { describe, expect, it, vi } from 'vitest'
 
+import { ComputerUseSession } from '../session'
 import { RunStateManager } from '../state'
 import {
   createDisplayInfo,
+  createLastScreenshot,
   createLocalExecutionTarget,
   createRemoteExecutionTarget,
   createTerminalState,
   createTestConfig,
+  samplePngScreenshot,
 } from '../test-fixtures'
 import { createExecuteAction } from './action-executor'
 import { resolvePendingAction } from './register-tools'
@@ -175,6 +178,39 @@ function createCombinedDisplayBoundsConfig() {
 }
 
 describe('createExecuteAction', () => {
+  it.each([
+    { tool: 'desktop_screenshot', action: { kind: 'screenshot', input: { label: 'preview' } }, placeholder: true },
+    { tool: 'desktop_wait', action: { kind: 'wait', input: { durationMs: 0, captureAfter: true } }, placeholder: undefined },
+  ] as const)('keeps separate metadata snapshots for $tool', async ({ tool, action, placeholder }) => {
+    const { runtime, executor, session } = createRuntimeForActionTest()
+    runtime.session = new ComputerUseSession(runtime.config)
+    vi.spyOn(runtime.session, 'record').mockImplementation(session.record)
+    const info = createLastScreenshot({ note: 'Preview', sourceWindowId: 'window-1', placeholder: placeholder ?? false })
+    executor.takeScreenshot.mockResolvedValue({ ...samplePngScreenshot(), ...info, placeholder, publicUrl: 'https://example.com/frame', observationRef: 'frame' })
+    executor.wait.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
+
+    const result = await createExecuteAction(runtime)(action, tool)
+    expect(result.isError).not.toBe(true)
+    expect(executor.takeScreenshot).toHaveBeenCalledOnce()
+    expect(runtime.session.getLastScreenshot()).toStrictEqual(info)
+    expect(runtime.stateManager.getState().lastScreenshot).toStrictEqual(info)
+    expect(runtime.stateManager.getState().lastScreenshot).not.toBe(runtime.session.getLastScreenshot())
+  })
+
+  it('skips default capture after an opt-out or a window observation', async () => {
+    const { runtime, executor } = createRuntimeForActionTest({ defaultCaptureAfter: true })
+    executor.wait.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
+    executor.observeWindows.mockResolvedValue({ windows: [], observedAt: '2026-01-02T00:00:00.000Z' })
+    const execute = createExecuteAction(runtime)
+
+    const wait = await execute({ kind: 'wait', input: { durationMs: 0, captureAfter: false } }, 'desktop_wait')
+    const windows = await execute({ kind: 'observe_windows', input: {} }, 'desktop_observe_windows')
+
+    expect(wait.structuredContent?.status).toBe('executed')
+    expect(windows.structuredContent?.status).toBe('executed')
+    expect(executor.takeScreenshot).not.toHaveBeenCalled()
+  })
+
   it('denies direct Wayland desktop mutation before probing the target', async () => {
     const { runtime, executor } = createRuntimeForActionTest({ executor: 'auv-wayland', approvalMode: 'actions' })
     const executeAction = createExecuteAction(runtime)
@@ -184,6 +220,87 @@ describe('createExecuteAction', () => {
     expect(denied.structuredContent).toMatchObject({ status: 'denied' })
     expect(executor.getExecutionTarget).not.toHaveBeenCalled()
     expect(executor.click).not.toHaveBeenCalled()
+  })
+
+  it('runs two waits together when each call has budget', async () => {
+    const { runtime, executor, session } = createRuntimeForActionTest({
+      maxOperations: 2,
+      maxOperationUnits: 2,
+    })
+    const budget = { operationsExecuted: 0, operationUnitsConsumed: 0 }
+    session.getBudgetState.mockImplementation(() => ({ ...budget }))
+    session.consumeOperation.mockImplementation((units: number) => {
+      budget.operationsExecuted += 1
+      budget.operationUnitsConsumed += units
+    })
+    let entered = 0
+    let release = () => {}
+    const hold = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const bothEntered = new Promise<void>((resolve) => {
+      executor.wait.mockImplementation(async () => {
+        entered += 1
+        if (entered === 2)
+          resolve()
+        await hold
+        return { performed: true, backend: 'dry-run', notes: [] }
+      })
+    })
+
+    const executeAction = createExecuteAction(runtime)
+    const first = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
+    const second = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
+    await bothEntered
+
+    expect(entered).toBe(2)
+    release()
+    const results = await Promise.all([first, second])
+    expect(results[0]?.isError).not.toBe(true)
+    expect(results[1]?.isError).not.toBe(true)
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3579
+  // Both calls read the same initial budget before asynchronous audit work finishes.
+  it('admits one overlapping call after both read the last operation unit', async () => {
+    const { runtime, executor, session, stateManager } = createRuntimeForActionTest({
+      maxOperations: 1,
+      maxOperationUnits: 1,
+    })
+    const budget = { operationsExecuted: 0, operationUnitsConsumed: 0 }
+    session.getBudgetState.mockImplementation(() => ({ ...budget }))
+    session.consumeOperation.mockImplementation((units: number) => {
+      budget.operationsExecuted += 1
+      budget.operationUnitsConsumed += units
+    })
+    const bothRequested = Promise.withResolvers<void>()
+    const releaseRequests = Promise.withResolvers<void>()
+    let requested = 0
+    session.record.mockImplementation(async (entry) => {
+      if (entry.event === 'requested') {
+        requested += 1
+        if (requested === 2)
+          bothRequested.resolve()
+        await releaseRequests.promise
+      }
+    })
+    executor.wait.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
+
+    const executeAction = createExecuteAction(runtime)
+    const first = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
+    const second = executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
+    await bothRequested.promise
+    releaseRequests.resolve()
+    const results = await Promise.all([first, second])
+
+    expect(results.map(result => result.structuredContent?.status).sort()).toEqual(['denied', 'executed'])
+    expect(executor.wait).toHaveBeenCalledOnce()
+    expect(session.consumeOperation).toHaveBeenCalledExactlyOnceWith(1)
+    expect(stateManager.getState().lastPolicyDecision).toMatchObject({ allowed: false })
+    expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
+      event: 'denied',
+      policy: expect.objectContaining({ reasons: expect.arrayContaining(['session operation budget exhausted']) }),
+    }))
   })
 
   it('executes desktop_click_target through the shared policy and audit pipeline', async () => {
@@ -317,7 +434,7 @@ describe('createExecuteAction', () => {
   })
 
   it('refuses approved desktop_click_target when bound grounding no longer matches', async () => {
-    const { runtime, executor, stateManager } = createRuntimeForActionTest()
+    const { runtime, executor, stateManager, session } = createRuntimeForActionTest()
     stateManager.updateGroundingSnapshot({
       snapshotId: 'dg_stale',
       capturedAt: new Date().toISOString(),
@@ -356,6 +473,7 @@ describe('createExecuteAction', () => {
     expect(result.isError).toBe(true)
     expect(result.content.find(item => item.type === 'text')?.text).toContain('Grounding snapshot changed during approval')
     expect(executor.click).not.toHaveBeenCalled()
+    expect(session.consumeOperation).not.toHaveBeenCalled()
   })
 
   it('clicks a bound target after refreshing a stale snapshot that still matches', async () => {
@@ -906,7 +1024,7 @@ describe('createExecuteAction', () => {
     expect(result.isError).toBe(true)
     expect(result.content.find(item => item.type === 'text')?.text).toContain('Chrome session unavailable')
     expect(executor.click).not.toHaveBeenCalled()
-    expect(session.consumeOperation).not.toHaveBeenCalled()
+    expect(session.consumeOperation).toHaveBeenCalledWith(1)
     expect(session.record).toHaveBeenCalledWith(expect.objectContaining({
       event: 'failed',
       toolName: 'desktop_click_target',
@@ -1326,6 +1444,35 @@ describe('createExecuteAction', () => {
     })
   })
 
+  it('checks scroll coordinates only when both axes are present, including zero', async () => {
+    const { runtime, executor } = createRuntimeForActionTest()
+    executor.scroll.mockResolvedValue({ performed: true, backend: 'dry-run', notes: [] })
+    const execute = createExecuteAction(runtime)
+    const partial = await execute({ kind: 'scroll', input: { x: -1, deltaY: 1 } }, 'desktop_scroll')
+    const outside = await execute({ kind: 'scroll', input: { x: -1, y: 0, deltaY: 1 } }, 'desktop_scroll')
+
+    expect(partial.structuredContent).toMatchObject({ status: 'executed' })
+    expect(outside.structuredContent).toMatchObject({
+      status: 'denied',
+      policy: { reasons: ['requested coordinate is outside the allowed bounds'] },
+    })
+    expect(executor.scroll).toHaveBeenCalledOnce()
+  })
+
+  it('reports the wrong execution target before missing screenshot issues', async () => {
+    const { runtime, executor, session } = createRuntimeForActionTest({ executor: 'linux-x11', approvalMode: 'actions' })
+    executor.getExecutionTarget.mockResolvedValue(createLocalExecutionTarget({ sessionTag: runtime.config.sessionTag }))
+
+    const result = await createExecuteAction(runtime)({ kind: 'click', input: { x: 0, y: 0 } }, 'desktop_click')
+
+    expect(result.structuredContent).toMatchObject({
+      status: 'denied',
+      policy: { reasons: ['desktop tools require a remote linux-x11 execution target'] },
+    })
+    expect(session.createPendingAction).not.toHaveBeenCalled()
+    expect(executor.click).not.toHaveBeenCalled()
+  })
+
   it('denies terminal_exec under linux-x11 when remote execution target is tainted', async () => {
     const { runtime, executor } = createRuntimeForActionTest({
       executor: 'linux-x11',
@@ -1466,5 +1613,46 @@ describe('createExecuteAction', () => {
     expect(result.structuredContent).toMatchObject({ status: 'executed' })
     expect(runtime.terminalRunner.execute).toHaveBeenCalledOnce()
     expect(cdpBridgeManager.probeAvailability).not.toHaveBeenCalled()
+  })
+
+  it('records dispatch before the backend runs and reuses that id on the result', async () => {
+    const { runtime, executor, session } = createRuntimeForActionTest()
+    executor.wait.mockImplementation(async () => {
+      expect(session.record).toHaveBeenCalledWith(expect.objectContaining({ event: 'dispatching' }))
+      return { performed: true, backend: 'dry-run', notes: [] }
+    })
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act')
+    const dispatch = session.record.mock.calls.find(call => call[0].event === 'dispatching')?.[0]
+    const executed = session.record.mock.calls.find(call => call[0].event === 'executed')?.[0]
+
+    expect(result.isError).not.toBe(true)
+    expect(dispatch?.result.dispatchId).toEqual(expect.any(String))
+    expect(executed?.result.dispatchId).toBe(dispatch?.result.dispatchId)
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3578
+  // The audit write can finish after cancellation was received.
+  it('settles the marker without running a cancelled action', async () => {
+    const { runtime, executor, session } = createRuntimeForActionTest()
+    const controller = new AbortController()
+    session.record.mockImplementation(async (entry) => {
+      if (entry.event === 'dispatching')
+        controller.abort(new Error('Cancelled during dispatch audit'))
+    })
+
+    const result = await createExecuteAction(runtime)({ kind: 'wait', input: { durationMs: 0 } }, 'computer_act', {
+      executionSignal: controller.signal,
+    })
+
+    const marker = session.record.mock.calls.find(([entry]) => entry.event === 'dispatching')?.[0]
+    expect(marker?.result?.dispatchId).toEqual(expect.any(String))
+    expect(executor.wait).not.toHaveBeenCalled()
+    expect(result.structuredContent).toMatchObject({ status: 'denied', execution: { dispatch: 'not_started' } })
+    expect(session.record).toHaveBeenLastCalledWith(expect.objectContaining({
+      event: 'denied',
+      result: expect.objectContaining({ dispatchId: marker?.result?.dispatchId, noNewDispatch: true }),
+    }))
   })
 })

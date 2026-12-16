@@ -1,6 +1,6 @@
 import type { TtsAdapter, TtsAdapterId } from './types'
 
-import { createBadRequestError } from '@proj-airi/http-shared'
+import { createBadRequestError } from '@proj-airi/backend-shared/http'
 
 import { azureAdapter } from './azure'
 import { dashscopeCosyvoiceAdapter } from './dashscope-cosyvoice'

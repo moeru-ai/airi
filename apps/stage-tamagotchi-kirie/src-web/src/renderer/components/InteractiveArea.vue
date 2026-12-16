@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ChatToolCallRendererRegistry, ChatToolCallWidgetRegistry } from '@proj-airi/stage-ui/components'
 import type { ChatHistoryReplyPayload, ChatImageAttachment } from '@proj-airi/stage-ui/components/scenarios/chat'
+import type { ChatSendPayload } from '@proj-airi/stage-ui/stores/chat'
 import type { ChatToolCallRerunEvent } from '@proj-airi/stage-ui/stores/tool-call-rerun'
 import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 
@@ -8,20 +9,19 @@ import type { ChatDraftHandover } from '../../shared/eventa'
 
 import { useHostEventaInvoke } from '@proj-airi/stage-host-context'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
-import { ChatBackgroundTasks, ChatHistory, JournalPreviewModal } from '@proj-airi/stage-ui/components'
-import { ChatArchivedSessionCallout, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
-import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
+import { ChatBackgroundTasks, ChatHistory } from '@proj-airi/stage-ui/components'
+import { ChatArchivedSessionCallout, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
 import { useJournalPreviewStore } from '@proj-airi/stage-ui/stores/journal-preview'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
-import { BasicTextarea, GhostButton } from '@proj-airi/ui'
+import { Alert, BasicTextarea, GhostButton } from '@proj-airi/ui'
 import { until, useLocalStorage } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, onMounted, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, provide, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import JournalToolCallBlock from './chat-tool-renderers/journal-tool-call-block.vue'
@@ -100,9 +100,15 @@ const { activeChatReady: chatReady, activeChatArchived: chatArchived } = storeTo
 const openSettings = useHostEventaInvoke(electronOpenSettings)
 const { startLogin } = useHostAuth()
 
+/** Sends a message of the owner with the tools of this chat. The composer and the actions of a reply use it. */
+function sendToChat(payload: ChatSendPayload) {
+  return chatStore.send({ ...payload, tools: requestTools.value })
+}
+provide(chatOwnerSendKey, sendToChat)
+
 const composer = useChatComposer<ChatImageAttachment>({
   activeSessionId,
-  send: submission => chatStore.send({
+  send: submission => sendToChat({
     sessionId: submission.sessionId,
     text: submission.text,
     replyToMessageId: submission.replyToMessageId,
@@ -111,8 +117,8 @@ const composer = useChatComposer<ChatImageAttachment>({
       data: attachment.data,
       mimeType: attachment.mimeType,
     })),
-    tools: requestTools.value,
   }),
+  isErrorHandled: chatStore.isSendErrorHandled,
 })
 const {
   attachments,
@@ -122,6 +128,7 @@ const {
   removeAttachment,
   replyTarget,
   selectReply,
+  sendError,
 } = composer
 const { accept: imageAccept, addFiles: handleFilePaste, selectFiles: handleFileSelect, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
 useHearingInputChannel(messageInput)
@@ -138,10 +145,6 @@ const toolCallRenderers = {
 const toolCallWidgets = {
   [WEATHER_TOOL_NAME]: weatherToolCallWidget,
 } satisfies ChatToolCallWidgetRegistry
-const {
-  trackChatMessageDeleted,
-  trackChatMessageRetried,
-} = useAnalytics()
 const latestImageEntries = computed(() => {
   if (!activeCardId.value)
     return []
@@ -238,10 +241,6 @@ async function handleDeleteMessage(payload: { message: ChatHistoryItem, index: n
     sessionId: chatSession.activeSessionId,
     index,
   })
-  trackChatMessageDeleted({
-    source: 'history',
-    message_role: message?.role ?? 'unknown',
-  })
   clearReplyForMessage(message)
 }
 
@@ -268,9 +267,6 @@ async function handleRetryMessage(index: number) {
     sessionId: chatSession.activeSessionId,
     index,
     tools: widgetToolReferences,
-  })
-  trackChatMessageRetried({
-    source: 'history',
   })
 }
 
@@ -511,6 +507,9 @@ defineExpose({
         <p v-if="imageError" role="alert" :class="['px-2 text-sm', 'text-red-600 dark:text-red-400']">
           {{ imageError }}
         </p>
+        <Alert v-if="sendError" tone="danger" live="assertive">
+          {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
+        </Alert>
         <p v-if="pendingImages" role="status" :class="['px-2 text-sm', 'text-neutral-500']">
           {{ t('stage.chat.images.reading') }}
         </p>
@@ -561,7 +560,7 @@ defineExpose({
               :tools="requestTools"
               @recording-change="voiceActive = $event"
               @pending-change="voicePending = $event"
-              @sent="composer.clearReply()"
+              @sent="composer.markSentElsewhere()"
               @submit="handleSend"
               @configure="route => openSettings({ route })"
             />
@@ -603,7 +602,6 @@ defineExpose({
   </ChatViewportLayout>
 
   <!-- Shared Preview Modal -->
-  <JournalPreviewModal />
 </template>
 
 <style scoped>

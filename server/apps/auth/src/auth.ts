@@ -1,4 +1,5 @@
 import type { AuthSession } from '@proj-airi/auth-shared'
+import type { AuthEventPublisher } from '@proj-airi/backend-shared/redis-stream'
 import type { BetterAuthOptions } from 'better-auth'
 import type { AppleProfile } from 'better-auth/social-providers'
 import type { JSONWebKeySet } from 'jose'
@@ -7,17 +8,15 @@ import type { AuthDatabase } from './db'
 import type { EmailService } from './email'
 import type { AuthEnv } from './env'
 import type { AuthMetrics } from './otel'
-import type { ResourceApi } from './resource-api'
-import type { SocialAuthorizationRevoker } from './social-authorization'
 
 import { Buffer } from 'node:buffer'
 
 import { oauthProvider } from '@better-auth/oauth-provider'
 import { useLogger } from '@guiiai/logg'
-import { ApiError } from '@proj-airi/http-shared'
+import { ApiError } from '@proj-airi/backend-shared/http'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
+import { createAuthMiddleware } from 'better-auth/api'
 import { deleteSessionCookie } from 'better-auth/cookies'
 import { bearer, jwt, magicLink } from 'better-auth/plugins'
 import { eq } from 'drizzle-orm'
@@ -26,11 +25,11 @@ import * as authSchema from '@proj-airi/auth-shared'
 
 import { googleClientIds } from './google-client-ids'
 import { getAuthTrustedOrigins, getTrustedOrigin } from './origin'
-import { accountDeletion } from './plugins/account-deletion'
 import { banGuard } from './plugins/ban-guard'
+import { bffSessionExchange } from './plugins/bff-session-exchange'
 import { oidcJwtBearer } from './plugins/oidc-jwt-bearer'
 import { steam } from './plugins/steam'
-import { createAppleClientSecret, createSocialAuthorizationRevoker } from './social-authorization'
+import { createAppleClientSecret } from './social-authorization'
 
 const logger = useLogger('auth').useGlobalConfig()
 
@@ -431,45 +430,33 @@ function requireEmailService(email: EmailService | undefined): EmailService {
   return email
 }
 
-/**
- * NOTICE:
- * `resourceApi` is optional for the same reason `email` is — the
- * `auth:generate` schema introspection path constructs `createAuth` without
- * a real DI graph and never exercises `user.deleteUser`. The runtime path
- * always supplies it from `server.ts`, and the `beforeDelete` callback throws
- * if it's missing so silent no-ops are impossible.
- */
-function requireResourceApi(resourceApi: ResourceApi | undefined): ResourceApi {
-  if (!resourceApi) {
-    throw new ApiError(
-      503,
-      'user-deletion/service_not_configured',
-      'Resource API not available in this server context.',
-    )
-  }
-  return resourceApi
+export interface AuthEventPublishers {
+  authEvents?: Pick<AuthEventPublisher, 'publish'>
 }
 
 /** Better Auth surface consumed outside this implementation module. */
 export interface AuthInstance {
   handler: (request: Request) => Promise<Response>
   api: {
-    getSession: (input: { headers: Headers }) => Promise<AuthSession | null>
+    getSession: {
+      (input: { headers: Headers }): Promise<AuthSession | null>
+      (input: { headers: Headers, returnHeaders: true, query?: { disableRefresh?: boolean } }): Promise<{ headers: Headers, response: AuthSession | null }>
+    }
     getJwks: () => Promise<JSONWebKeySet>
     getOAuthServerConfig: () => Promise<unknown>
     getOpenIdConfig: () => Promise<unknown>
+    signJWT: (input: { body: { payload: Record<string, unknown> } }) => Promise<{ token: string }>
   }
   options: BetterAuthOptions
 }
 
-/** Composes authentication and the cleanup hooks shared by both account-deletion methods. */
+/** Composes Better Auth and identity lifecycle hooks for the standalone Auth service. */
 export function createAuth(
   db: AuthDatabase,
   env: AuthEnv,
   email?: EmailService,
   metrics?: AuthMetrics | null,
-  resourceApi?: ResourceApi,
-  socialAuthorization: SocialAuthorizationRevoker = createSocialAuthorizationRevoker(db, env),
+  eventPublishers?: AuthEventPublishers,
 ): AuthInstance {
   const auth = betterAuth({
     secret: env.BETTER_AUTH_SECRET,
@@ -496,7 +483,7 @@ export function createAuth(
       // Better Auth. Must run after bearer() so HMAC session tokens retain
       // their stock path. See oidc-jwt-bearer.ts for sensitive-operation rules.
       oidcJwtBearer(env),
-      accountDeletion(),
+      bffSessionExchange(db, env),
       // Steam's web login is OpenID 2.0, not OAuth2/OIDC, so it can't be a
       // `socialProviders` entry — see steam.ts for why this needs to be its
       // own plugin.
@@ -613,44 +600,6 @@ export function createAuth(
             to: user.email,
             newEmail,
             url,
-          })
-        },
-      },
-      // NOTICE:
-      // Two-step deletion: POST /api/auth/delete-user with an authenticated
-      // session triggers `sendDeleteAccountVerification`; clicking the link
-      // hits GET /api/auth/delete-user/callback?token=..., which validates
-      // and calls `beforeDelete` BEFORE `internalAdapter.deleteUser`. External
-      // authorizations are revoked first, then resource data is soft-deleted.
-      // Both operations are idempotent so a partial failure can be retried.
-      // Throw from `beforeDelete` to abort: the user row and verification
-      // token stay intact, so the same callback can resume the attempt.
-      // Soft-delete handlers must be idempotent because retrying a partial
-      // deletion re-runs already-completed handlers as no-ops.
-      // Source: node_modules/better-auth/dist/api/routes/update-user.mjs L286-380
-      deleteUser: {
-        enabled: true,
-        /** Sends confirmation links to the result page when the client supplies no destination. */
-        async sendDeleteAccountVerification({ user, url }) {
-          const confirmation = new URL(url)
-          const callback = confirmation.searchParams.get('callbackURL')
-          // The auth service owns the default result page. Explicit client destinations keep their original value.
-          if (callback === null || callback === '' || callback === '/') {
-            confirmation.searchParams.set('callbackURL', new URL('/auth/delete-account', env.PUBLIC_URL).toString())
-          }
-          await requireEmailService(email).sendDeleteAccountVerification({
-            to: user.email,
-            url: confirmation.toString(),
-          })
-        },
-        async beforeDelete(user) {
-          // The check runs first. A refusal must leave the external authorizations in place.
-          // It repeats the check of the deletion request, because the user can subscribe after the email.
-          await requireResourceApi(resourceApi).checkUserDeletion({ userId: user.id })
-          await socialAuthorization.revokeForUser(user.id)
-          await requireResourceApi(resourceApi).softDeleteUserData({
-            userId: user.id,
-            reason: 'user-requested',
           })
         },
       },
@@ -772,15 +721,6 @@ export function createAuth(
         if (isAuthAttempt) {
           metrics?.attempts.add(1, { 'auth.method': ctx.path.split('/').pop() ?? 'unknown' })
         }
-
-        // A deletion request that the resource API refuses sends no confirmation email.
-        // `sendDeleteAccountVerification` can run in the background, so the check cannot live there.
-        // The endpoint rejects a request without a session.
-        if (ctx.path === '/delete-user') {
-          const session = await getSessionFromCtx(ctx)
-          if (session)
-            await requireResourceApi(resourceApi).checkUserDeletion({ userId: session.user.id })
-        }
       }),
       after: createAuthMiddleware(async (ctx) => {
         // Track auth failures via otel
@@ -823,10 +763,18 @@ export function createAuth(
         create: {
           after: async (user) => {
             metrics?.userRegistered.add(1)
-            void resourceApi?.trackAuthEvent({
-              userId: user.id,
-              action: 'user_signed_up',
-              source: 'better-auth.user.create',
+            const authEvents = eventPublishers?.authEvents
+            if (!authEvents)
+              return
+            void authEvents.publish('user.signed_up', {
+              id: `user-signup:${user.id}`,
+              payload: {
+                userId: user.id,
+                source: 'better-auth.user.create',
+              },
+            }).catch((error: unknown) => {
+              // Analytics must never make signup or login unavailable.
+              logger.withError(error).withFields({ userId: user.id }).warn('Failed to publish auth signup event')
             })
           },
         },

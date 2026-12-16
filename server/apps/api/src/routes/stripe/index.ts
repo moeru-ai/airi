@@ -8,7 +8,7 @@ import type { PaymentService } from '../../services/domain/payment'
 import type { ProductEventService } from '../../services/domain/product-events'
 import type { HonoEnv } from '../../types/hono'
 
-import { ok } from '@proj-airi/http-shared'
+import { ok } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 
 import { authGuard } from '../../middlewares/auth'
