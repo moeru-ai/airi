@@ -4,6 +4,7 @@ import { createStreamPublisher } from '../stream'
 import { createTestRedis, readStreamFields } from '../tests/redis'
 import { accountEventsStream } from './account-events'
 import { authEventsStream } from './auth-events'
+import { cloudEventsStream } from './cloud-events'
 
 describe('accountEventsStream', () => {
   it('publishes the contract payloads at version 1 with the user ID in the payload', async () => {
@@ -107,5 +108,50 @@ describe('authEventsStream', () => {
     })).rejects.toThrow()
 
     expect(await readStreamFields(redis, 'auth-events')).toEqual([])
+  })
+})
+
+describe('cloudEventsStream', () => {
+  it('publishes daily_checkin.completed at version 1 on cloud-events', async () => {
+    const redis = createTestRedis()
+    const publisher = createStreamPublisher(redis, cloudEventsStream)
+    const occurredAt = new Date('2026-12-06T00:00:00.000Z')
+
+    await publisher.publish('daily_checkin.completed', {
+      id: 'daily-checkin:user-1:2026-12-06',
+      occurredAt,
+      payload: {
+        userId: 'user-1',
+        day: '2026-12-06',
+        grantedFlux: 5,
+        rewardFlux: 5,
+      },
+    })
+
+    expect(await readStreamFields(redis, 'cloud-events')).toEqual([
+      {
+        id: 'daily-checkin:user-1:2026-12-06',
+        type: 'daily_checkin.completed',
+        version: '1',
+        occurredAt: '2026-12-06T00:00:00.000Z',
+        payload: '{"userId":"user-1","day":"2026-12-06","grantedFlux":5,"rewardFlux":5}',
+      },
+    ])
+  })
+
+  it('rejects malformed day strings or negative flux amounts on cloud-events', async () => {
+    const redis = createTestRedis()
+    const publisher = createStreamPublisher(redis, cloudEventsStream)
+
+    await expect(publisher.publish('daily_checkin.completed', {
+      id: 'daily-checkin:user-1:bad-day',
+      payload: { userId: 'user-1', day: '12/06/2026', grantedFlux: 5, rewardFlux: 5 },
+    })).rejects.toThrow()
+    await expect(publisher.publish('daily_checkin.completed', {
+      id: 'daily-checkin:user-1:neg',
+      payload: { userId: 'user-1', day: '2026-12-06', grantedFlux: -1, rewardFlux: 5 },
+    })).rejects.toThrow()
+
+    expect(await readStreamFields(redis, 'cloud-events')).toEqual([])
   })
 })

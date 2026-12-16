@@ -69,6 +69,8 @@ The values from AIRI replace the values from the environment. The bot connects t
 - The bot sends each `input:text` with a required delivery. If AIRI has no chat consumer, the bot logs a warning and sends the text again every 3 seconds.
 - Each reply uses the idempotency key `airi-reply:<messageId>`, so a replayed text does not reach the person twice.
 - The bot marks each text as read and shows the typing bubble until the reply is sent. Both are best effort: a failure is logged and the reply still goes out. The person sees the read receipt only when their privacy settings allow it.
+- The read receipt is a `message.read` message with the text as `parentMessageId`. The typing bubble is a `typing` message (`{ "type": "typing", "active": true }`). Photon removed the older read and typing endpoints in December 2026. The new `POST /spaces/{spaceId}/read` answers `422 OPERATION_UNAVAILABLE` on iMessage, so the bot does not use it.
+- When the person types or reads, Photon can deliver that as `typing` or `message.read` content. The bot ignores these signals: they get no reply and no log report.
 - The reply is the text of the character without the stage control tokens (`<|ACT …|>`, `<|DELAY …|>`). The bot also removes the malformed `<ACT …|>` form that some models write. A reply with no text left is not sent.
 - The character sees each text with the prefix `(From iMessage user …1234): `, which keeps only the last four digits of the phone number.
 
@@ -97,7 +99,7 @@ AIRI takes plain text only. So an inline reply and a tapback of the person reach
 - A removed tapback gets no reply.
 - The character answers only with plain messages. It cannot send an inline reply or a tapback.
 
-The bot reads a tapback in the shape that the Photon API gives a reaction on other platforms (`content.type` is `reaction`, with `parentMessageId`). The Photon API schema does not have this shape for iMessage yet, so the shape of a real iMessage tapback can differ.
+The bot reads a tapback as `ReactionContent`: `content.type` is `reaction`, with `parentMessageId`. The Photon API schema lists this shape for iMessage, with `kind: "native"` for a tapback, but it does not document the values of `reaction`.
 
 When Photon delivers content that the bot does not handle, the bot writes a warning with the message as JSON. It does this one time for each content type. Each string in the JSON keeps at most 200 characters, and each phone number is masked.
 

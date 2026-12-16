@@ -135,6 +135,34 @@ describe('createDashScopeFunAsrStreamResponse', () => {
     ])
   })
 
+  it('records the audio seconds sent upstream and closes the voice session once', async () => {
+    upstream = await startMockFunAsr()
+    const release = vi.fn()
+    const voiceUsage = {
+      openSession: vi.fn(() => release),
+      recordUsage: vi.fn(async () => {}),
+    }
+
+    const response = createDashScopeFunAsrStreamResponse({
+      // 64000 bytes of PCM16 at 16 kHz mono is 2 seconds.
+      audioStream: streamOf(Array.from({ length: 4 }, () => new Uint8Array(16000))),
+      credentials: { apiKey: 'sk-test', model: 'fun-asr-realtime', websocketURL: upstream.url, maxSentenceSilenceMs: 400 },
+      voiceUsage: voiceUsage as never,
+    })
+    await response.text()
+
+    expect(voiceUsage.openSession).toHaveBeenCalledWith({ kind: 'asr', model: 'fun-asr-realtime', stream: true })
+    expect(release).toHaveBeenCalledTimes(1)
+    expect(voiceUsage.recordUsage).toHaveBeenCalledTimes(1)
+    expect(voiceUsage.recordUsage).toHaveBeenCalledWith({
+      kind: 'asr',
+      provider: 'dashscope-fun-asr',
+      model: 'fun-asr-realtime',
+      stream: true,
+      audioSeconds: 2,
+    })
+  })
+
   it('errors the response stream when the task fails', async () => {
     upstream = await startMockFunAsr('fail')
     const record = vi.fn()

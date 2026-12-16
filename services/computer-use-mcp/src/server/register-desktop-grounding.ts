@@ -24,7 +24,7 @@ import { z } from 'zod'
 
 import { attachBusinessVerificationContract } from '../contracts/agent-execution'
 import { captureDesktopGrounding, formatGroundingForAgent } from '../desktop-grounding'
-import { hasPngHeaderAndEndChunk } from '../utils/screenshot'
+import { captureScreenshotWithDeadline, hasPngHeaderAndEndChunk } from '../utils/screenshot'
 import { textContent } from './content'
 import { registerToolWithDescriptor, requireDescriptor } from './tool-descriptors/register-helper'
 
@@ -262,6 +262,8 @@ export function registerDesktopGroundingTools(params: {
 
   const observeHandler = async ({ includeChrome }: { includeChrome?: boolean }, { signal }: { signal: AbortSignal }) => {
     try {
+      const requestSignal = isWayland ? signal : undefined
+      requestSignal?.throwIfAborted()
       // The managed browser can start before its DevTools endpoint is ready.
       // Retry the recorded endpoint without starting Chrome from observation.
       let cdpBridge: import('../browser-dom/cdp-bridge').CdpBridge | undefined
@@ -277,25 +279,23 @@ export function registerDesktopGroundingTools(params: {
         }
       }
 
-      if (isWayland)
-        signal.throwIfAborted()
       const snapshot = await captureDesktopGrounding({
         config: runtime.config,
         executor: runtime.executor,
         input: { includeChrome },
         extensionBridge: isWayland ? undefined : runtime.browserDomBridge,
         cdpBridge,
-        screenshotSignal: isWayland ? AbortSignal.any([signal, AbortSignal.timeout(runtime.config.timeoutMs)]) : undefined,
+        signal: requestSignal,
       })
-      if (isWayland)
-        signal.throwIfAborted()
+      requestSignal?.throwIfAborted()
 
       // Update RunState — grounding snapshot
       runtime.stateManager.updateGroundingSnapshot(snapshot)
 
       // Also update screenshot state so desktop_get_state and other
       // tools can see the latest screenshot from this observation
-      if (snapshot.screenshot && !snapshot.screenshot.placeholder) {
+      const hasPixels = !snapshot.screenshot.placeholder && Boolean(snapshot.screenshot.dataBase64)
+      if (hasPixels) {
         runtime.session.setLastScreenshot(snapshot.screenshot)
         runtime.stateManager.updateLastScreenshot({
           path: snapshot.screenshot.path || '',
@@ -340,7 +340,7 @@ export function registerDesktopGroundingTools(params: {
         { type: 'text', text },
       ]
 
-      if (snapshot.screenshot.dataBase64 && !snapshot.screenshot.placeholder) {
+      if (hasPixels) {
         content.push({
           type: 'image',
           data: snapshot.screenshot.dataBase64,
@@ -412,13 +412,11 @@ export function registerDesktopGroundingTools(params: {
       try {
         if (check === 'screenshot_ready') {
           // Action preflight must retain the observation that supplied pixels to the agent.
-          const captureSignal = AbortSignal.any([signal, AbortSignal.timeout(runtime.config.timeoutMs)])
-          captureSignal.throwIfAborted()
-          const screenshot = await runtime.executor.takeScreenshot({
+          const screenshot = await captureScreenshotWithDeadline(runtime.executor, {
             label: 'computer_verify',
             preserveRunnerTaint: true,
-          }, { signal: captureSignal })
-          captureSignal.throwIfAborted()
+          }, runtime.config, signal)
+          signal.throwIfAborted()
           const matched = hasPngHeaderAndEndChunk(screenshot)
           return windowStateResult({
             check,

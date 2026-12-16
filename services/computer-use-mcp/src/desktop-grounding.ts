@@ -30,6 +30,7 @@ import { differenceInMilliseconds } from 'date-fns'
 import { captureAXTree } from './accessibility'
 import { captureChromeSemantics, chromeElementsToTargetCandidates } from './chrome-semantic-adapter'
 import { boundsIoU } from './snap-resolver'
+import { captureScreenshotWithDeadline } from './utils/screenshot'
 
 /**
  * Maximum age (ms) of a sub-snapshot before it is considered stale.
@@ -53,7 +54,7 @@ let nextSnapshotId = 1
  * @param params.input - Optional capture flags from the tool request.
  * @param params.extensionBridge - Optional browser extension DOM bridge.
  * @param params.cdpBridge - Optional Chrome DevTools Protocol bridge.
- * @param params.screenshotSignal - Optional cancellation signal for the screenshot request.
+ * @param params.signal - Caller cancellation for Wayland observation. The screenshot deadline applies only to pixels.
  * @returns Unified desktop grounding snapshot
  */
 export async function captureDesktopGrounding(params: {
@@ -62,18 +63,20 @@ export async function captureDesktopGrounding(params: {
   input?: DesktopObserveInput
   extensionBridge?: BrowserDomExtensionBridge
   cdpBridge?: CdpBridge
-  screenshotSignal?: AbortSignal
+  signal?: AbortSignal
 }): Promise<DesktopGroundingSnapshot> {
-  const { config, executor, input, extensionBridge, cdpBridge, screenshotSignal } = params
+  const { config, executor, input, extensionBridge, cdpBridge, signal } = params
   const assemblyStart = Date.now()
   const isWayland = config.executor === 'auv-wayland'
 
   // Phase 1: Parallel capture of all observation sources
+  const request = { label: 'desktop_observe' }
   const [screenshotResult, windowsResult, axResult] = await Promise.allSettled([
-    executor.takeScreenshot({ label: 'desktop_observe' }, screenshotSignal ? { signal: screenshotSignal } : undefined),
+    isWayland ? captureScreenshotWithDeadline(executor, request, config, signal) : executor.takeScreenshot(request),
     isWayland ? undefined : executor.observeWindows({ limit: 12 }),
     isWayland ? undefined : captureAXTree(config),
   ])
+  signal?.throwIfAborted()
 
   const screenshot = screenshotResult.status === 'fulfilled' ? screenshotResult.value : createPlaceholderScreenshot()
   const windowObs = (windowsResult.status === 'fulfilled' ? windowsResult.value : undefined) ?? createEmptyWindowObservation()
@@ -113,6 +116,12 @@ export async function captureDesktopGrounding(params: {
         chromeSemanticSnapshot.pageTitle,
       )
     }
+  }
+
+  if (isWayland && !chromeSemanticSnapshot && (screenshot.placeholder || !screenshot.dataBase64)) {
+    if (screenshotResult.status === 'rejected')
+      throw screenshotResult.reason
+    throw new Error('AUV Wayland returned no display screenshot.')
   }
 
   // Phase 3: Build target candidates
@@ -255,15 +264,16 @@ export function formatGroundingForAgent(
     lines.push('  No interactable targets found.')
   }
   else {
+    const visibleTargetLimit = 40
     lines.push(`  Targets (${snapshot.targetCandidates.length}):`)
-    for (const c of snapshot.targetCandidates.slice(0, 40)) {
-      const b = c.bounds
-      const focused = c.focused ? ' [focused]' : ''
-      const disabled = c.enabled === false ? ' [disabled]' : ''
-      lines.push(`    [${c.id}] ${c.source} ${c.role} "${c.label}"${focused}${disabled} @(${b.x},${b.y} ${b.width}x${b.height}) conf=${c.confidence.toFixed(2)}`)
+    for (const candidate of snapshot.targetCandidates.slice(0, visibleTargetLimit)) {
+      const { id, source, role, label, bounds, confidence } = candidate
+      const focused = candidate.focused ? ' [focused]' : ''
+      const disabled = candidate.enabled === false ? ' [disabled]' : ''
+      lines.push(`    [${id}] ${source} ${role} "${label}"${focused}${disabled} @(${bounds.x},${bounds.y} ${bounds.width}x${bounds.height}) conf=${confidence.toFixed(2)}`)
     }
-    if (snapshot.targetCandidates.length > 40) {
-      lines.push(`    ... and ${snapshot.targetCandidates.length - 40} more`)
+    if (snapshot.targetCandidates.length > visibleTargetLimit) {
+      lines.push(`    ... and ${snapshot.targetCandidates.length - visibleTargetLimit} more`)
     }
   }
 

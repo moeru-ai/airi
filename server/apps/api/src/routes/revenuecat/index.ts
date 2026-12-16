@@ -4,6 +4,7 @@ import type { Env } from '../../libs/env'
 import type { RateLimitMetrics } from '../../otel'
 import type { RevenuecatSubscriberClient } from '../../services/adapters/revenuecat-subscriber'
 import type { RevenuecatSubscriptionSync } from '../../services/adapters/revenuecat-subscriptions'
+import type { ProductEventService } from '../../services/domain/product-events'
 import type { HonoEnv } from '../../types/hono'
 
 import { ok } from '@proj-airi/backend-shared/http'
@@ -30,11 +31,12 @@ export function createRevenuecatRoutes(
   subscriber: Pick<RevenuecatSubscriberClient, 'countsFor'>,
   env: Pick<Env, 'REVENUECAT_WEBHOOK_AUTH' | 'REVENUECAT_WEBHOOK_SECRET'>,
   rateLimitMetrics: RateLimitMetrics | null,
+  productEventService: Pick<ProductEventService, 'track'> | null = null,
 ) {
   const webhook = createWebhookOperation(subscriptionSync, accountEvents, subscriber, {
     authorization: env.REVENUECAT_WEBHOOK_AUTH ?? null,
     signingSecret: env.REVENUECAT_WEBHOOK_SECRET ?? null,
-  })
+  }, productEventService)
 
   return new Hono<HonoEnv>()
     .post('/webhook', async (c) => {

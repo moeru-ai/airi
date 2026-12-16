@@ -38,10 +38,83 @@ export interface ChatSlicesCard {
   text: string
 }
 
-/** Content that a tool call adds to a reply in place of the call. */
-export type ChatSlicesToolContent = ChatSlicesCard
+/**
+ * Questions that the reply asks the owner, each with the answers that the owner can pick. The host shows them under the
+ * reply, and the answers go back as the next message of the owner. Places that cannot show them, such as copy and cloud
+ * sync, use the questions and the labels.
+ */
+export interface ChatSlicesChoices {
+  type: 'choices'
+  questions: ChatQuestion[]
+  /**
+   * The answers that the owner sent, one for each question. An empty answer is a question that the owner skipped.
+   * Questions without answers have no answers yet.
+   */
+  answers?: string[]
+}
 
-export type ChatSlices = ChatSlicesText | ChatSlicesToolCall | ChatSlicesToolCallResult | ChatSlicesSticker | ChatSlicesCard
+/** One question of {@link ChatSlicesChoices}. */
+export interface ChatQuestion {
+  /** A short name of the question, for example "Budget". The answer of the owner goes back under it. */
+  header: string
+  question: string
+  options: ChatChoice[]
+}
+
+/** One answer of a {@link ChatQuestion}. */
+export interface ChatChoice {
+  label: string
+  /** A short gray line under the label. */
+  description?: string
+}
+
+/**
+ * Content of a reply that the card of its kind draws. A tool call, a recipe, or an extension adds it. Places that cannot
+ * draw it, such as copy, cloud sync, export, the model, and a chat without a card for the kind, use `text`.
+ * See `docs/ai/adr/2026-12-15-bubble-cards.md`.
+ */
+export interface ChatSlicesPart {
+  type: 'part'
+  /** Given by the producer. It stays the same while the reply streams and after the reply is stored. */
+  id: string
+  /** An official kind has no prefix, for example `image`. An extension prefixes its own kinds with its extension id. */
+  kind: string
+  /** What the producer made, as JSON. The card of the kind owns its shape. Nothing writes it after the part is stored. */
+  data: unknown
+  /**
+   * What the card wrote back, for example the moves of a game. `data` and `state` stay on the device, and the model never
+   * reads them, so a secret lives here and never in `text`.
+   */
+  state?: unknown
+  /** The part as plain text, written again with each `state`. Copy, sync, search, and the model read it. */
+  text: string
+  /** True after the card of the part said that its activity is over. The part keeps its look and takes no more events. */
+  ended?: true
+  /** The next event that the card of the part asked for itself. It fires at `at` again after a restart of the app. */
+  wake?: ChatPartWake
+}
+
+/** A part of a reply as its card showed it at a moment. */
+export interface ChatCardSnapshot {
+  id: string
+  kind: string
+  text: string
+}
+
+/** An event that a card asked for, at a time. See "Every change of a part goes through its card" in the bubble-card ADR. */
+export interface ChatPartWake {
+  /** When the event fires, in milliseconds since the Unix epoch. */
+  at: number
+  name: string
+  value?: unknown
+  /** The calls of the model or the network that the press of the owner before it still allows. */
+  allows?: Array<'ask' | 'fetch' | 'report'>
+}
+
+/** Content that a tool call adds to a reply in place of the call. */
+export type ChatSlicesToolContent = ChatSlicesCard | ChatSlicesChoices | ChatSlicesPart
+
+export type ChatSlices = ChatSlicesText | ChatSlicesToolCall | ChatSlicesToolCallResult | ChatSlicesSticker | ChatSlicesToolContent
 
 export interface ChatAssistantMessage extends AssistantMessage {
   /** True when transport failure ended this locally preserved response before completion. */
@@ -58,7 +131,13 @@ export interface ChatAssistantMessage extends AssistantMessage {
    * The kind of content that a tool call is about to add, from the moment the model starts the call until the content
    * arrives or the model writes on. Only a reply that is still written uses it.
    */
-  pendingContent?: ChatSlicesToolContent['type']
+  pendingContent?: string
+  /**
+   * The tools of the calls that the model started and that have not joined the reply yet, in the order that they
+   * started. The arguments of a call can take long, for example the code of a recipe, so the chat can show that the
+   * reply goes on. The calls of one step join together when the step ends. Only a reply that is still written uses it.
+   */
+  pendingCalls?: string[]
   slices: ChatSlices[]
   tool_results: {
     id: string
@@ -88,9 +167,27 @@ export interface ChatToolReference {
   name: string
 }
 
+/**
+ * Where a failed send came from, tagged where it was thrown. The error card reads only this, never the error text.
+ * See `classifyFailure` for each origin.
+ */
+export type ChatFailure
+  = | { origin: 'setup' }
+    | { origin: 'network', timeout?: true }
+    | {
+      origin: 'upstream'
+      status: number
+      /** The AIRI service answered, not a service with the owner's own key. The host sets it. */
+      official?: true
+    }
+    | { origin: 'agent-loop' }
+
 export interface ErrorMessage {
   role: 'error'
+  /** The error text as it was thrown. The card shows it under its details. */
   content: string
+  /** Absent for an error of no known origin and for errors stored before the tag existed. */
+  failure?: ChatFailure
 }
 
 export interface ContextMessage extends ContextUpdate<Record<string, unknown>, unknown> {
@@ -129,6 +226,17 @@ export type ChatHistoryItem = (ChatMessage | ErrorMessage) & {
    * Requests mark it as a notice, so the model never reads it as owner speech.
    */
   notice?: UserTurn['notice']
+  /**
+   * Set on a message that a card of a recipe wrote: a report, which is also a notice, or a message that the card sent
+   * when the owner pressed it. Requests tell the model so. The desktop Host asks for each action of its turn, unless the
+   * recipe keeps the mode of the session on that lane.
+   */
+  sentByCard?: { source: string, recipeId: string }
+  /**
+   * The parts of earlier replies whose cards changed since the message of the owner before this one, as they showed
+   * when this message was stored. Requests read this copy, so a card that changes later never rewrites an earlier turn.
+   */
+  cards?: ChatCardSnapshot[]
 }
 
 /**

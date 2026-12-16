@@ -245,11 +245,21 @@ Use an opaque background for swipe content. If the visible label is hidden, pres
 
 Live voice text appears with the blur fade through `PoppinText`. A rewrite of spoken text, for example by the rephrase plugin, plays `RewriteText`, so only the changed words move.
 
+Every UI motion obeys the [`enforce-rules-for-ui-motion`](.agents/skills/enforce-rules-for-ui-motion/SKILL.md) skill. It gives the rules for motion design, the frame checks, and the keyframes of a motion PR.
+
 `AnimatedContent`, `BottomDrawer`, `TransitionBud`, and the blur fade explicitly handle reduced-motion preferences. Check other controls individually instead of assuming library-wide support.
 
 Icons use Iconify. Most components use Solar or MingCute. The repository does not require one exclusive icon set, but one action group uses one set. The [`enforce-rules-for-visual-design`](.agents/skills/enforce-rules-for-visual-design/SKILL.md) skill gives the rules.
 
 `BasicButton` uses a 16 × 16px icon container. Its spinner occupies the same area. Keep visual size and icon style consistent within an action group.
+
+An arrow tells where an action goes. Put the arrow after the label, for example with `iconPosition="end"`.
+
+| Action | Icon |
+| --- | --- |
+| Opens another page or screen of AIRI | `i-solar:arrow-right-linear` (→) |
+| Leaves AIRI: an external website, a store, or a new browser tab | `i-solar:arrow-right-up-linear` (↗) |
+| Shows or hides content in place | `i-solar:alt-arrow-down-linear` (⌄) while closed, `i-solar:alt-arrow-up-linear` (⌃) while open |
 
 ## Do's and Don'ts
 

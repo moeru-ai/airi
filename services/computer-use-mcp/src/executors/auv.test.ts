@@ -121,6 +121,8 @@ describe('aUV Windows executor', () => {
 
   it('persists real PNG bytes and binds the capture to the foreground window and display', async () => {
     const { executor, calls } = await createExecutor()
+    const padded = Uint8Array.from([0, ...Buffer.from(pngBase64, 'base64'), 0])
+    calls.image.mockResolvedValueOnce({ data: padded.subarray(1, -1), encoding: 2, width: 1, height: 1 })
     const screenshot = await executor.takeScreenshot({ label: 'fixture' })
 
     expect(calls.capture).toHaveBeenCalledWith(
@@ -128,6 +130,7 @@ describe('aUV Windows executor', () => {
       expect.objectContaining({ signal: undefined }),
     )
     expect(screenshot).toMatchObject({
+      dataBase64: pngBase64,
       mimeType: 'image/png',
       placeholder: false,
       width: 1,

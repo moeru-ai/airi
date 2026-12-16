@@ -57,7 +57,9 @@ export function configureWakeWord(resolve: WakeWordResolver): AudioInputPrefligh
       if (!serializedCards)
         throw new Error('The AIRI Card store is not initialized.')
 
-      const activeCardId = localStorage.getItem('airi-card-active-id') ?? 'default'
+      const activeCardId = localStorage.getItem('airi-card-active-id')
+      if (!activeCardId)
+        throw new Error('The AIRI Card store has no active card.')
       const cards = JSON.parse(serializedCards) as Array<[string, AiriCard]>
       const activeCard = cards.find(([cardId]) => cardId === activeCardId)?.[1]
       if (!activeCard)

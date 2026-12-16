@@ -674,6 +674,8 @@ export interface ComputerUseConfig {
   denyWindowTitles: string[]
   openableApps: string[]
   timeoutMs: number
+  /** Time to wait for a tool screenshot. Uses timeoutMs when omitted. */
+  screenshotTimeoutMs?: number
   sessionTag?: string
   launchHostProcess: string
   permissionChainHint: string

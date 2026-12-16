@@ -56,7 +56,7 @@ async function openWindow(runtime: SyncedPiniaRuntime) {
   const auth = useAuthStore(pinia)
   auth.user = user
   auth.session = session
-  useSyncPreferencesStore(pinia).setEnabled('display-models', true)
+  useSyncPreferencesStore(pinia).setEnabled('characters', true)
 
   const store = useDisplayModelsStore(pinia)
   await store.initialize().catch(() => {})

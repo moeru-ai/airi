@@ -1,1 +1,1 @@
-export { customTitleBarWindowConfig, protectPrivilegedWindowNavigation, setWindowAlwaysOnTop, toggleWindowShow, transparentWindowConfig } from './window'
+export { customTitleBarWindowConfig, glassWindowConfig, protectPrivilegedWindowNavigation, setWindowAlwaysOnTop, showGlassWindowButtons, toggleWindowShow, transparentWindowConfig } from './window'
