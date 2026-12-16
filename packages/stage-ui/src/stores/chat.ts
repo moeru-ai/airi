@@ -428,6 +428,11 @@ export const useChatStore = defineStore('chat', () => {
   const liveTranscripts = new Map<string, PromiseWithResolvers<void>>()
   /** Turns that a voice message without speech removed. Their cancellation is not reported as a send error. */
   const droppedTurns = new Set<string>()
+  /**
+   * The background recipes that the code words of a turn started, by turn key and recipe ID.
+   * Each value resolves to whether the start succeeded. The recipe tool reads it to skip a second start.
+   */
+  const codeWordStarts = new Map<string, Map<string, Promise<boolean>>>()
 
   /**
    * Audio input reaches a model whose catalog entry lists audio input, over Chat Completions or a Responses endpoint
@@ -718,7 +723,7 @@ export const useChatStore = defineStore('chat', () => {
         // The stored message keeps its own copy of the question. A reactive recipe would also fail `structuredClone`.
         return { kind: 'decision', name: recipe.name, instructions: judgmentSkillText(recipe), question: structuredClone(toRaw(recipe.decision.question)) }
       if (isBackgroundRecipe(recipe))
-        return { kind: 'background', name: recipe.name, instructions: 'It runs in the background for this message, and its result reaches you later. Reply briefly, and do not do its task yourself.' }
+        return { kind: 'background', name: recipe.name, instructions: 'It runs in the background for this message, and its result reaches you later. It already started, so do not start it again with the recipe tool. Reply briefly, and do not do its task yourself.' }
       return { kind: 'steps', name: recipe.name, instructions: recipe.instructions.trim() }
     })
   }
@@ -768,7 +773,13 @@ export const useChatStore = defineStore('chat', () => {
       ...(ownerOnly && memory.enabled
         ? await createMemoryApprovalTools({ read: id => memory.read(id, persona), nameOf: owner => cardStore.cards.get(owner)?.name || owner, makeGeneral: id => memory.makeGeneral({ id }), changeGeneral: changes => memory.changeGeneral(changes) })
         : []),
-      ...(ownerOnly ? await createUseRecipeTool({ recipes: () => recipes.recipes, start: (recipe, task) => startRecipe(recipe, { parentSessionId: sessionId, task, sentByCard: cardOfTurn(sessionId, turnId) }) }) : []),
+      ...(ownerOnly
+        ? await createUseRecipeTool({
+            recipes: () => recipes.recipes,
+            start: (recipe, task) => startRecipe(recipe, { parentSessionId: sessionId, task, sentByCard: cardOfTurn(sessionId, turnId) }),
+            startedByMessage: recipe => codeWordStarts.get(JSON.stringify([sessionId, turnId]))?.get(recipe.id) ?? false,
+          })
+        : []),
       // Every proposal waits for the owner's approval.
       ...(ownerOnly
         ? await createProposeRecipeTool({
@@ -1808,9 +1819,15 @@ export const useChatStore = defineStore('chat', () => {
     void request.accepted.then(() => {
       // The stored message names the card that wrote it, whichever way the send came: a press of the card, or a retry.
       const card = cardOfTurn(payload.sessionId, messageId)
-      for (const recipe of invoked.filter(isBackgroundRecipe))
-        void startRecipe(recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card), sentByCard: card })
+      const starts = new Map<string, Promise<boolean>>()
+      for (const recipe of invoked.filter(isBackgroundRecipe)) {
+        const started = startRecipe(recipe, { parentSessionId: payload.sessionId, task: taskOf(payload.text, card), sentByCard: card })
+        starts.set(recipe.id, started.then(result => result.status === 'started', () => false))
+      }
+      if (starts.size)
+        codeWordStarts.set(key, starts)
     }).catch(() => {})
+    void request.done.finally(() => codeWordStarts.delete(key)).catch(() => {})
 
     return request
   }
