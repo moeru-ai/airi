@@ -77,6 +77,34 @@ export function priceLlmCost(usage: Pick<CostUsage, 'costUsd' | 'pendingReason' 
   return { pricing, costUsd: cost.output, costMicroFlux: Number(costMicroFlux) }
 }
 
+/** Conservative USD pricing floor for client-cancelled (499) streams that already delivered output. */
+const CANCELLED_INPUT_USD_PER_MILLION_TOKENS = 1.0
+const CANCELLED_OUTPUT_USD_PER_MILLION_TOKENS = 4.0
+const CANCELLED_MIN_COST_USD = 0.0005
+
+/**
+ * Estimates a conservative USD cost usage receipt for a streaming request
+ * cancelled by the client (HTTP 499) after upstream already delivered output.
+ */
+export function estimateCancelledStreamCostUsage(input: {
+  inputTextChars: number
+  outputChars: number
+  generationId?: string
+  requestId: string
+}): CostUsage {
+  const promptTokens = Math.max(1, Math.ceil(Math.max(0, input.inputTextChars) / 4))
+  const completionTokens = Math.max(1, Math.ceil(Math.max(0, input.outputChars) / 4))
+  const rawUsd = (promptTokens * CANCELLED_INPUT_USD_PER_MILLION_TOKENS + completionTokens * CANCELLED_OUTPUT_USD_PER_MILLION_TOKENS) / 1_000_000
+  const costUsd = Math.max(CANCELLED_MIN_COST_USD, Math.round(rawUsd * 1_000_000) / 1_000_000)
+  return {
+    source: 'model_price_table',
+    generationId: input.generationId ?? `cancelled:${input.requestId}`,
+    promptTokens,
+    completionTokens,
+    costUsd,
+  }
+}
+
 /** Snapshot of the character price, fixed before speech dispatch. */
 export const speechPricingSchema = object({
   fluxPer1kChars: pipe(number(), finite(), minValue(Number.MIN_VALUE)),

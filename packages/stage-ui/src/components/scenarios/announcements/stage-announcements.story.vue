@@ -3,13 +3,24 @@ import type { AnnouncementContent } from '../../../composables/announcements'
 
 import AnnouncementBoard from './announcement-board.vue'
 
-const portraitCover = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 280"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f472b6"/><stop offset="100%" stop-color="#6366f1"/></linearGradient></defs><rect width="180" height="280" rx="20" fill="url(#g)"/><circle cx="90" cy="110" r="44" fill="#ffffff" fill-opacity="0.25"/><rect x="34" y="184" width="112" height="14" rx="7" fill="#ffffff" fill-opacity="0.7"/><rect x="52" y="210" width="76" height="10" rx="5" fill="#ffffff" fill-opacity="0.45"/></svg>',
-)}`
+function createOutlineCover(width: number, height: number): string {
+  const cx = width / 2
+  const cy = height / 2
+  const svg = [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" fill="none">`,
+    `<rect x="0.75" y="0.75" width="${width - 1.5}" height="${height - 1.5}" rx="15.25" fill="#f5f5f5" stroke="#d4d4d4" stroke-width="1.5"/>`,
+    `<g transform="translate(${cx - 20} ${cy - 20})" stroke="#a3a3a3" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">`,
+    '<rect x="4" y="6" width="32" height="28" rx="5"/>',
+    '<circle cx="14.5" cy="15.5" r="2.75"/>',
+    '<path d="M5.5 29.5l9.5-9.5a2 2 0 0 1 2.83 0L24 26.2l3.17-3.17a2 2 0 0 1 2.83 0L34.5 27.5"/>',
+    '</g>',
+    '</svg>',
+  ].join('')
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`
+}
 
-const landscapeCover = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 220"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0ea5e9"/><stop offset="100%" stop-color="#9333ea"/></linearGradient></defs><rect width="420" height="220" rx="18" fill="url(#g)"/><circle cx="330" cy="70" r="46" fill="#ffffff" fill-opacity="0.22"/><rect x="36" y="136" width="190" height="16" rx="8" fill="#ffffff" fill-opacity="0.75"/><rect x="36" y="164" width="130" height="12" rx="6" fill="#ffffff" fill-opacity="0.45"/></svg>',
-)}`
+const portraitCover = createOutlineCover(180, 280)
+const landscapeCover = createOutlineCover(420, 220)
 
 const releaseItem: AnnouncementContent = {
   id: 'release-016',

@@ -28,6 +28,14 @@ The `request-timeout` entrypoint fails a fetch when the response headers do not 
 import { DEFAULT_RESPONSE_TIMEOUT_MS, fetchWithResponseTimeout } from '@proj-airi/stage-shared/request-timeout'
 ```
 
+The root entrypoint owns the store rules of a build and the deployment of a running app. Read the store through `isFluxPurchaseDisabled()` and the other helpers, never through `VITE_DISTRIBUTION`:
+
+```ts
+import { getAppDeployment, isFluxPurchaseDisabled } from '@proj-airi/stage-shared'
+```
+
+The [distribution ADR](../../docs/ai/adr/2026-12-08-distribution-and-deployment.md) gives the rules.
+
 ## Do not use this package
 
 Keep Electron IPC definitions in the Electron application. Keep UI state and actions in `@proj-airi/stage-ui`. Keep Extension runtime and manifest behavior in `@proj-airi/plugin-sdk`.

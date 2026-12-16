@@ -168,6 +168,7 @@ async function handleBuy(stripePriceId: string) {
   trackPlanSelected(stripePriceId, {
     currency: selectedCurrency.value,
     entry_surface: 'settings_flux',
+    payment_channel: 'stripe',
   })
 
   loadingPriceId.value = stripePriceId
@@ -352,5 +353,5 @@ meta:
   layout: settings
   onboarding: false
   titleKey: settings.pages.flux.pageTitle
-  icon: i-airi-icons:capacitor
+  icon: i-airi-icons:capacitor-bold-duotone
 </route>

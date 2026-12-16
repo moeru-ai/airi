@@ -1,5 +1,6 @@
 import type { GenerationAdapter } from './types'
 
+import { stripDisallowedUpstreamFields } from '../../../routes/openai/v1/request-security'
 import { generationProtocols } from '../../../schemas/generation-protocol'
 import { upstreamHeaders } from './headers'
 
@@ -14,7 +15,7 @@ export const chatCompletionsAdapter: GenerationAdapter = {
         ...upstreamHeaders(upstream, apiKey),
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ ...request.body, model: upstream.overrideModel ?? request.modelName }),
+      body: JSON.stringify({ ...stripDisallowedUpstreamFields(request.body), model: upstream.overrideModel ?? request.modelName }),
     },
   }),
   supportsWebSearch: () => false,

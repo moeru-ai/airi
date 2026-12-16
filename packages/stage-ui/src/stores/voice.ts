@@ -91,6 +91,7 @@ export const useVoiceStore = defineStore('voice', () => {
       const fromCall = callInputs.delete(submission.submissionId)
       return hearing.autoSendEnabled || fromCall || callActive.value
     },
+    submission => (callInputs.has(submission.submissionId) || callActive.value) ? 'voice_call' : 'voice_dictation',
   )
   const activeTurns = shallowRef<readonly TurnRef[]>([])
   const responses = new Map<string, { response: VoiceResponse, speech?: SpeechStream }>()

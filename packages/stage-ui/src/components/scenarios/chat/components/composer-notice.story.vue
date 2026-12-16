@@ -14,12 +14,12 @@ import ChatComposerNotice from './composer-notice.vue'
 
     <Variant
       id="primary"
-      title="Primary (Reward)"
+      title="Primary (Reward with Streak)"
     >
       <ChatComposerNotice
         tone="primary"
         icon="i-solar:bolt-bold-duotone"
-        message="Daily check-in · +5 Flux"
+        message="Daily check-in · +5 Flux · 3-day streak"
         action-label="Don't show again"
         dismiss-label="Dismiss"
       />

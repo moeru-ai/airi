@@ -210,13 +210,14 @@ export async function createMcpTools(runtime: McpToolRuntime, registration: McpT
   }
 
   async function execute(payload: McpCallToolPayload, options?: McpExecutionOptions) {
+    if (options?.abortSignal?.aborted)
+      return errorResult('failed_before_dispatch', options.abortSignal.reason)
+
     try {
-      options?.abortSignal?.throwIfAborted()
       return projectMcpToolResult(await runtime.callTool(payload, options))
     }
     catch (error) {
-      if (options?.abortSignal?.aborted)
-        return errorResult('failed_before_dispatch', error)
+      // Cancellation can hide the reply after the Host sends the action.
       return errorResult('outcome_unknown', error)
     }
   }
