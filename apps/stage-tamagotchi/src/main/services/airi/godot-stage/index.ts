@@ -19,10 +19,11 @@ import type {
 
 import process from 'node:process'
 
+import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { access, mkdir, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 
 import { useLogg } from '@guiiai/logg'
 import { defineInvokeHandler } from '@moeru/eventa'
@@ -341,7 +342,14 @@ export function createGodotStageManager(): GodotStageManager {
           currentSocketPeer = undefined
         }
       },
-      message: (_peer, message) => {
+      message: (peer, message) => {
+        // Only the token-checked peer may drive the stage. A peer that was
+        // closed for presenting the wrong token can still deliver frames
+        // queued before the close lands, so checking only on open is not
+        // enough.
+        if (peer !== currentSocketPeer)
+          return
+
         try {
           handleSocketMessage(parseSocketMessage(message))
         }
@@ -352,7 +360,8 @@ export function createGodotStageManager(): GodotStageManager {
       open: (peer) => {
         const requestUrl = peer.request.url ?? ''
         const url = new URL(requestUrl, `ws://${host}:${port}`)
-        if (url.searchParams.get('token') !== token) {
+        const presentedToken = Buffer.from(url.searchParams.get('token') ?? '')
+        if (presentedToken.length !== Buffer.byteLength(token) || !timingSafeEqual(presentedToken, Buffer.from(token))) {
           peer.close?.()
           return
         }
@@ -455,7 +464,11 @@ export function createGodotStageManager(): GodotStageManager {
         const sceneInputPayload = parseSceneInputPayload(payload)
 
         const fileName = normalizeFileName(sceneInputPayload.fileName)
-        const modelDirectory = join(resolveGodotStageStorageRoot(), 'models', sceneInputPayload.modelId)
+        const modelsRoot = resolve(resolveGodotStageStorageRoot(), 'models')
+        const modelDirectory = resolve(modelsRoot, sceneInputPayload.modelId)
+        if (!modelDirectory.startsWith(`${modelsRoot}${sep}`))
+          throw new Error('Invalid Godot stage scene input payload.')
+
         const materializedPath = join(modelDirectory, fileName)
 
         await mkdir(modelDirectory, { recursive: true })
@@ -809,6 +822,13 @@ function normalizeFileName(fileName: string) {
 function parseSceneInputPayload(payload: unknown): ElectronGodotStageSceneInputPayload {
   const result = safeParse(godotStageSceneInputPayloadSchema, payload)
   if (!result.success)
+    throw new Error('Invalid Godot stage scene input payload.')
+
+  // modelId becomes a directory name under the Godot stage storage root, so
+  // it must be a plain identifier (preset ids and display-model-<nanoid>),
+  // never a path. Reject separators and traversal instead of letting join()
+  // escape the models directory and write attacker bytes anywhere writable.
+  if (!/^[\w-]+$/.test(result.output.modelId))
     throw new Error('Invalid Godot stage scene input payload.')
 
   return result.output
