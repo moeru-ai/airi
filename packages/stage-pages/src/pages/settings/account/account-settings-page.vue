@@ -5,7 +5,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { defaultSignInProviders } from '@proj-airi/stage-ui/components/auth/providers'
 import { FluxUsagePanel } from '@proj-airi/stage-ui/components/scenarios/flux'
 import { resolveLinkedAccountOAuthErrorMessageKey, useAnalytics, useLinkedAccounts } from '@proj-airi/stage-ui/composables'
-import { authClient } from '@proj-airi/stage-ui/libs/auth'
+import { authClient, getAuthSessionBackend } from '@proj-airi/stage-ui/libs/auth'
 import { authedFetch } from '@proj-airi/stage-ui/libs/auth-fetch'
 import { SERVER_URL } from '@proj-airi/stage-ui/libs/server'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
@@ -136,11 +136,12 @@ function scrollToSection(id: SectionId) {
  * They refresh the token once and retry. A second 401 signs the user out.
  */
 const refreshOn401 = { customFetchImpl: authedFetch }
+// The API deletes the account through Auth and the billing checks before it answers, so it waits longer than the default.
+const ACCOUNT_DELETION_RESPONSE_TIMEOUT_MS = 60_000
 
-// Better Auth's `sensitiveSessionMiddleware` answers 401 for a valid token without an
-// active session, and a refresh cannot fix that. `changePassword` and `/delete-account`
-// use it, so they keep the direct fetch.
-// Source: better-auth/dist/api/routes/session.mjs, sensitiveSessionMiddleware.
+// Account deletion and `changePassword` require an authoritative active session.
+// A 401 means the token has no active session, and a refresh cannot fix that.
+// Account deletion calls `authedFetch` with `refreshOn401: false`. `changePassword` uses the auth client default.
 const linkedAccountsClient: LinkedAccountsClient = {
   listAccounts: () => authClient.listAccounts({ fetchOptions: refreshOn401 }),
   unlinkAccount: args => authClient.unlinkAccount({ ...args, fetchOptions: refreshOn401 }),
@@ -263,6 +264,8 @@ async function handleSaveProfile(event: Event) {
         name: trimmedName,
       }
     }
+    if (getAuthSessionBackend())
+      await authStore.fetchSession().catch(() => {})
     profileForm.name = trimmedName
     profileSuccess.value = t('settings.pages.account.profile.message.saved')
   }
@@ -421,7 +424,7 @@ async function reauthenticateForDeletion() {
 /** Deletes only the confirmed session's account and ignores results after account changes or cancellation. */
 async function handleConfirmDelete(event: Event) {
   event.preventDefault()
-  if (deleteLoading.value || !deletionConfirmed.value || deleteNeedsLogin.value || !authStore.token)
+  if (deleteLoading.value || !deletionConfirmed.value || deleteNeedsLogin.value || !authStore.hasCredentials)
     return
 
   const version = authStore.sessionVersion
@@ -432,24 +435,27 @@ async function handleConfirmDelete(event: Event) {
 
   try {
     trackAccountDeletionRequested()
-    const { data, error } = await authClient.$fetch<{ success: boolean }, { code?: string }>('/delete-account', {
+    // A 401 here means "sign in again". A refreshed token cannot change that, so the request does not retry.
+    const response = await authedFetch(new URL('/api/v1/account/delete', SERVER_URL), {
       method: 'POST',
-      body: { confirm: true },
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm: true }),
       signal: request.signal,
-      auth: { type: 'Bearer', token: authStore.token },
-    })
+    }, { refreshOn401: false, responseTimeoutMs: ACCOUNT_DELETION_RESPONSE_TIMEOUT_MS })
     if (request.signal.aborted || version !== authStore.sessionVersion)
       return
-    if (error?.code === 'SESSION_NOT_FRESH' || error?.status === 401) {
+    const payload = await response.json().catch(() => null) as { success?: boolean, error?: string, code?: string } | null
+    const errorCode = payload?.error ?? payload?.code
+    if (errorCode === 'SESSION_NOT_FRESH' || response.status === 401) {
       deleteNeedsLogin.value = true
       deleteError.value = t('settings.pages.account.danger.deleteAccount.error.reauthenticate')
       return
     }
-    if (error?.code === 'SUBSCRIPTION_ACTIVE') {
+    if (errorCode === 'SUBSCRIPTION_ACTIVE' || response.status === 409) {
       deleteError.value = t('settings.pages.account.danger.deleteAccount.error.subscriptionActive')
       return
     }
-    if (error || data?.success !== true)
+    if (!response.ok || payload?.success !== true)
       throw new Error('Account deletion failed')
 
     trackAccountDeletionCompleted()

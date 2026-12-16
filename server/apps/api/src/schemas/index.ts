@@ -1,4 +1,6 @@
+export * from './attachments'
 export * from './character-cards'
+export * from './character-memories'
 export * from './characters'
 export * from './chats'
 export * from './config-kv'

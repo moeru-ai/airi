@@ -16,6 +16,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import CapacitorSection from '../../components/capacitor-section.vue'
+import PaymentHistory from './components/payment-history.vue'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -24,12 +25,8 @@ const authStore = useAuthStore()
 const { credits, isAuthenticated } = storeToRefs(authStore)
 const formattedCredits = computed(() => new Intl.NumberFormat().format(credits.value))
 const {
-  trackCheckoutStarted,
-  trackPaywallSeen,
   trackPlanSelected,
   trackPricingViewed,
-  trackQuotaLimitReached,
-  trackUpgradeClicked,
 } = useAnalytics()
 
 const fluxPurchaseDisabled = isFluxPurchaseDisabled()
@@ -142,15 +139,6 @@ watch(isAuthenticated, async (authenticated) => {
     authStore.updateCredits(),
     fetchStats(),
   ])
-
-  if (!fluxPurchaseDisabled && credits.value <= 0) {
-    trackQuotaLimitReached({
-      limit_type: 'flux',
-      current_usage: credits.value,
-      limit_value: capacity.value > 0 ? capacity.value : undefined,
-      entry: 'pricing',
-    })
-  }
 }, { immediate: true })
 
 onMounted(() => {
@@ -167,28 +155,20 @@ onMounted(() => {
   }
 
   if (!fluxPurchaseDisabled) {
-    trackPaywallSeen({
-      entry_surface: 'settings_flux',
-      reason: 'manual_topup',
+    trackPricingViewed('settings_flux', 'one_time', {
+      reason: credits.value <= 0 ? 'insufficient_balance' : 'manual_topup',
       flux_balance_bucket: fluxBalanceBucket(credits.value),
     })
-    trackPricingViewed('settings_flux', 'one_time')
   }
 })
 
 async function handleBuy(stripePriceId: string) {
-  // OpenPanel funnel step 2: user picked a plan. price_minor_unit lives on
-  // the Stripe webhook (server-side `payment_completed`); we deliberately
-  // don't send a formatted-string price from the SPA so funnels don't get
-  // poisoned by currency-formatting drift.
-  trackUpgradeClicked({
-    source_page: 'settings_flux',
-    current_plan: 'flux',
-    trigger: 'manual_topup',
-  })
+  // Funnel step 2: user picked a plan. Server emits `checkout_created` when the
+  // Stripe Checkout Session is created and `payment_completed` on webhook settlement.
   trackPlanSelected(stripePriceId, {
     currency: selectedCurrency.value,
     entry_surface: 'settings_flux',
+    payment_channel: 'stripe',
   })
 
   loadingPriceId.value = stripePriceId
@@ -211,12 +191,6 @@ async function handleBuy(stripePriceId: string) {
     }
     const data = await res.json()
     if (data.url) {
-      // Start capture before redirecting to Stripe so fetch keepalive can
-      // finish delivery after the page unloads.
-      trackCheckoutStarted(stripePriceId, {
-        currency: selectedCurrency.value,
-        entry_surface: 'settings_flux',
-      })
       // Electron renderer runs from file:// and cannot navigate to Stripe in-window
       // (the settings window would load checkout.stripe.com and never come back).
       // window.open routes through setWindowOpenHandler -> shell.openExternal, so the
@@ -358,6 +332,8 @@ async function handleBuy(stripePriceId: string) {
       </span>
     </RouterLink>
 
+    <PaymentHistory v-if="isAuthenticated" />
+
     <div v-if="!isAuthenticated" :class="['flex flex-wrap items-center justify-center gap-x-5 gap-y-2 mt-auto pb-2 pt-6 text-xs text-neutral-500']">
       <a :class="['hover:text-primary-500']" :href="AIRI_TERMS_URL" target="_blank" rel="noreferrer">
         {{ t('settings.pages.flux.terms') }}
@@ -377,5 +353,5 @@ meta:
   layout: settings
   onboarding: false
   titleKey: settings.pages.flux.pageTitle
-  icon: i-solar:star-bold-duotone
+  icon: i-airi-icons:capacitor-bold-duotone
 </route>

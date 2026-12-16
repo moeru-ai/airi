@@ -123,8 +123,10 @@ export class RemoteRunnerClient {
 
   async takeScreenshot(request: ScreenshotRequest) {
     await this.ensureConnected()
-    const result = await this.call<RunnerScreenshotResult>('takeScreenshot', request)
-    this.taintedReason = undefined
+    const result = await this.call<RunnerScreenshotResult>('takeScreenshot', { label: request.label })
+    if (!request.preserveRunnerTaint) {
+      this.taintedReason = undefined
+    }
     this.currentTarget = this.applyPersistentTaint(result.executionTarget)
     return {
       ...result,

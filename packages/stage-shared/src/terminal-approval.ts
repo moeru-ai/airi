@@ -1,5 +1,13 @@
 import * as v from 'valibot'
 
+/**
+ * The lanes of the desktop Host: terminal commands, and Computer Use. A grant, a chat request, and a recipe name them.
+ * `RecipeHostLane` in `@proj-airi/core-agent` holds the same names as a type.
+ */
+export const HOST_LANES = ['terminal', 'computer_use'] as const
+export const turboLaneSchema = v.picklist(HOST_LANES)
+export type TurboLane = v.InferOutput<typeof turboLaneSchema>
+
 /** Server name reserved by Electron Main for the bundled Terminal. */
 export const bundledTerminalServerName = 'airi-terminal'
 

@@ -304,21 +304,6 @@
       "count": 3
     }
   },
-  "integrations/twitter-services/src/adapters/mcp-adapter.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "integrations/twitter-services/src/types/services.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "integrations/twitter-services/src/utils/error.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
   "packages/plugin-sdk/src/channels/index.ts": {
     "ts/no-explicit-any": {
       "count": 6
@@ -501,7 +486,7 @@
   },
   "packages/stage-ui-live2d/src/components/scenes/live2d/Model.vue": {
     "ts/no-explicit-any": {
-      "count": 9
+      "count": 8
     }
   },
   "packages/stage-ui-live2d/src/composables/live2d/animation.ts": {

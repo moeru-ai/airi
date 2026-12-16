@@ -4,7 +4,7 @@ import type { Router, RouteRecordRaw } from 'vue-router'
 import NProgress from 'nprogress'
 
 import { autoAnimatePlugin } from '@formkit/auto-animate/vue'
-import { isEnvTruthy } from '@proj-airi/stage-shared'
+import { getAppDeployment, isEnvTruthy } from '@proj-airi/stage-shared'
 import { startErrorReporting } from '@proj-airi/stage-ui/libs/product-signals/error-reporting'
 import { MotionPlugin } from '@vueuse/motion'
 import { createPinia } from 'pinia'
@@ -25,7 +25,8 @@ import 'vue-sonner/style.css'
 import './styles/main.css'
 import 'uno.css'
 
-if (isEnvTruthy(import.meta.env.VITE_ENABLE_ANALYTICS)) {
+// The sign-in pages of a self-hosted auth server stay out of AIRI analytics.
+if (getAppDeployment() === 'hosted') {
   void loadAnalyticsAdapter(async () => {
     const { loadAnalyticsProviders } = await import('./modules/analytics-adapters')
     return loadAnalyticsProviders()

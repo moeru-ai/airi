@@ -1,3 +1,5 @@
+import { turboLaneSchema } from '@proj-airi/stage-shared/terminal-approval'
+
 import * as v from 'valibot'
 
 const memoryEntrySchema = v.strictObject({
@@ -24,13 +26,13 @@ export const memoryStateSchema = v.pipe(
   }),
 )
 
-const recipeDecisionActionSchema = v.variant('kind', [
+export const recipeDecisionActionSchema = v.variant('kind', [
   v.strictObject({ kind: v.literal('stay-quiet') }),
   v.strictObject({ kind: v.literal('hint'), text: v.string() }),
   v.strictObject({ kind: v.literal('recipe'), recipeId: v.string() }),
 ])
 
-const recipeDecisionQuestionSchema = v.union([
+export const recipeDecisionQuestionSchema = v.union([
   v.strictObject({
     type: v.literal('noul'),
     instructions: v.string(),
@@ -43,8 +45,27 @@ const recipeDecisionQuestionSchema = v.union([
   }),
 ])
 
-const recipeSchema = v.strictObject({
-  id: v.string(),
+/** A card of a recipe: the name of its script in the module, and an example part. */
+export const recipeCardSchema = v.strictObject({
+  name: v.string(),
+  example: v.strictObject({ data: v.unknown(), text: v.string() }),
+})
+
+/** The cards of a recipe. The chat registers each card by its name, so two cards of one recipe cannot share a name. */
+export const recipeCardsSchema = v.pipe(
+  v.array(recipeCardSchema),
+  v.check(cards => new Set(cards.map(card => card.name)).size === cards.length, 'Two cards of a recipe share a name.'),
+)
+
+/** A capability that the code of a recipe uses. `allowed` stays on this device and never goes into a file. */
+export const recipePermissionSchema = v.strictObject({
+  kind: v.picklist(['network', 'files', 'model']),
+  purpose: v.string(),
+  allowed: v.optional(v.boolean()),
+})
+
+/** The fields that say what a recipe does. A change that waits keeps them twice: as it is, and as its recipe was. */
+const recipeContentEntries = {
   name: v.string(),
   description: v.string(),
   instructions: v.string(),
@@ -53,15 +74,31 @@ const recipeSchema = v.strictObject({
     actions: v.record(v.string(), recipeDecisionActionSchema),
   })),
   keywords: v.array(v.string()),
-  source: v.picklist(['user', 'model']),
+  background: v.optional(v.boolean()),
+  module: v.optional(v.string()),
+  cards: v.optional(recipeCardsSchema),
+  permissions: v.optional(v.array(recipePermissionSchema)),
+}
+
+const recipeSchema = v.strictObject({
+  ...recipeContentEntries,
+  keepsSessionMode: v.optional(v.array(turboLaneSchema)),
+  id: v.string(),
+  source: v.picklist(['user', 'model', 'imported']),
   enabled: v.boolean(),
   approved: v.boolean(),
-  background: v.optional(v.boolean()),
+  replaces: v.optional(v.string()),
+  base: v.optional(v.strictObject(recipeContentEntries)),
 })
 
 export const recipesStateSchema = v.strictObject({
   recipes: v.array(recipeSchema),
-  proposalsEnabled: v.boolean(),
+  // NOTICE:
+  // Module settings of version 1 carry `proposalsEnabled`, a switch for recipe proposals.
+  // The switch is gone, as every proposal waits for approval.
+  // The recipes owner in `use-data-maintenance.ts` drops the field of an old file.
+  // Remove it when module settings move to version 2.
+  proposalsEnabled: v.optional(v.boolean()),
 })
 
 const finiteNumber = v.pipe(v.number(), v.finite())
@@ -120,7 +157,6 @@ export const moduleSettingsSchemas = {
     topP: finiteNumber,
   }),
   consciousnessSettings: v.strictObject({ reasoning: v.boolean(), temperatureEnabled: v.boolean(), topPEnabled: v.boolean() }),
-  twitter: v.strictObject({ enabled: v.boolean(), apiKey: v.string(), apiSecret: v.string(), accessToken: v.string(), accessTokenSecret: v.string() }),
   webSearch: v.strictObject({ enabled: v.boolean(), apiKey: v.string() }),
   discord: v.strictObject({ enabled: v.boolean(), token: v.string() }),
   factorio: v.strictObject({ enabled: v.boolean(), serverAddress: v.string(), serverPort: v.nullable(finiteNumber), username: v.string() }),

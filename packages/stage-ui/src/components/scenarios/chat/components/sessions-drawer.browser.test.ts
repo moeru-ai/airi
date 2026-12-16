@@ -2,7 +2,7 @@ import type { ChatSessionMeta } from '../../../../types/chat-session'
 
 import { PiniaColada } from '@pinia/colada'
 import { createPinia } from 'pinia'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
 import { createI18n } from 'vue-i18n'
 
@@ -62,6 +62,9 @@ function sessionMeta(sessionId: string, title: string, updatedAt: number): ChatS
 
 function createSessionsPinia() {
   const pinia = createPinia()
+  // The list shows the conversations of the selected character. The card store reads the selection when it starts.
+  localStorage.setItem('airi-card-active-id', 'default')
+  onTestFinished(() => localStorage.removeItem('airi-card-active-id'))
   pinia.state.value = {
     'chat-session-selection': {
       activeSessionId: 'session-b',
@@ -84,8 +87,8 @@ function createSessionsPinia() {
 
 // ROOT CAUSE:
 //
-// From 00:00 to 02:00, `Date.now() - 2 hours` falls on the previous day.
-// `intlFormatDistance` then shows "yesterday", not "2 hours ago".
+// From 00:00 to 04:00, `Date.now() - 4 hours` falls on the previous day.
+// The row then shows "yesterday", not the clock time of the message.
 //
 // We fixed this by faking only `Date` at a fixed local noon. Polling timers stay real.
 function useFixedNoon() {
@@ -119,8 +122,8 @@ describe('sessions drawer orchestration', () => {
     chatSession.sessionMessages['session-other'] = []
     vi.spyOn(chatSession, 'loadSession').mockResolvedValue(true)
     await screen.rerender({ modelValue: true })
-    await expect.element(screen.getByRole('button', { name: /^Chat A/ })).toHaveTextContent('2 hours ago')
-    await expect.element(screen.getByRole('button', { name: /^Chat B/ })).toHaveTextContent('4 hours ago')
+    await expect.element(screen.getByRole('button', { name: /^Chat A/ })).toHaveTextContent('10:00 AM')
+    await expect.element(screen.getByRole('button', { name: /^Chat B/ })).toHaveTextContent('8:00 AM')
     expect(Array.from(document.querySelectorAll('.session-select')).map(button => button.textContent?.trim())).toEqual([
       expect.stringContaining('Chat A'),
       expect.stringContaining('Chat B'),
@@ -128,7 +131,7 @@ describe('sessions drawer orchestration', () => {
     ])
     await chatSession.persistSessionMessages('session-b')
     expect(chatSession.sessionMetas['session-b'].updatedAt).toBeGreaterThanOrEqual(now)
-    await expect.element(screen.getByRole('button', { name: /^Chat B/ })).toHaveTextContent('4 hours ago')
+    await expect.element(screen.getByRole('button', { name: /^Chat B/ })).toHaveTextContent('8:00 AM')
     expect(document.querySelector('.session-select')?.textContent).toContain('Chat A')
     chatSession.sessionMessages['session-b'].push({
       id: 'reply',
@@ -138,7 +141,7 @@ describe('sessions drawer orchestration', () => {
       tool_results: [],
       createdAt: now - 3_600_000,
     })
-    await expect.element(screen.getByRole('button', { name: /^Chat B/ })).toHaveTextContent('1 hour ago')
+    await expect.element(screen.getByRole('button', { name: /^Chat B/ })).toHaveTextContent('11:00 AM')
     expect(document.querySelector('.session-select')?.textContent).toContain('Chat B')
   })
 
@@ -162,7 +165,7 @@ describe('sessions drawer orchestration', () => {
     chatSession.sessionMessages['session-other'] = []
     vi.spyOn(chatSession, 'loadSession').mockResolvedValue(true)
     await screen.rerender({ modelValue: true })
-    await expect.element(screen.getByRole('button', { name: /^Chat A/ })).toHaveTextContent('2 hours ago')
+    await expect.element(screen.getByRole('button', { name: /^Chat A/ })).toHaveTextContent('10:00 AM')
   })
 
   it('renames a conversation from the session list', async () => {
