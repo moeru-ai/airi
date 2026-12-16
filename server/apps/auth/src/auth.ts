@@ -23,6 +23,7 @@ import { eq } from 'drizzle-orm'
 
 import * as authSchema from '@proj-airi/auth-shared'
 
+import { assertRegistrationEmailAllowed, createEmailDomainPolicy } from './email-domain-policy'
 import { googleClientIds } from './google-client-ids'
 import { getAuthTrustedOrigins, getTrustedOrigin } from './origin'
 import { banGuard } from './plugins/ban-guard'
@@ -458,6 +459,8 @@ export function createAuth(
   metrics?: AuthMetrics | null,
   eventPublishers?: AuthEventPublishers,
 ): AuthInstance {
+  const emailDomainPolicy = createEmailDomainPolicy({ db })
+
   const auth = betterAuth({
     secret: env.BETTER_AUTH_SECRET,
 
@@ -495,6 +498,18 @@ export function createAuth(
         // cookie set. UI page only needs to receive the redirect; no token
         // handling required there.
         async sendMagicLink({ email: address, url }) {
+          const normalizedEmail = address.trim().toLowerCase()
+          const [existing] = await db
+            .select({ id: authSchema.user.id })
+            .from(authSchema.user)
+            .where(eq(authSchema.user.email, normalizedEmail))
+            .limit(1)
+          if (!existing) {
+            await assertRegistrationEmailAllowed(emailDomainPolicy, address, {
+              flow: 'magic_link',
+              metrics,
+            })
+          }
           await requireEmailService(email).sendMagicLink({ to: address, url })
         },
       }),
@@ -761,6 +776,12 @@ export function createAuth(
     databaseHooks: {
       user: {
         create: {
+          before: async (user) => {
+            await assertRegistrationEmailAllowed(emailDomainPolicy, user.email, {
+              flow: 'user_create',
+              metrics,
+            })
+          },
           after: async (user) => {
             metrics?.userRegistered.add(1)
             const authEvents = eventPublishers?.authEvents

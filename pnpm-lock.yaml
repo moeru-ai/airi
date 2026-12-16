@@ -738,6 +738,9 @@ catalogs:
     discord.js:
       specifier: ^14.27.0
       version: 14.27.0
+    disposable-email-domains-js:
+      specifier: ^2.7.0
+      version: 2.7.0
     dockview-vue:
       specifier: ^8.2.0
       version: 8.2.0
@@ -6798,6 +6801,9 @@ importers:
       better-auth:
         specifier: 'catalog:'
         version: 1.7.28(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0)(drizzle-kit@0.31.10)(drizzle-orm@0.45.2(@electric-sql/pglite@0.5.6)(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.0)(postgres@3.4.9))(pg@8.23.0)(svelte@5.59.1(@typescript-eslint/types@8.73.0))(vitest@4.1.12)(vue@3.5.46(typescript@6.0.3))
+      disposable-email-domains-js:
+        specifier: 'catalog:'
+        version: 2.7.0
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.2(@electric-sql/pglite@0.5.6)(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0)(@types/pg@8.23.1)(better-sqlite3@12.11.1)(kysely@0.29.5)(pg@8.23.0)(postgres@3.4.9)
@@ -15906,6 +15912,9 @@ packages:
   discord.js@14.27.0:
     resolution: {integrity: sha512-qHbFlFG2N7y3LjPySYsL6A1+BnX6bkTVgo842EX0CqVPk/KTMwZkojPHEXKsQUpWZNyz5BISNHK1cPpQw0+m4A==}
     engines: {node: '>=18'}
+
+  disposable-email-domains-js@2.7.0:
+    resolution: {integrity: sha512-Zhqm7XLXxIBJM3aGa5NHGu/wgHkW1E0astBzfIlTChWP8pECqTvMnU6QeP7b8Vvv7dJnMDF5XU6d9b/0Pnbfvg==}
 
   dmg-builder@26.16.1:
     resolution: {integrity: sha512-pnI/3Qb24Uk+rMTgIUrsVUKosVgwmBUdF8Zeb8TexOSbpq8MWc7v6l+n+FrEqVkjNZwzBN+XpDS9ENgZ/rkWAw==}
@@ -31505,6 +31514,8 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
+
+  disposable-email-domains-js@2.7.0: {}
 
   dmg-builder@26.16.1(electron-builder-squirrel-windows@26.16.1)(supports-color@10.2.2):
     dependencies:
