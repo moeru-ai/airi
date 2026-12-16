@@ -45,6 +45,8 @@ import { useStageChatComposerStore } from '../../stores/chat-composer'
 const props = defineProps<{
   /** Enables Cloud announcements inside the mobile menu drawer when set by the host. */
   announcementsClient?: AnnouncementClient
+  /** Optional SemVer client version forwarded to Cloud (`null` pauses until resolved). */
+  announcementsClientVersion?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -198,6 +200,7 @@ const contactsOpen = shallowRef(false)
 const { activeCard, activeCardId } = storeToRefs(useAiriCardStore())
 const characterPreviews = useCharacterPreviews()
 const activeCharacterName = computed(() => activeCard.value?.name ?? t('stage.character-switcher.empty'))
+const assistantLabel = computed(() => activeCard.value?.name?.trim() || undefined)
 const cardsReady = computed(() => useAiriCardStore().ready)
 /** A device without characters shows how to create one in place of the history. */
 const noCharacter = computed(() => cardsReady.value && !activeCard.value)
@@ -418,6 +421,7 @@ onUnmounted(() => {
           v-model:character-voice-enabled="characterVoiceEnabled"
           :view-controls-available="viewControlsAvailable"
           :announcements-client="props.announcementsClient"
+          :announcements-client-version="props.announcementsClientVersion"
           @open-view-controls="openViewControls"
         />
       </div>
@@ -459,6 +463,7 @@ onUnmounted(() => {
             v-if="!viewControlsEnabled && !noCharacter"
             variant="mobile"
             :messages="historyMessages"
+            :assistant-label="assistantLabel"
             :sending="isActiveSessionSending"
             :streaming-message="visibleStreamingMessage"
             :readonly="chatArchived"
