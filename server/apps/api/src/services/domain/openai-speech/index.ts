@@ -1,13 +1,19 @@
+import type { Attributes } from '@opentelemetry/api'
+
 import type { GenAiMetrics } from '../../../otel'
 import type { ConfigKVService } from '../../adapters/config-kv'
 import type { SpeechBilling } from '../billing/speech-billing'
 import type { LlmRouterService } from '../llm-router'
 import type { ProviderCatalogService } from '../provider-catalog'
 import type { VoicePackService } from '../voice-packs'
+import type { VoiceUsageMeter } from '../voice-usage'
+
+import { Buffer } from 'node:buffer'
 
 import { useLogger } from '@guiiai/logg'
 import { context, SpanStatusCode, trace } from '@opentelemetry/api'
-import { ApiError, createBadRequestError, createPaymentRequiredError } from '@proj-airi/http-error-shared'
+import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions'
+import { ApiError, createBadRequestError, createPaymentRequiredError } from '@proj-airi/backend-shared/http'
 import {
   ATTR_GEN_AI_PROVIDER_NAME,
   ATTR_GEN_AI_REQUEST_MODEL,
@@ -75,6 +81,7 @@ export interface OpenAiSpeechServiceDeps {
   voicePackService: VoicePackService
   providerCatalogService: ProviderCatalogService
   genAi?: GenAiMetrics | null
+  voiceUsage?: VoiceUsageMeter | null
 }
 
 export interface OpenAiSpeechRequest {
@@ -126,11 +133,13 @@ export function createOpenAiSpeechService(deps: OpenAiSpeechServiceDeps) {
     if (requestModel === 'auto')
       requestModel = await deps.configKV.getOrThrow('DEFAULT_TTS_MODEL')
     const routedVoice = voicePackRequest.voice ?? requestVoice
-    await deps.providerCatalogService.assertTtsModelEnabled(requestModel)
+    const ttsModel = await deps.providerCatalogService.assertTtsModelEnabled(requestModel)
     if (!voicePackRequest.voicePackId && routedVoice)
       await deps.providerCatalogService.assertTtsVoiceEnabled(requestModel, routedVoice)
 
-    const billingUnits = Math.ceil(inputText.length * voicePackRequest.costMultiplier)
+    // The catalog model owns the price. A Voice Pack bills at the multiplier of the model that it routes to.
+    const costMultiplier = ttsModel.costMultiplier
+    const billingUnits = Math.ceil(inputText.length * costMultiplier)
 
     logger.withFields({
       requestId,
@@ -179,6 +188,8 @@ export function createOpenAiSpeechService(deps: OpenAiSpeechServiceDeps) {
 
     const startedAt = Date.now()
     const routeCtx = { provider: 'unknown', triedUpstreams: 0, triedKeys: 0, lastStatus: null }
+    // The session stays open until the upstream answers. The audio body streams after that without a slot.
+    const releaseSession = deps.voiceUsage?.openSession({ kind: 'tts', model: requestModel, stream: false })
     let response: Response
     try {
       response = await context.with(trace.setSpan(context.active(), span), () =>
@@ -189,8 +200,11 @@ export function createOpenAiSpeechService(deps: OpenAiSpeechServiceDeps) {
         }, routeCtx))
     }
     catch (err) {
-      const failure = routerFailure(err)
-      span.setStatus({ code: SpanStatusCode.ERROR, message: failure.message })
+      releaseSession?.()
+      const failure = routerFailure(err, input.abortSignal)
+      span.setAttribute('http.response.status_code', failure.status)
+      if (failure.status !== 499)
+        span.setStatus({ code: SpanStatusCode.ERROR, message: failure.message })
       span.end()
       recordMetrics({
         durationMs: Date.now() - startedAt,
@@ -202,6 +216,7 @@ export function createOpenAiSpeechService(deps: OpenAiSpeechServiceDeps) {
       throw err
     }
 
+    releaseSession?.()
     const durationMs = Date.now() - startedAt
     span.setAttribute('http.response.status_code', response.status)
 
@@ -217,11 +232,22 @@ export function createOpenAiSpeechService(deps: OpenAiSpeechServiceDeps) {
       })
     }
 
+    // The upstream already synthesized the audio, so usage counts even when billing fails.
+    void deps.voiceUsage?.recordUsage({
+      kind: 'tts',
+      provider: routeCtx.provider,
+      model: requestModel,
+      stream: false,
+      chars: inputText.length,
+      utf8Bytes: Buffer.byteLength(inputText, 'utf8'),
+    })
+
     let fluxConsumed = 0
     try {
       const result = await deps.speechBilling.settle({
         userId: input.userId,
         units: billingUnits,
+        costMultiplier,
         requestId,
         model: requestModel,
         turnId: analytics.turnId,
@@ -262,12 +288,14 @@ export function createOpenAiSpeechService(deps: OpenAiSpeechServiceDeps) {
     durationMs: number
     fluxConsumed: number
   }): void {
-    const attrs = {
+    const attrs: Attributes = {
       [ATTR_GEN_AI_REQUEST_MODEL]: input.model,
       [AIRI_ATTR_GEN_AI_OPERATION_KIND]: 'tts',
       [ATTR_GEN_AI_PROVIDER_NAME]: input.provider,
       'http.response.status_code': input.status,
     }
+    if (input.status >= 400)
+      attrs[ATTR_ERROR_TYPE] = String(input.status)
     deps.genAi?.operationDuration.record(input.durationMs / 1000, attrs)
     deps.genAi?.fluxConsumed.add(input.fluxConsumed, attrs)
   }
@@ -319,7 +347,6 @@ async function voicePackRequestOptions(
   },
 ): Promise<{
   extraOptions: Record<string, unknown> | undefined
-  costMultiplier: number
   voicePackId?: string
   model?: string
   voice?: string
@@ -340,7 +367,6 @@ async function voicePackRequestOptions(
 
   return {
     extraOptions: Object.keys(extraOptions).length > 0 ? extraOptions : undefined,
-    costMultiplier: voicePack?.costMultiplier ?? 1,
     voicePackId: voicePack?.id,
     model: voicePack?.ttsModelId,
     voice: voicePack?.upstreamVoiceId,
@@ -358,11 +384,6 @@ async function resolveVoicePackRequest(
 ): Promise<Awaited<ReturnType<VoicePackService['findById']>> | null> {
   const packId = voicePackOptions?.pack_id
   const requestedVoice = context.voice?.trim()
-  if (voicePackOptions?.cost_multiplier != null) {
-    throw createBadRequestError('voice_pack.cost_multiplier is server-managed', 'INVALID_VOICE_PACK', {
-      field: 'voice_pack.cost_multiplier',
-    })
-  }
   if (packId != null && (typeof packId !== 'string' || !packId.trim()))
     throw createBadRequestError('voice_pack.pack_id is required when Voice Pack billing metadata is provided', 'INVALID_VOICE_PACK')
 
@@ -382,7 +403,17 @@ async function resolveVoicePackRequest(
   return pack
 }
 
-function routerFailure(error: unknown): { status: number, reason: string, message: string } {
+function routerFailure(error: unknown, abortSignal?: AbortSignal): { status: number, reason: string, message: string } {
+  // Classify caller disconnects as 499 so TTS failure alerts do not count
+  // client-cancelled speech turns as upstream 502 outages.
+  if (abortSignal?.aborted) {
+    return {
+      status: 499,
+      reason: 'client_aborted',
+      message: 'Client aborted TTS request',
+    }
+  }
+
   if (error instanceof ApiError) {
     return {
       status: error.statusCode,

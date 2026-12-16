@@ -4,7 +4,8 @@ import { defineStore } from 'pinia'
 export const useMcpStore = defineStore('mcp', () => {
   const serverCmd = useLocalStorageManualReset<string>('settings/mcp/server-cmd', '')
   const serverArgs = useLocalStorageManualReset<string>('settings/mcp/server-args', '')
-  const connected = useLocalStorageManualReset<boolean>('mcp/connected', false) // use local storage to sync between windows
+  /** Whether an MCP server runs. The desktop app sets it, and local storage carries it to every window. */
+  const connected = useLocalStorageManualReset<boolean>('mcp/connected', false)
 
   function resetState() {
     serverCmd.reset()

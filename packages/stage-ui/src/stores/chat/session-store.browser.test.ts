@@ -9,7 +9,10 @@ import { createApp, defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
+import { deserializeFollowerSnapshot } from '../../libs/pinia/replicated-chat-history'
 import { useAuthStore } from '../auth'
+import { attribution, capturedReply, context, delivered } from '../fixtures/computer-use'
+import { createLiveComputerUseReceipts } from '../live-computer-use-receipts'
 import { useAiriCardStore } from '../modules/airi-card'
 import { useSyncPreferencesStore } from '../sync-preferences'
 
@@ -45,6 +48,7 @@ vi.mock('../../libs/auth-fetch', () => ({
 
 vi.mock('../../libs/server', () => ({
   SERVER_URL: 'http://test',
+  getCloudUrl: () => 'http://test-cloud',
 }))
 
 const chatSyncMocks = vi.hoisted(() => ({
@@ -93,6 +97,7 @@ function createSyncedContext(namespace: string, leadership: LeadershipMode) {
     callTimeout: 1000,
     leadership,
     namespace,
+    ...(leadership === 'follower-only' ? { deserialize: deserializeFollowerSnapshot } : {}),
   })
   pinia.use(runtime.plugin)
   const card = {
@@ -105,6 +110,8 @@ function createSyncedContext(namespace: string, leadership: LeadershipMode) {
     } } },
   }
   localStorage.setItem('airi-cards', JSON.stringify([['default', card], ['background-character', card]]))
+  // A returning device opens the chat of its stored selection before the card store initializes.
+  localStorage.setItem('airi-card-active-id', 'default')
   const app = createApp(defineComponent({ setup() {
     useAuthStore()
     useAiriCardStore()
@@ -130,6 +137,66 @@ afterEach(() => {
 })
 
 describe('chat session synchronization', () => {
+  // https://github.com/moeru-ai/airi/pull/3803
+  // ROOT CAUSE:
+  // The follower receives a new copy of all replies when any session changes.
+  // A live receipt now tracks the unchanged reply across these snapshots, but stops when its reply disappears.
+  it('keeps a live desktop receipt across unrelated session snapshots, but not after removal', async () => {
+    const namespace = `chat-live-receipt:${crypto.randomUUID()}`
+    const leaderContext = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leaderContext.runtime.isLeader()).toBe(true))
+    const leader = useChatSessionStore(leaderContext.pinia)
+    await leader.initialize()
+
+    const followerContext = createSyncedContext(namespace, 'follower-only')
+    const follower = useChatSessionStore(followerContext.pinia)
+    await vi.waitFor(() => expect(followerContext.runtime.getLeaderId()).toBe(leaderContext.runtime.participantId))
+    await follower.initialize()
+    const sessionId = await leader.createSession('default')
+    const other = await leader.createSession('default')
+    const original = { ...capturedReply(), id: 'reply' }
+    await leader.storeMessage(sessionId, original)
+
+    const leadReceipts = createLiveComputerUseReceipts()
+    const followReceipts = createLiveComputerUseReceipts()
+    try {
+      const turn = { ...context, sessionId }
+      leadReceipts.begin(turn, 'request')
+      leadReceipts.reserve('request', { ...attribution, sessionId })!('e1', true)
+      leadReceipts.bind('request', turn, original, () => leader.getSessionMessagesIfLoaded(sessionId))
+      const delivery = leadReceipts.end(sessionId, 'request', true)!
+      leadReceipts.confirm(delivery)
+
+      const history = () => follower.getSessionMessagesIfLoaded(sessionId)
+      const reply = () => {
+        const message = history()?.at(-1)
+        if (message?.role === 'assistant')
+          return message
+      }
+      await vi.waitFor(() => expect(reply()?.id).toBe(original.id))
+      const firstCopy = reply()!
+      followReceipts.follow(structuredClone(delivery), history)
+      expect(delivered(firstCopy)).toBe(true)
+
+      await follower.setSessionPinned(other, true)
+      await vi.waitFor(() => {
+        expect(reply()).not.toBe(firstCopy)
+        expect(delivered(reply()!)).toBe(true)
+      })
+      expect(delivered(firstCopy)).toBe(false)
+
+      await leader.clearSessionMessages(sessionId)
+      await vi.waitFor(() => expect(history()).toEqual([]))
+      await leader.storeMessage(sessionId, structuredClone(original))
+      await vi.waitFor(() => expect(reply()?.id).toBe(original.id))
+      expect(delivered(reply()!)).toBe(false)
+    }
+    finally {
+      followReceipts.reset()
+      leadReceipts.reset()
+    }
+  })
+
   it('recovers one persistent external session through the leader without changing local selection', async () => {
     const namespace = `chat-binding:${crypto.randomUUID()}`
     const leaderContext = createSyncedContext(namespace, 'leader-only')
@@ -274,6 +341,104 @@ describe('chat session synchronization', () => {
 
   // ROOT CAUSE:
   // A fork had no bindings, so it read the owner's private scene from a channel history.
+  it('adds imported chats through the leader without loading or selecting them', async () => {
+    const namespace = `chat-import:${crypto.randomUUID()}`
+    const leaderContext = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leaderContext.runtime.isLeader()).toBe(true))
+    const leader = useChatSessionStore(leaderContext.pinia)
+    await leader.initialize()
+
+    const followerContext = createSyncedContext(namespace, 'follower-only')
+    const follower = useChatSessionStore(followerContext.pinia)
+    await vi.waitFor(() => expect(followerContext.runtime.getLeaderId()).toBe(leaderContext.runtime.participantId))
+    await follower.initialize()
+    const selected = leader.activeSessionId
+    vi.mocked(chatSessionsRepo.saveSession).mockClear()
+
+    const [older, newer] = await follower.addImportedSessions('background-character', { source: 'chatgpt', batchId: 'batch-1' }, [
+      { title: 'Older chat', createdAt: 1000, updatedAt: 2000, messages: [{ role: 'user', content: 'An old question', createdAt: 1000 }] },
+      { messages: [{ role: 'user', content: 'A new question', createdAt: 5000 }, { role: 'assistant', content: 'A new reply', slices: [], tool_results: [], createdAt: 6000 }] },
+    ])
+
+    expect(leader.sessionMetas[older]).toMatchObject({ characterId: 'background-character', title: 'Older chat', createdAt: 1000, updatedAt: 2000, imported: { source: 'chatgpt', batchId: 'batch-1' } })
+    // A chat without times of its own takes them from its first and its last message.
+    expect(leader.sessionMetas[newer]).toMatchObject({ createdAt: 5000, updatedAt: 6000, summary: { firstText: 'A new question', lastText: 'A new reply', lastAt: 6000 } })
+    await vi.waitFor(() => expect(follower.sessionMetas[newer]?.imported?.batchId).toBe('batch-1'))
+
+    expect(leader.getSessionMessagesIfLoaded(older)).toBeUndefined()
+    expect(leader.activeSessionId).toBe(selected)
+    // The character had no session, so its index session is the newest imported chat.
+    expect(leader.index?.characters['background-character']?.activeSessionId).toBe(newer)
+
+    const saved = vi.mocked(chatSessionsRepo.saveSession).mock.calls.filter(([sessionId]) => sessionId === older || sessionId === newer)
+    expect(saved).toHaveLength(2)
+    expect(saved[1][1].messages.every(message => typeof message.id === 'string')).toBe(true)
+  })
+
+  it('keeps the stored chats of an import in the index when a later write of the batch fails', async () => {
+    const namespace = `chat-import-fail:${crypto.randomUUID()}`
+    const leaderContext = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leaderContext.runtime.isLeader()).toBe(true))
+    const store = useChatSessionStore(leaderContext.pinia)
+    await store.initialize()
+    const sessionCount = Object.keys(store.sessionMetas).length
+    vi.mocked(chatSessionsRepo.saveSession).mockClear()
+    vi.mocked(chatSessionsRepo.saveSession).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('The storage is full'))
+    vi.mocked(chatSessionsRepo.saveIndex).mockClear()
+
+    await expect(store.addImportedSessions('background-character', { source: 'chatgpt', batchId: 'batch-3' }, [
+      { title: 'Stored', messages: [{ role: 'user', content: 'First', createdAt: 1000 }] },
+      { title: 'Not stored', messages: [{ role: 'user', content: 'Second', createdAt: 2000 }] },
+    ])).rejects.toThrow('The storage is full')
+
+    const imported = Object.values(store.sessionMetas).filter(meta => meta.imported?.batchId === 'batch-3')
+    expect(imported.map(meta => meta.title)).toEqual(['Stored'])
+    expect(Object.keys(store.sessionMetas)).toHaveLength(sessionCount + 1)
+    expect(Object.keys(store.index?.characters['background-character']?.sessions ?? {})).toEqual([imported[0].sessionId])
+    expect(vi.mocked(chatSessionsRepo.saveIndex)).toHaveBeenCalled()
+  })
+
+  it('deletes the imported chats of a character without a new empty session when the caller removes the character', async () => {
+    const namespace = `chat-import-delete:${crypto.randomUUID()}`
+    const leaderContext = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leaderContext.runtime.isLeader()).toBe(true))
+    const store = useChatSessionStore(leaderContext.pinia)
+    await store.initialize()
+
+    const imported = await store.addImportedSessions('background-character', { source: 'claude', batchId: 'batch-2' }, [
+      { messages: [{ role: 'user', content: 'A question', createdAt: 1000 }] },
+    ])
+    const sessionCount = Object.keys(store.sessionMetas).length
+
+    await store.deleteSessions(imported, { leaveEmpty: true })
+
+    expect(Object.keys(store.sessionMetas)).toHaveLength(sessionCount - 1)
+    expect(store.index?.characters['background-character']).toBeUndefined()
+  })
+
+  // Found in the review of https://github.com/moeru-ai/airi/pull/3723
+  it('deletes the stored chats of a deleted character before the index of this window loads', async () => {
+    const namespace = `chat-character-delete:${crypto.randomUUID()}`
+    const leaderContext = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leaderContext.runtime.isLeader()).toBe(true))
+    const meta = (sessionId: string, characterId: string): ChatSessionMeta => ({ sessionId, userId: 'local', characterId, createdAt: 1, updatedAt: 1 })
+    vi.mocked(chatSessionsRepo.getIndex).mockResolvedValueOnce({
+      userId: 'local',
+      characters: {
+        gone: { activeSessionId: 'gone-1', sessions: { 'gone-1': meta('gone-1', 'gone'), 'gone-2': meta('gone-2', 'gone') } },
+        default: { activeSessionId: 'kept', sessions: { kept: meta('kept', 'default') } },
+      },
+    })
+    vi.mocked(chatSessionsRepo.deleteSession).mockClear()
+    const store = useChatSessionStore(leaderContext.pinia)
+
+    expect(await store.deleteCharacterSessions('gone')).toBe(2)
+
+    expect(vi.mocked(chatSessionsRepo.deleteSession).mock.calls.map(([id]) => id).sort()).toEqual(['gone-1', 'gone-2'])
+    expect(store.index?.characters.gone).toBeUndefined()
+    expect(store.sessionMetas.kept).toBeDefined()
+  })
+
   it('keeps forks in their scene and recovers a scene only into its root session', async () => {
     const namespace = `chat-binding:${crypto.randomUUID()}`
     const leaderContext = createSyncedContext(namespace, 'leader-only')
@@ -743,11 +908,11 @@ describe('chat session synchronization', () => {
     await vi.waitFor(() => expect(followerContext.runtime.getLeaderId()).toBe(leaderContext.runtime.participantId))
     const followerSyncPreferences = useSyncPreferencesStore(followerContext.pinia)
 
-    followerSyncPreferences.setEnabled('chats', false)
+    followerSyncPreferences.setEnabled('characters', false)
     await vi.waitFor(() => expect(chatSyncMocks.clients[0]?.destroy).toHaveBeenCalledOnce())
     expect(chatSyncMocks.clients).toHaveLength(1)
 
-    followerSyncPreferences.setEnabled('chats', true)
+    followerSyncPreferences.setEnabled('characters', true)
     await vi.waitFor(() => expect(chatSyncMocks.clients).toHaveLength(2))
     expect(chatSyncMocks.clients[1]?.connect).toHaveBeenCalledOnce()
   })

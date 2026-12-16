@@ -13,6 +13,8 @@ export interface VoiceMessageSnapshot {
   readonly sessionId: string
   readonly phase: 'pending' | 'capturing' | 'finalizing' | 'ready' | 'sending' | 'transcribing' | 'sent' | 'cancelled' | 'failed'
   readonly audio?: Blob
+  /** Live or settled ASR text recognized while recording. */
+  readonly transcript?: string
   readonly error?: string
 }
 
@@ -52,6 +54,7 @@ export class VoiceMessage {
   private readonly transcription = new AbortController()
   private transcript: Promise<Transcript> | undefined
   private settledTranscript: { value: Transcript } | undefined
+  private discardingAudio = false
 
   constructor(
     readonly id: string,
@@ -59,15 +62,23 @@ export class VoiceMessage {
     input: AudioInput,
     /** `transcriptPending` means the transcript goes to `deliverTranscript` after this submit. */
     private readonly submit: (draft: { messageId: string, sessionId: string, audio: Blob, text: string, transcript?: string, transcriptPending?: boolean }) => Promise<{ messageId: string }>,
-    transcribe?: (audio: ReadableStream<PcmBlock>, signal: AbortSignal) => Promise<Transcript>,
+    transcribe?: (audio: ReadableStream<PcmBlock>, signal: AbortSignal, onUpdate?: (text: string) => void) => Promise<Transcript>,
     private readonly deliverTranscript?: (draft: { messageId: string, sessionId: string, transcript?: string }) => Promise<void>,
   ) {
     this.current = { id, sessionId, phase: 'pending' }
     this.recording = capture(input)
     const [encoded, recognized] = transcribe ? this.recording.stream.tee() : [this.recording.stream]
     if (transcribe && recognized) {
-      this.transcript = transcribe(recognized, this.transcription.signal).catch(() => undefined).then((value) => {
+      this.transcript = transcribe(recognized, this.transcription.signal, (text) => {
+        if (this.current.phase === 'cancelled' || this.current.phase === 'sent' || this.current.phase === 'failed')
+          return
+        if (this.current.transcript === text)
+          return
+        this.change({ ...this.current, transcript: text })
+      }).catch(() => undefined).then((value) => {
         this.settledTranscript = { value }
+        if (value && this.current.phase !== 'cancelled' && this.current.phase !== 'sent' && this.current.phase !== 'failed' && this.current.transcript !== value)
+          this.change({ ...this.current, transcript: value })
         return value
       })
       void this.recording.done.then((outcome) => {
@@ -89,15 +100,23 @@ export class VoiceMessage {
         return this.change({ ...this.current, phase: 'failed', error: outcome.error.message })
       try {
         const audio = await encoding
+        if (this.discardingAudio || this.current.phase === 'cancelled')
+          return
         this.change({ ...this.current, phase: 'ready', audio })
       }
       catch (cause) {
+        if (this.discardingAudio || this.current.phase === 'cancelled')
+          return
         this.change({ ...this.current, phase: 'failed', error: errorMessageFrom(cause) ?? 'Voice message encoding failed' })
       }
     })
   }
 
   get snapshot(): VoiceMessageSnapshot { return this.current }
+
+  private currentPhase(): VoiceMessageSnapshot['phase'] {
+    return this.current.phase
+  }
 
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener)
@@ -107,6 +126,37 @@ export class VoiceMessage {
   finish() {
     this.advance('capturing', 'finalizing')
     return this.recording.finish()
+  }
+
+  /**
+   * Stops capture, waits for the parallel transcript, and discards the audio without submitting a voice message.
+   * Returns `undefined` when no transcriber runs or when the recording is cancelled before transcription finishes.
+   */
+  async finishTranscript(): Promise<Transcript> {
+    if (this.sending || this.receipt || this.current.phase === 'cancelled' || this.current.phase === 'failed')
+      return undefined
+
+    if (!this.transcript) {
+      this.cancel()
+      return undefined
+    }
+
+    this.discardingAudio = true
+    this.advance('capturing', 'finalizing')
+    await this.recording.finish()
+
+    if (this.currentPhase() === 'cancelled' || this.currentPhase() === 'failed')
+      return undefined
+
+    const timer = setTimeout(() => this.transcription.abort('Voice message transcription took too long'), TRANSCRIPT_LIMIT_MS)
+    const value = await this.transcript
+    clearTimeout(timer)
+
+    if (this.currentPhase() === 'cancelled')
+      return undefined
+
+    this.change({ id: this.id, sessionId: this.sessionId, phase: 'cancelled' })
+    return value
   }
 
   /** Persistence owns an in-flight send. Discard cannot erase the only recoverable draft during that operation. */
@@ -156,9 +206,9 @@ export class VoiceMessage {
     return this.sending
   }
 
-  /** Hands a transcript that settles after the submit to the chat. Transcription stops after {@link TRANSCRIPT_LIMIT_MS}. */
+  /** Falls back to chat-side transcription of the stored audio if delivery fails. */
   private async deliverLateTranscript(transcript: Promise<Transcript>, deliver: NonNullable<typeof this.deliverTranscript>) {
-    this.change({ id: this.id, sessionId: this.sessionId, phase: 'transcribing' })
+    this.change({ id: this.id, sessionId: this.sessionId, phase: 'transcribing', ...(this.current.transcript ? { transcript: this.current.transcript } : {}) })
     const timer = setTimeout(() => this.transcription.abort('Voice message transcription took too long'), TRANSCRIPT_LIMIT_MS)
     const value = await transcript
     clearTimeout(timer)

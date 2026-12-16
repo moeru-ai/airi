@@ -1,4 +1,4 @@
-import { integer, isoTimestamp, minValue, nonEmpty, number, object, optional, pipe, safeParse, string } from 'valibot'
+import { check, integer, isoTimestamp, minValue, nonEmpty, number, object, optional, pipe, safeParse, string } from 'valibot'
 
 /** One inbox message as Cloud returns it from `GET /v1/inbox`. */
 export interface InboxMessage {
@@ -16,6 +16,10 @@ export interface InboxMessageView {
   id: string
   title: string
   body: string
+  /** Shows the whole body instead of two lines. An operator message has no other place to show its text. */
+  fullBody?: boolean
+  /** An HTTPS link under the message, for example a survey. */
+  action?: { url: string, label: string }
   unread: boolean
   createdAt: Date
 }
@@ -24,6 +28,15 @@ type Translate = (key: string, params?: Record<string, unknown>) => string
 
 const text = pipe(string(), nonEmpty())
 const timestamp = pipe(string(), isoTimestamp())
+const httpsUrl = pipe(string(), check((value) => {
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' && url.hostname !== '' && url.username === '' && url.password === ''
+  }
+  catch {
+    return false
+  }
+}))
 
 /**
  * The client side of the closed kind list in `internal/inbox/kinds.go`. Each entry validates
@@ -52,6 +65,16 @@ const kinds = {
       body: p.retryAt
         ? t('stage.notifications.kinds.subscription-payment-failed.body', { plan: p.plan, retryAt: formatDate(p.retryAt, locale) })
         : t('stage.notifications.kinds.subscription-payment-failed.body-no-retry', { plan: p.plan }),
+    }),
+  },
+  'operator.message': {
+    params: object({ title: text, body: text, actionUrl: optional(httpsUrl), actionLabel: optional(text) }),
+    present: (p: { title: string, body: string, actionUrl?: string, actionLabel?: string }) => ({
+      // An operator wrote this text. Render it as plain text only.
+      title: p.title,
+      body: p.body,
+      fullBody: true,
+      action: p.actionUrl && p.actionLabel ? { url: p.actionUrl, label: p.actionLabel } : undefined,
     }),
   },
 } as const

@@ -247,7 +247,7 @@ export function steam(options: { webApiKey: string }) {
       },
     },
   }, async (ctx) => {
-    const { state } = await generateState(ctx, undefined, undefined)
+    const { state } = await generateState(ctx)
     return ctx.json({
       url: buildOpenIdRedirectURL(ctx.context.baseURL, state),
       redirect: !ctx.body.disableRedirect,
@@ -271,7 +271,7 @@ export function steam(options: { webApiKey: string }) {
     },
   }, async (ctx) => {
     const session = ctx.context.session
-    const { state } = await generateState(ctx, { userId: session.user.id, email: session.user.email }, undefined)
+    const { state } = await generateState(ctx, { link: { userId: session.user.id, email: session.user.email } })
     return ctx.json({
       url: buildOpenIdRedirectURL(ctx.context.baseURL, state),
       redirect: !ctx.body.disableRedirect,
@@ -320,7 +320,7 @@ export function steam(options: { webApiKey: string }) {
     if (!steamId)
       return redirectOnError('steam_claimed_id_missing')
 
-    const existingAccount = await ctx.context.internalAdapter.findAccountByProviderId(steamId, 'steam')
+    const existingAccount = await ctx.context.internalAdapter.findAccountByKey({ providerId: 'steam', accountId: steamId })
 
     if (link) {
       if (existingAccount && existingAccount.userId !== link.userId)

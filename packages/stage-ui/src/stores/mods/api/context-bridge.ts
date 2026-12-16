@@ -1,5 +1,5 @@
 import type { LlmStreamingControlCallManifest } from '@proj-airi/pipelines-audio'
-import type { WebSocketEventOf } from '@proj-airi/server-sdk'
+import type { WebSocketBaseEvent, WebSocketEventOf, WebSocketEvents } from '@proj-airi/server-sdk'
 import type { UserMessage } from '@xsai/shared-chat'
 
 import type { ChatStreamEventContext, ContextMessage, StreamingAssistantMessage } from '../../../types/chat'
@@ -41,6 +41,10 @@ export function normalizeContextSnapshot<C extends Pick<ChatStreamEventContext, 
     ),
   }
 }
+
+type TextInputEvent
+  = | WebSocketBaseEvent<'input:text', WebSocketEvents['input:text']>
+    | WebSocketBaseEvent<'input:text:voice', WebSocketEvents['input:text:voice']>
 
 export const useContextBridgeStore = defineStore('mods:api:context-bridge', () => {
   const consumerRegistrationEvents = [
@@ -600,7 +604,16 @@ export const useContextBridgeStore = defineStore('mods:api:context-bridge', () =
     }
   }
 
-  async function initialize() {
+  /**
+   * Starts the bridge for this window.
+   *
+   * @param options Bridge options.
+   * @param options.consumerPriority Priority of this window's `chat-ingestion` consumer registration.
+   * The runtime gives an input to the highest priority, and then to the earliest registration. An app with
+   * several windows gives the window that runs the chat a higher priority, so a reconnect order does not move
+   * external input to another window. Defaults to 0.
+   */
+  async function initialize(options?: { consumerPriority?: number }) {
     await mutex.acquire()
 
     try {
@@ -617,15 +630,17 @@ export const useContextBridgeStore = defineStore('mods:api:context-bridge', () =
               event: consumerEvent,
               mode: 'consumer-group',
               group: 'chat-ingestion',
+              priority: options?.consumerPriority ?? 0,
             },
           })
         }
       }
 
       await serverChannelStore.ensureConnected()
-
-      registerConsumers()
-      disposeHookFns.value.push(serverChannelStore.onReconnected(() => registerConsumers()))
+      // `ensureConnected()` resolves at `module:authenticated`, before the
+      // transport accepts sends. The runtime also keeps registrations per
+      // connection. So register on each transport ready (#2305).
+      disposeHookFns.value.push(serverChannelStore.onReady(registerConsumers))
 
       const remoteContexts = new WeakSet<object>()
 
@@ -832,13 +847,15 @@ export const useContextBridgeStore = defineStore('mods:api:context-bridge', () =
         })
       }))
 
-      disposeHookFns.value.push(serverChannelStore.onEvent('input:text', async (event) => {
+      // `input:text:voice` carries the transcript of speech that a module recognized, for example in a Discord voice
+      // channel. It follows the path of `input:text`, and the turn keeps the event type, so the turn is a voice turn.
+      async function ingestTextInput(event: TextInputEvent) {
         const {
-          text,
           textRaw,
           overrides,
           contextUpdates,
         } = event.data
+        const text = event.type === 'input:text:voice' ? event.data.transcription : event.data.text
 
         const normalizedContextUpdates = contextUpdates?.map((update) => {
           const id = update.id ?? nanoid()
@@ -951,23 +968,36 @@ export const useContextBridgeStore = defineStore('mods:api:context-bridge', () =
               text: messageText,
               temperature: activeTemperature.value,
               topP: activeTopP.value,
-              input: {
-                type: 'input:text',
-                data: {
-                  ...event.data,
-                  text,
-                  textRaw,
-                  overrides,
-                  contextUpdates: acceptedContextUpdates,
-                },
-              },
+              input: event.type === 'input:text:voice'
+                ? {
+                    type: 'input:text:voice',
+                    data: {
+                      ...event.data,
+                      contextUpdates: acceptedContextUpdates,
+                    },
+                  }
+                : {
+                    type: 'input:text',
+                    data: {
+                      ...event.data,
+                      text,
+                      textRaw,
+                      overrides,
+                      contextUpdates: acceptedContextUpdates,
+                    },
+                  },
             })
           }
           catch (err) {
             console.error('Error ingesting text input via context bridge:', err)
           }
         })
-      }))
+      }
+
+      disposeHookFns.value.push(
+        serverChannelStore.onEvent('input:text', ingestTextInput),
+        serverChannelStore.onEvent('input:text:voice', ingestTextInput),
+      )
 
       disposeHookFns.value.push(
         chatOrchestrator.onBeforeMessageComposed(async (message, context) => {

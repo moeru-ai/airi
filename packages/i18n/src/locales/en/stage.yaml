@@ -19,8 +19,17 @@ background-picker:
 character-switcher:
   title: Switch character
   manage: Manage characters
+  on-stage: '{name} · on stage'
   empty: No characters yet
   failed: Could not switch characters. Try again.
+  edit: Edit character
+no-character:
+  title: No character yet
+  description: Create a character to chat and to see it on the Stage.
+  create: Create from template
+  creating: Creating…
+  manage: Create or import
+  failed: Could not create the character. Try again.
 mobile-tools:
   sign-in: Sign in to AIRI
   account-description: Account and preferences
@@ -39,8 +48,15 @@ mobile-tools:
   menu: Menu
   menu-unread: Menu, {count} unread notifications
 chat:
+  card-permission:
+    model: 'This card asks the character: {purpose}'
+    network: 'This card loads from the network: {purpose}'
+    allow-once: Allow once
+    allow-always: Always allow
+    deny: Don't allow
   audio:
     hearing-disabled: '[Audio recording: transcription is disabled.]'
+    transcription-unavailable: '[Audio recording: transcription is unavailable.]'
   provider-configuration:
     title: Chat provider isn't configured
     description: Choose and validate a provider in Settings before sending a message.
@@ -49,6 +65,15 @@ chat:
     sign-in-description: Sign in to use the official AIRI provider, or set up your own provider in Settings.
     sign-in-description-official-only: Sign in to use the official AIRI provider.
     sign-in-action: Sign in
+  archived-session:
+    description: This chat is archived. Restore it to continue.
+    restore: Restore
+    restore-failed: The chat could not be restored
+  daily-check-in:
+    granted: 'Daily check-in · +{amount} Flux'
+    granted-with-streak: 'Daily check-in · +{amount} Flux · {streak}-day streak'
+    dont-show-again: Don't show again
+    dismiss: Dismiss
   voice-message:
     recording: Recording
     starting: Starting microphone
@@ -63,9 +88,12 @@ chat:
     walkie: Walkie-talkie
     mode-hint: Long-press or right-click to choose the voice input
     hold-to-talk: Hold to talk
+    hold-too-short: Hold longer to record
     release-to-send: Release to send
     release-to-insert: Release to insert the text
     release-to-cancel: Release to cancel
+    release-to-transcribe: Release to transcribe
+    to-text: To text
     keyboard: Use the keyboard
     listening: Listening…
     processing: Finishing…
@@ -126,6 +154,7 @@ chat:
     add: Add
     images: Images
     call: Voice call
+    send-failed: 'The message was not sent. {error}'
   call:
     mute: Mute the microphone
     unmute: Unmute the microphone
@@ -135,8 +164,38 @@ chat:
     microphone-off: The microphone is turned off. Turn it on in Hearing to start a voice call.
     busy: Finish or cancel the recording first, then start the voice call.
     configure-description: Select a transcription provider and model in Hearing to start a voice call.
+  card-preview-note: This is a preview. What you do here is not saved, and the stored data of the cards stays the same.
   notice:
     label: 'Background report from {name}'
+    card: 'Card report from {name}'
+    report: Full report
+    task:
+      subtitle: Background task
+    terminal:
+      title: Terminal command
+      exit-code: Exit code
+      duration: Duration
+      timed-out: '{duration}, hit the time limit'
+      error: Error
+      output: Output
+      error-output: Error output
+      truncated: 'Too long. This keeps the first {shown} of {total} characters.'
+      ids:
+        session: Session
+        turn: Turn
+        call: Call
+        request: Request
+        action: Action
+      outcome:
+        executed: 'Ran · exit code {code}'
+        executed-plain: Ran
+        failed: 'Failed · exit code {code}'
+        failed-plain: Failed
+        timed-out: 'Timed out · exit code {code}'
+        rejected: Rejected. It did not run.
+        cancelled: Cancelled before it ran.
+        expired: The approval expired. It did not run.
+        unknown: Result unknown
   background-tasks:
     label: Background tasks
     stop: 'Stop {name}'
@@ -187,6 +246,21 @@ chat:
   web-search-tool-call:
     results: 'Results for "{query}" · {count}'
   tool-calls:
+    computer-use:
+      review: 'Check desktop results. Tool calls: {count}.'
+      review-failed: 'Check desktop results. Other tool failures: {failed}.'
+      rejected: The tool reports a rejected action.
+      unknown: Outcome unknown. Check the current state before retrying.
+      manual-check: Check the expected result in the app, such as the saved file or changed value. A matching window title alone does not verify it. If you cannot tell, do not repeat the action.
+      cancelled: The tool reports cancellation before dispatch.
+      denied: The tool reports no authorization or input delivery.
+      pending: The tool is waiting for authorization.
+      authorized: The tool reports authorization and input delivery. Task not verified.
+      observed: Observation call returned. Task not verified.
+      matched: The tool reports a window match. Task not verified.
+      mismatch: The tool reports a window mismatch. Task not verified.
+      png: The tool reports matching PNG markers. Task not verified.
+      invalid-png: The tool reports a failed PNG check. Task not verified.
     running-one: 'Using {name}'
     failed-one: "{name} didn't finish"
     combo-running: 'Combo ×{count}'
@@ -213,9 +287,115 @@ chat:
     drawing: Drawing a card…
     raw: Raw data
     card: Card
+  card:
+    previous-page: Previous page
+    next-page: Next page
+    page: 'Page {current} of {total}'
+    show-all: 'Show all {count}'
+    show-less: Show less
+    show-full: Show all
+    send: Send
+    next-steps: Keep talking
+  reply-approval:
+    label: Needs your approval
+    waiting: The reply goes on after your approval
+    writing-recipe: Writing the recipe…
+    result:
+      approved: Approved
+      partly: Approved {count}/{total}
+      rejected: Not approved
+      stopped: Reply stopped
+      changes: Asked for changes
+    revise:
+      placeholder: What to change
+      send: Send
+      cancel: Cancel
+    memory-share:
+      title: Add a memory to shared secrets | Add {count} memories to shared secrets
+      from: "{name}'s memory, {time}"
+      approve: Share | Share {count}
+      reject: Do not share
+    memory-change:
+      title: Change a shared secret | Change {count} shared secrets
+      approve: Change | Change {count}
+      reject: Do not change
+      rewrite: Rewrite
+      merge: Merge
+      forget: Delete
+    recipe:
+      title: Save a recipe | Save {count} recipes
+      change-title: Change a recipe | Change {count} recipes
+      approve: Save and turn on | Save and turn on {count}
+      change-approve: Save the change | Save {count} changes
+      changed:
+        name: Name changed
+        description: When to use changed
+        keywords: Code words changed
+        steps: Steps changed
+        background: Background run changed
+        code: Code changed
+        cards: Cards changed
+        permissions: Permissions changed
+      reject: Do not save
+      revise: Change it
+      background: Runs in the background
+      answer: '{meaning}: {does}'
+      reply: Reply as usual
+      stay-quiet: Stay quiet
+      hint: 'Reply with this in mind: {hint}'
+      goto: 'Go to the recipe {name}'
+      storage-lost: The change gives the stored data of this recipe a new shape and does not convert the old data. After approval, its cards no longer read what they stored.
+  reply-choices:
+    label: Questions
+    other: Or write your own answer
+    send: Send
+    next: Next question
+    send-answers: Send answers
+    review: Review
+    answer-line: '{header}: {answer}'
+    writing: Writing questions…
+  error-kinds:
+    setup:
+      title: Chat is not set up yet
+      hint: Check the chat model and the provider of this character.
+    agent-loop:
+      title: This turn could not finish
+      hint: Retry, or ask again in other words.
+    too-large:
+      title: This message is too large to send
+      hint: A screenshot or an attachment in this turn is over the size limit of the service. Retry with less content.
+    auth:
+      title: The model service refused the sign-in
+      hint: Check the API key of this service in the provider settings.
+      hint-signed-out: You are signed out. Sign in, then retry.
+      action-sign-in: Sign in
+      action-providers: Open Providers
+    no-credit:
+      title: Out of Flux for this request
+      hint: Top up or subscribe on the Subscription page, then retry.
+      hint-provider: The service of your own key has no credit left. Top up there, then retry.
+      action: Open Subscription
+    rate-limit:
+      title: Too many requests right now
+      hint: Wait a moment, then retry.
+    not-found:
+      title: The model or the address was not found
+      hint: Check the model name and the base URL in the provider settings.
+    bad-request:
+      title: The model service rejected this request
+      hint: Open the details to see the reason from the service.
+    server:
+      title: The model service has a problem
+      hint: The problem is on the service side. Retry later.
+    timeout:
+      title: The service did not answer in time
+      hint: Retry. If it happens again, check your network.
+    network:
+      title: Cannot reach the service
+      hint: Check your network connection, then retry.
   error-details:
-    show: Show details
-    hide: Hide details
+    show: Details
+    hide: Hide
   images:
     empty: Share a thought or a picture.
     use-vision: Use the vision model for chat images
@@ -230,9 +410,12 @@ chat:
     no-description: 'The vision model returned no image description. Check Settings → Modules → Vision and try again.'
     reading: 'Reading images…'
     description: 'Image attachment'
+    view-full: View full size
   actions:
     reply: Reply
     retry: Retry
+    retry-busy: Wait for this chat to finish its current requests before retrying.
+    retry-desktop-action: Check the result in the app before sending a new request. If you cannot tell what happened, do not repeat the action.
     send: Send message
     stop: Stop response
   message:
@@ -251,30 +434,55 @@ chat:
     archive: Archive
     pin: Pin
     actions: Show actions
-    row: 'Conversation {n}'
+    row: 'Chat {n}'
   sessions:
     delete-short: Delete
     confirm-delete-short: Confirm delete
-    title: Conversations
-    new: New conversation
+    title: Chats
+    new: New chat
+    new-with-character: New chat with {name}
     current: Current
-    confirm-delete: Delete this conversation and its messages?
+    confirm-delete: Delete this chat and its messages?
     cancel: Cancel
-    empty: No conversations yet
-    cloud-badge: Synced to cloud
+    empty: No chats yet. Use New chat above to start one.
+    empty-character: No chats with {name} yet. Use the button above to start the first one.
     new-chat-fallback: New chat
-    delete: Delete conversation
-    rename: Rename conversation
-    rename-input: Conversation name
-    rename-placeholder: Enter a conversation name
-    save-rename: Save conversation name
+    delete: Delete chat
+    rename: Rename chat
+    rename-short: Rename
+    rename-input: Chat name
+    rename-placeholder: Enter a chat name
+    save-rename: Save chat name
     cancel-rename: Cancel renaming
-    select: Select conversations
+    select: Select chats
     select-all: Select all
     clear-selection: Clear selection
     done-selecting: Done
     delete-selected: Delete {count}
     confirm-delete-selected: Confirm delete {count}
+    all-conversations: All chats
+    last-message-you: 'You: {text}'
+    character-settings: Character settings
+    switch-place: Switch view
+    unknown-character: Unknown character
+    pinned: Pinned
+    archived: Archived
+    more-actions: More actions
+    pin: Pin
+    unpin: Unpin
+    archive: Archive
+    unarchive: Restore
+    selected: '{count} selected'
+    empty-archive: No archived chats. Archived chats stay here.
+    search: Search chats
+    search-close: Close search
+    search-clear: Clear search
+    search-empty: 'No chats contain "{query}"'
+    searching: Searching chats…
+    search-failed: Some chats could not be searched
+    save-failed: The change could not be saved
+  panel:
+    resize: Drag to resize the chat panel. Double-click to reset.
 avatar-model-missing:
   title: No model selected
   unavailable-title: This model is not on this device
@@ -355,57 +563,11 @@ profile-switcher:
   save-as-new: Save as New Profile
   new-profile-name: Character name
   manage: Manage characters
-promo-banner:
-  items:
-    signin:
-      watermark: Moon
-      fallbackLabel: Moon Gift
-      title: 7-Day Sign-In
-      eventName: Sign in to claim stardust, avatar frames, and launch gifts.
-      date: 03/28 - 04/10
-      reward: Up to 120 Stardust
-      cta: Sign In
-    build:
-      watermark: Build
-      fallbackLabel: Build Bonus
-      title: Supply Box Bonus
-      eventName: Finish construction tasks to earn bonus vouchers and double materials.
-      date: 03/30 - 04/12
-      reward: 5 Supply Vouchers + Upgrade Materials
-      cta: View Tasks
-    spring:
-      watermark: Spring
-      fallbackLabel: Spring Draw
-      title: Capsule Carnival
-      eventName: Join the spring draw to unlock bubbles, charms, and themed furniture.
-      date: 04/01 - 04/18
-      reward: Half-Price First Pull + Rare Charm
-      cta: Draw Now
-    coupon:
-      watermark: Talk
-      fallbackLabel: Coupon
-      title: Top-Up Coupon
-      eventName: Finish chat interactions to claim coupons for expansion and voice packs.
-      date: 04/02 - 04/20
-      reward: Save 6 on 30 / Save 15 on 68
-      cta: Claim Coupon
-    home:
-      watermark: Home
-      fallbackLabel: Room Theme
-      title: Spring Theme Update
-      eventName: Unlock window, desk, and night-lamp themes to refresh your room.
-      date: 04/05 - 04/22
-      reward: Free Theme Draw Ticket on Sign-in
-      cta: View Theme
 waiting: Waiting
 websocket-status:
   connected: Connected
   disconnected: No connection
   open-settings: Open connection settings
-
-computer-use:
-  label: Use computer
-  description: Allow this chat window to inspect and control native apps on this computer.
 
 status:
   preparing: Preparing microphone
@@ -451,3 +613,13 @@ notifications:
       title: Renewal payment failed
       body: We will retry on {retryAt}. Update your payment method to keep {plan}.
       body-no-retry: Update your payment method to keep {plan}.
+
+announcements:
+  cover: Announcement cover
+  title: Announcements
+  open: Open announcements
+  close: Close announcements
+  loading: Loading announcements
+  empty: No announcements right now.
+  error: Could not load announcements.
+  retry: Try again
