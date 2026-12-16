@@ -4,8 +4,8 @@ import type { AnalyticsAdapter, AnalyticsAdapterOptions } from './client'
 
 import posthog from 'posthog-js'
 
-import { getStage, isStageTamagotchi } from '@proj-airi/stage-shared'
-import { ANALYTICS_APP_ORIGINS } from '@proj-airi/stage-shared/analytics/app-origins'
+import { getAppDeployment, getAppDistribution, getStage, isStageTamagotchi, isUnhostedWebPage } from '@proj-airi/stage-shared'
+import { ANALYTICS_APP_ORIGINS, ANALYTICS_SELF_HOSTED_ORIGIN } from '@proj-airi/stage-shared/analytics/app-origins'
 import { DEFAULT_POSTHOG_CONFIG, POSTHOG_PROJECT_KEY, stripPosthogUrlQueries } from '@proj-airi/stage-shared/analytics/posthog'
 
 import { analyticsAppName, analyticsSurface } from './surface'
@@ -13,7 +13,8 @@ import { reportAppLocation } from './utils/reported-location'
 
 /** Gives the `before_send` chain of the running app. An installed app also hides the local page location. */
 function beforeSend(): BeforeSendFn | BeforeSendFn[] {
-  const appOrigin = ANALYTICS_APP_ORIGINS[getStage()]
+  // A web page outside the hosted domains, for example a self-hosted or staging page, keeps its domain out of reports.
+  const appOrigin = ANALYTICS_APP_ORIGINS[getStage()] ?? (isUnhostedWebPage() ? ANALYTICS_SELF_HOSTED_ORIGIN : undefined)
   if (!appOrigin)
     return stripPosthogUrlQueries
 
@@ -28,7 +29,12 @@ function beforeSend(): BeforeSendFn | BeforeSendFn[] {
 /** Sends product events to PostHog under the current consent and identity state. */
 export function createPosthogAdapter(options: AnalyticsAdapterOptions): AnalyticsAdapter {
   // reset() also clears super properties. Keep them here and register them again.
-  const superProperties: Record<string, string | undefined> = { app_client: analyticsAppName(), app_surface: analyticsSurface() }
+  const superProperties: Record<string, string | undefined> = {
+    app_client: analyticsAppName(),
+    app_surface: analyticsSurface(),
+    app_distribution: getAppDistribution(),
+    app_deployment: getAppDeployment(),
+  }
 
   function restartIdentity(enabled: boolean): void {
     // reset() also clears the stored consent. Restore it after the reset.

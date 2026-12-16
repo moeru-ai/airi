@@ -12,8 +12,8 @@ import SessionRowItem from './session-row.vue'
 import SessionsListHeader from './sessions-list-header.vue'
 import SessionsSearchField from './sessions-search-field.vue'
 
+import { LIST_ROW_TRANSITION, useListReorderMotion } from '../../../../composables/use-list-reorder-motion'
 import { useDragSelection } from '../composables/use-drag-selection'
-import { useListReorderMotion } from '../composables/use-list-reorder-motion'
 import { iconButtonClasses, quietIconClasses } from './icon-button-classes'
 import { SESSION_ROW_HEIGHT } from './session-row-model'
 
@@ -392,7 +392,6 @@ const { holdLeavingItem } = useListReorderMotion({
   list: () => listBox.value?.querySelector('ul'),
   keys: () => visibleRows.value.map(row => row.meta.sessionId),
   keyOf: item => item.dataset.sessionKey,
-  leaveActiveClass: 'session-item-leave-active',
 })
 </script>
 
@@ -402,9 +401,10 @@ const { holdLeavingItem } = useListReorderMotion({
       The floating chat puts the actions of the list in islands, as the dock of the chat. Outside selection, Select stands
       at the start and New at the end, around the title. While selecting, the select-all control with the count stands
       at the start, its check in the column of the row checks, and Done at the end. The search field stays below them.
+      The bar moves the window of the floating chat, as a title bar: a press on a blank point, or a drag from a control.
     -->
     <template v-if="props.islands">
-      <div :class="['flex min-h-10 shrink-0 items-center', props.fill ? 'pr-2' : '']">
+      <div data-window-drag :class="['flex min-h-10 shrink-0 items-center', props.fill ? 'pr-2' : '']">
         <Transition name="session-action-swap" mode="out-in">
           <div v-if="!selecting" key="actions" :class="['min-w-0 flex flex-1 items-center gap-1.5']">
             <Dock variant="blurry" size="md" :class="['shrink-0']">
@@ -594,7 +594,7 @@ const { holdLeavingItem } = useListReorderMotion({
             -->
             <TransitionGroup
               :key="props.characterId"
-              name="session-item"
+              v-bind="LIST_ROW_TRANSITION"
               tag="ul"
               :class="['relative m-0 list-none p-0']"
               @before-leave="holdLeavingItem"
@@ -729,33 +729,7 @@ const { holdLeavingItem } = useListReorderMotion({
   transform: translateY(-4px);
 }
 
-/*
- * One keyed sequence with one height owner. A new item fades in where it lands. An item that leaves leaves the flow at
- * once and fades where it was. `useListReorderMotion` moves the rows that stay, with the timing of `AnimatedHeight`.
- */
-.session-item-enter-active {
-  transition:
-    opacity 240ms cubic-bezier(0.16, 1, 0.3, 1) 70ms,
-    transform 240ms cubic-bezier(0.16, 1, 0.3, 1) 70ms;
-}
-.session-item-enter-from {
-  opacity: 0;
-  transform: translateY(6px);
-}
-.session-item-leave-active {
-  position: absolute;
-  right: 0;
-  left: 0;
-  transition: opacity 160ms ease-in;
-  pointer-events: none;
-}
-.session-item-leave-to {
-  opacity: 0;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .session-item-enter-active,
-  .session-item-leave-active,
   .session-action-swap-enter-active,
   .session-action-swap-leave-active {
     transition: none;

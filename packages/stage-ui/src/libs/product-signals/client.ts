@@ -1,7 +1,5 @@
 import type { AboutBuildInfo } from '../../components/scenarios/about/types'
 
-import { isEnvTruthy } from '@proj-airi/stage-shared'
-
 /**
  * Request headers that carry the current analytics identity of each provider to the API.
  *
@@ -244,8 +242,12 @@ export function configureAnalyticsAdapter(loader: AnalyticsAdapterLoader): void 
   adapterLoader = loader
 }
 
+/**
+ * A local dev build sends no product events. Every other build sends them, whatever its deployment.
+ * The `app_deployment` property only tells the deployments apart in reports.
+ */
 export function isAnalyticsAvailableInBuild(): boolean {
-  return isEnvTruthy(import.meta.env.VITE_ENABLE_ANALYTICS)
+  return !import.meta.env.DEV
 }
 
 export function enableAnalyticsCapture(): boolean {

@@ -47,7 +47,8 @@ let authRequests: Array<{ path: string, authorization: string | null }>
 beforeEach(() => {
   pinia = createPinia()
   setActivePinia(pinia)
-  vi.stubEnv('VITE_ENABLE_ANALYTICS', 'true')
+  // A dev build sends no product events. Act as a release build.
+  vi.stubEnv('DEV', false)
   capture.mockClear()
   requests = []
   authRequests = []

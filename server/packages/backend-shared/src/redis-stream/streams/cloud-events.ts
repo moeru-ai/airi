@@ -1,12 +1,13 @@
 import type { StreamPublisher } from '../stream'
 
-import { integer, minValue, nonEmpty, number, pipe, regex, strictObject, string } from 'valibot'
+import { integer, minValue, nonEmpty, number, optional, picklist, pipe, regex, strictObject, string } from 'valibot'
 
 import { defineStream } from '../stream'
 
 const userIdSchema = pipe(string(), nonEmpty())
 const utcDaySchema = pipe(string(), regex(/^\d{4}-\d{2}-\d{2}$/))
 const nonNegativeIntSchema = pipe(number(), integer(), minValue(0))
+const checkInClientSchema = picklist(['web', 'desktop', 'mobile'])
 
 /**
  * Cloud product lifecycle facts published by AIRI Cloud (`proj-airi/backend`) for asynchronous analytics.
@@ -26,6 +27,10 @@ export const cloudEventsStream = defineStream({
         day: utcDaySchema,
         grantedFlux: nonNegativeIntSchema,
         rewardFlux: nonNegativeIntSchema,
+        currentStreak: optional(nonNegativeIntSchema),
+        longestStreak: optional(nonNegativeIntSchema),
+        totalDays: optional(nonNegativeIntSchema),
+        client: optional(checkInClientSchema),
       }),
     },
   },

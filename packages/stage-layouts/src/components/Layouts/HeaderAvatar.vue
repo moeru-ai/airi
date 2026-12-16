@@ -2,8 +2,10 @@
 import type { AnnouncementClient } from '@proj-airi/stage-ui/composables/announcements'
 
 import { InboxPopover, StageAnnouncements } from '@proj-airi/stage-ui/components'
+import { DailyCheckInDialog } from '@proj-airi/stage-ui/components/scenarios/flux'
 import { signOut } from '@proj-airi/stage-ui/libs/auth'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
+import { useCheckInStore } from '@proj-airi/stage-ui/stores/checkin'
 import { useInboxStore } from '@proj-airi/stage-ui/stores/inbox'
 import { Avatar, Badge, DropdownMenu } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
@@ -20,6 +22,8 @@ const props = defineProps<{
   compact?: boolean
   /** Enables Cloud announcements inside the account dropdown menu when set by the host. */
   announcementsClient?: AnnouncementClient
+  /** Optional SemVer client version forwarded to Cloud (`null` pauses until resolved). */
+  announcementsClientVersion?: string | null
   /** Prevents announcements from auto-opening on non-stage pages such as settings. @default false */
   suppressAnnouncementAutoOpen?: boolean
 }>()
@@ -34,6 +38,12 @@ const userAvatar = computed(() => user.value?.image)
 // Flux is not repeated here. The Flux entry next to this menu shows it on every page.
 
 const { unread } = storeToRefs(useInboxStore())
+const checkInStore = useCheckInStore()
+const {
+  menuEnabled: checkInEnabled,
+  menuClaimedToday: checkInClaimedToday,
+  menuCurrentStreak: checkInStreak,
+} = storeToRefs(checkInStore)
 const menuOpen = shallowRef(false)
 /** The Notifications card opens below the account pill after the account menu closes. */
 const notificationsOpen = shallowRef(false)
@@ -41,6 +51,7 @@ const notificationsLabel = computed(() => unread.value > 0
   ? t('stage.notifications.open-unread', { count: unread.value })
   : t('stage.notifications.open'))
 
+const checkInOpen = shallowRef(false)
 const announcementsOpen = shallowRef(false)
 const announcementsCount = shallowRef(0)
 const announcementsHasUnread = shallowRef(false)
@@ -50,8 +61,14 @@ const hasMenuUnread = computed(() => (isAuthenticated.value && unread.value > 0)
 const suppressAnnouncementAutoOpen = computed(() =>
   Boolean(props.suppressAnnouncementAutoOpen)
   || menuOpen.value
-  || notificationsOpen.value,
+  || notificationsOpen.value
+  || checkInOpen.value,
 )
+
+watch([isAuthenticated, menuOpen], ([signedIn, opened]) => {
+  if (signedIn || opened)
+    void checkInStore.ensureStatusLoaded()
+}, { immediate: true })
 
 watch(() => props.announcementsClient, (client) => {
   if (client)
@@ -68,12 +85,20 @@ function handleAnnouncementsState(state: { count: number, hasUnread: boolean }) 
 
 function openNotifications() {
   announcementsOpen.value = false
+  checkInOpen.value = false
   notificationsOpen.value = true
 }
 
 function openAnnouncements() {
   notificationsOpen.value = false
+  checkInOpen.value = false
   announcementsOpen.value = true
+}
+
+function openCheckIn() {
+  notificationsOpen.value = false
+  announcementsOpen.value = false
+  checkInOpen.value = true
 }
 
 const menuItemClasses = [
@@ -92,7 +117,7 @@ const menuItemClasses = [
         align="end"
         :content-class="['w-60']"
         variant="blurry"
-        @close-auto-focus="event => { if (announcementsOpen) event.preventDefault() }"
+        @close-auto-focus="event => { if (announcementsOpen || checkInOpen) event.preventDefault() }"
       >
         <template #trigger>
           <button
@@ -194,6 +219,29 @@ const menuItemClasses = [
             </button>
           </DropdownMenuItem>
 
+          <DropdownMenuItem v-if="checkInEnabled" as-child @select="openCheckIn">
+            <button
+              type="button"
+              data-testid="account-checkin-item"
+              :aria-label="t('settings.pages.flux.checkIn.title')"
+              :class="menuItemClasses"
+            >
+              <span :class="['i-solar:calendar-mark-bold-duotone text-lg text-neutral-400 transition group-hover:text-primary-500']" aria-hidden="true" />
+              <span :class="['flex-1 text-left']">{{ t('settings.pages.flux.checkIn.title') }}</span>
+              <span
+                v-if="checkInStreak > 0"
+                data-testid="account-checkin-streak"
+                :class="[
+                  'rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums',
+                  'bg-primary-500/12 text-primary-600 dark:bg-primary-400/15 dark:text-primary-300',
+                ]"
+              >
+                {{ t('settings.pages.flux.checkIn.streakBadge', { streak: checkInStreak }) }}
+              </span>
+              <Badge v-else-if="!checkInClaimedToday" dot data-testid="account-checkin-dot" />
+            </button>
+          </DropdownMenuItem>
+
           <DropdownMenuItem as-child>
             <RouterLink
               to="/settings/account"
@@ -260,6 +308,29 @@ const menuItemClasses = [
             </button>
           </DropdownMenuItem>
 
+          <DropdownMenuItem v-if="checkInEnabled" as-child @select="openCheckIn">
+            <button
+              type="button"
+              data-testid="account-checkin-item"
+              :aria-label="t('settings.pages.flux.checkIn.title')"
+              :class="menuItemClasses"
+            >
+              <span :class="['i-solar:calendar-mark-bold-duotone text-lg text-neutral-400 transition group-hover:text-primary-500']" aria-hidden="true" />
+              <span :class="['flex-1 text-left']">{{ t('settings.pages.flux.checkIn.title') }}</span>
+              <span
+                v-if="checkInStreak > 0"
+                data-testid="account-checkin-streak"
+                :class="[
+                  'rounded-full px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums',
+                  'bg-primary-500/12 text-primary-600 dark:bg-primary-400/15 dark:text-primary-300',
+                ]"
+              >
+                {{ t('settings.pages.flux.checkIn.streakBadge', { streak: checkInStreak }) }}
+              </span>
+              <Badge v-else-if="!checkInClaimedToday" dot data-testid="account-checkin-dot" />
+            </button>
+          </DropdownMenuItem>
+
           <DropdownMenuItem as-child>
             <RouterLink
               to="/settings"
@@ -273,10 +344,16 @@ const menuItemClasses = [
       </DropdownMenu>
     </div>
   </InboxPopover>
+  <DailyCheckInDialog
+    v-if="isAuthenticated"
+    v-model:open="checkInOpen"
+    presentation="dialog"
+  />
   <StageAnnouncements
     v-if="props.announcementsClient"
     v-model:open="announcementsOpen"
     :client="props.announcementsClient"
+    :client-version="props.announcementsClientVersion"
     presentation="modal"
     hide-trigger
     :suppress-auto-open="suppressAnnouncementAutoOpen"

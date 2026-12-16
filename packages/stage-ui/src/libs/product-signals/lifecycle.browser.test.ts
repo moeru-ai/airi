@@ -22,7 +22,8 @@ function signIn(authStore: ReturnType<typeof useAuthStore>, userId: string): voi
 describe('analytics lifecycle', () => {
   // The module keeps one lifecycle for the runtime, so one test follows it from start to logout.
   it('sends startup events under the restored account, then follows account changes', async () => {
-    vi.stubEnv('VITE_ENABLE_ANALYTICS', 'true')
+    // A dev build sends no product events. Act as a release build.
+    vi.stubEnv('DEV', false)
     // A signed-in auth store reads the Flux balance. Answer it here, so the network gets no request.
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ flux: 0 }))
     setActivePinia(createPinia())

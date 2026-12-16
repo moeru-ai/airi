@@ -6,6 +6,9 @@ import type { SpeechBilling } from '../billing/speech-billing'
 import type { LlmRouterService } from '../llm-router'
 import type { ProviderCatalogService } from '../provider-catalog'
 import type { VoicePackService } from '../voice-packs'
+import type { VoiceUsageMeter } from '../voice-usage'
+
+import { Buffer } from 'node:buffer'
 
 import { useLogger } from '@guiiai/logg'
 import { context, SpanStatusCode, trace } from '@opentelemetry/api'
@@ -78,6 +81,7 @@ export interface OpenAiSpeechServiceDeps {
   voicePackService: VoicePackService
   providerCatalogService: ProviderCatalogService
   genAi?: GenAiMetrics | null
+  voiceUsage?: VoiceUsageMeter | null
 }
 
 export interface OpenAiSpeechRequest {
@@ -184,6 +188,8 @@ export function createOpenAiSpeechService(deps: OpenAiSpeechServiceDeps) {
 
     const startedAt = Date.now()
     const routeCtx = { provider: 'unknown', triedUpstreams: 0, triedKeys: 0, lastStatus: null }
+    // The session stays open until the upstream answers. The audio body streams after that without a slot.
+    const releaseSession = deps.voiceUsage?.openSession({ kind: 'tts', model: requestModel, stream: false })
     let response: Response
     try {
       response = await context.with(trace.setSpan(context.active(), span), () =>
@@ -194,6 +200,7 @@ export function createOpenAiSpeechService(deps: OpenAiSpeechServiceDeps) {
         }, routeCtx))
     }
     catch (err) {
+      releaseSession?.()
       const failure = routerFailure(err, input.abortSignal)
       span.setAttribute('http.response.status_code', failure.status)
       if (failure.status !== 499)
@@ -209,6 +216,7 @@ export function createOpenAiSpeechService(deps: OpenAiSpeechServiceDeps) {
       throw err
     }
 
+    releaseSession?.()
     const durationMs = Date.now() - startedAt
     span.setAttribute('http.response.status_code', response.status)
 
@@ -223,6 +231,16 @@ export function createOpenAiSpeechService(deps: OpenAiSpeechServiceDeps) {
         headers: buildSafeErrorResponseHeaders(response),
       })
     }
+
+    // The upstream already synthesized the audio, so usage counts even when billing fails.
+    void deps.voiceUsage?.recordUsage({
+      kind: 'tts',
+      provider: routeCtx.provider,
+      model: requestModel,
+      stream: false,
+      chars: inputText.length,
+      utf8Bytes: Buffer.byteLength(inputText, 'utf8'),
+    })
 
     let fluxConsumed = 0
     try {

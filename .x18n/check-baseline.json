@@ -2041,6 +2041,62 @@
     {
       "path": "packages/i18n/src/locales/en/stage.yaml",
       "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.background",
+      "message": "\"stage.chat.reply-approval.recipe.changed.background\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.cards",
+      "message": "\"stage.chat.reply-approval.recipe.changed.cards\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.code",
+      "message": "\"stage.chat.reply-approval.recipe.changed.code\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.description",
+      "message": "\"stage.chat.reply-approval.recipe.changed.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.keywords",
+      "message": "\"stage.chat.reply-approval.recipe.changed.keywords\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.name",
+      "message": "\"stage.chat.reply-approval.recipe.changed.name\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.permissions",
+      "message": "\"stage.chat.reply-approval.recipe.changed.permissions\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.steps",
+      "message": "\"stage.chat.reply-approval.recipe.changed.steps\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
       "key": "stage.chat.sessions.cancel",
       "message": "\"stage.chat.sessions.cancel\" is not used.",
       "count": 1
@@ -2855,6 +2911,34 @@
       "code": "unused-key",
       "key": "tamagotchi.stage.fullscreen-island.switch-to-system-mode",
       "message": "\"tamagotchi.stage.fullscreen-island.switch-to-system-mode\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.image-journal-tool-call.modes.bg",
+      "message": "\"tamagotchi.stage.image-journal-tool-call.modes.bg\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.image-journal-tool-call.modes.bg_widget",
+      "message": "\"tamagotchi.stage.image-journal-tool-call.modes.bg_widget\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.image-journal-tool-call.modes.inline",
+      "message": "\"tamagotchi.stage.image-journal-tool-call.modes.inline\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/tamagotchi/stage.yaml",
+      "code": "unused-key",
+      "key": "tamagotchi.stage.image-journal-tool-call.modes.widget",
+      "message": "\"tamagotchi.stage.image-journal-tool-call.modes.widget\" is not used.",
       "count": 1
     },
     {

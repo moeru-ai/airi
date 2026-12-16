@@ -1,4 +1,4 @@
-import { cwd } from 'node:process'
+import { cwd, env } from 'node:process'
 
 import Vue from '@vitejs/plugin-vue'
 import UnoCSS from 'unocss/vite'
@@ -26,6 +26,7 @@ export default defineConfig({
       'embla-carousel-vue',
       'html2canvas',
       'node-vibrant/browser',
+      'pinia-plugin-synced',
       'reka-ui',
       'vaul-vue',
       'vue',
@@ -82,7 +83,12 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
-            provider: playwright({ launchOptions: { args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] } }),
+            provider: playwright({
+              launchOptions: {
+                executablePath: env.AIRI_TEST_CHROMIUM_PATH || undefined,
+                args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+              },
+            }),
             instances: [
               { browser: 'chromium' },
             ],

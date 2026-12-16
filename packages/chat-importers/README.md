@@ -10,10 +10,13 @@ The design is in `docs/ai/adr/2026-12-05-migrate-from-other-ai-apps.md`.
 | --- | --- | --- |
 | ChatGPT | `conversations.json`, or `conversations-000.json` and more | Chats. A group for each custom GPT or project id. |
 | Claude | `conversations.json`, `projects.json` or `projects/*.json`, `memories.json` | Chats. A group for each project, with its instructions and memory. The general memory. |
+| DeepSeek | `conversations.json`, or `conversations-000.json` and more | Chats, with `THINK` fragments as reasoning. |
+| Grok | `prod-grok-backend.json` | Chats, with `thinking_trace` as reasoning. A group for each project or workspace when present. |
+| SillyTavern | `*.jsonl` (single file or inside a `.zip`) | Chats, with `extra.reasoning` as reasoning. Compatible with Character.AI exports converted to SillyTavern `.jsonl`. |
 
 The result keeps the text and the time of each message, and the thinking text of the assistant. It does not keep images, files, tool calls, or branches that the user left.
 
-OpenAI and Anthropic publish no schema for these files. Each reader names its field sources in a comment.
+Most providers publish no schema for these files. Each reader names its field sources in a comment.
 
 ## Use this package
 
@@ -24,7 +27,7 @@ const result = await readExport({
   paths: archive.paths,
   readText: async path => new TextDecoder().decode(await archive.read(path)),
 })
-// result.source === 'chatgpt' | 'claude'
+// result.source === 'chatgpt' | 'claude' | 'deepseek' | 'grok' | 'sillytavern'
 
 const prompt = profilePromptFor('zh-Hans') // The user pastes it into the other app.
 const { facts, persona, source } = parseProfileReply(replyOfTheOtherApp)
@@ -33,7 +36,7 @@ const { facts, persona, source } = parseProfileReply(replyOfTheOtherApp)
 
 `readExport` throws `UnknownExportError` when no reader knows the files.
 
-The prompt has an English and a Chinese text. It asks for five categories of facts with evidence, a description of the assistant, and a last line that names the source. `parseProfileReply` reads the headings of both languages, and it accepts a reply without them.
+The prompt has an English and a Chinese text. It asks for five categories of facts with evidence, a description of the assistant, and a last line that names the source. `parseProfileReply` reads the headings of both languages, and it accepts a reply without them. When an entry ends with a colon and has a list under it, the entry and its list become one fact.
 
 To add a source, add a module in `src/sources` that resolves to `undefined` for the files of other apps. Then add it to `readers` in `src/index.ts`.
 

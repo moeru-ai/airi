@@ -10,9 +10,10 @@ import { useI18n } from 'vue-i18n'
 import ReplyAnswerRow from './reply-answer-row.vue'
 import ReplyQuestion from './reply-question.vue'
 
+import { useAnalytics } from '../../../../composables/use-analytics'
 import { useScrollStrip } from '../../../../composables/use-scroll-strip'
-import { useChatSessionStore } from '../../../../stores/chat/session-store'
-import { useReplyActions } from '../composables/use-reply-actions'
+import { useBubbleCardContext } from '../../../../libs/bubble-cards'
+import { questionsText } from '../../../../tools/ask-questions'
 
 /**
  * The questions that a reply asks the owner, under the reply. Each question has answers to pick, and one line takes an
@@ -31,16 +32,12 @@ import { useReplyActions } from '../composables/use-reply-actions'
  */
 const props = defineProps<{
   choices: ChatSlicesChoices
-  /** The reply that asks. A reply that streams now has no answers yet. */
-  messageId?: string
-  /** Which questions of the reply these are, when a reply asks more than once. */
-  choicesIndex: number
 }>()
 
 const { t } = useI18n()
 const KEY = 'stage.chat.reply-choices'
-const sessions = useChatSessionStore()
-const { locked, send } = useReplyActions(() => props.messageId)
+const { trackReplyCardInteracted } = useAnalytics()
+const { locked, send, update } = useBubbleCardContext()
 
 const questions = computed(() => props.choices.questions)
 const several = computed(() => questions.value.length > 1)
@@ -85,11 +82,17 @@ async function sendAnswers(answers: string[]) {
         .flatMap((question, index) => answers[index] ? [`- ${t(`${KEY}.answer-line`, { header: question.header, answer: answers[index] })}`] : [])
         .join('\n')
     : answers[0]!
-  const sessionId = await send(text)
-  // A synced action clones its arguments to the window that runs it, and a reactive array does not clone.
-  if (sessionId && props.messageId)
-    await sessions.storeQuestionAnswers(sessionId, props.messageId, props.choicesIndex, [...answers])
-  return Boolean(sessionId)
+  const sent = await send(text)
+  // The answers are the state of the part. A reactive array does not clone, so the state is a plain copy.
+  if (sent) {
+    await update([...answers], questionsText(props.choices))
+    trackReplyCardInteracted({
+      card_type: 'reply_choices',
+      question_count: questions.value.length,
+      answered_count: answers.filter(answer => answer.trim().length > 0).length,
+    })
+  }
+  return sent
 }
 
 /** The question of the last pick. The next page comes after it. */

@@ -241,6 +241,10 @@ export function isTaskMemoryVisible(tm: TaskMemory | undefined): boolean {
     || tm.artifacts.length > 0
     || tm.blockers.length > 0
     || isNonEmptyString(tm.nextStep)
+    || (tm.plan?.length ?? 0) > 0
+    || (tm.workingAssumptions?.length ?? 0) > 0
+    || isNonEmptyString(tm.recentFailureReason)
+    || (tm.completionCriteria?.length ?? 0) > 0
     || tm.status === 'blocked'
     || tm.status === 'done'
 }

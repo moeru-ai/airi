@@ -18,6 +18,7 @@ export function speechGeneration(deps: V1RouteDeps): GatewayCallback<'speech.gen
     providerCatalogService: deps.providerCatalogService,
     speechBilling: deps.speechBilling,
     voicePackService: deps.voicePackService,
+    voiceUsage: deps.voiceUsage,
   })
 
   return context => speechService.handleSpeechRequest(context.input)
