@@ -130,13 +130,7 @@ With `getSystemPrompt`, each run reads the identity of its own session when it s
 A recipe is a skill with `instructions` steps. `usableRecipes` keeps enabled and approved recipes.
 `matchKeywordRecipes` finds recipes whose keyword appears in a message. `isBackgroundRecipe` tells whether a recipe runs in its own session.
 A decision recipe has a `decision` instead of steps. `decisionOptions` numbers its answers, and `judgeDecision` returns the action of the answer that the model picked.
-`isAutoRunRecipe` marks a recipe with an `automation` or `modelTimed`. `MODEL_DECIDES_STEPS` are instructions that let the model decide what each run does from the recipe's purpose.
-
-## Automations
-
-An `Automation` has triggers, conditions, and an optional cooldown. `checkAutomations` returns the recipes whose trigger fired and whose conditions hold.
-Each trigger event counts once. A recipe in its cooldown, or with a run that still runs, spends the event without a run.
-Each trigger keeps its own time, so one trigger that fires never spends the event of another.
+`MODEL_DECIDES_STEPS` are instructions that let the model decide what each run does from the recipe's purpose.
 
 ## Verify
 

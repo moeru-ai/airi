@@ -32,13 +32,8 @@ A recipe is a skill, like a skill in a coding agent.
 
 ### Automations
 
-- An auto-run recipe starts on a silence, a fixed interval, a local time on chosen weekdays, the owner's mouse or keyboard use after time away, or a new observation from a registered module, named by the module name.
-- Conditions limit a run to a time range, weekdays, or an idle or active state. A cooldown spaces runs.
-- The owner's activity counts mouse and keyboard input. The desktop app reads the system idle time, so input in any app counts. The web app sees input in its own page only.
-- Code decides each trigger from the clock and the observations, without a model call. A new or newly enabled recipe counts time from when the leader first sees it.
-- An auto-run recipe always runs in the background. It reports to the owner conversation of the selected card that the owner used last.
-- An auto-run recipe follows the owner's instructions. The owner can pick preset instructions instead, and then the model decides what each run does from the recipe's description.
-- A model-timed recipe has keywords and no automation of its own. The model sets one or more runs with `builtIn_armRecipe` from the owner's words. Each run happens once and needs no approval.
+- A recipe acts without a message of the owner through its cards. The script of a card sets its next `wake` from the clock and its state, without a model call. It calls the model only with `ask` or `report`, and its report goes to the conversation that shows the card. `2026-12-15-bubble-cards.md` describes the wakes.
+- The owner can let the model decide what each run of a recipe does. The steps of the recipe are then `MODEL_DECIDES_STEPS`, and the model works from the recipe's description.
 - A repeat that the owner asks for becomes a proposal. The model can also propose a recipe with `builtIn_proposeRecipe`. Each proposal waits for one owner approval.
 - In the owner's own chat, the call shows the proposal on an approval card and waits. Approve saves and turns it on, and reject removes it. A proposal that nobody decided on waits in Settings.
 
@@ -46,8 +41,8 @@ A recipe is a skill, like a skill in a coding agent.
 
 - Each background task runs in a new hidden session. It never resends the main conversation.
 - Tasks run at the same time, each in its own session. Owner input never waits for them.
-- It has no voice. The session keeps its status: armed, running, done, failed, or stopped. The chat lists open tasks and the latest results. Only the three newest finished tasks keep their sessions, and dismissing a task deletes its session.
-- The owner can stop an armed or running task. A stopped task reports no result. A new leader marks tasks of an earlier leader as stopped.
+- It has no voice. The session keeps its status: running, done, failed, or interrupted. The chat lists open tasks and the latest results. Only the three newest finished tasks keep their sessions, and dismissing a task deletes its session.
+- The owner can stop a running task. A stopped task reports no result and shows as interrupted. A new leader marks the running tasks of an earlier leader as interrupted.
 - When it ends, the main agent gets a notice with the whole result and decides what to say, or says nothing.
 - History keeps the notice, marked with its source, so later turns still know the result. Requests and the chat never show it as owner speech.
 - A notice and the reply to it never sync to the cloud, because the cloud chat cannot mark a notice.
@@ -82,14 +77,14 @@ A recipe is a skill, like a skill in a coding agent.
 
 ## Implementation boundaries
 
-`core-agent` owns runtime policy and portable types: recipes, decisions, and automations.
+`core-agent` owns runtime policy and portable types: recipes and decisions.
 `stage-ui` connects storage, providers, tools, and chat surfaces.
-The renderer leader runs recipe triggers. Other windows read state.
+The context that runs the chat turns also runs background tasks and the cards of recipes. Other windows read state.
 Recipes and memory live under long-term memory in Settings.
 
 ## Validation
 
-Deterministic tests cover recipes, decisions, automations, the arming and proposal tools, scene routing, and the chat contract.
+Deterministic tests cover recipes, decisions, the proposal tool, scene routing, and the chat contract.
 Browser tests cover the recipe editor, background tasks, the chat history, and the session store.
 
 ## Open work
