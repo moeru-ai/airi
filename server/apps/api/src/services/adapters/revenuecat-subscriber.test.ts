@@ -366,6 +366,35 @@ describe('revenuecat subscriber client', () => {
       ])
     })
 
+    it('coalesces concurrent entitlement catalog refreshes into one upstream request', async () => {
+      let calls = 0
+      let resolveFetch!: (res: Response) => void
+      const client = createRevenuecatSubscriberClient({
+        ...production,
+        apiKey: 'sk_v2',
+        projectId: 'proj1',
+        sellsSubscriptions: true,
+        fetch: async () => {
+          calls++
+          return await new Promise<Response>((resolve) => {
+            resolveFetch = resolve
+          })
+        },
+      })
+
+      const p1 = client.fetchEntitlementProducts()
+      const p2 = client.fetchEntitlementProducts()
+      resolveFetch(Response.json({
+        items: [{ lookup_key: 'airi_go', state: 'active', products: { items: [{ store_identifier: 'airi_go_monthly_v3', state: 'active' }] } }],
+        next_page: null,
+      }))
+
+      const [r1, r2] = await Promise.all([p1, p2])
+      expect(calls).toBe(1)
+      expect(r1).toEqual([{ lookupKey: 'airi_go', archived: false, productIds: ['airi_go_monthly_v3'] }])
+      expect(r2).toEqual(r1)
+    })
+
     it('returns an empty list when RevenueCat is not configured', async () => {
       const client = createRevenuecatSubscriberClient({
         ...production,
