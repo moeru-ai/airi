@@ -47,6 +47,21 @@ prompt:
 toaster:
   pwaUpdateReady:
     message: 新版本就绪，现在更新？
+    downloading:
+      title: 正在下载更新
+      description: 正在后台获取最新版本。
+    ready:
+      title: 新版本已就绪
+      description: 重新加载以切换到最新版本。
+    updating:
+      title: 正在更新 AIRI
+      description: 正在重新加载最新版本。
+    error:
+      title: 更新下载失败
+      description: 无法完成新版本下载。
     action:
       notNow: 稍后
-      ok: 好的
+      ok: 立即更新
+      reloading: 正在更新...
+      retry: 重试
+      dismiss: 关闭

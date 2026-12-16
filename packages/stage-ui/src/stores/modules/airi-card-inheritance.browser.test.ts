@@ -143,12 +143,13 @@ describe('persisted and replicated card defaults', () => {
     leader.consciousness.activeProvider = 'ollama'
     leader.consciousness.activeModel = 'global-model'
     await leader.cards.initialize()
+    const starterCardId = leader.cards.activeCardId
 
     const followerRuntime = createSyncedPiniaPlugin({ namespace, leadership: 'follower-only', onError })
     const follower = createContext(followerRuntime)
     await expect.poll(() => follower.consciousness.activeModel).toBe('global-model')
     const traffic = vi.spyOn(BroadcastChannel.prototype, 'postMessage')
-    await leader.cards.updateCard('default', {
+    await leader.cards.updateCard(starterCardId, {
       ...leader.cards.activeCard!,
       description: 'Changed in another window',
     })
@@ -177,8 +178,8 @@ describe('persisted and replicated card defaults', () => {
     await expect.poll(() => follower.cards.activeCardId).toBe(explicit)
     expect(follower.cards.getModules(explicit).consciousness).toEqual({ provider: 'another-provider', model: 'card-model' })
     expect(follower.consciousness.activeModel).toBe('global-model')
-    await leader.cards.activateCard('default')
-    await expect.poll(() => follower.cards.activeCardId).toBe('default')
+    await leader.cards.activateCard(starterCardId)
+    await expect.poll(() => follower.cards.activeCardId).toBe(starterCardId)
     expect(follower.consciousness.activeModel).toBe('global-model')
     expect(traffic.mock.calls.filter(([message]) => JSON.stringify(message).includes('replaceState'))).toHaveLength(0)
     expect(onError).not.toHaveBeenCalled()

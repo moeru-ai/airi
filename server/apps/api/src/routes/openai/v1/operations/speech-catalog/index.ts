@@ -2,19 +2,23 @@ import type { VoicePack } from '../../../../../schemas/voice-packs'
 import type { V1RouteDeps } from '../../types'
 
 import { useLogger } from '@guiiai/logg'
-import { createBadGatewayError, createBadRequestError, createServiceUnavailableError } from '@proj-airi/http-error-shared'
+import { createBadGatewayError, createBadRequestError, createServiceUnavailableError } from '@proj-airi/backend-shared/http'
 import { ofetch } from 'ofetch'
 
 import { catalogVoiceResponse } from '../../../../../services/domain/provider-catalog/provider-voices'
 
 const VOICE_PACK_MODEL_ID = 'voice-pack'
 
-function voicePackCatalogVoice(pack: VoicePack) {
-  const cost = `Flux cost: ${pack.costMultiplier}x`
+/**
+ * A Voice Pack bills at the multiplier of its catalog model. A pack whose model is missing from the catalog cannot be requested.
+ * The client localizes the price from `cost_multiplier`. The description is the operator text only.
+ */
+function voicePackCatalogVoice(pack: VoicePack, costMultiplier: number) {
   return {
     id: pack.voiceId,
     name: pack.name,
-    description: pack.description ? `${pack.description} · ${cost}` : cost,
+    description: pack.description ?? undefined,
+    cost_multiplier: costMultiplier,
     labels: { type: 'voice_pack' },
     tags: ['voice_pack'],
     languages: [{ code: 'en', title: 'English' }],
@@ -40,16 +44,8 @@ export function createSpeechCatalogOperation(deps: V1RouteDeps): SpeechCatalogOp
   const logger = useLogger('v1-completions').useGlobalConfig()
 
   async function listVoices(input: ListVoicesInput) {
-    // Voice catalogs are per-model. Live providers (Azure) call upstream
-    // via unspeech; static providers (cosyvoice, volcengine) return their
-    // bundled JSON. The Redis cache + invalidation lives one layer down
-    // in the router so route-level changes don't leak into the cache
-    // contract. Recommended map stays in configKV so operators can edit it
-    // without a deploy.
-    //
-    // No implicit fallback: an empty `?model=` is a client bug (the UI is
-    // expected to pass either an explicit model id or the `auto` alias) and
-    // returns 400 instead of silently resolving to DEFAULT_TTS_MODEL.
+    // Voice catalogs are per model. Operators edit the recommended map in configKV without a deploy.
+    // An empty `?model=` is a client bug. It returns 400 and does not fall back to DEFAULT_TTS_MODEL.
     const requested = input.requestedModel
     if (requested === undefined || requested === '')
       throw createBadRequestError('audio voices: ?model= is required (use `auto` to defer to DEFAULT_TTS_MODEL)', 'MISSING_MODEL')
@@ -60,8 +56,13 @@ export function createSpeechCatalogOperation(deps: V1RouteDeps): SpeechCatalogOp
 
     const voicePacks = await deps.voicePackService.listEnabled()
     if (model === VOICE_PACK_MODEL_ID) {
-      logger.withFields({ model, voiceCount: voicePacks.length, voicePackCount: voicePacks.length }).debug('list tts voices')
-      return Response.json({ voices: voicePacks.map(voicePackCatalogVoice), recommended: {} })
+      const enabledModels = new Map((await deps.providerCatalogService.listEnabledTtsModels()).map(entry => [entry.routerModelId, entry]))
+      const voices = voicePacks.flatMap((pack) => {
+        const packModel = enabledModels.get(pack.ttsModelId)
+        return packModel ? [voicePackCatalogVoice(pack, packModel.costMultiplier)] : []
+      })
+      logger.withFields({ model, voiceCount: voices.length, voicePackCount: voicePacks.length }).debug('list tts voices')
+      return Response.json({ voices, recommended: {} })
     }
 
     const voices = await deps.providerCatalogService.listEnabledTtsVoices(model)
@@ -152,8 +153,15 @@ export function createSpeechCatalogOperation(deps: V1RouteDeps): SpeechCatalogOp
       : null
     return Response.json({
       models: [
+        // Clients show their own localized name for the Voice Pack entry, by its id.
         { id: VOICE_PACK_MODEL_ID, name: 'Voice Pack', description: 'Server-curated voices' },
-        ...models.map(model => ({ id: model.routerModelId, name: model.displayName })),
+        // The description is the operator text only. Clients localize the price from `costMultiplier`.
+        ...models.map(model => ({
+          id: model.routerModelId,
+          name: model.displayName,
+          description: model.description ?? undefined,
+          costMultiplier: model.costMultiplier,
+        })),
       ],
       default: publicDefaultModel,
     })

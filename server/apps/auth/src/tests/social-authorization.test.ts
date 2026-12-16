@@ -7,8 +7,7 @@ import { generateKeyPairSync } from 'node:crypto'
 import { decodeJwt } from 'jose'
 import { describe, expect, it, vi } from 'vitest'
 
-import { createAuth } from '../auth'
-import { parseAuthEnv } from '../env'
+import { executeAccountDeletion } from '../internal-account-deletion'
 import { createSocialAuthorizationRevoker } from '../social-authorization'
 
 interface SocialAccount {
@@ -267,45 +266,38 @@ describe('social authorization revocation', () => {
   })
 
   it.each([200, 503])('applies linked Google revocation policy before resource cleanup (status %s)', async (status) => {
-    const db = createAccountDb([
-      { providerId: 'steam', accessToken: null, refreshToken: null },
-      { providerId: 'google', accessToken: null, refreshToken: null },
-      { providerId: 'google', accessToken: 'saved-access-token', refreshToken: null },
-    ])
+    const deleteWhere = vi.fn(async () => [])
+    const db = Object.assign(
+      createAccountDb([
+        { providerId: 'steam', accessToken: null, refreshToken: null },
+        { providerId: 'google', accessToken: null, refreshToken: null },
+        { providerId: 'google', accessToken: 'saved-access-token', refreshToken: null },
+      ]),
+      {
+        delete: vi.fn(() => ({ where: deleteWhere })),
+      },
+    ) as unknown as AuthDatabase
     const credentials = createCredentials()
     const fetchRequest = vi.fn<typeof fetch>(async () => new Response(null, { status }))
-    const softDeleteUserData = vi.fn(async () => {})
-    const auth = createAuth(db, parseAuthEnv({
-      ...credentials,
-      DATABASE_URL: 'postgres://localhost/test',
-      REDIS_URL: 'redis://localhost:6379',
-      PUBLIC_URL: 'http://localhost:3000',
-      BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
-    }), undefined, undefined, {
-      checkUserDeletion: vi.fn(async () => {}),
-      softDeleteUserData,
-      trackAuthEvent: vi.fn(async () => {}),
-    }, createSocialAuthorizationRevoker(db, credentials, fetchRequest))
-    const beforeDelete = auth.options.user?.deleteUser?.beforeDelete
-    if (!beforeDelete)
-      throw new TypeError('Expected account-deletion hook')
-
-    const deletion = beforeDelete({
-      id: 'user-1',
-      name: 'User One',
-      email: 'user@example.com',
-      emailVerified: true,
-      image: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    }, new Request('http://localhost:3000/api/auth/delete-user'))
+    const publishAccountEvent = vi.fn(async () => '1-0')
+    const revoker = createSocialAuthorizationRevoker(db, credentials, fetchRequest)
+    const deletion = executeAccountDeletion({
+      db,
+      socialAuthorization: revoker,
+      accountEvents: { publish: publishAccountEvent },
+    }, 'user-1')
     if (status === 200) {
       await deletion
-      expect(softDeleteUserData).toHaveBeenCalledWith({ userId: 'user-1', reason: 'user-requested' })
+      expect(publishAccountEvent).toHaveBeenCalledWith('user.deleted', {
+        id: 'user-deletion:user-1',
+        payload: { userId: 'user-1' },
+      })
+      expect(deleteWhere).toHaveBeenCalledTimes(2)
     }
     else {
       await expect(deletion).rejects.toMatchObject({ statusCode: 502 })
-      expect(softDeleteUserData).not.toHaveBeenCalled()
+      expect(publishAccountEvent).not.toHaveBeenCalled()
+      expect(deleteWhere).not.toHaveBeenCalled()
     }
     expect(fetchRequest).toHaveBeenCalledTimes(1)
     expect(new URLSearchParams(fetchRequest.mock.calls[0][1]?.body?.toString()).get('token')).toBe('saved-access-token')

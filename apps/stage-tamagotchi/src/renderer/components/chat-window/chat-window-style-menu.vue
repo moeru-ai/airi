@@ -6,13 +6,7 @@ import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { FULLSCREEN_WORKSPACE_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { DockButton, DropdownMenu } from '@proj-airi/ui'
-import {
-  DropdownMenuCheckboxItem,
-  DropdownMenuItemIndicator,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-} from 'reka-ui'
+import { DropdownMenuItemIndicator, DropdownMenuRadioGroup, DropdownMenuRadioItem } from 'reka-ui'
 import { computed, onMounted, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -32,7 +26,7 @@ withDefaults(defineProps<{
 const getPreferences = useElectronEventaInvoke(electronChatWindowGetPreferences)
 const setPreferences = useElectronEventaInvoke(electronChatWindowSetPreferences)
 // The menu stays disabled until the saved preferences arrive, so it never
-// shows a style or a placement that is not saved.
+// shows a style that is not saved.
 const preferences = shallowRef<ChatWindowPreferences>()
 const { t } = useI18n()
 
@@ -41,13 +35,11 @@ onMounted(async () => {
 })
 
 const featureFlags = useFeatureFlagsStore()
-// The fullscreen chat shows in the fullscreen mode, so it is a choice only while that experiment is on. The legacy
-// and fullscreen modes keep the floating placement, so switching back to the floating chat restores the placement
-// the user had.
+// The fullscreen chat shows in the fullscreen mode, so it is a choice only while that experiment is on.
 const styles = computed(() => ([
-  { mode: 'legacy', icon: 'i-solar:window-frame-bold-duotone', label: t('tamagotchi.stage.chat-window.style.legacy') },
-  { mode: 'floating', icon: 'i-solar:chat-round-dots-bold-duotone', label: t('tamagotchi.stage.chat-window.style.floating') },
-  { mode: 'fullscreen', icon: 'i-solar:full-screen-square-bold-duotone', label: t('tamagotchi.stage.chat-window.style.fullscreen') },
+  { mode: 'legacy', icon: 'i-mingcute:layout-top-line', label: t('tamagotchi.stage.chat-window.style.legacy') },
+  { mode: 'floating', icon: 'i-mingcute:message-3-line', label: t('tamagotchi.stage.chat-window.style.floating') },
+  { mode: 'fullscreen', icon: 'i-mingcute:fullscreen-line', label: t('tamagotchi.stage.chat-window.style.fullscreen') },
 ] satisfies { mode: ChatWindowMode, icon: string, label: string }[]).filter(style => style.mode !== 'fullscreen' || featureFlags.isEnabled(FULLSCREEN_WORKSPACE_FLAG.key)))
 
 /** Counts choices, so only the latest one decides what the menu shows. */
@@ -78,10 +70,6 @@ async function selectStyle(mode: ChatWindowMode) {
     await apply({ mode })
 }
 
-async function setAttached(attached: boolean) {
-  await apply({ placement: attached ? 'attached' : 'free' })
-}
-
 const itemClasses = [
   'w-full flex cursor-pointer select-none items-center gap-2 rounded-lg px-3 py-2 text-left',
   'text-sm leading-none outline-none text-neutral-700 dark:text-neutral-200',
@@ -101,7 +89,7 @@ const itemClasses = [
       <DockButton
         v-if="variant === 'dock'"
         v-bind="$attrs"
-        icon="i-mingcute:layers-line"
+        icon="i-mingcute:layout-line"
         :label="t('tamagotchi.stage.chat-window.style.title')"
         :disabled="!preferences"
       />
@@ -113,7 +101,7 @@ const itemClasses = [
         :title="t('tamagotchi.stage.chat-window.style.title')"
         :aria-label="t('tamagotchi.stage.chat-window.style.title')"
       >
-        <div class="i-solar:layers-minimalistic-bold-duotone" />
+        <div class="i-mingcute:layout-line" />
       </button>
     </template>
 
@@ -128,24 +116,9 @@ const itemClasses = [
         <div :class="[style.icon, 'size-4 shrink-0']" />
         <span class="flex-1">{{ style.label }}</span>
         <DropdownMenuItemIndicator>
-          <div class="i-ph:check-bold size-4 shrink-0" />
+          <div class="i-mingcute:check-line size-4 shrink-0" />
         </DropdownMenuItemIndicator>
       </DropdownMenuRadioItem>
     </DropdownMenuRadioGroup>
-    <template v-if="preferences?.mode === 'floating'">
-      <DropdownMenuSeparator :class="['mx-2 h-px bg-neutral-200/80 dark:bg-neutral-700/80']" />
-      <DropdownMenuCheckboxItem
-        :model-value="preferences.placement === 'attached'"
-        :class="itemClasses"
-        @update:model-value="setAttached"
-        @select.prevent
-      >
-        <div :class="['i-solar:magnet-bold-duotone', 'size-4 shrink-0']" />
-        <span class="flex-1">{{ t('tamagotchi.stage.chat-window.style.attached') }}</span>
-        <DropdownMenuItemIndicator>
-          <div class="i-ph:check-bold size-4 shrink-0" />
-        </DropdownMenuItemIndicator>
-      </DropdownMenuCheckboxItem>
-    </template>
   </DropdownMenu>
 </template>

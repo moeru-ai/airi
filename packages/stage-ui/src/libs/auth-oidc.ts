@@ -1,4 +1,5 @@
 import { generateCodeChallenge, generateCodeVerifier, generateState } from '@proj-airi/stage-shared/auth'
+import { DEFAULT_RESPONSE_TIMEOUT_MS, fetchWithResponseTimeout } from '@proj-airi/stage-shared/request-timeout'
 
 import { SERVER_URL } from './server'
 
@@ -10,12 +11,12 @@ const OIDC_REVOKE_PATH = '/api/auth/oauth2/revoke'
 
 /** Sends one form-encoded request to an OAuth endpoint of the server, as RFC 6749 and RFC 7009 require. */
 async function postOAuthForm(path: string, params: Record<string, string>, init?: RequestInit): Promise<Response> {
-  return await fetch(new URL(path, SERVER_URL), {
+  return await fetchWithResponseTimeout(fetch, new URL(path, SERVER_URL), {
     ...init,
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(params),
-  })
+  }, DEFAULT_RESPONSE_TIMEOUT_MS)
 }
 
 export interface OIDCFlowParams {

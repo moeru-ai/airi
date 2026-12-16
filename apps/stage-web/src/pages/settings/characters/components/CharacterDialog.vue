@@ -163,13 +163,14 @@ async function handleSubmit() {
     }
     else {
       await characterStore.create(payload)
-      // OpenPanel retention driver. This dialog is the only user-initiated
+      // Product analytics retention driver. This dialog is the only user-initiated
       // create path; clones from built-in presets would emit
       // `character_type: 'built_in'` from wherever they get wired up.
       // `voice_enabled` reflects whether the user supplied a TTS voice id
       // — the tts capability is always emitted but is inert without one.
       trackCharacterCreated({
         character_type: 'custom',
+        source: 'cloud_dialog',
         voice_enabled: !!form.ttsVoiceId,
       })
     }

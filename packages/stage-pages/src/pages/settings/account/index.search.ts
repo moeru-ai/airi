@@ -10,7 +10,7 @@ export function syncSearchKey(category: SyncCategory) {
   return settingsSearchItemKey('sync', category)
 }
 
-/** The i18n key prefix of a sync switch, for example `settings.pages.account.sync.items.character_cards`. */
+/** The i18n key prefix of a sync switch, for example `settings.pages.account.sync.items.characters`. */
 export function syncItemKey(category: SyncCategory) {
   return `settings.pages.account.sync.items.${snakeCase(category)}`
 }

@@ -20,6 +20,7 @@ import WindowTitleBar from '../components/Window/TitleBar.vue'
 
 import { electronAppGetVersion, electronGetUpdaterPreferences, electronSetUpdaterPreferences } from '../../shared/eventa'
 import { channelOfVersion, updateChannels } from '../../shared/update-channels'
+import { formatDownloadPercentAndSize } from '../utils/updater-progress'
 
 const buildInfo = useBuildInfo()
 // The main process owns the app version. Packaging can change it after the renderer build, so `buildInfo.version`
@@ -33,6 +34,7 @@ const {
   isBusy,
   checkForUpdates,
   downloadUpdate,
+  cancelDownload,
   quitAndInstall,
 } = useElectronAutoUpdater()
 
@@ -77,6 +79,7 @@ const selectedUpdateChannel = ref<UpdateChannelOption>('auto')
 const autoDownload = ref(true)
 // Starts true, so no change sends defaults in place of the stored preferences before the first read returns.
 const isUpdatePreferenceUpdating = ref(true)
+const isCancelingDownload = ref(false)
 const bugReportDescription = ref('')
 const includeBugReportTriageContext = ref(false)
 const uploadBugReportMediaFromLibrary = ref(false)
@@ -184,6 +187,8 @@ const builtOnDate = computed(() => {
 const builtOnRelativeText = computed(() => builtOnDate.value
   ? intlFormatDistance(builtOnDate.value, now.value, { locale: locale.value })
   : buildInfo.builtOn)
+/** Shows percentage and transferred/total size while a download runs. */
+const downloadPercentAndSizeText = computed(() => formatDownloadPercentAndSize(updateState.value.progress))
 /** Shows the download speed, and the time left when the speed lets the page estimate it. */
 const downloadProgressText = computed(() => {
   const progress = updateState.value.progress
@@ -247,6 +252,19 @@ function confirmDownload() {
 function confirmRestart() {
   showChangelog.value = false
   handleQuitAndInstall()
+}
+
+async function handleCancelDownload() {
+  if (isCancelingDownload.value)
+    return
+
+  isCancelingDownload.value = true
+  try {
+    await cancelDownload()
+  }
+  finally {
+    isCancelingDownload.value = false
+  }
 }
 
 function openBugReportDialog() {
@@ -328,7 +346,6 @@ async function setUpdateChannelPreference(channel: UpdateChannelOption) {
       new_value: selectedUpdateChannel.value,
       source: 'settings',
     })
-    await checkForUpdates()
   }
   finally {
     isUpdatePreferenceUpdating.value = false
@@ -485,15 +502,25 @@ onMounted(() => {
             <!-- The caption of the bar says only how the download goes. -->
             <div v-if="updateState.status === 'downloading'" :class="['flex flex-col gap-2']">
               <Progress :progress="updateState.progress?.percent ?? 0" />
-              <div :class="['flex justify-between gap-2', 'text-xs text-neutral-500 tabular-nums dark:text-neutral-400']">
-                <span>{{ (updateState.progress?.percent ?? 0).toFixed(1) }}%</span>
+              <div :class="['flex flex-wrap justify-between gap-x-4 gap-y-1', 'text-xs text-neutral-500 tabular-nums dark:text-neutral-400']">
+                <span>{{ downloadPercentAndSizeText }}</span>
                 <span>{{ downloadProgressText }}</span>
               </div>
             </div>
 
-            <div v-if="!isDisabled && updateState.status !== 'downloading'" :class="['flex flex-wrap items-center justify-end gap-2']">
+            <div v-if="!isDisabled" :class="['flex flex-wrap items-center justify-end gap-2']">
               <Button
-                v-if="updateState.status === 'available'"
+                v-if="updateState.status === 'downloading'"
+                :loading="isCancelingDownload"
+                :disabled="isCancelingDownload"
+                color="neutral"
+                variant="secondary"
+                icon="i-solar:stop-outline"
+                :label="t('tamagotchi.stage.about.update.actions.stop-download')"
+                @click="handleCancelDownload()"
+              />
+              <Button
+                v-else-if="updateState.status === 'available'"
                 :loading="isBusy"
                 color="primary"
                 variant="primary"
@@ -584,7 +611,7 @@ onMounted(() => {
             </h2>
             <FieldSelect
               :model-value="selectedUpdateChannel"
-              :disabled="isUpdatePreferenceUpdating || isBusy"
+              :disabled="isUpdatePreferenceUpdating"
               :label="t('tamagotchi.stage.about.update.lane.label')"
               :description="t('tamagotchi.stage.about.update.lane.description')"
               :placeholder="t('tamagotchi.stage.about.update.lane.placeholder')"
@@ -651,8 +678,8 @@ onMounted(() => {
           <div :class="['shrink-0 flex flex-col gap-4 px-6 pb-6 pt-4']">
             <div v-if="updateState.status === 'downloading'" :class="['flex flex-col gap-2']">
               <Progress :progress="updateState.progress?.percent ?? 0" />
-              <div :class="['flex justify-between gap-2', 'text-xs text-neutral-500 tabular-nums dark:text-neutral-400']">
-                <span>{{ (updateState.progress?.percent ?? 0).toFixed(1) }}%</span>
+              <div :class="['flex flex-wrap justify-between gap-x-4 gap-y-1', 'text-xs text-neutral-500 tabular-nums dark:text-neutral-400']">
+                <span>{{ downloadPercentAndSizeText }}</span>
                 <span>{{ downloadProgressText }}</span>
               </div>
             </div>
@@ -660,7 +687,18 @@ onMounted(() => {
               <Button @click="showChangelog = false">
                 {{ updateState.status === 'available' ? t('tamagotchi.stage.about.common.cancel') : t('tamagotchi.stage.about.common.close') }}
               </Button>
-              <Button v-if="updateState.status === 'available'" color="primary" variant="primary" icon="i-solar:download-minimalistic-outline" @click="confirmDownload">
+              <Button
+                v-if="updateState.status === 'downloading'"
+                :loading="isCancelingDownload"
+                :disabled="isCancelingDownload"
+                color="neutral"
+                variant="secondary"
+                icon="i-solar:stop-outline"
+                @click="handleCancelDownload()"
+              >
+                {{ t('tamagotchi.stage.about.update.actions.stop-download') }}
+              </Button>
+              <Button v-else-if="updateState.status === 'available'" color="primary" variant="primary" icon="i-solar:download-minimalistic-outline" @click="confirmDownload">
                 {{ t('tamagotchi.stage.about.update.actions.download-short') }}
               </Button>
               <Button v-else-if="updateState.status === 'downloaded'" color="primary" variant="primary" @click="confirmRestart">

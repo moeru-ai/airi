@@ -1,6 +1,6 @@
-import type { ApiError } from '@proj-airi/http-error-shared'
+import type { ApiError } from '@proj-airi/backend-shared/http'
 
-import { createBadGatewayError, createGatewayTimeoutError, createInternalError, createServiceUnavailableError } from '@proj-airi/http-error-shared'
+import { createBadGatewayError, createGatewayTimeoutError, createInternalError, createServiceUnavailableError } from '@proj-airi/backend-shared/http'
 
 /**
  * Sanitized context for `mapUpstreamError`.
