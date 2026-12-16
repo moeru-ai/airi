@@ -3,6 +3,7 @@ import type { Context } from 'hono'
 import type { HonoEnv } from '../../../types/hono'
 import type { V1RouteDeps } from './types'
 
+import { useLogger } from '@guiiai/logg'
 import { createBadRequestError, list } from '@proj-airi/backend-shared/http'
 
 import { authGuard } from '../../../middlewares/auth'
@@ -21,11 +22,13 @@ import { responsesCreate } from './operations/responses'
 import { parseResponsesRequest } from './operations/responses/request'
 import { createSpeechCatalogOperation } from './operations/speech-catalog'
 import { speechGeneration } from './operations/speech-generation'
+import { sanitizeChatCompletionsBody } from './request-security'
 
 export type CreateV1RoutesDeps = V1RouteDeps
 
 export function createV1Routes(input: CreateV1RoutesDeps) {
   const deps: V1RouteDeps = input
+  const securityLogger = useLogger('v1-gateway-security').useGlobalConfig()
   const gateway = createV1Gateway(deps)
     .useHono('*', '*', authGuard)
     .useHono('openai', '/chat/*', configGuard(deps.configKV, ['LLM_MINIMUM_BALANCE'], 'Service is not available yet'))
@@ -57,9 +60,10 @@ export function createV1Routes(input: CreateV1RoutesDeps) {
         catch {
           throw createBadRequestError('Invalid Responses JSON body', 'INVALID_RESPONSES_REQUEST')
         }
-        const request = parseResponsesRequest(body)
+        const user = c.get('user')!
+        const request = parseResponsesRequest(body, { userId: user.id, logger: securityLogger })
         return {
-          userId: c.get('user')!.id,
+          userId: user.id,
           ...request,
           sessionId: c.req.header(AIRI_CHAT_SESSION_ID_HEADER),
           roundId: c.req.header(AIRI_CHAT_ROUND_ID_HEADER),
@@ -73,11 +77,19 @@ export function createV1Routes(input: CreateV1RoutesDeps) {
       generationOperation('chat-completions'),
       async (c) => {
         const user = c.get('user')!
-        const body = await c.req.json() as Record<string, unknown>
+        let rawBody: unknown
+        try {
+          rawBody = await c.req.json()
+        }
+        catch {
+          throw createBadRequestError('Invalid Chat Completions JSON body', 'INVALID_CHAT_REQUEST')
+        }
+        const { body, inputTextChars } = sanitizeChatCompletionsBody(rawBody, { userId: user.id, logger: securityLogger })
 
         return {
           userId: user.id,
           body,
+          inputTextChars,
           sessionId: c.req.header(AIRI_CHAT_SESSION_ID_HEADER),
           roundId: c.req.header(AIRI_CHAT_ROUND_ID_HEADER),
           appSurface: resolveChatAnalyticsSurface(c.req.header(AIRI_CHAT_APP_SURFACE_HEADER)),

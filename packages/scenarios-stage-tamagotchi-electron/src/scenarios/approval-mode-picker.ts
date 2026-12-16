@@ -26,8 +26,9 @@ export default defineStageTamagotchiScenario({
       return
 
     await commandAuto.click()
-    const autoResultPage = await waitForAutoResult(electronApp, chatPage)
-    await capture('approval-auto-result', autoResultPage)
+    // Auto shows its note, or an alert when the scope cannot start it.
+    await chatPage.getByRole('alert').or(chatPage.getByTestId('approval-terminal-consent')).first().waitFor({ state: 'visible', timeout: 10_000 })
+    await capture('approval-auto-result', chatPage)
   },
 })
 
@@ -76,24 +77,6 @@ async function waitForChatRenderer(electronApp: ElectronApplication, timeout = 3
   }
 
   throw new Error('Timed out waiting for the AIRI chat renderer')
-}
-
-async function waitForAutoResult(electronApp: ElectronApplication, chatPage: Page, timeout = 10_000): Promise<Page> {
-  const deadline = Date.now() + timeout
-
-  while (Date.now() < deadline) {
-    if (await chatPage.getByRole('alert').isVisible().catch(() => false))
-      return chatPage
-
-    for (const page of electronApp.windows()) {
-      if (page.url().includes('/terminal-approval') && await page.getByTestId('approval-confirm').isVisible().catch(() => false))
-        return page
-    }
-
-    await new Promise(resolve => setTimeout(resolve, 250))
-  }
-
-  throw new Error('Timed out waiting for the Auto approval result')
 }
 
 function hashRoute(url: string): string {

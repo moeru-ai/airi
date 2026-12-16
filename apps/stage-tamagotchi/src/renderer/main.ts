@@ -11,6 +11,7 @@ import { backdropSurfaceHostKey } from '@proj-airi/stage-ui/composables/backdrop
 import { pushToTalkTriggerKey } from '@proj-airi/stage-ui/composables/push-to-talk-trigger'
 import { trackButtonPlugin } from '@proj-airi/stage-ui/directives/track-button'
 import { browserAuthorizationHandler, registerAuthorizationHandler, registerAuthSessionBackend } from '@proj-airi/stage-ui/libs/auth'
+import { registerFeatureFlagClientVersionProvider } from '@proj-airi/stage-ui/libs/feature-flags'
 import { piniaPluginTracing, setupSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { configureAnalyticsAdapter, startErrorReporting } from '@proj-airi/stage-ui/libs/product-signals'
 import { settingsSearch } from '@proj-airi/stage-ui/libs/settings-search'
@@ -24,7 +25,7 @@ import { handleHotUpdate, routes } from 'vue-router/auto-routes'
 
 import App from './App.vue'
 
-import { electronWindowBackdropUpdate } from '../shared/eventa'
+import { electronAppGetVersion, electronWindowBackdropUpdate } from '../shared/eventa'
 import { nestFullscreenSurfaces } from './components/fullscreen/surfaces'
 import { createWindowBackdropHost } from './composables/window-backdrop'
 import { createElectronMainAuthBackend } from './libs/electron-auth-backend'
@@ -57,6 +58,8 @@ configureAnalyticsAdapter(async (options) => {
 })
 registerAuthorizationHandler(browserAuthorizationHandler)
 registerAuthSessionBackend(createElectronMainAuthBackend(getElectronEventaContext()))
+const getDesktopAppVersion = useElectronEventaInvoke(electronAppGetVersion)
+registerFeatureFlagClientVersionProvider(() => getDesktopAppVersion())
 
 // The settings search lists only what these modules hold. Each module decides at runtime whether it is on.
 for (const [name, source] of Object.entries({
