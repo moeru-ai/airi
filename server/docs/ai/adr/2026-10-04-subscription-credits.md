@@ -50,12 +50,13 @@ The route allows 10 calls for each user in one minute, because each call reads R
 The latest purchase wins when two mapped Capacitors are active.
 A promotional subscription has no product. It uses the quota of its entitlement, as [Promotional Capacitors](./2026-10-29-promotional-capacitors.md) describes.
 
-`syncCapacitor` stores the quota, the expiry, and the period start. It does not grant Flux directly.
+`syncCapacitor` stores the quota, the expiry, and the period start.
 
 When a webhook creates the first wallet, it preserves `INITIAL_USER_FLUX` and writes the initial ledger row in the same transaction.
 The balance read and the webhook use the same wallet initialization operation. Repeated deliveries do not repeat the initial grant.
-The refill rule below decides the grant.
-A smaller quota caps the bucket. The cap writes a `capacitor_quota_cap` ledger row in the same transaction.
+The refill rule below decides period and reset grants.
+A smaller quota caps the bucket and writes a `capacitor_quota_cap` ledger row in the same transaction.
+A larger quota within the same already-filled active billing period adds only the net quota increase above the highest total already granted in that refill window and writes a `capacitor_quota_increase` ledger row in the same transaction, so spent Flux is preserved and a decrease-then-increase cycle or earlier-period rollback cannot re-grant spent Flux.
 With no active Capacitor, `capacitor_expires_at` becomes now.
 
 These rules cover purchase, renewal, product change, extension, expiration, refund, and transfer.
