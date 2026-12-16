@@ -76,7 +76,7 @@ export function createPaymentService(db: Database, billing: BillingService) {
     }).onConflictDoNothing()
   }
 
-  async function findLivePaymentCustomer(userId: string, processor: string) {
+  async function findLivePaymentCustomer(userId: string, processor: string): Promise<string | undefined> {
     const [customer] = await db
       .select({ customerId: schema.paymentCustomer.customerId })
       .from(schema.paymentCustomer)
@@ -88,6 +88,20 @@ export function createPaymentService(db: Database, billing: BillingService) {
       .limit(1)
 
     return customer?.customerId
+  }
+
+  async function findUserIdByPaymentCustomer(processor: string, customerId: string): Promise<string | null> {
+    const [customer] = await db
+      .select({ userId: schema.paymentCustomer.userId })
+      .from(schema.paymentCustomer)
+      .where(and(
+        eq(schema.paymentCustomer.processor, processor),
+        eq(schema.paymentCustomer.customerId, customerId),
+        isNull(schema.paymentCustomer.deletedAt),
+      ))
+      .limit(1)
+
+    return customer?.userId ?? null
   }
 
   async function claimExistingOrder(receipt: ClaimReceipt): Promise<SettleResult> {
@@ -320,6 +334,102 @@ export function createPaymentService(db: Database, billing: BillingService) {
           throw createInternalError(`Unhandled payment receipt: ${String(exhaustive)}`)
         }
       }
+    },
+
+    /**
+     * Claims a pending order atomically without crediting purchased `user_flux.flux`,
+     * running `onPaidInTx` inside the same database transaction (used for prepaid
+     * Capacitor passes so `payment_order` and `user_membership` commit together).
+     */
+    async claimOrderWithSideEffect(
+      receipt: ClaimReceipt,
+      onPaidInTx: (
+        tx: Pick<Database, 'select' | 'insert' | 'update'>,
+        order: { id: string, userId: string, packKey: string | null, fluxAmount: number | null },
+      ) => Promise<void>,
+    ): Promise<{ applied: true, userId: string, packKey: string | null, fluxAmount: number } | { applied: false }> {
+      return db.transaction(async (tx) => {
+        const [order] = await tx
+          .select()
+          .from(schema.paymentOrder)
+          .where(eq(schema.paymentOrder.id, receipt.paymentOrderId))
+          .for('update')
+
+        if (!order)
+          throw createInternalError('Payment order not found')
+
+        if (order.processor !== receipt.processor || (order.processorOrderId && order.processorOrderId !== receipt.processorOrderId))
+          throw createInternalError('Payment receipt does not match order')
+
+        if (order.deletedAt)
+          return { applied: false as const }
+
+        if (receipt.status !== 'paid') {
+          if (order.status !== 'pending')
+            return { applied: false as const }
+
+          await tx.update(schema.paymentOrder)
+            .set({
+              status: receipt.status,
+              processorOrderId: receipt.processorOrderId,
+              processorData: receipt.extras ?? order.processorData,
+              updatedAt: new Date(),
+            })
+            .where(and(
+              eq(schema.paymentOrder.id, order.id),
+              eq(schema.paymentOrder.status, 'pending'),
+            ))
+
+          return { applied: false as const }
+        }
+
+        if (order.status !== 'pending')
+          return { applied: false as const }
+
+        const [claimed] = await tx.update(schema.paymentOrder)
+          .set({
+            status: 'paid',
+            creditedAt: new Date(),
+            processorOrderId: receipt.processorOrderId,
+            amount: receipt.amount ?? order.amount,
+            currency: receipt.currency ?? order.currency,
+            processorData: receipt.extras ?? order.processorData,
+            updatedAt: new Date(),
+          })
+          .where(and(
+            eq(schema.paymentOrder.id, order.id),
+            eq(schema.paymentOrder.status, 'pending'),
+          ))
+          .returning()
+
+        if (!claimed)
+          return { applied: false as const }
+
+        if (receipt.customerId) {
+          await insertPaymentCustomerIfAbsent(tx, order.userId, order.processor, receipt.customerId)
+        }
+
+        await onPaidInTx(tx, {
+          id: order.id,
+          userId: order.userId,
+          packKey: order.packKey,
+          fluxAmount: order.fluxAmount,
+        })
+
+        return {
+          applied: true as const,
+          userId: order.userId,
+          packKey: order.packKey,
+          fluxAmount: order.fluxAmount ?? 0,
+        }
+      })
+    },
+
+    findCustomerId: findLivePaymentCustomer,
+    findUserIdByCustomerId: findUserIdByPaymentCustomer,
+
+    async recordCustomer(userId: string, processor: string, customerId: string): Promise<void> {
+      await insertPaymentCustomerIfAbsent(db, userId, processor, customerId)
     },
 
     /**

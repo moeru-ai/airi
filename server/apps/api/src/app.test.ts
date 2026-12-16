@@ -23,6 +23,7 @@ function createTestDeps(webAppUrl = 'https://airi.moeru.ai') {
     providerService: {} as never,
     fluxService: {} as never,
     fluxTransactionService: {} as never,
+    membershipService: {} as never,
     paymentService: {} as never,
     subscriptionSync: {} as never,
     accountEvents: {} as never,

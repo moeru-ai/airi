@@ -1,14 +1,17 @@
 <script setup lang="ts">
+import type { StripeMembershipPlan } from '@proj-airi/stage-ui/composables/use-stripe-membership'
 import type { CapacitorPackage } from '@proj-airi/stage-ui/composables/use-subscription'
 
 import type { CapacitorUsage } from './capacitor-usage'
 
-import { isFluxPurchaseDisabled } from '@proj-airi/stage-shared'
+import { isFluxPurchaseDisabled, isStageTamagotchi } from '@proj-airi/stage-shared'
 import { client } from '@proj-airi/stage-ui/composables/api'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
+import { formatVoiceCharsEstimate, resolveStripePlanCopy, useStripeMembership } from '@proj-airi/stage-ui/composables/use-stripe-membership'
 import { useSubscription } from '@proj-airi/stage-ui/composables/use-subscription'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
-import { Alert, Button, FieldCheckbox, Skeleton } from '@proj-airi/ui'
+import { Alert, Button, FieldCheckbox, SelectTab, Skeleton } from '@proj-airi/ui'
+import { useEventListener } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, onScopeDispose, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -30,23 +33,119 @@ const subscription = useSubscription({
   onChanged: () => authStore.updateCredits(),
 })
 
+const stripeMembership = useStripeMembership({
+  getUserId: () => authStore.user?.id ?? '',
+  onChanged: () => authStore.updateCredits(),
+})
+
 const message = ref<{ type: 'success' | 'error', text: string } | null>(null)
 const preferenceSaving = ref(false)
 const statusLoading = ref(false)
 const packagesLoading = ref(false)
+const selectedBillingMode = ref<'subscription' | 'pass'>('subscription')
+const selectedCurrency = ref<string>('usd')
 
 type CapacitorAction = 'buy' | 'current' | 'upgrade' | 'downgrade'
 
+const useStripeCatalog = computed(() => stripeMembership.plans.value.length > 0)
+const stripeCurrent = computed(() => stripeMembership.current.value)
 const currentCapacitor = computed(() => subscription.currentCapacitor.value)
 
-/** The package of the current Capacitor. Null until packages load, or for a product that is no longer sold. */
+const hasStripeSubscriptions = computed(() => stripeMembership.plans.value.some(p => p.billingKind === 'subscription'))
+const hasStripePasses = computed(() => stripeMembership.plans.value.some(p => p.billingKind === 'pass'))
+
+const billingModeOptions = computed(() => {
+  if (!hasStripeSubscriptions.value || !hasStripePasses.value)
+    return []
+  return [
+    { label: t('settings.pages.capacitor.billingMode.subscription'), value: 'subscription' as const },
+    { label: t('settings.pages.capacitor.billingMode.pass'), value: 'pass' as const },
+  ]
+})
+
+const visibleStripePlans = computed(() => {
+  if (!useStripeCatalog.value)
+    return []
+  if (hasStripeSubscriptions.value && hasStripePasses.value)
+    return stripeMembership.plans.value.filter(p => p.billingKind === selectedBillingMode.value)
+  return stripeMembership.plans.value
+})
+
+const stripeCurrencyOptions = computed(() => {
+  const list = visibleStripePlans.value
+  if (list.length === 0)
+    return []
+  const first = Object.keys(list[0].currencies)
+  return first
+    .filter(currency => list.every(plan => currency in plan.currencies))
+    .map(currency => ({ label: currency.toUpperCase(), value: currency }))
+})
+
+function syncStripeDefaults() {
+  const prefersChinese = locale.value.toLowerCase().startsWith('zh')
+  if (hasStripeSubscriptions.value && hasStripePasses.value)
+    selectedBillingMode.value = prefersChinese ? 'pass' : 'subscription'
+  else if (hasStripePasses.value)
+    selectedBillingMode.value = 'pass'
+  else
+    selectedBillingMode.value = 'subscription'
+
+  syncStripeCurrencyDefault()
+}
+
+function syncStripeCurrencyDefault() {
+  const list = visibleStripePlans.value
+  if (list.length === 0)
+    return
+  const available = stripeCurrencyOptions.value.map(o => o.value)
+  if (available.includes(selectedCurrency.value))
+    return
+  const prefersChinese = locale.value.toLowerCase().startsWith('zh')
+  if (prefersChinese && available.includes('cny'))
+    selectedCurrency.value = 'cny'
+  else
+    selectedCurrency.value = list[0].defaultCurrency
+}
+
+watch(selectedBillingMode, () => syncStripeCurrencyDefault())
+
+/** Unified active membership metadata across Stripe and legacy RevenueCat. */
+const activeSummary = computed(() => {
+  if (stripeCurrent.value) {
+    return {
+      expiresAt: stripeCurrent.value.expiresAt,
+      willRenew: stripeCurrent.value.willRenew,
+      isStripeSubscription: stripeCurrent.value.source === 'stripe_subscription',
+    }
+  }
+  if (currentCapacitor.value) {
+    return {
+      expiresAt: currentCapacitor.value.expiresAt,
+      willRenew: currentCapacitor.value.willRenew,
+      isStripeSubscription: false,
+    }
+  }
+  return null
+})
+
+/** The package of the current RevenueCat Capacitor. Null until packages load, or for a product that is no longer sold. */
 const currentPackage = computed(() => {
   const productId = currentCapacitor.value?.productId
   return subscription.packages.value.find(item => item.productId === productId) ?? null
 })
 
-/** Without a reset interval, a Capacitor refills at its monthly renewal. */
-const refillPeriod = computed(() => subscription.resetInterval.value ?? 'month')
+const currentStripePlan = computed(() => {
+  const priceId = stripeCurrent.value?.stripePriceId
+  if (priceId)
+    return stripeMembership.plans.value.find(plan => plan.stripePriceId === priceId) ?? null
+  const tier = stripeCurrent.value?.tier
+  if (tier)
+    return stripeMembership.plans.value.find(plan => plan.tier === tier) ?? null
+  return null
+})
+
+/** Without a reset interval, a Capacitor refills at its monthly renewal (or every 30 days on multi-month passes). */
+const refillPeriod = computed(() => (useStripeCatalog.value ? stripeMembership.resetInterval.value : subscription.resetInterval.value) ?? 'month')
 const quotaKey = computed(() => `settings.pages.capacitor.quota.${refillPeriod.value}`)
 const offerKey = computed(() => `settings.pages.capacitor.offer.${refillPeriod.value}`)
 
@@ -59,6 +158,22 @@ function capacitorAction(pkg: CapacitorPackage): CapacitorAction {
   return currentPackage.value && pkg.amountMicros < currentPackage.value.amountMicros ? 'downgrade' : 'upgrade'
 }
 
+type StripePlanAction = 'buy_sub' | 'buy_pass' | 'extend_pass' | 'current' | 'upgrade' | 'downgrade'
+
+function stripePlanAction(plan: StripeMembershipPlan): StripePlanAction {
+  const current = stripeCurrent.value
+  if (plan.billingKind === 'pass') {
+    if (current && current.source === 'stripe_pass' && current.tier === plan.tier)
+      return 'extend_pass'
+    return 'buy_pass'
+  }
+  if (!current || current.source !== 'stripe_subscription')
+    return 'buy_sub'
+  if (current.stripePriceId === plan.stripePriceId)
+    return 'current'
+  return plan.quota < current.quota ? 'downgrade' : 'upgrade'
+}
+
 const ACTION_LABEL: Record<Exclude<CapacitorAction, 'current'>, string> = {
   buy: 'settings.pages.capacitor.install',
   upgrade: 'settings.pages.capacitor.upgrade',
@@ -67,12 +182,27 @@ const ACTION_LABEL: Record<Exclude<CapacitorAction, 'current'>, string> = {
 
 const packageCards = computed(() => subscription.packages.value.map(pkg => ({ pkg, action: capacitorAction(pkg) })))
 
+const stripePlanCards = computed(() => visibleStripePlans.value.map((plan) => {
+  const copy = resolveStripePlanCopy(plan, locale.value)
+  const action = stripePlanAction(plan)
+  const priceText = plan.currencies[selectedCurrency.value] ?? plan.currencies[plan.defaultCurrency]
+  const voiceChars = formatVoiceCharsEstimate(plan.quota, locale.value)
+  return {
+    plan,
+    action,
+    name: copy.name,
+    benefit: copy.benefit,
+    priceText,
+    voiceChars,
+  }
+}))
+
 const fallbackChoice = computed({
   get: () => fallbackToFlux.value,
   set: value => void savePreference(value),
 })
 
-const hasCapacitor = computed(() => currentCapacitor.value !== null || capacitorPercent.value != null)
+const hasCapacitor = computed(() => activeSummary.value !== null || capacitorPercent.value != null)
 
 /** An empty Capacitor stops chat and speech unless purchased Flux can pay. */
 const capacitorEmpty = computed(() => capacitorPercent.value === 0 && !fallbackToFlux.value)
@@ -120,6 +250,14 @@ const axisLabels = computed(() => {
 /** The product name and the tier of the current Capacitor. The card draws the tier as a chip. */
 const capacitorTitle = computed(() => {
   const product = t('settings.pages.capacitor.name')
+  if (stripeCurrent.value) {
+    const planName = currentStripePlan.value
+      ? resolveStripePlanCopy(currentStripePlan.value, locale.value).name
+      : null
+    if (planName && planName.startsWith(`${product} `))
+      return { product, tier: planName.slice(product.length + 1) }
+    return { product, tier: stripeCurrent.value.tier }
+  }
   const name = currentPackage.value?.name
   if (!name)
     return { product, tier: null }
@@ -183,6 +321,18 @@ async function fetchUsage(isCurrent: () => boolean) {
 let identityVersion = 0
 onScopeDispose(() => identityVersion += 1)
 
+if (isStageTamagotchi()) {
+  useEventListener(window, 'focus', () => {
+    const version = identityVersion
+    if (!authStore.user?.id || !useStripeCatalog.value)
+      return
+    void stripeMembership.refreshAll().then(() => {
+      if (version === identityVersion)
+        void fetchUsage(() => version === identityVersion)
+    })
+  })
+}
+
 watch(() => authStore.user?.id, async (userId, _previous, onCleanup) => {
   identityVersion += 1
   message.value = null
@@ -194,6 +344,32 @@ watch(() => authStore.user?.id, async (userId, _previous, onCleanup) => {
   onCleanup(() => active = false)
   if (!userId)
     return
+
+  // Probe native Stripe memberships first. When configured on the server, Desktop/Web
+  // sells Stripe subscriptions & prepaid passes directly while still allowing legacy
+  // RevenueCat subscribers to view and manage their existing subscription.
+  await stripeMembership.fetchMemberships()
+  if (!active)
+    return
+
+  if (stripeMembership.plans.value.length > 0) {
+    syncStripeDefaults()
+    await authStore.updateCredits().catch(() => undefined)
+    if (!active)
+      return
+    // If the user holds an active Capacitor from legacy RevenueCat rather than Stripe,
+    // load RevenueCat customer info so their expiry and management link still appear.
+    if (!stripeMembership.current.value && capacitorPercent.value != null)
+      await subscription.fetchStatus().catch(() => undefined)
+    if (!active)
+      return
+    statusLoading.value = false
+    packagesLoading.value = false
+    void fetchUsage(() => active)
+    trackPricingViewed(ENTRY_SURFACE, selectedBillingMode.value === 'pass' ? 'one_time' : 'monthly')
+    return
+  }
+
   try {
     await subscription.fetchStatus()
   }
@@ -240,6 +416,69 @@ function actionDisabled(pkg: CapacitorPackage): boolean {
     return true
   const action = capacitorAction(pkg)
   return action === 'current' || (action !== 'buy' && !subscription.managementUrl.value)
+}
+
+function stripeActionDisabled(plan: StripeMembershipPlan, action: StripePlanAction): boolean {
+  if (stripeMembership.purchasingPriceId.value !== null || stripeMembership.portalLoading.value)
+    return true
+  if (action === 'current')
+    return true
+  if ((action === 'upgrade' || action === 'downgrade') && !stripeMembership.hasBillingPortal.value)
+    return true
+  return false
+}
+
+function stripeActionLabel(plan: StripeMembershipPlan, name: string, action: StripePlanAction): string {
+  switch (action) {
+    case 'buy_sub':
+      return t('settings.pages.capacitor.install')
+    case 'buy_pass':
+      return t('settings.pages.capacitor.buyPass')
+    case 'extend_pass':
+      return t('settings.pages.capacitor.extendPass', { days: plan.durationDays ?? 30 })
+    case 'upgrade':
+      return t('settings.pages.capacitor.upgrade', { name })
+    case 'downgrade':
+      return t('settings.pages.capacitor.downgrade', { name })
+    default:
+      return ''
+  }
+}
+
+async function handleManageStripeSubscription() {
+  const version = identityVersion
+  message.value = null
+  try {
+    await stripeMembership.openBillingPortal()
+  }
+  catch {
+    if (version === identityVersion)
+      message.value = { type: 'error', text: t('settings.pages.capacitor.portalError') }
+  }
+}
+
+async function handleStripePlan(plan: StripeMembershipPlan, action: StripePlanAction) {
+  if (action === 'current')
+    return
+  if (action === 'upgrade' || action === 'downgrade') {
+    await handleManageStripeSubscription()
+    return
+  }
+
+  const version = identityVersion
+  message.value = null
+  trackPlanSelected(plan.stripePriceId, {
+    currency: selectedCurrency.value,
+    entry_surface: ENTRY_SURFACE,
+    payment_channel: 'stripe',
+  })
+  try {
+    await stripeMembership.startCheckout(plan.stripePriceId, selectedCurrency.value)
+  }
+  catch {
+    if (version === identityVersion)
+      message.value = { type: 'error', text: t('settings.pages.capacitor.checkout.error') }
+  }
 }
 
 function handleCapacitor(pkg: CapacitorPackage) {
@@ -297,7 +536,7 @@ async function handleSubscribe(pkg: CapacitorPackage) {
 
     <Skeleton v-if="statusLoading" :class="['h-40 rounded-2xl']" />
 
-    <!-- With a Capacitor: how much is left, when it refills, and when the subscription renews. -->
+    <!-- With a Capacitor: how much is left, when it refills, and when the subscription renews or pass expires. -->
     <template v-else-if="hasCapacitor">
       <!-- The fill of the card is the Capacitor. With the usage of the window, its top edge is the curve of that window. -->
       <div
@@ -455,12 +694,27 @@ async function handleSubscribe(pkg: CapacitorPackage) {
               <span aria-hidden="true" :class="['i-solar:refresh-linear size-3.5']" />
               {{ t('settings.pages.capacitor.rechargesAt', { date: formatMoment(capacitorRechargesAt) }) }}
             </span>
-            <span v-if="currentCapacitor?.expiresAt" :class="['inline-flex items-center gap-1']">
+            <span v-if="activeSummary?.expiresAt" :class="['inline-flex items-center gap-1']">
               <span aria-hidden="true" :class="['i-solar:calendar-linear size-3.5']" />
-              {{ t(currentCapacitor.willRenew ? 'settings.pages.capacitor.renewsAt' : 'settings.pages.capacitor.expiresAt', { date: formatDate(currentCapacitor.expiresAt, { dateStyle: 'medium' }) }) }}
+              {{ t(activeSummary.willRenew ? 'settings.pages.capacitor.renewsAt' : 'settings.pages.capacitor.expiresAt', { date: formatDate(activeSummary.expiresAt, { dateStyle: 'medium' }) }) }}
             </span>
+            <button
+              v-if="activeSummary?.isStripeSubscription && stripeMembership.hasBillingPortal.value"
+              type="button"
+              :disabled="stripeMembership.portalLoading.value"
+              :class="[
+                'inline-flex cursor-pointer items-center gap-0.5 rounded-md border-0 bg-transparent p-0 text-[13px]',
+                'text-primary-600 dark:text-primary-400',
+                'hover:underline hover:underline-offset-2 disabled:opacity-50',
+                'focus-visible:outline-2 focus-visible:outline-primary-500 focus-visible:outline-offset-2',
+              ]"
+              @click="handleManageStripeSubscription"
+            >
+              {{ t('settings.pages.capacitor.manageSubscription') }}
+              <span aria-hidden="true" :class="['i-solar:arrow-right-up-linear size-3.5']" />
+            </button>
             <a
-              v-if="subscription.managementUrl.value"
+              v-else-if="subscription.managementUrl.value"
               :href="subscription.managementUrl.value"
               target="_blank"
               rel="noopener"
@@ -515,9 +769,120 @@ async function handleSubscribe(pkg: CapacitorPackage) {
       </p>
     </div>
 
-    <!-- Packages: what each Capacitor holds, how often it refills, and what it costs -->
+    <!-- Native Stripe Memberships & Prepaid Passes -->
     <section
-      v-if="packagesLoading || subscription.packages.value.length > 0"
+      v-if="useStripeCatalog && !fluxPurchaseDisabled"
+      data-testid="capacitor-packages"
+      :class="['flex flex-col gap-3.5']"
+    >
+      <div :class="['flex flex-wrap items-end justify-between gap-3']">
+        <div>
+          <h2 :class="['mb-1 text-xl']">
+            {{ t(hasCapacitor ? 'settings.pages.capacitor.change' : 'settings.pages.capacitor.choose') }}
+          </h2>
+          <p :class="['text-[13px]', 'text-neutral-500 dark:text-neutral-400']">
+            {{ t('settings.pages.capacitor.packagesHint') }}
+          </p>
+        </div>
+
+        <div :class="['flex flex-wrap items-center gap-2']">
+          <SelectTab
+            v-if="billingModeOptions.length > 1"
+            v-model="selectedBillingMode"
+            :options="billingModeOptions"
+            size="sm"
+          />
+          <SelectTab
+            v-if="stripeCurrencyOptions.length > 1"
+            v-model="selectedCurrency"
+            :options="stripeCurrencyOptions"
+            size="sm"
+          />
+        </div>
+      </div>
+
+      <div :class="['grid grid-cols-1 gap-3.5', 'sm:grid-cols-3']">
+        <div
+          v-for="item in stripePlanCards" :key="item.plan.stripePriceId"
+          :class="[
+            'relative flex flex-col gap-1 rounded-xl border-2 border-solid px-5 py-4.5',
+            item.action === 'current' || item.plan.recommended
+              ? 'border-transparent bg-primary-50 dark:bg-primary-900/20'
+              : 'border-neutral-100 bg-white dark:border-neutral-900 dark:bg-neutral-900/20',
+          ]"
+        >
+          <div :class="['min-h-6 flex items-center justify-between gap-2']">
+            <span :class="['truncate text-xs tracking-widest font-mono uppercase', 'text-neutral-500 dark:text-neutral-400']">
+              {{ item.name }}
+            </span>
+            <span
+              v-if="item.action === 'current'"
+              :class="[
+                'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs',
+                'bg-primary-100 text-primary-700 dark:bg-primary-900/60 dark:text-primary-200',
+              ]"
+            >
+              <span aria-hidden="true" :class="['i-solar:check-circle-bold size-3.5']" />
+              {{ t('settings.pages.capacitor.currentPackage') }}
+            </span>
+            <span
+              v-else-if="item.plan.recommended"
+              :class="[
+                'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
+                'bg-primary-500 text-white',
+              ]"
+            >
+              {{ t('settings.pages.capacitor.recommended') }}
+            </span>
+          </div>
+
+          <i18n-t :keypath="quotaKey" tag="p" scope="global" :class="['text-[13px]', 'text-neutral-500 dark:text-neutral-400']">
+            <template #quota>
+              <span :class="['text-[32px] leading-tight tabular-nums', 'text-neutral-900 dark:text-neutral-50']">{{ numberFormat.format(item.plan.quota) }}</span>
+            </template>
+          </i18n-t>
+
+          <p :class="['text-xs', 'text-primary-600/90 dark:text-primary-300/90']">
+            {{ t('settings.pages.capacitor.voiceEstimate', { chars: item.voiceChars }) }}
+          </p>
+
+          <p v-if="item.benefit" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+            {{ item.benefit }}
+          </p>
+          <p v-else-if="item.plan.billingKind === 'pass'" :class="['text-xs', 'text-neutral-500 dark:text-neutral-400']">
+            {{ t('settings.pages.capacitor.passHint') }}
+          </p>
+
+          <div :class="['mt-auto min-h-13 flex flex-wrap items-end justify-between gap-3 pt-3.5']">
+            <div :class="['flex items-baseline gap-1']">
+              <span :class="['text-lg tabular-nums', 'text-neutral-800 dark:text-neutral-100']">
+                {{ item.priceText }}
+              </span>
+              <span :class="['text-[13px] text-neutral-400']">
+                {{ item.plan.billingKind === 'pass'
+                  ? t('settings.pages.capacitor.perDays', { days: item.plan.durationDays ?? 30 })
+                  : t('settings.pages.capacitor.perMonth') }}
+              </span>
+            </div>
+            <Button
+              v-if="item.action !== 'current'"
+              :variant="item.action === 'downgrade' ? 'secondary' : 'primary'"
+              :color="item.action === 'downgrade' ? 'neutral' : 'primary'"
+              :icon="item.action === 'upgrade' || item.action === 'downgrade' ? 'i-solar:arrow-right-up-linear' : undefined"
+              icon-position="end"
+              :label="stripeActionLabel(item.plan, item.name, item.action)"
+              :loading="stripeMembership.purchasingPriceId.value === item.plan.stripePriceId"
+              :disabled="stripeActionDisabled(item.plan, item.action)"
+              @click="handleStripePlan(item.plan, item.action)"
+            />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Fallback RevenueCat Packages (when Stripe membership catalog is not configured) -->
+    <section
+      v-else-if="packagesLoading || subscription.packages.value.length > 0"
       data-testid="capacitor-packages"
       :class="['flex flex-col gap-3.5']"
       :aria-busy="packagesLoading"

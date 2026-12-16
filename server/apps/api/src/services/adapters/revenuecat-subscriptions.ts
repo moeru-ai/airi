@@ -1,4 +1,5 @@
 import type { BillingService, CapacitorPeriod } from '../domain/billing/billing-service'
+import type { MembershipService } from '../domain/membership'
 import type { ConfigDefinitions, ConfigKVService } from './config-kv'
 import type { RevenuecatSubscriberClient, SubscriberEntitlement } from './revenuecat-subscriber'
 
@@ -43,6 +44,7 @@ export function createRevenuecatSubscriptionSync(
   billing: Pick<BillingService, 'syncCapacitor'>,
   configKV: ConfigKVService,
   subscriber: Pick<RevenuecatSubscriberClient, 'fetchEntitlements'>,
+  membership?: Pick<MembershipService, 'syncRevenuecatEntitlement'>,
 ) {
   async function reconcile(userId: string): Promise<void> {
     const capacitors = await configKV.getOptional('REVENUECAT_CAPACITORS')
@@ -52,7 +54,7 @@ export function createRevenuecatSubscriptionSync(
     if (!capacitors || Object.keys(capacitors).length === 0)
       return
 
-    const period = await billing.syncCapacitor(userId, async (): Promise<CapacitorPeriod | null> => {
+    const resolveEntitlement = async () => {
       const now = new Date()
       // The latest purchase wins when two capacitors are active, so an upgrade
       // replaces the old capacitor. Capacitors without an expiry are not sold.
@@ -63,15 +65,36 @@ export function createRevenuecatSubscriptionSync(
           return quota === null ? [] : [{ ...item, quota }]
         })
         .sort((left, right) => right.purchasedAt.getTime() - left.purchasedAt.getTime())
-      if (!current)
-        return null
+      return current ?? null
+    }
 
-      return {
-        quota: current.quota,
-        periodStart: current.purchasedAt,
-        expiresAt: current.accessUntil!,
-      }
-    })
+    const period = membership
+      ? await (async () => {
+          const current = await resolveEntitlement()
+          return membership.syncRevenuecatEntitlement(
+            userId,
+            current
+              ? {
+                  tier: current.entitlementId,
+                  quota: current.quota,
+                  periodStart: current.purchasedAt,
+                  expiresAt: current.accessUntil!,
+                  metadata: current.productId ? { productId: current.productId } : undefined,
+                }
+              : null,
+          )
+        })()
+      : await billing.syncCapacitor(userId, async (): Promise<CapacitorPeriod | null> => {
+          const current = await resolveEntitlement()
+          if (!current)
+            return null
+
+          return {
+            quota: current.quota,
+            periodStart: current.purchasedAt,
+            expiresAt: current.accessUntil!,
+          }
+        })
     // The result tells an operator whether a paid customer got a Capacitor.
     logger.withFields({ userId, quota: period?.quota ?? null, expiresAt: period?.expiresAt.toISOString() ?? null }).log('Capacitor Flux reconciled')
   }

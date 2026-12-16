@@ -253,6 +253,43 @@ export const llmRouterConfigSchema = object({
   defaults: llmRouterDefaultsSchema,
 })
 
+export const stripeMembershipPlanCopySchema = object({
+  name: optional(string()),
+  benefit: optional(string()),
+})
+
+/**
+ * Runtime configuration for one Stripe-backed Capacitor membership SKU.
+ * Supports both auto-renewing subscriptions (`subscription`) and one-time
+ * prepaid time passes (`pass`, such as 30-day or 90-day passes payable via
+ * WeChat Pay / Alipay / Card).
+ */
+export const stripeMembershipPlanSchema = pipe(
+  object({
+    tier: pipe(string(), nonEmpty('STRIPE_MEMBERSHIP_PLANS tier must not be empty')),
+    billingKind: picklist(['subscription', 'pass']),
+    quota: pipe(
+      number(),
+      safeInteger('STRIPE_MEMBERSHIP_PLANS quota must be a safe whole number'),
+      minValue(1, 'STRIPE_MEMBERSHIP_PLANS quota must be >= 1'),
+    ),
+    durationDays: optional(pipe(
+      number(),
+      safeInteger('STRIPE_MEMBERSHIP_PLANS durationDays must be a safe whole number'),
+      minValue(1, 'STRIPE_MEMBERSHIP_PLANS durationDays must be >= 1'),
+    )),
+    recommended: optional(boolean(), false),
+    displayOrder: optional(pipe(number(), safeInteger()), 0),
+    copy: optional(record(pipe(string(), nonEmpty()), stripeMembershipPlanCopySchema)),
+  }),
+  check(
+    plan => plan.billingKind !== 'pass' || (plan.durationDays != null && plan.durationDays >= 1),
+    'STRIPE_MEMBERSHIP_PLANS pass entries require durationDays >= 1',
+  ),
+)
+
+export type StripeMembershipPlanConfig = InferOutput<typeof stripeMembershipPlanSchema>
+
 /**
  * Config entry schemas are the single source of truth for:
  * - runtime validation
@@ -293,6 +330,11 @@ export const configEntrySchemas = {
   CAPACITOR_RESET_AT: optional(pipe(string(), isoTimestamp('CAPACITOR_RESET_AT must be an ISO timestamp'))),
   // No default — absent means top-up is not available yet
   STRIPE_FLUX_PRODUCT_ID: optional(string()),
+  // Stripe Price id → membership/pass plan metadata for Desktop/Web Capacitor plans.
+  STRIPE_MEMBERSHIP_PLANS: optional(record(
+    pipe(string(), nonEmpty('STRIPE_MEMBERSHIP_PLANS price ids must not be empty')),
+    stripeMembershipPlanSchema,
+  ), {}),
   // No default — absent lets Stripe auto-select payment methods via Dashboard config
   STRIPE_PAYMENT_METHODS: optional(array(string())),
   STRIPE_PAYMENT_METHOD_OPTIONS: optional(record(string(), any()), {}),

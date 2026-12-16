@@ -404,4 +404,35 @@ describe('flux posting math', () => {
     expect(capacitorPercent({ ...capacitor, capacitorExpiresAt: new Date(Date.now() - hour) })).toBeNull()
     expect(capacitorPercent({ ...capacitor, capacitorQuota: 0 })).toBeNull()
   })
+
+  it('refills multi-month passes on a 30-day cycle when no shorter reset interval is configured', () => {
+    const start = new Date('2026-10-01T00:00:00.000Z')
+    const expires90d = new Date(start.getTime() + 90 * day)
+    const none = { intervalMs: null, resetAt: null }
+    const pass = {
+      capacitorFlux: 200,
+      capacitorQuota: 1200,
+      capacitorPeriodStart: start,
+      capacitorExpiresAt: expires90d,
+      capacitorFilledAt: start,
+      capacitorResetAt: null,
+    }
+
+    // Day 15: still inside first 30-day cycle, next recharge is Day 30.
+    const day15 = new Date(start.getTime() + 15 * day)
+    expect(refillCapacitor(pass, none, day15).refilled).toBe(false)
+    expect(nextCapacitorRecharge(pass, none, day15)).toEqual(new Date(start.getTime() + 30 * day))
+
+    // Day 31: crossed Day 30 boundary, automatically refills to 1,200 Flux; next recharge is Day 60.
+    const day31 = new Date(start.getTime() + 31 * day)
+    const afterCycle2 = refillCapacitor(pass, none, day31)
+    expect(afterCycle2).toMatchObject({ refilled: true, capacitorFlux: 1200, capacitorFilledAt: day31 })
+    expect(nextCapacitorRecharge(afterCycle2, none, day31)).toEqual(new Date(start.getTime() + 60 * day))
+
+    // Day 61: crossed Day 60 boundary, refills for Month 3; Day 90 == expiresAt so no further recharge.
+    const day61 = new Date(start.getTime() + 61 * day)
+    const afterCycle3 = refillCapacitor({ ...afterCycle2, capacitorFlux: 100 }, none, day61)
+    expect(afterCycle3).toMatchObject({ refilled: true, capacitorFlux: 1200 })
+    expect(nextCapacitorRecharge(afterCycle3, none, day61)).toBeNull()
+  })
 })
