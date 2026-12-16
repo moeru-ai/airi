@@ -83,6 +83,43 @@ describe('voiceController output', () => {
     await controller.close()
   })
 
+  it('plays a response that opens after another one only once that one closes', async () => {
+    const firstDone = Promise.withResolvers<{ throughMs: number }>()
+    const played: string[] = []
+    const requested: string[] = []
+    const playback = new Playback({ nowMs: () => 0, play: clip => ({
+      done: (clip.audio as Blob).text().then((text) => {
+        played.push(text)
+        return text === 'First.' ? firstDone.promise : { throughMs: 1 }
+      }),
+      stop: async () => ({ throughMs: 0 }),
+    }) })
+    const controller = new VoiceController({ transcriber: vi.fn(), submit: vi.fn(), speech: () => ({ playback, synthesize: async (request) => {
+      requested.push(request.text)
+      return new Blob([request.text])
+    } }) })
+    const first = { sessionId: 'alice', turnId: 'first' }
+    const firstResponse = controller.openResponse(first)
+    const firstSpeech = firstResponse.openSpeech({ purpose: 'answer' })
+    await firstSpeech.write('First.')
+    firstSpeech.end()
+    await expect.poll(() => played).toEqual(['First.'])
+
+    const later = controller.openResponse({ sessionId: 'alice', turnId: 'later' }, { after: [first] })
+    const laterSpeech = later.openSpeech({ purpose: 'answer' })
+    await laterSpeech.write('Later.')
+    laterSpeech.end()
+    await expect.poll(() => requested).toContain('Later.')
+    expect(played).toEqual(['First.'])
+
+    const firstFinished = firstResponse.finish()
+    firstDone.resolve({ throughMs: 1 })
+    expect(await firstFinished).toBe('finished')
+    expect(await later.finish()).toBe('finished')
+    expect(played).toEqual(['First.', 'Later.'])
+    await controller.close()
+  })
+
   it('skips a single failed segment and plays the rest of the speech stream', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const played: string[] = []

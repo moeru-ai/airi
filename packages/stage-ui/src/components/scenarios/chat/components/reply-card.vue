@@ -7,9 +7,10 @@ import { useI18n } from 'vue-i18n'
 
 import CardView from '../../../../libs/cards/card-view.vue'
 
+import { useAnalytics } from '../../../../composables/use-analytics'
+import { useBubbleCardContext } from '../../../../libs/bubble-cards'
 import { cardRepliesKey } from '../../../../libs/cards/replies'
 import { useSettingsDeveloper } from '../../../../stores/settings/developer'
-import { useReplyActions } from '../composables/use-reply-actions'
 
 /**
  * A card that the model drew as part of its reply. A card that no longer draws, for example after the parts of a card
@@ -17,8 +18,6 @@ import { useReplyActions } from '../composables/use-reply-actions'
  */
 const props = defineProps<{
   card: ChatSlicesCard
-  /** The reply that holds the card. Its next steps lock once the owner has written after it. */
-  messageId?: string
 }>()
 
 const { t } = useI18n()
@@ -32,8 +31,17 @@ const showProgram = ref(false)
 
 // A Suggestion or an Input of the card is an action of the reply, as the questions of a reply are. The reply locks all
 // of them while one sends.
-const { locked, send } = useReplyActions(() => props.messageId)
-provide(cardRepliesKey, { send: async text => Boolean(await send(text)), disabled: locked })
+const { trackReplyCardInteracted } = useAnalytics()
+const { locked, send } = useBubbleCardContext()
+provide(cardRepliesKey, {
+  send: async (text) => {
+    const sent = await send(text)
+    if (sent)
+      trackReplyCardInteracted({ card_type: 'reply_card' })
+    return sent
+  },
+  disabled: locked,
+})
 </script>
 
 <template>
