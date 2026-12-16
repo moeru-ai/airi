@@ -20,6 +20,7 @@ import { computed, onScopeDispose, ref, toRaw, watch } from 'vue'
 
 import { useAnalytics } from '../../composables/use-analytics'
 import { createHearingTranscriber } from '../../libs/audio/hearing-transcriber'
+import { TranscriptionProviderHolder } from '../../libs/audio/transcription-provider-holder'
 import { OFFICIAL_TRANSCRIPTION_PROVIDER_ID } from '../../libs/providers'
 import { APPLE_SPEECH_TRANSCRIPTION_PROVIDER_ID, executeAppleSpeechStream } from '../../libs/providers/providers/apple-speech'
 import { executeSherpawStream, SHERPAW_TRANSCRIPTION_PROVIDER_ID } from '../../libs/providers/providers/sherpaw'
@@ -326,13 +327,23 @@ export const useHearingStore = defineStore('hearing-store', () => {
 
   // Each enabled period owns its requests. Disabling also invalidates transcribers captured by pending recordings.
   let recognition = new AbortController()
+  type TranscriptionProviderDefinition = ReturnType<typeof providersStore.getProviderDefinition>
+  type TranscriptionProviderInstance = Awaited<ReturnType<TranscriptionProviderDefinition['createProvider']>>
+  // A held provider instance outlives one request. The watch below ends it when Hearing is disabled.
+  const providerHolder = new TranscriptionProviderHolder<TranscriptionProviderInstance>()
   watch(enabled, (value) => {
-    if (value)
+    if (value) {
       recognition = new AbortController()
-    else
+    }
+    else {
       recognition.abort(new DOMException('Hearing is disabled', 'AbortError'))
+      providerHolder.retire()
+    }
   }, { immediate: true, flush: 'sync' })
-  onScopeDispose(() => recognition.abort())
+  onScopeDispose(() => {
+    recognition.abort()
+    providerHolder.retire()
+  })
 
   // State
   const activeTranscriptionProvider = useLocalStorageManualReset('settings/hearing/active-provider', '', persistenceOptions)
@@ -573,11 +584,51 @@ export const useHearingStore = defineStore('hearing-store', () => {
     }
   }
 
+  function snapshotProviderConfig(providerId: string) {
+    return structuredClone(toRaw(providerStore.getProviderConfig(providerId) ?? {}))
+  }
+
+  /** Gives a provider instance to one request. During a hold, requests with the same settings share it. */
+  function acquireProvider(providerId: string, config: Record<string, unknown>, definition: TranscriptionProviderDefinition) {
+    return providerHolder.acquire(JSON.stringify([providerId, config]), () => definition.createProvider(config))
+  }
+
+  async function preloadHeldProvider() {
+    const providerId = activeTranscriptionProvider.value
+    // Web Speech recognizes live tracks without a provider instance.
+    if (!enabled.value || resolveActiveTranscriptionProviderError(providerId) || providerId === 'browser-web-speech-api')
+      return
+    const definition = providersStore.findProviderDefinition(providerId)
+    if (!definition)
+      return
+    // The preload counts as a request, so a hold that ends during the load disposes the instance after it.
+    const lease = await acquireProvider(providerId, snapshotProviderConfig(providerId), definition)
+    try {
+      if (!lease.retired && 'preload' in lease.provider && typeof lease.provider.preload === 'function')
+        await lease.provider.preload()
+    }
+    finally {
+      await lease.release()
+    }
+  }
+
+  /**
+   * Keeps one provider instance for the Hearing settings until the returned function runs.
+   *
+   * Inputs in that time share the instance. So a provider that loads a local model, for example Sherpaw,
+   * loads it once and not for each input. The load starts now, so the first input does not wait for it.
+   */
+  function holdTranscriptionProvider(): () => void {
+    const release = providerHolder.hold()
+    void preloadHeldProvider().catch(error => console.warn('Failed to preload transcription provider', error))
+    return release
+  }
+
   /** Freezes Hearing settings for one request. The controller supplies media and owns cancellation. */
   function createTranscriber(providerId = activeTranscriptionProvider.value, trace: HearingTranscriberTraceOptions = {}): StreamingTranscriber {
     const recognitionSignal = recognition.signal
     recognitionSignal.throwIfAborted()
-    const config = structuredClone(toRaw(providerStore.getProviderConfig(providerId) ?? {}))
+    const config = snapshotProviderConfig(providerId)
     const model = resolveActiveTranscriptionModel(activeTranscriptionModel.value, config)
     const threshold = confidenceThreshold.value
     const providerOptions = resolveTranscriptionProviderOptions(config)
@@ -601,13 +652,12 @@ export const useHearingStore = defineStore('hearing-store', () => {
         void media.done.then(() => result.recognition?.stop(), () => {})
         return { mode: 'stream', ...result }
       }
-      const provider = await definition.createProvider(config)
+      const { provider, release } = await acquireProvider(providerId, config, definition)
       let disposal: Promise<void> | undefined
       const dispose = () => {
         disposal ??= Promise.resolve().then(async () => {
           signal.removeEventListener('abort', abort)
-          if ('dispose' in provider && typeof provider.dispose === 'function')
-            await provider.dispose()
+          await release()
         })
         return disposal
       }
@@ -675,6 +725,7 @@ export const useHearingStore = defineStore('hearing-store', () => {
 
     transcription,
     createTranscriber,
+    holdTranscriptionProvider,
     loadModelsForProvider,
     getModelsForProvider,
     clearUnavailableProviderSelection,
