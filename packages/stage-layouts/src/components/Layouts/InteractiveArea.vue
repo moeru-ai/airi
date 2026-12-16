@@ -78,6 +78,7 @@ async function handleRetryMessage(index: number) {
 
 const router = useRouter()
 const cardStore = useAiriCardStore()
+const assistantLabel = computed(() => cardStore.activeCard?.name?.trim() || undefined)
 /** A device without characters shows how to create one in place of the history. */
 const noCharacter = computed(() => cardStore.ready && !cardStore.activeCard)
 
@@ -229,6 +230,7 @@ defineExpose({ selectCharacter })
             <ChatHistory
               v-else-if="isReady"
               :messages="historyMessages"
+              :assistant-label="assistantLabel"
               :sending="isActiveSessionSending"
               :streaming-message="visibleStreamingMessage"
               :readonly="chatArchived"

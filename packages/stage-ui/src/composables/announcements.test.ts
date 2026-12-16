@@ -4,6 +4,7 @@ import { effectScope, nextTick, ref } from 'vue'
 import {
   DISMISSED_AUTO_OPEN_STORAGE_KEY,
   isAnnouncementActive,
+  normalizeAnnouncementClientVersion,
   parseAnnouncements,
   SEEN_ANNOUNCEMENTS_STORAGE_KEY,
   useAnnouncementReadState,
@@ -213,6 +214,52 @@ describe('useAnnouncements', () => {
     await state.refresh()
     expect(state.announcements.value).toEqual([])
     expect(state.error.value).toBeInstanceOf(Error)
+
+    scope.stop()
+  })
+
+  it('waits while clientVersion is null and forwards normalized SemVer once resolved', async () => {
+    mockListAnnouncements.mockResolvedValueOnce({
+      data: { announcements: [createAnnouncement({ id: 'v16-only' })] },
+    })
+
+    const clientVersion = ref<string | null>(null)
+    const scope = effectScope()
+    const state = scope.run(() => useAnnouncements('desktop', 'en', { clientVersion }))!
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mockListAnnouncements).not.toHaveBeenCalled()
+    expect(state.loading.value).toBe(true)
+
+    clientVersion.value = 'v0.16.1'
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mockListAnnouncements).toHaveBeenCalledTimes(1)
+    expect(mockListAnnouncements).toHaveBeenCalledWith(expect.objectContaining({
+      query: { client: 'desktop', locale: 'en', limit: 100, clientVersion: '0.16.1' },
+    }))
+    expect(state.loading.value).toBe(false)
+    expect(state.announcements.value.map(item => item.id)).toEqual(['v16-only'])
+
+    scope.stop()
+  })
+
+  it('omits clientVersion for dev placeholder or invalid version strings', async () => {
+    expect(normalizeAnnouncementClientVersion('v0.16.0-beta.2')).toBe('0.16.0-beta.2')
+    expect(normalizeAnnouncementClientVersion('0.0.0')).toBe('')
+    expect(normalizeAnnouncementClientVersion('0.16.1 (abc1234)')).toBe('')
+    expect(normalizeAnnouncementClientVersion('dev')).toBe('')
+
+    mockListAnnouncements.mockResolvedValueOnce({
+      data: { announcements: [] },
+    })
+
+    const scope = effectScope()
+    scope.run(() => useAnnouncements('desktop', 'en', { clientVersion: '0.0.0' }))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(mockListAnnouncements).toHaveBeenCalledWith(expect.objectContaining({
+      query: { client: 'desktop', locale: 'en', limit: 100 },
+    }))
 
     scope.stop()
   })

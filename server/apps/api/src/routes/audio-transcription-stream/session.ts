@@ -1,3 +1,4 @@
+import type { VoiceUsageMeter } from '../../services/domain/voice-usage'
 import type { AsrMetricsSink } from './telemetry'
 
 import { createHmac, randomUUID } from 'node:crypto'
@@ -56,6 +57,7 @@ interface CreateAliyunNlsStreamResponseOptions {
   sessionOptions?: AliyunNlsStartPayload
   websocketBaseURL?: string
   genAi?: AsrMetricsSink | null
+  voiceUsage?: VoiceUsageMeter | null
   modelName?: string
 }
 
@@ -165,6 +167,7 @@ async function writeAudioToUpstream(
   sessionId: string,
   onReader: (reader: ReadableStreamDefaultReader<Uint8Array> | undefined) => void,
   isCancelled: () => boolean,
+  onSent: (bytes: number) => void,
 ) {
   const reader = audioStream.getReader()
   onReader(reader)
@@ -173,8 +176,10 @@ async function writeAudioToUpstream(
       const { done, value } = await reader.read()
       if (done)
         break
-      if (value && !isCancelled() && ws.readyState === WebSocket.OPEN)
+      if (value && !isCancelled() && ws.readyState === WebSocket.OPEN) {
         ws.send(value, { binary: true })
+        onSent(value.byteLength)
+      }
     }
   }
   finally {
@@ -201,6 +206,7 @@ async function writeAudioToUpstream(
 export function createAliyunNlsStreamResponse(options: CreateAliyunNlsStreamResponseOptions): Response {
   const telemetry = createAsrSessionTelemetry({
     genAi: options.genAi,
+    voiceUsage: options.voiceUsage,
     provider: 'aliyun-nls',
     model: options.modelName ?? 'aliyun-nls',
   })
@@ -273,6 +279,7 @@ export function createAliyunNlsStreamResponse(options: CreateAliyunNlsStreamResp
               sessionId,
               (reader) => { audioReader = reader },
               () => cancelled || finished,
+              telemetry.addAudioBytes,
             ).catch((error) => {
               if (cancelled || finished)
                 return

@@ -5,9 +5,8 @@ import type { ModelDecisionContract } from '../contracts/agent-execution'
 import type { DisplayPointResolution, MultiDisplaySnapshot } from '../display'
 import type {
   ActionInvocation,
-  ComputerUseConfig,
-  DesktopExecutor,
   DisplayInfo,
+  ExecutorCallOptions,
   ForegroundContext,
   PolicyDecision,
   PreparedGroundingBinding,
@@ -33,7 +32,7 @@ import { diagnoseBrowserActionError } from '../browser-dom/browser-repair-contra
 import { isBrowserDomActionSupported } from '../browser-dom/capabilities'
 import { attachAgentExecutionContracts, buildAgentExecutionContracts, createModelDecision } from '../contracts/agent-execution'
 import { resolveDisplayPoint } from '../display'
-import { evaluateActionPolicy } from '../policy'
+import { evaluateActionPolicy, getActionCoordinate, isMutatingAction } from '../policy'
 import { getRuntimePreflight } from '../preflight'
 import { buildCoordinateSpaceInfo } from '../runtime-probes'
 import { resolveSnapByCandidate } from '../snap-resolver'
@@ -82,43 +81,6 @@ export interface ExecuteActionOptions {
 }
 
 export type ExecuteAction = (action: ActionInvocation, toolName: string, options?: ExecuteActionOptions) => Promise<CallToolResult>
-
-function isMutatingAction(action: ActionInvocation) {
-  return !['screenshot', 'observe_windows', 'wait', 'terminal_reset', 'clipboard_read_text', 'secret_read_env_value'].includes(action.kind)
-}
-
-async function captureOptionalScreenshot(params: {
-  action: ActionInvocation
-  executor: DesktopExecutor
-  config: ComputerUseConfig
-  signal?: AbortSignal
-  targetWindowContext?: ForegroundContext
-}) {
-  let captureAfter = params.config.defaultCaptureAfter
-
-  switch (params.action.kind) {
-    case 'click':
-    case 'type_text':
-    case 'press_keys':
-    case 'scroll':
-    case 'wait':
-      captureAfter = params.action.input.captureAfter ?? params.config.defaultCaptureAfter
-      break
-    case 'screenshot':
-      captureAfter = true
-      break
-    default:
-      captureAfter = false
-      break
-  }
-
-  if (!captureAfter)
-    return undefined
-
-  return await params.executor.takeScreenshot({
-    label: `${params.action.kind}-after`,
-  }, { signal: params.signal, targetWindowContext: params.targetWindowContext })
-}
 
 function isAuvWindowBoundAction(action: ActionInvocation) {
   return ['click', 'desktop_click_target', 'type_text', 'press_keys', 'scroll'].includes(action.kind)
@@ -184,25 +146,6 @@ function displaySnapshotFromDisplayInfo(displayInfo: DisplayInfo): MultiDisplayS
   }
 }
 
-function getCoordinateMutationTarget(action: ActionInvocation): { x: number, y: number } | undefined {
-  switch (action.kind) {
-    case 'click':
-      return { x: action.input.x, y: action.input.y }
-    case 'type_text':
-      if (typeof action.input.x === 'number' && typeof action.input.y === 'number') {
-        return { x: action.input.x, y: action.input.y }
-      }
-      return undefined
-    case 'scroll':
-      if (typeof action.input.x === 'number' && typeof action.input.y === 'number') {
-        return { x: action.input.x, y: action.input.y }
-      }
-      return undefined
-    default:
-      return undefined
-  }
-}
-
 function getBrowserDomSelector(action: ActionInvocation): string | undefined {
   switch (action.kind) {
     case 'browser_dom_click':
@@ -229,7 +172,7 @@ function toStructuredDisplayPoint(resolution: DisplayPointResolution) {
 }
 
 function resolveActionDisplayPoint(action: ActionInvocation, displayInfo: DisplayInfo) {
-  const target = getCoordinateMutationTarget(action)
+  const target = getActionCoordinate(action)
   const snapshot = displaySnapshotFromDisplayInfo(displayInfo)
 
   if (!target || !snapshot) {
@@ -288,6 +231,26 @@ class OperationBudgetDenied extends Error {
 }
 
 export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteAction {
+  async function captureAfterAction(action: ActionInvocation, options: ExecutorCallOptions) {
+    switch (action.kind) {
+      case 'click':
+      case 'type_text':
+      case 'press_keys':
+      case 'scroll':
+      case 'wait':
+        if (action.input.captureAfter ?? runtime.config.defaultCaptureAfter)
+          return await runtime.executor.takeScreenshot({ label: `${action.kind}-after` }, options)
+    }
+    return undefined
+  }
+
+  function rememberScreenshot(screenshot: ScreenshotArtifact) {
+    runtime.session.setLastScreenshot(screenshot)
+    const metadata = runtime.session.getLastScreenshot()
+    if (metadata)
+      runtime.stateManager.updateLastScreenshot({ ...metadata })
+  }
+
   const executeAction: ExecuteAction = async (action, toolName, options = {}) => {
     options.executionSignal?.throwIfAborted()
     const normalizedAction = normalizeConfiguredAppAction(action, runtime.config.openableApps)
@@ -344,14 +307,13 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       executionTarget,
       foregroundContext: context,
     })
-    const baseDecision = evaluateActionPolicy({
+    const decision = evaluateActionPolicy({
       action: normalizedAction,
       config: runtime.config,
       context,
       operationsExecuted: budget.operationsExecuted,
       operationUnitsConsumed: budget.operationUnitsConsumed,
     })
-    const decision = baseDecision
     runtime.stateManager.updatePolicyDecision(decision)
 
     // Evaluate strategy advisories.
@@ -395,35 +357,15 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       },
     })
 
-    if (!isBrowserDomAction && preflight.blockingIssues.length > 0) {
-      const deniedDecision = buildDeniedDecision({
-        decision,
-        issues: preflight.blockingIssues,
-      })
-
-      return await publishOutcome({
-        event: 'denied',
-        toolName,
-        action: normalizedAction,
-        context,
-        policy: deniedDecision,
-        result: {
-          executionTarget,
-          coordinateSpace: preflight.coordinateSpace,
-          launchContext: preflight.launchContext,
-        },
-      }, buildDeniedResponse(deniedDecision, context, executionTarget, terminalBackend))
-    }
-
-    const isMutationBlockedByPreflight = !isBrowserDomAction && isMutatingAction(normalizedAction)
+    const needsMutationCheck = isMutatingAction(normalizedAction)
       && (runtime.config.executor !== 'auv' || normalizedAction.kind !== 'terminal_exec')
-      && preflight.mutationReadinessIssues.length > 0
+    // Report a blocked execution target before any screenshot issues.
+    const preflightIssues = needsMutationCheck && preflight.blockingIssues.length === 0
+      ? preflight.mutationReadinessIssues
+      : preflight.blockingIssues
 
-    if (isMutationBlockedByPreflight) {
-      const deniedDecision = buildDeniedDecision({
-        decision,
-        issues: preflight.mutationReadinessIssues,
-      })
+    if (!isBrowserDomAction && preflightIssues.length > 0) {
+      const deniedDecision = buildDeniedDecision({ decision, issues: preflightIssues })
 
       return await publishOutcome({
         event: 'denied',
@@ -579,20 +521,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
             signal: options.executionSignal,
             targetWindowContext,
           })
-          runtime.session.setLastScreenshot(screenshot)
-          runtime.stateManager.updateLastScreenshot({
-            path: screenshot.path,
-            width: screenshot.width,
-            height: screenshot.height,
-            capturedAt: screenshot.capturedAt,
-            placeholder: screenshot.placeholder ?? false,
-            note: screenshot.note,
-            executionTargetMode: screenshot.executionTargetMode,
-            sourceHostName: screenshot.sourceHostName,
-            sourceDisplayId: screenshot.sourceDisplayId,
-            sourceWindowId: screenshot.sourceWindowId,
-            sourceSessionTag: screenshot.sourceSessionTag,
-          })
+          rememberScreenshot(screenshot)
 
           return await publishOutcome({
             event: 'executed',
@@ -953,10 +882,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       let screenshot: ScreenshotArtifact | undefined
       let postActionCaptureError: string | undefined
       try {
-        screenshot = await captureOptionalScreenshot({
-          action: normalizedAction,
-          executor: runtime.executor,
-          config: runtime.config,
+        screenshot = await captureAfterAction(normalizedAction, {
           signal: options.executionSignal,
           targetWindowContext: isAuvWindowBoundAction(normalizedAction) ? targetWindowContext : undefined,
         })
@@ -966,22 +892,8 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
           throw error
         postActionCaptureError = errorMessageFromValue(error)
       }
-      if (screenshot) {
-        runtime.session.setLastScreenshot(screenshot)
-        runtime.stateManager.updateLastScreenshot({
-          path: screenshot.path,
-          width: screenshot.width,
-          height: screenshot.height,
-          capturedAt: screenshot.capturedAt,
-          placeholder: screenshot.placeholder ?? false,
-          note: screenshot.note,
-          executionTargetMode: screenshot.executionTargetMode,
-          sourceHostName: screenshot.sourceHostName,
-          sourceDisplayId: screenshot.sourceDisplayId,
-          sourceWindowId: screenshot.sourceWindowId,
-          sourceSessionTag: screenshot.sourceSessionTag,
-        })
-      }
+      if (screenshot)
+        rememberScreenshot(screenshot)
 
       // Transparency: explain what just happened.
       let outcome = explainActionOutcome({

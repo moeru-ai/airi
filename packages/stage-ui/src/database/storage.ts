@@ -26,6 +26,8 @@ storage.mount('chat-assets', indexedDbDriver({ dbName: 'airi-chat-assets', store
 storage.mount('memory', indexedDbDriver({ dbName: 'airi-memory', storeName: 'entries' }))
 /** Recipes, one record for each recipe, keyed by the recipe ID. */
 storage.mount('recipes', indexedDbDriver({ dbName: 'airi-recipes', storeName: 'recipes' }))
+/** What the cards of a recipe keep beyond one part, for a recipe whose code asks for it. One record for each recipe and account. */
+storage.mount('recipe-storage', indexedDbDriver({ dbName: 'airi-recipe-storage', storeName: 'records' }))
 /** The sticker library. Entries and images have their own key prefixes. */
 storage.mount('stickers', indexedDbDriver({ dbName: 'airi-sticker-library', storeName: 'records' }))
 /** Recently deleted items of this device, keyed by `<kind>/<item id>`. */

@@ -3,20 +3,27 @@ import type { InferOutput } from 'valibot'
 import type { FeatureFlag } from '../libs/feature-flags'
 
 import { errorMessageFrom } from '@moeru/std'
-import { isStageTamagotchi } from '@proj-airi/stage-shared'
+import { isStageCapacitor, isStageTamagotchi } from '@proj-airi/stage-shared'
 import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
 import { defineStore } from 'pinia'
 import { parse } from 'valibot'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
 import { useCloudFetch } from '../composables/cloud'
-import { featureFlagPreferencesSchema, featureFlagResponseSchema, featureFlagVariantPreferencesSchema, offeredFeatureFlags, resolveFeatureFlag, resolveFeatureVariant } from '../libs/feature-flags'
+import { useBuildInfo } from '../composables/use-build-info'
+import { buildFeatureFlagsPath, featureFlagPreferencesSchema, featureFlagResponseSchema, featureFlagVariantPreferencesSchema, offeredFeatureFlags, resolveFeatureFlag, resolveFeatureFlagClientVersion, resolveFeatureVariant } from '../libs/feature-flags'
 import { useAuthStore } from './auth'
 
 /** Owns device preferences and a non-persisted policy snapshot for the current account. */
 export const useFeatureFlagsStore = defineStore('feature-flags', () => {
   const auth = useAuthStore()
   const cloudFetch = useCloudFetch()
+  const buildInfo = useBuildInfo()
+  const client = isStageTamagotchi()
+    ? 'desktop'
+    : isStageCapacitor()
+      ? 'mobile'
+      : 'web'
   const offered = offeredFeatureFlags(isStageTamagotchi())
   const preferences = useLocalStorageManualReset<Record<string, boolean>>('settings/feature-flags', {}, {
     serializer: {
@@ -98,7 +105,12 @@ export const useFeatureFlagsStore = defineStore('feature-flags', () => {
     loading.value = true
     error.value = undefined
     try {
-      const response = await cloudFetch('/v1/feature-flags', {
+      const clientVersion = client === 'web'
+        ? undefined
+        : await resolveFeatureFlagClientVersion(buildInfo.version)
+      if (version !== requestVersion)
+        return
+      const response = await cloudFetch(buildFeatureFlagsPath(client, clientVersion), {
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]),
       })
       if (!response.ok)
