@@ -711,20 +711,6 @@
     {
       "path": "packages/i18n/src/locales/en/settings.yaml",
       "code": "unused-key",
-      "key": "settings.pages.capacitor.downgrade",
-      "message": "\"settings.pages.capacitor.downgrade\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.capacitor.install",
-      "message": "\"settings.pages.capacitor.install\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
       "key": "settings.pages.capacitor.offer.day",
       "message": "\"settings.pages.capacitor.offer.day\" is not used.",
       "count": 1
@@ -762,13 +748,6 @@
       "code": "unused-key",
       "key": "settings.pages.capacitor.quota.week",
       "message": "\"settings.pages.capacitor.quota.week\" is not used.",
-      "count": 1
-    },
-    {
-      "path": "packages/i18n/src/locales/en/settings.yaml",
-      "code": "unused-key",
-      "key": "settings.pages.capacitor.upgrade",
-      "message": "\"settings.pages.capacitor.upgrade\" is not used.",
       "count": 1
     },
     {
