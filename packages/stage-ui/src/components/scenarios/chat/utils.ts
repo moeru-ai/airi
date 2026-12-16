@@ -29,9 +29,9 @@ export function getChatHistoryItemCopyText(message: ChatHistoryItem): string {
 
   if (message.role === 'assistant') {
     if (message.slices?.length) {
-      // A card copies as its text, and the questions of a reply copy with the labels of their answers.
+      // A card and a part copy as their text, and the questions of a reply copy with the labels of their answers.
       const text = message.slices
-        .flatMap(slice => slice.type === 'text' || slice.type === 'card'
+        .flatMap(slice => slice.type === 'text' || slice.type === 'card' || slice.type === 'part'
           ? [slice.text]
           : slice.type === 'choices' ? [questionsText(slice)] : [])
         .map(text => text.trim())

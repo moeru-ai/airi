@@ -8,6 +8,8 @@ import HeaderLink from './HeaderLink.vue'
 const props = defineProps<{
   /** Enables Cloud announcements inside the account dropdown menu when set by the host. */
   announcementsClient?: AnnouncementClient
+  /** Optional SemVer client version forwarded to Cloud (`null` pauses until resolved). */
+  announcementsClientVersion?: string | null
   /** Prevents announcements from auto-opening on non-stage pages such as settings. @default false */
   suppressAnnouncementAutoOpen?: boolean
 }>()
@@ -20,6 +22,7 @@ const props = defineProps<{
       <HeaderFlux />
       <HeaderAvatar
         :announcements-client="props.announcementsClient"
+        :announcements-client-version="props.announcementsClientVersion"
         :suppress-announcement-auto-open="props.suppressAnnouncementAutoOpen"
       />
     </div>

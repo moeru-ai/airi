@@ -27,7 +27,7 @@ function handleProcessError(error: unknown, type: string) {
  */
 export async function runApiServer(): Promise<void> {
   const logger = useLogger('api-server').useGlobalConfig()
-  const { app, injectWebSocket, closeWebSockets, port, hostname, stop } = await createApp()
+  const { app, injectWebSocket, closeWebSockets, drainVoiceUsage, port, hostname, stop } = await createApp()
   const server = serve({ fetch: app.fetch, port, hostname })
   injectWebSocket(server)
 
@@ -60,6 +60,8 @@ export async function runApiServer(): Promise<void> {
     if (drainTimer)
       clearTimeout(drainTimer)
     releaseShutdown()
+    // Voice cost lookups read Redis, so they finish before injeca stops it.
+    await drainVoiceUsage()
     // Stop injeca units (stream consumers, Redis, DB) before flushing OpenTelemetry.
     await stop()
     await shutdownTelemetry()

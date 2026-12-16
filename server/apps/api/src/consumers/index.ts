@@ -107,6 +107,8 @@ export function createApiStreamConsumers(input: ApiStreamConsumersInput): ApiStr
           metadata.longest_streak = entry.payload.longestStreak
         if (entry.payload.totalDays !== undefined)
           metadata.total_days = entry.payload.totalDays
+        if (entry.payload.client !== undefined)
+          metadata.client = entry.payload.client
 
         await input.productEventService.track({
           userId: entry.payload.userId,

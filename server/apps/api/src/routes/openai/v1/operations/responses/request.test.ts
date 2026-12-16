@@ -107,10 +107,10 @@ describe('stateless Responses request boundary', () => {
     expect(parseResponsesRequest({ input: 'hello', tool_choice: toolChoice }).body.tool_choice).toEqual(toolChoice)
   })
 
-  it('accepts nullable Responses options as unset', () => {
+  it('accepts nullable Responses options as unset and applies the default output token ceiling', () => {
     const request = parseResponsesRequest({ input: 'hello', tools: null, tool_choice: null, max_output_tokens: null })
 
-    expect(request.body).toMatchObject({ tools: null, tool_choice: null, max_output_tokens: null })
+    expect(request.body).toMatchObject({ tools: null, tool_choice: null, max_output_tokens: 16_384 })
   })
 
   it.each([

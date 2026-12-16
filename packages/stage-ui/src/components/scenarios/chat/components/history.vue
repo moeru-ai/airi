@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { VirtualizerHandle } from 'virtua/vue'
+import type { Component } from 'vue'
 
 import type { ChatToolCallRerunEvent, ToolCallRerunRequest } from '../../../../stores/tool-call-rerun'
 import type { ChatHistoryItem, StreamingAssistantMessage } from '../../../../types/chat'
@@ -12,6 +13,7 @@ import { Virtualizer } from 'virtua/vue'
 import { computed, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import JournalPreviewModal from '../JournalPreviewModal.vue'
 import ChatAssistantItem from './assistant-item.vue'
 import ChatHistoryScrollContainer from './chat-history-scroll-container.vue'
 import ChatErrorItem from './error-item.vue'
@@ -20,9 +22,11 @@ import ChatHistoryTimeSeparator from './history-time-separator.vue'
 import ChatNoticeItem from './notice-item.vue'
 import ChatUserItem from './user-item.vue'
 
+import { retrySource } from '../../../../stores/chat/retry'
 import { useChatHistoryScroll } from '../composables/use-chat-history-scroll'
 import { useChatHistoryTopFade } from '../composables/use-chat-history-top-fade'
 import { useVirtualizerBottomAlignment, useVirtualizerScroll } from '../composables/use-virtualizer-scroll'
+import { useRecipeCardRegistrations } from '../recipe-cards'
 import { getChatHistoryItemCopyText, getChatHistoryItemKey } from '../utils'
 
 defineOptions({
@@ -78,6 +82,8 @@ const props = withDefaults(defineProps<{
   toolCallRenderers?: ChatToolCallRendererRegistry
   /** Widgets for tool results. Each assistant message passes them to its tool call groups. */
   toolCallWidgets?: ChatToolCallWidgetRegistry
+  /** What an app shows under a group of tool calls. Each assistant message passes it on. */
+  toolCallAddon?: Component
   /**
    * `true` shows the messages without the actions that change the conversation: reply, retry, delete, and the rerun of
    * a tool call. Copy stays. An archived conversation is read-only until the user restores it.
@@ -105,6 +111,9 @@ const emit = defineEmits<{
   (e: 'retryMessage', payload: { message: ChatHistoryItem, index: number, key: string | number }): void
   (e: 'toolCallRerun', payload: ChatToolCallRerunEvent): void
 }>()
+
+// The cards of the usable recipes draw their parts in the chat.
+useRecipeCardRegistrations()
 
 /** Keeps about two mobile viewports ready so fast flicks do not expose an unmounted gap. */
 const CHAT_HISTORY_OVERSCAN = 600
@@ -191,19 +200,6 @@ const renderMessages = computed<ChatHistoryItem[]>(() => {
   const sentAfterReply = sent.filter(message => message.id && replyBeforeSent.get(message.id) === reply.id)
   return [...props.messages, ...sent.filter(message => !sentAfterReply.includes(message)), reply, ...sentAfterReply]
 })
-function canRetryMessageAt(index: number) {
-  if (props.readonly)
-    return false
-
-  const precedingMessage = renderMessages.value[index - 1]
-  if (precedingMessage?.role === 'user')
-    return true
-
-  if (precedingMessage?.role === 'assistant' && precedingMessage.interrupted)
-    return renderMessages.value[index - 2]?.role === 'user'
-
-  return false
-}
 const messagesById = computed(() => new Map(
   renderMessages.value.flatMap(message => message.id ? [[message.id, message] as const] : []),
 ))
@@ -261,6 +257,14 @@ function emitDeleteMessage(message: ChatHistoryItem, index: number) {
     index,
     key: getChatHistoryItemKey(message, index),
   })
+}
+
+function retryStateAt(index: number) {
+  const source = retrySource(props.messages, index)
+  if (source === 'desktop-action')
+    return source
+  if (!props.readonly && typeof source === 'number')
+    return props.sending ? 'busy' : 'available'
 }
 
 function emitRetryMessage(message: ChatHistoryItem, index: number) {
@@ -357,7 +361,7 @@ function emitToolCallRerun(
               :message="message"
               :label="labels.error"
               :retry-label="labels.retry"
-              :can-retry="canRetryMessageAt(index)"
+              :retry-state="retryStateAt(index)"
               :can-delete="!readonly"
               :show-placeholder="sending && index === renderMessages.length - 1"
               :variant="variant"
@@ -378,6 +382,7 @@ function emitToolCallRerun(
               :surface="surface"
               :tool-call-renderers="toolCallRenderers"
               :tool-call-widgets="toolCallWidgets"
+              :tool-call-addon="toolCallAddon"
               :can-delete="!readonly"
               :can-rerun="!readonly"
               @copy="emitCopyMessage(message, index)"
@@ -409,4 +414,6 @@ function emitToolCallRerun(
       </template>
     </Virtualizer>
   </ChatHistoryScrollContainer>
+  <!-- The image viewer of the chat. The image card of every bubble opens it. -->
+  <JournalPreviewModal />
 </template>

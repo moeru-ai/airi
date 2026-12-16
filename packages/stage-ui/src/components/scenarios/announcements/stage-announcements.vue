@@ -15,6 +15,8 @@ import { useAuthStore } from '../../../stores/auth'
 const props = withDefaults(defineProps<{
   /** Target client surface queried from Cloud. @default 'web' */
   client?: AnnouncementClient
+  /** Optional SemVer client version forwarded to Cloud (`null` pauses until resolved). */
+  clientVersion?: string | null
   /** Drawer mode opens a mobile bottom sheet. Modal mode opens a centered desktop dialog. @default 'modal' */
   presentation?: 'modal' | 'drawer'
   /** Hides the built-in trigger button when a parent menu owns opening the drawer or modal. @default false */
@@ -46,7 +48,9 @@ const {
   trackAnnouncementViewed,
   trackAnnouncementActionClicked,
 } = useAnalytics()
-const { announcements } = useAnnouncements(() => props.client, locale)
+const { announcements } = useAnnouncements(() => props.client, locale, {
+  clientVersion: () => props.clientVersion,
+})
 const { unreadAnnouncements, hasUnread, nextAutoOpenAnnouncement, markSeen, markAutoOpenDismissed } = useAnnouncementReadState(announcements, {
   signedIn: () => auth.isAuthenticated && auth.hasCredentials,
   accountId: () => auth.user?.id ?? '',

@@ -1,3 +1,5 @@
+import type { MemorySyncSnapshot } from '../database/repos/memory.repo'
+import type { DocumentSyncClient } from '../libs/document-sync'
 import type { MemoryEntry, MemoryWrite } from '../types/memory'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -5,11 +7,26 @@ import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
 import { useBroadcastChannel } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { v7 as uuidv7 } from 'uuid'
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 
+import { documentSyncRepo } from '../database/repos/document-sync.repo'
 import { memoryRepo } from '../database/repos/memory.repo'
+import { authedFetch } from '../libs/auth-fetch'
+import { createDocumentSyncClient, synchronize } from '../libs/document-sync'
+import { MEMORY_SYNC_FLAG } from '../libs/feature-flags'
+import { memoryChangesOf, splitMemories } from '../libs/memory-sync'
+import { SERVER_URL } from '../libs/server'
+import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
+import { useAuthStore } from './auth'
+import { useFeatureFlagsStore } from './feature-flags'
+import { useSyncPreferencesStore } from './sync-preferences'
 
 const LEGACY_ENTRIES_STORAGE_KEY = 'memory/entries'
+const MEMORIES_PATH = '/api/v1/character-memories'
+/** Names the sync state of the memories in the local storage. */
+const SYNC_STATE_NAME = 'character-memories'
+/** One sync run at a time for all windows. A reset takes it too, so a run cannot save a state from before the reset. */
+const SYNC_LOCK_NAME = 'airi:memory-sync'
 
 // NOTICE:
 // Up to v0.13.1 the entries were in localStorage under `memory/entries`, keyed by a name that the model chose.
@@ -43,6 +60,9 @@ async function moveLegacyEntries() {
  *
  * Returns:
  * - Whether memory is on, entries, `ready` for the first read, the index for a card, and actions that change entries.
+ *
+ * A signed-in device syncs the entries to the account under the `characters` switch. Every window can start a run.
+ * A Web Lock keeps one run at a time for all windows.
  */
 export const useMemoryStore = defineStore('memory', () => {
   const enabled = useLocalStorageManualReset<boolean>('memory/enabled', true)
@@ -176,16 +196,27 @@ export const useMemoryStore = defineStore('memory', () => {
     return true
   }
 
+  /**
+   * Deletes the entries on this device. The copies in the account stay: the sync state goes too, so the next run reads
+   * the account as a new device does, and does not send the missing entries as removals.
+   */
   async function resetState() {
     enabled.reset()
-    await memoryRepo.clear()
+    await navigator.locks.request(SYNC_LOCK_NAME, async () => {
+      await memoryRepo.clear()
+      await documentSyncRepo.removeStates(SYNC_STATE_NAME)
+    })
     await publish([])
   }
 
+  /** Replaces the entries on this device with a backup. Like a reset, it keeps the copies in the account. */
   async function restoreState(state: { enabled: boolean, entries: MemoryEntry[] }) {
     await ready()
     enabled.value = state.enabled
-    await memoryRepo.replace(state.entries)
+    await navigator.locks.request(SYNC_LOCK_NAME, async () => {
+      await memoryRepo.replace(state.entries)
+      await documentSyncRepo.removeStates(SYNC_STATE_NAME)
+    })
     await publish(state.entries.map(entry => entry.id))
   }
 
@@ -194,6 +225,64 @@ export const useMemoryStore = defineStore('memory', () => {
   }
   watch(changed, reload)
   reload()
+
+  const authStore = useAuthStore()
+  const syncPreferences = useSyncPreferencesStore()
+  const featureFlags = useFeatureFlagsStore()
+  const cloudSyncEnabled = computed(() => featureFlags.isEnabled(MEMORY_SYNC_FLAG.key) && syncPreferences.isEnabled('characters'))
+  let syncClient: DocumentSyncClient | undefined
+
+  /**
+   * Compares the entries with the account and exchanges the changes. A failed run sends the same changes again on the
+   * next run. A user without an account never sends a request.
+   */
+  async function runSynchronization(ownerId: string) {
+    // During a sign-in, `userId` still names the previous account while requests send the new token.
+    if (ownerId === 'local' || !cloudSyncEnabled.value || !authStore.isSessionVerified)
+      return
+    const sessionVersion = authStore.sessionVersion
+    await ready()
+
+    await navigator.locks.request(SYNC_LOCK_NAME, async () => {
+      syncClient ??= createDocumentSyncClient({ serverUrl: SERVER_URL, path: MEMORIES_PATH, fetch: authedFetch })
+      // `synchronize` reads the device in the same task as it applies a change, so keep what the device holds here.
+      let snapshot: MemorySyncSnapshot = await memoryRepo.readForSync()
+
+      const { refused } = await synchronize({
+        client: syncClient,
+        state: await documentSyncRepo.getState(SYNC_STATE_NAME, ownerId) ?? { documents: {} },
+        isCurrent: () => authStore.userId === ownerId && authStore.sessionVersion === sessionVersion,
+        saveState: state => documentSyncRepo.saveState(SYNC_STATE_NAME, ownerId, state),
+        readLocal: () => splitMemories(snapshot.entries),
+        async applyLocal(changes) {
+          const { documents, invalid } = memoryChangesOf(changes)
+          if (documents.length === 0)
+            return { rejected: invalid }
+          const applied = await memoryRepo.applySynced(documents, snapshot.versions, Date.now())
+          snapshot = applied.snapshot
+          await publish(documents.flatMap(document => document.entries.map(entry => entry.id)))
+          return { rejected: [...invalid, ...applied.rejected] }
+        },
+      })
+      if (refused.length > 0)
+        console.warn('[memory-sync] The server refused the memories of these cards. They stay on this device:', refused)
+    })
+  }
+
+  const syncRunner = new SyncRunner(() => runSynchronization(authStore.userId), {
+    onError: error => console.error('[memory-sync] Synchronization failed:', errorMessageFrom(error)),
+  })
+  onScopeDispose(() => syncRunner.dispose())
+
+  /** Starts a sync run, or queues one after the run in progress. */
+  function synchronizeMemories() {
+    return syncRunner.request()
+  }
+
+  watchSyncTriggers(synchronizeMemories, {
+    sources: [() => authStore.userId, cloudSyncEnabled, () => authStore.isSessionVerified],
+    changes: entries,
+  })
 
   return {
     enabled,
@@ -210,5 +299,6 @@ export const useMemoryStore = defineStore('memory', () => {
     remove,
     resetState,
     restoreState,
+    synchronizeMemories,
   }
 })

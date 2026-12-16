@@ -1,6 +1,6 @@
 import { criticalSpringEasing, criticalSpringOmega } from '@proj-airi/ui'
 
-import { MOVE_DURATION } from './use-list-reorder-motion'
+import { MOVE_DURATION } from '../../../../composables/use-list-reorder-motion'
 
 /** How fast a part of the chat settles, per second: a critically damped step settles to 1% within a list move. */
 export const SETTLE_OMEGA = criticalSpringOmega(MOVE_DURATION)
