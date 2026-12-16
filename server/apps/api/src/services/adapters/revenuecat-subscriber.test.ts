@@ -327,6 +327,45 @@ describe('revenuecat subscriber client', () => {
       expect(calls).toBe(2)
     })
 
+    it('follows inner products.next_page pagination for an entitlement', async () => {
+      const client = createRevenuecatSubscriberClient({
+        ...production,
+        apiKey: 'sk_v2',
+        projectId: 'proj1',
+        sellsSubscriptions: true,
+        fetch: async (input) => {
+          const reqUrl = String(input)
+          if (reqUrl.endsWith('/entitlements?limit=100&expand=items.product')) {
+            return Response.json({
+              items: [
+                {
+                  lookup_key: 'airi_go',
+                  state: 'active',
+                  products: {
+                    items: [{ store_identifier: 'airi_go_page1', state: 'active' }],
+                    next_page: '/v2/projects/proj1/entitlements/entl_go/products?starting_after=prod1',
+                  },
+                },
+              ],
+              next_page: null,
+            })
+          }
+          expect(reqUrl).toBe('https://api.revenuecat.com/v2/projects/proj1/entitlements/entl_go/products?starting_after=prod1')
+          return Response.json({
+            items: [
+              { store_identifier: 'airi_go_page2', state: 'active' },
+              { store_identifier: 'airi_go_old', state: 'inactive' },
+            ],
+            next_page: null,
+          })
+        },
+      })
+
+      expect(await client.fetchEntitlementProducts()).toEqual([
+        { lookupKey: 'airi_go', archived: false, productIds: ['airi_go_page1', 'airi_go_page2'] },
+      ])
+    })
+
     it('returns an empty list when RevenueCat is not configured', async () => {
       const client = createRevenuecatSubscriberClient({
         ...production,
