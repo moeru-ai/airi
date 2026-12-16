@@ -301,8 +301,6 @@ Core:
   - local output directory for screenshots and `audit.jsonl`
 - `COMPUTER_USE_TIMEOUT_MS`
 - `COMPUTER_USE_DEFAULT_CAPTURE_AFTER`
-- `COMPUTER_USE_MAX_OPERATIONS`
-- `COMPUTER_USE_MAX_OPERATION_UNITS`
 - `COMPUTER_USE_MAX_PENDING_ACTIONS`
 
 Host control:

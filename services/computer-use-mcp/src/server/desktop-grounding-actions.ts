@@ -30,7 +30,7 @@ export async function executeDesktopClickTarget(
     clickCount?: number
     button?: 'left' | 'right' | 'middle'
   },
-  reserveOperation: () => void,
+  beginDispatch: () => void,
   executorOptions: ExecutorCallOptions = {},
 ): Promise<DesktopClickTargetExecution> {
   const { clickCount, button } = input
@@ -68,7 +68,7 @@ export async function executeDesktopClickTarget(
   if (!candidate)
     throw new Error(`Candidate "${candidateId}" not found in snapshot "${snapshot.snapshotId}". Available candidates: ${snapshot.targetCandidates.map(candidate => candidate.id).join(', ')}`)
 
-  reserveOperation()
+  beginDispatch()
   if (needsRefresh && boundGrounding) {
     const refreshed = await refreshBoundGroundingTarget(runtime, boundGrounding.candidateLabel, candidate)
     snapshot = refreshed.snapshot

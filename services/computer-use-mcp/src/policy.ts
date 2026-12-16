@@ -37,45 +37,6 @@ export function getActionCoordinate(action: ActionInvocation): { x: number, y: n
   }
 }
 
-function estimateOperationUnits(action: ActionInvocation) {
-  switch (action.kind) {
-    case 'screenshot':
-      return 3
-    case 'observe_windows':
-      return 1
-    case 'open_app':
-    case 'focus_app':
-      return 2
-    case 'clipboard_read_text':
-    case 'secret_read_env_value':
-      return 1
-    case 'clipboard_write_text':
-      return Math.max(2, Math.ceil(action.input.text.length / 64))
-    case 'click':
-    case 'desktop_click_target':
-      return 1
-    case 'type_text':
-      return Math.max(2, Math.ceil(action.input.text.length / 48))
-    case 'press_keys':
-      return 1
-    case 'scroll':
-      return 1
-    case 'wait':
-      return 1
-    case 'terminal_exec':
-      return Math.max(4, Math.ceil(action.input.command.length / 48))
-    case 'terminal_reset':
-      return 1
-    case 'browser_dom_click':
-    case 'browser_dom_check_checkbox':
-    case 'browser_dom_select_option':
-    case 'browser_dom_trigger_event':
-      return 1
-    case 'browser_dom_set_input_value':
-      return Math.max(2, Math.ceil(action.input.value.length / 48))
-  }
-}
-
 // NOTICE: Key aliases must be normalised to canonical names so the
 // denied-shortcuts set matches regardless of how the caller spells them.
 // See: macOS modifier naming conventions.
@@ -108,25 +69,12 @@ export function evaluateActionPolicy(params: {
   action: ActionInvocation
   config: ComputerUseConfig
   context: ForegroundContext
-  operationsExecuted: number
-  operationUnitsConsumed: number
 }): PolicyDecision {
   const reasons: string[] = []
-  const estimatedOperationUnits = estimateOperationUnits(params.action)!
   const mutating = isMutatingAction(params.action)
   let allowed = true
   let requiresApproval = false
   let riskLevel: PolicyDecision['riskLevel'] = 'low'
-
-  if (params.operationsExecuted >= params.config.maxOperations) {
-    reasons.push('session operation budget exhausted')
-    allowed = false
-  }
-
-  if ((params.operationUnitsConsumed + estimatedOperationUnits) > params.config.maxOperationUnits) {
-    reasons.push('session operation-unit budget exhausted')
-    allowed = false
-  }
 
   const coordinate = getActionCoordinate(params.action)
   if (coordinate && params.config.allowedBounds) {
@@ -231,6 +179,5 @@ export function evaluateActionPolicy(params: {
     reason: reasons[0],
     reasons,
     riskLevel,
-    estimatedOperationUnits,
   }
 }

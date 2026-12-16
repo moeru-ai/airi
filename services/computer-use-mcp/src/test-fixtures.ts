@@ -19,8 +19,6 @@ export function createTestConfig(overrides: Partial<ComputerUseConfig> = {}): Co
     executor: 'linux-x11',
     approvalMode: 'actions',
     defaultCaptureAfter: true,
-    maxOperations: 80,
-    maxOperationUnits: 160,
     maxPendingActions: 24,
     allowedBounds: { x: 0, y: 0, width: 1280, height: 720 },
     allowApps: [],
