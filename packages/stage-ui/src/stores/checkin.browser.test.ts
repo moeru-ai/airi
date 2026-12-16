@@ -389,4 +389,58 @@ describe('daily check-in store', () => {
     expect(checkIn.menuEnabled).toBe(false)
     expect(checkIn.menuCurrentStreak).toBe(0)
   })
+
+  it('parses streak bonus reward metadata on calendar and claim responses', async () => {
+    const day = currentUtcDay()
+    const month = day.slice(0, 7)
+    routes['GET /v1/checkin/calendar'] = () => Response.json({
+      enabled: true,
+      month,
+      today: day,
+      claimedToday: false,
+      rewardFlux: '7',
+      budgetRemaining: true,
+      currentStreak: 2,
+      longestStreak: 2,
+      totalDays: 2,
+      totalGrantedFlux: '11',
+      lastClaimedDay: day,
+      baseRewardFlux: '5',
+      streakBonusFlux: '1',
+      maxRewardFlux: '30',
+      nextRewardFlux: '8',
+      days: [],
+    })
+    routes['POST /v1/checkin/claim'] = () => Response.json({
+      status: 'claimed',
+      day,
+      rewardFlux: '7',
+      grantedFlux: '7',
+      balance: '18',
+      currentStreak: 3,
+      longestStreak: 3,
+      totalDays: 3,
+      totalGrantedFlux: '18',
+      baseRewardFlux: '5',
+      streakBonusFlux: '1',
+      maxRewardFlux: '30',
+      nextRewardFlux: '8',
+    })
+
+    const checkIn = useCheckInStore()
+    await signIn('user-streak-bonus')
+
+    const calendar = await checkIn.fetchCalendar(month)
+    expect(calendar?.rewardFlux).toBe(7)
+    expect(calendar?.baseRewardFlux).toBe(5)
+    expect(calendar?.streakBonusFlux).toBe(1)
+    expect(calendar?.maxRewardFlux).toBe(30)
+    expect(calendar?.nextRewardFlux).toBe(8)
+
+    const outcome = await checkIn.claimManually()
+    expect(outcome?.grantedFlux).toBe(7)
+    expect(outcome?.streakBonusFlux).toBe(1)
+    expect(outcome?.maxRewardFlux).toBe(30)
+    expect(outcome?.nextRewardFlux).toBe(8)
+  })
 })

@@ -114,6 +114,28 @@ const summaryMeta = computed(() => {
   })
 })
 
+const streakBonusHint = computed(() => {
+  const cal = props.calendar
+  if (!cal || cal.streakBonusFlux <= 0)
+    return ''
+  const bonus = numberFormat.value.format(cal.streakBonusFlux)
+  const next = numberFormat.value.format(cal.nextRewardFlux || cal.rewardFlux)
+  if (cal.maxRewardFlux > 0) {
+    const max = numberFormat.value.format(cal.maxRewardFlux)
+    if (cal.claimedToday && cal.nextRewardFlux >= cal.maxRewardFlux) {
+      return t('settings.pages.flux.checkIn.streakBonusMaxed', { max })
+    }
+    if (cal.claimedToday) {
+      return t('settings.pages.flux.checkIn.streakBonusTomorrowCapped', { next, bonus, max })
+    }
+    return t('settings.pages.flux.checkIn.streakBonusRuleCapped', { bonus, max, next })
+  }
+  if (cal.claimedToday) {
+    return t('settings.pages.flux.checkIn.streakBonusTomorrow', { next, bonus })
+  }
+  return t('settings.pages.flux.checkIn.streakBonusRule', { bonus, next })
+})
+
 function formatPlaceholderMonth(value: DateValue): string {
   return `${String(value.year).padStart(4, '0')}-${String(value.month).padStart(2, '0')}`
 }
@@ -244,6 +266,13 @@ function formatDayTooltip(dayKey: string): string | undefined {
             <template v-else>
               &nbsp;<span :class="['absolute inset-y-0 left-0 w-44']"><Skeleton :class="['size-full rounded-md']" /></span>
             </template>
+          </p>
+          <p
+            v-if="streakBonusHint"
+            data-testid="daily-checkin-streak-bonus-hint"
+            :class="['text-xs tabular-nums', 'text-primary-600 dark:text-primary-300']"
+          >
+            {{ streakBonusHint }}
           </p>
         </div>
 

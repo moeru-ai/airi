@@ -52,6 +52,10 @@ const claimResponseSchema = object({
   longestStreak: optional(protoInt64Schema, 0),
   totalDays: optional(protoInt64Schema, 0),
   totalGrantedFlux: optional(protoInt64Schema, '0'),
+  baseRewardFlux: optional(protoInt64Schema, '0'),
+  streakBonusFlux: optional(protoInt64Schema, '0'),
+  maxRewardFlux: optional(protoInt64Schema, '0'),
+  nextRewardFlux: optional(protoInt64Schema, '0'),
 })
 
 const statusResponseSchema = object({
@@ -59,6 +63,10 @@ const statusResponseSchema = object({
   day: optional(string(), ''),
   claimed: optional(boolean(), false),
   currentStreak: optional(protoInt64Schema, 0),
+  baseRewardFlux: optional(protoInt64Schema, '0'),
+  streakBonusFlux: optional(protoInt64Schema, '0'),
+  maxRewardFlux: optional(protoInt64Schema, '0'),
+  nextRewardFlux: optional(protoInt64Schema, '0'),
 })
 
 const calendarDaySchema = object({
@@ -81,6 +89,10 @@ const calendarResponseSchema = object({
   totalGrantedFlux: optional(protoInt64Schema, '0'),
   lastClaimedDay: optional(string(), ''),
   days: optional(array(calendarDaySchema), []),
+  baseRewardFlux: optional(protoInt64Schema, '0'),
+  streakBonusFlux: optional(protoInt64Schema, '0'),
+  maxRewardFlux: optional(protoInt64Schema, '0'),
+  nextRewardFlux: optional(protoInt64Schema, '0'),
 })
 
 export type DailyCheckInClaimStatus = 'claimed' | 'already_claimed' | 'disabled' | 'email_unverified' | 'budget_exhausted' | 'cap_reached' | 'ineligible'
@@ -126,6 +138,10 @@ export interface DailyCheckInCalendarData {
   totalGrantedFlux: number
   lastClaimedDay: string
   days: DailyCheckInCalendarEntry[]
+  baseRewardFlux: number
+  streakBonusFlux: number
+  maxRewardFlux: number
+  nextRewardFlux: number
 }
 
 export interface DailyCheckInClaimOutcome {
@@ -138,6 +154,10 @@ export interface DailyCheckInClaimOutcome {
   longestStreak: number
   totalDays: number
   totalGrantedFlux: number
+  baseRewardFlux: number
+  streakBonusFlux: number
+  maxRewardFlux: number
+  nextRewardFlux: number
 }
 
 function parseProtoInt(value: string | number): number {
@@ -347,6 +367,10 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
     const longestStreak = parseProtoInt(parsed.longestStreak)
     const totalDays = parseProtoInt(parsed.totalDays)
     const totalGrantedFlux = parseProtoInt(parsed.totalGrantedFlux)
+    const baseRewardFlux = parseProtoInt(parsed.baseRewardFlux)
+    const streakBonusFlux = parseProtoInt(parsed.streakBonusFlux)
+    const maxRewardFlux = parseProtoInt(parsed.maxRewardFlux)
+    const nextRewardFlux = parseProtoInt(parsed.nextRewardFlux)
 
     if (parsed.status === 'claimed') {
       recordClaimedDay(userId, day)
@@ -379,6 +403,10 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
       longestStreak,
       totalDays,
       totalGrantedFlux,
+      baseRewardFlux,
+      streakBonusFlux,
+      maxRewardFlux,
+      nextRewardFlux,
     }
   }
 
@@ -587,6 +615,10 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
       totalDays: parseProtoInt(parsed.totalDays),
       totalGrantedFlux: parseProtoInt(parsed.totalGrantedFlux),
       lastClaimedDay: parsed.lastClaimedDay,
+      baseRewardFlux: parseProtoInt(parsed.baseRewardFlux),
+      streakBonusFlux: parseProtoInt(parsed.streakBonusFlux),
+      maxRewardFlux: parseProtoInt(parsed.maxRewardFlux),
+      nextRewardFlux: parseProtoInt(parsed.nextRewardFlux),
       days: parsed.days
         .filter(item => item.day.length > 0)
         .map(item => ({
