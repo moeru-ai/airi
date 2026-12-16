@@ -7,7 +7,7 @@ import { getDefinedProvider } from '@proj-airi/stage-ui/libs'
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
-import { Alert, Button, FieldInput, FieldRange } from '@proj-airi/ui'
+import { Alert, Button, FieldCheckbox, FieldInput, FieldRange } from '@proj-airi/ui'
 import { computedAsync } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -47,6 +47,18 @@ const model = computed({
     providers.value[providerId].model = value
   },
 })
+
+// The speech store requests `pcm` for chat replies when this is on. The playground keeps the complete file.
+const streamPcm = computed(() => providers.value[providerId]?.streamPcm === true)
+
+/**
+ * Triggering workflow:
+ * FieldCheckbox `update:modelValue` -> {@link setStreamPcm} -> {@link providerStore.patchProviderConfig}.
+ */
+async function setStreamPcm(value: boolean) {
+  // The leader merges only this field, so a settings window does not overwrite newer provider data.
+  await providerStore.patchProviderConfig(providerId, { streamPcm: value })
+}
 
 const voice = computed({
   get: () => {
@@ -180,6 +192,12 @@ const apiKeyPlaceholder = computedAsync(async () => {
         :description="t('settings.pages.providers.provider.common.fields.field.speed.description')"
         :min="0.5"
         :max="2.0" :step="0.01"
+      />
+      <FieldCheckbox
+        :model-value="streamPcm"
+        :label="t('settings.pages.providers.provider.openai-compatible.fields.field.stream-pcm.label')"
+        :description="t('settings.pages.providers.provider.openai-compatible.fields.field.stream-pcm.description')"
+        @update:model-value="setStreamPcm"
       />
     </template>
 
