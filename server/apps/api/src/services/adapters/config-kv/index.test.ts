@@ -38,6 +38,16 @@ describe('configKVService', () => {
     }
   })
 
+  it('accepts whole CAPACITOR_PLAN_QUOTAS and rejects invalid quotas or empty keys', async () => {
+    store._store.set('CAPACITOR_PLAN_QUOTAS', JSON.stringify({ airi_go: 100, airi_plus: 250 }))
+    expect(await service.getOptional('CAPACITOR_PLAN_QUOTAS')).toEqual({ airi_go: 100, airi_plus: 250 })
+
+    for (const invalid of [{ airi_go: 0 }, { airi_go: 1.5 }, { airi_go: 1e20 }, { '': 100 }]) {
+      store._store.set('CAPACITOR_PLAN_QUOTAS', JSON.stringify(invalid))
+      await expect(service.refresh('CAPACITOR_PLAN_QUOTAS')).rejects.toMatchObject({ errorCode: 'CONFIG_INVALID' })
+    }
+  })
+
   it('accepts a whole Capacitor quota and rejects a fraction or an unsafe integer', async () => {
     store._store.set('REVENUECAT_CAPACITORS', JSON.stringify({ rc_go_monthly: { entitlementId: 'airi_go', quota: 100 } }))
     expect(await service.getOptional('REVENUECAT_CAPACITORS')).toEqual({ rc_go_monthly: { entitlementId: 'airi_go', quota: 100 } })
