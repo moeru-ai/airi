@@ -198,3 +198,102 @@ it.each(['lib/', '/saved/lib/', '.\\lib\\', './Lib/', './lib///'])('does not wid
   expect(result.status).toBe('partial')
   expect(result.candidates).toEqual([])
 })
+
+const exportOrigin = saved('origin.ts', 'export function f() {}')
+const exportBarrel = saved('barrel.ts', 'export { f } from "./origin"')
+
+function lookupExportKey(name: string, listed: SourceItem[], suffix = '', paths: Record<string, string[]> = {}) {
+  const source = saved('use.ts', `import * as ns from "./barrel"\nns[${JSON.stringify(name)}](1)${suffix}`)
+  return resolveSaved([...listed, source], source, { line: 1, character: 4 }, paths)
+}
+
+// https://github.com/moeru-ai/airi/pull/3813#discussion_r4961648819
+// ROOT CAUSE:
+// TypeScript stops at the export alias for a string key. Ask for the definition at that alias name.
+it('finds the same approved definition for a string key and a property name', () => {
+  const source = saved('use.ts', 'import * as ns from "./barrel"\nns["f"]()\nns.f()')
+  const listed = [exportBarrel, exportOrigin, source]
+  const keyed = resolveSaved(listed, source, { line: 1, character: 4 }, {})
+  const dotted = resolveSaved(listed, source, { line: 2, character: 3 }, {})
+
+  expect(keyed.status).toBe('resolved')
+  expect(keyed.candidates).toEqual([{
+    filePath: exportOrigin.path,
+    revision: exportOrigin.revision,
+    range: { start: { line: 0, character: 16 }, end: { line: 0, character: 17 } },
+  }])
+  expect(dotted.candidates).toEqual(keyed.candidates)
+})
+
+it.each([
+  ['renamed', 'g', [saved('barrel.ts', 'export { f as g } from "./origin"'), exportOrigin], 'origin.ts'],
+  ['quoted', 'custom-f', [saved('barrel.ts', 'export { f as "custom-f" } from "./origin"'), exportOrigin], 'origin.ts'],
+  ['local', 'g', [saved('barrel.ts', 'function f() {}\nexport { f as g }')], 'barrel.ts'],
+  ['two-barrel', 'h', [
+    saved('barrel.ts', 'export { g as h } from "./middle"'),
+    saved('middle.ts', 'export { f as g } from "./origin"'),
+    exportOrigin,
+  ], 'origin.ts'],
+] as const)('follows a %s export to its definition', (_label, name, listed, path) => {
+  const result = lookupExportKey(name, [...listed])
+  expect(result.status).toBe('resolved')
+  expect(result.candidates).toMatchObject([{ filePath: path }])
+})
+
+it.each([
+  ['unlisted origin', [exportBarrel]],
+  ['unlisted barrel', [exportOrigin]],
+  ['missing export', [exportBarrel, saved('origin.ts', 'export function other() {}')]],
+  ['unlisted intermediate', [saved('barrel.ts', 'export { f } from "./middle"'), exportOrigin]],
+  ['cycle', [exportBarrel, saved('origin.ts', 'export { f } from "./barrel"')]],
+] as const)('keeps %s partial without an alias candidate', (_label, listed) => {
+  const result = lookupExportKey('f', [...listed])
+  expect(result.status).toBe('partial')
+  expect(result.candidates).toEqual([])
+})
+
+it('keeps an approved declaration partial if another import is missing', () => {
+  const result = lookupExportKey('f', [exportBarrel, exportOrigin], '\nimport "./not-listed"')
+  expect(result.status).toBe('partial')
+  expect(result.candidates).toMatchObject([{ filePath: exportOrigin.path }])
+})
+
+it('does not choose among multiple declaration ranges for a string key', () => {
+  const overloads = saved('origin.ts', [
+    'export function f(x: string): string',
+    'export function f(x: number): number',
+    'export function f(x: unknown) { return x }',
+  ].join('\n'))
+  const result = lookupExportKey('f', [exportBarrel, overloads])
+  expect(result.status).toBe('ambiguous')
+  expect(result.candidates.map(candidate => candidate.range.start.line)).toEqual([0, 1, 2])
+})
+
+it('keeps a computed key on its own variable rather than an export', () => {
+  const source = saved('use.ts', 'import * as ns from "./barrel"\nconst selected = "f"\nns[selected]()')
+  const result = resolveSaved([exportBarrel, exportOrigin, source], source, { line: 2, character: 3 }, {})
+  expect(result.status).toBe('resolved')
+  expect(result.candidates).toMatchObject([
+    { filePath: source.path, range: { start: { line: 1, character: 6 }, end: { line: 1, character: 14 } } },
+  ])
+})
+
+it.each([
+  ['unlisted path', []],
+  ['shadowed path', [exportOrigin]],
+] as const)('keeps an ambient declaration out of a direct export with an explicit %s', (_label, files) => {
+  const barrel = saved('barrel.ts', 'export { f } from "unit-data"')
+  const declaration = saved('ambient.d.ts', 'declare module "unit-data" { export function f(): void }')
+  const paths = { 'unit-data': [inVirtualRoot('origin.ts')] }
+  const result = lookupExportKey('f', [barrel, declaration, ...files], '', paths)
+  expect(result.status).toBe('partial')
+  expect(result.candidates).toEqual([])
+})
+
+it('keeps another approved export if an unrelated explicit alias fails', () => {
+  const declaration = saved('ambient.d.ts', 'declare module "unit-data" { export const other: string }')
+  const paths = { 'unit-data': [inVirtualRoot('missing.ts')] }
+  const result = lookupExportKey('f', [exportBarrel, exportOrigin, declaration], '\nimport "unit-data"', paths)
+  expect(result.status).toBe('partial')
+  expect(result.candidates).toMatchObject([{ filePath: exportOrigin.path }])
+})
