@@ -1389,7 +1389,7 @@ export const useChatStore = defineStore('chat', () => {
           if (!options?.abortSignal?.aborted && isPaymentRequiredError(error)) {
             const correlation = options?.requestCorrelation
             const failedTurn = correlation ? { sessionId: correlation.conversationId, turnId: correlation.turnId } : undefined
-            cancelPendingAutomaticTurns(failedTurn)
+            handlePaymentRequiredFailure(failedTurn)
           }
           throw error
         }
@@ -1476,12 +1476,17 @@ export const useChatStore = defineStore('chat', () => {
     },
   })
 
-  // One request owns preparation and generation. Cancellation cannot miss asynchronous startup.
-  const requests = new Map<string, {
+  interface RequestEntry {
     sessionId: string
     abort: AbortController
     request: ReturnType<typeof runtime.submit>
-  }>()
+    voice?: boolean
+    automaticSessionId?: string
+    paymentHandled?: boolean
+  }
+
+  // One request owns preparation and generation. Cancellation cannot miss asynchronous startup.
+  const requests = new Map<string, RequestEntry>()
   // One Retry owns the cut and its rollback until the new user message is stored.
   const retryHistoryWrites = new Map<string, { key: string, released: Promise<void>, abort: AbortController }>()
 
@@ -1916,21 +1921,37 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  /** Stops queued automatic voice turns synchronously in the generation owner before the session FIFO advances. */
-  function cancelPendingAutomaticTurns(failedTurn?: { sessionId: string, turnId: string }) {
+  /** Handles one turn's HTTP 402 at most once: halts queued automatic sends, pauses its epoch, and notifies voice hosts. */
+  function handlePaymentRequiredFailure(failedTurn?: { sessionId: string, turnId: string }, knownEntry?: RequestEntry) {
     const failedKey = failedTurn ? JSON.stringify([failedTurn.sessionId, failedTurn.turnId]) : undefined
+    const entry = knownEntry ?? (failedKey ? requests.get(failedKey) : undefined)
+    if (entry?.paymentHandled)
+      return
+    if (entry)
+      entry.paymentHandled = true
+
+    const failedAutoSessionId = (failedKey ? pendingAutomaticTurns.get(failedKey)?.automaticSessionId : undefined) ?? entry?.automaticSessionId
     if (failedKey) {
       if (requests.has(failedKey))
         paymentFailedTurns.add(failedKey)
-      pauseAutomaticSession(pendingAutomaticTurns.get(failedKey)?.automaticSessionId)
+      pauseAutomaticSession(failedAutoSessionId)
     }
     for (const [key, turn] of pendingAutomaticTurns) {
+      if (failedAutoSessionId && turn.automaticSessionId && turn.automaticSessionId !== failedAutoSessionId)
+        continue
       pauseAutomaticSession(turn.automaticSessionId)
       pendingAutomaticTurns.delete(key)
       if (key === failedKey)
         continue
       paymentCancelledTurns.add(key)
       void cancelTurn(turn, { silent: true })
+    }
+
+    if (failedTurn && entry?.voice) {
+      getSpeechBusContext().emit(voicePaymentRequired, {
+        ...failedTurn,
+        ...(failedAutoSessionId ? { automaticSessionId: failedAutoSessionId } : {}),
+      })
     }
   }
 
@@ -1951,12 +1972,15 @@ export const useChatStore = defineStore('chat', () => {
       })
     }
     const request = startSend(payload, true)
+    const entry = requests.get(key)
+    if (entry) {
+      entry.voice = true
+      entry.automaticSessionId = payload.automaticSessionId
+    }
     void request.done.catch((error) => {
       if (!droppedTurns.has(key)) {
-        if (isPaymentRequiredError(error)) {
-          cancelPendingAutomaticTurns({ sessionId: payload.sessionId, turnId: payload.messageId })
-          getSpeechBusContext().emit(voicePaymentRequired, { sessionId: payload.sessionId, turnId: payload.messageId })
-        }
+        if (isPaymentRequiredError(error))
+          handlePaymentRequiredFailure({ sessionId: payload.sessionId, turnId: payload.messageId }, entry)
         appendSendError(payload.sessionId, error)
       }
     }).finally(() => {

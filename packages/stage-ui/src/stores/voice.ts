@@ -250,6 +250,9 @@ export const useVoiceStore = defineStore('voice', () => {
   })
 
   const stopPaymentRequired = getSpeechBusContext().on(voicePaymentRequired, ({ body }) => {
+    // Ignore stale payment-required notices from an earlier listening epoch after the user resumed.
+    if (body?.automaticSessionId && body.automaticSessionId !== automaticSessionId)
+      return
     // Rotate the epoch when no automatic loop stayed active to pause, so a later session starts fresh.
     if (!pauseForPaymentRequired(body))
       rotateAutomaticSession()

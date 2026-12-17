@@ -16,6 +16,14 @@ import { useSpeechStore } from './modules/speech'
 import { useSettingsAudioDevice } from './settings/audio-device'
 import { useVoiceStore } from './voice'
 
+// SileroVad is a model runtime that spawns a Worker and loads @huggingface/transformers.
+vi.mock('../workers/vad/silero-vad', () => ({
+  SileroVad: class {
+    async score() { return 0 }
+    async close() {}
+  },
+}))
+
 const cleanups: (() => void)[] = []
 
 afterEach(() => {
@@ -870,4 +878,11 @@ it('rotates automaticSessionId for later turns even when an earlier HTTP 402 did
   expect(submittedSessions[2]).toBeTruthy()
   expect(submittedSessions[1]).not.toBe(submittedSessions[0])
   expect(submittedSessions[2]).not.toBe(submittedSessions[1])
+
+  // A delayed voicePaymentRequired event carrying an older epoch ID must not pause the new call.
+  voice.startCall()
+  bus.emit(voicePaymentRequired, { sessionId: 'alice', turnId: attempt1.id, automaticSessionId: submittedSessions[0] })
+  expect(voice.callActive).toBe(true)
+  expect(voice.paymentPaused).toBe(false)
+  voice.endCall()
 })
