@@ -138,6 +138,18 @@ PTY sessions require `node-pty`. The tools stay in the catalog if it fails to lo
 - `browser_dom_get_computed_styles`
 - `browser_dom_trigger_event`
 
+For a DOM action that changes a page, the service asks the extension to identify the target tab.
+It checks that tab and sends the action to the same tab ID.
+If the extension cannot identify the tab, the service refuses the action.
+
+Before a click on an observed browser element, the service checks the tab again for DOM dispatch.
+If the tab closes or its URL differs from the observed URL, run `computer_observe` again.
+A page can change after the last check.
+
+With `COMPUTER_USE_DENY_WINDOW_TITLES` set, the service rejects a missing or denied target title.
+Without an extension connection, a CDP observation uses native input instead of an extension tab.
+Before native input, the service checks the foreground window title again.
+
 ### Chrome interaction via CDP (Chrome DevTools Protocol)
 
 - `browser_cdp_connect`
@@ -262,6 +274,9 @@ It does not freeze referenced scripts or their dependencies.
 A Terminal command is not a persistent interactive shell.
 The Terminal runner and the desktop executor are independent.
 Command exit and output drain are separate lifecycle events.
+If output pipes stay open after a command exits, the runner limits the wait and reports the lifecycle as `unknown`.
+On POSIX, `close()` waits for the pending attempt to stop the process group.
+It does not prove that every child process exited.
 Cancellation does not undo side effects.
 Cancellation also does not prove that dispatch never happened.
 On Windows, termination covers the direct shell process.

@@ -4,6 +4,8 @@ import type { ComputerUseServerRuntime } from './runtime'
 
 import { describe, expect, it, vi } from 'vitest'
 
+import { BrowserDomExtensionBridge } from '../browser-dom/extension-bridge'
+import { chromeElementsToTargetCandidates } from '../chrome-semantic-adapter'
 import { ComputerUseSession } from '../session'
 import { RunStateManager } from '../state'
 import {
@@ -828,6 +830,54 @@ describe('createExecuteAction', () => {
       }),
     })
     expect(runtime.browserDomBridge.clickSelector).toHaveBeenCalledWith(expect.objectContaining({ tabId: 42 }))
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3850#discussion_r4957711667
+  // ROOT CAUSE:
+  // A CDP observation and an extension observation both produce chrome_dom targets.
+  // Without an extension, the tab lookup blocked the native route before it checked the foreground title.
+  // Keep the foreground check for CDP-only clicks and reserve tab binding for the extension.
+  it.each([
+    { windowTitle: 'Example', allowed: true },
+    { windowTitle: 'Archive', allowed: false },
+    { windowTitle: undefined, allowed: false },
+  ])('checks the foreground title "$windowTitle" for a CDP-only target (PR #3850)', async ({ windowTitle, allowed }) => {
+    const { runtime, executor, stateManager, cdpBridgeManager } = createRuntimeForActionTest({
+      denyWindowTitles: ['Archive'],
+    })
+    runtime.browserDomBridge = new BrowserDomExtensionBridge(runtime.config.browserDomBridge)
+    const capturedAt = new Date().toISOString()
+    const pageUrl = 'https://example.com/'
+    const pageTitle = 'Example'
+    const interactiveElements = [{ tag: 'button', id: 'next', text: 'Next', rect: { x: 20, y: 30, w: 90, h: 24 } }]
+    const [candidate] = chromeElementsToTargetCandidates(interactiveElements, { x: 0, y: 0, width: 800, height: 600 })
+    cdpBridgeManager.getStatus.mockReturnValue({ connected: true, cdpUrl: 'http://localhost:9222', pageUrl, pageTitle })
+    cdpBridgeManager.probeAvailability.mockResolvedValue({ connected: true, connectable: true, endpoint: 'http://localhost:9222' })
+    executor.getForegroundContext.mockResolvedValue({ available: true, appName: 'Google Chrome', windowTitle, platform: 'darwin' })
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'example',
+      capturedAt,
+      foregroundApp: 'Google Chrome',
+      windows: [],
+      screenshot: { ...samplePngScreenshot(), capturedAt },
+      chromeSemanticSnapshot: { source: 'cdp', capturedAt, interactiveElements, pageUrl, pageTitle },
+      targetCandidates: [{ ...candidate, id: 'next' }],
+      staleFlags: { screenshot: false, ax: true, chromeSemantic: false },
+    })
+
+    const result = await createExecuteAction(runtime)(
+      { kind: 'desktop_click_target', input: { candidateId: 'next' } },
+      'desktop_click_target',
+    )
+
+    if (allowed) {
+      expect(result.structuredContent).toMatchObject({ status: 'executed', backendResult: { executionRoute: 'os_input' } })
+      expect(executor.click).toHaveBeenCalledOnce()
+    }
+    else {
+      expect(result.isError).toBe(true)
+      expect(executor.click).not.toHaveBeenCalled()
+    }
   })
 
   it('applies denyWindowTitles to a grounded browser target before desktop routing', async () => {

@@ -345,8 +345,10 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
     if (normalizedAction.kind === 'desktop_click_target') {
       const state = runtime.stateManager.getState()
       const candidate = state.lastGroundingSnapshot?.targetCandidates.find(target => target.id === normalizedAction.input.candidateId)
-      if (candidate?.source === 'chrome_dom') {
-        const observedPage = state.lastGroundingSnapshot?.chromeSemanticSnapshot
+      const observedPage = state.lastGroundingSnapshot?.chromeSemanticSnapshot
+      // CDP observations have no extension tab ID. Native clicks must still pass the foreground title check.
+      const nativeCdp = observedPage?.source === 'cdp' && runtime.browserDomBridge.getStatus().connected === false
+      if (candidate?.source === 'chrome_dom' && !nativeCdp) {
         try {
           const browserTab = await runtime.browserDomBridge.getActiveTab(observedPage?.tabId)
           if (!browserTab || typeof browserTab !== 'object' || typeof browserTab.id !== 'number' || !Number.isSafeInteger(browserTab.id) || browserTab.id < 0) {
