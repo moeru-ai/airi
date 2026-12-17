@@ -58,7 +58,12 @@ export const documentMirrorRepo: DocumentMirrorStore = {
     return await records.getItemRaw<DocumentMirrorRecord>(documentMirrorKey(feed, userId)) ?? { ready: false, documents: {} }
   },
 
-  async save(feed, userId, record) {
-    await records.setItemRaw(documentMirrorKey(feed, userId), record)
+  async update(feed, userId, change) {
+    const key = documentMirrorKey(feed, userId)
+    // One lock for each mirror, across windows, so a write of the feed and a write of the feature never overlap.
+    await navigator.locks.request(`airi:account-sync:${key}`, async () => {
+      const record = await records.getItemRaw<DocumentMirrorRecord>(key) ?? { ready: false, documents: {} }
+      await records.setItemRaw(key, change(record))
+    })
   },
 }

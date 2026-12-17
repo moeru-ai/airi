@@ -28,7 +28,11 @@ export interface DocumentMirrorRecord {
 /** Where the mirror of each feature and account is stored. */
 export interface DocumentMirrorStore {
   get: (feed: DocumentFeed, accountId: string) => Promise<DocumentMirrorRecord>
-  save: (feed: DocumentFeed, accountId: string, record: DocumentMirrorRecord) => Promise<void>
+  /**
+   * Reads, changes, and writes the record as one step. The feed and the run of the feature both write the mirror,
+   * so a separate read and write would let one of them replace the change of the other.
+   */
+  update: (feed: DocumentFeed, accountId: string, change: (record: DocumentMirrorRecord) => DocumentMirrorRecord) => Promise<void>
 }
 
 /** Keeps the newer copy of each document. A push answer and a feed page can arrive in either order. */
@@ -63,10 +67,7 @@ export function createMirroredDocumentClient(options: {
 }): DocumentSyncClient {
   const { base, feed, accountId, store } = options
 
-  async function update(change: (record: DocumentMirrorRecord) => DocumentMirrorRecord) {
-    const record = await store.get(feed, accountId)
-    await store.save(feed, accountId, change(record))
-  }
+  const update = (change: (record: DocumentMirrorRecord) => DocumentMirrorRecord) => store.update(feed, accountId, change)
 
   return {
     async list(): Promise<RemoteSnapshot> {
@@ -116,6 +117,7 @@ export function createDocumentSyncKind(options: {
   onChanged: () => void
 }): SyncKind {
   const { feed, store } = options
+  /** A change of a feed page waits for the end of the read. A pushed event starts the run of the feature at once. */
   let changedSinceLastRun = false
 
   return {
@@ -124,21 +126,32 @@ export function createDocumentSyncKind(options: {
 
     async apply(changes: SyncChangeSet, context) {
       const documents = changes[feed.changeSetKey] ?? []
-      if (documents.length === 0)
+      if (documents.length === 0 || !context.isCurrent())
         return
-      const record = await store.get(feed, context.userId)
-      if (!context.isCurrent())
-        return
-      await store.save(feed, context.userId, { ...record, documents: mergeMirrorDocuments(record.documents, documents) })
+      let ready = false
+      await store.update(feed, context.userId, (record) => {
+        ready = record.ready
+        return { ...record, documents: mergeMirrorDocuments(record.documents, documents) }
+      })
       changedSinceLastRun = true
+      // A complete mirror can serve the feature now. This covers a pushed event, which ends no run of the engine.
+      if (ready) {
+        changedSinceLastRun = false
+        options.onChanged()
+      }
     },
 
-    // The engine calls it after the feed read reached its end. The feature sends its own changes in its run.
-    async push(context) {
-      const record = await store.get(feed, context.userId)
-      if (!record.ready) {
-        await store.save(feed, context.userId, { ...record, ready: true })
-        changedSinceLastRun = true
+    // The engine calls it after the feed read. The feature sends its own changes in its run.
+    async push(context, { complete }) {
+      // A read that stopped at its page limit left documents unread. The mirror stays incomplete, and the feature
+      // keeps reading the full list until a later run reaches the end of the feed.
+      if (complete) {
+        let becameReady = false
+        await store.update(feed, context.userId, (record) => {
+          becameReady = !record.ready
+          return record.ready ? record : { ...record, ready: true }
+        })
+        changedSinceLastRun ||= becameReady
       }
       if (changedSinceLastRun) {
         changedSinceLastRun = false
@@ -148,7 +161,7 @@ export function createDocumentSyncKind(options: {
     },
 
     async reset(context) {
-      await store.save(feed, context.userId, { ready: false, documents: {} })
+      await store.update(feed, context.userId, () => ({ ready: false, documents: {} }))
     },
   }
 }

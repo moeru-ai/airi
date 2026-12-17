@@ -43,8 +43,11 @@ export interface SyncKind {
   key: string
   /** The feed categories that this kind reads. */
   categories: readonly SyncCategory[]
-  /** Sends the local changes in batch requests. Throws for a failure that can pass, so the run tries again later. */
-  push: (context: SyncRunContext) => Promise<SyncPushResult>
+  /**
+   * Sends the local changes in batch requests. Throws for a failure that can pass, so the run tries again later.
+   * `feed.complete` is `false` when the run stopped at its page limit before the end of the feed.
+   */
+  push: (context: SyncRunContext, feed: { complete: boolean }) => Promise<SyncPushResult>
   /** Writes account changes to the device. */
   apply: (changes: SyncChangeSet, context: SyncRunContext) => Promise<void>
   /** Drops what the device knows about the account state of this kind. The next run then reads everything again. */
@@ -71,6 +74,8 @@ export interface SyncEngineOptions {
   loadCursor: (userId: string) => Promise<number>
   saveCursor: (userId: string, cursor: number) => Promise<void>
   report: (report: SyncEngineReport) => void
+  /** A run stopped at its page limit before the end of the feed. The caller starts another run. */
+  onIncomplete?: () => void
   /** @default Date.now */
   now?: () => number
 }
@@ -146,11 +151,12 @@ export class SyncEngine {
     }
   }
 
-  private async pull(context: SyncRunContext) {
+  /** Reads the feed after the stored cursor. Returns `true` when the read reached the end of the feed. */
+  private async pull(context: SyncRunContext): Promise<boolean> {
     const categories = [...new Set(this.options.kinds.flatMap(kind => kind.categories))]
     for (let page = 0; page < MAX_PAGES_PER_RUN; page += 1) {
       if (!context.isCurrent())
-        return
+        return false
       const since = await this.options.loadCursor(context.userId)
       let response
       try {
@@ -166,15 +172,16 @@ export class SyncEngine {
         continue
       }
       if (!context.isCurrent())
-        return
+        return false
 
       await this.applyChanges(response.changes, context)
       if (!context.isCurrent())
-        return
+        return false
       await this.options.saveCursor(context.userId, response.cursor)
       if (!response.hasMore)
-        return
+        return true
     }
+    return false
   }
 
   private async runNow(context: SyncRunContext) {
@@ -184,23 +191,26 @@ export class SyncEngine {
     report({ state: 'syncing' })
     try {
       // The feed comes first. The device then knows a deletion of another device before it sends its own changes.
-      await this.pull(context)
+      let complete = await this.pull(context)
 
       const kinds: Record<string, SyncPushResult> = {}
       for (const kind of this.options.kinds) {
         if (!context.isCurrent())
           return
-        kinds[kind.key] = await kind.push(context)
+        kinds[kind.key] = await kind.push(context, { complete })
       }
       if (!context.isCurrent())
         return
       // A lost item is never taken as a deletion. The device reads the account from the start and gets it back.
       if (Object.values(kinds).some(result => result.rereadFromStart)) {
         await this.options.saveCursor(context.userId, 0)
-        await this.pull(context)
+        complete = await this.pull(context)
         if (!context.isCurrent())
           return
       }
+      // The next run reads the rest of a feed that stopped at the page limit.
+      if (!complete)
+        this.options.onIncomplete?.()
       report({ state: 'idle', kinds, lastSyncedAt: (this.options.now ?? Date.now)() })
     }
     catch (error) {

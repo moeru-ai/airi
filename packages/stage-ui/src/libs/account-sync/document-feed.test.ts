@@ -15,8 +15,8 @@ function memoryStore(initial?: DocumentMirrorRecord): DocumentMirrorStore & { re
     async get() {
       return store.record
     },
-    async save(_feed: unknown, _accountId: string, record: DocumentMirrorRecord) {
-      store.record = record
+    async update(_feed: unknown, _accountId: string, change: (record: DocumentMirrorRecord) => DocumentMirrorRecord) {
+      store.record = change(store.record)
     },
   }
   return store
@@ -79,13 +79,26 @@ describe('createDocumentSyncKind', () => {
     await kind.apply({ chats: [], messages: [], characterCards: [documentOf('a', 1)], characterMemories: [] }, context)
     expect(onChanged).not.toHaveBeenCalled()
 
-    await kind.push(context)
+    await kind.push(context, { complete: true })
     expect(store.record.ready).toBe(true)
     expect(onChanged).toHaveBeenCalledTimes(1)
 
     // A run without a new change starts no run of the feature.
-    await kind.push(context)
+    await kind.push(context, { complete: true })
     expect(onChanged).toHaveBeenCalledTimes(1)
+
+    // A pushed event for a complete mirror starts the run of the feature at once.
+    await kind.apply({ chats: [], messages: [], characterCards: [documentOf('b', 1)] }, context)
+    expect(onChanged).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the mirror incomplete after a feed read that stopped at its page limit', async () => {
+    const store = memoryStore()
+    const kind = createDocumentSyncKind({ feed: CHARACTER_CARDS_FEED, store, onChanged: () => {} })
+    await kind.apply({ chats: [], messages: [], characterCards: [documentOf('a', 1)] }, context)
+
+    await kind.push(context, { complete: false })
+    expect(store.record.ready).toBe(false)
   })
 
   it('takes a deleted document from the feed as a deleted document, not as an absent one', async () => {

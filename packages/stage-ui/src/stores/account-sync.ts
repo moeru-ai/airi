@@ -129,6 +129,7 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
       loadCursor: accountSyncRepo.getCursor,
       saveCursor: accountSyncRepo.saveCursor,
       report: applyReport,
+      onIncomplete: () => void runner.request(),
     })
     return engine
   }
