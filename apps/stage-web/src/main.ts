@@ -56,8 +56,6 @@ for (const [name, source] of Object.entries({
   settingsSearch.provide(name, source)
 
 const pinia = createPinia()
-const synced = setupSynced()
-pinia.use(synced.pinia)
 if (import.meta.env.DEV)
   pinia.use(piniaPluginTracing)
 
@@ -81,7 +79,9 @@ router.afterEach(() => {
 
 async function bootstrap() {
   registerProfileReloadHandler(() => window.location.reload())
-  await bootstrapClientStorage()
+  const { profile } = await bootstrapClientStorage()
+  const synced = setupSynced({ profileId: profile.id })
+  pinia.use(synced.pinia)
 
   const app = createApp(App)
   startErrorReporting(app, () => useSettingsAnalytics(pinia).analyticsEnabled, async (options) => {

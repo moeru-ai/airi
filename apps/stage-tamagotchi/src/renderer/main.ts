@@ -77,10 +77,6 @@ for (const [name, source] of Object.entries({
 
 const windowContext = resolveRendererWindowContext()
 const pinia = createPinia()
-const synced = setupSynced({
-  leadership: windowContext.leadership,
-})
-pinia.use(synced.pinia)
 if (import.meta.env.DEV)
   pinia.use(piniaPluginTracing)
 
@@ -118,7 +114,9 @@ async function bootstrap() {
   })
 
   const legacyDesktopArtistry = await getLegacyArtistryConfig().catch(() => null)
-  await bootstrapClientStorage({ legacyDesktopArtistry })
+  const { profile } = await bootstrapClientStorage({ legacyDesktopArtistry })
+  const synced = setupSynced({ leadership: windowContext.leadership, profileId: profile.id })
+  pinia.use(synced.pinia)
 
   const app = createApp(App)
   startErrorReporting(app, () => useSettingsAnalytics(pinia).analyticsEnabled, async (options) => {

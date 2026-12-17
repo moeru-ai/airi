@@ -417,7 +417,13 @@ export async function reconcileAccountProfile(options: {
  */
 export async function resetAllLocalProfiles(): Promise<LocalProfile> {
   const currentBootId = getBootProfileId()
-  const nonActiveIds = [...profilesMemory.keys()].filter(id => id !== currentBootId)
+  // Another window can have added a profile that this window has not read yet. Delete every stored one.
+  const knownIds = new Set(profilesMemory.keys())
+  if (hydratedFromDeviceDb && isIndexedDbAvailable()) {
+    for (const stored of await deviceDatabase().profiles.toArray())
+      knownIds.add(stored.id)
+  }
+  const nonActiveIds = [...knownIds].filter(id => id !== currentBootId)
   await Promise.all(nonActiveIds.map(id => deleteProfileDatabase(id)))
 
   const now = Date.now()

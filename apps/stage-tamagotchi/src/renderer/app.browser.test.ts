@@ -207,7 +207,7 @@ async function renderStage(routePath: string, search: string) {
   defineInvokeHandler(bridge.main, electronPluginListXsaiTools, () => ({ prompts: [], tools: [] }))
 
   const pinia = createPinia()
-  const synced = setupSynced({ leadership: windowContext.leadership })
+  const synced = setupSynced({ leadership: windowContext.leadership, profileId: 'test-profile' })
   pinia.use(synced.pinia)
   let unmount: (() => void | Promise<void>) | undefined
   let disposeCharacter: (() => void) | undefined
@@ -232,7 +232,7 @@ async function renderStage(routePath: string, search: string) {
 
   if (windowContext.leadership === 'follower-only') {
     const leaderPinia = createPinia()
-    const leaderSynced = setupSynced({ leadership: 'leader-only' })
+    const leaderSynced = setupSynced({ leadership: 'leader-only', profileId: 'test-profile' })
     leaderPinia.use(leaderSynced.pinia)
     let disposeLeaderChat: (() => void) | undefined
     const leaderApp = createApp(defineComponent({

@@ -111,7 +111,7 @@ export class LiveTable<Row extends { updatedAt: number }> {
   private readonly writes = new Set<Promise<void>>()
   private persistScheduled = false
   private readChain: Promise<void> = Promise.resolve()
-  private queuedRead: { keys: Set<string>, all: boolean } | null = null
+  private queuedRead: { keys: Set<string>, all: boolean, done: Promise<void> } | null = null
   /** The largest `updatedAt` that this copy has seen. A local write is always newer than every version it saw. */
   private lastStamp = 0
   private readonly onStorageMutated = (parts: ObservabilitySet) => this.handleMutation(parts)
@@ -131,7 +131,15 @@ export class LiveTable<Row extends { updatedAt: number }> {
     Dexie.on.storagemutated.subscribe(this.onStorageMutated)
     attachedTables.add(this.lifecycleEntry)
     installLifecycleListeners()
-    await this.requestRead('all')
+    try {
+      await this.requestRead('all')
+    }
+    catch (error) {
+      // An empty copy would look like default settings, and an edit on it would replace the stored values.
+      // The failure goes to the boot, which can retry.
+      this.detach()
+      throw error
+    }
   }
 
   /**
@@ -374,7 +382,9 @@ export class LiveTable<Row extends { updatedAt: number }> {
     // The mutation changed other tables or other databases.
     if (!tree)
       return
-    void this.requestRead(mutatedKeys(tree))
+    this.requestRead(mutatedKeys(tree)).catch((error) => {
+      console.warn('[client-storage] IndexedDB read failed:', error)
+    })
   }
 
   /**
@@ -383,24 +393,22 @@ export class LiveTable<Row extends { updatedAt: number }> {
    */
   private requestRead(keys: string[] | 'all'): Promise<void> {
     if (!this.queuedRead) {
-      const request = { keys: new Set<string>(), all: false }
+      const request = { keys: new Set<string>(), all: false, done: Promise.resolve() }
       const generation = this.generation
       this.queuedRead = request
-      this.readChain = this.readChain
-        .then(async () => {
-          if (this.queuedRead === request)
-            this.queuedRead = null
-          await this.read(request, generation)
-        })
-        .catch((error) => {
-          console.warn('[client-storage] IndexedDB read failed:', error)
-        })
+      request.done = this.readChain.then(async () => {
+        if (this.queuedRead === request)
+          this.queuedRead = null
+        await this.read(request, generation)
+      })
+      // A failed read must not stop the reads after it. The caller of this read still gets the failure.
+      this.readChain = request.done.catch(() => {})
     }
     if (keys === 'all')
       this.queuedRead.all = true
     else
       keys.forEach(key => this.queuedRead!.keys.add(key))
-    return this.readChain
+    return this.queuedRead.done
   }
 
   private async read(request: { keys: Set<string>, all: boolean }, generation: number): Promise<void> {

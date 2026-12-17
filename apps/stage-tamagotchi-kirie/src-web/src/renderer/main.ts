@@ -80,10 +80,6 @@ if (import.meta.env.DEV) {
 
 const pinia = createPinia()
 const windowContext = resolveRendererWindowContext()
-const synced = setupSynced({
-  leadership: windowContext.leadership,
-})
-pinia.use(synced.pinia)
 if (import.meta.env.DEV && windowContext.leadership === 'leader-only')
   pinia.use(piniaPluginTracing)
 
@@ -103,7 +99,9 @@ if (import.meta.hot) {
 
 async function bootstrap() {
   registerProfileReloadHandler(() => window.location.reload())
-  await bootstrapClientStorage()
+  const { profile } = await bootstrapClientStorage()
+  const synced = setupSynced({ leadership: windowContext.leadership, profileId: profile.id })
+  pinia.use(synced.pinia)
 
   createApp(App)
     .use(synced.vue)

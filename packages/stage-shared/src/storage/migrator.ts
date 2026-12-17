@@ -177,9 +177,7 @@ async function readLegacyIdbStore(
     ]))
     return keys.map((key, index) => [String(key), values[index]])
   }
-  catch {
-    return []
-  }
+  // A read error must reach the boot. An empty result here would mark the move done and skip these records for good.
   finally {
     db?.close()
   }

@@ -74,8 +74,6 @@ for (const [name, source] of Object.entries(settingsSearchModules))
   settingsSearch.provide(name, source)
 
 const pinia = createPinia()
-const synced = setupSynced()
-pinia.use(synced.pinia)
 
 // TODO: vite-plugin-vue-layouts is long deprecated, replace with another layout solution
 const routeRecords = setupLayouts(routes as RouteRecordRaw[])
@@ -103,7 +101,9 @@ installDeepLinks(router)
 
 async function bootstrap() {
   registerProfileReloadHandler(() => window.location.reload())
-  await bootstrapClientStorage()
+  const { profile } = await bootstrapClientStorage()
+  const synced = setupSynced({ profileId: profile.id })
+  pinia.use(synced.pinia)
 
   const app = createApp(App)
   startErrorReporting(app, () => useSettingsAnalytics(pinia).analyticsEnabled, async (options) => {
