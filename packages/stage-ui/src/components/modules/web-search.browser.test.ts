@@ -1,5 +1,6 @@
 import en from '@proj-airi/i18n/locales/en'
 
+import { getProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
@@ -69,8 +70,8 @@ describe('web search settings', () => {
     expect(restored.configured).toBe(true)
     restored.resetState()
     await nextTick()
-    expect(localStorage.getItem('settings/web-search/deepseek-api-key')).toBe('')
-    expect(localStorage.getItem('settings/web-search/api-key')).toBe('')
+    expect(getProfileSettingValue('web-search.deepseek-api-key')).toBe('')
+    expect(getProfileSettingValue('web-search.api-key')).toBe('')
     expect(restored.enabled).toBe(false)
     expect(restored.provider).toBe('tavily')
   })

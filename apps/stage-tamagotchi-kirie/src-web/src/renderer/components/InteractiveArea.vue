@@ -9,16 +9,17 @@ import type { ChatDraftHandover } from '../../shared/eventa'
 
 import { useHostEventaInvoke } from '@proj-airi/stage-host-context'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
-import { ChatBackgroundTasks, ChatHistory, JournalPreviewModal } from '@proj-airi/stage-ui/components'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { ChatBackgroundTasks, ChatHistory } from '@proj-airi/stage-ui/components'
 import { ChatArchivedSessionCallout, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
+import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
 import { useJournalPreviewStore } from '@proj-airi/stage-ui/stores/journal-preview'
-import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
-import { BasicTextarea, GhostButton } from '@proj-airi/ui'
-import { until, useLocalStorage } from '@vueuse/core'
+import { Alert, BasicTextarea, GhostButton } from '@proj-airi/ui'
+import { until } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, provide, ref, shallowRef, toRaw, useTemplateRef, watch } from 'vue'
@@ -90,12 +91,12 @@ const chatSession = useChatSessionStore()
 const chatStream = useChatStreamStore()
 const backgroundStore = useBackgroundStore()
 const journalPreviewStore = useJournalPreviewStore()
-const airiCardStore = useAiriCardStore()
+const windowCharacterStore = useWindowCharacterStore()
 
 const { activeSessionId, messages } = storeToRefs(chatSession)
 const { streamingMessage } = storeToRefs(chatStream)
 const { activeTurns, backgroundTasks } = storeToRefs(chatStore)
-const { activeCard, activeCardId } = storeToRefs(airiCardStore)
+const { windowCharacter, windowCharacterId } = storeToRefs(windowCharacterStore)
 const { activeChatReady: chatReady, activeChatArchived: chatArchived } = storeToRefs(chatStore)
 const openSettings = useHostEventaInvoke(electronOpenSettings)
 const { startLogin } = useHostAuth()
@@ -118,6 +119,7 @@ const composer = useChatComposer<ChatImageAttachment>({
       mimeType: attachment.mimeType,
     })),
   }),
+  isErrorHandled: chatStore.isSendErrorHandled,
 })
 const {
   attachments,
@@ -127,6 +129,7 @@ const {
   removeAttachment,
   replyTarget,
   selectReply,
+  sendError,
 } = composer
 const { accept: imageAccept, addFiles: handleFilePaste, selectFiles: handleFileSelect, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
 useHearingInputChannel(messageInput)
@@ -135,7 +138,7 @@ const { openImagePreview } = journalPreviewStore
 const DOUBLE_ENTER_INTERVAL_MS = 300
 const TRAILING_NEWLINES_REGEX = /[\r\n]+$/
 type SendMode = 'enter' | 'ctrl-enter' | 'double-enter'
-const sendMode = useLocalStorage<SendMode>('ui/chat/settings/send-mode', 'enter')
+const sendMode = useProfileSetting<SendMode>(defineProfileSetting('chat', 'send-mode', { syncGroup: 'preferences' }), 'enter')
 const toolCallRenderers = {
   image_journal: JournalToolCallBlock,
   text_journal: JournalToolCallBlock,
@@ -144,9 +147,9 @@ const toolCallWidgets = {
   [WEATHER_TOOL_NAME]: weatherToolCallWidget,
 } satisfies ChatToolCallWidgetRegistry
 const latestImageEntries = computed(() => {
-  if (!activeCardId.value)
+  if (!windowCharacterId.value)
     return []
-  return backgroundStore.journalEntries.slice(0, 3)
+  return backgroundStore.getCharacterJournalEntries(windowCharacterId.value).slice(0, 3)
 })
 
 const hasSubmission = computed(() => !!messageInput.value.trim() || attachments.value.length > 0)
@@ -229,7 +232,7 @@ watch(sendMode, () => {
 })
 
 const historyMessages = computed(() => messages.value)
-const assistantLabel = computed(() => activeCard.value?.name?.trim() || undefined)
+const assistantLabel = computed(() => windowCharacter.value?.name?.trim() || undefined)
 const isActiveSessionSending = computed(() => activeTurns.value.some(turn => turn.sessionId === activeSessionId.value))
 const visibleStreamingMessage = streamingMessage
 
@@ -392,6 +395,7 @@ defineExpose({
       </div>
       <ChatHistory
         :messages="historyMessages"
+        :session-id="activeSessionId"
         :assistant-label="assistantLabel"
         :sending="isActiveSessionSending"
         :streaming-message="visibleStreamingMessage"
@@ -505,6 +509,9 @@ defineExpose({
         <p v-if="imageError" role="alert" :class="['px-2 text-sm', 'text-red-600 dark:text-red-400']">
           {{ imageError }}
         </p>
+        <Alert v-if="sendError" tone="danger" live="assertive">
+          {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
+        </Alert>
         <p v-if="pendingImages" role="status" :class="['px-2 text-sm', 'text-neutral-500']">
           {{ t('stage.chat.images.reading') }}
         </p>
@@ -555,7 +562,7 @@ defineExpose({
               :tools="requestTools"
               @recording-change="voiceActive = $event"
               @pending-change="voicePending = $event"
-              @sent="composer.clearReply()"
+              @sent="composer.markSentElsewhere()"
               @submit="handleSend"
               @configure="route => openSettings({ route })"
             />
@@ -597,7 +604,6 @@ defineExpose({
   </ChatViewportLayout>
 
   <!-- Shared Preview Modal -->
-  <JournalPreviewModal />
 </template>
 
 <style scoped>

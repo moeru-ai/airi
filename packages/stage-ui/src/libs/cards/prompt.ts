@@ -5,7 +5,7 @@ import { cardLibrary, isReplyOnlyPart } from './catalog'
 /**
  * How to write a card program: the language, the parts, the built-in functions, and which part fits which data. Tool
  * cards and reply cards share it. Only a reply card can send the next message of the owner, so only its prompt names
- * Suggestions and Input.
+ * Suggestions and Input. The cards of recipes are card scripts, which draw elements of their own (see `card-node.ts`).
  *
  * OpenUI's own prompt teaches a chat that builds whole apps. It asks the model to call tools, write Mutations, and use
  * charts and forms of another catalog, so a card prompt of its own describes only what a card uses.

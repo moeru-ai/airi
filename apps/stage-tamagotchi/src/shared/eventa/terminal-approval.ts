@@ -1,9 +1,9 @@
 import type { ChatDelivery, ChatRequestInput } from '@proj-airi/stage-shared/chat-request'
-import type { TerminalNotice } from '@proj-airi/stage-shared/terminal-approval'
+import type { TerminalNotice, TurboLane } from '@proj-airi/stage-shared/terminal-approval'
 
 import { defineEventa, defineInvokeEventa } from '@moeru/eventa'
 import { chatRequestSchema } from '@proj-airi/stage-shared/chat-request'
-import { terminalSnapshotSchema } from '@proj-airi/stage-shared/terminal-approval'
+import { terminalSnapshotSchema, turboLaneSchema } from '@proj-airi/stage-shared/terminal-approval'
 
 import * as v from 'valibot'
 
@@ -13,8 +13,8 @@ export const chatRequestCancel = defineInvokeEventa<void, { requestId: string }>
 export const chatRequestRevokeDelivery = defineInvokeEventa<void, { requestId: string }>('eventa:invoke:chat-request:revoke-delivery')
 /** Main sends this only to open chat windows. An empty event revokes all receipts on Runtime exit. */
 export const chatDeliveryChanged = defineEventa<ChatDelivery | { requestId?: string }>('eventa:event:chat-request:delivery')
-export const turboLaneSchema = v.picklist(['terminal', 'computer_use'])
-export type TurboLane = v.InferOutput<typeof turboLaneSchema>
+export { turboLaneSchema }
+export type { TurboLane }
 export const approvalGrantModeSchema = v.picklist(['ask', 'auto', 'full'])
 export type ApprovalGrantMode = v.InferOutput<typeof approvalGrantModeSchema>
 export const autoGrantUnavailableReasonSchema = v.picklist(['workspace_unavailable', 'foreground_unavailable', 'foreground_denied', 'consent_stale'])

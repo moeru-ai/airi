@@ -10,6 +10,7 @@ function createAdapter(): AnalyticsAdapter {
     getIdentityHeaders: vi.fn(() => ({ 'x-posthog-distinct-id': 'distinct-1' })),
     identify: vi.fn(),
     registerBuildInfo: vi.fn(),
+    registerFeatureFlags: vi.fn(),
     resetIdentity: vi.fn(),
     setCaptureEnabled: vi.fn(enabled => enabled),
   }
@@ -138,5 +139,65 @@ describe('analytics client', () => {
       expect(loader).toHaveBeenCalledWith({ enabled: true, userId: null })
     })
     expect(adapter.capture).not.toHaveBeenCalled()
+  })
+
+  it('applies active feature flags before flushing queued events and stays silent while capture is off', async () => {
+    const adapter = createAdapter()
+    const order: string[] = []
+    adapter.registerFeatureFlags = vi.fn((flags) => {
+      order.push(`flags:${flags ? flags.join(',') : 'null'}`)
+    })
+    adapter.capture = vi.fn((name) => {
+      order.push(`capture:${name}`)
+      return true
+    })
+    const loader = vi.fn(async () => adapter)
+    const client = new AnalyticsClient(loader)
+
+    // Registering flags while capture is off must not load the provider.
+    client.registerFeatureFlags(['memory-sync', 'chat-migration', 'memory-sync'])
+    expect(loader).not.toHaveBeenCalled()
+
+    client.holdForIdentity()
+    client.syncCapture(true)
+    client.capture('app_loaded', { platform: 'web' })
+    client.resolveIdentity('user-1')
+
+    await vi.waitFor(() => {
+      expect(adapter.capture).toHaveBeenCalledWith('app_loaded', { platform: 'web' }, undefined)
+    })
+    expect(order).toEqual([
+      'flags:chat-migration,memory-sync',
+      'capture:app_loaded',
+    ])
+
+    client.registerFeatureFlags(null)
+    expect(adapter.registerFeatureFlags).toHaveBeenLastCalledWith(null)
+  })
+
+  it('clears persisted feature flags on adapter load when policies are still unresolved', async () => {
+    const adapter = createAdapter()
+    const order: string[] = []
+    adapter.registerFeatureFlags = vi.fn((flags) => {
+      order.push(`flags:${flags ? flags.join(',') : 'null'}`)
+    })
+    adapter.capture = vi.fn((name) => {
+      order.push(`capture:${name}`)
+      return true
+    })
+    const client = new AnalyticsClient(async () => adapter)
+
+    client.holdForIdentity()
+    client.syncCapture(true)
+    client.capture('app_loaded', { platform: 'web' })
+    client.resolveIdentity('user-1')
+
+    await vi.waitFor(() => {
+      expect(adapter.capture).toHaveBeenCalledWith('app_loaded', { platform: 'web' }, undefined)
+    })
+    expect(order).toEqual([
+      'flags:null',
+      'capture:app_loaded',
+    ])
   })
 })

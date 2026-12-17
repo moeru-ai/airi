@@ -5,6 +5,7 @@ import { usePiniaSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { initializeAnalytics, isAnalyticsAvailableInBuild } from '@proj-airi/stage-ui/libs/product-signals'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useCharacterOrchestratorStore } from '@proj-airi/stage-ui/stores/character'
+import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useDevicePermissionsStore } from '@proj-airi/stage-ui/stores/device-permissions'
 import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
 import { useModsServerChannelStore } from '@proj-airi/stage-ui/stores/mods/api/channel-server'
@@ -16,6 +17,7 @@ import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useVisionStore } from '@proj-airi/stage-ui/stores/modules/vision'
 import { useOnboardingStore } from '@proj-airi/stage-ui/stores/onboarding'
+import { useProfilesStore } from '@proj-airi/stage-ui/stores/profiles'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage-model'
 import { useStartupResourcesStore } from '@proj-airi/stage-ui/stores/startup-resources'
@@ -32,6 +34,7 @@ import { getHostWebSocketConnector } from './modules/websocket-bridge'
 
 const contextBridgeStore = useContextBridgeStore()
 const authStore = useAuthStore()
+const profilesStore = useProfilesStore()
 const i18n = useI18n()
 const router = useRouter()
 const displayModelsStore = useDisplayModelsStore()
@@ -43,13 +46,14 @@ useDevicePermissionsStore().register(useDevicePermissions())
 const syncedPinia = usePiniaSynced()
 const serverChannelStore = useModsServerChannelStore()
 const characterOrchestratorStore = useCharacterOrchestratorStore()
+const chatStore = useChatStore()
 const settingsAudioDeviceStore = useSettingsAudioDevice()
 const { showingSetup } = storeToRefs(onboardingStore)
 const { isDark } = useTheme()
 const cardStore = useAiriCardStore()
 const startup = useStartupResourcesStore()
 startup.reset()
-startup.register(['auth', 'modelIndex', 'card', 'services', 'modelData', 'modelSelection', 'audio', 'route', 'model'])
+startup.register(['auth', 'modelIndex', 'card', 'chat', 'services', 'modelData', 'modelSelection', 'audio', 'route', 'model'])
 useStartupResourceTimeout('model', 120_000, () => i18n.t('stage.startup.model-timeout'))
 const startupOnboarding = ref(false)
 watch(showingSetup, (visible) => {
@@ -77,6 +81,8 @@ function registerAuthenticatedSetup() {
   stopAuthenticatedSetup ??= authStore.onAuthenticated(async () => {
     if (!syncedPinia.isLeader())
       return
+    if (authStore.isSessionVerified && !(await profilesStore.reconcileSignedInAccount()))
+      return
 
     await cardStore.configureForAuthentication(true)
     await onboardingStore.closeAfterAuthentication()
@@ -93,10 +99,12 @@ const colors = computed(() => {
   return [primaryColor, secondaryColor, tertiaryColor, isDark.value ? '#121212' : '#FFFFFF']
 })
 
-watch(settings.language, () => {
-  i18n.locale.value = settings.language.value
+watch(settings.language, (language) => {
+  if (!language)
+    return
+  i18n.locale.value = language
   document.documentElement.lang = i18n.locale.value
-})
+}, { immediate: true })
 
 watch(settings.themeColorsHue, () => {
   document.documentElement.style.setProperty('--chromatic-hue', settings.themeColorsHue.value.toString())
@@ -109,7 +117,14 @@ watch(settings.themeColorsHueDynamic, () => {
 async function loadStartup() {
   try {
     initializeAnalytics()
-    await startup.run('auth', () => authStore.initialize())
+    let profileReady = true
+    await startup.run('auth', async () => {
+      await authStore.initialize()
+      if (authStore.isAuthenticated && authStore.isSessionVerified)
+        profileReady = await profilesStore.reconcileSignedInAccount()
+    })
+    if (!profileReady)
+      return
     await startup.run('modelIndex', () => displayModelsStore.initialize())
     await startup.run('card', async () => {
       await cardStore.initialize()
@@ -117,6 +132,7 @@ async function loadStartup() {
       if (!authStore.isAuthenticated)
         await removeAuthenticationProviderConfiguration()
     })
+    await startup.run('chat', () => chatStore.initialize(syncedPinia))
     await startup.run('services', () => {
       void serverChannelStore.initialize({ possibleEvents: ['ui:configure'], connector: getHostWebSocketConnector }).catch(error => console.error('Mods server initialization failed:', error))
       contextBridgeStore.initialize()

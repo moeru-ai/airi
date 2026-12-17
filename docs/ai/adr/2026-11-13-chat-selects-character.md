@@ -1,6 +1,6 @@
 # The chat selects the character
 
-Status: proposed
+Status: superseded by [2026-12-17-character-scoped-runtime-and-window-selection.md](2026-12-17-character-scoped-runtime-and-window-selection.md)
 
 ## Context
 

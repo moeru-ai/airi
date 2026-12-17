@@ -14,6 +14,7 @@ import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-
 import { useCharacterPreviews } from '@proj-airi/stage-ui/composables/use-character-previews'
 import { useAudioContext } from '@proj-airi/stage-ui/stores/audio'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
+import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
@@ -23,7 +24,7 @@ import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage-model'
 import { useVoiceCallStore } from '@proj-airi/stage-ui/stores/voice-call'
-import { Avatar, BasicButton, BasicTextarea, ProgressiveBlur, SideDrawer } from '@proj-airi/ui'
+import { Alert, Avatar, BasicButton, BasicTextarea, ProgressiveBlur, SideDrawer } from '@proj-airi/ui'
 import { useFocusWithin } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onUnmounted, provide, shallowRef, useTemplateRef, watch } from 'vue'
@@ -45,6 +46,8 @@ import { useStageChatComposerStore } from '../../stores/chat-composer'
 const props = defineProps<{
   /** Enables Cloud announcements inside the mobile menu drawer when set by the host. */
   announcementsClient?: AnnouncementClient
+  /** Optional SemVer client version forwarded to Cloud (`null` pauses until resolved). */
+  announcementsClientVersion?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -78,6 +81,7 @@ const {
   isComposing,
   replyTarget,
   selectReply,
+  sendError,
 } = composer
 const { accept: imageAccept, addFiles, selectFiles, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
 const imageInput = useTemplateRef<HTMLInputElement>('imageInput')
@@ -194,12 +198,13 @@ const { t } = useI18n()
 
 /** The side drawer with the characters and the chats of the current character. */
 const contactsOpen = shallowRef(false)
-const { activeCard, activeCardId } = storeToRefs(useAiriCardStore())
+const { windowCharacter, windowCharacterId } = storeToRefs(useWindowCharacterStore())
 const characterPreviews = useCharacterPreviews()
-const activeCharacterName = computed(() => activeCard.value?.name ?? t('stage.character-switcher.empty'))
+const activeCharacterName = computed(() => windowCharacter.value?.name ?? t('stage.character-switcher.empty'))
+const assistantLabel = computed(() => windowCharacter.value?.name?.trim() || undefined)
 const cardsReady = computed(() => useAiriCardStore().ready)
 /** A device without characters shows how to create one in place of the history. */
-const noCharacter = computed(() => cardsReady.value && !activeCard.value)
+const noCharacter = computed(() => cardsReady.value && !windowCharacter.value)
 /** The second line of the title names the open chat, as its row does, so the user knows where they are without the drawer. */
 const activeChatName = useActiveChatName()
 /** A pick on the rail of the drawer opens the last chat of the character, as the panel of a wide screen does. See `useCharacterPick`. */
@@ -386,7 +391,7 @@ onUnmounted(() => {
       >
         <!-- Display model previews are portrait. Align them to the top so the circle keeps the head. -->
         <Avatar
-          :src="characterPreviews.get(activeCardId)"
+          :src="characterPreviews.get(windowCharacterId)"
           :class="['block size-10 rounded-full bg-neutral-200/70 text-neutral-600 dark:bg-neutral-700/70 dark:text-neutral-300', '[&_[data-avatar-image]]:object-top']"
         >
           <template #fallback>
@@ -417,6 +422,7 @@ onUnmounted(() => {
           v-model:character-voice-enabled="characterVoiceEnabled"
           :view-controls-available="viewControlsAvailable"
           :announcements-client="props.announcementsClient"
+          :announcements-client-version="props.announcementsClientVersion"
           @open-view-controls="openViewControls"
         />
       </div>
@@ -458,6 +464,8 @@ onUnmounted(() => {
             v-if="!viewControlsEnabled && !noCharacter"
             variant="mobile"
             :messages="historyMessages"
+            :session-id="activeSessionId"
+            :assistant-label="assistantLabel"
             :sending="isActiveSessionSending"
             :streaming-message="visibleStreamingMessage"
             :readonly="chatArchived"
@@ -587,6 +595,9 @@ onUnmounted(() => {
           <p v-if="imageError" role="alert" :class="['px-3 py-1 text-xs text-red-600 dark:text-red-400']">
             {{ imageError }}
           </p>
+          <Alert v-if="sendError" tone="danger" live="assertive">
+            {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
+          </Alert>
           <p v-if="pendingImages" role="status" :class="['px-3 py-1 text-xs text-neutral-500']">
             {{ t('stage.chat.images.reading') }}
           </p>
@@ -655,7 +666,7 @@ onUnmounted(() => {
               @active-change="voiceCovering = $event"
               @recording-change="voiceRecording = $event"
               @pending-change="voicePending = $event"
-              @sent="composer.clearReply()"
+              @sent="composer.markSentElsewhere()"
               @submit="handleSend"
               @configure="route => router.push(route)"
             />

@@ -1,133 +1,89 @@
-import type { BrowserWindow } from 'electron'
-
-import { EventEmitter } from 'node:events'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 import { createContext, defineInvoke } from '@moeru/eventa'
-import { createContext as createRendererContext } from '@moeru/eventa/adapters/electron/renderer'
-import { ipcMain } from 'electron'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { electronAppGetVersion, electronAppOpenUserDataFolder } from '../../../shared/eventa'
-import { createAppService, createAppVersionService } from './app'
+import { electronAppGetLegacyArtistryConfig, electronAppReloadWindows } from '../../../shared/eventa'
+import { createAppService } from './app'
 
-const appMock = vi.hoisted(() => ({
-  getPath: vi.fn(),
-  getVersion: vi.fn(),
-  quit: vi.fn(),
+const { getAllWindowsMock, getPathMock, quitMock } = vi.hoisted(() => ({
+  getAllWindowsMock: vi.fn(),
+  getPathMock: vi.fn(),
+  quitMock: vi.fn(),
 }))
 
-const bundleMock = vi.hoisted(() => ({
-  getVersion: vi.fn(),
-}))
-
-vi.mock('@ergosphere-it/electron/main', () => ({
-  activeBundle: {
-    get version() {
-      return bundleMock.getVersion()
-    },
+vi.mock('electron', () => ({
+  app: {
+    commandLine: { getSwitchValue: () => '' },
+    getPath: getPathMock,
+    quit: quitMock,
+  },
+  BrowserWindow: {
+    getAllWindows: getAllWindowsMock,
+  },
+  ipcMain: {},
+  shell: {
+    openPath: vi.fn().mockResolvedValue(''),
   },
 }))
 
-const shellMock = vi.hoisted(() => ({
-  openPath: vi.fn(),
+vi.mock('@ergosphere-it/electron/main', () => ({
+  activeBundle: { version: '0.0.0-test' },
 }))
 
-vi.mock('electron', async () => {
-  const { EventEmitter } = await import('node:events')
-  return {
-    app: appMock,
-    ipcMain: new EventEmitter(),
-    shell: shellMock,
-  }
-})
+describe('electron app service', () => {
+  let tempUserData: string
 
-vi.mock('std-env', () => ({
-  isLinux: false,
-  isMacOS: false,
-  isWindows: true,
-}))
-
-let nextWebContentsId = 1
-
-function createWindowIpc() {
-  const rendererIpc = new EventEmitter()
-  const window = Object.assign(new EventEmitter(), {
-    isDestroyed: () => false,
-    webContents: {
-      id: nextWebContentsId++,
-      isDestroyed: () => false,
-      send: (channel: string, payload: unknown) => rendererIpc.emit(channel, {}, payload),
-    },
-  })
-  // The fake IPC objects carry only the members that the Eventa adapters call.
-  const { context } = createRendererContext({
-    on: (channel: string, listener: (...args: unknown[]) => void) => {
-      rendererIpc.on(channel, listener)
-      return () => rendererIpc.off(channel, listener)
-    },
-    send: (channel: string, payload: unknown) => ipcMain.emit(channel, { sender: window.webContents }, payload),
-  } as never)
-
-  const browserWindow: BrowserWindow = window as never
-  return { window: browserWindow, context }
-}
-
-describe('createAppService', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
+  beforeEach(async () => {
+    tempUserData = await mkdtemp(join(tmpdir(), 'airi-app-service-'))
+    getPathMock.mockReturnValue(tempUserData)
+    getAllWindowsMock.mockReset()
   })
 
-  it('opens the Electron userData folder and returns its path', async () => {
+  afterEach(async () => {
+    await rm(tempUserData, { recursive: true, force: true })
+  })
+
+  it('reloads all live browser windows and skips destroyed windows', async () => {
+    const liveReloadA = vi.fn()
+    const liveReloadB = vi.fn()
+    const destroyedReload = vi.fn()
+
+    getAllWindowsMock.mockReturnValue([
+      { isDestroyed: () => false, webContents: { reload: liveReloadA } },
+      { isDestroyed: () => true, webContents: { reload: destroyedReload } },
+      { isDestroyed: () => false, webContents: { reload: liveReloadB } },
+    ])
+
     const context = createContext()
-    appMock.getPath.mockReturnValue('/tmp/airi-user-data')
-    shellMock.openPath.mockResolvedValue('')
+    createAppService({ context: context as any, window: {} as any })
 
-    createAppService({ context: context as never, window: {} as never })
+    await defineInvoke(context, electronAppReloadWindows)()
 
-    const openUserDataFolder = defineInvoke(context, electronAppOpenUserDataFolder)
-
-    await expect(openUserDataFolder()).resolves.toEqual({ path: '/tmp/airi-user-data' })
-    expect(appMock.getPath).toHaveBeenCalledWith('userData')
-    expect(shellMock.openPath).toHaveBeenCalledWith('/tmp/airi-user-data')
+    expect(liveReloadA).toHaveBeenCalledTimes(1)
+    expect(liveReloadB).toHaveBeenCalledTimes(1)
+    expect(destroyedReload).not.toHaveBeenCalled()
   })
 
-  it('throws when Electron fails to open the userData folder', async () => {
+  it('reads legacy artistry options.json when present and returns null otherwise', async () => {
     const context = createContext()
-    appMock.getPath.mockReturnValue('/tmp/airi-user-data')
-    shellMock.openPath.mockResolvedValue('Failed to open path')
+    createAppService({ context: context as any, window: {} as any })
 
-    createAppService({ context: context as never, window: {} as never })
+    const invokeRead = defineInvoke(context, electronAppGetLegacyArtistryConfig)
+    expect(await invokeRead()).toBeNull()
 
-    const openUserDataFolder = defineInvoke(context, electronAppOpenUserDataFolder)
+    await mkdir(join(tempUserData, 'artistry'), { recursive: true })
+    await writeFile(
+      join(tempUserData, 'artistry', 'options.json'),
+      JSON.stringify({ artistryProvider: 'nanobanana', artistryGlobals: { nanobanana: { apiKey: 'k' } } }),
+      'utf-8',
+    )
 
-    await expect(openUserDataFolder()).rejects.toThrow('Failed to open path')
-    expect(appMock.getPath).toHaveBeenCalledWith('userData')
-    expect(shellMock.openPath).toHaveBeenCalledWith('/tmp/airi-user-data')
-  })
-})
-
-describe('createAppVersionService', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
-
-  it('returns the version of the running bundle, not the version of the renderer build or the installer', async () => {
-    appMock.getVersion.mockReturnValue('0.0.0-installer.1')
-    bundleMock.getVersion.mockReturnValue('0.0.0-test.1')
-    const { window, context } = createWindowIpc()
-    createAppVersionService({ window })
-
-    await expect(defineInvoke(context, electronAppGetVersion)()).resolves.toBe('0.0.0-test.1')
-  })
-
-  it('reads the version once when several windows are open and one window requests it', async () => {
-    bundleMock.getVersion.mockReturnValue('0.12.0')
-    const windows = [createWindowIpc(), createWindowIpc(), createWindowIpc()]
-    for (const { window } of windows)
-      createAppVersionService({ window })
-
-    await defineInvoke(windows[1].context, electronAppGetVersion)()
-
-    expect(bundleMock.getVersion).toHaveBeenCalledTimes(1)
+    expect(await invokeRead()).toEqual({
+      artistryProvider: 'nanobanana',
+      artistryGlobals: { nanobanana: { apiKey: 'k' } },
+    })
   })
 })

@@ -12,6 +12,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CardView from '../../../../libs/cards/card-view.vue'
+import ChatBubblePart from './bubble-part.vue'
 import HitPill from './hit-pill.vue'
 import ToolCallPayload from './tool-call-payload.vue'
 
@@ -43,6 +44,8 @@ const props = withDefaults(defineProps<{
   interrupted?: boolean
   /** The id of the reply that holds the calls. */
   messageId?: string
+  /** Conversation id of the reply so tool card generation uses that character's model. */
+  sessionId?: string
   /** Whether a call that a rerun can rebuild shows the rerun action. */
   canRerun?: boolean
 }>(), {
@@ -84,7 +87,7 @@ const calls = computed(() => {
     const state = receipt?.interrupted || reading?.failed ? 'error' as const : resolveToolCallBlockState(result)
     // A desktop call keeps its receipt. Other results fall back to a card when no widget reads them.
     const read = !receipt && !reading && state === 'done' ? readToolCardCall(item.toolCall.toolName, item.toolCall.args, result?.result) : undefined
-    const cardCall: ToolCardCall | undefined = read && { ...read, callId: `${props.messageId}/${item.key}`, toolName: item.toolCall.toolName, args: item.toolCall.args, summary, locale: locale.value }
+    const cardCall: ToolCardCall | undefined = read && { ...read, callId: `${props.messageId}/${item.key}`, toolName: item.toolCall.toolName, args: item.toolCall.args, summary, locale: locale.value, ...(props.sessionId ? { sessionId: props.sessionId } : {}) }
     return {
       ...item,
       // A model summary can describe an intention. Only the receipt describes the outcome.
@@ -100,7 +103,7 @@ const calls = computed(() => {
       state,
       result: result?.result,
       widget: widget && reading ? { component: widget.component, ...reading } : undefined,
-      reply: widget?.reply && reading ? { component: widget.reply, props: reading.props } : undefined,
+      reply: reading?.reply,
       cardCall,
       card: cardCall ? toolCards.viewOf(cardCall) : undefined,
     }
@@ -389,7 +392,7 @@ function rerun(item: ToolCallGroupItem) {
     </HitPill>
     <template v-for="call in calls" :key="`reply-${call.key}`">
       <TransitionVertical :duration="edgeDuration">
-        <component :is="call.reply.component" v-if="call.reply" v-bind="call.reply.props" />
+        <ChatBubblePart v-if="call.reply" :part="{ id: `reply:${call.key}`, ...call.reply }" :place="{ messageId, partId: `reply:${call.key}` }" />
       </TransitionVertical>
     </template>
   </div>

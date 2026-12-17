@@ -1,12 +1,16 @@
 import type { AnnouncementContent } from '@proj-airi/stage-ui/composables/announcements'
 import type { EffectScope } from 'vue'
 
-import { useAnnouncementReadState, useAnnouncements } from '@proj-airi/stage-ui/composables/announcements'
+import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { useBuildInfo } from '@proj-airi/stage-ui/composables'
+import { normalizeAnnouncementClientVersion, useAnnouncementReadState, useAnnouncements } from '@proj-airi/stage-ui/composables/announcements'
 import { CLOUD_ANNOUNCEMENTS_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { computed, effectScope, onScopeDispose, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+
+import { electronAppGetVersion } from '../../shared/eventa'
 
 interface AnnouncementsSource {
   announcements: Readonly<{ value: readonly AnnouncementContent[] }>
@@ -39,7 +43,27 @@ interface AnnouncementsSource {
 export function useDesktopAnnouncements() {
   const featureFlags = useFeatureFlagsStore()
   const auth = useAuthStore()
+  const buildInfo = useBuildInfo()
+  const getAppVersion = useElectronEventaInvoke(electronAppGetVersion)
   const { locale } = useI18n()
+
+  // Main owns the active bundle version (packaging or hot updates can differ from buildInfo).
+  // Keep null until resolved so the first Cloud query already carries the real desktop version.
+  const clientVersion = shallowRef<string | null>(null)
+  let versionRequest: Promise<void> | undefined
+
+  function ensureClientVersion() {
+    if (clientVersion.value !== null || versionRequest)
+      return
+    versionRequest = Promise.resolve()
+      .then(() => getAppVersion())
+      .then((version) => {
+        clientVersion.value = normalizeAnnouncementClientVersion(version) || normalizeAnnouncementClientVersion(buildInfo.version)
+      })
+      .catch(() => {
+        clientVersion.value = normalizeAnnouncementClientVersion(buildInfo.version)
+      })
+  }
 
   const enabled = computed(() => featureFlags.isEnabled(CLOUD_ANNOUNCEMENTS_FLAG.key))
   const source = shallowRef<AnnouncementsSource>()
@@ -53,9 +77,10 @@ export function useDesktopAnnouncements() {
     if (!on)
       return
 
+    ensureClientVersion()
     scope = effectScope()
     source.value = scope.run(() => {
-      const { announcements, loading, error, refresh } = useAnnouncements('desktop', locale)
+      const { announcements, loading, error, refresh } = useAnnouncements('desktop', locale, { clientVersion })
       const { unreadAnnouncements, nextAutoOpenAnnouncement, markSeen, markAutoOpenDismissed } = useAnnouncementReadState(announcements, {
         signedIn: () => auth.isAuthenticated && auth.hasCredentials,
         accountId: () => auth.user?.id ?? '',
