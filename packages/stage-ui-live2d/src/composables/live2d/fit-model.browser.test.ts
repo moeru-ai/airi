@@ -8,7 +8,7 @@ async function setViewport(width: number, height: number) {
   await page.viewport(width, height)
   await vi.waitFor(() => {
     expect(window.innerWidth).toBe(width)
-    expect(window.matchMedia('(max-width: 768px)').matches).toBe(width <= 768)
+    expect(window.matchMedia('(min-width: 768px)').matches).toBe(width >= 768)
   })
 }
 
@@ -64,5 +64,23 @@ describe('useFitModel', () => {
     await setViewport(390, 844)
     canvas.value = { width: 390, height: 844 }
     await expect.poll(() => fit.value.y).toBe(844 * 0.75)
+  })
+
+  it('keeps the desktop anchor at 768px and lifts at 767px to match mobile chat layout (Issue #3770)', async () => {
+    await setViewport(768, 1024)
+
+    vi.stubEnv('RUNTIME_ENVIRONMENT', 'capacitor')
+    const pocketAtMd = useFitModel({ width: 768, height: 1024 }, { width: 1000, height: 1000 })
+    await expect.poll(() => pocketAtMd.value.y).toBe(1024)
+
+    vi.stubEnv('RUNTIME_ENVIRONMENT', 'browser')
+    const webAtMd = useFitModel({ width: 768, height: 1024 }, { width: 1000, height: 1000 })
+    expect(webAtMd.value.y).toBe(1024)
+
+    await setViewport(767, 1024)
+
+    vi.stubEnv('RUNTIME_ENVIRONMENT', 'capacitor')
+    const pocketBelowMd = useFitModel({ width: 767, height: 1024 }, { width: 1000, height: 1000 })
+    await expect.poll(() => pocketBelowMd.value.y).toBe(1024 * 0.75)
   })
 })
