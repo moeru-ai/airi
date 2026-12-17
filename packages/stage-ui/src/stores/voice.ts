@@ -34,7 +34,7 @@ import { useLlmStreamingControlStore } from './ai/chat-llm/streaming-control'
 import { useAudioContext, useSpeakingStore } from './audio'
 import { useChatStore } from './chat'
 import { useChatSessionStore } from './chat/session-store'
-import { startsInputOnSpeech, useHearingStore } from './modules/hearing'
+import { listensContinuously, startsInputOnSpeech, useHearingStore } from './modules/hearing'
 import { useSpeechStore } from './modules/speech'
 import { useSettingsAudioDevice } from './settings/audio-device'
 import { useSpeakerTrackerStore } from './speaker-tracker'
@@ -93,7 +93,7 @@ export const useVoiceStore = defineStore('voice', () => {
    * Submission removes the entry.
    */
   const callInputs = new Set<string>()
-  const { drafts, frontDraftId, acceptSpeech, sendDraft, discardDraft, discardAutomaticDrafts, hasAutomaticDrafts, editDraft, selectDraft } = useVoiceDrafts(
+  const { drafts, frontDraftId, acceptSpeech, sendDraft, discardDraft, discardAutomaticDrafts, editDraft, selectDraft } = useVoiceDrafts(
     report,
     () => requestTools?.(),
     (submission) => {
@@ -169,16 +169,12 @@ export const useVoiceStore = defineStore('voice', () => {
     { grants: ['input-control'], onError: event => report(event.error) },
   )
 
-  /**
-   * Pauses continuous listening and active voice calls after HTTP 402,
-   * discards pending automatic submissions, and shows one clear notice.
-   */
+  /** Halts automatic voice loops on HTTP 402 without disabling manual Push to Talk or duplicating notices. */
   function pauseForPaymentRequired(failedTurn?: TurnRef) {
-    const hasAutomaticActivity = devices.enabled
+    const continuousListeningActive = Boolean(listening) || (devices.listening && listensContinuously(hearing.inputMode))
+    const hasAutomaticActivity = continuousListeningActive
       || callActive.value
-      || Boolean(listening)
       || pendingAutoTurns.size > 0
-      || hasAutomaticDrafts()
       || [...inFlightInputs].some(attempt => attempt.cause !== 'control')
 
     if (!paymentPaused.value && !hasAutomaticActivity)
@@ -195,7 +191,7 @@ export const useVoiceStore = defineStore('voice', () => {
     pendingAutoTurns.clear()
     for (const [key, turn] of turnsToCancel) {
       if (key !== failedKey)
-        void chat.cancelTurn(turn).catch(() => {})
+        void chat.cancelTurn(turn, { silent: true }).catch(() => {})
     }
 
     for (const attempt of inFlightInputs) {
@@ -204,7 +200,7 @@ export const useVoiceStore = defineStore('voice', () => {
     }
 
     endCall()
-    if (devices.enabled)
+    if (devices.enabled && listensContinuously(hearing.inputMode))
       devices.enabled = false
     void stopListening()
     presentedInput = undefined

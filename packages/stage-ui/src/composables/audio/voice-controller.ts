@@ -26,6 +26,7 @@ export function useVoiceController(options: UseVoiceControllerOptions) {
   const error = shallowRef<string>()
   let inputId: string | undefined
   let stopState: (() => void) | undefined
+  const errorObservers = new Set<() => void>()
   const controller = markRaw(new VoiceController<AudioNode>({ ...controllerOptions, audio: devices.input }))
   watch(() => devices.input, input => controller.replaceAudio(input), { flush: 'sync' })
 
@@ -38,13 +39,29 @@ export function useVoiceController(options: UseVoiceControllerOptions) {
     stopState?.()
     stopState = attempt.subscribe((next) => {
       state.value = next
-      if (next.phase === 'settled' && next.outcome.status === 'failed') {
-        if (onInputError)
-          onInputError(next.outcome.error)
-        else
-          error.value = errorMessageFrom(next.outcome.error)
-      }
     })
+
+    // Keep failure observation attached until settlement even after a newer input replaces the active UI state.
+    let settled = false
+    const observer: { stop?: () => void } = {}
+    observer.stop = attempt.subscribe((next) => {
+      if (next.phase !== 'settled')
+        return
+      settled = true
+      observer.stop?.()
+      if (observer.stop)
+        errorObservers.delete(observer.stop)
+      if (next.outcome.status !== 'failed')
+        return
+      if (onInputError)
+        onInputError(next.outcome.error)
+      else if (attempt.id === inputId)
+        error.value = errorMessageFrom(next.outcome.error)
+    })
+    if (settled)
+      observer.stop()
+    else
+      errorObservers.add(observer.stop)
   })
 
   // Each document version reaches the view. A document of a replaced input is ignored.
@@ -60,6 +77,9 @@ export function useVoiceController(options: UseVoiceControllerOptions) {
 
   onScopeDispose(() => {
     stopState?.()
+    for (const stop of errorObservers)
+      stop()
+    errorObservers.clear()
     void controller.close().catch(cause => console.error('Voice controller cleanup failed', cause))
   })
 
