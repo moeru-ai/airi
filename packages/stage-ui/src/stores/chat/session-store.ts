@@ -7,6 +7,7 @@ import type { ChatHistoryItem, ChatPartWake } from '../../types/chat'
 import type { ChatSessionImportOrigin, ChatSessionMeta, ChatSessionRecord, ChatSessionsExport, ChatSessionsIndex, ChatSessionTask, StoredVoiceInterruption } from '../../types/chat-session'
 
 import { errorMessageFrom } from '@moeru/std'
+import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { cloneDeep } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
@@ -65,8 +66,6 @@ export interface DeleteChatMessagePayload {
  * and so a future schema migration / manual replay can recover them.
  */
 const OUTBOX_MAX_ATTEMPTS = 5
-/** Single canonical index scope inside each isolated `profile-<id>` database. */
-const PROFILE_CHAT_STORAGE_ID = 'profile'
 const cloudAttachmentOptions = { apiFetch: authedFetch, serverUrl: SERVER_URL }
 
 const useChatSessionSelectionStore = defineStore('chat-session-selection', () => {
@@ -144,7 +143,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
   /** Local index scope within this profile's isolated database. Never changes on sign-out. */
   function getStorageScopeId() {
-    return PROFILE_CHAT_STORAGE_ID
+    return PROFILE_CHAT_SCOPE_ID
   }
 
   /** Verified signed-in cloud account allowed to sync with this window's boot profile, or null when offline/blocked. */

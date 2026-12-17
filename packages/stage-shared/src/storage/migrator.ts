@@ -6,7 +6,9 @@ import { ANTI_FOUC_STORAGE_KEYS, writeAntiFoucMirror } from './anti-fouc'
 import {
   BLOBS_STORES,
   CLIENT_STORAGE_SCHEMA_VERSION,
+  deleteIndexedDatabaseByName,
   DEVICE_STORES,
+  generateProfileId,
   idbGet,
   idbGetAll,
   idbPut,
@@ -17,19 +19,52 @@ import {
   openProfileDatabase,
   PROFILE_STORES,
 } from './client-db'
+import { planLegacyLocalStore, planLegacyRecipeState } from './legacy-v0-plan'
 import { resolveLegacyLocalStorageDescriptor, resolveProfileSettingDescriptor } from './settings-catalog'
 
 export const V0_MIGRATED_AT_KEY = 'meta/v0-migrated-at'
 export const SCHEMA_VERSION_KEY = 'meta/schema-version'
-export const UNIFIED_CHAT_INDEX_STORAGE_KEY = 'local:chat/index/profile'
 
 const MIGRATION_LOCK_NAME = 'airi:client-storage:migrate-v0-v1'
 const LEGACY_CARDS_STORAGE_KEY = 'airi-cards'
 const LEGACY_TOOL_CARDS_STORAGE_KEY = 'tool-cards/cards'
 const LEGACY_MEMORY_ENTRIES_STORAGE_KEY = 'memory/entries'
 const LEGACY_RECIPES_STORAGE_KEY = 'recipes/custom'
+/** The `localStorage` keys of v0 that hold a whole collection. Each of them moves into an object store. */
+const LEGACY_COLLECTION_STORAGE_KEYS = new Set<string>([
+  LEGACY_CARDS_STORAGE_KEY,
+  LEGACY_TOOL_CARDS_STORAGE_KEY,
+  LEGACY_MEMORY_ENTRIES_STORAGE_KEY,
+  LEGACY_RECIPES_STORAGE_KEY,
+])
+
+/** The base that v0 put before each key of the `local` and the `outbox` storage. Both shared the `keyval-store` database. */
+const LEGACY_LOCAL_KEY_BASE = 'airi-local:'
+const LEGACY_OUTBOX_KEY_BASE = 'airi-sync-queue:'
+
+/** The IndexedDB databases of v0, with the object store that held the records of each. */
+const LEGACY_DATABASES = {
+  keyval: { name: 'keyval-store', store: 'keyval' },
+  device: { name: 'localforage', store: 'keyvaluepairs' },
+  chatAssets: { name: 'airi-chat-assets', store: 'assets' },
+  memory: { name: 'airi-memory', store: 'entries' },
+  recipes: { name: 'airi-recipes', store: 'recipes' },
+  recipeStorage: { name: 'airi-recipe-storage', store: 'records' },
+  stickers: { name: 'airi-sticker-library', store: 'records' },
+  trash: { name: 'airi-trash', store: 'items' },
+} as const
 
 const ANTI_FOUC_KEY_SET = new Set<string>(Object.values(ANTI_FOUC_STORAGE_KEYS))
+
+/**
+ * Tells whether the migrator moved this `localStorage` key of v0 into IndexedDB.
+ * The mirrors that paint the first frame, and every key that the catalog does not know, are not such keys.
+ */
+function isMigratedLegacyLocalStorageKey(key: string): boolean {
+  if (LEGACY_COLLECTION_STORAGE_KEYS.has(key))
+    return true
+  return !ANTI_FOUC_KEY_SET.has(key) && resolveLegacyLocalStorageDescriptor(key) !== undefined
+}
 
 export interface LegacyDesktopArtistryConfig {
   artistryProvider?: string
@@ -42,19 +77,14 @@ export interface V0MigrationOptions {
 
 export interface V0MigrationResult {
   migrated: boolean
+  /** The account that the initial profile binds to after the move, when v0 names one. */
   detectedBoundAccountId: string | null
+  /** The other accounts that have chats on this device. Each got its own profile. */
+  separatedAccountIds: string[]
   migratedSettingsCount: number
   migratedCharactersCount: number
   migratedToolCardsCount: number
   migratedIdbEntriesCount: number
-}
-
-interface LegacyChatIndexLike {
-  userId?: string
-  characters?: Record<string, {
-    activeSessionId?: string
-    sessions?: Record<string, { updatedAt?: number, [key: string]: unknown }>
-  }>
 }
 
 /**
@@ -165,37 +195,6 @@ async function readLegacyIdbStore(
   }
 }
 
-function mergeLegacyChatIndexes(indexes: LegacyChatIndexLike[]): LegacyChatIndexLike | null {
-  if (indexes.length === 0)
-    return null
-
-  const mergedCharacters: NonNullable<LegacyChatIndexLike['characters']> = {}
-  for (const index of indexes) {
-    if (!index?.characters || typeof index.characters !== 'object')
-      continue
-    for (const [characterId, charIndex] of Object.entries(index.characters)) {
-      const existingChar = mergedCharacters[characterId] ?? { activeSessionId: charIndex.activeSessionId, sessions: {} }
-      const mergedSessions = { ...existingChar.sessions }
-      for (const [sessionId, meta] of Object.entries(charIndex.sessions ?? {})) {
-        const current = mergedSessions[sessionId]
-        const currentUpdatedAt = typeof current?.updatedAt === 'number' ? current.updatedAt : -1
-        const nextUpdatedAt = typeof meta?.updatedAt === 'number' ? meta.updatedAt : -1
-        if (!current || nextUpdatedAt >= currentUpdatedAt)
-          mergedSessions[sessionId] = meta
-      }
-      mergedCharacters[characterId] = {
-        activeSessionId: charIndex.activeSessionId || existingChar.activeSessionId,
-        sessions: mergedSessions,
-      }
-    }
-  }
-
-  return {
-    userId: 'profile',
-    characters: mergedCharacters,
-  }
-}
-
 async function runWithMigrationLock<T>(task: () => Promise<T>): Promise<T> {
   const locks = (globalThis.navigator as Navigator & {
     locks?: { request: <R>(name: string, fn: () => Promise<R>) => Promise<R> }
@@ -210,6 +209,7 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
     return {
       migrated: false,
       detectedBoundAccountId: null,
+      separatedAccountIds: [],
       migratedSettingsCount: 0,
       migratedCharactersCount: 0,
       migratedToolCardsCount: 0,
@@ -223,6 +223,7 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
     return {
       migrated: false,
       detectedBoundAccountId: null,
+      separatedAccountIds: [],
       migratedSettingsCount: 0,
       migratedCharactersCount: 0,
       migratedToolCardsCount: 0,
@@ -250,7 +251,6 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
   const toolCardRows: StoredToolCardRow[] = []
   const legacyLocalStorageMemoryRows: Array<{ id: string, value: unknown }> = []
   const legacyLocalStorageRecipeRows: Array<{ id: string, value: unknown }> = []
-  const localStorageKeysToRemove: string[] = []
 
   // 1. Migrate legacy localStorage keys (settings, characters, tool cards).
   const storage = typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null
@@ -284,7 +284,6 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
               }
             }
           }
-          localStorageKeysToRemove.push(key)
         }
         catch {}
         continue
@@ -306,7 +305,6 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
               }
             }
           }
-          localStorageKeysToRemove.push(key)
         }
         catch {}
         continue
@@ -333,7 +331,6 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
               }
             }
           }
-          localStorageKeysToRemove.push(key)
         }
         catch {}
         continue
@@ -359,7 +356,6 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
               }
             }
           }
-          localStorageKeysToRemove.push(key)
         }
         catch {}
         continue
@@ -399,9 +395,6 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
           })
         }
       }
-
-      if (!ANTI_FOUC_KEY_SET.has(key))
-        localStorageKeysToRemove.push(key)
     }
   }
 
@@ -457,51 +450,37 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
     legacyRecipeStorage,
     legacyStickers,
     legacyTrash,
-  ] = await Promise.all([
-    readLegacyIdbStore('keyval-store', 'keyval', existingDbNames),
-    readLegacyIdbStore('localforage', 'keyvaluepairs', existingDbNames),
-    readLegacyIdbStore('airi-chat-assets', 'assets', existingDbNames),
-    readLegacyIdbStore('airi-memory', 'entries', existingDbNames),
-    readLegacyIdbStore('airi-recipes', 'recipes', existingDbNames),
-    readLegacyIdbStore('airi-recipe-storage', 'records', existingDbNames),
-    readLegacyIdbStore('airi-sticker-library', 'records', existingDbNames),
-    readLegacyIdbStore('airi-trash', 'items', existingDbNames),
-  ])
+  ] = await Promise.all(
+    [
+      LEGACY_DATABASES.keyval,
+      LEGACY_DATABASES.device,
+      LEGACY_DATABASES.chatAssets,
+      LEGACY_DATABASES.memory,
+      LEGACY_DATABASES.recipes,
+      LEGACY_DATABASES.recipeStorage,
+      LEGACY_DATABASES.stickers,
+      LEGACY_DATABASES.trash,
+    ].map(database => readLegacyIdbStore(database.name, database.store, existingDbNames)),
+  )
 
-  const syncMetaRows: Array<{ key: string, value: unknown }> = []
   const blobRows: Array<{ key: string, value: unknown }> = []
   const memoryRows: Array<{ id: string, value: unknown }> = [...legacyLocalStorageMemoryRows]
   const recipeRows: Array<{ id: string, value: unknown }> = [...legacyLocalStorageRecipeRows]
-  const recipeStateRows: Array<{ key: string, value: unknown }> = []
   const assetsIndexRows: Array<{ key: string, value: unknown }> = []
   const trashRows: Array<{ key: string, value: unknown }> = []
 
-  const syncedAccounts = new Set<string>()
-  const legacyChatIndexes: LegacyChatIndexLike[] = []
-
+  // v0 kept the chats of each account apart. The plan gives each account its own profile, so they stay apart.
+  const localPlan = planLegacyLocalStore(
+    legacyKeyval
+      .filter(([rawKey]) => rawKey.startsWith(LEGACY_LOCAL_KEY_BASE))
+      .map(([rawKey, value]) => [rawKey.slice(LEGACY_LOCAL_KEY_BASE.length), value] as const),
+  )
+  const recipeStatePlan = planLegacyRecipeState(legacyRecipeStorage, localPlan)
+  const syncMetaRows: Array<{ key: string, value: unknown }> = [...localPlan.initialRows]
   for (const [rawKey, value] of legacyKeyval) {
-    if (rawKey.startsWith('airi-local:')) {
-      const subKey = rawKey.slice('airi-local:'.length)
-      if ((subKey === 'document-sync-accounts/character-cards' || subKey === 'document-sync-accounts/character-memories') && Array.isArray(value)) {
-        for (const accountId of value) {
-          if (typeof accountId === 'string' && accountId.trim())
-            syncedAccounts.add(accountId.trim())
-        }
-      }
-      if (subKey.startsWith('chat/index/') && value && typeof value === 'object') {
-        legacyChatIndexes.push(value as LegacyChatIndexLike)
-      }
-      syncMetaRows.push({ key: `local:${subKey}`, value })
-    }
-    else if (rawKey.startsWith('airi-sync-queue:')) {
-      const subKey = rawKey.slice('airi-sync-queue:'.length)
-      syncMetaRows.push({ key: `outbox:${subKey}`, value })
-    }
+    if (rawKey.startsWith(LEGACY_OUTBOX_KEY_BASE))
+      syncMetaRows.push({ key: `outbox:${rawKey.slice(LEGACY_OUTBOX_KEY_BASE.length)}`, value })
   }
-
-  const mergedChatIndex = mergeLegacyChatIndexes(legacyChatIndexes)
-  if (mergedChatIndex)
-    syncMetaRows.push({ key: UNIFIED_CHAT_INDEX_STORAGE_KEY, value: mergedChatIndex })
 
   for (const [key, value] of legacyLocalforage)
     blobRows.push({ key: `device:${key}`, value })
@@ -511,8 +490,6 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
     memoryRows.push({ id: key, value })
   for (const [key, value] of legacyRecipes)
     recipeRows.push({ id: key, value })
-  for (const [key, value] of legacyRecipeStorage)
-    recipeStateRows.push({ key, value })
   for (const [key, value] of legacyStickers) {
     if (key.startsWith('images:'))
       blobRows.push({ key: `stickers-images:${key.slice('images:'.length)}`, value })
@@ -527,16 +504,43 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
     idbPutMany(blobsDb, BLOBS_STORES.files, blobRows),
     idbPutMany(profileDb, PROFILE_STORES.memories, memoryRows),
     idbPutMany(profileDb, PROFILE_STORES.recipes, recipeRows),
-    idbPutMany(profileDb, PROFILE_STORES.recipeState, recipeStateRows),
+    idbPutMany(profileDb, PROFILE_STORES.recipeState, recipeStatePlan.initialRows),
     idbPutMany(profileDb, PROFILE_STORES.assetsIndex, assetsIndexRows),
     idbPutMany(profileDb, PROFILE_STORES.trash, trashRows),
   ])
 
-  // 4. Attribute the initial profile to a prior synced cloud account when unambiguous.
-  let detectedBoundAccountId: string | null = null
-  if (syncedAccounts.size === 1) {
-    detectedBoundAccountId = [...syncedAccounts][0]
-    const profileRow = await idbGet<LocalProfile>(deviceDb, DEVICE_STORES.profiles, profileId)
+  // 4. Give each other account that has chats on this device its own profile.
+  // A run that stopped before the marker can run again. It finds the profile of an account by the account, so it
+  // creates no second profile.
+  const profileRows = await idbGetAll<LocalProfile>(deviceDb, DEVICE_STORES.profiles)
+  let separatedEntriesCount = 0
+  for (const [accountId, rows] of localPlan.accountRows) {
+    let accountProfile = profileRows.find(row => row.boundAccountId === accountId)
+    if (!accountProfile) {
+      accountProfile = {
+        id: generateProfileId(),
+        name: `Profile ${profileRows.length + 1}`,
+        boundAccountId: accountId,
+        createdAt: now,
+        lastUsedAt: now,
+      }
+      profileRows.push(accountProfile)
+      await idbPut(deviceDb, DEVICE_STORES.profiles, accountProfile)
+    }
+
+    const accountDb = await openProfileDatabase(accountProfile.id)
+    const recipeStateRows = recipeStatePlan.accountRows.get(accountId) ?? []
+    await Promise.all([
+      idbPutMany(accountDb, PROFILE_STORES.syncMeta, [...rows, { key: SCHEMA_VERSION_KEY, value: CLIENT_STORAGE_SCHEMA_VERSION }]),
+      idbPutMany(accountDb, PROFILE_STORES.recipeState, recipeStateRows),
+    ])
+    separatedEntriesCount += rows.length + recipeStateRows.length
+  }
+
+  // 5. Bind the initial profile to the account that used this device last, when v0 names one.
+  const detectedBoundAccountId = localPlan.primaryAccountId
+  if (detectedBoundAccountId) {
+    const profileRow = profileRows.find(row => row.id === profileId)
     if (profileRow && profileRow.boundAccountId === null) {
       await idbPut(deviceDb, DEVICE_STORES.profiles, {
         ...profileRow,
@@ -546,15 +550,12 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
     }
   }
 
-  // 5. Remove migrated legacy keys from localStorage (leaving only anti-FOUC mirrors and auth tokens).
-  if (storage) {
-    for (const key of localStorageKeysToRemove) {
-      try {
-        storage.removeItem(key)
-      }
-      catch {}
-    }
-  }
+  // NOTICE:
+  // The records of v0 stay where they are after the move: the `localStorage` keys and the IndexedDB databases.
+  // The move reads every card, connection, and setting once. A wrong mapping that shows after a release needs the
+  // source records for a repair, and a device without an account has no other copy.
+  // Source/context: `docs/ai/adr/2026-12-17-local-profiles.md`, milestone M4.
+  // Removal condition: two stable releases after M1. The step that removes the migrator calls `purgeLegacyV0Storage`.
 
   // 6. Stamp migration markers in both `device` and `profile-<id>`.
   await Promise.all([
@@ -579,10 +580,11 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
   return {
     migrated: true,
     detectedBoundAccountId,
+    separatedAccountIds: [...localPlan.accountRows.keys()],
     migratedSettingsCount: profileSettingRows.length + deviceSettingRows.length,
     migratedCharactersCount: characterRows.length,
     migratedToolCardsCount: toolCardRows.length,
-    migratedIdbEntriesCount: syncMetaRows.length + blobRows.length + memoryRows.length + recipeRows.length + recipeStateRows.length + assetsIndexRows.length + trashRows.length,
+    migratedIdbEntriesCount: syncMetaRows.length + blobRows.length + memoryRows.length + recipeRows.length + recipeStatePlan.initialRows.length + assetsIndexRows.length + trashRows.length + separatedEntriesCount,
   }
 }
 
@@ -591,4 +593,36 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
  */
 export async function migrateV0ToV1(profileId: string, options?: V0MigrationOptions): Promise<V0MigrationResult> {
   return await runWithMigrationLock(() => executeV0ToV1Migration(profileId, options))
+}
+
+/**
+ * Removes the records of v0 that the migrator left in place: its `localStorage` keys and its IndexedDB databases.
+ *
+ * Use when:
+ * - The user deletes the data of the device. The kept records hold the same chats, cards, and API keys.
+ * - The migrator is removed, two stable releases after M1.
+ *
+ * The marker of the migration stays in `device`, so the next start does not move the removed records again.
+ */
+export async function purgeLegacyV0Storage(): Promise<void> {
+  const storage = typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : null
+  if (storage) {
+    const keys: string[] = []
+    for (let index = 0; index < storage.length; index++) {
+      const key = storage.key(index)
+      if (key !== null && isMigratedLegacyLocalStorageKey(key))
+        keys.push(key)
+    }
+    for (const key of keys)
+      storage.removeItem(key)
+  }
+
+  if (!isIndexedDbAvailable())
+    return
+  const existingNames = await listExistingDatabaseNames()
+  await Promise.all(
+    Object.values(LEGACY_DATABASES)
+      .filter(database => !existingNames || existingNames.has(database.name))
+      .map(database => deleteIndexedDatabaseByName(database.name)),
+  )
 }

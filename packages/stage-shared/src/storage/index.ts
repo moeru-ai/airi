@@ -60,11 +60,22 @@ export {
 } from './entity-cache'
 
 export {
+  type LegacyChatIndex,
+  type LegacyLocalPlan,
+  type LegacyRecipeStatePlan,
+  type LegacyRow,
+  mergeLegacyChatIndexes,
+  planLegacyLocalStore,
+  planLegacyRecipeState,
+  PROFILE_CHAT_SCOPE_ID,
+} from './legacy-v0-plan'
+
+export {
   type LegacyDesktopArtistryConfig,
   migrateV0ToV1,
   parseLegacyLocalStorageValue,
+  purgeLegacyV0Storage,
   SCHEMA_VERSION_KEY,
-  UNIFIED_CHAT_INDEX_STORAGE_KEY,
   V0_MIGRATED_AT_KEY,
   type V0MigrationOptions,
   type V0MigrationResult,

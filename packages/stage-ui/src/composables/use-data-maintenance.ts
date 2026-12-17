@@ -3,7 +3,7 @@ import type { StoreGeneric } from 'pinia'
 import type { DataExportAdapter, DataImportAdapter } from '../libs/data-transfer'
 
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
-import { clearActiveProfileSettings } from '@proj-airi/stage-shared/storage'
+import { clearActiveProfileSettings, purgeLegacyV0Storage } from '@proj-airi/stage-shared/storage'
 import { useSettingsScreenAmbientLight } from '@proj-airi/stage-shared/stores/screen-ambient-light'
 import { useSettingsLive2d } from '@proj-airi/stage-ui-live2d/composables/live2d'
 import { useLive2dParams } from '@proj-airi/stage-ui-live2d/stores/model-parameters'
@@ -193,6 +193,8 @@ export function useDataMaintenance() {
     await clearSherpawModelAssets()
     await clearActiveProfileSettings()
     await profilesStore.resetAllProfiles()
+    // The records of the earlier storage layout stay after the upgrade. They hold the same chats, cards, and API keys.
+    await purgeLegacyV0Storage()
   }
 
   async function resetDesktopApplicationState() {

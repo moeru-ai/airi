@@ -17,6 +17,7 @@ import localeMessages from '@proj-airi/i18n/locales'
 import { errorMessageFrom } from '@moeru/std'
 import {
   getProfileSettingValue,
+  PROFILE_CHAT_SCOPE_ID,
   setProfileSettingValue,
   softDeleteProfileSetting,
   useProfileCharactersRef,
@@ -947,21 +948,20 @@ export const useAiriCardStore = defineStore('airi-card', () => {
    * so a used starter card is kept as an ordinary card. The stores of chats and memory import this store, so read their
    * records directly.
    */
-  async function isCardUsed(cardId: string, ownerIds: readonly string[]) {
+  async function isCardUsed(cardId: string) {
     if ((await memoryRepo.list()).some(entry => entry.persona === cardId))
       return true
-    for (const ownerId of new Set(ownerIds)) {
-      const sessions = (await chatSessionsRepo.getIndex(ownerId))?.characters[cardId]?.sessions ?? {}
-      for (const sessionId of Object.keys(sessions)) {
-        if ((await chatSessionsRepo.getSessionMessages(sessionId))?.some(message => message.role === 'user'))
-          return true
-      }
+    // A profile has one chat space. It holds the chats from before the sign-in and the chats of the account.
+    const sessions = (await chatSessionsRepo.getIndex(PROFILE_CHAT_SCOPE_ID))?.characters[cardId]?.sessions ?? {}
+    for (const sessionId of Object.keys(sessions)) {
+      if ((await chatSessionsRepo.getSessionMessages(sessionId))?.some(message => message.role === 'user'))
+        return true
     }
     return false
   }
 
   /** The unedited and unused starter card, when the account already has a card on the server. */
-  async function findReplaceableStarterCard(client: DocumentSyncClient, ownerId: string) {
+  async function findReplaceableStarterCard(client: DocumentSyncClient) {
     const seed = uneditedStarterSeed()
     if (!seed)
       return
@@ -972,17 +972,16 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       return
     if (!documents.some(document => document.deletedAt === null))
       return
-    // Chats from before the sign-in belong to the local user.
-    if (await isCardUsed(seed.cardId, ['local', ownerId]))
+    if (await isCardUsed(seed.cardId))
       return
     return uneditedStarterSeed()?.cardId
   }
 
   /** Removes the starter card that the cards of the account replace. The card never reached the server. */
-  async function removeReplacedStarterCard(cardId: string, ownerId: string) {
+  async function removeReplacedStarterCard(cardId: string) {
     // The user can talk to the card or it can remember something while the run waits for the server.
     // A used card stays, and the next run uploads it. Check first, so no `await` runs between the checks and the removal.
-    if (await isCardUsed(cardId, ['local', ownerId]))
+    if (await isCardUsed(cardId))
       return
     // The user can edit the card during the run. An edited card stays and the next run uploads it.
     // A card of the account that this device cannot read gives no replacement, so the starter card stays.
@@ -1037,7 +1036,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     // The user can edit the card or talk to it during the request. Read the record and the usage again after it.
     const seed = uneditedStarterSeed()
-    if (!seed || await isCardUsed(seed.cardId, ['local', userId.value]))
+    if (!seed || await isCardUsed(seed.cardId))
       return false
     if (generation !== starterRefreshGeneration || uneditedStarterSeed()?.cardId !== seed.cardId)
       return false
@@ -1216,7 +1215,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     // can save the downloaded cards and then fail, and its retry must not upload the starter card.
     const pendingStarterCardId = starterSeed.value?.cardId
     const replacedStarterCardId = pendingStarterCardId && !storedState?.documents[pendingStarterCardId]
-      ? await findReplaceableStarterCard(syncClient, ownerId)
+      ? await findReplaceableStarterCard(syncClient)
       : undefined
 
     const { state, refused } = await synchronize({
@@ -1252,7 +1251,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     if (userId.value !== ownerId)
       return
     if (replacedStarterCardId)
-      await removeReplacedStarterCard(replacedStarterCardId, ownerId)
+      await removeReplacedStarterCard(replacedStarterCardId)
     // A starter card that an account accepted belongs to that account. Another account must not replace it, because
     // its chats and memory live in that account, and the removal would sync back there as a deletion.
     if (starterSeed.value && state.documents[starterSeed.value.cardId])

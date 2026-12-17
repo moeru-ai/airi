@@ -43,7 +43,8 @@ export async function bootstrapClientStorage(options?: V0MigrationOptions): Prom
   bootstrapPromise = (async () => {
     let profile = await hydrateProfilesFromDevice()
     const migration = await migrateV0ToV1(profile.id, options)
-    if (migration.detectedBoundAccountId)
+    // The migrator can bind the initial profile and add a profile for each other account.
+    if (migration.migrated)
       profile = await hydrateProfilesFromDevice()
 
     await Promise.all([
