@@ -782,6 +782,112 @@ it('keeps the session locked until a cancelled tool settles without replaying it
   expect(JSON.stringify(requests.at(-1)?.messages)).not.toMatch(/scope-hold-with-tool|tool-returned-after-cancel/)
 })
 
+async function hasOrdinaryLease(sessionId: string) {
+  const { held } = await navigator.locks.query()
+  return held?.some(lock => lock.mode === 'shared' && lock.name?.includes(sessionId)) ?? false
+}
+
+// https://github.com/moeru-ai/airi/pull/3853#discussion_r4962611499
+// ROOT CAUSE:
+//
+// A cancelled request settles before its local executor returns.
+// Keep the ordinary mode lease until both have settled.
+it('holds ordinary mode through cancellation until the local callback settles (Issue #3853)', async () => {
+  const entered = Promise.withResolvers<void>()
+  const finish = Promise.withResolvers<void>()
+  const turnId = 'ordinary-pending-note'
+  let offered = false
+  const { chat, pinia, sessionId } = await mountChat({ respond: async () => {
+    if (!offered) {
+      offered = true
+      return fixtureToolCall('ordinary-note-call')
+    }
+    return fixtureCompletion('Synthetic response')
+  } })
+  const execute = registerNoteReader(pinia, async () => {
+    entered.resolve()
+    await finish.promise
+    return 'Synthetic note'
+  })
+  const sending = chat.send({ sessionId, messageId: turnId, text: 'Read a test note', tools: [{ name: 'fixture_read_note' }] })
+    .then(() => undefined, () => undefined)
+  try {
+    await Promise.race([entered.promise, sending.then(() => {
+      throw new Error('The synthetic callback did not start')
+    })])
+    expect(await hasOrdinaryLease(sessionId)).toBe(true)
+    await chat.cancelTurn({ sessionId, turnId })
+    await sending
+    expect(await hasOrdinaryLease(sessionId)).toBe(true)
+  }
+  finally {
+    finish.resolve()
+    await sending
+  }
+
+  await expect.poll(() => hasOrdinaryLease(sessionId)).toBe(false)
+  await chat.enableTaskContexts(sessionId)
+  expect(execute).toHaveBeenCalledTimes(1)
+})
+
+// https://github.com/moeru-ai/airi/pull/3853#discussion_r4962611485
+// ROOT CAUSE:
+//
+// Rerun only checked task mode before running the callback and storing its result.
+// Hold the ordinary mode lease through the callback, history write and end hook.
+it('holds ordinary mode throughout a historical callback and its history write (Issue #3853)', async () => {
+  const { chat, pinia, sessionId, sessions, requests } = await mountChat()
+  const entered = Promise.withResolvers<void>()
+  const finish = Promise.withResolvers<void>()
+  const endEntered = Promise.withResolvers<void>()
+  const endFinish = Promise.withResolvers<void>()
+  const toolCallId = 'historical-test-note'
+  const messageId = 'synthetic-history'
+  const toolName = 'fixture_read_note'
+  const args = '{}'
+  const execute = registerNoteReader(pinia, async () => {
+    entered.resolve()
+    await finish.promise
+    return 'Synthetic rerun result'
+  })
+  await sessions.storeMessage(sessionId, {
+    id: messageId,
+    createdAt: 1,
+    role: 'assistant',
+    content: '',
+    slices: [{ type: 'tool-call', toolCall: { toolCallId, toolCallType: 'function', toolName, args } }],
+    tool_results: [],
+  })
+  chat.onToolCallRerunEnd(async () => {
+    endEntered.resolve()
+    await endFinish.promise
+  })
+
+  const rerun = chat.rerunToolCall({ sessionId, messageId, toolCallId, toolName, args, tools: [{ name: toolName }] })
+  try {
+    await Promise.race([entered.promise, rerun.then(() => {
+      throw new Error('The synthetic callback did not start')
+    })])
+    expect(await hasOrdinaryLease(sessionId)).toBe(true)
+    finish.resolve()
+    await Promise.race([endEntered.promise, rerun.then(() => {
+      throw new Error('The end hook did not start')
+    })])
+    expect(JSON.stringify(sessions.getSessionMessages(sessionId))).toContain('Synthetic rerun result')
+    expect(await hasOrdinaryLease(sessionId)).toBe(true)
+  }
+  finally {
+    finish.resolve()
+    endFinish.resolve()
+    await rerun
+  }
+
+  await expect.poll(() => hasOrdinaryLease(sessionId)).toBe(false)
+  await chat.enableTaskContexts(sessionId)
+  expect(requests).toHaveLength(0)
+  expect(execute).toHaveBeenCalledTimes(1)
+})
+
 it('rejects a non-local image and unsupported provider-managed search before sending either request', async () => {
   const { chat, sessions, sessionId, requests, provider, providerSpy } = await mountChat()
   await chat.enableTaskContexts()

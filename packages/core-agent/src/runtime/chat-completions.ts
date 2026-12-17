@@ -15,7 +15,7 @@ import { DecisionStepLimitReached } from './decision-budget'
 import { createGeneration } from './generation'
 import { createContinuationScope, mergeRequestHeaders, replaceProviderConfig, supportsContentArray, supportsTools } from './request-context'
 import { RequestSwitch } from './request-switch'
-import { createTaskDispatch } from './task-dispatch'
+import { createTaskDispatch, trackLocalToolExecutors } from './task-dispatch'
 import { toAiriStreamEvent } from './xsai-events'
 
 /** Projects one context snapshot and returns only the newly generated turn. */
@@ -93,7 +93,7 @@ export function streamChatCompletions(input: {
           topP: next.topP,
           maxTokens: next.maxTokens ?? input.options?.maxTokens,
           headers: mergeRequestHeaders(nextRequest.config.headers, next.headers),
-          tools: toolsSupported && next.tools?.length ? (dispatch?.trackTools(next.tools) ?? next.tools) : undefined,
+          tools: toolsSupported && next.tools?.length ? trackLocalToolExecutors(next.tools, input.options) : undefined,
           toolChoice: undefined,
         })
         contentArraySupported = supportsContentArray(next.model, nextRequest, input.options)
@@ -157,7 +157,7 @@ export function streamChatCompletions(input: {
     streamOptions: { includeUsage: true },
     // A configured budget stops only after the current model step settles all tool calls.
     stopWhen: not(hasToolCall()),
-    tools: dispatch?.trackTools(input.tools) ?? input.tools,
+    tools: trackLocalToolExecutors(input.tools, input.options),
     onEvent: async (event) => {
       const mapped = toAiriStreamEvent(event)
       if (mapped)

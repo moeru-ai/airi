@@ -172,6 +172,7 @@ export interface ChatOrchestratorSendOptions {
   attachments?: ChatAttachment[]
   /** Tool definitions passed through to the LLM stream port. */
   tools?: StreamOptions['tools']
+  onLocalToolStart?: StreamOptions['onLocalToolStart']
   /**
    * Maximum model decision steps. Each step can contain any number of tool calls.
    * @default 30
@@ -1219,6 +1220,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         headers,
         ...(scope ? { contextDispatch: { scope: scope.id, routeTag: scope.routeTag, assertCurrent: scope.assertCurrent, onEffectPossible: scope.onEffectPossible } } : {}),
         providerId: activeProvider,
+        onLocalToolStart: options.onLocalToolStart,
         // A resolved prompt replaces the composed system message, so it must carry the same supplement.
         resolveStep: resolveOwnerStep
           ? async () => {

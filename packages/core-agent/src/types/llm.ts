@@ -73,6 +73,8 @@ export interface StreamOptions {
     /** True only when the resolved model accepts image content in this request. */
     supportsVisionInput?: boolean
   }) => Promise<Conversation>
+  /** Enter an ordinary turn's local executor and return its settlement callback. */
+  onLocalToolStart?: () => () => void
   /** Per-request host guard for task-scoped stateless dispatch, including continuations and retries. */
   contextDispatch?: {
     scope: string

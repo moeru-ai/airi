@@ -1664,7 +1664,7 @@ export const useChatStore = defineStore('chat', () => {
     start: (options: ChatOrchestratorSendOptions) => ReturnType<typeof runtime.submit>,
   ) {
     if (!captured)
-      return taskContext.runOrdinary(sessionId, () => start(options))
+      return taskContext.runOrdinary(sessionId, onLocalToolStart => start({ ...options, onLocalToolStart }))
     assertTaskInputSupported(options)
     await assertTaskMediaInput(options.attachments, { sessionId, stored: true, signal: options.signal })
     const providerId = options.providerId ?? activeProvider.value
@@ -2234,8 +2234,15 @@ export const useChatStore = defineStore('chat', () => {
     if (!await chatSession.loadSession(payload.sessionId))
       throw new Error('Failed to load the target chat session')
 
-    await taskContext.assertMode(payload.sessionId, false, 'Historical tool rerun is not supported inside experimental task working sets')
+    const request = await taskContext.runOrdinary(
+      payload.sessionId,
+      () => ({ done: rerunOrdinaryToolCall(payload) }),
+      'Historical tool rerun is not supported inside experimental task working sets',
+    )
+    await request.done
+  }
 
+  async function rerunOrdinaryToolCall(payload: ChatToolCallRerunPayload) {
     // NOTICE:
     // A rerun has no submission, so a Host cannot admit its tools by an earlier
     // turn. Give it its own turn label and announce it, so a listener can open

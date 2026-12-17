@@ -4,6 +4,31 @@ import type { StreamOptions } from '../types/llm'
 
 type ProviderFetch = (url: URL, init: RequestInit) => Promise<Response>
 
+/** Track the actual local executor, not a tool offer or the provider's early cancellation result. */
+export function trackLocalToolExecutors(tools: Tool[] | undefined, options: StreamOptions | undefined) {
+  const guard = options?.contextDispatch
+  if (!guard && !options?.onLocalToolStart)
+    return tools
+  return tools?.map((tool) => {
+    if (typeof tool.execute !== 'function')
+      return tool
+    return {
+      ...tool,
+      execute: async (value, invocation) => {
+        options?.abortSignal?.throwIfAborted()
+        guard?.assertCurrent()
+        const settled = guard ? guard.onEffectPossible?.() : options?.onLocalToolStart?.()
+        try {
+          return await tool.execute(value, invocation)
+        }
+        finally {
+          settled?.()
+        }
+      },
+    } satisfies Tool
+  })
+}
+
 /** Wraps the actual SDK boundary without adding, replaying or granting any tool. */
 export function createTaskDispatch(options: StreamOptions | undefined, protocol: 'chat-completions' | 'responses') {
   const configured = options?.contextDispatch
@@ -14,27 +39,6 @@ export function createTaskDispatch(options: StreamOptions | undefined, protocol:
   let expected: string | undefined
   let localExecutors = new Set<string>()
   let sdkToolsAvailable = false
-
-  function trackTools(tools: Tool[] | undefined) {
-    return tools?.map((tool) => {
-      if (typeof tool.execute !== 'function')
-        return tool
-      return {
-        ...tool,
-        execute: async (value, invocation) => {
-          options?.abortSignal?.throwIfAborted()
-          guard.assertCurrent()
-          const settled = guard.onEffectPossible?.()
-          try {
-            return await tool.execute(value, invocation)
-          }
-          finally {
-            settled?.()
-          }
-        },
-      } satisfies Tool
-    })
-  }
 
   function expectPayload(items: unknown[], tools?: Tool[]) {
     options?.abortSignal?.throwIfAborted()
@@ -67,5 +71,5 @@ export function createTaskDispatch(options: StreamOptions | undefined, protocol:
     }
   }
 
-  return { expectPayload, fetch, trackTools }
+  return { expectPayload, fetch }
 }

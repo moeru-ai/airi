@@ -8,16 +8,13 @@ import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
 import * as v from 'valibot'
 
+import { taskContextStorageKey as key, taskScopeMarkerSchema } from '../../libs/task-context-storage'
 import { assertTaskUserMedia } from './task-context-media'
 import { resolveTaskEvidence, TASK_EVIDENCE_LIMIT, taskEvidenceEventSchema, taskEvidenceKey, taskEvidenceText, taskEvidenceTurn, textDigest } from './task-evidence'
 
+export { TASK_CONTEXT_STORAGE_PREFIX } from '../../libs/task-context-storage'
+
 const id = v.pipe(v.string(), v.minLength(1), v.maxLength(512))
-const scopeMarkerSchema = v.strictObject({
-  version: v.literal(1),
-  key: v.pipe(v.string(), v.minLength(1)),
-  incarnation: id,
-  enabled: v.boolean(),
-})
 const memberSchema = v.strictObject({ id, taskId: id, role: v.picklist(['user', 'assistant']) })
 const taskSchema = v.strictObject({
   id,
@@ -66,9 +63,6 @@ export interface TaskContextRequest extends NonNullable<ChatOrchestratorSendOpti
   release: () => void
 }
 
-/** Persisted sidecar contains only task metadata, ordered exact-reference source IDs and hashes, never message content or runtime authority. */
-export const TASK_CONTEXT_STORAGE_PREFIX = 'airi.experimental.task-context.v1:'
-
 interface TaskProviderRoute {
   providerId?: string
   request: GenerationRequest
@@ -93,10 +87,6 @@ async function routeIdentity({ providerId, request, headers: overrides }: TaskPr
   const credentialInput = JSON.stringify([request.protocol, apiKey ?? null, [...headers]])
   const tag = await textDigest(credentialInput)
   return { providerId, endpoint: String(baseURL), model, tag }
-}
-
-function key(binding: Binding) {
-  return TASK_CONTEXT_STORAGE_PREFIX + JSON.stringify([binding.actor, binding.sessionId, binding.createdAt])
 }
 
 /** Compare the same JSON across reloads regardless of object insertion order in IndexedDB. */
@@ -283,7 +273,7 @@ export function createTaskContexts(ports: Ports) {
   async function readMarker(sessionId: string): Promise<ChatTaskScopeMarker | undefined> {
     try {
       const raw = await ports.readMarker(sessionId)
-      return raw == null ? undefined : v.parse(scopeMarkerSchema, raw)
+      return raw == null ? undefined : v.parse(taskScopeMarkerSchema, raw)
     }
     catch {
       throw missingScope()
@@ -309,8 +299,12 @@ export function createTaskContexts(ports: Ports) {
       throw new Error(message)
   }
 
-  /** An ordinary turn cannot overlap another window's exclusive scope change. */
-  async function runOrdinary<T extends { done: Promise<unknown> }>(sessionId: string, start: () => T, message?: string): Promise<T> {
+  /** Hold task mode off through the request and its active local executors. */
+  async function runOrdinary<T extends { done: Promise<unknown> }>(
+    sessionId: string,
+    start: (onLocalToolStart?: ChatOrchestratorSendOptions['onLocalToolStart']) => T,
+    message?: string,
+  ): Promise<T> {
     const bound = ports.binding(sessionId)
     if (!bound || !globalThis.navigator?.locks) {
       await assertMode(sessionId, false, message)
@@ -323,9 +317,28 @@ export function createTaskContexts(ports: Ports) {
       assertBinding(bound)
       await assertMode(sessionId, false, message)
       assertBinding(bound)
-      const request = start()
-      started.resolve(request)
-      await request.done.catch(() => {})
+      const idle = Promise.withResolvers<void>()
+      let activeExecutors = 0
+      let closed = false
+      try {
+        const request = start(() => {
+          if (closed)
+            throw new Error('The ordinary request has already settled')
+          activeExecutors++
+          return () => {
+            if (--activeExecutors === 0 && closed)
+              idle.resolve()
+          }
+        })
+        started.resolve(request)
+        await request.done.catch(() => {})
+      }
+      finally {
+        // The caller sees cancellation immediately. Only the mode lease waits for running tools.
+        closed = true
+        if (activeExecutors > 0)
+          await idle.promise
+      }
     }).catch(started.reject)
     return await started.promise
   }

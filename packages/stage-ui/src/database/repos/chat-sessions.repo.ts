@@ -1,7 +1,11 @@
+import type { TaskContextOwner } from '../../libs/task-context-storage'
 import type { ChatSessionRecord, ChatSessionsIndex } from '../../types/chat-session'
+
+import * as v from 'valibot'
 
 import { chatAssetIdsOf, extractInlineChatAssets } from '../../libs/chat-assets'
 import { sha256Hex } from '../../libs/file-transfer/transfer'
+import { sessionTaskContextKey, taskScopeMarkerSchema } from '../../libs/task-context-storage'
 import { storage } from '../storage'
 import { chatAssetsRepo } from './chat-assets.repo'
 
@@ -119,9 +123,38 @@ export const chatSessionsRepo = {
   },
 
   // Cleanup
-  /** Assets that no other session owns are deleted with the session. */
-  async deleteSession(sessionId: string) {
-    await storage.removeItem(`local:chat/sessions/${sessionId}`)
+  /** Delete only the stored conversation named by the caller's owner and creation time. */
+  async deleteSession(sessionId: string, owner: TaskContextOwner) {
+    const recordKey = `local:chat/sessions/${sessionId}`
+    // Read the stored identity without getSession(), which can migrate inline message assets.
+    const record = await storage.getItemRaw<Partial<Pick<ChatSessionRecord, 'meta'>>>(recordKey)
+    if (!record)
+      return
+
+    const key = sessionTaskContextKey(sessionId, owner)
+    if (record.meta?.sessionId !== sessionId || sessionTaskContextKey(sessionId, record.meta) !== key)
+      throw new Error('The stored chat does not match the deletion target.')
+
+    const marker = await this.getTaskScope(sessionId)
+    if (marker != null) {
+      const parsed = v.safeParse(taskScopeMarkerSchema, marker)
+      if (!parsed.success || parsed.output.key !== key)
+        throw new Error('The stored task scope does not match the deletion target.')
+    }
+
+    try {
+      const sidecars = globalThis.window?.localStorage
+      if (!sidecars && marker != null)
+        throw new Error('Local task storage is unavailable.')
+      sidecars?.removeItem(key)
+    }
+    catch (error) {
+      // An anchored working set must keep its record and marker if removal fails.
+      if (marker != null)
+        throw error
+      // Optional localStorage must not block deletion of an ordinary conversation.
+    }
+    await storage.removeItem(recordKey)
     await storage.removeItem(taskScopeKey(sessionId))
     ownedAssets.delete(sessionId)
     await chatAssetsRepo.releaseOwner(sessionId)
@@ -229,9 +262,10 @@ export const chatSessionsRepo = {
   async clear(userId: string) {
     const index = await this.getIndex(userId)
     if (index) {
-      for (const charIndex of Object.values(index.characters)) {
-        for (const sessionId of Object.keys(charIndex.sessions)) {
-          await this.deleteSession(sessionId)
+      for (const [characterId, charIndex] of Object.entries(index.characters)) {
+        for (const [sessionId, meta] of Object.entries(charIndex.sessions)) {
+          if (meta.sessionId === sessionId && meta.userId === userId && meta.characterId === characterId)
+            await this.deleteSession(sessionId, meta)
         }
       }
       await storage.removeItem(`local:chat/index/${userId}`)
