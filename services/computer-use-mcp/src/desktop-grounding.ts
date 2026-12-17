@@ -28,6 +28,7 @@ import type {
 import { differenceInMilliseconds } from 'date-fns'
 
 import { captureAXTree } from './accessibility'
+import { classifyPerception, perceptionHints, VISIBLE_TARGET_LIMIT } from './active-perception'
 import { captureChromeSemantics, chromeElementsToTargetCandidates } from './chrome-semantic-adapter'
 import { boundsIoU } from './snap-resolver'
 import { captureScreenshotWithDeadline } from './utils/screenshot'
@@ -264,18 +265,21 @@ export function formatGroundingForAgent(
     lines.push('  No interactable targets found.')
   }
   else {
-    const visibleTargetLimit = 40
     lines.push(`  Targets (${snapshot.targetCandidates.length}):`)
-    for (const candidate of snapshot.targetCandidates.slice(0, visibleTargetLimit)) {
+    for (const candidate of snapshot.targetCandidates.slice(0, VISIBLE_TARGET_LIMIT)) {
       const { id, source, role, label, bounds, confidence } = candidate
       const focused = candidate.focused ? ' [focused]' : ''
       const disabled = candidate.enabled === false ? ' [disabled]' : ''
       lines.push(`    [${id}] ${source} ${role} "${label}"${focused}${disabled} @(${bounds.x},${bounds.y} ${bounds.width}x${bounds.height}) conf=${confidence.toFixed(2)}`)
     }
-    if (snapshot.targetCandidates.length > visibleTargetLimit) {
-      lines.push(`    ... and ${snapshot.targetCandidates.length - visibleTargetLimit} more`)
+    if (snapshot.targetCandidates.length > VISIBLE_TARGET_LIMIT) {
+      lines.push(`    ... and ${snapshot.targetCandidates.length - VISIBLE_TARGET_LIMIT} more`)
     }
   }
+
+  const issue = classifyPerception(snapshot)
+  if (issue !== 'none')
+    lines.push(`  Hint: ${perceptionHints[issue]}`)
 
   return lines.join('\n')
 }

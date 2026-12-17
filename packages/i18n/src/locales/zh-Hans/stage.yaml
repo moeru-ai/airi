@@ -278,6 +278,53 @@ chat:
     shown: '显示 {count} / {total} 个设备'
   web-search-tool-call:
     results: '“{query}” 的搜索结果 · {count} 条'
+  export-recovery-preview:
+    local:
+      product: 电脑操作
+      scope: 本机演示
+      heading: 图纸导出核验
+      intro: 只核对本次生成的 SVG 样本，不访问你的图纸。
+      files: 文件清单
+      loading: 正在读取记录
+      writes: 尝试写入次数
+      reads: 只读核验次数
+      connecting: 正在连接
+      reconnect: 重连并只读核验 C.svg
+      edit: 模拟修改 C 的源图
+      close: 结束本次核验
+      refresh: 重新读取状态
+      basis: 核验依据是源图版本和导出文件的 SHA-256 摘要。未检查图纸的视觉内容。
+      javascript: 请启用 JavaScript 后重新打开本机演示。
+      unknown: 当前进度未知
+      ended: 本次核验已结束
+      ended-detail: 本次记录已失效。可以关闭此页。
+      waiting: 断线，核验暂停
+      waiting-detail: C.svg 的导出请求已送达，但还没收到结果。重连只读取文件，不会再次导出。
+      checked: 三份图纸均已核对
+      checked-detail: C.svg 的版本和摘要都匹配。现在可以模拟修改源图，检查哪些核验记录会失效。
+      edited: 只有 C.svg 的旧记录失效
+      edited-detail: 源图版本已变。A.svg 和 B.svg 的记录仍然有效。演示不会重新导出文件。
+      mismatch: 文件摘要不符
+      mismatch-detail: 请检查 C.svg 的来源。本次核验不能确认导出成功。
+      offline: 暂时无法核实进度
+      offline-detail: 请重新读取本机状态。此操作不会重发上一个请求。
+    title: 图纸导出
+    sample: 预览 · 模拟数据
+    progress: '已核对 {count}/{total} 份'
+    closed: 核验已结束
+    closed-note: 当前没有可用的核验记录，不代表导出失败。
+    matched-note: 三份文件的版本和摘要都一致。未检查 PDF 能否打开。
+    waiting-note: '先核对 {name} 的版本和文件摘要，再决定是否重新导出。'
+    stale-note: '只需重新核对 {name}，另两份的记录仍然有效。'
+    unknown-note: 重新导出前，请先核对当前文件。
+    state:
+      matched: 版本和摘要一致
+      waiting: 指令已送达，文件待核对
+      stale: 原核验记录已失效
+      unknown: 缺少当前证据
+      not-sent: 未发出导出指令
+      mismatch: 核对结果不符
+      unavailable: 记录不可用
   tool-calls:
     computer-use:
       review: '桌面结果待核实，共 {count} 次工具调用'
@@ -528,6 +575,7 @@ render-error:
     模型 ID：{modelId}
     错误：{error}
 startup:
+  migrating: 正在升级数据…
   failed: 启动失败
   failed-resource: 无法加载{resource}
   recover: 请重试。如果仍然失败，请查看下方的错误详情。

@@ -3,6 +3,7 @@ import type { StoreGeneric } from 'pinia'
 import type { DataExportAdapter, DataImportAdapter } from '../libs/data-transfer'
 
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
+import { clearActiveProfileSettings, purgeLegacyV0Storage } from '@proj-airi/stage-shared/storage'
 import { useSettingsScreenAmbientLight } from '@proj-airi/stage-shared/stores/screen-ambient-light'
 import { useSettingsLive2d } from '@proj-airi/stage-ui-live2d/composables/live2d'
 import { useLive2dParams } from '@proj-airi/stage-ui-live2d/stores/model-parameters'
@@ -31,6 +32,7 @@ import { usePhotonStore } from '../stores/modules/photon'
 import { useSpeechStore } from '../stores/modules/speech'
 import { useWebSearchStore } from '../stores/modules/web-search'
 import { useOnboardingStore } from '../stores/onboarding'
+import { useProfilesStore } from '../stores/profiles'
 import { useProviderStore } from '../stores/providers/provider'
 import { useRecipesStore } from '../stores/recipes'
 import { useSettings, useSettingsAudioDevice } from '../stores/settings'
@@ -119,6 +121,7 @@ export function useDataMaintenance() {
   const minecraftStore = useMinecraftStore()
   const mcpStore = useMcpStore()
   const onboardingStore = useOnboardingStore()
+  const profilesStore = useProfilesStore()
   const airiCardStore = useAiriCardStore()
   const memoryStore = useMemoryStore()
   const recipesStore = useRecipesStore()
@@ -188,6 +191,10 @@ export function useDataMaintenance() {
     await resetSettingsState()
     await trashStore.resetState()
     await clearSherpawModelAssets()
+    await clearActiveProfileSettings()
+    await profilesStore.resetAllProfiles()
+    // The records of the earlier storage layout stay after the upgrade. They hold the same chats, cards, and API keys.
+    await purgeLegacyV0Storage()
   }
 
   async function resetDesktopApplicationState() {

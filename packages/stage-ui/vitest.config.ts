@@ -63,6 +63,7 @@ export default defineConfig({
           name: 'node',
           include: ['src/**/*.test.ts'],
           exclude: ['src/**/*.browser.test.ts'],
+          setupFiles: ['./src/test/setup-client-storage.ts'],
           hookTimeout: 20_000,
           // Two workers leave CPU for other packages that Turbo runs at the same time.
           // More workers make the slow store imports exceed their timeouts.
@@ -80,6 +81,7 @@ export default defineConfig({
           sequence: { groupOrder: 1 },
           include: ['src/**/*.browser.test.ts'],
           exclude: ['**/node_modules/**'],
+          setupFiles: ['./src/test/setup-client-storage.ts'],
           browser: {
             enabled: true,
             headless: true,

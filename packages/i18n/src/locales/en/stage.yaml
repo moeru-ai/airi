@@ -273,6 +273,53 @@ chat:
     shown: 'Showing {count} of {total} devices'
   web-search-tool-call:
     results: 'Results for "{query}" · {count}'
+  export-recovery-preview:
+    local:
+      product: Computer Use
+      scope: Local demo
+      heading: Check drawing exports
+      intro: This demo checks the SVG files it creates. It does not open your drawings.
+      files: Files
+      loading: Reading records
+      writes: Write attempts
+      reads: Read-only checks
+      connecting: Connecting
+      reconnect: Reconnect and check C.svg
+      edit: Change the source of C.svg
+      close: End this check
+      refresh: Read the status again
+      basis: The check compares the source version and the SHA-256 file digest. It does not assess the drawing.
+      javascript: Turn on JavaScript and open the local demo again.
+      unknown: Progress unknown
+      ended: This check ended
+      ended-detail: The records expired. You can close this page.
+      waiting: Check paused
+      waiting-detail: The export request for C.svg arrived, but the connection closed before the reply. Reconnect to read the file without another export.
+      checked: All three files match
+      checked-detail: The version and digest of C.svg match. Change its source to see which records expire.
+      edited: Only the record for C.svg expired
+      edited-detail: The source version changed. The checks for A.svg and B.svg still apply. The demo does not export the files again.
+      mismatch: File digest mismatch
+      mismatch-detail: Check the source of C.svg. The result of the export is unknown.
+      offline: Progress unavailable
+      offline-detail: Read the local status again. This action does not repeat the last request.
+    title: Drawing export
+    sample: Preview with sample data
+    progress: '{count}/{total} checked'
+    closed: Check ended
+    closed-note: No current records are available. This does not mean the export failed.
+    matched-note: All versions and file digests match. This check does not open the PDFs.
+    waiting-note: 'Check the version and file digest of {name} before you export it again.'
+    stale-note: 'Only {name} needs a new check. The other two records are still current.'
+    unknown-note: Check the current files before you export them again.
+    state:
+      matched: Version and digest match
+      waiting: Request delivered, file not checked
+      stale: Previous check out of date
+      unknown: No current evidence
+      not-sent: Request not sent
+      mismatch: Check did not match
+      unavailable: Record unavailable
   tool-calls:
     computer-use:
       review: 'Check desktop results. Tool calls: {count}.'
@@ -524,6 +571,7 @@ render-error:
     Model ID: {modelId}
     Error: {error}
 startup:
+  migrating: Updating your data…
   failed: Startup failed
   failed-resource: Could not load {resource}
   recover: Try again. If it fails again, open the details below.
