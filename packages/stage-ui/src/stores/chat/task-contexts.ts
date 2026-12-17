@@ -186,6 +186,14 @@ function getLocks() {
   return globalThis.navigator.locks
 }
 
+/** The raw sidecar stays in localStorage so other windows receive its storage events. */
+function taskStorage() {
+  const storage = globalThis.window?.localStorage
+  if (!storage)
+    throw new TaskContextError('storage-unavailable', 'Local task storage is unavailable')
+  return storage
+}
+
 /** Opt-in for one private, local Stage session; no write occurs when the experiment is off. */
 export function createTaskContexts(ports: Ports) {
   const version = shallowRef(0)
@@ -350,9 +358,7 @@ export function createTaskContexts(ports: Ports) {
     const id = key(bound)
     let raw: string | null
     try {
-      if (!globalThis.window?.localStorage)
-        throw new TaskContextError('storage-unavailable', 'Local task storage is unavailable')
-      raw = window.localStorage.getItem(id)
+      raw = taskStorage().getItem(id)
     }
     catch (error) {
       if (seenEnabled.has(id))
@@ -373,7 +379,7 @@ export function createTaskContexts(ports: Ports) {
     assertBinding(bound)
     const raw = JSON.stringify(state)
     try {
-      localStorage.setItem(key(bound), raw)
+      taskStorage().setItem(key(bound), raw)
       if (state.enabled)
         seenEnabled.add(key(bound))
       else
@@ -398,7 +404,7 @@ export function createTaskContexts(ports: Ports) {
         throw missingScope()
       let existing: State | undefined
       try {
-        existing = decode(localStorage.getItem(key(bound)))
+        existing = decode(taskStorage().getItem(key(bound)))
       }
       catch (error) {
         // Only the existing explicit Off confirmation can recover from a damaged sidecar.
@@ -478,7 +484,7 @@ export function createTaskContexts(ports: Ports) {
       if (!lease)
         throw new TaskContextError('already-sending', 'Another window is already sending to this task session')
       let expected = raw
-      if (localStorage.getItem(key(bound)) !== expected)
+      if (taskStorage().getItem(key(bound)) !== expected)
         throw new TaskContextError('task-changed', 'The selected task changed before the queued turn started')
       const state = decode(raw)!
       const task = state.tasks.find(task => task.id === state.selectedId)
@@ -518,7 +524,7 @@ export function createTaskContexts(ports: Ports) {
         if (requestClosed)
           throw new TaskContextError('request-settled', 'The task request has already settled')
         assertBinding(bound)
-        if (localStorage.getItem(key(bound)) !== expected)
+        if (taskStorage().getItem(key(bound)) !== expected)
           throw new TaskContextError('task-changed', 'The selected task changed before dispatch')
         if (JSON.stringify(view(state, task!.id, ports.messages(bound.sessionId)).map(evidence)) !== JSON.stringify(snapshot))
           throw new TaskContextError('history-changed', 'Live task history changed before dispatch')
@@ -576,7 +582,7 @@ export function createTaskContexts(ports: Ports) {
           else if (!message.interrupted && message.generationTranscript?.rounds.length)
             delete task.pending
           await checkpoint(state, bound, task)
-          if (localStorage.getItem(key(bound)) !== expected)
+          if (taskStorage().getItem(key(bound)) !== expected)
             throw new TaskContextError('state-changed', 'Task working-set state changed while saving')
           expected = save(bound, state)
           snapshot = view(state, task.id, ports.messages(bound.sessionId)).map(evidence)
