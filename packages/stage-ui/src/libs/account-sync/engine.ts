@@ -45,9 +45,9 @@ export interface SyncKind {
   categories: readonly SyncCategory[]
   /**
    * Sends the local changes in batch requests. Throws for a failure that can pass, so the run tries again later.
-   * `feed.complete` is `false` when the run stopped at its page limit before the end of the feed.
+   * `feed.complete` is `true` only when the run read the feed to its end. A kind that keeps a mirror reads it.
    */
-  push: (context: SyncRunContext, feed: { complete: boolean }) => Promise<SyncPushResult>
+  push: (context: SyncRunContext, feed?: { complete: boolean }) => Promise<SyncPushResult>
   /** Writes account changes to the device. */
   apply: (changes: SyncChangeSet, context: SyncRunContext) => Promise<void>
   /** Drops what the device knows about the account state of this kind. The next run then reads everything again. */

@@ -142,7 +142,8 @@ export function createDocumentSyncKind(options: {
     },
 
     // The engine calls it after the feed read. The feature sends its own changes in its run.
-    async push(context, { complete }) {
+    async push(context, feed) {
+      const complete = feed?.complete === true
       // A read that stopped at its page limit left documents unread. The mirror stays incomplete, and the feature
       // keeps reading the full list until a later run reaches the end of the feed.
       if (complete) {
