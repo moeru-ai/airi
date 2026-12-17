@@ -8,6 +8,7 @@ import { createI18n } from 'vue-i18n'
 import { accountSyncRepo } from '../../database/repos/account-sync.repo'
 import { useAuthStore } from '../auth'
 import { useAiriCardStore } from '../modules/airi-card'
+import { useProfilesStore } from '../profiles'
 
 const repo = vi.hoisted(() => ({
   sessions: new Map<string, unknown>(),
@@ -74,6 +75,8 @@ let container: HTMLDivElement
 
 async function signedInStore() {
   useAuthStore(pinia).user = { id: 'owner', name: 'owner', email: 'user@example.com', emailVerified: true, createdAt: new Date(0), updatedAt: new Date(0) }
+  // The deletion marks and the pending count belong to the account that the profile binds.
+  await useProfilesStore(pinia).reconcileSignedInAccount({ accountId: 'owner' })
   const store = useChatSessionStore()
   await store.initialize()
   return store
