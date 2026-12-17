@@ -1,16 +1,13 @@
 import { speakerModel } from '@proj-airi/stage-shared/speaker-model'
+import { getDeviceSettingValue, seedDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { useVoiceprintStore } from './voiceprint'
 
 const voiceprint = { embedding: new Float32Array([1, 0]), seconds: 8 }
-const storageKey = 'settings/voice/voiceprints'
-const legacyStorageKey = 'settings/voice/voiceprint'
-
-afterEach(() => {
-  localStorage.clear()
-})
+const storageKey = 'voiceprint.records'
+const legacyStorageKey = 'voiceprint.legacy-single'
 
 function createStore() {
   const pinia = createPinia()
@@ -64,36 +61,36 @@ describe('voiceprint store', () => {
     expect(store.add(voiceprint, startedAt)).toBeUndefined()
 
     expect(store.records).toEqual([])
-    expect(localStorage.getItem(storageKey)).toBe('[]')
+    expect(getDeviceSettingValue(storageKey)).toEqual([])
     dispose()
   })
 
   it('moves the voiceprint of an older version into the list as Default', () => {
-    localStorage.setItem(legacyStorageKey, JSON.stringify({
+    seedDeviceSetting(legacyStorageKey, {
       modelId: speakerModel.id,
       modelRevision: speakerModel.revision,
       source: 'input',
       embedding: [1, 0],
       seconds: 9,
       createdAt: 1_000,
-    }))
+    })
 
     const { store, dispose } = createStore()
 
     expect(store.records).toHaveLength(1)
     expect(store.records[0]).toMatchObject({ label: 'Default', enabled: true, seconds: 9, createdAt: 1_000 })
     expect(store.matching).toHaveLength(1)
-    expect(localStorage.getItem(legacyStorageKey)).toBeNull()
+    expect(getDeviceSettingValue(legacyStorageKey)).toBeUndefined()
     dispose()
   })
 
   it('keeps an old record that does not match a voiceprint where it is', () => {
-    localStorage.setItem(legacyStorageKey, JSON.stringify({ embedding: 'not a voiceprint' }))
+    seedDeviceSetting(legacyStorageKey, { embedding: 'not a voiceprint' })
 
     const { store, dispose } = createStore()
 
     expect(store.records).toEqual([])
-    expect(localStorage.getItem(legacyStorageKey)).not.toBeNull()
+    expect(getDeviceSettingValue(legacyStorageKey)).toBeDefined()
     dispose()
   })
 })

@@ -1,14 +1,20 @@
 import type { BackgroundOption } from '@proj-airi/stage-ui/components'
 import type { Ref, ShallowRef } from 'vue'
 
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { listRawItems, storage } from '@proj-airi/stage-ui/database/storage'
-import { useLocalStorage, useObjectUrl } from '@vueuse/core'
+import { useObjectUrl } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { prefixStorage } from 'unstorage'
 import { computed, markRaw, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { DefaultBackgroundPreview, TransparentBackgroundPreview } from '../components/Backgrounds/default'
+
+// The settings that this module reads and writes.
+defineProfileSetting('theme', 'background.gallery-active', { syncGroup: 'preferences' })
+defineProfileSetting('theme', 'background.gallery-options', { syncGroup: 'preferences' })
+defineProfileSetting('theme', 'background.sampled-color', { syncGroup: 'preferences' })
 
 const backgroundFiles = prefixStorage(storage, 'device')
 
@@ -52,11 +58,11 @@ export const useBackgroundStore = defineStore('background', () => {
   ])
 
   const loading = ref(false)
-  const galleryOptions = useLocalStorage<BackgroundPreferenceRecord>('settings/theme/background/gallery-options', {})
-  const galleryId = useLocalStorage<string>('settings/theme/background/gallery-active', presets.value[0]?.id)
+  const galleryOptions = useProfileSetting<BackgroundPreferenceRecord>('theme.background.gallery-options', {})
+  const galleryId = useProfileSetting<string>('theme.background.gallery-active', presets.value[0]?.id)
   const storedOptions = ref<BackgroundItem[]>([])
 
-  const sampledColor = useLocalStorage<string>('settings/theme/background/sampled-color', '')
+  const sampledColor = useProfileSetting<string>('theme.background.sampled-color', '')
   const selectedId = computed({
     get: () => galleryId.value,
     set: value => galleryId.value = value,
