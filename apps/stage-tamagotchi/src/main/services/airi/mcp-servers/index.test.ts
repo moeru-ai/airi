@@ -330,6 +330,42 @@ describe('createMcpManager', () => {
     expect(presentComputerUse).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps the Computer Use lease when a failed reply reports an unknown outcome', async () => {
+    const actions = new PendingActionManager()
+    const origin = { sessionId: 'session-unknown-lease', turnId: 'turn-unknown-lease' }
+    const request = actions.registerRequest({ ...origin, text: 'Change the desktop.' }, 71)
+    const presentComputerUse = vi.fn(async () => true)
+    const manager = createMcpManager({
+      actions,
+      present: vi.fn(async () => false),
+      presentComputerUse,
+      executeInSlot: async operation => operation(new AbortController().signal, () => {}),
+      notify: async notice => ({ status: 'stored', sessionId: notice.sessionId, messageId: 'fixture' }),
+    })
+    managers.push(manager)
+    await manager.writeConfigText(JSON.stringify({ terminalEnabled: true, mcpServers: {} }))
+    await manager.applyAndRestart()
+    clientMocks.listTools.mockResolvedValue({ tools: [{ name: 'computer_act', inputSchema: { type: 'object' } }] })
+    clientMocks.callTool.mockResolvedValue({
+      content: [],
+      structuredContent: { status: 'approval_required', pendingActionId: 'pending-unknown', toolName: 'computer_act', action: { kind: 'click' } },
+    })
+    clientMocks.privateRequest.mockImplementation(async ({ method }) => {
+      if (method === 'airi/computer-use/reject-prepared')
+        return { content: [], structuredContent: { status: 'rejected' } }
+      return {
+        content: [],
+        structuredContent: { status: 'failed', execution: { kind: 'execution', status: 'unknown', doNotReplay: true } },
+      }
+    })
+
+    const first = await manager.callTool({ name: 'airi-terminal::computer_act', arguments: { x: 10, y: 20 }, requestId: request.id, attribution: { ...origin, toolCallId: 'call-unknown' } }, 71)
+    expect(first.structuredContent).toMatchObject({ status: 'failed' })
+    const second = await manager.callTool({ name: 'airi-terminal::computer_act', arguments: { x: 10, y: 20 }, requestId: request.id, attribution: { ...origin, toolCallId: 'call-after-unknown' } }, 71)
+    expect(second).toMatchObject({ dispatchOutcome: 'failed_before_dispatch' })
+    expect(presentComputerUse).toHaveBeenCalledOnce()
+  })
+
   it('still requires Computer Use approval when only Terminal Turbo is active', async () => {
     const actions = new PendingActionManager()
     const attribution = { sessionId: 'session-terminal-only-turbo', turnId: 'turn-terminal-only-turbo', toolCallId: 'call-terminal-only-turbo' }

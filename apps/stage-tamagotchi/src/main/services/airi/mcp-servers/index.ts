@@ -733,8 +733,14 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
         const result = reply.structuredContent
         if (result?.pendingActionId !== undefined && result.pendingActionId !== pendingActionId)
           throw new Error('The Computer Use reply belongs to another action.')
+        const execution = result?.execution
+        const outcomeUnresolved = execution !== null
+          && typeof execution === 'object'
+          && 'doNotReplay' in execution
+          && execution.doNotReplay === true
         settled = typeof result?.status === 'string'
           && ['executed', 'rejected', 'denied', 'cancelled', 'failed', 'ok', 'error', 'unavailable'].includes(result.status)
+          && !outcomeUnresolved
         if (serverName === bundledTerminalServerName && toolName === 'computer_act' && requestId && attribution.turnId && attribution.toolCallId) {
           const decision = normalized.structuredContent.modelDecision
           const receipt = markBundledAction(reply, {
