@@ -31,6 +31,8 @@
     "e2e:airi-chat": "tsx ./src/bin/e2e-airi-chat-observable.ts",
     "e2e:airi-chat-terminal-self-acquire": "tsx ./src/bin/e2e-airi-chat-terminal-self-acquire.ts",
     "demo:terminal-self-acquire": "tsx ./src/bin/e2e-airi-chat-terminal-self-acquire.ts",
+    "demo:task-recovery": "tsx ./src/bin/demo-export-recovery-acceptance.ts",
+    "check:task-recovery-preview": "tsx ./src/bin/check-task-recovery-preview.ts",
     "e2e:airi-discord": "tsx ./src/bin/e2e-airi-discord-observable.ts",
     "e2e:airi-discord-agentic": "tsx ./src/bin/e2e-airi-discord-agentic.ts",
     "e2e:developer-workflow": "tsx ./src/bin/e2e-developer-workflow.ts",

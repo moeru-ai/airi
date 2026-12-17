@@ -245,6 +245,24 @@ chat:
     shown: 'Showing {count} of {total} devices'
   web-search-tool-call:
     results: 'Results for "{query}" · {count}'
+  export-recovery-preview:
+    title: Drawing export
+    sample: Preview with sample data
+    progress: '{count}/{total} checked'
+    closed: Check ended
+    closed-note: No current records are available. This does not mean the export failed.
+    matched-note: All versions and file digests match. This check does not open the PDFs.
+    waiting-note: 'Check the version and file digest of {name} before you export it again.'
+    stale-note: 'Only {name} needs a new check. The other two records are still current.'
+    unknown-note: Check the current files before you export them again.
+    state:
+      matched: Version and digest match
+      waiting: Request delivered, file not checked
+      stale: Previous check out of date
+      unknown: No current evidence
+      not-sent: Request not sent
+      mismatch: Check did not match
+      unavailable: Record unavailable
   tool-calls:
     computer-use:
       review: 'Check desktop results. Tool calls: {count}.'

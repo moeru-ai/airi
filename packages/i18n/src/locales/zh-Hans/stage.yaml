@@ -250,6 +250,24 @@ chat:
     shown: '显示 {count} / {total} 个设备'
   web-search-tool-call:
     results: '“{query}” 的搜索结果 · {count} 条'
+  export-recovery-preview:
+    title: 图纸导出
+    sample: 预览 · 模拟数据
+    progress: '已核对 {count}/{total} 份'
+    closed: 核验已结束
+    closed-note: 当前没有可用的核验记录，不代表导出失败。
+    matched-note: 三份文件的版本和摘要都一致。未检查 PDF 能否打开。
+    waiting-note: '先核对 {name} 的版本和文件摘要，再决定是否重新导出。'
+    stale-note: '只需重新核对 {name}，另两份的记录仍然有效。'
+    unknown-note: 重新导出前，请先核对当前文件。
+    state:
+      matched: 版本和摘要一致
+      waiting: 指令已送达，文件待核对
+      stale: 原核验记录已失效
+      unknown: 缺少当前证据
+      not-sent: 未发出导出指令
+      mismatch: 核对结果不符
+      unavailable: 记录不可用
   tool-calls:
     computer-use:
       review: '桌面结果待核实，共 {count} 次工具调用'

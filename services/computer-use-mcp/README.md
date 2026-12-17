@@ -62,6 +62,10 @@ The service approval rules apply separately.
 - `computer_act`
 - `computer_verify`
 
+`computer_observe` can add one `Hint:` line based on the screenshot and the first 40 listed targets.
+It flags missing evidence, stale targets, or separate controls with the same label and role.
+The hint does not trigger another observation. Neither the hint nor its absence grants permission to act.
+
 On Wayland, observation returns grounding text and a display screenshot when capture succeeds. It does not enumerate native windows.
 When capture fails and Chrome data is unavailable, observation returns the capture error.
 If the screenshot times out, observation can still return Chrome data. If the caller cancels, the service discards the observation.
@@ -170,6 +174,10 @@ The tool result and its audit record share the same execution outcome.
 Read these markers in `desktop_get_session_trace` or `terminal_get_state`.
 Restart only restores audit status.
 
+`desktop_get_session_trace` adds `atEvent` to each entry from the current process.
+Its `authorization`, `dispatch`, and `result` fields describe only that event.
+For example, `not_dispatched` at the time of a request does not rule out a later dispatch.
+The entry does not prove task completion or authorize a retry.
 
 - `desktop_list_pending_actions`
 - `desktop_approve_pending_action`
@@ -253,6 +261,45 @@ An unavailable foreground observation returns an error.
 `screenshot_ready` reports metadata about the PNG header, final chunk, and dimensions. Image decoding stays unverified.
 On `linux-x11`, this check leaves runner taint in place.
 Use `computer_observe` to receive current screen pixels and refresh the screenshot for action preflight.
+
+### Run the recovery demo
+
+From the repository root, start the loopback preview:
+
+```sh
+pnpm -F @proj-airi/computer-use-mcp demo:task-recovery --preview
+```
+
+1. Open the address printed in the terminal. Two of three drawings show verified.
+2. Reconnect. The demo reads C once and leaves the export count at three.
+3. Edit the C source. Its verification becomes stale.
+4. End the session. No current proof remains. Press Ctrl+C to stop the preview server.
+
+Run the command without `--preview` for the JSON trace. Compare it with [the acceptance fixture](fixtures/drawing-export-recovery.json).
+Run `pnpm -F @proj-airi/computer-use-mcp check:task-recovery-preview` with Playwright Chromium installed to check the browser flow.
+The browser check also drops a reconnect reply. A state refresh then shows the result without sending the action again.
+If you edit C before reconnecting, the old readback becomes unavailable. A and B stay verified.
+
+The preview uses simulated delivery receipts and private temporary SVG files. It does not control the desktop or read user documents.
+Its counts and SHA-256 digests describe past reads. They do not grant permission to retry or recover a task after restart.
+
+For a separate cross-process check with generated PDF fixtures, run:
+
+```sh
+pnpm -F @proj-airi/computer-use-mcp exec tsx src/bin/demo-pdf-recovery.ts
+```
+
+This check restarts the verifier and reads the fixed PDF slots again.
+
+For an isolated publisher restart test, run:
+
+```sh
+pnpm -F @proj-airi/computer-use-mcp exec tsx src/bin/demo-cold-drawing-recovery.ts
+```
+
+The fixture publisher exits before a fresh process reads the exports. The reader receives only read-only handles.
+The check covers source changes, damaged exports, and invalid checkpoint versions. It never exports again.
+These commands do not exercise an AIRI or Electron restart.
 
 ## Execution lifecycle
 
