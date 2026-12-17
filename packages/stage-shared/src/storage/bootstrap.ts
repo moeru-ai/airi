@@ -42,7 +42,16 @@ export async function bootstrapClientStorage(options?: V0MigrationOptions): Prom
 
   bootstrapPromise = (async () => {
     let profile = await hydrateProfilesFromDevice()
-    const migration = await migrateV0ToV1(profile.id, options)
+    // The splash of the page reads this attribute. While it is set, the splash says that the data is being updated,
+    // and the time does not count toward its start timeout.
+    const root = globalThis.document?.documentElement
+    const migration = await migrateV0ToV1(profile.id, {
+      ...options,
+      onMoveStart: () => {
+        root?.setAttribute('data-boot-phase', 'migrating')
+        options?.onMoveStart?.()
+      },
+    }).finally(() => root?.removeAttribute('data-boot-phase'))
     // The migrator can bind the initial profile and add a profile for each other account.
     if (migration.migrated)
       profile = await hydrateProfilesFromDevice()

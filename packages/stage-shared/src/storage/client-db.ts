@@ -275,6 +275,12 @@ export async function idbGet<T>(db: IDBDatabase, storeName: string, key: IDBVali
   return await idbRequest(tx.objectStore(storeName).get(key) as IDBRequest<T | undefined>)
 }
 
+/** The key of a record when the store holds it, without reading its value. Use it to check a large record. */
+export async function idbGetKey(db: IDBDatabase, storeName: string, key: IDBValidKey): Promise<IDBValidKey | undefined> {
+  const tx = db.transaction(storeName, 'readonly')
+  return await idbRequest(tx.objectStore(storeName).getKey(key))
+}
+
 export async function idbGetAll<T>(db: IDBDatabase, storeName: string): Promise<T[]> {
   const tx = db.transaction(storeName, 'readonly')
   return await idbRequest(tx.objectStore(storeName).getAll() as IDBRequest<T[]>)

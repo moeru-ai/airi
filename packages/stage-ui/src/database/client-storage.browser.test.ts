@@ -63,6 +63,37 @@ async function seedLegacyIdb(dbName: string, storeName: string, entries: Array<[
   db.close()
 }
 
+/** Every record of one store of a v0 database, or none when the database is gone. */
+async function readLegacyIdb(dbName: string, storeName: string): Promise<Array<[string, unknown]>> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open(dbName)
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+  try {
+    if (!db.objectStoreNames.contains(storeName))
+      return []
+    const tx = db.transaction(storeName, 'readonly')
+    const store = tx.objectStore(storeName)
+    const [keys, values] = await Promise.all([
+      new Promise<IDBValidKey[]>((resolve, reject) => {
+        const req = store.getAllKeys()
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error)
+      }),
+      new Promise<unknown[]>((resolve, reject) => {
+        const req = store.getAll()
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error)
+      }),
+    ])
+    return keys.map((key, index) => [String(key), values[index]])
+  }
+  finally {
+    db.close()
+  }
+}
+
 /**
  * The key that v0 stored in `keyval-store` for a key of its `local` storage.
  * unstorage changes each `/` of a key to `:`, and the v0 driver put the base `airi-local` before it.
@@ -203,6 +234,62 @@ describe('client storage 3-database engine and v0->v1 migrator', () => {
     expect(await idbGet(blobsDb, BLOBS_STORES.files, 'stickers-images:st-1')).toBeTruthy()
     expect(await idbGet(profileDb, PROFILE_STORES.assetsIndex, 'stickers:entries:st-1')).toBeTruthy()
     expect(await idbGet(profileDb, PROFILE_STORES.memories, 'mem-1')).toBeTruthy()
+
+    // Binary records move: the v0 copy goes after the write, so a large library is never stored twice.
+    // Structured records of v0 stay for a repair. The sticker entries stay too.
+    expect(await readLegacyIdb('localforage', 'keyvaluepairs')).toEqual([])
+    expect(await readLegacyIdb('airi-chat-assets', 'assets')).toEqual([])
+    expect((await readLegacyIdb('airi-sticker-library', 'records')).map(([key]) => key)).toEqual(['entries:st-1'])
+    expect((await readLegacyIdb('airi-memory', 'entries')).map(([key]) => key)).toEqual(['mem-1'])
+    // The splash shows the update notice only while the move runs.
+    expect(document.documentElement.hasAttribute('data-boot-phase')).toBe(false)
+  })
+
+  // A library of models can pass the storage quota of the browser. A failed write must not leave a record in
+  // neither place, and the next start must finish the move.
+  it('moves binary records batch by batch, and finishes the move on the next start after a quota failure', async () => {
+    const models = Array.from({ length: 20 }, (_, index) => [`model-${index}`, new Blob([`bytes-${index}`])] as [string, Blob])
+    await seedLegacyIdb('localforage', 'keyvaluepairs', models)
+
+    const originalPut = IDBObjectStore.prototype.put
+    let blobWrites = 0
+    const phases: Array<string | null> = []
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore['put']>) {
+      const request = originalPut.apply(this, args)
+      if (this.transaction.db.name === 'blobs' && this.name === BLOBS_STORES.files) {
+        phases.push(document.documentElement.getAttribute('data-boot-phase'))
+        blobWrites += 1
+        // The second batch runs out of quota. The browser aborts the whole transaction.
+        if (blobWrites === 17)
+          this.transaction.abort()
+      }
+      return request
+    }
+    try {
+      await expect(bootstrapClientStorage()).rejects.toBeTruthy()
+    }
+    finally {
+      IDBObjectStore.prototype.put = originalPut
+    }
+
+    expect(phases.every(phase => phase === 'migrating')).toBe(true)
+    expect(document.documentElement.hasAttribute('data-boot-phase')).toBe(false)
+    const blobsDb = await openBlobsDatabase()
+    const firstBlobKeys = (await idbGetAll<{ key: string }>(blobsDb, BLOBS_STORES.files)).map(row => row.key).sort()
+    const remainingKeys = (await readLegacyIdb('localforage', 'keyvaluepairs')).map(([key]) => key).sort()
+    // Each record is in exactly one place: the first batch moved, the failed batch stayed in v0.
+    expect(firstBlobKeys).toHaveLength(16)
+    expect(remainingKeys).toHaveLength(4)
+    expect([...firstBlobKeys.map(key => key.replace(/^device:/, '')), ...remainingKeys].sort()).toEqual(models.map(([key]) => key).sort())
+    const deviceDb = await openDeviceDatabase()
+    expect(await idbGet(deviceDb, DEVICE_STORES.deviceSettings, V0_MIGRATED_AT_KEY)).toBeUndefined()
+
+    await resetClientStorageForTesting({ deleteDatabases: false, bootstrap: false })
+    const result = await bootstrapClientStorage()
+    expect(result.migration.migrated).toBe(true)
+    const allBlobKeys = (await idbGetAll<{ key: string }>(await openBlobsDatabase(), BLOBS_STORES.files)).map(row => row.key)
+    expect(allBlobKeys).toHaveLength(20)
+    expect(await readLegacyIdb('localforage', 'keyvaluepairs')).toEqual([])
   })
 
   // ROOT CAUSE:

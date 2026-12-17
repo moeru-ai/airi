@@ -12,8 +12,10 @@ import {
   generateProfileId,
   idbGet,
   idbGetAll,
+  idbGetKey,
   idbPut,
   idbPutMany,
+  idbTransactionDone,
   isIndexedDbAvailable,
   openBlobsDatabase,
   openDeviceDatabase,
@@ -93,6 +95,8 @@ export interface LegacyDesktopArtistryConfig {
 
 export interface V0MigrationOptions {
   legacyDesktopArtistry?: LegacyDesktopArtistryConfig | null
+  /** Runs when this device has data of v0 to move, before the move starts. A device that moved it already never calls it. */
+  onMoveStart?: () => void
 }
 
 export interface V0MigrationResult {
@@ -224,6 +228,62 @@ async function runWithMigrationLock<T>(task: () => Promise<T>): Promise<T> {
   return await task()
 }
 
+interface LegacyBinaryRow {
+  row: { key: string, value: unknown }
+  source: { name: string, store: string }
+  sourceKey: string
+}
+
+/** Moves this many binary records in one write, so a large library never needs two full copies at once. */
+const LEGACY_BINARY_BATCH_SIZE = 16
+
+/**
+ * Moves binary records of v0 into `blobs` one batch at a time: write, read back, then remove the v0 record.
+ *
+ * A failed write, for example when the browser is out of quota, aborts its whole transaction. The batch then stays
+ * in v0, every earlier batch is complete in `blobs`, and the next start moves the rest. No record is ever in neither place.
+ */
+async function moveLegacyBinaries(blobsDb: IDBDatabase, rows: readonly LegacyBinaryRow[]): Promise<void> {
+  for (let start = 0; start < rows.length; start += LEGACY_BINARY_BATCH_SIZE) {
+    const batch = rows.slice(start, start + LEGACY_BINARY_BATCH_SIZE)
+    await idbPutMany(blobsDb, BLOBS_STORES.files, batch.map(entry => entry.row))
+    const stored = await Promise.all(batch.map(entry => idbGetKey(blobsDb, BLOBS_STORES.files, entry.row.key)))
+    const moved = batch.filter((_, index) => stored[index] !== undefined)
+    if (moved.length !== batch.length)
+      throw new Error('A binary record of v0 is missing from the blobs database after its write.')
+
+    const bySource = new Map<string, { source: LegacyBinaryRow['source'], keys: string[] }>()
+    for (const entry of moved) {
+      const group = bySource.get(entry.source.name) ?? { source: entry.source, keys: [] }
+      group.keys.push(entry.sourceKey)
+      bySource.set(entry.source.name, group)
+    }
+    for (const { source, keys } of bySource.values())
+      await deleteLegacyIdbKeys(source.name, source.store, keys)
+  }
+}
+
+/** Removes records from a database of v0. A database that is gone has nothing to remove. */
+async function deleteLegacyIdbKeys(dbName: string, storeName: string, keys: readonly string[]): Promise<void> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = globalThis.indexedDB.open(dbName)
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error ?? new Error(`Failed to open legacy DB "${dbName}"`))
+  })
+  try {
+    if (!db.objectStoreNames.contains(storeName))
+      return
+    const tx = db.transaction(storeName, 'readwrite')
+    const store = tx.objectStore(storeName)
+    for (const key of keys)
+      store.delete(key)
+    await idbTransactionDone(tx)
+  }
+  finally {
+    db.close()
+  }
+}
+
 async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOptions): Promise<V0MigrationResult> {
   if (!isIndexedDbAvailable()) {
     return {
@@ -251,6 +311,7 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
     }
   }
 
+  options?.onMoveStart?.()
   const now = Date.now()
   const [profileDb, blobsDb, existingDbNames] = await Promise.all([
     openProfileDatabase(profileId),
@@ -451,7 +512,8 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
     ].map(database => readLegacyIdbStore(database.name, database.store, existingDbNames)),
   )
 
-  const blobRows: Array<{ key: string, value: unknown }> = []
+  // Each binary record names the v0 record that it came from, so the move can remove that copy after the write.
+  const blobRows: LegacyBinaryRow[] = []
   const memoryRows: Array<{ id: string, value: unknown }> = [...legacyLocalStorageMemoryRows]
   const recipeRows: Array<{ id: string, value: unknown }> = [...legacyLocalStorageRecipeRows]
   const assetsIndexRows: Array<{ key: string, value: unknown }> = []
@@ -471,16 +533,16 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
   }
 
   for (const [key, value] of legacyLocalforage)
-    blobRows.push({ key: `device:${key}`, value })
+    blobRows.push({ row: { key: `device:${key}`, value }, source: LEGACY_DATABASES.device, sourceKey: key })
   for (const [key, value] of legacyChatAssets)
-    blobRows.push({ key: `chat-assets:${key}`, value })
+    blobRows.push({ row: { key: `chat-assets:${key}`, value }, source: LEGACY_DATABASES.chatAssets, sourceKey: key })
   for (const [key, value] of legacyMemory)
     memoryRows.push({ id: key, value })
   for (const [key, value] of legacyRecipes)
     recipeRows.push({ id: key, value })
   for (const [key, value] of legacyStickers) {
     if (key.startsWith('images:'))
-      blobRows.push({ key: `stickers-images:${key.slice('images:'.length)}`, value })
+      blobRows.push({ row: { key: `stickers-images:${key.slice('images:'.length)}`, value }, source: LEGACY_DATABASES.stickers, sourceKey: key })
     else
       assetsIndexRows.push({ key: `stickers:${key}`, value })
   }
@@ -489,13 +551,17 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
 
   await Promise.all([
     idbPutMany(profileDb, PROFILE_STORES.syncMeta, syncMetaRows),
-    idbPutMany(blobsDb, BLOBS_STORES.files, blobRows),
     idbPutMany(profileDb, PROFILE_STORES.memories, memoryRows),
     idbPutMany(profileDb, PROFILE_STORES.recipes, recipeRows),
     idbPutMany(profileDb, PROFILE_STORES.recipeState, recipeStatePlan.initialRows),
     idbPutMany(profileDb, PROFILE_STORES.assetsIndex, assetsIndexRows),
     idbPutMany(profileDb, PROFILE_STORES.trash, trashRows),
   ])
+
+  // Models, backgrounds, motions, chat media, and sticker images can be hundreds of megabytes. Two copies of them can
+  // pass the storage quota of a browser, so each one moves: it is written to `blobs`, read back, and only then removed
+  // from its v0 database. The bytes are copied as they are, so no mapping can go wrong and no fallback copy is needed.
+  await moveLegacyBinaries(blobsDb, blobRows)
 
   // 4. Give each other account that has chats on this device its own profile.
   // A run that stopped before the marker can run again. It finds the profile of an account by the account, so it
@@ -539,8 +605,9 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
   }
 
   // NOTICE:
-  // The records of v0 stay where they are after the move: the `localStorage` keys and the IndexedDB databases.
-  // The move reads every card, connection, and setting once. A wrong mapping that shows after a release needs the
+  // The structured records of v0 stay where they are after the move: the `localStorage` keys and the IndexedDB
+  // databases, except the binary files that `moveLegacyBinaries` moved. The move reads every card, connection, and
+  // setting once. A wrong mapping that shows after a release needs the
   // source records for a repair, and a device without an account has no other copy.
   // Source/context: `docs/ai/adr/2026-12-17-local-profiles.md`, milestone M4.
   // Removal condition: two stable releases after M1. The step that removes the migrator calls `purgeLegacyV0Storage`.
