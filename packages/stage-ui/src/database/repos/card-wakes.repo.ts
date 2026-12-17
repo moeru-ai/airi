@@ -21,8 +21,8 @@ export interface CardTimerEntry extends CardTimer {
   /** The name of the timer. An entry without a name points at a part that keeps one timer in its `wake`. */
   name?: string
   /**
-   * The last time that the timer missed, because the app did not run or the device slept then. A missed time is not
-   * made up. A one-shot timer that missed stays, without a time to fire, until the owner removes it.
+   * The last time that the timer missed, because the app did not run or the device slept then. The record stays until a
+   * time comes on time. When `missed` equals `at`, the card did not set the timer again, and it waits for the owner.
    */
   missed?: number
   data?: unknown

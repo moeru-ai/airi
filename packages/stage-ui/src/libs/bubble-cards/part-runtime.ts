@@ -1,11 +1,10 @@
 import type { Emotion } from '../../constants/emotions'
 import type { ChatHistoryItem, ChatSlicesPart } from '../../types/chat'
-import type { CardAction, CardEffects, CardEvent, CardFetchRequest, CardScript, CardWakeRepeat } from './script'
+import type { CardAction, CardEffects, CardEvent, CardFetchRequest, CardScript } from './script'
 
 import { addMilliseconds } from 'date-fns'
 import { millisecondsInMinute } from 'date-fns/constants'
 
-import { firstTimeOf } from './card-timers'
 import { WAKE_MIN_MS } from './script'
 
 /**
@@ -38,8 +37,8 @@ export type CardHeldKind = typeof CARD_HELD_KINDS[number]
 export interface CardHeldUse {
   kind: CardHeldKind
   purpose: string
-  /** The repeating timer that waits, so the question says when it comes. */
-  timer?: { at: number, repeat: CardWakeRepeat }
+  /** The repeating timer that waits, so the question says when it comes, in the words of the card. */
+  timer?: { at: number, every: string }
 }
 
 /** Whether a recipe can use a capability: it did not declare it, the owner allows each use, or the owner allows it always. */
@@ -58,8 +57,9 @@ export interface CardTimer {
   /** When it fires next, in milliseconds since the Unix epoch. */
   at: number
   value?: unknown
-  repeat?: CardWakeRepeat
-  /** The calls that the press before it still allows. Only the first time of a repeating timer gets them. */
+  /** The words of the card for how the timer comes again. Without them, the timer is one-shot. */
+  every?: string
+  /** The calls that the press before it still allows. */
   allows?: CardCall[]
 }
 
@@ -269,7 +269,7 @@ export class CardPartRuntime {
     const text = update?.text ?? part.text
 
     const change: CardPartChange = {}
-    let repeating: { name: string, timer: CardTimer, repeat: CardWakeRepeat } | undefined
+    let repeating: { name: string, timer: CardTimer, every: string } | undefined
     if (update) {
       change.state = update.state
       change.text = text
@@ -290,13 +290,14 @@ export class CardPartRuntime {
       change.timers = { [effects.wake.name]: null }
     }
     else if (effects.wake) {
-      // A timer at a time comes no sooner than the shortest wake after now. A repeat on days starts on one of them.
-      const { name, value, repeat } = effects.wake
-      const start = 'at' in effects.wake ? Math.max(effects.wake.at, Date.now() + WAKE_MIN_MS) : addMilliseconds(Date.now(), effects.wake.after).getTime()
-      const timer: CardTimer = { at: firstTimeOf(start, repeat), value, ...(repeat ? { repeat } : {}), ...(allows.length ? { allows: [...allows] } : {}) }
-      // A repeating timer runs while the owner is away, so it waits for the capability `timers`, as an ask waits for `model`.
-      if (repeat)
-        repeating = { name, timer, repeat }
+      // A timer at a time comes no sooner than the shortest wake after now.
+      const { name, value, every } = effects.wake
+      const at = 'at' in effects.wake ? Math.max(effects.wake.at, Date.now() + WAKE_MIN_MS) : addMilliseconds(Date.now(), effects.wake.after).getTime()
+      const timer: CardTimer = { at, value, ...(every ? { every } : {}), ...(allows.length ? { allows: [...allows] } : {}) }
+      // A timer that comes again runs while the owner is away, so it waits for the capability `timers`, as an ask waits
+      // for `model`. The script sets its next time from its own event, and that asks nothing again.
+      if (every && (origin !== 'wake' || event.name !== name))
+        repeating = { name, timer, every }
       else
         change.timers = { [name]: timer }
     }
@@ -350,8 +351,8 @@ export class CardPartRuntime {
     }
 
     if (repeating) {
-      const { name, timer, repeat } = repeating
-      this.use('timers', () => this.host.write({ timers: { [name]: timer } }), name, loaded.script, { at: timer.at, repeat })
+      const { name, timer, every } = repeating
+      this.use('timers', () => this.host.write({ timers: { [name]: timer } }), name, loaded.script, { at: timer.at, every })
     }
     if (askCall) {
       const { prompt, name = 'answer', taken } = askCall

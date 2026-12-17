@@ -1,7 +1,7 @@
 import type { Emotion } from '../../constants/emotions'
 import type { CardTimerEntry } from '../../database/repos/card-wakes.repo'
 import type { CardDispatchResult, CardHeldUse, CardPartChange, CardPartHost, CardPartView } from '../../libs/bubble-cards/part-runtime'
-import type { CardEvent, CardWakeRepeat } from '../../libs/bubble-cards/script'
+import type { CardEvent } from '../../libs/bubble-cards/script'
 import type { Recipe } from '../recipes'
 
 import { until } from '@vueuse/core'
@@ -12,7 +12,7 @@ import { ref, toRaw, watch } from 'vue'
 import { CardTimerIndex, cardTimerKey } from '../../database/repos/card-wakes.repo'
 import { fetchForCard } from '../../libs/bubble-cards/card-fetch'
 import { storedFor } from '../../libs/bubble-cards/card-storage'
-import { CardTimerClock, lastTimeOf, nextTimeOf } from '../../libs/bubble-cards/card-timers'
+import { CardTimerClock } from '../../libs/bubble-cards/card-timers'
 import { CardPartRuntime, livePartOf } from '../../libs/bubble-cards/part-runtime'
 import { keepRecipeScripts, recipeScriptOf } from '../../libs/bubble-cards/recipe-scripts'
 import { syncedRoles } from '../../libs/pinia/synced-context'
@@ -46,10 +46,11 @@ export interface CardTimerView {
   key: string
   recipeId: string
   name: string
-  /** When it fires next, in milliseconds since the Unix epoch. A one-shot timer that missed keeps the time it missed. */
+  /** When it fires next, in milliseconds since the Unix epoch. A timer that waits after a miss keeps the time it missed. */
   at: number
-  repeat?: CardWakeRepeat
-  /** The last time that it missed. */
+  /** The words of the card for how the timer comes again. */
+  every?: string
+  /** The last time that it missed, until a time comes on time. */
   missed?: number
   /** The text of its card when the timer was set. */
   text?: string
@@ -303,7 +304,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
           name: timer.name,
           at: timer.at,
           sessionId: timer.sessionId,
-          ...(timer.repeat ? { repeat: timer.repeat } : {}),
+          ...(timer.every ? { every: timer.every } : {}),
           ...(timer.missed !== undefined ? { missed: timer.missed } : {}),
           ...(timer.text !== undefined ? { text: timer.text } : {}),
         }]
@@ -332,8 +333,10 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
         await dropTimers(userId, entry => cardTimerKey(entry) === key)
         continue
       }
+      // A timer that the card sets again keeps the record of a miss, until a time comes on time.
+      const { missed } = (await timersOf(userId).list()).find(entry => cardTimerKey(entry) === key) ?? {}
       // The data and the text let a new part of the card take the timer after this part is gone.
-      const entry: NamedTimer = { ...place, name, ...timer, data: toRaw(part).data, text: change.text ?? part.text, characterId: sessions.sessionMetas[place.sessionId]?.characterId }
+      const entry: NamedTimer = { ...place, name, ...timer, data: toRaw(part).data, text: change.text ?? part.text, characterId: sessions.sessionMetas[place.sessionId]?.characterId, ...(missed !== undefined ? { missed } : {}) }
       await timersOf(userId).set(entry)
       armTimer(userId, entry)
     }
@@ -386,13 +389,12 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   }
 
   /**
-   * Fires a timer. A one-shot timer leaves before its event runs, and a repeating one moves to its next time, so an
-   * event that sets the timer again keeps what it set. Only the first time of a repeating timer has the calls of the
-   * press before it.
+   * Fires a timer. The timer leaves before its event runs, so the event can set the next time under the same name. A
+   * card sets the next time of a timer that comes again, so the card decides which days count.
    *
-   * A missed time is not made up, and the card gets no event for it. A repeating timer records the last time that it
-   * missed and moves to its next time, and a time that comes on time clears the record. A one-shot timer that missed
-   * stays with its record until the owner removes it.
+   * A missed time is not made up. The timer stays, marked with the time that it missed, and its event carries `missed`
+   * without the calls of the press before it. The card decides what a miss means, for example to set the next time
+   * only. A timer that the card does not set again waits for the owner to remove it.
    */
   async function fireTimer(userId: string, timer: NamedTimer, missed: boolean) {
     if (timersUserId !== userId)
@@ -403,28 +405,16 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       return
     }
     const key = cardTimerKey(timer)
-    const now = Date.now()
-    if (timer.repeat) {
-      const { allows: _allows, missed: _missed, ...rest } = timer
-      const next: NamedTimer = { ...rest, at: nextTimeOf(timer.at, timer.repeat, now), ...(missed ? { missed: lastTimeOf(timer.at, timer.repeat, now) } : {}) }
-      await timersOf(userId).set(next)
-      armTimer(userId, next)
-    }
-    else if (missed) {
+    if (missed)
       await timersOf(userId).set({ ...timer, missed: timer.at })
-    }
-    else {
+    else
       await timersOf(userId).remove(entry => cardTimerKey(entry) === key)
-    }
-    if (missed) {
-      await publishTimers(userId)
-      return
-    }
     const place = await placeOfTimer(userId, timer)
     await publishTimers(userId)
     if (!place)
       return
-    await runtimeOf(place).runtime.dispatch({ name: timer.name, value: timer.value }, 'wake', { allows: [...(timer.allows ?? [])] })
+    const event: CardEvent = { name: timer.name, value: timer.value, ...(missed ? { missed: timer.at } : {}) }
+    await runtimeOf(place).runtime.dispatch(event, 'wake', { allows: missed ? [] : [...(timer.allows ?? [])] })
     settle(place)
   }
 
@@ -489,15 +479,15 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       if (sessions.index?.userId !== userId)
         return
       const named = timer.name === undefined ? await namedTimerOf(userId, timer) : { ...timer, name: timer.name }
-      // A one-shot timer that missed has no time to fire. It waits for the owner to remove it.
-      if (named && (named.repeat || named.missed === undefined))
+      // A timer that missed and that its card did not set again has no time to fire. It waits for the owner.
+      if (named && named.missed !== named.at)
         armTimer(userId, named)
     }
     await publishTimers(userId)
   }
 
   /**
-   * Stops a timer that a list shows, or removes a one-shot timer that missed. The card of the timer gets its event with
+   * Stops a timer that a list shows, or removes a timer that missed. The card of the timer gets its event with
    * `{ stopped: true }`, so it can show that. The event brings no calls, as a refusal does not.
    */
   async function stopTimer(key: string) {

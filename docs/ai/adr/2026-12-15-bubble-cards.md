@@ -195,7 +195,7 @@ A recipe lists each capability that its code uses: `model` to ask the character,
 - An approval of the recipe does not grant them. A use of `model`, `network`, or `timers` asks the owner at the moment it happens, with the purpose, unless the owner turned on "no more asking" for that capability on the edit page. That switch waits for Save like every other field.
 - A preview asks the same way, before an approval too: the approval card, the row in Settings, and the edit page. The app only asks, as a prompt of the system asks before a program acts. "Always allow" in the preview of the edit page turns on the switch of that capability.
 - A file opens only through the file picker, and a file saves only through the save of the browser, so the owner acts each time. The row of `files` on the edit page has no switch for that reason. `CARD_HELD_KINDS` of the part runtime names the capabilities that have one.
-- A repeating timer runs while the owner is away, so it waits for `timers`. The question says when it comes, for example "weekdays at 06:00". A one-shot timer needs no capability, because it fires once, mostly soon after the owner asked for it.
+- A repeating timer runs while the owner is away, so it waits for `timers`. The question says when it comes, in the words of the card, for example "weekdays at 06:00". The next time that the script sets from the event of the timer asks nothing again. A one-shot timer needs no capability, because it fires once, mostly soon after the owner asked for it.
 - A use of a capability that the recipe did not declare fails, so the list on the edit page is complete.
 - The file tools and Computer Use of the session keep their own approvals.
 
@@ -366,7 +366,7 @@ interface CardEffects {
 type CardWake = ({ after: number } | { at: number }) & {
   name: string
   value?: unknown
-  repeat?: { days: number[] } | { minutes: number } // Days of the week at the clock time of the first time, or minutes.
+  every?: string // How the timer comes again, in the words of the card. The script sets each next time.
 }
 ```
 
@@ -396,16 +396,17 @@ A part lives in its session, not in a view:
 - A reply stores its parts when the turn ends. An event of the model for a part that the reply of its turn shows waits until then, and the tool answers `waits`. Such a part is the latest of its kind. A turn that stores no reply drops its waiting events when it ends.
 - The preview on an approval card takes events while the card waits. Once the owner decides, the preview stops its timers and its held use and takes no more events.
 - A use that waits for the owner keeps the purpose and the script of its recipe from the moment the card asked. The question shows that purpose, and an approval runs the use or grants the capability only while the recipe still gives both. Otherwise the card gets the refusal `replaced`.
-- A timer is a one-shot timer or a repeating timer. Both are kept the same way. A one-shot timer leaves when it fires. A repeating timer comes again at the clock time of its first time, on the days of the week or the days of the month that it names, or after each number of minutes. A month without a date that a timer names skips it. A daily reminder uses a repeat, not a new timer at each time.
+- A timer is a one-shot timer or a repeating timer. Both are kept the same way, and both leave when they fire. A repeating timer carries `every`, the words of the card for when it comes, and the lists and the question show them. In the event of the timer, the script sets the next time under the same name.
+- The host keeps no rules of days or dates. Which days count is the meaning of a timer, for example the work days of the owner, a shift plan, or a birthday. A rule of the host never covers every schedule, and the script of a recipe can.
 - A part keeps one timer of each name. A new timer of a name replaces the old one. A timer comes after `after` milliseconds or at the time `at`, in milliseconds since the epoch, and at least 1 second later. `wake: { name, stop: true }` stops the timer of the name, and `end` stops every timer of the part.
 - A timer lives in an index of the device for each account, with the place of its part, the data and the text of the part, and the character of its chat. The context of the chat turns owns the index. It arms every timer when it starts and after the owner switches accounts, and a due timer fires at once. The timers of the other account stay in its index.
 - A restart, an archived chat, or a deleted chat does not stop a timer. Only the script of the card, the owner, or a recipe that turns off or is deleted stops it. When the part of a timer is gone, because its chat was archived or deleted or its message was deleted, the timer shows a new part of the card in the conversation that the character uses now. The new part has the data and the text of the old one and an empty state, and every timer of the old part moves to it. What must last beyond one part lives in the storage of the recipe.
 - Every timer belongs to a part of a card, and its event runs the script of that card. A reminder that only says a line is a small card too, with its time and a stop button. One kind of target keeps one way to run a timer, one question for its permission, and one rule for a part that is gone.
 - When the owner stops a timer outside its card, the card gets the event of the timer with `{ stopped: true }`, so it can show that.
 - Two parts of one kind keep their own timers, also in two chats. A reminder at 9:00 in one chat and a weather card at 9:00 in another both fire.
-- While a timer waits, the runtime reads the clock at least once a minute and again before it fires, because a timer counts only the time that the device is awake. A timer never fires before its time. A timer that the clock reads more than one read after its time missed it, because the app did not run or the device slept then. A missed time is not made up, and the card gets no event. The timer records it: a repeating timer moves to its next time, and a one-shot timer stays until the owner removes it.
+- While a timer waits, the runtime reads the clock at least once a minute and again before it fires, because a timer counts only the time that the device is awake. A timer never fires before its time. A timer that the clock reads more than one read after its time missed it, because the app did not run or the device slept then. A missed time is not made up. The timer stays, marked with the time that it missed, and its event comes with `missed` and without the calls of a press. The card decides what a miss means, for example to set only the next time. A timer that the card does not set again waits for the owner to remove it. The record of a miss stays until a time comes on time.
 - A timer runs on the device that set it. Cloud sync carries the text of a part and no timer, so another device shows the text and runs nothing.
-- The edit page of a recipe lists its repeating timers, with the next time, the repeat, and the chat of the part, and the owner can stop each one. A one-shot timer is not listed.
+- The edit page of a recipe lists its repeating timers, with the next time, the words of the repeat, and the chat of the part, and the owner can stop each one. A one-shot timer is not listed.
 - An ask or a fetch goes on while the part is off the screen. A use that waits for the owner shows its question in every window that shows the part. A part keeps one use that waits, and a newer use refuses the older one.
 - A preview in Settings runs the same runtime in its view. It keeps its state there and sends nothing.
 

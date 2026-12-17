@@ -138,7 +138,7 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
           [outcome.effects?.ask, 'model', 'asks the character'],
           [outcome.effects?.fetch, 'network', 'fetches from the network'],
           [outcome.effects?.open ?? outcome.effects?.save, 'files', 'opens or saves a file'],
-          [outcome.effects?.wake && 'repeat' in outcome.effects.wake && outcome.effects.wake.repeat, 'timers', 'sets a repeating timer'],
+          [outcome.effects?.wake && 'every' in outcome.effects.wake && outcome.effects.wake.every, 'timers', 'sets a repeating timer'],
         ]
         for (const [effect, capability, use] of needs) {
           if (effect && !capabilities.includes(capability))

@@ -14,11 +14,10 @@ import { useI18n } from 'vue-i18n'
 import CardNodeView from './card-node-view'
 
 import { useDownload } from '../../../../composables/download'
-import { useCardTimerLabels } from '../../../../composables/use-card-timer-labels'
 import { useBubbleCardContext } from '../../../../libs/bubble-cards'
 import { CARD_READ_LIMIT_BYTES, fetchForCard } from '../../../../libs/bubble-cards/card-fetch'
 import { readCardNode } from '../../../../libs/bubble-cards/card-node'
-import { CardTimerClock, nextTimeOf } from '../../../../libs/bubble-cards/card-timers'
+import { CardTimerClock } from '../../../../libs/bubble-cards/card-timers'
 import { CardPartRuntime, livePartOf } from '../../../../libs/bubble-cards/part-runtime'
 import { useCardAsk } from '../../../../stores/chat/card-ask'
 import { cardNoticeSource, cardPlaceKey, useCardRuntimeStore } from '../../../../stores/chat/card-runtime'
@@ -67,7 +66,6 @@ const place = computed(() => {
  */
 /** The icon of the question of each capability, in the icons of the cards. */
 const HELD_ICONS: Record<CardHeldUse['kind'], string> = { model: 'i-tabler:sparkles', network: 'i-tabler:world', timers: 'i-tabler:alarm' }
-const { ruleOf } = useCardTimerLabels()
 
 // The question and the note below a card open and close on their bottom edge, as the rows of a tool group do.
 const reducedMotion = usePreferredReducedMotion()
@@ -141,11 +139,9 @@ watch(() => context.preview, (on) => {
   }
 })
 
-/** Arms a timer of the preview. A repeating one arms its next time when it fires. */
+/** Arms a timer of the preview. The script sets the next time of a timer that comes again, from its event. */
 function armPreviewTimer(name: string, timer: CardTimer) {
   previewTimers.arm(name, timer.at, () => {
-    if (timer.repeat)
-      armPreviewTimer(name, { at: nextTimeOf(timer.at, timer.repeat, Date.now()), value: timer.value, repeat: timer.repeat })
     void preview?.dispatch({ name, value: timer.value }, 'wake', { allows: [...(timer.allows ?? [])] })
   })
 }
@@ -341,7 +337,7 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
         >
           <div :class="['flex items-start gap-2']">
             <span :class="[HELD_ICONS[held.kind], 'shrink-0 text-base', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
-            <span :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ t(`stage.chat.card-permission.${held.kind}`, { purpose: held.purpose, rule: held.timer ? ruleOf(held.timer.repeat, held.timer.at) : '' }) }}</span>
+            <span :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ t(`stage.chat.card-permission.${held.kind}`, { purpose: held.purpose, every: held.timer?.every ?? '' }) }}</span>
           </div>
           <div :class="['flex flex-wrap items-center gap-2']">
             <Button size="sm" :label="t('stage.chat.card-permission.allow-once')" @click="decide('once')" />
