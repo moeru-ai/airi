@@ -48,7 +48,7 @@ export {
   streamFrom,
 } from './runtime/llm-service'
 export { decisionOptions, isBackgroundRecipe, judgeDecision, matchKeywordRecipes, MODEL_DECIDES_STEPS, usableRecipes } from './runtime/recipe'
-export type { DecisionAction, DecisionOption, DecisionQuestion, Recipe, RecipeDecision } from './runtime/recipe'
+export type { DecisionAction, DecisionOption, DecisionQuestion, Recipe, RecipeCard, RecipeContent, RecipeDecision, RecipeHostLane, RecipePermission } from './runtime/recipe'
 export {
   categorizeResponse,
   createStreamingCategorizer,
@@ -61,15 +61,18 @@ export type {
 export { mergeLoadedSessionMessages } from './session/merge-loaded-session-messages'
 export type {
   ChatAssistantMessage,
+  ChatCardSnapshot,
   ChatChoice,
   ChatFailure,
   ChatHistoryItem,
   ChatInvokedSkill,
   ChatMessage,
+  ChatPartWake,
   ChatQuestion,
   ChatSlices,
   ChatSlicesCard,
   ChatSlicesChoices,
+  ChatSlicesPart,
   ChatSlicesSticker,
   ChatSlicesText,
   ChatSlicesToolCall,

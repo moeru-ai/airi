@@ -63,6 +63,20 @@ Any page of the app origin can use that channel, also a plugin frame.
 The Desktop Host also shows its Terminal and Computer Use approvals on this card. `apps/stage-tamagotchi/README.md` describes them.
 It calls `requestLocalApproval`, so each window keeps its host card to itself, and the decision goes to Main over IPC.
 
+## Recipe cards
+
+A recipe can bring cards. Each card is a card script in the module of the recipe. It runs in QuickJS and draws its own HTML and SVG elements, which the host reads through an allow-list. The tag `card` gives it the frame of the other cards, and `icon` gives it a Tabler icon. `docs/ai/adr/2026-12-15-bubble-cards.md` gives the full contract.
+
+The chat offers these tools while a usable recipe brings cards or tools:
+
+- `builtIn_showPart` shows a new part that a card of a recipe draws.
+- `builtIn_cardEvent` sends an event to the latest card of a kind in the conversation. The card script changes the part in place, so a game keeps one board.
+- `recipe_<n>_<name>` runs a tool that the module of a recipe exports in `tools`. It computes in QuickJS and returns JSON.
+
+A card can ask the character through the effect `ask`, fetch through `fetch`, and open or save a file through `open` and `save`. The recipe must declare the capabilities `model`, `network`, and `files`. A use of `model` or `network` asks the owner first unless the owner turned the asking off.
+
+`useCardRuntimeStore` (`stores/chat/card-runtime.ts`) owns every part of a recipe card in the chat. It runs the events in the context of the chat turns, keeps the wakes, and holds the asks and the fetches, also while no window shows the part. The view only draws the part and sends the events of the hand. A part takes events until its card ends it. A press of the owner allows one ask, one fetch, and one report in the events that follow it, and without a press a part makes each kind of call at most once a minute. The context of the chat turns arms every waiting wake when it starts, from an index in `database/repos/card-wakes.repo.ts`.
+
 ## Account usage
 
 `FluxUsagePanel` loads and displays account summaries and activity. Its details link opens the separate usage page.
@@ -92,7 +106,7 @@ Cloud decides whether each granted Cloud flag allows account opt-in or uses dire
 `cloud-opt-in` flags expose switches only after Cloud grants access to a verified account. They start disabled and retain choices per account on this device.
 `cloud-controlled` flags follow Cloud grants directly and never expose a switch.
 Missing Cloud grants disable Cloud features. Refresh failures and account changes clear grants, not local choices.
-`useCloudFetch()` in `composables/cloud.ts` shares the Cloud origin and authenticated fetch boundary. The store reads `GET /v1/feature-flags`.
+`useCloudFetch()` in `composables/cloud.ts` shares the Cloud origin and authenticated fetch boundary. The store reads `GET /v1/feature-flags` with `client` (`web`, `desktop`, or `mobile`) and, on desktop and mobile builds, the normalized SemVer `clientVersion`.
 Set `VITE_CLOUD_URL` for a custom Cloud origin. Deploy its migration and API before the client.
 Keep authorization checks on the server.
 
@@ -112,7 +126,7 @@ Entry points show nothing while the user is signed out. Announcements are a sepa
 ## Announcements
 
 Announcements are public Cloud messages for all users on a stage surface.
-`useAnnouncements(client, locale)` in `composables/announcements.ts` reads `GET /v1/announcements` through `getCloudUrl()` without credentials.
+`useAnnouncements(client, locale, options)` in `composables/announcements.ts` reads `GET /v1/announcements` through `getCloudUrl()` without credentials, forwarding an optional normalized SemVer `clientVersion` query parameter when provided (`null` pauses the initial request while an async host such as Electron IPC resolves the installed app version).
 The composable validates each entry and resolves relative cover paths against the Cloud base URL, including the Web BFF `/cloud` prefix.
 It polls every minute and filters expired entries every second.
 Locale or client changes abort in-flight requests and clear previous entries. Refresh failures clear stale entries.

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 
+import type { BubblePart, BubblePartPlace } from '../../../../libs/bubble-cards'
 import type { ToolCallRerunRequest } from '../../../../stores/tool-call-rerun'
 import type { ChatAssistantMessage, ChatHistoryItem, ChatSlices, ChatSlicesText, ChatSlicesToolCallResult } from '../../../../types/chat'
 import type { ChatHistoryReplyPayload } from '../reply'
@@ -13,17 +14,17 @@ import { computed, toRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import ChatApprovalCard from './approval-card.vue'
-import ChatReplyCard from './reply-card.vue'
-import ChatReplyChoices from './reply-choices.vue'
+import ChatBubblePart from './bubble-part.vue'
 import ChatReplyQuote from './reply-quote.vue'
 import ResponseCitations from './response-citations.vue'
 import ChatResponsePart from './response-part.vue'
-import ChatSticker from './sticker.vue'
 import ChatToolCallGroup from './tool-call-group.vue'
 
 import { approvalOutcomeOf, approvalStates, askApproval } from '../../../../tools/approval'
 import { MarkdownRenderer } from '../../../markdown'
+import { chatBubbleCards, replyPartOf } from '../bubble-cards'
 import { useBubbleGrowth } from '../composables/use-bubble-growth'
+import { splitTextImages } from '../text-images'
 import { getChatHistoryItemCopyText } from '../utils'
 import { ChatActionMenu } from './action-menu'
 import { builtinApprovalTools } from './approval-tools'
@@ -55,6 +56,8 @@ const props = withDefaults(defineProps<{
   canDelete?: boolean
   /** Whether the tool call groups offer to run a call again. */
   canRerun?: boolean
+  /** Conversation id of this reply, forwarded to tool card generation. */
+  sessionId?: string
 }>(), {
   canReply: false,
   canDelete: true,
@@ -130,26 +133,42 @@ function emitToolCallRerun(sliceIndex: number, payload: ToolCallRerunRequest) {
 
 const toolCallWidgets = computed<ChatToolCallWidgetRegistry>(() => ({ ...builtinToolCallWidgets, ...props.toolCallWidgets }))
 
+const approvalTools = new Set(Object.keys(builtinApprovalTools))
+
 /** The reply waits for the owner on an approval card, and goes on only after the decision. */
 const waitsForOwner = computed(() => props.streaming && resolvedSlices.value.some(slice => slice.type === 'tool-call' && approvalStates.get(slice.toolCall.toolCallId)?.status === 'waiting'))
 
-// The model writes a card or questions for this reply now. Until they arrive, the reply says so, so it never looks empty.
+// The approval tools that the model writes a call of now: calls that it started and that did not join yet, and joined
+// calls whose tool did not send its request yet. Until the approval card can show, the reply says that it goes on.
+const writtenApprovals = computed(() => [
+  ...(props.message.pendingCalls ?? []),
+  ...resolvedSlices.value.flatMap((slice, sliceIndex) => slice.type === 'tool-call'
+    && !getToolCallResult(sliceIndex)
+    && !approvalGroupOf(slice.toolCall.toolCallId, undefined)
+    ? [slice.toolCall.toolName]
+    : []),
+].filter(name => approvalTools.has(name)))
+
+// The model writes a card, questions, or a recipe for this reply now. Until they arrive, the reply says so, so it never
+// looks empty.
 // A reply that waits for the owner says so with the shield of the approval card, and no spinner.
 const pendingLabel = computed(() => {
   if (!props.streaming)
     return undefined
   if (waitsForOwner.value)
     return t('stage.chat.reply-approval.waiting')
-  if (props.message.pendingContent === 'card')
-    return t('stage.chat.reply-card.drawing')
-  if (props.message.pendingContent === 'choices')
-    return t('stage.chat.reply-choices.writing')
-  return undefined
+  const kind = props.message.pendingContent
+  if (kind) {
+    // A card names its own waiting text. A kind whose cards name none says that a card is on its way.
+    const pendingKey = chatBubbleCards.stackOf(kind).find(card => card.pendingKey)?.pendingKey
+    return t(pendingKey ?? 'stage.chat.reply-card.drawing')
+  }
+  const callKey = writtenApprovals.value.map(name => builtinApprovalTools[name].pendingKey).find(Boolean)
+  return callKey ? t(callKey) : undefined
 })
 
 // A call with its own renderer shows by itself. Every other call joins a group with the calls next to it.
 // A call that asks the owner to allow a change shows as an approval card, in every chat.
-const approvalTools = new Set(builtinApprovalTools)
 
 /**
  * Whether a call of an approval tool shows as a card. A call that runs or waits does, once its tool sends the request.
@@ -173,7 +192,24 @@ function approvalGroupOf(toolCallId: string, result: unknown) {
   return source ? `${source.request.kind}:${source.batch}` : undefined
 }
 
-type AssistantEntry = ChatSliceEntry | { kind: 'approval', key: string, group: string, calls: ApprovalCall[] }
+type AssistantEntry = ChatSliceEntry | { kind: 'approval', key: string, group: string, requestKind: string, subject?: string, calls: ApprovalCall[] }
+
+/** What the request of a call changes, for example a recipe. It stays from one version of the request to the next. */
+function subjectOf(call: ApprovalCall) {
+  const outcome = approvalOutcomeOf(call.result)
+  if (outcome && 'request' in outcome)
+    return outcome.request.subject
+  return approvalStates.get(call.toolCallId)?.request.subject
+}
+
+/** Whether the owner asked for changes on a call instead of a yes or a no. */
+function askedForChanges(call: ApprovalCall) {
+  const outcome = approvalOutcomeOf(call.result)
+  if (outcome)
+    return outcome.status === 'changes'
+  const state = approvalStates.get(call.toolCallId)
+  return state?.status === 'settled' && Boolean(state.decision?.feedback)
+}
 
 /**
  * The slices in the order they show. The calls of one kind in one batch, for example the share calls of one model step,
@@ -197,9 +233,14 @@ const sliceEntries = computed<AssistantEntry[]>(() => {
     if (card?.kind === 'approval')
       card.calls.push(call)
     else
-      entries.push({ kind: 'approval', key: `approval-${toolCall.toolCallId}`, group, calls: [call] })
+      entries.push({ kind: 'approval', key: `approval-${toolCall.toolCallId}`, group, requestKind: group.slice(0, group.lastIndexOf(':')), subject: subjectOf(call), calls: [call] })
   }
-  return entries
+  // A card that the owner asked to change gives way to the next version: a later card of the same kind and subject.
+  // A proposal of another recipe keeps its own card. Until the next version comes, the card says that the changes went
+  // to the model.
+  return entries.filter((entry, index) => entry.kind !== 'approval'
+    || !entry.calls.every(askedForChanges)
+    || !entries.slice(index + 1).some(later => later.kind === 'approval' && later.requestKind === entry.requestKind && later.subject === entry.subject))
 })
 
 // A card can show before the window that runs its calls told this window about them, for example in a window that
@@ -215,8 +256,59 @@ watch(() => resolvedSlices.value.flatMap((slice, sliceIndex) => slice.type === '
 }, { immediate: true })
 
 const showLoader = computed(() => props.showPlaceholder && resolvedSlices.value.length === 0)
-// The answers that a reply offers close it, wherever the model called for them, so they follow the text that asks.
-const choiceSlices = computed(() => resolvedSlices.value.filter(slice => slice.type === 'choices'))
+
+interface PlacedPart {
+  part: BubblePart
+  place: BubblePartPlace
+}
+
+/** The parts of the reply by slice index. */
+const partsBySlice = computed(() => {
+  const parts = new Map<number, PlacedPart>()
+  for (const [index, slice] of resolvedSlices.value.entries()) {
+    const part = replyPartOf(slice, index)
+    if (part)
+      parts.set(index, { part, place: { messageId: props.message.id, partId: part.id } })
+  }
+  return parts
+})
+
+/**
+ * The text slices of the reply, cut at the images that stand on their own lines. Each image becomes a part of the kind
+ * `image`, so the image card of the card table draws it, with its viewer, as it draws every other image of the chat.
+ */
+const textSegments = computed(() => {
+  const segments = new Map<number, Array<{ type: 'text', text: string } | { type: 'image', placed: PlacedPart }>>()
+  for (const [index, slice] of resolvedSlices.value.entries()) {
+    if (slice.type !== 'text')
+      continue
+    segments.set(index, splitTextImages(slice.text).map((segment, position) => segment.type === 'text'
+      ? segment
+      : {
+          type: 'image' as const,
+          placed: {
+            part: { id: `slice:${index}:image:${position}`, kind: 'image', data: { src: segment.src, ...(segment.alt ? { title: segment.alt } : {}) }, text: segment.alt || segment.src },
+            place: { messageId: props.message.id, partId: `slice:${index}:image:${position}` },
+          },
+        }))
+  }
+  return segments
+})
+
+/** Whether the cards of a kind put its parts at the end of the reply. */
+function goesLast(kind: string) {
+  return chatBubbleCards.stackOf(kind).some(card => card.last)
+}
+
+/** A part that shows at its place in the reply. */
+function inlinePartOf(sliceIndex: number) {
+  const placed = partsBySlice.value.get(sliceIndex)
+  return placed && goesLast(placed.part.kind) ? undefined : placed
+}
+
+// Some parts close a reply wherever the model called for them, for example the answers that it offers, so they follow
+// the text that asks.
+const lastParts = computed(() => [...partsBySlice.value.values()].filter(placed => goesLast(placed.part.kind)))
 const spacingClasses = computed(() => props.variant === 'mobile' ? 'px-2 py-2 text-sm' : 'px-3 py-3')
 const surfaceClasses = computed(() => {
   if (props.surface === 'opaque')
@@ -271,7 +363,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
             <div :class="['<sm:hidden']">
               <span :class="['text-sm font-normal', 'text-black/60 dark:text-white/65']">{{ label }}</span>
             </div>
-            <div v-if="resolvedSlices.length > 0" :class="['flex flex-col gap-2 break-words', 'text-primary-700 dark:text-primary-100']">
+            <div v-if="resolvedSlices.length > 0 || pendingLabel" :class="['flex flex-col gap-2 break-words', 'text-primary-700 dark:text-primary-100']">
               <template v-for="entry in sliceEntries" :key="entry.kind === 'slice' ? entry.sliceIndex : `group-${entry.key}`">
                 <div v-if="entry.kind === 'tool-group'" :class="['flex flex-col']">
                   <ChatToolCallGroup
@@ -282,6 +374,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
                     :streaming="streaming"
                     :interrupted="message.interrupted"
                     :message-id="message.id"
+                    :session-id="sessionId"
                     :can-rerun="canRerun"
                     @tool-call-rerun="emitToolCallRerun"
                   />
@@ -298,18 +391,22 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
                   :result="getToolCallResult(entry.sliceIndex)?.result"
                   @tool-call-rerun="emitToolCallRerun(entry.sliceIndex, $event)"
                 />
-                <ChatSticker v-else-if="entry.slice.type === 'sticker'" :sticker-id="entry.slice.stickerId" />
-                <ChatReplyCard v-else-if="entry.slice.type === 'card'" :card="entry.slice" :message-id="message.id" />
-                <MarkdownRenderer v-else-if="entry.slice.type === 'text'" :content="entry.slice.text" :streaming="streaming" />
+                <template v-else-if="entry.slice.type === 'text'">
+                  <template v-for="(segment, position) in textSegments.get(entry.sliceIndex)" :key="position">
+                    <MarkdownRenderer v-if="segment.type === 'text'" :content="segment.text" :streaming="streaming" />
+                    <ChatBubblePart v-else v-bind="segment.placed" />
+                  </template>
+                </template>
+                <ChatBubblePart v-else-if="inlinePartOf(entry.sliceIndex)" v-bind="inlinePartOf(entry.sliceIndex)!" />
               </template>
-              <ChatReplyChoices v-for="(choices, index) in choiceSlices" :key="`choices-${index}`" :choices="choices" :message-id="message.id" :choices-index="index" />
+              <ChatBubblePart v-for="placed in lastParts" :key="placed.part.id" v-bind="placed" />
               <div v-if="pendingLabel" :class="['flex items-center gap-1.5 text-[11px]', 'text-neutral-500 dark:text-neutral-400']" aria-live="polite">
                 <span :class="[waitsForOwner ? 'i-tabler:shield' : 'i-svg-spinners:ring-resize', 'text-xs', 'text-primary-500 dark:text-primary-300']" aria-hidden="true" />
                 <span>{{ pendingLabel }}</span>
               </div>
             </div>
             <ResponseCitations v-if="message.citations?.length" :citations="message.citations" />
-            <div v-if="!resolvedSlices.length && showLoader" :class="['i-eos-icons:three-dots-loading']" />
+            <div v-if="!resolvedSlices.length && showLoader && !pendingLabel" :class="['i-eos-icons:three-dots-loading']" />
           </div>
         </div>
       </template>

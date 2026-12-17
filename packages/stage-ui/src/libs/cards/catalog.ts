@@ -1,10 +1,13 @@
 import type { ElementNode } from '@openuidev/lang-core'
 import type { VNodeChild } from 'vue'
 
+import type { CardTone } from './tones'
+
 import { createLibrary, defineComponent } from '@openuidev/lang-core'
 import { h } from 'vue'
 import { z } from 'zod'
 
+import CardFile from './parts/card-file.vue'
 import CardFitValue from './parts/card-fit-value.vue'
 import CardFold from './parts/card-fold.vue'
 import CardInput from './parts/card-input.vue'
@@ -18,6 +21,7 @@ import CardTray from './parts/card-tray.vue'
 import { SEARCH_ICONS_TOOL_NAME } from '../../tools/search-icons'
 import { TablerIcon } from '../tabler-icons'
 import { cardHeadClasses, cardIconSquareClasses, cardListLineClasses, cardSurfaceClasses, cardTitleClasses, cardWatermarkClasses } from './classes'
+import { CARD_TONE_HUES, CARD_TONES } from './tones'
 
 // The parts that a model can use in a card. A part holds its own look, and the program only arranges parts and writes
 // their values. Pages, Tabs, Fold, a long Table, Suggestions, and Input keep their own state, so they are components.
@@ -390,7 +394,14 @@ const Grid = definePart({
   }, props.children.map(child => isPartNode(child) && child.typeName === 'Stat' ? draw(child) : h('div', { class: neutralCell }, [draw(child)]))),
 })
 
-const leaves = [...boxed, Row.ref, Tag.ref, Text.ref, Timeline.ref, Grid.ref] as const
+const File = definePart({
+  name: 'File',
+  description: 'A file by the reference that a tool gave, with its name. The app shows it by its type: an image draws, a sound or a video plays, and any other file shows its name.',
+  props: z.object({ reference: z.string(), name: z.string() }),
+  render: props => h(CardFile, { reference: props.reference, name: props.name }),
+})
+
+const leaves = [...boxed, Row.ref, Tag.ref, Text.ref, Timeline.ref, Grid.ref, File.ref] as const
 
 const Stack = definePart({
   name: 'Stack',
@@ -512,14 +523,6 @@ const Input = definePart({
   render: props => h(CardInput, { label: props.label, message: props.message }),
 })
 
-/**
- * The tones of a card, as hues of the theme palette. They are the hues of the Tailwind palettes of the same names. A
- * card with a tone sets `--chromatic-hue` on its subtree, so every theme color in it turns to the tone. See the
- * `model` option of `@proj-airi/unocss-preset-chromatic`.
- */
-const TONES = ['sky', 'violet', 'lime', 'rose', 'amber'] as const
-const TONE_HUES: Record<(typeof TONES)[number], number> = { sky: 237, violet: 293, lime: 131, rose: 16, amber: 70 }
-
 /** The parts that only a reply card can use. A tool card shows the result of a call, and a tap sends nothing there. */
 const REPLY_ONLY_PARTS: ReadonlySet<string> = new Set(['Suggestions', 'Suggestion', 'Input'])
 
@@ -562,6 +565,43 @@ const Headline = definePart({
   ]),
 })
 
+/**
+ * Draws the frame of a card: the surface, the head with its icon, title, and subtitle, the body, and the tray. The Card
+ * part of a card program and the elements of a card script both draw through it, so every card of the chat looks the
+ * same.
+ */
+export function drawCardFrame(
+  frame: { title?: string, icon?: string, subtitle?: string, tone?: CardTone },
+  parts: { headline?: VNodeChild, body: VNodeChild[], tray?: VNodeChild[] },
+) {
+  const title = frame.title
+    ? h('div', { class: ['relative flex items-center gap-2'] }, [
+        frame.icon ? h('span', { class: cardIconSquareClasses }, [iconOf(frame.icon, 'text-base')]) : null,
+        h('span', { class: ['min-w-0 flex flex-col'] }, [
+          h('span', { class: cardTitleClasses }, frame.title),
+          frame.subtitle ? h('span', { class: ['truncate text-[11px]', mutedText] }, frame.subtitle) : null,
+        ]),
+      ])
+    : null
+  const headlineRow = parts.headline ? h('div', { class: [title ? 'mt-2' : ''] }, [parts.headline]) : null
+  return h('div', {
+    class: cardSurfaceClasses,
+    // A tone sets `--chromatic-hue` on the subtree of the card, so every theme color in it turns to the tone. See the
+    // `model` option of `@proj-airi/unocss-preset-chromatic`.
+    style: frame.tone ? { '--chromatic-hue': CARD_TONE_HUES[frame.tone] } : undefined,
+  }, [
+    title || headlineRow
+      ? h('div', { class: cardHeadClasses }, [
+          iconOf(frame.icon, cardWatermarkClasses),
+          title,
+          headlineRow,
+        ])
+      : null,
+    parts.body.length > 0 ? h('div', { class: ['flex flex-col gap-2 p-2'] }, parts.body) : null,
+    parts.tray?.length ? h(CardTray, null, { default: () => parts.tray }) : null,
+  ])
+}
+
 const Card = definePart({
   name: 'Card',
   description: `The whole card. Every other part goes inside it. The title line has an icon, a Tabler icon name that \`${SEARCH_ICONS_TOOL_NAME}\` found, and a subtitle with small facts such as a date or a place. The tone colors the card. Leave it out for the theme color.`,
@@ -570,7 +610,7 @@ const Card = definePart({
     title: z.string().optional(),
     icon: z.string().optional(),
     subtitle: z.string().optional(),
-    tone: z.enum(TONES).optional(),
+    tone: z.enum(CARD_TONES).optional(),
   }),
   slots: ['children'],
   render: (props, draw) => {
@@ -580,34 +620,11 @@ const Card = definePart({
     // The buttons come first and the sentence to fill last, as the tray reads from the quick steps to the one that takes words.
     const nextSteps = props.children.filter(isNextStep)
       .sort((first, second) => NEXT_STEP_PARTS.indexOf(first.typeName) - NEXT_STEP_PARTS.indexOf(second.typeName))
-    const title = props.title
-      ? h('div', { class: ['relative flex items-center gap-2'] }, [
-          props.icon ? h('span', { class: cardIconSquareClasses }, [iconOf(props.icon, 'text-base')]) : null,
-          h('span', { class: ['min-w-0 flex flex-col'] }, [
-            h('span', { class: cardTitleClasses }, props.title),
-            props.subtitle ? h('span', { class: ['truncate text-[11px]', mutedText] }, props.subtitle) : null,
-          ]),
-        ])
-      : null
-    const headlineRow = headline ? h('div', { class: [title ? 'mt-2' : ''] }, [draw(headline)]) : null
-    return h('div', {
-      class: cardSurfaceClasses,
-      style: props.tone ? { '--chromatic-hue': TONE_HUES[props.tone] } : undefined,
-    }, [
-      title || headlineRow
-        ? h('div', { class: cardHeadClasses }, [
-            iconOf(props.icon, cardWatermarkClasses),
-            title,
-            headlineRow,
-          ])
-        : null,
-      body.length > 0
-        ? h('div', { class: ['flex flex-col gap-2 p-2'] }, drawParts(body, draw))
-        : null,
-      nextSteps.length > 0
-        ? h(CardTray, null, { default: () => nextSteps.map(child => draw(child)) })
-        : null,
-    ])
+    return drawCardFrame(props, {
+      headline: headline ? draw(headline) : undefined,
+      body: body.length > 0 ? drawParts(body, draw) : [],
+      tray: nextSteps.map(child => draw(child)),
+    })
   },
 })
 
@@ -618,7 +635,7 @@ const Card = definePart({
  * with them. Every program starts at `Card`.
  */
 export const cardLibrary = createLibrary<DrawPart>({
-  components: [Card, Headline, Stack, Grid, Pages, Page, Tabs, Tab, Fold, Suggestions, Suggestion, Input, Row, Tag, Stat, Facts, Fact, Table, Col, Bars, Bar, Line, Point, Progress, Timeline, Step, Text, Code, Image],
+  components: [Card, Headline, Stack, Grid, Pages, Page, Tabs, Tab, Fold, Suggestions, Suggestion, Input, Row, Tag, Stat, Facts, Fact, Table, Col, Bars, Bar, Line, Point, Progress, Timeline, Step, Text, Code, Image, File],
   root: 'Card',
 })
 

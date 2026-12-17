@@ -92,8 +92,20 @@ describe('revenuecat subscription sync', () => {
     expect(synced).toMatchObject([{ quota: 5000 }])
   })
 
-  it('ignores a product that has no capacitor', async () => {
-    const { synced } = await reconcile([{ ...goEntitlement, productId: 'unknown' }])
+  it('syncs the plan quota for a store product outside the map', async () => {
+    // A yearly or replaced product of the Go plan is not in the map. It still grants the Go quota.
+    const { synced } = await reconcile([{ ...goEntitlement, productId: 'rc_go_yearly_v2' }])
+    expect(synced).toEqual([{ quota: 2000, periodStart: goEntitlement.purchasedAt, expiresAt: future }])
+  })
+
+  it('syncs no period for an unmapped product when the plan has different quotas', async () => {
+    const configKV = createConfigKV({ ...starterCapacitors, rc_go_web_monthly: { entitlementId: 'airi_go', quota: 3000 } })
+    const { synced } = await reconcile([{ ...goEntitlement, productId: 'rc_go_yearly_v2' }], configKV)
+    expect(synced).toEqual([null])
+  })
+
+  it('ignores a mapped product that grants another entitlement', async () => {
+    const { synced } = await reconcile([{ ...goEntitlement, productId: 'rc_plus_monthly' }])
     expect(synced).toEqual([null])
   })
 
