@@ -462,21 +462,24 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     },
 
     /**
-     * Gives each document of the account a change row, when the category has none yet.
+     * Gives each document of the account that has no change row one.
      *
-     * Documents from before the change feed have no row. The first feed read of the account gives them one, so a
-     * device that reads from zero gets every document. A later write records its own change, so this runs once.
+     * Documents from before the change feed have no row, also when a later write gave another document of the
+     * account its row. The feed calls this at each read, so a device that reads from zero gets every document.
+     * A document with a row is skipped, so a read records nothing new after the first one.
      */
     async backfillChanges(tx: Transaction, ownerId: string) {
       const sync = options.sync
       if (!sync)
         return
-      const [existing] = await tx.select({ seq: accountChanges.seq }).from(accountChanges)
-        .where(and(eq(accountChanges.ownerId, ownerId), eq(accountChanges.category, sync.category)))
-        .limit(1)
-      if (existing)
-        return
-      const rows = await tx.select({ documentId: documents.documentId }).from(documents).where(eq(documents.ownerId, ownerId))
+      const rows = await tx.select({ documentId: documents.documentId })
+        .from(documents)
+        .leftJoin(accountChanges, and(
+          eq(accountChanges.ownerId, documents.ownerId),
+          eq(accountChanges.category, sync.category),
+          eq(accountChanges.entityId, documents.documentId),
+        ))
+        .where(and(eq(documents.ownerId, ownerId), isNull(accountChanges.seq)))
       if (rows.length === 0)
         return
       await recordChanges(tx, ownerId, rows.map(row => ({ category: sync.category, entityId: row.documentId })))

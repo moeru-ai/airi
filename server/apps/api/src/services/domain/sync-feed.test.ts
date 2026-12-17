@@ -179,6 +179,22 @@ describe('sync feed', () => {
     expect(changes.characterCards.map(card => card.id)).toEqual(['card-a'])
   })
 
+  it('gives an old card its change row although another card of the account already has one', async () => {
+    const chats = createChatService(db)
+    const cards = createCharacterCardService(db)
+    await cards.push('owner', 'card-a', [{ key: '/name', baseRevision: 0, value: 'A' }])
+    await cards.push('owner', 'card-b', [{ key: '/name', baseRevision: 0, value: 'B' }])
+    // Card B is from before the feed: it has no change row. Card A changed after the deployment.
+    await db.delete(accountChanges).where(eq(accountChanges.entityId, 'card-b'))
+
+    const feed = createSyncFeedService(db, chats, [{ category: 'character-card', changeSetKey: 'characterCards', store: cards }])
+    const { changes, cursor } = await feed.readChanges('owner', { since: 0 })
+    expect(changes.characterCards.map(card => card.id).sort()).toEqual(['card-a', 'card-b'])
+
+    // A second read records nothing new.
+    expect((await feed.readChanges('owner', { since: cursor })).changes.characterCards).toEqual([])
+  })
+
   it('sends a committed card write to the listeners with the cursors of the account', async () => {
     const cards = createCharacterCardService(db)
     const pushes: unknown[] = []

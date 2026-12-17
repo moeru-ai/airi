@@ -68,8 +68,8 @@ export function createSyncFeedService(db: Database, chatService: ChatService, do
             .where(eq(accountSyncCursors.ownerId, userId))
         }
 
-        // Each category of documents gets its change rows at the first read that wants it. The chat backfill marks
-        // the account once, and a document feature can ship after that mark, so each feature checks its own rows.
+        // Each document without a change row gets one. The chat backfill marks the account once, and a document can
+        // be from before the feed while another document of the account already has a row, so each read checks.
         let backfilledDocuments = false
         for (const source of documentSources) {
           if (options.categories && !options.categories.includes(source.category))
