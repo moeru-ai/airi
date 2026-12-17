@@ -33,7 +33,13 @@ async function printDrawings() {
     const drawings = []
     for (const sheet of sheets) {
       const source = drawingSource(sheet)
-      await page.setContent(`<!doctype html><title>Drawing ${sheet}</title>${source.toString()}`)
+      await page.setContent(`<!doctype html>
+        <title>Drawing ${sheet}</title>
+        <style>
+          body { margin: 0; }
+          svg { display: block; width: 100%; height: 100vh; }
+        </style>
+        ${source.toString()}`)
       const pdf = await page.pdf({ format: 'A4', landscape: true, printBackground: true })
       ok(pdf.subarray(0, 5).equals(Buffer.from('%PDF-')) && pdf.subarray(-32).includes('%%EOF'))
       drawings.push({ sheet, source, pdf })
