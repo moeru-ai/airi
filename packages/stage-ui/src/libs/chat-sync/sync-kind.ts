@@ -443,7 +443,10 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
           if (unchanged(id))
             messages.splice(indexOf(id), 1)
         }
-        for (const remote of upserts) {
+        // A chat sorts by the written time, then by `seq`. Equal times are common, for example in an import, and
+        // the items of one page or event can come in another order.
+        const ordered = [...upserts].sort((a, b) => a.createdAt - b.createdAt || a.seq - b.seq)
+        for (const remote of ordered) {
           if (!unchanged(remote.id))
             continue
           const local = remoteMessageToLocal(remote, attachmentRefs)
