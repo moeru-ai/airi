@@ -76,4 +76,25 @@ describe('startup resources', () => {
     expect(startup.resources[0]?.status).toBe('loading')
     expect(startup.failed).toBeUndefined()
   })
+
+  it('tracks overlay covering from registration until finish or reset', () => {
+    const startup = useStartupResourcesStore()
+    expect(startup.covering).toBe(false)
+
+    startup.register(['auth'])
+    expect(startup.covering).toBe(true)
+
+    startup.start('auth')
+    startup.complete('auth')
+    expect(startup.ready).toBe(true)
+    expect(startup.covering).toBe(true)
+
+    startup.finish()
+    expect(startup.covering).toBe(false)
+
+    startup.reset()
+    expect(startup.covering).toBe(false)
+    startup.register(['auth'])
+    expect(startup.covering).toBe(true)
+  })
 })

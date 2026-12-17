@@ -54,6 +54,9 @@ watch([ready, opened], async ([isReady, isOpen]) => {
   await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
   phase.value = 'done'
   emit('finished')
+  // Mark presentation finished after emitting `finished` so hosts can open onboarding in the
+  // same synchronous turn before watchers see the startup overlay clear.
+  startup.finish()
 })
 </script>
 

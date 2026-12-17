@@ -13,24 +13,33 @@ export interface StartupResource {
 /** Owns one page load's resource states. Register the full list before work starts. */
 export const useStartupResourcesStore = defineStore('startup-resources', () => {
   const resources = ref<StartupResource[]>([])
+  const finished = ref(false)
   let generation = 0
   const progress = computed(() => resources.value.length === 0
     ? 0
     : Math.round(resources.value.filter(resource => resource.status === 'ready' || resource.status === 'skipped').length / resources.value.length * 100))
   const failed = computed(() => resources.value.find(resource => resource.status === 'failed'))
   const ready = computed(() => resources.value.length > 0 && resources.value.every(resource => resource.status === 'ready' || resource.status === 'skipped'))
+  /** True while startup resources are registered and the startup overlay has not finished dismissing. */
+  const covering = computed(() => resources.value.length > 0 && !finished.value)
 
   function register(ids: readonly string[]) {
     if (resources.value.length > 0)
       throw new Error('Startup resources are already registered')
     if (new Set(ids).size !== ids.length)
       throw new Error('Startup resource IDs must be unique')
+    finished.value = false
     resources.value = ids.map(id => ({ id, status: 'queued' }))
   }
 
   function reset() {
     generation += 1
+    finished.value = false
     resources.value = []
+  }
+
+  function finish() {
+    finished.value = true
   }
 
   function resource(id: string) {
@@ -87,5 +96,5 @@ export const useStartupResourcesStore = defineStore('startup-resources', () => {
     }
   }
 
-  return { resources, progress, failed, ready, register, reset, start, complete, fail, skip, run }
+  return { resources, progress, failed, ready, covering, register, reset, finish, start, complete, fail, skip, run }
 })
