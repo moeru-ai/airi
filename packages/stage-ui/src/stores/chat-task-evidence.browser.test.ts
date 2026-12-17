@@ -2,6 +2,7 @@ import type { GenerationProvider } from '@proj-airi/provider-inference'
 
 import en from '@proj-airi/i18n/locales/en'
 
+import { seedCachedCharacters, seedDeviceSetting, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
@@ -40,10 +41,10 @@ async function mountEvidenceChat(existingId?: string) {
     vision: { provider: '', model: '' },
     speech: { provider: '', model: '', voice_id: '' },
   }
-  localStorage.setItem('airi-cards', JSON.stringify([['default', { name: 'Exact-reference fixture', version: '1.0', extensions: { airi: { agents: {}, modules, contextWindow: -1 } } }]]))
-  localStorage.setItem('airi-card-module-defaults', JSON.stringify(modules))
-  localStorage.setItem('airi-card-active-id', 'default')
-  localStorage.setItem('settings/connection/websocket-url', 'ws://127.0.0.1:0/')
+  seedCachedCharacters([['default', { name: 'Exact-reference fixture', version: '1.0', extensions: { airi: { agents: {}, modules, contextWindow: -1 } } }]])
+  seedProfileSetting('card.legacy-module-defaults', modules)
+  seedProfileSetting('card.active-id', 'default')
+  seedDeviceSetting('connection.websocket-url', 'ws://127.0.0.1:0/')
 
   const pinia = createPinia()
   const view = await render(stage, { global: { plugins: [pinia, createI18n({ legacy: false, locale: 'en', messages: { en } })] } })

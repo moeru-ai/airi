@@ -2,6 +2,7 @@ import type { GenerationProvider } from '@proj-airi/provider-inference'
 
 import en from '@proj-airi/i18n/locales/en'
 
+import { seedCachedCharacters, seedDeviceSetting, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
@@ -98,12 +99,12 @@ async function mountChat(options: { sessionId?: string, inheritModel?: boolean, 
     speech: { provider: '', model: '', voice_id: '' },
   }
   const cardModules = options.inheritModel ? { ...modules, consciousness: { provider: '', model: '' } } : modules
-  localStorage.setItem('airi-cards', JSON.stringify([['default', { name: 'Fixture', version: '1.0', extensions: { airi: { agents: {}, modules: cardModules, contextWindow: -1 } } }]]))
-  localStorage.setItem('airi-card-module-defaults', JSON.stringify(modules))
+  seedCachedCharacters([['default', { name: 'Fixture', version: '1.0', extensions: { airi: { agents: {}, modules: cardModules, contextWindow: -1 } } }]])
+  seedProfileSetting('card.legacy-module-defaults', modules)
   // The desktop has already selected a character before it initializes its chat index.
-  localStorage.setItem('airi-card-active-id', 'default')
+  seedProfileSetting('card.active-id', 'default')
   // Do not connect the fixture renderer to any running AIRI host or external mod service.
-  localStorage.setItem('settings/connection/websocket-url', 'ws://127.0.0.1:0/')
+  seedDeviceSetting('connection.websocket-url', 'ws://127.0.0.1:0/')
   const pinia = createPinia()
   const mounted = await render(defineComponent({
     setup() {
