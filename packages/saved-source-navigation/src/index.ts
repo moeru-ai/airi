@@ -153,19 +153,39 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
     )
   }
 
-  function isResolvedNamespaceAlias(checker: ts.TypeChecker, file: ts.SourceFile, span: ts.TextSpan) {
+  function hasApprovedSpecifier(checker: ts.TypeChecker, file: ts.SourceFile, specifier: ts.Expression) {
+    if (!ts.isStringLiteral(specifier))
+      return false
+    const hasFile = moduleFileResolutions.get(specifier) ?? !!resolveApprovedModule(specifier.text, file.fileName)
+    return hasApprovedModule(checker, specifier, hasFile)
+  }
+
+  function aliasDefinitions(service: ts.LanguageService, checker: ts.TypeChecker, file: ts.SourceFile, definition: ts.DefinitionInfo) {
+    const span = definition.textSpan
     const end = span.start + span.length
+    const matchesSpan = (name: ts.Node) => name.getStart(file) === span.start && name.getWidth(file) === span.length
     const nodes: ts.Node[] = [file]
     let node = nodes.pop()
     while (node) {
+      if (ts.isExportSpecifier(node) && matchesSpan(node.name)) {
+        const specifier = node.parent.parent.moduleSpecifier
+        if (specifier && !hasApprovedSpecifier(checker, file, specifier))
+          return []
+
+        // TypeScript follows an alias at its export name, but can stop at a string key.
+        const resolved = service.getDefinitionAtPosition(file.fileName, span.start) ?? []
+        return resolved.filter((target) => {
+          const failed = 'failedAliasResolution' in target && target.failedAliasResolution === true
+          const verified = target.kind !== ts.ScriptElementKind.alias && !target.unverified && !failed
+          incomplete ||= !verified
+          return verified
+        })
+      }
+
       if (ts.isImportDeclaration(node) || ts.isJSDocImportTag(node)) {
         const binding = node.importClause?.namedBindings
-        if (binding && ts.isNamespaceImport(binding) && ts.isStringLiteral(node.moduleSpecifier)
-          && binding.name.getStart(file) === span.start && binding.name.getWidth(file) === span.length) {
-          const specifier = node.moduleSpecifier
-          const hasFile = moduleFileResolutions.get(specifier) ?? !!resolveApprovedModule(specifier.text, file.fileName)
-          return hasApprovedModule(checker, specifier, hasFile)
-        }
+        if (binding && ts.isNamespaceImport(binding) && matchesSpan(binding.name))
+          return hasApprovedSpecifier(checker, file, node.moduleSpecifier) ? [definition] : []
       }
 
       // The token tree includes JSDoc. Only visit children that can own the alias span.
@@ -175,7 +195,7 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
       }
       node = nodes.pop()
     }
-    return false
+    return []
   }
 
   const stamp = createHash('sha256').update(JSON.stringify({
@@ -211,14 +231,20 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
       return navigation('partial', stamp)
 
     const here = locate(source, current, bound.textSpan)
+    const definitions = (bound.definitions ?? []).flatMap((definition) => {
+      if (definition.kind !== ts.ScriptElementKind.alias)
+        return [definition]
+
+      const file = program.getSourceFile(definition.fileName)
+      const resolved = file && files.has(file.fileName) ? aliasDefinitions(service, checker, file, definition) : []
+      incomplete ||= resolved.length === 0
+      return resolved
+    })
     const candidates = new Map<string, Location>()
-    for (const definition of bound.definitions ?? []) {
+    for (const definition of definitions) {
       const item = files.get(definition.fileName)
       const file = program.getSourceFile(definition.fileName)
-      // TypeScript can point to the import alias even when its module cannot resolve.
-      const target = item && file && (definition.kind !== ts.ScriptElementKind.alias || isResolvedNamespaceAlias(checker, file, definition.textSpan))
-        ? locate(item, file, definition.textSpan)
-        : undefined
+      const target = item && file ? locate(item, file, definition.textSpan) : undefined
       if (target)
         candidates.set(JSON.stringify([target.filePath, target.range]), target)
       else
