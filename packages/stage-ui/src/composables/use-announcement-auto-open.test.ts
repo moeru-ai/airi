@@ -185,8 +185,12 @@ describe('useAnnouncementAutoOpen', () => {
       expect(opened).toEqual([])
       expect(readState.seenIds.value).toEqual([])
 
-      // Sign in as a returning user and end onboarding while Cloud reads are still in flight.
+      // Sign in as a returning user: token arrives before session lookup resolves,
+      // then Cloud read history loads before auto-open can decide.
       auth.token = 'token-1'
+      await nextTick()
+      expect(opened).toEqual([])
+
       auth.user = { id: 'user-1' } as User
       auth.session = { id: 'session-1' } as Session
       await nextTick()
