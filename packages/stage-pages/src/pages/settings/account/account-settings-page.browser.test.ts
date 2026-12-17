@@ -84,6 +84,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   disposePinia(pinia)
+  // The sign-in tokens stay in `localStorage`.
+  localStorage.clear()
   network.fetch.mockImplementation((...args) => network.original(...args))
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
