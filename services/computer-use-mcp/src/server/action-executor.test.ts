@@ -84,6 +84,11 @@ function createRuntimeForActionTest(configOverrides: Partial<ComputerUseConfig> 
       connected: true,
       pendingRequests: 0,
     }),
+    getActiveTab: vi.fn().mockImplementation(async (tabId?: number) => ({
+      id: tabId ?? 42,
+      url: 'https://example.com/account',
+      title: 'Example Account',
+    })),
     supportsAction: vi.fn().mockReturnValue(true),
     clickSelector: vi.fn().mockResolvedValue(undefined),
     setInputValue: vi.fn().mockResolvedValue([]),
@@ -109,6 +114,7 @@ function createRuntimeForActionTest(configOverrides: Partial<ComputerUseConfig> 
       executor: 'dry-run',
       approvalMode: 'never',
       defaultCaptureAfter: false,
+      denyWindowTitles: [],
       ...configOverrides,
     }),
     session,
@@ -821,6 +827,135 @@ describe('createExecuteAction', () => {
         executionMode: 'browser_surface',
       }),
     })
+    expect(runtime.browserDomBridge.clickSelector).toHaveBeenCalledWith(expect.objectContaining({ tabId: 42 }))
+  })
+
+  it('applies denyWindowTitles to a grounded browser target before desktop routing', async () => {
+    const { runtime, stateManager, session } = createRuntimeForActionTest({
+      approvalMode: 'never',
+      denyWindowTitles: ['account settings'],
+    })
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'dg_1',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'AIRI',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      chromeSemanticSnapshot: {
+        tabId: 42,
+        pageUrl: 'https://example.com/account',
+        pageTitle: 'Example Account',
+        interactiveElements: [],
+        capturedAt: new Date().toISOString(),
+        source: 'extension',
+      },
+      targetCandidates: [{
+        id: 't_0',
+        source: 'chrome_dom',
+        appName: 'Google Chrome',
+        role: 'button',
+        label: 'Submit',
+        bounds: { x: 100, y: 200, width: 80, height: 30 },
+        confidence: 0.95,
+        interactable: true,
+        selector: '#submit',
+        frameId: 0,
+        isPageContent: true,
+      }],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as any)
+    runtime.browserDomBridge.getActiveTab = vi.fn().mockResolvedValue({
+      id: 42,
+      url: 'https://example.com/account',
+      title: 'Example Account Settings',
+    })
+
+    const result = await createExecuteAction(runtime)(
+      { kind: 'desktop_click_target', input: { candidateId: 't_0' } },
+      'desktop_click_target',
+    )
+
+    expect(result.structuredContent).toMatchObject({ status: 'denied' })
+    expect((result.structuredContent as Record<string, any>).policy.reasons).toContain('foreground window denied: Example Account Settings')
+    expect(runtime.browserDomBridge.clickSelector).not.toHaveBeenCalled()
+    expect(session.consumeOperation).not.toHaveBeenCalled()
+  })
+
+  it('rechecks denyWindowTitles after focusing before OS fallback for a browser target', async () => {
+    const { runtime, executor, stateManager, desktopSessionController } = createRuntimeForActionTest({
+      approvalMode: 'never',
+      denyWindowTitles: ['account settings'],
+    })
+    stateManager.updateGroundingSnapshot({
+      snapshotId: 'dg_1',
+      capturedAt: new Date().toISOString(),
+      foregroundApp: 'AIRI',
+      windows: [],
+      screenshot: {
+        dataBase64: '',
+        mimeType: 'image/png',
+        path: '',
+        capturedAt: new Date().toISOString(),
+      },
+      chromeSemanticSnapshot: {
+        tabId: 42,
+        pageUrl: 'https://example.com/account',
+        pageTitle: 'Example Account',
+        interactiveElements: [],
+        capturedAt: new Date().toISOString(),
+        source: 'extension',
+      },
+      targetCandidates: [{
+        id: 't_0',
+        source: 'chrome_dom',
+        appName: 'Google Chrome',
+        role: 'button',
+        label: 'Submit',
+        bounds: { x: 100, y: 200, width: 80, height: 30 },
+        confidence: 0.95,
+        interactable: true,
+        selector: '#submit',
+        frameId: 0,
+        isPageContent: true,
+      }],
+      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+    } as any)
+    runtime.browserDomBridge.getActiveTab = vi.fn().mockResolvedValue({
+      id: 42,
+      url: 'https://example.com/account',
+      title: 'Example Account',
+    })
+    runtime.browserDomBridge.supportsAction = vi.fn().mockReturnValue(false)
+    desktopSessionController.getSession.mockReturnValue({
+      id: 'ds_1',
+      controlledApp: 'Google Chrome',
+      ownedWindows: [],
+      createdAt: new Date().toISOString(),
+      lastActiveAt: new Date().toISOString(),
+    })
+    desktopSessionController.ensureControlledAppInForeground.mockImplementation(async ({ activateApp }: any) => {
+      await activateApp('Google Chrome')
+      return false
+    })
+    executor.getForegroundContext
+      .mockResolvedValueOnce({ available: true, appName: 'AIRI', windowTitle: 'AIRI', platform: 'darwin' })
+      .mockResolvedValueOnce({ available: true, appName: 'AIRI', windowTitle: 'AIRI', platform: 'darwin' })
+      .mockResolvedValueOnce({ available: true, appName: 'Google Chrome', windowTitle: 'Account Settings', platform: 'darwin' })
+
+    const result = await createExecuteAction(runtime)(
+      { kind: 'desktop_click_target', input: { candidateId: 't_0' } },
+      'desktop_click_target',
+    )
+
+    expect(result.isError).toBe(true)
+    expect(result.content).toContainEqual(expect.objectContaining({ text: expect.stringContaining('target window is denied by policy') }))
+    expect(executor.focusApp).toHaveBeenCalledOnce()
+    expect(executor.click).not.toHaveBeenCalled()
   })
 
   it('refocuses when desktop_click_target falls back to OS input', async () => {
@@ -1522,7 +1657,7 @@ describe('createExecuteAction', () => {
     expect(runtime.terminalRunner.execute).not.toHaveBeenCalled()
   })
 
-  it('routes browser DOM mutations through approval and avoids desktop preflight', async () => {
+  it('routes browser DOM mutations through approval and avoids desktop mutation readiness checks', async () => {
     const { runtime, session } = createRuntimeForActionTest({ approvalMode: 'actions', executor: 'auv' })
     session.createPendingAction.mockReturnValue({
       id: 'browser-pending',
@@ -1539,6 +1674,52 @@ describe('createExecuteAction', () => {
     expect(result.structuredContent).toMatchObject({ status: 'approval_required', pendingActionId: 'browser-pending' })
     expect(runtime.browserDomBridge.setInputValue).not.toHaveBeenCalled()
     expect(session.record).toHaveBeenCalledWith(expect.objectContaining({ event: 'approval_required', toolName: 'browser_dom_set_input_value' }))
+  })
+
+  it('applies denyWindowTitles to the bound browser tab and skips desktop preflight', async () => {
+    const { runtime } = createRuntimeForActionTest({
+      approvalMode: 'never',
+      executor: 'linux-x11',
+      denyWindowTitles: ['account settings'],
+    })
+    runtime.browserDomBridge.getActiveTab = vi.fn().mockResolvedValue({
+      id: 42,
+      url: 'https://example.com/account',
+      title: 'Example Account Settings',
+    })
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({
+      kind: 'browser_dom_set_input_value',
+      input: { selector: '#name', value: 'AIRI' },
+    }, 'browser_dom_set_input_value')
+
+    expect(result.structuredContent).toMatchObject({ status: 'denied' })
+    expect((result.structuredContent as Record<string, any>).policy.reasons).toContain('foreground window denied: Example Account Settings')
+    expect(runtime.browserDomBridge.getActiveTab).toHaveBeenCalledWith(undefined)
+    expect(runtime.browserDomBridge.setInputValue).not.toHaveBeenCalled()
+  })
+
+  it('binds an allowed browser DOM mutation to the policy-checked tab on local linux-x11', async () => {
+    const { runtime } = createRuntimeForActionTest({
+      approvalMode: 'never',
+      executor: 'linux-x11',
+    })
+    runtime.browserDomBridge.getActiveTab = vi.fn().mockResolvedValue({
+      id: 42,
+      url: 'https://example.com/account',
+      title: 'Example Account',
+    })
+
+    const executeAction = createExecuteAction(runtime)
+    const result = await executeAction({
+      kind: 'browser_dom_set_input_value',
+      input: { selector: '#name', value: 'AIRI' },
+    }, 'browser_dom_set_input_value')
+
+    expect(result.structuredContent).toMatchObject({ status: 'executed' })
+    expect(runtime.browserDomBridge.getActiveTab).toHaveBeenCalledWith(undefined)
+    expect(runtime.browserDomBridge.setInputValue).toHaveBeenCalledWith(expect.objectContaining({ tabId: 42 }))
   })
 
   it('fails a browser DOM click when the bridge reports no successful frame', async () => {

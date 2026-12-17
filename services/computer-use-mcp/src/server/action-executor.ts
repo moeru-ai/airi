@@ -224,6 +224,34 @@ function getPolicyEvaluationContext(params: {
   }
 }
 
+function getBrowserDomTabId(action: ActionInvocation): number | undefined {
+  switch (action.kind) {
+    case 'browser_dom_click':
+    case 'browser_dom_set_input_value':
+    case 'browser_dom_check_checkbox':
+    case 'browser_dom_select_option':
+    case 'browser_dom_trigger_event':
+      return action.input.tabId
+  }
+}
+
+function bindBrowserDomTab(action: ActionInvocation, tabId: number): ActionInvocation {
+  switch (action.kind) {
+    case 'browser_dom_click':
+      return { ...action, input: { ...action.input, tabId } }
+    case 'browser_dom_set_input_value':
+      return { ...action, input: { ...action.input, tabId } }
+    case 'browser_dom_check_checkbox':
+      return { ...action, input: { ...action.input, tabId } }
+    case 'browser_dom_select_option':
+      return { ...action, input: { ...action.input, tabId } }
+    case 'browser_dom_trigger_event':
+      return { ...action, input: { ...action.input, tabId } }
+    default:
+      return action
+  }
+}
+
 class OperationBudgetDenied extends Error {
   constructor(readonly decision: PolicyDecision) {
     super(decision.reason ?? 'The session operation budget is exhausted.')
@@ -253,7 +281,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
 
   const executeAction: ExecuteAction = async (action, toolName, options = {}) => {
     options.executionSignal?.throwIfAborted()
-    const normalizedAction = normalizeConfiguredAppAction(action, runtime.config.openableApps)
+    let normalizedAction = normalizeConfiguredAppAction(action, runtime.config.openableApps)
     const modelDecision = options.modelDecision ?? createModelDecision(toolName, normalizedAction)
     // The outcome trace and the tool result share one execution id.
     // computer_verify looks up that id. A second id is always caller_supplied.
@@ -286,17 +314,81 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       : await refreshRuntimeRunState(runtime, { probeBrowser: !isTerminal })
     options.executionSignal?.throwIfAborted()
     const terminalBackend = isTerminal ? runtime.terminalRunner.describe().kind : undefined
-    const observedPolicyContext = getPolicyEvaluationContext({
+    let browserDomContext: ForegroundContext | undefined
+    let browserDomContextIssue: string | undefined
+    if (isBrowserDomAction) {
+      try {
+        const browserTab = await runtime.browserDomBridge.getActiveTab(getBrowserDomTabId(normalizedAction))
+        if (!browserTab || typeof browserTab.id !== 'number' || !Number.isSafeInteger(browserTab.id) || browserTab.id < 0) {
+          browserDomContextIssue = 'the browser extension did not identify the target tab for policy evaluation'
+        }
+        else {
+          normalizedAction = bindBrowserDomTab(normalizedAction, browserTab.id)
+          browserDomContext = {
+            available: true,
+            appName: 'Google Chrome',
+            windowTitle: typeof browserTab.title === 'string' ? browserTab.title : undefined,
+            platform: actualContext.platform,
+          }
+          if (runtime.config.denyWindowTitles.length > 0 && !browserDomContext.windowTitle) {
+            browserDomContextIssue = 'the browser extension did not provide the target tab title required by denyWindowTitles policy'
+          }
+        }
+      }
+      catch (error) {
+        browserDomContextIssue = `browser tab policy context is unavailable: ${errorMessageFromValue(error)}`
+      }
+    }
+    let desktopClickTabId: number | undefined
+    let desktopClickContext: ForegroundContext | undefined
+    let desktopClickContextIssue: string | undefined
+    if (normalizedAction.kind === 'desktop_click_target') {
+      const state = runtime.stateManager.getState()
+      const candidate = state.lastGroundingSnapshot?.targetCandidates.find(target => target.id === normalizedAction.input.candidateId)
+      if (candidate?.source === 'chrome_dom') {
+        const observedPage = state.lastGroundingSnapshot?.chromeSemanticSnapshot
+        try {
+          const browserTab = await runtime.browserDomBridge.getActiveTab(observedPage?.tabId)
+          if (!browserTab || typeof browserTab !== 'object' || typeof browserTab.id !== 'number' || !Number.isSafeInteger(browserTab.id) || browserTab.id < 0) {
+            desktopClickContextIssue = 'the browser extension did not identify the grounded target tab for policy evaluation'
+          }
+          else if (observedPage?.pageUrl && browserTab.url !== observedPage.pageUrl) {
+            desktopClickContextIssue = 'the grounded browser page changed after observation; call desktop_observe again before clicking'
+          }
+          else {
+            desktopClickTabId = browserTab.id
+            desktopClickContext = {
+              available: true,
+              appName: candidate.appName,
+              windowTitle: typeof browserTab.title === 'string' ? browserTab.title : undefined,
+              platform: actualContext.platform,
+            }
+            if (runtime.config.denyWindowTitles.length > 0 && !desktopClickContext.windowTitle) {
+              desktopClickContextIssue = 'the browser extension did not provide the target tab title required by denyWindowTitles policy'
+            }
+          }
+        }
+        catch (error) {
+          if (runtime.config.denyWindowTitles.length > 0) {
+            desktopClickContextIssue = `browser tab policy context is unavailable: ${errorMessageFromValue(error)}`
+          }
+        }
+      }
+    }
+    const observedPolicyContext = browserDomContext ?? getPolicyEvaluationContext({
       action: normalizedAction,
       actualContext,
       runtime,
     })
+    const policyContext = desktopClickContext ?? observedPolicyContext
     const targetWindowContext = options.approvedContext ?? observedPolicyContext
     const context = runtime.config.executor === 'auv'
       && options.approvedContext
+      && !isBrowserDomAction
+      && !desktopClickContext
       && (isAuvWindowBoundAction(normalizedAction) || normalizedAction.kind === 'open_app' || normalizedAction.kind === 'focus_app')
       ? options.approvedContext
-      : observedPolicyContext
+      : policyContext
     const actualForegroundContext = context === actualContext ? undefined : actualContext
 
     const budget = runtime.session.getBudgetState()
@@ -364,8 +456,9 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       ? preflight.mutationReadinessIssues
       : preflight.blockingIssues
 
-    if (!isBrowserDomAction && preflightIssues.length > 0) {
-      const deniedDecision = buildDeniedDecision({ decision, issues: preflightIssues })
+    const targetIssue = browserDomContextIssue ?? desktopClickContextIssue
+    if (targetIssue || (!isBrowserDomAction && preflightIssues.length > 0)) {
+      const deniedDecision = buildDeniedDecision({ decision, issues: targetIssue ? [targetIssue] : preflightIssues })
 
       return await publishOutcome({
         event: 'denied',
@@ -872,6 +965,10 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
             targetWindowContext,
             boundGrounding: options.boundGrounding,
             approvedForeground: options.approvedContext,
+          }, {
+            browserDomTabId: desktopClickTabId,
+            browserDomPageUrl: runtime.stateManager.getState().lastGroundingSnapshot?.chromeSemanticSnapshot?.pageUrl,
+            denyWindowTitles: runtime.config.denyWindowTitles,
           })
           backendResult = result.backendResult
           summaryOverride = result.summary
