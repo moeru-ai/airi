@@ -11,6 +11,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { DEFAULT_SPEECH_THRESHOLD, turnKey } from '@proj-airi/core-agent'
 import { observeLevel } from '@proj-airi/pipelines-audio'
 import { VoiceIdKeys } from '@proj-airi/trace-kit/voice'
+import { nanoid } from 'nanoid'
 import { defineStore, storeToRefs } from 'pinia'
 import { onScopeDispose, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -34,7 +35,7 @@ import { useLlmStreamingControlStore } from './ai/chat-llm/streaming-control'
 import { useAudioContext, useSpeakingStore } from './audio'
 import { useChatStore } from './chat'
 import { useChatSessionStore } from './chat/session-store'
-import { listensContinuously, startsInputOnSpeech, useHearingStore } from './modules/hearing'
+import { startsInputOnSpeech, useHearingStore } from './modules/hearing'
 import { useSpeechStore } from './modules/speech'
 import { useSettingsAudioDevice } from './settings/audio-device'
 import { useSpeakerTrackerStore } from './speaker-tracker'
@@ -83,6 +84,8 @@ export const useVoiceStore = defineStore('voice', () => {
   const callMuted = shallowRef(false)
   /** True after an HTTP 402 error paused continuous listening and automatic voice sends until the user resumes. */
   const paymentPaused = shallowRef(false)
+  /** Identifies one automatic listening epoch so late cross-window submits stop after an HTTP 402 pause. */
+  let automaticSessionId = nanoid()
   /** Active speech attempts from admission until settlement, including finalizing attempts already sealed on the controller. */
   const inFlightInputs = new Set<SpeechInputAttempt>()
   /** Automatic voice turns submitted to chat and awaiting generation settlement, keyed by `turnKey`. */
@@ -94,7 +97,10 @@ export const useVoiceStore = defineStore('voice', () => {
    */
   const callInputs = new Set<string>()
   const { drafts, frontDraftId, acceptSpeech, sendDraft, discardDraft, discardAutomaticDrafts, editDraft, selectDraft } = useVoiceDrafts(
-    report,
+    (cause) => {
+      if (!paymentPaused.value)
+        report(cause)
+    },
     () => requestTools?.(),
     (submission) => {
       const fromCall = callInputs.delete(submission.submissionId)
@@ -104,6 +110,7 @@ export const useVoiceStore = defineStore('voice', () => {
     (turn) => {
       pendingAutoTurns.set(turnKey(turn), turn)
     },
+    () => automaticSessionId,
   )
   const activeTurns = shallowRef<readonly TurnRef[]>([])
   const responses = new Map<string, { response: VoiceResponse, speech?: SpeechStream }>()
@@ -171,7 +178,7 @@ export const useVoiceStore = defineStore('voice', () => {
 
   /** Halts automatic voice loops on HTTP 402 without disabling manual Push to Talk or duplicating notices. */
   function pauseForPaymentRequired(failedTurn?: TurnRef) {
-    const continuousListeningActive = Boolean(listening) || (devices.listening && listensContinuously(hearing.inputMode))
+    const continuousListeningActive = Boolean(listening) || devices.heldOpen
     const hasAutomaticActivity = continuousListeningActive
       || callActive.value
       || pendingAutoTurns.size > 0
@@ -204,7 +211,7 @@ export const useVoiceStore = defineStore('voice', () => {
     }
 
     endCall()
-    if (devices.enabled && listensContinuously(hearing.inputMode))
+    if (devices.heldOpen)
       devices.enabled = false
     void stopListening()
     presentedInput = undefined
@@ -217,10 +224,15 @@ export const useVoiceStore = defineStore('voice', () => {
     return true
   }
 
+  function rotateAutomaticSession() {
+    automaticSessionId = nanoid()
+  }
+
   function clearPaymentPause() {
     if (!paymentPaused.value)
       return
     paymentPaused.value = false
+    rotateAutomaticSession()
     if (error.value === t('stage.chat.voice-composer.payment-paused'))
       error.value = undefined
   }
@@ -238,7 +250,9 @@ export const useVoiceStore = defineStore('voice', () => {
   })
 
   const stopPaymentRequired = getSpeechBusContext().on(voicePaymentRequired, ({ body }) => {
-    pauseForPaymentRequired(body)
+    // Rotate the epoch when no automatic loop stayed active to pause, so a later session starts fresh.
+    if (!pauseForPaymentRequired(body))
+      rotateAutomaticSession()
   })
 
   controller.onInput((attempt) => {
@@ -248,8 +262,11 @@ export const useVoiceStore = defineStore('voice', () => {
     presentedInput = { requestId: attempt.id, attempt }
     if (callActive.value)
       callInputs.add(attempt.id)
-    // An input that settles without a submission, for example a cancelled one, does not stay in the call set.
-    void attempt.done.finally(() => {
+    // An input that settles without committing releases its tracked auto turn and call state.
+    void attempt.done.then((outcome) => {
+      if (outcome.status !== 'committed')
+        pendingAutoTurns.delete(turnKey({ sessionId: attempt.sessionId, turnId: attempt.id }))
+    }).finally(() => {
       inFlightInputs.delete(attempt)
       queueMicrotask(() => callInputs.delete(attempt.id))
     })
@@ -288,16 +305,19 @@ export const useVoiceStore = defineStore('voice', () => {
   watch([state, transcript, frontDraftId, error, microphoneStream, microphoneEnabled, microphoneError, () => wakeWordDetection.preparation, () => wakeWordDetection.error], publishSnapshot)
   watch(drafts, publishSnapshot, { deep: true })
 
-  watch(() => devices.enabled, (enabled) => {
-    if (enabled)
+  watch(() => devices.listening, (active) => {
+    if (active) {
       clearPaymentPause()
+      rotateAutomaticSession()
+    }
   }, { flush: 'sync' })
 
   // The host cancels dictation as well as continuous input. Remote snapshots trigger only local runtime cleanup.
   watch(() => hearing.enabled, (enabled) => {
     error.value = undefined
     if (enabled) {
-      paymentPaused.value = false
+      clearPaymentPause()
+      rotateAutomaticSession()
       return
     }
     void stopListening()
@@ -319,6 +339,8 @@ export const useVoiceStore = defineStore('voice', () => {
     if (!hearing.enabled || captureLease.held || devices.off || (callActive.value && callMuted.value))
       return undefined
     clearPaymentPause()
+    if (!listening && !callActive.value && pendingAutoTurns.size === 0)
+      rotateAutomaticSession()
     return beginInput({ sessionId, interruptTurns: activeTurns.value.filter(turn => turn.sessionId === sessionId), start: { kind: 'after-silence' }, cause: 'control' })
   }
 
@@ -685,6 +707,8 @@ export const useVoiceStore = defineStore('voice', () => {
     if (listening)
       return
 
+    clearPaymentPause()
+    rotateAutomaticSession()
     detectorOptions = options
     const model = new SileroVad()
     // Inputs while the host listens share one transcription provider, so a local model loads once and now.
@@ -793,7 +817,10 @@ export const useVoiceStore = defineStore('voice', () => {
    * A second call while one runs does nothing.
    */
   function startCall() {
+    const starting = !callActive.value
     clearPaymentPause()
+    if (starting)
+      rotateAutomaticSession()
     callMuted.value = false
     callActive.value = true
   }

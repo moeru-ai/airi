@@ -111,6 +111,10 @@ export interface ChatSendPayload {
   input?: WebSocketEventInputs
   /** Low-cardinality voice/text origin for product analytics. */
   inputMode?: ChatInputMode
+  /** True when continuous listening or a voice call submitted this turn automatically without manual confirmation. */
+  automatic?: boolean
+  /** Identifies one automatic listening epoch so late cross-window submits stop after an HTTP 402 failure. */
+  automaticSessionId?: string
   /** Session that owns the new turn. */
   sessionId: string
   /** Message that the new user turn replies to in the target session. */
@@ -432,6 +436,15 @@ export const useChatStore = defineStore('chat', () => {
   const liveTranscripts = new Map<string, PromiseWithResolvers<void>>()
   /** Turns that a voice message without speech removed. Their cancellation is not reported as a send error. */
   const droppedTurns = new Set<string>()
+  /** Automatic voice turns owned by this generation executor so HTTP 402 can halt queued sends before the FIFO advances. */
+  const pendingAutomaticTurns = new Map<string, { sessionId: string, turnId: string, automaticSessionId?: string }>()
+  /** Automatic voice turns cancelled by an earlier HTTP 402, so remote submit callers see a payment-required cause. */
+  const paymentCancelledTurns = new Set<string>()
+  /** Active turns unwinding an HTTP 402 failure, so secondary silent cancellations preserve their error card. */
+  const paymentFailedTurns = new Set<string>()
+  /** Automatic listening epochs already halted by HTTP 402, blocking late cross-window submits until resume. */
+  const pausedAutomaticSessions = new Set<string>()
+  const MAX_PAUSED_AUTOMATIC_SESSIONS = 32
   /**
    * The background recipes that the code words of a turn started, by turn key and recipe ID.
    * Each value resolves to whether the start succeeded. The recipe tool reads it to skip a second start.
@@ -1367,7 +1380,20 @@ export const useChatStore = defineStore('chat', () => {
     },
     llm: {
       // Core may stop waiting on abort before a provider actually settles.
-      stream: (...args) => compactPriority.withForeground(() => streamWithStageAdapters(...args)),
+      stream: async (...args) => {
+        try {
+          return await compactPriority.withForeground(() => streamWithStageAdapters(...args))
+        }
+        catch (error) {
+          const options = args[3]
+          if (!options?.abortSignal?.aborted && isPaymentRequiredError(error)) {
+            const correlation = options?.requestCorrelation
+            const failedTurn = correlation ? { sessionId: correlation.conversationId, turnId: correlation.turnId } : undefined
+            cancelPendingAutomaticTurns(failedTurn)
+          }
+          throw error
+        }
+      },
     },
     getActiveSessionId: () => activeSessionId.value,
     getActiveProvider: () => activeProvider.value,
@@ -1495,6 +1521,7 @@ export const useChatStore = defineStore('chat', () => {
       signal.removeEventListener('abort', release)
       release()
       requests.delete(key)
+      paymentFailedTurns.delete(key)
     }).catch(() => {})
     return request
   }
@@ -1877,28 +1904,78 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  function pauseAutomaticSession(sessionId: string | undefined) {
+    if (!sessionId)
+      return
+    pausedAutomaticSessions.add(sessionId)
+    while (pausedAutomaticSessions.size > MAX_PAUSED_AUTOMATIC_SESSIONS) {
+      const oldest = pausedAutomaticSessions.values().next().value
+      if (oldest === undefined)
+        break
+      pausedAutomaticSessions.delete(oldest)
+    }
+  }
+
+  /** Stops queued automatic voice turns synchronously in the generation owner before the session FIFO advances. */
+  function cancelPendingAutomaticTurns(failedTurn?: { sessionId: string, turnId: string }) {
+    const failedKey = failedTurn ? JSON.stringify([failedTurn.sessionId, failedTurn.turnId]) : undefined
+    if (failedKey) {
+      if (requests.has(failedKey))
+        paymentFailedTurns.add(failedKey)
+      pauseAutomaticSession(pendingAutomaticTurns.get(failedKey)?.automaticSessionId)
+    }
+    for (const [key, turn] of pendingAutomaticTurns) {
+      pauseAutomaticSession(turn.automaticSessionId)
+      pendingAutomaticTurns.delete(key)
+      if (key === failedKey)
+        continue
+      paymentCancelledTurns.add(key)
+      void cancelTurn(turn, { silent: true })
+    }
+  }
+
   /** Returns the storage receipt while generation continues in the elected leader. */
   async function submit(payload: ChatSendPayload & { messageId: string }) {
+    if (payload.automatic && payload.automaticSessionId && pausedAutomaticSessions.has(payload.automaticSessionId))
+      throw new Error('Voice send cancelled after HTTP 402 payment required')
     assertSessionOpen(payload.sessionId)
     assertChatReady(payload.sessionId)
     const key = JSON.stringify([payload.sessionId, payload.messageId])
     if (payload.audioTranscriptPending && !liveTranscripts.has(key))
       liveTranscripts.set(key, Promise.withResolvers<void>())
+    if (payload.automatic) {
+      pendingAutomaticTurns.set(key, {
+        sessionId: payload.sessionId,
+        turnId: payload.messageId,
+        ...(payload.automaticSessionId ? { automaticSessionId: payload.automaticSessionId } : {}),
+      })
+    }
     const request = startSend(payload, true)
     void request.done.catch((error) => {
       if (!droppedTurns.has(key)) {
-        if (isPaymentRequiredError(error))
+        if (isPaymentRequiredError(error)) {
+          cancelPendingAutomaticTurns({ sessionId: payload.sessionId, turnId: payload.messageId })
           getSpeechBusContext().emit(voicePaymentRequired, { sessionId: payload.sessionId, turnId: payload.messageId })
+        }
         appendSendError(payload.sessionId, error)
       }
+    }).finally(() => {
+      pendingAutomaticTurns.delete(key)
+      paymentCancelledTurns.delete(key)
     })
 
-    return request.accepted
+    return request.accepted.catch((error) => {
+      if (paymentCancelledTurns.delete(key))
+        throw new Error('Voice send cancelled after HTTP 402 payment required', { cause: error })
+      throw error
+    })
   }
 
   /** Cancels one identified generation through the elected leader. */
   async function cancelTurn(turn: { sessionId: string, turnId: string }, options?: { silent?: boolean }) {
     const key = JSON.stringify([turn.sessionId, turn.turnId])
+    if (paymentFailedTurns.has(key))
+      return
     const entry = requests.get(key)
     if (options?.silent && entry) {
       // Queued cancellations reject with a plain Error rather than AbortError, so suppress error-card storage here.

@@ -8,7 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createApp, watch } from 'vue'
 import { createI18n } from 'vue-i18n'
 
-import { getSpeechBusContext, voiceInputLevel, voiceLevelMonitor, voicePaymentRequired, voiceSpeechCommand } from '../services/speech/bus'
+import { getSpeechBusContext, voiceGenerationEnded, voiceInputLevel, voiceLevelMonitor, voicePaymentRequired, voiceSpeechCommand } from '../services/speech/bus'
 import { useLlmStreamingControlStore } from './ai/chat-llm/streaming-control'
 import { useChatStore } from './chat'
 import { useHearingStore } from './modules/hearing'
@@ -636,4 +636,238 @@ it('cancels control-originated auto-sent attempts before queued cancellation can
   expect(voice.paymentPaused).toBe(true)
   expect(voice.error).toBe(pauseNotice)
   expect(errors).toEqual([pauseNotice])
+})
+
+it('releases pending automatic turn tracking on non-402 pre-acceptance failures (Issue #2655)', async () => {
+  const pinia = createPinia()
+  let voice!: ReturnType<typeof useVoiceStore>
+  let hearing!: ReturnType<typeof useHearingStore>
+  let devices!: ReturnType<typeof useSettingsAudioDevice>
+  const pauseNotice = 'Voice input paused because the provider requires payment. Turn listening back on to resume.'
+  const app = createApp({ setup() {
+    voice = useVoiceStore()
+    hearing = useHearingStore()
+    devices = useSettingsAudioDevice()
+    return () => null
+  } }).use(pinia).use(createI18n({
+    legacy: false,
+    locale: 'en',
+    messages: { en: { stage: { chat: { 'voice-composer': { 'payment-paused': pauseNotice } } } } },
+    missingWarn: false,
+    fallbackWarn: false,
+  }))
+  app.mount(document.createElement('div'))
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+  })
+
+  await expect.poll(() => devices.selectedAudioInput).not.toBe('')
+  devices.enabled = true
+  hearing.enabled = true
+  hearing.inputMode = 'push-to-talk'
+  hearing.autoSendEnabled = true
+  hearing.rephraseEnabled = false
+  hearing.endJudgeEnabled = false
+  voice.controller.replaceAudio(createLiveAudioInput())
+  vi.spyOn(hearing, 'createTranscriber')
+    .mockImplementationOnce(() => createMockTranscriber('Will fail before acceptance'))
+    .mockImplementationOnce(() => ({
+      transcribe: () => new ReadableStream({
+        start(controller) {
+          controller.error(new Error('Remote sent 402 response: {"error":"PAYMENT_REQUIRED"}'))
+        },
+      }),
+    }))
+
+  const chat = useChatStore(pinia)
+  vi.spyOn(chat, 'submit').mockRejectedValueOnce(new Error('Archived session'))
+
+  const failedAuto = voice.beginManual('alice')!
+  await expect.poll(() => failedAuto.input?.transcript.raw.text).toBe('Will fail before acceptance')
+  expect((await failedAuto.end()).status).toBe('failed')
+
+  // Switch to manual draft dictation. The earlier failed auto-send must not leak and trigger a false pause.
+  hearing.autoSendEnabled = false
+  const manual = voice.beginManual('alice')!
+  expect((await manual.done).status).toBe('failed')
+
+  expect(voice.paymentPaused).toBe(false)
+  expect(voice.error).not.toBe(pauseNotice)
+})
+
+it('clears payment pause on unmuting devices.off or switching into continuous listening (Issue #2655)', async () => {
+  const pinia = createPinia()
+  let voice!: ReturnType<typeof useVoiceStore>
+  let hearing!: ReturnType<typeof useHearingStore>
+  let devices!: ReturnType<typeof useSettingsAudioDevice>
+  const pauseNotice = 'Voice input paused because the provider requires payment. Turn listening back on to resume.'
+  const app = createApp({ setup() {
+    voice = useVoiceStore()
+    hearing = useHearingStore()
+    devices = useSettingsAudioDevice()
+    return () => null
+  } }).use(pinia).use(createI18n({
+    legacy: false,
+    locale: 'en',
+    messages: { en: { stage: { chat: { 'voice-composer': { 'payment-paused': pauseNotice } } } } },
+    missingWarn: false,
+    fallbackWarn: false,
+  }))
+  app.mount(document.createElement('div'))
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+  })
+
+  await expect.poll(() => devices.selectedAudioInput).not.toBe('')
+  devices.enabled = true
+  devices.off = false
+  hearing.enabled = true
+  hearing.inputMode = 'push-to-talk'
+  hearing.autoSendEnabled = true
+  hearing.rephraseEnabled = false
+  hearing.endJudgeEnabled = false
+  voice.controller.replaceAudio(createLiveAudioInput())
+  vi.spyOn(hearing, 'createTranscriber').mockImplementation(() => createMockTranscriber('Hello'))
+  const chat = useChatStore(pinia)
+  vi.spyOn(chat, 'submit').mockResolvedValue({ sessionId: 'alice', messageId: 'turn-1' })
+
+  const attempt = voice.beginManual('alice')!
+  await expect.poll(() => attempt.input?.transcript.raw.text).toBe('Hello')
+  await attempt.end()
+
+  getSpeechBusContext().emit(voicePaymentRequired, { sessionId: 'alice', turnId: attempt.id })
+  expect(voice.paymentPaused).toBe(true)
+
+  // Resuming by toggling the global microphone off switch back on clears the pause.
+  devices.off = true
+  devices.off = false
+  expect(voice.paymentPaused).toBe(false)
+
+  // Pausing again and resuming via startListening (for example switching to always-on) also clears the pause.
+  const attempt2 = voice.beginManual('alice')!
+  await expect.poll(() => attempt2.input?.transcript.raw.text).toBe('Hello')
+  await attempt2.end()
+  getSpeechBusContext().emit(voicePaymentRequired, { sessionId: 'alice', turnId: attempt2.id })
+  expect(voice.paymentPaused).toBe(true)
+
+  hearing.inputMode = 'always-on'
+  voice.startListening({ detectWakeWord: async () => undefined })
+  expect(voice.paymentPaused).toBe(false)
+  await voice.stopListening()
+})
+
+it('does not pause on manual dictation HTTP 402 on mobile when continuous listening is disallowed (Issue #2655)', async () => {
+  const pinia = createPinia()
+  let voice!: ReturnType<typeof useVoiceStore>
+  let hearing!: ReturnType<typeof useHearingStore>
+  let devices!: ReturnType<typeof useSettingsAudioDevice>
+  const pauseNotice = 'Voice input paused because the provider requires payment. Turn listening back on to resume.'
+  const app = createApp({ setup() {
+    voice = useVoiceStore()
+    hearing = useHearingStore()
+    devices = useSettingsAudioDevice()
+    return () => null
+  } }).use(pinia).use(createI18n({
+    legacy: false,
+    locale: 'en',
+    messages: { en: { stage: { chat: { 'voice-composer': { 'payment-paused': pauseNotice } } } } },
+    missingWarn: false,
+    fallbackWarn: false,
+  }))
+  app.mount(document.createElement('div'))
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+  })
+
+  await expect.poll(() => devices.selectedAudioInput).not.toBe('')
+  devices.continuousAllowed = false
+  devices.enabled = true
+  hearing.enabled = true
+  hearing.inputMode = 'always-on'
+  hearing.autoSendEnabled = false
+  hearing.rephraseEnabled = false
+  hearing.endJudgeEnabled = false
+  voice.controller.replaceAudio(createLiveAudioInput())
+  vi.spyOn(hearing, 'createTranscriber').mockImplementationOnce(() => ({
+    transcribe: () => new ReadableStream({
+      start(controller) {
+        controller.error(new Error('Remote sent 402 response: {"error":"PAYMENT_REQUIRED"}'))
+      },
+    }),
+  }))
+
+  const manual = voice.beginManual('alice')!
+  expect((await manual.done).status).toBe('failed')
+
+  expect(devices.heldOpen).toBe(false)
+  expect(devices.enabled).toBe(true)
+  expect(voice.paymentPaused).toBe(false)
+  expect(voice.error).not.toBe(pauseNotice)
+})
+
+it('rotates automaticSessionId for later turns even when an earlier HTTP 402 did not enter paymentPaused (Issue #2655)', async () => {
+  const pinia = createPinia()
+  let voice!: ReturnType<typeof useVoiceStore>
+  let hearing!: ReturnType<typeof useHearingStore>
+  let devices!: ReturnType<typeof useSettingsAudioDevice>
+  const app = createApp({ setup() {
+    voice = useVoiceStore()
+    hearing = useHearingStore()
+    devices = useSettingsAudioDevice()
+    return () => null
+  } }).use(pinia).use(createI18n({ legacy: false, locale: 'en', messages: { en: {} }, missingWarn: false, fallbackWarn: false }))
+  app.mount(document.createElement('div'))
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+  })
+
+  await expect.poll(() => devices.selectedAudioInput).not.toBe('')
+  devices.enabled = true
+  hearing.enabled = true
+  hearing.inputMode = 'push-to-talk'
+  hearing.autoSendEnabled = true
+  hearing.rephraseEnabled = false
+  hearing.endJudgeEnabled = false
+  voice.controller.replaceAudio(createLiveAudioInput())
+  vi.spyOn(hearing, 'createTranscriber').mockImplementation(() => createMockTranscriber('One line'))
+
+  const chat = useChatStore(pinia)
+  const submittedSessions: Array<string | undefined> = []
+  vi.spyOn(chat, 'submit').mockImplementation(async (payload) => {
+    submittedSessions.push(payload.automaticSessionId)
+    return { sessionId: payload.sessionId, messageId: payload.messageId }
+  })
+
+  // Turn 1 settles via voiceGenerationEnded before voicePaymentRequired arrives, so paymentPaused stays false.
+  const attempt1 = voice.beginManual('alice')!
+  await expect.poll(() => attempt1.input?.transcript.raw.text).toBe('One line')
+  await attempt1.end()
+
+  const bus = getSpeechBusContext()
+  bus.emit(voiceGenerationEnded, { sessionId: 'alice', turnId: attempt1.id, status: 'failed' })
+  bus.emit(voicePaymentRequired, { sessionId: 'alice', turnId: attempt1.id })
+  expect(voice.paymentPaused).toBe(false)
+
+  // A subsequent PTT press after topping up must use a fresh epoch ID rather than the poisoned one.
+  const attempt2 = voice.beginManual('alice')!
+  await expect.poll(() => attempt2.input?.transcript.raw.text).toBe('One line')
+  await attempt2.end()
+
+  // Starting a fresh voice call also rotates the epoch ID even if the prior 402 arrived after hang-up.
+  voice.startCall()
+  const attempt3 = voice.beginInput({ sessionId: 'alice', interruptTurns: [], start: { kind: 'after-silence' } })
+  await expect.poll(() => attempt3.input?.transcript.raw.text).toBe('One line')
+  await attempt3.end()
+  voice.endCall()
+
+  expect(submittedSessions).toHaveLength(3)
+  expect(submittedSessions[0]).toBeTruthy()
+  expect(submittedSessions[1]).toBeTruthy()
+  expect(submittedSessions[2]).toBeTruthy()
+  expect(submittedSessions[1]).not.toBe(submittedSessions[0])
+  expect(submittedSessions[2]).not.toBe(submittedSessions[1])
 })

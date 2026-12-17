@@ -1,4 +1,5 @@
 import { onScopeDispose, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 import { useChatSessionStore } from '../stores/chat/session-store'
 import { listensContinuously, useHearingStore } from '../stores/modules/hearing'
@@ -13,6 +14,11 @@ export interface VoiceListeningOptions {
    * @default () => true
    */
   continuous?: () => boolean
+  /**
+   * Called once when an HTTP 402 error pauses continuous listening or a voice call, so hosts without a global
+   * `voice.error` toast watcher still display the pause explanation and resume instruction.
+   */
+  onPaymentPaused?: (message: string) => void
 }
 
 /**
@@ -41,6 +47,13 @@ export function useVoiceListening(options: VoiceListeningOptions = {}) {
     else
       void voice.stopListening()
   }, { immediate: true })
+  if (options.onPaymentPaused) {
+    const { t } = useI18n()
+    watch(() => voice.paymentPaused, (paused) => {
+      if (paused)
+        options.onPaymentPaused?.(t('stage.chat.voice-composer.payment-paused'))
+    })
+  }
   onScopeDispose(() => {
     voice.endCall()
     void voice.stopListening()
