@@ -14,7 +14,7 @@ import { memoryRepo } from '../database/repos/memory.repo'
 import { authedFetch } from '../libs/auth-fetch'
 import { createDocumentSyncClient, synchronize } from '../libs/document-sync'
 import { MEMORY_SYNC_FLAG } from '../libs/feature-flags'
-import { memoryChangesOf, splitMemories } from '../libs/memory-sync'
+import { deletedMemoryDocuments, memoryChangesOf, splitMemories } from '../libs/memory-sync'
 import { SERVER_URL } from '../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
 import { useAuthStore } from './auth'
@@ -243,6 +243,7 @@ export const useMemoryStore = defineStore('memory', () => {
         isCurrent: () => authStore.userId === ownerId && authStore.sessionVersion === sessionVersion && profilesStore.canSyncAccount(ownerId),
         saveState: state => documentSyncRepo.saveState(SYNC_STATE_NAME, ownerId, state),
         readLocal: () => splitMemories(snapshot.entries),
+        readDeleted: state => deletedMemoryDocuments(state, splitMemories(snapshot.entries), new Set(snapshot.versions.keys())),
         async applyLocal(changes) {
           const { documents, invalid } = memoryChangesOf(changes)
           if (documents.length === 0)
