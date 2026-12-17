@@ -1,4 +1,4 @@
-import type { SyncCategory, SyncChangesResponse, SyncChangeSet, SyncChat, SyncDocument, SyncMessage } from '@proj-airi/server-sdk-shared'
+import type { SyncCategory, SyncChangeSet, SyncChangesResponse, SyncChat, SyncDocument, SyncMessage } from '@proj-airi/server-sdk-shared'
 
 import type { Database } from '../../libs/db'
 import type { ChatService } from './chats'

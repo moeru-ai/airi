@@ -450,8 +450,7 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     async readSyncDocuments(tx: Transaction, ownerId: string, documentIds: string[]): Promise<SyncDocument[]> {
       if (documentIds.length === 0)
         return []
-      const documentRows = await tx.select().from(documents)
-        .where(and(eq(documents.ownerId, ownerId), inArray(documents.documentId, documentIds)))
+      const documentRows = await tx.select().from(documents).where(and(eq(documents.ownerId, ownerId), inArray(documents.documentId, documentIds)))
       const fieldRows = (await tx.selectDistinctOn([fields.documentId, fields.key])
         .from(fields)
         .where(and(eq(fields.ownerId, ownerId), inArray(fields.documentId, documentIds)))
