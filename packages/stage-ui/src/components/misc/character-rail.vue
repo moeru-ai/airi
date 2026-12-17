@@ -10,6 +10,7 @@ import { useBackdropSurface } from '../../composables/backdrop-surface'
 import { useCharacterPreviews } from '../../composables/use-character-previews'
 import { useListReorderMotion } from '../../composables/use-list-reorder-motion'
 import { useAuthStore } from '../../stores/auth'
+import { useWindowCharacterStore } from '../../stores/character/window-character'
 import { useChatSessionStore } from '../../stores/chat/session-store'
 import { useAiriCardStore } from '../../stores/modules/airi-card'
 
@@ -43,6 +44,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const { cards, activeCardId } = storeToRefs(useAiriCardStore())
+const { windowCharacterId } = storeToRefs(useWindowCharacterStore())
 const { sessionMetas } = storeToRefs(useChatSessionStore())
 const { userId } = storeToRefs(useAuthStore())
 const previews = useCharacterPreviews()
@@ -65,6 +67,7 @@ const entries = computed(() => Array.from(cards.value, ([id, card], order) => ({
   id,
   name: card.name,
   preview: previews.value.get(id),
+  selected: id === windowCharacterId.value,
   onStage: id === activeCardId.value,
   lastActivity: lastActivityByCharacter.value.get(id) ?? 0,
   order,
@@ -269,11 +272,11 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
           data-testid="character-rail-item"
           :data-character-key="entry.id"
           :aria-label="labelOf(entry)"
-          :aria-pressed="entry.onStage"
+          :aria-pressed="entry.selected"
           :title="floating && !open ? labelOf(entry) : undefined"
           :class="[
             island ? islandRowClasses : rowClasses,
-            rowStateClasses(entry.onStage, menuCharacterId === entry.id),
+            rowStateClasses(entry.selected, menuCharacterId === entry.id),
           ]"
           @click="emit('select', entry.id)"
           @contextmenu="openMenu($event, entry.id)"
@@ -285,7 +288,7 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
               // The avatar root is an inline element. It takes a size only as a block.
               'block size-8 shrink-0 rounded-full bg-neutral-200/70 text-neutral-600 dark:bg-neutral-700/70 dark:text-neutral-300',
               '[&_[data-avatar-image]]:object-top',
-              avatarStateClasses(entry.onStage, menuCharacterId === entry.id),
+              avatarStateClasses(entry.selected, menuCharacterId === entry.id),
             ]"
           >
             <template #fallback>
@@ -297,7 +300,7 @@ function avatarStateClasses(onStage: boolean, menuShown: boolean) {
             aria-hidden="true"
             :class="[
               labelClasses,
-              entry.onStage ? 'font-semibold text-primary-900 dark:text-primary-50' : 'font-medium text-neutral-600 dark:text-neutral-300',
+              entry.selected ? 'font-semibold text-primary-900 dark:text-primary-50' : 'font-medium text-neutral-600 dark:text-neutral-300',
             ]"
           >
             {{ entry.name }}

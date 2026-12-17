@@ -246,6 +246,7 @@ vi.mock('../../chat/session-store', () => ({
     get activeSessionId() {
       return activeSessionIdRef.value
     },
+    characterMembersOf: () => [],
     getSessionGenerationValue: () => currentGeneration,
     ensureBoundSession: async (binding: string) => `bound:${binding}`,
     getSessionMessagesIfLoaded: (sessionId: string) => storedSessionMessages[sessionId],

@@ -4,10 +4,8 @@ import { errorMessageFrom } from '@moeru/std'
 import { readJsonReply } from '@proj-airi/agents'
 
 import { useTextGeneration } from '../../composables/text-generation'
-import { useAiriCardStore } from '../modules/airi-card'
-import { useConsciousnessStore } from '../modules/consciousness'
+import { useCharacterRuntimeConfig } from '../character/runtime-config'
 import { composeSystemPrompt } from './prompt-recipe'
-import { useChatSessionStore } from './session-store'
 
 /** What the card asks, and where the card is. */
 export interface CardAsk {
@@ -49,26 +47,26 @@ export function answerOf(reply: string): unknown {
  * recipe, without tools, and the conversation does not see the ask. The caller checks the capability `model` first.
  */
 export function useCardAsk() {
-  const sessions = useChatSessionStore()
-  const characters = useAiriCardStore()
-  const consciousness = useConsciousnessStore()
+  const runtimeConfig = useCharacterRuntimeConfig()
   const { generateText } = useTextGeneration()
 
   async function ask(request: CardAsk, signal?: AbortSignal): Promise<{ value: unknown } | { error: string }> {
-    if (!consciousness.activeProvider || !consciousness.activeModel)
+    const resolved = request.sessionId
+      ? runtimeConfig.resolveForSession(request.sessionId)
+      : runtimeConfig.resolveStageCharacter()
+    const consciousness = resolved?.consciousness ?? runtimeConfig.resolveAccountDefaults().consciousness
+    if (!consciousness.provider || !consciousness.model)
       return { error: 'No chat model is configured.' }
-    const [member] = request.sessionId ? sessions.characterMembersOf(request.sessionId) : []
-    const persona = member || characters.activeCardId
     const steps = request.recipe.instructions.trim()
     const system = [
-      composeSystemPrompt(characters.getSystemPrompt(persona)),
+      composeSystemPrompt(resolved?.systemPrompt ?? ''),
       '',
       `A card of your recipe "${request.recipe.name}" asks you something. Your reply goes back to the card, not to the chat, and nobody else reads it.`,
       steps ? `The steps of the recipe:\n${steps}` : '',
       'Answer the request in one reply. When the request asks for JSON, write only the JSON.',
     ].join('\n')
     try {
-      const reply = await generateText({ providerId: consciousness.activeProvider, model: consciousness.activeModel })({ turns: [
+      const reply = await generateText({ providerId: consciousness.provider, model: consciousness.model })({ turns: [
         { id: 'card-ask-instructions', type: 'system', authority: 'system', content: [{ type: 'text', text: system }] },
         { id: 'card-ask-request', type: 'user', content: [{ type: 'text', text: `The card "${request.card}" shows:\n${request.text}\n\nIt asks you:\n${request.prompt}` }] },
       ] }, signal ?? new AbortController().signal)

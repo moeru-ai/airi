@@ -65,6 +65,7 @@ import { resolveLlmTools } from './ai/chat-llm/tool-resolver'
 import { useLlmToolsStore } from './ai/chat-llm/tools'
 import { useLlmToolsetPromptsStore } from './ai/chat-llm/toolset-prompts'
 import { useAuthStore } from './auth'
+import { useCharacterRuntimeConfig } from './character/runtime-config'
 import { backgroundTaskNoticeText, backgroundTaskSource } from './chat/background-task-notice'
 import { cardNoticeSource, useCardRuntimeStore } from './chat/card-runtime'
 import { createCompactPriority } from './chat/compact-priority'
@@ -283,6 +284,7 @@ export const useChatStore = defineStore('chat', () => {
   const chatStream = useChatStreamStore()
   const chatContext = useChatContextStore()
   const cardStore = useAiriCardStore()
+  const runtimeConfig = useCharacterRuntimeConfig()
   const recipes = useRecipesStore()
   const memory = useMemoryStore()
   // The leader makes the cards of tool calls for every window, so its synced action must exist in the leader even when
@@ -294,10 +296,11 @@ export const useChatStore = defineStore('chat', () => {
   const recipeStorage = useRecipeStorageStore()
   cardRuntime.onReport(report => void notifyConversation(report.sessionId, { source: cardNoticeSource(report.recipe), text: report.text, sentByCard: { source: cardNoticeSource(report.recipe), recipeId: report.recipeId } }, { waitForCompletion: false }))
 
-  /** The persona of a session. A session without one uses the selected card. */
+  /** The persona of a session. A session without one falls back to the stage character. */
   function personaOf(sessionId: string) {
-    const [characterId] = chatSession.characterMembersOf(sessionId)
-    return characterId || cardStore.activeCardId
+    return runtimeConfig.resolveForSession(sessionId)?.characterId
+      ?? runtimeConfig.resolveStageCharacter()?.characterId
+      ?? ''
   }
 
   /**
@@ -1427,12 +1430,6 @@ export const useChatStore = defineStore('chat', () => {
     ownedTurnSpans.delete(key)
   }
 
-  /** The character that owns a session. A queued turn keeps it when another window selects a different card. */
-  function sessionCard(sessionId: string) {
-    const [characterId] = chatSession.characterMembersOf(sessionId)
-    return characterId ? cardStore.getCard(characterId) : undefined
-  }
-
   function getImageDescription(sessionId: string, turnId: string, imageIndex: number) {
     return chatSession.getSessionMessages(sessionId)
       .find(message => ownsProjectedTurn(message, turnId))
@@ -1553,16 +1550,16 @@ export const useChatStore = defineStore('chat', () => {
     onUserTurnReady: ({ sessionId, messageText, sessionMessages }) => {
       if (taskContext.isEnabled(sessionId) || !isOwnerTurn(sessionId, sessionMessages))
         return
-      const autonomousTarget = sessionCard(sessionId)?.extensions?.airi?.modules?.artistry?.autonomousTarget || 'user'
-      if (autonomousTarget === 'user')
-        void artistryAutonomousStore.runArtistTask(messageText, toProviderHistory(sessionMessages))
+      const artistry = runtimeConfig.resolveForSession(sessionId)?.artistry
+      if (artistry?.autonomousEnabled && artistry.autonomousTarget === 'user')
+        void artistryAutonomousStore.runArtistTask(messageText, toProviderHistory(sessionMessages), undefined, sessionId)
     },
     onAssistantTurnReady: ({ sessionId, messageText, sessionMessages }) => {
       if (taskContext.isEnabled(sessionId) || !isOwnerTurn(sessionId, sessionMessages))
         return
-      const artistry = sessionCard(sessionId)?.extensions?.airi?.modules?.artistry
-      if (artistry?.autonomousEnabled && artistry?.autonomousTarget === 'assistant')
-        void artistryAutonomousStore.runArtistTask(messageText, toProviderHistory(sessionMessages))
+      const artistry = runtimeConfig.resolveForSession(sessionId)?.artistry
+      if (artistry?.autonomousEnabled && artistry.autonomousTarget === 'assistant')
+        void artistryAutonomousStore.runArtistTask(messageText, toProviderHistory(sessionMessages), undefined, sessionId)
     },
   })
 
@@ -1825,10 +1822,10 @@ export const useChatStore = defineStore('chat', () => {
    */
   function assertChatReady(sessionId: string) {
     // The same check as the turn, on the same character. A session without a character fails later with its own error.
-    const [characterId] = chatSession.characterMembersOf(sessionId)
-    if (!characterId)
+    const resolved = runtimeConfig.resolveForSession(sessionId)
+    if (!resolved)
       return
-    const { provider, model } = cardStore.getModules(characterId).consciousness
+    const { provider, model } = resolved.consciousness
     if (!isChatSelectionReady(provider, model))
       throw new Error(t('stage.chat.provider-configuration.title'))
   }
@@ -1847,8 +1844,7 @@ export const useChatStore = defineStore('chat', () => {
     const failure = classifyFailure(error)
     if (failure?.origin !== 'upstream')
       return failure
-    const [characterId] = chatSession.characterMembersOf(sessionId)
-    const providerId = characterId ? cardStore.getModules(characterId).consciousness.provider : undefined
+    const providerId = runtimeConfig.resolveForSession(sessionId)?.consciousness.provider
     return providerId && getProviderMode(providerId) === 'official' ? { ...failure, official: true } : failure
   }
 
@@ -1913,14 +1909,20 @@ export const useChatStore = defineStore('chat', () => {
 
     // Typed and voice turns use the character that owns the session, not the selected card.
     // Selecting another card while this turn waits in the queue cannot redirect it.
-    const [characterId] = chatSession.characterMembersOf(payload.sessionId)
-    if (!characterId)
+    const resolved = runtimeConfig.resolveForSession(payload.sessionId)
+    if (!resolved)
       throw new ChatSetupError('The target session has no character')
+    const characterId = resolved.characterId
 
-    const { provider: providerId, model: modelId } = cardStore.getModules(characterId).consciousness
+    // Ensure non-stage characters (wake word, Discord, another window) also load
+    // their Live2D expression and motion ACT instructions before composing prompts.
+    await cardStore.ensureLive2DModelControlsForCharacter(characterId)
+    signal.throwIfAborted()
 
-    const temperature = payload.temperature ?? consciousnessStore.activeTemperature
-    const topP = payload.topP ?? consciousnessStore.activeTopP
+    const { provider: providerId, model: modelId, temperature: resolvedTemperature, topP: resolvedTopP } = resolved.consciousness
+
+    const temperature = payload.temperature ?? resolvedTemperature
+    const topP = payload.topP ?? resolvedTopP
     const controlEvents = voice && !scoped ? chatSession.sessionMetas[payload.sessionId]?.controlEvents : undefined
     const supplements = scoped ? [] : [llmToolsetPromptsStore.activeToolsetPrompt]
 
@@ -1966,7 +1968,10 @@ export const useChatStore = defineStore('chat', () => {
      * A tool step that edits the character changes the next request. Card selection does not.
      */
     const resolveStep = async () => {
-      const selection = cardStore.getModules(characterId).consciousness
+      const stepResolved = runtimeConfig.resolveForCharacter(characterId)
+      if (!stepResolved)
+        throw new ChatSetupError('The target session has no character')
+      const selection = stepResolved.consciousness
       if (!isChatSelectionReady(selection.provider, selection.model))
         throw new ChatSetupError('No chat provider or model configured for this character')
 
@@ -2343,14 +2348,14 @@ export const useChatStore = defineStore('chat', () => {
    * Before the cards are ready, and for a session without a character, it reads the selection of the consciousness store.
    */
   function chatReadyFor(sessionId: string) {
-    const [characterId] = chatSession.characterMembersOf(sessionId)
     if (!cardStore.ready)
       return consciousnessStore.chatReady
     // No chat, or a chat whose character was deleted, has nobody to answer. A device without characters cannot send.
-    if (!characterId || !cardStore.getCard(characterId))
+    const resolved = runtimeConfig.resolveForSession(sessionId)
+    if (!resolved)
       return false
 
-    const { provider, model } = cardStore.getModules(characterId).consciousness
+    const { provider, model } = resolved.consciousness
     return isChatSelectionReady(provider, model)
   }
 
