@@ -54,6 +54,31 @@ chat:
     allow-once: 允许这次
     allow-always: 总是允许
     deny: 不允许
+
+  task-contexts:
+    title: 任务工作集 · 实验功能
+    on: ' · 已开启'
+    description: 新对话轮次只归入你选中的任务。原始聊天仍可见，旧消息不会自动归类。
+    limits: '使用私有、无状态的 Chat Completions 或 Responses 供应商。图片需要支持视觉的模型，语音需要已完成的转写。'
+    enable: 在此聊天开启
+    active: 当前任务
+    choose: 选择任务
+    unsettled: '{title}（尚未结算）'
+    name: 新任务名称
+    create: 创建任务
+    turn-off: 关闭
+    turn-off-prompt: 关闭……
+    turn-off-warning: 回到普通聊天后，模型可以再次使用完整会话历史。
+    cancel: 取消
+    update-failed: 无法更新任务工作集。
+    unreadable: 无法读取任务工作集，不会发送任务消息。
+    exact-title: 任务精确引用
+    exact-help: 有细节不能在摘要里丢掉时，可以保留一条短回复的原文。需要更新时，用同一个名称选择更晚的回复。引用不代表事实已核验，也不授予权限。
+    exact-key: 引用名称
+    exact-source: 选择一条原始回复
+    exact-pin: 保留回复原文
+    exact-revoke: 撤销
+    exact-revoked: 已撤销
   audio:
     hearing-disabled: '[语音录音：转写已停用。]'
   provider-configuration:

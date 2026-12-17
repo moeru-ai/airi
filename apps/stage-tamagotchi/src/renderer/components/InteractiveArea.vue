@@ -12,7 +12,7 @@ import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-ch
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { ChatBackgroundTasks, ChatHistory } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
-import { ChatApprovalCard, ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatApprovalCard, ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, ChatTaskContextPanel, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { LIST_ROW_TRANSITION, useAnalytics, useListReorderMotion } from '@proj-airi/stage-ui/composables'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
@@ -671,6 +671,7 @@ defineExpose({
         </p>
         <div :class="['w-full shrink-0 overflow-hidden bg-transparent']">
           <div :class="['px-1 pb-1 empty:hidden']">
+            <ChatTaskContextPanel />
             <ChatComposerNotices />
           </div>
           <ChatReplyPreview

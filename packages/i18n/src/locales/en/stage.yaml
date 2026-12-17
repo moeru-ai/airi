@@ -54,6 +54,31 @@ chat:
     allow-once: Allow once
     allow-always: Always allow
     deny: Don't allow
+
+  task-contexts:
+    title: Task working sets · Experimental
+    on: ' · On'
+    description: New turns go to the chosen task. The original chat stays visible, and older messages are not assigned automatically.
+    limits: 'Use a private stateless Chat Completions or Responses provider. Images require a vision-capable model, and voice needs a completed transcript.'
+    enable: Enable in this chat
+    active: Active task
+    choose: Select a task
+    unsettled: '{title} (unsettled)'
+    name: New task name
+    create: Create task
+    turn-off: Turn off
+    turn-off-prompt: Turn off…
+    turn-off-warning: Ordinary chat can use the full conversation again.
+    cancel: Cancel
+    update-failed: Task working sets could not be updated.
+    unreadable: Task working-set state is unreadable. No task messages will be sent.
+    exact-title: Exact task references
+    exact-help: Keep the original text of a short reply when a detail must survive summarization. Use the same key with a newer reply to replace it. This is a reference, not verification or approval.
+    exact-key: Reference key
+    exact-source: Select an original reply
+    exact-pin: Keep exact reply
+    exact-revoke: Revoke
+    exact-revoked: Revoked
   audio:
     hearing-disabled: '[Audio recording: transcription is disabled.]'
     transcription-unavailable: '[Audio recording: transcription is unavailable.]'
