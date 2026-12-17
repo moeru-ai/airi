@@ -1,35 +1,20 @@
+import type { ObservabilitySet } from 'dexie'
+
+import type { DeviceDatabase, LocalProfile } from './client-db'
+
+import Dexie, { RangeSet } from 'dexie'
+
 import {
   deleteProfileDatabase,
+  DEVICE_DB_NAME,
   DEVICE_STORES,
+  deviceDatabase,
   generateProfileId,
-  idbClear,
-  idbDelete,
-  idbGet,
-  idbGetAll,
-  idbPut,
-  idbRequest,
-  idbTransactionDone,
   isIndexedDbAvailable,
-  openDeviceDatabase,
 } from './client-db'
 
 export const DEFAULT_PROFILE_DISPLAY_NAME = 'Default'
 export const ACTIVE_PROFILE_SETTING_KEY = 'meta/active-profile-id'
-
-const PROFILES_BROADCAST_CHANNEL = 'airi:client-storage:profiles'
-
-/**
- * One client-local profile stored in `device.profiles`.
- * All profiles (including the initial profile) use a 12-character lowercase alphanumeric ID.
- * The cloud server knows only accounts (`boundAccountId`).
- */
-export interface LocalProfile {
-  id: string
-  name: string
-  boundAccountId: string | null
-  createdAt: number
-  lastUsedAt: number
-}
 
 export type ProfileReconcileResult
   = | { outcome: 'matched', profile: LocalProfile }
@@ -38,61 +23,85 @@ export type ProfileReconcileResult
 
 export type ProfileReloadHandler = () => void | Promise<void>
 
-type ProfileBroadcastMessage
-  = | { kind: 'active-changed', activeProfileId: string }
-    | { kind: 'profiles-updated' }
-
 const profilesMemory = new Map<string, LocalProfile>()
 let activeProfileIdMemory: string | null = null
 let bootProfileId: string | null = null
 let hydratedFromDeviceDb = false
 let profileRuntimeEpoch = 0
 let reloadHandler: ProfileReloadHandler | null = null
-let profilesChannel: BroadcastChannel | null = null
 const externalChangeListeners = new Set<() => void>()
+/** Profiles that this window writes and that are not committed yet. A registry read keeps them. */
+const uncommittedProfileIds = new Set<string>()
+/** Writes of the active pointer by this window that are not committed yet. A registry read keeps the local pointer. */
+let uncommittedActivePointerWrites = 0
+let registryReads: Promise<void> = Promise.resolve()
+let listeningToRegistry = false
 
 function normalizeName(name: string | undefined, fallback: string): string {
   const trimmed = name?.trim()
   return trimmed && trimmed.length > 0 ? trimmed : fallback
 }
 
-function closeProfilesChannel(): void {
-  if (profilesChannel) {
-    try {
-      profilesChannel.close()
-    }
-    catch {}
-    profilesChannel = null
-  }
+const PROFILES_PART = `idb://${DEVICE_DB_NAME}/${DEVICE_STORES.profiles}/`
+const DEVICE_SETTINGS_PART = `idb://${DEVICE_DB_NAME}/${DEVICE_STORES.deviceSettings}/`
+
+/**
+ * Tells whether a mutation changed the registry: a profile, or the pointer to the active profile.
+ * Each part lists the changed primary keys of one table. Other device settings change often and do not count.
+ */
+function changesRegistry(parts: ObservabilitySet): boolean {
+  if (PROFILES_PART in parts)
+    return true
+  const deviceSettings = parts[DEVICE_SETTINGS_PART]
+  return deviceSettings !== undefined && RangeSet(deviceSettings).hasKey(ACTIVE_PROFILE_SETTING_KEY)
 }
 
-function ensureProfilesChannel(): BroadcastChannel | null {
-  if (!hydratedFromDeviceDb || typeof BroadcastChannel === 'undefined')
-    return null
-  if (!profilesChannel) {
-    profilesChannel = new BroadcastChannel(PROFILES_BROADCAST_CHANNEL)
-    profilesChannel.onmessage = (event: MessageEvent<ProfileBroadcastMessage>) => {
-      const msg = event.data
-      if (!msg)
+/**
+ * Reads the registry again after any window changed it, and tells the listeners.
+ * The reads run one after the other, so a later read never applies an older registry.
+ */
+function handleRegistryMutation(parts: ObservabilitySet): void {
+  if (!hydratedFromDeviceDb || !changesRegistry(parts))
+    return
+  const epoch = profileRuntimeEpoch
+  registryReads = registryReads
+    .then(async () => {
+      const db = deviceDatabase()
+      const [rows, activeRow] = await db.transaction('r', db.profiles, db.device_settings, () => Promise.all([
+        db.profiles.toArray(),
+        db.device_settings.get(ACTIVE_PROFILE_SETTING_KEY),
+      ]))
+      // A test reset or a full registry reset started meanwhile. This read belongs to the earlier state.
+      if (epoch !== profileRuntimeEpoch)
         return
-      if (msg.kind === 'active-changed')
-        activeProfileIdMemory = msg.activeProfileId
-      for (const listener of externalChangeListeners)
+      const storedIds = new Set(rows.map(row => row.id))
+      for (const id of [...profilesMemory.keys()]) {
+        if (!storedIds.has(id) && !uncommittedProfileIds.has(id))
+          profilesMemory.delete(id)
+      }
+      for (const row of rows) {
+        if (!uncommittedProfileIds.has(row.id))
+          profilesMemory.set(row.id, row)
+      }
+      if (uncommittedActivePointerWrites === 0 && typeof activeRow?.value === 'string' && profilesMemory.has(activeRow.value))
+        activeProfileIdMemory = activeRow.value
+      for (const listener of [...externalChangeListeners])
         listener()
-    }
-  }
-  return profilesChannel
+    })
+    .catch((error) => {
+      console.warn('[client-storage] Failed to read the profile registry:', error)
+    })
 }
 
-function broadcastProfiles(message: ProfileBroadcastMessage): void {
-  try {
-    ensureProfilesChannel()?.postMessage(message)
-  }
-  catch {}
+function listenToRegistry(): void {
+  if (listeningToRegistry)
+    return
+  listeningToRegistry = true
+  Dexie.on.storagemutated.subscribe(handleRegistryMutation)
 }
 
+/** Runs `listener` after any window changed the profiles or the active profile. */
 export function onProfilesExternalChange(listener: () => void): () => void {
-  ensureProfilesChannel()
   externalChangeListeners.add(listener)
   return () => externalChangeListeners.delete(listener)
 }
@@ -137,17 +146,15 @@ function ensureInMemoryProfile(): LocalProfile {
  * IndexedDB runs the write transactions on the same stores one after the other, also across windows. So the second
  * window reads the profile that the first window created.
  */
-async function readRegistryWithInitialProfile(db: IDBDatabase): Promise<{ rows: LocalProfile[], activeProfileId: string | null }> {
-  const tx = db.transaction([DEVICE_STORES.profiles, DEVICE_STORES.deviceSettings], 'readwrite')
-  const done = idbTransactionDone(tx)
-  const profilesStore = tx.objectStore(DEVICE_STORES.profiles)
-  const settingsStore = tx.objectStore(DEVICE_STORES.deviceSettings)
+async function readRegistryWithInitialProfile(db: DeviceDatabase): Promise<{ rows: LocalProfile[], activeProfileId: string | null }> {
+  return await db.transaction('rw', db.profiles, db.device_settings, async () => {
+    const rows = await db.profiles.toArray()
+    const activeSetting = await db.device_settings.get(ACTIVE_PROFILE_SETTING_KEY)
+    if (rows.length > 0) {
+      const activeProfileId = typeof activeSetting?.value === 'string' && activeSetting.value.length > 0 ? activeSetting.value : null
+      return { rows, activeProfileId }
+    }
 
-  const rows = await idbRequest(profilesStore.getAll() as IDBRequest<LocalProfile[]>)
-  const activeSetting = await idbRequest(settingsStore.get(ACTIVE_PROFILE_SETTING_KEY) as IDBRequest<{ key: string, value: string } | undefined>)
-  let activeProfileId = typeof activeSetting?.value === 'string' && activeSetting.value.length > 0 ? activeSetting.value : null
-
-  if (rows.length === 0) {
     const now = Date.now()
     const initial: LocalProfile = {
       id: generateProfileId(),
@@ -156,29 +163,24 @@ async function readRegistryWithInitialProfile(db: IDBDatabase): Promise<{ rows: 
       createdAt: now,
       lastUsedAt: now,
     }
-    profilesStore.put(initial)
-    settingsStore.put({
-      key: ACTIVE_PROFILE_SETTING_KEY,
-      namespace: 'meta',
-      value: initial.id,
-      updatedAt: now,
-    })
-    rows.push(initial)
-    activeProfileId = initial.id
-  }
+    await db.profiles.put(initial)
+    await db.device_settings.put(activeProfileRecord(initial.id, now))
+    return { rows: [initial], activeProfileId: initial.id }
+  })
+}
 
-  await done
-  return { rows, activeProfileId }
+function activeProfileRecord(profileId: string, now: number) {
+  return { key: ACTIVE_PROFILE_SETTING_KEY, namespace: 'meta', value: profileId, updatedAt: now }
 }
 
 /** Loads all profiles and the active pointer from `device` IndexedDB, creating an initial profile when empty. */
 export async function hydrateProfilesFromDevice(): Promise<LocalProfile> {
-  ensureProfilesChannel()
   if (!isIndexedDbAvailable())
     return ensureInMemoryProfile()
 
   hydratedFromDeviceDb = true
-  const db = await openDeviceDatabase()
+  listenToRegistry()
+  const db = deviceDatabase()
   const { rows, activeProfileId: storedActiveId } = await readRegistryWithInitialProfile(db)
 
   profilesMemory.clear()
@@ -195,14 +197,8 @@ export async function hydrateProfilesFromDevice(): Promise<LocalProfile> {
   const active = (storedActiveId ? profilesMemory.get(storedActiveId) : undefined) ?? [...profilesMemory.values()][0]
   activeProfileIdMemory = active.id
   bootProfileId = active.id
-  if (storedActiveId !== active.id) {
-    await idbPut(db, DEVICE_STORES.deviceSettings, {
-      key: ACTIVE_PROFILE_SETTING_KEY,
-      namespace: 'meta',
-      value: active.id,
-      updatedAt: Date.now(),
-    })
-  }
+  if (storedActiveId !== active.id)
+    await db.device_settings.put(activeProfileRecord(active.id, Date.now()))
   return active
 }
 
@@ -244,20 +240,32 @@ export function getBootLocalProfile(): LocalProfile {
 async function persistProfile(profile: LocalProfile): Promise<void> {
   if (!hydratedFromDeviceDb || !isIndexedDbAvailable())
     return
-  const db = await openDeviceDatabase()
-  await idbPut(db, DEVICE_STORES.profiles, profile)
+  uncommittedProfileIds.add(profile.id)
+  try {
+    await deviceDatabase().profiles.put(profile)
+  }
+  finally {
+    uncommittedProfileIds.delete(profile.id)
+  }
 }
 
-async function persistActiveProfileId(profileId: string): Promise<void> {
+/** Stores a profile and makes it the active one in one transaction, so no window reads one without the other. */
+async function persistActiveProfile(profile: LocalProfile): Promise<void> {
   if (!hydratedFromDeviceDb || !isIndexedDbAvailable())
     return
-  const db = await openDeviceDatabase()
-  await idbPut(db, DEVICE_STORES.deviceSettings, {
-    key: ACTIVE_PROFILE_SETTING_KEY,
-    namespace: 'meta',
-    value: profileId,
-    updatedAt: Date.now(),
-  })
+  const db = deviceDatabase()
+  uncommittedProfileIds.add(profile.id)
+  uncommittedActivePointerWrites += 1
+  try {
+    await db.transaction('rw', db.profiles, db.device_settings, async () => {
+      await db.profiles.put(profile)
+      await db.device_settings.put(activeProfileRecord(profile.id, Date.now()))
+    })
+  }
+  finally {
+    uncommittedProfileIds.delete(profile.id)
+    uncommittedActivePointerWrites -= 1
+  }
 }
 
 export async function createLocalProfile(options: { name?: string, boundAccountId?: string | null } = {}): Promise<LocalProfile> {
@@ -279,7 +287,6 @@ export async function createLocalProfile(options: { name?: string, boundAccountI
   }
   profilesMemory.set(created.id, created)
   await persistProfile(created)
-  broadcastProfiles({ kind: 'profiles-updated' })
   return created
 }
 
@@ -294,7 +301,6 @@ export async function renameLocalProfile(profileId: string, name: string): Promi
   const updated: LocalProfile = { ...current, name: trimmed }
   profilesMemory.set(profileId, updated)
   await persistProfile(updated)
-  broadcastProfiles({ kind: 'profiles-updated' })
   return updated
 }
 
@@ -306,9 +312,7 @@ export async function setActiveLocalProfile(profileId: string): Promise<LocalPro
   const updated: LocalProfile = { ...target, lastUsedAt: Date.now() }
   profilesMemory.set(profileId, updated)
   activeProfileIdMemory = profileId
-  await persistProfile(updated)
-  await persistActiveProfileId(profileId)
-  broadcastProfiles({ kind: 'active-changed', activeProfileId: profileId })
+  await persistActiveProfile(updated)
   return updated
 }
 
@@ -322,12 +326,9 @@ export async function deleteLocalProfile(profileId: string): Promise<boolean> {
   if (!profilesMemory.delete(profileId))
     return false
 
-  if (hydratedFromDeviceDb && isIndexedDbAvailable()) {
-    const db = await openDeviceDatabase()
-    await idbDelete(db, DEVICE_STORES.profiles, profileId)
-  }
+  if (hydratedFromDeviceDb && isIndexedDbAvailable())
+    await deviceDatabase().profiles.delete(profileId)
   await deleteProfileDatabase(profileId)
-  broadcastProfiles({ kind: 'profiles-updated' })
   return true
 }
 
@@ -346,9 +347,9 @@ export async function reconcileAccountProfile(options: {
 
   // Refresh from IndexedDB so concurrent windows observe each other's writes inside the Web Lock.
   if (hydratedFromDeviceDb && isIndexedDbAvailable()) {
-    const db = await openDeviceDatabase()
-    const rows = await idbGetAll<LocalProfile>(db, DEVICE_STORES.profiles)
-    const activeRow = await idbGet<{ key: string, value: string }>(db, DEVICE_STORES.deviceSettings, ACTIVE_PROFILE_SETTING_KEY)
+    const db = deviceDatabase()
+    const rows = await db.profiles.toArray()
+    const activeRow = await db.device_settings.get(ACTIVE_PROFILE_SETTING_KEY)
     if (startEpoch !== profileRuntimeEpoch)
       return { outcome: 'matched', profile: getBootLocalProfile() }
     if (rows.length > 0) {
@@ -405,7 +406,6 @@ export async function reconcileAccountProfile(options: {
     }
     profilesMemory.set(bound.id, bound)
     await persistProfile(bound)
-    broadcastProfiles({ kind: 'profiles-updated' })
     return { outcome: 'bound', profile: bound }
   }
 
@@ -434,12 +434,21 @@ export async function resetAllLocalProfiles(): Promise<LocalProfile> {
   bootProfileId = fresh.id
 
   if (hydratedFromDeviceDb && isIndexedDbAvailable()) {
-    const db = await openDeviceDatabase()
-    await idbClear(db, DEVICE_STORES.profiles)
-    await idbPut(db, DEVICE_STORES.profiles, fresh)
-    await persistActiveProfileId(fresh.id)
+    const db = deviceDatabase()
+    uncommittedProfileIds.add(fresh.id)
+    uncommittedActivePointerWrites += 1
+    try {
+      await db.transaction('rw', db.profiles, db.device_settings, async () => {
+        await db.profiles.clear()
+        await db.profiles.put(fresh)
+        await db.device_settings.put(activeProfileRecord(fresh.id, now))
+      })
+    }
+    finally {
+      uncommittedProfileIds.delete(fresh.id)
+      uncommittedActivePointerWrites -= 1
+    }
   }
-  broadcastProfiles({ kind: 'profiles-updated' })
   return fresh
 }
 
@@ -448,8 +457,9 @@ export function resetProfilesMemoryForTesting(initialProfile?: LocalProfile): Lo
   profileRuntimeEpoch += 1
   profilesMemory.clear()
   externalChangeListeners.clear()
+  uncommittedProfileIds.clear()
+  uncommittedActivePointerWrites = 0
   hydratedFromDeviceDb = false
-  closeProfilesChannel()
   const now = Date.now()
   const profile: LocalProfile = initialProfile ?? {
     id: generateProfileId(),

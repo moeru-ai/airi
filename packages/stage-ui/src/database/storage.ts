@@ -1,28 +1,28 @@
+import type { IdValueRow, KeyValueRow } from '@proj-airi/stage-shared/storage'
+import type { Table } from 'dexie'
 import type { Driver, Storage, StorageValue } from 'unstorage'
 
 import memoryDriver from 'unstorage/drivers/memory'
 
 import {
+  BLOB_KEY_PREFIXES,
   BLOBS_DB_NAME,
-  BLOBS_STORES,
+  blobsDatabase,
   getBootProfileId,
-  idbClear,
-  idbDelete,
-  idbGet,
-  idbGetAllKeys,
-  idbPut,
   isIndexedDbAvailable,
-  openBlobsDatabase,
-  openProfileDatabase,
-  PROFILE_STORES,
+  profileDatabase,
   profileDatabaseName,
 } from '@proj-airi/stage-shared/storage'
 import { createStorage } from 'unstorage'
 
+type ValueRow = KeyValueRow | IdValueRow
+/** The tables of `profile-<id>` that hold `{ key | id, value }` records. */
+type ProfileValueStore = 'sync_meta' | 'memories' | 'recipes' | 'recipe_state' | 'assets_index' | 'trash'
+
 interface ClientDbDriverOptions {
-  openDb: () => Promise<IDBDatabase>
+  /** The table of the mount. The getter runs on each call, so the mount follows the active profile. */
+  table: () => Table<ValueRow, string>
   memoryScope: () => string
-  storeName: string
   keyField: 'key' | 'id'
   keyPrefix?: string
 }
@@ -44,182 +44,115 @@ export function clearMemoryFallbackStorage(): void {
   memoryFallbackBuckets.clear()
 }
 
-function createClientDbDriver(options: ClientDbDriverOptions): Driver {
+/**
+ * An unstorage driver over one table of the client databases. Each record is `{ [keyField]: key, value }`.
+ * Mounts that share a table, for example `local` and `outbox` in `sync_meta`, keep apart by their key prefix.
+ */
+function createClientDbDriver(options: ClientDbDriverOptions, storeName: string): Driver {
   const prefix = options.keyPrefix ?? ''
-
   const toFullKey = (key: string) => `${prefix}${key}`
+  const bucket = () => getMemoryBucket(options.memoryScope(), storeName)
+  /** The keys of the table that start with `keyPrefix`, in key order. An empty prefix selects every key. */
+  const keysWithPrefix = async (keyPrefix: string): Promise<string[]> => {
+    const table = options.table()
+    const keys = keyPrefix
+      ? await table.where(':id').startsWith(keyPrefix).primaryKeys()
+      : await table.toCollection().primaryKeys()
+    return keys.map(String)
+  }
+
+  const read = async (key: string): Promise<unknown> => {
+    const fullKey = toFullKey(key)
+    if (!isIndexedDbAvailable())
+      return bucket().get(fullKey) ?? null
+    const row = await options.table().get(fullKey)
+    return row ? row.value : null
+  }
+
+  const write = async (key: string, value: unknown): Promise<void> => {
+    const fullKey = toFullKey(key)
+    if (!isIndexedDbAvailable()) {
+      bucket().set(fullKey, value)
+      return
+    }
+    const row: ValueRow = options.keyField === 'id' ? { id: fullKey, value } : { key: fullKey, value }
+    await options.table().put(row)
+  }
 
   return {
-    name: `airi-client-db:${options.storeName}`,
+    name: `airi-client-db:${storeName}`,
     async hasItem(key) {
       const fullKey = toFullKey(key)
       if (!isIndexedDbAvailable())
-        return getMemoryBucket(options.memoryScope(), options.storeName).has(fullKey)
-      const db = await options.openDb()
-      const row = await idbGet<Record<string, unknown>>(db, options.storeName, fullKey)
-      return row !== undefined
+        return bucket().has(fullKey)
+      // Counts by the primary key, so a large binary record is not read.
+      return await options.table().where(':id').equals(fullKey).count() > 0
     },
     async getItem(key) {
-      const fullKey = toFullKey(key)
-      if (!isIndexedDbAvailable()) {
-        const value = getMemoryBucket(options.memoryScope(), options.storeName).get(fullKey)
-        return (value ?? null) as StorageValue
-      }
-      const db = await options.openDb()
-      const row = await idbGet<{ value: unknown }>(db, options.storeName, fullKey)
-      return (row ? row.value : null) as StorageValue
+      return await read(key) as StorageValue
     },
     async getItemRaw(key) {
-      const fullKey = toFullKey(key)
-      if (!isIndexedDbAvailable()) {
-        const value = getMemoryBucket(options.memoryScope(), options.storeName).get(fullKey)
-        return value ?? null
-      }
-      const db = await options.openDb()
-      const row = await idbGet<{ value: unknown }>(db, options.storeName, fullKey)
-      return row ? row.value : null
+      return await read(key)
     },
     async setItem(key, value) {
-      const fullKey = toFullKey(key)
-      if (!isIndexedDbAvailable()) {
-        getMemoryBucket(options.memoryScope(), options.storeName).set(fullKey, value)
-        return
-      }
-      const db = await options.openDb()
-      await idbPut(db, options.storeName, { [options.keyField]: fullKey, value })
+      await write(key, value)
     },
     async setItemRaw(key, value) {
-      const fullKey = toFullKey(key)
-      if (!isIndexedDbAvailable()) {
-        getMemoryBucket(options.memoryScope(), options.storeName).set(fullKey, value)
-        return
-      }
-      const db = await options.openDb()
-      await idbPut(db, options.storeName, { [options.keyField]: fullKey, value })
+      await write(key, value)
     },
     async removeItem(key) {
       const fullKey = toFullKey(key)
       if (!isIndexedDbAvailable()) {
-        getMemoryBucket(options.memoryScope(), options.storeName).delete(fullKey)
+        bucket().delete(fullKey)
         return
       }
-      const db = await options.openDb()
-      await idbDelete(db, options.storeName, fullKey)
+      await options.table().delete(fullKey)
     },
     async getKeys(base) {
       const filterPrefix = base ? `${prefix}${base.replace(/:+$/, '')}:` : prefix
-      let allKeys: string[]
-      if (!isIndexedDbAvailable()) {
-        allKeys = [...getMemoryBucket(options.memoryScope(), options.storeName).keys()]
-      }
-      else {
-        const db = await options.openDb()
-        allKeys = (await idbGetAllKeys(db, options.storeName)).map(String)
-      }
-      return allKeys
-        .filter(key => key.startsWith(filterPrefix))
-        .map(key => key.slice(prefix.length))
+      const allKeys = isIndexedDbAvailable()
+        ? await keysWithPrefix(filterPrefix)
+        : [...bucket().keys()].filter(key => key.startsWith(filterPrefix))
+      return allKeys.map(key => key.slice(prefix.length))
     },
     async clear(base) {
       const filterPrefix = base ? `${prefix}${base.replace(/:+$/, '')}:` : prefix
       if (!isIndexedDbAvailable()) {
-        const bucket = getMemoryBucket(options.memoryScope(), options.storeName)
-        if (!filterPrefix) {
-          bucket.clear()
-          return
-        }
-        for (const key of [...bucket.keys()]) {
+        const memory = bucket()
+        for (const key of [...memory.keys()]) {
           if (key.startsWith(filterPrefix))
-            bucket.delete(key)
+            memory.delete(key)
         }
         return
       }
-      const db = await options.openDb()
+      const table = options.table()
       if (!filterPrefix) {
-        await idbClear(db, options.storeName)
+        await table.clear()
         return
       }
-      const keys = (await idbGetAllKeys(db, options.storeName))
-        .map(String)
-        .filter(key => key.startsWith(filterPrefix))
-      await Promise.all(keys.map(key => idbDelete(db, options.storeName, key)))
+      await table.where(':id').startsWith(filterPrefix).delete()
     },
   }
 }
 
 function mountClientStorage(target: Storage, resolveProfileId: () => string): Storage {
-  const openActiveProfileDb = () => openProfileDatabase(resolveProfileId())
   const profileScope = () => profileDatabaseName(resolveProfileId())
+  const profileTable = (storeName: ProfileValueStore) => () => profileDatabase(resolveProfileId())[storeName] as Table<ValueRow, string>
+  const blobsTable = () => blobsDatabase().files as Table<ValueRow, string>
 
   // Profile-scoped structured data in `profile-<id>`.
-  target.mount('local', createClientDbDriver({
-    openDb: openActiveProfileDb,
-    memoryScope: profileScope,
-    storeName: PROFILE_STORES.syncMeta,
-    keyField: 'key',
-    keyPrefix: 'local:',
-  }))
-  target.mount('outbox', createClientDbDriver({
-    openDb: openActiveProfileDb,
-    memoryScope: profileScope,
-    storeName: PROFILE_STORES.syncMeta,
-    keyField: 'key',
-    keyPrefix: 'outbox:',
-  }))
-  target.mount('memory', createClientDbDriver({
-    openDb: openActiveProfileDb,
-    memoryScope: profileScope,
-    storeName: PROFILE_STORES.memories,
-    keyField: 'id',
-  }))
-  target.mount('recipes', createClientDbDriver({
-    openDb: openActiveProfileDb,
-    memoryScope: profileScope,
-    storeName: PROFILE_STORES.recipes,
-    keyField: 'id',
-  }))
-  target.mount('recipe-storage', createClientDbDriver({
-    openDb: openActiveProfileDb,
-    memoryScope: profileScope,
-    storeName: PROFILE_STORES.recipeState,
-    keyField: 'key',
-  }))
-  target.mount('stickers', createClientDbDriver({
-    openDb: openActiveProfileDb,
-    memoryScope: profileScope,
-    storeName: PROFILE_STORES.assetsIndex,
-    keyField: 'key',
-    keyPrefix: 'stickers:',
-  }))
-  target.mount('trash', createClientDbDriver({
-    openDb: openActiveProfileDb,
-    memoryScope: profileScope,
-    storeName: PROFILE_STORES.trash,
-    keyField: 'key',
-  }))
+  target.mount('local', createClientDbDriver({ table: profileTable('sync_meta'), memoryScope: profileScope, keyField: 'key', keyPrefix: 'local:' }, 'sync_meta'))
+  target.mount('outbox', createClientDbDriver({ table: profileTable('sync_meta'), memoryScope: profileScope, keyField: 'key', keyPrefix: 'outbox:' }, 'sync_meta'))
+  target.mount('memory', createClientDbDriver({ table: profileTable('memories'), memoryScope: profileScope, keyField: 'id' }, 'memories'))
+  target.mount('recipes', createClientDbDriver({ table: profileTable('recipes'), memoryScope: profileScope, keyField: 'id' }, 'recipes'))
+  target.mount('recipe-storage', createClientDbDriver({ table: profileTable('recipe_state'), memoryScope: profileScope, keyField: 'key' }, 'recipe_state'))
+  target.mount('stickers', createClientDbDriver({ table: profileTable('assets_index'), memoryScope: profileScope, keyField: 'key', keyPrefix: 'stickers:' }, 'assets_index'))
+  target.mount('trash', createClientDbDriver({ table: profileTable('trash'), memoryScope: profileScope, keyField: 'key' }, 'trash'))
 
   // Shared heavy binary pool in `blobs.files` (never duplicated across profiles).
-  target.mount('device', createClientDbDriver({
-    openDb: openBlobsDatabase,
-    memoryScope: () => BLOBS_DB_NAME,
-    storeName: BLOBS_STORES.files,
-    keyField: 'key',
-    keyPrefix: 'device:',
-  }))
-  target.mount('chat-assets', createClientDbDriver({
-    openDb: openBlobsDatabase,
-    memoryScope: () => BLOBS_DB_NAME,
-    storeName: BLOBS_STORES.files,
-    keyField: 'key',
-    keyPrefix: 'chat-assets:',
-  }))
-  target.mount('stickers:images', createClientDbDriver({
-    openDb: openBlobsDatabase,
-    memoryScope: () => BLOBS_DB_NAME,
-    storeName: BLOBS_STORES.files,
-    keyField: 'key',
-    keyPrefix: 'stickers-images:',
-  }))
+  target.mount('device', createClientDbDriver({ table: blobsTable, memoryScope: () => BLOBS_DB_NAME, keyField: 'key', keyPrefix: BLOB_KEY_PREFIXES.device }, 'files'))
+  target.mount('chat-assets', createClientDbDriver({ table: blobsTable, memoryScope: () => BLOBS_DB_NAME, keyField: 'key', keyPrefix: BLOB_KEY_PREFIXES.chatAssets }, 'files'))
+  target.mount('stickers:images', createClientDbDriver({ table: blobsTable, memoryScope: () => BLOBS_DB_NAME, keyField: 'key', keyPrefix: BLOB_KEY_PREFIXES.stickerImages }, 'files'))
 
   return target
 }

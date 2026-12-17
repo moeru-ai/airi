@@ -1,26 +1,19 @@
-import type { StoredCharacterRow, StoredToolCardRow } from './entity-cache'
+import type { BlobsDatabase, DeviceSettingRecord, KeyValueRow, LocalProfile, SettingRecord, StoredCharacterRow, StoredToolCardRow } from './client-db'
 import type { LegacyV0SettingTarget } from './legacy-v0-settings'
-import type { LocalProfile } from './profiles'
-import type { DeviceSettingRecord, SettingRecord } from './settings-runtime'
+
+import Dexie from 'dexie'
 
 import { ANTI_FOUC_STORAGE_KEYS, writeAntiFoucMirror } from './anti-fouc'
 import {
-  BLOBS_STORES,
+  BLOB_KEY_PREFIXES,
+  blobsDatabase,
   CLIENT_STORAGE_SCHEMA_VERSION,
   deleteIndexedDatabaseByName,
-  DEVICE_STORES,
+  deviceDatabase,
   generateProfileId,
-  idbGet,
-  idbGetAll,
-  idbGetKey,
-  idbPut,
-  idbPutMany,
-  idbTransactionDone,
   isIndexedDbAvailable,
-  openBlobsDatabase,
-  openDeviceDatabase,
-  openProfileDatabase,
-  PROFILE_STORES,
+  listDatabaseNames,
+  profileDatabase,
 } from './client-db'
 import { planLegacyLocalStore, planLegacyRecipeState } from './legacy-v0-plan'
 import { legacyV0SettingTarget } from './legacy-v0-settings'
@@ -143,20 +136,21 @@ export function parseLegacyLocalStorageValue(raw: string): unknown {
   return raw
 }
 
-async function listExistingDatabaseNames(): Promise<Set<string> | null> {
-  if (!isIndexedDbAvailable())
-    return null
-  const idbWithList = globalThis.indexedDB as IDBFactory & {
-    databases?: () => Promise<Array<{ name?: string }>>
-  }
-  if (typeof idbWithList.databases !== 'function')
-    return null
+/**
+ * Opens a database of v0 at the version it has, or returns `null` when it does not exist.
+ * Dexie reads the stores of the database and does not create a database that is missing.
+ */
+async function openLegacyDatabase(dbName: string): Promise<Dexie | null> {
+  const db = new Dexie(dbName, { addons: [] })
   try {
-    const list = await idbWithList.databases()
-    return new Set(list.map(entry => entry.name).filter((name): name is string => typeof name === 'string'))
+    await db.open()
+    return db
   }
-  catch {
-    return null
+  catch (error) {
+    db.close()
+    if (error instanceof Dexie.NoSuchDatabaseError)
+      return null
+    throw error
   }
 }
 
@@ -170,52 +164,24 @@ async function readLegacyIdbStore(
   if (existingNames && !existingNames.has(dbName))
     return []
 
-  let db: IDBDatabase | null = null
-  let createdEmpty = false
+  let db: Dexie | null = null
   try {
-    db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = globalThis.indexedDB.open(dbName)
-      request.onupgradeneeded = () => {
-        // Opening a non-existent DB triggers an upgrade from version 0 with zero object stores.
-        if (request.result.objectStoreNames.length === 0)
-          createdEmpty = true
-      }
-      request.onsuccess = () => resolve(request.result)
-      request.onerror = () => reject(request.error ?? new Error(`Failed to open legacy DB "${dbName}"`))
-    })
-
-    if (!db.objectStoreNames.contains(storeName))
+    db = await openLegacyDatabase(dbName)
+    if (!db || !db.tables.some(table => table.name === storeName))
       return []
-
-    const tx = db.transaction(storeName, 'readonly')
-    const store = tx.objectStore(storeName)
-    const entries = await new Promise<Array<[string, unknown]>>((resolve, reject) => {
-      const result: Array<[string, unknown]> = []
-      const cursorReq = store.openCursor()
-      cursorReq.onsuccess = () => {
-        const cursor = cursorReq.result
-        if (!cursor) {
-          resolve(result)
-          return
-        }
-        result.push([String(cursor.key), cursor.value])
-        cursor.continue()
-      }
-      cursorReq.onerror = () => reject(cursorReq.error ?? new Error(`Failed reading "${dbName}.${storeName}"`))
-    })
-    return entries
+    const table = db.table<unknown, string>(storeName)
+    // The stores of v0 keep their keys outside the records. Both lists come in key order from one transaction.
+    const [keys, values] = await db.transaction('r', table, () => Promise.all([
+      table.toCollection().primaryKeys(),
+      table.toArray(),
+    ]))
+    return keys.map((key, index) => [String(key), values[index]])
   }
   catch {
     return []
   }
   finally {
     db?.close()
-    if (createdEmpty) {
-      try {
-        globalThis.indexedDB.deleteDatabase(dbName)
-      }
-      catch {}
-    }
   }
 }
 
@@ -229,7 +195,7 @@ async function runWithMigrationLock<T>(task: () => Promise<T>): Promise<T> {
 }
 
 interface LegacyBinaryRow {
-  row: { key: string, value: unknown }
+  row: KeyValueRow
   source: { name: string, store: string }
   sourceKey: string
 }
@@ -243,17 +209,17 @@ const LEGACY_BINARY_BATCH_SIZE = 16
  * A failed write, for example when the browser is out of quota, aborts its whole transaction. The batch then stays
  * in v0, every earlier batch is complete in `blobs`, and the next start moves the rest. No record is ever in neither place.
  */
-async function moveLegacyBinaries(blobsDb: IDBDatabase, rows: readonly LegacyBinaryRow[]): Promise<void> {
+async function moveLegacyBinaries(blobsDb: BlobsDatabase, rows: readonly LegacyBinaryRow[]): Promise<void> {
   for (let start = 0; start < rows.length; start += LEGACY_BINARY_BATCH_SIZE) {
     const batch = rows.slice(start, start + LEGACY_BINARY_BATCH_SIZE)
-    await idbPutMany(blobsDb, BLOBS_STORES.files, batch.map(entry => entry.row))
-    const stored = await Promise.all(batch.map(entry => idbGetKey(blobsDb, BLOBS_STORES.files, entry.row.key)))
-    const moved = batch.filter((_, index) => stored[index] !== undefined)
-    if (moved.length !== batch.length)
+    await blobsDb.files.bulkPut(batch.map(entry => entry.row))
+    // Read the keys only. A value can be a model of hundreds of megabytes.
+    const stored = new Set(await blobsDb.files.where(':id').anyOf(batch.map(entry => entry.row.key)).primaryKeys())
+    if (batch.some(entry => !stored.has(entry.row.key)))
       throw new Error('A binary record of v0 is missing from the blobs database after its write.')
 
     const bySource = new Map<string, { source: LegacyBinaryRow['source'], keys: string[] }>()
-    for (const entry of moved) {
+    for (const entry of batch) {
       const group = bySource.get(entry.source.name) ?? { source: entry.source, keys: [] }
       group.keys.push(entry.sourceKey)
       bySource.set(entry.source.name, group)
@@ -265,19 +231,12 @@ async function moveLegacyBinaries(blobsDb: IDBDatabase, rows: readonly LegacyBin
 
 /** Removes records from a database of v0. A database that is gone has nothing to remove. */
 async function deleteLegacyIdbKeys(dbName: string, storeName: string, keys: readonly string[]): Promise<void> {
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = globalThis.indexedDB.open(dbName)
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error ?? new Error(`Failed to open legacy DB "${dbName}"`))
-  })
+  const db = await openLegacyDatabase(dbName)
+  if (!db)
+    return
   try {
-    if (!db.objectStoreNames.contains(storeName))
-      return
-    const tx = db.transaction(storeName, 'readwrite')
-    const store = tx.objectStore(storeName)
-    for (const key of keys)
-      store.delete(key)
-    await idbTransactionDone(tx)
+    if (db.tables.some(table => table.name === storeName))
+      await db.table<unknown, string>(storeName).bulkDelete([...keys])
   }
   finally {
     db.close()
@@ -297,8 +256,8 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
     }
   }
 
-  const deviceDb = await openDeviceDatabase()
-  const alreadyMigrated = await idbGet<DeviceSettingRecord>(deviceDb, DEVICE_STORES.deviceSettings, V0_MIGRATED_AT_KEY)
+  const deviceDb = deviceDatabase()
+  const alreadyMigrated = await deviceDb.device_settings.get(V0_MIGRATED_AT_KEY)
   if (alreadyMigrated) {
     return {
       migrated: false,
@@ -313,18 +272,12 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
 
   options?.onMoveStart?.()
   const now = Date.now()
-  const [profileDb, blobsDb, existingDbNames] = await Promise.all([
-    openProfileDatabase(profileId),
-    openBlobsDatabase(),
-    listExistingDatabaseNames(),
-  ])
+  const profileDb = profileDatabase(profileId)
+  const blobsDb = blobsDatabase()
+  const existingDbNames = await listDatabaseNames()
 
-  const existingProfileSettings = new Set(
-    (await idbGetAll<SettingRecord>(profileDb, PROFILE_STORES.settings)).map(row => row.key),
-  )
-  const existingDeviceSettings = new Set(
-    (await idbGetAll<DeviceSettingRecord>(deviceDb, DEVICE_STORES.deviceSettings)).map(row => row.key),
-  )
+  const existingProfileSettings = new Set(await profileDb.settings.toCollection().primaryKeys())
+  const existingDeviceSettings = new Set(await deviceDb.device_settings.toCollection().primaryKeys())
 
   const profileSettingRows: SettingRecord[] = []
   const deviceSettingRows: DeviceSettingRecord[] = []
@@ -483,10 +436,10 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
   }
 
   await Promise.all([
-    idbPutMany(profileDb, PROFILE_STORES.settings, profileSettingRows),
-    idbPutMany(deviceDb, DEVICE_STORES.deviceSettings, deviceSettingRows),
-    idbPutMany(profileDb, PROFILE_STORES.characters, characterRows),
-    idbPutMany(profileDb, PROFILE_STORES.toolCards, toolCardRows),
+    profileDb.settings.bulkPut(profileSettingRows),
+    deviceDb.device_settings.bulkPut(deviceSettingRows),
+    profileDb.characters.bulkPut(characterRows),
+    profileDb.tool_cards.bulkPut(toolCardRows),
   ])
 
   // 3. Migrate legacy IndexedDB stores into `profile-<id>` and `blobs`.
@@ -516,8 +469,8 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
   const blobRows: LegacyBinaryRow[] = []
   const memoryRows: Array<{ id: string, value: unknown }> = [...legacyLocalStorageMemoryRows]
   const recipeRows: Array<{ id: string, value: unknown }> = [...legacyLocalStorageRecipeRows]
-  const assetsIndexRows: Array<{ key: string, value: unknown }> = []
-  const trashRows: Array<{ key: string, value: unknown }> = []
+  const assetsIndexRows: KeyValueRow[] = []
+  const trashRows: KeyValueRow[] = []
 
   // v0 kept the chats of each account apart. The plan gives each account its own profile, so they stay apart.
   const localPlan = planLegacyLocalStore(
@@ -526,23 +479,23 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
       .map(([rawKey, value]) => [rawKey.slice(LEGACY_LOCAL_KEY_BASE.length), value] as const),
   )
   const recipeStatePlan = planLegacyRecipeState(legacyRecipeStorage, localPlan)
-  const syncMetaRows: Array<{ key: string, value: unknown }> = [...localPlan.initialRows]
+  const syncMetaRows: KeyValueRow[] = [...localPlan.initialRows]
   for (const [rawKey, value] of legacyKeyval) {
     if (rawKey.startsWith(LEGACY_OUTBOX_KEY_BASE))
       syncMetaRows.push({ key: `outbox:${rawKey.slice(LEGACY_OUTBOX_KEY_BASE.length)}`, value })
   }
 
   for (const [key, value] of legacyLocalforage)
-    blobRows.push({ row: { key: `device:${key}`, value }, source: LEGACY_DATABASES.device, sourceKey: key })
+    blobRows.push({ row: { key: `${BLOB_KEY_PREFIXES.device}${key}`, value }, source: LEGACY_DATABASES.device, sourceKey: key })
   for (const [key, value] of legacyChatAssets)
-    blobRows.push({ row: { key: `chat-assets:${key}`, value }, source: LEGACY_DATABASES.chatAssets, sourceKey: key })
+    blobRows.push({ row: { key: `${BLOB_KEY_PREFIXES.chatAssets}${key}`, value }, source: LEGACY_DATABASES.chatAssets, sourceKey: key })
   for (const [key, value] of legacyMemory)
     memoryRows.push({ id: key, value })
   for (const [key, value] of legacyRecipes)
     recipeRows.push({ id: key, value })
   for (const [key, value] of legacyStickers) {
     if (key.startsWith('images:'))
-      blobRows.push({ row: { key: `stickers-images:${key.slice('images:'.length)}`, value }, source: LEGACY_DATABASES.stickers, sourceKey: key })
+      blobRows.push({ row: { key: `${BLOB_KEY_PREFIXES.stickerImages}${key.slice('images:'.length)}`, value }, source: LEGACY_DATABASES.stickers, sourceKey: key })
     else
       assetsIndexRows.push({ key: `stickers:${key}`, value })
   }
@@ -550,12 +503,12 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
     trashRows.push({ key, value })
 
   await Promise.all([
-    idbPutMany(profileDb, PROFILE_STORES.syncMeta, syncMetaRows),
-    idbPutMany(profileDb, PROFILE_STORES.memories, memoryRows),
-    idbPutMany(profileDb, PROFILE_STORES.recipes, recipeRows),
-    idbPutMany(profileDb, PROFILE_STORES.recipeState, recipeStatePlan.initialRows),
-    idbPutMany(profileDb, PROFILE_STORES.assetsIndex, assetsIndexRows),
-    idbPutMany(profileDb, PROFILE_STORES.trash, trashRows),
+    profileDb.sync_meta.bulkPut(syncMetaRows),
+    profileDb.memories.bulkPut(memoryRows),
+    profileDb.recipes.bulkPut(recipeRows),
+    profileDb.recipe_state.bulkPut(recipeStatePlan.initialRows),
+    profileDb.assets_index.bulkPut(assetsIndexRows),
+    profileDb.trash.bulkPut(trashRows),
   ])
 
   // Models, backgrounds, motions, chat media, and sticker images can be hundreds of megabytes. Two copies of them can
@@ -566,7 +519,7 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
   // 4. Give each other account that has chats on this device its own profile.
   // A run that stopped before the marker can run again. It finds the profile of an account by the account, so it
   // creates no second profile.
-  const profileRows = await idbGetAll<LocalProfile>(deviceDb, DEVICE_STORES.profiles)
+  const profileRows = await deviceDb.profiles.toArray()
   let separatedEntriesCount = 0
   for (const [accountId, rows] of localPlan.accountRows) {
     let accountProfile = profileRows.find(row => row.boundAccountId === accountId)
@@ -579,14 +532,14 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
         lastUsedAt: now,
       }
       profileRows.push(accountProfile)
-      await idbPut(deviceDb, DEVICE_STORES.profiles, accountProfile)
+      await deviceDb.profiles.put(accountProfile)
     }
 
-    const accountDb = await openProfileDatabase(accountProfile.id)
+    const accountDb = profileDatabase(accountProfile.id)
     const recipeStateRows = recipeStatePlan.accountRows.get(accountId) ?? []
     await Promise.all([
-      idbPutMany(accountDb, PROFILE_STORES.syncMeta, [...rows, { key: SCHEMA_VERSION_KEY, value: CLIENT_STORAGE_SCHEMA_VERSION }]),
-      idbPutMany(accountDb, PROFILE_STORES.recipeState, recipeStateRows),
+      accountDb.sync_meta.bulkPut([...rows, { key: SCHEMA_VERSION_KEY, value: CLIENT_STORAGE_SCHEMA_VERSION }]),
+      accountDb.recipe_state.bulkPut(recipeStateRows),
     ])
     separatedEntriesCount += rows.length + recipeStateRows.length
   }
@@ -596,7 +549,7 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
   if (detectedBoundAccountId) {
     const profileRow = profileRows.find(row => row.id === profileId)
     if (profileRow && profileRow.boundAccountId === null) {
-      await idbPut(deviceDb, DEVICE_STORES.profiles, {
+      await deviceDb.profiles.put({
         ...profileRow,
         boundAccountId: detectedBoundAccountId,
         lastUsedAt: now,
@@ -614,22 +567,11 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
 
   // 6. Stamp migration markers in both `device` and `profile-<id>`.
   await Promise.all([
-    idbPut(deviceDb, DEVICE_STORES.deviceSettings, {
-      key: V0_MIGRATED_AT_KEY,
-      namespace: 'meta',
-      value: now,
-      updatedAt: now,
-    } satisfies DeviceSettingRecord),
-    idbPut(deviceDb, DEVICE_STORES.deviceSettings, {
-      key: SCHEMA_VERSION_KEY,
-      namespace: 'meta',
-      value: CLIENT_STORAGE_SCHEMA_VERSION,
-      updatedAt: now,
-    } satisfies DeviceSettingRecord),
-    idbPut(profileDb, PROFILE_STORES.syncMeta, {
-      key: SCHEMA_VERSION_KEY,
-      value: CLIENT_STORAGE_SCHEMA_VERSION,
-    }),
+    deviceDb.device_settings.bulkPut([
+      { key: V0_MIGRATED_AT_KEY, namespace: 'meta', value: now, updatedAt: now },
+      { key: SCHEMA_VERSION_KEY, namespace: 'meta', value: CLIENT_STORAGE_SCHEMA_VERSION, updatedAt: now },
+    ] satisfies DeviceSettingRecord[]),
+    profileDb.sync_meta.put({ key: SCHEMA_VERSION_KEY, value: CLIENT_STORAGE_SCHEMA_VERSION }),
   ])
 
   return {
@@ -674,7 +616,7 @@ export async function purgeLegacyV0Storage(): Promise<void> {
 
   if (!isIndexedDbAvailable())
     return
-  const existingNames = await listExistingDatabaseNames()
+  const existingNames = await listDatabaseNames()
   await Promise.all(
     Object.values(LEGACY_DATABASES)
       .filter(database => !existingNames || existingNames.has(database.name))

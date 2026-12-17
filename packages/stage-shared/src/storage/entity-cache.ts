@@ -1,62 +1,33 @@
 import type { ManualResetRefReturn } from '@vueuse/core'
 import type { Ref } from 'vue'
 
+import type { StoredCharacterRow, StoredToolCardRow } from './client-db'
+
 import { refManualReset } from '@vueuse/core'
+import { isEqual } from 'es-toolkit'
 import { getCurrentScope, onScopeDispose, ref, toRaw, watch } from 'vue'
 
-import {
-  idbClear,
-  idbDelete,
-  idbGetAll,
-  idbPut,
-  idbPutMany,
-  isIndexedDbAvailable,
-  openProfileDatabase,
-  PROFILE_STORES,
-} from './client-db'
+import { isIndexedDbAvailable, profileDatabase } from './client-db'
+import { compareSerialized, LiveTable } from './live-table'
 
-export interface StoredCharacterRow<T = unknown> {
-  id: string
-  card: T
-  revision: number
-  dirty: 0 | 1
-  updatedAt: number
-  deletedAt: number | null
-}
-
-export interface StoredToolCardRow<T = unknown> {
-  key: string
-  card: T
-  dirty: 0 | 1
-  updatedAt: number
-  deletedAt: number | null
-}
-
-const ENTITY_BROADCAST_CHANNEL = 'airi:client-storage:entities'
-
-type EntityBroadcastMessage
-  = | { kind: 'characters-replaced', profileId: string, rows: StoredCharacterRow[] }
-    | { kind: 'tool-cards-replaced', profileId: string, rows: StoredToolCardRow[] }
-
-const charactersCache = new Map<string, StoredCharacterRow>()
-const toolCardsCache = new Map<string, StoredToolCardRow>()
 const characterSubscribers = new Set<() => void>()
-const toolCardSubscribers = new Set<() => void>()
 
-let activeEntityProfileId: string | null = null
-let pendingEntityWrites: Promise<void> = Promise.resolve()
-let entityChannel: BroadcastChannel | null = null
-let entityBroadcastEnabled = false
+/** `profile-<id>.characters`, read synchronously. Other windows change it through the same table. */
+const characters = new LiveTable<StoredCharacterRow>({
+  keyOf: row => row.id,
+  compareTie: (a, b) => compareSerialized([a.deletedAt, a.card], [b.deletedAt, b.card]) || (a.revision - b.revision),
+  onChange: () => {
+    for (const listener of [...characterSubscribers])
+      listener()
+  },
+})
 
-function closeEntityChannel(): void {
-  if (entityChannel) {
-    try {
-      entityChannel.close()
-    }
-    catch {}
-    entityChannel = null
-  }
-}
+/** `profile-<id>.tool_cards`, read synchronously. The tool card store reads it once when it starts. */
+const toolCards = new LiveTable<StoredToolCardRow>({
+  keyOf: row => row.key,
+  compareTie: (a, b) => compareSerialized([a.deletedAt, a.card], [b.deletedAt, b.card]),
+  onChange: () => {},
+})
 
 function cloneEntity<T>(value: T): T {
   const raw = toRaw(value)
@@ -70,151 +41,59 @@ function cloneEntity<T>(value: T): T {
   }
 }
 
-function ensureEntityChannel(): BroadcastChannel | null {
-  if (!entityBroadcastEnabled || typeof BroadcastChannel === 'undefined')
-    return null
-  if (!entityChannel) {
-    entityChannel = new BroadcastChannel(ENTITY_BROADCAST_CHANNEL)
-    entityChannel.onmessage = (event: MessageEvent<EntityBroadcastMessage>) => {
-      const msg = event.data
-      if (!msg || msg.profileId !== activeEntityProfileId)
-        return
-      if (msg.kind === 'characters-replaced') {
-        charactersCache.clear()
-        for (const row of msg.rows)
-          charactersCache.set(row.id, row)
-        for (const listener of characterSubscribers)
-          listener()
-      }
-      else if (msg.kind === 'tool-cards-replaced') {
-        toolCardsCache.clear()
-        for (const row of msg.rows)
-          toolCardsCache.set(row.key, row)
-        for (const listener of toolCardSubscribers)
-          listener()
-      }
-    }
-  }
-  return entityChannel
-}
-
-function enqueueEntityWrite(task: () => Promise<void>): void {
-  pendingEntityWrites = pendingEntityWrites
-    .catch(() => {})
-    .then(async () => {
-      if (!isIndexedDbAvailable())
-        return
-      await task()
-    })
-    .catch((error) => {
-      console.warn('[client-storage] Entity IndexedDB write failed:', error)
-    })
-}
-
 export async function flushEntityCacheWrites(): Promise<void> {
-  await pendingEntityWrites
+  await Promise.all([characters.flush(), toolCards.flush()])
 }
 
 export async function hydrateEntityCaches(profileId: string): Promise<void> {
-  activeEntityProfileId = profileId
-  entityBroadcastEnabled = true
-  charactersCache.clear()
-  toolCardsCache.clear()
-  ensureEntityChannel()
-
-  if (!isIndexedDbAvailable())
-    return
-
-  const db = await openProfileDatabase(profileId)
-  const [characterRows, toolCardRows] = await Promise.all([
-    idbGetAll<StoredCharacterRow>(db, PROFILE_STORES.characters),
-    idbGetAll<StoredToolCardRow>(db, PROFILE_STORES.toolCards),
+  const database = isIndexedDbAvailable() ? profileDatabase(profileId) : null
+  await Promise.all([
+    characters.hydrate(database?.characters ?? null),
+    toolCards.hydrate(database?.tool_cards ?? null),
   ])
-
-  for (const row of characterRows) {
-    if (row.deletedAt === null)
-      charactersCache.set(row.id, row)
-  }
-  for (const row of toolCardRows) {
-    if (row.deletedAt === null)
-      toolCardsCache.set(row.key, row)
-  }
-
-  for (const listener of characterSubscribers)
-    listener()
-  for (const listener of toolCardSubscribers)
-    listener()
 }
 
-export function resetEntityCaches(profileId: string | null = activeEntityProfileId): void {
-  activeEntityProfileId = profileId
-  entityBroadcastEnabled = false
-  closeEntityChannel()
-  charactersCache.clear()
-  toolCardsCache.clear()
+/** Empties the caches and drops the subscribers. Writes stay in memory until the next hydration. Tests call this. */
+export function resetEntityCaches(): void {
+  characters.detach()
+  toolCards.detach()
   characterSubscribers.clear()
-  toolCardSubscribers.clear()
 }
 
 export function readCachedCharactersMap<T>(): Map<string, T> {
   const result = new Map<string, T>()
-  for (const [id, row] of charactersCache.entries()) {
+  for (const row of characters.values()) {
     if (row.deletedAt === null)
-      result.set(id, cloneEntity(row.card as T))
+      result.set(row.id, cloneEntity(row.card as T))
   }
   return result
 }
 
-export function writeCachedCharactersMap<T>(cards: Map<string, T>, options?: { broadcast?: boolean }): void {
-  const now = Date.now()
-  const nextRows: StoredCharacterRow<T>[] = []
-  const nextIds = new Set<string>()
-
+/**
+ * Replaces the stored cards with `cards`. Only the cards that changed get a new version, so a window that writes its
+ * map does not replace the newer card that another window wrote meanwhile.
+ */
+export function writeCachedCharactersMap<T>(cards: Map<string, T>): void {
+  const put: StoredCharacterRow[] = []
   for (const [id, card] of cards.entries()) {
-    nextIds.add(id)
-    const previous = charactersCache.get(id)
-    const row: StoredCharacterRow<T> = {
+    const previous = characters.get(id)
+    if (previous && previous.deletedAt === null && isEqual(previous.card, toRaw(card)))
+      continue
+    put.push({
       id,
       card: cloneEntity(card),
       revision: previous?.revision ?? 0,
       dirty: 1,
-      updatedAt: now,
+      updatedAt: characters.stamp(),
       deletedAt: null,
-    }
-    charactersCache.set(id, row)
-    nextRows.push(row)
-  }
-
-  const removedIds: string[] = []
-  for (const existingId of [...charactersCache.keys()]) {
-    if (!nextIds.has(existingId)) {
-      charactersCache.delete(existingId)
-      removedIds.push(existingId)
-    }
-  }
-
-  const targetProfileId = activeEntityProfileId
-  if (targetProfileId) {
-    if (options?.broadcast !== false) {
-      try {
-        ensureEntityChannel()?.postMessage({ kind: 'characters-replaced', profileId: targetProfileId, rows: nextRows } satisfies EntityBroadcastMessage)
-      }
-      catch {}
-    }
-    enqueueEntityWrite(async () => {
-      const db = await openProfileDatabase(targetProfileId)
-      if (nextRows.length === 0) {
-        await idbClear(db, PROFILE_STORES.characters)
-        return
-      }
-      await idbPutMany(db, PROFILE_STORES.characters, nextRows)
-      await Promise.all(removedIds.map(id => idbDelete(db, PROFILE_STORES.characters, id)))
     })
   }
+  const remove = [...characters.keys()].filter(id => !cards.has(id))
+  characters.commit({ put, remove })
 }
 
 export function seedCachedCharacters<T>(entries: Iterable<[string, T]>): void {
-  writeCachedCharactersMap(new Map(entries), { broadcast: false })
+  writeCachedCharactersMap(new Map(entries))
 }
 
 /**
@@ -240,7 +119,7 @@ export function useProfileCharactersRef<T>(options?: { listenToChanges?: boolean
     }
     writingSelf = true
     try {
-      writeCachedCharactersMap(empty, { broadcast: options?.listenToChanges !== false })
+      writeCachedCharactersMap(empty)
     }
     finally {
       writingSelf = false
@@ -253,7 +132,7 @@ export function useProfileCharactersRef<T>(options?: { listenToChanges?: boolean
     writingSelf = true
     try {
       sourceRef.value = nextMap
-      writeCachedCharactersMap(nextMap, { broadcast: options?.listenToChanges !== false })
+      writeCachedCharactersMap(nextMap)
     }
     finally {
       writingSelf = false
@@ -287,77 +166,46 @@ export function useProfileCharactersRef<T>(options?: { listenToChanges?: boolean
 
 export function readCachedToolCards<T>(): T[] {
   const result: T[] = []
-  for (const row of toolCardsCache.values()) {
+  for (const row of toolCards.values()) {
     if (row.deletedAt === null)
       result.push(cloneEntity(row.card as T))
   }
   return result
 }
 
-export function writeCachedToolCards<T extends { key: string }>(cards: readonly T[], options?: { broadcast?: boolean }): void {
-  const now = Date.now()
-  const nextRows: StoredToolCardRow<T>[] = []
+/** Replaces the stored tool cards with `cards`. Only the cards that changed get a new version. */
+export function writeCachedToolCards<T extends { key: string }>(cards: readonly T[]): void {
+  const put: StoredToolCardRow[] = []
   const nextKeys = new Set<string>()
-
   for (const card of cards) {
     nextKeys.add(card.key)
-    const row: StoredToolCardRow<T> = {
+    const previous = toolCards.get(card.key)
+    if (previous && previous.deletedAt === null && isEqual(previous.card, toRaw(card)))
+      continue
+    put.push({
       key: card.key,
       card: cloneEntity(card),
       dirty: 1,
-      updatedAt: now,
+      updatedAt: toolCards.stamp(),
       deletedAt: null,
-    }
-    toolCardsCache.set(card.key, row)
-    nextRows.push(row)
-  }
-
-  const removedKeys: string[] = []
-  for (const existingKey of [...toolCardsCache.keys()]) {
-    if (!nextKeys.has(existingKey)) {
-      toolCardsCache.delete(existingKey)
-      removedKeys.push(existingKey)
-    }
-  }
-
-  const targetProfileId = activeEntityProfileId
-  if (targetProfileId) {
-    if (options?.broadcast !== false) {
-      try {
-        ensureEntityChannel()?.postMessage({ kind: 'tool-cards-replaced', profileId: targetProfileId, rows: nextRows } satisfies EntityBroadcastMessage)
-      }
-      catch {}
-    }
-    enqueueEntityWrite(async () => {
-      const db = await openProfileDatabase(targetProfileId)
-      if (nextRows.length === 0) {
-        await idbClear(db, PROFILE_STORES.toolCards)
-        return
-      }
-      await idbPutMany(db, PROFILE_STORES.toolCards, nextRows)
-      await Promise.all(removedKeys.map(key => idbDelete(db, PROFILE_STORES.toolCards, key)))
     })
   }
+  const remove = [...toolCards.keys()].filter(key => !nextKeys.has(key))
+  toolCards.commit({ put, remove })
 }
 
 export function putCachedToolCard<T extends { key: string }>(card: T): void {
-  const row: StoredToolCardRow<T> = {
-    key: card.key,
-    card: cloneEntity(card),
-    dirty: 1,
-    updatedAt: Date.now(),
-    deletedAt: null,
-  }
-  toolCardsCache.set(card.key, row)
-  const targetProfileId = activeEntityProfileId
-  if (targetProfileId) {
-    enqueueEntityWrite(async () => {
-      const db = await openProfileDatabase(targetProfileId)
-      await idbPut(db, PROFILE_STORES.toolCards, row)
-    })
-  }
+  toolCards.commit({
+    put: [{
+      key: card.key,
+      card: cloneEntity(card),
+      dirty: 1,
+      updatedAt: toolCards.stamp(),
+      deletedAt: null,
+    }],
+  })
 }
 
 export function seedCachedToolCards<T extends { key: string }>(cards: readonly T[]): void {
-  writeCachedToolCards(cards, { broadcast: false })
+  writeCachedToolCards(cards)
 }

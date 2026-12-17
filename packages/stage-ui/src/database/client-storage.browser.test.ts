@@ -2,31 +2,24 @@ import {
   ackSyncedProfileSetting,
   ANTI_FOUC_STORAGE_KEYS,
   applyRemoteProfileSetting,
-  BLOBS_STORES,
+  blobsDatabase,
   bootstrapClientStorage,
   createLocalProfile,
   defineProfileSetting,
   deleteIndexedDatabaseByName,
   deleteLocalProfile,
-  DEVICE_STORES,
+  deviceDatabase,
   flushAllClientStorage,
   getBootLocalProfile,
   getDeviceSettingValue,
   getProfileSettingRecord,
   getProfileSettingValue,
   hydrateProfilesFromDevice,
-  idbDelete,
-  idbGet,
-  idbGetAll,
-  idbPut,
   listDirtyProfileSettings,
   listLocalProfiles,
   listProfileSettingsByNamespace,
-  openBlobsDatabase,
-  openDeviceDatabase,
-  openProfileDatabase,
   PROFILE_CHAT_SCOPE_ID,
-  PROFILE_STORES,
+  profileDatabase,
   purgeLegacyV0Storage,
   readCachedCharactersMap,
   readCachedToolCards,
@@ -227,13 +220,13 @@ describe('client storage 3-database engine and v0->v1 migrator', () => {
     expect(await chatSessionsRepo.getSession('sess-cloud')).toBeTruthy()
 
     // Heavy binaries live in shared `blobs.files`, sticker metadata in `profile-<id>.assets_index`.
-    const profileDb = await openProfileDatabase(result.profile.id)
-    const blobsDb = await openBlobsDatabase()
-    expect(await idbGet(blobsDb, BLOBS_STORES.files, 'device:display-model-1')).toBeTruthy()
-    expect(await idbGet(blobsDb, BLOBS_STORES.files, 'chat-assets:hash-1')).toBeTruthy()
-    expect(await idbGet(blobsDb, BLOBS_STORES.files, 'stickers-images:st-1')).toBeTruthy()
-    expect(await idbGet(profileDb, PROFILE_STORES.assetsIndex, 'stickers:entries:st-1')).toBeTruthy()
-    expect(await idbGet(profileDb, PROFILE_STORES.memories, 'mem-1')).toBeTruthy()
+    const profileDb = profileDatabase(result.profile.id)
+    const blobsDb = blobsDatabase()
+    expect(await blobsDb.files.get('device:display-model-1')).toBeTruthy()
+    expect(await blobsDb.files.get('chat-assets:hash-1')).toBeTruthy()
+    expect(await blobsDb.files.get('stickers-images:st-1')).toBeTruthy()
+    expect(await profileDb.assets_index.get('stickers:entries:st-1')).toBeTruthy()
+    expect(await profileDb.memories.get('mem-1')).toBeTruthy()
 
     // Binary records move: the v0 copy goes after the write, so a large library is never stored twice.
     // Structured records of v0 stay for a repair. The sticker entries stay too.
@@ -256,7 +249,7 @@ describe('client storage 3-database engine and v0->v1 migrator', () => {
     const phases: Array<string | null> = []
     IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...args: Parameters<IDBObjectStore['put']>) {
       const request = originalPut.apply(this, args)
-      if (this.transaction.db.name === 'blobs' && this.name === BLOBS_STORES.files) {
+      if (this.transaction.db.name === 'blobs' && this.name === 'files') {
         phases.push(document.documentElement.getAttribute('data-boot-phase'))
         blobWrites += 1
         // The second batch runs out of quota. The browser aborts the whole transaction.
@@ -274,20 +267,18 @@ describe('client storage 3-database engine and v0->v1 migrator', () => {
 
     expect(phases.every(phase => phase === 'migrating')).toBe(true)
     expect(document.documentElement.hasAttribute('data-boot-phase')).toBe(false)
-    const blobsDb = await openBlobsDatabase()
-    const firstBlobKeys = (await idbGetAll<{ key: string }>(blobsDb, BLOBS_STORES.files)).map(row => row.key).sort()
+    const firstBlobKeys = (await blobsDatabase().files.toCollection().primaryKeys()).sort()
     const remainingKeys = (await readLegacyIdb('localforage', 'keyvaluepairs')).map(([key]) => key).sort()
     // Each record is in exactly one place: the first batch moved, the failed batch stayed in v0.
     expect(firstBlobKeys).toHaveLength(16)
     expect(remainingKeys).toHaveLength(4)
     expect([...firstBlobKeys.map(key => key.replace(/^device:/, '')), ...remainingKeys].sort()).toEqual(models.map(([key]) => key).sort())
-    const deviceDb = await openDeviceDatabase()
-    expect(await idbGet(deviceDb, DEVICE_STORES.deviceSettings, V0_MIGRATED_AT_KEY)).toBeUndefined()
+    expect(await deviceDatabase().device_settings.get(V0_MIGRATED_AT_KEY)).toBeUndefined()
 
     await resetClientStorageForTesting({ deleteDatabases: false, bootstrap: false })
     const result = await bootstrapClientStorage()
     expect(result.migration.migrated).toBe(true)
-    const allBlobKeys = (await idbGetAll<{ key: string }>(await openBlobsDatabase(), BLOBS_STORES.files)).map(row => row.key)
+    const allBlobKeys = await blobsDatabase().files.toCollection().primaryKeys()
     expect(allBlobKeys).toHaveLength(20)
     expect(await readLegacyIdb('localforage', 'keyvaluepairs')).toEqual([])
   })
@@ -367,8 +358,7 @@ describe('client storage 3-database engine and v0->v1 migrator', () => {
     const first = await bootstrapClientStorage()
 
     // A run that stopped before it wrote the marker runs again at the next start.
-    const deviceDb = await openDeviceDatabase()
-    await idbDelete(deviceDb, DEVICE_STORES.deviceSettings, V0_MIGRATED_AT_KEY)
+    await deviceDatabase().device_settings.delete(V0_MIGRATED_AT_KEY)
     await resetClientStorageForTesting({ deleteDatabases: false, bootstrap: false })
     const second = await bootstrapClientStorage()
 
@@ -417,8 +407,7 @@ describe('client storage 3-database engine and v0->v1 migrator', () => {
   it('creates one initial profile when two starts read an empty registry at the same moment', async () => {
     const [first, second] = await Promise.all([hydrateProfilesFromDevice(), hydrateProfilesFromDevice()])
 
-    const deviceDb = await openDeviceDatabase()
-    const rows = await idbGetAll<{ id: string }>(deviceDb, DEVICE_STORES.profiles)
+    const rows = await deviceDatabase().profiles.toArray()
     expect(rows).toHaveLength(1)
     expect(first.id).toBe(rows[0].id)
     expect(second.id).toBe(rows[0].id)
@@ -467,8 +456,7 @@ describe('client storage 3-database engine and v0->v1 migrator', () => {
 
     // Non-active profile DB can be opened and deleted without handle deadlocks.
     const second = await createLocalProfile({ name: 'Work' })
-    const secondDb = await openProfileDatabase(second.id)
-    await idbPut(secondDb, PROFILE_STORES.syncMeta, { key: 'probe', value: 1 })
+    await profileDatabase(second.id).sync_meta.put({ key: 'probe', value: 1 })
     expect(await deleteLocalProfile(second.id)).toBe(true)
     expect(await deleteLocalProfile(getBootLocalProfile().id)).toBe(false)
   })

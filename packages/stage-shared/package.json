@@ -49,6 +49,8 @@
   "dependencies": {
     "@moeru/std": "catalog:",
     "@vueuse/core": "catalog:",
+    "dexie": "catalog:",
+    "es-toolkit": "catalog:",
     "gpuu": "catalog:",
     "ofetch": "catalog:",
     "pinia": "catalog:",

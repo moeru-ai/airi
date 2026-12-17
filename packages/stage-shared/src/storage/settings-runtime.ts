@@ -1,24 +1,16 @@
 import type { ManualResetRefReturn } from '@vueuse/core'
+import type { Table } from 'dexie'
 import type { MaybeRefOrGetter, Ref, WatchOptions } from 'vue'
 
-import type { AntiFoucMirrorKey } from './anti-fouc'
+import type { DeviceSettingRecord, SettingRecord } from './client-db'
+import type { LiveTableChange } from './live-table'
 import type { SettingsSyncGroup } from './settings-registry'
 
 import { getCurrentScope, onScopeDispose, reactive, ref, toRaw, toValue, watch } from 'vue'
 
 import { writeAntiFoucMirror } from './anti-fouc'
-import {
-  DEVICE_STORES,
-  idbClear,
-  idbDelete,
-  idbGetAll,
-  idbGetAllByIndex,
-  idbPut,
-  isIndexedDbAvailable,
-  openDeviceDatabase,
-  openProfileDatabase,
-  PROFILE_STORES,
-} from './client-db'
+import { deviceDatabase, isIndexedDbAvailable, profileDatabase } from './client-db'
+import { compareSerialized, LiveTable } from './live-table'
 import {
   defineProfileSettingFamily,
   deviceSettingDefinition,
@@ -26,39 +18,9 @@ import {
   profileSettingDefinition,
 } from './settings-registry'
 
-/**
- * Isomorphic setting record stored in `profile-<id>.settings` and mirrored 1:1 on the cloud
- * (where the server adds `user_id` ACL enforcement and issues monotonic `revision` values).
- */
-export interface SettingRecord<T = unknown> {
-  key: string
-  /** The feature that declared the setting. Indexed, so a feature can list its settings. */
-  namespace: string
-  value: T
-  /** Server-issued monotonic revision. `0` until acknowledged by cloud sync. */
-  revision: number
-  /** `1` when changed locally and awaiting push; `0` when clean. Indexed for O(dirty) queries. */
-  dirty: 0 | 1
-  syncGroup: SettingsSyncGroup
-  secret: boolean
-  /** The `localStorage` key that mirrors the value for the first frame, when the setting has one. */
-  mirror?: AntiFoucMirrorKey
-  updatedAt: number
-  deletedAt: number | null
-}
-
-/** Device-only setting record stored in `device.device_settings`. Never leaves the device. */
-export interface DeviceSettingRecord<T = unknown> {
-  key: string
-  /** The feature that declared the setting. */
-  namespace: string
-  value: T
-  updatedAt: number
-}
-
 export interface SettingComposableOptions<T> extends WatchOptions {
   /**
-   * When `false`, remote `BroadcastChannel` updates do not feed back into this ref.
+   * When `false`, changes from other windows do not feed back into this ref.
    * Use for `pinia-plugin-synced` stores where Pinia replication is the sole cross-window channel.
    * @default true
    */
@@ -69,74 +31,8 @@ export interface SettingComposableOptions<T> extends WatchOptions {
   serialize?: (value: T) => unknown
 }
 
-const BROADCAST_CHANNEL_NAME = 'airi:client-storage:settings'
-
-type SettingsBroadcastMessage
-  = | { kind: 'profile-put', profileId: string, record: SettingRecord }
-    | { kind: 'profile-delete', profileId: string, key: string }
-    | { kind: 'device-put', record: DeviceSettingRecord }
-    | { kind: 'device-delete', key: string }
-
-const profileCache = new Map<string, SettingRecord>()
-const deviceCache = new Map<string, DeviceSettingRecord>()
-const profileSubscribers = new Map<string, Set<(value: unknown, deleted: boolean) => void>>()
-const deviceSubscribers = new Map<string, Set<(value: unknown, deleted: boolean) => void>>()
-
-let activeRuntimeProfileId: string | null = null
-let pendingWriteChain: Promise<void> = Promise.resolve()
-let broadcastChannel: BroadcastChannel | null = null
-let broadcastEnabled = false
-
-function closeBroadcastChannel(): void {
-  if (broadcastChannel) {
-    try {
-      broadcastChannel.close()
-    }
-    catch {}
-    broadcastChannel = null
-  }
-}
-
-function ensureBroadcastChannel(): BroadcastChannel | null {
-  if (!broadcastEnabled || typeof BroadcastChannel === 'undefined')
-    return null
-  if (!broadcastChannel) {
-    broadcastChannel = new BroadcastChannel(BROADCAST_CHANNEL_NAME)
-    broadcastChannel.onmessage = (event: MessageEvent<SettingsBroadcastMessage>) => {
-      const message = event.data
-      if (!message || typeof message !== 'object')
-        return
-      if (message.kind === 'profile-put') {
-        if (message.profileId !== activeRuntimeProfileId)
-          return
-        profileCache.set(message.record.key, message.record)
-        notifySubscribers(profileSubscribers, message.record.key, message.record.value, message.record.deletedAt !== null)
-      }
-      else if (message.kind === 'profile-delete') {
-        if (message.profileId !== activeRuntimeProfileId)
-          return
-        profileCache.delete(message.key)
-        notifySubscribers(profileSubscribers, message.key, undefined, true)
-      }
-      else if (message.kind === 'device-put') {
-        deviceCache.set(message.record.key, message.record)
-        notifySubscribers(deviceSubscribers, message.record.key, message.record.value, false)
-      }
-      else if (message.kind === 'device-delete') {
-        deviceCache.delete(message.key)
-        notifySubscribers(deviceSubscribers, message.key, undefined, true)
-      }
-    }
-  }
-  return broadcastChannel
-}
-
-function postBroadcast(message: SettingsBroadcastMessage): void {
-  try {
-    ensureBroadcastChannel()?.postMessage(message)
-  }
-  catch {}
-}
+type SettingListener = (value: unknown, deleted: boolean) => void
+type SettingScope = 'profile' | 'device'
 
 function cloneSafe<T>(value: T): T {
   const raw = toRaw(value)
@@ -150,281 +46,336 @@ function cloneSafe<T>(value: T): T {
   }
 }
 
-function notifySubscribers(
-  registry: Map<string, Set<(value: unknown, deleted: boolean) => void>>,
-  key: string,
-  value: unknown,
-  deleted: boolean,
-): void {
-  const listeners = registry.get(key)
-  if (!listeners)
-    return
-  for (const listener of listeners)
-    listener(value, deleted)
+/**
+ * Breaks a tie between two versions of a setting with the same `updatedAt`: by the value, then by the revision.
+ * A value wins over a deletion, so two windows that delete and write in the same millisecond agree.
+ */
+function compareProfileSettingTie(a: SettingRecord, b: SettingRecord): number {
+  return compareSerialized([a.deletedAt, a.value], [b.deletedAt, b.value]) || (a.revision - b.revision)
 }
 
-function enqueueIdbWrite(task: () => Promise<void>): void {
-  pendingWriteChain = pendingWriteChain
-    .catch(() => {})
-    .then(async () => {
-      if (!isIndexedDbAvailable())
-        return
-      await task()
+/**
+ * The settings of one window: `device.device_settings` and `profile-<id>.settings`, read synchronously from memory.
+ *
+ * Each window runs one runtime, `settingsRuntime`. Writes change memory at once and reach IndexedDB at the end of the
+ * task. Every window converges to the newest version of each key, see {@link LiveTable}. A second instance stands
+ * for a second window in tests.
+ */
+export class SettingsRuntime {
+  private profileId: string | null
+  private profileTable: Table<SettingRecord, string> | null = null
+  private readonly profileSubscribers = new Map<string, Set<SettingListener>>()
+  private readonly deviceSubscribers = new Map<string, Set<SettingListener>>()
+
+  private readonly profile = new LiveTable<SettingRecord>({
+    keyOf: record => record.key,
+    compareTie: compareProfileSettingTie,
+    onChange: changes => this.applyProfileChanges(changes),
+  })
+
+  private readonly device = new LiveTable<DeviceSettingRecord>({
+    keyOf: record => record.key,
+    compareTie: (a, b) => compareSerialized(a.value, b.value),
+    onChange: (changes) => {
+      for (const { key, row } of changes)
+        this.notify(this.deviceSubscribers, key, row?.value, !row)
+    },
+  })
+
+  constructor(profileId: string | null = null) {
+    this.profileId = profileId
+  }
+
+  get activeProfileId(): string | null {
+    return this.profileId
+  }
+
+  /** Reads `device.device_settings` and `profile-<profileId>.settings` into memory, and follows their changes. */
+  async hydrate(profileId: string): Promise<void> {
+    this.profileId = profileId
+    this.profile.detach({ notify: true })
+    this.device.detach({ notify: true })
+    this.profileTable = isIndexedDbAvailable() ? profileDatabase(profileId).settings : null
+    await Promise.all([
+      this.profile.hydrate(this.profileTable),
+      this.device.hydrate(isIndexedDbAvailable() ? deviceDatabase().device_settings : null),
+    ])
+  }
+
+  /** Empties memory and drops the subscribers. Writes stay in memory until the next `hydrate`. Tests call this. */
+  reset(profileId: string | null = this.profileId): void {
+    this.profileId = profileId
+    this.profileTable = null
+    this.profile.detach()
+    this.device.detach()
+    this.profileSubscribers.clear()
+    this.deviceSubscribers.clear()
+  }
+
+  /** Waits until every queued write of this runtime has committed. */
+  async flush(): Promise<void> {
+    await Promise.all([this.profile.flush(), this.device.flush()])
+  }
+
+  /** Waits until the writes have committed and the changes of other windows that were reported are read. */
+  async settled(): Promise<void> {
+    await Promise.all([this.profile.settled(), this.device.settled()])
+  }
+
+  subscribe(scope: SettingScope, key: string, listener: SettingListener): () => void {
+    const registry = scope === 'profile' ? this.profileSubscribers : this.deviceSubscribers
+    let listeners = registry.get(key)
+    if (!listeners) {
+      listeners = new Set()
+      registry.set(key, listeners)
+    }
+    listeners.add(listener)
+    return () => {
+      listeners.delete(listener)
+      if (listeners.size === 0 && registry.get(key) === listeners)
+        registry.delete(key)
+    }
+  }
+
+  getProfileRecord<T = unknown>(key: string): SettingRecord<T> | undefined {
+    const record = this.profile.get(key)
+    if (!record || record.deletedAt !== null)
+      return undefined
+    return record as SettingRecord<T>
+  }
+
+  getProfileValue<T = unknown>(key: string): T | undefined {
+    const record = this.getProfileRecord<T>(key)
+    return record ? cloneSafe(record.value) : undefined
+  }
+
+  setProfileValue<T>(key: string, value: T, options?: { sync?: boolean }): SettingRecord<T> {
+    const definition = profileSettingDefinition(key)
+    const existing = this.profile.get(key)
+    const record: SettingRecord<T> = {
+      key,
+      namespace: definition.feature,
+      value: cloneSafe(value),
+      revision: existing?.revision ?? 0,
+      dirty: options?.sync === false ? (existing?.dirty ?? 0) : 1,
+      syncGroup: definition.syncGroup,
+      secret: definition.secret,
+      ...(definition.mirror ? { mirror: definition.mirror } : {}),
+      updatedAt: this.profile.stamp(),
+      deletedAt: null,
+    }
+    this.profile.commit({ put: [record] })
+    return record
+  }
+
+  softDeleteProfile(key: string): void {
+    const existing = this.profile.get(key)
+    const definition = profileSettingDefinition(key)
+    const now = this.profile.stamp()
+    this.profile.commit({
+      put: [{
+        key,
+        namespace: definition.feature,
+        value: null,
+        revision: existing?.revision ?? 0,
+        dirty: 1,
+        syncGroup: definition.syncGroup,
+        secret: definition.secret,
+        ...(definition.mirror ? { mirror: definition.mirror } : {}),
+        updatedAt: now,
+        deletedAt: now,
+      }],
     })
-    .catch((error) => {
-      console.warn('[client-storage] IndexedDB write failed:', error)
+  }
+
+  removeProfilePrefix(prefix: string): void {
+    for (const key of [...this.profile.keys()].filter(key => key.startsWith(prefix)))
+      this.softDeleteProfile(key)
+  }
+
+  /** Lists the live settings of one feature. Reads the `namespace` index when the runtime is bound to IndexedDB. */
+  async listProfileByNamespace(namespace: string): Promise<SettingRecord[]> {
+    const table = this.profileTable
+    if (table) {
+      await this.profile.flush()
+      const rows = await table.where('namespace').equals(namespace).toArray()
+      return rows.filter(row => row.deletedAt === null)
+    }
+    return [...this.profile.values()].filter(row => row.namespace === namespace && row.deletedAt === null)
+  }
+
+  /** Lists the settings that wait for a cloud upload. Reads the `dirty` index when the runtime is bound to IndexedDB. */
+  async listDirtyProfile(syncGroup?: SettingsSyncGroup): Promise<SettingRecord[]> {
+    const table = this.profileTable
+    let rows: SettingRecord[]
+    if (table) {
+      await this.profile.flush()
+      rows = await table.where('dirty').equals(1).toArray()
+    }
+    else {
+      rows = [...this.profile.values()].filter(row => row.dirty === 1)
+    }
+    return syncGroup ? rows.filter(row => row.syncGroup === syncGroup) : rows
+  }
+
+  /** Marks an uploaded setting clean with its server revision, unless a newer local write replaced it meanwhile. */
+  ackSynced(key: string, revision: number, expectedUpdatedAt: number): void {
+    const current = this.profile.get(key)
+    if (!current || current.updatedAt !== expectedUpdatedAt)
+      return
+    this.profile.commit({ put: [{ ...current, revision, dirty: 0 }] })
+  }
+
+  /**
+   * Applies a setting that the cloud acknowledged, including a deletion, without marking it dirty.
+   *
+   * The cloud version becomes the newest local version, so every window takes it. A local change that is not
+   * uploaded yet and is newer than the cloud version stays instead: its upload lets the server decide.
+   */
+  applyRemote(record: SettingRecord): void {
+    const current = this.profile.get(record.key)
+    if (current && current.dirty === 1 && current.updatedAt > record.updatedAt)
+      return
+    // The first-frame mirror is a choice of this client, so the cloud does not carry it. The declaration gives it.
+    const mirror = findProfileSettingDefinition(record.key)?.mirror
+    this.profile.commit({
+      put: [{
+        ...cloneSafe(record),
+        ...(mirror ? { mirror } : {}),
+        dirty: 0,
+        updatedAt: Math.max(record.updatedAt, this.profile.stamp()),
+      }],
     })
+  }
+
+  getDeviceRecord<T = unknown>(key: string): DeviceSettingRecord<T> | undefined {
+    return this.device.get(key) as DeviceSettingRecord<T> | undefined
+  }
+
+  getDeviceValue<T = unknown>(key: string): T | undefined {
+    const record = this.device.get(key)
+    return record ? cloneSafe(record.value as T) : undefined
+  }
+
+  setDeviceValue<T>(key: string, value: T): DeviceSettingRecord<T> {
+    const definition = deviceSettingDefinition(key)
+    const record: DeviceSettingRecord<T> = {
+      key,
+      namespace: definition.feature,
+      value: cloneSafe(value),
+      updatedAt: this.device.stamp(),
+    }
+    this.device.commit({ put: [record] })
+    return record
+  }
+
+  deleteDevice(key: string): void {
+    this.device.commit({ remove: [key] })
+  }
+
+  async clearProfile(): Promise<void> {
+    await this.profile.clear()
+  }
+
+  private notify(registry: Map<string, Set<SettingListener>>, key: string, value: unknown, deleted: boolean): void {
+    const listeners = registry.get(key)
+    if (!listeners)
+      return
+    for (const listener of [...listeners])
+      listener(value, deleted)
+  }
+
+  private applyProfileChanges(changes: LiveTableChange<SettingRecord>[]): void {
+    for (const { key, row } of changes) {
+      const deleted = !row || row.deletedAt !== null
+      const mirror = findProfileSettingDefinition(key)?.mirror ?? row?.mirror
+      if (mirror)
+        writeAntiFoucMirror(mirror, deleted ? null : row.value)
+      this.notify(this.profileSubscribers, key, deleted ? undefined : row.value, deleted)
+    }
+  }
 }
+
+/** The settings runtime of this window. */
+export const settingsRuntime = new SettingsRuntime()
 
 /** Awaits every queued IndexedDB setting write. Useful in migrations and tests. */
 export async function flushClientStorageWrites(): Promise<void> {
-  await pendingWriteChain
+  await settingsRuntime.flush()
 }
 
 export function getActiveSettingsProfileId(): string | null {
-  return activeRuntimeProfileId
+  return settingsRuntime.activeProfileId
 }
 
 /** Hydrates both `device.device_settings` and `profile-<profileId>.settings` into memory for synchronous reads. */
 export async function hydrateSettingsRuntime(profileId: string): Promise<void> {
-  activeRuntimeProfileId = profileId
-  broadcastEnabled = true
-  profileCache.clear()
-  deviceCache.clear()
-  ensureBroadcastChannel()
-
-  if (!isIndexedDbAvailable())
-    return
-
-  const [deviceDb, profileDb] = await Promise.all([
-    openDeviceDatabase(),
-    openProfileDatabase(profileId),
-  ])
-
-  const [deviceRows, profileRows] = await Promise.all([
-    idbGetAll<DeviceSettingRecord>(deviceDb, DEVICE_STORES.deviceSettings),
-    idbGetAll<SettingRecord>(profileDb, PROFILE_STORES.settings),
-  ])
-
-  for (const row of deviceRows)
-    deviceCache.set(row.key, row)
-  for (const row of profileRows) {
-    profileCache.set(row.key, row)
-    if (row.deletedAt === null && row.mirror)
-      writeAntiFoucMirror(row.mirror, row.value)
-  }
-
-  for (const key of deviceSubscribers.keys()) {
-    const row = deviceCache.get(key)
-    notifySubscribers(deviceSubscribers, key, row?.value, !row)
-  }
-  for (const key of profileSubscribers.keys()) {
-    const row = profileCache.get(key)
-    const deleted = !row || row.deletedAt !== null
-    notifySubscribers(profileSubscribers, key, deleted ? undefined : row.value, deleted)
-  }
+  await settingsRuntime.hydrate(profileId)
 }
 
 /** Clears the in-memory settings caches and subscribers. Tests call this between isolated cases. */
-export function resetSettingsRuntimeCache(profileId: string | null = activeRuntimeProfileId): void {
-  activeRuntimeProfileId = profileId
-  broadcastEnabled = false
-  closeBroadcastChannel()
-  profileCache.clear()
-  deviceCache.clear()
-  profileSubscribers.clear()
-  deviceSubscribers.clear()
+export function resetSettingsRuntimeCache(profileId: string | null = settingsRuntime.activeProfileId): void {
+  settingsRuntime.reset(profileId)
 }
 
 export function getProfileSettingRecord<T = unknown>(key: string): SettingRecord<T> | undefined {
-  const record = profileCache.get(key)
-  if (!record || record.deletedAt !== null)
-    return undefined
-  return record as SettingRecord<T>
+  return settingsRuntime.getProfileRecord<T>(key)
 }
 
 export function getProfileSettingValue<T = unknown>(key: string): T | undefined {
-  const record = getProfileSettingRecord<T>(key)
-  return record ? cloneSafe(record.value) : undefined
+  return settingsRuntime.getProfileValue<T>(key)
 }
 
 export function setProfileSettingValue<T>(key: string, value: T, options?: { sync?: boolean }): SettingRecord<T> {
-  const definition = profileSettingDefinition(key)
-  const existing = profileCache.get(key)
-  const record: SettingRecord<T> = {
-    key,
-    namespace: definition.feature,
-    value: cloneSafe(value),
-    revision: existing?.revision ?? 0,
-    dirty: options?.sync === false ? (existing?.dirty ?? 0) : 1,
-    syncGroup: definition.syncGroup,
-    secret: definition.secret,
-    ...(definition.mirror ? { mirror: definition.mirror } : {}),
-    updatedAt: Date.now(),
-    deletedAt: null,
-  }
-  profileCache.set(key, record)
-  if (definition.mirror)
-    writeAntiFoucMirror(definition.mirror, record.value)
-
-  notifySubscribers(profileSubscribers, key, record.value, false)
-
-  const targetProfileId = activeRuntimeProfileId
-  if (targetProfileId) {
-    postBroadcast({ kind: 'profile-put', profileId: targetProfileId, record })
-    enqueueIdbWrite(async () => {
-      const db = await openProfileDatabase(targetProfileId)
-      await idbPut(db, PROFILE_STORES.settings, record)
-    })
-  }
-  return record
+  return settingsRuntime.setProfileValue(key, value, options)
 }
 
 export function softDeleteProfileSetting(key: string): void {
-  const existing = profileCache.get(key)
-  const definition = profileSettingDefinition(key)
-  const now = Date.now()
-  const tombstone: SettingRecord<null> = {
-    key,
-    namespace: definition.feature,
-    value: null,
-    revision: existing?.revision ?? 0,
-    dirty: 1,
-    syncGroup: definition.syncGroup,
-    secret: definition.secret,
-    ...(definition.mirror ? { mirror: definition.mirror } : {}),
-    updatedAt: now,
-    deletedAt: now,
-  }
-  profileCache.set(key, tombstone)
-  if (definition.mirror)
-    writeAntiFoucMirror(definition.mirror, null)
-
-  notifySubscribers(profileSubscribers, key, undefined, true)
-
-  const targetProfileId = activeRuntimeProfileId
-  if (targetProfileId) {
-    postBroadcast({ kind: 'profile-delete', profileId: targetProfileId, key })
-    enqueueIdbWrite(async () => {
-      const db = await openProfileDatabase(targetProfileId)
-      await idbPut(db, PROFILE_STORES.settings, tombstone)
-    })
-  }
+  settingsRuntime.softDeleteProfile(key)
 }
 
 export function removeProfileSettingPrefix(prefix: string): void {
-  const matchingKeys = [...profileCache.keys()].filter(key => key.startsWith(prefix))
-  for (const key of matchingKeys)
-    softDeleteProfileSetting(key)
+  settingsRuntime.removeProfilePrefix(prefix)
 }
 
 /** Lists the live settings of one feature using the IndexedDB `namespace` index when available. */
 export async function listProfileSettingsByNamespace(namespace: string): Promise<SettingRecord[]> {
-  const targetProfileId = activeRuntimeProfileId
-  if (targetProfileId && isIndexedDbAvailable()) {
-    await flushClientStorageWrites()
-    const db = await openProfileDatabase(targetProfileId)
-    const rows = await idbGetAllByIndex<SettingRecord>(db, PROFILE_STORES.settings, 'namespace', namespace)
-    return rows.filter(row => row.deletedAt === null)
-  }
-  return [...profileCache.values()].filter(row => row.namespace === namespace && row.deletedAt === null)
+  return await settingsRuntime.listProfileByNamespace(namespace)
 }
 
 /** Lists dirty settings awaiting cloud push using the IndexedDB `dirty` index when available. */
 export async function listDirtyProfileSettings(syncGroup?: SettingsSyncGroup): Promise<SettingRecord[]> {
-  const targetProfileId = activeRuntimeProfileId
-  let rows: SettingRecord[]
-  if (targetProfileId && isIndexedDbAvailable()) {
-    await flushClientStorageWrites()
-    const db = await openProfileDatabase(targetProfileId)
-    rows = await idbGetAllByIndex<SettingRecord>(db, PROFILE_STORES.settings, 'dirty', 1)
-  }
-  else {
-    rows = [...profileCache.values()].filter(row => row.dirty === 1)
-  }
-  return syncGroup ? rows.filter(row => row.syncGroup === syncGroup) : rows
+  return await settingsRuntime.listDirtyProfile(syncGroup)
 }
 
 /** Marks a pushed setting clean with its server-issued revision if no newer local write occurred. */
 export function ackSyncedProfileSetting(key: string, revision: number, expectedUpdatedAt: number): void {
-  const current = profileCache.get(key)
-  if (!current || current.updatedAt !== expectedUpdatedAt)
-    return
-  const updated: SettingRecord = { ...current, revision, dirty: 0 }
-  profileCache.set(key, updated)
-  const targetProfileId = activeRuntimeProfileId
-  if (targetProfileId) {
-    enqueueIdbWrite(async () => {
-      const db = await openProfileDatabase(targetProfileId)
-      await idbPut(db, PROFILE_STORES.settings, updated)
-    })
-  }
+  settingsRuntime.ackSynced(key, revision, expectedUpdatedAt)
 }
 
 /** Applies a cloud-acknowledged setting record (including soft deletions) locally without re-marking dirty. */
 export function applyRemoteProfileSetting(record: SettingRecord): void {
-  // The first-frame mirror is a choice of this client, so the cloud does not carry it. The declaration gives it.
-  const mirror = findProfileSettingDefinition(record.key)?.mirror
-  const clean: SettingRecord = { ...cloneSafe(record), ...(mirror ? { mirror } : {}), dirty: 0 }
-  profileCache.set(clean.key, clean)
-  if (clean.mirror)
-    writeAntiFoucMirror(clean.mirror, clean.deletedAt === null ? clean.value : null)
-  notifySubscribers(profileSubscribers, clean.key, clean.value, clean.deletedAt !== null)
-
-  const targetProfileId = activeRuntimeProfileId
-  if (targetProfileId) {
-    postBroadcast({ kind: 'profile-put', profileId: targetProfileId, record: clean })
-    enqueueIdbWrite(async () => {
-      const db = await openProfileDatabase(targetProfileId)
-      await idbPut(db, PROFILE_STORES.settings, clean)
-    })
-  }
+  settingsRuntime.applyRemote(record)
 }
 
 export function getDeviceSettingRecord<T = unknown>(key: string): DeviceSettingRecord<T> | undefined {
-  return deviceCache.get(key) as DeviceSettingRecord<T> | undefined
+  return settingsRuntime.getDeviceRecord<T>(key)
 }
 
 export function getDeviceSettingValue<T = unknown>(key: string): T | undefined {
-  const record = deviceCache.get(key)
-  return record ? cloneSafe(record.value as T) : undefined
+  return settingsRuntime.getDeviceValue<T>(key)
 }
 
 export function setDeviceSettingValue<T>(key: string, value: T): DeviceSettingRecord<T> {
-  const definition = deviceSettingDefinition(key)
-  const record: DeviceSettingRecord<T> = {
-    key,
-    namespace: definition.feature,
-    value: cloneSafe(value),
-    updatedAt: Date.now(),
-  }
-  deviceCache.set(key, record)
-  notifySubscribers(deviceSubscribers, key, record.value, false)
-  postBroadcast({ kind: 'device-put', record })
-  enqueueIdbWrite(async () => {
-    const db = await openDeviceDatabase()
-    await idbPut(db, DEVICE_STORES.deviceSettings, record)
-  })
-  return record
+  return settingsRuntime.setDeviceValue(key, value)
 }
 
 export function deleteDeviceSetting(key: string): void {
-  deviceCache.delete(key)
-  notifySubscribers(deviceSubscribers, key, undefined, true)
-  postBroadcast({ kind: 'device-delete', key })
-  enqueueIdbWrite(async () => {
-    const db = await openDeviceDatabase()
-    await idbDelete(db, DEVICE_STORES.deviceSettings, key)
-  })
+  settingsRuntime.deleteDevice(key)
 }
 
 export async function clearActiveProfileSettings(): Promise<void> {
-  profileCache.clear()
-  const targetProfileId = activeRuntimeProfileId
-  if (targetProfileId && isIndexedDbAvailable()) {
-    const db = await openProfileDatabase(targetProfileId)
-    await idbClear(db, PROFILE_STORES.settings)
-  }
+  await settingsRuntime.clearProfile()
 }
 
 function createSettingRef<T>(
@@ -509,18 +460,13 @@ function createSettingRef<T>(
     }
   }, { deep: true, flush: 'sync', ...options })
 
-  const registry = scope === 'profile' ? profileSubscribers : deviceSubscribers
   let unsubscribeCurrent: (() => void) | undefined
 
   const subscribeKey = (targetKey: string) => {
     unsubscribeCurrent?.()
+    unsubscribeCurrent = undefined
     if (options?.listenToChanges === false)
       return
-    let set = registry.get(targetKey)
-    if (!set) {
-      set = new Set()
-      registry.set(targetKey, set)
-    }
     const listener = (incoming: unknown, deleted: boolean) => {
       if (writingSelf)
         return
@@ -539,12 +485,7 @@ function createSettingRef<T>(
         applyingExternal = false
       }
     }
-    set.add(listener)
-    unsubscribeCurrent = () => {
-      set?.delete(listener)
-      if (set && set.size === 0)
-        registry.delete(targetKey)
-    }
+    unsubscribeCurrent = settingsRuntime.subscribe(scope, targetKey, listener)
   }
 
   subscribeKey(currentKey)

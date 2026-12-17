@@ -46,7 +46,13 @@ Every synced entity mirrors the cloud record shape (`id` or `key`, `revision`, `
 
 - Each app entry point (`stage-tamagotchi`, `stage-web`, `stage-pocket`) awaits `bootstrapClientStorage()` before mounting Vue.
 - Bootstrap opens `device`, runs pending migrations, resolves the active profile, opens `profile-<id>`, and preloads `device.device_settings` and `profile-<id>.settings` into an in-memory reactive cache (typically under 30 ms).
-- Business stores read synchronously from the cache and write synchronously to memory with async IndexedDB persistence and `BroadcastChannel` cross-window sync.
+- Business stores read synchronously from the cache and write synchronously to memory. The write reaches IndexedDB at the end of the task.
+- Dexie.js opens the three databases and runs their transactions. Hand-written IndexedDB helpers and our own `BroadcastChannel` messages are gone.
+- Windows converge through IndexedDB. `Dexie.on('storagemutated')` names the keys that any window committed, and each window reads those keys again.
+  - The version with the larger `updatedAt` wins. A tie goes to the same version in every window. A local write is always newer than every version the window saw.
+  - A write reads the stored version in its own transaction and keeps the newer one. The database never goes back to an older version, and a window that loses takes the stored version.
+  - A starting window listens before it reads. Its read and the later changes apply in commit order, so an older row never replaces a newer change.
+  - On `pagehide` and on `visibilitychange` to hidden, a window places its uncommitted writes synchronously and commits them. IndexedDB has no synchronous commit, so this is best effort. In that moment such a write can replace a newer write of the same key from another window.
 - Business code must not read or write `localStorage`. Only two write-only HTML anti-FOUC mirrors (`theme` and `language`) remain in `localStorage` for pre-JS page paint, alongside web/mobile OIDC transport tokens. An ESLint rule forbids direct `localStorage` and `useLocalStorage` calls outside allowlisted infrastructure modules.
 
 ### 4. Versioned Migrator (`v0 -> v1`)
@@ -81,6 +87,7 @@ Every synced entity mirrors the cloud record shape (`id` or `key`, `revision`, `
 ## Test plan
 
 - Unit and browser tests for 3-DB isolation, `onversionchange` auto-close, `deleteDatabase` on profile deletion, IndexedDB index queries (`namespace`, `dirty`, `syncGroup`), and 12-char lowercase ID generation.
+- Browser tests with two settings runtimes on one profile: two writes in the same millisecond, an older write that commits last, a window that starts during a write, and the write on `pagehide`.
 - Full `v0 -> v1` Migrator tests covering legacy `localStorage` keys, character cards, tool cards, desktop artistry config, legacy IndexedDB stores, the chat index of the profile, and the account of the initial profile.
 - Migrator tests for a device that two accounts used: one profile for each account, no chat of one account in the profile of the other, no second profile after a second run, and the kept v0 records with their removal.
 - Cross-account sync guard tests across cards, memory, providers, display models, and chat sessions.

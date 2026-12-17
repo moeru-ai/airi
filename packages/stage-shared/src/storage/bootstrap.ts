@@ -1,5 +1,5 @@
+import type { LocalProfile } from './client-db'
 import type { V0MigrationOptions, V0MigrationResult } from './migrator'
-import type { LocalProfile } from './profiles'
 
 import {
   BLOBS_DB_NAME,
@@ -89,7 +89,7 @@ export function resetClientStorageMemoryForTesting(): LocalProfile {
   bootstrapPromise = null
   const profile = resetProfilesMemoryForTesting()
   resetSettingsRuntimeCache(profile.id)
-  resetEntityCaches(profile.id)
+  resetEntityCaches()
   resetModelScopedSettingsForTesting()
   return profile
 }
@@ -106,11 +106,11 @@ export async function resetClientStorageForTesting(options?: {
 
   const knownProfileIds = listLocalProfiles().map(profile => profile.id)
   resetSettingsRuntimeCache(null)
-  resetEntityCaches(null)
+  resetEntityCaches()
   resetModelScopedSettingsForTesting()
 
   if (options?.deleteDatabases !== false && isIndexedDbAvailable()) {
-    await closeAllClientDatabases()
+    closeAllClientDatabases()
     await Promise.all([
       deleteIndexedDatabaseByName(DEVICE_DB_NAME),
       deleteIndexedDatabaseByName(BLOBS_DB_NAME),
@@ -128,6 +128,6 @@ export async function resetClientStorageForTesting(options?: {
 
   const profile = resetProfilesMemoryForTesting()
   resetSettingsRuntimeCache(profile.id)
-  resetEntityCaches(profile.id)
+  resetEntityCaches()
   return profile
 }
