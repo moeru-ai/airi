@@ -18,6 +18,11 @@ export interface SyncPushResult {
   /** The local changes that still wait, for example because a switch is off or a request was refused. */
   pending: number
   refused: SyncRefusedItem[]
+  /**
+   * The device lacks items that the account holds, with no local deletion record, for example after the browser
+   * cleared storage. The engine then reads the feed from the start once, and the kinds download the lost items.
+   */
+  rereadFromStart?: boolean
 }
 
 /** Tells a run when to stop. A run checks it before each request and before each write. */
@@ -189,6 +194,13 @@ export class SyncEngine {
       }
       if (!context.isCurrent())
         return
+      // A lost item is never taken as a deletion. The device reads the account from the start and gets it back.
+      if (Object.values(kinds).some(result => result.rereadFromStart)) {
+        await this.options.saveCursor(context.userId, 0)
+        await this.pull(context)
+        if (!context.isCurrent())
+          return
+      }
       report({ state: 'idle', kinds, lastSyncedAt: (this.options.now ?? Date.now)() })
     }
     catch (error) {

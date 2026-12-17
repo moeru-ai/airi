@@ -41,7 +41,8 @@ export interface ChatSyncHost {
   /** Marks a session whose local content differs from the account, so the next push sends it. */
   markChanged: (sessionId: string) => Promise<void>
   /** Clears the mark of a pushed session when the session did not change since `revision`, and records that the account has it. */
-  markPushed: (sessionId: string, revision: number | undefined) => Promise<void>
+  /** Clears the mark when the session did not change during the push, and the deletion records that the push sent. */
+  markPushed: (sessionId: string, revision: number | undefined, sentDeletions: readonly string[]) => Promise<void>
   /** The ids of the chats that the user deleted on this device and that the account can still hold. */
   deletedChatIds: (userId: string) => Promise<string[]>
   forgetDeletedChats: (userId: string, chatIds: string[]) => Promise<void>
@@ -107,6 +108,8 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
   const refusedRevisions = new Map<string, { revision: number | undefined, reason: SyncRefusalReason }>()
   /** The sessions with a message that is larger than one request. The rest of such a session is in the account. */
   const oversizedSessions = new Set<string>()
+  /** A push of this run found messages that the device lost. */
+  let lostMessagesFound = false
 
   /** Each request checks the account again, so nothing of one account goes to the account that signs in during a run. */
   function fetchOf(context: SyncRunContext): typeof fetch {
@@ -133,6 +136,10 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
     chat: ChatBatchInput
     /** The state of the chat in the account after the requests succeed. */
     nextState: ChatSyncState
+    /** The deletion records that this push sends. A successful push clears them. */
+    sentDeletions: string[]
+    /** The account holds messages that the device lost. */
+    lostMessages: boolean
   }
 
   async function prepareSession(meta: ChatSessionMeta, context: SyncRunContext): Promise<PreparedSession | undefined> {
@@ -169,13 +176,25 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
       nextState.messages[message.id] = projected.hash
     }
 
-    // A message that the account holds and the device no longer has is one that the user deleted.
+    // Only a deletion record of the user sends a deletion. A message that the account holds and the device lacks
+    // without a record is a lost message: it leaves the state, and a read from the start downloads it again.
+    const deletedIds = new Set(record.meta.deletedMessageIds ?? [])
+    let lostMessages = false
     for (const messageId of Object.keys(state.messages)) {
-      if (!(messageId in nextState.messages))
+      if (messageId in nextState.messages)
+        continue
+      if (deletedIds.has(messageId))
+        messages.push({ id: messageId, deleted: true })
+      else
+        lostMessages = true
+    }
+    // A deletion of a message that never reached the account is sent too. The account ignores an unknown id.
+    for (const messageId of deletedIds) {
+      if (!(messageId in state.messages) && !(messageId in nextState.messages))
         messages.push({ id: messageId, deleted: true })
     }
 
-    return { sessionId: meta.sessionId, revision: meta.syncDirty, chat: { ...fields, messages }, nextState }
+    return { sessionId: meta.sessionId, revision: meta.syncDirty, chat: { ...fields, messages }, nextState, sentDeletions: [...deletedIds], lostMessages }
   }
 
   /** Sends prepared sessions. A refused request with several chats is sent again chat by chat, to find the refused one. */
@@ -227,12 +246,15 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
         }
       }
       await states.saveChatState(context.userId, item.sessionId, item.nextState)
-      await host.markPushed(item.sessionId, item.revision)
+      await host.markPushed(item.sessionId, item.revision, item.sentDeletions)
+      if (item.lostMessages)
+        lostMessagesFound = true
       refusedRevisions.delete(item.sessionId)
     }
   }
 
   async function push(context: SyncRunContext): Promise<SyncPushResult> {
+    lostMessagesFound = false
     const refused: SyncRefusedItem[] = []
     const candidates = () => host.sessionMetas(context.userId).filter(meta => !host.staysLocal(meta))
     // A session that the account never got has no mark after an update of the app. It needs a first push.
@@ -292,7 +314,11 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
       else if (!refused.some(item => item.id === sessionId))
         refused.push({ id: sessionId, reason: 'too-large' })
     }
-    return { pending: candidates().filter(meta => needsPush(meta) && !refusedRevisions.has(meta.sessionId)).length, refused }
+    return {
+      pending: candidates().filter(meta => needsPush(meta) && !refusedRevisions.has(meta.sessionId)).length,
+      refused,
+      ...(lostMessagesFound ? { rereadFromStart: true } : {}),
+    }
   }
 
   async function applyChat(chatId: string, remoteChat: SyncChat | undefined, remoteMessages: SyncMessage[], deleted: Set<string>, context: SyncRunContext) {
@@ -368,9 +394,10 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
         continue
       nextState.messages[remote.id] = remoteHash
       if (!local) {
-        // The account holds a message that the device deleted. The deletion waits for its push.
-        if (known !== undefined)
+        // The user deleted the message on this device. The deletion waits for its push.
+        if (record?.meta.deletedMessageIds?.includes(remote.id))
           localDiffers = true
+        // Without a deletion record the device lost the message, so it takes the account copy.
         else
           upserts.push(remote)
         expected.set(remote.id, undefined)

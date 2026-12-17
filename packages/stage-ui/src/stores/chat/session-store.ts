@@ -518,6 +518,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   async function replaceSessionHistory(sessionId: string, next: ChatHistoryItem[]) {
     if (!sessionMetas.value[sessionId])
       throw new Error('Cannot replace the history of an unknown session')
+    recordMessageDeletions(sessionId, sessionMessages.value[sessionId] ?? [], next)
     replaceSessionMessages(sessionId, next, { persist: false })
     await persistSession(sessionId)
   }
@@ -537,6 +538,21 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     return { status: 'queued' as const }
   }
 
+  /**
+   * Records the messages that a user action removed, so the account sync sends their deletion. A message that leaves
+   * the device any other way is not a deletion. See `deletedMessageIds` of `ChatSessionMeta`.
+   */
+  function recordMessageDeletions(sessionId: string, previous: readonly ChatHistoryItem[], next: readonly ChatHistoryItem[]) {
+    const meta = sessionMetas.value[sessionId]
+    if (!meta || !marksForAccountSync(meta))
+      return
+    const kept = new Set(next.flatMap(message => message.id ? [message.id] : []))
+    const removed = previous.flatMap(message => message.id && !kept.has(message.id) ? [message.id] : [])
+    if (removed.length === 0)
+      return
+    sessionMetas.value[sessionId] = { ...meta, deletedMessageIds: [...new Set([...meta.deletedMessageIds ?? [], ...removed])] }
+  }
+
   /** Removes one message by stable id or by its current history index. */
   async function deleteMessage(payload: DeleteChatMessagePayload): Promise<void> {
     if (!await loadSession(payload.sessionId))
@@ -551,6 +567,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       return true
     })
 
+    recordMessageDeletions(payload.sessionId, currentMessages, nextMessages)
     setSessionMessages(payload.sessionId, nextMessages)
     await releaseRemovedAssets(payload.sessionId, currentMessages, nextMessages)
   }
@@ -744,7 +761,10 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       sessions: {},
     }
     characterIndex.sessions[sessionId] = meta
-    if (options?.setActive !== false)
+    // `setActive: false` keeps the selection of the window. A character without an opened session still opens this
+    // one, so a later call reuses it and creates no second conversation.
+    const characterHasNoSession = !sessionMetas.value[characterIndex.activeSessionId]
+    if (options?.setActive !== false || (characterHasNoSession && opensByDefault(meta) && !meta.bindings?.length && !meta.recipeId))
       characterIndex.activeSessionId = sessionId
     index.value.characters[characterId] = characterIndex
 
@@ -2169,13 +2189,21 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       await persistSyncMeta(sessionId, meta => ({ ...meta, syncDirty: (meta.syncDirty ?? 0) + 1 }))
     },
 
-    async markPushed(sessionId, revision) {
+    async markPushed(sessionId, revision, sentDeletions) {
       await persistSyncMeta(sessionId, (meta) => {
         const next: ChatSessionMeta = { ...meta, cloudChatId: sessionId }
         // A save during the push gave the session a new revision. Its mark stays for the next push.
         if (meta.syncDirty === revision)
           delete next.syncDirty
-        return next.cloudChatId === meta.cloudChatId && next.syncDirty === meta.syncDirty ? undefined : next
+        // A deletion recorded during the push stays for the next push.
+        const sent = new Set(sentDeletions)
+        const remaining = (meta.deletedMessageIds ?? []).filter(id => !sent.has(id))
+        if (remaining.length > 0)
+          next.deletedMessageIds = remaining
+        else
+          delete next.deletedMessageIds
+        const sameDeletions = (next.deletedMessageIds?.length ?? 0) === (meta.deletedMessageIds?.length ?? 0)
+        return next.cloudChatId === meta.cloudChatId && next.syncDirty === meta.syncDirty && sameDeletions ? undefined : next
       })
     },
 
@@ -2369,6 +2397,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     ensureGeneration(sessionId)
     sessionGenerations.value[sessionId] += 1
     const previous = sessionMessages.value[sessionId] ?? []
+    recordMessageDeletions(sessionId, previous, [])
     replaceSessionMessages(sessionId, [], { persist: false })
     await persistSession(sessionId)
     await releaseRemovedAssets(sessionId, previous, [])

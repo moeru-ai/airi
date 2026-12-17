@@ -71,13 +71,18 @@ function setup(records: ChatSessionRecord[] = []) {
       if (record)
         record.meta.syncDirty = (record.meta.syncDirty ?? 0) + 1
     },
-    async markPushed(sessionId, revision) {
+    async markPushed(sessionId, revision, sentDeletions) {
       const record = sessions.get(sessionId)
       if (!record)
         return
       record.meta.cloudChatId = sessionId
       if (record.meta.syncDirty === revision)
         delete record.meta.syncDirty
+      const remaining = (record.meta.deletedMessageIds ?? []).filter(id => !sentDeletions.includes(id))
+      if (remaining.length > 0)
+        record.meta.deletedMessageIds = remaining
+      else
+        delete record.meta.deletedMessageIds
     },
     deletedChatIds: async () => [...deletedChats],
     async forgetDeletedChats(_userId, chatIds) {
@@ -159,6 +164,8 @@ describe('chat sync push', () => {
     edit('c1', (record) => {
       record.messages[0] = userMessage('m1', 'One, edited', 1000)
       record.messages.splice(1, 1)
+      // The session store records a deletion of the user.
+      record.meta.deletedMessageIds = ['m2']
     })
     await kind.push(context)
 
@@ -166,6 +173,22 @@ describe('chat sync push', () => {
       { id: 'm1', role: 'user', content: 'One, edited', createdAt: new Date(1000).toISOString() },
       { id: 'm2', deleted: true },
     ])
+  })
+
+  it('sends no deletion for messages that the device lost, and asks for a read from the start', async () => {
+    const { kind, sessions, requests, edit } = setup([{ meta: metaOf('c1'), messages: [userMessage('m1', 'One', 1000), userMessage('m2', 'Two', 1100)] }])
+    await kind.push(context)
+
+    // The browser lost the stored messages, for example after a cleared site storage. No deletion record exists.
+    edit('c1', record => record.messages.splice(0))
+    const result = await kind.push(context)
+
+    expect(requests.flatMap(request => request.chats.flatMap(chat => chat.messages ?? []))).not.toContainEqual(expect.objectContaining({ deleted: true }))
+    expect(result.rereadFromStart).toBe(true)
+
+    // The read from the start gives the messages back.
+    await kind.apply({ chats: [], messages: [remoteMessage('m1', 'One', 1000), remoteMessage('m2', 'Two', 1100)] }, context)
+    expect(sessions.get('c1')!.messages.map(message => message.id)).toEqual(['m1', 'm2'])
   })
 
   it('keeps the mark of a session that changed during its push', async () => {

@@ -79,6 +79,11 @@ export interface ChatSessionMeta {
    * See `docs/ai/adr/2026-12-06-account-sync.md`.
    */
   syncDirty?: number
+  /**
+   * The messages that the user deleted on this device and the account sync has not sent. Only these send a deletion.
+   * A message that the device lacks without a record here is one that it lost, and the sync downloads it again.
+   */
+  deletedMessageIds?: string[]
 }
 
 /**

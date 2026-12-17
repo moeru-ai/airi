@@ -130,7 +130,7 @@ describe('chat sessions with the account sync', () => {
   it('marks a session at each local save, and not at a write of the sync', async () => {
     const store = await signedInStore()
     const sessionId = store.activeSessionId
-    await store.accountSyncHost.markPushed(sessionId, undefined)
+    await store.accountSyncHost.markPushed(sessionId, undefined, [])
     expect(store.accountSyncPending).toBe(0)
     expect(store.sessionMetas[sessionId].cloudChatId).toBe(sessionId)
 
@@ -163,10 +163,10 @@ describe('chat sessions with the account sync', () => {
     const revision = store.sessionMetas[sessionId].syncDirty
 
     await store.commitUserMessage(sessionId, { id: 'u2', role: 'user', content: 'Two', createdAt: 1100 })
-    await store.accountSyncHost.markPushed(sessionId, revision)
+    await store.accountSyncHost.markPushed(sessionId, revision, [])
     expect(store.sessionMetas[sessionId].syncDirty).toBe(2)
 
-    await store.accountSyncHost.markPushed(sessionId, 2)
+    await store.accountSyncHost.markPushed(sessionId, 2, [])
     expect(store.sessionMetas[sessionId].syncDirty).toBeUndefined()
     expect(store.accountSyncPending).toBe(0)
   })
@@ -189,8 +189,8 @@ describe('chat sessions with the account sync', () => {
     const never = await store.createSession('default', { setActive: false })
     const synced = await store.createSession('default', { setActive: false })
     const remote = await store.createSession('default', { setActive: false })
-    await store.accountSyncHost.markPushed(synced, undefined)
-    await store.accountSyncHost.markPushed(remote, undefined)
+    await store.accountSyncHost.markPushed(synced, undefined, [])
+    await store.accountSyncHost.markPushed(remote, undefined, [])
 
     await store.deleteSessions([never, synced])
     await store.accountSyncHost.removeSession(remote)
@@ -206,8 +206,8 @@ describe('chat sessions with the account sync', () => {
     const store = await signedInStore()
     const shown = store.activeSessionId
     const other = await store.createSession('default', { setActive: false, selectInWindow: false })
-    await store.accountSyncHost.markPushed(shown, undefined)
-    await store.accountSyncHost.markPushed(other, undefined)
+    await store.accountSyncHost.markPushed(shown, undefined, [])
+    await store.accountSyncHost.markPushed(other, undefined, [])
 
     // The window shows `shown`. The deletion of `other` leaves one chat, so nothing is created.
     await store.accountSyncHost.removeSession(other)
@@ -224,17 +224,39 @@ describe('chat sessions with the account sync', () => {
     const cards = useAiriCardStore(pinia)
     cards.cards.set('second', { ...cards.cards.get('default')!, name: 'Second character' })
     const background = await store.createSession('second', { setActive: false, selectInWindow: false })
-    await store.accountSyncHost.markPushed(background, undefined)
+    await store.accountSyncHost.markPushed(background, undefined, [])
 
     await store.accountSyncHost.removeSession(background)
 
     expect(Object.values(store.sessionMetas).filter(meta => meta.characterId === 'second')).toEqual([])
+
+    // A later routing to the character creates one conversation and reuses it.
+    const first = await store.ensureCharacterSession('second')
+    const second = await store.ensureCharacterSession('second')
+    expect(second).toBe(first)
+    expect(Object.values(store.sessionMetas).filter(meta => meta.characterId === 'second')).toHaveLength(1)
+  })
+
+  it('records a message that the user deleted, and nothing for a message that the sync removed', async () => {
+    const store = await signedInStore()
+    const sessionId = store.activeSessionId
+    await store.storeMessage(sessionId, { id: 'm1', role: 'user', content: 'One', createdAt: 1000 })
+    await store.storeMessage(sessionId, { id: 'm2', role: 'user', content: 'Two', createdAt: 1100 })
+
+    await store.deleteMessage({ sessionId, messageId: 'm1' })
+    expect(store.sessionMetas[sessionId].deletedMessageIds).toEqual(['m1'])
+
+    await store.accountSyncHost.updateSession(sessionId, current => current && { meta: current.meta, messages: [] })
+    expect(store.sessionMetas[sessionId].deletedMessageIds).toEqual(['m1'])
+
+    await store.accountSyncHost.markPushed(sessionId, undefined, ['m1'])
+    expect(store.sessionMetas[sessionId].deletedMessageIds).toBeUndefined()
   })
 
   it('marks the sessions with unsent changes of the sync from before, and empties its outbox', async () => {
     const store = await signedInStore()
     const sessionId = store.activeSessionId
-    await store.accountSyncHost.markPushed(sessionId, undefined)
+    await store.accountSyncHost.markPushed(sessionId, undefined, [])
     repo.outbox = [{ messageId: 'u1', sessionId }]
 
     await store.adoptUnsentChanges()
@@ -272,8 +294,8 @@ describe('chat sessions with the account sync', () => {
     const store = await signedInStore()
     const firstId = store.activeSessionId
     const secondId = await store.createSession('default', { setActive: false })
-    await store.accountSyncHost.markPushed(firstId, store.sessionMetas[firstId].syncDirty)
-    await store.accountSyncHost.markPushed(secondId, store.sessionMetas[secondId].syncDirty)
+    await store.accountSyncHost.markPushed(firstId, store.sessionMetas[firstId].syncDirty, [])
+    await store.accountSyncHost.markPushed(secondId, store.sessionMetas[secondId].syncDirty, [])
     expect(store.accountSyncPending).toBe(0)
 
     await store.deleteSession(secondId)
