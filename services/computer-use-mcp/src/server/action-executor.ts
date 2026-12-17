@@ -382,20 +382,16 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       actualContext,
       runtime,
     })
-    const policyContext = desktopClickContext ?? observedPolicyContext
     const targetWindowContext = options.approvedContext ?? observedPolicyContext
     const context = runtime.config.executor === 'auv'
       && options.approvedContext
       && !isBrowserDomAction
-      && !desktopClickContext
       && (isAuvWindowBoundAction(normalizedAction) || normalizedAction.kind === 'open_app' || normalizedAction.kind === 'focus_app')
       ? options.approvedContext
-      : policyContext
+      : observedPolicyContext
+    // The tab title only feeds policy evaluation; approval, foreground checks, and preflight keep the native window context.
+    const policyContext = desktopClickContext ?? context
     const actualForegroundContext = context === actualContext ? undefined : actualContext
-    // The tab-policy context carries the tab title; AUV preflight still binds the screenshot to the native window.
-    const preflightForegroundContext = desktopClickContext
-      ? { ...desktopClickContext, available: actualContext.available, windowId: actualContext.windowId }
-      : context
 
     const budget = runtime.session.getBudgetState()
     const preflight = getRuntimePreflight({
@@ -403,12 +399,12 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       lastScreenshot: runtime.session.getLastScreenshot(),
       displayInfo,
       executionTarget,
-      foregroundContext: preflightForegroundContext,
+      foregroundContext: context,
     })
     const decision = evaluateActionPolicy({
       action: normalizedAction,
       config: runtime.config,
-      context,
+      context: policyContext,
       operationsExecuted: budget.operationsExecuted,
       operationUnitsConsumed: budget.operationUnitsConsumed,
     })
@@ -418,7 +414,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
     const advisories = evaluateStrategy({
       proposedAction: normalizedAction,
       state: runtime.stateManager.getState(),
-      freshContext: context,
+      freshContext: policyContext,
     })
     const advisorySummary = summarizeAdvisories(advisories)
 
@@ -428,7 +424,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       const admission = evaluateActionPolicy({
         action: normalizedAction,
         config: runtime.config,
-        context,
+        context: policyContext,
         ...runtime.session.getBudgetState(),
       })
       if (!admission.allowed)

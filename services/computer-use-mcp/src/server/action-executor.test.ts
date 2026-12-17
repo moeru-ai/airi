@@ -185,6 +185,54 @@ function createCombinedDisplayBoundsConfig() {
   }
 }
 
+function groundedExtensionSnapshot(snapshotId: string) {
+  return {
+    snapshotId,
+    capturedAt: new Date().toISOString(),
+    foregroundApp: 'Google Chrome',
+    windows: [],
+    chromeSemanticSnapshot: { source: 'extension', tabId: 42, pageUrl: 'https://example.com/account' },
+    screenshot: {
+      dataBase64: '',
+      mimeType: 'image/png',
+      path: '',
+      capturedAt: new Date().toISOString(),
+    },
+    targetCandidates: [
+      {
+        id: 't_0',
+        source: 'chrome_dom',
+        appName: 'Google Chrome',
+        role: 'button',
+        label: 'Submit',
+        bounds: { x: 100, y: 200, width: 80, height: 30 },
+        confidence: 0.95,
+        interactable: true,
+        selector: '#submit',
+        frameId: 0,
+        isPageContent: true,
+      },
+    ],
+    staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
+  }
+}
+
+function auvBrowserDisplayInfo() {
+  return createDisplayInfo({
+    platform: 'darwin',
+    displays: [{
+      displayId: 1,
+      isMain: true,
+      isBuiltIn: false,
+      bounds: { x: 0, y: 0, width: 1280, height: 720 },
+      visibleBounds: { x: 0, y: 0, width: 1280, height: 720 },
+      scaleFactor: 1,
+      pixelWidth: 1280,
+      pixelHeight: 720,
+    }],
+  })
+}
+
 describe('createExecuteAction', () => {
   it.each([
     { tool: 'desktop_screenshot', action: { kind: 'screenshot', input: { label: 'preview' } }, placeholder: true },
@@ -840,35 +888,7 @@ describe('createExecuteAction', () => {
       requireAllowedBoundsForMutatingActions: false,
       requireCoordinateAlignmentForMutatingActions: false,
     })
-    stateManager.updateGroundingSnapshot({
-      snapshotId: 'dg_auv_browser',
-      capturedAt: new Date().toISOString(),
-      foregroundApp: 'Google Chrome',
-      windows: [],
-      chromeSemanticSnapshot: { source: 'extension', tabId: 42, pageUrl: 'https://example.com/account' },
-      screenshot: {
-        dataBase64: '',
-        mimeType: 'image/png',
-        path: '',
-        capturedAt: new Date().toISOString(),
-      },
-      targetCandidates: [
-        {
-          id: 't_0',
-          source: 'chrome_dom',
-          appName: 'Google Chrome',
-          role: 'button',
-          label: 'Submit',
-          bounds: { x: 100, y: 200, width: 80, height: 30 },
-          confidence: 0.95,
-          interactable: true,
-          selector: '#submit',
-          frameId: 0,
-          isPageContent: true,
-        },
-      ],
-      staleFlags: { screenshot: false, ax: false, chromeSemantic: false },
-    } as any)
+    stateManager.updateGroundingSnapshot(groundedExtensionSnapshot('dg_auv_browser') as any)
     executor.getForegroundContext.mockResolvedValue({
       available: true,
       appName: 'Google Chrome',
@@ -876,20 +896,8 @@ describe('createExecuteAction', () => {
       windowId: 'window-chrome',
       platform: 'darwin',
     })
-    executor.getDisplayInfo.mockResolvedValue(createDisplayInfo({
-      platform: 'darwin',
-      displays: [{
-        displayId: 1,
-        isMain: true,
-        isBuiltIn: false,
-        bounds: { x: 0, y: 0, width: 1280, height: 720 },
-        visibleBounds: { x: 0, y: 0, width: 1280, height: 720 },
-        scaleFactor: 1,
-        pixelWidth: 1280,
-        pixelHeight: 720,
-      }],
-    }))
-    runtime.session.getLastScreenshot.mockReturnValue(createLastScreenshot({
+    executor.getDisplayInfo.mockResolvedValue(auvBrowserDisplayInfo())
+    vi.mocked(runtime.session.getLastScreenshot).mockReturnValue(createLastScreenshot({
       capturedAt: new Date().toISOString(),
       executionTargetMode: 'local-windowed',
       sourceHostName: 'macbook-pro',
@@ -900,9 +908,51 @@ describe('createExecuteAction', () => {
 
     const executeAction = createExecuteAction(runtime)
     const result = await executeAction({ kind: 'desktop_click_target', input: { candidateId: 't_0' } }, 'desktop_click_target')
+
     expect(result.isError).not.toBe(true)
     expect(result.structuredContent).toMatchObject({ status: 'executed' })
     expect(runtime.browserDomBridge.clickSelector).toHaveBeenCalledWith(expect.objectContaining({ tabId: 42 }))
+  })
+
+  it('keeps the native foreground title in the approval context of a grounded browser click (PR #3850)', async () => {
+    const { runtime, executor, session, stateManager } = createRuntimeForActionTest({
+      executor: 'auv',
+      approvalMode: 'actions',
+      requireSessionTagForMutatingActions: false,
+      requireAllowedBoundsForMutatingActions: false,
+      requireCoordinateAlignmentForMutatingActions: false,
+    })
+    const pendingInputs: Array<Record<string, unknown>> = []
+    session.createPendingAction.mockImplementation((input: Record<string, unknown>) => {
+      pendingInputs.push(input)
+      return { id: 'pending-browser', createdAt: new Date().toISOString(), ...input }
+    })
+    stateManager.updateGroundingSnapshot(groundedExtensionSnapshot('dg_auv_approval') as any)
+    executor.getForegroundContext.mockResolvedValue({
+      available: true,
+      appName: 'Google Chrome',
+      windowTitle: 'Example Account - Google Chrome',
+      windowId: 'window-chrome',
+      platform: 'darwin',
+    })
+    executor.getDisplayInfo.mockResolvedValue(auvBrowserDisplayInfo())
+    vi.mocked(runtime.session.getLastScreenshot).mockReturnValue(createLastScreenshot({
+      capturedAt: new Date().toISOString(),
+      executionTargetMode: 'local-windowed',
+      sourceHostName: 'macbook-pro',
+      sourceDisplayId: undefined,
+      sourceWindowId: 'window-chrome',
+      sourceSessionTag: runtime.config.sessionTag,
+    }))
+
+    const result = await createExecuteAction(runtime)({ kind: 'desktop_click_target', input: { candidateId: 't_0' } }, 'desktop_click_target')
+
+    expect(result.structuredContent).toMatchObject({ status: 'approval_required' })
+    expect(pendingInputs[0]?.context).toMatchObject({
+      appName: 'Google Chrome',
+      windowTitle: 'Example Account - Google Chrome',
+      windowId: 'window-chrome',
+    })
   })
 
   // https://github.com/moeru-ai/airi/pull/3850#discussion_r4957711667
