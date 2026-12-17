@@ -8,6 +8,9 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createCharacterCardRoutes } from '.'
 import { mockDB } from '../../libs/mock-db'
 import { createCharacterCardService } from '../../services/domain/character-cards'
+import { createCharacterLifecycleService } from '../../services/domain/character-lifecycle'
+import { createCharacterMemoryService } from '../../services/domain/character-memories'
+import { createChatService } from '../../services/domain/chats'
 
 import * as schema from '../../schemas'
 
@@ -43,7 +46,8 @@ describe('characterCardRoutes', () => {
         c.set('user', user)
       await next()
     })
-    app.route('/', createCharacterCardRoutes(createCharacterCardService(db)))
+    const cards = createCharacterCardService(db)
+    app.route('/', createCharacterCardRoutes(cards, createCharacterLifecycleService(db, cards, createCharacterMemoryService(db), createChatService(db))))
   })
 
   it('rejects a request without a user', async () => {

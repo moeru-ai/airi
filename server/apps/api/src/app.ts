@@ -99,6 +99,7 @@ import { createBillingService } from './services/domain/billing/billing-service'
 import { createLlmBillingService } from './services/domain/billing/llm-billing'
 import { SpeechBilling } from './services/domain/billing/speech-billing'
 import { createCharacterCardService } from './services/domain/character-cards'
+import { createCharacterLifecycleService } from './services/domain/character-lifecycle'
 import { createCharacterMemoryService } from './services/domain/character-memories'
 import { createCharacterService } from './services/domain/characters'
 import { createChatService } from './services/domain/chats'
@@ -126,6 +127,7 @@ interface AppDeps {
   attachmentService: AttachmentService
   characterCardService: CharacterCardService
   characterMemoryService: CharacterMemoryService
+  characterLifecycle: CharacterLifecycleService
   characterService: CharacterService
   chatService: ChatService
   syncFeedService: SyncFeedService
@@ -469,7 +471,7 @@ export async function buildApp(deps: AppDeps) {
     /**
      * Character card routes synchronize the cards of a user between devices.
      */
-    .route('/api/v1/character-cards', createCharacterCardRoutes(deps.characterCardService))
+    .route('/api/v1/character-cards', createCharacterCardRoutes(deps.characterCardService, deps.characterLifecycle))
     .route('/api/v1/character-memories', createCharacterMemoryRoutes(deps.characterMemoryService))
 
     /**
@@ -757,6 +759,11 @@ export async function createApp() {
     }),
   })
 
+  const characterLifecycle = injeca.provide('services:characterLifecycle', {
+    dependsOn: { db, characterCardService, characterMemoryService, chatService },
+    build: ({ dependsOn }) => createCharacterLifecycleService(dependsOn.db, dependsOn.characterCardService, dependsOn.characterMemoryService, dependsOn.chatService),
+  })
+
   const syncFeedService = injeca.provide('services:syncFeed', {
     dependsOn: { db, chatService, characterCardService, characterMemoryService },
     build: ({ dependsOn }) => createSyncFeedService(dependsOn.db, dependsOn.chatService, [
@@ -946,6 +953,7 @@ export async function createApp() {
     attachmentService,
     characterCardService,
     characterMemoryService,
+    characterLifecycle,
     characterService,
     chatService,
     syncFeedService,
@@ -988,6 +996,7 @@ export async function createApp() {
     attachmentService: resolved.attachmentService,
     characterCardService: resolved.characterCardService,
     characterMemoryService: resolved.characterMemoryService,
+    characterLifecycle: resolved.characterLifecycle,
     characterService: resolved.characterService,
     chatService: resolved.chatService,
     syncFeedService: resolved.syncFeedService,

@@ -1,4 +1,5 @@
 import type { CharacterCardService } from '../../services/domain/character-cards'
+import type { CharacterLifecycleService } from '../../services/domain/character-lifecycle'
 import type { HonoEnv } from '../../types/hono'
 
 import { createNotFoundError, noContent, ok } from '@proj-airi/backend-shared/http'
@@ -7,7 +8,7 @@ import { Hono } from 'hono'
 import { authGuard } from '../../middlewares/auth'
 import { parseDeleteRevision, parseDocumentId, parseHistoryQuery, parsePushRequest, parseRevisionParam, readJsonBody } from '../../services/domain/field-sync'
 
-export function createCharacterCardRoutes(characterCardService: CharacterCardService) {
+export function createCharacterCardRoutes(characterCardService: CharacterCardService, characterLifecycle: CharacterLifecycleService) {
   return new Hono<HonoEnv>()
     .use('*', authGuard)
 
@@ -25,7 +26,15 @@ export function createCharacterCardRoutes(characterCardService: CharacterCardSer
 
     .delete('/:id', async (c) => {
       const user = c.get('user')!
-      await characterCardService.remove(user.id, parseDocumentId(c.req.param('id')), parseDeleteRevision(c.req.query()))
+      // The memories and the chats of the card go with it. See `character-lifecycle.ts`.
+      await characterLifecycle.deleteCharacter(user.id, parseDocumentId(c.req.param('id')), parseDeleteRevision(c.req.query()))
+      return noContent(c)
+    })
+
+    .post('/:id/restore', async (c) => {
+      const user = c.get('user')!
+      if (!await characterLifecycle.restoreCharacter(user.id, parseDocumentId(c.req.param('id'))))
+        throw createNotFoundError('No Deleted Card To Restore')
       return noContent(c)
     })
 

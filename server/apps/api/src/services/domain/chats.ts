@@ -159,6 +159,26 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
       throw createBadRequestError('Messages can reference only ready attachments owned by the sender')
   }
 
+  /**
+   * The chats of the owner whose character member is `cardId`, locked in id order. `deleted: true` reads the chats
+   * that the deletion of that card deleted, `deleted: false` the live chats.
+   */
+  async function chatsOfCharacter(tx: Transaction, ownerId: string, cardId: string, options: { deleted: boolean }) {
+    const owned = tx.select({ chatId: schema.chatMembers.chatId }).from(schema.chatMembers)
+      .where(and(eq(schema.chatMembers.memberType, 'user'), eq(schema.chatMembers.userId, ownerId)))
+    const ofCard = tx.select({ chatId: schema.chatMembers.chatId }).from(schema.chatMembers)
+      .where(and(eq(schema.chatMembers.memberType, 'character'), eq(schema.chatMembers.characterId, cardId)))
+    const rows = await tx.select({ id: schema.chats.id }).from(schema.chats)
+      .where(and(
+        inArray(schema.chats.id, owned),
+        inArray(schema.chats.id, ofCard),
+        options.deleted ? eq(schema.chats.deletedWithCardId, cardId) : isNull(schema.chats.deletedAt),
+      ))
+      .orderBy(asc(schema.chats.id))
+      .for('update')
+    return rows.map(row => row.id)
+  }
+
   const outcomeListeners = new Set<(outcome: ChatSyncOutcome) => void>()
 
   /** Sends the events of a committed write, and gives back its result. */
@@ -503,6 +523,48 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
     readSyncChats,
     readSyncMessages,
     backfillAccountChanges,
+
+    /**
+     * Deletes the chats of the owner whose character member is `cardId`, inside the transaction of a card deletion,
+     * and marks them with the card. A chat that is already deleted keeps its own deletion and gets no mark.
+     *
+     * @returns The events to send after the commit, with {@link ChatService.publishPushes}.
+     */
+    async deleteChatsOfCharacter(tx: Transaction, ownerId: string, cardId: string): Promise<ChatSyncPush[]> {
+      const chatIds = await chatsOfCharacter(tx, ownerId, cardId, { deleted: false })
+      if (chatIds.length === 0)
+        return []
+      const now = new Date()
+      await tx.update(schema.chats)
+        .set({ deletedAt: now, updatedAt: now, deletedWithCardId: cardId })
+        .where(inArray(schema.chats.id, chatIds))
+      return recordChatChanges(tx, chatIds.map(chatId => ({ chatId, chatChanged: true, messageIds: [] })))
+    },
+
+    /** Restores the chats that the deletion of `cardId` deleted, inside the transaction of the card restore. */
+    async restoreChatsOfCharacter(tx: Transaction, ownerId: string, cardId: string): Promise<ChatSyncPush[]> {
+      const chatIds = await chatsOfCharacter(tx, ownerId, cardId, { deleted: true })
+      if (chatIds.length === 0)
+        return []
+      await tx.update(schema.chats)
+        .set({ deletedAt: null, deletedWithCardId: null, updatedAt: new Date() })
+        .where(inArray(schema.chats.id, chatIds))
+      return recordChatChanges(tx, chatIds.map(chatId => ({ chatId, chatChanged: true, messageIds: [] })))
+    },
+
+    /**
+     * Locks the chats of a character before a card deletion or restore records its changes. The account cursor is
+     * locked last in each write, so the chats must be locked before it.
+     */
+    async lockChatsOfCharacter(tx: Transaction, ownerId: string, cardId: string) {
+      await chatsOfCharacter(tx, ownerId, cardId, { deleted: false })
+      await chatsOfCharacter(tx, ownerId, cardId, { deleted: true })
+    },
+
+    /** Sends the events of a committed write that another service ran. */
+    publishPushes(pushes: ChatSyncPush[]) {
+      emitOutcome({ pushes, newMessages: [] })
+    },
     backfillJoinedChatMessages,
 
     /**

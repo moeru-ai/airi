@@ -175,6 +175,82 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
       listener(push)
   }
 
+  /** What a committed write sends to the devices of the account. */
+  interface WriteOutcome {
+    recorded: RecordedChanges | undefined
+    document: SyncDocument
+  }
+
+  /** Sends the outcome of a committed write. Call it after the transaction of `removeInTransaction` or `restoreInTransaction`. */
+  function publishOutcome(ownerId: string, outcome: WriteOutcome | undefined) {
+    if (outcome)
+      emitPush(ownerId, outcome.recorded, outcome.document)
+  }
+
+  /**
+   * Marks a document as deleted and removes its content, inside the transaction of the caller.
+   *
+   * `revision` is the revision that the deleting device saw. Another device's later edit wins, so the deletion then
+   * fails with a conflict. Without `revision` the deletion takes the current revision: a deletion that follows from
+   * another deletion in the same transaction, for example the memory of a deleted card.
+   *
+   * @returns `undefined` when the document is already deleted or never existed.
+   */
+  async function removeInTransaction(tx: Transaction, ownerId: string, documentId: string, revision?: number): Promise<WriteOutcome | undefined> {
+    const document = await lockDocument(tx, ownerId, documentId)
+    // A retried deletion, or a document that never reached the server, needs no write.
+    if (!document || document.deletedAt)
+      return undefined
+    if (revision !== undefined && document.revision !== revision)
+      throw createConflictError('Another device changed the document', { revision: document.revision })
+
+    const now = new Date()
+    const nextRevision = document.revision + 1
+    const live = (await currentFieldsOfDocument(tx, ownerId, documentId)).filter(row => row.value !== null)
+    if (live.length > 0)
+      await tx.insert(fields).values(live.map(row => ({ ownerId, documentId, key: row.key, value: null, revision: nextRevision, updatedAt: now })))
+    const [updated] = await tx.update(documents)
+      .set({ revision: nextRevision, updatedAt: now, deletedAt: now })
+      .where(documentFilter(ownerId, documentId))
+      .returning()
+
+    await pruneHistory(tx, ownerId, documentId, nextRevision)
+    return { recorded: await recordDocumentChange(tx, ownerId, documentId), document: toWireDocument(updated, []) }
+  }
+
+  /**
+   * Restores a deleted document with the content that it had before its deletion, inside the transaction of the
+   * caller. The content takes a new revision, so each device downloads it again.
+   *
+   * @returns `undefined` when the document is not deleted, or when its content is gone after the retention time.
+   */
+  async function restoreInTransaction(tx: Transaction, ownerId: string, documentId: string): Promise<WriteOutcome | undefined> {
+    const document = await lockDocument(tx, ownerId, documentId)
+    if (!document?.deletedAt)
+      return undefined
+
+    // The deletion wrote a removal at its revision for each live field. The value before it is the latest one below.
+    const previous = (await tx.selectDistinctOn([fields.key])
+      .from(fields)
+      .where(and(fieldsFilter(ownerId, documentId), lt(fields.revision, document.revision)))
+      .orderBy(fields.key, desc(fields.revision)))
+      .filter(row => row.value !== null)
+    if (previous.length === 0)
+      return undefined
+
+    const now = new Date()
+    const nextRevision = document.revision + 1
+    await tx.insert(fields).values(previous.map(row => ({ ownerId, documentId, key: row.key, value: row.value, revision: nextRevision, updatedAt: now })))
+    const [updated] = await tx.update(documents)
+      .set({ revision: nextRevision, updatedAt: now, deletedAt: null })
+      .where(documentFilter(ownerId, documentId))
+      .returning()
+
+    await pruneHistory(tx, ownerId, documentId, nextRevision)
+    const current = previous.map(row => ({ key: row.key, revision: nextRevision, value: row.value }))
+    return { recorded: await recordDocumentChange(tx, ownerId, documentId), document: toWireDocument(updated, current) }
+  }
+
   function jsonByteLength(value: unknown) {
     return Buffer.byteLength(JSON.stringify(value), 'utf8')
   }
@@ -408,33 +484,20 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
      * document after `revision`. That device's edit has priority.
      */
     async remove(ownerId: string, documentId: string, revision: number) {
-      let recorded: RecordedChanges | undefined
-      let removed: SyncDocument | undefined
-      await db.transaction(async (tx) => {
-        const document = await lockDocument(tx, ownerId, documentId)
-        // A retried deletion, or a document that never reached the server, needs no write.
-        if (!document || document.deletedAt)
-          return
-        if (document.revision !== revision)
-          throw createConflictError('Another device changed the document', { revision: document.revision })
+      const outcome = await db.transaction(tx => removeInTransaction(tx, ownerId, documentId, revision))
+      publishOutcome(ownerId, outcome)
+    },
 
-        const now = new Date()
-        const nextRevision = document.revision + 1
-        const live = (await currentFieldsOfDocument(tx, ownerId, documentId)).filter(row => row.value !== null)
-        if (live.length > 0) {
-          await tx.insert(fields).values(live.map(row => ({ ownerId, documentId, key: row.key, value: null, revision: nextRevision, updatedAt: now })))
-        }
-        const [updated] = await tx.update(documents)
-          .set({ revision: nextRevision, updatedAt: now, deletedAt: now })
-          .where(documentFilter(ownerId, documentId))
-          .returning()
+    removeInTransaction,
+    restoreInTransaction,
+    publishOutcome,
 
-        await pruneHistory(tx, ownerId, documentId, nextRevision)
-        recorded = await recordDocumentChange(tx, ownerId, documentId)
-        removed = toWireDocument(updated, [])
-      })
-      if (removed)
-        emitPush(ownerId, recorded, removed)
+    /**
+     * Locks a document row for the rest of the transaction. A write that changes several documents locks each of them
+     * before it records a change, because the account cursor is locked last.
+     */
+    async lockInTransaction(tx: Transaction, ownerId: string, documentId: string) {
+      await lockDocument(tx, ownerId, documentId)
     },
 
     /** Calls `listener` after each committed write that the change feed records. */

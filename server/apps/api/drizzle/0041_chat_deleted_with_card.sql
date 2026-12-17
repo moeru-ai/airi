@@ -1,0 +1,1 @@
+ALTER TABLE "chats" ADD COLUMN "deleted_with_card_id" text;

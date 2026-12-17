@@ -288,6 +288,13 @@
       "when": 1797272901312,
       "tag": "0040_account_change_feed",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797535922339,
+      "tag": "0041_chat_deleted_with_card",
+      "breakpoints": true
     }
   ]
 }

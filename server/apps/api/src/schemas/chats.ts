@@ -58,6 +58,11 @@ export const chats = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
     deletedAt: timestamp('deleted_at'),
+    /**
+     * The character card whose deletion deleted this chat. A restore of the card restores the chats with its id,
+     * and not the chats that the user deleted alone.
+     */
+    deletedWithCardId: text('deleted_with_card_id'),
   },
 )
 
