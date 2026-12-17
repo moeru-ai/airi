@@ -32,6 +32,7 @@ import {
   AIRI_CHAT_ROUND_ID_HEADER,
   AIRI_CHAT_SESSION_ID_HEADER,
 } from '../libs/product-signals/headers'
+import { getSpeechBusContext, voicePaymentRequired } from '../services/speech/bus'
 import { composeAskQuestionsPrompt } from '../tools/ask-questions'
 import { composeDrawCardPrompt } from '../tools/draw-card'
 import { composeMemoryPrompt } from '../tools/memory'
@@ -3055,5 +3056,52 @@ describe('chat store contract', () => {
     })
     // The send commits its user message to the forked session.
     expect(persistSessionMessagesMock).toHaveBeenCalledWith('session-forked')
+  })
+
+  // https://github.com/moeru-ai/airi/issues/2655
+  // ROOT CAUSE:
+  // `chat.submit` resolves on storage acceptance while LLM generation fails later in `request.done`,
+  // so HTTP 402 responses never reached the voice host to pause continuous listening.
+  it('emits voicePaymentRequired when a submitted voice turn fails with HTTP 402 (Issue #2655)', async () => {
+    const events: Array<{ sessionId: string, turnId: string }> = []
+    const stop = getSpeechBusContext().on(voicePaymentRequired, ({ body }) => {
+      if (body)
+        events.push(body)
+    })
+    try {
+      const store = useChatStore()
+      llmStreamMock.mockRejectedValueOnce(new APICallError('Remote sent 402 response: {"error":"PAYMENT_REQUIRED","message":"Insufficient flux"}', {
+        response: new Response('{}', { status: 402 }),
+        responseBody: '{}',
+      }))
+
+      await store.submit({
+        sessionId: 'session-1',
+        messageId: 'voice-402',
+        text: 'Background dialogue',
+        inputMode: 'voice_dictation',
+      })
+
+      await vi.waitFor(() => expect(events).toEqual([{ sessionId: 'session-1', turnId: 'voice-402' }]))
+
+      llmStreamMock.mockRejectedValueOnce(new APICallError('Remote sent 500 response: {}', {
+        response: new Response('{}', { status: 500 }),
+        responseBody: '{}',
+      }))
+
+      await store.submit({
+        sessionId: 'session-1',
+        messageId: 'voice-500',
+        text: 'Ordinary server error',
+        inputMode: 'voice_dictation',
+      })
+
+      await vi.waitFor(() => expect(llmStreamMock).toHaveBeenCalledTimes(2))
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(events).toEqual([{ sessionId: 'session-1', turnId: 'voice-402' }])
+    }
+    finally {
+      stop()
+    }
   })
 })

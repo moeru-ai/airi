@@ -1,5 +1,8 @@
 import type { ChatFailure } from '@proj-airi/core-agent'
 
+import { errorMessageFrom } from '@moeru/std'
+import { classifyFailure } from '@proj-airi/core-agent'
+
 /** A card kind with its own title and hint. Each one comes from the origin of a failure, never from its text. */
 export type ChatErrorKind
   = | 'setup'
@@ -13,6 +16,8 @@ export type ChatErrorKind
     | 'not-found'
     | 'bad-request'
     | 'server'
+
+const PAYMENT_REQUIRED_PATTERN = /\b(?:http|status(?:\s+code)?|sent)\s*402\b|\b402\s*(?:response|payment[\s_-]*required)\b|PAYMENT_REQUIRED|insufficient[\s_-]*flux/i
 
 function upstreamKind(status: number): ChatErrorKind | undefined {
   if (status === 401 || status === 403)
@@ -47,4 +52,33 @@ export function chatErrorKindOf(failure: ChatFailure): ChatErrorKind | undefined
     case 'upstream':
       return upstreamKind(failure.status)
   }
+}
+
+function hasPaymentRequiredStatus(error: unknown, visited = new Set<unknown>()): boolean {
+  if (typeof error !== 'object' || error === null || visited.has(error))
+    return false
+  visited.add(error)
+
+  const record = error as { status?: unknown, statusCode?: unknown, response?: { status?: unknown }, cause?: unknown }
+  if (record.status === 402 || record.statusCode === 402 || record.response?.status === 402)
+    return true
+
+  return record.cause !== undefined && hasPaymentRequiredStatus(record.cause, visited)
+}
+
+/**
+ * Reports whether an error indicates HTTP 402 or insufficient Flux credit.
+ * Checks structured failure metadata first, then falls back to serialized
+ * messages that crossed IPC or WebSocket boundaries.
+ */
+export function isPaymentRequiredError(error: unknown): boolean {
+  const failure = classifyFailure(error)
+  if (failure && chatErrorKindOf(failure) === 'no-credit')
+    return true
+
+  if (hasPaymentRequiredStatus(error))
+    return true
+
+  const message = typeof error === 'string' ? error : errorMessageFrom(error)
+  return typeof message === 'string' && PAYMENT_REQUIRED_PATTERN.test(message)
 }

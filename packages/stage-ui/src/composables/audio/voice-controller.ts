@@ -6,6 +6,11 @@ import { markRaw, onScopeDispose, shallowRef, watch } from 'vue'
 
 import { useSettingsAudioDevice } from '../../stores/settings/audio-device'
 
+export interface UseVoiceControllerOptions extends Omit<VoiceControllerOptions<AudioNode>, 'audio'> {
+  /** Handles a failed speech input attempt with the original error object before display formatting. */
+  onInputError?: (error: unknown) => void
+}
+
 /**
  * Binds controller observations to Vue.
  *
@@ -13,26 +18,32 @@ import { useSettingsAudioDevice } from '../../stores/settings/audio-device'
  * plugin observations to the new input, and the old device closes once nothing subscribes to it.
  * The playback of the speech is a Web Audio graph, so output plugins can connect `AudioNode` consumers to it.
  */
-export function useVoiceController(options: Omit<VoiceControllerOptions<AudioNode>, 'audio'>) {
+export function useVoiceController(options: UseVoiceControllerOptions) {
+  const { onInputError, ...controllerOptions } = options
   const devices = useSettingsAudioDevice()
   const state = shallowRef<SpeechInputAttemptState>()
   const snapshot = shallowRef<TranscriptDocument>()
   const error = shallowRef<string>()
   let inputId: string | undefined
   let stopState: (() => void) | undefined
-  const controller = markRaw(new VoiceController<AudioNode>({ ...options, audio: devices.input }))
+  const controller = markRaw(new VoiceController<AudioNode>({ ...controllerOptions, audio: devices.input }))
   watch(() => devices.input, input => controller.replaceAudio(input), { flush: 'sync' })
 
   controller.onInput((attempt) => {
     inputId = attempt.id
-    error.value = undefined
+    if (!onInputError)
+      error.value = undefined
     snapshot.value = undefined
 
     stopState?.()
     stopState = attempt.subscribe((next) => {
       state.value = next
-      if (next.phase === 'settled' && next.outcome.status === 'failed')
-        error.value = errorMessageFrom(next.outcome.error)
+      if (next.phase === 'settled' && next.outcome.status === 'failed') {
+        if (onInputError)
+          onInputError(next.outcome.error)
+        else
+          error.value = errorMessageFrom(next.outcome.error)
+      }
     })
   })
 

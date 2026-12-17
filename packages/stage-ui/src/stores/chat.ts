@@ -40,6 +40,7 @@ import { storedFor } from '../libs/bubble-cards/card-storage'
 import { readCardNow } from '../libs/bubble-cards/recipe-card-check'
 import { recipeScriptOf } from '../libs/bubble-cards/recipe-scripts'
 import { inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
+import { isPaymentRequiredError } from '../libs/chat-error'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
 import { encodeImageSmaller } from '../libs/encode-image-smaller'
@@ -52,7 +53,7 @@ import {
   AIRI_CHAT_SESSION_ID_HEADER,
 } from '../libs/product-signals/headers'
 import { fitRequestSize } from '../libs/request-size-budget'
-import { getSpeechBusContext, voiceGenerationEnded } from '../services/speech/bus'
+import { getSpeechBusContext, voiceGenerationEnded, voicePaymentRequired } from '../services/speech/bus'
 import { projectApprovalHistory } from '../tools/approval-projection'
 import { ASK_QUESTIONS_TOOL_NAME, askQuestionsContent, composeAskQuestionsPrompt, createAskQuestionsTool } from '../tools/ask-questions'
 import { createCardEventTool } from '../tools/card-event'
@@ -2383,7 +2384,13 @@ export const useChatStore = defineStore('chat', () => {
       if (payload.audioTranscriptPending && !liveTranscripts.has(key))
         liveTranscripts.set(key, Promise.withResolvers<void>())
       const request = startSend(payload)
-      const failure = request.done.then(() => undefined, error => droppedTurns.has(key) ? error : appendSendError(payload.sessionId, error))
+      const failure = request.done.then(() => undefined, (error) => {
+        if (droppedTurns.has(key))
+          return error
+        if (isPaymentRequiredError(error))
+          getSpeechBusContext().emit(voicePaymentRequired, { sessionId: payload.sessionId, turnId: payload.messageId })
+        return appendSendError(payload.sessionId, error)
+      })
       try {
         return await request.accepted
       }
