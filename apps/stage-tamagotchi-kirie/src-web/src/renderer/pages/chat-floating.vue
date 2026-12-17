@@ -7,7 +7,7 @@ import { getHostEventaContext, useHostEventaInvoke, useHostMouseAroundWindowBord
 import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { ChatSessionsDrawer } from '@proj-airi/stage-ui/components'
 import { useDanmakuFeedExpiry } from '@proj-airi/stage-ui/composables/use-danmaku-feed-expiry'
-import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
+import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { refDebounced, usePreferredReducedMotion } from '@vueuse/core'
 import { animate, createSpring } from 'animejs'
@@ -35,7 +35,7 @@ import { useChatDraftHandover } from '../composables/use-chat-draft-handover'
 import { dismissOverlays, useChatFloatingClickThrough } from '../composables/use-chat-floating-click-through'
 import { useControlsIslandStore } from '../stores/controls-island'
 
-const { activeCard } = storeToRefs(useAiriCardStore())
+const { windowCharacter } = storeToRefs(useWindowCharacterStore())
 const sessionsDrawerOpen = shallowRef(false)
 const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('interactive-area')
 const { t } = useI18n()
@@ -315,7 +315,7 @@ function handleArrowKey(event: KeyboardEvent, applyDelta: (delta: ChatFloatingDe
               >
                 <span :class="['i-solar:chat-line-bold']" />
               </span>
-              <span :class="['truncate text-sm font-medium']">{{ activeCard?.name || 'AIRI' }}</span>
+              <span :class="['truncate text-sm font-medium']">{{ windowCharacter?.name || 'AIRI' }}</span>
             </button>
             <div :class="['mx-0.5 h-4 w-px shrink-0', 'bg-neutral-200 dark:bg-neutral-700']" />
             <div :class="['flex shrink-0 items-center gap-0.5', characterOnLeft ? 'flex-row-reverse' : '']">

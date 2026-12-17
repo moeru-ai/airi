@@ -17,6 +17,7 @@ import SessionsDialog from './sessions-dialog.vue'
 import { useAnalytics } from '../../../../composables/use-analytics'
 import { useBreakpoints } from '../../../../composables/use-breakpoints'
 import { chatSessionsRepo } from '../../../../database/repos/chat-sessions.repo'
+import { useWindowCharacterStore } from '../../../../stores/character/window-character'
 import { useChatStore } from '../../../../stores/chat'
 import { normalizeSessionQuery, searchSessions } from '../../../../stores/chat/session-search'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
@@ -52,7 +53,8 @@ const now = useNow({ interval: 60_000 })
 const chatSession = useChatSessionStore()
 const chat = useChatStore()
 const { sessionMetas, sessionMessages, activeSessionId } = storeToRefs(chatSession)
-const { activeCardId, cards } = storeToRefs(useAiriCardStore())
+const { cards } = storeToRefs(useAiriCardStore())
+const { windowCharacterId } = storeToRefs(useWindowCharacterStore())
 // The list keeps its place in memory, so a closed and reopened list shows it again.
 const { place: listPlace } = storeToRefs(useChatSessionsViewStore())
 const { trackChatSessionSelected } = useAnalytics()
@@ -61,7 +63,7 @@ const { trackChatSessionSelected } = useAnalytics()
 // second click from creating an orphan session while the first is pending.
 const isCreatingSession = ref(false)
 
-const currentCharacterId = computed(() => activeCardId.value)
+const currentCharacterId = computed(() => windowCharacterId.value)
 /** The current character, for the title, the new-chat button, and the empty state of the list. */
 const currentCharacter = computed(() => {
   const card = cards.value.get(currentCharacterId.value)

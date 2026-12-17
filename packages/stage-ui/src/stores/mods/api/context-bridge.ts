@@ -11,7 +11,7 @@ import { isStageTamagotchi, isStageWeb } from '@proj-airi/stage-shared'
 import { useBroadcastChannel } from '@vueuse/core'
 import { Mutex } from 'es-toolkit'
 import { nanoid } from 'nanoid'
-import { defineStore, storeToRefs } from 'pinia'
+import { defineStore } from 'pinia'
 import { computed, ref, shallowReactive, toRaw, watch } from 'vue'
 
 import { ChatAssetTooLargeError, chatEventAttachmentsOf, MAX_CHAT_ASSET_BYTES, readChatAsset } from '../../../libs/chat-assets'
@@ -19,12 +19,12 @@ import { getSpeechBusContext, voiceGenerationEnded } from '../../../services/spe
 import { getEventSourceKey, getMetadataSourceLabel } from '../../../utils/event-source'
 import { useLlmStreamingControlStore } from '../../ai/chat-llm/streaming-control'
 import { useCharacterOrchestratorStore } from '../../character'
+import { useCharacterRuntimeConfig } from '../../character/runtime-config'
 import { useChatStore } from '../../chat'
 import { useChatContextStore } from '../../chat/context-store'
 import { useChatSessionStore } from '../../chat/session-store'
 import { useChatStreamStore } from '../../chat/stream-store'
 import { useContextObservabilityStore } from '../../devtools/context-observability'
-import { useConsciousnessStore } from '../../modules/consciousness'
 import { useModsServerChannelStore } from './channel-server'
 import { createContextChannel } from './context-channel'
 
@@ -61,8 +61,7 @@ export const useContextBridgeStore = defineStore('mods:api:context-bridge', () =
   const serverChannelStore = useModsServerChannelStore()
   const contextObservability = useContextObservabilityStore()
   const characterOrchestratorStore = useCharacterOrchestratorStore()
-  const consciousnessStore = useConsciousnessStore()
-  const { activeTemperature, activeTopP } = storeToRefs(consciousnessStore)
+  const runtimeConfig = useCharacterRuntimeConfig()
   const streamingControl = useLlmStreamingControlStore()
 
   type SparkNotifyBridgeMessage
@@ -963,11 +962,12 @@ export const useContextBridgeStore = defineStore('mods:api:context-bridge', () =
             // An input for a session without a usable chat model gets no reply.
             if (!chatOrchestrator.chatReadyFor(targetSessionId))
               return
+            const consciousness = (runtimeConfig.resolveForSession(targetSessionId) ?? runtimeConfig.resolveAccountDefaults()).consciousness
             await chatOrchestrator.send({
               sessionId: targetSessionId,
               text: messageText,
-              temperature: activeTemperature.value,
-              topP: activeTopP.value,
+              temperature: consciousness.temperature,
+              topP: consciousness.topP,
               input: event.type === 'input:text:voice'
                 ? {
                     type: 'input:text:voice',

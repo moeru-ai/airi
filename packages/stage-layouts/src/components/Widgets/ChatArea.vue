@@ -4,6 +4,7 @@ import type { ChatComposerController, ChatImageAttachment } from '@proj-airi/sta
 import { useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { ChatArchivedSessionCallout, ChatComposerAddMenu, ChatComposerVoiceInput, ChatImageAttachmentPreview, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatImages, useStartVoiceCall, VoicePresence } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
+import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
@@ -51,8 +52,9 @@ const lastEnterTime = ref(0)
 const { themeColorsHueDynamic } = storeToRefs(useSettings())
 const { activeChatReady: chatReady, activeChatArchived: chatArchived } = storeToRefs(useChatStore())
 const cardStore = useAiriCardStore()
+const { windowCharacter } = storeToRefs(useWindowCharacterStore())
 // Without a character the history shows the empty state. A provider callout would point at the wrong fix.
-const noCharacter = computed(() => cardStore.ready && !cardStore.activeCard)
+const noCharacter = computed(() => cardStore.ready && !windowCharacter.value)
 const authStore = useAuthStore()
 
 const replyTarget = props.composer.replyTarget
