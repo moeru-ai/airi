@@ -637,7 +637,10 @@ describe('createMcpManager', () => {
 
     await manager.callTool({ name: 'airi-terminal::computer_act', arguments: { candidateId: 'candidate-1' }, requestId: request.id, attribution }, 71)
 
-    expect(reviewAuto).toHaveBeenCalledWith(expect.objectContaining({ card: expect.objectContaining({ targetName: 'Save', targetCandidateId: 'candidate-1', groundingSnapshotId: 'snapshot-1' }) }), expect.any(AbortSignal))
+    expect(reviewAuto).toHaveBeenCalledWith(expect.objectContaining({
+      turnId: attribution.turnId,
+      card: expect.objectContaining({ targetName: 'Save', targetCandidateId: 'candidate-1', groundingSnapshotId: 'snapshot-1' }),
+    }), expect.any(AbortSignal))
     expect(clientMocks.privateRequest).toHaveBeenCalledWith(expect.objectContaining({ method: 'airi/computer-use/execute-prepared' }), expect.anything(), expect.anything())
   })
 

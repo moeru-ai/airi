@@ -13,7 +13,7 @@ import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared
 import { bundledTerminalServerName } from '@proj-airi/stage-shared/terminal-approval'
 import { ChatBackgroundTasks, ChatHistory } from '@proj-airi/stage-ui/components'
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
-import { ChatApprovalCard, ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
+import { ChatApprovalCard, ChatArchivedSessionCallout, ChatComposerNotices, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, ChatSendFlight, ChatTaskContextPanel, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { LIST_ROW_TRANSITION, useAnalytics, useListReorderMotion } from '@proj-airi/stage-ui/composables'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
@@ -675,6 +675,17 @@ defineExpose({
         </p>
         <div :class="['w-full shrink-0 overflow-hidden bg-transparent']">
           <div :class="['px-1 pb-1 empty:hidden']">
+            <ChatTaskContextPanel
+              :key="activeSessionId"
+              :session-id="activeSessionId"
+              :state="chatStore.taskContexts"
+              :enable="chatStore.enableTaskContexts"
+              :disable="chatStore.disableTaskContexts"
+              :create="chatStore.createTaskContext"
+              :select="chatStore.selectTaskContext"
+              :pin="chatStore.pinTaskEvidence"
+              :revoke="chatStore.revokeTaskEvidence"
+            />
             <ChatComposerNotices />
           </div>
           <ChatReplyPreview
