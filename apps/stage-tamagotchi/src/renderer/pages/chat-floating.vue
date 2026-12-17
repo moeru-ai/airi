@@ -7,7 +7,7 @@ import type { ChatDockLayout } from '../composables/use-chat-dock-turn'
 
 import { getElectronEventaContext, useElectronEventaInvoke, useElectronMouseAroundWindowBorder, useElectronMouseInElement } from '@proj-airi/electron-vueuse'
 import { isElectronWindow } from '@proj-airi/stage-shared'
-import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { CharacterRail, ChatSessionsDrawer, useSwipeBack } from '@proj-airi/stage-ui/components'
 import { useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
 import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-pick'
@@ -160,7 +160,7 @@ useBackdropSurface(windowIsland, { enabled: shellShown })
 const nativeGlass = isElectronWindow(window) && window.platform === 'darwin'
 const glassBackdrop = computed(() => nativeGlass && !danmaku.value)
 // The danmaku feed starts with its composer folded, because it is mostly read.
-const composerFolded = useDeviceSetting('layout/chat-window.danmaku-composer-folded', true)
+const composerFolded = useDeviceSetting(defineDeviceSetting('chat-window', 'danmaku-composer-folded'), true)
 // Fade on hover, which the main window's controls island switches, turns the
 // folded danmaku feed passive: the history only follows new messages, and it
 // fades out and passes clicks through under the cursor. The header and the

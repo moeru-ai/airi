@@ -1,6 +1,10 @@
-import { getDeviceSettingValue, useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineDeviceSetting, defineProfileSetting, getDeviceSettingValue, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { boolean, parse, record, string } from 'valibot'
+
+// The settings that this module reads and writes.
+defineProfileSetting('sync', 'preferences', { syncGroup: 'none' })
+defineDeviceSetting('telemetry', 'feature-flags')
 
 /**
  * The kinds of data that sync to the signed-in account. Each kind has its own switch.
@@ -59,14 +63,14 @@ function experimentChoicesOf(flagPreferences: Record<string, boolean>): Record<s
 export const useSyncPreferencesStore = defineStore('sync-preferences', () => {
   // Read once, only for the first value below. It never writes the feature flag preferences.
   // An unreadable value gives the default, so each sync takes its default.
-  const rawFlags = getDeviceSettingValue('telemetry/feature-flags')
+  const rawFlags = getDeviceSettingValue('telemetry.feature-flags')
   const flagPreferences = rawFlags !== undefined ? deserializePreferences(rawFlags) : {}
 
   /**
    * Only a switch that the user changed has an entry.
    * The first value applies only while the profile has no saved preferences, and storage keeps it from then on.
    */
-  const preferences = useProfileSetting<Record<string, boolean>>('sync/preferences', () => experimentChoicesOf(flagPreferences), {
+  const preferences = useProfileSetting<Record<string, boolean>>('sync.preferences', () => experimentChoicesOf(flagPreferences), {
     deserialize: deserializePreferences,
   })
 

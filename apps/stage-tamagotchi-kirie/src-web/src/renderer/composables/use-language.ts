@@ -1,8 +1,11 @@
 import type { Ref } from 'vue'
 
-import { getProfileSettingValue } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, getProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+
+// The settings that this module reads and writes.
+defineProfileSetting('app', 'language', { syncGroup: 'preferences', mirror: 'settings/language' })
 
 /**
  * Manages language sync between renderer and main process, guarding
@@ -26,7 +29,7 @@ export function useLanguage(
   setLocale: (locale: string) => Promise<unknown> | unknown,
 ) {
   const i18n = useI18n()
-  const persistedLanguage = getProfileSettingValue<string>('preferences/language')
+  const persistedLanguage = getProfileSettingValue<string>('app.language')
   const hasPersistedLanguage = typeof persistedLanguage === 'string' && persistedLanguage !== ''
   let isLocaleSynced = false
 

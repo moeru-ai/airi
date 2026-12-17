@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { filterExposed } from '../../libs/home-assistant/exposure'
 import { useHomeAssistantStore } from './home-assistant'
 
-const allowedKey = 'integrations/home-assistant.allowed-entities'
+const allowedKey = 'home-assistant.allowed-entities'
 
 describe('home assistant store', () => {
   // https://github.com/moeru-ai/airi/pull/2903#discussion_r4241653854

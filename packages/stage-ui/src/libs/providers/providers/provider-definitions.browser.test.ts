@@ -12,7 +12,7 @@ import './index'
 const translate = ((key: string) => key) as ProviderTranslator
 
 afterEach(() => {
-  softDeleteProfileSetting('preferences/language')
+  softDeleteProfileSetting('app.language')
 })
 
 it.each([
@@ -20,7 +20,7 @@ it.each([
   { locale: 'zh-Hans', language: 'zh' },
 ])('accepts each Sherpaw model with the saved $locale language and rejects unsupported IDs', async ({ locale, language }) => {
   await page.viewport(1280, 720)
-  seedProfileSetting('preferences/language', locale)
+  seedProfileSetting('app.language', locale)
   const definition = getDefinedProvider('sherpaw-transcription')
   if (!definition)
     throw new Error('The Sherpaw transcription provider is not registered.')

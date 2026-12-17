@@ -41,9 +41,9 @@ describe('useServerChannelSettingsStore', async () => {
   let pinia: ReturnType<typeof createPinia>
 
   beforeEach(() => {
-    seedDeviceSetting('integrations/server-channel.hostname', '127.0.0.1')
-    seedDeviceSetting('integrations/server-channel.auth-token', 'existing-token')
-    seedDeviceSetting('integrations/server-channel.websocket-tls-config', null)
+    seedDeviceSetting('server-channel.hostname', '127.0.0.1')
+    seedDeviceSetting('server-channel.auth-token', 'existing-token')
+    seedDeviceSetting('server-channel.websocket-tls-config', null)
     pinia = createPinia()
     setActivePinia(pinia)
     invokeMocks.getConfig.mockClear()

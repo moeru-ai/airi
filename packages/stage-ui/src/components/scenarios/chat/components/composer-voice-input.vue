@@ -13,7 +13,7 @@ import type { ChatToolReference } from '../../../../types/chat'
 import type { MobileVoiceHoldZone } from '../composables/mobile-voice-hold-gesture'
 import type { VoiceComposerSend } from '../composables/use-voice-composer'
 
-import { useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { BasicButton, DropdownMenu, MenuItem, MenuLabel, MenuRadioItem, MenuSeparator, MenuSwitchItem } from '@proj-airi/ui'
 import { onLongPress, useEventListener } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
@@ -105,7 +105,7 @@ const WALKIE_CANCEL_DISTANCE_PX = 56
 const MODES = ['transcription', 'walkie', 'audio'] as const satisfies readonly ComposerVoiceMode[]
 
 const { t } = useI18n()
-const storedMode = useProfileSetting<ComposerVoiceMode>('preferences/chat.composer-voice-mode', 'transcription')
+const storedMode = useProfileSetting<ComposerVoiceMode>(defineProfileSetting('chat', 'composer-voice-mode', { syncGroup: 'preferences' }), 'transcription')
 /** A stored value from another release can be unknown. It falls back to dictation, which is the default. */
 const mode = computed<ComposerVoiceMode>({
   get: () => (MODES as readonly string[]).includes(storedMode.value) ? storedMode.value : 'transcription',

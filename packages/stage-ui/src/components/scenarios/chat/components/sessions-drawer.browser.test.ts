@@ -64,8 +64,8 @@ function sessionMeta(sessionId: string, title: string, updatedAt: number): ChatS
 function createSessionsPinia() {
   const pinia = createPinia()
   // The list shows the conversations of the selected character. The card store reads the selection when it starts.
-  seedProfileSetting('preferences/card.active-id', 'default')
-  onTestFinished(() => softDeleteProfileSetting('preferences/card.active-id'))
+  seedProfileSetting('card.active-id', 'default')
+  onTestFinished(() => softDeleteProfileSetting('card.active-id'))
   pinia.state.value = {
     'chat-session-selection': {
       activeSessionId: 'session-b',

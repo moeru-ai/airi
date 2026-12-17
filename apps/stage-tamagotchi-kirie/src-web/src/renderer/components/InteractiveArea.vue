@@ -9,7 +9,7 @@ import type { ChatDraftHandover } from '../../shared/eventa'
 
 import { useHostEventaInvoke } from '@proj-airi/stage-host-context'
 import { useChatInterruption } from '@proj-airi/stage-layouts/composables/use-chat-interruption'
-import { useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { ChatBackgroundTasks, ChatHistory } from '@proj-airi/stage-ui/components'
 import { ChatArchivedSessionCallout, ChatImageAttachmentPreview, chatOwnerSendKey, ChatProviderSetupCallout, ChatReplyPreview, ChatSendButton, useChatComposer, useChatImages, VoiceInputButton } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useBackgroundStore } from '@proj-airi/stage-ui/stores/background'
@@ -138,7 +138,7 @@ const { openImagePreview } = journalPreviewStore
 const DOUBLE_ENTER_INTERVAL_MS = 300
 const TRAILING_NEWLINES_REGEX = /[\r\n]+$/
 type SendMode = 'enter' | 'ctrl-enter' | 'double-enter'
-const sendMode = useProfileSetting<SendMode>('preferences/chat.send-mode', 'enter')
+const sendMode = useProfileSetting<SendMode>(defineProfileSetting('chat', 'send-mode', { syncGroup: 'preferences' }), 'enter')
 const toolCallRenderers = {
   image_journal: JournalToolCallBlock,
   text_journal: JournalToolCallBlock,

@@ -3,7 +3,7 @@ import type {} from 'pinia-plugin-synced'
 import type { DeviceSetupFeature } from '../libs/onboarding/device-setup-pages'
 
 import { speakerModel } from '@proj-airi/stage-shared/speaker-model'
-import { getProfileSettingValue, setProfileSettingValue, softDeleteProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, getProfileSettingValue, setProfileSettingValue, softDeleteProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { number, object, picklist, record, safeParse, string } from 'valibot'
 import { computed, ref, watch } from 'vue'
@@ -14,6 +14,10 @@ import { useAuthStore } from './auth'
 import { useDevicePermissionsStore } from './device-permissions'
 import { useProviderConfigStore } from './providers/config'
 import { useVoiceprintStore } from './voiceprint'
+
+// The settings that this module reads and writes.
+defineProfileSetting('onboarding', 'legacy-completed', { syncGroup: 'none' })
+defineProfileSetting('onboarding', 'legacy-skipped', { syncGroup: 'none' })
 
 const essentialProviderIds = ['openai', 'azure-openai', 'anthropic', 'google-generative-ai', 'openrouter-ai', 'ollama', 'deepseek', 'openai-compatible', 'official-provider'] as const
 const credentialBasedEssentialProviderIds = ['openai', 'azure-openai', 'anthropic', 'google-generative-ai', 'openrouter-ai', 'deepseek'] as const
@@ -61,7 +65,7 @@ export const sharedOnboardingSteps: readonly SharedOnboardingStep[] = Object.fre
   { id: 'permissions', version: 1, scope: 'device' },
 ])
 
-const stepRecordsKey = 'preferences/onboarding.steps'
+const stepRecordsKey = defineProfileSetting('onboarding', 'steps', { syncGroup: 'preferences' })
 const stepRecordsSchema = record(string(), object({
   version: number(),
   outcome: picklist(['done', 'later']),
@@ -82,10 +86,10 @@ function readStepRecords(): Record<string, OnboardingStepRecord> {
   // NOTICE:
   // Older versions stored only `onboarding/completed` and `onboarding/skipped` (migrated to legacy setting keys).
   // Give each step of that time a record at version 1, so an upgrade does not reopen onboarding.
-  const legacyCompleted = getProfileSettingValue('preferences/onboarding.legacy-completed') === true
-    || getProfileSettingValue('preferences/onboarding.legacy-completed') === 'true'
-  const legacySkipped = getProfileSettingValue('preferences/onboarding.legacy-skipped') === true
-    || getProfileSettingValue('preferences/onboarding.legacy-skipped') === 'true'
+  const legacyCompleted = getProfileSettingValue('onboarding.legacy-completed') === true
+    || getProfileSettingValue('onboarding.legacy-completed') === 'true'
+  const legacySkipped = getProfileSettingValue('onboarding.legacy-skipped') === true
+    || getProfileSettingValue('onboarding.legacy-skipped') === 'true'
   if (legacyCompleted || legacySkipped) {
     const at = Date.now()
     const outcome: OnboardingStepOutcome = legacyCompleted ? 'done' : 'later'
@@ -94,8 +98,8 @@ function readStepRecords(): Record<string, OnboardingStepRecord> {
     const legacyStepIds = ['welcome', 'provider-selection', 'provider-configuration', 'model-selection', 'analytics-notice', 'step-permissions']
     const migrated = Object.fromEntries(legacyStepIds.map(id => [id, { version: 1, outcome, at }]))
     setProfileSettingValue(stepRecordsKey, { ...migrated, ...parseStepRecords() })
-    softDeleteProfileSetting('preferences/onboarding.legacy-completed')
-    softDeleteProfileSetting('preferences/onboarding.legacy-skipped')
+    softDeleteProfileSetting('onboarding.legacy-completed')
+    softDeleteProfileSetting('onboarding.legacy-skipped')
   }
 
   return parseStepRecords()

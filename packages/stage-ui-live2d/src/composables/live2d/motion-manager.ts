@@ -8,11 +8,15 @@ import type { Live2DFocusBiasController, Live2DFocusTarget } from './focus-bias'
 import type { Live2DMotionSpringController } from './motion-control-spring'
 import type { Live2DTouchReactionOffsets } from './touch'
 
-import { getProfileSettingValue } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, getProfileSettingValue } from '@proj-airi/stage-shared/storage'
 
 import { sampleLive2DBreath } from '../../stores/motion-control'
 import { useLive2DIdleEyeFocus } from './animation'
 import { live2DPoseAngleDegrees } from './focus-bias'
+
+// The settings that this module reads and writes.
+defineProfileSetting('avatar', 'selected-runtime-motion-group', { syncGroup: 'none' })
+defineProfileSetting('avatar', 'selected-runtime-motion-index', { syncGroup: 'none' })
 
 type CubismModel = Cubism4InternalModel['coreModel']
 type CubismEyeBlink = Cubism4InternalModel['eyeBlink']
@@ -102,8 +106,8 @@ export function useMotionUpdatePluginBreathControl(
 }
 
 export function readSelectedIdleMotion(): { group: string, index: number } | undefined {
-  const group = getProfileSettingValue<string>('modelSettings/selected-runtime-motion-group')
-  const rawIndex = getProfileSettingValue<number | string>('modelSettings/selected-runtime-motion-index')
+  const group = getProfileSettingValue<string>('avatar.selected-runtime-motion-group')
+  const rawIndex = getProfileSettingValue<number | string>('avatar.selected-runtime-motion-index')
   const index = typeof rawIndex === 'number'
     ? rawIndex
     : typeof rawIndex === 'string'

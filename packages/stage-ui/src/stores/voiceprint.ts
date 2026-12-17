@@ -2,7 +2,7 @@ import type { SpeakerVoiceprint } from '@sherpaw/speaker-diarization'
 
 import type { StoredVoiceprint } from '../libs/voice/voiceprint'
 
-import { deleteDeviceSetting, getDeviceSettingValue, setDeviceSettingValue, useDeviceSetting } from '@proj-airi/stage-shared/storage'
+import { defineDeviceSetting, deleteDeviceSetting, getDeviceSettingValue, setDeviceSettingValue, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
 import { object, safeParse } from 'valibot'
@@ -10,14 +10,17 @@ import { computed } from 'vue'
 
 import { storedVoiceprintSchema, toStoredVoiceprint, usableVoiceprint, voiceprintFields } from '../libs/voice/voiceprint'
 
+// The settings that this module reads and writes.
+defineDeviceSetting('voiceprint', 'deleted-at')
+
 /** A voiceprint that the current voiceprint model can use. */
 export interface UsableVoiceprint {
   readonly record: StoredVoiceprint
   readonly voiceprint: SpeakerVoiceprint
 }
 
-const STORAGE_KEY = 'voiceprint/records'
-const LEGACY_STORAGE_KEY = 'voiceprint/legacy-single'
+const STORAGE_KEY = defineDeviceSetting('voiceprint', 'records')
+const LEGACY_STORAGE_KEY = defineDeviceSetting('voiceprint', 'legacy-single')
 /** The label of the voiceprint that the move below keeps. The user can rename it. */
 const LEGACY_LABEL = 'Default'
 const NO_RECORDS: readonly StoredVoiceprint[] = Object.freeze([])
@@ -60,7 +63,7 @@ export const useVoiceprintStore = defineStore('voiceprint', () => {
     deserialize: raw => typeof raw === 'string' ? JSON.parse(raw) : raw,
   })
   /** Unix time in milliseconds of the last deletion of all voiceprints. An enrollment that started before it must not save. */
-  const deletedAt = useDeviceSetting<number>('voiceprint/deleted-at', 0)
+  const deletedAt = useDeviceSetting<number>('voiceprint.deleted-at', 0)
 
   /** The saved records. A record that does not match the schema counts as no voiceprint. */
   const records = computed<readonly StoredVoiceprint[]>(() => {

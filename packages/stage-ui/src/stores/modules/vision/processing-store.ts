@@ -1,9 +1,12 @@
 import { errorMessageFrom } from '@moeru/std'
-import { useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 
 import { reportActivity, useVisionActivityStore } from './activity'
+
+// The settings that this module reads and writes.
+defineProfileSetting('vision', 'capture-interval-ms', { syncGroup: 'preferences' })
 
 export interface VisionTickOutcome {
   capturedAt?: number
@@ -40,7 +43,7 @@ function countInWindow(history: number[], windowMs: number) {
 export const useVisionProcessingStore = defineStore('vision-processing', () => {
   const activityStore = useVisionActivityStore()
   const captureIntervalMs = useProfileSetting<number>(
-    'defaults/vision.capture-interval-ms',
+    'vision.capture-interval-ms',
     DEFAULT_CAPTURE_INTERVAL_MS,
   )
 

@@ -32,7 +32,7 @@ const voiceCatalog = {
 const savedCredentials = { apiKey: 'saved-minimax-key', baseUrl: 'https://api.minimax.io' }
 
 /** The profile setting that holds the providers of the user. */
-const providersSettingKey = 'connections/providers.configured'
+const providersSettingKey = 'providers.configured'
 
 function storeConfiguredProvider(config: Record<string, unknown>) {
   seedProfileSetting(providersSettingKey, {

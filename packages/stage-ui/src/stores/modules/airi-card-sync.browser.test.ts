@@ -381,7 +381,7 @@ describe('card synchronization across windows', () => {
       expect(leader.cards.activeCardId).toBe(starterCardId)
       // Found in the review of https://github.com/moeru-ai/airi/pull/3702
       // An account owns the card now. A later account must not replace it, because the removal would sync back.
-      await expect.poll(() => getProfileSettingValue('preferences/card.starter-seed')).toBeNull()
+      await expect.poll(() => getProfileSettingValue('card.starter-seed')).toBeNull()
     })
   })
 
@@ -425,7 +425,7 @@ describe('card synchronization across windows', () => {
     await follower.cards.activateCard(cardId)
 
     expect(leader.cards.activeCardId).toBe(cardId)
-    expect(getProfileSettingValue('preferences/card.active-id')).toBe(cardId)
+    expect(getProfileSettingValue('card.active-id')).toBe(cardId)
     expect(traffic.mock.calls.filter(([message]) => JSON.stringify(message).includes('replaceState'))).toHaveLength(0)
     expect(onError).not.toHaveBeenCalled()
   })
@@ -642,7 +642,7 @@ describe('card synchronization across windows', () => {
 
       await vi.waitFor(() => expect(put).toHaveBeenCalled())
       expect(await trashRepo.get('character', cardId)).toBeUndefined()
-      expect(getProfileSettingValue<Array<{ id: string }>>('preferences/card.trash-held')).toEqual(expect.arrayContaining([expect.objectContaining({ id: cardId })]))
+      expect(getProfileSettingValue<Array<{ id: string }>>('card.trash-held')).toEqual(expect.arrayContaining([expect.objectContaining({ id: cardId })]))
       // The Stage left the removed card although the recycle bin write failed.
       // Found in the review of https://github.com/moeru-ai/airi/pull/3723
       await expect.poll(() => leader.cards.selectedAvatarModelId).toBeUndefined()
@@ -650,7 +650,7 @@ describe('card synchronization across windows', () => {
       await leader.cards.synchronizeCards()
 
       await expect.poll(async () => (await trashRepo.get('character', cardId))?.name, { timeout: 8000 }).toBe('Iru')
-      expect(getProfileSettingValue('preferences/card.trash-held')).toBeUndefined()
+      expect(getProfileSettingValue('card.trash-held')).toBeUndefined()
       put.mockRestore()
     })
 

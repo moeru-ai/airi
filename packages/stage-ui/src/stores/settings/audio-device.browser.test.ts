@@ -147,7 +147,7 @@ describe('microphone settings through the browser adapter', () => {
   })
 
   it('keeps the selected device and exposes unavailable-device failures', async () => {
-    seedDeviceSetting('audio/input', 'missing-test-microphone')
+    seedDeviceSetting('audio.input', 'missing-test-microphone')
     const devices = mountDevices()
     expect(devices.selectedAudioInput).toBe('missing-test-microphone')
 

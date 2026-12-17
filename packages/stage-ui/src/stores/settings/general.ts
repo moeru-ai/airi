@@ -1,21 +1,28 @@
 import messages from '@proj-airi/i18n/locales'
 
 import { resolveSupportedLocale } from '@proj-airi/i18n'
-import { getProfileSettingValue, useDeviceSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineDeviceSetting, defineProfileSetting, getProfileSettingValue, useDeviceSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { onMounted } from 'vue'
 
+// The settings that this module reads and writes.
+defineProfileSetting('app', 'language', { syncGroup: 'preferences', mirror: 'settings/language' })
+defineDeviceSetting('render', 'disable-transitions')
+defineDeviceSetting('render', 'use-page-specific-transitions')
+defineDeviceSetting('render', 'streamer-mode')
+defineDeviceSetting('websocket', 'secure-enabled')
+
 export const useSettingsGeneral = defineStore('settings-general', () => {
-  const language = useProfileSetting<string>('preferences/language', '')
-  const streamerMode = useDeviceSetting<boolean>('render/streamer-mode', false)
+  const language = useProfileSetting<string>('app.language', '')
+  const streamerMode = useDeviceSetting<boolean>('render.streamer-mode', false)
 
-  const disableTransitions = useDeviceSetting<boolean>('render/disable-transitions', true)
-  const usePageSpecificTransitions = useDeviceSetting<boolean>('render/use-page-specific-transitions', true)
+  const disableTransitions = useDeviceSetting<boolean>('render.disable-transitions', true)
+  const usePageSpecificTransitions = useDeviceSetting<boolean>('render.use-page-specific-transitions', true)
 
-  const websocketSecureEnabled = useDeviceSetting<boolean>('integrations/websocket.secure-enabled', false)
+  const websocketSecureEnabled = useDeviceSetting<boolean>('websocket.secure-enabled', false)
 
   function getLanguage() {
-    let language = getProfileSettingValue<string>('preferences/language')
+    let language = getProfileSettingValue<string>('app.language')
 
     if (!language) {
       // Fallback to browser language

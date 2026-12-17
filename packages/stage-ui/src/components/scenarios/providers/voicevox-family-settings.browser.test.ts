@@ -84,7 +84,7 @@ async function expectVoiceSettingsPersistence(providerId: 'voicevox' | 'aivis-sp
 
   await expect.poll(() => providerConfig.getProviderConfig(providerId)?.voiceSettings).toMatchObject({ speed: 1.5 })
   await expect.poll(() => {
-    const stored = getProfileSettingValue<Record<string, { config?: { voiceSettings?: { speed?: number } } }>>('connections/providers.configured')
+    const stored = getProfileSettingValue<Record<string, { config?: { voiceSettings?: { speed?: number } } }>>('providers.configured')
     return stored?.[providerId]?.config?.voiceSettings?.speed
   }).toBe(1.5)
 }

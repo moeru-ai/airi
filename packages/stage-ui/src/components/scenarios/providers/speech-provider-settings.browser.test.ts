@@ -115,7 +115,7 @@ describe('speech provider settings save flow', () => {
     await expect.poll(() => useProviderConfigStore(pinia).getProviderConfig(providerId)?.baseUrl, { timeout: 5000 })
       .toBe('https://proxy.example.com')
     await expect.poll(() => {
-      const stored = getProfileSettingValue<Record<string, { config?: { baseUrl?: string } }>>('connections/providers.configured')
+      const stored = getProfileSettingValue<Record<string, { config?: { baseUrl?: string } }>>('providers.configured')
       return stored?.[providerId]?.config?.baseUrl
     }, { timeout: 5000 }).toBe('https://proxy.example.com')
   }, 30_000)

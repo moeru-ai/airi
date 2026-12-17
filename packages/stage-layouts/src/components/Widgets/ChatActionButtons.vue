@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { DropdownMenu, MenuRadioItem, useTheme } from '@proj-airi/ui'
 import { DropdownMenuRadioGroup } from 'reka-ui'
 import { computed, ref } from 'vue'
@@ -31,7 +31,7 @@ type SendMode = (typeof SEND_MODES)[number]
 
 const aboutOpen = ref(false)
 const backgroundDialogOpen = ref(false)
-const sendMode = useProfileSetting<SendMode>('preferences/chat.send-mode', 'enter')
+const sendMode = useProfileSetting<SendMode>(defineProfileSetting('chat', 'send-mode', { syncGroup: 'preferences' }), 'enter')
 const sendModeLabels = computed<Record<SendMode, string>>(() => ({
   'enter': t('stage.send-mode.enter'),
   'ctrl-enter': t('stage.send-mode.ctrl-enter'),

@@ -3,7 +3,7 @@ import type { MorphSlot } from '../constants/morphs'
 
 import indexedDbDriver from 'unstorage/drivers/indexedb'
 
-import { useDeviceSetting, useModelScopedSetting } from '@proj-airi/stage-shared/storage'
+import { defineDeviceSetting, useDeviceSetting, useModelScopedSetting } from '@proj-airi/stage-shared/storage'
 import { useBroadcastChannel } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { defineStore } from 'pinia'
@@ -12,6 +12,9 @@ import { ref, watch } from 'vue'
 
 import { EMOTION_ACTION_NAME } from '../constants/actions'
 import { supportedControl, useMMDViewControl } from './view-control'
+
+// The settings that this module reads and writes.
+defineDeviceSetting('mmd', 'render-scale')
 
 type BroadcastChannelEvents
   = | BroadcastChannelEventShouldUpdateView
@@ -112,17 +115,17 @@ export const useMMD = defineStore('mmd', () => {
 
   // === Physics & solver toggles ===
   /** Master switch for the Ammo/Bullet rigid-body simulation (hair, skirt, etc.). */
-  const physicsEnabled = useModelScopedSetting<boolean>('mmd', 'settings/mmd/physics-enabled', true)
+  const physicsEnabled = useModelScopedSetting<boolean>('mmd', 'mmd.physics-enabled', true)
   /** CCD IK solving for limbs/standard rigs. */
-  const ikEnabled = useModelScopedSetting<boolean>('mmd', 'settings/mmd/ik-enabled', true)
+  const ikEnabled = useModelScopedSetting<boolean>('mmd', 'mmd.ik-enabled', true)
   /** Append-bone ("grant") propagation for derived bones. */
-  const grantEnabled = useModelScopedSetting<boolean>('mmd', 'settings/mmd/grant-enabled', true)
+  const grantEnabled = useModelScopedSetting<boolean>('mmd', 'mmd.grant-enabled', true)
   /**
    * Physics gravity strength (magnitude). Applied as world gravity (0, -g, 0).
    * MMD's default is 98 (9.8 × 10 for MMD's scale). Lower = floatier hair and
    * cloth, higher = heavier/droopier.
    */
-  const physicsGravity = useModelScopedSetting<number>('mmd', 'settings/mmd/physics-gravity', 98)
+  const physicsGravity = useModelScopedSetting<number>('mmd', 'mmd.physics-gravity', 98)
 
   // === Gaze ===
   /**
@@ -131,20 +134,20 @@ export const useMMD = defineStore('mmd', () => {
    * - `camera` — look toward the camera (forward)
    * - `none`   — no tracking; idle saccades only
    */
-  const gazeMode = useModelScopedSetting<MMDGazeMode>('mmd', 'settings/mmd/gaze-mode', 'mouse')
+  const gazeMode = useModelScopedSetting<MMDGazeMode>('mmd', 'mmd.gaze-mode', 'mouse')
 
   // === Scene: camera ===
   /** Vertical field of view in degrees. */
-  const cameraFov = useModelScopedSetting<number>('mmd', 'settings/mmd/camera-fov', 30)
+  const cameraFov = useModelScopedSetting<number>('mmd', 'mmd.camera-fov', 30)
 
   // === Scene: lighting ===
-  const ambientColor = useModelScopedSetting<string>('mmd', 'settings/mmd/ambient-color', '#FFFFFF')
-  const ambientIntensity = useModelScopedSetting<number>('mmd', 'settings/mmd/ambient-intensity', 0.6)
-  const directionalColor = useModelScopedSetting<string>('mmd', 'settings/mmd/directional-color', '#FFFBF5')
-  const directionalIntensity = useModelScopedSetting<number>('mmd', 'settings/mmd/directional-intensity', 0.75)
+  const ambientColor = useModelScopedSetting<string>('mmd', 'mmd.ambient-color', '#FFFFFF')
+  const ambientIntensity = useModelScopedSetting<number>('mmd', 'mmd.ambient-intensity', 0.6)
+  const directionalColor = useModelScopedSetting<string>('mmd', 'mmd.directional-color', '#FFFBF5')
+  const directionalIntensity = useModelScopedSetting<number>('mmd', 'mmd.directional-intensity', 0.75)
   const directionalPosition = useModelScopedSetting<{ x: number, y: number, z: number }>(
     'mmd',
-    'settings/mmd/directional-position',
+    'mmd.directional-position',
     () => ({ x: 1, y: 2, z: 2 }),
   )
 
@@ -154,13 +157,13 @@ export const useMMD = defineStore('mmd', () => {
    * material so the model reads as the flat, luminous MMD/anime look. 0 = lit
    * only by scene lights, 1 = nearly self-lit.
    */
-  const albedoGlow = useModelScopedSetting<number>('mmd', 'settings/mmd/albedo-glow', 0.45)
+  const albedoGlow = useModelScopedSetting<number>('mmd', 'mmd.albedo-glow', 0.45)
   /** Device-pixel-ratio multiplier for render resolution. */
-  const renderScale = useDeviceSetting<number>('render/mmd.render-scale', 1)
+  const renderScale = useDeviceSetting<number>('mmd.render-scale', 1)
 
   // === Animation ===
   /** Name of the persistent idle motion; empty means none/static. */
-  const idleMotionName = useModelScopedSetting<string>('mmd', 'settings/mmd/idle-motion', '')
+  const idleMotionName = useModelScopedSetting<string>('mmd', 'mmd.idle-motion', '')
   /**
    * Motions imported for use across windows.
    *
@@ -169,7 +172,7 @@ export const useMMD = defineStore('mmd', () => {
    * with independent Pinia stores). Only id + name are stored here; the VMD
    * files live in IndexedDB.
    */
-  const availableMotions = useModelScopedSetting<MMDMotionDescriptor[]>('mmd', 'settings/mmd/motions', () => [])
+  const availableMotions = useModelScopedSetting<MMDMotionDescriptor[]>('mmd', 'mmd.motions', () => [])
 
   /**
    * Persists a VMD file to IndexedDB and adds it to the synced list.
@@ -214,7 +217,7 @@ export const useMMD = defineStore('mmd', () => {
   /** Per-emotion gesture motion overrides; falls back to EMOTION_ACTION_NAME. */
   const emotionActionMap = useModelScopedSetting<Record<Emotion, string>>(
     'mmd',
-    'settings/mmd/emotion-action-map',
+    'mmd.emotion-action-map',
     () => ({ ...EMOTION_ACTION_NAME }),
   )
 
@@ -222,11 +225,11 @@ export const useMMD = defineStore('mmd', () => {
   /** Manual morph-slot → morph-name overrides for non-standard models. */
   const morphOverrides = useModelScopedSetting<Partial<Record<MorphSlot, string>>>(
     'mmd',
-    'settings/mmd/morph-overrides',
+    'mmd.morph-overrides',
     () => ({}),
   )
   /** All morph names exposed by the active model (runtime). */
-  const availableMorphs = useModelScopedSetting<string[]>('mmd', 'settings/mmd/available-morphs', () => [])
+  const availableMorphs = useModelScopedSetting<string[]>('mmd', 'mmd.available-morphs', () => [])
 
   /**
    * Materials (parts) of the active model, published by the scene so the
@@ -234,7 +237,7 @@ export const useMMD = defineStore('mmd', () => {
    */
   const availableMaterials = useModelScopedSetting<MMDMaterialDescriptor[]>(
     'mmd',
-    'settings/mmd/available-materials',
+    'mmd.available-materials',
     () => [],
   )
   /**
@@ -243,7 +246,7 @@ export const useMMD = defineStore('mmd', () => {
    */
   const materialOpacity = useModelScopedSetting<Record<string, number>>(
     'mmd',
-    'settings/mmd/material-opacity',
+    'mmd.material-opacity',
     () => ({}),
   )
 

@@ -5,6 +5,7 @@ import {
   BLOBS_STORES,
   bootstrapClientStorage,
   createLocalProfile,
+  defineProfileSetting,
   deleteIndexedDatabaseByName,
   deleteLocalProfile,
   DEVICE_STORES,
@@ -167,13 +168,13 @@ describe('client storage 3-database engine and v0->v1 migrator', () => {
     expect(result.profile.id).toMatch(/^[0-9a-z]{12}$/)
     expect(result.profile.boundAccountId).toBe('acct-legacy-1')
 
-    expect(getProfileSettingValue('preferences/language')).toBe('zh-Hans')
-    expect(getProfileSettingValue('preferences/theme.hue')).toBe(180)
-    expect(getProfileSettingValue('modelSettings/m1/live2d/scale')).toBe(1.4)
-    expect(getProfileSettingValue('defaults/consciousness.reasoning')).toBe(true)
-    expect(getProfileSettingValue('connections/artistry.provider')).toBe('replicate')
-    expect(getDeviceSettingValue('render/live2d.render-scale')).toBe(2)
-    expect(getDeviceSettingValue('integrations/factorio.server-port')).toBe(34197)
+    expect(getProfileSettingValue('app.language')).toBe('zh-Hans')
+    expect(getProfileSettingValue('theme.hue')).toBe(180)
+    expect(getProfileSettingValue('avatar-model.m1.live2d.scale')).toBe(1.4)
+    expect(getProfileSettingValue('consciousness.reasoning')).toBe(true)
+    expect(getProfileSettingValue('artistry.provider')).toBe('replicate')
+    expect(getDeviceSettingValue('live2d.render-scale')).toBe(2)
+    expect(getDeviceSettingValue('factorio.server-port')).toBe(34197)
 
     // Characters & tool cards moved into profile-<id> object stores.
     expect(readCachedCharactersMap<{ name: string }>().get('char-1')?.name).toBe('Iru')
@@ -338,26 +339,29 @@ describe('client storage 3-database engine and v0->v1 migrator', () => {
 
   it('indexes profile settings by namespace and dirty flag, supports tombstones, and deletes non-active profile DBs cleanly', async () => {
     await bootstrapClientStorage()
+    // The settings of the language picker and of the Discord module, declared as those features declare them.
+    defineProfileSetting('app', 'language', { syncGroup: 'preferences', mirror: 'settings/language' })
+    defineProfileSetting('discord', 'token', { syncGroup: 'providers', secret: true })
 
-    const rec = setProfileSettingValue('preferences/language', 'ja')
-    setProfileSettingValue('connections/discord.token', 'tok-secret')
+    const rec = setProfileSettingValue('app.language', 'ja')
+    setProfileSettingValue('discord.token', 'tok-secret')
     await flushAllClientStorage()
 
     expect(localStorage.getItem(ANTI_FOUC_STORAGE_KEYS.language)).toBe('ja')
 
-    const prefRows = await listProfileSettingsByNamespace('preferences')
-    expect(prefRows.some(row => row.key === 'preferences/language' && row.value === 'ja')).toBe(true)
+    const prefRows = await listProfileSettingsByNamespace('app')
+    expect(prefRows.some(row => row.key === 'app.language' && row.value === 'ja')).toBe(true)
 
     const dirtyProviders = await listDirtyProfileSettings('providers')
-    expect(dirtyProviders.some(row => row.key === 'connections/discord.token' && row.secret)).toBe(true)
+    expect(dirtyProviders.some(row => row.key === 'discord.token' && row.secret)).toBe(true)
 
-    ackSyncedProfileSetting('preferences/language', 7, rec.updatedAt)
+    ackSyncedProfileSetting('app.language', 7, rec.updatedAt)
     await flushAllClientStorage()
-    expect(getProfileSettingRecord('preferences/language')?.revision).toBe(7)
-    expect(getProfileSettingRecord('preferences/language')?.dirty).toBe(0)
+    expect(getProfileSettingRecord('app.language')?.revision).toBe(7)
+    expect(getProfileSettingRecord('app.language')?.dirty).toBe(0)
 
     applyRemoteProfileSetting({
-      key: 'preferences/language',
+      key: 'app.language',
       namespace: 'preferences',
       value: 'en',
       revision: 8,
@@ -367,12 +371,12 @@ describe('client storage 3-database engine and v0->v1 migrator', () => {
       updatedAt: Date.now(),
       deletedAt: null,
     })
-    expect(getProfileSettingValue('preferences/language')).toBe('en')
+    expect(getProfileSettingValue('app.language')).toBe('en')
     expect(localStorage.getItem(ANTI_FOUC_STORAGE_KEYS.language)).toBe('en')
 
-    softDeleteProfileSetting('connections/discord.token')
+    softDeleteProfileSetting('discord.token')
     await flushAllClientStorage()
-    expect(getProfileSettingValue('connections/discord.token')).toBeUndefined()
+    expect(getProfileSettingValue('discord.token')).toBeUndefined()
 
     // Non-active profile DB can be opened and deleted without handle deadlocks.
     const second = await createLocalProfile({ name: 'Work' })

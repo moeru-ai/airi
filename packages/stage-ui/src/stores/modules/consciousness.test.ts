@@ -35,8 +35,8 @@ describe('consciousness store provider selection', () => {
   })
 
   it('does not treat previously saved sampling values as opt-in (Issue #2628)', () => {
-    seedProfileSetting('defaults/consciousness.active-temperature', 0.3)
-    seedProfileSetting('defaults/consciousness.active-top-p', 0.8)
+    seedProfileSetting('consciousness.active-temperature', 0.3)
+    seedProfileSetting('consciousness.active-top-p', 0.8)
     const store = useConsciousnessStore()
 
     expect(store.activeTemperature).toBeUndefined()
@@ -88,10 +88,10 @@ describe('consciousness store provider selection', () => {
   })
 
   it('restores explicit sampling opt-in and clears it when reset', async () => {
-    seedProfileSetting('defaults/consciousness.temperature-enabled', true)
-    seedProfileSetting('defaults/consciousness.top-p-enabled', true)
-    seedProfileSetting('defaults/consciousness.active-temperature', 0)
-    seedProfileSetting('defaults/consciousness.active-top-p', 0.8)
+    seedProfileSetting('consciousness.temperature-enabled', true)
+    seedProfileSetting('consciousness.top-p-enabled', true)
+    seedProfileSetting('consciousness.active-temperature', 0)
+    seedProfileSetting('consciousness.active-top-p', 0.8)
     const store = useConsciousnessStore()
 
     expect(store.activeTemperature).toBe(0)
@@ -101,8 +101,8 @@ describe('consciousness store provider selection', () => {
 
     expect(store.activeTemperature).toBeUndefined()
     expect(store.activeTopP).toBeUndefined()
-    expect(getProfileSettingValue('defaults/consciousness.temperature-enabled')).toBe(false)
-    expect(getProfileSettingValue('defaults/consciousness.top-p-enabled')).toBe(false)
+    expect(getProfileSettingValue('consciousness.temperature-enabled')).toBe(false)
+    expect(getProfileSettingValue('consciousness.top-p-enabled')).toBe(false)
   })
 
   // ROOT CAUSE:

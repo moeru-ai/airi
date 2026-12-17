@@ -2,11 +2,14 @@ import type { DevicePermission, DevicePermissionStatus } from '@proj-airi/stage-
 
 import { Capacitor } from '@capacitor/core'
 import { LocalNotifications } from '@capacitor/local-notifications'
-import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { AndroidSettings, IOSSettings, NativeSettings } from 'capacitor-native-settings'
 
 import { MicrophonePermission } from '../modules/microphone-permission'
+
+// The settings that this module reads and writes.
+defineDeviceSetting('permissions', 'microphone-requested')
 
 /**
  * Returns the notification and microphone permissions of Pocket.
@@ -18,7 +21,7 @@ import { MicrophonePermission } from '../modules/microphone-permission'
 export function useDevicePermissions(): DevicePermission[] {
   const audioDeviceStore = useSettingsAudioDevice()
   const isNativePlatform = Capacitor.isNativePlatform()
-  const microphoneRequested = useDeviceSetting('permissions/microphone-requested', false)
+  const microphoneRequested = useDeviceSetting('permissions.microphone-requested', false)
 
   async function microphoneGranted() {
     // The native plugin reads the system permission without a prompt. The store flag below resets at each launch,

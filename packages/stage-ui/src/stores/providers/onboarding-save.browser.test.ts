@@ -102,7 +102,7 @@ describe('onboarding provider save synchronization', () => {
     expect(follower.providerConfigStore.providers[providerId]?.status).toBe('configured')
 
     // Persistence owner wrote the configuration to profile settings storage.
-    await expect.poll(() => getProfileSettingValue<Record<string, unknown>>('connections/providers.configured') ?? {}).toMatchObject({
+    await expect.poll(() => getProfileSettingValue<Record<string, unknown>>('providers.configured') ?? {}).toMatchObject({
       [providerId]: { config },
     })
 

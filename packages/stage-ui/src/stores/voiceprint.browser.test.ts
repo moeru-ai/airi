@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest'
 import { useVoiceprintStore } from './voiceprint'
 
 const voiceprint = { embedding: new Float32Array([1, 0]), seconds: 8 }
-const storageKey = 'voiceprint/records'
-const legacyStorageKey = 'voiceprint/legacy-single'
+const storageKey = 'voiceprint.records'
+const legacyStorageKey = 'voiceprint.legacy-single'
 
 function createStore() {
   const pinia = createPinia()

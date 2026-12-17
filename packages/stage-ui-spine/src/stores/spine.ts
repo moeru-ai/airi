@@ -77,39 +77,39 @@ export const useSpine = defineStore('spine', () => {
   /** Currently active idle animation (track 0). */
   const currentAnimation = useModelScopedSetting<SpineCurrentAnimation>(
     'spine',
-    'settings/spine/current-animation',
+    'spine.current-animation',
     () => ({ ...defaultSpineAnimation }),
   )
 
   /** All animations discovered on the loaded skeleton. */
   const availableAnimations = useModelScopedSetting<SpineAnimationDescriptor[]>(
     'spine',
-    'settings/spine/available-animations',
+    'spine.available-animations',
     () => [],
   )
 
   /** All skins discovered on the loaded skeleton. */
   const availableSkins = useModelScopedSetting<SpineSkinDescriptor[]>(
     'spine',
-    'settings/spine/available-skins',
+    'spine.available-skins',
     () => [],
   )
 
   /** Active skin name. Empty string means use the model's default skin. */
-  const currentSkin = useModelScopedSetting<string>('spine', 'settings/spine/current-skin', '')
+  const currentSkin = useModelScopedSetting<string>('spine', 'spine.current-skin', '')
 
   /** All skeleton variants discovered in the ZIP. */
   const availableVariants = useModelScopedSetting<SpineVariantDescriptor[]>(
     'spine',
-    'settings/spine/available-variants',
+    'spine.available-variants',
     () => [],
   )
 
   /** Active variant name. Empty string means use the default (first) variant. */
-  const currentVariant = useModelScopedSetting<string>('spine', 'settings/spine/current-variant', '')
+  const currentVariant = useModelScopedSetting<string>('spine', 'spine.current-variant', '')
 
   /** Animation playback speed multiplier (1.0 = normal). */
-  const animationSpeed = useModelScopedSetting<number>('spine', 'settings/spine/animation-speed', 1)
+  const animationSpeed = useModelScopedSetting<number>('spine', 'spine.animation-speed', 1)
 
   // NOTICE:
   // Premultiplied-alpha, default-mix, idle-enabled, and max-fps live in

@@ -17,8 +17,8 @@ import 'virtual:uno.css'
 // ROOT CAUSE:
 // Provider cards lacked a disabled choice. None now remains available even without configured providers.
 it.each(['provider', 'switch'] as const)('issue #3153: disables vision through the %s control even when the selected provider is unavailable', async (control) => {
-  seedProfileSetting('defaults/vision.active-provider', 'unavailable-vision')
-  seedProfileSetting('defaults/vision.active-model', 'saved-model')
+  seedProfileSetting('vision.active-provider', 'unavailable-vision')
+  seedProfileSetting('vision.active-model', 'saved-model')
   const pinia = createPinia()
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:path(.*)*', component: { template: '<div />' } }] })
   await router.push('/settings/modules/vision')

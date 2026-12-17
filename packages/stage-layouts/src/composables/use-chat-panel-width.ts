@@ -1,6 +1,6 @@
 import type { MaybeRefOrGetter } from 'vue'
 
-import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { onKeyStroke, useDraggable, useEventListener, useStyleTag, useWindowSize } from '@vueuse/core'
 import { computed, toValue, watch } from 'vue'
 
@@ -35,7 +35,7 @@ export interface ChatPanelWidthBounds {
   defaultWidth: number
 }
 
-const STORAGE_KEY = 'layout/stage.chat-panel-width'
+const STORAGE_KEY = defineDeviceSetting('stage', 'chat-panel-width')
 const RESIZE_KEYS = ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', '0']
 
 function parseStoredWidth(raw: unknown): number | null {

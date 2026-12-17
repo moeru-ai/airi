@@ -18,7 +18,7 @@ import 'virtual:uno.css'
 
 const providerId = 'openai-compatible-audio-speech'
 /** The profile setting that holds the providers of the user. */
-const providersSettingKey = 'connections/providers.configured'
+const providersSettingKey = 'providers.configured'
 
 function storedProviders() {
   return getProfileSettingValue<Record<string, { config?: Record<string, unknown> }>>(providersSettingKey)

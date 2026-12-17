@@ -3,7 +3,7 @@ import type { DocumentSyncClient } from '../libs/document-sync'
 import type { MemoryEntry, MemoryWrite } from '../types/memory'
 
 import { errorMessageFrom } from '@moeru/std'
-import { useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useBroadcastChannel } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { v7 as uuidv7 } from 'uuid'
@@ -21,6 +21,9 @@ import { useAuthStore } from './auth'
 import { useFeatureFlagsStore } from './feature-flags'
 import { useProfilesStore } from './profiles'
 import { useSyncPreferencesStore } from './sync-preferences'
+
+// The settings that this module reads and writes.
+defineProfileSetting('memory', 'enabled', { syncGroup: 'preferences' })
 
 const MEMORIES_PATH = '/api/v1/character-memories'
 /** Names the sync state of the memories in the local storage. */
@@ -47,7 +50,7 @@ const SYNC_LOCK_NAME = 'airi:memory-sync'
  * A Web Lock keeps one run at a time for all windows.
  */
 export const useMemoryStore = defineStore('memory', () => {
-  const enabled = useProfileSetting<boolean>('preferences/memory.enabled', true)
+  const enabled = useProfileSetting<boolean>('memory.enabled', true)
   const entries = ref<MemoryEntry[]>([])
   const { data: changed, post } = useBroadcastChannel<string[], string[]>({ name: 'airi:memory' })
   let pendingLoad: Promise<void> = Promise.resolve()

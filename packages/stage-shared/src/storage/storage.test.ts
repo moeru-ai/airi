@@ -1,20 +1,27 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
+  ConflictingSettingError,
+  defineDeviceSetting,
+  defineProfileSetting,
   generateProfileId,
   getDeviceSettingValue,
   getProfileSettingValue,
+  legacyV0SettingTarget,
   modelScopedSettingKey,
   parseLegacyLocalStorageValue,
   profileDatabaseName,
   removeDisplayModelSettings,
   resetClientStorageForTesting,
-  resolveLegacyLocalStorageDescriptor,
   setActiveDisplayModelForSettings,
+  UndeclaredSettingError,
   useDeviceSetting,
   useModelScopedSetting,
   useProfileSetting,
 } from './index'
+
+defineProfileSetting('app', 'language', { syncGroup: 'preferences', mirror: 'settings/language' })
+defineDeviceSetting('live2d', 'max-fps')
 
 describe('stage-shared client storage (unit)', () => {
   beforeEach(async () => {
@@ -33,41 +40,47 @@ describe('stage-shared client storage (unit)', () => {
     expect(profileDatabaseName('k7x9m2q4p8n1')).toBe('profile-k7x9m2q4p8n1')
   })
 
-  it('resolves static and dynamic legacy localStorage keys accurately', () => {
-    expect(resolveLegacyLocalStorageDescriptor('settings/language')).toMatchObject({
+  it('moves each v0 localStorage key to the setting that owns it now', () => {
+    expect(legacyV0SettingTarget('settings/language')).toEqual({
+      feature: 'app',
       scope: 'profile',
-      key: 'preferences/language',
-      namespace: 'preferences',
-      antiFoucKey: 'settings/language',
+      key: 'app.language',
+      syncGroup: 'preferences',
+      mirror: 'settings/language',
     })
-    expect(resolveLegacyLocalStorageDescriptor('settings/providers/configured')).toMatchObject({
+    expect(legacyV0SettingTarget('settings/providers/configured')).toMatchObject({
       scope: 'profile',
-      key: 'connections/providers.configured',
-      namespace: 'connections',
+      key: 'providers.configured',
       syncGroup: 'providers',
       secret: true,
     })
-    expect(resolveLegacyLocalStorageDescriptor('settings/live2d/render-scale')).toMatchObject({
+    expect(legacyV0SettingTarget('settings/live2d/render-scale')).toEqual({
+      feature: 'live2d',
       scope: 'device',
-      key: 'render/live2d.render-scale',
-      namespace: 'render',
+      key: 'live2d.render-scale',
     })
-    expect(resolveLegacyLocalStorageDescriptor('settings/models/m1/live2d/scale')).toMatchObject({
+    expect(legacyV0SettingTarget('settings/models/m1/live2d/scale')).toMatchObject({
       scope: 'profile',
-      key: 'modelSettings/m1/live2d/scale',
-      namespace: 'modelSettings',
+      key: 'avatar-model.m1.live2d.scale',
       syncGroup: 'characters',
     })
-    expect(resolveLegacyLocalStorageDescriptor('settings/consciousness/reasoning')).toMatchObject({
+    expect(legacyV0SettingTarget('settings/consciousness/reasoning')).toMatchObject({
       scope: 'profile',
-      key: 'defaults/consciousness.reasoning',
-      namespace: 'defaults',
+      key: 'consciousness.reasoning',
     })
-    expect(resolveLegacyLocalStorageDescriptor('settings/factorio/server-port')).toMatchObject({
+    expect(legacyV0SettingTarget('settings/factorio/server-port')).toEqual({
+      feature: 'factorio',
       scope: 'device',
-      key: 'integrations/factorio.server-port',
-      namespace: 'integrations',
+      key: 'factorio.server-port',
     })
+    expect(legacyV0SettingTarget('some-other-app/key')).toBeUndefined()
+  })
+
+  it('refuses a setting that no feature declared, and two different declarations of one key', () => {
+    expect(() => useProfileSetting('undeclared.setting', 1)).toThrow(UndeclaredSettingError)
+    defineProfileSetting('test-feature', 'value', { syncGroup: 'preferences' })
+    expect(() => defineProfileSetting('test-feature', 'value', { syncGroup: 'preferences' })).not.toThrow()
+    expect(() => defineProfileSetting('test-feature', 'value', { syncGroup: 'none' })).toThrow(ConflictingSettingError)
   })
 
   it('parses legacy localStorage values while preserving long numeric IDs as strings', () => {
@@ -83,24 +96,24 @@ describe('stage-shared client storage (unit)', () => {
   })
 
   it('persists profile, device, and model-scoped settings in reactive refs', () => {
-    const language = useProfileSetting('preferences/language', 'en')
-    const maxFps = useDeviceSetting('render/live2d.max-fps', 0)
+    const language = useProfileSetting('app.language', 'en')
+    const maxFps = useDeviceSetting('live2d.max-fps', 0)
 
     language.value = 'zh-Hans'
     maxFps.value = 60
 
-    expect(getProfileSettingValue('preferences/language')).toBe('zh-Hans')
-    expect(getDeviceSettingValue('render/live2d.max-fps')).toBe(60)
+    expect(getProfileSettingValue('app.language')).toBe('zh-Hans')
+    expect(getDeviceSettingValue('live2d.max-fps')).toBe(60)
 
     setActiveDisplayModelForSettings('live2d', 'model-a')
-    const scale = useModelScopedSetting('live2d', 'settings/live2d/scale', 1)
+    const scale = useModelScopedSetting('live2d', 'live2d.scale', 1)
     scale.value = 1.5
-    expect(getProfileSettingValue(modelScopedSettingKey('model-a', 'settings/live2d/scale'))).toBe(1.5)
+    expect(getProfileSettingValue(modelScopedSettingKey('model-a', 'live2d.scale'))).toBe(1.5)
 
     setActiveDisplayModelForSettings('live2d', 'model-b')
     expect(scale.value).toBe(1)
 
     removeDisplayModelSettings('model-a')
-    expect(getProfileSettingValue(modelScopedSettingKey('model-a', 'settings/live2d/scale'))).toBeUndefined()
+    expect(getProfileSettingValue(modelScopedSettingKey('model-a', 'live2d.scale'))).toBeUndefined()
   })
 })

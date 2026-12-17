@@ -1,12 +1,16 @@
-import { useDeviceSetting, useModelScopedSetting } from '@proj-airi/stage-shared/storage'
+import { defineDeviceSetting, useDeviceSetting, useModelScopedSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 
+// The settings that this module reads and writes.
+defineDeviceSetting('spine', 'max-fps')
+defineDeviceSetting('spine', 'render-scale')
+
 export const useSettingsSpine = defineStore('settings-spine', () => {
-  const spinePremultipliedAlpha = useModelScopedSetting<boolean>('spine', 'settings/spine/premultiplied-alpha', true)
-  const spineDefaultMixDuration = useModelScopedSetting<number>('spine', 'settings/spine/default-mix', 0.2)
-  const spineIdleAnimationEnabled = useModelScopedSetting<boolean>('spine', 'settings/spine/idle-enabled', true)
-  const spineMaxFps = useDeviceSetting<number>('render/spine.max-fps', 0)
-  const spineRenderScale = useDeviceSetting<number>('render/spine.render-scale', 1)
+  const spinePremultipliedAlpha = useModelScopedSetting<boolean>('spine', 'spine.premultiplied-alpha', true)
+  const spineDefaultMixDuration = useModelScopedSetting<number>('spine', 'spine.default-mix', 0.2)
+  const spineIdleAnimationEnabled = useModelScopedSetting<boolean>('spine', 'spine.idle-enabled', true)
+  const spineMaxFps = useDeviceSetting<number>('spine.max-fps', 0)
+  const spineRenderScale = useDeviceSetting<number>('spine.render-scale', 1)
 
   function resetState() {
     spinePremultipliedAlpha.reset()

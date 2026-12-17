@@ -54,8 +54,8 @@ describe('hearing overview', () => {
   // ROOT CAUSE:
   // The overview lacked a module switch. The switch now preserves the selected provider and model.
   it('issue #3153: switches hearing off and on without clearing its selection', async () => {
-    seedProfileSetting('defaults/hearing.active-provider', 'browser-web-speech-api')
-    seedProfileSetting('defaults/hearing.active-model', 'web-speech-api')
+    seedProfileSetting('hearing.active-provider', 'browser-web-speech-api')
+    seedProfileSetting('hearing.active-model', 'web-speech-api')
     const screen = await renderHearing(true)
     const hearing = useHearingStore(pinias[pinias.length - 1])
     const toggle = screen.getByRole('switch', { name: 'Hearing', exact: true })
@@ -87,7 +87,7 @@ describe('hearing overview', () => {
   })
 
   it('shows the wake word status when the input mode is wake words', async () => {
-    seedProfileSetting('defaults/hearing.input-mode', 'wake-word')
+    seedProfileSetting('hearing.input-mode', 'wake-word')
     const screen = await renderHearing(true)
 
     await expect.element(screen.getByTestId('hearing-wake-word-status')).toHaveTextContent('No character has wake words.')
@@ -124,7 +124,7 @@ describe('hearing input mode', () => {
   })
 
   it('warns when the saved mode is Push to Talk and the host has no trigger', async () => {
-    seedProfileSetting('defaults/hearing.input-mode', 'push-to-talk')
+    seedProfileSetting('hearing.input-mode', 'push-to-talk')
     const screen = await renderHearing(false)
 
     await expect.element(screen.getByTestId('hearing-input-mode-stranded')).toBeVisible()
@@ -132,7 +132,7 @@ describe('hearing input mode', () => {
   })
 
   it('shows no warning for a saved Push to Talk mode when the host has a trigger', async () => {
-    seedProfileSetting('defaults/hearing.input-mode', 'push-to-talk')
+    seedProfileSetting('hearing.input-mode', 'push-to-talk')
     const screen = await renderHearing(true)
 
     await expect.element(screen.getByTestId('hearing-input-mode')).toBeVisible()

@@ -55,9 +55,9 @@ describe('persisted and replicated card defaults', () => {
   // The module stores now hold the defaults. Before that, they held the selection of the active character,
   // and this snapshot held the defaults. The first start moves the snapshot into the module stores.
   it('moves the saved defaults of an earlier version into the module stores', async () => {
-    seedProfileSetting('defaults/consciousness.active-provider', 'ollama')
-    seedProfileSetting('defaults/consciousness.active-model', 'model-of-the-active-character')
-    seedProfileSetting('defaults/legacy-module-defaults', {
+    seedProfileSetting('consciousness.active-provider', 'ollama')
+    seedProfileSetting('consciousness.active-model', 'model-of-the-active-character')
+    seedProfileSetting('card.legacy-module-defaults', {
       consciousness: { provider: 'ollama', model: 'global-model' },
       vision: { provider: '', model: '' },
       speech: { provider: 'speech-noop', model: '', voice_id: '' },
@@ -68,7 +68,7 @@ describe('persisted and replicated card defaults', () => {
     expect(consciousness.activeProvider).toBe('ollama')
     expect(consciousness.activeModel).toBe('global-model')
     expect(cards.moduleDefaults.consciousness).toEqual({ provider: 'ollama', model: 'global-model' })
-    expect(getProfileSettingValue('defaults/legacy-module-defaults')).toBeUndefined()
+    expect(getProfileSettingValue('card.legacy-module-defaults')).toBeUndefined()
   })
 
   // https://github.com/moeru-ai/airi/pull/3492#discussion_r4548192952
@@ -76,7 +76,7 @@ describe('persisted and replicated card defaults', () => {
   // Each window kept a copy of the snapshot from its start. The first leader moved the snapshot and removed the key.
   // A window that became the leader later moved its copy again and replaced the defaults that the user changed.
   it('does not move the saved defaults again in a window that started before the migration', async () => {
-    seedProfileSetting('defaults/legacy-module-defaults', {
+    seedProfileSetting('card.legacy-module-defaults', {
       consciousness: { provider: 'ollama', model: 'global-model' },
       vision: { provider: '', model: '' },
       speech: { provider: 'speech-noop', model: '', voice_id: '' },
@@ -94,15 +94,15 @@ describe('persisted and replicated card defaults', () => {
   })
 
   it('removes an unreadable snapshot of saved defaults and keeps the module stores', async () => {
-    seedProfileSetting('defaults/consciousness.active-provider', 'ollama')
-    seedProfileSetting('defaults/consciousness.active-model', 'stored-model')
-    seedProfileSetting('defaults/legacy-module-defaults', '{"consciousness":')
+    seedProfileSetting('consciousness.active-provider', 'ollama')
+    seedProfileSetting('consciousness.active-model', 'stored-model')
+    seedProfileSetting('card.legacy-module-defaults', '{"consciousness":')
     const { cards, consciousness } = createContext()
 
     await cards.initialize()
 
     expect(consciousness.activeModel).toBe('stored-model')
-    expect(getProfileSettingValue('defaults/legacy-module-defaults')).toBeUndefined()
+    expect(getProfileSettingValue('card.legacy-module-defaults')).toBeUndefined()
   })
 
   it('stores the catalog default when a follower selects a vision provider', async () => {

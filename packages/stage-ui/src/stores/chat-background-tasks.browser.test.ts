@@ -45,7 +45,7 @@ async function setupChat(reply: (prompt: string, options?: LlmStreamOptions) => 
     speech: { provider: '', model: '', voice_id: '' },
   }
   seedCachedCharacters([['default', { name: 'Character', version: '1.0', extensions: { airi: { agents: {}, modules, contextWindow } } }]])
-  seedProfileSetting('defaults/legacy-module-defaults', modules)
+  seedProfileSetting('card.legacy-module-defaults', modules)
   const pinia = createPinia()
   pinias.push(pinia)
   render(defineComponent({

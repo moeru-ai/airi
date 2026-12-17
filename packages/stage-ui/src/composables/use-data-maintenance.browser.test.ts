@@ -369,7 +369,7 @@ it('removes downloaded speech models when all data is deleted', async () => {
 
 it('removes the voiceprints when all data is deleted', async () => {
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ voices: [], models: [] })))
-  seedDeviceSetting('voiceprint/records', [toStoredVoiceprint({ embedding: new Float32Array([1, 0]), seconds: 8 }, { id: 'voiceprint-1', label: '', createdAt: Date.now() })])
+  seedDeviceSetting('voiceprint.records', [toStoredVoiceprint({ embedding: new Float32Array([1, 0]), seconds: 8 }, { id: 'voiceprint-1', label: '', createdAt: Date.now() })])
   const { pinia, runtime, maintenance } = mountMaintenance(`maintenance:${crypto.randomUUID()}`, 'leader-only')
   await vi.waitFor(() => expect(runtime.isLeader()).toBe(true))
   expect(useVoiceprintStore(pinia).records).toHaveLength(1)
@@ -377,19 +377,19 @@ it('removes the voiceprints when all data is deleted', async () => {
   await maintenance.deleteAllData()
 
   expect(useVoiceprintStore(pinia).records).toEqual([])
-  expect(getDeviceSettingValue('voiceprint/records') ?? []).toEqual([])
+  expect(getDeviceSettingValue('voiceprint.records') ?? []).toEqual([])
 })
 
 it('removes the voiceprints when an earlier cleanup fails', async () => {
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ voices: [], models: [] })))
-  seedDeviceSetting('voiceprint/records', [toStoredVoiceprint({ embedding: new Float32Array([1, 0]), seconds: 8 }, { id: 'voiceprint-1', label: '', createdAt: Date.now() })])
+  seedDeviceSetting('voiceprint.records', [toStoredVoiceprint({ embedding: new Float32Array([1, 0]), seconds: 8 }, { id: 'voiceprint-1', label: '', createdAt: Date.now() })])
   const { pinia, runtime, maintenance } = mountMaintenance(`maintenance:${crypto.randomUUID()}`, 'leader-only')
   await vi.waitFor(() => expect(runtime.isLeader()).toBe(true))
   vi.spyOn(useDisplayModelsStore(pinia), 'resetDisplayModels').mockRejectedValue(new Error('Model storage unavailable'))
 
   await expect(maintenance.deleteAllData()).rejects.toThrow('Model storage unavailable')
 
-  expect(getDeviceSettingValue('voiceprint/records') ?? []).toEqual([])
+  expect(getDeviceSettingValue('voiceprint.records') ?? []).toEqual([])
 })
 
 // ROOT CAUSE:
@@ -431,7 +431,7 @@ it.each(['allow', 'deny'] as const)('preserves the Home Assistant %s policy thro
 
   expect(homeAssistant.exposureMode).toBe(mode)
   expect(homeAssistant.exposure).toEqual({ mode, entityIds: mode === 'allow' ? ['light.living_room'] : ['lock.front_door'] })
-  expect(getDeviceSettingValue('integrations/home-assistant.exposure-mode')).toBe(mode)
+  expect(getDeviceSettingValue('home-assistant.exposure-mode')).toBe(mode)
   expect(homeAssistant.enabled).toBe(true)
 })
 

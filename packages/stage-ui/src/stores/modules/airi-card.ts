@@ -15,14 +15,7 @@ import type { CharacterAvatarModelReference } from '../../types/avatar-model'
 import localeMessages from '@proj-airi/i18n/locales'
 
 import { errorMessageFrom } from '@moeru/std'
-import {
-  getProfileSettingValue,
-  PROFILE_CHAT_SCOPE_ID,
-  setProfileSettingValue,
-  softDeleteProfileSetting,
-  useProfileCharactersRef,
-  useProfileSetting,
-} from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, getProfileSettingValue, PROFILE_CHAT_SCOPE_ID, setProfileSettingValue, softDeleteProfileSetting, useProfileCharactersRef, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { inspectLive2DModelControls } from '@proj-airi/stage-ui-live2d/controls/manifest'
 import { isLive2DControlEnabled } from '@proj-airi/stage-ui-live2d/controls/policy'
 import { isEqual } from 'es-toolkit'
@@ -89,9 +82,9 @@ const SYNC_STATE_NAME = 'character-cards'
 const LEGACY_BUILT_IN_CARD_ID = 'default'
 
 /** The profile setting key of the card that this device created from the starter template, with its parts at that time. */
-const STARTER_SEED_SETTING_KEY = 'preferences/card.starter-seed'
+const STARTER_SEED_SETTING_KEY = defineProfileSetting('card', 'starter-seed', { syncGroup: 'none' })
 /** Cards that another device deleted, held until the recycle bin stores them. */
-const HELD_CARDS_SETTING_KEY = 'preferences/card.trash-held'
+const HELD_CARDS_SETTING_KEY = defineProfileSetting('card', 'trash-held', { syncGroup: 'none' })
 
 interface HeldCard {
   id: string
@@ -99,7 +92,7 @@ interface HeldCard {
   deletedAt: number
 }
 /** The profile setting key that records that this device created its starter card once. */
-const STARTER_CREATED_SETTING_KEY = 'preferences/card.starter-created'
+const STARTER_CREATED_SETTING_KEY = defineProfileSetting('card', 'starter-created', { syncGroup: 'none' })
 /** The card that this device created from the starter template. A card whose parts still equal `fields` has no edit by the user. */
 const starterSeedSchema = object({ cardId: string(), fields: record(string(), unknown()) })
 type StarterSeed = InferOutput<typeof starterSeedSchema>
@@ -154,10 +147,10 @@ const legacyModuleDefaultsJsonSchema = pipe(string(), parseJson(), object({
 /** Every device can load this Display Model, because it is bundled and not stored. */
 const BUILT_IN_DISPLAY_MODEL_ID = 'preset-live2d-1'
 /** Global Stage model choice that versions before PR #2458 stored outside any card. */
-const LEGACY_STAGE_MODEL_SETTING_KEY = 'preferences/stage.legacy-model'
-const ACTIVE_CARD_ID_SETTING_KEY = 'preferences/card.active-id'
+const LEGACY_STAGE_MODEL_SETTING_KEY = defineProfileSetting('stage', 'legacy-model', { syncGroup: 'none' })
+const ACTIVE_CARD_ID_SETTING_KEY = defineProfileSetting('card', 'active-id', { syncGroup: 'none' })
 /** Snapshot of the module defaults that versions before the module stores held the defaults kept apart from them. */
-const LEGACY_MODULE_DEFAULTS_SETTING_KEY = 'defaults/legacy-module-defaults'
+const LEGACY_MODULE_DEFAULTS_SETTING_KEY = defineProfileSetting('card', 'legacy-module-defaults', { syncGroup: 'none' })
 const emptyAvatarModels: readonly CharacterAvatarModelReference[] = Object.freeze([])
 const emptyLive2DExpressions: readonly Live2DExpressionControl[] = Object.freeze([])
 const emptyLive2DMotions: readonly Live2DMotionControl[] = Object.freeze([])

@@ -108,8 +108,8 @@ async function renderArea(component: Component = InteractiveArea, options: { pro
     },
   }
   // The consciousness store reads these keys when the area first uses it.
-  seedProfileSetting('defaults/consciousness.active-provider', options.providerConfigured === false ? '' : 'openai')
-  seedProfileSetting('defaults/consciousness.active-model', options.providerConfigured === false ? '' : 'gpt-test')
+  seedProfileSetting('consciousness.active-provider', options.providerConfigured === false ? '' : 'openai')
+  seedProfileSetting('consciousness.active-model', options.providerConfigured === false ? '' : 'gpt-test')
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [

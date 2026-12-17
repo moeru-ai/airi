@@ -1,9 +1,25 @@
 import type { ArtistryGlobals, ComfyUIWorkflowTemplate } from '@proj-airi/stage-shared'
 import type {} from 'pinia-plugin-synced'
 
-import { useDeviceSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineDeviceSetting, defineProfileSetting, useDeviceSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed, isRef, ref, watch } from 'vue'
+
+// The settings that this module reads and writes.
+defineProfileSetting('artistry', 'provider', { syncGroup: 'providers' })
+defineProfileSetting('artistry', 'model', { syncGroup: 'providers' })
+defineProfileSetting('artistry', 'prompt-prefix', { syncGroup: 'preferences' })
+defineProfileSetting('artistry', 'nanobanana-api-key', { syncGroup: 'providers', secret: true })
+defineProfileSetting('artistry', 'nanobanana-model', { syncGroup: 'providers' })
+defineProfileSetting('artistry', 'nanobanana-resolution', { syncGroup: 'providers' })
+defineProfileSetting('artistry', 'replicate-api-key', { syncGroup: 'providers', secret: true })
+defineProfileSetting('artistry', 'replicate-default-model', { syncGroup: 'providers' })
+defineProfileSetting('artistry', 'replicate-aspect-ratio', { syncGroup: 'providers' })
+defineProfileSetting('artistry', 'replicate-inference-steps', { syncGroup: 'providers' })
+defineProfileSetting('artistry', 'comfyui-active-workflow', { syncGroup: 'preferences' })
+defineProfileSetting('artistry', 'comfyui-saved-workflows', { syncGroup: 'preferences' })
+defineProfileSetting('artistry', 'provider-options', { syncGroup: 'providers' })
+defineDeviceSetting('comfyui', 'server-url')
 
 export interface ResolvedArtistryConfig {
   provider?: string
@@ -20,10 +36,10 @@ export const useArtistryStore = defineStore('artistry', () => {
   const persistenceOptions = { listenToChanges: false }
 
   // --- Persistent Global Settings (User Preferences) ---
-  const globalProvider = useProfileSetting<string>('connections/artistry.provider', 'none', persistenceOptions)
-  const globalModel = useProfileSetting<string>('connections/artistry.model', '', persistenceOptions)
-  const globalPromptPrefix = useProfileSetting<string>('connections/artistry.prompt-prefix', '', persistenceOptions)
-  const globalProviderOptions = useProfileSetting<Record<string, any> | undefined>('connections/artistry.provider-options', undefined, persistenceOptions)
+  const globalProvider = useProfileSetting<string>('artistry.provider', 'none', persistenceOptions)
+  const globalModel = useProfileSetting<string>('artistry.model', '', persistenceOptions)
+  const globalPromptPrefix = useProfileSetting<string>('artistry.prompt-prefix', '', persistenceOptions)
+  const globalProviderOptions = useProfileSetting<Record<string, any> | undefined>('artistry.provider-options', undefined, persistenceOptions)
 
   // --- Active settings (transient, can be overridden by cards) ---
   const activeProvider = ref(globalProvider.value)
@@ -33,48 +49,48 @@ export const useArtistryStore = defineStore('artistry', () => {
 
   // --- ComfyUI provider settings ---
   const comfyuiServerUrl = useDeviceSetting<string>(
-    'integrations/comfyui.server-url',
+    'comfyui.server-url',
     'http://localhost:8188',
     persistenceOptions,
   )
   const comfyuiSavedWorkflows = useProfileSetting<ComfyUIWorkflowTemplate[]>(
-    'connections/artistry.comfyui-saved-workflows',
+    'artistry.comfyui-saved-workflows',
     [],
     persistenceOptions,
   )
   const comfyuiActiveWorkflow = useProfileSetting<string>(
-    'connections/artistry.comfyui-active-workflow',
+    'artistry.comfyui-active-workflow',
     '',
     persistenceOptions,
   )
 
   // --- Replicate provider settings ---
-  const replicateApiKey = useProfileSetting<string>('connections/artistry.replicate-api-key', '', persistenceOptions)
+  const replicateApiKey = useProfileSetting<string>('artistry.replicate-api-key', '', persistenceOptions)
   const replicateDefaultModel = useProfileSetting<string>(
-    'connections/artistry.replicate-default-model',
+    'artistry.replicate-default-model',
     'black-forest-labs/flux-schnell',
     persistenceOptions,
   )
   const replicateAspectRatio = useProfileSetting<string>(
-    'connections/artistry.replicate-aspect-ratio',
+    'artistry.replicate-aspect-ratio',
     '16:9',
     persistenceOptions,
   )
   const replicateInferenceSteps = useProfileSetting<number>(
-    'connections/artistry.replicate-inference-steps',
+    'artistry.replicate-inference-steps',
     4,
     persistenceOptions,
   )
 
   // --- Nano Banana (Google AI Studio) provider settings ---
-  const nanobananaApiKey = useProfileSetting<string>('connections/artistry.nanobanana-api-key', '', persistenceOptions)
+  const nanobananaApiKey = useProfileSetting<string>('artistry.nanobanana-api-key', '', persistenceOptions)
   const nanobananaModel = useProfileSetting<string>(
-    'connections/artistry.nanobanana-model',
+    'artistry.nanobanana-model',
     'gemini-3.1-flash-image-preview',
     persistenceOptions,
   )
   const nanobananaResolution = useProfileSetting<string>(
-    'connections/artistry.nanobanana-resolution',
+    'artistry.nanobanana-resolution',
     '1K',
     persistenceOptions,
   )

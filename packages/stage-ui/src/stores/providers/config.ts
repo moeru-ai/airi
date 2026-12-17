@@ -4,7 +4,7 @@ import type { InferenceServiceProvider, ProviderValidationStatus } from '../../l
 import type { ProviderReplicaRow } from '../../services/inference-service-providers'
 import type { ProviderSyncRow, ProviderSyncSnapshot } from './merge'
 
-import { useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useDebounceFn, useIntervalFn } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
@@ -18,6 +18,12 @@ import { useAuthStore } from '../auth'
 import { useProfilesStore } from '../profiles'
 import { useSyncPreferencesStore } from '../sync-preferences'
 import { mergeProviderSync } from './merge'
+
+// The settings that this module reads and writes.
+defineProfileSetting('providers', 'configured', { syncGroup: 'providers', secret: true })
+defineProfileSetting('providers', 'added', { syncGroup: 'providers' })
+defineProfileSetting('providers', 'pending-deletes', { syncGroup: 'none' })
+defineProfileSetting('providers', 'legacy-credentials', { syncGroup: 'none', secret: true })
 
 const providerStorageOptions = {
   // pinia-plugin-synced is the only cross-window propagation channel for this
@@ -65,10 +71,10 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
       && profilesStore.canSyncAccount(authStore.userId)
       && syncPreferences.isEnabled('providers')
   }
-  const providers = useProfileSetting<Record<string, StoredProvider>>('connections/providers.configured', () => ({}), providerStorageOptions)
-  const addedProviders = useProfileSetting<Record<string, boolean>>('connections/providers.added', () => ({}), providerStorageOptions)
-  const pendingDeletes = useProfileSetting<Record<string, string | null>>('connections/providers.pending-deletes', () => ({}), providerStorageOptions)
-  const legacyConfigs = useProfileSetting<Record<string, Record<string, unknown>>>('connections/providers.legacy-credentials', () => ({}), providerStorageOptions)
+  const providers = useProfileSetting<Record<string, StoredProvider>>('providers.configured', () => ({}), providerStorageOptions)
+  const addedProviders = useProfileSetting<Record<string, boolean>>('providers.added', () => ({}), providerStorageOptions)
+  const pendingDeletes = useProfileSetting<Record<string, string | null>>('providers.pending-deletes', () => ({}), providerStorageOptions)
+  const legacyConfigs = useProfileSetting<Record<string, Record<string, unknown>>>('providers.legacy-credentials', () => ({}), providerStorageOptions)
 
   const lastLiveRemote = shallowRef<Record<string, ProviderReplicaRow>>({})
   let replicaMerged = false

@@ -1,12 +1,19 @@
 import type {} from 'pinia-plugin-synced'
 
-import { useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { refManualReset } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, watch } from 'vue'
 
 import { useProviderStore } from '../providers/provider'
 import { useConsciousnessSettingsStore } from './consciousness-settings'
+
+// The settings that this module reads and writes.
+defineProfileSetting('consciousness', 'active-provider', { syncGroup: 'preferences' })
+defineProfileSetting('consciousness', 'active-model', { syncGroup: 'preferences' })
+defineProfileSetting('consciousness', 'active-custom-model', { syncGroup: 'preferences' })
+defineProfileSetting('consciousness', 'active-temperature', { syncGroup: 'preferences' })
+defineProfileSetting('consciousness', 'active-top-p', { syncGroup: 'preferences' })
 
 export const useConsciousnessStore = defineStore('consciousness', () => {
   const providersStore = useProviderStore()
@@ -18,9 +25,9 @@ export const useConsciousnessStore = defineStore('consciousness', () => {
   const persistenceOptions = { listenToChanges: false }
 
   // State
-  const activeProvider = useProfileSetting<string>('defaults/consciousness.active-provider', '', persistenceOptions)
-  const activeModel = useProfileSetting<string>('defaults/consciousness.active-model', '', persistenceOptions)
-  const activeCustomModelName = useProfileSetting<string>('defaults/consciousness.active-custom-model', '', persistenceOptions)
+  const activeProvider = useProfileSetting<string>('consciousness.active-provider', '', persistenceOptions)
+  const activeModel = useProfileSetting<string>('consciousness.active-model', '', persistenceOptions)
+  const activeCustomModelName = useProfileSetting<string>('consciousness.active-custom-model', '', persistenceOptions)
   const expandedDescriptions = refManualReset<Record<string, boolean>>(() => ({}))
   const modelSearchQuery = refManualReset<string>('')
 
@@ -56,13 +63,13 @@ export const useConsciousnessStore = defineStore('consciousness', () => {
   })
 
   const temperature = useProfileSetting<number>(
-    'defaults/consciousness.active-temperature',
+    'consciousness.active-temperature',
     0.7,
     persistenceOptions,
   )
 
   const topP = useProfileSetting<number>(
-    'defaults/consciousness.active-top-p',
+    'consciousness.active-top-p',
     1.0,
     persistenceOptions,
   )

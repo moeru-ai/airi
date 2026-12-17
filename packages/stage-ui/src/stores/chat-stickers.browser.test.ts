@@ -44,8 +44,8 @@ function storeDefaultCharacter(provider: string, model: string) {
   }
   seedCachedCharacters([['default', { name: 'Character', version: '1.0', extensions: { airi: { agents: {}, modules } } }]])
   // A returning device opens the chat of its stored selection before the card store initializes.
-  seedProfileSetting('preferences/card.active-id', 'default')
-  seedProfileSetting('defaults/legacy-module-defaults', modules)
+  seedProfileSetting('card.active-id', 'default')
+  seedProfileSetting('card.legacy-module-defaults', modules)
 }
 
 afterEach(() => {
@@ -59,7 +59,7 @@ afterEach(() => {
 
 it('captures the direct ingest session, provider, and supplement before waiting for the library', async () => {
   // A returning device opens the chat of its stored selection before the card store initializes.
-  seedProfileSetting('preferences/card.active-id', 'default')
+  seedProfileSetting('card.active-id', 'default')
   const pinia = setupChat()
   const chat = useChatStore(pinia)
   const sessions = useChatSessionStore(pinia)

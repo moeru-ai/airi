@@ -119,7 +119,7 @@ describe('onboarding store', () => {
     expect(store.needsOnboarding).toBe(false)
     expect(store.$state).not.toHaveProperty('closeRequestId')
     expect(store.$state).not.toHaveProperty('stepRecords')
-    const records = getProfileSettingValue<Record<string, unknown>>('preferences/onboarding.steps') ?? {}
+    const records = getProfileSettingValue<Record<string, unknown>>('onboarding.steps') ?? {}
     for (const step of sharedOnboardingSteps.filter(step => step.scope === 'provider-setup'))
       expect(records[step.id]).toMatchObject({ version: step.version, outcome: 'done' })
     // Sign-in does not grant a permission, so the permissions step stays pending.
@@ -127,20 +127,20 @@ describe('onboarding store', () => {
   })
 
   it('records the shared steps as done when an upgrade finds the completed flag', () => {
-    seedProfileSetting('preferences/onboarding.legacy-completed', true)
-    seedProfileSetting('preferences/onboarding.legacy-skipped', false)
+    seedProfileSetting('onboarding.legacy-completed', true)
+    seedProfileSetting('onboarding.legacy-skipped', false)
 
     const store = useOnboardingStore()
 
     expect(store.needsOnboarding).toBe(false)
     expect(store.stepRecords['analytics-notice']).toMatchObject({ version: 1, outcome: 'done' })
-    expect(getProfileSettingValue('preferences/onboarding.legacy-completed')).toBeUndefined()
-    expect(getProfileSettingValue('preferences/onboarding.legacy-skipped')).toBeUndefined()
+    expect(getProfileSettingValue('onboarding.legacy-completed')).toBeUndefined()
+    expect(getProfileSettingValue('onboarding.legacy-skipped')).toBeUndefined()
   })
 
   it('opens onboarding again for a shared step whose version increased', () => {
     const [firstStep] = sharedOnboardingSteps
-    seedProfileSetting('preferences/onboarding.steps', { [firstStep.id]: { version: firstStep.version - 1, outcome: 'done', at: 0 } })
+    seedProfileSetting('onboarding.steps', { [firstStep.id]: { version: firstStep.version - 1, outcome: 'done', at: 0 } })
 
     const store = useOnboardingStore()
 
@@ -157,7 +157,7 @@ describe('onboarding store', () => {
   // We fixed this by showing every provider setup step when one of them is pending.
   it('shows every provider setup step when only one of them has a new version', () => {
     const providerConfiguration = sharedOnboardingSteps.find(step => step.id === 'provider-configuration')!
-    seedProfileSetting('preferences/onboarding.steps', Object.fromEntries(sharedOnboardingSteps.map(step => [
+    seedProfileSetting('onboarding.steps', Object.fromEntries(sharedOnboardingSteps.map(step => [
       step.id,
       { version: step === providerConfiguration ? step.version - 1 : step.version, outcome: 'done', at: 0 },
     ])))
@@ -168,7 +168,7 @@ describe('onboarding store', () => {
   })
 
   it('treats an unreadable record value as no records', () => {
-    seedProfileSetting('preferences/onboarding.steps', '{not json')
+    seedProfileSetting('onboarding.steps', '{not json')
 
     const store = useOnboardingStore()
 
@@ -184,7 +184,7 @@ describe('onboarding store', () => {
     await store.resetSetupState()
 
     expect(store.needsOnboarding).toBe(true)
-    expect(getProfileSettingValue('preferences/onboarding.steps')).toBeUndefined()
+    expect(getProfileSettingValue('onboarding.steps')).toBeUndefined()
   })
 })
 
@@ -205,7 +205,7 @@ describe('onboarding permissions step', () => {
   })
 
   it('does not apply on a host without registered permissions', () => {
-    seedProfileSetting('preferences/onboarding.legacy-completed', true)
+    seedProfileSetting('onboarding.legacy-completed', true)
 
     const store = useOnboardingStore()
 
@@ -213,7 +213,7 @@ describe('onboarding permissions step', () => {
   })
 
   it('opens onboarding with only the permissions step after an upgrade', () => {
-    seedProfileSetting('preferences/onboarding.legacy-completed', true)
+    seedProfileSetting('onboarding.legacy-completed', true)
     useDevicePermissionsStore().register([microphone])
 
     const store = useOnboardingStore()
@@ -256,7 +256,7 @@ describe('onboarding voiceprint page', () => {
   })
 
   it('adds no voiceprint page when the app does not bundle the voiceprint model', () => {
-    seedProfileSetting('preferences/onboarding.legacy-completed', true)
+    seedProfileSetting('onboarding.legacy-completed', true)
 
     const store = useOnboardingStore()
 
@@ -266,7 +266,7 @@ describe('onboarding voiceprint page', () => {
 
   // Linux desktop registers no permissions, because Chromium uses the microphone without a system consent.
   it('opens the permissions step with only the voiceprint page on a host without permissions', () => {
-    seedProfileSetting('preferences/onboarding.legacy-completed', true)
+    seedProfileSetting('onboarding.legacy-completed', true)
     vi.mocked(isSherpawModelBundled).mockReturnValue(true)
 
     const store = useOnboardingStore()
@@ -276,8 +276,8 @@ describe('onboarding voiceprint page', () => {
   })
 
   it('adds no voiceprint page when the user enrolled a voiceprint before', () => {
-    seedProfileSetting('preferences/onboarding.legacy-completed', true)
-    seedDeviceSetting('voiceprint/records', [toStoredVoiceprint({ embedding: new Float32Array([1, 0]), seconds: 8 }, { id: 'voiceprint-1', label: '', createdAt: Date.now() })])
+    seedProfileSetting('onboarding.legacy-completed', true)
+    seedDeviceSetting('voiceprint.records', [toStoredVoiceprint({ embedding: new Float32Array([1, 0]), seconds: 8 }, { id: 'voiceprint-1', label: '', createdAt: Date.now() })])
     vi.mocked(isSherpawModelBundled).mockReturnValue(true)
 
     const store = useOnboardingStore()
@@ -289,7 +289,7 @@ describe('onboarding voiceprint page', () => {
   // A reactive check removes the page as soon as the enrollment saves the voiceprint.
   // Then the flow loses the page before the user sees the result and the speaker recognition switch.
   it('keeps the voiceprint page after the flow saves a voiceprint', () => {
-    seedProfileSetting('preferences/onboarding.legacy-completed', true)
+    seedProfileSetting('onboarding.legacy-completed', true)
     vi.mocked(isSherpawModelBundled).mockReturnValue(true)
     const store = useOnboardingStore()
     const [page] = store.deviceSetupPages

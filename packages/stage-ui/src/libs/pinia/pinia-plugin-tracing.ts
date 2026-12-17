@@ -2,11 +2,11 @@ import type { PiniaActionEvent, PiniaActionEventStatus } from '@proj-airi/stage-
 import type { PiniaPlugin } from 'pinia'
 
 import { errorMessageFrom } from '@moeru/std'
-import { getDeviceSettingValue } from '@proj-airi/stage-shared/storage'
+import { defineDeviceSetting, getDeviceSettingValue } from '@proj-airi/stage-shared/storage'
 import { piniaActionTracingChannelName } from '@proj-airi/stage-shared/types/pinia-action-event'
 import { nanoid } from 'nanoid/non-secure'
 
-const rateTraceSettingKey = 'developer/pinia-tracing'
+const rateTraceSettingKey = defineDeviceSetting('developer', 'pinia-tracing')
 const rateTraceIntervalMs = 5_000
 const rateTraceLimit = 10
 

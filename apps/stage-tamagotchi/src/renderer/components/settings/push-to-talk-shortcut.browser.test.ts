@@ -10,7 +10,7 @@ import { toast } from 'vue-sonner'
 
 import PushToTalkShortcut from './push-to-talk-shortcut.vue'
 
-const STORAGE_KEY = 'layout/hearing.push-to-talk-shortcut'
+const STORAGE_KEY = 'hearing.push-to-talk-shortcut'
 
 const listShortcuts = vi.hoisted(() => vi.fn<() => Promise<ShortcutBinding[]>>())
 

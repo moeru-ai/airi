@@ -4,7 +4,7 @@ import type { ShortcutTryEvent } from '@proj-airi/stage-ui/stores/device-permiss
 import { errorMessageFrom } from '@moeru/std'
 import { getElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { isSameKeyCombination, ShortcutFailureReasons } from '@proj-airi/stage-shared/global-shortcut'
-import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { useVoicePushToTalk } from '@proj-airi/stage-ui/composables/voice-input-mode'
 import { isMacOS } from 'std-env'
 import { onScopeDispose, watch } from 'vue'
@@ -13,6 +13,10 @@ import { toast } from 'vue-sonner'
 
 import { electronShortcutList, electronShortcutRegister, electronShortcutTriggered, electronShortcutUnregister } from '../../shared/eventa'
 import { isSafeSpotlightAccelerator } from '../../shared/spotlight-shortcut'
+
+// The settings that this module reads and writes.
+defineDeviceSetting('hearing', 'push-to-talk-shortcut')
+defineDeviceSetting('hearing', 'push-to-talk-shortcut-error')
 
 /** Stable binding ID. A changed accelerator keeps this ID, so the main process replaces the earlier binding. */
 export const PUSH_TO_TALK_SHORTCUT_ID = 'voice-push-to-talk'
@@ -40,8 +44,8 @@ export function isHoldableAccelerator(accelerator: ShortcutAccelerator) {
  */
 export function usePushToTalkShortcutSettings() {
   return {
-    accelerator: useDeviceSetting<ShortcutAccelerator>('layout/hearing.push-to-talk-shortcut', defaultPushToTalkAccelerator()),
-    registrationError: useDeviceSetting<ShortcutFailureReason | ''>('layout/hearing.push-to-talk-shortcut-error', ''),
+    accelerator: useDeviceSetting<ShortcutAccelerator>('hearing.push-to-talk-shortcut', defaultPushToTalkAccelerator()),
+    registrationError: useDeviceSetting<ShortcutFailureReason | ''>('hearing.push-to-talk-shortcut-error', ''),
   }
 }
 

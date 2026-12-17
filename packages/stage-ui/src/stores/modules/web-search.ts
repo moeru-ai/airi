@@ -1,11 +1,17 @@
 import type { WebSearchProvider } from '../../tools/web-search'
 
-import { useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed, watch } from 'vue'
 
 import { WEB_SEARCH_TOOLSET_PROMPT } from '../../tools/web-search'
 import { useLlmToolsetPromptsStore } from '../ai/chat-llm/toolset-prompts'
+
+// The settings that this module reads and writes.
+defineProfileSetting('web-search', 'enabled', { syncGroup: 'preferences' })
+defineProfileSetting('web-search', 'provider', { syncGroup: 'providers' })
+defineProfileSetting('web-search', 'api-key', { syncGroup: 'providers', secret: true })
+defineProfileSetting('web-search', 'deepseek-api-key', { syncGroup: 'providers', secret: true })
 
 /**
  * Device-local search credentials and tool-prompt lifecycle for the selected service.
@@ -20,10 +26,10 @@ import { useLlmToolsetPromptsStore } from '../ai/chat-llm/toolset-prompts'
 export const useWebSearchStore = defineStore('web-search', () => {
   const toolsetPromptsStore = useLlmToolsetPromptsStore()
 
-  const enabled = useProfileSetting<boolean>('connections/web-search.enabled', false)
-  const apiKey = useProfileSetting<string>('connections/web-search.api-key', '')
-  const provider = useProfileSetting<WebSearchProvider>('connections/web-search.provider', 'tavily')
-  const deepSeekApiKey = useProfileSetting<string>('connections/web-search.deepseek-api-key', '')
+  const enabled = useProfileSetting<boolean>('web-search.enabled', false)
+  const apiKey = useProfileSetting<string>('web-search.api-key', '')
+  const provider = useProfileSetting<WebSearchProvider>('web-search.provider', 'tavily')
+  const deepSeekApiKey = useProfileSetting<string>('web-search.deepseek-api-key', '')
 
   const activeApiKey = computed({
     get: () => provider.value === 'deepseek' ? deepSeekApiKey.value : apiKey.value,

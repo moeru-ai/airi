@@ -1,7 +1,12 @@
-import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { createGlobalState } from '@vueuse/core'
 import { clamp } from 'es-toolkit'
 import { computed } from 'vue'
+
+// The settings that this module reads and writes.
+defineDeviceSetting('chat-window', 'danmaku-hide-read')
+defineDeviceSetting('chat-window', 'danmaku-characters-per-second')
+defineDeviceSetting('chat-window', 'danmaku-minimum-seconds')
 
 interface TimingSetting {
   /** The value of a new install. */
@@ -37,8 +42,8 @@ function useTimingSetting(key: string, setting: TimingSetting) {
  */
 export const useDanmakuFeedSettings = createGlobalState(() => ({
   /** On by default, because the feed is mostly read. */
-  hideReadMessages: useDeviceSetting('layout/chat-window.danmaku-hide-read', true),
+  hideReadMessages: useDeviceSetting('chat-window.danmaku-hide-read', true),
   /** Every language counts characters the same way, so the reader sets the speed. */
-  charactersPerSecond: useTimingSetting('layout/chat-window.danmaku-characters-per-second', danmakuFeedTiming.charactersPerSecond),
-  minimumSeconds: useTimingSetting('layout/chat-window.danmaku-minimum-seconds', danmakuFeedTiming.minimumSeconds),
+  charactersPerSecond: useTimingSetting('chat-window.danmaku-characters-per-second', danmakuFeedTiming.charactersPerSecond),
+  minimumSeconds: useTimingSetting('chat-window.danmaku-minimum-seconds', danmakuFeedTiming.minimumSeconds),
 }))

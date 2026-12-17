@@ -142,7 +142,7 @@ it('restores an Issue #3456 custom Fish voice after settings and stores restart'
   await expect.element(view.getByRole('button', { name: 'Test Voice', exact: true })).toBeDisabled()
   await input.fill('custom-fish-voice')
   await vi.waitFor(() => expect(leader.speech.activeSpeechVoiceId).toBe('custom-fish-voice'))
-  await vi.waitFor(() => expect(getProfileSettingValue('defaults/speech.voice')).toBe('custom-fish-voice'))
+  await vi.waitFor(() => expect(getProfileSettingValue('speech.voice')).toBe('custom-fish-voice'))
   await view.getByRole('button', { name: 'Test Voice', exact: true }).click()
   await vi.waitFor(() => expect(synthesis).toHaveBeenCalledOnce(), { timeout: 10_000 })
   await follower.dispose()

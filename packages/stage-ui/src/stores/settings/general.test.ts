@@ -36,12 +36,12 @@ describe('store settings-general', () => {
 
     // navigator.language 'zh-CN' gets remapped to 'zh-Hans'
     expect(resolvedLanguage).toBe('zh-Hans')
-    expect(getProfileSettingValue('preferences/language')).toBeUndefined()
+    expect(getProfileSettingValue('app.language')).toBeUndefined()
   })
 
   it('issue #1658: returns persisted language when profile settings has a value', () => {
     // User previously selected Traditional Chinese
-    seedProfileSetting('preferences/language', 'zh-Hant')
+    seedProfileSetting('app.language', 'zh-Hant')
     vi.stubGlobal('navigator', { language: 'zh-CN' })
 
     const settingsStore = useSettingsGeneral()

@@ -26,8 +26,8 @@ vi.mock('../../../libs/voice/speaker-model', () => ({
   computeVoiceprint: vi.fn(async (speech: Float32Array, sampleRate: number) => ({ embedding: new Float32Array([1, 0]), seconds: speech.length / sampleRate })),
 }))
 
-const speakerRecognitionKey = 'defaults/hearing.speaker-recognition-enabled'
-const storageKey = 'voiceprint/records'
+const speakerRecognitionKey = 'hearing.speaker-recognition-enabled'
+const storageKey = 'voiceprint.records'
 /** The orb fills after 8 s of speech, and the fake microphone records in real time. */
 const ENROLLMENT_TIMEOUT = { timeout: 15_000 }
 const pinias: ReturnType<typeof createPinia>[] = []

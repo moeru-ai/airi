@@ -59,13 +59,13 @@ export const useLive2dParams = defineStore('live2d', () => {
     }
   })
 
-  const currentMotion = useModelScopedSetting<{ group: string, index?: number }>('live2d', 'settings/live2d/current-motion', () => ({ group: 'Idle', index: 0 }))
-  const availableMotions = useModelScopedSetting<{ motionName: string, motionIndex: number, fileName: string }[]>('live2d', 'settings/live2d/available-motions', () => [])
-  const motionMap = useModelScopedSetting<Record<string, string>>('live2d', 'settings/live2d/motion-map', {})
+  const currentMotion = useModelScopedSetting<{ group: string, index?: number }>('live2d', 'live2d.current-motion', () => ({ group: 'Idle', index: 0 }))
+  const availableMotions = useModelScopedSetting<{ motionName: string, motionIndex: number, fileName: string }[]>('live2d', 'live2d.available-motions', () => [])
+  const motionMap = useModelScopedSetting<Record<string, string>>('live2d', 'live2d.motion-map', {})
   const { position, scale, set: setViewControl } = useL2dViewControl()
 
   // Live2D model parameters
-  const modelParameters = useModelScopedSetting<Record<string, number>>('live2d', 'settings/live2d/parameters', defaultModelParameters)
+  const modelParameters = useModelScopedSetting<Record<string, number>>('live2d', 'live2d.parameters', defaultModelParameters)
 
   function resetState() {
     supportedControl.forEach(c => setViewControl(c))

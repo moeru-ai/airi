@@ -137,7 +137,7 @@ describe('sync section', () => {
     await providers.click()
 
     await expect.element(providers).toHaveAttribute('aria-checked', 'false')
-    await expect.poll(() => getProfileSettingValue('sync/preferences')).toEqual({ providers: false })
+    await expect.poll(() => getProfileSettingValue('sync.preferences')).toEqual({ providers: false })
   })
 })
 

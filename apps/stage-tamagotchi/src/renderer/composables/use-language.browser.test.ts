@@ -49,7 +49,7 @@ describe('useLanguage', () => {
   })
 
   it('does not overwrite valid renderer locale when persisted language exists', async () => {
-    seedProfileSetting('preferences/language', 'ja')
+    seedProfileSetting('app.language', 'ja')
 
     const language = ref('ja') // user explicitly set this before
     const getMainLocale = vi.fn(async () => 'en')

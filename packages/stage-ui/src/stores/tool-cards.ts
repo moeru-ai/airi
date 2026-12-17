@@ -7,7 +7,7 @@ import type { McpCallToolResult } from '../tools/mcp'
 import { errorMessageFrom } from '@moeru/std'
 import { extractToolResult } from '@openuidev/lang-core'
 import { createToolCardAgent } from '@proj-airi/agents/tool-card'
-import { readCachedToolCards, useProfileSetting, writeCachedToolCards } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, readCachedToolCards, useProfileSetting, writeCachedToolCards } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, toRaw } from 'vue'
 
@@ -21,6 +21,12 @@ import { MCP_CALL_TOOL_NAME } from '../tools/mcp'
 import { createSearchIconsTool } from '../tools/search-icons'
 import { useLlmToolsStore } from './ai/chat-llm/tools'
 import { useCharacterRuntimeConfig } from './character/runtime-config'
+
+// The settings that this module reads and writes.
+defineProfileSetting('tool-cards', 'enabled', { syncGroup: 'preferences' })
+defineProfileSetting('tool-cards', 'reply-cards', { syncGroup: 'preferences' })
+defineProfileSetting('tool-cards', 'reply-card-frequency', { syncGroup: 'preferences' })
+defineProfileSetting('tool-cards', 'ask-questions', { syncGroup: 'preferences' })
 
 /**
  * The top-level shape of a result: the sorted field names of an object, or the kind of any other value. Each shape of a
@@ -379,14 +385,14 @@ export type ToolCardView
 export const useToolCardsStore = defineStore('tool-cards', () => {
   const state = useToolCardsStateStore()
   // Off, the chat makes no cards and shows every call as it is. The saved cards stay for when it is on again.
-  const enabled = useProfileSetting<boolean>('preferences/tool-cards.enabled', true)
+  const enabled = useProfileSetting<boolean>('tool-cards.enabled', true)
   // Off, the chat model gets no card tool in the owner's chat, so it answers in text. Cards in old replies still show.
-  const replyCardsEnabled = useProfileSetting<boolean>('preferences/tool-cards.reply-cards', true)
+  const replyCardsEnabled = useProfileSetting<boolean>('tool-cards.reply-cards', true)
   // How readily the chat model draws a card while reply cards are on. It changes when the prompt tells the model to draw one.
-  const replyCardFrequency = useProfileSetting<ReplyCardFrequency>('preferences/tool-cards.reply-card-frequency', 'medium')
+  const replyCardFrequency = useProfileSetting<ReplyCardFrequency>('tool-cards.reply-card-frequency', 'medium')
   // Off, the chat model gets no tool that asks the owner with answers to pick, so it asks in text. It does not follow
   // the cards: a question is not a card.
-  const askQuestionsEnabled = useProfileSetting<boolean>('preferences/tool-cards.ask-questions', true)
+  const askQuestionsEnabled = useProfileSetting<boolean>('tool-cards.ask-questions', true)
 
   const cardsByKey = computed(() => new Map(state.cards.map(card => [card.key, card])))
   /** The saved cards, newest first. */

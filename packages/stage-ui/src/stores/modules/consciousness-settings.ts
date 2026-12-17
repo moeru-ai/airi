@@ -1,16 +1,19 @@
 import type {} from 'pinia-plugin-synced'
 
-import { getProfileSettingValue, setProfileSettingValue } from '@proj-airi/stage-shared/storage'
+import { defineProfileSettingFamily, getProfileSettingValue, setProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
 
+/** The request policies of the chat model, one setting for each policy, for example `consciousness.reasoning`. */
+const consciousnessSettingKey = defineProfileSettingFamily('consciousness', { syncGroup: 'preferences' })
+
 function loadEnabled(key: string) {
-  const stored = getProfileSettingValue<boolean | string>(`defaults/consciousness.${key}`)
+  const stored = getProfileSettingValue<boolean | string>(consciousnessSettingKey(key))
   return stored === true || stored === 'true'
 }
 
 function persistEnabled(key: string, value: boolean) {
-  setProfileSettingValue(`defaults/consciousness.${key}`, value)
+  setProfileSettingValue(consciousnessSettingKey(key), value)
 }
 
 /**

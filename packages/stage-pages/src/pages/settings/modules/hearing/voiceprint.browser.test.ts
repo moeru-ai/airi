@@ -31,7 +31,7 @@ vi.mock('@proj-airi/stage-ui/libs/voice/speaker-model', () => ({
 
 const cleanups: (() => void)[] = []
 /** The device setting that holds the voiceprints. They never leave the device. */
-const storageKey = 'voiceprint/records'
+const storageKey = 'voiceprint.records'
 
 /** Saves voiceprints as an earlier enrollment did. */
 function saveVoiceprints(...records: { label: string, embedding?: number[], seconds?: number, createdAt?: number, modelRevision?: string }[]) {
@@ -146,7 +146,7 @@ describe('voiceprint settings', () => {
     await toggle.click()
 
     await expect.element(toggle).toHaveAttribute('aria-checked', 'true')
-    await expect.poll(() => getProfileSettingValue('defaults/hearing.speaker-recognition-enabled')).toBe(true)
+    await expect.poll(() => getProfileSettingValue('hearing.speaker-recognition-enabled')).toBe(true)
   })
 
   it('keeps speaker recognition unavailable until the user enrolls', async () => {

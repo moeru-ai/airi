@@ -180,13 +180,13 @@ describe('provider store synchronization boundary', () => {
   })
 
   it('uses the current interface language when Sherpaw is first configured', async () => {
-    seedProfileSetting('preferences/language', 'en')
+    seedProfileSetting('app.language', 'en')
 
     const store = useProviderStore()
     const configStore = useProviderConfigStore()
 
     await store.initializeProvider('speech-noop')
-    seedProfileSetting('preferences/language', 'zh-Hans')
+    seedProfileSetting('app.language', 'zh-Hans')
     await store.initializeProvider('sherpaw-transcription')
 
     expect(configStore.getProviderConfig('sherpaw-transcription')).toMatchObject({

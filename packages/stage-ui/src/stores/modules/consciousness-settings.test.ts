@@ -19,7 +19,7 @@ describe('consciousness settings store', () => {
   })
 
   it('loads the persisted value', () => {
-    seedProfileSetting('defaults/consciousness.reasoning', true)
+    seedProfileSetting('consciousness.reasoning', true)
     const store = useConsciousnessSettingsStore()
 
     expect(store.reasoning).toBe(true)
@@ -30,12 +30,12 @@ describe('consciousness settings store', () => {
     await store.setReasoning(true)
 
     expect(store.reasoning).toBe(true)
-    expect(getProfileSettingValue('defaults/consciousness.reasoning')).toBe(true)
+    expect(getProfileSettingValue('consciousness.reasoning')).toBe(true)
 
     await store.resetState()
 
     expect(store.reasoning).toBe(false)
-    expect(getProfileSettingValue('defaults/consciousness.reasoning')).toBe(false)
+    expect(getProfileSettingValue('consciousness.reasoning')).toBe(false)
   })
 
   it('ignores storage events because Pinia owns cross-window synchronization', () => {

@@ -116,7 +116,7 @@ describe('imported VRM view settings', () => {
     const pinia = createPinia()
     const modelStore = useModelStore(pinia)
     modelStore.resetModelStore()
-    seedDeviceSetting('render/three.legacy-last-model-src', vrmModelUrl)
+    seedDeviceSetting('three.legacy-last-model-src', vrmModelUrl)
     modelStore.modelOffset = { x: 0.25, y: 0.25, z: 0 }
     const modelId = shallowRef('display-model-issue-1806')
     const modelSrc = shallowRef(vrmModelUrl)
@@ -159,10 +159,10 @@ describe('imported VRM view settings', () => {
 
     await expect.poll(() => modelStore.scenePhase, { timeout: 20_000 }).toBe('mounted')
     expect(modelStore.lastCommittedModelId).toBe('display-model-issue-1806')
-    expect(getDeviceSettingValue('render/three.last-committed-model-id')).toBe('display-model-issue-1806')
-    expect(getProfileSettingValue('modelSettings/stage-ui-three/lastModelId')).toBe('display-model-issue-1806')
+    expect(getDeviceSettingValue('three.last-committed-model-id')).toBe('display-model-issue-1806')
+    expect(getProfileSettingValue('avatar-default.stage-ui-three.lastModelId')).toBe('display-model-issue-1806')
     expect(modelStore.modelOffset).toEqual({ x: 0, y: 0, z: 0 })
-    expect(getDeviceSettingValue('render/three.legacy-last-model-src')).toBeUndefined()
+    expect(getDeviceSettingValue('three.legacy-last-model-src')).toBeUndefined()
 
     modelStore.modelOffset = { x: 0.35, y: 0.35, z: 0 }
     modelStore.cameraDistance = 1.75

@@ -9,11 +9,11 @@ const viewControlsEnabled = ref(false)
 const viewControlMode = ref<SupportedControl>('scale')
 
 /** Model world offset from origin, in scene units. */
-const position = useModelScopedSetting<{ x: number, y: number }>('mmd', 'settings/mmd/position', { x: 0, y: 0 })
+const position = useModelScopedSetting<{ x: number, y: number }>('mmd', 'mmd.position', { x: 0, y: 0 })
 /** Uniform model scale. MMD models are authored large, so default is small. */
-const scale = useModelScopedSetting('mmd', 'settings/mmd/scale', 0.1)
+const scale = useModelScopedSetting('mmd', 'mmd.scale', 0.1)
 /** Yaw applied to the model group, in radians. */
-const rotationY = useModelScopedSetting('mmd', 'settings/mmd/rotationY', 0)
+const rotationY = useModelScopedSetting('mmd', 'mmd.rotationY', 0)
 
 const formatUnits = (val: number) => val.toFixed(2)
 const formatToPercent = (val: number) => `${(val * 100).toFixed(0)}%`

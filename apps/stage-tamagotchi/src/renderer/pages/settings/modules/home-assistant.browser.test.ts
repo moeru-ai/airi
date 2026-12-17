@@ -50,7 +50,7 @@ const testingStatus = 'settings.pages.modules.home-assistant.status.testing'
 const failedPolicyMove = 'settings.pages.modules.home-assistant.status.failed-policy-move'
 const failedStatus = 'settings.pages.modules.home-assistant.status.failed'
 const failedPolicyRollback = 'settings.pages.modules.home-assistant.status.failed-policy-rollback'
-const exposureModeKey = 'integrations/home-assistant.exposure-mode'
+const exposureModeKey = 'home-assistant.exposure-mode'
 
 /**
  * Clicks one mode the way a user does.

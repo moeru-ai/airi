@@ -113,7 +113,7 @@ function createSyncedContext(namespace: string, leadership: LeadershipMode) {
   }
   seedCachedCharacters([['default', card], ['background-character', card]])
   // A returning device opens the chat of its stored selection before the card store initializes.
-  seedProfileSetting('preferences/card.active-id', 'default')
+  seedProfileSetting('card.active-id', 'default')
   const app = createApp(defineComponent({ setup() {
     useAuthStore()
     useAiriCardStore()

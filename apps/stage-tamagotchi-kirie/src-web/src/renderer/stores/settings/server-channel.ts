@@ -2,7 +2,7 @@ import type { ElectronServerChannelConfig } from '../../../shared/eventa'
 
 import { errorMessageFrom } from '@moeru/std'
 import { useHostEventaInvoke } from '@proj-airi/stage-host-context'
-import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { shallowRef, watch } from 'vue'
 import { toast } from 'vue-sonner'
@@ -13,10 +13,15 @@ import {
 
 } from '../../../shared/eventa'
 
+// The settings that this module reads and writes.
+defineDeviceSetting('server-channel', 'hostname')
+defineDeviceSetting('server-channel', 'auth-token')
+defineDeviceSetting('server-channel', 'websocket-tls-config')
+
 export const useServerChannelSettingsStore = defineStore('tamagotchi-server-channel-settings', () => {
-  const tlsConfig = useDeviceSetting<{ cert?: string, key?: string, passphrase?: string } | null | undefined>('integrations/server-channel.websocket-tls-config', null)
-  const hostname = useDeviceSetting<string>('integrations/server-channel.hostname', '127.0.0.1')
-  const authToken = useDeviceSetting<string>('integrations/server-channel.auth-token', '')
+  const tlsConfig = useDeviceSetting<{ cert?: string, key?: string, passphrase?: string } | null | undefined>('server-channel.websocket-tls-config', null)
+  const hostname = useDeviceSetting<string>('server-channel.hostname', '127.0.0.1')
+  const authToken = useDeviceSetting<string>('server-channel.auth-token', '')
   const lastApplyError = shallowRef<string | null>(null)
   const appliedConfig = shallowRef<ElectronServerChannelConfig>()
 

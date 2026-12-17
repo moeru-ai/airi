@@ -1,7 +1,8 @@
 import type { ManualResetRefReturn } from '@vueuse/core'
 import type { MaybeRefOrGetter, Ref, WatchOptions } from 'vue'
 
-import type { DeviceSettingsNamespace, ProfileSettingsNamespace, SettingsSyncGroup } from './settings-catalog'
+import type { AntiFoucMirrorKey } from './anti-fouc'
+import type { SettingsSyncGroup } from './settings-registry'
 
 import { getCurrentScope, onScopeDispose, reactive, ref, toRaw, toValue, watch } from 'vue'
 
@@ -19,9 +20,11 @@ import {
   PROFILE_STORES,
 } from './client-db'
 import {
-  resolveDeviceSettingDescriptor,
-  resolveProfileSettingDescriptor,
-} from './settings-catalog'
+  defineProfileSettingFamily,
+  deviceSettingDefinition,
+  findProfileSettingDefinition,
+  profileSettingDefinition,
+} from './settings-registry'
 
 /**
  * Isomorphic setting record stored in `profile-<id>.settings` and mirrored 1:1 on the cloud
@@ -29,7 +32,8 @@ import {
  */
 export interface SettingRecord<T = unknown> {
   key: string
-  namespace: ProfileSettingsNamespace
+  /** The feature that declared the setting. Indexed, so a feature can list its settings. */
+  namespace: string
   value: T
   /** Server-issued monotonic revision. `0` until acknowledged by cloud sync. */
   revision: number
@@ -37,6 +41,8 @@ export interface SettingRecord<T = unknown> {
   dirty: 0 | 1
   syncGroup: SettingsSyncGroup
   secret: boolean
+  /** The `localStorage` key that mirrors the value for the first frame, when the setting has one. */
+  mirror?: AntiFoucMirrorKey
   updatedAt: number
   deletedAt: number | null
 }
@@ -44,7 +50,8 @@ export interface SettingRecord<T = unknown> {
 /** Device-only setting record stored in `device.device_settings`. Never leaves the device. */
 export interface DeviceSettingRecord<T = unknown> {
   key: string
-  namespace: DeviceSettingsNamespace
+  /** The feature that declared the setting. */
+  namespace: string
   value: T
   updatedAt: number
 }
@@ -203,11 +210,8 @@ export async function hydrateSettingsRuntime(profileId: string): Promise<void> {
     deviceCache.set(row.key, row)
   for (const row of profileRows) {
     profileCache.set(row.key, row)
-    if (row.deletedAt === null) {
-      const descriptor = resolveProfileSettingDescriptor(row.key)
-      if (descriptor.antiFoucKey)
-        writeAntiFoucMirror(descriptor.antiFoucKey, row.value)
-    }
+    if (row.deletedAt === null && row.mirror)
+      writeAntiFoucMirror(row.mirror, row.value)
   }
 
   for (const key of deviceSubscribers.keys()) {
@@ -245,22 +249,23 @@ export function getProfileSettingValue<T = unknown>(key: string): T | undefined 
 }
 
 export function setProfileSettingValue<T>(key: string, value: T, options?: { sync?: boolean }): SettingRecord<T> {
-  const descriptor = resolveProfileSettingDescriptor(key)
+  const definition = profileSettingDefinition(key)
   const existing = profileCache.get(key)
   const record: SettingRecord<T> = {
     key,
-    namespace: descriptor.namespace,
+    namespace: definition.feature,
     value: cloneSafe(value),
     revision: existing?.revision ?? 0,
     dirty: options?.sync === false ? (existing?.dirty ?? 0) : 1,
-    syncGroup: descriptor.syncGroup,
-    secret: descriptor.secret,
+    syncGroup: definition.syncGroup,
+    secret: definition.secret,
+    ...(definition.mirror ? { mirror: definition.mirror } : {}),
     updatedAt: Date.now(),
     deletedAt: null,
   }
   profileCache.set(key, record)
-  if (descriptor.antiFoucKey)
-    writeAntiFoucMirror(descriptor.antiFoucKey, record.value)
+  if (definition.mirror)
+    writeAntiFoucMirror(definition.mirror, record.value)
 
   notifySubscribers(profileSubscribers, key, record.value, false)
 
@@ -277,22 +282,23 @@ export function setProfileSettingValue<T>(key: string, value: T, options?: { syn
 
 export function softDeleteProfileSetting(key: string): void {
   const existing = profileCache.get(key)
-  const descriptor = resolveProfileSettingDescriptor(key)
+  const definition = profileSettingDefinition(key)
   const now = Date.now()
   const tombstone: SettingRecord<null> = {
     key,
-    namespace: descriptor.namespace,
+    namespace: definition.feature,
     value: null,
     revision: existing?.revision ?? 0,
     dirty: 1,
-    syncGroup: descriptor.syncGroup,
-    secret: descriptor.secret,
+    syncGroup: definition.syncGroup,
+    secret: definition.secret,
+    ...(definition.mirror ? { mirror: definition.mirror } : {}),
     updatedAt: now,
     deletedAt: now,
   }
   profileCache.set(key, tombstone)
-  if (descriptor.antiFoucKey)
-    writeAntiFoucMirror(descriptor.antiFoucKey, null)
+  if (definition.mirror)
+    writeAntiFoucMirror(definition.mirror, null)
 
   notifySubscribers(profileSubscribers, key, undefined, true)
 
@@ -312,8 +318,8 @@ export function removeProfileSettingPrefix(prefix: string): void {
     softDeleteProfileSetting(key)
 }
 
-/** Lists live settings in one namespace using the IndexedDB `namespace` index when available. */
-export async function listProfileSettingsByNamespace(namespace: ProfileSettingsNamespace): Promise<SettingRecord[]> {
+/** Lists the live settings of one feature using the IndexedDB `namespace` index when available. */
+export async function listProfileSettingsByNamespace(namespace: string): Promise<SettingRecord[]> {
   const targetProfileId = activeRuntimeProfileId
   if (targetProfileId && isIndexedDbAvailable()) {
     await flushClientStorageWrites()
@@ -357,11 +363,12 @@ export function ackSyncedProfileSetting(key: string, revision: number, expectedU
 
 /** Applies a cloud-acknowledged setting record (including soft deletions) locally without re-marking dirty. */
 export function applyRemoteProfileSetting(record: SettingRecord): void {
-  const clean: SettingRecord = { ...cloneSafe(record), dirty: 0 }
+  // The first-frame mirror is a choice of this client, so the cloud does not carry it. The declaration gives it.
+  const mirror = findProfileSettingDefinition(record.key)?.mirror
+  const clean: SettingRecord = { ...cloneSafe(record), ...(mirror ? { mirror } : {}), dirty: 0 }
   profileCache.set(clean.key, clean)
-  const descriptor = resolveProfileSettingDescriptor(clean.key)
-  if (descriptor.antiFoucKey)
-    writeAntiFoucMirror(descriptor.antiFoucKey, clean.deletedAt === null ? clean.value : null)
+  if (clean.mirror)
+    writeAntiFoucMirror(clean.mirror, clean.deletedAt === null ? clean.value : null)
   notifySubscribers(profileSubscribers, clean.key, clean.value, clean.deletedAt !== null)
 
   const targetProfileId = activeRuntimeProfileId
@@ -384,10 +391,10 @@ export function getDeviceSettingValue<T = unknown>(key: string): T | undefined {
 }
 
 export function setDeviceSettingValue<T>(key: string, value: T): DeviceSettingRecord<T> {
-  const descriptor = resolveDeviceSettingDescriptor(key)
+  const definition = deviceSettingDefinition(key)
   const record: DeviceSettingRecord<T> = {
     key,
-    namespace: descriptor.namespace,
+    namespace: definition.feature,
     value: cloneSafe(value),
     updatedAt: Date.now(),
   }
@@ -430,7 +437,11 @@ function createSettingRef<T>(
     ? (initialValue as () => T)()
     : cloneSafe(toValue(initialValue))
 
+  // A ref writes on its first change, so an undeclared key fails here, where the caller can see it.
+  const declared = (resolvedKey: string) => scope === 'profile' ? profileSettingDefinition(resolvedKey) : deviceSettingDefinition(resolvedKey)
+
   const readForKey = (resolvedKey: string): T => {
+    declared(resolvedKey)
     const raw = scope === 'profile'
       ? getProfileSettingValue(resolvedKey)
       : getDeviceSettingValue(resolvedKey)
@@ -581,7 +592,12 @@ export function useDeviceSetting<T>(
   return createSettingRef('device', key, initialValue, options)
 }
 
-// --- Display-model-scoped settings backed by `profile-<id>.settings` (`modelSettings/<modelId>/...`) ---
+// --- Display-model-scoped settings backed by `profile-<id>.settings` ---
+
+/** The settings of one display model, for example `avatar-model.<model id>.live2d.scale`. */
+const avatarModelSettingKey = defineProfileSettingFamily('avatar-model', { syncGroup: 'characters' })
+/** The value that a display model setting starts from before a model is active, for example `avatar-default.live2d.scale`. */
+const avatarDefaultSettingKey = defineProfileSettingFamily('avatar-default', { syncGroup: 'characters' })
 
 export type DisplayModelSettingsScope = 'live2d' | 'three' | 'mmd' | 'spine' | 'tachie'
 
@@ -601,18 +617,18 @@ const activeModelIds = reactive<Record<DisplayModelSettingsScope, string>>({
 const modelRegistrations: ModelScopedSettingRegistration[] = []
 
 /**
- * Returns the canonical `modelSettings/...` key for one display model setting.
+ * Returns the stored key of one display model setting. `name` is the setting inside the renderer, for example `live2d.scale`.
  *
  * @example
- * modelScopedSettingKey('model-1', 'settings/live2d/scale')
- * // => 'modelSettings/model-1/live2d/scale'
+ * modelScopedSettingKey('model-1', 'live2d.scale')
+ * // => 'avatar-model.model-1.live2d.scale'
  */
-export function modelScopedSettingKey(modelId: string, unscopedKey: string): string {
-  return `modelSettings/${modelId}/${unscopedKey.replace(/^settings\//, '')}`
+export function modelScopedSettingKey(modelId: string, name: string): string {
+  return avatarModelSettingKey(`${modelId}.${name}`)
 }
 
-function unscopedModelSettingKey(unscopedKey: string): string {
-  return `modelSettings/${unscopedKey.replace(/^settings\//, '')}`
+function unscopedModelSettingKey(name: string): string {
+  return avatarDefaultSettingKey(name)
 }
 
 function resolveModelSettingKey(scope: DisplayModelSettingsScope, unscopedKey: string): string {
@@ -655,7 +671,7 @@ export function activeDisplayModelForSettings(scope: DisplayModelSettingsScope):
 export function removeDisplayModelSettings(modelId: string): void {
   if (!modelId)
     return
-  removeProfileSettingPrefix(`modelSettings/${modelId}/`)
+  removeProfileSettingPrefix(modelScopedSettingKey(modelId, ''))
 }
 
 export function useModelScopedSetting<T>(

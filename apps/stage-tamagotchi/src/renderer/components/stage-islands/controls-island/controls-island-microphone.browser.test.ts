@@ -110,8 +110,8 @@ describe('controls Island microphone', () => {
   })
 
   it('turns the microphone on again and listens without a second permission request', async () => {
-    seedDeviceSetting('audio/input-enabled', true)
-    seedDeviceSetting('audio/input-off', true)
+    seedDeviceSetting('audio.input-enabled', true)
+    seedDeviceSetting('audio.input-off', true)
     const { screen, device, askPermission } = mountControlsIsland()
     const microphone = screen.getByTestId('controls-island-microphone')
     await expect.element(microphone).toHaveAttribute('aria-pressed', 'false')

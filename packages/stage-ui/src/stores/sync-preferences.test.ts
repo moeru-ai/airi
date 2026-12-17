@@ -28,11 +28,11 @@ describe('sync preferences', () => {
     useSyncPreferencesStore().setEnabled('providers', false)
     await nextTick()
 
-    expect(getProfileSettingValue('sync/preferences')).toEqual({ providers: false })
+    expect(getProfileSettingValue('sync.preferences')).toEqual({ providers: false })
   })
 
   it('keeps the character sync off that the experiment turned off', () => {
-    seedDeviceSetting('telemetry/feature-flags', {
+    seedDeviceSetting('telemetry.feature-flags', {
       [JSON.stringify(['character-card-sync', null])]: false,
       [JSON.stringify(['display-model-sync', null])]: true,
       [JSON.stringify(['fullscreen-workspace', null])]: true,
@@ -44,7 +44,7 @@ describe('sync preferences', () => {
   })
 
   it('copies the experiment choices only once', async () => {
-    seedDeviceSetting('telemetry/feature-flags', { [JSON.stringify(['character-card-sync', null])]: false })
+    seedDeviceSetting('telemetry.feature-flags', { [JSON.stringify(['character-card-sync', null])]: false })
     useSyncPreferencesStore().setEnabled('characters', true)
     await nextTick()
 
@@ -54,28 +54,28 @@ describe('sync preferences', () => {
   })
 
   it('takes the defaults when the experiment choices are unreadable', () => {
-    seedDeviceSetting('telemetry/feature-flags', '{')
+    seedDeviceSetting('telemetry.feature-flags', '{')
 
     expect(useSyncPreferencesStore().isEnabled('characters')).toBe(true)
   })
 
   it.each(['chats', 'character-cards', 'display-models'])('keeps the character sync off when the replaced %s switch was off', (key) => {
-    seedProfileSetting('sync/preferences', { [key]: false, providers: true })
+    seedProfileSetting('sync.preferences', { [key]: false, providers: true })
 
     expect(useSyncPreferencesStore().isEnabled('characters')).toBe(false)
   })
 
   it('keeps the character sync on when the replaced switches were on', () => {
-    seedProfileSetting('sync/preferences', { 'chats': true, 'character-cards': true })
+    seedProfileSetting('sync.preferences', { 'chats': true, 'character-cards': true })
 
     expect(useSyncPreferencesStore().isEnabled('characters')).toBe(true)
   })
 
   it('replaces the old switches with the new choice', async () => {
-    seedProfileSetting('sync/preferences', { 'chats': false, 'display-models': true, 'providers': false })
+    seedProfileSetting('sync.preferences', { 'chats': false, 'display-models': true, 'providers': false })
     useSyncPreferencesStore().setEnabled('characters', true)
     await nextTick()
 
-    expect(getProfileSettingValue('sync/preferences')).toEqual({ characters: true, providers: false })
+    expect(getProfileSettingValue('sync.preferences')).toEqual({ characters: true, providers: false })
   })
 })

@@ -42,8 +42,8 @@ describe('speech recognition settings', () => {
   // ROOT CAUSE:
   // Provider radio cards had no disabled choice. None now disables Hearing and retains the provider and model.
   it.each(['provider', 'switch'] as const)('issue #3153: disables recognition through the %s control without deleting the provider or model', async (control) => {
-    seedProfileSetting('defaults/hearing.active-provider', 'browser-web-speech-api')
-    seedProfileSetting('defaults/hearing.active-model', 'web-speech-api')
+    seedProfileSetting('hearing.active-provider', 'browser-web-speech-api')
+    seedProfileSetting('hearing.active-model', 'web-speech-api')
     const screen = await renderTranscriber()
     const hearing = useHearingStore(pinias[pinias.length - 1])
 

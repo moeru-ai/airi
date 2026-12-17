@@ -4,7 +4,7 @@ import { expect, it } from 'vitest'
 import { nextTick } from 'vue'
 
 it('persists VRM frame limits without changing the model view', async () => {
-  const key = 'render/three.max-fps'
+  const key = 'three.max-fps'
   deleteDeviceSetting(key)
   const { useModelStore } = await import('@proj-airi/stage-ui-three')
   const pinia = createPinia()

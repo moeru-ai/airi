@@ -7,7 +7,7 @@ import {
   announcementReadServiceMarkAnnouncementsRead,
   announcementServiceListAnnouncements,
 } from '@proj-airi/cloud-client'
-import { useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useStorage, useWindowFocus } from '@vueuse/core'
 import { isAfter, parseISO } from 'date-fns'
 import { array, boolean, isoTimestamp, nonEmpty, object, optional, parse, picklist, pipe, safeParse, string, unknown } from 'valibot'
@@ -42,9 +42,9 @@ const REQUEST_TIMEOUT_MS = 10_000
 /** Maximum number of announcement IDs retained in local read history. */
 const MAX_STORED_IDS = 100
 /** Profile setting key tracking announcements the user has viewed. */
-export const SEEN_ANNOUNCEMENTS_STORAGE_KEY = 'preferences/announcements.seen-ids'
+export const SEEN_ANNOUNCEMENTS_STORAGE_KEY = defineProfileSetting('announcements', 'seen-ids', { syncGroup: 'preferences' })
 /** Profile setting key tracking auto-open announcements already dismissed by the user. */
-export const DISMISSED_AUTO_OPEN_STORAGE_KEY = 'preferences/announcements.dismissed-auto-open-ids'
+export const DISMISSED_AUTO_OPEN_STORAGE_KEY = defineProfileSetting('announcements', 'dismissed-auto-open-ids', { syncGroup: 'preferences' })
 
 const storedIdsSchema = array(pipe(string(), nonEmpty()))
 const readsResponseSchema = object({

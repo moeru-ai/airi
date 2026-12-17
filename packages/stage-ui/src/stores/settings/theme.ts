@@ -1,8 +1,13 @@
-import { useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useTheme } from '@proj-airi/ui'
 import { converter } from 'culori'
 import { defineStore } from 'pinia'
 import { watch } from 'vue'
+
+// The settings that this module reads and writes.
+defineProfileSetting('theme', 'color-scheme', { syncGroup: 'preferences', mirror: 'vueuse-color-scheme' })
+defineProfileSetting('theme', 'hue', { syncGroup: 'preferences', mirror: 'settings/theme/colors/hue' })
+defineProfileSetting('theme', 'hue-dynamic', { syncGroup: 'preferences' })
 
 export const DEFAULT_THEME_COLORS_HUE = 220.44
 
@@ -10,9 +15,9 @@ const convert = converter('oklch')
 const getHueFrom = (color?: string) => color ? convert(color)?.h : DEFAULT_THEME_COLORS_HUE
 
 export const useSettingsTheme = defineStore('settings-theme', () => {
-  const themeColorsHue = useProfileSetting<number>('preferences/theme.hue', DEFAULT_THEME_COLORS_HUE)
-  const themeColorsHueDynamic = useProfileSetting<boolean>('preferences/theme.hue-dynamic', false)
-  const themeColorScheme = useProfileSetting<'auto' | 'light' | 'dark'>('preferences/theme.color-scheme', 'auto')
+  const themeColorsHue = useProfileSetting<number>('theme.hue', DEFAULT_THEME_COLORS_HUE)
+  const themeColorsHueDynamic = useProfileSetting<boolean>('theme.hue-dynamic', false)
+  const themeColorScheme = useProfileSetting<'auto' | 'light' | 'dark'>('theme.color-scheme', 'auto')
 
   const { themeMode } = useTheme()
   if (themeMode.value !== themeColorScheme.value)

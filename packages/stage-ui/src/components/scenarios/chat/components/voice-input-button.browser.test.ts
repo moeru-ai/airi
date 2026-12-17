@@ -89,7 +89,7 @@ async function mountButton(options: { afterFinish?: Partial<VoiceMessageSnapshot
 describe('voiceInputButton', () => {
   // Review: https://github.com/moeru-ai/airi/pull/2729#discussion_r4239147482
   it('warns in the menu when the saved mode is Push to Talk and the host has no trigger', async () => {
-    seedProfileSetting('defaults/hearing.input-mode', 'push-to-talk')
+    seedProfileSetting('hearing.input-mode', 'push-to-talk')
     const { screen } = await mountButton()
 
     await screen.getByTestId('voice-input-button').click({ button: 'right' })
@@ -114,7 +114,7 @@ describe('voiceInputButton', () => {
   })
 
   it('shows the level while microphone input holds the microphone open', async () => {
-    seedDeviceSetting('audio/input-enabled', true)
+    seedDeviceSetting('audio.input-enabled', true)
     const monitorRequests: unknown[] = []
     cleanups.push(getSpeechBusContext().on(voiceLevelMonitor, ({ body }) => monitorRequests.push(body)))
     const { screen } = await mountButton()
@@ -126,7 +126,7 @@ describe('voiceInputButton', () => {
   })
 
   it('starts no recording while the microphone is off', async () => {
-    seedDeviceSetting('audio/input-off', true)
+    seedDeviceSetting('audio.input-off', true)
     const { screen, commands } = await mountButton()
     const button = screen.getByTestId('voice-input-button')
     await expect.element(button).toHaveAccessibleName('stage.chat.voice-composer.microphone-off')
@@ -162,17 +162,17 @@ describe('voiceInputButton', () => {
     await microphone.click()
 
     await expect.element(microphone).toHaveAttribute('aria-checked', 'false')
-    expect(getDeviceSettingValue('audio/input-off')).toBe(true)
+    expect(getDeviceSettingValue('audio.input-off')).toBe(true)
     await expect.element(screen.getByTestId('voice-menu-listen')).toHaveAttribute('data-disabled')
 
     await microphone.click()
 
     await expect.element(microphone).toHaveAttribute('aria-checked', 'true')
-    expect(getDeviceSettingValue('audio/input-off')).toBe(false)
+    expect(getDeviceSettingValue('audio.input-off')).toBe(false)
   })
 
   it('shows no Push to Talk warning in the menu when the host has a trigger', async () => {
-    seedProfileSetting('defaults/hearing.input-mode', 'push-to-talk')
+    seedProfileSetting('hearing.input-mode', 'push-to-talk')
     const { screen } = await mountButton({ pushToTalkTrigger: true })
 
     await screen.getByTestId('voice-input-button').click({ button: 'right' })
@@ -199,7 +199,7 @@ describe('voiceInputButton', () => {
   })
 
   it('sends the voice message when the recording stops with Auto send on', async () => {
-    seedProfileSetting('defaults/hearing.auto-send-enabled', true)
+    seedProfileSetting('hearing.auto-send-enabled', true)
     const { screen, commands } = await mountButton()
     const button = screen.getByTestId('voice-input-button')
     await button.click()
@@ -220,7 +220,7 @@ describe('voiceInputButton', () => {
 
   // The chat queues a voice message behind a running reply. The control used to spin until that reply ended.
   it('frees the control while a sent voice message waits in the chat queue', async () => {
-    seedProfileSetting('defaults/hearing.auto-send-enabled', true)
+    seedProfileSetting('hearing.auto-send-enabled', true)
     const { screen } = await mountButton({ queued: true })
     const button = screen.getByTestId('voice-input-button')
     await button.click()
@@ -232,7 +232,7 @@ describe('voiceInputButton', () => {
   })
 
   it('cancels from the status bar without sending when Auto send is on', async () => {
-    seedProfileSetting('defaults/hearing.auto-send-enabled', true)
+    seedProfileSetting('hearing.auto-send-enabled', true)
     const { screen, commands } = await mountButton()
     await screen.getByTestId('voice-input-button').click()
     await screen.getByTestId('voice-status-cancel').click()
@@ -243,8 +243,8 @@ describe('voiceInputButton', () => {
   })
 
   it('writes the live transcript into the composer and keeps the final text', async () => {
-    seedProfileSetting('preferences/chat.voice-mode', 'transcription')
-    seedProfileSetting('defaults/hearing.active-provider', 'browser-web-speech-api')
+    seedProfileSetting('chat.voice-mode', 'transcription')
+    seedProfileSetting('hearing.active-provider', 'browser-web-speech-api')
     const { screen, commands, draft, submitted } = await mountButton({ dictation: 'how are you' })
     const button = screen.getByTestId('voice-input-button')
     await button.click()

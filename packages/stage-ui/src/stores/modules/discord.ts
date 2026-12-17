@@ -1,13 +1,17 @@
-import { useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
 
 import { useConfiguratorByModsChannelServer } from '../configurator'
 
+// The settings that this module reads and writes.
+defineProfileSetting('discord', 'enabled', { syncGroup: 'preferences' })
+defineProfileSetting('discord', 'token', { syncGroup: 'providers', secret: true })
+
 export const useDiscordStore = defineStore('discord', () => {
   const configurator = useConfiguratorByModsChannelServer()
-  const enabled = useProfileSetting<boolean>('connections/discord.enabled', false)
-  const token = useProfileSetting<string>('connections/discord.token', '')
+  const enabled = useProfileSetting<boolean>('discord.enabled', false)
+  const token = useProfileSetting<string>('discord.token', '')
 
   function saveSettings() {
     // Data is automatically saved to localStorage via useLocalStorage

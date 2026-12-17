@@ -170,7 +170,7 @@ it('persists configured credentials through the leader and loads the model list'
   await expect.poll(() => leader.providerConfigStore.providers[providerId]?.status).toBe('configured')
   await expect.poll(() => leader.providerConfigStore.addedProviders[providerId]).toBe(true)
 
-  await expect.poll(() => getProfileSettingValue<Record<string, unknown>>('connections/providers.configured') ?? {}).toMatchObject({
+  await expect.poll(() => getProfileSettingValue<Record<string, unknown>>('providers.configured') ?? {}).toMatchObject({
     [providerId]: { config: expectedConfig },
   })
 
@@ -229,18 +229,18 @@ const HostStep = defineComponent(
 
 /** Records every shared step as done, as a device that finished the first onboarding. */
 function seedFinishedSharedSteps() {
-  seedProfileSetting('preferences/onboarding.steps', Object.fromEntries(
+  seedProfileSetting('onboarding.steps', Object.fromEntries(
     sharedOnboardingSteps.map(step => [step.id, { version: step.version, outcome: 'done', at: 0 }]),
   ))
 }
 
 function readStepRecords() {
-  return getProfileSettingValue<Record<string, { version: number, outcome: string, at: number }>>('preferences/onboarding.steps') ?? {}
+  return getProfileSettingValue<Record<string, { version: number, outcome: string, at: number }>>('onboarding.steps') ?? {}
 }
 
 it('shows only the host step whose version increased, and records it through the leader at the finish', async () => {
   seedFinishedSharedSteps()
-  seedProfileSetting('preferences/onboarding.steps', { ...readStepRecords(), 'host-notice': { version: 1, outcome: 'done', at: 0 } })
+  seedProfileSetting('onboarding.steps', { ...readStepRecords(), 'host-notice': { version: 1, outcome: 'done', at: 0 } })
   // The desktop onboarding window is a follower. The leader must persist the records.
   const namespace = `onboarding-versions:${crypto.randomUUID()}`
   const leader = createSyncedContext(namespace, 'leader-only')
@@ -338,7 +338,7 @@ it('goes on to the permissions step after sign-in', async () => {
  * a notifications permission. Its `request` grants it, as a user who allows the system prompt.
  */
 async function renderPermissionsFlow(permission?: DevicePermission) {
-  seedProfileSetting('preferences/onboarding.steps', Object.fromEntries(
+  seedProfileSetting('onboarding.steps', Object.fromEntries(
     sharedOnboardingSteps.filter(step => step.scope === 'provider-setup').map(step => [step.id, { version: step.version, outcome: 'done', at: 0 }]),
   ))
   const context = createSyncedContext(`onboarding-permissions:${crypto.randomUUID()}`, 'leader-only')
@@ -445,7 +445,7 @@ it('tells the user where to allow a denied permission when the host cannot open 
  */
 async function renderDeviceSetupFlow(permissions: DevicePermission[]) {
   vi.mocked(isSherpawModelBundled).mockReturnValue(true)
-  seedProfileSetting('preferences/onboarding.steps', Object.fromEntries(
+  seedProfileSetting('onboarding.steps', Object.fromEntries(
     sharedOnboardingSteps.filter(step => step.scope === 'provider-setup').map(step => [step.id, { version: step.version, outcome: 'done', at: 0 }]),
   ))
   const context = createSyncedContext(`onboarding-device-setup:${crypto.randomUUID()}`, 'leader-only')
@@ -517,6 +517,6 @@ it('shows the voiceprint page on a host without a microphone page, and Skip chan
 
   await vi.waitFor(() => expect(configured).toHaveBeenCalled())
   expect(readStepRecords().permissions).toMatchObject({ version: 1, outcome: 'done' })
-  expect(getDeviceSettingValue('voiceprint/records') ?? []).toEqual([])
-  expect(getProfileSettingValue('defaults/hearing.speaker-recognition-enabled')).not.toBe(true)
+  expect(getDeviceSettingValue('voiceprint.records') ?? []).toEqual([])
+  expect(getProfileSettingValue('hearing.speaker-recognition-enabled')).not.toBe(true)
 })

@@ -144,7 +144,7 @@ describe('airi card Live2D control synchronization', () => {
 // We fixed this by moving the key once into the active card, only while that
 // card shows the bundled preset.
 describe('pr #2458 migrates the global Stage model of v0.12.0-beta.5 and earlier', () => {
-  const legacyStageModelKey = 'preferences/stage.legacy-model'
+  const legacyStageModelKey = 'stage.legacy-model'
   const pinias: Array<ReturnType<typeof createPinia>> = []
 
   beforeEach(() => {
@@ -227,7 +227,7 @@ describe('pr #2458 migrates the global Stage model of v0.12.0-beta.5 and earlier
 })
 
 describe('issue #3124 restores the active Character after a restart', () => {
-  const activeCardIdKey = 'preferences/card.active-id'
+  const activeCardIdKey = 'card.active-id'
   const pinias: Array<ReturnType<typeof createPinia>> = []
 
   beforeEach(() => {

@@ -14,7 +14,7 @@ import {
   useChatPanelWidth,
 } from './use-chat-panel-width'
 
-const STORAGE_KEY = 'layout/stage.chat-panel-width'
+const STORAGE_KEY = 'stage.chat-panel-width'
 
 function setViewportWidth(width: number) {
   window.innerWidth = width

@@ -1,6 +1,6 @@
-import { getProfileSettingValue, setProfileSettingValue } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, getProfileSettingValue, setProfileSettingValue } from '@proj-airi/stage-shared/storage'
 
-const localeSettingKey = 'preferences/language'
+const localeSettingKey = defineProfileSetting('app', 'language', { syncGroup: 'preferences', mirror: 'settings/language' })
 
 export interface HostLocale {
   get: () => Promise<string | undefined>

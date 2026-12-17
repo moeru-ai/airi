@@ -28,7 +28,7 @@ afterEach(async () => {
 /** Mounts the microphone in a positioned input surface, against a scripted voice host that dictates `dictation`. */
 async function mountInput(options: { dictation?: string, hidden?: () => boolean, captures?: boolean, endAfter?: Promise<void> } = {}) {
   // Dictation and walkie-talkie need a transcription provider. Web Speech needs no model.
-  seedProfileSetting('defaults/hearing.active-provider', 'browser-web-speech-api')
+  seedProfileSetting('hearing.active-provider', 'browser-web-speech-api')
   const commands: Array<VoiceInputCommand | VoiceMessageCommand> = []
   const context = getSpeechBusContext()
   const connected: VoiceHostSnapshot = { connected: true, drafts: [] }
@@ -113,7 +113,7 @@ describe('composerVoiceInput', () => {
   })
 
   it('asks the host to send the dictated text with Auto send on', async () => {
-    seedProfileSetting('defaults/hearing.auto-send-enabled', true)
+    seedProfileSetting('hearing.auto-send-enabled', true)
     const { screen, draft, submitted } = await mountInput({ dictation: 'how are you' })
 
     const microphone = screen.getByTestId('composer-voice-button')
@@ -146,7 +146,7 @@ describe('composerVoiceInput', () => {
     await screen.getByTestId('composer-voice-mode-walkie').click()
 
     await expect.element(screen.getByTestId('composer-voice-button')).toHaveAttribute('data-mode', 'walkie')
-    expect(getProfileSettingValue('preferences/chat.composer-voice-mode')).toBe('walkie')
+    expect(getProfileSettingValue('chat.composer-voice-mode')).toBe('walkie')
   })
 
   it('opens the menu on a long press, and the press does not start a recording', async () => {
@@ -164,7 +164,7 @@ describe('composerVoiceInput', () => {
 
   // Space on the focused bar takes the same hold path as a pointer, without pointer capture.
   it('turns the input into a hold-to-talk bar in walkie-talkie mode, and a release inserts the text', async () => {
-    seedProfileSetting('preferences/chat.composer-voice-mode', 'walkie')
+    seedProfileSetting('chat.composer-voice-mode', 'walkie')
     const { screen, commands, draft, covering } = await mountInput({ dictation: 'how are you' })
 
     await screen.getByTestId('composer-voice-button').click()
@@ -185,7 +185,7 @@ describe('composerVoiceInput', () => {
   })
 
   it('returns from walkie-talkie mode to the keyboard', async () => {
-    seedProfileSetting('preferences/chat.composer-voice-mode', 'walkie')
+    seedProfileSetting('chat.composer-voice-mode', 'walkie')
     const { screen, commands } = await mountInput()
 
     const microphone = screen.getByTestId('composer-voice-button')
@@ -199,7 +199,7 @@ describe('composerVoiceInput', () => {
   })
 
   it('records a voice message in voice message mode', async () => {
-    seedProfileSetting('preferences/chat.composer-voice-mode', 'audio')
+    seedProfileSetting('chat.composer-voice-mode', 'audio')
     const { screen, commands } = await mountInput()
 
     await screen.getByTestId('composer-voice-button').click()
@@ -211,7 +211,7 @@ describe('composerVoiceInput', () => {
   // A voice call used to unmount the control. Its cleanup cancelled the recording, and a waiting voice message lost
   // the owner of `sendPending`. A hidden control stays mounted and keeps both.
   it('keeps an open recording when the host hides the microphone', async () => {
-    seedProfileSetting('preferences/chat.composer-voice-mode', 'audio')
+    seedProfileSetting('chat.composer-voice-mode', 'audio')
     const hidden = shallowRef(false)
     const { screen, commands } = await mountInput({ hidden: () => hidden.value })
     const microphone = screen.getByTestId('composer-voice-button')
@@ -227,8 +227,8 @@ describe('composerVoiceInput', () => {
 
   // A release before the host captured cancels the input. With Auto send, the old flow then sent the text typed before.
   it('does not send typed text when a walkie-talkie hold ends before capture starts', async () => {
-    seedProfileSetting('defaults/hearing.auto-send-enabled', true)
-    seedProfileSetting('preferences/chat.composer-voice-mode', 'walkie')
+    seedProfileSetting('hearing.auto-send-enabled', true)
+    seedProfileSetting('chat.composer-voice-mode', 'walkie')
     const { screen, commands, submitted } = await mountInput({ dictation: 'how are you', captures: false })
 
     await screen.getByTestId('composer-voice-button').click()
@@ -261,7 +261,7 @@ describe('composerVoiceInput', () => {
   // https://github.com/moeru-ai/airi/pull/3223#discussion_r4411230359
   // A call hid the microphone, but the walkie-talkie bar stayed over the text field and blocked typing.
   it('closes the walkie-talkie bar when the host hides the microphone', async () => {
-    seedProfileSetting('preferences/chat.composer-voice-mode', 'walkie')
+    seedProfileSetting('chat.composer-voice-mode', 'walkie')
     const hidden = shallowRef(false)
     const { screen, covering } = await mountInput({ hidden: () => hidden.value })
 

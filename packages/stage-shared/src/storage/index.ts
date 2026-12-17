@@ -70,6 +70,8 @@ export {
   PROFILE_CHAT_SCOPE_ID,
 } from './legacy-v0-plan'
 
+export { legacyV0SettingTarget, type LegacyV0SettingTarget } from './legacy-v0-settings'
+
 export {
   type LegacyDesktopArtistryConfig,
   migrateV0ToV1,
@@ -108,18 +110,21 @@ export {
 } from './profiles'
 
 export {
-  DEVICE_SETTINGS_CATALOG,
-  type DeviceSettingDescriptor,
-  type DeviceSettingsNamespace,
-  PROFILE_SETTINGS_CATALOG,
-  type ProfileSettingDescriptor,
-  type ProfileSettingsNamespace,
-  resolveDeviceSettingDescriptor,
-  resolveLegacyLocalStorageDescriptor,
-  resolveProfileSettingDescriptor,
-  type SettingDescriptor,
+  ConflictingSettingError,
+  defineDeviceSetting,
+  defineDeviceSettingFamily,
+  defineProfileSetting,
+  defineProfileSettingFamily,
+  type DeviceSettingDefinition,
+  deviceSettingDefinition,
+  findProfileSettingDefinition,
+  type ProfileSettingDefinition,
+  profileSettingDefinition,
+  type ProfileSettingOptions,
+  type SettingDefinition,
   type SettingsSyncGroup,
-} from './settings-catalog'
+  UndeclaredSettingError,
+} from './settings-registry'
 
 export {
   ackSyncedProfileSetting,

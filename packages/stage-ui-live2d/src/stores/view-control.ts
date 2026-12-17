@@ -10,9 +10,9 @@ const viewControlsEnabled = ref(false)
 /** what value to control for the control element */
 const viewControlMode = ref<SupportedControl>('scale')
 /** model position relative to the center of the screen, in percentages */
-const position = useModelScopedSetting<{ x: number, y: number }>('live2d', 'settings/live2d/position', { x: 0, y: 0 })
+const position = useModelScopedSetting<{ x: number, y: number }>('live2d', 'live2d.position', { x: 0, y: 0 })
 /** model scaling factor. `1` means no scaling. */
-const scale = useModelScopedSetting('live2d', 'settings/live2d/scale', 1)
+const scale = useModelScopedSetting('live2d', 'live2d.scale', 1)
 
 const formatPercentD1 = (val: number) => `${val.toFixed(1)}%`
 const formatToPercent = (val: number) => `${(val * 100).toFixed(0)}%`

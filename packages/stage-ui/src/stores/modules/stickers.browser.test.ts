@@ -42,13 +42,13 @@ it('requires opt-in and restores the preference when the store is recreated', as
   expect(store.catalog).toBeUndefined()
   store.enabled = true
   await nextTick()
-  expect(getProfileSettingValue('preferences/stickers.enabled')).toBe(true)
+  expect(getProfileSettingValue('stickers.enabled')).toBe(true)
   const restored = createStore()
   expect(restored.catalog?.map(item => item.id)).toEqual(chatStickers.map(item => item.id))
   restored.resetState()
   await nextTick()
   expect(restored.catalog).toBeUndefined()
-  expect(getProfileSettingValue('preferences/stickers.enabled')).toBe(false)
+  expect(getProfileSettingValue('stickers.enabled')).toBe(false)
 })
 
 it('decodes every bundled image without an external image service', async () => {
@@ -107,7 +107,7 @@ it('persists frequency independently of the toggle and resets both preferences',
   await nextTick()
   expect(restored.enabled).toBe(false)
   expect(restored.frequency).toBe(50)
-  expect(getProfileSettingValue('preferences/stickers.frequency')).toBe(50)
+  expect(getProfileSettingValue('stickers.frequency')).toBe(50)
 })
 
 it('lets users enable stickers and choose each frequency through the real settings controls', async () => {
@@ -125,7 +125,7 @@ it('lets users enable stickers and choose each frequency through the real settin
     await frequency.click()
     await view.getByRole('option', { name: label, exact: true }).click()
     await expect.poll(() => store.frequency).toBe(value)
-    await expect.poll(() => getProfileSettingValue('preferences/stickers.frequency')).toBe(value)
+    await expect.poll(() => getProfileSettingValue('stickers.frequency')).toBe(value)
     await expect.element(frequency).toHaveTextContent(label)
   }
   await view.getByRole('switch').click()

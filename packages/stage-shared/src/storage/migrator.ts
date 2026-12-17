@@ -1,4 +1,5 @@
 import type { StoredCharacterRow, StoredToolCardRow } from './entity-cache'
+import type { LegacyV0SettingTarget } from './legacy-v0-settings'
 import type { LocalProfile } from './profiles'
 import type { DeviceSettingRecord, SettingRecord } from './settings-runtime'
 
@@ -20,7 +21,7 @@ import {
   PROFILE_STORES,
 } from './client-db'
 import { planLegacyLocalStore, planLegacyRecipeState } from './legacy-v0-plan'
-import { resolveLegacyLocalStorageDescriptor, resolveProfileSettingDescriptor } from './settings-catalog'
+import { legacyV0SettingTarget } from './legacy-v0-settings'
 
 export const V0_MIGRATED_AT_KEY = 'meta/v0-migrated-at'
 export const SCHEMA_VERSION_KEY = 'meta/schema-version'
@@ -63,7 +64,26 @@ const ANTI_FOUC_KEY_SET = new Set<string>(Object.values(ANTI_FOUC_STORAGE_KEYS))
 function isMigratedLegacyLocalStorageKey(key: string): boolean {
   if (LEGACY_COLLECTION_STORAGE_KEYS.has(key))
     return true
-  return !ANTI_FOUC_KEY_SET.has(key) && resolveLegacyLocalStorageDescriptor(key) !== undefined
+  return !ANTI_FOUC_KEY_SET.has(key) && legacyV0SettingTarget(key) !== undefined
+}
+
+/** Where the desktop app of v0 kept the image generation choice, in `artistry/options.json`. */
+const DESKTOP_ARTISTRY_PROVIDER: Extract<LegacyV0SettingTarget, { scope: 'profile' }> = { feature: 'artistry', scope: 'profile', key: 'artistry.provider', syncGroup: 'providers' }
+const DESKTOP_ARTISTRY_GLOBALS: Extract<LegacyV0SettingTarget, { scope: 'profile' }> = { feature: 'artistry', scope: 'profile', key: 'artistry.globals', syncGroup: 'providers', secret: true }
+
+function legacyProfileSettingRow(target: Extract<LegacyV0SettingTarget, { scope: 'profile' }>, value: unknown, now: number): SettingRecord {
+  return {
+    key: target.key,
+    namespace: target.feature,
+    value,
+    revision: 0,
+    dirty: 1,
+    syncGroup: target.syncGroup,
+    secret: target.secret ?? false,
+    ...(target.mirror ? { mirror: target.mirror } : {}),
+    updatedAt: now,
+    deletedAt: null,
+  }
 }
 
 export interface LegacyDesktopArtistryConfig {
@@ -361,35 +381,25 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
         continue
       }
 
-      const descriptor = resolveLegacyLocalStorageDescriptor(key)
-      if (!descriptor)
+      const target = legacyV0SettingTarget(key)
+      if (!target)
         continue
 
       const value = parseLegacyLocalStorageValue(raw)
-      if (descriptor.scope === 'profile') {
-        if (!existingProfileSettings.has(descriptor.key)) {
-          existingProfileSettings.add(descriptor.key)
-          profileSettingRows.push({
-            key: descriptor.key,
-            namespace: descriptor.namespace,
-            value,
-            revision: 0,
-            dirty: 1,
-            syncGroup: descriptor.syncGroup,
-            secret: descriptor.secret,
-            updatedAt: now,
-            deletedAt: null,
-          })
-          if (descriptor.antiFoucKey)
-            writeAntiFoucMirror(descriptor.antiFoucKey, value)
+      if (target.scope === 'profile') {
+        if (!existingProfileSettings.has(target.key)) {
+          existingProfileSettings.add(target.key)
+          profileSettingRows.push(legacyProfileSettingRow(target, value, now))
+          if (target.mirror)
+            writeAntiFoucMirror(target.mirror, value)
         }
       }
       else {
-        if (!existingDeviceSettings.has(descriptor.key)) {
-          existingDeviceSettings.add(descriptor.key)
+        if (!existingDeviceSettings.has(target.key)) {
+          existingDeviceSettings.add(target.key)
           deviceSettingRows.push({
-            key: descriptor.key,
-            namespace: descriptor.namespace,
+            key: target.key,
+            namespace: target.feature,
             value,
             updatedAt: now,
           })
@@ -401,35 +411,13 @@ async function executeV0ToV1Migration(profileId: string, options?: V0MigrationOp
   // 2. Migrate legacy desktop artistry/options.json when provided by Electron host.
   if (options?.legacyDesktopArtistry) {
     const { artistryProvider, artistryGlobals } = options.legacyDesktopArtistry
-    if (typeof artistryProvider === 'string' && !existingProfileSettings.has('connections/artistry.provider')) {
-      const desc = resolveProfileSettingDescriptor('connections/artistry.provider')
-      existingProfileSettings.add(desc.key)
-      profileSettingRows.push({
-        key: desc.key,
-        namespace: desc.namespace,
-        value: artistryProvider,
-        revision: 0,
-        dirty: 1,
-        syncGroup: desc.syncGroup,
-        secret: desc.secret,
-        updatedAt: now,
-        deletedAt: null,
-      })
+    if (typeof artistryProvider === 'string' && !existingProfileSettings.has(DESKTOP_ARTISTRY_PROVIDER.key)) {
+      existingProfileSettings.add(DESKTOP_ARTISTRY_PROVIDER.key)
+      profileSettingRows.push(legacyProfileSettingRow(DESKTOP_ARTISTRY_PROVIDER, artistryProvider, now))
     }
-    if (artistryGlobals && typeof artistryGlobals === 'object' && !existingProfileSettings.has('connections/artistry.globals')) {
-      const desc = resolveProfileSettingDescriptor('connections/artistry.globals')
-      existingProfileSettings.add(desc.key)
-      profileSettingRows.push({
-        key: desc.key,
-        namespace: desc.namespace,
-        value: artistryGlobals,
-        revision: 0,
-        dirty: 1,
-        syncGroup: desc.syncGroup,
-        secret: desc.secret,
-        updatedAt: now,
-        deletedAt: null,
-      })
+    if (artistryGlobals && typeof artistryGlobals === 'object' && !existingProfileSettings.has(DESKTOP_ARTISTRY_GLOBALS.key)) {
+      existingProfileSettings.add(DESKTOP_ARTISTRY_GLOBALS.key)
+      profileSettingRows.push(legacyProfileSettingRow(DESKTOP_ARTISTRY_GLOBALS, artistryGlobals, now))
     }
   }
 

@@ -408,7 +408,7 @@ describe('renderer startup', () => {
         },
       },
     }]])
-    seedProfileSetting('preferences/card.active-id', 'default')
+    seedProfileSetting('card.active-id', 'default')
     const stage = await renderStage('/chat', '?stage-runtime=minimal&synced-leader=false')
     const sessions = useChatSessionStore(stage.pinia)
     const leaderSessions = stage.leader && useChatSessionStore(stage.leader.pinia)

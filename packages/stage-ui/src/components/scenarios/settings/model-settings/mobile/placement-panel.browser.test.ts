@@ -72,7 +72,7 @@ describe('shared mobile placement controls', () => {
     await userEvent.keyboard('{ArrowRight}')
 
     await expect.poll(() => parameters.scale.value).toBe(1.01)
-    await expect.poll(() => getProfileSettingValue('modelSettings/live2d/scale')).toBe(1.01)
+    await expect.poll(() => getProfileSettingValue('avatar-default.live2d.scale')).toBe(1.01)
 
     await screen.getByRole('button', { name: 'Reset' }).click()
 
@@ -88,7 +88,7 @@ describe('shared mobile placement controls', () => {
     await userEvent.keyboard('{ArrowDown}')
 
     await expect.poll(() => parameters.position.value).toEqual({ x: 1, y: -1 })
-    await expect.poll(() => getProfileSettingValue('modelSettings/live2d/position')).toEqual({ x: 1, y: -1 })
+    await expect.poll(() => getProfileSettingValue('avatar-default.live2d.position')).toEqual({ x: 1, y: -1 })
 
     await screen.getByRole('button', { name: 'Reset' }).first().click()
 

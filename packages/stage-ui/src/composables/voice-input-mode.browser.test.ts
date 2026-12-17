@@ -51,7 +51,7 @@ function mountListening(continuous: () => boolean, options: { onUnmount?: (unmou
 
 describe('useVoiceListening', () => {
   it('keeps a small screen silent outside a call, even with the microphone on', async () => {
-    seedDeviceSetting('audio/input-enabled', true)
+    seedDeviceSetting('audio.input-enabled', true)
     const { voice } = mountListening(() => false)
     await nextTick()
 
@@ -59,7 +59,7 @@ describe('useVoiceListening', () => {
   })
 
   it('does not listen during a call while the microphone switch is off', async () => {
-    seedDeviceSetting('audio/input-off', true)
+    seedDeviceSetting('audio.input-off', true)
     const { voice } = mountListening(() => false)
 
     voice.startCall()
@@ -97,7 +97,7 @@ describe('useVoiceListening', () => {
   // A small screen has no control for the listening preference. A preference from a wide window or an older release
   // still held the microphone open there, with the system indicator on while nothing listened.
   it('does not hold the microphone open on a small screen, even with the listening preference on', async () => {
-    seedDeviceSetting('audio/input-enabled', true)
+    seedDeviceSetting('audio.input-enabled', true)
     const { devices } = mountListening(() => false)
     await nextTick()
 
@@ -106,7 +106,7 @@ describe('useVoiceListening', () => {
   })
 
   it('keeps continuous listening running when a call ends on a large screen', async () => {
-    seedDeviceSetting('audio/input-enabled', true)
+    seedDeviceSetting('audio.input-enabled', true)
     const continuous = shallowRef(true)
     const { voice, devices } = mountListening(() => continuous.value)
     await nextTick()
