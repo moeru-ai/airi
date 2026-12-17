@@ -23,7 +23,7 @@ import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
 import { array, looseObject, object, parse, parseJson, pipe, record, safeParse, string, unknown } from 'valibot'
-import { computed, onScopeDispose, ref, shallowRef, toRaw } from 'vue'
+import { computed, onScopeDispose, ref, shallowReactive, shallowRef, toRaw } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 
@@ -255,6 +255,10 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   // windows, but the Character configuration remains its only durable owner.
   const selectedAvatarModelId = shallowRef<string>()
   const activeLive2DModelControls = shallowRef<Live2DModelControls>(emptyLive2DModelControls)
+  // Cached Live2D controls by displayModelId so background/non-stage characters
+  // still receive their ACT expression and motion instructions in system prompts.
+  const live2DControlsByDisplayModelId = shallowReactive(new Map<string, Live2DModelControls>())
+  const pendingLive2DControlLoads = new Map<string, Promise<Live2DModelControls>>()
   let live2DControlLoadGeneration = 0
   let initialized = false
   /** True after `initialize` applied the active card. Before that, no card owns the Stage. */
@@ -294,6 +298,14 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     return card.extensions.airi.avatarModels.some(model => model.id === defaultAvatarModelId)
       ? defaultAvatarModelId
       : undefined
+  }
+
+  function resolveDefaultAvatarModel(card: AiriCard | undefined) {
+    const defaultAvatarModelId = resolveDefaultAvatarModelId(card)
+    if (!defaultAvatarModelId || !card)
+      return undefined
+
+    return card.extensions.airi.avatarModels.find(model => model.id === defaultAvatarModelId)
   }
 
   function useRuntimeModuleStores() {
@@ -1565,6 +1577,49 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     await loadActiveLive2DModelControls()
   }
 
+  async function inspectAndCacheLive2DControls(displayModelId: string): Promise<Live2DModelControls> {
+    const cached = live2DControlsByDisplayModelId.get(displayModelId)
+    if (cached)
+      return cached
+
+    const inFlight = pendingLive2DControlLoads.get(displayModelId)
+    if (inFlight)
+      return inFlight
+
+    const task = (async () => {
+      try {
+        const displayModel = await displayModels.getDisplayModel(displayModelId)
+        if (!displayModel)
+          return emptyLive2DModelControls
+
+        let archive: Blob
+        if (displayModel.type === 'file') {
+          archive = displayModel.file
+        }
+        else {
+          const response = await fetch(displayModel.url)
+          if (!response.ok)
+            throw new Error(`Failed to load the Live2D archive (${response.status} ${response.statusText}).`)
+          archive = await response.blob()
+        }
+
+        const controls = await inspectLive2DModelControls(archive)
+        live2DControlsByDisplayModelId.set(displayModelId, controls)
+        return controls
+      }
+      catch (error) {
+        console.warn('[AiriCard] Failed to inspect Live2D controls.', errorMessageFrom(error))
+        return emptyLive2DModelControls
+      }
+      finally {
+        pendingLive2DControlLoads.delete(displayModelId)
+      }
+    })()
+
+    pendingLive2DControlLoads.set(displayModelId, task)
+    return task
+  }
+
   async function loadActiveLive2DModelControls() {
     const generation = ++live2DControlLoadGeneration
     activeLive2DModelControls.value = emptyLive2DModelControls
@@ -1573,30 +1628,27 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     if (avatarModel?.type !== 'live2d')
       return
 
-    try {
-      const displayModel = await displayModels.getDisplayModel(avatarModel.displayModelId)
-      if (!displayModel || generation !== live2DControlLoadGeneration)
-        return
+    const controls = await inspectAndCacheLive2DControls(avatarModel.displayModelId)
+    if (generation === live2DControlLoadGeneration)
+      activeLive2DModelControls.value = controls
+  }
 
-      let archive: Blob
-      if (displayModel.type === 'file') {
-        archive = displayModel.file
-      }
-      else {
-        const response = await fetch(displayModel.url)
-        if (!response.ok)
-          throw new Error(`Failed to load the Live2D archive (${response.status} ${response.statusText}).`)
-        archive = await response.blob()
-      }
+  /**
+   * Ensures Live2D controls are inspected and cached for the named character's
+   * avatar model so non-stage turns (for example wake word, Discord, or another
+   * window) still receive ACT expression and motion instructions.
+   */
+  async function ensureLive2DModelControlsForCharacter(characterId: string) {
+    const card = cards.value.get(characterId)
+    const avatarModel = characterId === activeCardId.value
+      ? selectedAvatarModel.value
+      : resolveDefaultAvatarModel(card)
+    if (avatarModel?.type !== 'live2d')
+      return
 
-      const controls = await inspectLive2DModelControls(archive)
-      if (generation === live2DControlLoadGeneration)
-        activeLive2DModelControls.value = controls
-    }
-    catch (error) {
-      if (generation === live2DControlLoadGeneration)
-        console.warn('[AiriCard] Failed to inspect Live2D controls.', errorMessageFrom(error))
-    }
+    const controls = await inspectAndCacheLive2DControls(avatarModel.displayModelId)
+    if (characterId === activeCardId.value && selectedAvatarModel.value?.id === avatarModel.id)
+      activeLive2DModelControls.value = controls
   }
 
   /**
@@ -1666,12 +1718,30 @@ export const useAiriCardStore = defineStore('airi-card', () => {
   })
 
   function getSystemPrompt(characterId: string) {
-    // Live2D controls are inspected only for the active Avatar Model. Another
-    // Character gets its prompt without ACT controls until it becomes active.
-    if (characterId === activeCardId.value)
-      return resolveSystemPrompt(cards.value.get(characterId), enabledLive2DExpressions.value, enabledLive2DMotions.value)
+    const card = cards.value.get(characterId)
+    if (!card)
+      return resolveSystemPrompt(undefined, emptyLive2DExpressions, emptyLive2DMotions)
 
-    return resolveSystemPrompt(cards.value.get(characterId), emptyLive2DExpressions, emptyLive2DMotions)
+    if (characterId === activeCardId.value)
+      return resolveSystemPrompt(card, enabledLive2DExpressions.value, enabledLive2DMotions.value)
+
+    const avatarModel = resolveDefaultAvatarModel(card)
+    if (avatarModel?.type !== 'live2d')
+      return resolveSystemPrompt(card, emptyLive2DExpressions, emptyLive2DMotions)
+
+    const controls = live2DControlsByDisplayModelId.get(avatarModel.displayModelId)
+    if (!controls)
+      return resolveSystemPrompt(card, emptyLive2DExpressions, emptyLive2DMotions)
+
+    const expressions = controls.expressions.filter(expression => isLive2DControlEnabled(
+      avatarModel.config.controls,
+      { kind: 'expression', id: expression.name },
+    ))
+    const motions = controls.motions.filter(motion => isLive2DControlEnabled(
+      avatarModel.config.controls,
+      { kind: 'motion', id: motion.fileName },
+    ))
+    return resolveSystemPrompt(card, expressions, motions)
   }
 
   /**
@@ -1720,6 +1790,9 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     cards.reset()
     activeCardId.value = ''
     selectedAvatarModelId.value = undefined
+    activeLive2DModelControls.value = emptyLive2DModelControls
+    live2DControlsByDisplayModelId.clear()
+    pendingLive2DControlLoads.clear()
     clearPersistedActiveCardId()
     starterSeed.value = null
     globalThis.localStorage?.removeItem(HELD_CARDS_STORAGE_KEY)
@@ -1759,6 +1832,7 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     getCard,
     getModules,
     getSystemPrompt,
+    ensureLive2DModelControlsForCharacter,
     resetState,
     selectAvatarModel,
     updateLive2DControlPolicy,

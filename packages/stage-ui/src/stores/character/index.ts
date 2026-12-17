@@ -12,6 +12,8 @@ import { useAiriCardStore } from '../modules'
 export * from './avatar-touch'
 export * from './notebook'
 export * from './orchestrator'
+export * from './runtime-config'
+export * from './window-character'
 
 export interface CharacterSparkNotifyReaction {
   id: string
@@ -44,8 +46,8 @@ export const useCharacterStore = defineStore('character', () => {
   const streamingReactions = ref<Map<string, StreamingReactionState>>(new Map())
   const sessions = useChatSessionStore()
 
-  async function emitTextOutput(text: string) {
-    const speech = new Speech({ sessionId: sessions.activeSessionId, turnId: nanoid() }, 'read-aloud')
+  async function emitTextOutput(text: string, options?: { sessionId?: string }) {
+    const speech = new Speech({ sessionId: options?.sessionId ?? sessions.activeSessionId, turnId: nanoid() }, 'read-aloud')
 
     const parser = parserFactory({
       onLiteral: async (literal) => {
@@ -65,7 +67,7 @@ export const useCharacterStore = defineStore('character', () => {
     void speech.finish().catch(error => console.error('Speech output failed', error))
   }
 
-  function onSparkNotifyReactionStreamEvent(sparkEventId: string, chunk: string, options?: { metadata?: Record<string, unknown> }) {
+  function onSparkNotifyReactionStreamEvent(sparkEventId: string, chunk: string, options?: { metadata?: Record<string, unknown>, sessionId?: string }) {
     if (!streamingReactions.value.has(sparkEventId)) {
       const newReaction = reactive({
         id: nanoid(),
@@ -75,7 +77,7 @@ export const useCharacterStore = defineStore('character', () => {
         metadata: options?.metadata,
       }) satisfies CharacterSparkNotifyReaction
 
-      const speech = new Speech({ sessionId: sessions.activeSessionId, turnId: `spark:${sparkEventId}` }, 'notification')
+      const speech = new Speech({ sessionId: options?.sessionId ?? sessions.activeSessionId, turnId: `spark:${sparkEventId}` }, 'notification')
 
       const parser = parserFactory({
         onLiteral: async (literal) => {

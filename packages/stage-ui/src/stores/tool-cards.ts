@@ -20,7 +20,7 @@ import { cardLanguagePrompt } from '../libs/cards/prompt'
 import { MCP_CALL_TOOL_NAME } from '../tools/mcp'
 import { createSearchIconsTool } from '../tools/search-icons'
 import { useLlmToolsStore } from './ai/chat-llm/tools'
-import { useConsciousnessStore } from './modules/consciousness'
+import { useCharacterRuntimeConfig } from './character/runtime-config'
 
 /**
  * The top-level shape of a result: the sorted field names of an object, or the kind of any other value. Each shape of a
@@ -99,6 +99,8 @@ export interface ToolCardCall {
   data: unknown
   /** The locale of the chat. The labels of the card use its language. */
   locale: string
+  /** Conversation that produced the call so card generation uses that conversation's character model. */
+  sessionId?: string
 }
 
 /** One call that needs a card. Every field crosses windows, so every field is plain data. */
@@ -118,6 +120,8 @@ export interface ToolCardRequest {
   language: string
   /** Makes a new card when the shape of the tool already has one. The new card replaces it. */
   replace?: boolean
+  /** Conversation that produced the call, when triggered from a chat view. */
+  sessionId?: string
 }
 
 const STORAGE_KEY = 'tool-cards/cards'
@@ -209,7 +213,7 @@ const useToolCardsStateStore = defineStore('tool-cards-state', () => {
   const making = ref<string[]>([])
   const failed = ref<string[]>([])
 
-  const consciousness = useConsciousnessStore()
+  const runtimeConfig = useCharacterRuntimeConfig()
   const llmTools = useLlmToolsStore()
   const { generateText } = useTextGeneration()
 
@@ -219,8 +223,10 @@ const useToolCardsStateStore = defineStore('tool-cards-state', () => {
   const generations = new Map<string, number>()
 
   async function make(request: ToolCardRequest): Promise<ToolCard> {
-    const providerId = consciousness.activeProvider
-    const model = consciousness.activeModel
+    const selection = (request.sessionId ? runtimeConfig.resolveForSession(request.sessionId)?.consciousness : undefined)
+      ?? runtimeConfig.resolveAccountDefaults().consciousness
+    const providerId = selection.provider
+    const model = selection.model
     if (!providerId || !model)
       throw new Error('No chat model is configured')
     const tool = llmTools.tools.find(entry => entry.function.name === request.toolName)
@@ -395,7 +401,7 @@ export const useToolCardsStore = defineStore('tool-cards', () => {
   const brokenCalls = shallowRef<ReadonlyMap<string, string>>(new Map())
 
   function requestOf(call: ToolCardCall, replace?: boolean): ToolCardRequest {
-    return { key: call.key, tool: call.tool, shape: call.shape, toolName: call.toolName, args: call.args, summary: call.summary, data: call.data, language: languageNameOf(call.locale), replace }
+    return { key: call.key, tool: call.tool, shape: call.shape, toolName: call.toolName, args: call.args, summary: call.summary, data: call.data, language: languageNameOf(call.locale), replace, ...(call.sessionId ? { sessionId: call.sessionId } : {}) }
   }
 
   function ask(call: ToolCardCall, replace?: boolean) {

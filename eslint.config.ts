@@ -46,6 +46,17 @@ const honoJsonRestriction = {
   selector: 'CallExpression[callee.type=\'MemberExpression\'][callee.object.type=\'Identifier\'][callee.object.name=/^(c|context)$/][callee.property.name=\'json\']',
 }
 
+const activeCardRuntimeRestrictions = [
+  {
+    message: 'Do not read `activeCard` or `activeCardId` in runtime code. Resolve settings for the conversation character through `useCharacterRuntimeConfig()` in `stores/character/runtime-config`.',
+    selector: 'MemberExpression[property.type=\'Identifier\'][property.name=/^(activeCard|activeCardId)$/]',
+  },
+  {
+    message: 'Do not destructure `activeCard` or `activeCardId` in runtime code. Resolve settings for the conversation character through `useCharacterRuntimeConfig()` in `stores/character/runtime-config`.',
+    selector: 'ObjectPattern > Property[key.type=\'Identifier\'][key.name=/^(activeCard|activeCardId)$/]',
+  },
+]
+
 export default defineConfig({
   masknet: false,
   // Load the root Oxlint plugin below. Package auto-detection depends on the virtual store location.
@@ -192,6 +203,31 @@ export default defineConfig({
   ignores: ['**/*.test.ts'],
   rules: {
     'no-restricted-syntax': ['error', ...sharedRestrictedSyntax, honoJsonRestriction],
+  },
+}, {
+  // Runtime stores, services, and tools must resolve settings for the character of the turn
+  // through `useCharacterRuntimeConfig()`, never by reading the global stage `activeCard` / `activeCardId`.
+  // See docs/ai/adr/2026-12-17-character-scoped-runtime-and-window-selection.md.
+  files: [
+    'packages/stage-ui/src/stores/**/*.ts',
+    'packages/stage-ui/src/services/**/*.ts',
+    'packages/stage-ui/src/tools/**/*.ts',
+    'apps/stage-tamagotchi/src/renderer/stores/**/*.ts',
+    'apps/stage-tamagotchi-kirie/src-web/src/renderer/stores/**/*.ts',
+  ],
+  ignores: [
+    '**/*.{test,spec,story}.ts',
+    // Stage character owner and its explicit runtime/window bridges.
+    'packages/stage-ui/src/stores/modules/airi-card.ts',
+    'packages/stage-ui/src/stores/character/runtime-config.ts',
+    'packages/stage-ui/src/stores/character/window-character.ts',
+    'packages/stage-ui/src/stores/character/index.ts',
+    'packages/stage-ui/src/stores/chat/session-store.ts',
+    // Stage background store still reads the stage character until background ownership moves per character.
+    'packages/stage-ui/src/stores/background.ts',
+  ],
+  rules: {
+    'no-restricted-syntax': ['error', ...sharedRestrictedSyntax, ...activeCardRuntimeRestrictions],
   },
 }, {
   ignores: [

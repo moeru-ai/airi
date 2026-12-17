@@ -31,6 +31,7 @@ import { cloudImageThumbnails } from '../../libs/chat-sync/image-thumbnail'
 import { captureAnalyticsEvent } from '../../libs/product-signals'
 import { SERVER_URL } from '../../libs/server'
 import { useAuthStore } from '../auth'
+import { useWindowCharacterStore } from '../character/window-character'
 import { useAiriCardStore } from '../modules/airi-card'
 import { useSyncPreferencesStore } from '../sync-preferences'
 import { staysLocal } from './session-locality'
@@ -80,6 +81,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   /** Chats sync only while this switch is on. While it is off, the outbox and the tombstones keep the changes for a later sync. */
   const chatSyncEnabled = computed(() => syncPreferences.isEnabled('characters'))
   const cards = useAiriCardStore()
+  const windowCharacter = useWindowCharacterStore()
   const { activeCardId } = storeToRefs(cards)
 
   const chatSessionSelection = useChatSessionSelectionStore()
@@ -144,7 +146,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   }
 
   function getCurrentCharacterId() {
-    return activeCardId.value
+    return windowCharacter.windowCharacterId || activeCardId.value
   }
 
   /** The ids of the characters that are members of a session. See {@link characterMembersOfMeta}. */
@@ -2089,12 +2091,16 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   /**
    * Selects and hydrates one conversation only in the current window.
    *
-   * The chat selects the character: the character of the selected session becomes the active character.
-   * The stage, the prompt controls, the background, and the settings pages read the active character, so they follow the chat.
-   * See `docs/ai/adr/2026-11-13-chat-selects-character.md`.
+   * Window character selection stays local to this window so switching
+   * conversations never moves other windows or swaps the desktop stage pet.
+   * See `docs/ai/adr/2026-12-17-character-scoped-runtime-and-window-selection.md`.
    */
   async function setActiveSession(sessionId: string) {
     activeSessionId.value = sessionId
+
+    const [knownCharacterId] = characterMembersOf(sessionId)
+    if (knownCharacterId && cards.getCard(knownCharacterId))
+      windowCharacter.selectWindowCharacter(knownCharacterId)
 
     if (!ready.value) {
       if (!hasKnownSession(sessionId))
@@ -2103,23 +2109,12 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     }
 
     await useChatSessionStore(pinia).loadSession(sessionId)
-    // The load can take time, and the user can select another session during it. Only the newest selection activates
-    // its character. An older one would move every window to the index session of its character.
     if (activeSessionId.value !== sessionId)
       return
 
     const [characterId] = characterMembersOf(sessionId)
-    // A session of a character that this device does not have keeps the active character.
-    if (!characterId || characterId === getCurrentCharacterId() || !cards.getCard(characterId))
-      return
-
-    try {
-      await cards.activateCard(characterId)
-    }
-    catch (error) {
-      // The window keeps the selected session. Only the stage and the settings stay on the earlier character.
-      console.error('[chat-session] Failed to activate the character of the selected session:', error)
-    }
+    if (characterId && cards.getCard(characterId))
+      windowCharacter.selectWindowCharacter(characterId)
   }
 
   function applyRemoteSnapshot(snapshot: {
@@ -2233,29 +2228,33 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   }
 
   /**
-   * Recovers one external scene without changing the window's selected conversation.
-   * Only a root session of the scene can serve it. Otherwise the scene starts a new session.
+   * Recovers one external scene without changing any window's selected conversation.
+   * An existing root session for the binding keeps its character even when the stage
+   * or chat windows switch characters. Only a brand-new binding (or one whose character
+   * was deleted) starts a new root session.
    */
-  async function ensureBoundSession(binding: string): Promise<string> {
+  async function ensureBoundSession(binding: string, options?: { characterId?: string }): Promise<string> {
     if (!binding.trim())
       throw new Error('An external session binding must not be empty')
     if (!ready.value)
       await initialize()
 
     const currentUserId = getCurrentUserId()
-    const characterId = getCurrentCharacterId()
-    // An external input has no character to talk to on a device without characters.
-    if (!characterId)
-      throw new Error('No character can take this input')
     const existing = Object.values(sessionMetas.value)
-      .filter(meta => meta.userId === currentUserId && meta.characterId === characterId && !meta.parentSessionId
-        && meta.bindings?.includes(binding))
+      .filter(meta => meta.userId === currentUserId && !meta.parentSessionId
+        && meta.bindings?.includes(binding)
+        && Boolean(cards.getCard(meta.characterId)))
       .sort((left, right) => right.updatedAt - left.updatedAt)[0]
     if (existing) {
       if (!await loadSession(existing.sessionId))
         throw new Error('Failed to recover the bound chat session')
       return existing.sessionId
     }
+
+    const characterId = options?.characterId || activeCardId.value
+    // An external input has no character to talk to on a device without characters.
+    if (!characterId || !cards.getCard(characterId))
+      throw new Error('No character can take this input')
 
     return createSession(characterId, { setActive: false, bindings: [binding] })
   }
@@ -2417,26 +2416,33 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     // every follower would fan one deletion out into several empty chats.
   })
 
-  watch(activeCardId, async () => {
+  // Keep each window on its own character when the stage character changes.
+  // Repair this window only when all characters are deleted, this window's
+  // character is deleted, or this window had no session yet.
+  watch([() => cards.cards, activeCardId], async () => {
     if (!ready.value)
       return
-    // The last character is gone. The window must not keep the chat of a deleted character open.
-    if (!getCurrentCharacterId()) {
+
+    const currentCharacterId = getCurrentCharacterId()
+    if (!currentCharacterId) {
       activeSessionId.value = ''
+      windowCharacter.resetWindowCharacter()
       return
     }
-    // This window already shows a chat of the new active character. Its user selected that chat, and the selection
-    // activated the character. Keep the chat. Every other window moves to the index session of the character.
-    if (characterMembersOf(activeSessionId.value).includes(getCurrentCharacterId()))
+
+    const [openSessionCharacterId] = activeSessionId.value ? characterMembersOf(activeSessionId.value) : []
+    if (openSessionCharacterId && cards.getCard(openSessionCharacterId))
       return
 
     try {
-      const sessionId = await useChatSessionStore(pinia).ensureCurrentSession()
-      if (sessionId)
+      const sessionId = await useChatSessionStore(pinia).ensureCharacterSession(currentCharacterId)
+      if (sessionId) {
         activeSessionId.value = sessionId
+        windowCharacter.selectWindowCharacter(currentCharacterId)
+      }
     }
     catch (error) {
-      console.error('[chat-session] Failed to select a session for the current character:', error)
+      console.error('[chat-session] Failed to repair the session for the current window character:', error)
     }
   })
 

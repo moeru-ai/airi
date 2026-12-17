@@ -6,9 +6,9 @@ import { terminalNoticeSchema, terminalNoticeText } from '@proj-airi/stage-share
 import { useTextGeneration } from '@proj-airi/stage-ui/composables/text-generation'
 import { useLlmToolsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/tools'
 import { useLlmToolsetPromptsStore } from '@proj-airi/stage-ui/stores/ai/chat-llm/toolset-prompts'
+import { useCharacterRuntimeConfig } from '@proj-airi/stage-ui/stores/character'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useMcpStore } from '@proj-airi/stage-ui/stores/mcp'
-import { useConsciousnessStore } from '@proj-airi/stage-ui/stores/modules/consciousness'
 import { TOOL_ICONS } from '@proj-airi/stage-ui/tools/icons'
 import { MCP_AGENT_EXECUTION_PROMPT } from '@proj-airi/stage-ui/tools/mcp'
 import { defineStore } from 'pinia'
@@ -28,19 +28,20 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
   const mcpStore = useMcpStore()
   const runtime = useMcpRuntime()
   const chat = useChatStore()
-  const consciousness = useConsciousnessStore()
+  const runtimeConfig = useCharacterRuntimeConfig()
   const textGeneration = useTextGeneration()
   const stopReview = defineInvokeHandler(useElectronEventaContext().value, autoApprovalReview, async (input, options) => {
     const request = v.parse(autoApprovalReviewRequestSchema, input)
     const signal = options?.abortController?.signal ?? new AbortController().signal
+    const consciousness = (runtimeConfig.resolveForSession(request.sessionId) ?? runtimeConfig.resolveAccountDefaults()).consciousness
     return runAutoApprovalReview({
       request,
       signal,
-      consciousnessConfigured: consciousness.configured,
+      consciousnessConfigured: Boolean(consciousness.provider && consciousness.model),
       messages: chat.getSessionMessagesIfLoaded(request.sessionId) ?? [],
       generateText: (conversation, reviewSignal) => textGeneration.generateText({
-        providerId: consciousness.activeProvider,
-        model: consciousness.activeModel,
+        providerId: consciousness.provider,
+        model: consciousness.model,
         temperature: 0,
         maxTokens: request.stage === 'fast' ? AUTO_REVIEW_FAST_MAX_TOKENS : AUTO_REVIEW_THINKING_MAX_TOKENS,
       })(conversation, reviewSignal),
