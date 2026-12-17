@@ -48,6 +48,12 @@ mobile-tools:
   menu: 菜单
   menu-unread: 菜单，{count} 条未读通知
 chat:
+  card-permission:
+    model: 这张卡片想请角色出手：{purpose}
+    network: 这张卡片想联网：{purpose}
+    allow-once: 允许这次
+    allow-always: 总是允许
+    deny: 不允许
   audio:
     hearing-disabled: '[语音录音：转写已停用。]'
   provider-configuration:
@@ -163,8 +169,10 @@ chat:
     microphone-off: 麦克风已关闭。请在听觉设置中打开麦克风，再开始语音通话。
     busy: 请先结束或取消录音，再开始语音通话。
     configure-description: 请在听觉设置中选择转录服务和模型，才能开始语音通话。
+  card-preview-note: 这是预览，这里的操作不会保存，卡片存储的数据也不会变。
   notice:
     label: '后台汇报 {name}'
+    card: '卡片汇报 {name}'
     report: 完整报告
     task:
       subtitle: 后台任务
@@ -296,11 +304,17 @@ chat:
   reply-approval:
     label: 需要你批准
     waiting: 等你批准后继续回复
+    writing-recipe: 正在写配方…
     result:
       approved: 已批准
       partly: 已批准 {count}/{total}
       rejected: 没有批准
       stopped: 回复已停止
+      changes: 已请角色修改
+    revise:
+      placeholder: 想改哪里
+      send: 发给角色
+      cancel: 取消
     memory-share:
       title: 把这条记忆放进共享的秘密 | 把 {count} 条记忆放进共享的秘密
       from: '{name} 的记忆，{time}'
@@ -315,13 +329,27 @@ chat:
       forget: 删除
     recipe:
       title: 保存配方 | 保存 {count} 个配方
+      change-title: 修改配方 | 修改 {count} 个配方
       approve: 保存并启用 | 保存并启用这 {count} 个
+      change-approve: 保存修改 | 保存这 {count} 个修改
+      changed:
+        name: 改了名称
+        description: 改了适用时机
+        keywords: 改了暗号
+        steps: 改了做法
+        background: 改了后台运行
+        code: 改了代码
+        cards: 改了卡片
+        permissions: 改了权限
       reject: 不保存
+      revise: 改一改
       background: 在后台运行
       answer: '{meaning}：{does}'
       reply: 照常回复
       stay-quiet: 不回复
       hint: 回复时记着：{hint}
+      goto: 转到配方：{name}
+      storage-lost: 这次修改改变了配方存储的数据结构，又没有转换旧数据。批准后，它的卡片会读不到之前存下的数据。
   reply-choices:
     label: 问题
     other: 或者写下你自己的回答
@@ -387,6 +415,7 @@ chat:
     no-description: '视觉模型没有返回图片描述。请检查“设置 → 模块 → 视觉”后重试。'
     reading: '正在读取图片…'
     description: '图片附件'
+    view-full: 查看大图
   actions:
     reply: 回复
     retry: 重试
@@ -471,6 +500,7 @@ render-error:
     模型 ID：{modelId}
     错误：{error}
 startup:
+  migrating: 正在升级数据…
   failed: 启动失败
   failed-resource: 无法加载{resource}
   recover: 请重试。如果仍然失败，请查看下方的错误详情。

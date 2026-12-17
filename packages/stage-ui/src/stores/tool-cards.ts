@@ -7,7 +7,7 @@ import type { McpCallToolResult } from '../tools/mcp'
 import { errorMessageFrom } from '@moeru/std'
 import { extractToolResult } from '@openuidev/lang-core'
 import { createToolCardAgent } from '@proj-airi/agents/tool-card'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { defineProfileSetting, readCachedToolCards, useProfileSetting, writeCachedToolCards } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, toRaw } from 'vue'
 
@@ -20,7 +20,13 @@ import { cardLanguagePrompt } from '../libs/cards/prompt'
 import { MCP_CALL_TOOL_NAME } from '../tools/mcp'
 import { createSearchIconsTool } from '../tools/search-icons'
 import { useLlmToolsStore } from './ai/chat-llm/tools'
-import { useConsciousnessStore } from './modules/consciousness'
+import { useCharacterRuntimeConfig } from './character/runtime-config'
+
+// The settings that this module reads and writes.
+defineProfileSetting('tool-cards', 'enabled', { syncGroup: 'preferences' })
+defineProfileSetting('tool-cards', 'reply-cards', { syncGroup: 'preferences' })
+defineProfileSetting('tool-cards', 'reply-card-frequency', { syncGroup: 'preferences' })
+defineProfileSetting('tool-cards', 'ask-questions', { syncGroup: 'preferences' })
 
 /**
  * The top-level shape of a result: the sorted field names of an object, or the kind of any other value. Each shape of a
@@ -99,6 +105,8 @@ export interface ToolCardCall {
   data: unknown
   /** The locale of the chat. The labels of the card use its language. */
   locale: string
+  /** Conversation that produced the call so card generation uses that conversation's character model. */
+  sessionId?: string
 }
 
 /** One call that needs a card. Every field crosses windows, so every field is plain data. */
@@ -118,16 +126,14 @@ export interface ToolCardRequest {
   language: string
   /** Makes a new card when the shape of the tool already has one. The new card replaces it. */
   replace?: boolean
+  /** Conversation that produced the call, when triggered from a chat view. */
+  sessionId?: string
 }
-
-const STORAGE_KEY = 'tool-cards/cards'
 
 /** The stored cards. A stored card that does not match the schema is dropped, and the next call of its tool makes one again. */
 function readStoredCards(): SavedToolCard[] {
   try {
-    const stored: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')
-    if (!Array.isArray(stored))
-      return []
+    const stored = readCachedToolCards<unknown>()
     return stored.flatMap((entry) => {
       const parsed = v.safeParse(savedToolCardSchema, entry)
       return parsed.success ? [parsed.output] : []
@@ -209,7 +215,7 @@ const useToolCardsStateStore = defineStore('tool-cards-state', () => {
   const making = ref<string[]>([])
   const failed = ref<string[]>([])
 
-  const consciousness = useConsciousnessStore()
+  const runtimeConfig = useCharacterRuntimeConfig()
   const llmTools = useLlmToolsStore()
   const { generateText } = useTextGeneration()
 
@@ -219,8 +225,10 @@ const useToolCardsStateStore = defineStore('tool-cards-state', () => {
   const generations = new Map<string, number>()
 
   async function make(request: ToolCardRequest): Promise<ToolCard> {
-    const providerId = consciousness.activeProvider
-    const model = consciousness.activeModel
+    const selection = (request.sessionId ? runtimeConfig.resolveForSession(request.sessionId)?.consciousness : undefined)
+      ?? runtimeConfig.resolveAccountDefaults().consciousness
+    const providerId = selection.provider
+    const model = selection.model
     if (!providerId || !model)
       throw new Error('No chat model is configured')
     const tool = llmTools.tools.find(entry => entry.function.name === request.toolName)
@@ -249,9 +257,9 @@ const useToolCardsStateStore = defineStore('tool-cards-state', () => {
       .catch(error => console.warn('[tool-cards] Failed to remove the latest call of a card:', errorMessageFrom(error)))
   }
 
-  /** Saves the cards, then shows them. When the save fails, the cards stay as they were. */
+  /** Saves the cards into `profile-<id>.tool_cards`, then shows them. */
   function commit(next: SavedToolCard[]) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    writeCachedToolCards(next)
     cards.value = next
   }
 
@@ -377,14 +385,14 @@ export type ToolCardView
 export const useToolCardsStore = defineStore('tool-cards', () => {
   const state = useToolCardsStateStore()
   // Off, the chat makes no cards and shows every call as it is. The saved cards stay for when it is on again.
-  const enabled = useLocalStorageManualReset<boolean>('settings/tool-cards/enabled', true)
+  const enabled = useProfileSetting<boolean>('tool-cards.enabled', true)
   // Off, the chat model gets no card tool in the owner's chat, so it answers in text. Cards in old replies still show.
-  const replyCardsEnabled = useLocalStorageManualReset<boolean>('settings/tool-cards/reply-cards', true)
+  const replyCardsEnabled = useProfileSetting<boolean>('tool-cards.reply-cards', true)
   // How readily the chat model draws a card while reply cards are on. It changes when the prompt tells the model to draw one.
-  const replyCardFrequency = useLocalStorageManualReset<ReplyCardFrequency>('settings/tool-cards/reply-card-frequency', 'medium')
+  const replyCardFrequency = useProfileSetting<ReplyCardFrequency>('tool-cards.reply-card-frequency', 'medium')
   // Off, the chat model gets no tool that asks the owner with answers to pick, so it asks in text. It does not follow
   // the cards: a question is not a card.
-  const askQuestionsEnabled = useLocalStorageManualReset<boolean>('settings/tool-cards/ask-questions', true)
+  const askQuestionsEnabled = useProfileSetting<boolean>('tool-cards.ask-questions', true)
 
   const cardsByKey = computed(() => new Map(state.cards.map(card => [card.key, card])))
   /** The saved cards, newest first. */
@@ -395,7 +403,7 @@ export const useToolCardsStore = defineStore('tool-cards', () => {
   const brokenCalls = shallowRef<ReadonlyMap<string, string>>(new Map())
 
   function requestOf(call: ToolCardCall, replace?: boolean): ToolCardRequest {
-    return { key: call.key, tool: call.tool, shape: call.shape, toolName: call.toolName, args: call.args, summary: call.summary, data: call.data, language: languageNameOf(call.locale), replace }
+    return { key: call.key, tool: call.tool, shape: call.shape, toolName: call.toolName, args: call.args, summary: call.summary, data: call.data, language: languageNameOf(call.locale), replace, ...(call.sessionId ? { sessionId: call.sessionId } : {}) }
   }
 
   function ask(call: ToolCardCall, replace?: boolean) {

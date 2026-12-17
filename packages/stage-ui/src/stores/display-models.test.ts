@@ -2,7 +2,7 @@ import type { Session, User } from 'better-auth'
 
 import type { CloudDisplayModel } from '../services/display-model-sync'
 
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TransferRequestError } from '../libs/file-transfer/request-error'
@@ -88,8 +88,11 @@ async function startCloudSync() {
 }
 
 describe('display models store', () => {
+  let activePinia: ReturnType<typeof createPinia> | undefined
+
   beforeEach(() => {
-    setActivePinia(createPinia())
+    activePinia = createPinia()
+    setActivePinia(activePinia)
     vi.clearAllMocks()
     records.clear()
     vi.mocked(listCloudDisplayModels).mockReset().mockResolvedValue([cloudModel])
@@ -98,6 +101,10 @@ describe('display models store', () => {
   })
 
   afterEach(() => {
+    if (activePinia) {
+      disposePinia(activePinia)
+      activePinia = undefined
+    }
     vi.unstubAllGlobals()
   })
 
@@ -150,27 +157,24 @@ describe('display models store', () => {
     expect(store.syncErrors).toEqual({})
   })
 
-  // https://github.com/moeru-ai/airi/pull/2458#discussion_r4276337637
-  // ROOT CAUSE:
-  //
-  // The list hid models of other accounts, but a direct lookup did not. After
-  // an account switch, a card could show another account's private model.
-  //
-  // We fixed this by applying the same account check to the direct lookup.
-  it('hides a model that another account downloaded from a direct lookup', async () => {
+  // The model files belong to the device, and every profile of the device shares them. An account switch opens
+  // another profile, so the list and the direct lookup do not hide the files that another account downloaded.
+  it('resolves a model that another account downloaded on this device', async () => {
     signIn('owner-b')
     const store = useDisplayModelsStore()
-    records.set('display-model-private', {
+    const model = {
       id: 'display-model-private',
       format: DisplayModelFormat.Live2dZip,
-      type: 'file',
+      type: 'file' as const,
       file: new File(['model'], 'model.zip'),
       name: 'model.zip',
       importedAt: 1,
       cloudOwnerId: 'owner-a',
-    })
+    }
+    records.set(model.id, model)
 
-    await expect(store.getDisplayModel('display-model-private')).resolves.toBeUndefined()
+    await expect(store.getDisplayModel(model.id)).resolves.toMatchObject({ id: model.id, cloudOwnerId: 'owner-a' })
+    expect(store.displayModels.some(item => item.id === model.id)).toBe(true)
   })
 
   it('reports a model as deleted only when the account does not keep it', async () => {
@@ -231,23 +235,36 @@ describe('display models store', () => {
       return store
     }
 
-    // ROOT CAUSE:
-    //
-    // A retry sent the request id of the failed attempt, and the server returned its session.
-    // The object key of that session already held the bytes, so the write-once PUT failed with 412.
-    // An expired or aborted session failed in the same way, so no retry could ever finish.
-    //
-    // We fixed this by reserving a new session for each attempt.
-    it('finishes an upload after the upload was written and its completion failed', async () => {
+    it('reuses the reservation when an upload was stored and completion failed', async () => {
       const store = await startWithModel()
       vi.mocked(reserveDisplayModelUpload).mockImplementation(async input => target(input.requestId))
       const written = new Set<string>()
       vi.mocked(putToTarget).mockImplementation(async (_blob, uploadTarget) => {
         if (written.has(uploadTarget.url))
-          throw new Error('Upload failed with status 412')
+          throw new TransferRequestError(412, 'The object already exists')
         written.add(uploadTarget.url)
       })
       vi.mocked(completeDisplayModelUpload).mockRejectedValueOnce(new Error('network')).mockResolvedValue(directoryEntry())
+
+      await store.uploadDisplayModel(modelId)
+      await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('failed'))
+      const firstRequest = vi.mocked(reserveDisplayModelUpload).mock.calls[0][0].requestId
+      vi.mocked(listCloudDisplayModels).mockResolvedValue([directoryEntry()])
+      await store.uploadDisplayModel(modelId)
+
+      await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('synced'))
+      expect(vi.mocked(reserveDisplayModelUpload).mock.calls.map(([input]) => input.requestId)).toEqual([firstRequest, firstRequest])
+      expect(completeDisplayModelUpload).toHaveBeenCalledTimes(2)
+      expect(store.syncErrors).toEqual({})
+    })
+
+    it('starts a new reservation after the saved one expires', async () => {
+      const store = await startWithModel()
+      vi.mocked(reserveDisplayModelUpload).mockImplementation(async input => target(input.requestId))
+      vi.mocked(putToTarget).mockResolvedValue(undefined)
+      vi.mocked(completeDisplayModelUpload)
+        .mockRejectedValueOnce(new TransferRequestError(410, 'The reservation expired'))
+        .mockResolvedValue(directoryEntry())
 
       await store.uploadDisplayModel(modelId)
       await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('failed'))
@@ -255,8 +272,27 @@ describe('display models store', () => {
       await store.uploadDisplayModel(modelId)
 
       await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('synced'))
-      expect(completeDisplayModelUpload).toHaveBeenCalledTimes(2)
-      expect(store.syncErrors).toEqual({})
+      const [[first], [second]] = vi.mocked(reserveDisplayModelUpload).mock.calls
+      expect(second.requestId).not.toBe(first.requestId)
+    })
+
+    it('keeps a local rename when replay confirms a completed upload', async () => {
+      const store = await startWithModel()
+      const directory = directoryEntry()
+      vi.mocked(reserveDisplayModelUpload).mockResolvedValueOnce(target('upload-completed')).mockResolvedValue(null)
+      vi.mocked(putToTarget).mockResolvedValue(undefined)
+      vi.mocked(completeDisplayModelUpload).mockRejectedValueOnce(new Error('network'))
+
+      await store.uploadDisplayModel(modelId)
+      await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('failed'))
+
+      records.set(modelId, record({ name: 'Renamed model' }))
+      vi.mocked(listCloudDisplayModels).mockResolvedValue([directory])
+      vi.mocked(renameCloudDisplayModel).mockResolvedValue({ ...directory, name: 'Renamed model' })
+      await store.uploadDisplayModel(modelId)
+
+      await vi.waitFor(() => expect(records.get(modelId)).toMatchObject({ name: 'Renamed model', syncedName: 'Renamed model' }))
+      expect(renameCloudDisplayModel).toHaveBeenCalledWith(modelId, 'Renamed model', directory.revision, expect.any(AbortSignal))
     })
 
     it('reports the sent percent of a running upload and drops it when the upload ends', async () => {
@@ -293,9 +329,9 @@ describe('display models store', () => {
       expect(store.uploadProgress).toEqual({})
     })
 
-    it('runs a failed upload again on the next synchronization, except after a permanent refusal', async () => {
+    it('reuses the request on the next synchronization after a reservation timeout', async () => {
       const store = await startWithModel()
-      vi.mocked(reserveDisplayModelUpload).mockRejectedValueOnce(new Error('network')).mockResolvedValue(null)
+      vi.mocked(reserveDisplayModelUpload).mockRejectedValueOnce(new DOMException('Reservation timed out', 'TimeoutError')).mockResolvedValue(null)
 
       await store.uploadDisplayModel(modelId)
       await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('failed'))
@@ -304,6 +340,31 @@ describe('display models store', () => {
       await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('synced'))
 
       expect(reserveDisplayModelUpload).toHaveBeenCalledTimes(2)
+      const [[first], [retry]] = vi.mocked(reserveDisplayModelUpload).mock.calls
+      expect(retry.requestId).toBe(first.requestId)
+    })
+
+    it('uses the corrected name after the server rejects a reservation', async () => {
+      const invalidName = 'x'.repeat(201)
+      const correctedName = 'Renamed model'
+      const store = await startWithModel({ name: invalidName })
+      vi.mocked(reserveDisplayModelUpload)
+        .mockRejectedValueOnce(new TransferRequestError(400, 'The model name is too long'))
+        .mockResolvedValue(null)
+
+      await store.uploadDisplayModel(modelId)
+      await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('failed'))
+
+      await store.renameDisplayModel(modelId, correctedName)
+      vi.mocked(listCloudDisplayModels).mockResolvedValue([directoryEntry({ name: correctedName })])
+      await store.uploadDisplayModel(modelId)
+      await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('synced'))
+
+      expect(reserveDisplayModelUpload).toHaveBeenCalledTimes(2)
+      const [[first], [retry]] = vi.mocked(reserveDisplayModelUpload).mock.calls
+      expect(first.name).toBe(invalidName)
+      expect(retry.name).toBe(correctedName)
+      expect(retry.requestId).not.toBe(first.requestId)
     })
 
     it('does not upload again in the background after a full quota', async () => {
@@ -435,14 +496,17 @@ describe('display models store', () => {
       await expect(available).resolves.toMatchObject({ id: cloudModel.id })
     })
 
-    it('hides the private copy of the previous account after an account switch', async () => {
+    // The model files belong to the device. An account switch opens another profile, and that profile lists them too.
+    it('keeps the copy of the previous account in the list after an account switch', async () => {
       const store = await startWithModel({ cloudOwnerId: 'owner-a' }, [directoryEntry()])
       expect(store.displayModels.some(model => model.id === modelId)).toBe(true)
 
       signIn('owner-b')
+      // The profile is bound to the first account, so the sync of the second account does not start in it.
+      await vi.waitFor(() => expect(useDisplayModelCloudStore().ownerId).not.toBe('owner-a'))
 
-      await vi.waitFor(() => expect(store.displayModels.some(model => model.id === modelId)).toBe(false))
-      await expect(store.getDisplayModel(modelId)).resolves.toBeUndefined()
+      expect(store.displayModels.some(model => model.id === modelId)).toBe(true)
+      await expect(store.getDisplayModel(modelId)).resolves.toMatchObject({ id: modelId, cloudOwnerId: 'owner-a' })
     })
 
     it('stops reporting a model as cloud-only after another window stored it', async () => {

@@ -19,6 +19,7 @@ import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
 import { useAuthStore } from './auth'
 import { useChatSessionStore } from './chat/session-store'
 import { useFeatureFlagsStore } from './feature-flags'
+import { useProfilesStore } from './profiles'
 import { useSyncPreferencesStore } from './sync-preferences'
 
 /** Without a socket, a change of another device arrives at most this much later. */
@@ -50,6 +51,7 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
   const { token: authToken, authMode, isAuthenticated } = storeToRefs(auth)
   const featureFlags = useFeatureFlagsStore()
   const syncPreferences = useSyncPreferencesStore()
+  const profilesStore = useProfilesStore()
 
   // Synchronized state. Only the leader writes it.
   const state = ref<AccountSyncState>('off')
@@ -61,10 +63,10 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
 
   const available = computed(() => featureFlags.isEnabled(ACCOUNT_SYNC_FLAG.key))
   /**
-   * The account that the sync runs for. Undefined without an account, while the feature is off, and during a sign-in,
-   * when a request can carry the token of another account.
+   * The account that the sync runs for. Undefined without an account, while the feature is off, during a sign-in,
+   * when a request can carry the token of another account, and when the account is not the account of this profile.
    */
-  const ownerId = computed(() => available.value && auth.isAuthenticated && auth.isSessionVerified && auth.userId !== 'local' ? auth.userId : undefined)
+  const ownerId = computed(() => available.value && auth.isAuthenticated && auth.isSessionVerified && profilesStore.canSyncAccount(auth.userId) ? auth.userId : undefined)
   const charactersEnabled = computed(() => syncPreferences.isEnabled('characters'))
   /** The local changes that wait for the account. Each window derives it from the synchronized sessions. */
   const pending = computed(() => ownerId.value && charactersEnabled.value ? useChatSessionStore(pinia).accountSyncPending : 0)
@@ -171,6 +173,10 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
       state.value = 'off'
       return
     }
+
+    // The first sync of an account binds an unbound profile, or reloads into the profile of the account.
+    if (!await profilesStore.ensureAccountProfile(userId) || ownerId.value !== userId)
+      return
 
     lastRunAt = Date.now()
     ensureSocket(userId)

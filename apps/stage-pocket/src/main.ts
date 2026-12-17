@@ -4,14 +4,17 @@ import type { Router, RouteRecordRaw } from 'vue-router'
 import Tres from '@tresjs/core'
 import NProgress from 'nprogress'
 
+import { App as CapacitorApp } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { Keyboard } from '@capacitor/keyboard'
 import { autoAnimatePlugin } from '@formkit/auto-animate/vue'
 import { errorMessageFrom } from '@moeru/std'
 import { settingsSearchModules } from '@proj-airi/stage-pages/settings-search'
 import { isEnvTruthy } from '@proj-airi/stage-shared'
+import { bootstrapClientStorage, registerProfileReloadHandler } from '@proj-airi/stage-shared/storage'
 import { trackButtonPlugin } from '@proj-airi/stage-ui/directives/track-button'
 import { browserAuthorizationHandler, registerAuthorizationHandler } from '@proj-airi/stage-ui/libs/auth'
+import { registerFeatureFlagClientVersionProvider } from '@proj-airi/stage-ui/libs/feature-flags'
 import { setupSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { configureAnalyticsAdapter, startErrorReporting } from '@proj-airi/stage-ui/libs/product-signals'
 import { settingsSearch } from '@proj-airi/stage-ui/libs/settings-search'
@@ -43,6 +46,8 @@ configureAnalyticsAdapter(async (options) => {
 })
 
 if (Capacitor.isNativePlatform()) {
+  registerFeatureFlagClientVersionProvider(async () => (await CapacitorApp.getInfo()).version)
+
   if (Capacitor.getPlatform() === 'ios') {
     void Keyboard.setAccessoryBarVisible({ isVisible: false }).catch((error) => {
       console.warn('Failed to hide the iOS keyboard accessory bar:', errorMessageFrom(error))
@@ -69,8 +74,6 @@ for (const [name, source] of Object.entries(settingsSearchModules))
   settingsSearch.provide(name, source)
 
 const pinia = createPinia()
-const synced = setupSynced()
-pinia.use(synced.pinia)
 
 // TODO: vite-plugin-vue-layouts is long deprecated, replace with another layout solution
 const routeRecords = setupLayouts(routes as RouteRecordRaw[])
@@ -96,23 +99,32 @@ window.addEventListener('unhandledrejection', (event) => {
 
 installDeepLinks(router)
 
-const app = createApp(App)
-startErrorReporting(app, () => useSettingsAnalytics(pinia).analyticsEnabled, async (options) => {
-  const { createSentryAdapter } = await import('./modules/sentry')
-  return createSentryAdapter(options)
-})
+async function bootstrap() {
+  registerProfileReloadHandler(() => window.location.reload())
+  const { profile } = await bootstrapClientStorage()
+  const synced = setupSynced({ profileId: profile.id })
+  pinia.use(synced.pinia)
 
-app
-  .use(synced.vue)
-  .use(MotionPlugin)
-  // TODO: Fix autoAnimatePlugin type error
-  .use(autoAnimatePlugin as unknown as Plugin)
-  .use(router)
-  .use(pinia)
-  .use(i18n)
-  .use(Tres)
-  .use(trackButtonPlugin)
-  .mount('#app')
+  const app = createApp(App)
+  startErrorReporting(app, () => useSettingsAnalytics(pinia).analyticsEnabled, async (options) => {
+    const { createSentryAdapter } = await import('./modules/sentry')
+    return createSentryAdapter(options)
+  })
+
+  app
+    .use(synced.vue)
+    .use(MotionPlugin)
+    // TODO: Fix autoAnimatePlugin type error
+    .use(autoAnimatePlugin as unknown as Plugin)
+    .use(router)
+    .use(pinia)
+    .use(i18n)
+    .use(Tres)
+    .use(trackButtonPlugin)
+    .mount('#app')
+}
+
+void bootstrap()
 
 if (import.meta.env.DEV && !import.meta.env.SSR) {
   function captureEvents(el: HTMLElement) {

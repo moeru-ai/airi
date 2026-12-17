@@ -1,35 +1,12 @@
+import { resetClientStorageMemoryForTesting } from '@proj-airi/stage-shared/storage'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick, ref } from 'vue'
-
-vi.mock('@proj-airi/stage-shared/composables', () => {
-  function useLocalStorageManualReset<T>(_key: string, initialValue: T) {
-    const state = ref(initialValue)
-    return Object.assign(state, {
-      reset: () => {
-        state.value = initialValue
-      },
-    })
-  }
-
-  return {
-    useLocalStorageManualReset,
-    useModelScopedLocalStorage: <T>(_scope: string, _key: string, initialValue: T) => ref(initialValue),
-    useModelScopedLocalStorageManualReset: <T>(_scope: string, key: string, initialValue: T) => useLocalStorageManualReset(key, initialValue),
-    useVersionedLocalStorageManualReset: useLocalStorageManualReset,
-  }
-})
-
-vi.mock('@vueuse/core', async () => {
-  const vue = await import('vue')
-  return {
-    useLocalStorage: vi.fn((_key, initialValue) => vue.ref(initialValue)),
-  }
-})
+import { nextTick } from 'vue'
 
 describe('useLive2DEyeFocusFor', () => {
   beforeEach(() => {
     vi.resetModules()
+    resetClientStorageMemoryForTesting()
     setActivePinia(createPinia())
   })
 

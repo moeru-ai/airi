@@ -1,19 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { resetClientStorageMemoryForTesting } from '@proj-airi/stage-shared/storage'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import { defaultControlConfig, formatter, supportedControl, useL2dViewControl } from './view-control'
-
-vi.mock('@vueuse/core', async () => {
-  const vue = await import('vue')
-  return {
-    useLocalStorage: vi.fn((_key, initialValue) => vue.ref(initialValue)),
-  }
-})
 
 describe('useL2dViewControl', () => {
   let composable: ReturnType<typeof useL2dViewControl>
 
   beforeEach(() => {
+    resetClientStorageMemoryForTesting()
     composable = useL2dViewControl()
+    composable.position.value = { x: 0, y: 0 }
+    composable.scale.value = 1
   })
 
   it('should initialize with defaults', () => {

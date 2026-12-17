@@ -8,6 +8,7 @@ import { useSettingsSearchReveal } from '@proj-airi/stage-ui/composables/use-set
 import { CLOUD_ANNOUNCEMENTS_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
+import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { useTheme } from '@proj-airi/ui'
 import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import { computed, onMounted, provide, ref, useTemplateRef, watch } from 'vue'
@@ -50,6 +51,7 @@ provide(settingsFullBleedHostKey, {
 const { isDark: dark } = useTheme()
 const { t } = useI18n()
 const providersStore = useProviderStore()
+const recipesStore = useRecipesStore()
 const breakpoints = useBreakpoints(breakpointsTailwind)
 const isHeaderVisible = breakpoints.greaterOrEqual('sm')
 const featureFlagsStore = useFeatureFlagsStore()
@@ -79,10 +81,19 @@ const providerTitle = computed(() => {
   return providersStore.findProviderDefinition(providerId)?.nameLocalize({ t })
 })
 
+/** The edit page of a recipe shows the name of the recipe as its title. */
+const recipeTitle = computed(() => {
+  const match = /^\/settings\/modules\/memory-long-term-recipes\/([^/]+)$/.exec(route.path)
+  if (!match || match[1] === 'new')
+    return undefined
+  const id = decodeURIComponent(match[1]!)
+  return recipesStore.recipes.find(recipe => recipe.id === id)?.name
+})
+
 // const activeSettingsTutorial = ref('default')
 const routeHeaderMetadata = computed(() => {
   const { titleKey, subtitleKey, title, subtitle } = routeMeta.value
-  const resolvedTitle = titleKey ? t(titleKey) : title
+  const resolvedTitle = (titleKey ? t(titleKey) : title) ?? recipeTitle.value
   const resolvedSubtitle = subtitleKey ? t(subtitleKey) : subtitle
 
   if (resolvedTitle || resolvedSubtitle) {

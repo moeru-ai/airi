@@ -1,3 +1,4 @@
+import { seedDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h } from 'vue'
@@ -146,7 +147,7 @@ describe('microphone settings through the browser adapter', () => {
   })
 
   it('keeps the selected device and exposes unavailable-device failures', async () => {
-    localStorage.setItem('settings/audio/input', 'missing-test-microphone')
+    seedDeviceSetting('audio.input', 'missing-test-microphone')
     const devices = mountDevices()
     expect(devices.selectedAudioInput).toBe('missing-test-microphone')
 

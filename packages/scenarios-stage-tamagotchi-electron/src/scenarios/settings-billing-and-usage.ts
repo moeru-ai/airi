@@ -10,7 +10,7 @@ export async function installBillingFixtures(page: Page) {
     localStorage.setItem('settings/language', 'en')
     localStorage.setItem('settings/analytics/enabled', 'false')
   })
-  await page.route('**/v1/feature-flags', route => route.fulfill({ json: { flags: [] } }))
+  await page.route('**/v1/feature-flags*', route => route.fulfill({ json: { flags: [] } }))
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
     if (!url.pathname.startsWith('/api/'))

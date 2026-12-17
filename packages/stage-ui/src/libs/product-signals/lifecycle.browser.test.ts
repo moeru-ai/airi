@@ -38,6 +38,7 @@ describe('analytics lifecycle', () => {
         calls.push(`identify:${userId}`)
       }),
       registerBuildInfo: vi.fn(),
+      registerFeatureFlags: vi.fn(),
       resetIdentity: vi.fn(() => {
         calls.push('reset')
       }),

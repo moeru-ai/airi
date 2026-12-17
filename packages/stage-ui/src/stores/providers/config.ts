@@ -4,24 +4,32 @@ import type { InferenceServiceProvider, ProviderValidationStatus } from '../../l
 import type { ProviderReplicaRow } from '../../services/inference-service-providers'
 import type { ProviderSyncRow, ProviderSyncSnapshot } from './merge'
 
-import { useDebounceFn, useIntervalFn, useLocalStorage } from '@vueuse/core'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { useDebounceFn, useIntervalFn } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia } from 'pinia'
-import { computed, shallowRef, watch } from 'vue'
+import { computed, shallowRef, toRaw, watch } from 'vue'
 
 import { client } from '../../composables/api'
 import { getDefinedProvider } from '../../libs/providers'
 import { inferenceServiceProvidersService as service } from '../../services/inference-service-providers'
 import { useAuthStore } from '../auth'
+import { useProfilesStore } from '../profiles'
 import { useSyncPreferencesStore } from '../sync-preferences'
 import { mergeProviderSync } from './merge'
 
+// The settings that this module reads and writes.
+defineProfileSetting('providers', 'configured', { syncGroup: 'providers', secret: true })
+defineProfileSetting('providers', 'added', { syncGroup: 'providers' })
+defineProfileSetting('providers', 'pending-deletes', { syncGroup: 'none' })
+defineProfileSetting('providers', 'legacy-credentials', { syncGroup: 'none', secret: true })
+
 const providerStorageOptions = {
   // pinia-plugin-synced is the only cross-window propagation channel for this
-  // store. Listening to storage events would feed replicated state back into
+  // store. Listening to broadcast changes would feed replicated state back into
   // the leader as a new state proposal.
-  listenToStorageChanges: false,
+  listenToChanges: false,
 } as const
 
 const PUSH_DEBOUNCE_MS = 1000
@@ -51,18 +59,22 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   // The watcher below runs outside this setup, where the active Pinia can be another one.
   const pinia = getActivePinia()
   const authStore = useAuthStore()
+  const profilesStore = useProfilesStore()
   const syncPreferences = useSyncPreferencesStore()
   /**
-   * Providers sync only while an account is signed in and the provider sync switch is on.
-   * While it is off, changes stay dirty and deletions stay in `pendingDeletes`, so the next sync sends them.
+   * Providers sync only while an account is signed in, verified, matched to this window's profile,
+   * and the provider sync switch is on. While off, changes stay dirty and deletions stay in `pendingDeletes`.
    */
   function isSyncActive() {
-    return authStore.isAuthenticated && syncPreferences.isEnabled('providers')
+    return authStore.isAuthenticated
+      && authStore.isSessionVerified
+      && profilesStore.canSyncAccount(authStore.userId)
+      && syncPreferences.isEnabled('providers')
   }
-  const providers = useLocalStorage<Record<string, StoredProvider>>('settings/providers/configured', {}, providerStorageOptions)
-  const addedProviders = useLocalStorage<Record<string, boolean>>('settings/providers/added', {}, providerStorageOptions)
-  const pendingDeletes = useLocalStorage<Record<string, string | null>>('settings/providers/pending-deletes', {}, providerStorageOptions)
-  const legacyConfigs = useLocalStorage<Record<string, Record<string, unknown>>>('settings/credentials/providers', {}, providerStorageOptions)
+  const providers = useProfileSetting<Record<string, StoredProvider>>('providers.configured', () => ({}), providerStorageOptions)
+  const addedProviders = useProfileSetting<Record<string, boolean>>('providers.added', () => ({}), providerStorageOptions)
+  const pendingDeletes = useProfileSetting<Record<string, string | null>>('providers.pending-deletes', () => ({}), providerStorageOptions)
+  const legacyConfigs = useProfileSetting<Record<string, Record<string, unknown>>>('providers.legacy-credentials', () => ({}), providerStorageOptions)
 
   const lastLiveRemote = shallowRef<Record<string, ProviderReplicaRow>>({})
   let replicaMerged = false
@@ -221,6 +233,17 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     return providers.value[providerId]?.config
   }
 
+  /**
+   * Returns the stored provider without its reactive proxy.
+   *
+   * Spreading the reactive record copies nested config objects as proxies into the raw state.
+   * A stored proxy fails `structuredClone` when the config leaves this store.
+   */
+  function getRawProvider(providerId: string) {
+    const provider = providers.value[providerId]
+    return provider ? toRaw(provider) : undefined
+  }
+
   function ensureProvider(providerId: string, definitionId: string, config: Record<string, unknown> = {}) {
     const current = providers.value[providerId]
     if (current)
@@ -270,7 +293,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
    * Returns false if the provider no longer exists.
    */
   async function patchProviderConfig(providerId: string, patch: Record<string, unknown>) {
-    const provider = providers.value[providerId]
+    const provider = getRawProvider(providerId)
     if (!provider)
       return false
 
@@ -289,7 +312,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
    * store and can overwrite newer leader state.
    */
   async function setProviderModel(providerId: string, model: string) {
-    const provider = providers.value[providerId]
+    const provider = getRawProvider(providerId)
     if (!provider)
       return
 
@@ -300,11 +323,9 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     schedulePush()
   }
 
-  /**
-   * Seeds a discovered default without replacing a model selected by the user.
-   */
+  /** Stores a default from a model catalog, for example the server default. A model that the user already picked stays. */
   async function setProviderModelIfUnset(providerId: string, model: string) {
-    const provider = providers.value[providerId]
+    const provider = getRawProvider(providerId)
     if (!provider)
       return
 
@@ -381,6 +402,15 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     if (!isSyncActive())
       return
 
+    const ownerId = authStore.userId
+    const sessionVersion = authStore.sessionVersion
+    if (profilesStore.activeProfile.boundAccountId !== ownerId) {
+      if (!await profilesStore.ensureAccountProfile(ownerId))
+        return
+      if (!isSyncActive() || authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
+        return
+    }
+
     if (syncInFlight) {
       await syncInFlight
       return syncProviders()
@@ -389,10 +419,14 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     syncInFlight = (async () => {
       try {
         const remote = await service.listRemote(client)
+        if (!isSyncActive() || authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
+          return
         const merged = mergeProviderSync(snapshotLocal(), remote, {
           local: localWorkingIds(),
           remote: await remoteWorkingIds(remote),
         })
+        if (!isSyncActive() || authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
+          return
         applyMerged(merged)
         indexAcceptedReplica(merged, remote)
         replicaMerged = true
@@ -417,6 +451,15 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     if (!isSyncActive())
       return
 
+    const ownerId = authStore.userId
+    const sessionVersion = authStore.sessionVersion
+    if (profilesStore.activeProfile.boundAccountId !== ownerId) {
+      if (!await profilesStore.ensureAccountProfile(ownerId))
+        return
+      if (!isSyncActive() || authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
+        return
+    }
+
     const toUpsert = Object.values(providers.value).filter(provider =>
       isUserProvider(provider) && isDirty(provider) && provider.status === 'configured',
     )
@@ -428,12 +471,16 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     }
 
     for (const provider of toUpsert) {
+      if (!isSyncActive() || authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
+        return
       try {
         const remote = await service.upsertRemote(client, {
           id: provider.id,
           definitionId: provider.definitionId,
           config: provider.config,
         })
+        if (authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
+          return
         const current = providers.value[provider.id]
         if (current)
           current.replicaUpdatedAt = remote.updatedAt
@@ -448,8 +495,12 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     }
 
     for (const id of Object.keys(pendingDeletes.value)) {
+      if (!isSyncActive() || authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
+        return
       try {
         await service.deleteRemote(client, id)
+        if (authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
+          return
         delete pendingDeletes.value[id]
         const nextRemote = { ...lastLiveRemote.value }
         delete nextRemote[id]
@@ -476,6 +527,8 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
 
   authStore.onLogout(() => {
     periodicSync.pause()
+    replicaMerged = false
+    lastLiveRemote.value = {}
   })
 
   // A sync that the switch turns on catches up at once. `syncProviders` is leader-routed and merges

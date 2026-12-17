@@ -1,17 +1,17 @@
 import type { Emotion } from '../constants/emotions'
 import type { MorphSlot } from '../constants/morphs'
 
-import indexedDbDriver from 'unstorage/drivers/indexedb'
-
-import { useLocalStorageManualReset, useModelScopedLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { BLOB_KEY_PREFIXES, blobsDatabase, defineDeviceSetting, useDeviceSetting, useModelScopedSetting } from '@proj-airi/stage-shared/storage'
 import { useBroadcastChannel } from '@vueuse/core'
 import { nanoid } from 'nanoid/non-secure'
 import { defineStore } from 'pinia'
-import { createStorage } from 'unstorage'
 import { ref, watch } from 'vue'
 
 import { EMOTION_ACTION_NAME } from '../constants/actions'
 import { supportedControl, useMMDViewControl } from './view-control'
+
+// The settings that this module reads and writes.
+defineDeviceSetting('mmd', 'render-scale')
 
 type BroadcastChannelEvents
   = | BroadcastChannelEventShouldUpdateView
@@ -59,12 +59,22 @@ export interface MMDMaterialDescriptor {
 const MOTION_STORAGE_PREFIX = 'mmd-motion-'
 
 /**
- * The IndexedDB store of imported files that `@proj-airi/stage-ui/database/storage` mounts as `device`.
+ * The imported motion files, in `blobs.files` with the key prefix of imported files. The `device` mount of
+ * `@proj-airi/stage-ui/database/storage` reads the same records, and the v0 migrator moved the earlier files there.
  * This package cannot import that module, because `@proj-airi/stage-ui` depends on this package.
  */
-const motionFiles = createStorage({
-  driver: indexedDbDriver({ dbName: 'localforage', storeName: 'keyvaluepairs' }),
-})
+const motionFiles = {
+  async get(id: string): Promise<PersistedMMDMotion | undefined> {
+    const row = await blobsDatabase().files.get(`${BLOB_KEY_PREFIXES.device}${id}`)
+    return row?.value as PersistedMMDMotion | undefined
+  },
+  async put(motion: PersistedMMDMotion): Promise<void> {
+    await blobsDatabase().files.put({ key: `${BLOB_KEY_PREFIXES.device}${motion.id}`, value: motion })
+  },
+  async remove(id: string): Promise<void> {
+    await blobsDatabase().files.delete(`${BLOB_KEY_PREFIXES.device}${id}`)
+  },
+}
 
 /** Eye/head tracking mode, mirroring the VRM renderer's tracking modes. */
 export type MMDGazeMode = 'camera' | 'mouse' | 'none'
@@ -112,17 +122,17 @@ export const useMMD = defineStore('mmd', () => {
 
   // === Physics & solver toggles ===
   /** Master switch for the Ammo/Bullet rigid-body simulation (hair, skirt, etc.). */
-  const physicsEnabled = useModelScopedLocalStorageManualReset<boolean>('mmd', 'settings/mmd/physics-enabled', true)
+  const physicsEnabled = useModelScopedSetting<boolean>('mmd', 'mmd.physics-enabled', true)
   /** CCD IK solving for limbs/standard rigs. */
-  const ikEnabled = useModelScopedLocalStorageManualReset<boolean>('mmd', 'settings/mmd/ik-enabled', true)
+  const ikEnabled = useModelScopedSetting<boolean>('mmd', 'mmd.ik-enabled', true)
   /** Append-bone ("grant") propagation for derived bones. */
-  const grantEnabled = useModelScopedLocalStorageManualReset<boolean>('mmd', 'settings/mmd/grant-enabled', true)
+  const grantEnabled = useModelScopedSetting<boolean>('mmd', 'mmd.grant-enabled', true)
   /**
    * Physics gravity strength (magnitude). Applied as world gravity (0, -g, 0).
    * MMD's default is 98 (9.8 × 10 for MMD's scale). Lower = floatier hair and
    * cloth, higher = heavier/droopier.
    */
-  const physicsGravity = useModelScopedLocalStorageManualReset<number>('mmd', 'settings/mmd/physics-gravity', 98)
+  const physicsGravity = useModelScopedSetting<number>('mmd', 'mmd.physics-gravity', 98)
 
   // === Gaze ===
   /**
@@ -131,20 +141,20 @@ export const useMMD = defineStore('mmd', () => {
    * - `camera` — look toward the camera (forward)
    * - `none`   — no tracking; idle saccades only
    */
-  const gazeMode = useModelScopedLocalStorageManualReset<MMDGazeMode>('mmd', 'settings/mmd/gaze-mode', 'mouse')
+  const gazeMode = useModelScopedSetting<MMDGazeMode>('mmd', 'mmd.gaze-mode', 'mouse')
 
   // === Scene: camera ===
   /** Vertical field of view in degrees. */
-  const cameraFov = useModelScopedLocalStorageManualReset<number>('mmd', 'settings/mmd/camera-fov', 30)
+  const cameraFov = useModelScopedSetting<number>('mmd', 'mmd.camera-fov', 30)
 
   // === Scene: lighting ===
-  const ambientColor = useModelScopedLocalStorageManualReset<string>('mmd', 'settings/mmd/ambient-color', '#FFFFFF')
-  const ambientIntensity = useModelScopedLocalStorageManualReset<number>('mmd', 'settings/mmd/ambient-intensity', 0.6)
-  const directionalColor = useModelScopedLocalStorageManualReset<string>('mmd', 'settings/mmd/directional-color', '#FFFBF5')
-  const directionalIntensity = useModelScopedLocalStorageManualReset<number>('mmd', 'settings/mmd/directional-intensity', 0.75)
-  const directionalPosition = useModelScopedLocalStorageManualReset<{ x: number, y: number, z: number }>(
+  const ambientColor = useModelScopedSetting<string>('mmd', 'mmd.ambient-color', '#FFFFFF')
+  const ambientIntensity = useModelScopedSetting<number>('mmd', 'mmd.ambient-intensity', 0.6)
+  const directionalColor = useModelScopedSetting<string>('mmd', 'mmd.directional-color', '#FFFBF5')
+  const directionalIntensity = useModelScopedSetting<number>('mmd', 'mmd.directional-intensity', 0.75)
+  const directionalPosition = useModelScopedSetting<{ x: number, y: number, z: number }>(
     'mmd',
-    'settings/mmd/directional-position',
+    'mmd.directional-position',
     () => ({ x: 1, y: 2, z: 2 }),
   )
 
@@ -154,22 +164,22 @@ export const useMMD = defineStore('mmd', () => {
    * material so the model reads as the flat, luminous MMD/anime look. 0 = lit
    * only by scene lights, 1 = nearly self-lit.
    */
-  const albedoGlow = useModelScopedLocalStorageManualReset<number>('mmd', 'settings/mmd/albedo-glow', 0.45)
+  const albedoGlow = useModelScopedSetting<number>('mmd', 'mmd.albedo-glow', 0.45)
   /** Device-pixel-ratio multiplier for render resolution. */
-  const renderScale = useLocalStorageManualReset<number>('settings/mmd/render-scale', 1)
+  const renderScale = useDeviceSetting<number>('mmd.render-scale', 1)
 
   // === Animation ===
   /** Name of the persistent idle motion; empty means none/static. */
-  const idleMotionName = useModelScopedLocalStorageManualReset<string>('mmd', 'settings/mmd/idle-motion', '')
+  const idleMotionName = useModelScopedSetting<string>('mmd', 'mmd.idle-motion', '')
   /**
    * Motions imported for use across windows.
    *
-   * localStorage-backed so the list syncs between the settings window and the
+   * Setting-store-backed so the list syncs between the settings window and the
    * stage window (the desktop app runs them as separate renderer processes
    * with independent Pinia stores). Only id + name are stored here; the VMD
    * files live in IndexedDB.
    */
-  const availableMotions = useModelScopedLocalStorageManualReset<MMDMotionDescriptor[]>('mmd', 'settings/mmd/motions', () => [])
+  const availableMotions = useModelScopedSetting<MMDMotionDescriptor[]>('mmd', 'mmd.motions', () => [])
 
   /**
    * Persists a VMD file to IndexedDB and adds it to the synced list.
@@ -182,7 +192,7 @@ export const useMMD = defineStore('mmd', () => {
     const existing = availableMotions.value.find(motion => motion.name === name)
     const id = existing?.id ?? `${MOTION_STORAGE_PREFIX}${nanoid()}`
 
-    await motionFiles.setItemRaw<PersistedMMDMotion>(id, { id, name, file })
+    await motionFiles.put({ id, name, file })
     if (!existing)
       availableMotions.value = [...availableMotions.value, { id, name }]
 
@@ -191,7 +201,7 @@ export const useMMD = defineStore('mmd', () => {
 
   /** Loads a persisted VMD file by id so a window can build its own object URL. */
   async function getMotionFile(id: string): Promise<File | undefined> {
-    const persisted = await motionFiles.getItemRaw<PersistedMMDMotion>(id)
+    const persisted = await motionFiles.get(id)
     return persisted?.file
   }
 
@@ -199,7 +209,7 @@ export const useMMD = defineStore('mmd', () => {
   async function clearMotions(): Promise<void> {
     const motions = availableMotions.value
     availableMotions.value = []
-    await Promise.all(motions.map(motion => motionFiles.removeItem(motion.id)))
+    await Promise.all(motions.map(motion => motionFiles.remove(motion.id)))
   }
 
   /** Removes a single imported motion (from the synced list and IndexedDB). */
@@ -209,41 +219,41 @@ export const useMMD = defineStore('mmd', () => {
     // Drop the idle selection if it pointed at the removed motion.
     if (motion && idleMotionName.value === motion.name)
       idleMotionName.value = ''
-    await motionFiles.removeItem(id)
+    await motionFiles.remove(id)
   }
   /** Per-emotion gesture motion overrides; falls back to EMOTION_ACTION_NAME. */
-  const emotionActionMap = useModelScopedLocalStorageManualReset<Record<Emotion, string>>(
+  const emotionActionMap = useModelScopedSetting<Record<Emotion, string>>(
     'mmd',
-    'settings/mmd/emotion-action-map',
+    'mmd.emotion-action-map',
     () => ({ ...EMOTION_ACTION_NAME }),
   )
 
   // === Morphs ===
   /** Manual morph-slot → morph-name overrides for non-standard models. */
-  const morphOverrides = useModelScopedLocalStorageManualReset<Partial<Record<MorphSlot, string>>>(
+  const morphOverrides = useModelScopedSetting<Partial<Record<MorphSlot, string>>>(
     'mmd',
-    'settings/mmd/morph-overrides',
+    'mmd.morph-overrides',
     () => ({}),
   )
   /** All morph names exposed by the active model (runtime). */
-  const availableMorphs = useModelScopedLocalStorageManualReset<string[]>('mmd', 'settings/mmd/available-morphs', () => [])
+  const availableMorphs = useModelScopedSetting<string[]>('mmd', 'mmd.available-morphs', () => [])
 
   /**
    * Materials (parts) of the active model, published by the scene so the
    * settings window can render a control per part.
    */
-  const availableMaterials = useModelScopedLocalStorageManualReset<MMDMaterialDescriptor[]>(
+  const availableMaterials = useModelScopedSetting<MMDMaterialDescriptor[]>(
     'mmd',
-    'settings/mmd/available-materials',
+    'mmd.available-materials',
     () => [],
   )
   /**
    * Per-material opacity overrides, keyed by material name. Missing entries
    * render at full opacity. Lets the user fade or hide individual parts.
    */
-  const materialOpacity = useModelScopedLocalStorageManualReset<Record<string, number>>(
+  const materialOpacity = useModelScopedSetting<Record<string, number>>(
     'mmd',
-    'settings/mmd/material-opacity',
+    'mmd.material-opacity',
     () => ({}),
   )
 

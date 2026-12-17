@@ -7,13 +7,14 @@ import type { ChatDockLayout } from '../composables/use-chat-dock-turn'
 
 import { getElectronEventaContext, useElectronEventaInvoke, useElectronMouseAroundWindowBorder, useElectronMouseInElement } from '@proj-airi/electron-vueuse'
 import { isElectronWindow } from '@proj-airi/stage-shared'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { CharacterRail, ChatSessionsDrawer, useSwipeBack } from '@proj-airi/stage-ui/components'
 import { useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
 import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-pick'
 import { useDanmakuFeedExpiry } from '@proj-airi/stage-ui/composables/use-danmaku-feed-expiry'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { Dock, DockButton, dockItemClasses, DockSeparator, Tooltip, TransitionBud } from '@proj-airi/ui'
-import { refDebounced, useElementSize, useEventListener, useFocusWithin, useLocalStorage, useMutationObserver, usePreferredReducedMotion, useTimeoutFn } from '@vueuse/core'
+import { refDebounced, useElementSize, useEventListener, useFocusWithin, useMutationObserver, usePreferredReducedMotion, useTimeoutFn } from '@vueuse/core'
 import { animate, createSpring } from 'animejs'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onScopeDispose, shallowRef, useTemplateRef, watch } from 'vue'
@@ -159,7 +160,7 @@ useBackdropSurface(windowIsland, { enabled: shellShown })
 const nativeGlass = isElectronWindow(window) && window.platform === 'darwin'
 const glassBackdrop = computed(() => nativeGlass && !danmaku.value)
 // The danmaku feed starts with its composer folded, because it is mostly read.
-const composerFolded = useLocalStorage('chat-window/danmaku/composer-folded', true)
+const composerFolded = useDeviceSetting(defineDeviceSetting('chat-window', 'danmaku-composer-folded'), true)
 // Fade on hover, which the main window's controls island switches, turns the
 // folded danmaku feed passive: the history only follows new messages, and it
 // fades out and passes clicks through under the cursor. The header and the

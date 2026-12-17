@@ -1,6 +1,31 @@
 import type { InferOutput } from 'valibot'
 
+import type { ClientVersionProvider } from './client-version'
+
 import { array, boolean, object, picklist, record, string } from 'valibot'
+
+import { normalizeClientVersion, registerClientVersionProvider, resolveClientVersion } from './client-version'
+
+export type FeatureFlagClient = 'web' | 'desktop' | 'mobile'
+export type FeatureFlagClientVersionProvider = ClientVersionProvider
+
+export const normalizeFeatureFlagClientVersion = normalizeClientVersion
+export const registerFeatureFlagClientVersionProvider = registerClientVersionProvider
+export const resolveFeatureFlagClientVersion = resolveClientVersion
+
+/**
+ * Builds the Cloud feature-flag query path with client platform and optional clientVersion.
+ * Web clients omit clientVersion because Cloud treats `client=web` as always running the latest release.
+ */
+export function buildFeatureFlagsPath(client: FeatureFlagClient, clientVersion?: string | null): string {
+  const params = new URLSearchParams({ client })
+  if (client !== 'web') {
+    const normalized = normalizeClientVersion(clientVersion)
+    if (normalized)
+      params.set('clientVersion', normalized)
+  }
+  return `/v1/feature-flags?${params.toString()}`
+}
 
 export const featureFlagPolicySchema = object({
   key: string(),
@@ -168,4 +193,29 @@ export function resolveFeatureFlag(feature: FeatureFlag, preference: boolean | u
     return { enabled: false, source: 'default', selectable: false }
 
   return { enabled: preference ?? false, source: preference === undefined ? policy.source : 'local', selectable: true }
+}
+
+const knownClientFlagKeys = new Set(featureFlags.map(feature => feature.key))
+
+/**
+ * Collects the sorted, deduplicated keys of currently effective feature flags for analytics super properties.
+ * Includes every offered client flag whose resolved decision is enabled, plus cloud-controlled policies
+ * outside the client catalog (for example server-scoped Cloud flags such as `daily-checkin`).
+ * Desktop-only client flags remain excluded on non-desktop platforms.
+ */
+export function collectActiveFeatureFlagKeys(
+  offered: readonly FeatureFlag[],
+  policies: readonly InferOutput<typeof featureFlagPolicySchema>[],
+  isOfferedEnabled: (feature: FeatureFlag) => boolean,
+): string[] {
+  const active = new Set<string>()
+  for (const feature of offered) {
+    if (isOfferedEnabled(feature))
+      active.add(feature.key)
+  }
+  for (const policy of policies) {
+    if (policy.mode === 'cloud-controlled' && !knownClientFlagKeys.has(policy.key))
+      active.add(policy.key)
+  }
+  return [...active].sort()
 }
