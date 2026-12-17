@@ -392,6 +392,10 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       ? options.approvedContext
       : policyContext
     const actualForegroundContext = context === actualContext ? undefined : actualContext
+    // The tab-policy context carries the tab title; AUV preflight still binds the screenshot to the native window.
+    const preflightForegroundContext = desktopClickContext
+      ? { ...desktopClickContext, available: actualContext.available, windowId: actualContext.windowId }
+      : context
 
     const budget = runtime.session.getBudgetState()
     const preflight = getRuntimePreflight({
@@ -399,7 +403,7 @@ export function createExecuteAction(runtime: ComputerUseServerRuntime): ExecuteA
       lastScreenshot: runtime.session.getLastScreenshot(),
       displayInfo,
       executionTarget,
-      foregroundContext: context,
+      foregroundContext: preflightForegroundContext,
     })
     const decision = evaluateActionPolicy({
       action: normalizedAction,
