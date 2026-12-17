@@ -1,5 +1,6 @@
 import en from '@proj-airi/i18n/locales/en'
 
+import { getProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { configureAnalyticsAdapter } from '@proj-airi/stage-ui/libs/product-signals'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useSettingsAnalytics } from '@proj-airi/stage-ui/stores/settings/analytics'
@@ -83,7 +84,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   disposePinia(pinia)
-  localStorage.clear()
   network.fetch.mockImplementation((...args) => network.original(...args))
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
@@ -135,7 +135,7 @@ describe('sync section', () => {
     await providers.click()
 
     await expect.element(providers).toHaveAttribute('aria-checked', 'false')
-    await expect.poll(() => JSON.parse(localStorage.getItem('settings/sync') ?? '{}')).toEqual({ providers: false })
+    await expect.poll(() => getProfileSettingValue('sync/preferences')).toEqual({ providers: false })
   })
 })
 

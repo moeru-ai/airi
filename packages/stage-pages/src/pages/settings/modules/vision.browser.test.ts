@@ -1,5 +1,6 @@
 import en from '@proj-airi/i18n/locales/en'
 
+import { seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useVisionStore } from '@proj-airi/stage-ui/stores/modules/vision'
 import { createPinia, disposePinia } from 'pinia'
 import { expect, it, onTestFinished } from 'vitest'
@@ -16,9 +17,8 @@ import 'virtual:uno.css'
 // ROOT CAUSE:
 // Provider cards lacked a disabled choice. None now remains available even without configured providers.
 it.each(['provider', 'switch'] as const)('issue #3153: disables vision through the %s control even when the selected provider is unavailable', async (control) => {
-  localStorage.clear()
-  localStorage.setItem('settings/vision/active-provider', 'unavailable-vision')
-  localStorage.setItem('settings/vision/active-model', 'saved-model')
+  seedProfileSetting('defaults/vision.active-provider', 'unavailable-vision')
+  seedProfileSetting('defaults/vision.active-model', 'saved-model')
   const pinia = createPinia()
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:path(.*)*', component: { template: '<div />' } }] })
   await router.push('/settings/modules/vision')
@@ -28,7 +28,6 @@ it.each(['provider', 'switch'] as const)('issue #3153: disables vision through t
   onTestFinished(() => {
     view.unmount()
     disposePinia(pinia)
-    localStorage.clear()
   })
 
   const noneCard = view.getByRole('radio', { name: 'None', exact: true }).element().closest('label')!

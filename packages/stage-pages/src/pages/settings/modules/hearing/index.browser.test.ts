@@ -1,5 +1,6 @@
 import en from '@proj-airi/i18n/locales/en'
 
+import { seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { pushToTalkTriggerKey } from '@proj-airi/stage-ui/composables/push-to-talk-trigger'
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { createPinia, disposePinia } from 'pinia'
@@ -19,7 +20,6 @@ afterEach(() => {
   cleanup()
   pinias.splice(0).forEach(pinia => disposePinia(pinia))
   vi.restoreAllMocks()
-  localStorage.clear()
 })
 
 /**
@@ -54,8 +54,8 @@ describe('hearing overview', () => {
   // ROOT CAUSE:
   // The overview lacked a module switch. The switch now preserves the selected provider and model.
   it('issue #3153: switches hearing off and on without clearing its selection', async () => {
-    localStorage.setItem('settings/hearing/active-provider', 'browser-web-speech-api')
-    localStorage.setItem('settings/hearing/active-model', 'web-speech-api')
+    seedProfileSetting('defaults/hearing.active-provider', 'browser-web-speech-api')
+    seedProfileSetting('defaults/hearing.active-model', 'web-speech-api')
     const screen = await renderHearing(true)
     const hearing = useHearingStore(pinias[pinias.length - 1])
     const toggle = screen.getByRole('switch', { name: 'Hearing', exact: true })
@@ -87,7 +87,7 @@ describe('hearing overview', () => {
   })
 
   it('shows the wake word status when the input mode is wake words', async () => {
-    localStorage.setItem('settings/hearing/input-mode', 'wake-word')
+    seedProfileSetting('defaults/hearing.input-mode', 'wake-word')
     const screen = await renderHearing(true)
 
     await expect.element(screen.getByTestId('hearing-wake-word-status')).toHaveTextContent('No character has wake words.')
@@ -124,7 +124,7 @@ describe('hearing input mode', () => {
   })
 
   it('warns when the saved mode is Push to Talk and the host has no trigger', async () => {
-    localStorage.setItem('settings/hearing/input-mode', 'push-to-talk')
+    seedProfileSetting('defaults/hearing.input-mode', 'push-to-talk')
     const screen = await renderHearing(false)
 
     await expect.element(screen.getByTestId('hearing-input-mode-stranded')).toBeVisible()
@@ -132,7 +132,7 @@ describe('hearing input mode', () => {
   })
 
   it('shows no warning for a saved Push to Talk mode when the host has a trigger', async () => {
-    localStorage.setItem('settings/hearing/input-mode', 'push-to-talk')
+    seedProfileSetting('defaults/hearing.input-mode', 'push-to-talk')
     const screen = await renderHearing(true)
 
     await expect.element(screen.getByTestId('hearing-input-mode')).toBeVisible()

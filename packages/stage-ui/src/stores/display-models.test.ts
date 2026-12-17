@@ -502,7 +502,8 @@ describe('display models store', () => {
       expect(store.displayModels.some(model => model.id === modelId)).toBe(true)
 
       signIn('owner-b')
-      await vi.waitFor(() => expect(useDisplayModelCloudStore().ownerId).toBe('owner-b'))
+      // The profile is bound to the first account, so the sync of the second account does not start in it.
+      await vi.waitFor(() => expect(useDisplayModelCloudStore().ownerId).not.toBe('owner-a'))
 
       expect(store.displayModels.some(model => model.id === modelId)).toBe(true)
       await expect(store.getDisplayModel(modelId)).resolves.toMatchObject({ id: modelId, cloudOwnerId: 'owner-a' })

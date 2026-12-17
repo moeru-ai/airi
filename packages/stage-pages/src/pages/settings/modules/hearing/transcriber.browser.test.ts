@@ -1,5 +1,6 @@
 import en from '@proj-airi/i18n/locales/en'
 
+import { seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -18,7 +19,6 @@ afterEach(() => {
   cleanup()
   pinias.splice(0).forEach(pinia => disposePinia(pinia))
   vi.restoreAllMocks()
-  localStorage.clear()
 })
 
 async function renderTranscriber() {
@@ -42,8 +42,8 @@ describe('speech recognition settings', () => {
   // ROOT CAUSE:
   // Provider radio cards had no disabled choice. None now disables Hearing and retains the provider and model.
   it.each(['provider', 'switch'] as const)('issue #3153: disables recognition through the %s control without deleting the provider or model', async (control) => {
-    localStorage.setItem('settings/hearing/active-provider', 'browser-web-speech-api')
-    localStorage.setItem('settings/hearing/active-model', 'web-speech-api')
+    seedProfileSetting('defaults/hearing.active-provider', 'browser-web-speech-api')
+    seedProfileSetting('defaults/hearing.active-model', 'web-speech-api')
     const screen = await renderTranscriber()
     const hearing = useHearingStore(pinias[pinias.length - 1])
 

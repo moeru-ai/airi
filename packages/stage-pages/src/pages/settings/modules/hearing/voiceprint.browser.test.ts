@@ -1,6 +1,7 @@
 import en from '@proj-airi/i18n/locales/en'
 
 import { speakerModel } from '@proj-airi/stage-shared/speaker-model'
+import { getDeviceSettingValue, getProfileSettingValue, seedDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { updateModelAssetStatus } from '@proj-airi/stage-ui/composables/use-model-asset-status'
 import { CAPTURE_LEASE_RENEW_MS } from '@proj-airi/stage-ui/libs/voice/capture-lease'
 import { computeVoiceprint } from '@proj-airi/stage-ui/libs/voice/speaker-model'
@@ -29,28 +30,28 @@ vi.mock('@proj-airi/stage-ui/libs/voice/speaker-model', () => ({
 }))
 
 const cleanups: (() => void)[] = []
-const storageKey = 'settings/voice/voiceprints'
+/** The device setting that holds the voiceprints. They never leave the device. */
+const storageKey = 'voiceprint/records'
 
 /** Saves voiceprints as an earlier enrollment did. */
 function saveVoiceprints(...records: { label: string, embedding?: number[], seconds?: number, createdAt?: number, modelRevision?: string }[]) {
-  localStorage.setItem(storageKey, JSON.stringify(records.map((record, index) => {
+  seedDeviceSetting(storageKey, records.map((record, index) => {
     const stored = toStoredVoiceprint(
       { embedding: new Float32Array(record.embedding ?? [1, 0]), seconds: record.seconds ?? 8 },
       { id: `voiceprint-${index + 1}`, label: record.label, createdAt: record.createdAt ?? Date.now() },
     )
     return record.modelRevision ? { ...stored, modelRevision: record.modelRevision } : stored
-  })))
+  }))
 }
 
 /** The voiceprints in storage. */
 function storedVoiceprints(): { id: string, label: string, enabled: boolean }[] {
-  return JSON.parse(localStorage.getItem(storageKey) ?? '[]')
+  return getDeviceSettingValue<{ id: string, label: string, enabled: boolean }[]>(storageKey) ?? []
 }
 
 afterEach(() => {
   cleanup()
   cleanups.splice(0).forEach(stop => stop())
-  localStorage.clear()
 })
 
 function renderPage() {
@@ -145,7 +146,7 @@ describe('voiceprint settings', () => {
     await toggle.click()
 
     await expect.element(toggle).toHaveAttribute('aria-checked', 'true')
-    await expect.poll(() => localStorage.getItem('settings/hearing/speaker-recognition-enabled')).toBe('true')
+    await expect.poll(() => getProfileSettingValue('defaults/hearing.speaker-recognition-enabled')).toBe(true)
   })
 
   it('keeps speaker recognition unavailable until the user enrolls', async () => {

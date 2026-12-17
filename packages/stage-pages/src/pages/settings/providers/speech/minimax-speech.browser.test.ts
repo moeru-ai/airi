@@ -1,6 +1,7 @@
 import en from '@proj-airi/i18n/locales/en'
 
 import { PiniaColada } from '@pinia/colada'
+import { getProfileSettingValue, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { createPinia, disposePinia } from 'pinia'
@@ -30,8 +31,11 @@ const voiceCatalog = {
 
 const savedCredentials = { apiKey: 'saved-minimax-key', baseUrl: 'https://api.minimax.io' }
 
+/** The profile setting that holds the providers of the user. */
+const providersSettingKey = 'connections/providers.configured'
+
 function storeConfiguredProvider(config: Record<string, unknown>) {
-  localStorage.setItem('settings/providers/configured', JSON.stringify({
+  seedProfileSetting(providersSettingKey, {
     [providerId]: {
       id: providerId,
       definitionId: providerId,
@@ -39,14 +43,15 @@ function storeConfiguredProvider(config: Record<string, unknown>) {
       status: 'configured',
       configuredBy: 'user',
     },
-  }))
+  })
+}
+
+function storedProvider() {
+  return getProfileSettingValue<Record<string, { config?: Record<string, unknown>, status?: string }>>(providersSettingKey)?.[providerId]
 }
 
 function storedConfig() {
-  const stored = localStorage.getItem('settings/providers/configured')
-  if (!stored)
-    return undefined
-  return JSON.parse(stored)[providerId]?.config
+  return storedProvider()?.config
 }
 
 async function renderPage(store: ReturnType<typeof createPinia>) {
@@ -99,7 +104,6 @@ describe('minimax speech settings page', () => {
   let pinia: ReturnType<typeof createPinia>
 
   beforeEach(() => {
-    localStorage.clear()
     stores.length = 0
     pinia = createPinia()
     stores.push(pinia)
@@ -114,7 +118,6 @@ describe('minimax speech settings page', () => {
     for (const store of stores)
       disposePinia(store)
     vi.unstubAllGlobals()
-    localStorage.clear()
   })
 
   // The page must read the account catalog through the get_voice endpoint, so a
@@ -154,12 +157,7 @@ describe('minimax speech settings page', () => {
     await page.getByPlaceholder('API Key').fill('user-entered-key')
 
     await expect.poll(() => storedConfig()?.apiKey, { timeout: 4000 }).toBe('user-entered-key')
-    await expect.poll(() => {
-      const stored = localStorage.getItem('settings/providers/configured')
-      if (!stored)
-        return undefined
-      return JSON.parse(stored)[providerId]?.status
-    }, { timeout: 4000 }).toBe('configured')
+    await expect.poll(() => storedProvider()?.status, { timeout: 4000 }).toBe('configured')
     // The saved key also loads the catalog. The test must not end before it.
     await loaded
   })
