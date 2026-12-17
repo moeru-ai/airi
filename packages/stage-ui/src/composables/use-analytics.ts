@@ -1,3 +1,5 @@
+import type { ChatSource } from '@proj-airi/chat-importers'
+
 import type { ControlsIslandAction } from '../libs/product-signals/events/controls-island'
 import type { AnalyticsSurface } from '../libs/product-signals/surface'
 
@@ -21,7 +23,7 @@ export type VoiceAnalyticsSource = 'settings' | 'onboarding' | 'chat_auto_tts' |
 export type FluxBalanceBucket = 'zero' | '1_100' | '101_1000' | '1001_10000' | '10000_plus' | 'unknown'
 export type PricingViewReason = 'manual_topup' | 'insufficient_balance' | 'checkout_recovery' | 'unknown'
 /** The app that an import came from. `paste` is an import of a pasted reply without an export file. */
-export type ChatMigrationAnalyticsSource = 'chatgpt' | 'claude' | 'paste'
+export type ChatMigrationAnalyticsSource = ChatSource | 'paste'
 export type ProductAnalyticsEntry = 'app_start' | 'onboarding' | 'settings' | 'chat' | 'chat_menu' | 'pricing' | 'quota_banner' | 'unknown'
 export type PaymentAnalyticsChannel = 'stripe' | 'revenuecat' | 'apple_iap'
 export type CharacterCreationSource = 'scratch' | 'import' | 'duplicate' | 'template' | 'migration' | 'cloud_dialog'

@@ -48,6 +48,9 @@ import {
   METRIC_AIRI_STRIPE_REVENUE,
   METRIC_AIRI_TTS_CHARS,
   METRIC_AIRI_TTS_PREFLIGHT_REJECTIONS,
+  METRIC_AIRI_VOICE_ASR_AUDIO_DURATION,
+  METRIC_AIRI_VOICE_SESSIONS_ACTIVE,
+  METRIC_AIRI_VOICE_TTS_INPUT_CHARS,
   METRIC_AUTH_ATTEMPTS,
   METRIC_AUTH_FAILURES,
   METRIC_CHARACTER_CREATED,
@@ -272,11 +275,32 @@ export interface DatabaseMetrics {
   poolConnections: ObservableGauge
 }
 
+/**
+ * Upstream usage and live sessions for TTS and ASR.
+ *
+ * Labels: `gen_ai.provider.name`, `gen_ai.request.model`,
+ * `airi.gen_ai.operation.kind` (`tts` | `asr`), and `airi.gen_ai.stream`.
+ * `sessionsActive` has no provider label, because a TTS request picks its
+ * provider while it routes.
+ */
+export interface VoiceMetrics {
+  /** Raw input characters sent to a TTS provider, before the price multiplier. */
+  ttsInputChars: Counter
+  /** Audio seconds sent to an ASR provider. */
+  asrAudioDuration: Counter
+  /**
+   * Open TTS and ASR sessions in this process. `VoiceUsageMeter` registers the
+   * only callback. Each replica reports its own count, so dashboards use `sum()`.
+   */
+  sessionsActive: ObservableGauge
+}
+
 export interface OtelInstance {
   auth: AuthMetrics
   engagement: EngagementMetrics
   revenue: RevenueMetrics
   genAi: GenAiMetrics
+  voice: VoiceMetrics
   gateway: GatewayMetrics
   database: DatabaseMetrics
   email: EmailMetrics
@@ -430,7 +454,7 @@ export function initOtel(env: Env): OtelInstance | null {
       unit: '{token}',
     }),
     costUsd: meter.createCounter(METRIC_AIRI_GEN_AI_CLIENT_COST, {
-      description: 'Upstream inference cost in USD that the provider reports',
+      description: 'Upstream cost in USD. Chat uses the provider report. TTS and ASR use the voice price table',
       unit: '{USD}',
     }),
     fluxConsumed: meter.createCounter(METRIC_FLUX_CONSUMED, {
@@ -438,6 +462,21 @@ export function initOtel(env: Env): OtelInstance | null {
     }),
     streamInterrupted: meter.createCounter(METRIC_AIRI_GEN_AI_STREAM_INTERRUPTED, {
       description: 'Streaming responses interrupted before completion',
+    }),
+  }
+
+  const voice: VoiceMetrics = {
+    ttsInputChars: meter.createCounter(METRIC_AIRI_VOICE_TTS_INPUT_CHARS, {
+      description: 'Raw input characters sent to a TTS provider',
+      unit: '{char}',
+    }),
+    asrAudioDuration: meter.createCounter(METRIC_AIRI_VOICE_ASR_AUDIO_DURATION, {
+      description: 'Audio seconds sent to an ASR provider',
+      unit: 's',
+    }),
+    sessionsActive: meter.createObservableGauge(METRIC_AIRI_VOICE_SESSIONS_ACTIVE, {
+      description: 'Open TTS and ASR sessions in this process',
+      unit: '{session}',
     }),
   }
 
@@ -549,6 +588,8 @@ export function initOtel(env: Env): OtelInstance | null {
     genAi.costUsd,
     genAi.fluxConsumed,
     genAi.streamInterrupted,
+    voice.ttsInputChars,
+    voice.asrAudioDuration,
     gateway.fallbackCount,
     gateway.upstreamErrors,
     gateway.keyExhaustedCount,
@@ -564,7 +605,7 @@ export function initOtel(env: Env): OtelInstance | null {
   ]
   for (const counter of counters) counter.add(0)
 
-  return { auth, engagement, revenue, genAi, gateway, database, email, rateLimit, observability }
+  return { auth, engagement, revenue, genAi, voice, gateway, database, email, rateLimit, observability }
 }
 
 const severityMap: Record<string, SeverityNumber> = {

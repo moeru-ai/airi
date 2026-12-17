@@ -23,7 +23,7 @@ import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage-model'
 import { useVoiceCallStore } from '@proj-airi/stage-ui/stores/voice-call'
-import { Avatar, BasicButton, BasicTextarea, ProgressiveBlur, SideDrawer } from '@proj-airi/ui'
+import { Alert, Avatar, BasicButton, BasicTextarea, ProgressiveBlur, SideDrawer } from '@proj-airi/ui'
 import { useFocusWithin } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onUnmounted, provide, shallowRef, useTemplateRef, watch } from 'vue'
@@ -45,6 +45,8 @@ import { useStageChatComposerStore } from '../../stores/chat-composer'
 const props = defineProps<{
   /** Enables Cloud announcements inside the mobile menu drawer when set by the host. */
   announcementsClient?: AnnouncementClient
+  /** Optional SemVer client version forwarded to Cloud (`null` pauses until resolved). */
+  announcementsClientVersion?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -78,6 +80,7 @@ const {
   isComposing,
   replyTarget,
   selectReply,
+  sendError,
 } = composer
 const { accept: imageAccept, addFiles, selectFiles, error: imageError, pending: pendingImages } = useChatImages(composer, () => activeSessionId.value)
 const imageInput = useTemplateRef<HTMLInputElement>('imageInput')
@@ -197,6 +200,7 @@ const contactsOpen = shallowRef(false)
 const { activeCard, activeCardId } = storeToRefs(useAiriCardStore())
 const characterPreviews = useCharacterPreviews()
 const activeCharacterName = computed(() => activeCard.value?.name ?? t('stage.character-switcher.empty'))
+const assistantLabel = computed(() => activeCard.value?.name?.trim() || undefined)
 const cardsReady = computed(() => useAiriCardStore().ready)
 /** A device without characters shows how to create one in place of the history. */
 const noCharacter = computed(() => cardsReady.value && !activeCard.value)
@@ -417,6 +421,7 @@ onUnmounted(() => {
           v-model:character-voice-enabled="characterVoiceEnabled"
           :view-controls-available="viewControlsAvailable"
           :announcements-client="props.announcementsClient"
+          :announcements-client-version="props.announcementsClientVersion"
           @open-view-controls="openViewControls"
         />
       </div>
@@ -458,6 +463,7 @@ onUnmounted(() => {
             v-if="!viewControlsEnabled && !noCharacter"
             variant="mobile"
             :messages="historyMessages"
+            :assistant-label="assistantLabel"
             :sending="isActiveSessionSending"
             :streaming-message="visibleStreamingMessage"
             :readonly="chatArchived"
@@ -587,6 +593,9 @@ onUnmounted(() => {
           <p v-if="imageError" role="alert" :class="['px-3 py-1 text-xs text-red-600 dark:text-red-400']">
             {{ imageError }}
           </p>
+          <Alert v-if="sendError" tone="danger" live="assertive">
+            {{ t('stage.chat.composer.send-failed', { error: sendError }) }}
+          </Alert>
           <p v-if="pendingImages" role="status" :class="['px-3 py-1 text-xs text-neutral-500']">
             {{ t('stage.chat.images.reading') }}
           </p>
@@ -655,7 +664,7 @@ onUnmounted(() => {
               @active-change="voiceCovering = $event"
               @recording-change="voiceRecording = $event"
               @pending-change="voicePending = $event"
-              @sent="composer.clearReply()"
+              @sent="composer.markSentElsewhere()"
               @submit="handleSend"
               @configure="route => router.push(route)"
             />

@@ -4,9 +4,10 @@
  * and conservative target-binding preconditions.
  */
 
-import type { ChatRequestInput } from '@proj-airi/stage-shared/chat-request'
-import type { TerminalSnapshot } from '@proj-airi/stage-shared/terminal-approval'
+import type { ChatDelivery, ChatRequestInput } from '@proj-airi/stage-shared/chat-request'
+import type { TerminalSnapshot, TurboLane } from '@proj-airi/stage-shared/terminal-approval'
 
+import type { ElectronMcpRendererReceipt } from '../../../../shared/eventa'
 import type { ExecutionState } from '../../../../shared/eventa/computer-use'
 import type { ApprovalGrantDetails } from '../../../../shared/eventa/terminal-approval'
 import type { InvocationAttribution } from './attribution'
@@ -151,7 +152,6 @@ export function verifyExecutionPreconditions(command: string, argv: readonly str
  * Consumed actions never regain approval and accept exactly one execution settlement.
  * All public records are detached snapshots. Source, session, turn, call and arguments bind each approval.
  */
-export type TurboLane = 'terminal' | 'computer_use'
 export type SessionApprovalMode = 'ask' | 'auto' | 'full'
 
 /** Auto stands in for the user only until this deadline, then the lane returns to Ask. */
@@ -176,7 +176,7 @@ interface StoredGrant {
 
 export class PendingActionManager {
   private actions = new Map<string, PendingAction>()
-  private requests = new Map<string, { record: ChatRequest, cancel: AbortController }>()
+  private requests = new Map<string, { record: ChatRequest, cancel: AbortController, deliveries?: Map<string, string | null> }>()
   private grants: Record<TurboLane, Map<number, Map<string, StoredGrant>>> = {
     terminal: new Map(),
     computer_use: new Map(),
@@ -262,6 +262,17 @@ export class PendingActionManager {
   /** Ask, Auto, or Full for one lane. A missing or expired grant is Ask. */
   grantMode(lane: TurboLane, sessionId: string, senderWebContentsId: number | undefined): SessionApprovalMode {
     return this.liveGrant(lane, sessionId, senderWebContentsId)?.mode ?? 'ask'
+  }
+
+  /**
+   * Ask, Auto, or Full for one action of a request. A turn that a card started asks for each action, unless the owner let
+   * the cards of its recipe keep the mode of the session on this lane. See `chatRequestSchema.origin`.
+   */
+  modeForRequest(lane: TurboLane, requestId: string, sessionId: string, senderWebContentsId: number | undefined): SessionApprovalMode {
+    const origin = this.requests.get(requestId)?.record.origin
+    if (origin?.kind === 'card' && !origin.keeps?.includes(lane))
+      return 'ask'
+    return this.grantMode(lane, sessionId, senderWebContentsId)
   }
 
   /** Auto returns to Ask at `expiresAt`. */
@@ -401,16 +412,32 @@ export class PendingActionManager {
       this.actions.delete(id)
   }
 
-  /** Ends new-tool admission without cancelling actions that already wait for an independent approval. */
-  finishRequest(id: string, senderWebContentsId: number): void {
+  /** Only the private execution path records a delivery. A repeated call ID is ambiguous for this request. */
+  recordDelivery(receipt: ElectronMcpRendererReceipt, senderWebContentsId: number) {
+    const entry = this.requests.get(receipt.requestId)
+    if (!entry || entry.record.senderWebContentsId !== senderWebContentsId || entry.record.closed || entry.record.cancelled
+      || entry.record.sessionId !== receipt.sessionId || entry.record.turnId !== receipt.turnId) {
+      return
+    }
+    entry.deliveries ??= new Map()
+    entry.deliveries.set(receipt.toolCallId, entry.deliveries.has(receipt.toolCallId) ? null : receipt.executionId)
+  }
+
+  /** Ends admission. Only the first close can confirm a reply against the Host's own executions. */
+  finishRequest(id: string, senderWebContentsId: number, delivery?: ChatDelivery): ChatDelivery | undefined {
     const entry = this.requests.get(id)
     if (!entry || entry.record.senderWebContentsId !== senderWebContentsId)
       throw new Error('Host request source does not match.')
+    const confirmed = delivery && !entry.record.closed && !entry.record.cancelled && Date.now() < entry.record.expiresAt
+      && delivery.requestId === id && delivery.sessionId === entry.record.sessionId && delivery.turnId === entry.record.turnId
+      && delivery.calls.length && delivery.calls.every(call => entry.deliveries?.get(call.callId) === call.executionId)
+    delete entry.deliveries
     // Terminal actions keep the source for approval and Notice delivery until expiry.
     if (this.hasTerminalAction(id))
       entry.record.closed = true
     else
       this.requests.delete(id)
+    return confirmed ? delivery : undefined
   }
 
   private hasTerminalAction(requestId: string) {

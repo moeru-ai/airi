@@ -50,6 +50,7 @@ import { validateAttribution } from '../computer-use/attribution'
 import { decideComputerUseAuto, foregroundMatchesComputerCard, groundingMatchesComputerCard } from '../computer-use/auto-policy'
 import { consultAuto } from '../computer-use/auto-review'
 import { McpClient } from './client'
+import { forRenderer, markBundledAction } from './renderer-receipt'
 import { bindTerminalApproval } from './terminal-approval'
 import { defaultBundledToolExposure } from './tool-exposure'
 import { createTransport } from './transport'
@@ -574,7 +575,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
       if (computerUseApprovals.has(pendingActionId))
         throw new Error('The Computer Use approval is already bound to another Chat request.')
       computerUseApprovals.set(pendingActionId, owner)
-      const mode = terminalApproval.actions.grantMode('computer_use', attribution.sessionId, senderWebContentsId)
+      const mode = terminalApproval.actions.modeForRequest('computer_use', requestId!, attribution.sessionId, senderWebContentsId)
       const fullSignal = mode === 'full' ? terminalApproval.actions.computerUseTurboSignal(attribution.sessionId, senderWebContentsId) : undefined
       const autoGrant = mode === 'auto' ? terminalApproval.actions.autoGrant('computer_use', attribution.sessionId, senderWebContentsId) : undefined
       const authorizationSignal = combineSignals(callSignal, fullSignal, autoGrant?.signal)
@@ -716,7 +717,26 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
           timeout: mcpRequestMaxTotalTimeoutMsec,
           maxTotalTimeout: mcpRequestMaxTotalTimeoutMsec,
         })
-        return normalizeCallToolResult(executed)
+        const reply = normalizeCallToolResult(executed)
+        if (serverName === bundledTerminalServerName && toolName === 'computer_act' && requestId && attribution.turnId && attribution.toolCallId) {
+          const decision = normalized.structuredContent.modelDecision
+          const receipt = markBundledAction(reply, {
+            sessionId: attribution.sessionId,
+            turnId: attribution.turnId,
+            requestId,
+            toolCallId: attribution.toolCallId,
+          }, {
+            actionKind,
+            decisionId: decision && typeof decision === 'object' && 'decisionId' in decision ? decision.decisionId : undefined,
+            bundled: session.bundledTerminal,
+            direct: exposureOf(serverName, session, toolName) === 'direct',
+            current: sessions.get(serverName) === session && computerUseApprovals.get(pendingActionId) === owner,
+            aborted: authorizationSignal?.aborted === true,
+          })
+          if (receipt && senderWebContentsId !== undefined)
+            terminalApproval.actions.recordDelivery(receipt, senderWebContentsId)
+        }
+        return reply
       }
       catch (error) {
         if (!privateRequestSent && sessions.get(serverName) === session)
@@ -992,7 +1012,8 @@ export function createMcpServersService(params: { context: ReturnType<typeof cre
   })
 
   defineInvokeHandler(params.context, electronMcpCallTool, async (payload, options) => {
-    return params.manager.callTool(payload, requireMainFrameSender(options).id, options?.abortController?.signal)
+    const result = await params.manager.callTool(payload, requireMainFrameSender(options).id, options?.abortController?.signal)
+    return forRenderer(result)
   })
 
   defineInvokeHandler(params.context, electronMcpReadConfigText, async () => {

@@ -281,6 +281,20 @@ const interruptedResponseMessages = ref<ChatHistoryItem[]>([
   },
 ])
 
+const desktopRetry: ChatHistoryItem[] = [
+  { role: 'user', content: 'Save the file.' },
+  {
+    role: 'assistant',
+    content: '',
+    interrupted: true,
+    slices: [{ type: 'tool-call', toolCall: { toolName: 'computer_act', toolCallId: 'save', toolCallType: 'function', args: '{}' } }],
+    tool_results: [],
+  },
+  { role: 'error', content: 'The connection closed after the desktop call.', failure: { origin: 'network', timeout: true } },
+  { role: 'user', content: 'What does the document say?' },
+  { role: 'error', content: 'The connection closed before the reply.', failure: { origin: 'network', timeout: true } },
+]
+
 const errorOverflowMessages = ref<ChatHistoryItem[]>([
   {
     role: 'user',
@@ -300,6 +314,29 @@ const streamingMessage = ref<ChatAssistantMessage>({
   ],
   tool_results: [],
 })
+
+const customCharacterMessages = ref<ChatHistoryItem[]>([
+  {
+    id: 'custom-user-1',
+    role: 'user',
+    content: 'hi',
+  },
+  {
+    id: 'custom-assistant-1',
+    role: 'assistant',
+    content: 'Hello! Nice to meet you.',
+    slices: [
+      { type: 'text', text: 'Hello! Nice to meet you.' },
+    ],
+    tool_results: [],
+  },
+  {
+    id: 'custom-user-2',
+    role: 'user',
+    content: 'Glad the custom character name shows up here too.',
+    replyToMessageId: 'custom-assistant-1',
+  },
+])
 </script>
 
 <template>
@@ -402,6 +439,12 @@ const streamingMessage = ref<ChatAssistantMessage>({
       </div>
     </Variant>
 
+    <Variant id="desktop-retry" title="Interrupted desktop action and a later retry">
+      <div class="font-cute">
+        <ChatHistory :messages="desktopRetry" />
+      </div>
+    </Variant>
+
     <Variant
       id="error-overflow"
       title="Error (Overflow)"
@@ -420,6 +463,31 @@ const streamingMessage = ref<ChatAssistantMessage>({
     >
       <div class="font-cute">
         <ChatHistory :messages="interruptedResponseMessages" />
+      </div>
+    </Variant>
+
+    <Variant
+      id="custom-character-name-desktop"
+      title="Custom Character Name"
+    >
+      <div :class="['font-cute']">
+        <ChatHistory
+          :messages="customCharacterMessages"
+          assistant-label="Luna"
+        />
+      </div>
+    </Variant>
+
+    <Variant
+      id="custom-character-name-mobile"
+      title="Custom Character Name (Mobile)"
+    >
+      <div :class="['font-cute']">
+        <ChatHistory
+          :messages="customCharacterMessages"
+          assistant-label="Luna"
+          variant="mobile"
+        />
       </div>
     </Variant>
   </Story>

@@ -4,6 +4,7 @@ import type { S3Environment } from './s3-config'
 
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import { differenceInSeconds } from 'date-fns'
 
 /**
  * Creates one bucket-scoped client from validated startup configuration.
@@ -47,7 +48,17 @@ export function createS3ObjectStore(config: S3Environment) {
      * `ChecksumSHA256` (base64) makes the store reject bytes that do not match.
      * `IfNoneMatch: '*'` makes the store reject a write to an existing key.
      */
-    async createUploadTarget(input: Pick<PutObjectCommandInput, 'Key' | 'ContentType' | 'Metadata' | 'ChecksumSHA256' | 'IfNoneMatch'>) {
+    async createUploadTarget(
+      input: Pick<PutObjectCommandInput, 'Key' | 'ContentType' | 'Metadata' | 'ChecksumSHA256' | 'IfNoneMatch'> & { ContentLength: number },
+      { expiresAt, signingDate = new Date() }: { expiresAt?: Date, signingDate?: Date } = {},
+    ) {
+      if (!Number.isSafeInteger(input.ContentLength) || input.ContentLength < 1)
+        throw new Error('A direct upload requires a positive exact ContentLength')
+      const uploadExpiresIn = expiresAt
+        ? Math.min(expiresIn, differenceInSeconds(expiresAt, signingDate, { roundingMethod: 'floor' }))
+        : expiresIn
+      if (!Number.isInteger(uploadExpiresIn) || uploadExpiresIn < 1)
+        throw new Error('Invalid direct upload expiry')
       const headers: Record<string, string> = {}
       if (input.ContentType)
         headers['content-type'] = input.ContentType
@@ -61,8 +72,9 @@ export function createS3ObjectStore(config: S3Environment) {
       }
       const command = new PutObjectCommand({ ...input, Bucket: bucket })
       const url = await getSignedUrl(client, command, {
-        expiresIn,
-        signableHeaders: new Set(Object.keys(headers)),
+        expiresIn: uploadExpiresIn,
+        signingDate,
+        signableHeaders: new Set(['content-length', ...Object.keys(headers)]),
         unhoistableHeaders: new Set(Object.keys(headers)),
       })
       return { url, headers }

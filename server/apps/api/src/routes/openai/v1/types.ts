@@ -11,6 +11,7 @@ import type { ProductEventService } from '../../../services/domain/product-event
 import type { ProviderCatalogService } from '../../../services/domain/provider-catalog'
 import type { RequestLogService } from '../../../services/domain/request-log'
 import type { VoicePackService } from '../../../services/domain/voice-packs'
+import type { VoiceUsageMeter } from '../../../services/domain/voice-usage'
 
 export interface V1RouteDeps {
   fluxService: FluxService
@@ -27,4 +28,5 @@ export interface V1RouteDeps {
   genAi?: GenAiMetrics | null
   revenue?: RevenueMetrics | null
   rateLimitMetrics?: RateLimitMetrics | null
+  voiceUsage?: VoiceUsageMeter | null
 }
