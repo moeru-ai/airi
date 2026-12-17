@@ -2,7 +2,7 @@ import type { Session, User } from 'better-auth'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import { PiniaColada } from '@pinia/colada'
-import { getProfileSettingValue } from '@proj-airi/stage-shared/storage'
+import { getProfileSettingValue, PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -360,8 +360,9 @@ describe('card synchronization across windows', () => {
     it('keeps a starter card that the user talked to before the sign-in', async () => {
       const { leader } = await createWindows()
       const starterCardId = leader.cards.activeCardId
-      await chatSessionsRepo.saveIndex({ userId: 'local', characters: { [starterCardId]: { activeSessionId: 'session-a', sessions: { 'session-a': { sessionId: 'session-a', userId: 'local', characterId: starterCardId, createdAt: 1, updatedAt: 1 } } } } })
-      await chatSessionsRepo.saveSession('session-a', { meta: { sessionId: 'session-a', userId: 'local', characterId: starterCardId, createdAt: 1, updatedAt: 1 }, messages: [{ role: 'user', content: 'Hello', createdAt: 1, id: 'message-a' }] })
+      // A profile has one chat space. The chats from before the sign-in are in it.
+      await chatSessionsRepo.saveIndex({ userId: PROFILE_CHAT_SCOPE_ID, characters: { [starterCardId]: { activeSessionId: 'session-a', sessions: { 'session-a': { sessionId: 'session-a', userId: PROFILE_CHAT_SCOPE_ID, characterId: starterCardId, createdAt: 1, updatedAt: 1 } } } } })
+      await chatSessionsRepo.saveSession('session-a', { meta: { sessionId: 'session-a', userId: PROFILE_CHAT_SCOPE_ID, characterId: starterCardId, createdAt: 1, updatedAt: 1 }, messages: [{ role: 'user', content: 'Hello', createdAt: 1, id: 'message-a' }] })
       server.seed('luna', { '/name': 'Luna', '/version': '1.0.0' })
 
       signIn(leader.auth, accountId())
