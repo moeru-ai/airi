@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChatSessionsDrawer } from '@proj-airi/stage-ui/components'
-import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
+import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
 import { storeToRefs } from 'pinia'
 import { shallowRef, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -14,7 +14,7 @@ import ChatPageShell from './chat-page-shell.vue'
 import { chatHeaderButtonClass } from '../components/chat-window/chat-header-button'
 import { useChatDraftHandover } from '../composables/use-chat-draft-handover'
 
-const { activeCard } = storeToRefs(useAiriCardStore())
+const { windowCharacter } = storeToRefs(useWindowCharacterStore())
 const sessionsDrawerOpen = shallowRef(false)
 const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('interactive-area')
 const { t } = useI18n()
@@ -25,7 +25,7 @@ useChatDraftHandover(interactiveArea)
 <template>
   <ChatPageShell>
     <WindowTitleBar
-      :title="activeCard?.name || 'AIRI'"
+      :title="windowCharacter?.name || 'AIRI'"
       icon="i-solar:chat-line-bold"
       @title-click="sessionsDrawerOpen = true"
     >

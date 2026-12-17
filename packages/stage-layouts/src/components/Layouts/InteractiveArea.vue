@@ -5,6 +5,7 @@ import { ChatBackgroundTasks, ChatHistory, useSwipeBack } from '@proj-airi/stage
 import { NoCharacterState } from '@proj-airi/stage-ui/components/scenarios/characters'
 import { ChatComposerNotices, chatOwnerSendKey, ChatSessionsDrawer, VoiceCallCapsule } from '@proj-airi/stage-ui/components/scenarios/chat'
 import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-pick'
+import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
@@ -78,9 +79,10 @@ async function handleRetryMessage(index: number) {
 
 const router = useRouter()
 const cardStore = useAiriCardStore()
-const assistantLabel = computed(() => cardStore.activeCard?.name?.trim() || undefined)
+const { windowCharacter } = storeToRefs(useWindowCharacterStore())
+const assistantLabel = computed(() => windowCharacter.value?.name?.trim() || undefined)
 /** A device without characters shows how to create one in place of the history. */
-const noCharacter = computed(() => cardStore.ready && !cardStore.activeCard)
+const noCharacter = computed(() => cardStore.ready && !windowCharacter.value)
 
 /**
  * The panel has two levels: the conversations of the character on the stage, and the open conversation. As in the
@@ -230,6 +232,7 @@ defineExpose({ selectCharacter })
             <ChatHistory
               v-else-if="isReady"
               :messages="historyMessages"
+              :session-id="activeSessionId"
               :assistant-label="assistantLabel"
               :sending="isActiveSessionSending"
               :streaming-message="visibleStreamingMessage"
