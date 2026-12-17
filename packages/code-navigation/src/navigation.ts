@@ -165,7 +165,7 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
       if (posix.basename(path).includes('.'))
         return !present(path)
       // TypeScript tries only the first extension group for extensionless path references.
-      return !['.ts', '.tsx', '.d.ts'].some(extension => present(path + extension))
+      return !['.ts', '.tsx', '.d.ts', '.js', '.jsx'].some(extension => present(path + extension))
     }))
 
     const offset = current.getPositionOfLineAndCharacter(position.line, position.character)

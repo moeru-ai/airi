@@ -133,6 +133,25 @@ test('standalone saved reference checks', async (suite) => {
     assert.deepEqual(result.navigation.candidates.map(item => item.filePath), ['use.ts'])
   })
 
+  // https://github.com/moeru-ai/airi/pull/3813#discussion_r4959499308
+  // ROOT CAUSE:
+  // The completeness check omitted .js and .jsx. Include both extensions in the first group that TypeScript uses with allowJs.
+  await suite.test('extensionless path references follow the JavaScript extension group (PR #3813)', async () => {
+    const source = '/// <reference path="./extra" />\nconst known = 1\nknown'
+    const query = { filePath: 'use.js', position: { line: 2, character: 1 }, revision: sha(source) }
+    for (const [extension, status] of [['js', 'resolved'], ['jsx', 'resolved'], ['mjs', 'partial'], ['cjs', 'partial']]) {
+      const { options, directory } = await project(scratch, `path-${extension}`)
+      const extra = `extra.${extension}`
+      await writeFile(join(directory, 'use.js'), source)
+      await writeFile(join(directory, extra), 'const other = 2\n')
+      await writeFile(join(directory, 'source-list.json'), JSON.stringify({ files: [extra, 'use.js'] }))
+      const plan = await prepareSession(options)
+      const result = await plan.lookup(plan.challenge, query)
+      assert.equal(result.navigation.status, status, extra)
+      assert.deepEqual(result.navigation.candidates.map(item => item.filePath), ['use.js'])
+    }
+  })
+
   await suite.test('import specifiers preserve the file-start definition point', async () => {
     for (const [name, source] of [
       ['static', 'import { calculate } from "./origin"'],
