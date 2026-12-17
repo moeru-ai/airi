@@ -162,17 +162,29 @@ export function createOpenAICompatibleValidators<TConfig extends { apiKey?: stri
       // Source/context: https://openrouter.ai/docs/api/api-reference/chat/send-chat-completion-request
       // Removal condition: All supported providers accept lower limits, or the probe learns each model's minimum.
       const useMaxCompletionTokens = options?.chatCompletionTokenParameter === 'max_completion_tokens'
-      const chatModel = chat({
-        apiKey: config.apiKey,
-        baseURL: config.baseUrl!,
-        extraBody: useMaxCompletionTokens ? { max_completion_tokens: 16, max_tokens: undefined } : undefined,
-        headers: additionalHeaders,
-        model: normalizedModel,
-      })
-      await generateText(chatModel, {
-        input: 'ping',
-        ...(useMaxCompletionTokens ? {} : { maxOutputTokens: 16 }),
-      })
+      const pingChat = async (limitOutput: boolean) => {
+        const chatModel = chat({
+          apiKey: config.apiKey,
+          baseURL: config.baseUrl!,
+          extraBody: limitOutput && useMaxCompletionTokens ? { max_completion_tokens: 16, max_tokens: undefined } : undefined,
+          headers: additionalHeaders,
+          model: normalizedModel,
+        })
+        await generateText(chatModel, {
+          input: 'ping',
+          ...(limitOutput && !useMaxCompletionTokens ? { maxOutputTokens: 16 } : {}),
+        })
+      }
+
+      try {
+        await pingChat(true)
+      }
+      catch (e) {
+        // A provider can reject the output limit of the probe with 400. Chat requests send no limit, so the probe retries without it.
+        if (extractStatusCode(e) !== 400)
+          throw e
+        await pingChat(false)
+      }
 
       return { connectivityOk: true, chatOk: true }
     }
@@ -181,9 +193,7 @@ export function createOpenAICompatibleValidators<TConfig extends { apiKey?: stri
         return { connectivityOk: false, chatOk: false, error: e, errorMessage: errorMessageFrom(e) }
       }
 
-      const status = extractStatusCode(e)
-      const chatOk = generation?.protocol !== 'responses' && (status === 400 || Boolean(status && status >= 200 && status < 300))
-      return { connectivityOk: true, chatOk, errorMessage: errorMessageFrom(e) }
+      return { connectivityOk: true, chatOk: false, error: e, errorMessage: errorMessageFrom(e) }
     }
   }
 

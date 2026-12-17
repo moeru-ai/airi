@@ -1,5 +1,6 @@
 import type { ProviderExtraMethods, ProviderInstance, ProviderTranslator } from '../types'
 
+import { HttpError } from '@xsai/shared'
 import { responses } from '@xsai/text-responses'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -265,5 +266,35 @@ describe('createOpenAICompatibleValidators', () => {
       extraBody: { max_completion_tokens: 16, max_tokens: undefined },
     }))
     expect(generateTextMock.mock.calls[0][1]).not.toHaveProperty('maxOutputTokens')
+  })
+
+  // ROOT CAUSE:
+  //
+  // The chat probe accepted every HTTP 400 response as a pass.
+  // A wrong model or an invalid request passed validation and failed only when the user sent a message.
+  it('fails the chat probe when the provider rejects the request with 400', async () => {
+    listModelsMock.mockResolvedValue([{ id: 'unknown-model' }])
+    generateTextMock.mockRejectedValue(new HttpError({ body: '{"error":"model not found"}', headers: new Headers(), status: 400 }))
+
+    const [chatValidator] = await getProviderValidators({ checks: [ProviderValidationCheck.ChatCompletions] })
+    const result = await chatValidator.validator(config, provider, providerExtra, { t: mockT })
+
+    expect(result.valid).toBe(false)
+    expect(generateTextMock).toHaveBeenCalledTimes(2)
+    expect(generateTextMock.mock.calls[1][1]).not.toHaveProperty('maxOutputTokens')
+  })
+
+  it('passes the chat probe when only the output limit is rejected', async () => {
+    listModelsMock.mockResolvedValue([{ id: 'test-model' }])
+    generateTextMock
+      .mockRejectedValueOnce(new HttpError({ body: '{"error":"max_tokens"}', headers: new Headers(), status: 400 }))
+      .mockResolvedValueOnce({ text: 'pong' })
+
+    const [chatValidator] = await getProviderValidators({ checks: [ProviderValidationCheck.ChatCompletions] })
+    const result = await chatValidator.validator(config, provider, providerExtra, { t: mockT })
+
+    expect(result.valid).toBe(true)
+    expect(generateTextMock.mock.calls[0][1]).toMatchObject({ maxOutputTokens: 16 })
+    expect(generateTextMock.mock.calls[1][1]).not.toHaveProperty('maxOutputTokens')
   })
 })
