@@ -221,7 +221,7 @@ export class LiveTable<Row extends { updatedAt: number }> {
   async flush(): Promise<void> {
     this.persistPending()
     while (this.writes.size > 0) {
-      await Promise.allSettled([...this.writes])
+      await Promise.allSettled(this.writes)
       this.persistPending()
     }
   }
