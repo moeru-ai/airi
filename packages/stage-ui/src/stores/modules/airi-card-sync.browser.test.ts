@@ -693,4 +693,65 @@ describe('card synchronization across windows', () => {
     await expect.poll(() => server.documents.get(cardId)?.fields.get('/name')?.value).toBe('Luna')
     expect(onError).not.toHaveBeenCalled()
   })
+
+  // https://github.com/moeru-ai/airi/issues/2855
+  // ROOT CAUSE:
+  //
+  // A remote edit to the active card called `activateCard`, which reset
+  // `selectedAvatarModelId` to the card default across leader and follower windows.
+  //
+  // We fixed this by keeping `selectedAvatarModelId` when reactivating the same
+  // card if the updated card still lists that model.
+  it('keeps the selected Avatar Model in leader and follower after a remote edit (Issue #2855)', async () => {
+    const { leader, follower, onError } = await createWindows()
+    signIn(leader.auth, accountId())
+    await expect.poll(() => follower.auth.userId).toBe(leader.auth.userId)
+
+    const cardId = await leader.cards.addCard({
+      name: 'Luna',
+      version: '1.0.0',
+      description: 'Initial',
+      extensions: {
+        airi: {
+          defaultAvatarModelId: 'default-model',
+          avatarModels: [
+            {
+              id: 'default-model',
+              displayModelId: 'preset-live2d-1',
+              type: 'live2d',
+              config: { controls: { disabledExpressions: [], disabledMotions: [] } },
+            },
+            {
+              id: 'alt-model',
+              displayModelId: 'preset-vrm-1',
+              type: 'vrm',
+              config: {},
+            },
+          ],
+          modules: {
+            consciousness: { provider: '', model: '' },
+            vision: { provider: '', model: '' },
+            speech: { provider: '', model: '', voice_id: '' },
+          },
+          agents: {},
+        },
+      },
+    }, 'scratch')
+    await leader.cards.activateCard(cardId)
+    await leader.cards.selectAvatarModel('alt-model')
+    await expect.poll(() => server.documents.get(cardId)?.fields.get('/name')?.value, { timeout: 8000 }).toBe('Luna')
+    await expect.poll(() => follower.cards.selectedAvatarModelId).toBe('alt-model')
+
+    // Another device edits the active card without removing the selected model.
+    const document = server.documents.get(cardId)!
+    document.revision += 1
+    document.fields.set('/description', { revision: document.revision, value: 'Edited from another device' })
+    await leader.cards.synchronizeCards()
+
+    await expect.poll(() => leader.cards.cards.get(cardId)?.description, { timeout: 8000 }).toBe('Edited from another device')
+    await expect.poll(() => follower.cards.cards.get(cardId)?.description, { timeout: 8000 }).toBe('Edited from another device')
+    expect(leader.cards.selectedAvatarModelId).toBe('alt-model')
+    expect(follower.cards.selectedAvatarModelId).toBe('alt-model')
+    expect(onError).not.toHaveBeenCalled()
+  })
 })
