@@ -1142,6 +1142,44 @@ describe('airi-card store', () => {
 
       expect(cardStore.activeCard?.description).toBe('My own persona')
     })
+
+    it('applies the refreshed starter template default Avatar Model even when the bundled ID remains (Issue #2855)', async () => {
+      const cardStore = useAiriCardStore()
+      await cardStore.initialize()
+      const bundledModel = JSON.parse(JSON.stringify(cardStore.activeCard!.extensions.airi.avatarModels[0]))
+      expect(cardStore.selectedAvatarModelId).toBe(bundledModel.id)
+
+      cloudDefault.mockResolvedValue({
+        data: {
+          locale: 'en',
+          detail: {
+            latest: {
+              content: {
+                card: {
+                  name: 'Iru',
+                  version: '2.0.0',
+                  description: 'Market template with new default avatar',
+                  extensions: {
+                    airi: {
+                      avatarModels: [
+                        bundledModel,
+                        { id: 'market-default-avatar', displayModelId: 'market-vrm-model', type: 'vrm', config: {} },
+                      ],
+                      defaultAvatarModelId: 'market-default-avatar',
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      })
+
+      await expect(cardStore.refreshStarterCard()).resolves.toBe(true)
+
+      expect(cardStore.selectedAvatarModelId).toBe('market-default-avatar')
+      expect(useSettingsStageModel(testPinia).stageModelSelected).toBe('market-vrm-model')
+    })
   })
 
   it('preserves a valid runtime Character selection during initialization', async () => {
