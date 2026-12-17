@@ -1,9 +1,13 @@
 import type { InjectionKey } from 'vue'
 
-import { useElementBounding, useLocalStorage, useWindowSize } from '@vueuse/core'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
+import { useElementBounding, useWindowSize } from '@vueuse/core'
 import { computed, inject, provide, shallowRef } from 'vue'
 
 import { SETTINGS_WINDOW_WIDTH } from '../../shared/settings-window'
+
+// The settings that this module reads and writes.
+defineDeviceSetting('fullscreen', 'surface-width')
 
 /** The share of the area width that the stage takes on the left. The surface takes the rest on the right. */
 const STAGE_SHARE = 0.42
@@ -17,7 +21,7 @@ const SURFACE_MARGIN = 24
 function createFullscreenLayout() {
   const { width: windowWidth } = useWindowSize()
   /** The surface width that the user chose by dragging its edge. `0` keeps the default share. */
-  const surfaceWidthChoice = useLocalStorage('fullscreen/surface-width', 0)
+  const surfaceWidthChoice = useDeviceSetting('fullscreen.surface-width', 0)
   /** The drag of the surface edge: the pointer, where it started, and the width it gives now. */
   const surfaceDrag = shallowRef<{ pointerId: number, startX: number, startWidth: number, width: number }>()
   /** The element of the island. The overlay sets it. */

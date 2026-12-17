@@ -1,5 +1,6 @@
 import type { ShortcutAccelerator, ShortcutBinding } from '@proj-airi/stage-shared/global-shortcut'
 
+import { getDeviceSettingValue, seedDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
@@ -9,7 +10,7 @@ import { toast } from 'vue-sonner'
 
 import PushToTalkShortcut from './push-to-talk-shortcut.vue'
 
-const STORAGE_KEY = 'settings/hearing/push-to-talk-shortcut'
+const STORAGE_KEY = 'hearing.push-to-talk-shortcut'
 
 const listShortcuts = vi.hoisted(() => vi.fn<() => Promise<ShortcutBinding[]>>())
 
@@ -28,7 +29,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks()
   listShortcuts.mockReset()
-  localStorage.clear()
 })
 
 async function renderRecorder() {
@@ -43,8 +43,7 @@ async function renderRecorder() {
 }
 
 function storedAccelerator(): ShortcutAccelerator | undefined {
-  const raw = localStorage.getItem(STORAGE_KEY)
-  return raw ? JSON.parse(raw) : undefined
+  return getDeviceSettingValue<ShortcutAccelerator>(STORAGE_KEY)
 }
 
 describe('push to talk shortcut recorder', () => {
@@ -90,6 +89,7 @@ describe('push to talk shortcut recorder', () => {
 
   it('rejects the key combination of the Spotlight shortcut', async () => {
     // Review: https://github.com/moeru-ai/airi/pull/2729#discussion_r4239027482
+    seedDeviceSetting(STORAGE_KEY, { modifiers: ['ctrl', 'shift'], key: 'Space' })
     listShortcuts.mockResolvedValue([
       { id: 'spotlight', accelerator: { modifiers: ['ctrl', 'alt'], key: 'KeyP' }, scope: 'global' },
       { id: 'voice-push-to-talk', accelerator: { modifiers: ['ctrl', 'shift'], key: 'Space' }, scope: 'global', receiveKeyUps: true },

@@ -1,12 +1,16 @@
 import localforage from 'localforage'
 
+import {
+  bootstrapClientStorage,
+  resetClientStorageForTesting,
+} from '@proj-airi/stage-shared/storage'
 import { prefixStorage } from 'unstorage'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { listRawItems, storage } from './storage'
 
-// Releases before the unstorage migration wrote these stores with localforage.
-// Each test writes and removes only its own keys, because browser test files share one IndexedDB.
+// Releases before the unified 3-DB layout wrote these stores with localforage.
+// The v0->v1 migrator copies them into `blobs` (`device`, `chat-assets`) and `profile-<id>` (`memory`, `recipes`).
 const previousDevice = localforage.createInstance({ name: 'localforage', storeName: 'keyvaluepairs' })
 const previousChatAssets = localforage.createInstance({ name: 'airi-chat-assets', storeName: 'assets' })
 const previousMemory = localforage.createInstance({ name: 'airi-memory', storeName: 'entries' })
@@ -39,12 +43,21 @@ afterEach(async () => {
   await previousChatAssets.removeItem(chatAssetKey)
   await previousMemory.removeItem(memoryKey)
   await previousRecipes.removeItem(recipeKey)
+  await resetClientStorageForTesting({ bootstrap: false })
 })
 
-describe('stores that localforage wrote', () => {
-  it('reads every device record that an earlier release wrote, with the same bytes', async () => {
+describe('stores migrated from localforage', () => {
+  it('migrates every legacy device, chat-asset, memory, and recipe record with identical bytes', async () => {
+    await resetClientStorageForTesting({ bootstrap: false })
     for (const key of deviceKeys)
       await previousDevice.setItem(key, recordFor(key))
+    await previousChatAssets.setItem(chatAssetKey, { blob: new Blob(['image']), mimeType: 'image/png', owners: ['a'] })
+    const entry = { id: memoryKey, description: 'Nickname', body: 'Neko', persona: 'airi', updatedAt: 1 }
+    const recipe = { id: recipeKey, recipe: { id: recipeKey, name: 'Music' }, order: 1, createdAt: 1, updatedAt: 1 }
+    await previousMemory.setItem(memoryKey, entry)
+    await previousRecipes.setItem(recipeKey, recipe)
+
+    await bootstrapClientStorage()
 
     for (const key of deviceKeys) {
       const stored = await device.getItemRaw<ReturnType<typeof recordFor>>(key)
@@ -55,45 +68,26 @@ describe('stores that localforage wrote', () => {
     const listed = await listRawItems<ReturnType<typeof recordFor>>(device, 'display-model-')
     expect(listed.map(([key]) => key)).toContain('display-model-V1StGXR8_Z5jdHi6B-myT')
     expect((await listRawItems(device, 'builtin:')).map(([key]) => key)).toContain('builtin:cozy-tea-corner')
+
+    const storedAsset = await chatAssets.getItemRaw<{ blob: Blob, owners: string[] }>(chatAssetKey)
+    expect(await storedAsset?.blob.text()).toBe('image')
+    expect(storedAsset?.owners).toEqual(['a'])
+
+    expect(await listRawItems(memory, '')).toContainEqual([memoryKey, entry])
+    expect(await listRawItems(recipes, '')).toContainEqual([recipeKey, recipe])
   })
 
-  it('writes and removes device records so that an earlier release reads the result', async () => {
+  it('writes, lists, and removes raw File and Blob records in the 3-database layout', async () => {
     for (const key of deviceKeys)
       await device.setItemRaw(key, recordFor(key))
 
     for (const key of deviceKeys) {
-      const stored = await previousDevice.getItem<ReturnType<typeof recordFor>>(key)
+      const stored = await device.getItemRaw<ReturnType<typeof recordFor>>(key)
       expect(await stored?.file.text()).toBe(`bytes of ${key}`)
     }
 
     await device.removeItem(deviceKeys[0])
-    expect(await previousDevice.getItem(deviceKeys[0])).toBeNull()
-    expect(await previousDevice.getItem(deviceKeys[1])).not.toBeNull()
-  })
-
-  it('reads and writes chat assets in both directions', async () => {
-    await previousChatAssets.setItem(chatAssetKey, { blob: new Blob(['image']), mimeType: 'image/png', owners: ['a'] })
-    const stored = await chatAssets.getItemRaw<{ blob: Blob, owners: string[] }>(chatAssetKey)
-    expect(await stored?.blob.text()).toBe('image')
-    expect(stored?.owners).toEqual(['a'])
-
-    await chatAssets.setItemRaw(chatAssetKey, { ...stored, owners: ['a', 'b'] })
-    expect(await previousChatAssets.getItem(chatAssetKey)).toMatchObject({ mimeType: 'image/png', owners: ['a', 'b'] })
-  })
-
-  it('reads and writes memory entries and recipes in both directions', async () => {
-    const entry = { id: memoryKey, description: 'Nickname', body: 'Neko', persona: 'airi', updatedAt: 1 }
-    const recipe = { id: recipeKey, recipe: { id: recipeKey, name: 'Music' }, order: 1, createdAt: 1, updatedAt: 1 }
-    await previousMemory.setItem(memoryKey, entry)
-    await previousRecipes.setItem(recipeKey, recipe)
-
-    expect(await listRawItems(memory, '')).toContainEqual([memoryKey, entry])
-    expect(await listRawItems(recipes, '')).toContainEqual([recipeKey, recipe])
-
-    const tombstone = { id: memoryKey, updatedAt: 2, deleted: true }
-    await memory.setItemRaw(memoryKey, tombstone)
-    await recipes.setItemRaw(recipeKey, { ...recipe, order: 2 })
-    expect(await previousMemory.getItem(memoryKey)).toEqual(tombstone)
-    expect(await previousRecipes.getItem(recipeKey)).toEqual({ ...recipe, order: 2 })
+    expect(await device.getItemRaw(deviceKeys[0])).toBeNull()
+    expect(await device.getItemRaw(deviceKeys[1])).not.toBeNull()
   })
 })

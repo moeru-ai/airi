@@ -13,6 +13,10 @@ export const documentSyncRepo = {
     return await storage.getItemRaw<SyncState>(stateKey(name, userId))
   },
 
+  async listSyncedAccounts(name: string): Promise<string[]> {
+    return await storage.getItemRaw<string[]>(accountsKey(name)) ?? []
+  },
+
   async saveState(name: string, userId: string, state: SyncState) {
     const accounts = await storage.getItemRaw<string[]>(accountsKey(name)) ?? []
     if (!accounts.includes(userId))

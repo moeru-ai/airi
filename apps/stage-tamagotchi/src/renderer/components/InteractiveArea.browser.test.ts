@@ -6,6 +6,7 @@ import SharedInteractiveArea from '@proj-airi/stage-layouts/components/Layouts/I
 import MobileInteractiveArea from '@proj-airi/stage-layouts/components/Layouts/MobileInteractiveArea'
 
 import { PiniaColada } from '@pinia/colada'
+import { seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useThreeViewControl } from '@proj-airi/stage-ui-three'
 import { browserAuthorizationHandler, registerAuthorizationHandler } from '@proj-airi/stage-ui/libs/auth'
 import { trackPendingActions } from '@proj-airi/stage-ui/libs/pinia/pending-actions'
@@ -107,9 +108,8 @@ async function renderArea(component: Component = InteractiveArea, options: { pro
     },
   }
   // The consciousness store reads these keys when the area first uses it.
-  localStorage.setItem('settings/consciousness/active-provider', options.providerConfigured === false ? '' : 'openai')
-  localStorage.setItem('settings/consciousness/active-model', options.providerConfigured === false ? '' : 'gpt-test')
-  onTestFinished(() => localStorage.clear())
+  seedProfileSetting('consciousness.active-provider', options.providerConfigured === false ? '' : 'openai')
+  seedProfileSetting('consciousness.active-model', options.providerConfigured === false ? '' : 'gpt-test')
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
