@@ -5,11 +5,12 @@ import { chatSessionsRepo } from './chat-sessions.repo'
 
 it('restores the desktop transcript from IndexedDB without its live delivery', async () => {
   const sessionId = crypto.randomUUID()
+  const meta = { sessionId, userId: 'test-user', characterId: 'default', createdAt: 0, updatedAt: 0 }
   const reply = liveReply()
   expect(delivered(reply)).toBe(true)
   try {
     await chatSessionsRepo.saveSession(sessionId, {
-      meta: { sessionId, userId: 'test-user', characterId: 'default', createdAt: 0, updatedAt: 0 },
+      meta,
       messages: [reply],
     })
     const saved = await chatSessionsRepo.getSession(sessionId)
@@ -20,6 +21,6 @@ it('restores the desktop transcript from IndexedDB without its live delivery', a
     expect(delivered(restored)).toBe(false)
   }
   finally {
-    await chatSessionsRepo.deleteSession(sessionId)
+    await chatSessionsRepo.deleteSession(sessionId, meta)
   }
 })
