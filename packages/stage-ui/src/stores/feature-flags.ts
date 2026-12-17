@@ -11,7 +11,8 @@ import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
 import { useCloudFetch } from '../composables/cloud'
 import { useBuildInfo } from '../composables/use-build-info'
-import { buildFeatureFlagsPath, featureFlagPreferencesSchema, featureFlagResponseSchema, featureFlagVariantPreferencesSchema, offeredFeatureFlags, resolveFeatureFlag, resolveFeatureFlagClientVersion, resolveFeatureVariant } from '../libs/feature-flags'
+import { buildFeatureFlagsPath, collectActiveFeatureFlagKeys, featureFlagPreferencesSchema, featureFlagResponseSchema, featureFlagVariantPreferencesSchema, offeredFeatureFlags, resolveFeatureFlag, resolveFeatureFlagClientVersion, resolveFeatureVariant } from '../libs/feature-flags'
+import { registerAnalyticsFeatureFlags } from '../libs/product-signals/client'
 import { useAuthStore } from './auth'
 
 /** Owns device preferences and a non-persisted policy snapshot for the current account. */
@@ -39,6 +40,7 @@ export const useFeatureFlagsStore = defineStore('feature-flags', () => {
     },
   })
   const policies = shallowRef<InferOutput<typeof featureFlagResponseSchema>['flags']>([])
+  const policiesResolved = shallowRef(false)
   const loading = shallowRef(false)
   const error = shallowRef<string>()
   let requestVersion = 0
@@ -72,6 +74,10 @@ export const useFeatureFlagsStore = defineStore('feature-flags', () => {
     variant: variantOf(feature.key),
   })).filter(feature => feature.selectable))
 
+  const activeFeatureFlags = computed(() =>
+    collectActiveFeatureFlagKeys(offered, policies.value, feature => decision(feature).enabled),
+  )
+
   function setPreference(key: string, value: boolean | undefined) {
     const feature = offered.find(feature => feature.key === key)
     if (!feature || !decision(feature).selectable)
@@ -102,6 +108,7 @@ export const useFeatureFlagsStore = defineStore('feature-flags', () => {
     request?.abort()
     request = new AbortController()
     policies.value = []
+    policiesResolved.value = false
     loading.value = true
     error.value = undefined
     try {
@@ -116,8 +123,10 @@ export const useFeatureFlagsStore = defineStore('feature-flags', () => {
       if (!response.ok)
         throw new Error(`Feature policy request failed (${response.status})`)
       const result = parse(featureFlagResponseSchema, await response.json())
-      if (version === requestVersion)
+      if (version === requestVersion) {
         policies.value = result.flags
+        policiesResolved.value = true
+      }
     }
     catch (cause) {
       if (version === requestVersion)
@@ -133,8 +142,13 @@ export const useFeatureFlagsStore = defineStore('feature-flags', () => {
     requestVersion++
     request?.abort()
     policies.value = []
+    policiesResolved.value = false
     error.value = undefined
   }, { flush: 'sync' })
+
+  watch([policiesResolved, activeFeatureFlags], ([resolved, keys]) => {
+    registerAnalyticsFeatureFlags(resolved ? keys : null)
+  }, { immediate: true, flush: 'sync' })
 
   watch([() => auth.sessionVersion, () => auth.user?.id, () => auth.hasCredentials], () => {
     void refresh()
@@ -145,5 +159,5 @@ export const useFeatureFlagsStore = defineStore('feature-flags', () => {
     request?.abort()
   })
 
-  return { features, loading, error, setPreference, isEnabled, variantOf, setVariant, refresh }
+  return { features, activeFeatureFlags, loading, error, setPreference, isEnabled, variantOf, setVariant, refresh }
 })

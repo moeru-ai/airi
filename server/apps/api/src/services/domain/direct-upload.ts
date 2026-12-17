@@ -2,13 +2,19 @@ import type { ObjectStore } from '../adapters/object-store'
 
 import { Buffer } from 'node:buffer'
 
-export function signWriteOnceUpload(store: Pick<ObjectStore, 'createUploadTarget'>, objectKey: string, contentType: string, sha256: string) {
+/** Signs a write-once PUT for the stored upload metadata. */
+export function signWriteOnceUpload(
+  store: Pick<ObjectStore, 'createUploadTarget'>,
+  upload: { objectKey: string, contentType: string, contentLength: number, sha256: string },
+  options?: Parameters<ObjectStore['createUploadTarget']>[1],
+) {
   return store.createUploadTarget({
-    Key: objectKey,
-    ContentType: contentType,
-    ChecksumSHA256: Buffer.from(sha256, 'hex').toString('base64'),
+    Key: upload.objectKey,
+    ContentType: upload.contentType,
+    ContentLength: upload.contentLength,
+    ChecksumSHA256: Buffer.from(upload.sha256, 'hex').toString('base64'),
     IfNoneMatch: '*',
-  })
+  }, options)
 }
 
 export function uploadedObjectMismatch(

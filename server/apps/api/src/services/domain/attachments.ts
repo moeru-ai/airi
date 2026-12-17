@@ -48,7 +48,12 @@ export function createAttachmentService(
 
       const upload = attachment.state === 'ready'
         ? null
-        : await signWriteOnceUpload(objectStore, attachment.objectKey, attachment.mimeType, attachment.sha256)
+        : await signWriteOnceUpload(objectStore, {
+            objectKey: attachment.objectKey,
+            contentType: attachment.mimeType,
+            contentLength: attachment.size,
+            sha256: attachment.sha256,
+          })
       return { attachment: toWireAttachment(attachment), upload }
     },
 
