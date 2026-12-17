@@ -281,6 +281,13 @@
       "when": 1797265697043,
       "tag": "0039_character_memories",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797400612761,
+      "tag": "0040_email_domain_rules",
+      "breakpoints": true
     }
   ]
 }

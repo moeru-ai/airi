@@ -38,6 +38,7 @@
     "@proj-airi/auth-shared": "workspace:*",
     "@proj-airi/backend-shared": "workspace:*",
     "better-auth": "catalog:",
+    "disposable-email-domains-js": "catalog:",
     "drizzle-orm": "catalog:",
     "hono": "catalog:",
     "hono-rate-limiter": "catalog:",

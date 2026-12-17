@@ -11,6 +11,7 @@ export interface AuthMetrics {
   failures: Counter
   userRegistered: Counter
   userLogin: Counter
+  registrationEmailBlocked: Counter
 }
 
 export interface EmailMetrics {
@@ -42,6 +43,7 @@ export function initAuthOtel(env: { OTEL_EXPORTER_OTLP_ENDPOINT?: string, OTEL_S
     failures: meter.createCounter('auth.failures', { description: 'Number of failed authentication attempts' }),
     userRegistered: meter.createCounter('user.registered', { description: 'Number of new user registrations' }),
     userLogin: meter.createCounter('user.login', { description: 'Number of user sign-ins' }),
+    registrationEmailBlocked: meter.createCounter('airi.auth.registration.email_blocked', { description: 'Number of registrations blocked by email domain policy' }),
   }
   const email: EmailMetrics = {
     send: meter.createCounter('airi.email.send', { description: 'Transactional emails accepted by Resend' }),
@@ -56,6 +58,7 @@ export function initAuthOtel(env: { OTEL_EXPORTER_OTLP_ENDPOINT?: string, OTEL_S
     auth.failures,
     auth.userRegistered,
     auth.userLogin,
+    auth.registrationEmailBlocked,
     email.send,
     email.failures,
     rateLimit.blocked,
