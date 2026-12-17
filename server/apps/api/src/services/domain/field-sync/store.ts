@@ -168,7 +168,7 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
       event: {
         fromCursor: recorded.fromCursor,
         cursor: recorded.cursor,
-        changes: { chats: [], messages: [], characterCards: [], characterMemories: [], [options.sync.changeSetKey]: [document] },
+        changes: { chats: [], messages: [], [options.sync.changeSetKey]: [document] },
       },
     }
     for (const listener of pushListeners)

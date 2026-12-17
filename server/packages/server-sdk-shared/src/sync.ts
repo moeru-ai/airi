@@ -194,8 +194,9 @@ export type SyncCategory = typeof syncCategories[number]
 export const SyncChangeSetSchema = v.object({
   chats: v.optional(v.array(SyncChatSchema), []),
   messages: v.optional(v.array(SyncMessageSchema), []),
-  characterCards: v.optional(v.array(SyncDocumentSchema), []),
-  characterMemories: v.optional(v.array(SyncDocumentSchema), []),
+  // No default, so a change set of an API from before these categories still parses, and a reader uses `?? []`.
+  characterCards: v.optional(v.array(SyncDocumentSchema)),
+  characterMemories: v.optional(v.array(SyncDocumentSchema)),
 })
 
 export type SyncChangeSet = v.InferOutput<typeof SyncChangeSetSchema>
