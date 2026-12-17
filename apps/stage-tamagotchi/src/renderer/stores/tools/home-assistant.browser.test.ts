@@ -31,7 +31,7 @@ const windows: Array<{ app: ReturnType<typeof createApp>, pinia: ReturnType<type
  * receives it.
  */
 function openWindow(leadership: LeadershipMode) {
-  const plugins = setupSynced({ leadership })
+  const plugins = setupSynced({ leadership, profileId: 'test-profile' })
   const pinia = createPinia()
   pinia.use(plugins.pinia)
   let runtime: SyncedRuntime | undefined
