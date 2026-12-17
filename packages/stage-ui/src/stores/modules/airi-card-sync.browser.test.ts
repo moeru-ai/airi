@@ -50,7 +50,7 @@ interface ServerDocument {
  */
 function createFakeCardServer() {
   const documents = new Map<string, ServerDocument>()
-  const requests = { list: 0, push: 0 }
+  const requests = { list: 0, push: 0, remove: 0 }
   /** The cards that the server refuses, as it does when the account has no room left. */
   const refusing = new Set<string>()
 
@@ -121,6 +121,16 @@ function createFakeCardServer() {
       }
       documents.set(id, document)
       return Response.json({ document: toWire().documents.find(candidate => candidate.id === id), conflicts: [] })
+    }
+
+    if (init?.method === 'DELETE') {
+      requests.remove += 1
+      const document = documents.get(id)
+      if (!document || document.revision !== Number(url.searchParams.get('revision')))
+        return new Response(null, { status: 409 })
+      document.revision += 1
+      document.deletedAt = new Date(0).toISOString()
+      return new Response(null, { status: 204 })
     }
 
     requests.list += 1
@@ -597,6 +607,42 @@ describe('card synchronization across windows', () => {
 
     expect(await leader.cards.restoreCardVersion(cardId, 999)).toBe(false)
     expect(onError).not.toHaveBeenCalled()
+  })
+
+  describe('deletion records', () => {
+    async function uploadedCard() {
+      const { leader, onError } = await createWindows()
+      const cardId = leader.cards.activeCardId
+      signIn(leader.auth, accountId())
+      await expect.poll(() => server.documents.get(cardId)?.fields.get('/name')?.value, { timeout: 8000 }).toBe('Iru')
+      await leader.cards.synchronizeCards()
+      return { leader, cardId, onError }
+    }
+
+    it('deletes the server copy of a card that the user deleted', async () => {
+      const { leader, cardId, onError } = await uploadedCard()
+
+      expect(await leader.cards.removeCard(cardId)).toBe(true)
+      await leader.cards.synchronizeCards()
+
+      await expect.poll(() => server.documents.get(cardId)?.deletedAt, { timeout: 8000 }).not.toBeNull()
+      expect(onError).not.toHaveBeenCalled()
+    })
+
+    // The local records of the cards can go while the sync state stays, for example after a partial clear of the
+    // browser storage. A missing card must come back. Sending a deletion removes it from every device.
+    it('downloads a card again when the device lost it and kept the sync state', async () => {
+      const { leader, cardId, onError } = await uploadedCard()
+
+      leader.cards.resetState()
+      expect(leader.cards.cards.size).toBe(0)
+      await leader.cards.synchronizeCards()
+
+      await expect.poll(() => leader.cards.cards.get(cardId)?.name, { timeout: 8000 }).toBe('Iru')
+      expect(server.requests.remove).toBe(0)
+      expect(server.documents.get(cardId)?.deletedAt).toBeNull()
+      expect(onError).not.toHaveBeenCalled()
+    })
   })
 
   // Found in the review of https://github.com/moeru-ai/airi/pull/3702

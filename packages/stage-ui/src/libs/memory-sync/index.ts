@@ -1,5 +1,5 @@
 import type { MemoryEntry } from '../../types/memory'
-import type { DocumentFields, LocalDocumentChanges } from '../document-sync'
+import type { DocumentFields, LocalDocumentChanges, SyncState } from '../document-sync'
 
 import { isEqual } from 'es-toolkit'
 import { number, object, optional, safeParse, string } from 'valibot'
@@ -38,6 +38,29 @@ export function splitMemories(entries: readonly MemoryEntry[]): Record<string, D
     }
   }
   return documents
+}
+
+/**
+ * The memory documents that this device emptied on purpose.
+ *
+ * A memory document has no record of its own. It holds the memories of one card, and each memory keeps a record on
+ * this device: a live entry, or a tombstone after a removal. A synchronized document that is gone from `local` counts
+ * as deleted only when this device holds a record of one of its memories. When the device holds none of them, the
+ * memories were lost or never downloaded, and the run takes them from the server.
+ *
+ * @param state The sync state of the run.
+ * @param local The documents that `splitMemories` returns for the live entries.
+ * @param recordIds The ids of every stored memory record, tombstones too.
+ */
+export function deletedMemoryDocuments(state: SyncState, local: Record<string, DocumentFields>, recordIds: ReadonlySet<string>): Set<string> {
+  const deleted = new Set<string>()
+  for (const [documentId, document] of Object.entries(state.documents)) {
+    if (local[documentId])
+      continue
+    if (Object.keys(document.fields).some(key => key.startsWith('/') && recordIds.has(key.slice(1))))
+      deleted.add(documentId)
+  }
+  return deleted
 }
 
 /**
