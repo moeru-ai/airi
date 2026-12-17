@@ -154,6 +154,7 @@ chat:
     add: Add
     images: Images
     call: Voice call
+    send-failed: 'The message was not sent. {error}'
   call:
     mute: Mute the microphone
     unmute: Unmute the microphone
@@ -298,6 +299,7 @@ chat:
   reply-approval:
     label: Needs your approval
     waiting: The reply goes on after your approval
+    writing-recipe: Writing the recipe…
     result:
       approved: Approved
       partly: Approved {count}/{total}

@@ -131,10 +131,24 @@ function emitToolCallRerun(sliceIndex: number, payload: ToolCallRerunRequest) {
 
 const toolCallWidgets = computed<ChatToolCallWidgetRegistry>(() => ({ ...builtinToolCallWidgets, ...props.toolCallWidgets }))
 
+const approvalTools = new Set(Object.keys(builtinApprovalTools))
+
 /** The reply waits for the owner on an approval card, and goes on only after the decision. */
 const waitsForOwner = computed(() => props.streaming && resolvedSlices.value.some(slice => slice.type === 'tool-call' && approvalStates.get(slice.toolCall.toolCallId)?.status === 'waiting'))
 
-// The model writes a card or questions for this reply now. Until they arrive, the reply says so, so it never looks empty.
+// The approval tools that the model writes a call of now: calls that it started and that did not join yet, and joined
+// calls whose tool did not send its request yet. Until the approval card can show, the reply says that it goes on.
+const writtenApprovals = computed(() => [
+  ...(props.message.pendingCalls ?? []),
+  ...resolvedSlices.value.flatMap((slice, sliceIndex) => slice.type === 'tool-call'
+    && !getToolCallResult(sliceIndex)
+    && !approvalGroupOf(slice.toolCall.toolCallId, undefined)
+    ? [slice.toolCall.toolName]
+    : []),
+].filter(name => approvalTools.has(name)))
+
+// The model writes a card, questions, or a recipe for this reply now. Until they arrive, the reply says so, so it never
+// looks empty.
 // A reply that waits for the owner says so with the shield of the approval card, and no spinner.
 const pendingLabel = computed(() => {
   if (!props.streaming)
@@ -142,16 +156,17 @@ const pendingLabel = computed(() => {
   if (waitsForOwner.value)
     return t('stage.chat.reply-approval.waiting')
   const kind = props.message.pendingContent
-  if (!kind)
-    return undefined
-  // A card names its own waiting text. A kind whose cards name none says that a card is on its way.
-  const pendingKey = chatBubbleCards.stackOf(kind).find(card => card.pendingKey)?.pendingKey
-  return t(pendingKey ?? 'stage.chat.reply-card.drawing')
+  if (kind) {
+    // A card names its own waiting text. A kind whose cards name none says that a card is on its way.
+    const pendingKey = chatBubbleCards.stackOf(kind).find(card => card.pendingKey)?.pendingKey
+    return t(pendingKey ?? 'stage.chat.reply-card.drawing')
+  }
+  const callKey = writtenApprovals.value.map(name => builtinApprovalTools[name].pendingKey).find(Boolean)
+  return callKey ? t(callKey) : undefined
 })
 
 // A call with its own renderer shows by itself. Every other call joins a group with the calls next to it.
 // A call that asks the owner to allow a change shows as an approval card, in every chat.
-const approvalTools = new Set(builtinApprovalTools)
 
 /**
  * Whether a call of an approval tool shows as a card. A call that runs or waits does, once its tool sends the request.
@@ -346,7 +361,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
             <div :class="['<sm:hidden']">
               <span :class="['text-sm font-normal', 'text-black/60 dark:text-white/65']">{{ label }}</span>
             </div>
-            <div v-if="resolvedSlices.length > 0" :class="['flex flex-col gap-2 break-words', 'text-primary-700 dark:text-primary-100']">
+            <div v-if="resolvedSlices.length > 0 || pendingLabel" :class="['flex flex-col gap-2 break-words', 'text-primary-700 dark:text-primary-100']">
               <template v-for="entry in sliceEntries" :key="entry.kind === 'slice' ? entry.sliceIndex : `group-${entry.key}`">
                 <div v-if="entry.kind === 'tool-group'" :class="['flex flex-col']">
                   <ChatToolCallGroup
@@ -388,7 +403,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
               </div>
             </div>
             <ResponseCitations v-if="message.citations?.length" :citations="message.citations" />
-            <div v-if="!resolvedSlices.length && showLoader" :class="['i-eos-icons:three-dots-loading']" />
+            <div v-if="!resolvedSlices.length && showLoader && !pendingLabel" :class="['i-eos-icons:three-dots-loading']" />
           </div>
         </div>
       </template>

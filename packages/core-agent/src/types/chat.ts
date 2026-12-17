@@ -132,6 +132,12 @@ export interface ChatAssistantMessage extends AssistantMessage {
    * arrives or the model writes on. Only a reply that is still written uses it.
    */
   pendingContent?: string
+  /**
+   * The tools of the calls that the model started and that have not joined the reply yet, in the order that they
+   * started. The arguments of a call can take long, for example the code of a recipe, so the chat can show that the
+   * reply goes on. The calls of one step join together when the step ends. Only a reply that is still written uses it.
+   */
+  pendingCalls?: string[]
   slices: ChatSlices[]
   tool_results: {
     id: string
@@ -220,6 +226,12 @@ export type ChatHistoryItem = (ChatMessage | ErrorMessage) & {
    * Requests mark it as a notice, so the model never reads it as owner speech.
    */
   notice?: UserTurn['notice']
+  /**
+   * Set on a message that a card of a recipe wrote: a report, which is also a notice, or a message that the card sent
+   * when the owner pressed it. Requests tell the model so. The desktop Host asks for each action of its turn, unless the
+   * recipe keeps the mode of the session on that lane.
+   */
+  sentByCard?: { source: string, recipeId: string }
   /**
    * The parts of earlier replies whose cards changed since the message of the owner before this one, as they showed
    * when this message was stored. Requests read this copy, so a card that changes later never rewrites an earlier turn.

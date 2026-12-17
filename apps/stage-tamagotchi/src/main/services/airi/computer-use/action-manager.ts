@@ -5,7 +5,7 @@
  */
 
 import type { ChatDelivery, ChatRequestInput } from '@proj-airi/stage-shared/chat-request'
-import type { TerminalSnapshot } from '@proj-airi/stage-shared/terminal-approval'
+import type { TerminalSnapshot, TurboLane } from '@proj-airi/stage-shared/terminal-approval'
 
 import type { ElectronMcpRendererReceipt } from '../../../../shared/eventa'
 import type { ExecutionState } from '../../../../shared/eventa/computer-use'
@@ -152,7 +152,6 @@ export function verifyExecutionPreconditions(command: string, argv: readonly str
  * Consumed actions never regain approval and accept exactly one execution settlement.
  * All public records are detached snapshots. Source, session, turn, call and arguments bind each approval.
  */
-export type TurboLane = 'terminal' | 'computer_use'
 export type SessionApprovalMode = 'ask' | 'auto' | 'full'
 
 /** Auto stands in for the user only until this deadline, then the lane returns to Ask. */
@@ -263,6 +262,17 @@ export class PendingActionManager {
   /** Ask, Auto, or Full for one lane. A missing or expired grant is Ask. */
   grantMode(lane: TurboLane, sessionId: string, senderWebContentsId: number | undefined): SessionApprovalMode {
     return this.liveGrant(lane, sessionId, senderWebContentsId)?.mode ?? 'ask'
+  }
+
+  /**
+   * Ask, Auto, or Full for one action of a request. A turn that a card started asks for each action, unless the owner let
+   * the cards of its recipe keep the mode of the session on this lane. See `chatRequestSchema.origin`.
+   */
+  modeForRequest(lane: TurboLane, requestId: string, sessionId: string, senderWebContentsId: number | undefined): SessionApprovalMode {
+    const origin = this.requests.get(requestId)?.record.origin
+    if (origin?.kind === 'card' && !origin.keeps?.includes(lane))
+      return 'ask'
+    return this.grantMode(lane, sessionId, senderWebContentsId)
   }
 
   /** Auto returns to Ask at `expiresAt`. */
