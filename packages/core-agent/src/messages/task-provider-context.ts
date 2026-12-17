@@ -1,9 +1,18 @@
 import type { Conversation, GenerationRound, ProviderContinuation } from './types'
 
+import * as v from 'valibot'
+
 interface TaskProvenance {
   sessionId: string
   taskScope: string
 }
+
+const scopePart = v.nullable(v.string())
+// v1 scopes carry five parts; the versioned route tag adds the sixth.
+const scopePartsSchema = v.union([
+  v.tuple([scopePart, scopePart, scopePart, scopePart, scopePart]),
+  v.tuple([scopePart, scopePart, scopePart, scopePart, scopePart, scopePart]),
+])
 
 function scopeParts(scope: string) {
   let value: unknown
@@ -13,11 +22,10 @@ function scopeParts(scope: string) {
   catch {
     throw new Error('Malformed task provider continuation scope')
   }
-  if (!Array.isArray(value) || ![5, 6].includes(value.length)
-    || value.some(part => part !== null && typeof part !== 'string')) {
+  const result = v.safeParse(scopePartsSchema, value)
+  if (!result.success)
     throw new Error('Malformed task provider continuation scope')
-  }
-  return value
+  return result.output
 }
 
 function checkProvenance(continuation: ProviderContinuation, expected: TaskProvenance) {

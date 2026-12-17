@@ -2,6 +2,8 @@ import type { ChatHistoryItem, SystemTurn } from '@proj-airi/core-agent'
 
 import * as v from 'valibot'
 
+import { TaskContextError } from './task-errors'
+
 export const TASK_EVIDENCE_LIMIT = 24
 const MAX_KEYS = 8
 const MAX_SOURCE_BYTES = 2048
@@ -65,7 +67,7 @@ export function currentTaskEvidence(events: readonly TaskEvidenceEvent[]) {
 export async function resolveTaskEvidence(events: readonly TaskEvidenceEvent[], history: readonly ChatHistoryItem[]) {
   const current = currentTaskEvidence(events)
   if (events.length > TASK_EVIDENCE_LIMIT || current.size > MAX_KEYS)
-    throw new Error('Task exact references reached their limit. Keep them in a new working set.')
+    throw new TaskContextError('evidence-limit', 'Task exact references reached their limit. Keep them in a new working set.')
   const positions = new Map(history.flatMap((message, position) => message.id ? [[message.id, { message, position }] as const] : []))
   const latestPosition = new Map<string, number>()
   const consumed = new Set<string>()
@@ -73,10 +75,10 @@ export async function resolveTaskEvidence(events: readonly TaskEvidenceEvent[], 
   const live = new Set<string>()
   for (const event of events) {
     if (event.key !== taskEvidenceKey(event.key))
-      throw new Error('Invalid task exact-reference key')
+      throw new TaskContextError('evidence-key', 'Invalid task exact-reference key')
     if (!event.source) {
       if (!live.delete(event.key))
-        throw new Error('Task exact-reference revocation has no current source')
+        throw new TaskContextError('evidence-source-missing', 'Task exact-reference revocation has no current source')
       continue
     }
     const id = event.source.id
@@ -84,7 +86,7 @@ export async function resolveTaskEvidence(events: readonly TaskEvidenceEvent[], 
     const value = taskEvidenceText(source?.message)
     if (!source || value === undefined || consumed.has(id) || source.position <= (latestPosition.get(event.key) ?? -1)
       || await textDigest(value) !== event.source.sha256) {
-      throw new Error('Task exact reference does not match a current original reply in this task')
+      throw new TaskContextError('evidence-mismatch', 'Task exact reference does not match a current original reply in this task')
     }
     latestPosition.set(event.key, source.position)
     consumed.add(id)
@@ -93,12 +95,12 @@ export async function resolveTaskEvidence(events: readonly TaskEvidenceEvent[], 
   }
   // An accepted active reference must always have room for its eventual revocation.
   if (events.length + live.size > TASK_EVIDENCE_LIMIT)
-    throw new Error('Task exact references reached their change limit. Enough space is reserved to revoke them.')
+    throw new TaskContextError('evidence-limit', 'Task exact references reached their change limit. Enough space is reserved to revoke them.')
   const references = [...current].map(([key, value]) => value
     ? { key, status: 'current' as const, originalReply: text.get(value.id)! }
     : { key, status: 'revoked' as const })
   if (bytes(JSON.stringify(references)) > MAX_EXACT_BYTES)
-    throw new Error('Task exact references exceed their byte budget. Revoke a reference before adding another.')
+    throw new TaskContextError('evidence-budget', 'Task exact references exceed their byte budget. Revoke a reference before adding another.')
   const exactReplyKeys = new Map<string, string>()
   for (const [key, source] of current) {
     if (source)

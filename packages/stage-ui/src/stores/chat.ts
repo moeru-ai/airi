@@ -80,6 +80,7 @@ import { useChatSessionStore } from './chat/session-store'
 import { useChatStreamStore } from './chat/stream-store'
 import { assertTaskMediaInput, projectTaskMedia } from './chat/task-context-media'
 import { createTaskContexts, TaskContextBusyError } from './chat/task-contexts'
+import { TaskContextError } from './chat/task-errors'
 import { useCheckInStore } from './checkin'
 import { useContextObservabilityStore } from './devtools/context-observability'
 import { useFeatureFlagsStore } from './feature-flags'
@@ -1113,12 +1114,12 @@ export const useChatStore = defineStore('chat', () => {
         prepareConversation: async (conversation, target) => {
           if (task) {
             if (getProviderMode(target.providerId) === 'official')
-              throw new Error('Task working sets require a private stateless provider')
+              throw new TaskContextError('provider-private', 'Task working sets require a private stateless provider')
             await task.assertProvider(target.scope, { request: target.request, providerId: target.providerId, headers: requestHeaders(target.providerId) })
             for (const turn of conversation.turns) {
               if (turn.type === 'assistant' && turn.rounds.some(round => round.toolInvocations.some(call =>
                 call.execution.status === 'pending' || ('output' in call.execution && call.execution.output.some(part => part.type !== 'text'))))) {
-                throw new Error('Task working sets cannot send an unsettled or non-text tool receipt')
+                throw new TaskContextError('unsettled-tool-receipt', 'Task working sets cannot send an unsettled or non-text tool receipt')
               }
             }
           }
@@ -1653,7 +1654,7 @@ export const useChatStore = defineStore('chat', () => {
   function assertTaskInputSupported(options: Pick<ChatOrchestratorSendOptions, 'notice' | 'background' | 'scene' | 'skills' | 'input' | 'sentByCard'>) {
     if (options.notice || options.background || options.scene || options.sentByCard || options.skills?.length
       || (options.input && !['input:text', 'input:voice', 'input:text:voice'].includes(options.input.type))) {
-      throw new Error('Task working sets support only direct owner input, not scenes, notices or recipes')
+      throw new TaskContextError('owner-input-only', 'Task working sets support only direct owner input, not scenes, notices or recipes')
     }
   }
 
@@ -1669,7 +1670,7 @@ export const useChatStore = defineStore('chat', () => {
     await assertTaskMediaInput(options.attachments, { sessionId, stored: true, signal: options.signal })
     const providerId = options.providerId ?? activeProvider.value
     if (getProviderMode(providerId) === 'official')
-      throw new Error('Task working sets require a private stateless provider')
+      throw new TaskContextError('provider-private', 'Task working sets require a private stateless provider')
     const scope = await taskContext.begin(captured, {
       providerId,
       request: options.chatProvider.generation(options.model),
@@ -1866,13 +1867,26 @@ export const useChatStore = defineStore('chat', () => {
     return name === 'AbortError' || name === SHOWN_SEND_ERROR_NAME
   }
 
+  function taskErrorMessage(error: unknown) {
+    return error instanceof TaskContextError ? t(`stage.chat.task-contexts.errors.${error.code}`) : undefined
+  }
+
+  function localizeTaskError(error: unknown) {
+    const message = taskErrorMessage(error)
+    if (message === undefined)
+      return error
+    const localized = new Error(message, { cause: error })
+    localized.name = errorNameFrom(error) ?? 'Error'
+    return localized
+  }
+
   /** Stores a send error in the history, and returns the error that the action rejects with. */
   function appendSendError(sessionId: string, error: unknown): unknown {
     // A store that did not load the session, for example one that never initialized, cannot show the error.
     if (errorNameFrom(error) === 'AbortError' || !chatSession.getSessionMessagesIfLoaded(sessionId))
       return error
 
-    const content = errorMessageFrom(error) ?? 'Unknown chat operation failure'
+    const content = taskErrorMessage(error) ?? errorMessageFrom(error) ?? 'Unknown chat operation failure'
     const failure = failureOf(sessionId, error)
     void chatSession.storeMessage(sessionId, {
       role: 'error',
@@ -1941,7 +1955,7 @@ export const useChatStore = defineStore('chat', () => {
     // Credit daily check-in Flux before an official-provider turn so zero-balance accounts can send their first message.
     if (getProviderMode(providerId) === 'official') {
       if (scoped)
-        throw new Error('Task working sets require a private stateless provider')
+        throw new TaskContextError('provider-private', 'Task working sets require a private stateless provider')
       await useCheckInStore().claimBeforeOfficialChat()
       signal.throwIfAborted()
     }
@@ -1958,7 +1972,7 @@ export const useChatStore = defineStore('chat', () => {
     if (scoped) {
       const requested = chatProvider.generation(modelId)
       if (requested.protocol === 'responses' && requested.webSearch)
-        throw new Error('Task-scoped Responses cannot resume provider-managed tools')
+        throw new TaskContextError('provider-tools', 'Task-scoped Responses cannot resume provider-managed tools')
     }
 
     const selectedModel = (await consciousnessStore.getModelsForProvider(providerId)).find(model => model.id === modelId)
@@ -2094,20 +2108,25 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Returns the storage receipt while generation continues in the elected leader. */
   async function submit(payload: ChatSendPayload & { messageId: string }) {
-    if (payload.audioTranscriptPending && taskContext.isEnabled(payload.sessionId))
-      throw new Error('Task voice input requires a completed transcript')
-    assertSessionOpen(payload.sessionId)
-    assertChatReady(payload.sessionId)
-    const key = JSON.stringify([payload.sessionId, payload.messageId])
-    if (payload.audioTranscriptPending && !liveTranscripts.has(key))
-      liveTranscripts.set(key, Promise.withResolvers<void>())
-    const request = startSend(payload, true)
-    void request.done.catch((error) => {
-      if (!droppedTurns.has(key))
-        appendSendError(payload.sessionId, error)
-    })
+    try {
+      if (payload.audioTranscriptPending && taskContext.isEnabled(payload.sessionId))
+        throw new TaskContextError('voice-transcript', 'Task voice input requires a completed transcript')
+      assertSessionOpen(payload.sessionId)
+      assertChatReady(payload.sessionId)
+      const key = JSON.stringify([payload.sessionId, payload.messageId])
+      if (payload.audioTranscriptPending && !liveTranscripts.has(key))
+        liveTranscripts.set(key, Promise.withResolvers<void>())
+      const request = startSend(payload, true)
+      void request.done.catch((error) => {
+        if (!droppedTurns.has(key))
+          appendSendError(payload.sessionId, error)
+      })
 
-    return request.accepted
+      return await request.accepted
+    }
+    catch (error) {
+      throw localizeTaskError(error)
+    }
   }
 
   /** Cancels one identified generation through the elected leader. */
@@ -2145,7 +2164,7 @@ export const useChatStore = defineStore('chat', () => {
     const request = await taskContext.runOrdinary(
       sessionId,
       () => ({ done: retryOrdinary(payload) }),
-      'Retry is not supported inside experimental task working sets',
+      t('stage.chat.task-contexts.errors.retry-unsupported'),
     )
     return request.done
   }

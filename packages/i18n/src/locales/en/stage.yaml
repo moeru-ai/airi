@@ -82,6 +82,48 @@ chat:
     exact-pin: Keep exact reply
     exact-revoke: Revoke
     exact-revoked: Revoked
+    errors:
+      provider-url: Task working sets require a stateless provider URL without embedded credentials or query
+      provider-private: Task working sets require a private stateless provider
+      provider-tools: Task-scoped Responses cannot resume provider-managed tools
+      route-changed: The provider route changed during this send; choose it before starting a new turn
+      no-task-selected: Choose a task working set before sending
+      task-changed: The selected task changed before this send finished; send again
+      history-reordered: Task history was reordered or contains a duplicate identity
+      history-edited: Task history is unavailable or was edited; inspect the original chat
+      history-changed: Task history changed while sending; inspect the original chat and try again
+      state-unavailable: The stored task working set is unavailable or changed; no task messages were sent.
+      state-lost: The enabled task working set lost its local state
+      storage-unavailable: Local task storage is unavailable
+      storage-unverifiable: Cannot verify the enabled task working set on this device
+      session-unavailable: Task working sets require an open, private local chat session
+      session-changed: The live task session changed
+      locking-unavailable: Task working sets require single-writer locking on this device
+      already-sending: Another window is already sending to this task session
+      mode-changed: Task working sets changed while preparing this send; send again
+      invalid-index: Invalid task working-set index
+      notice-or-recipe: A task working set cannot use a stored notice or recipe
+      owner-input-only: Task working sets support only direct owner input, not scenes, notices or recipes
+      unsettled-turn: The previous task turn has no complete execution receipt
+      turn-unsettled: A turn in this task has no settled receipt. Choose another task or turn the experiment off.
+      nonportable-receipt: This task contains a nonportable tool receipt
+      unsettled-tool-receipt: Task working sets cannot send an unsettled or non-text tool receipt
+      ambiguous-message: Ambiguous identity for a task message
+      request-settled: The task request has already settled
+      state-changed: Task working-set state changed while saving
+      journal-changed: Task journal changed while validating its handoff
+      retry-unsupported: Retry is not supported inside experimental task working sets
+      voice-transcript: Task voice input requires a completed transcript
+      media-unsupported: This task message cannot use that attachment.
+      media-too-large: The task media is over the chat attachment size limit.
+      media-missing: The task media is missing or not owned by this chat.
+      media-mismatch: The task media does not match the original message in this task.
+      vision-unsupported: The selected model must explicitly support task image input
+      evidence-limit: Task exact references reached their limit. Revoke one or use a new working set.
+      evidence-key: Invalid task exact-reference key
+      evidence-source-missing: Task exact-reference revocation has no current source
+      evidence-mismatch: Task exact reference does not match a current original reply in this task
+      evidence-budget: Task exact references exceed their byte budget. Revoke a reference before adding another.
   audio:
     hearing-disabled: '[Audio recording: transcription is disabled.]'
     transcription-unavailable: '[Audio recording: transcription is unavailable.]'

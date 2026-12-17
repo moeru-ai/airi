@@ -10,6 +10,7 @@ import * as v from 'valibot'
 
 import { taskContextStorageKey as key, taskScopeMarkerSchema } from '../../libs/task-context-storage'
 import { assertTaskUserMedia } from './task-context-media'
+import { TaskContextError } from './task-errors'
 import { resolveTaskEvidence, TASK_EVIDENCE_LIMIT, taskEvidenceEventSchema, taskEvidenceKey, taskEvidenceText, taskEvidenceTurn, textDigest } from './task-evidence'
 
 export { TASK_CONTEXT_STORAGE_PREFIX } from '../../libs/task-context-storage'
@@ -79,9 +80,9 @@ async function routeIdentity({ providerId, request, headers: overrides }: TaskPr
   const { apiKey, baseURL, headers: configured, model } = request.config
   const endpoint = new URL(baseURL)
   if (!['https:', 'http:'].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash)
-    throw new Error('Task working sets require a stateless provider URL without embedded credentials or query')
+    throw new TaskContextError('provider-url', 'Task working sets require a stateless provider URL without embedded credentials or query')
   if (request.protocol === 'responses' && request.webSearch)
-    throw new Error('Task-scoped Responses cannot resume provider-managed tools')
+    throw new TaskContextError('provider-tools', 'Task-scoped Responses cannot resume provider-managed tools')
 
   const headers = new Headers(configured)
   new Headers(overrides).forEach((value, key) => headers.set(key, value))
@@ -114,7 +115,7 @@ function decode(raw: string | null) {
   const ids = new Set(state.tasks.map(task => task.id))
   if (ids.size !== state.tasks.length || (state.selectedId !== undefined && !ids.has(state.selectedId))
     || state.members.some(row => !ids.has(row.taskId)) || new Set(state.members.map(row => row.id)).size !== state.members.length) {
-    throw new Error('Invalid task working-set index')
+    throw new TaskContextError('invalid-index', 'Invalid task working-set index')
   }
   return state
 }
@@ -128,11 +129,11 @@ function view(state: State, taskId: string, messages: ChatHistoryItem[]) {
     if (!position)
       continue
     if (message.role !== position.role || position.index !== selected.length)
-      throw new Error('Task history was reordered or contains a duplicate identity')
+      throw new TaskContextError('history-reordered', 'Task history was reordered or contains a duplicate identity')
     selected.push(message as Stored)
   }
   if (selected.length !== rows.length)
-    throw new Error('Task history is unavailable or was edited; inspect the original chat')
+    throw new TaskContextError('history-edited', 'Task history is unavailable or was edited; inspect the original chat')
   return selected
 }
 
@@ -140,16 +141,16 @@ function validateInputs(records: Stored[], bound: Binding, state: State, task: T
   for (const message of records) {
     if (message.role === 'user') {
       if (message.notice || message.skills?.length)
-        throw new Error('A task working set cannot use a stored notice or recipe')
+        throw new TaskContextError('notice-or-recipe', 'A task working set cannot use a stored notice or recipe')
       assertTaskUserMedia(message)
       continue
     }
     if (message.interrupted || !message.generationTranscript?.rounds.length)
-      throw new Error('The previous task turn has no complete execution receipt')
+      throw new TaskContextError('unsettled-turn', 'The previous task turn has no complete execution receipt')
     for (const round of message.generationTranscript.rounds) {
       assertTaskRoundProvenance(round, { sessionId: bound.sessionId, taskScope: taskIdentity(state, task.id) })
       if (round.toolInvocations.some(call => 'output' in call.execution && call.execution.output.some(part => part.type !== 'text')))
-        throw new Error('This task contains a nonportable tool receipt')
+        throw new TaskContextError('nonportable-receipt', 'This task contains a nonportable tool receipt')
     }
   }
 }
@@ -181,7 +182,7 @@ async function makeLedger(binding: Binding, state: State, task: Task, selected: 
 
 function getLocks() {
   if (!globalThis.navigator?.locks)
-    throw new Error('Task working sets require single-writer locking on this device')
+    throw new TaskContextError('locking-unavailable', 'Task working sets require single-writer locking on this device')
   return globalThis.navigator.locks
 }
 
@@ -260,17 +261,17 @@ export function createTaskContexts(ports: Ports) {
   function binding(sessionId: string) {
     const found = ports.binding(sessionId)
     if (!found)
-      throw new Error('Task working sets require an open, private local chat session')
+      throw new TaskContextError('session-unavailable', 'Task working sets require an open, private local chat session')
     return found
   }
 
   function assertBinding(bound: Binding) {
     const live = binding(bound.sessionId)
     if (key(live) !== key(bound) || live.generation !== bound.generation)
-      throw new Error('The live task session changed')
+      throw new TaskContextError('session-changed', 'The live task session changed')
   }
 
-  const missingScope = () => new Error('The stored task working set is unavailable or changed; no task messages were sent.')
+  const missingScope = () => new TaskContextError('state-unavailable', 'The stored task working set is unavailable or changed; no task messages were sent.')
 
   async function readMarker(sessionId: string): Promise<ChatTaskScopeMarker | undefined> {
     try {
@@ -292,13 +293,13 @@ export function createTaskContexts(ports: Ports) {
     }
   }
 
-  async function assertMode(sessionId: string, scoped: boolean, message = 'Task working sets changed while preparing this send; send again') {
+  async function assertMode(sessionId: string, scoped: boolean, message?: string) {
     const marker = await readMarker(sessionId)
     const bound = ports.binding(sessionId)
     const state = bound ? readState(bound).state : undefined
     requireConsistentMarker(bound, state, marker)
     if (Boolean(state?.enabled) !== scoped)
-      throw new Error(message)
+      throw message ? new Error(message) : new TaskContextError('mode-changed', 'Task working sets changed while preparing this send; send again')
   }
 
   /** Hold task mode off through the request and its active local executors. */
@@ -325,7 +326,7 @@ export function createTaskContexts(ports: Ports) {
       try {
         const request = start(() => {
           if (closed)
-            throw new Error('The ordinary request has already settled')
+            throw new TaskContextError('request-settled', 'The ordinary request has already settled')
           activeExecutors++
           return () => {
             if (--activeExecutors === 0 && closed)
@@ -350,16 +351,16 @@ export function createTaskContexts(ports: Ports) {
     let raw: string | null
     try {
       if (!globalThis.window?.localStorage)
-        throw new Error('Local task storage is unavailable')
+        throw new TaskContextError('storage-unavailable', 'Local task storage is unavailable')
       raw = window.localStorage.getItem(id)
     }
     catch (error) {
       if (seenEnabled.has(id))
-        throw new Error('Cannot verify the enabled task working set on this device', { cause: error })
+        throw new TaskContextError('storage-unverifiable', 'Cannot verify the enabled task working set on this device', { cause: error })
       return { raw: null, state: undefined, readable: false }
     }
     if (raw === null && seenEnabled.has(id))
-      throw new Error('The enabled task working set lost its local state')
+      throw new TaskContextError('state-lost', 'The enabled task working set lost its local state')
     const state = decode(raw)
     if (state?.enabled)
       seenEnabled.add(id)
@@ -445,7 +446,7 @@ export function createTaskContexts(ports: Ports) {
 
   async function verify(state: State, bound: Binding, task: Task) {
     if (task.pending)
-      throw new Error('A turn in this task has no settled receipt. Choose another task or turn the experiment off.')
+      throw new TaskContextError('turn-unsettled', 'A turn in this task has no settled receipt. Choose another task or turn the experiment off.')
     const rows = view(state, task.id, ports.messages(bound.sessionId))
     validateInputs(rows, bound, state, task)
     const expected = rows.map(evidence)
@@ -455,7 +456,7 @@ export function createTaskContexts(ports: Ports) {
     const frontier = state.members.findLastIndex(member => member.taskId === task.id) + 1
     if (handoff.throughSeq !== frontier
       || JSON.stringify(view(state, task.id, ports.messages(bound.sessionId)).map(evidence)) !== JSON.stringify(expected)) {
-      throw new Error('Task journal changed while validating its handoff')
+      throw new TaskContextError('journal-changed', 'Task journal changed while validating its handoff')
     }
     assertBinding(bound)
     return { expected, exact, revision: handoff.revision }
@@ -475,14 +476,14 @@ export function createTaskContexts(ports: Ports) {
     const released = Promise.withResolvers<void>()
     void getLocks().request(key(bound), { ifAvailable: true }, async (lease) => {
       if (!lease)
-        throw new Error('Another window is already sending to this task session')
+        throw new TaskContextError('already-sending', 'Another window is already sending to this task session')
       let expected = raw
       if (localStorage.getItem(key(bound)) !== expected)
-        throw new Error('The selected task changed before the queued turn started')
+        throw new TaskContextError('task-changed', 'The selected task changed before the queued turn started')
       const state = decode(raw)!
       const task = state.tasks.find(task => task.id === state.selectedId)
       if (!task)
-        throw new Error('Choose a task working set before sending')
+        throw new TaskContextError('no-task-selected', 'Choose a task working set before sending')
       const scopedTask = taskIdentity(state, task.id)
       const pinnedScope = JSON.stringify([pinnedRoute.providerId, pinnedRoute.endpoint, pinnedRoute.model, bound.sessionId, scopedTask, pinnedRoute.tag])
       const marker = await readMarker(bound.sessionId)
@@ -499,11 +500,11 @@ export function createTaskContexts(ports: Ports) {
         const current = readState(bound).state
         if (!current?.enabled || current.incarnation !== state.incarnation || current.selectedId !== task!.id
           || current.selectionEpoch !== state.selectionEpoch) {
-          throw new Error('Task changed before sending its deferred Compact summary')
+          throw new TaskContextError('task-changed', 'Task changed before sending its deferred Compact summary')
         }
         const live = view(current, task!.id, ports.messages(bound.sessionId))
         if (live.length < snapshot.length || snapshot.some((entry, index) => entry !== evidence(live[index]!)))
-          throw new Error('Task history changed before sending its deferred Compact summary')
+          throw new TaskContextError('history-changed', 'Task history changed before sending its deferred Compact summary')
       }
       let effectPossible = false
       let requestClosed = false
@@ -515,19 +516,19 @@ export function createTaskContexts(ports: Ports) {
       }
       function assertCurrent() {
         if (requestClosed)
-          throw new Error('The task request has already settled')
+          throw new TaskContextError('request-settled', 'The task request has already settled')
         assertBinding(bound)
         if (localStorage.getItem(key(bound)) !== expected)
-          throw new Error('The selected task changed before dispatch')
+          throw new TaskContextError('task-changed', 'The selected task changed before dispatch')
         if (JSON.stringify(view(state, task!.id, ports.messages(bound.sessionId)).map(evidence)) !== JSON.stringify(snapshot))
-          throw new Error('Live task history changed before dispatch')
+          throw new TaskContextError('history-changed', 'Live task history changed before dispatch')
       }
       async function assertPinnedProvider(route: TaskProviderRoute, scope = pinnedScope) {
         assertCurrent()
         const live = await routeIdentity(route)
         assertCurrent()
         if (scope !== pinnedScope || JSON.stringify(live) !== JSON.stringify(pinnedRoute))
-          throw new Error('The provider route changed during this send; choose it before starting a new turn')
+          throw new TaskContextError('route-changed', 'The provider route changed during this send; choose it before starting a new turn')
       }
       assertCurrent()
       started.resolve({
@@ -545,7 +546,7 @@ export function createTaskContexts(ports: Ports) {
           const live = await routeIdentity(route)
           assertSummaryCurrent()
           if (JSON.stringify(live) !== JSON.stringify(pinnedRoute))
-            throw new Error('The provider route changed before sending its deferred Compact summary')
+            throw new TaskContextError('route-changed', 'The provider route changed before sending its deferred Compact summary')
         },
         onEffectPossible() {
           effectPossible = true
@@ -568,7 +569,7 @@ export function createTaskContexts(ports: Ports) {
           if (message.role === 'assistant' && message.interrupted && !effectPossible)
             return
           if (state.members.some(row => row.id === message.id) || (message.role === 'assistant' && !task.pending))
-            throw new Error('Ambiguous identity for a task message')
+            throw new TaskContextError('ambiguous-message', 'Ambiguous identity for a task message')
           state.members.push({ id: message.id, role: message.role, taskId: task.id })
           if (message.role === 'user')
             task.pending = message.id
@@ -576,7 +577,7 @@ export function createTaskContexts(ports: Ports) {
             delete task.pending
           await checkpoint(state, bound, task)
           if (localStorage.getItem(key(bound)) !== expected)
-            throw new Error('Task working-set state changed while saving')
+            throw new TaskContextError('state-changed', 'Task working-set state changed while saving')
           expected = save(bound, state)
           snapshot = view(state, task.id, ports.messages(bound.sessionId)).map(evidence)
         },

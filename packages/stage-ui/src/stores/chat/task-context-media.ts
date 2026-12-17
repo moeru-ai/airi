@@ -6,6 +6,7 @@ import { ChatImageMimeTypeSchema } from '@proj-airi/server-sdk-shared/v2'
 import * as v from 'valibot'
 
 import { chatAssetIdFrom, MAX_CHAT_ASSET_BYTES, readChatAsset } from '../../libs/chat-assets'
+import { TaskContextError } from './task-errors'
 
 type StoredUser = Extract<ChatHistoryItem, { role: 'user' }>
 type ImageMime = v.InferOutput<typeof ChatImageMimeTypeSchema>
@@ -40,13 +41,13 @@ const BASE64_CHARACTERS = /[^\dA-Z+/=]/i
 function assetId(ref: unknown) {
   const id = typeof ref === 'string' ? chatAssetIdFrom(ref) : undefined
   if (!id || !ASSET_ID.test(id))
-    throw new Error('Task media requires a local chat asset reference')
+    throw new TaskContextError('media-missing', 'Task media requires a local chat asset reference')
   return id
 }
 
 function assertTranscript(value: unknown): asserts value is string {
   if (typeof value !== 'string' || !value.trim())
-    throw new Error('Task voice input requires a completed transcript')
+    throw new TaskContextError('voice-transcript', 'Task voice input requires a completed transcript')
 }
 
 function imageMime(value: unknown): value is ImageMime {
@@ -62,7 +63,7 @@ function audioFormatMime(format: string): AudioMime {
     return 'audio/wav'
   if (format === 'mp3')
     return 'audio/mpeg'
-  throw new Error('Task voice input supports only WAV or MP3 recordings')
+  throw new TaskContextError('media-unsupported', 'Task voice input supports only WAV or MP3 recordings')
 }
 
 function hasBytes(bytes: Uint8Array, signature: readonly number[], offset = 0) {
@@ -92,26 +93,26 @@ function assertMime(bytes: Uint8Array, mime: ImageMime | AudioMime) {
       break
   }
   if (!matches)
-    throw new Error('Task media bytes do not match the permitted MIME type')
+    throw new TaskContextError('media-mismatch', 'Task media bytes do not match the permitted MIME type')
 }
 
 function decodeAttachment(data: unknown, limit: number) {
   if (typeof data !== 'string' || !data.length || data.length % 4 !== 0 || data.length > Math.ceil(limit / 3) * 4
     || BASE64_CHARACTERS.test(data)) {
-    throw new Error('Task media requires bounded base64 attachment data')
+    throw new TaskContextError('media-unsupported', 'Task media requires bounded base64 attachment data')
   }
   const padding = data.indexOf('=')
   if (padding !== -1 && (data.length - padding > 2 || /[^=]/.test(data.slice(padding))))
-    throw new Error('Task media requires bounded base64 attachment data')
+    throw new TaskContextError('media-unsupported', 'Task media requires bounded base64 attachment data')
   const decoded = decodeBase64(data)
   if (!decoded.length || decoded.length > limit || encodeBase64(decoded) !== data)
-    throw new Error('Task media requires bounded base64 attachment data')
+    throw new TaskContextError('media-unsupported', 'Task media requires bounded base64 attachment data')
   return decoded
 }
 
 function assertImageLimits(count: number, bytes: number) {
   if (count > MAX_IMAGES || bytes > MAX_IMAGE_BYTES)
-    throw new Error('Task media exceeds the chat image attachment limit')
+    throw new TaskContextError('media-too-large', 'Task media exceeds the chat image attachment limit')
 }
 
 async function readScopedMedia(ref: string, sessionId: string, kind: 'image' | 'audio', expectedMime?: string, signal?: AbortSignal) {
@@ -120,24 +121,24 @@ async function readScopedMedia(ref: string, sessionId: string, kind: 'image' | '
   const record = await readChatAsset(ref).catch(() => undefined)
   signal?.throwIfAborted()
   if (!record?.owners.includes(sessionId))
-    throw new Error('Task media is missing or is not owned by this chat session')
+    throw new TaskContextError('media-missing', 'Task media is missing or is not owned by this chat session')
   const mime = record.mimeType
   if (!imageMime(mime) && !audioMime(mime))
-    throw new Error('Task media has an unexpected MIME type')
+    throw new TaskContextError('media-unsupported', 'Task media has an unexpected MIME type')
   if ((kind === 'image' ? !imageMime(mime) : !audioMime(mime)) || (expectedMime !== undefined && mime !== expectedMime)
     || record.blob.type !== mime) {
-    throw new Error('Task media has an unexpected MIME type')
+    throw new TaskContextError('media-unsupported', 'Task media has an unexpected MIME type')
   }
   const limit = kind === 'image' ? MAX_IMAGE_BYTES : MAX_CHAT_ASSET_BYTES
   if (!record.blob.size || record.blob.size > limit)
-    throw new Error('Task media exceeds the chat attachment size limit')
+    throw new TaskContextError('media-too-large', 'Task media exceeds the chat attachment size limit')
   const bytes = new Uint8Array(await record.blob.arrayBuffer())
   // The same check applies when a stored row is served again after a reload.
   const sha = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
   const actualId = Array.from(sha, value => value.toString(16).padStart(2, '0')).join('')
   signal?.throwIfAborted()
   if (actualId !== id)
-    throw new Error('Task media does not match its stored content identity')
+    throw new TaskContextError('media-mismatch', 'Task media does not match its stored content identity')
   assertMime(bytes, mime)
   return { bytes, mime }
 }
@@ -149,39 +150,39 @@ async function readScopedMedia(ref: string, sessionId: string, kind: 'image' | '
 export async function assertTaskMediaInput(attachments: readonly ChatAttachment[] | undefined, options: TaskInputMediaOptions): Promise<void> {
   options.signal?.throwIfAborted()
   if (options.audioTranscriptPending)
-    throw new Error('Task voice input requires a completed transcript before submitting')
+    throw new TaskContextError('voice-transcript', 'Task voice input requires a completed transcript before submitting')
   if (attachments === undefined)
     return
   if (!Array.isArray(attachments))
-    throw new Error('Unsupported task attachment')
+    throw new TaskContextError('media-unsupported', 'Unsupported task attachment')
   let images = 0
   let imageBytes = 0
   let audio = 0
   for (const attachment of attachments) {
     options.signal?.throwIfAborted()
     if (!attachment || (attachment.type !== 'image' && attachment.type !== 'audio'))
-      throw new Error('Unsupported task attachment')
+      throw new TaskContextError('media-unsupported', 'Unsupported task attachment')
     const { type, mimeType } = attachment
     if (type === 'audio') {
       if (++audio > 1 || !audioMime(mimeType))
-        throw new Error('A task message supports one WAV or MP3 recording')
+        throw new TaskContextError('media-unsupported', 'A task message supports one WAV or MP3 recording')
       assertTranscript(attachment.transcript)
     }
     else if (mimeType !== undefined && !imageMime(mimeType)) {
-      throw new Error('Unsupported task image MIME type')
+      throw new TaskContextError('media-unsupported', 'Unsupported task image MIME type')
     }
 
     let size: number
     if (options.stored) {
       if (typeof attachment.url !== 'string' || attachment.data !== undefined)
-        throw new Error('Task media must be stored by this chat before it is sent')
+        throw new TaskContextError('media-missing', 'Task media must be stored by this chat before it is sent')
       size = (await readScopedMedia(attachment.url, options.sessionId, type, mimeType, options.signal)).bytes.length
     }
     else {
       if (attachment.url !== undefined)
-        throw new Error('Task media must be attached explicitly; external URLs and existing references are not accepted as new attachments')
+        throw new TaskContextError('media-unsupported', 'Task media must be attached explicitly; external URLs and existing references are not accepted as new attachments')
       if (!imageMime(mimeType) && !audioMime(mimeType))
-        throw new Error('Task media requires its permitted MIME type')
+        throw new TaskContextError('media-unsupported', 'Task media requires its permitted MIME type')
       const bytes = decodeAttachment(attachment.data, type === 'image' ? MAX_IMAGE_BYTES : MAX_CHAT_ASSET_BYTES)
       assertMime(bytes, mimeType)
       size = bytes.length
@@ -197,18 +198,18 @@ export async function assertTaskMediaInput(attachments: readonly ChatAttachment[
 /** Validates and describes only media slots already present on one original user message. */
 export function assertTaskUserMedia(message: StoredUser): StoredMedium[] {
   if (message.notice || message.skills?.length)
-    throw new Error('Task media belongs to an ordinary owner message')
+    throw new TaskContextError('media-unsupported', 'Task media belongs to an ordinary owner message')
   const slots: StoredMedium[] = []
   const transcripts = message.audioTranscripts ?? []
   let audioIndex = 0
   let images = 0
   if (typeof message.content === 'string') {
     if (transcripts.length)
-      throw new Error('Task voice transcript has no matching stored recording')
+      throw new TaskContextError('voice-transcript', 'Task voice transcript has no matching stored recording')
     return slots
   }
   if (!Array.isArray(message.content))
-    throw new Error('Unsupported stored task input')
+    throw new TaskContextError('media-unsupported', 'Unsupported stored task input')
   for (const part of message.content) {
     if (part.type === 'text')
       continue
@@ -216,7 +217,7 @@ export function assertTaskUserMedia(message: StoredUser): StoredMedium[] {
       const { url: ref, detail } = part.image_url
       assetId(ref)
       if (detail !== undefined && detail !== 'auto' && detail !== 'low' && detail !== 'high')
-        throw new Error('Stored task image has invalid detail')
+        throw new TaskContextError('media-unsupported', 'Stored task image has invalid detail')
       assertImageLimits(++images, 0)
       slots.push({ type: 'image', ref, detail })
       continue
@@ -226,16 +227,16 @@ export function assertTaskUserMedia(message: StoredUser): StoredMedium[] {
       assetId(ref)
       audioFormatMime(format)
       if (audioIndex > 0)
-        throw new Error('A task message supports one WAV or MP3 recording')
+        throw new TaskContextError('media-unsupported', 'A task message supports one WAV or MP3 recording')
       const transcript = transcripts[audioIndex++]
       assertTranscript(transcript)
       slots.push({ type: 'audio', ref, format, transcript })
       continue
     }
-    throw new Error('Unsupported stored task input')
+    throw new TaskContextError('media-unsupported', 'Unsupported stored task input')
   }
   if (audioIndex !== transcripts.length)
-    throw new Error('Task voice transcript has no matching stored recording')
+    throw new TaskContextError('voice-transcript', 'Task voice transcript has no matching stored recording')
   return slots
 }
 
@@ -266,7 +267,7 @@ export async function projectTaskMedia(conversation: Conversation, options: Task
     const actual = turn.content.filter(part => part.type === 'image' || part.type === 'audio' || part.type === 'file')
     const stored = row ? assertTaskUserMedia(row) : []
     if (actual.length !== stored.length)
-      throw new Error('Task media does not match an unambiguous original message in this task')
+      throw new TaskContextError('media-mismatch', 'Task media does not match an unambiguous original message in this task')
     if (!actual.length) {
       turns.push(turn)
       continue
@@ -283,7 +284,7 @@ export async function projectTaskMedia(conversation: Conversation, options: Task
       const original = stored[slot++]
       if (part.type === 'image' && original?.type === 'image' && part.url === original.ref && part.detail === original.detail) {
         if (options.supportsVisionInput !== true)
-          throw new Error('The selected model must explicitly support task image input')
+          throw new TaskContextError('vision-unsupported', 'The selected model must explicitly support task image input')
         const { bytes, mime } = await readScopedMedia(original.ref, options.sessionId, 'image', undefined, options.signal)
         imageBytes += bytes.length
         assertImageLimits(++images, imageBytes)
@@ -294,7 +295,7 @@ export async function projectTaskMedia(conversation: Conversation, options: Task
         content.push({ type: 'text', text: original.transcript })
       }
       else {
-        throw new Error('Task media does not match the original attachment in this task')
+        throw new TaskContextError('media-mismatch', 'Task media does not match the original attachment in this task')
       }
     }
     changed = true
