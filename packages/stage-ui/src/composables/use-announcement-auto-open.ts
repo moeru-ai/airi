@@ -24,14 +24,18 @@ export interface AnnouncementAutoOpenGateOptions {
 export function useAnnouncementAutoOpenSuppressed(options: AnnouncementAutoOpenGateOptions = {}) {
   const startup = useStartupResourcesStore()
   const onboarding = useOnboardingStore()
-  const auth = options.waitForSessionRestore ? useAuthStore() : undefined
+  const auth = useAuthStore()
 
   return computed(() =>
     Boolean(toValue(options.suppress))
     || startup.covering
     || onboarding.showingSetup
     || onboarding.needsOnboarding
-    || (options.waitForSessionRestore === true && auth?.sessionRestored === false),
+    // Pause while a fresh sign-in token is still resolving its verified user session,
+    // so onboarding clearing on `auth.token` never lets announcements auto-open as guest.
+    || auth.isSessionVerified === false
+    || (Boolean(auth.token) && !auth.isAuthenticated)
+    || (options.waitForSessionRestore === true && auth.sessionRestored === false),
   )
 }
 
