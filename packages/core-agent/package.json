@@ -73,6 +73,7 @@
     "remark-parse": "catalog:",
     "unified": "catalog:",
     "unist-util-visit": "catalog:",
+    "valibot": "catalog:",
     "vieval": "catalog:",
     "xsschema": "catalog:",
     "zod": "catalog:"

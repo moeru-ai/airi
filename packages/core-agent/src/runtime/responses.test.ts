@@ -155,6 +155,7 @@ it('refreshes Responses settings after a tool changes the character configuratio
 it('removes local and hosted tools for a newly incompatible Responses model', async () => {
   const live = { model: 'first', baseURL: 'https://first.test/v1/' }
   const requests: Array<{ tools?: unknown, tool_choice?: string }> = []
+  const localExecution: string[] = []
   const fetch: typeof globalThis.fetch = async (_url, init) => {
     requests.push(JSON.parse(String(init?.body)))
     return sse(completed(requests.length === 1
@@ -171,12 +172,19 @@ it('removes local and hosted tools for a newly incompatible Responses model', as
     options: {
       toolsCompatibility: new Map([['responses:https://second.test/v1/-second', false]]),
       toolChoice: 'required',
+      onLocalToolStart: () => {
+        localExecution.push('start')
+        return () => {
+          localExecution.push('settled')
+        }
+      },
       resolveStep: async () => ({
         model: live.model,
         chatProvider,
         providerId: 'live',
         systemPrompt: '',
         tools: [{ type: 'function', function: { name: 'change', parameters: { type: 'object', properties: {} } }, execute: () => {
+          localExecution.push('execute')
           live.model = 'second'
           live.baseURL = 'https://second.test/v1/'
           return 'changed'
@@ -185,6 +193,7 @@ it('removes local and hosted tools for a newly incompatible Responses model', as
     },
   })
   expect(requests).toHaveLength(2)
+  expect(localExecution).toEqual(['start', 'execute', 'settled'])
   expect(requests[0].tools).toHaveLength(2)
   expect(requests[0].tool_choice).toBe('required')
   expect(requests[1].tools).toBeUndefined()

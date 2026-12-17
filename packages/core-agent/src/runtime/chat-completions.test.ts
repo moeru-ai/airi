@@ -23,12 +23,15 @@ it('records real Chat SDK rounds and keeps failed tool results on their invocati
     throw new Error('Lookup failed')
   })
   const backup = vi.fn(() => 'Backup result')
+  const settled = vi.fn()
+  const onLocalToolStart = vi.fn(() => settled)
   let generatedTurn: AssistantTurn | undefined
   await streamFrom({
     model: 'test',
     chatProvider: { generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.test/v1/', fetch } }) },
     conversation: { turns: [] },
     options: {
+      onLocalToolStart,
       tools: [
         { type: 'function', function: { name: 'lookup', parameters: { type: 'object', properties: {} } }, execute: failure },
         { type: 'function', function: { name: 'backup', parameters: { type: 'object', properties: {} } }, execute: backup },
@@ -44,6 +47,8 @@ it('records real Chat SDK rounds and keeps failed tool results on their invocati
   expect(generatedTurn?.rounds[0].continuation?.data).toHaveLength(3)
   expect(failure).toHaveBeenCalledTimes(1)
   expect(backup).toHaveBeenCalledTimes(1)
+  expect(onLocalToolStart).toHaveBeenCalledTimes(2)
+  expect(settled).toHaveBeenCalledTimes(2)
 })
 
 // https://github.com/moeru-ai/airi/pull/3580

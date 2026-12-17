@@ -3,6 +3,7 @@ import type {} from 'pinia-plugin-synced'
 
 import type { ChatSendOutboxEntry } from '../../database/repos/chat-sessions.repo'
 import type { ChatWsClient, CloudChatMapper } from '../../libs/chat-sync'
+import type { TaskContextOwner } from '../../libs/task-context-storage'
 import type { ChatHistoryItem, ChatPartWake } from '../../types/chat'
 import type { ChatSessionImportOrigin, ChatSessionMeta, ChatSessionRecord, ChatSessionsExport, ChatSessionsIndex, ChatSessionTask, StoredVoiceInterruption } from '../../types/chat-session'
 
@@ -31,6 +32,7 @@ import { downloadCloudMessageAttachments, imageAttachmentRefsOf, uploadCloudAtta
 import { cloudImageThumbnails } from '../../libs/chat-sync/image-thumbnail'
 import { captureAnalyticsEvent } from '../../libs/product-signals'
 import { SERVER_URL } from '../../libs/server'
+import { taskContextOwner } from '../../libs/task-context-storage'
 import { useAuthStore } from '../auth'
 import { useWindowCharacterStore } from '../character/window-character'
 import { useAiriCardStore } from '../modules/airi-card'
@@ -995,18 +997,21 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * A caller that removes the character after its sessions uses this option.
    */
   async function deleteSessions(sessionIds: string[], options?: { leaveEmpty?: boolean }) {
+    const storageScopeId = getStorageScopeId()
     const cloudAccountId = getCloudSyncAccountId()
-    const removed: Array<{ sessionId: string, cloudChatId?: string }> = []
+    const removed: Array<TaskContextOwner & { sessionId: string, cloudChatId?: string }> = []
     // Each character that lost a session. The value is true when this window displayed one of the removed sessions.
     const affectedCharacters = new Map<string, boolean>()
 
     for (const sessionId of new Set(sessionIds)) {
+      const meta = sessionMetas.value[sessionId]
+      if (meta && (meta.userId !== storageScopeId || meta.sessionId !== sessionId))
+        continue
+
       // Keep a monotonic tombstone in memory so queued and streaming sends that
       // captured the previous generation cannot become current again after the
       // session record is removed.
       bumpSessionGeneration(sessionId)
-
-      const meta = sessionMetas.value[sessionId]
       if (!meta)
         continue
 
@@ -1020,7 +1025,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
 
       const wasActive = activeSessionId.value === sessionId
       affectedCharacters.set(meta.characterId, (affectedCharacters.get(meta.characterId) ?? false) || wasActive)
-      removed.push({ sessionId, cloudChatId: meta.cloudChatId })
+      removed.push({ ...taskContextOwner(meta), sessionId, cloudChatId: meta.cloudChatId })
 
       // Every in-memory and index mutation happens before the first await.
       // A `persistSession` that runs during a later await then writes an index
@@ -1043,8 +1048,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     if (removed.length === 0)
       return
 
-    for (const { sessionId } of removed) {
-      await enqueuePersist(() => chatSessionsRepo.deleteSession(sessionId))
+    for (const owner of removed) {
+      const { sessionId } = owner
+      await enqueuePersist(() => chatSessionsRepo.deleteSession(sessionId, owner))
       // Drop any pending outbox sends for this session. Pushing messages to a
       // deleted chat is wasted work and can surface as a server-side 404/410
       // next time we drain.
@@ -2164,17 +2170,19 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     ensureActivePromises.clear()
     const storageScopeId = getStorageScopeId()
     const characterId = getCurrentCharacterId()
-    const sessionIds = new Set<string>()
+    const sessions = new Map<string, TaskContextOwner>()
 
     if (index.value?.userId === storageScopeId) {
-      for (const character of Object.values(index.value.characters)) {
-        for (const sessionId of Object.keys(character.sessions))
-          sessionIds.add(sessionId)
+      for (const [indexedCharacterId, character] of Object.entries(index.value.characters)) {
+        for (const [sessionId, meta] of Object.entries(character.sessions)) {
+          if (meta.sessionId === sessionId && meta.userId === storageScopeId && meta.characterId === indexedCharacterId)
+            sessions.set(sessionId, taskContextOwner(meta))
+        }
       }
     }
 
-    for (const sessionId of sessionIds)
-      await enqueuePersist(() => chatSessionsRepo.deleteSession(sessionId))
+    for (const [sessionId, owner] of sessions)
+      await enqueuePersist(() => chatSessionsRepo.deleteSession(sessionId, owner))
 
     sessionMessages.value = {}
     sessionMetas.value = {}
@@ -2276,8 +2284,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    */
   async function deleteHiddenSession(sessionId: string) {
     const meta = sessionMetas.value[sessionId]
-    if (!meta?.hidden)
+    if (!meta?.hidden || meta.userId !== getStorageScopeId() || meta.sessionId !== sessionId)
       return false
+    const owner = taskContextOwner(meta)
     bumpSessionGeneration(sessionId)
     delete sessionMetas.value[sessionId]
     delete sessionMessages.value[sessionId]
@@ -2288,7 +2297,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const characterIndex = index.value?.characters[meta.characterId]
     if (characterIndex)
       delete characterIndex.sessions[sessionId]
-    await enqueuePersist(() => chatSessionsRepo.deleteSession(sessionId))
+    await enqueuePersist(() => chatSessionsRepo.deleteSession(sessionId, owner))
     await persistIndex()
     return true
   }
