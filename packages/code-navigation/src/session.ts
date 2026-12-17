@@ -2,10 +2,11 @@ import { createHash, randomBytes } from 'node:crypto'
 import { isAbsolute, join, resolve } from 'node:path'
 import { platform } from 'node:process'
 
+import { inVirtualRoot, navigation, resolveSaved } from '@proj-airi/saved-source-navigation'
+
 import * as v from 'valibot'
 
 import { isRelativeName, Witness } from './disk'
-import { inVirtualRoot, navigation, resolveSaved } from './navigation'
 
 const dataLimit = 4_194_304
 const fileLimit = 1_048_576

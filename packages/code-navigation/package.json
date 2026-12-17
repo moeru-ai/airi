@@ -27,6 +27,7 @@
     "valibot": "1.5.0"
   },
   "devDependencies": {
+    "@proj-airi/saved-source-navigation": "workspace:^",
     "@types/node": "catalog:",
     "tsdown": "0.22.14"
   }

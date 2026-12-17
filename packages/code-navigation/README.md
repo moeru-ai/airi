@@ -3,6 +3,7 @@
 A local command for references in saved JavaScript and TypeScript. It does not
 register a Chat, recipe, IDE, or MCP tool.
 
+The build bundles the in-memory resolver from `@proj-airi/saved-source-navigation`.
 The local package runs on Node.js 24. Install a built tarball in a local
 consumer with `npm install /path/to/proj-airi-code-navigation-0.0.0.tgz`.
 Linux is the verified platform for this preview.

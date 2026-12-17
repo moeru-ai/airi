@@ -1,0 +1,19 @@
+{
+  "name": "@proj-airi/saved-source-navigation",
+  "type": "module",
+  "version": "0.0.0",
+  "private": true,
+  "description": "TypeScript references in an explicit list of saved sources",
+  "license": "MIT",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test:run": "vitest run --config vitest.config.ts"
+  },
+  "dependencies": {
+    "typescript": "6.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
+  }
+}
