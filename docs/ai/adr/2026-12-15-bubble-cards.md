@@ -186,6 +186,7 @@ A part never runs code. Code runs in two places:
 - The runtime is `quickjs-emscripten`. QuickJS compiles to WebAssembly, so the same code runs on web, desktop, and phone.
 - The host creates a runtime when it registers the code, and disposes the runtime when it withdraws the code.
 - A call into a script stops after 100 ms, and a runtime holds at most 32 MB.
+- QuickJS has no `Intl`, so a script cannot read a date in another time zone or calendar. The host gives every script `dates`: `dates.parts(at, { timeZone, calendar })` reads the date of a moment, for example in "Asia/Tokyo" or in the lunar calendar "chinese", and `dates.at(wall, timeZone)` gives the moment of a time of day in a time zone. They only compute, so they need no capability. A reminder at 8:00 in Tokyo or on a lunar birthday needs them.
 
 ### A recipe declares the capabilities that its code uses
 
@@ -195,7 +196,9 @@ A recipe lists each capability that its code uses: `model` to ask the character,
 - An approval of the recipe does not grant them. A use of `model`, `network`, or `timers` asks the owner at the moment it happens, with the purpose, unless the owner turned on "no more asking" for that capability on the edit page. That switch waits for Save like every other field.
 - A preview asks the same way, before an approval too: the approval card, the row in Settings, and the edit page. The app only asks, as a prompt of the system asks before a program acts. "Always allow" in the preview of the edit page turns on the switch of that capability.
 - A file opens only through the file picker, and a file saves only through the save of the browser, so the owner acts each time. The row of `files` on the edit page has no switch for that reason. `CARD_HELD_KINDS` of the part runtime names the capabilities that have one.
-- A repeating timer runs while the owner is away, so it waits for `timers`. The question says when it comes, in the words of the card, for example "weekdays at 06:00". The next time that the script sets from the event of the timer asks nothing again. A one-shot timer needs no capability, because it fires once, mostly soon after the owner asked for it.
+- A repeating timer runs while the owner is away, so it waits for `timers`. A one-shot timer needs no capability, because it fires once, mostly soon after the owner asked for it.
+- The host decides what repeats by what the card does, not by what it says. A timer repeats when it has `every`, or when an event that follows from a timer sets it: the event of the timer, its answers, and its refusals. A card that leaves out `every` gets the question at its first repeat.
+- The question says when the timer comes, in the words of the card, for example "weekdays at 06:00", or else its next time. An allowed timer carries the mark `repeats`. The timers that its events set carry it too and ask nothing, until the card or the owner stops the chain.
 - A use of a capability that the recipe did not declare fails, so the list on the edit page is complete.
 - The file tools and Computer Use of the session keep their own approvals.
 
@@ -218,7 +221,7 @@ A card program costs little: the model writes it in one try, and it only shows i
 ### A card script draws its own elements and answers events
 
 ```ts
-// A module that runs in QuickJS. `h` exists in every card script.
+// A module that runs in QuickJS. `h` and `dates` exist in every card script.
 interface CardScript {
   view: (data: unknown, state: unknown, stored: unknown) => CardElement
   on: (event: CardEvent, data: unknown, state: unknown, stored: unknown) => CardEffects | undefined
@@ -250,7 +253,7 @@ interface CardEvent { name: string, value?: unknown }
 - A script keeps nothing between calls, so a card draws the same after a reload and in an old message. Only `Date` differs: it gives the time now, so a card can count the time to a date. The card reads it each time it draws.
 - `redraw: 'second' | 'minute'` on `card` draws the card again at that pace while it shows. A card shows time that passes this way and stores nothing, so a running timer does not write the chat each second.
 
-The check of a recipe runs `view` with the example of each card and reports every element, attribute, and style that drops. It also runs `on` once for each different event that the elements and the actions name, up to 64 events. A field sends the text that it shows, and the end of a drag or a pinch runs on the state that its move drew. The model reads the report and fixes the card before the owner sees it.
+The check of a recipe runs `view` with the example of each card and reports every element, attribute, and style that drops. It also runs `on` once for each different event that the elements and the actions name, up to 64 events. A field sends the text that it shows, and the end of a drag or a pinch runs on the state that its move drew. The event of a timer that an event sets runs too, with the clock of the script at the time that the timer fires, because a card that computes its next time from `Date.now()` sets it again only then. A key that `on` returns and that is no effect, also inside `update`, is reported, because the host drops it without a sign. The model reads the report and fixes the card before the owner sees it.
 
 ### A card lists what the character can do on it
 
@@ -269,7 +272,7 @@ interface CardAction {
 - An action names what the owner means: `rotate` with degrees, `pick` with a color, `cell` with a square. `on` turns the value into the state, also for a control that the hand drags, so the model never sends pixels.
 - `on` gets an action as it gets any event, and checks the value against the state.
 - For a card without `actions`, the model reads the events of the card from its module with `builtIn_readRecipe`.
-- The check of a recipe runs `on` once for each action with its `example`.
+- The check of a recipe runs `on` once for each action with its `example`. An action that its own example leaves without an effect is reported, because `on` does not take it or reads another shape of value, and the character would press it for nothing.
 
 Other apps declare the actions of their views the same way: App Intents on Apple platforms, AppFunctions on Android, App Actions on Windows, and the tools of WebMCP and of MCP Apps. A button and the assistant run the same handler there, as a press and the model reach `on` here.
 
@@ -381,13 +384,13 @@ type CardWake = ({ after: number } | { at: number }) & {
 The origin of an event decides which effects apply:
 
 - An event of the hand applies every effect. `send`, `open`, and `save` apply only there, because they act for the owner or need the hand of the owner in the view. A press that returns `end` with `send` or `save`, for example "Finish and export", still sends and saves.
-- A press of the owner allows one `ask`, one `fetch`, and one `report` in the events that follow from it: its answers and its wakes. An emotion costs nothing and needs no share. A line comes only with an answer, so its ask pays for it. These events share one budget. Each event takes its calls first, and its wake and its answers get what is left. A timer stores what is left. Only the first time of a repeating timer gets it.
+- A press of the owner allows one `ask`, one `fetch`, and one `report` in the events that follow from it: its answers and its wakes. An emotion costs nothing and needs no share. A line comes only with an answer, so its ask pays for it. These events share one budget. Each event takes its calls first, and its wake and its answers get what is left. A timer stores what is left, and while the app runs it spends the same budget as the answers of the press. The timers that a timer sets get what its event left.
 - Without a press, a part makes each kind of call at most once a minute, for example a fetch on an hourly timer, a daily report, or a retry of an ask whose answer did not fit. A card that loops costs at most one model call and one request a minute.
-- An event that brings a refusal makes no call, so a refusal never starts another one.
+- An event that brings a refusal or a stop makes no call and sets no timer. A refusal never starts another call, and a timer that the owner refused or stopped does not come back, also when the card reads the event as the time of the timer.
 - An event of the model applies the effects of a press. The model acts on what the owner asked for. A move that the owner asks for leaves the card as the press of the owner does.
 - An event of the model that returns `send`, `open`, or `save` changes nothing. These need the hand of the owner, and a card can end with them, for example "Finish and export". The result names them in `press`, and the owner presses the button on the card, which runs all the effects at once.
 - The result of `builtIn_cardEvent` carries the `ask` and the `report` of an event of the model back to the model. The model is in the turn already and speaks its own reply. The model answers an ask with the event that the ask names, and reads a report there. None of them starts another model call. The emotion plays. A `fetch` runs as a call without a press.
-- A card that the reply of the turn shows takes the events of the model when the reply is stored. No model reads those results, so their `ask` and their `report` go out from the host, as the calls of an answer do.
+- A card that the reply of the turn shows takes the events of the model when the reply is stored. The result of the call is only `waits`. No model reads the results of those events, so their `ask` and their `report` go out from the host, as the calls of an answer do. An event that sends, opens, or saves changes nothing then, and no result names it, so the model asks the owner for the press in its reply.
 
 A part lives in its session, not in a view:
 
@@ -396,18 +399,26 @@ A part lives in its session, not in a view:
 - A reply stores its parts when the turn ends. An event of the model for a part that the reply of its turn shows waits until then, and the tool answers `waits`. Such a part is the latest of its kind. A turn that stores no reply drops its waiting events when it ends.
 - The preview on an approval card takes events while the card waits. Once the owner decides, the preview stops its timers and its held use and takes no more events.
 - A use that waits for the owner keeps the purpose and the script of its recipe from the moment the card asked. The question shows that purpose, and an approval runs the use or grants the capability only while the recipe still gives both. Otherwise the card gets the refusal `replaced`.
-- A timer is a one-shot timer or a repeating timer. Both are kept the same way, and both leave when they fire. A repeating timer carries `every`, the words of the card for when it comes, and the lists and the question show them. In the event of the timer, the script sets the next time under the same name.
+- A timer is a one-shot timer or a repeating timer. Both are kept the same way. A timer stays while its event runs, so the event sets the next time under the same name. A timer that the card did not set again leaves after its event. A repeating timer carries `every`, the words of the card for when it comes, and the lists and the question show them.
 - The host keeps no rules of days or dates. Which days count is the meaning of a timer, for example the work days of the owner, a shift plan, or a birthday. A rule of the host never covers every schedule, and the script of a recipe can.
 - A part keeps one timer of each name. A new timer of a name replaces the old one. A timer comes after `after` milliseconds or at the time `at`, in milliseconds since the epoch, and at least 1 second later. `wake: { name, stop: true }` stops the timer of the name, and `end` stops every timer of the part.
-- A timer lives in an index of the device for each account, with the place of its part, the data and the text of the part, and the character of its chat. The context of the chat turns owns the index. It arms every timer when it starts and after the owner switches accounts, and a due timer fires at once. The timers of the other account stay in its index.
-- A restart, an archived chat, or a deleted chat does not stop a timer. Only the script of the card, the owner, or a recipe that turns off or is deleted stops it. When the part of a timer is gone, because its chat was archived or deleted or its message was deleted, the timer shows a new part of the card in the conversation that the character uses now. The new part has the data and the text of the old one and an empty state, and every timer of the old part moves to it. What must last beyond one part lives in the storage of the recipe.
+- A timer lives in an index of the device for each account, with the place of its part, the data, the state, and the text that the part had last, and the character of its chat. Each write of the part updates them. The context of the chat turns owns the index. It arms every timer when it starts and after the owner switches accounts, and a due timer fires at once. The timers of the other account stay in its index.
+- A restart, an archived chat, or a deleted chat does not stop a timer. Only the script of the card, the owner, or a recipe that turns off or is deleted stops it. When the part of a timer is gone, because its chat was archived or deleted or its message was deleted, the timer shows a new part of the card in the conversation that the character uses now. The new part goes on from the data, the state, and the text that the old part had last, as a new run of a Temporal schedule reads the result of the last run. Every timer of the old part moves to it.
+- A part is gone only when that is sure: its session was deleted or archived, or its session loaded without the part. While the owner uses another account, or the session does not load, the timer stays as it is and fires at the next start. A new part shows only in the account of its timer.
 - Every timer belongs to a part of a card, and its event runs the script of that card. A reminder that only says a line is a small card too, with its time and a stop button. One kind of target keeps one way to run a timer, one question for its permission, and one rule for a part that is gone.
 - When the owner stops a timer outside its card, the card gets the event of the timer with `{ stopped: true }`, so it can show that.
 - Two parts of one kind keep their own timers, also in two chats. A reminder at 9:00 in one chat and a weather card at 9:00 in another both fire.
-- While a timer waits, the runtime reads the clock at least once a minute and again before it fires, because a timer counts only the time that the device is awake. A timer never fires before its time. A timer that the clock reads more than one read after its time missed it, because the app did not run or the device slept then. A missed time is not made up. The timer stays, marked with the time that it missed, and its event comes with `missed` and without the calls of a press. The card decides what a miss means, for example to set only the next time. A timer that the card does not set again waits for the owner to remove it. The record of a miss stays until a time comes on time.
+- While a timer waits, the runtime reads the clock at least once a minute and again before it fires, because a timer counts only the time that the device is awake. A timer never fires before its time. A timer that the clock reads more than one read after its time missed it, because the app did not run or the device slept then. A missed time is not made up. Its event comes with `missed`, makes no call, and plays no emotion, so a greeting or a report of that time never comes late. The card updates its state and sets the next time. The record of a miss stays until a time comes on time.
+- A timer that missed, or whose event failed, and that the card did not set again, stays stalled. It has no next time and waits for the owner to remove it in the list of timers. A failed event does not run again, because a script fails the same way on the same input.
+- A timer runs at least once for each time. A crash after the event ran and before its result was stored runs the event again at the next start, because the state of a part and the timers live in two databases, and no transaction holds both. Cloudflare Durable Object alarms and Temporal activities also run at least once.
+- A clock that the owner sets back delays a timer, and a clock that jumps forward, a sleep, or a closed app makes it missed. A timer that missed several times runs once, as an alarm of a Chrome extension runs once after a sleep. The script computes the next time in the local time of the device, so a change of the time zone moves the next times that it computes.
+- When the owner stops a timer outside its card, an answer of its event that is still on its way sets no timer. A press that sets the timer again starts a new chain.
+- An approved change of the code of a recipe keeps the timers. The next event runs the new code with the state and the value that the old code left, as Temporal schedules, WorkManager, and Durable Objects leave old data to the new code. An event that fails stalls the timer, and nothing runs it again.
+- Turning off "always allow" for `timers` stops no chain that runs. The owner stops a chain in the list of timers.
+- A timer of a character that was deleted stays in the list until the owner removes it, because the list shows every timer of the account.
 - A timer runs on the device that set it. Cloud sync carries the text of a part and no timer, so another device shows the text and runs nothing.
 - The edit page of a recipe lists its repeating timers, with the next time, the words of the repeat, and the chat of the part, and the owner can stop each one. A one-shot timer is not listed.
-- An ask or a fetch goes on while the part is off the screen. A use that waits for the owner shows its question in every window that shows the part. A part keeps one use that waits, and a newer use refuses the older one.
+- An ask or a fetch goes on while the part is off the screen. A use that waits for the owner shows its question in every window that shows the part. The uses of one event wait in a row, and the owner answers them one by one, for example a fetch and a timer of "push every morning". A use of a newer event refuses the ones that wait.
 - A preview in Settings runs the same runtime in its view. It keeps its state there and sends nothing.
 
 ### A recipe keeps a storage only when its code asks

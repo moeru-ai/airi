@@ -2,10 +2,12 @@ import type { QuickJSContext, QuickJSHandle, QuickJSRuntime } from 'quickjs-emsc
 
 import type { Emotion } from '../../constants/emotions'
 
+import { errorMessageFrom } from '@moeru/std'
 import { millisecondsInSecond } from 'date-fns/constants'
 import { getQuickJS, shouldInterruptAfterDeadline } from 'quickjs-emscripten'
 
 import { EMOTION_VALUES } from '../../constants/emotions'
+import { atWallTime, dateParts } from './card-dates'
 
 /** An event that a part of a card sends to its script, for example a press on a cell of a Board. */
 export interface CardEvent {
@@ -36,9 +38,10 @@ export interface CardEffects {
   /** The character beside the chat shows `emotion`, one of the emotions of a reply. */
   act?: { emotion: Emotion }
   /**
-   * A timer of the card, by `name`: the event `{ name, value }` after `after` milliseconds, or at the time `at`, in
-   * milliseconds since the epoch, for example the next 8:00 that the script computes with `Date`. A new timer of a name
-   * replaces the one that waits. `every` marks a timer that comes again, and `stop` removes the timer of the name.
+   * A timer of the card, by `name`. It sends the event `{ name, value }`. `after` is a delay in milliseconds. `at` is a
+   * time in milliseconds since the epoch, for example the next 8:00 that the script computes with `Date`. A new timer
+   * of a name replaces the one that waits. `every` gives the words for a timer that comes again. `stop` removes the
+   * timer of the name.
    */
   wake?: CardWake | { name: string, stop: true }
   /** A request to the network. The response comes back as the event `name`. */
@@ -93,8 +96,8 @@ export interface CardFetchRequest {
 }
 
 /**
- * A wake fires at least this late. Each wake writes the part to the chat, which every window stores and draws, so a
- * card ticks at most once a second, as a clock with seconds does.
+ * A timer fires at least this late after the event that sets it. Each wake writes the part to the chat, which every
+ * window stores and draws, so a timer that sets itself again ticks at most once a second, as a clock with seconds does.
  */
 export const WAKE_MIN_MS = millisecondsInSecond
 
@@ -116,21 +119,37 @@ function textOf(value: unknown) {
   return typeof value === 'string' && value.trim() ? value : undefined
 }
 
+/** The effects that `on` can return. A key outside them drops. */
+const EFFECT_KEYS = ['update', 'end', 'send', 'ask', 'report', 'act', 'wake', 'fetch', 'open', 'save', 'store'] as const satisfies ReadonlyArray<keyof CardEffects>
+
 /**
  * Reads the return value of `on` into effects. A field of the wrong shape drops, and the others stay. A wake `after`
- * less than a second comes after a second. An emotion outside the emotions of a reply drops, and `notes` gets a line
- * about it, so the check of a recipe can tell the model.
+ * less than a second comes after a second. An emotion outside the emotions of a reply drops, and so does a key that
+ * is no effect, also inside `update`. `notes` gets a line about each, so the check of a recipe can tell the model.
  *
  * @example
  * effectsOf({ update: { state: { n: 1 } }, wake: { name: 'tick' }, ask: 'Your move?' })
- * // => { update: { state: { n: 1 } }, ask: { prompt: 'Your move?' } }, as a wake without `after` drops
+ * // => { update: { state: { n: 1 } }, ask: { prompt: 'Your move?' } }, as a wake without `at`, `after`, or `stop` drops
  */
 export function effectsOf(value: unknown, notes: string[] = []): CardEffects | undefined {
   if (typeof value !== 'object' || value === null)
     return undefined
   const raw = value as Record<string, unknown>
   const effects: CardEffects = {}
+  // A key that the host does not read drops without a sign, for example a timer that a card puts inside `update`, so the
+  // notes name each one.
+  const effectKeys: readonly string[] = EFFECT_KEYS
+  for (const key of Object.keys(raw)) {
+    if (!effectKeys.includes(key))
+      notes.push(`\`on\` returned "${key}", which is no effect, so it drops. The effects are ${EFFECT_KEYS.join(', ')}.`)
+  }
   const update = raw.update as { state?: unknown, text?: unknown } | undefined
+  if (typeof update === 'object' && update !== null) {
+    for (const key of Object.keys(update)) {
+      if (key !== 'state' && key !== 'text')
+        notes.push(`\`update\` takes only state and text, so "${key}" inside it drops.${effectKeys.includes(key) ? ` Return ${key} beside update.` : ''}`)
+    }
+  }
   if (typeof update === 'object' && update !== null && 'state' in update)
     effects.update = { state: update.state, ...(typeof update.text === 'string' ? { text: update.text } : {}) }
   if (raw.end === true)
@@ -211,14 +230,46 @@ const CALL_BUDGET_MS = 100
 const MEMORY_LIMIT_BYTES = 32 * 1024 * 1024
 
 /**
- * The helper that every card script has: `h(tag, props, ...children)` makes one element for `view`. It is plain
- * JavaScript inside the runtime, so it gives the script no reach outside.
+ * The helpers that every card script has. `h(tag, props, ...children)` makes one element for `view`. `dates` reads the
+ * date of a moment in a time zone or a calendar, and the moment of a time in a time zone, which QuickJS cannot without
+ * `Intl`: `dates.parts(at, { timeZone, calendar })` and `dates.at({ year, month, day, hour, minute }, timeZone)`. Both
+ * only compute, so they give the script no reach outside. The host function of `dates` leaves the global scope.
  */
 const PRELUDE = `globalThis.h = (tag, props, ...children) => ({
   tag,
   props: props ?? {},
   children: children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false && child !== true && child !== ''),
-})`
+})
+;(() => {
+  const call = globalThis.__dates
+  delete globalThis.__dates
+  const run = (kind, input) => {
+    const result = JSON.parse(call(kind, JSON.stringify(input)))
+    if ('error' in result)
+      throw new RangeError(result.error)
+    return result.value
+  }
+  globalThis.dates = Object.freeze({
+    parts: (at, options) => run('parts', { ...(options ?? {}), at }),
+    at: (wall, timeZone) => run('at', { wall, timeZone }),
+  })
+})()`
+
+/** Gives the prelude the host function of `dates`. It takes JSON text and returns `{ value }` or `{ error }` as JSON text. */
+function installDates(context: QuickJSContext) {
+  const call = context.newFunction('__dates', (kind, input) => {
+    try {
+      const request = JSON.parse(context.getString(input))
+      const value = context.getString(kind) === 'parts' ? dateParts(Number(request.at), request) : atWallTime(request.wall, request.timeZone)
+      return context.newString(JSON.stringify({ value }))
+    }
+    catch (error) {
+      return context.newString(JSON.stringify({ error: errorMessageFrom(error) ?? 'The date failed.' }))
+    }
+  })
+  context.setProp(context.global, '__dates', call)
+  call.dispose()
+}
 
 /**
  * A card script that runs in its own QuickJS runtime. A card exports `view(data, state)`, which returns the elements of
@@ -227,7 +278,8 @@ const PRELUDE = `globalThis.h = (tag, props, ...children) => ({
  * several cards by name in `cards`, as the module of a recipe does. The script keeps nothing between calls: the
  * producer made `data`, and the card writes `state` back to its part.
  *
- * The runtime has no host functions. Each function that a host injects is a permission that the owner grants.
+ * The runtime reaches nothing outside it. Its one host function computes dates for `dates` and reads no data. A host
+ * function that reached outside would be a permission that the owner grants.
  *
  * The runtime lives until `dispose`. The table withdraws the card first, so no part draws with a disposed script.
  */
@@ -250,6 +302,7 @@ export class CardScript {
     runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_BUDGET_MS))
     const context = runtime.newContext()
     try {
+      installDates(context)
       context.unwrapResult(context.evalCode(PRELUDE, 'prelude.js')).dispose()
       const evaluated = context.unwrapResult(context.evalCode(source, name, { type: 'module' }))
       // A module without top-level await settles at once. Its jobs run here, so its exports are ready.
@@ -372,6 +425,23 @@ export class CardScript {
     if ('error' in outcome)
       return { problem: `\`view\` threw: ${outcome.error}` }
     return { value: outcome.value }
+  }
+
+  /**
+   * Runs `run` with the clock of the script at `at`: `Date.now()` and `new Date()` read `at` plus the time that passes.
+   * The check of a recipe reads the event of a timer at the time that the timer fires, because a card that computes
+   * its next time from `Date.now()` sets it again only then. The clock goes back after `run`.
+   */
+  atTime<T>(at: number, run: () => T): T {
+    const shift = Math.round(at - Date.now())
+    const set = `globalThis.__realDate ??= Date; { const Real = globalThis.__realDate; globalThis.Date = class extends Real { constructor(...args) { if (args.length === 0) super(Real.now() + ${shift}); else super(...args) } static now() { return Real.now() + ${shift} } } }`
+    this.context.unwrapResult(this.context.evalCode(set, 'clock.js')).dispose()
+    try {
+      return run()
+    }
+    finally {
+      this.context.unwrapResult(this.context.evalCode('globalThis.Date = globalThis.__realDate', 'clock.js')).dispose()
+    }
   }
 
   /**

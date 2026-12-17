@@ -8,6 +8,7 @@ import { useDownload } from '@proj-airi/stage-ui/composables/download'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
 import { CardBodyFold } from '@proj-airi/stage-ui/libs/cards'
 import { readRecipeFile, recipeFileNameOf, recipeFileOf } from '@proj-airi/stage-ui/libs/recipe-file'
+import { useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { useStickersStore } from '@proj-airi/stage-ui/stores/modules/stickers'
 import { useRecipesStore } from '@proj-airi/stage-ui/stores/recipes'
 import { useToolCardsStore } from '@proj-airi/stage-ui/stores/tool-cards'
@@ -35,6 +36,7 @@ const { recipes } = storeToRefs(recipesStore)
 const toolCards = useToolCardsStore()
 const { replyCardsEnabled, replyCardFrequency, askQuestionsEnabled } = storeToRefs(toolCards)
 const stickers = useStickersStore()
+const { timers } = storeToRefs(useCardRuntimeStore())
 const reducedMotion = usePreferredReducedMotion()
 
 const KEY = 'settings.pages.modules.memory-long-term.recipes'
@@ -259,6 +261,7 @@ async function toggleRecipeEnabled(id: string, value: boolean) {
       </p>
       <!-- The hover outline grows 4px past the buttons, so they keep that space inside the page edge. -->
       <div :class="['m-1 flex flex-wrap gap-2']">
+        <Button size="sm" icon="i-mingcute:alarm-2-line" :label="t(`${KEY}.timers.button`, { count: timers.length }, timers.length)" @click="router.push('/settings/modules/memory-long-term-recipes/timers')" />
         <Button size="sm" icon="i-mingcute:file-import-line" :label="t(`${KEY}.import_button`)" @click="recipeFiles.open()" />
         <Button size="sm" variant="primary" icon="i-mingcute:add-circle-line" :label="t(`${KEY}.add_button`)" @click="choosingType = !choosingType" />
       </div>

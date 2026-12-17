@@ -49,13 +49,27 @@ mobile-tools:
   menu-unread: Menu, {count} unread notifications
 chat:
   card-permission:
-    model: 'This card asks the character: {purpose}'
-    network: 'This card loads from the network: {purpose}'
-    timers: 'This card sets a repeating timer ({every}): {purpose}'
+    model: 'Ask the character: {purpose}'
+    network: 'Load from the network: {purpose}'
+    timers: 'Set a repeating timer ({every}): {purpose}'
     allow-once: Allow once
     allow-always: Always allow
     deny: Don't allow
   timers:
+    title: Timers
+    count: '{count} timer | {count} timers'
+    empty: No timers
+    groups:
+      repeating: Repeating
+      once: One-time
+    next: Next {when}
+    missed: Missed {when}
+    in: in "{title}"
+    stalled:
+      missed: Missed
+      failed: Failed
+    stop: Stop
+    remove: Remove
     when:
       yesterday: Yesterday {time}
       today: Today {time}

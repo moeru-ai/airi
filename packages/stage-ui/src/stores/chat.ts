@@ -49,6 +49,7 @@ import { getSpeechBusContext, voiceGenerationEnded } from '../services/speech/bu
 import { projectApprovalHistory } from '../tools/approval-projection'
 import { ASK_QUESTIONS_TOOL_NAME, askQuestionsContent, composeAskQuestionsPrompt, createAskQuestionsTool } from '../tools/ask-questions'
 import { createCardEventTool } from '../tools/card-event'
+import { createTimerTools, LIST_TIMERS_TOOL_NAME, listTimersContent } from '../tools/card-timers'
 import { composeDrawCardPrompt, createDrawCardTool, DRAW_CARD_TOOL_NAME, drawCardContent } from '../tools/draw-card'
 import { createJudgeRecipeTool, judgmentSkillText } from '../tools/judge-recipe'
 import { projectMcpCatalogHistory } from '../tools/mcp-catalog-projection'
@@ -766,6 +767,15 @@ export const useChatStore = defineStore('chat', () => {
         const userId = chatSession.index?.userId
         return userId ? storedFor(script, await recipeStorage.load(recipe.id, userId)) : null
       }),
+      // Only cards set timers, so the timers of every conversation come with the cards of usable recipes.
+      ...usable.some(recipe => recipe.module && recipe.cards?.length)
+        ? await createTimerTools({
+            timers: () => cardRuntime.timers,
+            stop: key => cardRuntime.stopTimer(key),
+            recipeName: id => recipes.recipes.find(recipe => recipe.id === id)?.name,
+            conversation: id => chatSession.sessionMetas[id]?.title,
+          })
+        : [],
     ]
     // A recipe's own session runs only that recipe, with its tools and its cards. It cannot start recipes, save them, or
     // choose silence.
@@ -1391,7 +1401,7 @@ export const useChatStore = defineStore('chat', () => {
       createMinecraftContext,
     ],
     // A card that the model draws and the questions that it asks are part of its reply, so the reply shows them, not the calls.
-    toolContents: { [DRAW_CARD_TOOL_NAME]: drawCardContent, [ASK_QUESTIONS_TOOL_NAME]: askQuestionsContent, [SHOW_PART_TOOL_NAME]: showPartContent },
+    toolContents: { [DRAW_CARD_TOOL_NAME]: drawCardContent, [ASK_QUESTIONS_TOOL_NAME]: askQuestionsContent, [SHOW_PART_TOOL_NAME]: showPartContent, [LIST_TIMERS_TOOL_NAME]: listTimersContent },
     createId: nanoid,
     unwrapMessage: message => toRaw(message),
     onStateChange: syncRuntimeState,
@@ -1911,7 +1921,11 @@ export const useChatStore = defineStore('chat', () => {
     const { sessionId, turnId } = event.turn
     await cancelTurn(event.turn)
     const running = requests.has(JSON.stringify([sessionId, turnId]))
-    if (running || (await chatSession.loadSession(sessionId) && chatSession.getSessionMessages(sessionId).some(message => message.id === turnId)))
+    // A session that does not load cannot tell whether it holds the turn, so the voice keeps the interruption and tries
+    // again.
+    if (!running && !await chatSession.loadSession(sessionId))
+      throw new Error('Cannot read the session of the interruption')
+    if (running || chatSession.getSessionMessages(sessionId).some(message => message.id === turnId))
       await chatSession.recordInterruption(event)
     return { status: 'acknowledged' as const }
   }

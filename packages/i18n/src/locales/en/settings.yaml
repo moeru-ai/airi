@@ -1358,6 +1358,15 @@ pages:
         discard: Discard changes
         edit_title: Edit recipe
         new_title: New recipe
+        repeating_timers: Repeating timers
+        timers:
+          title: Timers
+          button: Timers | Timers {count} | Timers {count}
+          description: A timer that is due while the app is closed or the device sleeps is marked as missed. It does not run later.
+          always:
+            title: Permission for repeating timers
+            description: When on, the cards of the recipe set repeating timers without asking.
+            label: Always allow the repeating timers of {name}
         missing: This recipe is gone.
         permissions:
           title: Permissions

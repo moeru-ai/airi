@@ -9,23 +9,34 @@ import { storage } from '../storage'
 const keyOfUser = (userId: string) => `local:card-wakes/${userId}`
 
 /**
- * A timer of a card on this device, and the part that it notifies. The data and the text of the part, and the
- * character of its chat, let the owner of the timers show a new part of the card when the chat of the old one is
- * archived or deleted.
+ * A timer of a card on this device, and the part that it notifies. The data, the state, and the text that the part had
+ * last, and the character of its chat, let the owner of the timers show a new part of the card that goes on from them
+ * when the chat of the old one is archived or deleted.
  */
 export interface CardTimerEntry extends CardTimer {
   sessionId: string
   messageId: string
   partId: string
   kind: string
-  /** The name of the timer. An entry without a name points at a part that keeps one timer in its `wake`. */
+  /**
+   * The name of the timer. An entry of the release before named timers has none, and its part keeps the timer in its
+   * `wake`. The start of the timers names it once.
+   */
   name?: string
   /**
    * The last time that the timer missed, because the app did not run or the device slept then. The record stays until a
-   * time comes on time. When `missed` equals `at`, the card did not set the timer again, and it waits for the owner.
+   * time comes on time.
    */
   missed?: number
+  /**
+   * The timer has no next time and waits for the owner to remove it: its time was missed, or its event failed, and the
+   * card did not set it again.
+   */
+  stalled?: 'missed' | 'failed'
+  /** When the card set the timer. A timer set before its recipe last turned on leaves, see `Recipe.enabledAt`. */
+  setAt?: number
   data?: unknown
+  state?: unknown
   text?: string
   characterId?: string
 }
@@ -61,6 +72,23 @@ export class CardTimerIndex {
     const entries = await this.load()
     entries.set(cardTimerKey(timer), timer)
     await this.save(entries)
+  }
+
+  /**
+   * Changes the timers that `test` picks with `next`, in one save, and returns the changed timers. A change of the place
+   * of a timer changes its key, so a move of every timer of a part never saves half of them.
+   */
+  async update(test: (timer: CardTimerEntry) => boolean, next: (timer: CardTimerEntry) => CardTimerEntry) {
+    const entries = await this.load()
+    const changed = [...entries].filter(([, timer]) => test(timer)).map(([key, timer]) => [key, next(timer)] as const)
+    if (!changed.length)
+      return []
+    for (const [key] of changed)
+      entries.delete(key)
+    for (const [, timer] of changed)
+      entries.set(cardTimerKey(timer), timer)
+    await this.save(entries)
+    return changed.map(([, timer]) => timer)
   }
 
   /** Removes the timers that `test` picks, and returns them. */

@@ -14,6 +14,7 @@ import { useI18n } from 'vue-i18n'
 import CardNodeView from './card-node-view'
 
 import { useDownload } from '../../../../composables/download'
+import { useCardTimerLabels } from '../../../../composables/use-card-timer-labels'
 import { useBubbleCardContext } from '../../../../libs/bubble-cards'
 import { CARD_READ_LIMIT_BYTES, fetchForCard } from '../../../../libs/bubble-cards/card-fetch'
 import { readCardNode } from '../../../../libs/bubble-cards/card-node'
@@ -60,10 +61,6 @@ const place = computed(() => {
   return !context.preview && messageId ? { sessionId, messageId, partId: props.part.id, kind: props.part.kind } : undefined
 })
 
-/**
- * Whether the part takes no events. In the chat, a part takes events until its card ends it, or a newer part of its
- * kind comes, so the owner can play on while the chat goes on. An archived chat takes none.
- */
 /** The icon of the question of each capability, in the icons of the cards. */
 const HELD_ICONS: Record<CardHeldUse['kind'], string> = { model: 'i-tabler:sparkles', network: 'i-tabler:world', timers: 'i-tabler:alarm' }
 
@@ -71,6 +68,16 @@ const HELD_ICONS: Record<CardHeldUse['kind'], string> = { model: 'i-tabler:spark
 const reducedMotion = usePreferredReducedMotion()
 const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
 
+/** When a repeating timer of the question comes: the words of its card, or else its next time. */
+const { whenOf } = useCardTimerLabels()
+function timerWords(timer: CardHeldUse['timer']) {
+  return timer ? timer.every ?? whenOf(timer.at) : ''
+}
+
+/**
+ * Whether the part takes no events. In the chat, a part takes events until its card ends it, or a newer part of its
+ * kind comes, so the owner can play on while the chat goes on. An archived chat takes none.
+ */
 const locked = computed(() => {
   if (context.preview)
     return false
@@ -142,7 +149,7 @@ watch(() => context.preview, (on) => {
 /** Arms a timer of the preview. The script sets the next time of a timer that comes again, from its event. */
 function armPreviewTimer(name: string, timer: CardTimer) {
   previewTimers.arm(name, timer.at, () => {
-    void preview?.dispatch({ name, value: timer.value }, 'wake', { allows: [...(timer.allows ?? [])] })
+    void preview?.dispatch({ name, value: timer.value }, 'wake', { allows: [...(timer.allows ?? [])], fromTimer: { name, repeats: Boolean(timer.repeats) } })
   })
 }
 
@@ -337,7 +344,7 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
         >
           <div :class="['flex items-start gap-2']">
             <span :class="[HELD_ICONS[held.kind], 'shrink-0 text-base', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
-            <span :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ t(`stage.chat.card-permission.${held.kind}`, { purpose: held.purpose, every: held.timer?.every ?? '' }) }}</span>
+            <span :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ t(`stage.chat.card-permission.${held.kind}`, { purpose: held.purpose, every: timerWords(held.timer) }) }}</span>
           </div>
           <div :class="['flex flex-wrap items-center gap-2']">
             <Button size="sm" :label="t('stage.chat.card-permission.allow-once')" @click="decide('once')" />

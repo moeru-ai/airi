@@ -95,8 +95,9 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       }
       // Each kind of event runs once, so a list of a hundred cells costs one call. A wake that an event sets runs too.
       const seen = new Set<string>()
-      // A wake runs with the state that the event before it kept, as it does in the chat.
-      const queue: Array<{ event: CardEvent, state: unknown, action?: true }> = (reading.node ? eventsOf(reading.node) : []).map(event => ({ event, state: null }))
+      // A wake runs with the state that the event before it kept, as it does in the chat. Its event follows from a timer,
+      // and runs at the time that the timer fires.
+      const queue: Array<{ event: CardEvent, state: unknown, action?: true, fromTimer?: number }> = (reading.node ? eventsOf(reading.node) : []).map(event => ({ event, state: null }))
       // The actions of the card run with their examples, as the model sends them.
       const listed = script.explainActions(card.data, null, card.name)
       if ('problem' in listed) {
@@ -114,7 +115,7 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       const moved = new Map<string, unknown>()
       // The storage of the recipe starts empty, and each event reads what the events before it kept.
       let stored: unknown = null
-      for (const { event, state: queued, action } of queue) {
+      for (const { event, state: queued, action, fromTimer } of queue) {
         const phase = event.value && typeof event.value === 'object' && 'phase' in event.value ? event.value.phase : undefined
         // An action can share its name with a button and take a value of another shape, so its example runs on its own.
         const key = `${action ? 'action' : 'element'}:${event.name}:${JSON.stringify(phase ?? 'press')}`
@@ -124,29 +125,42 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
           break
         seen.add(key)
         const state = phase === 'end' && moved.has(event.name) ? moved.get(event.name) : queued
-        const outcome = script.explainOn(event, card.data, state, card.name, stored)
+        const outcome = fromTimer === undefined
+          ? script.explainOn(event, card.data, state, card.name, stored)
+          : script.atTime(fromTimer, () => script.explainOn(event, card.data, state, card.name, stored))
         if ('problem' in outcome) {
           problems.push(`Card "${card.name}": ${outcome.problem}`)
           continue
         }
         problems.push(...outcome.notes.map(note => `Card "${card.name}": ${note}`))
+        // An action runs when the owner asks the character in words. An action that its own example leaves without an
+        // effect is one that `on` does not take, so the character presses it and nothing happens.
+        if (action && !outcome.effects)
+          problems.push(`Card "${card.name}": the action "${event.name}" with its example ${JSON.stringify(event.value ?? null)} returns nothing from \`on\`, so it changes nothing when you send it. Make \`on\` take this value, or give the parameters and the example the value that \`on\` reads from \`event.value\`.`)
         if (outcome.effects?.store)
           stored = outcome.effects.store.value
         if (phase === 'move')
           moved.set(event.name, outcome.effects?.update ? outcome.effects.update.state : state)
+        // The runtime counts a timer as repeating by what the card does: a wake with `every`, or a wake that the event of
+        // a timer sets. The check uses the same rule.
+        const wake = outcome.effects?.wake && !('stop' in outcome.effects.wake) ? outcome.effects.wake : undefined
         const needs: Array<[unknown, string, string]> = [
           [outcome.effects?.ask, 'model', 'asks the character'],
           [outcome.effects?.fetch, 'network', 'fetches from the network'],
           [outcome.effects?.open ?? outcome.effects?.save, 'files', 'opens or saves a file'],
-          [outcome.effects?.wake && 'every' in outcome.effects.wake && outcome.effects.wake.every, 'timers', 'sets a repeating timer'],
+          [wake && (fromTimer || wake.every), 'timers', 'sets a repeating timer'],
         ]
         for (const [effect, capability, use] of needs) {
           if (effect && !capabilities.includes(capability))
             problems.push(`Card "${card.name}": \`on\` ${use} on "${event.name}", so the recipe must declare the capability "${capability}" in permissions, with its purpose.`)
         }
-        const wake = outcome.effects?.wake
-        if (wake && !('stop' in wake))
-          queue.push({ event: { name: wake.name, value: wake.value }, state: outcome.effects?.update ? outcome.effects.update.state : state })
+        // A timer that comes again shows its words in the question of the card when it is set, and in the list of timers.
+        if (wake && fromTimer && !wake.every)
+          problems.push(`Card "${card.name}": the event "${event.name}" of a timer sets the timer "${wake.name}", so it comes again. Give that wake \`every\` wherever the card sets it, the words for when it comes, for example \`every: "weekdays at 07:00"\`.`)
+        if (wake) {
+          const at = 'at' in wake ? wake.at : Date.now() + wake.after
+          queue.push({ event: { name: wake.name, value: wake.value }, state: outcome.effects?.update ? outcome.effects.update.state : state, fromTimer: at })
+        }
       }
     }
     return problems

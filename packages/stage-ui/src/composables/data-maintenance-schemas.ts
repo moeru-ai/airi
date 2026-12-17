@@ -1,3 +1,4 @@
+import { RECIPE_PERMISSION_KINDS } from '@proj-airi/core-agent'
 import { turboLaneSchema } from '@proj-airi/stage-shared/terminal-approval'
 
 import * as v from 'valibot'
@@ -59,7 +60,7 @@ export const recipeCardsSchema = v.pipe(
 
 /** A capability that the code of a recipe uses. `allowed` stays on this device and never goes into a file. */
 export const recipePermissionSchema = v.strictObject({
-  kind: v.picklist(['network', 'files', 'model', 'timers']),
+  kind: v.picklist(RECIPE_PERMISSION_KINDS),
   purpose: v.string(),
   allowed: v.optional(v.boolean()),
 })
@@ -86,6 +87,7 @@ const recipeSchema = v.strictObject({
   id: v.string(),
   source: v.picklist(['user', 'model', 'imported']),
   enabled: v.boolean(),
+  enabledAt: v.optional(v.number()),
   approved: v.boolean(),
   replaces: v.optional(v.string()),
   base: v.optional(v.strictObject(recipeContentEntries)),

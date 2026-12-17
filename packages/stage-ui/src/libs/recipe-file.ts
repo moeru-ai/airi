@@ -1,5 +1,7 @@
 import type { RecipeFields } from '../stores/recipes'
 
+import { RECIPE_PERMISSION_KINDS } from '@proj-airi/core-agent'
+
 import * as v from 'valibot'
 
 import { recipeCardsSchema, recipeDecisionActionSchema, recipeDecisionQuestionSchema } from '../composables/data-maintenance-schemas'
@@ -24,7 +26,7 @@ const recipeFileSchema = v.object({
     background: v.optional(v.boolean()),
     module: v.optional(v.string()),
     cards: v.optional(recipeCardsSchema),
-    permissions: v.optional(v.array(v.strictObject({ kind: v.picklist(['network', 'files', 'model', 'timers']), purpose: v.string() }))),
+    permissions: v.optional(v.array(v.strictObject({ kind: v.picklist(RECIPE_PERMISSION_KINDS), purpose: v.string() }))),
   }),
 })
 

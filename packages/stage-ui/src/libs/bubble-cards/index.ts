@@ -112,6 +112,17 @@ export function recipeCardKind(recipeId: string, name: string) {
   return `recipe/${recipeId}/${name}`
 }
 
+/**
+ * The id of the recipe in a kind that {@link recipeCardKind} made, or an empty string for a kind of another card.
+ *
+ * @example
+ * recipeIdOfCardKind('recipe/user:abc/board')
+ * // => 'user:abc'
+ */
+export function recipeIdOfCardKind(kind: string) {
+  return kind.startsWith('recipe/') ? kind.split('/')[1] ?? '' : ''
+}
+
 /** The registration that brings a card. The table records it, and the settings page names it on the card. */
 export type BubbleCardOwner
   = | { type: 'official' }

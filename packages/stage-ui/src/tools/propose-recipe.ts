@@ -1,11 +1,11 @@
-import type { DecisionAction, Recipe, RecipeCard, RecipeContent } from '@proj-airi/core-agent'
+import type { DecisionAction, Recipe, RecipeCard, RecipeContent, RecipePermission } from '@proj-airi/core-agent'
 import type { Tool } from '@xsai/shared-chat'
 import type { InferOutput } from 'valibot'
 
 import type { RecipeContentKey } from '../libs/recipe-content'
 import type { ApprovalRequest, ApprovalRow, ApprovalText } from './approval'
 
-import { MODEL_DECIDES_STEPS } from '@proj-airi/core-agent'
+import { MODEL_DECIDES_STEPS, RECIPE_PERMISSION_KINDS } from '@proj-airi/core-agent'
 import { rawTool } from '@xsai/tool'
 import { isEqual } from 'es-toolkit'
 import { array, boolean, description, maxLength, minLength, nullable, picklist, pipe, regex, safeParse, strictObject, string, summarize } from 'valibot'
@@ -20,6 +20,16 @@ export const PROPOSE_RECIPE_TOOL_NAME = 'builtIn_proposeRecipe'
 export const READ_RECIPE_TOOL_NAME = 'builtIn_readRecipe'
 
 /** How to propose a recipe. The tool's description carries it, with the elements of card scripts at the end. */
+/** What each capability lets the code of a recipe do. The prompt and the schema of a permission both read it. */
+const PERMISSION_USES: Record<RecipePermission['kind'], string> = {
+  model: 'a card asks you through the effect ask',
+  network: 'a card fetches',
+  files: 'a card opens or saves a file',
+  timers: 'a card sets a timer that comes again: a wake with `every`, or a wake that the event of a timer sets',
+}
+
+const permissionUses = RECIPE_PERMISSION_KINDS.map(kind => `"${kind}": ${PERMISSION_USES[kind]}`).join('. ')
+
 const PROPOSE_RECIPE_DESCRIPTION = [
   'Save a recipe: a reusable skill of yours. It holds steps, and it can bring cards that show things in the chat and take presses.',
   'Propose a recipe when the owner asks for one, and also when the owner wants an ability that you do not have yet. The owner does not have to say "recipe". A single answer that needs no new ability needs no recipe.',
@@ -61,18 +71,23 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '  - `report: text` tells the conversation one line in the name of the card, and you answer it there. Every card that has an end or a result reports it.',
   '  - `end: true` ends the activity of the card, for example when a game is over. The card keeps its look and takes no more events. Until then the card takes events, also when newer cards of its kind come.',
   '  - `wake: { after, name, value }` sets a timer that sends the card the event `{ name, value }` after `after` milliseconds, at least 1000, for example for the end of a timer. `wake: { at, name, value }` sends it at the time `at`, in milliseconds since the epoch: compute it with `Date`. A card keeps one timer of each name, and a new one replaces it. `wake: { name, stop: true }` stops the timer of the name, and `end` stops all of them.',
-  '  - A timer that comes again sets only its next time, with `every`: the words for when it comes, in the language of the owner, for example `every: "weekdays at 06:00"`. The owner sees these words in the list of timers. In the event of the timer, compute the next time with `Date` and return the same wake again. So the script decides which days count, for example the work days of the owner or a birthday. A timer with `every` needs the capability "timers": the card asks the owner the first time, and a timer that the owner does not allow comes back as `{ name, value: { refused: true, reason } }`.',
-  '  - A timer goes on while the card is off the screen, after a restart, and after its chat is archived or deleted. When the app is closed or the device sleeps at the time of a timer, its event comes later with `missed`, the time that it missed, and the owner sees the miss in the list of timers. Skip what the timer does, for example a greeting, and set only the next time. When the card is gone, a new card of the same kind shows in the chat that you use now, with the same `data` and an empty state, and takes the event. Keep in `store` what must last beyond one card.',
+  '  - A timer that comes again sets only its next time, with `every`: the words for when it comes, in the language of the owner, for example `every: "weekdays at 06:00"`. Give `every` each time the card sets that timer, also the first time, so the card asks the owner once, when the timer is set, and the list of timers shows these words. In the event of the timer, compute the next time with `Date`, or with `dates` for another time zone or calendar, and return the same wake again. So the script decides which days count, for example the work days of the owner or a birthday. A timer that comes again needs the capability "timers".',
+  '  - A card runs nothing before its first event, so set the first time of a timer in an event that comes: a press on the card, or an action that you send with `builtIn_cardEvent` right after you show the card, for example `start`. A timer that only its own event sets never starts.',
+  '  - When the owner does not allow a timer, or stops it outside the card, the card gets the event of the timer with `{ refused: true, reason }` or `{ stopped: true }` as its value. Read `event.value` first and show the card as stopped: such an event sets no timer.',
+  '  - A timer goes on while the card is off the screen, after a restart, and after its chat is archived or deleted. When the card is gone, a new card of the same kind shows in the chat that you use now, with the same `data`, state, and text, and takes the event.',
+  '  - When the app is closed or the device sleeps at the time of a timer, its event comes later with `event.missed`, the time that it missed. A missed time is not made up: that event makes no ask, fetch, or report and shows no emotion. Use it to update the card and set the next time.',
   '  - Every timer belongs to a card, so a reminder is a small card too, for example its time and a button that stops it. When the owner stops a timer outside the card, the card gets the event `{ name, value: { stopped: true } }`. To show time that passes, use `redraw` and no wake on each second.',
   '  - `fetch: { url, name, method, body, type }` loads from the network. The response comes back as the event `{ name, value }`, where value is `{ status, ok, body }`, `{ refused: true, reason }`, or `{ error }`. A fetch needs the capability "network".',
   '  - `open: { name, accept }` lets the owner pick a file. Its text comes back as the event `{ name, value: { name, type, text } }`. `save: { fileName, text, type, name }` gives the owner a file to save, and with `name` the event `{ name, value: { fileName } }` comes back after it. Both need the capability "files".',
   '  - `send: text` sends a message as if the owner wrote it. Use it only when the owner wants to say that text.',
   '  - `act: { emotion }` shows your feeling on you, the character beside the chat. `emotion` is one of happy, sad, angry, think, surprised, awkward, question, curious, and neutral.',
   '  - A press of the owner allows one ask, one fetch, and one report in the events that follow it, its answers and its wakes. Without a press, a card makes each of them at most once a minute, for example a fetch on an hourly wake. A call over that comes back as `{ refused: true, reason: "limit" }`, and the event that brings a refusal makes no call. An emotion needs no share. `send`, `open`, and `save` work only on a press.',
-  '  - An event from `builtIn_cardEvent` works as a press of the owner. Its ask and its report come back to you in the result, and you answer the ask with the event that it names. Its `fetch` uses the call that the card makes without a press, at most once a minute. An event that returns `send`, `open`, or `save` changes nothing, and the owner presses it on the card.',
+  '  - An event from `builtIn_cardEvent` works as a press of the owner. Its ask and its report come back to you in the result, and you answer the ask with the event that it names. Its `fetch` uses the call that the card makes without a press, at most once a minute. An event that returns `send`, `open`, or `save` changes nothing, and the owner presses it on the card. For a card that you show in the same reply, the result is only `waits`, and its ask and its report go out after the reply.',
   '- `actions(data, state, stored)` lists what you can do on the card when the owner asks you, by voice or in text. It returns a list of `{ name, description, parameters, example }`, in the shape of a tool: `name` is the event that `on` gets, `parameters` is the JSON Schema of the value, and `example` is a value that the check sends. Name what the owner means, for example `drink` with a count, `rotate` with degrees, or `move` with squares, also for a control that the hand drags, and let `on` turn the value into the state. List only what the card takes now, for example a move only on the turn of the owner. Every card that the owner works by hand lists its actions.',
   '- A recipe has a storage only when its module exports `storage = { version: 1 }`. Without it, `stored` is null and `store` drops. Declare it only when a card must remember across parts. When a change gives the stored value a new shape, raise `version` and export `storage.migrate(value, fromVersion)`, which returns the old value in the new shape. Without migrate, the cards lose what they stored, and the approval card tells the owner. When the shape stays, keep the version.',
   '- The script keeps the state and runs any logic in JavaScript, for example the rules of a game or the math of a drawing. It reaches nothing outside its card except through these effects.',
+  '- QuickJS has no `Intl`. `dates.parts(at, { timeZone, calendar })` gives `{ year, month, day, hour, minute, second, weekday, leap }` of a moment in a time zone, for example "Asia/Tokyo", and in a calendar, for example "chinese" for the lunar calendar, where `leap` marks a leap month. `dates.at({ year, month, day, hour, minute }, timeZone)` gives the moment of a time on a Gregorian date in a time zone. `month` counts from 1, and `weekday` 0 is Sunday. Without a time zone, both use the time of this device.',
+  '- Show a time as the owner reads a clock: the time of this device, with no time zone. Name a time zone only for a time in another city, in words, for example "Tokyo time 21:00" in the language of the owner, and never as a code such as "Asia/Tokyo".',
   '- A game with the owner keeps one card: the owner plays on the card, and the card asks you for your move. To change a card that is already in the chat from your reply, call `builtIn_cardEvent` instead of showing a new part. `builtIn_showPart` returns the id of each part, and `builtIn_cardEvent` takes it when the chat shows more than one card of a kind, for example two reminders.',
   '',
   '## You take part',
@@ -80,11 +95,13 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   'You are the companion of the owner, so a card is something the owner does with you, also when the owner did not say so. Bring yourself into each card where you have a part:',
   '- When the activity has a partner, for example a game, a quiz, or a drill with a reply, take your turns with `ask`. Ask for your move and a `line`, a short reply in your own voice: the card shows the line, and you say it. The script keeps the rules, and you choose your move and your words.',
   '- Before you write the card, find where its activity ends or gives a result: a game or a round ends, a goal or a record is reached, a streak grows or breaks, a timer ends, or a puzzle is solved. The event that reaches that moment must return `report` with one line about it, so you answer the owner in the chat. Only a card without an end or a result, such as a reference or a converter, reports nothing.',
+  '- When the owner wants you to react to what happens on the card, for example to praise a right answer, cheer a goal, comfort a bad mood, judge an answer, or explain a word that the owner does not know, the event of that moment asks you for a `line`, and you say it at once. A report reaches you later as a message in the chat, so it fits the end, and a line fits a reaction.',
+  '- A guide that the owner follows step by step, for example cooking, breathing, a workout, or a bedtime routine, asks you for a short `line` at each step that the owner starts, so you say the step with your voice.',
   '- At those moments, also show your feeling with `act`, so you react beside the chat as the owner plays.',
   '- A step that the script can compute alone, for example a sum, a count, or a lookup, needs no ask. Each ask costs a model call and a wait.',
   '',
   '- The module can also export `tools`: `tools.<name> = { description, parameters, run(input, stored) }`, where parameters is a JSON Schema of an object with its `required` fields. While the recipe is on, you can call each tool to compute in JavaScript, for example the rules of a game, or to read the storage.',
-  '- `permissions` lists each capability that the code uses, with one sentence of purpose that the owner reads when the card asks: "model" for ask, "network" for fetch, and "files" for open and save.',
+  `- \`permissions\` lists each capability that the code uses, with one sentence of purpose that the owner reads when the card asks. ${permissionUses}.`,
   '- A recipe is used again later, so make it and each card fit the kind of use, not only this request: a timer, not a noodle timer. The card reads what changes between uses from `data`, for example names, numbers, items, durations, or sizes, and the script keeps only the rules. You give the data each time you show the card with `builtIn_showPart`.',
   '- Before you write a card, list what can differ the next time: the players, the items, the amounts, the level, the duration. Each of them comes from `data`, and the example gives this use. Only a card that is the same in every use, for example a breathing circle, reads nothing from `data`.',
   '- Each card needs an example part, so the owner sees the card work before saving. The example shows one use. The approval card draws the examples, so draw no other card of them in your reply.',
@@ -93,6 +110,7 @@ const PROPOSE_RECIPE_DESCRIPTION = [
   '',
   `To change a recipe, also one that waits for approval, read it with ${READ_RECIPE_TOOL_NAME}. Then call this tool with recipe set to its name, and give only what changes: a null field keeps its value. name, description, style, and background are always given.`,
   '- Change parts of the code with moduleEdits. Each find is text that occurs exactly once in the code now, and replace takes its place. Give module only to write the whole code again.',
+  '- A timer that waits keeps running after the change, and its next event runs the new code with the state and the `value` that the old code left. So the new code also reads the old shape of the state and of each timer value.',
   '- cards and permissions replace the whole list when you give them.',
   '- An approved recipe runs on as it is until the owner approves the change. Its parts in the chat take the new cards then.',
   '- The owner can also ask for changes on the card. Then the recipe waits as it is, and you change it the same way, with only those changes.',
@@ -128,7 +146,7 @@ const cardSchema = strictObject({
 })
 
 const permissionSchema = strictObject({
-  kind: pipe(picklist(['model', 'network', 'files', 'timers']), description('model: a card asks you through the effect ask. network: a card fetches. files: a card opens or saves a file. timers: a card sets a repeating timer.')),
+  kind: pipe(picklist(RECIPE_PERMISSION_KINDS), description(`${permissionUses}.`)),
   purpose: pipe(string(), minLength(1), maxLength(200), description('What the recipe uses it for, in one sentence for the owner.')),
 })
 

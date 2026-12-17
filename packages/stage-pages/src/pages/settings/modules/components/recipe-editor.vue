@@ -7,11 +7,12 @@ import type { AnswerRow, RecipeForm } from './recipe-drafts'
 
 import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { HOST_LANES } from '@proj-airi/stage-shared/terminal-approval'
-import { ChatRecipeCardsPreview } from '@proj-airi/stage-ui/components'
+import { CardTimerList, ChatRecipeCardsPreview, timerRepeats } from '@proj-airi/stage-ui/components'
 import { CARD_HELD_KINDS } from '@proj-airi/stage-ui/libs/bubble-cards/part-runtime'
 import { storageOf } from '@proj-airi/stage-ui/libs/bubble-cards/recipe-card-check'
 import { formatBytes } from '@proj-airi/stage-ui/libs/inference'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
+import { useCardRuntimeStore } from '@proj-airi/stage-ui/stores/chat/card-runtime'
 import { useRecipeStorageStore } from '@proj-airi/stage-ui/stores/recipe-storage'
 import { Button, Checkbox, FieldCheckbox, FieldInput, FieldSelect, FieldTextArea, FieldValues } from '@proj-airi/ui'
 import { refDebounced } from '@vueuse/core'
@@ -38,6 +39,10 @@ const emit = defineEmits<{
   /** The owner rejects the proposal or the new version, which then goes. */
   (e: 'reject'): void
 }>()
+
+const cardRuntime = useCardRuntimeStore()
+/** The repeating timers that the cards of this recipe set, in every conversation. */
+const recipeTimers = computed(() => props.recipe ? cardRuntime.timers.filter(timer => timer.recipeId === props.recipe?.id && timerRepeats(timer)) : [])
 
 const { t, locale } = useI18n()
 const KEY = 'settings.pages.modules.memory-long-term.recipes'
@@ -447,6 +452,14 @@ function discard() {
               {{ recipe?.approved ? t(`${KEY}.permissions.approved_note`) : t(`${KEY}.permissions.pending_note`) }}
             </p>
           </div>
+        </section>
+
+        <!-- The repeating timers that the cards of this recipe set. The page of the timers lists the one-time ones too. -->
+        <section v-if="recipeTimers.length" :class="['flex flex-col', 'gap-2']">
+          <h2 :class="['text-sm font-medium']">
+            {{ t(`${KEY}.repeating_timers`) }}
+          </h2>
+          <CardTimerList :timers="recipeTimers" :grouped="false" :show-recipe="false" />
         </section>
 
         <!-- The desktop lanes on which a turn that a card of this recipe started keeps the Auto or Full of its session. -->

@@ -1,0 +1,124 @@
+import type { ChatSlicesPart, ToolContent } from '@proj-airi/core-agent'
+import type { Tool } from '@xsai/shared-chat'
+
+import type { CardTimerView } from '../stores/chat/card-runtime'
+
+import { rawTool } from '@xsai/tool'
+import { formatISO } from 'date-fns'
+import { nanoid } from 'nanoid'
+import { array, description, literal, minLength, object, optional, parseJson, pipe, safeParse, strictObject, string } from 'valibot'
+import { toJsonSchema } from 'xsschema'
+
+import { CARD_EVENT_TOOL_NAME } from './card-event'
+
+export const LIST_TIMERS_TOOL_NAME = 'builtIn_listTimers'
+export const STOP_TIMER_TOOL_NAME = 'builtIn_stopTimer'
+
+/** The kind of the official card that lists the timers. It reads the timers as they are now, so its data is empty. */
+export const TIMERS_PART_KIND = 'timers'
+
+/** A timer as the model reads it. Times are ISO 8601 in the time of this device. */
+interface ListedTimer {
+  key: string
+  recipe?: string
+  /** The text of the card that set it. */
+  card?: string
+  /** The words of the card for when it comes again. */
+  every?: string
+  next: string
+  missed?: string
+  /** The timer has no next time: its time was missed or its event failed, and the card did not set it again. */
+  stalled?: 'missed' | 'failed'
+  conversation?: string
+}
+
+/**
+ * What the list tool returns. The model reads it as JSON.
+ * - `shown`: the reply shows the card of the timers, which `part` names, and `timers` lists them.
+ */
+interface ListTimersResult { status: 'shown', part: string, timers: ListedTimer[] }
+
+/**
+ * What the stop tool returns.
+ * - `stopped`: the timer is gone, and its card got the event of the timer with `{ stopped: true }`.
+ * - `problems`: no timer has the key. Nothing changed.
+ */
+type StopTimerResult = { status: 'stopped' } | { status: 'problems', problems: string[] }
+
+const listTimersParameters = strictObject({})
+const stopTimerParameters = strictObject({
+  key: pipe(string(), minLength(1), description(`The key of a timer, as ${LIST_TIMERS_TOOL_NAME} returned it.`)),
+})
+
+// A finished call holds its result as JSON text. The text of the card names the timers as the call listed them.
+const recordedResultSchema = pipe(string(), parseJson(), object({
+  status: literal('shown'),
+  part: string(),
+  timers: array(object({ next: string(), every: optional(string()), card: optional(string()) })),
+}))
+
+/** The card of the timers that a finished list call adds to the reply. Its text names the timers for copy and the model. */
+function timersPartOf(_args: string, result: unknown): ChatSlicesPart[] {
+  const outcome = safeParse(recordedResultSchema, result)
+  if (!outcome.success)
+    return []
+  const text = outcome.output.timers.map(timer => [timer.every ?? timer.next, timer.card].filter(Boolean).join(' · ')).join('\n')
+  return [{ type: 'part', id: outcome.output.part, kind: TIMERS_PART_KIND, data: {}, text }]
+}
+
+/** Calls of the list tool add the card of the timers to the reply, under the call. */
+export const listTimersContent: ToolContent = { kind: 'part', contentOf: timersPartOf }
+
+/**
+ * Creates the tools that list the timers of the cards and stop one. The list shows the card of the timers in the reply,
+ * where the owner stops a timer with a press. The stop tool lets the character stop one when the owner asks in words.
+ * `timers` reads the timers of the current account now. `stop` stops one in the context that owns the timers.
+ */
+export async function createTimerTools(options: {
+  timers: () => readonly CardTimerView[]
+  stop: (key: string) => Promise<void>
+  recipeName: (recipeId: string) => string | undefined
+  conversation: (sessionId: string) => string | undefined
+}): Promise<Tool[]> {
+  const tools: Tool[] = [
+    rawTool({
+      name: LIST_TIMERS_TOOL_NAME,
+      description: [
+        'Lists the timers that the cards of recipes set, and shows them to the owner as a card in your reply, where each one can be stopped. Use it when the owner asks about reminders or timers.',
+        'A timer belongs to its card, and the card sets its next time. To change when a timer comes, send its card an event with',
+        `${CARD_EVENT_TOOL_NAME} when this conversation shows the card. Otherwise tell the owner to change it on the card.`,
+      ].join(' '),
+      parameters: await toJsonSchema(listTimersParameters),
+      execute: async () => {
+        const timers = [...options.timers()].sort((a, b) => a.at - b.at).map((timer): ListedTimer => ({
+          key: timer.key,
+          ...(options.recipeName(timer.recipeId) ? { recipe: options.recipeName(timer.recipeId) } : {}),
+          ...(timer.text ? { card: timer.text } : {}),
+          ...(timer.every ? { every: timer.every } : {}),
+          next: formatISO(timer.at),
+          ...(timer.missed !== undefined ? { missed: formatISO(timer.missed) } : {}),
+          ...(timer.stalled ? { stalled: timer.stalled } : {}),
+          ...(options.conversation(timer.sessionId) ? { conversation: options.conversation(timer.sessionId) } : {}),
+        }))
+        return JSON.stringify({ status: 'shown', part: nanoid(), timers } satisfies ListTimersResult)
+      },
+    }),
+  ]
+  // Only a timer that waits can be stopped.
+  if (options.timers().length === 0)
+    return tools
+  return [...tools, rawTool({
+    name: STOP_TIMER_TOOL_NAME,
+    description: `Stops a timer that ${LIST_TIMERS_TOOL_NAME} listed, or removes a stalled one, when the owner asks. Its card gets the event of the timer with { stopped: true }.`,
+    parameters: await toJsonSchema(stopTimerParameters),
+    execute: async (rawInput) => {
+      const parsed = safeParse(stopTimerParameters, rawInput)
+      if (!parsed.success)
+        return JSON.stringify({ status: 'problems', problems: ['Give the key of a timer.'] } satisfies StopTimerResult)
+      if (!options.timers().some(timer => timer.key === parsed.output.key))
+        return JSON.stringify({ status: 'problems', problems: [`No timer has the key ${parsed.output.key}. List the timers again.`] } satisfies StopTimerResult)
+      await options.stop(parsed.output.key)
+      return JSON.stringify({ status: 'stopped' } satisfies StopTimerResult)
+    },
+  })]
+}
