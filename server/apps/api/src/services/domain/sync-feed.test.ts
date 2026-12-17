@@ -161,8 +161,7 @@ describe('sync feed', () => {
     await cards.remove('owner', 'card-a', 1)
     const second = await feed.readChanges('owner', { since: first.cursor })
     expect(second.changes.characterCards).toHaveLength(1)
-    expect(second.changes.characterCards[0]).toMatchObject({ id: 'card-a', revision: 2, fields: [] })
-    expect(second.changes.characterCards[0].deletedAt).not.toBeNull()
+    expect(second.changes.characterCards?.[0]).toMatchObject({ id: 'card-a', revision: 2, fields: [], deletedAt: expect.anything() })
   })
 
   it('gives cards from before the feed their change rows at the first read', async () => {
@@ -176,7 +175,7 @@ describe('sync feed', () => {
 
     const feed = createSyncFeedService(db, chats, [{ category: 'character-card', changeSetKey: 'characterCards', store: cards }])
     const { changes } = await feed.readChanges('owner', { since: 0 })
-    expect(changes.characterCards.map(card => card.id)).toEqual(['card-a'])
+    expect((changes.characterCards ?? []).map(card => card.id)).toEqual(['card-a'])
   })
 
   it('gives an old card its change row although another card of the account already has one', async () => {
@@ -189,7 +188,7 @@ describe('sync feed', () => {
 
     const feed = createSyncFeedService(db, chats, [{ category: 'character-card', changeSetKey: 'characterCards', store: cards }])
     const { changes, cursor } = await feed.readChanges('owner', { since: 0 })
-    expect(changes.characterCards.map(card => card.id).sort()).toEqual(['card-a', 'card-b'])
+    expect((changes.characterCards ?? []).map(card => card.id).sort()).toEqual(['card-a', 'card-b'])
 
     // A second read records nothing new.
     expect((await feed.readChanges('owner', { since: cursor })).changes.characterCards).toEqual([])
