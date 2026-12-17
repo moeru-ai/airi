@@ -672,6 +672,20 @@ describe('change records of the socket and chat routes', () => {
     expect(members.map(member => member.userId).sort()).toEqual(['guest', 'owner'])
   })
 
+  it('refuses a write that records more changes over the members than the limit, and stores nothing of it', async () => {
+    const service = createChatService(db, null, { maxChangeRowsPerWrite: async () => 10 })
+    await service.createChat('owner', { id: 'shared', type: 'group', members: [{ type: 'user', userId: 'guest' }] })
+    const before = await db.select().from(accountChanges)
+
+    // Two members: each message records two rows, so six messages and the chat row are over ten rows.
+    const count = 6
+    const messages = Array.from({ length: count }, (_, index) => ({ id: `m${index}`, role: 'user' as const, content: 'x' }))
+    await expect(service.batchWriteChats('owner', [{ id: 'shared', messages }])).rejects.toMatchObject({ statusCode: 413 })
+
+    expect(await db.select().from(accountChanges)).toHaveLength(before.length)
+    expect(await db.select().from(schema.messages).where(eq(schema.messages.chatId, 'shared'))).toEqual([])
+  })
+
   it('gives a new user member the messages from before lazily in pages, rejects unknown users, and refuses a member over the limit', async () => {
     const service = createChatService(db)
     await service.createChat('owner', { id: 'shared', type: 'group' })

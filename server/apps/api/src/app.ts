@@ -751,8 +751,10 @@ export async function createApp() {
   })
 
   const chatService = injeca.provide('services:chats', {
-    dependsOn: { db, otel },
-    build: ({ dependsOn }) => createChatService(dependsOn.db, dependsOn.otel?.engagement),
+    dependsOn: { db, otel, configKV },
+    build: ({ dependsOn }) => createChatService(dependsOn.db, dependsOn.otel?.engagement, {
+      maxChangeRowsPerWrite: () => dependsOn.configKV.getOrThrow('SYNC_MAX_CHANGE_ROWS_PER_WRITE'),
+    }),
   })
 
   const syncFeedService = injeca.provide('services:syncFeed', {

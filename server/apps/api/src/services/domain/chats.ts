@@ -6,7 +6,7 @@ import type { AccountChange, Transaction } from './account-changes'
 
 import { useLogger } from '@guiiai/logg'
 import { user as authUsers } from '@proj-airi/auth-shared'
-import { createBadRequestError, createConflictError, createForbiddenError, createNotFoundError } from '@proj-airi/backend-shared/http'
+import { createBadRequestError, createConflictError, createForbiddenError, createNotFoundError, createPayloadTooLargeError } from '@proj-airi/backend-shared/http'
 import { isAfter, isEqual as isSameTime, min, parseISO } from 'date-fns'
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm'
 import { groupBy, isEqual } from 'es-toolkit'
@@ -105,7 +105,14 @@ export function resolveSenderId(role: string, userId: string): string | null {
 // Service factory
 // ---------------------------------------------------------------------------
 
-export function createChatService(db: Database, metrics?: EngagementMetrics | null, options?: { inChunkSize?: number }) {
+export function createChatService(db: Database, metrics?: EngagementMetrics | null, options?: {
+  inChunkSize?: number
+  /**
+   * The change rows that one write can record over all member accounts. A message in a chat with many members records
+   * one row for each member. The app reads it from ConfigKV, so an operator can change it without a deploy.
+   */
+  maxChangeRowsPerWrite?: () => Promise<number>
+}) {
   const inChunkSize = options?.inChunkSize ?? PG_IN_CHUNK_SIZE
   // ---- internal helpers ---------------------------------------------------
 
@@ -246,10 +253,17 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
     }
 
     const changesByUserId = new Map<string, ChatWriteChange[]>()
+    let changeRows = 0
     for (const change of effective) {
-      for (const userId of userIdsByChatId.get(change.chatId) ?? [])
+      for (const userId of userIdsByChatId.get(change.chatId) ?? []) {
         changesByUserId.set(userId, [...changesByUserId.get(userId) ?? [], change])
+        changeRows += change.messageIds.length + (change.chatChanged ? 1 : 0)
+      }
     }
+    // The error rolls back the write, so a request cannot multiply its rows over the members of a chat.
+    const maxChangeRows = options?.maxChangeRowsPerWrite ? await options.maxChangeRowsPerWrite() : Number.POSITIVE_INFINITY
+    if (changeRows > maxChangeRows)
+      throw createPayloadTooLargeError(`A write records at most ${maxChangeRows} changes over all members`, 'SYNC_FANOUT_LIMIT', { changeRows })
 
     const chats = await readSyncChats(tx, effective.filter(change => change.chatChanged).map(change => change.chatId))
     const messages = await readSyncMessages(tx, effective.flatMap(change => change.messageIds))

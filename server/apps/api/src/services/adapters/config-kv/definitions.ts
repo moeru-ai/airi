@@ -263,6 +263,8 @@ export const configEntrySchemas = {
   LLM_COST_BILLING: record(pipe(string(), nonEmpty()), costPricingSchema),
   LLM_MINIMUM_BALANCE: optional(pipe(number(), finite(), integer(), minValue(1)), 5),
   INITIAL_USER_FLUX: optional(number(), 0),
+  // The change rows that one chat write can record over all member accounts of its chats. A write over it gets 413.
+  SYNC_MAX_CHANGE_ROWS_PER_WRITE: optional(pipe(number(), integer(), minValue(1)), 20_000),
   FLUX_PER_1K_CHARS_TTS: number(),
   // Metric model label → upstream USD price. Feeds the estimated TTS and ASR cost series only.
   // A model without a price records usage but no cost. It never changes what users pay.
