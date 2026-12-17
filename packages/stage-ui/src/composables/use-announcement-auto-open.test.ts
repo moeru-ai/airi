@@ -1,5 +1,3 @@
-// @vitest-environment jsdom
-
 import type { Session, User } from 'better-auth'
 
 import type { AnnouncementContent } from './announcements'
@@ -23,51 +21,37 @@ vi.mock('@proj-airi/cloud-client', async importOriginal => ({
   announcementReadServiceMarkAnnouncementsRead: mockMarkAnnouncementsRead,
 }))
 
+vi.mock('../composables/api', () => ({
+  client: {
+    api: {
+      v1: {
+        flux: {
+          $get: vi.fn().mockResolvedValue({ ok: false }),
+        },
+        providers: {
+          '$get': vi.fn().mockResolvedValue({ ok: false, status: 503, json: async () => [] }),
+          ':id': {
+            $put: vi.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({}) }),
+            $delete: vi.fn().mockResolvedValue({ ok: false, status: 503 }),
+          },
+        },
+      },
+    },
+  },
+}))
+
 vi.mock('../libs/auth-fetch', () => ({
   authedFetch: vi.fn(),
 }))
 
-vi.mock('../libs/server', () => ({
+vi.mock('../libs/server', async importOriginal => ({
+  ...await importOriginal<typeof import('../libs/server')>(),
   getCloudUrl: () => 'https://cloud.example.test',
 }))
 
 vi.mock('../libs/providers/providers/sherpaw/model-assets', () => ({
   isSherpawModelBundled: vi.fn(() => false),
 }))
-
-vi.mock('../stores/auth', async () => {
-  const { defineStore } = await import('pinia')
-
-  return {
-    useAuthStore: defineStore('auth', {
-      state: () => ({
-        user: null as User | null,
-        session: null as Session | null,
-        token: null as string | null,
-        sessionRestored: false,
-      }),
-      getters: {
-        isAuthenticated: state => Boolean(state.user && state.session),
-        hasCredentials: state => Boolean(state.token),
-      },
-    }),
-  }
-})
-
-vi.mock('../stores/providers/config', async () => {
-  const { defineStore } = await import('pinia')
-
-  return {
-    useProviderConfigStore: defineStore('provider-config', {
-      state: () => ({
-        configuredProviders: {} as Record<string, boolean>,
-      }),
-      actions: {
-        getProviderConfig: () => undefined,
-      },
-    }),
-  }
-})
 
 function createAnnouncement(overrides: Partial<AnnouncementContent> = {}): AnnouncementContent {
   return {
@@ -88,7 +72,6 @@ function createAnnouncement(overrides: Partial<AnnouncementContent> = {}): Annou
 
 describe('useAnnouncementAutoOpen', () => {
   beforeEach(() => {
-    localStorage.clear()
     setActivePinia(createPinia())
     mockGetAnnouncementReads.mockReset()
     mockMarkAnnouncementsRead.mockReset()
@@ -107,7 +90,9 @@ describe('useAnnouncementAutoOpen', () => {
     try {
       const gate = scope.run(() => useAnnouncementAutoOpen(
         () => 'ann-auto',
-        id => opened.push(id),
+        (id) => {
+          opened.push(id)
+        },
       ))!
 
       expect(gate.suppressed.value).toBe(true)
@@ -141,7 +126,9 @@ describe('useAnnouncementAutoOpen', () => {
     try {
       scope.run(() => useAnnouncementAutoOpen(
         () => 'ann-auto',
-        id => opened.push(id),
+        (id) => {
+          opened.push(id)
+        },
       ))
 
       expect(onboarding.needsOnboarding).toBe(true)
@@ -256,16 +243,40 @@ describe('useAnnouncementAutoOpen', () => {
       expect(opened).toEqual([])
       expect(readState.dismissedAutoOpenIds.value).toEqual([])
 
-      // Still blocked if onboarding is explicitly reopened.
       await onboarding.recordSteps(sharedOnboardingSteps, 'done')
-      onboarding.forceShowSetup()
+      await nextTick()
+      expect(opened).toEqual(['desktop-ann-1'])
+      expect(readState.dismissedAutoOpenIds.value).toEqual(['guest:desktop-ann-1'])
+    }
+    finally {
+      scope.stop()
+    }
+  })
+
+  it('stays suppressed when onboarding setup is explicitly reopened', async () => {
+    const auth = useAuthStore()
+    const onboarding = useOnboardingStore()
+    await onboarding.recordSteps(sharedOnboardingSteps, 'done')
+    onboarding.forceShowSetup()
+
+    const opened: string[] = []
+    const scope = effectScope()
+    try {
+      scope.run(() => useAnnouncementAutoOpen(
+        () => 'desktop-ann-1',
+        (id) => {
+          opened.push(id)
+        },
+        { waitForSessionRestore: true },
+      ))
+
+      auth.sessionRestored = true
       await nextTick()
       expect(opened).toEqual([])
 
       onboarding.showingSetup = false
       await nextTick()
       expect(opened).toEqual(['desktop-ann-1'])
-      expect(readState.dismissedAutoOpenIds.value).toEqual(['guest:desktop-ann-1'])
     }
     finally {
       scope.stop()
@@ -282,7 +293,9 @@ describe('useAnnouncementAutoOpen', () => {
     try {
       scope.run(() => useAnnouncementAutoOpen(
         () => 'ann-auto',
-        id => opened.push(id),
+        (id) => {
+          opened.push(id)
+        },
         { suppress: menuOpen },
       ))
 
