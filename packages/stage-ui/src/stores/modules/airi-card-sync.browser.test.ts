@@ -8,9 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick } from 'vue'
 
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
+import { documentSyncRepo } from '../../database/repos/document-sync.repo'
 import { memoryRepo } from '../../database/repos/memory.repo'
 import { trashRepo } from '../../database/repos/trash.repo'
 import { storage } from '../../database/storage'
+import { clearAccountData } from '../../libs/account-data'
+import { CHARACTER_CARDS_SYNC_STATE_NAME } from '../../libs/character-card-sync'
 import { useAuthStore } from '../auth'
 import { useSyncPreferencesStore } from '../sync-preferences'
 import { useAiriCardStore } from './airi-card'
@@ -178,7 +181,17 @@ describe('card synchronization across windows', () => {
   /** The card stores of the leader windows that the current test opened. */
   const leaders: Array<ReturnType<typeof useAiriCardStore>> = []
 
-  beforeEach(() => {
+  /**
+   * Browser test files share one IndexedDB. The owner of the local cards, and a sync history that names other
+   * accounts, make a sign-in store the cards away for another account. Each test starts as a new device.
+   */
+  async function forgetAccounts() {
+    await clearAccountData()
+    await documentSyncRepo.removeStates(CHARACTER_CARDS_SYNC_STATE_NAME)
+  }
+
+  beforeEach(async () => {
+    await forgetAccounts()
     localStorage.clear()
     server = createFakeCardServer()
     stubServerFetch(server.fetchCards)
@@ -209,6 +222,7 @@ describe('card synchronization across windows', () => {
     // The starter card tests write chats and memory, which the first run of an account reads.
     await storage.clear('memory')
     await storage.clear('local:chat')
+    await forgetAccounts()
   })
 
   async function createWindows() {
@@ -247,6 +261,41 @@ describe('card synchronization across windows', () => {
 
     expect(server.requests.push).toBe(pushesBefore)
     expect(server.documents.has(cardId)).toBe(false)
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  // Two accounts use one device. The second account must not receive the characters of the first one.
+  it('keeps the cards of one account from another account that signs in on this device', async () => {
+    const { leader, onError } = await createWindows()
+    const first = accountId()
+    signIn(leader.auth, first)
+    const cardId = await leader.cards.addCard({ name: 'Luna', version: '1.0.0', description: 'Calm' }, 'scratch')
+    await expect.poll(() => server.documents.get(cardId)?.fields.get('/name')?.value, { timeout: 8000 }).toBe('Luna')
+
+    // The first account signs out. Another account, with its own server data, signs in on the same device.
+    leader.auth.$patch({ user: null, session: null })
+    const firstServer = server
+    server = createFakeCardServer()
+    stubServerFetch(server.fetchCards)
+    signIn(leader.auth, accountId())
+    // A new account on this device starts as a new device does, with the starter card.
+    await expect.poll(() => server.documents.size, { timeout: 8000 }).toBe(1)
+    await leader.cards.synchronizeCards()
+
+    expect(server.documents.has(cardId)).toBe(false)
+    expect(leader.cards.cards.has(cardId)).toBe(false)
+    const secondStarterId = [...server.documents.keys()][0]
+
+    // The first account comes back and finds its card on this device.
+    leader.auth.$patch({ user: null, session: null })
+    server = firstServer
+    stubServerFetch(server.fetchCards)
+    signIn(leader.auth, first)
+    await expect.poll(() => leader.cards.cards.get(cardId)?.name, { timeout: 8000 }).toBe('Luna')
+    await leader.cards.synchronizeCards()
+
+    expect(leader.cards.cards.has(secondStarterId)).toBe(false)
+    expect(server.documents.has(secondStarterId)).toBe(false)
     expect(onError).not.toHaveBeenCalled()
   })
 

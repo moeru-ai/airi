@@ -35,10 +35,13 @@ class MemoryStorage implements Storage {
   }
 }
 
-const { authState, authHooks, mocks } = vi.hoisted(() => ({
+const { authState, authHooks, accountRecords, mocks } = vi.hoisted(() => ({
   authState: {
     isAuthenticated: false,
+    userId: 'account-a',
   },
+  /** The IndexedDB records of `account-data.repo`, which Node lacks. */
+  accountRecords: new Map<string, unknown>(),
   authHooks: {
     logout: undefined as (() => void) | undefined,
   },
@@ -56,10 +59,31 @@ vi.mock('../../composables/api', () => ({ client: mocks.client }))
 vi.mock('../../services/inference-service-providers', () => ({
   inferenceServiceProvidersService: mocks.service,
 }))
+vi.mock('../../database/repos/account-data.repo', () => ({
+  accountDataRepo: {
+    getOwner: async (feature: string) => accountRecords.get(`owner/${feature}`),
+    setOwner: async (feature: string, owner: unknown) => void accountRecords.set(`owner/${feature}`, structuredClone(owner)),
+    getArchive: async (feature: string, userId: string) => structuredClone(accountRecords.get(`archive/${feature}/${userId}`)),
+    saveArchive: async (feature: string, userId: string, data: unknown) => void accountRecords.set(`archive/${feature}/${userId}`, structuredClone(data)),
+    removeArchive: async (feature: string, userId: string) => void accountRecords.delete(`archive/${feature}/${userId}`),
+    clear: async () => accountRecords.clear(),
+  },
+}))
+vi.mock('../../database/repos/document-sync.repo', () => ({
+  documentSyncRepo: { accounts: async () => [] },
+}))
 vi.mock('../auth', () => ({
   useAuthStore: () => ({
     get isAuthenticated() {
       return authState.isAuthenticated
+    },
+    get userId() {
+      return authState.isAuthenticated ? authState.userId : 'local'
+    },
+    isSessionVerified: true,
+    sessionVersion: 0,
+    get verifiedSession() {
+      return authState.isAuthenticated ? { userId: authState.userId, sessionVersion: 0 } : null
     },
     onAuthenticated: (hook: () => void) => {
       if (authState.isAuthenticated)
@@ -111,6 +135,8 @@ describe('provider config store', () => {
       removeEventListener: vi.fn(),
     })
     authState.isAuthenticated = false
+    authState.userId = 'account-a'
+    accountRecords.clear()
     mocks.service.listRemote.mockResolvedValue([])
     mocks.service.upsertRemote.mockImplementation(async (_client, provider) => ({
       id: provider.id,
@@ -558,6 +584,51 @@ describe('provider config store', () => {
         config: { apiKey: 'sk-edited' },
       }),
     )
+  })
+
+  // Two accounts used one device. The second account must not receive the keys of the first one.
+  it('keeps the providers of one account from another account that signs in on this device', async () => {
+    const store = installStore()
+    store.providers[officialProvider.id] = { ...officialProvider }
+    // Another test edits the config object of `localProvider`, so this test owns its own.
+    store.providers[localProvider.id] = { ...localProvider, config: { apiKey: 'sk-a' }, status: 'configured' }
+    store.markProviderAdded(localProvider.id)
+    authState.isAuthenticated = true
+
+    await store.syncProviders()
+    expect(mocks.service.upsertRemote).toHaveBeenCalledTimes(1)
+    const uploaded = await mocks.service.upsertRemote.mock.results[0]!.value
+
+    // The first account signs out, and another account with an empty replica signs in.
+    authState.isAuthenticated = false
+    authHooks.logout?.()
+    mocks.service.upsertRemote.mockClear()
+    authState.userId = 'account-b'
+    authState.isAuthenticated = true
+    await store.syncProviders()
+
+    expect(mocks.service.upsertRemote).not.toHaveBeenCalled()
+    expect(store.providers[localProvider.id]).toBeUndefined()
+    expect(store.listedProviders[localProvider.id]).toBeUndefined()
+    // Providers that the sign-in configures follow the session, not the account.
+    expect(store.providers[officialProvider.id]).toEqual(officialProvider)
+
+    // A configured key of the second account stays with that account.
+    const added = await store.addProvider('openai-compatible', { apiKey: 'sk-b' })
+    await store.setProviderStatus(added.id, 'configured')
+    await store.syncProviders()
+    expect(mocks.service.upsertRemote).toHaveBeenCalledWith(mocks.client, expect.objectContaining({ id: added.id }))
+
+    // The first account comes back and finds its key on this device.
+    authState.userId = 'account-a'
+    mocks.service.upsertRemote.mockClear()
+    mocks.service.listRemote.mockResolvedValue([uploaded])
+    await store.syncProviders()
+
+    expect(store.providers[localProvider.id]?.config).toEqual({ apiKey: 'sk-a' })
+    expect(store.listedProviders[localProvider.id]).toBeDefined()
+    expect(store.providers[added.id]).toBeUndefined()
+    expect(mocks.service.upsertRemote).not.toHaveBeenCalled()
   })
 
   it('hides replica sync state while signed out', () => {

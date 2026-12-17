@@ -12,6 +12,7 @@ import { pick } from 'es-toolkit'
 import * as v from 'valibot'
 
 import { useLive2DMotionMagicSettings } from '../features/motions/live2d'
+import { clearAccountData } from '../libs/account-data'
 import { createJsonDataExportAdapter, decodeJsonFile } from '../libs/data-transfer'
 import { clearSherpawModelAssets } from '../libs/providers/providers/sherpaw/model-assets'
 import { useChatStore } from '../stores/chat'
@@ -187,6 +188,8 @@ export function useDataMaintenance() {
     await deleteAllChatSessions()
     await resetSettingsState()
     await trashStore.resetState()
+    // The characters, memories, and providers that other accounts left on this device go too.
+    await clearAccountData()
     await clearSherpawModelAssets()
   }
 

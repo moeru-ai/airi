@@ -25,6 +25,11 @@ vi.mock('../../composables/api', () => ({
   },
 }))
 
+// Node has no IndexedDB, where the owner of the local providers is kept. `config.test.ts` covers the claim.
+vi.mock('../../libs/account-data', () => ({
+  claimAccountData: vi.fn(async () => 'kept'),
+}))
+
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
     t: (_key: string, fallback?: string) => fallback ?? _key,

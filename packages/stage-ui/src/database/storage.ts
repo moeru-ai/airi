@@ -32,6 +32,8 @@ storage.mount('recipe-storage', indexedDbDriver({ dbName: 'airi-recipe-storage',
 storage.mount('stickers', indexedDbDriver({ dbName: 'airi-sticker-library', storeName: 'records' }))
 /** Recently deleted items of this device, keyed by `<kind>/<item id>`. */
 storage.mount('trash', indexedDbDriver({ dbName: 'airi-trash', storeName: 'items' }))
+/** The account that owns each feature's local data, and the stored data of the other accounts. See `libs/account-data`. */
+storage.mount('account-data', indexedDbDriver({ dbName: 'airi-account-data', storeName: 'records' }))
 
 /**
  * Reads the raw value of each key that starts with `prefix`.

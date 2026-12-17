@@ -7,6 +7,7 @@ import { createI18n } from 'vue-i18n'
 
 import { chatAssetsRepo } from '../../database/repos/chat-assets.repo'
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
+import { clearAccountData } from '../../libs/account-data'
 import { authedFetch } from '../../libs/auth-fetch'
 import { readChatAsset } from '../../libs/chat-assets'
 import { cloudImageThumbnails } from '../../libs/chat-sync/image-thumbnail'
@@ -117,7 +118,10 @@ const { useChatSessionStore } = await import('./session-store')
 let app: ReturnType<typeof createApp>
 let container: HTMLDivElement
 
-beforeEach(() => {
+// Browser test files share one IndexedDB. An owner of the local cards left by another test makes a sign-in here
+// store the cards away for that account. Each test starts as a new device and leaves none behind.
+beforeEach(async () => {
+  await clearAccountData()
   pinia = createPinia()
   setActivePinia(pinia)
   localStorage.clear()
@@ -163,11 +167,12 @@ beforeEach(() => {
   cloudStatusListener = undefined
 })
 
-afterEach(() => {
+afterEach(async () => {
   app.unmount()
   container.remove()
   disposePinia(pinia)
   localStorage.clear()
+  await clearAccountData()
 })
 
 async function flushMicrotasks(rounds = 8) {

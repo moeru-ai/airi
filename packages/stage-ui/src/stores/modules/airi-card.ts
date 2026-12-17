@@ -34,8 +34,9 @@ import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
 import { documentSyncRepo } from '../../database/repos/document-sync.repo'
 import { memoryRepo } from '../../database/repos/memory.repo'
 import { trashRepo } from '../../database/repos/trash.repo'
+import { claimAccountData } from '../../libs/account-data'
 import { authedFetch } from '../../libs/auth-fetch'
-import { joinCard, splitCard } from '../../libs/character-card-sync'
+import { CHARACTER_CARDS_SYNC_STATE_NAME, joinCard, splitCard } from '../../libs/character-card-sync'
 import { fetchCloudCharacterTemplate, servesDeviceLanguage } from '../../libs/character-templates'
 import { createDocumentSyncClient, syncedValues, synchronize } from '../../libs/document-sync'
 import { MARKET_CHARACTER_TEMPLATE_FLAG } from '../../libs/feature-flags'
@@ -70,8 +71,9 @@ export type CardSyncState = 'synced' | 'pending' | 'refused'
 /** The route of the server that stores the cards. */
 const CARDS_PATH = '/api/v1/character-cards'
 
-/** Names the sync state of the cards in the local storage. */
-const SYNC_STATE_NAME = 'character-cards'
+const SYNC_STATE_NAME = CHARACTER_CARDS_SYNC_STATE_NAME
+/** Names the cards in the record of which account owns the local data. */
+const ACCOUNT_DATA_FEATURE = 'character-cards'
 
 // NOTICE:
 // Clients before the starter template created the built-in character on every device with this id.
@@ -90,6 +92,13 @@ interface HeldCard {
   id: string
   card: AiriCard
   deletedAt: number
+}
+
+/** The cards that an account left on this device when another account signed in. */
+interface CardArchive {
+  cards: Array<[string, AiriCard]>
+  activeCardId: string
+  starterSeed: StarterSeed | null
 }
 /** The local storage key that records that this device created its starter card once. */
 const STARTER_CREATED_STORAGE_KEY = 'airi-card-starter-created'
@@ -1180,12 +1189,51 @@ export const useAiriCardStore = defineStore('airi-card', () => {
     await cardSyncRunner.request()
   }
 
+  /**
+   * Stores the cards of the account that leaves, and brings back the cards of the account that signs in. An account
+   * without cards on this device starts as a new device does, with the starter card.
+   */
+  async function replaceAccountCards(archive: CardArchive | undefined, ownerId: string) {
+    const previousActiveCardId = activeCardId.value
+    cards.value = new Map(archive?.cards ?? [])
+    starterSeed.value = archive?.starterSeed ?? null
+    if (archive) {
+      activeCardId.value = cards.value.has(archive.activeCardId) ? archive.activeCardId : firstCardId()
+      persistActiveCardId(activeCardId.value)
+    }
+    else {
+      // The sync state of the account lists cards that this device no longer has. Without it, the next run reads
+      // the account as a new device does and removes nothing from it.
+      await documentSyncRepo.removeState(SYNC_STATE_NAME, ownerId)
+      seedStarterCard()
+    }
+
+    if (cards.value.has(activeCardId.value))
+      await activateCard(activeCardId.value)
+    else if (previousActiveCardId)
+      await applyActiveCardSettings(undefined)
+  }
+
   async function runCardSynchronization(ownerId: string) {
     // During a sign-in, `userId` still names the previous account while requests send the new token.
     // A run in that state can write the cards of one account into another.
-    if (ownerId === 'local' || !cloudSyncEnabled.value || !authStore.isSessionVerified)
+    if (ownerId === 'local' || !authStore.isSessionVerified)
       return
     const sessionVersion = authStore.sessionVersion
+
+    // The cards on this device must belong to this account before any card leaves it. Claim them even while sync is
+    // off, so the account never shows or sends the cards of another account that used this device.
+    await claimAccountData<CardArchive>(ACCOUNT_DATA_FEATURE, ownerId, {
+      capture: () => JSON.parse(JSON.stringify({
+        cards: [...toRaw(cards.value)],
+        activeCardId: activeCardId.value,
+        starterSeed: starterSeed.value,
+      })) as CardArchive,
+      restore: replaceAccountCards,
+      previousAccounts: () => documentSyncRepo.accounts(SYNC_STATE_NAME),
+    })
+    if (!cloudSyncEnabled.value || userId.value !== ownerId || authStore.sessionVersion !== sessionVersion)
+      return
 
     await migratePreIruCard()
     // An earlier run can have failed to write the recycle bin. Its copies wait here.

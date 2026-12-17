@@ -4,6 +4,9 @@ import type { DocumentFields, LocalDocumentChanges } from '../document-sync'
 import { isEqual } from 'es-toolkit'
 import { number, object, optional, safeParse, string } from 'valibot'
 
+/** Names the sync state of the memories in the local storage. */
+export const MEMORY_SYNC_STATE_NAME = 'character-memories'
+
 /** The document of the memories that belong to no card. Card ids are nanoids, which never contain `~`. */
 export const GENERAL_MEMORY_DOCUMENT_ID = '~general'
 

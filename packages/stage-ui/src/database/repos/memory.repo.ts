@@ -14,7 +14,8 @@ interface MemoryTombstone {
   deleted: true
 }
 
-type StoredMemory = MemoryEntry | MemoryTombstone
+/** One stored record: an entry, or the tombstone of a removed entry. */
+export type StoredMemory = MemoryEntry | MemoryTombstone
 
 const records = prefixStorage(storage, 'memory')
 
@@ -171,6 +172,17 @@ export const memoryRepo = {
   /** Replaces each entry with a tombstone, whoever owns it. Only the owner removes entries this way, in Settings. */
   async remove(ids: string[], updatedAt: number) {
     await write(() => Promise.all(ids.map(id => records.setItemRaw<MemoryTombstone>(id, { id, updatedAt, deleted: true }))))
+  },
+  /** Every record, tombstones too. An account switch stores them for the account that leaves. */
+  async readRecords(): Promise<StoredMemory[]> {
+    return storedRecords()
+  },
+  /** Replaces every record, tombstones too, as one operation. An account switch brings back the records of the account. */
+  async replaceRecords(stored: StoredMemory[]) {
+    await write(async () => {
+      await records.clear()
+      await Promise.all(stored.map(record => records.setItemRaw<StoredMemory>(record.id, record)))
+    })
   },
   /** Deletes every record, tombstones too. Only deleting all data uses it. */
   async clear() {

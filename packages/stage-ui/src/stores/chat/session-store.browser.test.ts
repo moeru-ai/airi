@@ -4,11 +4,12 @@ import type { ChatSessionMeta } from '../../types/chat-session'
 
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
+import { clearAccountData } from '../../libs/account-data'
 import { deserializeFollowerSnapshot } from '../../libs/pinia/replicated-chat-history'
 import { useAuthStore } from '../auth'
 import { attribution, capturedReply, context, delivered } from '../fixtures/computer-use'
@@ -125,7 +126,13 @@ function createSyncedContext(namespace: string, leadership: LeadershipMode) {
   return { pinia, runtime }
 }
 
-afterEach(() => {
+// Browser test files share one IndexedDB. An owner of the local cards left by another test makes a sign-in here
+// store the cards away for that account. Each test starts as a new device and leaves none behind.
+beforeEach(async () => {
+  await clearAccountData()
+})
+
+afterEach(async () => {
   for (const context of syncedContexts.splice(0)) {
     context.app.unmount()
     context.container.remove()
@@ -134,6 +141,7 @@ afterEach(() => {
   }
   chatSyncMocks.clients.length = 0
   localStorage.clear()
+  await clearAccountData()
 })
 
 describe('chat session synchronization', () => {

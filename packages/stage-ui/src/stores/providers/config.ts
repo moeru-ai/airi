@@ -4,6 +4,7 @@ import type { InferenceServiceProvider, ProviderValidationStatus } from '../../l
 import type { ProviderReplicaRow } from '../../services/inference-service-providers'
 import type { ProviderSyncRow, ProviderSyncSnapshot } from './merge'
 
+import { errorMessageFrom } from '@moeru/std'
 import { useDebounceFn, useIntervalFn, useLocalStorage } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
@@ -11,6 +12,9 @@ import { defineStore, getActivePinia } from 'pinia'
 import { computed, shallowRef, toRaw, watch } from 'vue'
 
 import { client } from '../../composables/api'
+import { documentSyncRepo } from '../../database/repos/document-sync.repo'
+import { claimAccountData } from '../../libs/account-data'
+import { CHARACTER_CARDS_SYNC_STATE_NAME } from '../../libs/character-card-sync'
 import { getDefinedProvider } from '../../libs/providers'
 import { inferenceServiceProvidersService as service } from '../../services/inference-service-providers'
 import { useAuthStore } from '../auth'
@@ -37,6 +41,16 @@ type StoredProvider = InferenceServiceProvider & {
   replicaUpdatedAt?: string
 }
 
+/** Names the providers in the record of which account owns the local data. */
+const ACCOUNT_DATA_FEATURE = 'providers'
+
+/** The providers that an account configured, left on this device when another account signed in. */
+interface ProviderArchive {
+  providers: Record<string, StoredProvider>
+  addedProviders: Record<string, boolean>
+  pendingDeletes: Record<string, string | null>
+}
+
 function isUserProvider(provider: InferenceServiceProvider) {
   return provider.configuredBy !== 'authentication'
 }
@@ -57,7 +71,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
    * While it is off, changes stay dirty and deletions stay in `pendingDeletes`, so the next sync sends them.
    */
   function isSyncActive() {
-    return authStore.isAuthenticated && syncPreferences.isEnabled('providers')
+    return authStore.isAuthenticated && authStore.isSessionVerified && syncPreferences.isEnabled('providers')
   }
   const providers = useLocalStorage<Record<string, StoredProvider>>('settings/providers/configured', {}, providerStorageOptions)
   const addedProviders = useLocalStorage<Record<string, boolean>>('settings/providers/added', {}, providerStorageOptions)
@@ -65,7 +79,8 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   const legacyConfigs = useLocalStorage<Record<string, Record<string, unknown>>>('settings/credentials/providers', {}, providerStorageOptions)
 
   const lastLiveRemote = shallowRef<Record<string, ProviderReplicaRow>>({})
-  let replicaMerged = false
+  /** The account whose replica the local providers merged with last. A push goes only to that account. */
+  let replicaOwner: string | undefined
   let syncInFlight: Promise<void> | undefined
   const afterSyncHooks: Array<() => void | Promise<void>> = []
   let remoteWorkingCheck: ((row: ProviderReplicaRow) => Promise<boolean>) | undefined
@@ -386,8 +401,51 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     return ids
   }
 
+  /**
+   * Stores the providers of the account that leaves, and brings back the providers of the account that signs in.
+   * Providers that the sign-in configures stay, because they follow the session, not the account.
+   */
+  async function replaceAccountProviders(archive: ProviderArchive | undefined) {
+    const kept: Record<string, StoredProvider> = {}
+    const keptAdded: Record<string, boolean> = {}
+    for (const [id, provider] of Object.entries(providers.value)) {
+      if (isUserProvider(provider))
+        continue
+      kept[id] = provider
+      if (addedProviders.value[id])
+        keptAdded[id] = true
+    }
+    providers.value = { ...kept, ...archive?.providers }
+    addedProviders.value = { ...keptAdded, ...archive?.addedProviders }
+    pendingDeletes.value = { ...archive?.pendingDeletes }
+    lastLiveRemote.value = {}
+    replicaOwner = undefined
+  }
+
+  /**
+   * Makes the providers on this device belong to the signed-in account, even while provider sync is off. The keys
+   * of another account that used this device then never reach this account.
+   */
+  async function claimProviders(ownerId: string) {
+    await claimAccountData<ProviderArchive>(ACCOUNT_DATA_FEATURE, ownerId, {
+      capture: () => {
+        const owned = Object.fromEntries(Object.entries(providers.value).filter(([, provider]) => isUserProvider(provider)))
+        return JSON.parse(JSON.stringify({
+          providers: owned,
+          addedProviders: Object.fromEntries(Object.keys(owned).filter(id => addedProviders.value[id]).map(id => [id, true])),
+          pendingDeletes: pendingDeletes.value,
+        })) as ProviderArchive
+      },
+      restore: replaceAccountProviders,
+      // Providers keep no sync state of their own. The accounts that synchronized characters here are the same
+      // accounts that signed in here.
+      previousAccounts: () => documentSyncRepo.accounts(CHARACTER_CARDS_SYNC_STATE_NAME),
+    })
+  }
+
   async function syncProviders() {
-    if (!isSyncActive())
+    // During a sign-in, `userId` still names the previous account while requests send the new token.
+    if (!authStore.isAuthenticated || !authStore.isSessionVerified)
       return
 
     if (syncInFlight) {
@@ -395,16 +453,32 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
       return syncProviders()
     }
 
+    const ownerId = authStore.userId
+    const sessionVersion = authStore.sessionVersion
+    const isCurrent = () => authStore.userId === ownerId && authStore.sessionVersion === sessionVersion
     syncInFlight = (async () => {
       try {
+        await claimProviders(ownerId)
+      }
+      catch (error) {
+        // Nothing is sent before the providers belong to this account. The next sync claims them again.
+        console.error('[provider-sync] Failed to claim the local providers for the account:', errorMessageFrom(error))
+        return
+      }
+      if (!isSyncActive() || !isCurrent())
+        return
+
+      try {
         const remote = await service.listRemote(client)
+        if (!isCurrent())
+          return
         const merged = mergeProviderSync(snapshotLocal(), remote, {
           local: localWorkingIds(),
           remote: await remoteWorkingIds(remote),
         })
         applyMerged(merged)
         indexAcceptedReplica(merged, remote)
-        replicaMerged = true
+        replicaOwner = ownerId
       }
       catch {
         return
@@ -430,7 +504,9 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
       isUserProvider(provider) && isDirty(provider) && provider.status === 'configured',
     )
 
-    if (!replicaMerged) {
+    // The local providers must have merged with the replica of this account. Before that, they can be the
+    // providers of another account, and `lastLiveRemote` describes another replica.
+    if (replicaOwner !== authStore.userId) {
       if (toUpsert.length === 0 && Object.keys(pendingDeletes.value).length === 0)
         return
       return syncProviders()
@@ -487,6 +563,13 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     periodicSync.pause()
   })
 
+  // `onAuthenticated` can fire before the session is verified, and that sync returns early. A verified session
+  // claims the providers for its account and syncs them.
+  watch(() => authStore.verifiedSession?.userId, async (verifiedUserId) => {
+    if (verifiedUserId)
+      await useProviderConfigStore(pinia).syncProviders()
+  })
+
   // A sync that the switch turns on catches up at once. `syncProviders` is leader-routed and merges
   // to the same result when several windows call it. While the switch is off, the periodic sync returns early.
   watch(() => syncPreferences.isEnabled('providers'), async (enabled) => {
@@ -537,7 +620,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     addedProviders.value = {}
     pendingDeletes.value = {}
     lastLiveRemote.value = {}
-    replicaMerged = false
+    replicaOwner = undefined
   }
 
   return {

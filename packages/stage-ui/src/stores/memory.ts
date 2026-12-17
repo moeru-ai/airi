@@ -1,4 +1,5 @@
-import type { MemorySyncSnapshot } from '../database/repos/memory.repo'
+import type { MemorySyncSnapshot, StoredMemory } from '../database/repos/memory.repo'
+import type { AccountDataHandlers } from '../libs/account-data'
 import type { DocumentSyncClient } from '../libs/document-sync'
 import type { MemoryEntry, MemoryWrite } from '../types/memory'
 
@@ -11,10 +12,11 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 
 import { documentSyncRepo } from '../database/repos/document-sync.repo'
 import { memoryRepo } from '../database/repos/memory.repo'
+import { claimAccountData } from '../libs/account-data'
 import { authedFetch } from '../libs/auth-fetch'
 import { createDocumentSyncClient, synchronize } from '../libs/document-sync'
 import { MEMORY_SYNC_FLAG } from '../libs/feature-flags'
-import { memoryChangesOf, splitMemories } from '../libs/memory-sync'
+import { MEMORY_SYNC_STATE_NAME, memoryChangesOf, splitMemories } from '../libs/memory-sync'
 import { SERVER_URL } from '../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
 import { useAuthStore } from './auth'
@@ -23,10 +25,11 @@ import { useSyncPreferencesStore } from './sync-preferences'
 
 const LEGACY_ENTRIES_STORAGE_KEY = 'memory/entries'
 const MEMORIES_PATH = '/api/v1/character-memories'
-/** Names the sync state of the memories in the local storage. */
-const SYNC_STATE_NAME = 'character-memories'
+const SYNC_STATE_NAME = MEMORY_SYNC_STATE_NAME
 /** One sync run at a time for all windows. A reset takes it too, so a run cannot save a state from before the reset. */
 const SYNC_LOCK_NAME = 'airi:memory-sync'
+/** Names the memories in the record of which account owns the local data. */
+const ACCOUNT_DATA_FEATURE = 'character-memories'
 
 // NOTICE:
 // Up to v0.13.1 the entries were in localStorage under `memory/entries`, keyed by a name that the model chose.
@@ -232,18 +235,40 @@ export const useMemoryStore = defineStore('memory', () => {
   const cloudSyncEnabled = computed(() => featureFlags.isEnabled(MEMORY_SYNC_FLAG.key) && syncPreferences.isEnabled('characters'))
   let syncClient: DocumentSyncClient | undefined
 
+  /** The memories on this device belong to one account. Another account that signs in gets its own. */
+  const accountData: AccountDataHandlers<StoredMemory[]> = {
+    capture: () => memoryRepo.readRecords(),
+    async restore(stored, userId) {
+      await memoryRepo.replaceRecords(stored ?? [])
+      if (!stored)
+        await documentSyncRepo.removeState(SYNC_STATE_NAME, userId)
+      await publish((stored ?? []).map(record => record.id))
+    },
+    previousAccounts: () => documentSyncRepo.accounts(SYNC_STATE_NAME),
+  }
+
   /**
    * Compares the entries with the account and exchanges the changes. A failed run sends the same changes again on the
    * next run. A user without an account never sends a request.
+   *
+   * Each run first makes the entries on this device belong to the account, even while sync is off. The entries of
+   * another account that used this device then never reach this account.
    */
   async function runSynchronization(ownerId: string) {
     // During a sign-in, `userId` still names the previous account while requests send the new token.
-    if (ownerId === 'local' || !cloudSyncEnabled.value || !authStore.isSessionVerified)
+    if (ownerId === 'local' || !authStore.isSessionVerified)
       return
     const sessionVersion = authStore.sessionVersion
+    const isCurrent = () => authStore.userId === ownerId && authStore.sessionVersion === sessionVersion
     await ready()
 
     await navigator.locks.request(SYNC_LOCK_NAME, async () => {
+      if (!isCurrent())
+        return
+      await claimAccountData(ACCOUNT_DATA_FEATURE, ownerId, accountData)
+      if (!cloudSyncEnabled.value || !isCurrent())
+        return
+
       syncClient ??= createDocumentSyncClient({ serverUrl: SERVER_URL, path: MEMORIES_PATH, fetch: authedFetch })
       // `synchronize` reads the device in the same task as it applies a change, so keep what the device holds here.
       let snapshot: MemorySyncSnapshot = await memoryRepo.readForSync()
@@ -251,7 +276,7 @@ export const useMemoryStore = defineStore('memory', () => {
       const { refused } = await synchronize({
         client: syncClient,
         state: await documentSyncRepo.getState(SYNC_STATE_NAME, ownerId) ?? { documents: {} },
-        isCurrent: () => authStore.userId === ownerId && authStore.sessionVersion === sessionVersion,
+        isCurrent,
         saveState: state => documentSyncRepo.saveState(SYNC_STATE_NAME, ownerId, state),
         readLocal: () => splitMemories(snapshot.entries),
         async applyLocal(changes) {
