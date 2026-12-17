@@ -1,4 +1,4 @@
-import type { Provider, ProviderInput } from '@xsai-ext/providers/core'
+import type { ProtocolAdapters, Provider, ProviderInput } from '@xsai-ext/providers/core'
 import type { SpeechModel, TranscriptionModel } from '@xsai/audio'
 import type { EmbeddingModel } from '@xsai/embed'
 import type { ModelCatalog } from '@xsai/model'
@@ -24,11 +24,11 @@ import { responses } from '@xsai/text-responses'
 
 export const xsaiProtocols = {
   embed: { embeddings },
-  model: { models },
+  models,
   speech: { speech },
   text: { chat, responses },
   transcription: { transcriptions: transcriptionsNonStreaming },
-} as const
+} as const satisfies ProtocolAdapters
 
 export interface CatalogProviderOptions {
   apiKey?: string
@@ -110,7 +110,7 @@ export function createCatalogProvider(
     chat: generation,
     embed: (model: string): EmbeddingModel => bound.embed(model),
     generation,
-    model: (): ModelCatalog => bound.models() as ModelCatalog,
+    model: (): ModelCatalog => bound.models(),
     speech: (model: string, extraOptions?: Record<string, unknown>): SpeechModel => bound.speech(model, extraOptions ? { extraBody: extraOptions } : undefined),
     transcription: (model: string, extraOptions?: Record<string, unknown>): TranscriptionModel => bound.transcription(model, extraOptions ? { extraBody: extraOptions } : undefined),
   }

@@ -5,6 +5,7 @@ import { models } from '@xsai/model'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { listDiscoveredModels, listModelCatalog } from './model-catalog'
+import { createCatalogProvider } from './xsai'
 
 const route = { provider: openaiData, providerId: 'openai', baseURL: 'https://api.openai.com/v1' }
 const config = { apiKey: 'test-key', baseURL: route.baseURL }
@@ -90,5 +91,20 @@ describe('listDiscoveredModels', () => {
       { id: 'model-a', name: 'Model A', description: 'A test model.', context_length: 128000 },
       { id: 'model-b', name: undefined, context_length: undefined },
     ])
+  })
+})
+
+describe('createCatalogProvider', () => {
+  // ROOT CAUSE:
+  //
+  // The protocol adapters registered the catalog adapter under `model` instead of `models`.
+  // `@xsai-ext/providers` found no catalog adapter and threw
+  // "No models protocol adapter registered for provider openai" during API key validation.
+  it('lists models of a providers-data catalog', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ data: [{ id: 'gpt-4.1' }] }))
+    vi.stubGlobal('fetch', fetch)
+    const entries = await createCatalogProvider(openaiData, { apiKey: 'test-key' }).model().list()
+    expect(entries.map(entry => entry.id)).toEqual(['gpt-4.1'])
+    expect((fetch.mock.calls[0][0] as Request).url).toBe('https://api.openai.com/v1/models')
   })
 })
