@@ -5,7 +5,8 @@ import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import { computed, toValue } from 'vue'
 
 const breakpoints = useBreakpoints(breakpointsTailwind)
-const isNarrowViewport = breakpoints.smallerOrEqual('md')
+// Match Stage Pocket and Stage Web's strict `< md` (`< 768px`) mobile overlay breakpoint.
+const isNarrowViewport = breakpoints.smaller('md')
 
 function resolveStartingOffsetY(narrowViewport: boolean) {
   // Stage Web and Stage Pocket overlay the mobile chat over the lower stage on narrow viewports.
