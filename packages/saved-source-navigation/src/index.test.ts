@@ -1,3 +1,5 @@
+import type { SourceItem } from './index'
+
 import { createHash } from 'node:crypto'
 
 import { expect, it } from 'vitest'
@@ -131,6 +133,68 @@ it('keeps a namespace partial for an invalid ambient declaration in JavaScript',
   const source = saved('use.ts', 'import * as ns from "local-pkg"\nns.target()')
   const invalid = saved('ambient.js', ambient.text)
   const result = resolveSaved([invalid, source], source, { line: 1, character: 0 }, {})
+  expect(result.status).toBe('partial')
+  expect(result.candidates).toEqual([])
+})
+
+function lookupBarrel(specifier: string, from: string, listed: SourceItem[]) {
+  const source = saved(from, `import { target } from ${JSON.stringify(specifier)}\ntarget()`)
+  return resolveSaved([...listed, source], source, { line: 1, character: 0 }, {})
+}
+
+// https://github.com/moeru-ai/airi/pull/3813#discussion_r4961075755
+// ROOT CAUSE:
+// The directory set stores bare keys. TypeScript probes slash-terminated keys for these imports.
+it.each([
+  ['./lib/', 'use.ts', 'lib/index.ts'],
+  ['./', 'use.ts', 'index.ts'],
+  ['../', 'lib/use.ts', 'index.ts'],
+])('resolves the listed index for %s from %s', (specifier, from, path) => {
+  const target = saved(path, 'export function target() {}')
+  const result = lookupBarrel(specifier, from, [target])
+  expect(result.status).toBe('resolved')
+  expect(result.candidates).toEqual([{
+    filePath: target.path,
+    revision: target.revision,
+    range: { start: { line: 0, character: 16 }, end: { line: 0, character: 22 } },
+  }])
+})
+
+// https://github.com/moeru-ai/airi/pull/3813#discussion_r4961075767
+// ROOT CAUSE:
+// The relative gate required a slash. Bundler also treats a single dot or two dots as relative.
+it.each([
+  ['.', 'lib/use.ts', 'lib/index.ts'],
+  ['..', 'lib/use.ts', 'index.ts'],
+])('resolves the listed index for dot specifier %s', (specifier, from, path) => {
+  const target = saved(path, 'export function target() {}')
+  const approved = lookupBarrel(specifier, from, [target])
+  expect(approved.status).toBe('resolved')
+  expect(approved.candidates).toMatchObject([{ filePath: target.path, revision: target.revision }])
+
+  const omitted = lookupBarrel(specifier, from, [])
+  expect(omitted.status).toBe('partial')
+  expect(omitted.candidates).toEqual([])
+})
+
+it('preserves the file and directory distinction of a trailing slash', () => {
+  const neighbor = saved('lib.ts', 'export function target() {}')
+  const index = saved('lib/index.ts', 'export function target() {}')
+  const fileResult = lookupBarrel('./lib', 'use.ts', [neighbor, index])
+  expect(fileResult.status).toBe('resolved')
+  expect(fileResult.candidates).toMatchObject([{ filePath: neighbor.path }])
+
+  const indexResult = lookupBarrel('./lib/', 'use.ts', [neighbor, index])
+  expect(indexResult.status).toBe('resolved')
+  expect(indexResult.candidates).toMatchObject([{ filePath: index.path }])
+
+  const omitted = lookupBarrel('./lib/', 'use.ts', [neighbor, saved('lib/sibling.ts', 'export {}')])
+  expect(omitted.status).toBe('partial')
+  expect(omitted.candidates).toEqual([])
+})
+
+it.each(['lib/', '/saved/lib/', '.\\lib\\', './Lib/', './lib///'])('does not widen resolution for %s', (specifier) => {
+  const result = lookupBarrel(specifier, 'use.ts', [saved('lib/index.ts', 'export function target() {}')])
   expect(result.status).toBe('partial')
   expect(result.candidates).toEqual([])
 })
