@@ -363,6 +363,29 @@ describe('display models store', () => {
       expect(retry.requestId).not.toBe(first.requestId)
     })
 
+    it('retries a temporary quota refusal with the same request ID on the next sync', async () => {
+      const store = await startWithModel()
+      vi.mocked(reserveDisplayModelUpload)
+        .mockRejectedValueOnce(new TransferRequestError(429, 'An earlier upload still holds the quota'))
+        .mockResolvedValueOnce(target('upload-retry'))
+      vi.mocked(putToTarget).mockResolvedValue(undefined)
+      vi.mocked(completeDisplayModelUpload).mockResolvedValueOnce(directoryEntry())
+
+      await store.uploadDisplayModel(modelId)
+      await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('failed'))
+      expect(putToTarget).not.toHaveBeenCalled()
+
+      vi.mocked(listCloudDisplayModels).mockResolvedValue([directoryEntry()])
+      await store.refreshCloudModels()
+      await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('synced'))
+
+      expect(reserveDisplayModelUpload).toHaveBeenCalledTimes(2)
+      const [[first], [retry]] = vi.mocked(reserveDisplayModelUpload).mock.calls
+      expect(retry.requestId).toBe(first.requestId)
+      expect(putToTarget).toHaveBeenCalledTimes(1)
+      expect(completeDisplayModelUpload).toHaveBeenCalledTimes(1)
+    })
+
     it('does not upload again in the background after a full quota', async () => {
       const store = await startWithModel()
       vi.mocked(reserveDisplayModelUpload).mockRejectedValue(new TransferRequestError(402, 'The quota is full'))

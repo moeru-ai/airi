@@ -195,6 +195,21 @@ describe('displayModelService', () => {
     await expect(upload(service, 'owner', zipBytes, { requestId: 'next-retry' })).resolves.toMatchObject({ id: 'display-model-a' })
   })
 
+  it('returns 402 if the file still exceeds quota without earlier targets for this model', async () => {
+    const larger = Buffer.concat([zipBytes, Buffer.from('x')])
+    const service = createService({ maxFileBytes: larger.length, quotaBytes: zipBytes.length * 2 })
+    await upload(service, 'owner', zipBytes, { id: 'display-model-b', requestId: 'other-model' })
+    await service.reserveUpload('owner', reserveInput())
+
+    await expect(service.reserveUpload('owner', reserveInput(larger, { requestId: 'larger' }))).rejects.toMatchObject({
+      statusCode: 402,
+      errorCode: 'PAYMENT_REQUIRED',
+      details: { code: 'DISPLAY_MODEL_QUOTA_EXCEEDED' },
+    })
+    expect(store.targets).toHaveLength(2)
+    expect(await db.select().from(schema.uploadSessions)).toHaveLength(2)
+  })
+
   it('refuses to re-sign expired and aborted requests', async () => {
     const service = createService()
     const { upload } = await service.reserveUpload('owner', reserveInput())
