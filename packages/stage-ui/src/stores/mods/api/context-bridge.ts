@@ -1,5 +1,5 @@
 import type { LlmStreamingControlCallManifest } from '@proj-airi/pipelines-audio'
-import type { WebSocketEventOf } from '@proj-airi/server-sdk'
+import type { WebSocketBaseEvent, WebSocketEventOf, WebSocketEvents } from '@proj-airi/server-sdk'
 import type { UserMessage } from '@xsai/shared-chat'
 
 import type { ChatStreamEventContext, ContextMessage, StreamingAssistantMessage } from '../../../types/chat'
@@ -11,7 +11,7 @@ import { isStageTamagotchi, isStageWeb } from '@proj-airi/stage-shared'
 import { useBroadcastChannel } from '@vueuse/core'
 import { Mutex } from 'es-toolkit'
 import { nanoid } from 'nanoid'
-import { defineStore, storeToRefs } from 'pinia'
+import { defineStore } from 'pinia'
 import { computed, ref, shallowReactive, toRaw, watch } from 'vue'
 
 import { ChatAssetTooLargeError, chatEventAttachmentsOf, MAX_CHAT_ASSET_BYTES, readChatAsset } from '../../../libs/chat-assets'
@@ -19,12 +19,12 @@ import { getSpeechBusContext, voiceGenerationEnded } from '../../../services/spe
 import { getEventSourceKey, getMetadataSourceLabel } from '../../../utils/event-source'
 import { useLlmStreamingControlStore } from '../../ai/chat-llm/streaming-control'
 import { useCharacterOrchestratorStore } from '../../character'
+import { useCharacterRuntimeConfig } from '../../character/runtime-config'
 import { useChatStore } from '../../chat'
 import { useChatContextStore } from '../../chat/context-store'
 import { useChatSessionStore } from '../../chat/session-store'
 import { useChatStreamStore } from '../../chat/stream-store'
 import { useContextObservabilityStore } from '../../devtools/context-observability'
-import { useConsciousnessStore } from '../../modules/consciousness'
 import { useModsServerChannelStore } from './channel-server'
 import { createContextChannel } from './context-channel'
 
@@ -42,6 +42,10 @@ export function normalizeContextSnapshot<C extends Pick<ChatStreamEventContext, 
   }
 }
 
+type TextInputEvent
+  = | WebSocketBaseEvent<'input:text', WebSocketEvents['input:text']>
+    | WebSocketBaseEvent<'input:text:voice', WebSocketEvents['input:text:voice']>
+
 export const useContextBridgeStore = defineStore('mods:api:context-bridge', () => {
   const consumerRegistrationEvents = [
     'input:text',
@@ -57,8 +61,7 @@ export const useContextBridgeStore = defineStore('mods:api:context-bridge', () =
   const serverChannelStore = useModsServerChannelStore()
   const contextObservability = useContextObservabilityStore()
   const characterOrchestratorStore = useCharacterOrchestratorStore()
-  const consciousnessStore = useConsciousnessStore()
-  const { activeTemperature, activeTopP } = storeToRefs(consciousnessStore)
+  const runtimeConfig = useCharacterRuntimeConfig()
   const streamingControl = useLlmStreamingControlStore()
 
   type SparkNotifyBridgeMessage
@@ -843,13 +846,15 @@ export const useContextBridgeStore = defineStore('mods:api:context-bridge', () =
         })
       }))
 
-      disposeHookFns.value.push(serverChannelStore.onEvent('input:text', async (event) => {
+      // `input:text:voice` carries the transcript of speech that a module recognized, for example in a Discord voice
+      // channel. It follows the path of `input:text`, and the turn keeps the event type, so the turn is a voice turn.
+      async function ingestTextInput(event: TextInputEvent) {
         const {
-          text,
           textRaw,
           overrides,
           contextUpdates,
         } = event.data
+        const text = event.type === 'input:text:voice' ? event.data.transcription : event.data.text
 
         const normalizedContextUpdates = contextUpdates?.map((update) => {
           const id = update.id ?? nanoid()
@@ -957,28 +962,42 @@ export const useContextBridgeStore = defineStore('mods:api:context-bridge', () =
             // An input for a session without a usable chat model gets no reply.
             if (!chatOrchestrator.chatReadyFor(targetSessionId))
               return
+            const consciousness = (runtimeConfig.resolveForSession(targetSessionId) ?? runtimeConfig.resolveAccountDefaults()).consciousness
             await chatOrchestrator.send({
               sessionId: targetSessionId,
               text: messageText,
-              temperature: activeTemperature.value,
-              topP: activeTopP.value,
-              input: {
-                type: 'input:text',
-                data: {
-                  ...event.data,
-                  text,
-                  textRaw,
-                  overrides,
-                  contextUpdates: acceptedContextUpdates,
-                },
-              },
+              temperature: consciousness.temperature,
+              topP: consciousness.topP,
+              input: event.type === 'input:text:voice'
+                ? {
+                    type: 'input:text:voice',
+                    data: {
+                      ...event.data,
+                      contextUpdates: acceptedContextUpdates,
+                    },
+                  }
+                : {
+                    type: 'input:text',
+                    data: {
+                      ...event.data,
+                      text,
+                      textRaw,
+                      overrides,
+                      contextUpdates: acceptedContextUpdates,
+                    },
+                  },
             })
           }
           catch (err) {
             console.error('Error ingesting text input via context bridge:', err)
           }
         })
-      }))
+      }
+
+      disposeHookFns.value.push(
+        serverChannelStore.onEvent('input:text', ingestTextInput),
+        serverChannelStore.onEvent('input:text:voice', ingestTextInput),
+      )
 
       disposeHookFns.value.push(
         chatOrchestrator.onBeforeMessageComposed(async (message, context) => {

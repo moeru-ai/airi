@@ -1,5 +1,6 @@
 export * from './generate-text'
 export * from './json-reply'
+export * from './profile-facts-review'
 export * from './tool-card'
 export * from './voice-end-judge'
 export * from './voice-transcription-rephrase'

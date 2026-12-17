@@ -2,6 +2,7 @@ import type { LeadershipMode, SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { ChatSessionMeta } from '../../types/chat-session'
 
+import { seedCachedCharacters, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -9,7 +10,11 @@ import { createApp, defineComponent, h } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
+import { deserializeFollowerSnapshot } from '../../libs/pinia/replicated-chat-history'
 import { useAuthStore } from '../auth'
+import { useWindowCharacterStore } from '../character/window-character'
+import { attribution, capturedReply, context, delivered } from '../fixtures/computer-use'
+import { createLiveComputerUseReceipts } from '../live-computer-use-receipts'
 import { useAiriCardStore } from '../modules/airi-card'
 import { useSyncPreferencesStore } from '../sync-preferences'
 
@@ -94,6 +99,7 @@ function createSyncedContext(namespace: string, leadership: LeadershipMode) {
     callTimeout: 1000,
     leadership,
     namespace,
+    ...(leadership === 'follower-only' ? { deserialize: deserializeFollowerSnapshot } : {}),
   })
   pinia.use(runtime.plugin)
   const card = {
@@ -105,9 +111,9 @@ function createSyncedContext(namespace: string, leadership: LeadershipMode) {
       speech: { provider: '', model: '', voice_id: '' },
     } } },
   }
-  localStorage.setItem('airi-cards', JSON.stringify([['default', card], ['background-character', card]]))
+  seedCachedCharacters([['default', card], ['background-character', card]])
   // A returning device opens the chat of its stored selection before the card store initializes.
-  localStorage.setItem('airi-card-active-id', 'default')
+  seedProfileSetting('card.active-id', 'default')
   const app = createApp(defineComponent({ setup() {
     useAuthStore()
     useAiriCardStore()
@@ -133,6 +139,66 @@ afterEach(() => {
 })
 
 describe('chat session synchronization', () => {
+  // https://github.com/moeru-ai/airi/pull/3803
+  // ROOT CAUSE:
+  // The follower receives a new copy of all replies when any session changes.
+  // A live receipt now tracks the unchanged reply across these snapshots, but stops when its reply disappears.
+  it('keeps a live desktop receipt across unrelated session snapshots, but not after removal', async () => {
+    const namespace = `chat-live-receipt:${crypto.randomUUID()}`
+    const leaderContext = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leaderContext.runtime.isLeader()).toBe(true))
+    const leader = useChatSessionStore(leaderContext.pinia)
+    await leader.initialize()
+
+    const followerContext = createSyncedContext(namespace, 'follower-only')
+    const follower = useChatSessionStore(followerContext.pinia)
+    await vi.waitFor(() => expect(followerContext.runtime.getLeaderId()).toBe(leaderContext.runtime.participantId))
+    await follower.initialize()
+    const sessionId = await leader.createSession('default')
+    const other = await leader.createSession('default')
+    const original = { ...capturedReply(), id: 'reply' }
+    await leader.storeMessage(sessionId, original)
+
+    const leadReceipts = createLiveComputerUseReceipts()
+    const followReceipts = createLiveComputerUseReceipts()
+    try {
+      const turn = { ...context, sessionId }
+      leadReceipts.begin(turn, 'request')
+      leadReceipts.reserve('request', { ...attribution, sessionId })!('e1', true)
+      leadReceipts.bind('request', turn, original, () => leader.getSessionMessagesIfLoaded(sessionId))
+      const delivery = leadReceipts.end(sessionId, 'request', true)!
+      leadReceipts.confirm(delivery)
+
+      const history = () => follower.getSessionMessagesIfLoaded(sessionId)
+      const reply = () => {
+        const message = history()?.at(-1)
+        if (message?.role === 'assistant')
+          return message
+      }
+      await vi.waitFor(() => expect(reply()?.id).toBe(original.id))
+      const firstCopy = reply()!
+      followReceipts.follow(structuredClone(delivery), history)
+      expect(delivered(firstCopy)).toBe(true)
+
+      await follower.setSessionPinned(other, true)
+      await vi.waitFor(() => {
+        expect(reply()).not.toBe(firstCopy)
+        expect(delivered(reply()!)).toBe(true)
+      })
+      expect(delivered(firstCopy)).toBe(false)
+
+      await leader.clearSessionMessages(sessionId)
+      await vi.waitFor(() => expect(history()).toEqual([]))
+      await leader.storeMessage(sessionId, structuredClone(original))
+      await vi.waitFor(() => expect(reply()?.id).toBe(original.id))
+      expect(delivered(reply()!)).toBe(false)
+    }
+    finally {
+      followReceipts.reset()
+      leadReceipts.reset()
+    }
+  })
+
   it('recovers one persistent external session through the leader without changing local selection', async () => {
     const namespace = `chat-binding:${crypto.randomUUID()}`
     const leaderContext = createSyncedContext(namespace, 'leader-only')
@@ -357,9 +423,10 @@ describe('chat session synchronization', () => {
     const namespace = `chat-character-delete:${crypto.randomUUID()}`
     const leaderContext = createSyncedContext(namespace, 'leader-only')
     await vi.waitFor(() => expect(leaderContext.runtime.isLeader()).toBe(true))
-    const meta = (sessionId: string, characterId: string): ChatSessionMeta => ({ sessionId, userId: 'local', characterId, createdAt: 1, updatedAt: 1 })
+    const meta = (sessionId: string, characterId: string): ChatSessionMeta => ({ sessionId, userId: 'profile', characterId, createdAt: 1, updatedAt: 1 })
+    vi.mocked(chatSessionsRepo.getIndex).mockClear()
     vi.mocked(chatSessionsRepo.getIndex).mockResolvedValueOnce({
-      userId: 'local',
+      userId: 'profile',
       characters: {
         gone: { activeSessionId: 'gone-1', sessions: { 'gone-1': meta('gone-1', 'gone'), 'gone-2': meta('gone-2', 'gone') } },
         default: { activeSessionId: 'kept', sessions: { kept: meta('kept', 'default') } },
@@ -370,6 +437,7 @@ describe('chat session synchronization', () => {
 
     expect(await store.deleteCharacterSessions('gone')).toBe(2)
 
+    expect(chatSessionsRepo.getIndex).toHaveBeenCalledWith('profile')
     expect(vi.mocked(chatSessionsRepo.deleteSession).mock.calls.map(([id]) => id).sort()).toEqual(['gone-1', 'gone-2'])
     expect(store.index?.characters.gone).toBeUndefined()
     expect(store.sessionMetas.kept).toBeDefined()
@@ -565,46 +633,118 @@ describe('chat session synchronization', () => {
     expect(leaderChatStore.activeSessionId).toBe(shownSessionId)
   })
 
-  it('makes the character of a selected session the active character and keeps the window on that session', async () => {
+  it('keeps other windows and the desktop stage character unchanged when one window selects another character session', async () => {
     const namespace = `chat-session:${crypto.randomUUID()}`
     const leader = createSyncedContext(namespace, 'leader-only')
     await vi.waitFor(() => expect(leader.runtime.isLeader()).toBe(true))
     setActivePinia(leader.pinia)
     const leaderStore = useChatSessionStore()
     await leaderStore.initialize()
+    const leaderInitialSessionId = leaderStore.activeSessionId
+
     const follower = createSyncedContext(namespace, 'follower-only')
     setActivePinia(follower.pinia)
     const followerStore = useChatSessionStore()
     await vi.waitFor(() => expect(follower.runtime.getLeaderId()).toBe(leader.runtime.participantId))
     await followerStore.initialize()
-    // The index records the first session of the other character. The follower selects a second one.
-    const indexSessionId = await followerStore.ensureCharacterSession('background-character')
+
     const selectedSessionId = await followerStore.createSession('background-character', { setActive: false })
-    // The follower reads the character of the session from its replicated copy.
     await vi.waitFor(() => expect(followerStore.sessionMetas[selectedSessionId]).toBeDefined())
 
     await followerStore.setActiveSession(selectedSessionId)
 
-    await vi.waitFor(() => expect(useAiriCardStore(leader.pinia).activeCardId).toBe('background-character'))
-    await vi.waitFor(() => expect(useAiriCardStore(follower.pinia).activeCardId).toBe('background-character'))
-    // The other window follows the active character to its index session.
-    await vi.waitFor(() => expect(leaderStore.activeSessionId).toBe(indexSessionId))
-    // The window that selected keeps its session.
+    // Only the follower window switches to the selected session and character.
     expect(followerStore.activeSessionId).toBe(selectedSessionId)
+    expect(useWindowCharacterStore(follower.pinia).windowCharacterId).toBe('background-character')
+    // The leader window and the desktop stage character stay unchanged.
+    expect(leaderStore.activeSessionId).toBe(leaderInitialSessionId)
+    expect(useWindowCharacterStore(leader.pinia).windowCharacterId).toBe('default')
+    expect(useAiriCardStore(leader.pinia).activeCardId).toBe('default')
+    expect(useAiriCardStore(follower.pinia).activeCardId).toBe('default')
   })
 
-  // https://github.com/moeru-ai/airi/pull/3514#discussion_r4565498350
-  // ROOT CAUSE:
-  //
-  // A selection activated its character after the session loaded. A user who selected a second session during
-  // the load got the character of the first one, and every window then moved to the index session of that character.
-  it('does not activate the character of a session that the user left during its load', async () => {
+  it('keeps an existing external bound session on its original character after the stage character changes', async () => {
     const context = createSyncedContext(`chat-session:${crypto.randomUUID()}`, 'leader-only')
     await vi.waitFor(() => expect(context.runtime.isLeader()).toBe(true))
     setActivePinia(context.pinia)
     const store = useChatSessionStore()
     await store.initialize()
     const cards = useAiriCardStore(context.pinia)
+
+    const boundSessionId = await store.ensureBoundSession('discord:channel:alpha')
+    expect(store.characterMembersOf(boundSessionId)).toEqual(['default'])
+
+    await cards.activateCard('background-character')
+    expect(cards.activeCardId).toBe('background-character')
+
+    const recoveredSessionId = await store.ensureBoundSession('discord:channel:alpha')
+    expect(recoveredSessionId).toBe(boundSessionId)
+    expect(store.characterMembersOf(recoveredSessionId)).toEqual(['default'])
+  })
+
+  it('seeds the window-local character on initialize so a later stage change does not desync it from the open conversation', async () => {
+    const context = createSyncedContext(`chat-session:${crypto.randomUUID()}`, 'leader-only')
+    await vi.waitFor(() => expect(context.runtime.isLeader()).toBe(true))
+    setActivePinia(context.pinia)
+    const store = useChatSessionStore()
+    const cards = useAiriCardStore(context.pinia)
+    const windowCharacter = useWindowCharacterStore(context.pinia)
+
+    await store.initialize()
+    const initialSessionId = store.activeSessionId
+    expect(windowCharacter.selectedCharacterId).toBe('default')
+
+    await cards.activateCard('background-character')
+    await vi.waitFor(() => expect(cards.activeCardId).toBe('background-character'))
+
+    expect(store.activeSessionId).toBe(initialSessionId)
+    expect(windowCharacter.windowCharacterId).toBe('default')
+  })
+
+  it('resolves the caller character instead of the leader character on follower initialize and user change', async () => {
+    const namespace = `chat-session:${crypto.randomUUID()}`
+    const leader = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leader.runtime.isLeader()).toBe(true))
+    setActivePinia(leader.pinia)
+    const leaderStore = useChatSessionStore()
+    await leaderStore.initialize()
+    const leaderOtherSessionId = await leaderStore.createSession('background-character', { setActive: false })
+    await leaderStore.setActiveSession(leaderOtherSessionId)
+    expect(useWindowCharacterStore(leader.pinia).windowCharacterId).toBe('background-character')
+
+    const follower = createSyncedContext(namespace, 'follower-only')
+    setActivePinia(follower.pinia)
+    const followerStore = useChatSessionStore()
+    await vi.waitFor(() => expect(follower.runtime.getLeaderId()).toBe(leader.runtime.participantId))
+    await followerStore.initialize()
+
+    expect(followerStore.characterMembersOf(followerStore.activeSessionId)).toEqual(['default'])
+    expect(useWindowCharacterStore(follower.pinia).windowCharacterId).toBe('default')
+
+    const activate = vi.spyOn(followerStore, 'activateCurrentUser')
+    useAuthStore(leader.pinia).user = { id: 'cloud-user', name: 'User', email: 'user@example.test', emailVerified: true, createdAt: new Date(0), updatedAt: new Date(0) }
+    await vi.waitFor(() => expect(useAuthStore(follower.pinia).userId).toBe('cloud-user'))
+    // A sign-in keeps the chat space of the profile. The follower asks for the session of its own character.
+    await vi.waitFor(() => expect(activate).toHaveBeenCalledWith('default'))
+    await Promise.all(activate.mock.results.map(result => result.value))
+
+    expect(followerStore.characterMembersOf(followerStore.activeSessionId)).toEqual(['default'])
+    expect(useWindowCharacterStore(follower.pinia).windowCharacterId).toBe('default')
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3514#discussion_r4565498350
+  // ROOT CAUSE:
+  //
+  // A selection updated its character after the session loaded. A user who selected a second session during
+  // the load must keep the window character of the newer selection.
+  it('does not overwrite the window character with a session that the user left during its load', async () => {
+    const context = createSyncedContext(`chat-session:${crypto.randomUUID()}`, 'leader-only')
+    await vi.waitFor(() => expect(context.runtime.isLeader()).toBe(true))
+    setActivePinia(context.pinia)
+    const store = useChatSessionStore()
+    await store.initialize()
+    const cards = useAiriCardStore(context.pinia)
+    const windowCharacter = useWindowCharacterStore(context.pinia)
     const leftSessionId = await store.ensureCharacterSession('background-character')
     const keptSessionId = await store.createSession('default', { setActive: false })
     const slowLoad = Promise.withResolvers<boolean>()
@@ -616,6 +756,7 @@ describe('chat session synchronization', () => {
     await left
 
     expect(store.activeSessionId).toBe(keptSessionId)
+    expect(windowCharacter.windowCharacterId).toBe('default')
     expect(cards.activeCardId).toBe('default')
   })
 
@@ -687,14 +828,14 @@ describe('chat session synchronization', () => {
 
     const session: ChatSessionMeta = {
       sessionId: 'session-a',
-      userId: 'cloud-user',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 1,
       updatedAt: 1,
     }
     leaderChatStore.$patch({
       index: {
-        userId: 'cloud-user',
+        userId: 'profile',
         characters: {
           default: {
             activeSessionId: 'session-a',
@@ -735,8 +876,8 @@ describe('chat session synchronization', () => {
 
     expect(leaderChatStore.sessionMessages['session-a']?.[0]?.id).toBe('message-a')
     expect(followerChatStore.sessionMessages['session-a']?.[0]?.id).toBe('message-a')
-    expect(leaderChatStore.index?.userId).toBe('cloud-user')
-    expect(followerChatStore.index?.userId).toBe('cloud-user')
+    expect(leaderChatStore.index?.userId).toBe('profile')
+    expect(followerChatStore.index?.userId).toBe('profile')
     expect(secondFollowerChatStore.sessionMessages['session-a']?.[0]?.id).toBe('message-a')
     expect(leaderIdentityActions).toBe(2)
     expect(leaderMutations).toBe(0)

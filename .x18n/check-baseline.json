@@ -2041,6 +2041,62 @@
     {
       "path": "packages/i18n/src/locales/en/stage.yaml",
       "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.background",
+      "message": "\"stage.chat.reply-approval.recipe.changed.background\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.cards",
+      "message": "\"stage.chat.reply-approval.recipe.changed.cards\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.code",
+      "message": "\"stage.chat.reply-approval.recipe.changed.code\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.description",
+      "message": "\"stage.chat.reply-approval.recipe.changed.description\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.keywords",
+      "message": "\"stage.chat.reply-approval.recipe.changed.keywords\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.name",
+      "message": "\"stage.chat.reply-approval.recipe.changed.name\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.permissions",
+      "message": "\"stage.chat.reply-approval.recipe.changed.permissions\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.chat.reply-approval.recipe.changed.steps",
+      "message": "\"stage.chat.reply-approval.recipe.changed.steps\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
       "key": "stage.chat.sessions.cancel",
       "message": "\"stage.chat.sessions.cancel\" is not used.",
       "count": 1
@@ -2106,6 +2162,13 @@
       "code": "unused-key",
       "key": "stage.select-a-voice",
       "message": "\"stage.select-a-voice\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
+      "key": "stage.startup.migrating",
+      "message": "\"stage.startup.migrating\" is not used.",
       "count": 1
     },
     {

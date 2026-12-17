@@ -49,6 +49,7 @@ export default defineConfig({
           name: 'node',
           include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
           exclude: ['src/**/*.browser.test.ts', '**/node_modules/**', '**/.git/**'],
+          setupFiles: ['../../packages/stage-ui/src/test/setup-client-storage.ts'],
           fileParallelism: false,
           maxWorkers: 1,
         },
@@ -66,7 +67,10 @@ export default defineConfig({
           name: 'browser',
           include: ['src/**/*.browser.test.ts'],
           exclude: ['**/node_modules/**', '**/.git/**'],
-          setupFiles: ['./src/test/setup-live2d.browser.ts'],
+          setupFiles: [
+            '../../packages/stage-ui/src/test/setup-client-storage.ts',
+            './src/test/setup-live2d.browser.ts',
+          ],
           browser: {
             enabled: true,
             headless: true,

@@ -31,7 +31,7 @@ The export formats have no official schema. This design takes the fields from th
 
 `packages/chat-importers` reads an export and returns one neutral shape: chats, groups, and memory text. It has no Vue, no Pinia, and no AIRI storage type.
 
-- One module for each source finds its own files and reads them. The first sources are ChatGPT and Claude.
+- One module for each source finds its own files and reads them. Supported sources are ChatGPT, Claude, DeepSeek, Grok, and SillyTavern (`.jsonl`, which also covers Character.AI exports converted to SillyTavern format).
 - The caller gives the list of file paths and a function that reads one file as text. The package does not open a `.zip`.
 - The package finds the source from the content of the files. The user does not select a source.
 - The package also holds the prompt for the other app, and the function that reads the reply.
@@ -39,9 +39,9 @@ The export formats have no official schema. This design takes the fields from th
 ### What an import keeps
 
 - Text of the user and of the assistant, with the time of each message.
-- The thinking text of Claude, as the reasoning of the reply.
+- The thinking text of Claude, DeepSeek (`THINK` fragments), Grok (`thinking_trace`), and SillyTavern (`extra.reasoning`), as the reasoning of the reply.
 - The title and the times of each chat.
-- From a ChatGPT chat with branches, the branch that the export marks as current (`current_node`).
+- From a branched chat (ChatGPT `current_node`, DeepSeek `mapping`, or Grok `parent_response_id`), the active or newest branch.
 
 An import does not keep images, files, tool calls, system messages, or other branches. The preview shows how many chats have no text and are left out.
 
@@ -67,7 +67,11 @@ An import does not keep images, files, tool calls, system messages, or other bra
 - Each fact has the words of the user as evidence, with a date. The prompt asks for stable facts only.
 - The prompt also asks for a description of the assistant, and for a last line that names the source.
 - The prompt has an English and a Chinese text. The language of the interface selects one.
-- The device splits the reply without a model call. The preview groups the facts by category. The user removes one fact or one category before the import.
+- The device splits the reply line by line, without a model call. The preview groups the facts by category. The user removes one fact or one category before the import.
+- When a chat model is set, that model then checks the split. This replaces the first decision, that the import makes no model call. A reply in an unexpected layout gave list items, headings, and closing sentences as facts, and a rule for each layout does not end.
+- The model does not write the facts again. It names the facts that need a change: fragments to join, a half sentence to complete, a line that is no fact to remove. Every other fact keeps its exact words, so a mistake of the model cannot lose it.
+- The preview tells how many places the model repaired. The user can show the facts without the repairs. Without a chat model, or when the requests fail, the preview shows the split.
+- The model reads the facts in requests of some dozen facts, so a long reply fits a small context window.
 - Facts about the user become general memory entries. The fact is the index line, and the evidence is the body. A fact without evidence repeats in the body, because an entry needs one, and the memory list shows such an entry one time. Every character reads them.
 - The memory text of a Claude export becomes one general entry. The memory of a project becomes an entry of the character of that project.
 

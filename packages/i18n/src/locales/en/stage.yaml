@@ -48,6 +48,12 @@ mobile-tools:
   menu: Menu
   menu-unread: Menu, {count} unread notifications
 chat:
+  card-permission:
+    model: 'This card asks the character: {purpose}'
+    network: 'This card loads from the network: {purpose}'
+    allow-once: Allow once
+    allow-always: Always allow
+    deny: Don't allow
   audio:
     hearing-disabled: '[Audio recording: transcription is disabled.]'
     transcription-unavailable: '[Audio recording: transcription is unavailable.]'
@@ -148,6 +154,7 @@ chat:
     add: Add
     images: Images
     call: Voice call
+    send-failed: 'The message was not sent. {error}'
   call:
     mute: Mute the microphone
     unmute: Unmute the microphone
@@ -157,8 +164,10 @@ chat:
     microphone-off: The microphone is turned off. Turn it on in Hearing to start a voice call.
     busy: Finish or cancel the recording first, then start the voice call.
     configure-description: Select a transcription provider and model in Hearing to start a voice call.
+  card-preview-note: This is a preview. What you do here is not saved, and the stored data of the cards stays the same.
   notice:
     label: 'Background report from {name}'
+    card: 'Card report from {name}'
     report: Full report
     task:
       subtitle: Background task
@@ -237,6 +246,21 @@ chat:
   web-search-tool-call:
     results: 'Results for "{query}" · {count}'
   tool-calls:
+    computer-use:
+      review: 'Check desktop results. Tool calls: {count}.'
+      review-failed: 'Check desktop results. Other tool failures: {failed}.'
+      rejected: The tool reports a rejected action.
+      unknown: Outcome unknown. Check the current state before retrying.
+      manual-check: Check the expected result in the app, such as the saved file or changed value. A matching window title alone does not verify it. If you cannot tell, do not repeat the action.
+      cancelled: The tool reports cancellation before dispatch.
+      denied: The tool reports no authorization or input delivery.
+      pending: The tool is waiting for authorization.
+      authorized: The tool reports authorization and input delivery. Task not verified.
+      observed: Observation call returned. Task not verified.
+      matched: The tool reports a window match. Task not verified.
+      mismatch: The tool reports a window mismatch. Task not verified.
+      png: The tool reports matching PNG markers. Task not verified.
+      invalid-png: The tool reports a failed PNG check. Task not verified.
     running-one: 'Using {name}'
     failed-one: "{name} didn't finish"
     combo-running: 'Combo ×{count}'
@@ -275,11 +299,17 @@ chat:
   reply-approval:
     label: Needs your approval
     waiting: The reply goes on after your approval
+    writing-recipe: Writing the recipe…
     result:
       approved: Approved
       partly: Approved {count}/{total}
       rejected: Not approved
       stopped: Reply stopped
+      changes: Asked for changes
+    revise:
+      placeholder: What to change
+      send: Send
+      cancel: Cancel
     memory-share:
       title: Add a memory to shared secrets | Add {count} memories to shared secrets
       from: "{name}'s memory, {time}"
@@ -294,13 +324,27 @@ chat:
       forget: Delete
     recipe:
       title: Save a recipe | Save {count} recipes
+      change-title: Change a recipe | Change {count} recipes
       approve: Save and turn on | Save and turn on {count}
+      change-approve: Save the change | Save {count} changes
+      changed:
+        name: Name changed
+        description: When to use changed
+        keywords: Code words changed
+        steps: Steps changed
+        background: Background run changed
+        code: Code changed
+        cards: Cards changed
+        permissions: Permissions changed
       reject: Do not save
+      revise: Change it
       background: Runs in the background
       answer: '{meaning}: {does}'
       reply: Reply as usual
       stay-quiet: Stay quiet
       hint: 'Reply with this in mind: {hint}'
+      goto: 'Go to the recipe {name}'
+      storage-lost: The change gives the stored data of this recipe a new shape and does not convert the old data. After approval, its cards no longer read what they stored.
   reply-choices:
     label: Questions
     other: Or write your own answer
@@ -366,9 +410,12 @@ chat:
     no-description: 'The vision model returned no image description. Check Settings → Modules → Vision and try again.'
     reading: 'Reading images…'
     description: 'Image attachment'
+    view-full: View full size
   actions:
     reply: Reply
     retry: Retry
+    retry-busy: Wait for this chat to finish its current requests before retrying.
+    retry-desktop-action: Check the result in the app before sending a new request. If you cannot tell what happened, do not repeat the action.
     send: Send message
     stop: Stop response
   message:
@@ -449,6 +496,7 @@ render-error:
     Model ID: {modelId}
     Error: {error}
 startup:
+  migrating: Updating your data…
   failed: Startup failed
   failed-resource: Could not load {resource}
   recover: Try again. If it fails again, open the details below.

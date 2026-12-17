@@ -1,4 +1,5 @@
 import type { ElectronMainEmitOptions } from '@moeru/eventa/adapters/electron/main'
+import type { BrowserWindow } from 'electron'
 
 import type { ConfirmationApprovalView } from '../../../../shared/eventa/terminal-approval'
 
@@ -8,15 +9,16 @@ import { defineInvoke } from '@moeru/eventa'
 import { createContext } from '@moeru/eventa/adapters/electron/main'
 import { describe, expect, it, vi } from 'vitest'
 
-import { chatRequestCancel, chatRequestFinish, chatRequestRegister, sessionApprovalGrant, sessionApprovalGrantDetails, sessionApprovalGrantPreview } from '../../../../shared/eventa/terminal-approval'
+import { chatDeliveryChanged, chatRequestCancel, chatRequestFinish, chatRequestRegister, chatRequestRevokeDelivery, sessionApprovalGrant, sessionApprovalGrantDetails, sessionApprovalGrantPreview } from '../../../../shared/eventa/terminal-approval'
 import { createWindowIpc } from '../../../libs/electron/testing/window-ipc'
 import { requireMainFrameSender } from '../../../libs/electron/window-context'
 import { PendingActionManager } from './action-manager'
 import { setupChatRequests } from './requests'
 
-const electron = vi.hoisted(() => ({ fromWebContents: vi.fn() }))
-vi.mock('electron', () => ({
-  BrowserWindow: { fromWebContents: electron.fromWebContents },
+const electron = vi.hoisted(() => ({ fromWebContents: vi.fn(), getAllWindows: vi.fn() }))
+vi.mock('electron', async () => ({
+  ipcMain: new (await import('node:events')).EventEmitter(),
+  BrowserWindow: electron,
 }))
 
 function fixture() {
@@ -24,23 +26,123 @@ function fixture() {
   const main = createContext(ipc as never)
   const runtime = createWindowIpc(ipc)
   const chat = createWindowIpc(ipc)
+  const floating = createWindowIpc(ipc)
   const other = createWindowIpc(ipc)
-  electron.fromWebContents.mockImplementation(sender => [runtime, chat, other].find(window => window.window.webContents === sender)?.window)
+  const windows = [runtime.window, chat.window, floating.window, other.window]
+  electron.getAllWindows.mockReturnValue(windows)
+  electron.fromWebContents.mockImplementation(sender => windows.find(window => window.webContents === sender))
   const presentConfirmation = vi.fn<(view: ConfirmationApprovalView, signal?: AbortSignal) => Promise<boolean>>().mockResolvedValue(false)
   const actions = new PendingActionManager()
+  const getRuntime = vi.fn(() => runtime.window.webContents)
+  const isChatWindow = vi.fn((window: BrowserWindow) => window === chat.window || window === floating.window)
   const chatRequests = setupChatRequests(main.context, actions, {
-    getRuntime: () => runtime.window.webContents,
-    isChatWindow: window => window === chat.window,
+    getRuntime,
+    isChatWindow,
     presentConfirmation,
   })
   const input = { sessionId: 'session-a', turnId: 'turn-a', text: 'Read the local time.' }
   const register = defineInvoke(runtime.context, chatRequestRegister)
   const sessionGrant = defineInvoke(chat.context, sessionApprovalGrant)
   const attribution = { ...input, senderWebContentsId: runtime.window.webContents.id }
-  return { main, runtime, chat, other, actions, input, attribution, register, sessionGrant, presentConfirmation, presentComputerUse: chatRequests.presentComputerUse }
+  return { main, runtime, getRuntime, isChatWindow, chat, floating, other, actions, input, attribution, register, sessionGrant, presentConfirmation, presentComputerUse: chatRequests.presentComputerUse }
 }
 
 describe('main Chat request IPC', () => {
+  // https://github.com/moeru-ai/airi/pull/3803#discussion_r4903329047
+  // ROOT CAUSE:
+  // Pinia copies the history to both chat windows. The Host now confirms each call over their private Eventa channels.
+  it('sends only confirmed delivery to both chat windows and revokes it when Stage reloads', async () => {
+    const { main, runtime, chat, floating, other, actions, input, register } = fixture()
+    const received = [chat, floating, runtime, other].map(({ context }) => {
+      const listener = vi.fn()
+      context.on(chatDeliveryChanged, ({ body }) => listener(body))
+      return listener
+    })
+    const finish = defineInvoke(runtime.context, chatRequestFinish)
+    const { sessionId, turnId } = input
+    const call = { index: 0, callId: 'call', invocationId: 'invocation', executionId: 'execution', hasImage: true }
+    for (const scenario of ['absent', 'mismatch', 'duplicate', 'cancelled', 'expired', 'live']) {
+      const requestId = (await register(input)).requestId!
+      const delivery = { sessionId, turnId, requestId, replyId: 'reply', calls: [call] }
+      const receipt = { sessionId, turnId, requestId, toolCallId: call.callId, executionId: scenario === 'mismatch' ? 'other' : call.executionId }
+      if (scenario !== 'absent')
+        actions.recordDelivery(receipt, runtime.window.webContents.id)
+      if (scenario === 'duplicate')
+        actions.recordDelivery(receipt, runtime.window.webContents.id)
+      await expect(defineInvoke(other.context, chatRequestFinish)({ requestId, delivery })).rejects.toThrow(/source/)
+      if (scenario === 'cancelled') {
+        await defineInvoke(runtime.context, chatRequestCancel)({ requestId })
+        await expect(finish({ requestId, delivery })).rejects.toThrow(/source/)
+        continue
+      }
+      if (scenario === 'expired') {
+        const { expiresAt } = actions.validateRequest(requestId, { sessionId, turnId, senderWebContentsId: runtime.window.webContents.id })
+        const now = vi.spyOn(Date, 'now').mockReturnValue(expiresAt)
+        try {
+          await expect(finish({ requestId, delivery })).resolves.toBe(false)
+        }
+        finally {
+          now.mockRestore()
+        }
+        continue
+      }
+      await expect(finish({ requestId, delivery })).resolves.toBe(scenario === 'live')
+      if (scenario === 'live') {
+        await defineInvoke(other.context, chatRequestRevokeDelivery)({ requestId })
+        for (const listener of received.slice(0, 2))
+          expect(listener.mock.calls).toEqual([[delivery]])
+        await defineInvoke(runtime.context, chatRequestRevokeDelivery)({ requestId })
+        runtime.window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+        for (const listener of received.slice(0, 2))
+          expect(listener.mock.calls).toEqual([[delivery], [{ requestId }], [{}]])
+      }
+    }
+    expect(received[2]).not.toHaveBeenCalled()
+    expect(received[3]).not.toHaveBeenCalled()
+    await main.dispose()
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3803
+  // ROOT CAUSE:
+  // A fullscreen Stage is also a chat window. A follower event can replace its local receipt.
+  // Main now excludes Stage and revokes receipts in their original follower windows.
+  it('keeps a fullscreen Runtime out of the follower receipt broadcast', async () => {
+    const { main, runtime, chat, actions, input, register, isChatWindow } = fixture()
+    isChatWindow.mockImplementation(window => window === runtime.window || window === chat.window)
+    const runtimeDelivery = vi.fn()
+    const chatDelivery = vi.fn()
+    runtime.context.on(chatDeliveryChanged, ({ body }) => runtimeDelivery(body))
+    chat.context.on(chatDeliveryChanged, ({ body }) => chatDelivery(body))
+    const requestId = (await register(input)).requestId!
+    const { sessionId, turnId } = input
+    const call = { index: 0, callId: 'call', invocationId: 'invocation', executionId: 'execution', hasImage: false }
+    const delivery = { sessionId, turnId, requestId, replyId: 'reply', calls: [call] }
+    actions.recordDelivery({ sessionId, turnId, requestId, toolCallId: call.callId, executionId: call.executionId }, runtime.window.webContents.id)
+
+    await expect(defineInvoke(runtime.context, chatRequestFinish)({ requestId, delivery })).resolves.toBe(true)
+    expect(runtimeDelivery).not.toHaveBeenCalled()
+    expect(chatDelivery.mock.calls).toEqual([[delivery]])
+
+    isChatWindow.mockReturnValue(false)
+    await defineInvoke(runtime.context, chatRequestRevokeDelivery)({ requestId })
+    expect(runtimeDelivery).not.toHaveBeenCalled()
+    expect(chatDelivery.mock.calls).toEqual([[delivery], [{ requestId }]])
+    await main.dispose()
+  })
+
+  it('clears the followers without reading webContents from the destroyed Stage window', async () => {
+    const { main, runtime, getRuntime, chat, register, input } = fixture()
+    const cleared = vi.fn()
+    chat.context.on(chatDeliveryChanged, ({ body }) => cleared(body))
+    await register(input)
+    getRuntime.mockImplementation(() => {
+      throw new Error('Object has been destroyed')
+    })
+    runtime.window.webContents.emit('destroyed')
+    expect(cleared).toHaveBeenCalledWith({})
+    await main.dispose()
+  })
+
   it('admits only the designated Runtime and binds its independently observed source', async () => {
     const { main, runtime, other, actions, input, register, attribution } = fixture()
     const refused = await defineInvoke(other.context, chatRequestRegister)(input)

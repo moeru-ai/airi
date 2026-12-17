@@ -1,7 +1,10 @@
+import { bootstrapClientStorage, resetClientStorageForTesting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia } from 'pinia'
 import { prefixStorage } from 'unstorage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { documentSyncRepo } from '../database/repos/document-sync.repo'
+import { memoryRepo } from '../database/repos/memory.repo'
 import { storage } from '../database/storage'
 import { useMemoryStore } from './memory'
 
@@ -18,6 +21,8 @@ function createStore() {
 describe('memory store', () => {
   beforeEach(async () => {
     await records.clear()
+    await documentSyncRepo.removeStates('character-memories')
+    await documentSyncRepo.removeStates('character-cards')
     localStorage.removeItem('memory/entries')
     // The entries are in the order of their changes, so each change gets its own time.
     let now = 1
@@ -135,10 +140,12 @@ describe('memory store', () => {
   })
 
   it('moves the entries from localStorage once, with new ids, before it is ready', async () => {
+    await resetClientStorageForTesting({ bootstrap: false })
     localStorage.setItem('memory/entries', JSON.stringify([
       { name: 'nickname', description: 'What the owner likes to be called.', body: 'Yumeka.', persona: 'airi', updatedAt: 10 },
       { name: 'tone', description: 'How to answer.', body: 'Calm.', updatedAt: 20 },
     ]))
+    await bootstrapClientStorage()
 
     const memory = createStore()
     await memory.ready()
@@ -147,6 +154,67 @@ describe('memory store', () => {
       { id: expect.any(String), description: 'What the owner likes to be called.', body: 'Yumeka.', persona: 'airi', updatedAt: 10 },
       { id: expect.any(String), description: 'How to answer.', body: 'Calm.', persona: undefined, updatedAt: 20 },
     ])
-    expect(localStorage.getItem('memory/entries')).toBeNull()
+    // The record of the earlier layout stays after the move, so a repair can read it again.
+    expect(localStorage.getItem('memory/entries')).not.toBeNull()
+  })
+
+  it('skips a synced document whose memory changed during the run, and applies the others', async () => {
+    const memory = createStore()
+    const tea = (await memory.write({ description: 'Favorite drink', body: 'Likes tea.' }, 'airi'))!
+    const read = await memoryRepo.readForSync()
+    // The character changes the memory while the run waits for the server.
+    await memory.write({ id: tea.id, description: 'Favorite drink', body: 'Likes oolong tea.' }, 'airi')
+
+    const { rejected } = await memoryRepo.applySynced([
+      { documentId: 'airi', entries: [{ ...tea, body: 'Likes green tea.', updatedAt: 1000 }], added: [] },
+      { documentId: 'luna', entries: [{ id: 'walk', description: 'Habit', body: 'Walks at night.', persona: 'luna', updatedAt: 1000 }], added: [] },
+    ], read.versions, 2000)
+
+    expect(rejected).toEqual(['airi'])
+    expect((await memoryRepo.list()).map(entry => entry.body).sort()).toEqual(['Likes oolong tea.', 'Walks at night.'])
+  })
+
+  it('removes the memories that a synced document no longer holds, as tombstones', async () => {
+    const memory = createStore()
+    const tea = (await memory.write({ description: 'Favorite drink', body: 'Likes tea.' }, 'airi'))!
+    const walk = (await memory.write({ description: 'Habit', body: 'Walks at night.' }, 'airi'))!
+    const read = await memoryRepo.readForSync()
+
+    await memoryRepo.applySynced([{ documentId: 'airi', entries: [walk], added: [] }], read.versions, 3000)
+
+    expect((await memoryRepo.list()).map(entry => entry.id)).toEqual([walk.id])
+    expect(await records.getItemRaw(tea.id)).toEqual({ id: tea.id, updatedAt: 3000, deleted: true })
+  })
+
+  it('keeps an entry moved to general when the same batch empties its old card document', async () => {
+    const memory = createStore()
+    const tea = (await memory.write({ description: 'Favorite drink', body: 'Likes tea.' }, 'airi'))!
+    const read = await memoryRepo.readForSync()
+    const { persona: _card, ...generalTea } = tea
+
+    const { rejected } = await memoryRepo.applySynced([
+      { documentId: '~general', entries: [{ ...generalTea, updatedAt: 4000 }], added: [] },
+      { documentId: 'airi', entries: [], added: [] },
+    ], read.versions, 5000)
+
+    expect(rejected).toEqual([])
+    expect(await memoryRepo.list()).toEqual([{ ...generalTea, updatedAt: 4000 }])
+    expect(await records.getItemRaw(tea.id)).toEqual({ ...generalTea, updatedAt: 4000 })
+  })
+
+  it('forgets the sync state of every account on a reset, so the reset keeps the copies in the account', async () => {
+    const memory = createStore()
+    await memory.write({ description: 'Favorite drink', body: 'Likes tea.' }, 'airi')
+    await documentSyncRepo.saveState('character-memories', 'user-1', { documents: {} })
+    await documentSyncRepo.saveState('character-memories', 'user-2', { documents: {} })
+    await documentSyncRepo.saveState('character-cards', 'user-1', { documents: {} })
+
+    await memory.resetState()
+
+    expect(memory.entries).toEqual([])
+    expect(await documentSyncRepo.getState('character-memories', 'user-1')).toBeNull()
+    expect(await documentSyncRepo.getState('character-memories', 'user-2')).toBeNull()
+    // The state of another feature stays.
+    expect(await documentSyncRepo.getState('character-cards', 'user-1')).toEqual({ documents: {} })
   })
 })

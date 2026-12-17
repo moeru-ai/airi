@@ -4,13 +4,14 @@ import type { LeadershipMode, SyncedPiniaRuntime } from 'pinia-plugin-synced'
 import { generateTranscription } from '@xsai/generate-transcription'
 import { createPinia, disposePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { createApp, nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { trackPendingActions } from '../../libs/pinia/pending-actions'
 import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID } from '../../libs/providers/providers/official'
 import { useProviderConfigStore } from '../providers/config'
+import { useProviderStore } from '../providers/provider'
 import { useHearingStore } from './hearing'
 import { useSpeechStore } from './speech'
 import { useVisionStore } from './vision/store'
@@ -155,4 +156,73 @@ it('issue #3153: cancels an active transcription and rejects a captured transcri
   const stale = transcriber.transcribe({ audio: new ReadableStream<PcmBlock>(), signal: new AbortController().signal }).getReader()
   await expect(stale.read()).rejects.toMatchObject({ name: 'AbortError' })
   expect(generateTranscription).toHaveBeenCalledTimes(1)
+})
+
+// A voice call created and disposed a transcription provider for each input.
+// A provider with a local model, for example Sherpaw, loaded that model again for each sentence.
+it('shares one preloaded provider while a caller holds transcription, and disposes it after the hold', async () => {
+  const { hearing, pinia } = createContext()
+  const provider = 'openai-compatible-audio-transcription'
+  await useProviderConfigStore(pinia).ensureProvider(provider, provider, { apiKey: 'test-key', baseUrl: 'https://asr.invalid/v1/' })
+  hearing.activeTranscriptionProvider = provider
+  hearing.activeTranscriptionModel = 'whisper-1'
+  vi.mocked(generateTranscription).mockResolvedValue({ text: 'hello', duration: 0, language: 'en', segments: [], words: [] })
+
+  const definition = useProviderStore(pinia).getProviderDefinition(provider)
+  const createProvider = definition.createProvider
+  const preload = vi.fn(async () => {})
+  const dispose = vi.fn(async () => {})
+  const create = vi.spyOn(definition, 'createProvider').mockImplementation(async config => Object.assign(await createProvider(config), { preload, dispose }))
+  onTestFinished(() => create.mockRestore())
+
+  async function transcribeOnce() {
+    const audio = new ReadableStream<PcmBlock>({
+      start(controller) {
+        controller.enqueue({ range: { sourceId: 'recording', startFrame: 0, endFrame: 160 }, sampleRate: 16000, channels: [new Float32Array(160)] })
+        controller.close()
+      },
+    })
+    // The stream ends after the final transcript, and the request then releases its provider.
+    await Array.fromAsync(hearing.createTranscriber().transcribe({ audio, signal: new AbortController().signal }))
+  }
+
+  const release = hearing.holdTranscriptionProvider()
+  await vi.waitFor(() => expect(preload).toHaveBeenCalledOnce())
+  await transcribeOnce()
+  await transcribeOnce()
+  expect(create).toHaveBeenCalledOnce()
+  expect(dispose).not.toHaveBeenCalled()
+
+  release()
+  await vi.waitFor(() => expect(dispose).toHaveBeenCalledOnce())
+
+  // Without a hold, each request creates and disposes its own provider.
+  await transcribeOnce()
+  expect(create).toHaveBeenCalledTimes(2)
+  await vi.waitFor(() => expect(dispose).toHaveBeenCalledTimes(2))
+})
+
+// A call that ended while the model loaded left the loaded recognizer running.
+it('disposes a held provider after a preload that outlives its hold', async () => {
+  const { hearing, pinia } = createContext()
+  const provider = 'openai-compatible-audio-transcription'
+  await useProviderConfigStore(pinia).ensureProvider(provider, provider, { apiKey: 'test-key', baseUrl: 'https://asr.invalid/v1/' })
+  hearing.activeTranscriptionProvider = provider
+
+  const definition = useProviderStore(pinia).getProviderDefinition(provider)
+  const createProvider = definition.createProvider
+  const load = Promise.withResolvers<void>()
+  const preload = vi.fn(() => load.promise)
+  const dispose = vi.fn(async () => {})
+  const create = vi.spyOn(definition, 'createProvider').mockImplementation(async config => Object.assign(await createProvider(config), { preload, dispose }))
+  onTestFinished(() => create.mockRestore())
+
+  const release = hearing.holdTranscriptionProvider()
+  await vi.waitFor(() => expect(preload).toHaveBeenCalledOnce())
+  release()
+  await new Promise(resolve => setTimeout(resolve, 10))
+  expect(dispose).not.toHaveBeenCalled()
+
+  load.resolve()
+  await vi.waitFor(() => expect(dispose).toHaveBeenCalledOnce())
 })

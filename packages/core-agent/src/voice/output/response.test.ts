@@ -1,4 +1,4 @@
-import type { TtsRequest } from '@proj-airi/pipelines-audio'
+import type { PcmBlock, TtsRequest } from '@proj-airi/pipelines-audio'
 
 import type { SpeechAudio, StreamingTranscriber, TranscriptionEvent } from '../../index'
 
@@ -83,6 +83,43 @@ describe('voiceController output', () => {
     await controller.close()
   })
 
+  it('plays a response that opens after another one only once that one closes', async () => {
+    const firstDone = Promise.withResolvers<{ throughMs: number }>()
+    const played: string[] = []
+    const requested: string[] = []
+    const playback = new Playback({ nowMs: () => 0, play: clip => ({
+      done: (clip.audio as Blob).text().then((text) => {
+        played.push(text)
+        return text === 'First.' ? firstDone.promise : { throughMs: 1 }
+      }),
+      stop: async () => ({ throughMs: 0 }),
+    }) })
+    const controller = new VoiceController({ transcriber: vi.fn(), submit: vi.fn(), speech: () => ({ playback, synthesize: async (request) => {
+      requested.push(request.text)
+      return new Blob([request.text])
+    } }) })
+    const first = { sessionId: 'alice', turnId: 'first' }
+    const firstResponse = controller.openResponse(first)
+    const firstSpeech = firstResponse.openSpeech({ purpose: 'answer' })
+    await firstSpeech.write('First.')
+    firstSpeech.end()
+    await expect.poll(() => played).toEqual(['First.'])
+
+    const later = controller.openResponse({ sessionId: 'alice', turnId: 'later' }, { after: [first] })
+    const laterSpeech = later.openSpeech({ purpose: 'answer' })
+    await laterSpeech.write('Later.')
+    laterSpeech.end()
+    await expect.poll(() => requested).toContain('Later.')
+    expect(played).toEqual(['First.'])
+
+    const firstFinished = firstResponse.finish()
+    firstDone.resolve({ throughMs: 1 })
+    expect(await firstFinished).toBe('finished')
+    expect(await later.finish()).toBe('finished')
+    expect(played).toEqual(['First.', 'Later.'])
+    await controller.close()
+  })
+
   it('skips a single failed segment and plays the rest of the speech stream', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const played: string[] = []
@@ -109,6 +146,114 @@ describe('voiceController output', () => {
     expect(played.join(' ')).not.toContain('Two.')
     expect(warn).toHaveBeenCalled()
     warn.mockRestore()
+    await controller.close()
+  })
+
+  it('keeps the played part of a failed streamed segment and plays the rest of the speech stream', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const played: string[] = []
+    const block = (sourceId: string) => ({ range: { sourceId, startFrame: 0, endFrame: 1 }, sampleRate: 24000, channels: [new Float32Array(1)] })
+    const playback = new Playback({ nowMs: () => 0, play: clip => ({
+      done: (async () => {
+        const reader = (clip.audio as ReadableStream<PcmBlock>).getReader()
+        let blocks = 0
+        let sourceId = ''
+        for (let result = await reader.read(); !result.done; result = await reader.read()) {
+          blocks += 1
+          sourceId = result.value.range.sourceId
+        }
+        played.push(`${sourceId}:${blocks}`)
+        return { throughMs: 1 }
+      })(),
+      stop: async () => ({ throughMs: 0 }),
+    }) })
+    const controller = new VoiceController({ speech: () => ({ playback, synthesize: async (request) => {
+      const text = request.text.trim()
+      let sent = false
+      // The second read fails for "Two.", after its first block played, as a connection that resets mid-body.
+      return new ReadableStream<PcmBlock>({ pull(output) {
+        if (!sent) {
+          sent = true
+          output.enqueue(block(text))
+        }
+        else if (text === 'Two.') {
+          output.error(new Error('Connection reset'))
+        }
+        else {
+          output.close()
+        }
+      } }, { highWaterMark: 0 })
+    } }) })
+    const response = controller.openResponse({ sessionId: 'alice', turnId: 'stream-failed' })
+    const speech = response.openSpeech({ purpose: 'answer' })
+    await speech.write('One.\n\nTwo.\n\nThree.\n\n')
+    speech.end()
+    expect((await speech.done).status).toBe('finished')
+    expect(await response.finish()).toBe('finished')
+    expect(played).toEqual(['One.:1', 'Two.:1', 'Three.:1'])
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+    await controller.close()
+  })
+
+  it('fails the speech when every streamed segment fails before its first block', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const playback = new Playback({ nowMs: () => 0, play: clip => ({
+      done: (async () => {
+        const reader = (clip.audio as ReadableStream<PcmBlock>).getReader()
+        let result = await reader.read()
+        while (!result.done)
+          result = await reader.read()
+        return { throughMs: 0 }
+      })(),
+      stop: async () => ({ throughMs: 0 }),
+    }) })
+    const controller = new VoiceController({ speech: () => ({ playback, synthesize: async () => new ReadableStream<PcmBlock>({ pull(output) {
+      output.error(new Error('Connection reset'))
+    } }, { highWaterMark: 0 }) }) })
+    const response = controller.openResponse({ sessionId: 'alice', turnId: 'stream-no-audio' })
+    const speech = response.openSpeech({ purpose: 'answer' })
+    await speech.write('One.\n\nTwo.\n\n')
+    speech.end()
+    expect((await speech.done).status).toBe('failed')
+    warn.mockRestore()
+    await controller.close()
+  })
+
+  it('holds a synthesis slot until playback reads the streamed segment to its end', async () => {
+    const requested: string[] = []
+    const sources: ReadableStreamDefaultController<PcmBlock>[] = []
+    const playback = new Playback({ nowMs: () => 0, play: clip => ({
+      done: (async () => {
+        const reader = (clip.audio as ReadableStream<PcmBlock>).getReader()
+        let result = await reader.read()
+        while (!result.done)
+          result = await reader.read()
+        return { throughMs: 1 }
+      })(),
+      stop: async () => ({ throughMs: 0 }),
+    }) })
+    const controller = new VoiceController({ speech: () => ({ playback, synthesize: async (request) => {
+      requested.push(request.text.trim())
+      return new ReadableStream<PcmBlock>({ start(output) {
+        sources.push(output)
+      } })
+    } }) })
+    const response = controller.openResponse({ sessionId: 'alice', turnId: 'stream-slots' })
+    const speech = response.openSpeech({ purpose: 'answer' })
+    await speech.write('One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.\n\nSix.\n\n')
+    speech.end()
+    await expect.poll(() => requested.length).toBe(4)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(requested).toHaveLength(4)
+    sources[0]!.close()
+    await expect.poll(() => requested).toContain('Five.')
+    for (let index = 1; index < 6; index++) {
+      await expect.poll(() => sources.length).toBeGreaterThan(index)
+      sources[index]!.close()
+    }
+    expect((await speech.done).status).toBe('finished')
+    expect(await response.finish()).toBe('finished')
     await controller.close()
   })
 

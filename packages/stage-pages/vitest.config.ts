@@ -36,6 +36,7 @@ export default defineConfig({
   ],
   test: {
     include: ['src/**/*.browser.test.ts'],
+    setupFiles: ['./src/test/setup-client-storage.ts'],
     browser: {
       enabled: true,
       headless: true,

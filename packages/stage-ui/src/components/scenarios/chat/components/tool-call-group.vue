@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ToolCallRerunRequest } from '../../../../stores/tool-call-rerun'
 import type { ToolCardCall } from '../../../../stores/tool-cards'
-import type { ChatSlicesToolCallResult } from '../../../../types/chat'
+import type { ChatAssistantMessage, ChatSlicesToolCallResult } from '../../../../types/chat'
 import type { ToolCallGroupItem, ToolCallState } from './tool-call-group'
 import type { ChatToolCallWidgetRegistry } from './tool-call-renderer'
 
@@ -12,6 +12,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CardView from '../../../../libs/cards/card-view.vue'
+import ChatBubblePart from './bubble-part.vue'
 import HitPill from './hit-pill.vue'
 import ToolCallPayload from './tool-call-payload.vue'
 
@@ -21,6 +22,7 @@ import { useLlmToolsStore } from '../../../../stores/ai/chat-llm/tools'
 import { canRerunToolCall } from '../../../../stores/tool-call-rerun'
 import { readToolCardCall, useToolCardsStore } from '../../../../stores/tool-cards'
 import { toolIconOf } from '../../../../tools/icons'
+import { readComputerUseReceipt } from './computer-use-receipt'
 import { summarizeToolCallGroup, toolDisplayName } from './tool-call-group'
 import { resolveToolCallBlockState } from './tool-call-results'
 
@@ -30,18 +32,25 @@ import { resolveToolCallBlockState } from './tool-call-results'
  */
 const props = withDefaults(defineProps<{
   items: ToolCallGroupItem[]
-  /** Reads the result of the call at a slice index. A call without a result still runs. */
+  /** Reads the result by occurrence, even if the provider repeats a call id. */
   resultOf: (sliceIndex: number) => ChatSlicesToolCallResult | undefined
+  /** The same local reply that owns resultOf, never a lookup by provider call id. */
+  receiptOwner?: ChatAssistantMessage & { id?: string }
   /** Widgets by tool name. An unfolded row shows the widget when the widget can read the result of the call. */
   widgets: ChatToolCallWidgetRegistry
   /** The reply is still being written, so a call that finishes now is new. */
   streaming?: boolean
+  /** An interrupted history entry can contain a call without the corresponding result. */
+  interrupted?: boolean
   /** The id of the reply that holds the calls. */
   messageId?: string
+  /** Conversation id of the reply so tool card generation uses that character's model. */
+  sessionId?: string
   /** Whether a call that a rerun can rebuild shows the rerun action. */
   canRerun?: boolean
 }>(), {
   streaming: false,
+  interrupted: false,
   canRerun: true,
 })
 
@@ -62,29 +71,39 @@ const calls = computed(() => {
     const { text: summary, icons } = readCallSummary(item.toolCall.args)
     // The icon draws in the element of the tool icon, so it keeps the size and the color of that icon. The tool icon
     // shows when no candidate leads to an icon.
-    const iconMask = tablerIconMask(icons)
     const result = props.resultOf(item.sliceIndex)
+    const receipt = readComputerUseReceipt(item.toolCall, result, {
+      owner: props.receiptOwner,
+      index: item.sliceIndex,
+      streaming: props.streaming,
+      interrupted: props.interrupted,
+    })
+    const iconMask = receipt ? undefined : tablerIconMask(icons)
+    const label = receipt?.label
+    const evidence = label && t(`${KEY}.computer-use.${label}`)
     const widget = props.widgets[item.toolCall.toolName]
     const reading = widget?.read(result?.result, item.toolCall.args)
     const title = widget?.title?.(result?.result, item.toolCall.args)
-    const state = reading?.failed ? 'error' as const : resolveToolCallBlockState(result)
-    // A result that no widget reads shows on a card: the tool has no widget, or its widget cannot read this result. Only
-    // a finished call has a result for it. The card store keeps the state of every call in the window, so the call names
-    // its message too.
-    const read = !reading && state === 'done' ? readToolCardCall(item.toolCall.toolName, item.toolCall.args, result?.result) : undefined
-    const cardCall: ToolCardCall | undefined = read && { ...read, callId: `${props.messageId}/${item.key}`, toolName: item.toolCall.toolName, args: item.toolCall.args, summary, locale: locale.value }
+    const state = receipt?.interrupted || reading?.failed ? 'error' as const : resolveToolCallBlockState(result)
+    // A desktop call keeps its receipt. Other results fall back to a card when no widget reads them.
+    const read = !receipt && !reading && state === 'done' ? readToolCardCall(item.toolCall.toolName, item.toolCall.args, result?.result) : undefined
+    const cardCall: ToolCardCall | undefined = read && { ...read, callId: `${props.messageId}/${item.key}`, toolName: item.toolCall.toolName, args: item.toolCall.args, summary, locale: locale.value, ...(props.sessionId ? { sessionId: props.sessionId } : {}) }
     return {
       ...item,
-      summary,
+      // A model summary can describe an intention. Only the receipt describes the outcome.
+      summary: receipt ? undefined : summary,
+      evidence,
+      needsManualCheck: receipt?.needsManualCheck,
+      canRerun: canRerunToolCall(item.toolCall.toolName),
       name: title ? t(title.key, title.params ?? {}) : toolDisplayName(item.toolCall.toolName),
       // A widget title already says the state of the call.
       titled: Boolean(title),
-      icon: toolIconOf(item.toolCall.toolName, llmTools.tools.findLast(tool => tool.function.name === item.toolCall.toolName)?.icon),
+      icon: label === 'unknown' ? 'i-tabler:help' : toolIconOf(item.toolCall.toolName, llmTools.tools.findLast(tool => tool.function.name === item.toolCall.toolName)?.icon),
       iconStyle: iconMask ? { '--un-icon': iconMask } : undefined,
       state,
       result: result?.result,
       widget: widget && reading ? { component: widget.component, ...reading } : undefined,
-      reply: widget?.reply && reading ? { component: widget.reply, props: reading.props } : undefined,
+      reply: reading?.reply,
       cardCall,
       card: cardCall ? toolCards.viewOf(cardCall) : undefined,
     }
@@ -102,7 +121,9 @@ const summary = computed(() => summarizeToolCallGroup(calls.value.map(call => ca
 const label = computed(() => {
   const value = summary.value
   if (value.count === 1) {
-    const { name, titled } = calls.value[0]!
+    const { name, titled, evidence } = calls.value[0]!
+    if (evidence)
+      return evidence
     if (titled)
       return name
     if (value.phase === 'running')
@@ -111,6 +132,10 @@ const label = computed(() => {
   }
   if (value.phase === 'running')
     return t(`${KEY}.combo-running`, { count: value.count })
+  if (calls.value.some(call => call.evidence)) {
+    const failed = calls.value.filter(call => !call.evidence && call.state === 'error').length
+    return failed ? t(`${KEY}.computer-use.review-failed`, { failed }) : t(`${KEY}.computer-use.review`, { count: value.count })
+  }
   return value.failed ? t(`${KEY}.combo-failed`, { count: value.count, failed: value.failed }) : t(`${KEY}.combo`, { count: value.count })
 })
 
@@ -140,11 +165,11 @@ function popLabelIn(el: Element, done: () => void) {
   animate(el as HTMLElement, { scale: { from: 0.5 }, opacity: { from: 0 }, ease: POP_SPRING, onComplete: () => done() })
 }
 
-function hitIcon(call: { state: ToolCallState, icon: string }) {
+function hitIcon(call: ToolCallGroupCall) {
   if (call.state === 'executing')
     return 'i-svg-spinners:ring-resize'
   // The error icon takes the place of a tool icon, so it comes from the same set.
-  return call.state === 'error' ? 'i-tabler:circle-x' : call.icon
+  return call.state === 'error' && !call.evidence ? 'i-tabler:circle-x' : call.icon
 }
 
 /**
@@ -262,7 +287,7 @@ function rerun(item: ToolCallGroupItem) {
             <button
               type="button"
               :aria-expanded="openCalls.has(call.key)"
-              :title="t(`${KEY}.state.${call.state}`)"
+              :title="call.evidence ?? t(`${KEY}.state.${call.state}`)"
               :class="[
                 'min-w-0 flex flex-1 items-center gap-1.5 rounded-lg px-1.5 py-1 text-start text-xs',
                 'outline-none transition-colors duration-200',
@@ -278,7 +303,7 @@ function rerun(item: ToolCallGroupItem) {
                 />
                 <!-- The ring takes the panel color, so the dot reads apart from the icon under it. -->
                 <span
-                  v-if="STATE_DOTS[call.state]"
+                  v-if="!call.evidence && STATE_DOTS[call.state]"
                   :class="[
                     'absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full',
                     'ring-1.5 ring-neutral-100 dark:ring-neutral-900',
@@ -287,14 +312,17 @@ function rerun(item: ToolCallGroupItem) {
                 />
               </span>
               <!-- The summary names the row, and the unfolded details name the tool. A call without a summary shows the tool name. -->
-              <span :class="['min-w-0 flex-1 truncate', 'text-primary-600 dark:text-primary-300']">
+              <span v-if="call.evidence" :class="['min-w-0 flex flex-1 flex-col gap-0.5']">
+                <span :class="['truncate', 'text-primary-600 dark:text-primary-300']">{{ call.name }}</span>
+                <span :class="['text-xs leading-snug', 'text-neutral-700 dark:text-neutral-200']">{{ call.evidence }}</span>
+              </span>
+              <span v-else :class="['min-w-0 flex-1 truncate', 'text-primary-600 dark:text-primary-300']">
                 {{ call.summary ?? call.name }}<template v-if="call.summary && call.state === 'executing'">…</template>
               </span>
-              <span :class="['sr-only']">{{ t(`${KEY}.state.${call.state}`) }}</span>
+              <span v-if="!call.evidence" :class="['sr-only']">{{ t(`${KEY}.state.${call.state}`) }}</span>
             </button>
-            <!-- The rerun action shows on every call that a rerun can rebuild, in every state. -->
             <button
-              v-if="props.canRerun && canRerunToolCall(call.toolCall.toolName)"
+              v-if="props.canRerun && call.canRerun"
               type="button"
               :aria-label="t(`${KEY}.rerun`)"
               :title="t(`${KEY}.rerun`)"
@@ -304,6 +332,9 @@ function rerun(item: ToolCallGroupItem) {
               <span :class="['i-mingcute:refresh-2-line', 'text-xs']" aria-hidden="true" />
             </button>
           </div>
+          <p v-if="call.needsManualCheck" :class="['pb-1 pe-1.5 ps-6 text-xs leading-snug', 'text-neutral-600 dark:text-neutral-300']">
+            {{ t(`${KEY}.computer-use.manual-check`) }}
+          </p>
           <TransitionVertical :duration="edgeDuration">
             <div v-if="openCalls.has(call.key)" :class="['flex flex-col gap-2 px-1.5 pb-2 pt-1']">
               <!-- A row with a summary names the tool here, on the line of the actions. Otherwise the row already names it. -->
@@ -361,7 +392,7 @@ function rerun(item: ToolCallGroupItem) {
     </HitPill>
     <template v-for="call in calls" :key="`reply-${call.key}`">
       <TransitionVertical :duration="edgeDuration">
-        <component :is="call.reply.component" v-if="call.reply" v-bind="call.reply.props" />
+        <ChatBubblePart v-if="call.reply" :part="{ id: `reply:${call.key}`, ...call.reply }" :place="{ messageId, partId: `reply:${call.key}` }" />
       </TransitionVertical>
     </template>
   </div>

@@ -2,10 +2,11 @@ import type { Session, User } from 'better-auth'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import { PiniaColada } from '@pinia/colada'
+import { getProfileSettingValue, PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp } from 'vue'
+import { createApp, nextTick } from 'vue'
 
 import { chatSessionsRepo } from '../../database/repos/chat-sessions.repo'
 import { memoryRepo } from '../../database/repos/memory.repo'
@@ -190,12 +191,19 @@ describe('card synchronization across windows', () => {
   //
   // We fixed this by waiting for the active run of each leader before teardown.
   afterEach(async () => {
+    // End the test sessions before disposing their stores. Auth and card
+    // watchers can still have work queued from the last replicated update.
+    for (const pinia of piniaInstances)
+      useAuthStore(pinia).$patch({ user: null, session: null })
+    await nextTick()
+
     // A call during a run returns that run, so this waits for its last request.
     await Promise.allSettled(leaders.splice(0).map(cards => cards.synchronizeCards()))
     for (const runtime of runtimes.splice(0))
       runtime.dispose()
     for (const pinia of piniaInstances.splice(0))
       disposePinia(pinia)
+    setActivePinia(undefined)
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     localStorage.clear()
@@ -352,8 +360,9 @@ describe('card synchronization across windows', () => {
     it('keeps a starter card that the user talked to before the sign-in', async () => {
       const { leader } = await createWindows()
       const starterCardId = leader.cards.activeCardId
-      await chatSessionsRepo.saveIndex({ userId: 'local', characters: { [starterCardId]: { activeSessionId: 'session-a', sessions: { 'session-a': { sessionId: 'session-a', userId: 'local', characterId: starterCardId, createdAt: 1, updatedAt: 1 } } } } })
-      await chatSessionsRepo.saveSession('session-a', { meta: { sessionId: 'session-a', userId: 'local', characterId: starterCardId, createdAt: 1, updatedAt: 1 }, messages: [{ role: 'user', content: 'Hello', createdAt: 1, id: 'message-a' }] })
+      // A profile has one chat space. The chats from before the sign-in are in it.
+      await chatSessionsRepo.saveIndex({ userId: PROFILE_CHAT_SCOPE_ID, characters: { [starterCardId]: { activeSessionId: 'session-a', sessions: { 'session-a': { sessionId: 'session-a', userId: PROFILE_CHAT_SCOPE_ID, characterId: starterCardId, createdAt: 1, updatedAt: 1 } } } } })
+      await chatSessionsRepo.saveSession('session-a', { meta: { sessionId: 'session-a', userId: PROFILE_CHAT_SCOPE_ID, characterId: starterCardId, createdAt: 1, updatedAt: 1 }, messages: [{ role: 'user', content: 'Hello', createdAt: 1, id: 'message-a' }] })
       server.seed('luna', { '/name': 'Luna', '/version': '1.0.0' })
 
       signIn(leader.auth, accountId())
@@ -372,7 +381,7 @@ describe('card synchronization across windows', () => {
       expect(leader.cards.activeCardId).toBe(starterCardId)
       // Found in the review of https://github.com/moeru-ai/airi/pull/3702
       // An account owns the card now. A later account must not replace it, because the removal would sync back.
-      await expect.poll(() => localStorage.getItem('airi-card-starter-seed')).toBeNull()
+      await expect.poll(() => getProfileSettingValue('card.starter-seed')).toBeNull()
     })
   })
 
@@ -416,7 +425,7 @@ describe('card synchronization across windows', () => {
     await follower.cards.activateCard(cardId)
 
     expect(leader.cards.activeCardId).toBe(cardId)
-    expect(localStorage.getItem('airi-card-active-id')).toBe(cardId)
+    expect(getProfileSettingValue('card.active-id')).toBe(cardId)
     expect(traffic.mock.calls.filter(([message]) => JSON.stringify(message).includes('replaceState'))).toHaveLength(0)
     expect(onError).not.toHaveBeenCalled()
   })
@@ -633,7 +642,7 @@ describe('card synchronization across windows', () => {
 
       await vi.waitFor(() => expect(put).toHaveBeenCalled())
       expect(await trashRepo.get('character', cardId)).toBeUndefined()
-      expect(localStorage.getItem('airi-card-trash-held')).toContain(cardId)
+      expect(getProfileSettingValue<Array<{ id: string }>>('card.trash-held')).toEqual(expect.arrayContaining([expect.objectContaining({ id: cardId })]))
       // The Stage left the removed card although the recycle bin write failed.
       // Found in the review of https://github.com/moeru-ai/airi/pull/3723
       await expect.poll(() => leader.cards.selectedAvatarModelId).toBeUndefined()
@@ -641,7 +650,7 @@ describe('card synchronization across windows', () => {
       await leader.cards.synchronizeCards()
 
       await expect.poll(async () => (await trashRepo.get('character', cardId))?.name, { timeout: 8000 }).toBe('Iru')
-      expect(localStorage.getItem('airi-card-trash-held')).toBeNull()
+      expect(getProfileSettingValue('card.trash-held')).toBeUndefined()
       put.mockRestore()
     })
 

@@ -663,6 +663,15 @@ export interface ElectronMcpCallToolPayload {
   attribution?: import('./computer-use').InvocationAttributionPayload
 }
 
+/** Private Eventa return only. Never part of the model-facing MCP result. */
+export interface ElectronMcpRendererReceipt {
+  sessionId: string
+  turnId: string
+  requestId: string
+  toolCallId: string
+  executionId: string
+}
+
 export interface ElectronMcpCallToolResult {
   content?: Array<Record<string, unknown>>
   structuredContent?: Record<string, unknown>
@@ -692,7 +701,7 @@ export const electronMcpOpenConfigFile = defineInvokeEventa<{ path: string }>('e
 export const electronMcpApplyAndRestart = defineInvokeEventa<ElectronMcpApplyResult>('eventa:invoke:electron:mcp:apply-and-restart')
 export const electronMcpGetRuntimeStatus = defineInvokeEventa<ElectronMcpRuntimeStatus>('eventa:invoke:electron:mcp:get-runtime-status')
 export const electronMcpListTools = defineInvokeEventa<ElectronMcpToolDescriptor[], { name?: string } | undefined>('eventa:invoke:electron:mcp:list-tools')
-export const electronMcpCallTool = defineInvokeEventa<ElectronMcpCallToolResult, ElectronMcpCallToolPayload>('eventa:invoke:electron:mcp:call-tool')
+export const electronMcpCallTool = defineInvokeEventa<ElectronMcpCallToolResult & { rendererReceipt?: ElectronMcpRendererReceipt }, ElectronMcpCallToolPayload>('eventa:invoke:electron:mcp:call-tool')
 export const electronMcpReadConfigText = defineInvokeEventa<ElectronMcpConfigText>('eventa:invoke:electron:mcp:read-config-text')
 export const electronMcpWriteConfigText = defineInvokeEventa<ElectronMcpConfigText, { text: string }>('eventa:invoke:electron:mcp:write-config-text')
 export const electronMcpTestServer = defineInvokeEventa<ElectronMcpTestResult, ElectronMcpTestPayload>('eventa:invoke:electron:mcp:test-server')
@@ -761,6 +770,10 @@ export const electronGetWindowLifecycleState = defineInvokeEventa<ElectronWindow
 export const electronWindowSetAlwaysOnTop = defineInvokeEventa<void, boolean>('eventa:invoke:electron:window:set-always-on-top')
 export const electronAppOpenUserDataFolder = defineInvokeEventa<{ path: string }>('eventa:invoke:electron:app:open-user-data-folder')
 export const electronAppQuit = defineInvokeEventa<void>('eventa:invoke:electron:app:quit')
+/** Reloads every open renderer window after an active local profile switch so all windows hydrate the new profile. */
+export const electronAppReloadWindows = defineInvokeEventa<void>('eventa:invoke:electron:app:reload-windows')
+/** Reads the legacy `artistry/options.json` config once for the `v0 -> v1` client storage migrator. */
+export const electronAppGetLegacyArtistryConfig = defineInvokeEventa<{ artistryProvider?: string, artistryGlobals?: Record<string, unknown> } | null>('eventa:invoke:electron:app:get-legacy-artistry-config')
 /**
  * The version of the installed app, from `app.getVersion()` in the main process.
  *
