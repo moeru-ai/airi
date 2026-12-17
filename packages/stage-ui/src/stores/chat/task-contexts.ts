@@ -4,6 +4,7 @@ import type { GenerationRequest } from '@proj-airi/provider-inference'
 import type { ChatTaskScopeMarker } from '../../database/repos/chat-sessions.repo'
 
 import { assertTaskRoundProvenance, TaskScopedCompact } from '@proj-airi/core-agent'
+import { rawLocalStorage } from '@proj-airi/stage-shared/storage'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
 import * as v from 'valibot'
@@ -188,7 +189,7 @@ function getLocks() {
 
 /** The raw sidecar stays in localStorage so other windows receive its storage events. */
 function taskStorage() {
-  const storage = globalThis.window?.localStorage
+  const storage = rawLocalStorage()
   if (!storage)
     throw new TaskContextError('storage-unavailable', 'Local task storage is unavailable')
   return storage

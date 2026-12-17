@@ -1,6 +1,8 @@
 import type { TaskContextOwner } from '../../libs/task-context-storage'
 import type { ChatSessionRecord, ChatSessionsIndex } from '../../types/chat-session'
 
+import { rawLocalStorage } from '@proj-airi/stage-shared/storage'
+
 import * as v from 'valibot'
 
 import { chatAssetIdsOf, extractInlineChatAssets } from '../../libs/chat-assets'
@@ -143,7 +145,7 @@ export const chatSessionsRepo = {
     }
 
     try {
-      const sidecars = globalThis.window?.localStorage
+      const sidecars = rawLocalStorage()
       if (!sidecars && marker != null)
         throw new Error('Local task storage is unavailable.')
       sidecars?.removeItem(key)
