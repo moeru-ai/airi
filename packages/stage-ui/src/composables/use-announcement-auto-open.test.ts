@@ -49,7 +49,8 @@ vi.mock('../libs/server', async importOriginal => ({
   getCloudUrl: () => 'https://cloud.example.test',
 }))
 
-vi.mock('../libs/providers/providers/sherpaw/model-assets', () => ({
+vi.mock('../libs/providers/providers/sherpaw/model-assets', async importOriginal => ({
+  ...await importOriginal<typeof import('../libs/providers/providers/sherpaw/model-assets')>(),
   isSherpawModelBundled: vi.fn(() => false),
 }))
 

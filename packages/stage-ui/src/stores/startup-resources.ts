@@ -38,7 +38,9 @@ export const useStartupResourcesStore = defineStore('startup-resources', () => {
     resources.value = []
   }
 
-  function finish() {
+  function finish(beforeClear?: () => void) {
+    // Let the caller hand off (for example opening onboarding) before watchers see `covering` clear.
+    beforeClear?.()
     finished.value = true
   }
 
