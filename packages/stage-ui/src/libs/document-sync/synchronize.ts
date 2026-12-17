@@ -51,8 +51,7 @@ export interface AppliedLocalChanges {
   /**
    * The ids of the documents in `upserts` that the caller could not apply, for
    * example because the content is invalid. The run keeps the sync state of
-   * these documents. Without that, the next run reads the missing local
-   * document as a deletion and deletes the server copy.
+   * these documents, so the next run compares them again.
    *
    * A rejected document must keep its local content and get no conflict copy.
    * Its state does not change, so each later round finds the same conflict.
@@ -82,6 +81,11 @@ export interface SynchronizeOptions {
   state: SyncState
   /** Reads the current local documents. */
   readLocal: () => Record<string, DocumentFields>
+  /**
+   * Reads the ids of the documents that this device deleted, from their deletion records. The run calls it in the
+   * same task as `readLocal`. It receives the sync state of the run, for a collection that finds its records through it.
+   */
+  readDeleted: (state: SyncState) => ReadonlySet<string>
   /**
    * Writes the changes to the local documents. The run calls it in the same task
    * as `readLocal`, so it must write the documents before it awaits anything.
@@ -121,7 +125,7 @@ export async function synchronize(options: SynchronizeOptions): Promise<Synchron
 
     // No `await` between `readLocal` and the document write in `applyLocal`. A
     // local edit in between would be overwritten by the planned content.
-    const plan = reconcile({ local: options.readLocal(), state, remote })
+    const plan = reconcile({ local: options.readLocal(), deleted: options.readDeleted(state), state, remote })
     const applying = options.applyLocal({
       upserts: plan.upserts,
       removals: plan.removals,

@@ -14,6 +14,7 @@ import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-
 import { useCharacterPreviews } from '@proj-airi/stage-ui/composables/use-character-previews'
 import { useAudioContext } from '@proj-airi/stage-ui/stores/audio'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
+import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-store'
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
@@ -197,13 +198,13 @@ const { t } = useI18n()
 
 /** The side drawer with the characters and the chats of the current character. */
 const contactsOpen = shallowRef(false)
-const { activeCard, activeCardId } = storeToRefs(useAiriCardStore())
+const { windowCharacter, windowCharacterId } = storeToRefs(useWindowCharacterStore())
 const characterPreviews = useCharacterPreviews()
-const activeCharacterName = computed(() => activeCard.value?.name ?? t('stage.character-switcher.empty'))
-const assistantLabel = computed(() => activeCard.value?.name?.trim() || undefined)
+const activeCharacterName = computed(() => windowCharacter.value?.name ?? t('stage.character-switcher.empty'))
+const assistantLabel = computed(() => windowCharacter.value?.name?.trim() || undefined)
 const cardsReady = computed(() => useAiriCardStore().ready)
 /** A device without characters shows how to create one in place of the history. */
-const noCharacter = computed(() => cardsReady.value && !activeCard.value)
+const noCharacter = computed(() => cardsReady.value && !windowCharacter.value)
 /** The second line of the title names the open chat, as its row does, so the user knows where they are without the drawer. */
 const activeChatName = useActiveChatName()
 /** A pick on the rail of the drawer opens the last chat of the character, as the panel of a wide screen does. See `useCharacterPick`. */
@@ -390,7 +391,7 @@ onUnmounted(() => {
       >
         <!-- Display model previews are portrait. Align them to the top so the circle keeps the head. -->
         <Avatar
-          :src="characterPreviews.get(activeCardId)"
+          :src="characterPreviews.get(windowCharacterId)"
           :class="['block size-10 rounded-full bg-neutral-200/70 text-neutral-600 dark:bg-neutral-700/70 dark:text-neutral-300', '[&_[data-avatar-image]]:object-top']"
         >
           <template #fallback>
@@ -463,6 +464,7 @@ onUnmounted(() => {
             v-if="!viewControlsEnabled && !noCharacter"
             variant="mobile"
             :messages="historyMessages"
+            :session-id="activeSessionId"
             :assistant-label="assistantLabel"
             :sending="isActiveSessionSending"
             :streaming-message="visibleStreamingMessage"

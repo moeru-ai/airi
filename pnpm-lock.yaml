@@ -735,6 +735,9 @@ catalogs:
     destr:
       specifier: ^2.0.5
       version: 2.0.5
+    dexie:
+      specifier: ^4.4.7
+      version: 4.4.7
     discord.js:
       specifier: ^14.27.0
       version: 14.27.0
@@ -2141,6 +2144,9 @@ importers:
       '@proj-airi/provider-inference':
         specifier: workspace:^
         version: link:../../packages/provider-inference
+      '@proj-airi/saved-source-navigation':
+        specifier: workspace:^
+        version: link:../../packages/saved-source-navigation
       '@proj-airi/server-runtime':
         specifier: workspace:^
         version: link:../../packages/server-runtime
@@ -4683,6 +4689,16 @@ importers:
         specifier: catalog:vitest
         version: 4.1.12(@opentelemetry/api@1.9.1)(@types/node@26.6.6)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@30.0.1(@noble/hashes@2.3.0)(canvas@3.2.3))(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(less@4.9.0(supports-color@10.2.2))(terser@5.50.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  packages/saved-source-navigation:
+    dependencies:
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+
   packages/scenarios-stage-tamagotchi-browser:
     dependencies:
       '@moeru/std':
@@ -4846,6 +4862,9 @@ importers:
       '@proj-airi/server-sdk':
         specifier: workspace:*
         version: link:../server-sdk
+      '@proj-airi/stage-shared':
+        specifier: workspace:^
+        version: link:../stage-shared
       '@proj-airi/stage-ui':
         specifier: workspace:*
         version: link:../stage-ui
@@ -4913,9 +4932,6 @@ importers:
       '@nekopaw/tempora':
         specifier: 'catalog:'
         version: 0.4.0-alpha.1
-      '@proj-airi/stage-shared':
-        specifier: workspace:^
-        version: link:../stage-shared
       '@types/audioworklet':
         specifier: 'catalog:'
         version: 0.0.100
@@ -5109,6 +5125,12 @@ importers:
       '@vueuse/core':
         specifier: 'catalog:'
         version: 14.4.0(vue@3.5.46(typescript@6.0.3))
+      dexie:
+        specifier: 'catalog:'
+        version: 4.4.7
+      es-toolkit:
+        specifier: 'catalog:'
+        version: 1.51.0
       gpuu:
         specifier: 'catalog:'
         version: 1.0.7
@@ -5380,6 +5402,9 @@ importers:
       date-fns:
         specifier: 'catalog:'
         version: 4.4.0
+      dexie:
+        specifier: 'catalog:'
+        version: 4.4.7
       dockview-vue:
         specifier: 'catalog:'
         version: 8.2.0(vue@3.5.46(typescript@6.0.3))
@@ -5823,9 +5848,6 @@ importers:
       es-toolkit:
         specifier: 'catalog:'
         version: 1.51.0
-      idb-keyval:
-        specifier: 'catalog:'
-        version: 6.3.0
       jszip:
         specifier: 'catalog:'
         version: 3.10.1
@@ -5841,9 +5863,6 @@ importers:
       three-stdlib:
         specifier: 'catalog:'
         version: 2.36.1(three@0.185.1)
-      unstorage:
-        specifier: 'catalog:'
-        version: 1.17.5(idb-keyval@6.3.0)(ioredis@6.0.0(supports-color@10.2.2))
       vue:
         specifier: 'catalog:'
         version: 3.5.46(typescript@6.0.3)
@@ -15893,6 +15912,9 @@ packages:
 
   devlop@1.1.0:
     resolution: {integrity: sha512-RWmIqhcFf1lRYBvNmr7qTNuyCt/7/ns2jbpp1+PalgE/rDQcBT0fioSMUpJ93irlUhC5hrg4cYqe6U+0ImW0rA==}
+
+  dexie@4.4.7:
+    resolution: {integrity: sha512-wemFiCl3DTCnfzyqepUTX1ugbYbkTrw3aEZOG7YjAOUoEQB5g5PrEywPzk5JpbX/SxqQ9IvjUpxCDIEjoOWEfA==}
 
   diacritics@1.3.0:
     resolution: {integrity: sha512-wlwEkqcsaxvPJML+rDh/2iS824jbREk6DUMUKkEaSlxdYHeS43cClJtsWglvw2RfeXGm6ohKDqsXteJ5sP5enA==}
@@ -31484,6 +31506,8 @@ snapshots:
   devlop@1.1.0:
     dependencies:
       dequal: 2.0.3
+
+  dexie@4.4.7: {}
 
   diacritics@1.3.0: {}
 

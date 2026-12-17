@@ -1,6 +1,7 @@
 import type { Pinia } from 'pinia'
 
 import { PiniaColada } from '@pinia/colada'
+import { getProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
@@ -83,10 +84,8 @@ async function expectVoiceSettingsPersistence(providerId: 'voicevox' | 'aivis-sp
 
   await expect.poll(() => providerConfig.getProviderConfig(providerId)?.voiceSettings).toMatchObject({ speed: 1.5 })
   await expect.poll(() => {
-    const stored = localStorage.getItem('settings/providers/configured')
-    if (!stored)
-      return undefined
-    return JSON.parse(stored)[providerId]?.config?.voiceSettings?.speed
+    const stored = getProfileSettingValue<Record<string, { config?: { voiceSettings?: { speed?: number } } }>>('providers.configured')
+    return stored?.[providerId]?.config?.voiceSettings?.speed
   }).toBe(1.5)
 }
 

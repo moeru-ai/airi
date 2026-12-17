@@ -1,17 +1,19 @@
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { defineDeviceSettingFamily, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
 
 import { useConfiguratorByModsChannelServer } from '../configurator'
 
 export function createGamingModuleStore(moduleName: string, defaultPort: number) {
+  // The connection of a game bot belongs to this device, for example `factorio.server-address`.
+  const settingKey = defineDeviceSettingFamily(moduleName)
   return defineStore(moduleName, () => {
     const configurator = useConfiguratorByModsChannelServer()
 
-    const enabled = useLocalStorageManualReset<boolean>(`settings/${moduleName}/enabled`, false)
-    const serverAddress = useLocalStorageManualReset<string>(`settings/${moduleName}/server-address`, '')
-    const serverPort = useLocalStorageManualReset<number | null>(`settings/${moduleName}/server-port`, defaultPort)
-    const username = useLocalStorageManualReset<string>(`settings/${moduleName}/username`, '')
+    const enabled = useDeviceSetting<boolean>(settingKey('enabled'), false)
+    const serverAddress = useDeviceSetting<string>(settingKey('server-address'), '')
+    const serverPort = useDeviceSetting<number | null>(settingKey('server-port'), defaultPort)
+    const username = useDeviceSetting<string>(settingKey('username'), '')
 
     function saveSettings() {
       configurator.updateFor(moduleName, {

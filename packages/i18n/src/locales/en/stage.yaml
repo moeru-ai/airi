@@ -543,6 +543,7 @@ render-error:
     Model ID: {modelId}
     Error: {error}
 startup:
+  migrating: Updating your data…
   failed: Startup failed
   failed-resource: Could not load {resource}
   recover: Try again. If it fails again, open the details below.
