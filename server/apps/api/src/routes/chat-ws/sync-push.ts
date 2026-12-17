@@ -18,6 +18,13 @@ export function boundSyncChangesEvent(event: Required<SyncChangesEvent>, maxByte
   return { fromCursor: event.fromCursor, cursor: event.cursor }
 }
 
+/** Sends one committed write of an account to its devices: on this instance at once, and on the others through Redis. */
+export function publishSyncPush(runtime: ChatWsRuntime, userId: string, event: Required<SyncChangesEvent>) {
+  const bounded = boundSyncChangesEvent(event)
+  runtime.registry.emitSyncChanges(userId, bounded)
+  runtime.broadcast.publishSyncChanges(userId, bounded)
+}
+
 /**
  * Sends what a committed chat write gives to the devices of its users: on this instance at once, and on the other
  * instances through Redis Pub/Sub.
@@ -26,9 +33,13 @@ export function boundSyncChangesEvent(event: Required<SyncChangesEvent>, maxByte
  */
 export function publishChatSyncOutcome(runtime: ChatWsRuntime, outcome: ChatSyncOutcome) {
   for (const { userId, event, withoutContent } of outcome.pushes) {
-    const bounded = withoutContent ? { fromCursor: event.fromCursor, cursor: event.cursor } : boundSyncChangesEvent(event)
-    runtime.registry.emitSyncChanges(userId, bounded)
-    runtime.broadcast.publishSyncChanges(userId, bounded)
+    if (withoutContent) {
+      const bounded = { fromCursor: event.fromCursor, cursor: event.cursor }
+      runtime.registry.emitSyncChanges(userId, bounded)
+      runtime.broadcast.publishSyncChanges(userId, bounded)
+      continue
+    }
+    publishSyncPush(runtime, userId, event)
   }
 
   for (const { userIds, payload } of outcome.newMessages) {

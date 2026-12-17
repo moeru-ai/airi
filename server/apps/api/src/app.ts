@@ -72,7 +72,7 @@ import { createCharacterCardRoutes } from './routes/character-cards'
 import { createCharacterMemoryRoutes } from './routes/character-memories'
 import { createCharacterRoutes } from './routes/characters'
 import { createChatWsRuntime } from './routes/chat-ws/runtime'
-import { publishChatSyncOutcome } from './routes/chat-ws/sync-push'
+import { publishChatSyncOutcome, publishSyncPush } from './routes/chat-ws/sync-push'
 import { createChatWsV1Handlers } from './routes/chat-ws/v1'
 import { createChatWsV2Handlers } from './routes/chat-ws/v2'
 import { createChatWsPayloadLimit } from './routes/chat-ws/v2/payload-limit'
@@ -237,6 +237,9 @@ export async function buildApp(deps: AppDeps) {
   const chatWsRuntime = createChatWsRuntime(deps.redis, instanceId, deps.otel?.engagement ?? null)
   // Each committed chat write, over REST or over the socket, reaches the devices of its users through this runtime.
   deps.chatService.onSyncOutcome(outcome => publishChatSyncOutcome(chatWsRuntime, outcome))
+  // A card or memory write reaches the devices of the account the same way.
+  deps.characterCardService.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
+  deps.characterMemoryService.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
   const chatWsV2Setup = createChatWsV2Handlers(
     deps.chatService,
     deps.redis,
@@ -753,8 +756,11 @@ export async function createApp() {
   })
 
   const syncFeedService = injeca.provide('services:syncFeed', {
-    dependsOn: { db, chatService },
-    build: ({ dependsOn }) => createSyncFeedService(dependsOn.db, dependsOn.chatService),
+    dependsOn: { db, chatService, characterCardService, characterMemoryService },
+    build: ({ dependsOn }) => createSyncFeedService(dependsOn.db, dependsOn.chatService, [
+      { category: 'character-card', changeSetKey: 'characterCards', store: dependsOn.characterCardService },
+      { category: 'character-memory', changeSetKey: 'characterMemories', store: dependsOn.characterMemoryService },
+    ]),
   })
 
   const stripe = injeca.provide('libs:stripe', {

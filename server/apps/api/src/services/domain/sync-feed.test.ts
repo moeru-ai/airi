@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockDB } from '../../libs/mock-db'
 import { accountChanges, accountSyncCursors } from '../../schemas/account-changes'
 import { attachments } from '../../schemas/attachments'
+import { characterCardFields, characterCards } from '../../schemas/character-cards'
+import { createCharacterCardService } from './character-cards'
 import { createChatService } from './chats'
 import { createSyncFeedService, FEED_HYDRATION_BATCH_SIZE } from './sync-feed'
 
@@ -24,7 +26,7 @@ describe('sync feed', () => {
   let db: Database
 
   beforeEach(async () => {
-    db = await mockDB({ ...schema, attachments, accountChanges, accountSyncCursors })
+    db = await mockDB({ ...schema, attachments, accountChanges, accountSyncCursors, characterCards, characterCardFields })
   })
 
   it('returns each change after the cursor with its content, and nothing for the returned cursor', async () => {
@@ -37,7 +39,7 @@ describe('sync feed', () => {
     expect(first.changes.chats.map(chat => chat.id)).toEqual(['a'])
     expect(first.changes.messages.map(message => [message.id, message.seq, message.content])).toEqual([['a-1', 1, 'Hello'], ['a-2', 2, 'Hello']])
 
-    expect(await feed.readChanges('owner', { since: first.cursor })).toEqual({ cursor: 3, hasMore: false, changes: { chats: [], messages: [] } })
+    expect(await feed.readChanges('owner', { since: first.cursor })).toEqual({ cursor: 3, hasMore: false, changes: { chats: [], messages: [], characterCards: [], characterMemories: [] } })
 
     await chats.batchWriteChats('owner', [{ id: 'a', messages: [{ id: 'a-1', role: 'user', content: 'Edited' }] }])
     const second = await feed.readChanges('owner', { since: first.cursor })
@@ -144,5 +146,49 @@ describe('sync feed', () => {
     expect(page.changes.messages.map(message => message.id)).toEqual(['large-1', 'large-2', 'large-3', 'large-4'])
     expect(readMessagesSpy).toHaveBeenCalledTimes(1)
     expect(readMessagesSpy.mock.calls[0]?.[1].length).toBeLessThanOrEqual(FEED_HYDRATION_BATCH_SIZE)
+  })
+  it('returns a card write with its fields, and a card deletion as a deleted document', async () => {
+    const chats = createChatService(db)
+    const cards = createCharacterCardService(db)
+    const feed = createSyncFeedService(db, chats, [{ category: 'character-card', changeSetKey: 'characterCards', store: cards }])
+
+    await cards.push('owner', 'card-a', [{ key: '/name', baseRevision: 0, value: 'Iru' }])
+    const first = await feed.readChanges('owner', { since: 0 })
+    expect(first.changes.characterCards).toEqual([
+      { id: 'card-a', revision: 1, deletedAt: null, fields: [{ key: '/name', revision: 1, value: 'Iru' }] },
+    ])
+
+    await cards.remove('owner', 'card-a', 1)
+    const second = await feed.readChanges('owner', { since: first.cursor })
+    expect(second.changes.characterCards).toHaveLength(1)
+    expect(second.changes.characterCards[0]).toMatchObject({ id: 'card-a', revision: 2, fields: [] })
+    expect(second.changes.characterCards[0].deletedAt).not.toBeNull()
+  })
+
+  it('gives cards from before the feed their change rows at the first read', async () => {
+    const chats = createChatService(db)
+    const cards = createCharacterCardService(db)
+    // The write happens without the feed, as on an instance from before this change.
+    const before = createCharacterCardService(db)
+    await before.push('owner', 'card-a', [{ key: '/name', baseRevision: 0, value: 'Iru' }])
+    await db.delete(accountChanges)
+    await db.delete(accountSyncCursors)
+
+    const feed = createSyncFeedService(db, chats, [{ category: 'character-card', changeSetKey: 'characterCards', store: cards }])
+    const { changes } = await feed.readChanges('owner', { since: 0 })
+    expect(changes.characterCards.map(card => card.id)).toEqual(['card-a'])
+  })
+
+  it('sends a committed card write to the listeners with the cursors of the account', async () => {
+    const cards = createCharacterCardService(db)
+    const pushes: unknown[] = []
+    cards.onSyncPush(push => pushes.push(push))
+
+    await cards.push('owner', 'card-a', [{ key: '/name', baseRevision: 0, value: 'Iru' }])
+    // A retried push with the same content stores nothing and sends nothing.
+    await cards.push('owner', 'card-a', [{ key: '/name', baseRevision: 0, value: 'Iru' }])
+
+    expect(pushes).toHaveLength(1)
+    expect(pushes[0]).toMatchObject({ userId: 'owner', event: { fromCursor: 0, cursor: 1, changes: { characterCards: [{ id: 'card-a' }] } } })
   })
 })

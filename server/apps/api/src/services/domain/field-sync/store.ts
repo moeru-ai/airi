@@ -1,4 +1,7 @@
+import type { SyncCategory, SyncChangesEvent, SyncDocument } from '@proj-airi/server-sdk-shared'
+
 import type { Database } from '../../../libs/db'
+import type { RecordedChanges } from '../account-changes'
 import type { PushedField } from './request'
 import type { FieldSyncTables } from './tables'
 
@@ -7,6 +10,9 @@ import { isDeepStrictEqual } from 'node:util'
 
 import { createConflictError, createPayloadTooLargeError } from '@proj-airi/backend-shared/http'
 import { and, desc, eq, getTableName, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm'
+
+import { accountChanges } from '../../../schemas/account-changes'
+import { recordChanges } from '../account-changes'
 
 type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0]
 
@@ -58,6 +64,21 @@ export interface FieldSyncStoreOptions {
   limits?: FieldSyncLimits
   /** Keeps the history that `history` and `snapshot` read. Omit it to keep no history beyond the current value. */
   history?: FieldSyncHistoryOptions
+  /**
+   * Records each accepted write in the change feed of the account, under this category, and sends the stored
+   * document to the devices of the account. See `server/docs/ai/adr/2026-12-06-account-change-feed.md`.
+   */
+  sync?: {
+    category: SyncCategory
+    /** The key of `SyncChangeSet` that carries the documents of this category. */
+    changeSetKey: 'characterCards' | 'characterMemories'
+  }
+}
+
+/** The event that a committed write of a synced feature sends to the devices of its account. */
+export interface FieldSyncPush {
+  userId: string
+  event: Required<SyncChangesEvent>
 }
 
 /** One past change to a document, the keys it set and the keys it removed. */
@@ -95,7 +116,9 @@ export interface FieldSyncSnapshot {
 export function createFieldSyncStore(db: Database, tables: FieldSyncTables, options: FieldSyncStoreOptions = {}) {
   const { documents, fields } = tables
 
-  function toWireDocument(document: typeof documents.$inferSelect, rows: Array<{ key: string, revision: number, value: unknown }>) {
+  const pushListeners = new Set<(push: FieldSyncPush) => void>()
+
+  function toWireDocument(document: typeof documents.$inferSelect, rows: Array<{ key: string, revision: number, value: unknown }>): SyncDocument {
     return {
       id: document.documentId,
       revision: document.revision,
@@ -127,6 +150,29 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
       .from(fields)
       .where(eq(fields.ownerId, ownerId))
       .orderBy(fields.documentId, fields.key, desc(fields.revision))
+  }
+
+  /** Gives the document the next change number of the account, inside the transaction of the write. */
+  async function recordDocumentChange(tx: Transaction, ownerId: string, documentId: string): Promise<RecordedChanges | undefined> {
+    if (!options.sync)
+      return undefined
+    return recordChanges(tx, ownerId, [{ category: options.sync.category, entityId: documentId }])
+  }
+
+  /** Sends a committed write to the devices of the account. A lost event loses no data: the devices read the feed. */
+  function emitPush(ownerId: string, recorded: RecordedChanges | undefined, document: SyncDocument) {
+    if (!options.sync || !recorded || recorded.cursor === recorded.fromCursor)
+      return
+    const push: FieldSyncPush = {
+      userId: ownerId,
+      event: {
+        fromCursor: recorded.fromCursor,
+        cursor: recorded.cursor,
+        changes: { chats: [], messages: [], characterCards: [], characterMemories: [], [options.sync.changeSetKey]: [document] },
+      },
+    }
+    for (const listener of pushListeners)
+      listener(push)
   }
 
   function jsonByteLength(value: unknown) {
@@ -279,7 +325,8 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
     async push(ownerId: string, documentId: string, pushed: PushedField[]) {
       options.validate?.(pushed)
 
-      return db.transaction(async (tx) => {
+      let recorded: RecordedChanges | undefined
+      const result = await db.transaction(async (tx) => {
         const { limits } = options
         if (limits)
           await lockAccount(tx, ownerId)
@@ -346,9 +393,12 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
           .returning()
 
         await pruneHistory(tx, ownerId, documentId, revision)
+        recorded = await recordDocumentChange(tx, ownerId, documentId)
 
         return { document: toWireDocument(updated, [...current.values()]), conflicts }
       })
+      emitPush(ownerId, recorded, result.document)
+      return result
     },
 
     /**
@@ -358,6 +408,8 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
      * document after `revision`. That device's edit has priority.
      */
     async remove(ownerId: string, documentId: string, revision: number) {
+      let recorded: RecordedChanges | undefined
+      let removed: SyncDocument | undefined
       await db.transaction(async (tx) => {
         const document = await lockDocument(tx, ownerId, documentId)
         // A retried deletion, or a document that never reached the server, needs no write.
@@ -372,12 +424,62 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
         if (live.length > 0) {
           await tx.insert(fields).values(live.map(row => ({ ownerId, documentId, key: row.key, value: null, revision: nextRevision, updatedAt: now })))
         }
-        await tx.update(documents)
+        const [updated] = await tx.update(documents)
           .set({ revision: nextRevision, updatedAt: now, deletedAt: now })
           .where(documentFilter(ownerId, documentId))
+          .returning()
 
         await pruneHistory(tx, ownerId, documentId, nextRevision)
+        recorded = await recordDocumentChange(tx, ownerId, documentId)
+        removed = toWireDocument(updated, [])
       })
+      if (removed)
+        emitPush(ownerId, recorded, removed)
+    },
+
+    /** Calls `listener` after each committed write that the change feed records. */
+    onSyncPush(listener: (push: FieldSyncPush) => void) {
+      pushListeners.add(listener)
+      return () => pushListeners.delete(listener)
+    },
+
+    /**
+     * The documents with these ids in the shape of the change feed, deleted documents too.
+     * The feed calls it inside its own transaction, so the documents match the change rows that it read.
+     */
+    async readSyncDocuments(tx: Transaction, ownerId: string, documentIds: string[]): Promise<SyncDocument[]> {
+      if (documentIds.length === 0)
+        return []
+      const documentRows = await tx.select().from(documents)
+        .where(and(eq(documents.ownerId, ownerId), inArray(documents.documentId, documentIds)))
+      const fieldRows = (await tx.selectDistinctOn([fields.documentId, fields.key])
+        .from(fields)
+        .where(and(eq(fields.ownerId, ownerId), inArray(fields.documentId, documentIds)))
+        .orderBy(fields.documentId, fields.key, desc(fields.revision)))
+        .filter(row => row.value !== null)
+      const rowsByDocument = Map.groupBy(fieldRows, row => row.documentId)
+      return documentRows.map(document => toWireDocument(document, document.deletedAt ? [] : rowsByDocument.get(document.documentId) ?? []))
+    },
+
+    /**
+     * Gives each document of the account a change row, when the category has none yet.
+     *
+     * Documents from before the change feed have no row. The first feed read of the account gives them one, so a
+     * device that reads from zero gets every document. A later write records its own change, so this runs once.
+     */
+    async backfillChanges(tx: Transaction, ownerId: string) {
+      const sync = options.sync
+      if (!sync)
+        return
+      const [existing] = await tx.select({ seq: accountChanges.seq }).from(accountChanges)
+        .where(and(eq(accountChanges.ownerId, ownerId), eq(accountChanges.category, sync.category)))
+        .limit(1)
+      if (existing)
+        return
+      const rows = await tx.select({ documentId: documents.documentId }).from(documents).where(eq(documents.ownerId, ownerId))
+      if (rows.length === 0)
+        return
+      await recordChanges(tx, ownerId, rows.map(row => ({ category: sync.category, entityId: row.documentId })))
     },
 
     /**

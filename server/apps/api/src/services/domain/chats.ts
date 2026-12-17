@@ -271,6 +271,8 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
       const changeSet: SyncChangeSet = {
         chats: [...chats.filter(chat => chatIds.has(chat.id)), ...only?.chats ?? []],
         messages: messages.filter(message => messageIds.has(message.id)),
+        characterCards: [],
+        characterMemories: [],
       }
       pushes.push({ userId, event: { ...recorded, changes: changeSet }, ...(only?.withoutContent ? { withoutContent: true } : {}) })
     }

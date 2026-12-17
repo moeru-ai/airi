@@ -1,7 +1,8 @@
-import type { SyncCategory, SyncChangesResponse, SyncChat, SyncMessage } from '@proj-airi/server-sdk-shared'
+import type { SyncCategory, SyncChangesResponse, SyncChangeSet, SyncChat, SyncDocument, SyncMessage } from '@proj-airi/server-sdk-shared'
 
 import type { Database } from '../../libs/db'
 import type { ChatService } from './chats'
+import type { createFieldSyncStore } from './field-sync'
 
 import { Buffer } from 'node:buffer'
 
@@ -33,6 +34,13 @@ export interface ReadFeedOptions {
   categories?: readonly SyncCategory[]
 }
 
+/** A field-sync feature whose documents the feed returns. */
+export interface FeedDocumentSource {
+  category: SyncCategory
+  changeSetKey: 'characterCards' | 'characterMemories'
+  store: Pick<ReturnType<typeof createFieldSyncStore>, 'readSyncDocuments' | 'backfillChanges'>
+}
+
 /**
  * Reads the changes of an account after a cursor, with the current content of each changed item.
  *
@@ -40,7 +48,9 @@ export interface ReadFeedOptions {
  * time of the request, and the feed never disagrees with the domain routes.
  * See `server/docs/ai/adr/2026-12-06-account-change-feed.md`.
  */
-export function createSyncFeedService(db: Database, chatService: ChatService) {
+export function createSyncFeedService(db: Database, chatService: ChatService, documentSources: readonly FeedDocumentSource[] = []) {
+  const sourceByCategory = new Map(documentSources.map(source => [source.category, source]))
+
   return {
     async readChanges(userId: string, options: ReadFeedOptions): Promise<SyncChangesResponse> {
       const limit = Math.min(options.limit ?? FEED_DEFAULT_LIMIT, FEED_MAX_LIMIT)
@@ -52,6 +62,22 @@ export function createSyncFeedService(db: Database, chatService: ChatService) {
           .where(eq(accountSyncCursors.ownerId, userId))
         if (!account?.backfilledAt) {
           await chatService.backfillAccountChanges(tx, userId)
+          ;[account] = await tx
+            .select({ cursor: accountSyncCursors.cursor, backfilledAt: accountSyncCursors.backfilledAt })
+            .from(accountSyncCursors)
+            .where(eq(accountSyncCursors.ownerId, userId))
+        }
+
+        // Each category of documents gets its change rows at the first read that wants it. The chat backfill marks
+        // the account once, and a document feature can ship after that mark, so each feature checks its own rows.
+        let backfilledDocuments = false
+        for (const source of documentSources) {
+          if (options.categories && !options.categories.includes(source.category))
+            continue
+          await source.store.backfillChanges(tx, userId)
+          backfilledDocuments = true
+        }
+        if (backfilledDocuments) {
           ;[account] = await tx
             .select({ cursor: accountSyncCursors.cursor, backfilledAt: accountSyncCursors.backfilledAt })
             .from(accountSyncCursors)
@@ -87,7 +113,7 @@ export function createSyncFeedService(db: Database, chatService: ChatService) {
           : []
         const readableChatIds = new Set(memberships.map(row => row.chatId))
 
-        const changes: { chats: SyncChat[], messages: SyncMessage[] } = { chats: [], messages: [] }
+        const changes: Required<SyncChangeSet> = { chats: [], messages: [], characterCards: [], characterMemories: [] }
         const readAt = new Date()
         let bytes = 0
         let lastSeq = options.since
@@ -111,9 +137,21 @@ export function createSyncFeedService(db: Database, chatService: ChatService) {
               chatsById.set(row.entityId, revokedSyncChat(row.entityId, readAt))
           }
           const messagesById = new Map(messages.map(message => [message.id, message]))
+          const documentsByCategory = new Map<SyncCategory, Map<string, SyncDocument>>()
+          for (const [category, source] of sourceByCategory) {
+            const ids = batch.filter(row => row.category === category).map(row => row.entityId)
+            if (ids.length === 0)
+              continue
+            const documents = await source.store.readSyncDocuments(tx, userId, ids)
+            documentsByCategory.set(category, new Map(documents.map(document => [document.id, document])))
+          }
 
           for (const row of batch) {
-            const item = row.category === 'chat' ? chatsById.get(row.entityId) : messagesById.get(row.entityId)
+            const category = row.category as SyncCategory
+            const source = sourceByCategory.get(category)
+            const item = source
+              ? documentsByCategory.get(category)?.get(row.entityId)
+              : row.category === 'chat' ? chatsById.get(row.entityId) : messagesById.get(row.entityId)
             if (item) {
               const size = Buffer.byteLength(JSON.stringify(item))
               // The first item of a page is always returned, so a page always moves the cursor.
@@ -122,7 +160,9 @@ export function createSyncFeedService(db: Database, chatService: ChatService) {
                 break
               }
               bytes += size
-              if (row.category === 'chat')
+              if (source)
+                changes[source.changeSetKey].push(item as SyncDocument)
+              else if (row.category === 'chat')
                 changes.chats.push(item as SyncChat)
               else
                 changes.messages.push(item as SyncMessage)
