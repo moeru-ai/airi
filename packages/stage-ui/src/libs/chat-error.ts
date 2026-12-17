@@ -59,11 +59,15 @@ function hasPaymentRequiredStatus(error: unknown, visited = new Set<unknown>()):
     return false
   visited.add(error)
 
-  const record = error as { status?: unknown, statusCode?: unknown, response?: { status?: unknown }, cause?: unknown }
-  if (record.status === 402 || record.statusCode === 402 || record.response?.status === 402)
+  if (
+    ('status' in error && error.status === 402)
+    || ('statusCode' in error && error.statusCode === 402)
+    || ('response' in error && typeof error.response === 'object' && error.response !== null && 'status' in error.response && error.response.status === 402)
+  ) {
     return true
+  }
 
-  return record.cause !== undefined && hasPaymentRequiredStatus(record.cause, visited)
+  return 'cause' in error && error.cause !== undefined && hasPaymentRequiredStatus(error.cause, visited)
 }
 
 /**
