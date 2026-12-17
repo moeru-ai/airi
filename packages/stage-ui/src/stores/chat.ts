@@ -1897,8 +1897,15 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /** Cancels one identified generation through the elected leader. */
-  async function cancelTurn(turn: { sessionId: string, turnId: string }) {
-    requests.get(JSON.stringify([turn.sessionId, turn.turnId]))?.abort.abort(new DOMException('Chat turn cancelled', 'AbortError'))
+  async function cancelTurn(turn: { sessionId: string, turnId: string }, options?: { silent?: boolean }) {
+    const key = JSON.stringify([turn.sessionId, turn.turnId])
+    const entry = requests.get(key)
+    if (options?.silent && entry) {
+      // Queued cancellations reject with a plain Error rather than AbortError, so suppress error-card storage here.
+      droppedTurns.add(key)
+      void entry.request.done.catch(() => {}).finally(() => droppedTurns.delete(key))
+    }
+    entry?.abort.abort(new DOMException('Chat turn cancelled', 'AbortError'))
     runtime.cancelTurn(turn)
   }
 

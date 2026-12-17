@@ -152,10 +152,6 @@ export function useVoiceDrafts(
     return discarded
   }
 
-  function hasAutomaticDrafts() {
-    return automaticDrafts.size > 0
-  }
-
   function discardDraft(id: string) {
     if (sending.has(id) || !drafts.value.some(item => item.id === id))
       return false
@@ -178,5 +174,5 @@ export function useVoiceDrafts(
     return true
   }
 
-  return { drafts, frontDraftId, acceptSpeech, sendDraft, discardDraft, discardAutomaticDrafts, hasAutomaticDrafts, editDraft, selectDraft }
+  return { drafts, frontDraftId, acceptSpeech, sendDraft, discardDraft, discardAutomaticDrafts, editDraft, selectDraft }
 }

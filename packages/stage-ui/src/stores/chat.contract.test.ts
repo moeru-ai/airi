@@ -3037,4 +3037,41 @@ describe('chat store contract', () => {
       stop()
     }
   })
+
+  it('suppresses error cards when a queued voice turn is cancelled silently (Issue #2655)', async () => {
+    const firstTurn = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<void>()
+    llmStreamMock.mockImplementationOnce(async (_model: string, _chatProvider: GenerationProvider, _context: Conversation, options: LlmStreamOptions) => {
+      started.resolve()
+      await firstTurn.promise
+      await options.onStreamEvent?.({ type: 'text-delta', text: 'done' })
+      await options.onStreamEvent?.({ type: 'finish' })
+    })
+
+    const store = useChatStore()
+    await store.submit({
+      sessionId: 'session-1',
+      messageId: 'voice-active',
+      text: 'First turn',
+      inputMode: 'voice_dictation',
+    })
+    await started.promise
+
+    const queued = store.submit({
+      sessionId: 'session-1',
+      messageId: 'voice-queued',
+      text: 'Queued turn',
+      inputMode: 'voice_dictation',
+    })
+    await vi.waitFor(() => expect(store.pendingQueuedSendCount).toBe(1))
+
+    await store.cancelTurn({ sessionId: 'session-1', turnId: 'voice-queued' }, { silent: true })
+    await expect(queued).rejects.toThrow('Chat turn was cancelled before it started')
+    firstTurn.resolve()
+
+    await vi.waitFor(() => expect(sessionMessages['session-1'].some(message => message.role === 'assistant')).toBe(true))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(llmStreamMock).toHaveBeenCalledTimes(1)
+    expect(sessionMessages['session-1'].filter(message => message.role === 'error')).toEqual([])
+  })
 })
