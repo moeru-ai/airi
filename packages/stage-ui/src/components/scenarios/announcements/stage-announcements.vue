@@ -11,6 +11,8 @@ import AnnouncementWatermark from './announcement-watermark.vue'
 import { useAnnouncementReadState, useAnnouncements } from '../../../composables/announcements'
 import { useAnalytics } from '../../../composables/use-analytics'
 import { useAuthStore } from '../../../stores/auth'
+import { useOnboardingStore } from '../../../stores/onboarding'
+import { useStartupResourcesStore } from '../../../stores/startup-resources'
 
 const props = withDefaults(defineProps<{
   /** Target client surface queried from Cloud. @default 'web' */
@@ -44,6 +46,8 @@ const emit = defineEmits<{
 
 const { locale, t } = useI18n()
 const auth = useAuthStore()
+const startup = useStartupResourcesStore()
+const onboarding = useOnboardingStore()
 const {
   trackAnnouncementViewed,
   trackAnnouncementActionClicked,
@@ -58,6 +62,12 @@ const { unreadAnnouncements, hasUnread, nextAutoOpenAnnouncement, markSeen, mark
 const open = defineModel<boolean>('open', { default: false })
 const selectedId = ref('')
 const unreadIds = computed(() => new Set(unreadAnnouncements.value.map(item => item.id)))
+const autoOpenSuppressed = computed(() =>
+  props.suppressAutoOpen
+  || startup.covering
+  || onboarding.showingSetup
+  || onboarding.needsOnboarding,
+)
 
 const viewedInSession = new Set<string>()
 let pendingOpenTrigger: 'auto' | 'manual' = 'manual'
@@ -73,7 +83,7 @@ watch(announcements, (items) => {
   }
 })
 
-watch([nextAutoOpenAnnouncement, () => props.suppressAutoOpen], ([candidate, suppressed]) => {
+watch([nextAutoOpenAnnouncement, autoOpenSuppressed], ([candidate, suppressed]) => {
   if (!candidate || suppressed || open.value)
     return
   pendingOpenTrigger = 'auto'

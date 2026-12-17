@@ -7,7 +7,9 @@ import { useElectronEventaContext, useElectronEventaInvoke, useElectronMouseInEl
 import { IS_DEV, isElectronWindow } from '@proj-airi/stage-shared'
 import { HearingConfigDialog } from '@proj-airi/stage-ui/components'
 import { backdropSurfaceHostKey, useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
+import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useInboxStore } from '@proj-airi/stage-ui/stores/inbox'
+import { useOnboardingStore } from '@proj-airi/stage-ui/stores/onboarding'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { Badge, Dock, DockButton, dockEdgeItemClasses, dockItemClasses, Tooltip } from '@proj-airi/ui'
 import { useFocusWithin, useMouseInElement, useMousePressed } from '@vueuse/core'
@@ -78,17 +80,28 @@ const centerMainWindow = useElectronEventaInvoke(electronCenterMainWindow)
 const { signingIn, signIn } = useControlsIslandSignIn()
 
 // Unread Notifications and unread announcements are in the menu. The dot on the more button tells the user to open it.
+const authStore = useAuthStore()
+const onboardingStore = useOnboardingStore()
+const { showingSetup: onboardingShowing, needsOnboarding } = storeToRefs(onboardingStore)
 const inbox = useInboxStore()
 const { unread } = storeToRefs(inbox)
 const { announcements, hasUnread: announcementsUnread, nextAutoOpenAnnouncement, markAutoOpenDismissed } = useDesktopAnnouncements()
+
+// Defer automatic desktop announcement opening until startup session restore settles and onboarding is no longer
+// pending or open, so the announcements window never steals focus from onboarding or consumes its auto-open chance early.
+const suppressAnnouncementAutoOpen = computed(() =>
+  authStore.sessionRestored === false
+  || onboardingShowing.value
+  || needsOnboarding.value,
+)
 
 // An operator can mark an urgent announcement to open by itself on desktop. The main window opens it once, and records
 // that it did, so a later read refresh or restart does not open it again. Other announcements wait for the app menu.
 // When several announcements ask at once, one window opens on the first, and the others wait in its list with a dot.
 // They are all recorded first, so the watcher does not run again for each one and race the window that is opening.
 const openAnnouncementsWindow = useElectronEventaInvoke(electronOpenAnnouncements)
-watch(() => nextAutoOpenAnnouncement.value?.id, async (id) => {
-  if (!id)
+watch([() => nextAutoOpenAnnouncement.value?.id, suppressAnnouncementAutoOpen], async ([id, suppressed]) => {
+  if (!id || suppressed)
     return
   markAutoOpenDismissed(announcements.value.filter(item => item.autoOpen).map(item => item.id))
   try {
