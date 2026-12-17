@@ -240,6 +240,8 @@ Phase 1, chats:
 - `POST /api/v1/chats/batch` with attachments, message deletion, chat marks, chat times, `metadata`, `extra`, and the order of section 3a.
 - Change records in `chat:send` and in the chat routes that exist.
 
+Phase 2, first part, built with phase 1 on 2026-12-18: card and memory pushes and deletions record changes, the feed returns `characterCards` and `characterMemories` documents, and a committed write is pushed with its document. Documents from before the feed get their change rows at the first feed read of each category. No migration: the category column is text.
+
 Phase 2, a character as a whole:
 
 - Memory tables and routes on field sync, with the `date` of an entry.
