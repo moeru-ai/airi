@@ -100,6 +100,7 @@ chat:
     cancel: Cancel
     discard: Discard voice message
     failed: Voice input failed
+    payment-paused: Voice input paused because the provider requires payment. Turn listening back on to resume.
     configure-title: Set up Hearing
     configure-description: Select a transcription provider and model in Hearing to use dictation.
     configure-action: Open Hearing

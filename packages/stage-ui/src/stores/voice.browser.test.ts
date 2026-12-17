@@ -1,15 +1,17 @@
-import type { SpeechAudio, SpeechOutput } from '@proj-airi/core-agent'
+import type { SpeechAudio, SpeechOutput, StreamingTranscriber } from '@proj-airi/core-agent'
+import type { PcmBlock } from '@proj-airi/pipelines-audio'
 
 import { defineInvoke } from '@moeru/eventa'
-import { Playback } from '@proj-airi/pipelines-audio'
+import { AudioInput, Playback } from '@proj-airi/pipelines-audio'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
-import { createApp } from 'vue'
+import { createApp, watch } from 'vue'
 import { createI18n } from 'vue-i18n'
 
-import { getSpeechBusContext, voiceInputLevel, voiceLevelMonitor, voiceSpeechCommand } from '../services/speech/bus'
+import { getSpeechBusContext, voiceInputLevel, voiceLevelMonitor, voicePaymentRequired, voiceSpeechCommand } from '../services/speech/bus'
 import { useLlmStreamingControlStore } from './ai/chat-llm/streaming-control'
 import { useChatStore } from './chat'
+import { useHearingStore } from './modules/hearing'
 import { useSpeechStore } from './modules/speech'
 import { useSettingsAudioDevice } from './settings/audio-device'
 import { useVoiceStore } from './voice'
@@ -241,4 +243,217 @@ it('publishes a requested level only while microphone input holds the microphone
   devices.enabled = false
 
   await expect.poll(() => track.readyState).toBe('ended')
+})
+
+// https://github.com/moeru-ai/airi/issues/2655
+// ROOT CAUSE:
+//
+// HTTP 402 payment errors only updated `voice.error`, leaving continuous
+// listening, active voice calls, and queued automatic turns running.
+//
+// We fixed this by pausing listening and calls on HTTP 402, discarding pending
+// automatic submissions, and showing one notice until the user resumes.
+function createMockTranscriber(text: string): StreamingTranscriber {
+  return {
+    transcribe: ({ audio }) => new ReadableStream({
+      async start(controller) {
+        const reader = audio.getReader()
+        let sentUpdate = false
+        try {
+          while (true) {
+            const { done } = await reader.read()
+            if (!sentUpdate) {
+              sentUpdate = true
+              controller.enqueue({
+                type: 'update',
+                revision: 1,
+                segments: [{ id: 'seg-1', revision: 1, text, tokens: [{ text, start: 0, end: text.length }], final: true }],
+              })
+            }
+            if (done)
+              break
+          }
+          controller.enqueue({ type: 'complete', revision: 1 })
+          controller.close()
+        }
+        finally {
+          reader.releaseLock()
+        }
+      },
+    }),
+  }
+}
+
+function createLiveAudioInput() {
+  let connectionId = 0
+  return new AudioInput({
+    live: true,
+    open: () => {
+      const sourceId = `mic-${++connectionId}`
+      return new ReadableStream<PcmBlock>({
+        start(controller) {
+          controller.enqueue({ range: { sourceId, startFrame: 0, endFrame: 4 }, sampleRate: 1000, channels: [new Float32Array(4)] })
+        },
+      })
+    },
+  })
+}
+
+it('pauses continuous voice input and voice calls after an HTTP 402 payment failure (Issue #2655)', async () => {
+  const pinia = createPinia()
+  let voice!: ReturnType<typeof useVoiceStore>
+  let hearing!: ReturnType<typeof useHearingStore>
+  let devices!: ReturnType<typeof useSettingsAudioDevice>
+  const pauseNotice = 'Voice input paused because the provider requires payment. Turn listening back on to resume.'
+  const app = createApp({ setup() {
+    voice = useVoiceStore()
+    hearing = useHearingStore()
+    devices = useSettingsAudioDevice()
+    return () => null
+  } }).use(pinia).use(createI18n({
+    legacy: false,
+    locale: 'en',
+    messages: { en: { stage: { chat: { 'voice-composer': { 'payment-paused': pauseNotice } } } } },
+    missingWarn: false,
+    fallbackWarn: false,
+  }))
+  app.mount(document.createElement('div'))
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+  })
+
+  // Wait for the browser device list to settle so `devices.input` does not replace our synthetic audio input mid-test.
+  await expect.poll(() => devices.selectedAudioInput).not.toBe('')
+  devices.enabled = true
+  hearing.enabled = true
+  hearing.autoSendEnabled = true
+  hearing.rephraseEnabled = false
+  hearing.endJudgeEnabled = false
+  voice.controller.replaceAudio(createLiveAudioInput())
+
+  vi.spyOn(hearing, 'createTranscriber').mockImplementation(() => createMockTranscriber('Background movie dialogue'))
+  const submit = vi.spyOn(useChatStore(pinia), 'submit').mockRejectedValue(
+    new Error('Voice input failed to send to chat: Remote sent 402 response: {"error":"PAYMENT_REQUIRED","message":"Insufficient flux"}'),
+  )
+
+  const errors: string[] = []
+  const stopErrors = watch(() => voice.error, (message) => {
+    if (message)
+      errors.push(message)
+  })
+  cleanups.push(stopErrors)
+
+  voice.startCall()
+  expect(voice.callActive).toBe(true)
+
+  const firstAttempt = voice.beginInput({ sessionId: 'alice', interruptTurns: [], start: { kind: 'after-silence' } })
+  await expect.poll(() => firstAttempt.input?.transcript.raw.text).toBe('Background movie dialogue')
+  await firstAttempt.end()
+  expect((await firstAttempt.done).status).toBe('failed')
+
+  await expect.poll(() => devices.enabled).toBe(false)
+  expect(hearing.enabled).toBe(true)
+  expect(voice.callActive).toBe(false)
+  expect(voice.paymentPaused).toBe(true)
+  expect(voice.drafts).toEqual([])
+  expect(voice.error).toBe(pauseNotice)
+  expect(errors).toEqual([pauseNotice])
+  expect(submit).toHaveBeenCalledOnce()
+
+  // While paused, speech does not auto-send or emit another pause notice.
+  const secondAttempt = voice.beginInput({ sessionId: 'alice', interruptTurns: [], start: { kind: 'after-silence' } })
+  await expect.poll(() => secondAttempt.input?.transcript.raw.text).toBe('Background movie dialogue')
+  await secondAttempt.end()
+  expect((await secondAttempt.done).status).toBe('drafted')
+  expect(devices.enabled).toBe(false)
+  expect(submit).toHaveBeenCalledOnce()
+  expect(errors).toEqual([pauseNotice])
+
+  // Turning listening back on clears the pause notice and restores automatic sends.
+  devices.enabled = true
+  expect(voice.paymentPaused).toBe(false)
+  expect(voice.error).toBeUndefined()
+  submit.mockRejectedValueOnce(new Error('Temporary upstream timeout'))
+  const resumedAttempt = voice.beginInput({ sessionId: 'alice', interruptTurns: [], start: { kind: 'after-silence' } })
+  await expect.poll(() => resumedAttempt.input?.transcript.raw.text).toBe('Background movie dialogue')
+  await resumedAttempt.end()
+  expect((await resumedAttempt.done).status).toBe('failed')
+  // Ordinary non-402 errors leave listening enabled.
+  expect(devices.enabled).toBe(true)
+  expect(voice.paymentPaused).toBe(false)
+  expect(voice.error).toBe('Temporary upstream timeout')
+})
+
+it('cancels pending automatic voice turns and emits one pause notice on async HTTP 402 (Issue #2655)', async () => {
+  const pinia = createPinia()
+  let voice!: ReturnType<typeof useVoiceStore>
+  let hearing!: ReturnType<typeof useHearingStore>
+  let devices!: ReturnType<typeof useSettingsAudioDevice>
+  const pauseNotice = 'Voice input paused because the provider requires payment. Turn listening back on to resume.'
+  const app = createApp({ setup() {
+    voice = useVoiceStore()
+    hearing = useHearingStore()
+    devices = useSettingsAudioDevice()
+    return () => null
+  } }).use(pinia).use(createI18n({
+    legacy: false,
+    locale: 'en',
+    messages: { en: { stage: { chat: { 'voice-composer': { 'payment-paused': pauseNotice } } } } },
+    missingWarn: false,
+    fallbackWarn: false,
+  }))
+  app.mount(document.createElement('div'))
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+  })
+
+  // Wait for the browser device list to settle so `devices.input` does not replace our synthetic audio input mid-test.
+  await expect.poll(() => devices.selectedAudioInput).not.toBe('')
+  devices.enabled = true
+  hearing.enabled = true
+  hearing.autoSendEnabled = true
+  hearing.rephraseEnabled = false
+  hearing.endJudgeEnabled = false
+  voice.controller.replaceAudio(createLiveAudioInput())
+  vi.spyOn(hearing, 'createTranscriber').mockImplementation(() => createMockTranscriber('Movie line'))
+
+  const chat = useChatStore(pinia)
+  vi.spyOn(chat, 'submit').mockImplementation(async payload => ({ sessionId: payload.sessionId, messageId: payload.messageId }))
+  const cancelTurn = vi.spyOn(chat, 'cancelTurn').mockResolvedValue(undefined)
+  voice.startCall()
+
+  const errors: string[] = []
+  const stopErrors = watch(() => voice.error, (message) => {
+    if (message)
+      errors.push(message)
+  })
+  cleanups.push(stopErrors)
+
+  const attempt1 = voice.beginInput({ sessionId: 'alice', interruptTurns: [], start: { kind: 'after-silence' } })
+  await expect.poll(() => attempt1.input?.transcript.raw.text).toBe('Movie line')
+  await attempt1.end()
+  expect((await attempt1.done).status).toBe('committed')
+
+  const attempt2 = voice.beginInput({ sessionId: 'alice', interruptTurns: [], start: { kind: 'after-silence' } })
+  await expect.poll(() => attempt2.input?.transcript.raw.text).toBe('Movie line')
+  await attempt2.end()
+  expect((await attempt2.done).status).toBe('committed')
+
+  const attempt3 = voice.beginInput({ sessionId: 'alice', interruptTurns: [], start: { kind: 'after-silence' } })
+  await expect.poll(() => attempt3.input?.transcript.raw.text).toBe('Movie line')
+
+  const context = getSpeechBusContext()
+  context.emit(voicePaymentRequired, { sessionId: 'alice', turnId: attempt1.id })
+  context.emit(voicePaymentRequired, { sessionId: 'alice', turnId: attempt2.id })
+
+  await expect.poll(() => devices.enabled).toBe(false)
+  expect(voice.callActive).toBe(false)
+  expect(voice.paymentPaused).toBe(true)
+  expect(cancelTurn).toHaveBeenCalledWith({ sessionId: 'alice', turnId: attempt2.id })
+  expect(cancelTurn).not.toHaveBeenCalledWith({ sessionId: 'alice', turnId: attempt1.id })
+  expect((await attempt3.done).status).toBe('cancelled')
+  expect(voice.error).toBe(pauseNotice)
+  expect(errors).toEqual([pauseNotice])
 })

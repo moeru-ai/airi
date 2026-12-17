@@ -32,6 +32,7 @@ import { modelDeclaresImageInput, useChatVision } from '../composables/vision/us
 import { useVisionInference } from '../composables/vision/use-vision-inference'
 import { storedFor } from '../libs/bubble-cards/card-storage'
 import { inlineConversationAssets, storeChatAttachments } from '../libs/chat-assets'
+import { isPaymentRequiredError } from '../libs/chat-error'
 import { extractMessageText, isCloudSyncableMessage } from '../libs/chat-sync'
 import { imageAttachmentRefsOf } from '../libs/chat-sync/attachments'
 import { encodeImageSmaller } from '../libs/encode-image-smaller'
@@ -44,7 +45,7 @@ import {
   AIRI_CHAT_SESSION_ID_HEADER,
 } from '../libs/product-signals/headers'
 import { fitRequestSize } from '../libs/request-size-budget'
-import { getSpeechBusContext, voiceGenerationEnded } from '../services/speech/bus'
+import { getSpeechBusContext, voiceGenerationEnded, voicePaymentRequired } from '../services/speech/bus'
 import { projectApprovalHistory } from '../tools/approval-projection'
 import { ASK_QUESTIONS_TOOL_NAME, askQuestionsContent, composeAskQuestionsPrompt, createAskQuestionsTool } from '../tools/ask-questions'
 import { createCardEventTool } from '../tools/card-event'
@@ -1885,8 +1886,11 @@ export const useChatStore = defineStore('chat', () => {
       liveTranscripts.set(key, Promise.withResolvers<void>())
     const request = startSend(payload, true)
     void request.done.catch((error) => {
-      if (!droppedTurns.has(key))
+      if (!droppedTurns.has(key)) {
+        if (isPaymentRequiredError(error))
+          getSpeechBusContext().emit(voicePaymentRequired, { sessionId: payload.sessionId, turnId: payload.messageId })
         appendSendError(payload.sessionId, error)
+      }
     })
 
     return request.accepted
