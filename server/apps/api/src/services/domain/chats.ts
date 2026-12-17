@@ -282,6 +282,14 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
    * The first feed read of an account calls it. It runs one time for each account.
    */
   async function backfillAccountChanges(tx: Transaction, userId: string) {
+    // Writes of a chat lock its member rows before the account cursors, for example `removeMember`. The backfill
+    // updates member rows of this account, so it locks them first as well. The other order can deadlock.
+    await tx
+      .select({ id: schema.chatMembers.id })
+      .from(schema.chatMembers)
+      .where(and(eq(schema.chatMembers.memberType, 'user'), eq(schema.chatMembers.userId, userId)))
+      .orderBy(asc(schema.chatMembers.id))
+      .for('update')
     const { backfilledAt } = await lockAccountCursor(tx, userId)
     if (backfilledAt)
       return
@@ -419,8 +427,37 @@ export function createChatService(db: Database, metrics?: EngagementMetrics | nu
 
         // Add additional members if provided
         if (payload.members && payload.members.length > 0) {
+          // Each user member gets a change row for each write of the chat. Only existing accounts, each once, can be
+          // members, so a request cannot multiply its writes over made-up ids.
+          const otherUserIds = new Set<string>()
+          for (const member of payload.members) {
+            if (member.type !== 'user')
+              continue
+            if (!member.userId)
+              throw createBadRequestError('A user member needs a userId', 'CHAT_MEMBER_INVALID')
+            if (member.userId !== userId)
+              otherUserIds.add(member.userId)
+          }
+          if (otherUserIds.size > 0) {
+            const found = await tx
+              .select({ id: authUsers.id })
+              .from(authUsers)
+              .where(inArray(authUsers.id, [...otherUserIds]))
+            if (found.length !== otherUserIds.size)
+              throw createNotFoundError('User not found')
+          }
+
+          const seenUserIds = new Set<string>([userId])
           const extra = payload.members
-            .filter(m => m.type !== 'user' || m.userId !== userId) // skip duplicate creator
+            .filter((m) => {
+              if (m.type !== 'user' || !m.userId)
+                return true
+              // Skip the creator and repeated users.
+              if (seenUserIds.has(m.userId))
+                return false
+              seenUserIds.add(m.userId)
+              return true
+            })
             .map(m => ({
               chatId,
               memberType: m.type,

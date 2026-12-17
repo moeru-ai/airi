@@ -659,6 +659,19 @@ describe('change records of the socket and chat routes', () => {
     expect(outcomes.at(-1)?.pushes[0].event.changes.chats[0].deletedAt).not.toBeNull()
   })
 
+  it('creates a chat only with existing user members, each once', async () => {
+    const service = createChatService(db)
+
+    // A made-up id would get a change row for each write of the chat.
+    await expect(service.createChat('owner', { id: 'fake', members: [{ type: 'user', userId: 'ghost' }] })).rejects.toMatchObject({ statusCode: 404 })
+    await expect(service.createChat('owner', { id: 'no-id', members: [{ type: 'user' }] })).rejects.toMatchObject({ statusCode: 400 })
+    expect(await db.select().from(schema.chats)).toEqual([])
+
+    await service.createChat('owner', { id: 'twice', members: [{ type: 'user', userId: 'guest' }, { type: 'user', userId: 'guest' }, { type: 'user', userId: 'owner' }] })
+    const members = await db.select().from(schema.chatMembers).where(eq(schema.chatMembers.chatId, 'twice'))
+    expect(members.map(member => member.userId).sort()).toEqual(['guest', 'owner'])
+  })
+
   it('gives a new user member the messages from before lazily in pages, rejects unknown users, and refuses a member over the limit', async () => {
     const service = createChatService(db)
     await service.createChat('owner', { id: 'shared', type: 'group' })
