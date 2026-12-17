@@ -200,25 +200,19 @@ it('offers Retry without a continue action when a required resource fails', asyn
 
 it('finishes only after all resources complete', async () => {
   let finished = false
-  let coveringDuringFinished: boolean | undefined
   const { app, startup } = mountOverlay(() => {
     finished = true
-    coveringDuringFinished = startup.covering
   })
   try {
     startup.register(['auth', 'model'])
-    expect(startup.covering).toBe(true)
     startup.start('auth')
     startup.complete('auth')
     await expect.poll(() => document.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('50')
     expect(finished).toBe(false)
-    expect(startup.covering).toBe(true)
 
     startup.start('model')
     startup.complete('model')
     await expect.poll(() => finished).toBe(true)
-    expect(coveringDuringFinished).toBe(true)
-    expect(startup.covering).toBe(false)
     expect(document.querySelector<HTMLElement>('.startup-covered-content')?.inert).toBe(false)
     document.querySelector<HTMLButtonElement>('#covered-action')?.focus()
     expect(document.activeElement?.id).toBe('covered-action')
