@@ -297,3 +297,66 @@ it('keeps another approved export if an unrelated explicit alias fails', () => {
   expect(result.status).toBe('partial')
   expect(result.candidates).toMatchObject([{ filePath: exportOrigin.path }])
 })
+
+const defaultOrigin = saved('origin.ts', 'export default function f() {}')
+
+// https://github.com/moeru-ai/airi/pull/3813#discussion_r4962553728
+// ROOT CAUSE:
+// A string key can stop at the default assignment. Ask TypeScript for its approved binding.
+it.each([
+  ['local identifier', 'function f() {}\nexport default f', [], 'barrel.ts'],
+  ['default import', 'import f from "./origin"\nexport default f', [defaultOrigin], 'origin.ts'],
+  ['named import', 'import { f as local } from "./origin"\nexport default local', [exportOrigin], 'origin.ts'],
+  ['namespace object', 'import * as local from "./origin"\nexport default local', [exportOrigin], 'origin.ts'],
+  ['namespace member', 'import * as local from "./origin"\nexport default local.f', [exportOrigin], 'origin.ts'],
+  ['nested namespace member', 'import * as local from "./origin"\nexport default local.ns.f', [
+    saved('origin.ts', 'export namespace ns { export function f() {} }'),
+  ], 'origin.ts'],
+  ['named declaration', 'export default function f() {}', [], 'barrel.ts'],
+  ['anonymous declaration', 'export default function () {}', [], 'barrel.ts'],
+  ['expression', 'export default () => {}', [], 'barrel.ts'],
+  ['re-export', 'export { f as default } from "./origin"', [exportOrigin], 'origin.ts'],
+] as const)('agrees on the saved default from a %s', (_label, text, other, path) => {
+  const source = saved('use.ts', 'import * as ns from "./barrel"\nns["default"]\nns.default')
+  const snapshots = [saved('barrel.ts', text), ...other, source]
+  const keyed = resolveSaved(snapshots, source, { line: 1, character: 4 }, {})
+  const dotted = resolveSaved(snapshots, source, { line: 2, character: 3 }, {})
+  expect(keyed.status).toBe('resolved')
+  expect(keyed.candidates).toMatchObject([{ filePath: path }])
+  expect(keyed.candidates).toEqual(dotted.candidates)
+})
+
+it.each([
+  ['missing local', 'export default missing', []],
+  ['unlisted default import', 'import f from "./origin"\nexport default f', []],
+  ['unlisted namespace member', 'import * as local from "./origin"\nexport default local.f', []],
+  ['missing named export', 'import { f } from "./origin"\nexport default f', [
+    saved('origin.ts', 'export function other() {}'),
+  ]],
+] as const)('keeps a %s default assignment partial', (_label, text, other) => {
+  const result = lookupExportKey('default', [saved('barrel.ts', text), ...other])
+  expect(result.status).toBe('partial')
+  expect(result.candidates).toEqual([])
+})
+
+it.each([
+  ['identifier with an unlisted mapping', 'import { f } from "unit-data"\nexport default f', []],
+  ['identifier with a shadowed mapping', 'import { f } from "unit-data"\nexport default f', [exportOrigin]],
+  ['property with an unlisted mapping', 'import * as local from "unit-data"\nexport default local.f', []],
+] as const)('does not substitute ambient context for a default %s', (_label, text, other) => {
+  const declaration = saved('ambient.d.ts', 'declare module "unit-data" { export function f(): void }')
+  const barrel = saved('barrel.ts', text)
+  const result = lookupExportKey('default', [barrel, declaration, ...other], '', { 'unit-data': [inVirtualRoot('origin.ts')] })
+  expect(result.status).toBe('partial')
+  expect(result.candidates).toEqual([])
+})
+
+it('keeps a computed default key on its own variable', () => {
+  const barrel = saved('barrel.ts', 'function f() {}\nexport default f')
+  const source = saved('use.ts', 'import * as ns from "./barrel"\nconst key = "default"\nns[key]')
+  const result = resolveSaved([barrel, source], source, { line: 2, character: 3 }, {})
+  expect(result.status).toBe('resolved')
+  expect(result.candidates).toMatchObject([
+    { filePath: source.path, range: { start: { line: 1, character: 6 }, end: { line: 1, character: 9 } } },
+  ])
+})

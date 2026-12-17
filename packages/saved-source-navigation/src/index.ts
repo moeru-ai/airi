@@ -160,6 +160,43 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
     return hasApprovedModule(checker, specifier, hasFile)
   }
 
+  function defaultAssignmentQuery(checker: ts.TypeChecker, expression: ts.Expression) {
+    let root = expression
+    while (ts.isPropertyAccessExpression(root) && !ts.isPropertyAccessChain(root))
+      root = root.expression
+    if (!ts.isIdentifier(root))
+      return
+
+    const symbol = checker.getSymbolAtLocation(root)
+    if (!symbol?.declarations?.length)
+      return
+
+    const { declarations } = symbol
+    const alias = !!(symbol.flags & ts.SymbolFlags.Alias)
+    for (const declaration of declarations) {
+      const file = declaration.getSourceFile()
+      if (!files.has(file.fileName))
+        return
+      if (!alias)
+        continue
+      const imported = ts.findAncestor(declaration, node =>
+        ts.isImportDeclaration(node) || ts.isJSDocImportTag(node) || ts.isImportEqualsDeclaration(node))
+      if (imported && ts.isImportEqualsDeclaration(imported)) {
+        const reference = imported.moduleReference
+        if (ts.isExternalModuleReference(reference) && (!reference.expression || !hasApprovedSpecifier(checker, file, reference.expression)))
+          return
+      }
+      else if (imported && !hasApprovedSpecifier(checker, file, imported.moduleSpecifier)) {
+        return
+      }
+    }
+
+    if (ts.isPropertyAccessExpression(expression))
+      return expression.name
+    // TypeScript can follow an imported namespace only at the binding declaration.
+    return alias && declarations.length === 1 ? ts.getNameOfDeclaration(declarations[0]) ?? root : root
+  }
+
   function aliasDefinitions(service: ts.LanguageService, checker: ts.TypeChecker, file: ts.SourceFile, definition: ts.DefinitionInfo) {
     const span = definition.textSpan
     const end = span.start + span.length
@@ -167,13 +204,24 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
     const nodes: ts.Node[] = [file]
     let node = nodes.pop()
     while (node) {
-      if (ts.isExportSpecifier(node) && matchesSpan(node.name)) {
-        const specifier = node.parent.parent.moduleSpecifier
-        if (specifier && !hasApprovedSpecifier(checker, file, specifier))
-          return []
+      if ((ts.isExportSpecifier(node) || (ts.isExportAssignment(node) && !node.isExportEquals))
+        && matchesSpan(ts.getNameOfDeclaration(node) ?? node)) {
+        let query
+        if (ts.isExportSpecifier(node)) {
+          const specifier = node.parent.parent.moduleSpecifier
+          if (specifier && !hasApprovedSpecifier(checker, file, specifier))
+            return []
+          query = node.name
+        }
+        else {
+          query = defaultAssignmentQuery(checker, node.expression)
+          if (!query)
+            return []
+        }
 
-        // TypeScript follows an alias at its export name, but can stop at a string key.
-        const resolved = service.getDefinitionAtPosition(file.fileName, span.start) ?? []
+        // TypeScript can follow the binding at its declaration or on the right side of an assignment.
+        const queryFile = query.getSourceFile()
+        const resolved = service.getDefinitionAtPosition(queryFile.fileName, query.getStart(queryFile)) ?? []
         return resolved.filter((target) => {
           const failed = 'failedAliasResolution' in target && target.failedAliasResolution === true
           const verified = target.kind !== ts.ScriptElementKind.alias && !target.unverified && !failed
