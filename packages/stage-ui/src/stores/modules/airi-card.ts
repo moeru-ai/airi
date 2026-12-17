@@ -15,7 +15,7 @@ import type { CharacterAvatarModelReference } from '../../types/avatar-model'
 import localeMessages from '@proj-airi/i18n/locales'
 
 import { errorMessageFrom } from '@moeru/std'
-import { defineProfileSetting, getProfileSettingValue, PROFILE_CHAT_SCOPE_ID, setProfileSettingValue, softDeleteProfileSetting, useProfileCharactersRef, useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { defineProfileSetting, getProfileSettingValue, PROFILE_CHAT_SCOPE_ID, readDeletedCharacterIds, setProfileSettingValue, softDeleteProfileSetting, useProfileCharactersRef, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { inspectLive2DModelControls } from '@proj-airi/stage-ui-live2d/controls/manifest'
 import { isLive2DControlEnabled } from '@proj-airi/stage-ui-live2d/controls/policy'
 import { isEqual } from 'es-toolkit'
@@ -1219,6 +1219,8 @@ export const useAiriCardStore = defineStore('airi-card', () => {
       saveState: state => documentSyncRepo.saveState(SYNC_STATE_NAME, ownerId, state),
       // A starter card that the account replaces does not leave this device.
       readLocal: () => Object.fromEntries([...toRaw(cards.value)].filter(([id]) => id !== replacedStarterCardId).map(([id, card]) => [id, splitCardForSync(id, card)])),
+      // A card that the user deleted keeps a record with `deletedAt`. Only these cards send a deletion.
+      readDeleted: () => readDeletedCharacterIds(),
       async applyLocal(changes) {
         // Another device deleted these cards. Keep this device's copy, so the owner can restore the card here too.
         // The copy is written synchronously before the removal, so no local edit lands between the comparison and the write.

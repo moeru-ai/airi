@@ -70,8 +70,26 @@ export function readCachedCharactersMap<T>(): Map<string, T> {
 }
 
 /**
+ * The ids of the cards that this profile deleted. Each one has a stored record with `deletedAt`.
+ *
+ * The card sync sends a deletion only for these ids. A card that has no record at all was never on this profile, or
+ * its records were lost, so the sync downloads it again.
+ */
+export function readDeletedCharacterIds(): Set<string> {
+  const deleted = new Set<string>()
+  for (const row of characters.values()) {
+    if (row.deletedAt !== null)
+      deleted.add(row.id)
+  }
+  return deleted
+}
+
+/**
  * Replaces the stored cards with `cards`. Only the cards that changed get a new version, so a window that writes its
  * map does not replace the newer card that another window wrote meanwhile.
+ *
+ * A card that leaves the map keeps its record with `deletedAt`. This record is the only signal that the card sync
+ * reads as a deletion.
  */
 export function writeCachedCharactersMap<T>(cards: Map<string, T>): void {
   const put: StoredCharacterRow[] = []
@@ -88,8 +106,22 @@ export function writeCachedCharactersMap<T>(cards: Map<string, T>): void {
       deletedAt: null,
     })
   }
-  const remove = [...characters.keys()].filter(id => !cards.has(id))
-  characters.commit({ put, remove })
+  for (const row of characters.values()) {
+    if (row.deletedAt !== null || cards.has(row.id))
+      continue
+    const deletedAt = characters.stamp()
+    put.push({ ...row, dirty: 1, updatedAt: deletedAt, deletedAt })
+  }
+  characters.commit({ put })
+}
+
+/**
+ * Removes every stored card and every deletion record. Only a reset of the device data uses it.
+ *
+ * The reset keeps the copies in the account, so it must not leave deletion records that the next sync sends.
+ */
+export function clearCachedCharacters(): void {
+  characters.commit({ remove: [...characters.keys()] })
 }
 
 export function seedCachedCharacters<T>(entries: Iterable<[string, T]>): void {
@@ -119,7 +151,7 @@ export function useProfileCharactersRef<T>(options?: { listenToChanges?: boolean
     }
     writingSelf = true
     try {
-      writeCachedCharactersMap(empty)
+      clearCachedCharacters()
     }
     finally {
       writingSelf = false

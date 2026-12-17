@@ -46,10 +46,12 @@ export {
 } from './client-db'
 
 export {
+  clearCachedCharacters,
   flushEntityCacheWrites,
   hydrateEntityCaches,
   putCachedToolCard,
   readCachedCharactersMap,
+  readDeletedCharacterIds,
   readCachedToolCards,
   resetEntityCaches,
   seedCachedCharacters,
