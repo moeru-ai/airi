@@ -1,14 +1,10 @@
 <script setup lang="ts">
+import type { Drawing } from './drawing-progress'
+
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-interface Drawing {
-  stepId: typeof drawings[number]
-  authorization: 'granted' | 'not_required' | 'denied' | 'pending' | 'unknown'
-  dispatch: 'delivered' | 'not_dispatched' | 'unknown'
-  result: 'verified' | 'not_verified' | 'not_run' | 'unknown'
-  freshness: 'unchanged' | 'changed' | 'dependency_changed' | 'unknown'
-}
+import { summarizeDrawings } from './drawing-progress'
 
 const props = defineProps<{
   steps: readonly Drawing[]
@@ -16,43 +12,18 @@ const props = defineProps<{
   closed?: boolean
 }>()
 
-// A fixed set of drawings for the preview. No tool result or model output feeds this view.
-const drawings = ['a', 'b', 'c'] as const
-
 const { t } = useI18n()
 const KEY = 'stage.chat.export-recovery-preview'
 
-function statusOf(step: Drawing | undefined) {
-  if (props.closed)
-    return 'unavailable'
-  if (step?.freshness === 'changed' || step?.freshness === 'dependency_changed')
-    return 'stale'
-  if (step?.freshness !== 'unchanged')
-    return 'unknown'
-  if (step.dispatch === 'not_dispatched')
-    return 'not-sent'
-  if (step.dispatch !== 'delivered' || (step.authorization !== 'granted' && step.authorization !== 'not_required'))
-    return 'unknown'
-  if (step.result === 'verified')
-    return 'matched'
-  return step.result === 'not_verified' ? 'mismatch' : 'waiting'
-}
-
-const rows = computed(() => drawings.map((id) => {
-  const matches = props.steps.filter(step => step.stepId === id)
-  return { name: `${id.toUpperCase()}.pdf`, status: statusOf(matches.length === 1 ? matches[0] : undefined) }
-}))
-
-const count = computed(() => rows.value.filter(row => row.status === 'matched').length)
+const preview = computed(() => summarizeDrawings(props.steps, props.closed))
 const note = computed(() => {
-  if (props.closed)
+  const summary = preview.value
+  if (summary.note === 'closed')
     return t(`${KEY}.closed-note`)
-  const unresolved = rows.value.filter(row => row.status !== 'matched')
-  if (unresolved.length === 0)
+  if (summary.note === 'matched')
     return t(`${KEY}.matched-note`)
-  const [row] = unresolved
-  if (unresolved.length === 1 && row && (row.status === 'stale' || row.status === 'waiting'))
-    return t(`${KEY}.${row.status}-note`, { name: row.name })
+  if (summary.note === 'waiting' || summary.note === 'stale')
+    return t(`${KEY}.${summary.note}-note`, { name: summary.name })
   return t(`${KEY}.unknown-note`)
 })
 </script>
@@ -73,11 +44,11 @@ const note = computed(() => {
         </h3>
       </div>
       <span role="status" :class="['text-sm font-medium tabular-nums', 'text-primary-700 dark:text-primary-200']">
-        {{ props.closed ? t(`${KEY}.closed`) : t(`${KEY}.progress`, { count, total: rows.length }) }}
+        {{ preview.count === undefined ? t(`${KEY}.closed`) : t(`${KEY}.progress`, { count: preview.count, total: preview.rows.length }) }}
       </span>
     </header>
     <ul :class="['m-0 list-none divide-y p-0', 'divide-neutral-200 dark:divide-neutral-700']">
-      <li v-for="row in rows" :key="row.name" :class="['flex flex-wrap items-center justify-between gap-2 py-2']">
+      <li v-for="row in preview.rows" :key="row.name" :class="['flex flex-wrap items-center justify-between gap-2 py-2']">
         <span :class="['flex items-center gap-2 font-medium']">
           <span :class="['i-tabler:file-type-pdf size-4 shrink-0 text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
           {{ row.name }}

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import ExportRecoveryPreview from './export-recovery-preview.vue'
+import type { Drawing } from './drawing-progress'
 
-type Drawing = InstanceType<typeof ExportRecoveryPreview>['$props']['steps'][number]
+import ExportRecoveryPreview from './export-recovery-preview.vue'
 
 const matched: Drawing = { stepId: 'a', authorization: 'granted', dispatch: 'delivered', result: 'verified', freshness: 'unchanged' }
 const firstTwo: Drawing[] = [matched, { ...matched, stepId: 'b' }]
@@ -9,6 +9,11 @@ const third: Drawing = { ...matched, stepId: 'c' }
 const checked = [...firstTwo, third]
 const waiting: Drawing[] = [...firstTwo, { ...third, result: 'unknown' }]
 const edited: Drawing[] = [...firstTwo, { ...third, result: 'unknown', freshness: 'dependency_changed' }]
+const unresolved: Drawing[] = [
+  { ...matched, dispatch: 'not_dispatched', result: 'not_run' },
+  { ...matched, stepId: 'b', dispatch: 'unknown', result: 'unknown' },
+  { ...third, result: 'not_verified' },
+]
 </script>
 
 <template>
@@ -22,8 +27,11 @@ const edited: Drawing[] = [...firstTwo, { ...third, result: 'unknown', freshness
     <Variant id="edited" title="Source of the third drawing changed">
       <ExportRecoveryPreview :steps="edited" />
     </Variant>
+    <Variant id="unresolved" title="Not sent, unknown and mismatched">
+      <ExportRecoveryPreview :steps="unresolved" />
+    </Variant>
     <Variant id="closed" title="Check closed">
-      <ExportRecoveryPreview :steps="[]" closed />
+      <ExportRecoveryPreview :steps="checked" closed />
     </Variant>
   </Story>
 </template>
