@@ -16,8 +16,8 @@ function createTestDeps(webAppUrl = 'https://airi.moeru.ai') {
   return {
     db: { query: { user: { findFirst: vi.fn() } } } as never,
     attachmentService: {} as never,
-    characterCardService: {} as never,
-    characterMemoryService: {} as never,
+    characterCardService: { onSyncPush: vi.fn() } as never,
+    characterMemoryService: { onSyncPush: vi.fn() } as never,
     characterService: {} as never,
     chatService: { onSyncOutcome: vi.fn() } as never,
     syncFeedService: {} as never,
