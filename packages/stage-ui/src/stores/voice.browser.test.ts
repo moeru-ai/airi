@@ -567,3 +567,73 @@ it('leaves push-to-talk enabled when a manual transcription hits HTTP 402 outsid
   await nextManual!.end()
   expect((await nextManual!.done).status).toBe('drafted')
 })
+
+it('cancels control-originated auto-sent attempts before queued cancellation can overwrite the pause notice (Issue #2655)', async () => {
+  const pinia = createPinia()
+  let voice!: ReturnType<typeof useVoiceStore>
+  let hearing!: ReturnType<typeof useHearingStore>
+  let devices!: ReturnType<typeof useSettingsAudioDevice>
+  const pauseNotice = 'Voice input paused because the provider requires payment. Turn listening back on to resume.'
+  const app = createApp({ setup() {
+    voice = useVoiceStore()
+    hearing = useHearingStore()
+    devices = useSettingsAudioDevice()
+    return () => null
+  } }).use(pinia).use(createI18n({
+    legacy: false,
+    locale: 'en',
+    messages: { en: { stage: { chat: { 'voice-composer': { 'payment-paused': pauseNotice } } } } },
+    missingWarn: false,
+    fallbackWarn: false,
+  }))
+  app.mount(document.createElement('div'))
+  cleanups.push(() => {
+    app.unmount()
+    disposePinia(pinia)
+  })
+
+  await expect.poll(() => devices.selectedAudioInput).not.toBe('')
+  devices.enabled = true
+  hearing.enabled = true
+  hearing.inputMode = 'push-to-talk'
+  hearing.autoSendEnabled = true
+  hearing.rephraseEnabled = false
+  hearing.endJudgeEnabled = false
+  voice.controller.replaceAudio(createLiveAudioInput())
+  vi.spyOn(hearing, 'createTranscriber').mockImplementation(() => createMockTranscriber('Push to talk line'))
+
+  const chat = useChatStore(pinia)
+  const queuedSubmit = Promise.withResolvers<{ sessionId: string, messageId: string }>()
+  vi.spyOn(chat, 'submit')
+    .mockImplementationOnce(async payload => ({ sessionId: payload.sessionId, messageId: payload.messageId }))
+    .mockReturnValueOnce(queuedSubmit.promise)
+  const cancelTurn = vi.spyOn(chat, 'cancelTurn').mockImplementation(async () => {
+    queuedSubmit.reject(new Error('Chat turn was cancelled before it started'))
+  })
+
+  const errors: string[] = []
+  const stopErrors = watch(() => voice.error, (message) => {
+    if (message)
+      errors.push(message)
+  })
+  cleanups.push(stopErrors)
+
+  const attempt1 = voice.beginManual('alice')!
+  await expect.poll(() => attempt1.input?.transcript.raw.text).toBe('Push to talk line')
+  await attempt1.end()
+  expect((await attempt1.done).status).toBe('committed')
+
+  const attempt2 = voice.beginManual('alice')!
+  await expect.poll(() => attempt2.input?.transcript.raw.text).toBe('Push to talk line')
+  const attempt2Done = attempt2.end()
+  await expect.poll(() => vi.mocked(chat.submit).mock.calls.length).toBe(2)
+
+  getSpeechBusContext().emit(voicePaymentRequired, { sessionId: 'alice', turnId: attempt1.id })
+
+  expect((await attempt2Done).status).toBe('cancelled')
+  expect(cancelTurn).toHaveBeenCalledWith({ sessionId: 'alice', turnId: attempt2.id }, { silent: true })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(voice.paymentPaused).toBe(true)
+  expect(voice.error).toBe(pauseNotice)
+  expect(errors).toEqual([pauseNotice])
+})

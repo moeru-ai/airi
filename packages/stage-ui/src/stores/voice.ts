@@ -189,14 +189,18 @@ export const useVoiceStore = defineStore('voice', () => {
     for (const discarded of discardAutomaticDrafts())
       turnsToCancel.set(turnKey(discarded), discarded)
     pendingAutoTurns.clear()
+
+    // Cancel in-flight attempts first, including control-originated auto-sends queued for cancellation,
+    // so silent chat-queue rejections never settle those attempts as failed and overwrite the pause notice.
+    for (const attempt of inFlightInputs) {
+      const attemptKey = turnKey({ sessionId: attempt.sessionId, turnId: attempt.id })
+      if (callActive.value || attempt.cause !== 'control' || (attemptKey !== failedKey && turnsToCancel.has(attemptKey)))
+        attempt.cancel('Voice input paused after payment failure')
+    }
+
     for (const [key, turn] of turnsToCancel) {
       if (key !== failedKey)
         void chat.cancelTurn(turn, { silent: true }).catch(() => {})
-    }
-
-    for (const attempt of inFlightInputs) {
-      if (callActive.value || attempt.cause !== 'control')
-        attempt.cancel('Voice input paused after payment failure')
     }
 
     endCall()
