@@ -20,6 +20,7 @@ export { ConversationCompact } from './messages/conversation-compact'
 
 export { formatTimePrefix } from './messages/datetime-prefix'
 export { renderConversationPreview } from './messages/preview'
+export { assertTaskRoundProvenance, projectTaskProviderContext } from './messages/task-provider-context'
 export type { TaskCompactJournal } from './messages/task-scoped-compact'
 export { TaskScopedCompact } from './messages/task-scoped-compact'
 export type { AssistantTurn, Citation, ContentSegment, Conversation, GenerationRound, ModelDecisionRecord, ProviderContinuation, SystemTurn, ToolExecution, ToolInvocation, Turn, UserTurn } from './messages/types'

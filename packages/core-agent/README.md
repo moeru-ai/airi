@@ -405,3 +405,7 @@ Stage does not use this adapter; existing sessions and Compact settings are unch
 A later Stage adapter needs to attach task identities at ingestion, bind them to user/character/session plus the actual workspace, tag new settled rounds before every provider request, store the pointer separately, and re-check the live selection at dispatch. Do not reinterpret a session's background-job `task` field, authorize from a summary, or enable this over unlabelled legacy history.
 
 The wire tests cover fresh portable records over Chat Completions and Responses. They do not establish isolation for opaque native continuations originally generated from mixed-task prompts. A real host must bind their provenance to the same task and provider, or withhold such histories rather than relabel them.
+
+`ChatOrchestratorRuntime` accepts an optional `contextScope` from its host. It reads only the scoped history and omits shared runtime context.
+The host records saved turns and owns the session and provider binding. Before dispatch, core checks the live binding and the payload.
+Task-scoped Responses sends portable input without stored continuations or provider-managed tools. Stage does not call this contract.

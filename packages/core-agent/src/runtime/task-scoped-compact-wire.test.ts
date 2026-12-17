@@ -59,3 +59,53 @@ it.each(['chat-completions', 'responses'] as const)('sends the chosen task throu
   expect(requests.every(request => request.includes('shared fixture rule'))).toBe(true)
   expect(JSON.stringify(journal)).toBe(raw)
 })
+
+it('rejects Responses with provider-managed tools before any task-scoped network request', async () => {
+  let dispatched = false
+  const fetch: typeof globalThis.fetch = async () => {
+    dispatched = true
+    return new Response()
+  }
+  const chatProvider: GenerationProvider = {
+    generation: model => ({ protocol: 'responses', webSearch: true, config: { model, baseURL: 'https://fixture.invalid/v1/', fetch } }),
+  }
+  const conversation = { turns: [] }
+  await expect(streamFrom({
+    model: 'fixture',
+    chatProvider,
+    conversation,
+    options: {
+      contextDispatch: { scope: 'bound-task', assertCurrent: () => {} },
+    },
+  })).rejects.toThrow(/provider-managed tools/)
+  expect(dispatched).toBe(false)
+})
+
+it.each([false, true])('reports exact tool exposure at the scoped dispatch boundary (%s)', async (withTool) => {
+  const wire: unknown[] = []
+  const exposure: boolean[] = []
+  const fetch: typeof globalThis.fetch = async (_url, init) => {
+    const payload = JSON.parse(String(init?.body))
+    wire.push(payload)
+    const body = { choices: [{ index: 0, delta: { content: 'Done.' }, finish_reason: 'stop' }] }
+    return new Response(`data: ${JSON.stringify(body)}\n\n`, { headers: { 'content-type': 'text/event-stream' } })
+  }
+  const provider: GenerationProvider = {
+    generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://fixture.invalid/v1/', fetch } }),
+  }
+  await streamFrom({
+    model: 'fixture',
+    chatProvider: provider,
+    conversation: { turns: [{ type: 'user', id: 'goal', content: [{ type: 'text', text: 'Task request.' }] }] },
+    options: {
+      contextDispatch: { scope: 'bound-task', assertCurrent: () => {}, onDispatch: (toolsAvailable) => { exposure.push(toolsAvailable) } },
+      ...(withTool ? { tools: [{ type: 'function', function: { name: 'observe', parameters: { type: 'object', properties: {} } }, execute: () => 'no effect' }] } : {}),
+    },
+  })
+  expect(wire).toHaveLength(1)
+  expect(exposure).toEqual([withTool])
+  if (withTool)
+    expect(wire[0]).toMatchObject({ tools: [{ function: { name: 'observe' } }] })
+  else
+    expect(wire[0]).not.toHaveProperty('tools')
+})
