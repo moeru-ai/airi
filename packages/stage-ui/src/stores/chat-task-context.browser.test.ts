@@ -48,6 +48,7 @@ interface FixtureResponseRequest {
 }
 
 const piniaCleanups = new Set<() => void>()
+const fixtureSessions = new Map<string, () => Promise<void>>()
 
 function fixtureCompletion(content: string) {
   return { choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }] }
@@ -141,6 +142,8 @@ async function mountChat(options: { sessionId?: string, inheritModel?: boolean, 
   piniaCleanups.add(dispose)
   await sessions.initialize()
   const sessionId = options.sessionId ?? await sessions.createSession(sessions.sessionMetas[sessions.activeSessionId]?.characterId ?? 'default')
+  if (!options.sessionId || fixtureSessions.has(sessionId))
+    fixtureSessions.set(sessionId, () => sessions.deleteSessions([sessionId], { leaveEmpty: true }))
   if (options.sessionId) {
     expect(sessions.activeSessionId).toBe(sessionId)
     expect(await sessions.loadSession(sessionId)).toBe(true)
@@ -160,11 +163,21 @@ function registerNoteReader(pinia: ReturnType<typeof createPinia>, read: () => P
   return execute
 }
 
-afterEach(() => {
-  for (const dispose of piniaCleanups)
-    dispose()
+afterEach(async () => {
   vi.restoreAllMocks()
-  localStorage.clear()
+  // Delete the session and its IndexedDB marker before clearing the fixture sidecar.
+  try {
+    for (const [sessionId, deleteSession] of fixtureSessions) {
+      await deleteSession()
+      expect(await chatSessionsRepo.getTaskScope(sessionId)).toBeNull()
+    }
+  }
+  finally {
+    fixtureSessions.clear()
+    for (const dispose of piniaCleanups)
+      dispose()
+    localStorage.clear()
+  }
 })
 
 it('preserves unscoped history and exact receipts with task context left at its default', async () => {

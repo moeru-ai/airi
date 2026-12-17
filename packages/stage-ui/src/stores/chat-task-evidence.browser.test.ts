@@ -25,6 +25,7 @@ const aCorrected = 'b93Ea6150dc472A8F13bda84605C7e29'
 const bDifferent = '4DE197c6a2eB8537F0c34B968A72de51'
 const regularReply = 'Ordinary fixture reply tracking no exact reference.'
 const cleanups = new Set<() => void>()
+const fixtureSessions = new Map<string, () => Promise<void>>()
 
 const stage = defineComponent({
   setup() {
@@ -82,6 +83,8 @@ async function mountEvidenceChat(existingId?: string) {
 
   await sessions.initialize()
   const sessionId = existingId ?? await sessions.createSession(sessions.sessionMetas[sessions.activeSessionId]?.characterId ?? 'default')
+  if (!existingId || fixtureSessions.has(sessionId))
+    fixtureSessions.set(sessionId, () => sessions.deleteSessions([sessionId], { leaveEmpty: true }))
   if (existingId)
     expect(await sessions.loadSession(existingId)).toBe(true)
 
@@ -109,12 +112,24 @@ function explicitReferences(messages: WireMessage[]) {
   return messages.filter(message => String(JSON.stringify(message.content)).includes('Current exact task references'))
 }
 
-afterEach(() => {
-  for (const dispose of cleanups)
-    dispose()
+afterEach(async () => {
   vi.restoreAllMocks()
   vi.useRealTimers()
-  localStorage.clear()
+  // https://github.com/moeru-ai/airi/actions/runs/49997772643/job/154116481873
+  // ROOT CAUSE:
+  // Clearing the sidecar left the enabled scope marker and its session in IndexedDB.
+  try {
+    for (const [sessionId, deleteSession] of fixtureSessions) {
+      await deleteSession()
+      expect(await chatSessionsRepo.getTaskScope(sessionId)).toBeNull()
+    }
+  }
+  finally {
+    fixtureSessions.clear()
+    for (const dispose of cleanups)
+      dispose()
+    localStorage.clear()
+  }
 })
 
 it('keeps exact owner-selected revisions across a new store and never republishes a revoked reply or leaks it to the sibling task', async () => {
