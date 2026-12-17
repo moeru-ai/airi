@@ -60,38 +60,35 @@ function isPaymentRequiredStatusObject(error: object): boolean {
     || ('response' in error && typeof error.response === 'object' && error.response !== null && 'status' in error.response && error.response.status === 402)
 }
 
-function isPaymentRequiredErrorInternal(error: unknown, visited: Set<unknown>): boolean {
-  if (error === null || error === undefined)
-    return false
-
-  if (typeof error === 'object') {
-    if (visited.has(error))
-      return false
-    visited.add(error)
-  }
-
-  const failure = classifyFailure(error)
-  if (failure && chatErrorKindOf(failure) === 'no-credit')
-    return true
-
-  if (typeof error === 'object' && isPaymentRequiredStatusObject(error))
-    return true
-
-  const message = typeof error === 'string' ? error : errorMessageFrom(error)
-  if (typeof message === 'string' && PAYMENT_REQUIRED_PATTERN.test(message))
-    return true
-
-  if (typeof error === 'object' && 'cause' in error && error.cause !== undefined)
-    return isPaymentRequiredErrorInternal(error.cause, visited)
-
-  return false
-}
-
 /**
  * Reports whether an error indicates HTTP 402 or insufficient Flux credit.
  * Checks structured failure metadata first, then falls back to serialized
  * messages and wrapped causes across IPC or WebSocket boundaries.
  */
 export function isPaymentRequiredError(error: unknown): boolean {
-  return isPaymentRequiredErrorInternal(error, new Set())
+  const visited = new Set<unknown>()
+  let current: unknown = error
+
+  while (current !== null && current !== undefined) {
+    if (typeof current === 'object') {
+      if (visited.has(current))
+        return false
+      visited.add(current)
+    }
+
+    const failure = classifyFailure(current)
+    if (failure && chatErrorKindOf(failure) === 'no-credit')
+      return true
+
+    if (typeof current === 'object' && isPaymentRequiredStatusObject(current))
+      return true
+
+    const message = typeof current === 'string' ? current : errorMessageFrom(current)
+    if (typeof message === 'string' && PAYMENT_REQUIRED_PATTERN.test(message))
+      return true
+
+    current = typeof current === 'object' && 'cause' in current ? current.cause : undefined
+  }
+
+  return false
 }
