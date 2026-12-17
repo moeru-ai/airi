@@ -185,8 +185,22 @@ export const SyncDocumentSchema = v.object({
 
 export type SyncDocument = v.InferOutput<typeof SyncDocumentSchema>
 
+/**
+ * A provider connection in the change feed, with its decrypted config. Only the feed of the owning account returns it,
+ * and a pushed event never carries it: the event of a provider change has no content, and the device reads the feed.
+ */
+export const SyncProviderSchema = v.object({
+  id: NonEmptyStringSchema,
+  definitionId: v.string(),
+  config: v.record(v.string(), v.unknown()),
+  updatedAt: IsoTimeSchema,
+  deletedAt: v.nullable(IsoTimeSchema),
+})
+
+export type SyncProvider = v.InferOutput<typeof SyncProviderSchema>
+
 /** The kinds of data that the change feed can return. Later phases add kinds. */
-export const syncCategories = ['chat', 'message', 'character-card', 'character-memory'] as const
+export const syncCategories = ['chat', 'message', 'character-card', 'character-memory', 'provider'] as const
 export const SyncCategorySchema = v.picklist(syncCategories)
 export type SyncCategory = typeof syncCategories[number]
 
@@ -197,6 +211,7 @@ export const SyncChangeSetSchema = v.object({
   // No default, so a change set of an API from before these categories still parses, and a reader uses `?? []`.
   characterCards: v.optional(v.array(SyncDocumentSchema)),
   characterMemories: v.optional(v.array(SyncDocumentSchema)),
+  providers: v.optional(v.array(SyncProviderSchema)),
 })
 
 export type SyncChangeSet = v.InferOutput<typeof SyncChangeSetSchema>

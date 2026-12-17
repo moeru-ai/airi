@@ -168,4 +168,22 @@ describe('providerService', () => {
     expect(openaiRows).toHaveLength(1)
     expect(['sk-a', 'sk-b']).toContain(openaiRows[0]?.config.apiKey)
   })
+  it('records each write in the change feed and pushes only the cursors, never the config', async () => {
+    const pushes: unknown[] = []
+    const stop = service.onSyncPush(push => pushes.push(push))
+    await service.upsert({ instanceId: 'feed-1', ownerId: testUser.id, definitionId: 'openai', config: { apiKey: 'sk-feed' } })
+    await service.tombstone('feed-1', testUser.id)
+    stop()
+
+    expect(pushes).toHaveLength(2)
+    expect(JSON.stringify(pushes)).not.toContain('sk-feed')
+
+    const [live] = await db.transaction(tx => service.readSyncDocuments(tx, testUser.id, ['prov-1']))
+    expect(live).toMatchObject({ id: 'prov-1', definitionId: 'openai', deletedAt: null })
+    const [deleted] = await db.transaction(tx => service.readSyncDocuments(tx, testUser.id, ['feed-1']))
+    expect(deleted).toMatchObject({ id: 'feed-1', config: {} })
+    expect(deleted.deletedAt).not.toBeNull()
+    // Another account reads nothing of this account.
+    expect(await db.transaction(tx => service.readSyncDocuments(tx, 'someone-else', ['prov-1']))).toEqual([])
+  })
 })

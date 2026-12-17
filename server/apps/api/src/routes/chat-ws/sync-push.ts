@@ -18,6 +18,13 @@ export function boundSyncChangesEvent(event: Required<SyncChangesEvent>, maxByte
   return { fromCursor: event.fromCursor, cursor: event.cursor }
 }
 
+/** Sends the cursors of a committed write without its content, so the devices read the feed. For data with secrets. */
+export function publishSyncCursors(runtime: ChatWsRuntime, userId: string, event: Pick<SyncChangesEvent, 'fromCursor' | 'cursor'>) {
+  const bounded = { fromCursor: event.fromCursor, cursor: event.cursor }
+  runtime.registry.emitSyncChanges(userId, bounded)
+  runtime.broadcast.publishSyncChanges(userId, bounded)
+}
+
 /** Sends one committed write of an account to its devices: on this instance at once, and on the others through Redis. */
 export function publishSyncPush(runtime: ChatWsRuntime, userId: string, event: Required<SyncChangesEvent>) {
   const bounded = boundSyncChangesEvent(event)

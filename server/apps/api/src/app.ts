@@ -72,7 +72,7 @@ import { createCharacterCardRoutes } from './routes/character-cards'
 import { createCharacterMemoryRoutes } from './routes/character-memories'
 import { createCharacterRoutes } from './routes/characters'
 import { createChatWsRuntime } from './routes/chat-ws/runtime'
-import { publishChatSyncOutcome, publishSyncPush } from './routes/chat-ws/sync-push'
+import { publishChatSyncOutcome, publishSyncCursors, publishSyncPush } from './routes/chat-ws/sync-push'
 import { createChatWsV1Handlers } from './routes/chat-ws/v1'
 import { createChatWsV2Handlers } from './routes/chat-ws/v2'
 import { createChatWsPayloadLimit } from './routes/chat-ws/v2/payload-limit'
@@ -242,6 +242,8 @@ export async function buildApp(deps: AppDeps) {
   // A card or memory write reaches the devices of the account the same way.
   deps.characterCardService.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
   deps.characterMemoryService.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
+  // A provider config holds API keys. Its event carries no content, and the device reads the feed of its account.
+  deps.providerService.onSyncPush(push => publishSyncCursors(chatWsRuntime, push.userId, push.event))
   const chatWsV2Setup = createChatWsV2Handlers(
     deps.chatService,
     deps.redis,
@@ -765,10 +767,11 @@ export async function createApp() {
   })
 
   const syncFeedService = injeca.provide('services:syncFeed', {
-    dependsOn: { db, chatService, characterCardService, characterMemoryService },
+    dependsOn: { db, chatService, characterCardService, characterMemoryService, providerService },
     build: ({ dependsOn }) => createSyncFeedService(dependsOn.db, dependsOn.chatService, [
       { category: 'character-card', changeSetKey: 'characterCards', store: dependsOn.characterCardService },
       { category: 'character-memory', changeSetKey: 'characterMemories', store: dependsOn.characterMemoryService },
+      { category: 'provider', changeSetKey: 'providers', store: dependsOn.providerService },
     ]),
   })
 

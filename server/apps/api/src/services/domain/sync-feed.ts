@@ -1,8 +1,7 @@
-import type { SyncCategory, SyncChangesResponse, SyncChangeSet, SyncChat, SyncDocument, SyncMessage } from '@proj-airi/server-sdk-shared'
+import type { SyncCategory, SyncChangesResponse, SyncChangeSet, SyncChat, SyncMessage } from '@proj-airi/server-sdk-shared'
 
 import type { Database } from '../../libs/db'
 import type { ChatService } from './chats'
-import type { createFieldSyncStore } from './field-sync'
 
 import { Buffer } from 'node:buffer'
 
@@ -34,11 +33,19 @@ export interface ReadFeedOptions {
   categories?: readonly SyncCategory[]
 }
 
-/** A field-sync feature whose documents the feed returns. */
+/** The key of each change set list that a source fills. Chats and messages belong to the chat service. */
+type SourceChangeSetKey = Exclude<keyof SyncChangeSet, 'chats' | 'messages'>
+
+/** A feature whose items the feed returns: the documents of a field-sync feature, or provider connections. */
 export interface FeedDocumentSource {
   category: SyncCategory
-  changeSetKey: 'characterCards' | 'characterMemories'
-  store: Pick<ReturnType<typeof createFieldSyncStore>, 'readSyncDocuments' | 'backfillChanges'>
+  changeSetKey: SourceChangeSetKey
+  store: {
+    /** The items with these ids, deleted items too, read in the transaction of the feed. */
+    readSyncDocuments: (tx: Parameters<Parameters<Database['transaction']>[0]>[0], ownerId: string, ids: string[]) => Promise<Array<{ id: string }>>
+    /** Gives each item of the account without a change row one. */
+    backfillChanges: (tx: Parameters<Parameters<Database['transaction']>[0]>[0], ownerId: string) => Promise<void>
+  }
 }
 
 /**
@@ -113,7 +120,7 @@ export function createSyncFeedService(db: Database, chatService: ChatService, do
           : []
         const readableChatIds = new Set(memberships.map(row => row.chatId))
 
-        const changes: Required<SyncChangeSet> = { chats: [], messages: [], characterCards: [], characterMemories: [] }
+        const changes: Required<SyncChangeSet> = { chats: [], messages: [], characterCards: [], characterMemories: [], providers: [] }
         const readAt = new Date()
         let bytes = 0
         let lastSeq = options.since
@@ -137,7 +144,7 @@ export function createSyncFeedService(db: Database, chatService: ChatService, do
               chatsById.set(row.entityId, revokedSyncChat(row.entityId, readAt))
           }
           const messagesById = new Map(messages.map(message => [message.id, message]))
-          const documentsByCategory = new Map<SyncCategory, Map<string, SyncDocument>>()
+          const documentsByCategory = new Map<SyncCategory, Map<string, { id: string }>>()
           for (const [category, source] of sourceByCategory) {
             const ids = batch.filter(row => row.category === category).map(row => row.entityId)
             if (ids.length === 0)
@@ -161,7 +168,7 @@ export function createSyncFeedService(db: Database, chatService: ChatService, do
               }
               bytes += size
               if (source)
-                changes[source.changeSetKey].push(item as SyncDocument)
+                (changes[source.changeSetKey] as Array<{ id: string }>).push(item)
               else if (row.category === 'chat')
                 changes.chats.push(item as SyncChat)
               else
