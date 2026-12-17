@@ -1,9 +1,4 @@
 {
-  "apps/stage-tamagotchi-kirie/src-web/src/renderer/stores/tools/builtin/image-journal.ts": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
   "apps/stage-tamagotchi-kirie/src-web/src/renderer/stores/tools/testing/strict-tool-schema.ts": {
     "ts/no-explicit-any": {
       "count": 1
@@ -85,11 +80,6 @@
     }
   },
   "apps/stage-tamagotchi/src/renderer/pages/widgets.vue": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "apps/stage-tamagotchi/src/renderer/stores/tools/builtin/image-journal.ts": {
     "ts/no-explicit-any": {
       "count": 1
     }

@@ -26,6 +26,7 @@ function syncedState(documents: RemoteDocument[]): SyncState {
 function plan(input: Partial<ReconcileInput>) {
   return reconcile({
     local: {},
+    deleted: new Set(),
     state: { documents: {} },
     remote: { documents: [] },
     ...input,
@@ -144,16 +145,40 @@ describe('reconcile', () => {
   })
 
   it('deletes a locally deleted card that has no remote change', () => {
-    const result = plan({ state: syncedState([lunaRemote]), remote: { documents: [lunaRemote] } })
+    const result = plan({ deleted: new Set(['luna']), state: syncedState([lunaRemote]), remote: { documents: [lunaRemote] } })
 
     expect(result.deletions).toEqual([{ documentId: 'luna', revision: 1 }])
     expect(result.upserts).toEqual({})
     expect(result.state.documents.luna).toBeDefined()
   })
 
+  // The local records of a card can be lost while the sync state stays, for example when the user clears one storage
+  // of the browser before an upgrade moves the cards. A missing card is not a deletion: deleting it would remove the
+  // card from the account and from every other device.
+  it('takes back a synchronized card that is missing locally without a deletion record', () => {
+    const result = plan({ state: syncedState([lunaRemote]), remote: { documents: [lunaRemote] } })
+
+    expect(result.deletions).toEqual([])
+    expect(result.upserts).toEqual({ luna })
+    expect(result.state).toEqual(syncedState([lunaRemote]))
+  })
+
+  it('sends no deletion when the device lost every card and kept the sync state', () => {
+    const nova = remoteDocument('nova', 3, { '/name': [3, 'Nova'] })
+    const result = plan({
+      local: { starter: { '/name': 'Iru' } },
+      state: syncedState([lunaRemote, nova]),
+      remote: { documents: [lunaRemote, nova] },
+    })
+
+    expect(result.deletions).toEqual([])
+    expect(result.upserts).toEqual({ luna, nova: { '/name': 'Nova' } })
+    expect(result.pushes).toEqual([{ documentId: 'starter', fields: [{ key: '/name', baseRevision: 0, value: 'Iru' }] }])
+  })
+
   it('restores a locally deleted card that another device edited', () => {
     const edited = remoteDocument('luna', 2, { '/name': [2, 'Aria'], '/description': [1, 'Calm'] })
-    const result = plan({ state: syncedState([lunaRemote]), remote: { documents: [edited] } })
+    const result = plan({ deleted: new Set(['luna']), state: syncedState([lunaRemote]), remote: { documents: [edited] } })
 
     expect(result.deletions).toEqual([])
     expect(result.upserts).toEqual({ luna: { '/name': 'Aria', '/description': 'Calm' } })

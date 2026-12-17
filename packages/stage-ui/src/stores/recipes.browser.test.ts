@@ -1,3 +1,4 @@
+import { bootstrapClientStorage, resetClientStorageForTesting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia } from 'pinia'
 import { prefixStorage } from 'unstorage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -108,12 +109,15 @@ describe('recipes store', () => {
       { id: 'user:b', name: 'Second added first', description: '', instructions: 'B.', keywords: [], source: 'user', enabled: true, approved: true },
       { id: 'model:a', name: 'Added later', description: '', instructions: 'A.', keywords: ['a'], source: 'model', enabled: false, approved: false },
     ]
+    await resetClientStorageForTesting({ bootstrap: false })
     localStorage.setItem('recipes/custom', JSON.stringify(stored))
+    await bootstrapClientStorage()
 
     const recipes = createStore()
     await recipes.ready()
 
     expect(recipes.recipes).toEqual(stored)
-    expect(localStorage.getItem('recipes/custom')).toBeNull()
+    // The record of the earlier layout stays after the move, so a repair can read it again.
+    expect(localStorage.getItem('recipes/custom')).not.toBeNull()
   })
 })

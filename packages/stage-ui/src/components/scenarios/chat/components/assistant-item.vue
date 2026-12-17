@@ -56,6 +56,8 @@ const props = withDefaults(defineProps<{
   canDelete?: boolean
   /** Whether the tool call groups offer to run a call again. */
   canRerun?: boolean
+  /** Conversation id of this reply, forwarded to tool card generation. */
+  sessionId?: string
 }>(), {
   canReply: false,
   canDelete: true,
@@ -372,6 +374,7 @@ const copyText = computed(() => getChatHistoryItemCopyText(props.message as Chat
                     :streaming="streaming"
                     :interrupted="message.interrupted"
                     :message-id="message.id"
+                    :session-id="sessionId"
                     :can-rerun="canRerun"
                     @tool-call-rerun="emitToolCallRerun"
                   />

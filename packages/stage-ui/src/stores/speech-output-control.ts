@@ -1,21 +1,26 @@
 import type { TurnRef } from '@proj-airi/core-agent'
 
 import { defineInvoke } from '@moeru/eventa'
-import { useLocalStorage } from '@vueuse/core'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { clamp } from 'es-toolkit'
 import { defineStore } from 'pinia'
 import { computed, onScopeDispose, shallowRef } from 'vue'
 
 import { getSpeechBusContext, voiceGetTurns, voiceInterrupt, voiceRequestTurns, voiceSnapshotChanged, voiceTurnsChanged } from '../services/speech/bus'
 
+// The settings that this module reads and writes.
+defineDeviceSetting('audio', 'speech-output-muted')
+defineDeviceSetting('audio', 'speech-output-volume')
+defineDeviceSetting('audio', 'speech-output-volume-last-audible')
+
 export type SpeechOutputStopReason = 'manual-chat' | 'manual-all'
 export type SpeechOutputStopRequest = { reason: 'manual-chat', sessionId: string } | { reason: 'manual-all' }
 
 /** Settings control future speech. External interruption targets identities supplied by the audio host. */
 export const useSpeechOutputControlStore = defineStore('speech-output-control', () => {
-  const speechMuted = useLocalStorage('settings/speech/output-muted', false)
-  const storedSpeechVolume = useLocalStorage('settings/speech/output-volume', 1)
-  const storedLastAudibleVolume = useLocalStorage('settings/speech/output-volume-last-audible', 1)
+  const speechMuted = useDeviceSetting('audio.speech-output-muted', false)
+  const storedSpeechVolume = useDeviceSetting('audio.speech-output-volume', 1)
+  const storedLastAudibleVolume = useDeviceSetting('audio.speech-output-volume-last-audible', 1)
   /**
    * Playback loudness the Stage applies to its speech gain node, from 0 (silent) to 1 (full).
    * Unlike `speechMuted`, a low volume still synthesizes speech.

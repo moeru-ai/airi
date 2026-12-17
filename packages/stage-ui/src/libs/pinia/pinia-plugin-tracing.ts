@@ -2,10 +2,11 @@ import type { PiniaActionEvent, PiniaActionEventStatus } from '@proj-airi/stage-
 import type { PiniaPlugin } from 'pinia'
 
 import { errorMessageFrom } from '@moeru/std'
+import { defineDeviceSetting, getDeviceSettingValue } from '@proj-airi/stage-shared/storage'
 import { piniaActionTracingChannelName } from '@proj-airi/stage-shared/types/pinia-action-event'
 import { nanoid } from 'nanoid/non-secure'
 
-const rateTraceStorageKey = 'airi:debug:pinia-tracing'
+const rateTraceSettingKey = defineDeviceSetting('developer', 'pinia-tracing')
 const rateTraceIntervalMs = 5_000
 const rateTraceLimit = 10
 
@@ -83,7 +84,8 @@ function reportRateTraceWindow(): void {
 }
 
 function startRateTracing(): RateTraceWindow | undefined {
-  if (!import.meta.env.DEV || typeof window === 'undefined' || window.localStorage.getItem(rateTraceStorageKey) !== 'true')
+  const enabled = getDeviceSettingValue<boolean | string>(rateTraceSettingKey)
+  if (!import.meta.env.DEV || typeof window === 'undefined' || (enabled !== true && enabled !== 'true'))
     return
 
   rateTraceWindow ??= createRateTraceWindow()

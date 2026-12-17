@@ -44,6 +44,8 @@ const props = withDefaults(defineProps<{
   interrupted?: boolean
   /** The id of the reply that holds the calls. */
   messageId?: string
+  /** Conversation id of the reply so tool card generation uses that character's model. */
+  sessionId?: string
   /** Whether a call that a rerun can rebuild shows the rerun action. */
   canRerun?: boolean
 }>(), {
@@ -85,7 +87,7 @@ const calls = computed(() => {
     const state = receipt?.interrupted || reading?.failed ? 'error' as const : resolveToolCallBlockState(result)
     // A desktop call keeps its receipt. Other results fall back to a card when no widget reads them.
     const read = !receipt && !reading && state === 'done' ? readToolCardCall(item.toolCall.toolName, item.toolCall.args, result?.result) : undefined
-    const cardCall: ToolCardCall | undefined = read && { ...read, callId: `${props.messageId}/${item.key}`, toolName: item.toolCall.toolName, args: item.toolCall.args, summary, locale: locale.value }
+    const cardCall: ToolCardCall | undefined = read && { ...read, callId: `${props.messageId}/${item.key}`, toolName: item.toolCall.toolName, args: item.toolCall.args, summary, locale: locale.value, ...(props.sessionId ? { sessionId: props.sessionId } : {}) }
     return {
       ...item,
       // A model summary can describe an intention. Only the receipt describes the outcome.

@@ -1,5 +1,6 @@
 import en from '@proj-airi/i18n/locales/en'
 
+import { seedDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -74,14 +75,12 @@ function mountControlsIsland(options: { transitions?: boolean } = {}) {
 }
 
 beforeEach(async () => {
-  localStorage.clear()
   await page.viewport(1100, 850)
 })
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
-  localStorage.clear()
   document.documentElement.style.lineHeight = ''
 })
 
@@ -111,8 +110,8 @@ describe('controls Island microphone', () => {
   })
 
   it('turns the microphone on again and listens without a second permission request', async () => {
-    localStorage.setItem('settings/audio/input/enabled', 'true')
-    localStorage.setItem('settings/audio/input/off', 'true')
+    seedDeviceSetting('audio.input-enabled', true)
+    seedDeviceSetting('audio.input-off', true)
     const { screen, device, askPermission } = mountControlsIsland()
     const microphone = screen.getByTestId('controls-island-microphone')
     await expect.element(microphone).toHaveAttribute('aria-pressed', 'false')

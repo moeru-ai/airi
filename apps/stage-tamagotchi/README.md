@@ -171,3 +171,113 @@ pnpm -F @proj-airi/stage-tamagotchi exec vitest run src/renderer/stores/fullscre
 Set `AIRI_COMPUTER_USE_LIVE=1` to include the bundled CLI/private-daemon test.
 It invokes help and an invalid argument, without injecting desktop input.
 For renderer verification, launch with `APP_REMOTE_DEBUG=true` and an unused `APP_REMOTE_DEBUG_PORT`, then attach `agent-browser` to the chat CDP target.
+
+## Local WebStorm reference check
+
+The local command asks WebStorm for a declaration at one saved JavaScript or
+TypeScript position. It uses the desktop MCP client and does not register a
+Chat tool. It does not change the AIRI or WebStorm configuration.
+
+Use a trusted WebStorm MCP server on the same machine. Supply its port, the
+canonical ASCII project path, and a source directory relative to that project.
+Use forward slashes for relative paths. Do not run this command through a
+client that forwards private paths or results.
+
+Give the saved reference file's SHA-256, not the target file's hash. Use
+zero-based UTF-16 line and character offsets. The result ranges are half-open.
+
+```sh
+pnpm -F @proj-airi/stage-tamagotchi exec tsx scripts/inspect-ide-reference.ts \
+  --project /home/user/demo --scope src --port 64321 --file app.ts \
+  --line 4 --character 6 --revision <saved-reference-sha256>
+```
+
+The command contacts only the loopback IDE endpoint and calls only its
+read-only symbol lookup. It returns relative paths, saved byte hashes, and
+name ranges. It does not return Quick Documentation or source text.
+
+A resolved result contains one usable WebStorm candidate. Saved byte hashes
+do not identify the WebStorm index or its unsaved buffers. A partial result
+can contain no candidate. It does not prove that the definition is absent.
+Aliases are not forced to match the target's name. The adapter does not
+guess a target when WebStorm reports only an unsupported declaration or
+an index error.
+
+When WebStorm returns a saved, single-line named import alias, the command
+can ask about the imported name once. Both lookups share one time limit.
+It does not follow default, namespace, multiline, or ambiguous imports.
+
+## Local TypeScript reference check
+
+Use this separate command for a saved JavaScript or TypeScript snapshot. It
+runs the installed TypeScript language service in memory. It does not start
+WebStorm, add a Chat tool, or fall back to another provider.
+
+The `@proj-airi/saved-source-navigation` resolver receives only the selected snapshots.
+The command checks the file list and saved revisions.
+
+Supply the saved reference file's SHA-256, zero-based UTF-16 position, and
+each other file the service can read. With the workspace tools installed,
+run this command from the desktop app directory:
+
+```sh
+node --import tsx scripts/inspect-typescript-reference.ts \
+  --project /home/user/demo --scope src --file app.ts \
+  --line 4 --character 6 --revision <saved-reference-sha256> \
+  --include lib/index.ts --include lib/definition.ts --alias '@app/*=lib/*'
+```
+
+The source and includes are relative to the source directory. The limit is
+64 files, 1 MiB per file, and 4 MiB for the snapshot. The service resolves
+relative specifiers, explicit alias mappings, and ambient modules declared in
+the listed files. An alias has an exact key and target, or one trailing wildcard
+on each side. The service does not load
+project configs, plugins, packages, or source outside the selected files.
+
+The index revision identifies the captured bytes and compiler settings.
+It does not identify an editor buffer or a complete project. An unresolved
+import or triple-slash path or type reference keeps a single candidate partial.
+Multiple locations stay ambiguous. A module path can point to the start of a
+file with a zero-length range. If the list includes the module, a namespace
+reference can point to the import in code or JSDoc.
+
+For a list you use again, put a JSON file in the source directory. Give sorted
+relative paths, including the reference file. Use sorted explicit aliases if
+needed. A preview does not grant access or open source files.
+
+~~~json
+{
+  "files": ["app.ts", "lib/definition.ts", "lib/index.ts"],
+  "aliases": ["@app/*=lib/*"]
+}
+~~~
+
+~~~sh
+node --import tsx scripts/inspect-typescript-reference-list.ts preview \
+  --project /home/user/demo --scope src --manifest reference-list.json
+~~~
+
+To run a lookup, replace `preview` with `lookup` and add
+`--file`, `--line`, `--character`, and `--revision`. In a local terminal,
+review the displayed list and type the confirmation for that run. This is a
+local confirmation, not proof of identity. A changed list, directory, or
+listed file invalidates it. No approval is saved.
+
+### Local reference regression checks
+
+With the workspace tools already installed, run the focused checks from the
+desktop app directory:
+
+```sh
+node --import tsx scripts/check-local-reference.ts --scratch /absolute/test-storage
+```
+
+Choose an existing directory with an ASCII path on a drive you allow the test to write. The
+command makes and cleans its own temporary subdirectory. It has no default
+scratch directory, does not start an IDE, and does not run the browser test
+configuration. Run it explicitly. The default Vitest and CI suites do not
+include it.
+
+The checks use the real TypeScript service on synthetic files. They exercise
+the local manifest lifecycle in process. That is separate from testing
+confirmation input through a terminal.

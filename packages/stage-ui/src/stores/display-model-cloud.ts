@@ -27,6 +27,7 @@ import {
   reserveDisplayModelUpload,
 } from '../services/display-model-sync'
 import { useAuthStore } from './auth'
+import { useProfilesStore } from './profiles'
 import { useSyncPreferencesStore } from './sync-preferences'
 
 const uploadTaskKind = 'upload-display-model'
@@ -47,7 +48,13 @@ const POLL_INTERVAL_MS = 10 * 60 * 1000
  */
 export function resolveCloudOwnerId(pinia?: Pinia) {
   const auth = useAuthStore(pinia)
-  return auth.isAuthenticated && auth.isSessionVerified && useSyncPreferencesStore(pinia).isEnabled('characters') ? auth.userId : undefined
+  const profiles = useProfilesStore(pinia)
+  return auth.isAuthenticated
+    && auth.isSessionVerified
+    && profiles.canSyncAccount(auth.userId)
+    && useSyncPreferencesStore(pinia).isEnabled('characters')
+    ? auth.userId
+    : undefined
 }
 
 /**
@@ -187,6 +194,10 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     if (owner !== queueOwnerId || owner !== ownerId.value)
       await switchOwner(owner)
     if (!owner)
+      return
+    if (!await useProfilesStore(pinia).ensureAccountProfile(owner))
+      return
+    if (disposed || resolveCloudOwnerId(pinia) !== owner)
       return
 
     const listed = await listCloudDisplayModels(AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS))
