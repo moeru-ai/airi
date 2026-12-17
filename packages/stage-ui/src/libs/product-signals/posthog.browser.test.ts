@@ -33,6 +33,7 @@ describe('posthog browser adapter', () => {
     const firstDevice = adapter.getIdentityHeaders()?.['x-posthog-distinct-id']
     expect(firstDevice).toBeTruthy()
     adapter.registerBuildInfo({ version: '1.2.3', commit: 'abc', branch: 'main', builtOn: '2026-11-09' })
+    adapter.registerFeatureFlags(['memory-sync', 'chat-migration', 'memory-sync'])
     adapter.identify('alice')
     expect(adapter.capture('checkout_started', { plan: 'pro' }, { beforeNavigation: true })).toBe(true)
     expect(lastEvent('checkout_started')?.properties).toMatchObject({
@@ -42,7 +43,15 @@ describe('posthog browser adapter', () => {
       app_version: '1.2.3',
       app_distribution: 'direct',
       app_deployment: 'development',
+      active_feature_flags: ['chat-migration', 'memory-sync'],
     })
+
+    // Clearing flags removes the super property without emitting any extra event.
+    const countBeforeClear = captured.length
+    adapter.registerFeatureFlags(null)
+    expect(captured.length).toBe(countBeforeClear)
+    expect(adapter.capture('after_flag_clear', {})).toBe(true)
+    expect(lastEvent('after_flag_clear')?.properties).not.toHaveProperty('active_feature_flags')
 
     const originalUrl = window.location.href
     history.replaceState(null, '', `${window.location.pathname}?code=private#fragment`)
@@ -64,14 +73,23 @@ describe('posthog browser adapter', () => {
     expect(lastEvent('new_account')?.properties).toMatchObject({ distinct_id: secondDevice, app_surface: 'web', app_version: '1.2.3' })
 
     expect(adapter.setCaptureEnabled(false)).toBe(false)
+    adapter.registerFeatureFlags(['cloud-announcements'])
     expect(adapter.capture('disabled_event', {})).toBe(false)
     expect(adapter.getIdentityHeaders()).toBeNull()
     expect(adapter.setCaptureEnabled(true)).toBe(true)
     expect(adapter.getIdentityHeaders()?.['x-posthog-distinct-id']).not.toBe(secondDevice)
     expect(adapter.capture('enabled_event', {})).toBe(true)
+    expect(lastEvent('enabled_event')?.properties).toMatchObject({
+      active_feature_flags: ['cloud-announcements'],
+    })
     expect(captured.some(event => event.event === 'disabled_event')).toBe(false)
     expect(captured.some(event => event.event === '$opt_in')).toBe(false)
     expect(captured.some(event => event.event === '$autocapture')).toBe(false)
-    adapter.setCaptureEnabled(false)
+
+    // Re-initializing after a reload must clear persisted active_feature_flags until the new run resolves them.
+    const reloadedAdapter = createPosthogAdapter({ enabled: true, userId: 'alice' })
+    expect(reloadedAdapter.capture('after_reload', {})).toBe(true)
+    expect(lastEvent('after_reload')?.properties).not.toHaveProperty('active_feature_flags')
+    reloadedAdapter.setCaptureEnabled(false)
   })
 })
