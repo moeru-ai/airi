@@ -272,8 +272,8 @@ describe('display models store', () => {
       expect(second.requestId).not.toBe(first.requestId)
     })
 
-    it('keeps a local rename when replay confirms a completed upload', async () => {
-      const store = await startWithModel()
+    it('keeps a local rename after the server trims the original name and the completion response is lost', async () => {
+      const store = await startWithModel({ name: ' x.vrm ' })
       const directory = directoryEntry()
       vi.mocked(reserveDisplayModelUpload).mockResolvedValueOnce(target('upload-completed')).mockResolvedValue(null)
       vi.mocked(putToTarget).mockResolvedValue(undefined)
