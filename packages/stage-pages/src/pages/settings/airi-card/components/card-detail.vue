@@ -85,6 +85,12 @@ async function handleExportCard() {
   if (!selectedCard.value)
     return
 
+  const { avatarModels, defaultAvatarModelId } = selectedCard.value.extensions.airi
+  if (avatarModels.some(model => model.id === defaultAvatarModelId && model.type === 'k2d')) {
+    toast.error(t('settings.model-select.k2d.description'))
+    return
+  }
+
   isExportingCard.value = true
   try {
     useDownload(

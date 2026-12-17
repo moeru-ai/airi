@@ -17,6 +17,7 @@ export enum DisplayModelFormat {
   Live2dZip = 'live2d-zip',
   Live2dDirectory = 'live2d-directory',
   VRM = 'vrm',
+  K2D = 'k2d',
   SpineZip = 'spine-zip',
   TachieZip = 'tachie-zip',
   PMXZip = 'pmx-zip',
@@ -221,9 +222,23 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     return undefined
   }
 
-  async function addDisplayModel(format: DisplayModelFormat, file: File) {
+  async function addDisplayModel(format: DisplayModelFormat, file: File, signal?: AbortSignal) {
     await until(displayModelsFromIndexedDBLoading).toBe(false)
     const newDisplayModel: DisplayModelFile = { id: `display-model-${nanoid()}`, format, type: 'file', file, name: file.name, importedAt: Date.now() }
+
+    if (format === DisplayModelFormat.K2D) {
+      const { loadK2DModelPreview } = await import('@proj-airi/stage-ui-k2d')
+      newDisplayModel.previewImage = await loadK2DModelPreview(file, signal)
+      signal?.throwIfAborted()
+      // Publish only after IndexedDB commits. A concurrent list refresh can already include this ID.
+      await displayModelsRepo.save(newDisplayModel).catch((cause: unknown) => {
+        throw new Error('K2D_STORAGE', { cause })
+      })
+      await displayModelsLoadPromise
+      displayModels.value = [newDisplayModel, ...displayModels.value.filter(model => model.id !== newDisplayModel.id)]
+      await announceLocalChange()
+      return newDisplayModel
+    }
 
     newDisplayModel.previewImage = await generatePreview(format, file)
 

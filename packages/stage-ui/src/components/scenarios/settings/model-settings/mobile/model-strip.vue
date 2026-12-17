@@ -6,7 +6,8 @@ import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { useDisplayModelsStore } from '../../../../../stores/display-models'
+import { useK2DAvailability } from '../../../../../composables/k2d-import'
+import { DisplayModelFormat, useDisplayModelsStore } from '../../../../../stores/display-models'
 import { ModelSelectorDialog } from '../../../dialogs/model-selector'
 
 /**
@@ -28,6 +29,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const displayModelStore = useDisplayModelsStore()
+const canRenderK2D = useK2DAvailability()
 const { displayModels, cloudOnlyModels, syncStatuses } = storeToRefs(displayModelStore)
 
 const models = computed(() => [
@@ -52,6 +54,8 @@ async function pick(id: string) {
   const current = ++generation
   try {
     const model = await displayModelStore.ensureDisplayModelAvailable(id)
+    if (model?.format === DisplayModelFormat.K2D && !await canRenderK2D())
+      return
     if (model && current === generation)
       emit('pick', model)
   }

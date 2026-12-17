@@ -2,13 +2,14 @@
 import type { DisplayModel } from '../../../../stores/display-models'
 
 import { Button } from '@proj-airi/ui'
-import { ref, watch } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import ModelCard from './model-card.vue'
 import ModelImportMenu from './model-import-menu.vue'
 
-import { useDisplayModelsStore } from '../../../../stores/display-models'
+import { useK2DAvailability, useK2DImport } from '../../../../composables/k2d-import'
+import { DisplayModelFormat, useDisplayModelsStore } from '../../../../stores/display-models'
 import { useListedDisplayModels } from './use-listed-display-models'
 
 const props = defineProps<{
@@ -20,22 +21,35 @@ const emits = defineEmits<{
 }>()
 
 const displayModelStore = useDisplayModelsStore()
+const canRenderK2D = useK2DAvailability()
+let pickSequence = 0
+onScopeDispose(() => pickSequence++)
 const { listedModels, loading } = useListedDisplayModels()
 const { t } = useI18n()
 
 const highlightDisplayModelCard = ref<string | undefined>(props.selectedModel?.id)
+
+const { importFile, dragOver, drop } = useK2DImport((id) => {
+  highlightDisplayModelCard.value = id
+})
 
 watch(() => props.selectedModel?.id, (modelId) => {
   highlightDisplayModelCard.value = modelId
 }, { immediate: true })
 
 async function pickById(id: string | undefined) {
+  const request = ++pickSequence
   if (!id)
     return emits('pick', undefined)
 
   try {
     // A cloud-only model downloads here. The dialog stays open on failure and shows the error.
-    emits('pick', await displayModelStore.ensureDisplayModelAvailable(id))
+    const model = await displayModelStore.ensureDisplayModelAvailable(id)
+    if (model?.format === DisplayModelFormat.K2D && !await canRenderK2D())
+      return
+    if (request !== pickSequence || !model)
+      return
+    emits('pick', model)
     emits('close', undefined)
   }
   catch (error) {
@@ -54,16 +68,19 @@ function handleMobilePick() {
 </script>
 
 <template>
-  <div pt="4 sm:0" gap="4 sm:6" h-full flex flex-col>
+  <div :class="['h-full flex flex-col gap-4 pt-4 sm:gap-6 sm:pt-0']" @dragover="dragOver" @drop="drop">
     <div flex items-center>
       <div w-full flex-1 text-xl>
         {{ t('settings.model-select.select-model.title') }}
       </div>
       <div>
         <!-- The import marks the new model, so the user can pick it at once. -->
-        <ModelImportMenu @imported="id => highlightDisplayModelCard = id" />
+        <ModelImportMenu @k2d="importFile" @imported="id => highlightDisplayModelCard = id" />
       </div>
     </div>
+    <p :class="['text-sm text-neutral-500 dark:text-neutral-400']">
+      {{ t('settings.model-select.k2d.drop') }}
+    </p>
     <div v-if="loading">
       Loading display models...
     </div>

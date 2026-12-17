@@ -12,6 +12,8 @@ import { useMouse } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 
+import K2DScene from '../../../scenes/k2d-scene.vue'
+
 import { useLive2DStageMotionMagic } from '../../../../features/motions/live2d/use-live2d-stage-motion-magic'
 import { useSharedLive2DExpressionPreview } from '../../../../stores/live2d'
 import { useAiriCardStore } from '../../../../stores/modules/airi-card'
@@ -22,6 +24,8 @@ import {
 } from './runtime'
 
 const props = defineProps<{
+  k2dDraft?: File
+  k2dSceneClass?: string | string[]
   live2dSceneClass?: string | string[]
   live2dContext: Live2DContext
   vrmSceneClass?: string | string[]
@@ -41,6 +45,10 @@ useSharedLive2DExpressionPreview(props.live2dContext, activeCardId, selectedAvat
 const live2dSceneRef = ref<{ canvasElement: () => HTMLCanvasElement | undefined }>()
 const vrmSceneRef = ref<{ canvasElement: () => HTMLCanvasElement | undefined }>()
 const spineSceneRef = ref<{ canvasElement: () => HTMLCanvasElement | undefined }>()
+const k2dSceneRef = ref<InstanceType<typeof K2DScene>>()
+const k2dComponentState = ref<'pending' | 'loading' | 'mounted'>('pending')
+const k2dSnapshot = ref<ModelSettingsRuntimeSnapshot['k2d']>()
+const k2dError = ref<string>()
 const tachieSceneRef = ref<{ canvasElement: () => HTMLCanvasElement | undefined }>()
 const mmdSceneRef = ref<{ canvasElement: () => HTMLCanvasElement | undefined }>()
 const live2dComponentState = ref<'pending' | 'loading' | 'mounted'>('pending')
@@ -94,7 +102,17 @@ function captureCanvasFrame(canvas?: HTMLCanvasElement) {
   })
 }
 
+watch([stageModelSelectedUrl, () => props.k2dDraft], ([url], [previous]) => {
+  if (url !== previous)
+    k2dSnapshot.value = undefined
+  k2dError.value = undefined
+  k2dComponentState.value = 'pending'
+})
+
 async function capturePreviewFrame() {
+  if (stageModelRenderer.value === 'k2d')
+    return k2dSceneRef.value?.captureFrame()
+
   if (stageModelRenderer.value === 'live2d')
     return captureCanvasFrame(live2dSceneRef.value?.canvasElement())
 
@@ -152,6 +170,21 @@ const runtimeSnapshot = computed<ModelSettingsRuntimeSnapshot>(() => {
       controlsLocked: hasModel ? phase !== 'mounted' : false,
       previewAvailable: hasModel,
       canCapturePreview: !!spineSceneRef.value?.canvasElement(),
+      updatedAt: Date.now(),
+    })
+  }
+
+  if (stageModelRenderer.value === 'k2d') {
+    const phase = k2dError.value ? 'error' : resolveComponentStateToRuntimePhase(k2dComponentState.value, { hasModel })
+    return createEmptyModelSettingsRuntimeSnapshot({
+      ownerInstanceId: vrmPreviewStageInstanceId,
+      renderer: 'k2d',
+      k2d: k2dSnapshot.value,
+      phase,
+      lastError: k2dError.value,
+      controlsLocked: phase !== 'mounted',
+      previewAvailable: hasModel,
+      canCapturePreview: phase === 'mounted',
       updatedAt: Date.now(),
     })
   }
@@ -262,6 +295,16 @@ const cursorPosition = computed(() => ({
       />
     </div>
   </template>
+  <div v-if="stageModelRenderer === 'k2d'" :class="['relative min-h-0 min-w-0 flex-1', k2dSceneClass]">
+    <K2DScene
+      ref="k2dSceneRef"
+      v-model:state="k2dComponentState"
+      :draft="k2dDraft"
+      :cursor-position="cursorPosition"
+      @ready="k2dSnapshot = $event"
+      @error="k2dError = $event.message"
+    />
+  </div>
   <template v-if="stageModelRenderer === 'tachie'">
     <div :class="tachieSceneClassList">
       <TachieScene

@@ -273,8 +273,8 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
   async function runUploadTask(task: TransferTask, signal: AbortSignal) {
     const { modelId, request } = v.parse(UploadPayloadSchema, task.payload)
     const record = await displayModelsRepo.get(modelId)
-    // The model was removed from this device before its turn. Nothing is left to upload.
-    if (!record)
+    // Check the file again when resuming a task from device storage.
+    if (!record || (record.format !== 'live2d-zip' && record.format !== 'vrm'))
       return
 
     async function saveUploadPayload(payload: v.InferOutput<typeof UploadPayloadSchema>) {
@@ -284,7 +284,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       signal.throwIfAborted()
     }
 
-    const format = record.format as CloudDisplayModel['format']
+    const format = record.format
     const sha256 = await sha256Hex(record.file)
     const reservation = request?.sha256 === sha256 && request.format === format ? request : { id: nanoid(), format, sha256, name: record.name }
     if (reservation !== request)

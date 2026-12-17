@@ -12,6 +12,9 @@ export function createAvatarModelReference(displayModelId: string, format: Displ
     case DisplayModelFormat.Live2dDirectory:
       type = 'live2d'
       break
+    case DisplayModelFormat.K2D:
+      type = 'k2d'
+      break
     case DisplayModelFormat.VRM:
       type = 'vrm'
       break

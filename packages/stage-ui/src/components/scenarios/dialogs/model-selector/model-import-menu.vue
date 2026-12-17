@@ -17,6 +17,7 @@ import { DisplayModelFormat, useDisplayModelsStore } from '../../../../stores/di
 const emit = defineEmits<{
   /** A model is in the store now. The model picker marks it, so the user can pick it at once. */
   imported: [modelId: string]
+  k2d: [file: File]
 }>()
 
 const displayModelStore = useDisplayModelsStore()
@@ -154,6 +155,11 @@ async function handleAddMMDModel(file: FileList | null) {
 }
 
 const live2dDialog = useFileDialog({ accept: '.zip', multiple: false, reset: true })
+const k2dDialog = useFileDialog({ accept: '.k2d', multiple: false, reset: true })
+k2dDialog.onChange((files) => {
+  if (files?.[0])
+    emit('k2d', files[0])
+})
 const vrmDialog = useFileDialog({ accept: '.vrm', multiple: false, reset: true })
 const spineDialog = useFileDialog({ accept: '.zip', multiple: false, reset: true })
 const tachieDialog = useFileDialog({ accept: TACHIE_ARCHIVE_SUFFIX, multiple: false, reset: true })
@@ -208,6 +214,17 @@ mmdDialog.onChange(handleAddMMDModel)
           @click="live2dDialog.open()"
         >
           Live2D
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          :class="[
+            'flex cursor-pointer select-none items-center rounded-md px-3 py-2 leading-none outline-none',
+            'text-base sm:text-sm',
+            'data-[highlighted]:bg-primary-300/20 dark:data-[highlighted]:bg-primary-100/20',
+            'data-[highlighted]:text-primary-400 dark:data-[highlighted]:text-primary-200',
+          ]"
+          @click="k2dDialog.open()"
+        >
+          K2D
         </DropdownMenuItem>
         <DropdownMenuItem
           :class="[

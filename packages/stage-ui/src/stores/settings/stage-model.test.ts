@@ -1,5 +1,6 @@
 import type { DisplayModelURL } from '../display-models'
 
+import { activeDisplayModelForSettings } from '@proj-airi/stage-shared/composables'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
@@ -97,6 +98,37 @@ describe('settings stage model store', () => {
     expect(store.stageModelRenderer).toBe('tachie')
     expect(resetLegacyModelIdentity).toHaveBeenCalledOnce()
     expect(resetLegacyModelIdentity).toHaveBeenCalledWith()
+  })
+
+  it.each([
+    [DisplayModelFormat.Live2dZip, 'live2d'],
+    [DisplayModelFormat.VRM, 'vrm'],
+    [DisplayModelFormat.PMXZip, 'mmd'],
+    [DisplayModelFormat.SpineZip, 'spine'],
+    [DisplayModelFormat.TachieZip, 'tachie'],
+  ])('switches between K2D and %s and revokes obsolete URLs', async (format, renderer) => {
+    const models = useDisplayModelsStore()
+    const file = new File(['sample'], 'sample.k2d')
+    const model = { type: 'file', format: DisplayModelFormat.K2D, id: 'local-k2d', name: file.name, importedAt: 1, file } as const
+    models.displayModels = [model, { ...model, id: 'other', format }]
+    const store = useSettingsStageModel()
+    store.stageModelSelected = model.id
+    await store.updateStageModel()
+    expect(store.stageModelRenderer).toBe('k2d')
+    expect(activeDisplayModelForSettings('k2d')).toBe(model.id)
+    const url = store.stageModelSelectedUrl
+    expect(url).toMatch(/^blob:/)
+
+    store.stageModelSelected = 'other'
+    await store.updateStageModel()
+    expect(store.stageModelRenderer).toBe(renderer)
+    await expect(fetch(url!)).rejects.toThrow()
+
+    store.stageModelSelected = model.id
+    await store.updateStageModel()
+    expect(store.stageModelSelectedUrl).not.toBe(url)
+    expect(store.stageModelRenderer).toBe('k2d')
+    store.$dispose()
   })
 
   it('resets the legacy model identity before publishing the startup model', async () => {

@@ -32,6 +32,7 @@ async function handleRemoveModel(model: { id: string }) {
 const mapFormatRenderer: Record<DisplayModelFormat, string> = {
   [DisplayModelFormat.Live2dZip]: 'Live2D',
   [DisplayModelFormat.Live2dDirectory]: 'Live2D',
+  [DisplayModelFormat.K2D]: 'K2D',
   [DisplayModelFormat.VRM]: 'VRM',
   [DisplayModelFormat.SpineZip]: 'Spine',
   [DisplayModelFormat.TachieZip]: 'Tachie',

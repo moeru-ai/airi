@@ -5,6 +5,7 @@ import { useSettingsAnalytics } from './analytics'
 import { useSettingsControlsIsland } from './controls-island'
 import { useSettingsDeveloper } from './developer'
 import { useSettingsGeneral } from './general'
+import { useSettingsK2D } from './k2d'
 import { useSettingsSpine } from './spine'
 import { useSettingsStageModel } from './stage-model'
 import { useSettingsTheme } from './theme'
@@ -33,6 +34,7 @@ export const useSettings = defineStore('settings', () => {
   const general = useSettingsGeneral()
   const analytics = useSettingsAnalytics()
   const stageModel = useSettingsStageModel()
+  const k2d = useSettingsK2D()
   const spine = useSettingsSpine()
   const theme = useSettingsTheme()
   const tachie = useTachie()
@@ -43,6 +45,7 @@ export const useSettings = defineStore('settings', () => {
     await stageModel.resetState()
     analytics.resetState()
     general.resetState()
+    k2d.resetState()
     spine.resetState()
     tachie.resetState()
     theme.resetState()

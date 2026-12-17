@@ -298,6 +298,11 @@ export const useVoiceStore = defineStore('voice', () => {
     return responses.get(turnKey(turn))?.speech
   }
 
+  /** Local and remote producers share the response stop signal. Normal completion leaves it intact. */
+  function getResponseSignal(turn: TurnRef) {
+    return responses.get(turnKey(turn))?.response.signal
+  }
+
   async function finishResponse(turn: TurnRef) {
     const key = turnKey(turn)
     const entry = responses.get(key)
@@ -737,5 +742,5 @@ export const useVoiceStore = defineStore('voice', () => {
     void stopListening()
   })
 
-  return { controller, state, transcript, error, drafts, activeTurns, callActive, callMuted, startCall, endCall, setCallMuted, beginInput, beginManual, endInput, cancelInput, sendDraft, discardDraft, startResponse, getSpeech, finishResponse, interrupt, connectOutput, connectSpeechNode, connectTools, startListening, stopListening, resolveWakeTarget }
+  return { controller, state, transcript, error, drafts, activeTurns, callActive, callMuted, startCall, endCall, setCallMuted, beginInput, beginManual, endInput, cancelInput, sendDraft, discardDraft, startResponse, getSpeech, getResponseSignal, finishResponse, interrupt, connectOutput, connectSpeechNode, connectTools, startListening, stopListening, resolveWakeTarget }
 })

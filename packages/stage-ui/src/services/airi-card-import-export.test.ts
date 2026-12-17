@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DisplayModelFormat, useDisplayModelsStore } from '../stores/display-models'
 import { exportAiriCardPackage, importAiriCardPackage } from './airi-card-import-export'
+import { createAvatarModelReference } from './avatar-model'
 
 describe('airi card package import/export', () => {
   it('preserves all configured wake pronunciations while excluding local conflict ownership', async () => {
@@ -62,6 +63,19 @@ describe('airi card package import/export', () => {
     expect(displayModelsStore.addDisplayModel).toHaveBeenCalledWith(DisplayModelFormat.VRM, expect.objectContaining({ name: 'AvatarSample_A.vrm' }))
     expect(airiFrom(imported).avatarModels[0]).toMatchObject({ displayModelId: 'display-model-imported', type: 'vrm' })
     expect(airiFrom(imported).defaultAvatarModelId).toBe(airiFrom(imported).avatarModels[0].id)
+  })
+
+  it('keeps local K2D files out of character packages', async () => {
+    const displayModelsStore = useDisplayModelsStore()
+    const file = new File(['sample'], 'sample.k2d')
+    const model = { id: 'local-k2d', format: DisplayModelFormat.K2D, type: 'file', name: file.name, file, importedAt: 1 } as const
+    displayModelsStore.displayModels = [model]
+    const reference = createAvatarModelReference(model.id, model.format)
+    expect(reference.type).toBe('k2d')
+    const card = createCard()
+    card.extensions.airi.avatarModels = [reference]
+    card.extensions.airi.defaultAvatarModelId = reference.id
+    await expect(exportAiriCardPackage({ card, displayModelsStore })).rejects.toMatchObject({ code: 'invalid-file' })
   })
 
   it('keeps the selected Live2D control policy through package transfer', async () => {

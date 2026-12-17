@@ -2,9 +2,11 @@ import type { Session, User } from 'better-auth'
 
 import type { CloudDisplayModel } from '../services/display-model-sync'
 
+import { loadK2DModelPreview } from '@proj-airi/stage-ui-k2d'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { displayModelsRepo } from '../database/repos/display-models.repo'
 import { TransferRequestError } from '../libs/file-transfer/request-error'
 import { downloadVerified, putToTarget } from '../libs/file-transfer/transfer'
 import { completeDisplayModelUpload, deleteCloudDisplayModel, listCloudDisplayModels, renameCloudDisplayModel, requestDisplayModelDownload, reserveDisplayModelUpload } from '../services/display-model-sync'
@@ -13,6 +15,8 @@ import { useDisplayModelCloudStore } from './display-model-cloud'
 import { DisplayModelFormat, useDisplayModelsStore } from './display-models'
 import { useSettingsStageModel } from './settings/stage-model'
 import { useSyncPreferencesStore } from './sync-preferences'
+
+vi.mock('@proj-airi/stage-ui-k2d', () => ({ loadK2DModelPreview: vi.fn(async () => 'data:image/png;base64,AA==') }))
 
 const records = vi.hoisted(() => new Map<string, unknown>())
 const listDeviceKeys = vi.hoisted(() => vi.fn(() => [...records.keys()]))
@@ -99,6 +103,36 @@ describe('display models store', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('keeps same-name K2D files separate and restores each preview from storage', async () => {
+    const store = useDisplayModelsStore()
+    const file = new File(['sample'], 'example.k2d')
+    const first = await store.addDisplayModel(DisplayModelFormat.K2D, file)
+    const second = await store.addDisplayModel(DisplayModelFormat.K2D, file)
+    expect(first.id).not.toBe(second.id)
+    await store.loadDisplayModelsFromIndexedDB()
+    expect(store.displayModels.filter(model => model.format === DisplayModelFormat.K2D)).toHaveLength(2)
+    expect(await store.getDisplayModel(first.id)).toMatchObject({ name: file.name, previewImage: 'data:image/png;base64,AA==' })
+    await store.removeDisplayModel(first.id)
+    expect(await displayModelsRepo.get(first.id)).toBeUndefined()
+    expect(await displayModelsRepo.get(second.id)).toMatchObject({ name: file.name })
+  })
+
+  it('publishes no K2D model after a preview failure or quota error', async () => {
+    const store = useDisplayModelsStore()
+    const file = new File(['sample'], 'example.k2d')
+    vi.mocked(loadK2DModelPreview).mockRejectedValueOnce(new Error('K2D_INVALID_TEXTURE'))
+    await expect(store.addDisplayModel(DisplayModelFormat.K2D, file)).rejects.toThrow('K2D_INVALID_TEXTURE')
+    const save = vi.spyOn(displayModelsRepo, 'save').mockRejectedValueOnce(new DOMException('Full', 'QuotaExceededError'))
+    try {
+      await expect(store.addDisplayModel(DisplayModelFormat.K2D, file)).rejects.toThrow('K2D_STORAGE')
+      expect(store.displayModels).toHaveLength(0)
+      expect(await displayModelsRepo.list()).toHaveLength(0)
+    }
+    finally {
+      save.mockRestore()
+    }
   })
 
   it('resolves newly imported display models from memory before IndexedDB', async () => {

@@ -8,10 +8,12 @@ import { useBackgroundThemeColor } from '@proj-airi/stage-layouts/composables/th
 import { useBackgroundStore } from '@proj-airi/stage-layouts/stores/background'
 import { CharacterRail } from '@proj-airi/stage-ui/components'
 import { ViewControlSlider, WidgetStage } from '@proj-airi/stage-ui/components/scenes'
+import { useK2DImport } from '@proj-airi/stage-ui/composables/k2d-import'
 import { useVoiceHoldKey } from '@proj-airi/stage-ui/composables/voice-hold'
 import { useVoiceListening, useVoicePushToTalk } from '@proj-airi/stage-ui/composables/voice-input-mode'
 import { CLOUD_ANNOUNCEMENTS_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
 import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
+import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useStartupResourcesStore } from '@proj-airi/stage-ui/stores/startup-resources'
 import { breakpointsTailwind, useBreakpoints, useMouse } from '@vueuse/core'
@@ -66,6 +68,17 @@ const backgroundStore = useBackgroundStore()
 const { selectedOption, sampledColor } = storeToRefs(backgroundStore)
 const backgroundSurface = useTemplateRef<InstanceType<typeof BackgroundProvider>>('backgroundSurface')
 const { stageModelRenderer } = storeToRefs(useSettings())
+const cards = useAiriCardStore()
+const { dragOver, drop } = useK2DImport((id) => {
+  toast.success(t('settings.model-select.k2d.saved'), {
+    action: cards.activeCard
+      ? {
+          label: t('settings.model-select.select-model.select'),
+          onClick: () => cards.setActiveCardDefaultAvatarModel(id),
+        }
+      : undefined,
+  })
+})
 
 const { syncBackgroundTheme } = useBackgroundThemeColor({ backgroundSurface, selectedOption, sampledColor })
 onMounted(() => syncBackgroundTheme())
@@ -104,6 +117,8 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
         'relative z-2 h-full w-100vw overflow-hidden md:h-100dvh',
         'flex flex-col',
       ]"
+      @dragover="dragOver"
+      @drop="drop"
     >
       <!-- header -->
       <div :class="['w-full gap-2 px-0 py-1 md:px-3 md:py-3']">
@@ -132,6 +147,7 @@ const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('in
             :paused="paused"
             :no-character-state="false"
             @error="markModelFailed"
+            @reset="modelRenderError = undefined"
             @select-avatar-model="router.push('/settings/models')"
           />
         </div>

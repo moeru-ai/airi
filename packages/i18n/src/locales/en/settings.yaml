@@ -219,11 +219,71 @@ analytics:
   disabled:
     title: Analytics disabled for this development build
 model-select:
+  k2d:
+    lip-sync: K2D lip sync is unavailable. Speech can still play. AIRI will retry with the next message.
+    drop: Drop one .k2d file here to import it.
+    description: K2D models require WebGPU. They stay on this device and cannot be included in character ZIP files.
+    loading: Checking the K2D file and creating a preview…
+    saved: K2D model saved on this device.
+    invalid: This file is damaged or uses an unsupported K2D format. Choose a K2D1 file with curve bindings.
+    limit: Choose a K2D file no larger than 64 MiB.
+    gpu: WebGPU is unavailable. Use a secure connection and a browser with hardware acceleration, then retry.
+    failed: AIRI could not render the K2D model. Reload the page and try again.
+    storage: AIRI could not save the model. Check the available browser storage and try again.
+    reload: Reload model
+    zoom: Model scale
+    layout: 'Layout'
+    motion: 'Motion'
+    physics: 'Physics'
+    layers: 'Layers'
+    x: 'Horizontal position'
+    y: 'Vertical position'
+    opacity: 'Opacity'
+    renderScale: 'Render scale'
+    maxFps: 'Frame rate limit'
+    unlimited: 'Auto'
+    breath: 'Breathing'
+    blink: 'Blink frequency'
+    gaze: 'Eye tracking'
+    head: 'Head turn'
+    body: 'Body follow'
+    lipSync: 'Lip sync sensitivity'
+    hair: 'Hair movement'
+    inertia: 'Inertia'
+    damping: 'Hair damping'
+    cloth: 'Hem movement'
+    ribbon: 'Ribbon movement'
+    shadow: 'Fringe shadow'
+    softness: 'Shadow softness'
+    reset: 'Reset this model'
+    unavailable: 'This model has no matching part.'
+    savedHere: 'AIRI saves these settings on this device for this model only.'
+    speechHint: 'Play speech on the main stage to check lip sync.'
+    editHint: 'Apply edits to preview them. Export a copy before leaving. The copy includes layer edits only.'
+    layer: 'Layer'
+    visible: 'Visible'
+    layerOpacity: 'Layer opacity'
+    locked: 'The renderer controls visibility and opacity for masks, shadows and expressions.'
+    hue: 'Hue shift'
+    binding: 'Attach to'
+    hem: 'Hem'
+    left: 'Screen left arm'
+    right: 'Screen right arm'
+    gain: 'Motion gain for this group'
+    replace: 'Replace texture'
+    apply: 'Apply to draft'
+    undo: 'Undo'
+    discard: 'Restore original'
+    export: 'Export copy'
+    invalidEdit: 'Check the layer settings and use a matching PNG or WebP image.'
+    retry: 'Try again'
+    dirty: 'Draft preview'
+    size: '{width} × {height} px'
   panel-callout:
     support-status-header: We support both 2D and 3D models
     support-status: >
       Click {select-button} to select or import models.
-      Currently, {zip} (for Live2D and Spine models), {vrm} (for VRM models),
+      Currently, {zip} (for Live2D and Spine models), .k2d (for K2D models), {vrm} (for VRM models),
       and {mmd} (for MMD models, zipped with their textures) are supported.
     model-type-example: >
       Neuro-sama uses 2D model driven by framework developed by Live2D Inc,

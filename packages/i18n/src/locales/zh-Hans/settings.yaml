@@ -210,10 +210,70 @@ analytics:
   disabled:
     title: 此开发版本的使用数据及崩溃分析功能已禁用
 model-select:
+  k2d:
+    lip-sync: K2D 口型同步暂时不可用。语音仍可播放，下一条消息会自动重试。
+    drop: 将一个 .k2d 文件拖到这里即可导入。
+    description: K2D 模型需要 WebGPU，仅保存在本机，无法随角色 ZIP 一起导出。
+    loading: 正在检查 K2D 文件并生成预览…
+    saved: K2D 模型已保存到本机。
+    invalid: 文件已损坏或格式不受支持。请选择使用曲线绑定的 K2D1 文件。
+    limit: 请选择不超过 64 MiB 的 K2D 文件。
+    gpu: WebGPU 不可用。请使用安全连接，开启浏览器硬件加速后重试。
+    failed: 无法渲染 K2D 模型。请刷新页面后重试。
+    storage: 无法保存模型。请检查浏览器的可用存储空间后重试。
+    reload: 重新加载模型
+    zoom: 模型缩放
+    layout: '布局'
+    motion: '动作'
+    physics: '物理'
+    layers: '图层'
+    x: '水平位置'
+    y: '垂直位置'
+    opacity: '整体不透明度'
+    renderScale: '渲染分辨率'
+    maxFps: '帧率上限'
+    unlimited: '不限'
+    breath: '呼吸幅度'
+    blink: '眨眼频率'
+    gaze: '视线跟随'
+    head: '头部转动'
+    body: '身体跟随'
+    lipSync: '口型灵敏度'
+    hair: '头发摆幅'
+    inertia: '惯性'
+    damping: '头发阻尼'
+    cloth: '衣摆摆幅'
+    ribbon: '飘带摆幅'
+    shadow: '刘海阴影浓度'
+    softness: '阴影柔和度'
+    reset: '重置此模型的设置'
+    unavailable: '模型缺少对应部件。'
+    savedHere: '设置仅保存在本机，单独应用于此模型。'
+    speechHint: '请在主舞台播放语音，检查口型。'
+    editHint: '应用修改后可预览。离开前请导出副本，副本只包含图层修改。'
+    layer: '选择图层'
+    visible: '显示图层'
+    layerOpacity: '图层不透明度'
+    locked: '遮罩、阴影和表情的显隐与透明度由渲染器控制。'
+    hue: '色相偏移'
+    binding: '绑定到'
+    hem: '衣摆'
+    left: '画面左侧手臂'
+    right: '画面右侧手臂'
+    gain: '本组动作强度'
+    replace: '替换贴图'
+    apply: '应用到草稿'
+    undo: '撤销'
+    discard: '恢复原稿'
+    export: '导出副本'
+    invalidEdit: '请检查图层设置，并使用尺寸匹配的 PNG 或 WebP 图片。'
+    retry: '重试'
+    dirty: '草稿预览'
+    size: '{width} × {height} 像素'
   panel-callout:
     support-status-header: 我们同时支持 2D 和 3D 模型
     support-status: >
-      点击 {select-button} 选择或导入模型。目前支持 {zip}（适用于 Live2D 和 Spine 模型）、{vrm}（适用于 VRM 模型）和 {mmd}（适用于 MMD 模型，需与贴图一起压缩）。
+      点击 {select-button} 选择或导入模型。目前支持 .k2d（适用于 K2D 模型）、{zip}（适用于 Live2D 和 Spine 模型）、{vrm}（适用于 VRM 模型）和 {mmd}（适用于 MMD 模型，需与贴图一起压缩）。
     model-type-example: >
       Neuro-sama 使用由 Live2D Inc 开发的框架驱动的 2D 模型；Grok Ani（Grok Companion 中的角色）则使用由 VRM / MMD 开放格式驱动的 3D 模型。
   select-model:

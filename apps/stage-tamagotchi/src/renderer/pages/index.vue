@@ -46,6 +46,7 @@ import { useModelSettingsRuntimeOwner } from '../composables/model-settings-runt
 import { useChatMagnet } from '../composables/use-chat-magnet'
 import { useFullscreenHost } from '../composables/use-fullscreen-host'
 import { provideFullscreenLayout } from '../composables/use-fullscreen-layout'
+import { useK2DHitTest } from '../composables/use-k2d-hit-test'
 import { usePushToTalkShortcut } from '../composables/use-push-to-talk-shortcut'
 import { useScreenAmbientLight } from '../composables/use-screen-ambient-light'
 import { stageOpaqueAttribute } from '../composables/use-stage-painted-mask'
@@ -73,6 +74,7 @@ const stageMounted = computed(() => componentStateStage.value === 'mounted')
 // A stage that fails to render never reaches `mounted`, so the loading overlay would
 // keep covering the error surface. The error event ends the wait instead.
 const stageError = shallowRef<Error>()
+const k2dSnapshot = shallowRef<ModelSettingsRuntimeSnapshot['k2d']>()
 const isLoading = computed(() => isStageLoading({
   componentState: componentStateStage.value,
   stageModelRenderer: stageModelRenderer.value,
@@ -119,11 +121,13 @@ const isTransparentByThreeExact = useThreeSceneIsTransparentAtPoint(
 )
 
 function handleStageRenderError(error: Error) {
+  k2dSnapshot.value = undefined
   stageError.value = error
 }
 // The stage reports every reset, including a retry that changes no setting, so the
 // overlay returns during the new load instead of hiding behind a stale error.
 function handleStageReset() {
+  k2dSnapshot.value = undefined
   stageError.value = undefined
 }
 const modelStore = useModelStore()
@@ -137,22 +141,6 @@ const shouldUseThreeTransparencyHitTest = computed(() => shouldSampleStageTransp
   stagePaused: stagePaused.value,
 }))
 /**
- * Drives the Auto Hide fade. `true` means "do not fade", so any case without a usable
- * region sampler reports `true` and the stage stays visible.
- */
-const isTransparent = computed(() => {
-  if (stagePaused.value || componentStateStage.value !== 'mounted' || !fadeOnHoverEnabled.value)
-    return true
-
-  // TresCanvas leaves preserveDrawingBuffer off, so VRM's canvas reads back empty and
-  // has to sample an offscreen render target. Every other renderer keeps its last frame
-  // readable, and a renderer with no canvas samples nothing and stays visible.
-  if (stageModelRenderer.value === 'vrm')
-    return shouldUseThreeTransparencyHitTest.value ? isTransparentByThree.value : true
-
-  return isTransparentByPixels.value
-})
-/**
  * Whether the cursor sits on the stage canvas rather than on interface drawn over it.
  *
  * The pixel test can only answer for the canvas, and the canvas draws nothing beneath a
@@ -164,32 +152,6 @@ const isTransparent = computed(() => {
 const isPointerOverStageCanvas = computed(() =>
   document.elementFromPoint(relativeMouseX.value, relativeMouseY.value) === stageCanvas.value,
 )
-/**
- * Drives native click-through, and runs whether or not Auto Hide is on.
- *
- * `true` surrenders the pixel to the app below, the opposite sense of
- * {@link isTransparent}. The samplers report a missing canvas as transparent, so the
- * guards below are what keep the window interactive when nothing can answer. Godot
- * lands there: it draws a DOM panel and exposes no canvas to read.
- */
-const isTransparentForMouseEvents = computed(() => {
-  if (stagePaused.value || componentStateStage.value !== 'mounted')
-    return false
-
-  // Load-bearing, not a convenience. A scene swap unmounts the canvas while the state
-  // still reads mounted, and both samplers answer "transparent" without one, which would
-  // hand the whole window away, character included, until the next scene reports itself.
-  if (!stageCanvas.value)
-    return false
-
-  if (!isPointerOverStageCanvas.value)
-    return false
-
-  if (stageModelRenderer.value === 'vrm')
-    return shouldUseThreeTransparencyHitTest.value ? isTransparentByThreeExact.value : false
-
-  return isTransparentByPixelsExact.value
-})
 
 const { isNearAnyBorder: isAroundWindowBorder } = useElectronMouseAroundWindowBorder({ threshold: 10 })
 const isAroundWindowBorderFor250Ms = refDebounced(isAroundWindowBorder, 250)
@@ -214,17 +176,96 @@ const cursorAwayFromWindow = computed(() => !isWayland.value && isOutsideWindow.
 const setIgnoreMouseEvents = useElectronEventaInvoke(electron.window.setIgnoreMouseEvents)
 
 const controlsOverlayActive = computed(() => controlsIslandRef.value?.overlayActive ?? false)
+const fullscreen = useFullscreenStore()
+const { phase: fullscreenPhase, active: fullscreenActive } = storeToRefs(fullscreen)
+const cursorPosition = computed(() => ({
+  x: relativeMouseX.value,
+  y: relativeMouseY.value,
+}))
+const k2dHitTest = useK2DHitTest(
+  () => stageModelRenderer.value === 'k2d' && stageMounted.value && !stageError.value
+    && !stagePaused.value && !fullscreenActive.value
+    && !controlsOverlayActive.value && isOutside.value && outsideAuthStatus.value
+    && !isAroundWindowBorder.value && isPointerOverStageCanvas.value
+    ? stageCanvas.value
+    : undefined,
+  () => cursorPosition.value,
+  () => fadeOnHoverEnabled.value,
+)
+
+/**
+ * Drives the Auto Hide fade. `true` means "do not fade", so any case without a usable
+ * region sampler reports `true` and the stage stays visible.
+ */
+const isTransparent = computed(() => {
+  if (stagePaused.value || componentStateStage.value !== 'mounted' || !fadeOnHoverEnabled.value)
+    return true
+
+  if (stageModelRenderer.value === 'k2d')
+    return k2dHitTest.transparentForFade.value
+
+  // TresCanvas leaves preserveDrawingBuffer off. Read its offscreen render target.
+  if (stageModelRenderer.value === 'vrm')
+    return shouldUseThreeTransparencyHitTest.value ? isTransparentByThree.value : true
+
+  return isTransparentByPixels.value
+})
+/**
+ * Drives native click-through, and runs whether or not Auto Hide is on.
+ *
+ * `true` surrenders the pixel to the app below, the opposite sense of
+ * {@link isTransparent}. The samplers report a missing canvas as transparent, so the
+ * guards below are what keep the window interactive when nothing can answer. Godot
+ * lands there: it draws a DOM panel and exposes no canvas to read.
+ */
+const isTransparentForMouseEvents = computed(() => {
+  if (stagePaused.value || componentStateStage.value !== 'mounted')
+    return false
+
+  // Load-bearing, not a convenience. A scene swap unmounts the canvas while the state
+  // still reads mounted, and both samplers answer "transparent" without one, which would
+  // hand the whole window away, character included, until the next scene reports itself.
+  if (!stageCanvas.value)
+    return false
+
+  if (!isPointerOverStageCanvas.value)
+    return false
+
+  if (stageModelRenderer.value === 'k2d')
+    return k2dHitTest.transparentForPointer.value
+
+  if (stageModelRenderer.value === 'vrm')
+    return shouldUseThreeTransparencyHitTest.value ? isTransparentByThreeExact.value : false
+
+  return isTransparentByPixelsExact.value
+})
 
 /** A right-click on the character opens the app menu, as desktop pets do. Interface drawn over the stage keeps its own menu. */
 function openMenuFromCharacter(event: MouseEvent) {
   if (event.target !== stageCanvas.value)
     return
   event.preventDefault()
+  if (stageModelRenderer.value === 'k2d' && isTransparentForMouseEvents.value)
+    return
   controlsIslandRef.value?.openMenu()
 }
 
 const modelSettingsRuntimeSnapshot = computed<ModelSettingsRuntimeSnapshot>(() => {
   const hasModel = !!stageModelSelectedUrl.value
+
+  if (stageModelRenderer.value === 'k2d') {
+    const phase = stageError.value ? 'error' : resolveComponentStateToRuntimePhase(componentStateStage.value, { hasModel })
+    return createEmptyModelSettingsRuntimeSnapshot({
+      ownerInstanceId: modelSettingsRuntimeOwnerInstanceId,
+      renderer: 'k2d',
+      phase,
+      k2d: phase === 'mounted' ? k2dSnapshot.value : undefined,
+      controlsLocked: phase !== 'mounted',
+      previewAvailable: hasModel,
+      lastError: stageError.value?.message,
+      updatedAt: Date.now(),
+    })
+  }
 
   if (stageModelRenderer.value === 'live2d') {
     const phase = resolveComponentStateToRuntimePhase(componentStateStage.value, { hasModel })
@@ -314,8 +355,6 @@ const modelSettingsRuntimeSnapshot = computed<ModelSettingsRuntimeSnapshot>(() =
   })
 })
 
-const fullscreen = useFullscreenStore()
-const { phase: fullscreenPhase, active: fullscreenActive } = storeToRefs(fullscreen)
 const router = useRouter()
 useFullscreenHost()
 const enterFullscreenWindow = useElectronEventaInvoke(electronMainWindowEnterFullscreen)
@@ -630,7 +669,8 @@ function handleFadeOnHoverInteractionChange() {
   else {
     const interaction = resolveFadeOnHoverInteraction({
       alwaysOnTop: alwaysOnTop.value,
-      cursorInsideWindow: !isOutsideWindow.value,
+      // Native click-through can fire mouseleave while the cursor stays over the canvas.
+      cursorInsideWindow: stageModelRenderer.value === 'k2d' ? isPointerOverStageCanvas.value : !isOutsideWindow.value,
       // NOTICE:
       // On native Wayland the polled cursor position can stick stale (#2521),
       // and Electron's setIgnoreMouseEvents `forward` flag is unsupported on
@@ -691,11 +731,6 @@ onMounted(() => {
   if (onboardingStore.needsOnboarding && new URLSearchParams(location.search).get('start-hidden') !== 'true')
     openOnboarding()
 })
-
-const cursorPosition = computed(() => ({
-  x: relativeMouseX.value,
-  y: relativeMouseY.value,
-}))
 </script>
 
 <template>
@@ -746,7 +781,9 @@ const cursorPosition = computed(() => ({
           h-full w-full
           flex-1
           :cursor-position="cursorPosition"
+          :k2d-frame-probe="k2dHitTest.probe"
           :paused="stagePaused"
+          @k2d-ready="k2dSnapshot = $event"
           @error="handleStageRenderError"
           @reset="handleStageReset"
           @select-avatar-model="openSettings({ route: '/settings/models' })"

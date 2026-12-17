@@ -140,13 +140,16 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         chunkFileNames: (chunkInfo) => {
+          // Give the optional player a stable prefix for the service worker's first-use cache.
+          if (chunkInfo.moduleIds.some(id => id.replaceAll('\\', '/').endsWith('/stage-ui-k2d/src/assets/js/webgpu-renderer.js')))
+            return 'assets/k2d-engine-[hash].js'
+
           const containsAnalyticsModule = chunkInfo.moduleIds.some((moduleId) => {
             const normalizedModuleId = moduleId.replaceAll('\\', '/').toLowerCase()
             return ['analytics', 'posthog'].some(name => normalizedModuleId.includes(name))
           })
 
-          // Only analytics/provider chunks receive the manual neutral mapping;
-          // all unrelated chunks retain Vite's readable default naming.
+          // Keep neutral file names for analytics and provider chunks.
           return containsAnalyticsModule
             ? 'assets/auxiliary-[hash].js'
             : 'assets/[name]-[hash].js'
@@ -358,8 +361,16 @@ export default defineConfig({
             // The WebAssembly files are over 80% of the build (DuckDB alone ships
             // three variants and a browser loads one). Precaching them downloads
             // them all at install, so they are cached on first use instead.
-            globIgnores: ['**/*.wasm'],
+            globIgnores: ['**/*.wasm', '**/k2d-engine-*.js'],
             runtimeCaching: [
+              {
+                urlPattern: ({ sameOrigin, url }) => sameOrigin && /\/assets\/k2d-engine-[\w-]+\.js$/.test(url.pathname),
+                handler: 'CacheFirst',
+                options: {
+                  cacheName: 'k2d-engine',
+                  expiration: { maxEntries: 2 },
+                },
+              },
               {
                 urlPattern: ({ url }) => url.pathname.endsWith('.wasm'),
                 // The file names carry a content hash, so a cached file never goes stale.

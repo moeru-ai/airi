@@ -1,0 +1,31 @@
+{
+  "name": "@proj-airi/stage-ui-k2d",
+  "type": "module",
+  "private": true,
+  "description": "Local K2D1 models and the WebGPU scene for AIRI",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./format": "./src/format/k2d-bundle.ts",
+    "./settings": "./src/runtime/settings.ts",
+    "./writer": "./src/format/k2d-writer.ts",
+    "./player": "./src/runtime/k2d-stage-player.ts"
+  },
+  "scripts": {
+    "dev": "vite",
+    "test:run": "vitest run",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@moeru/std": "catalog:",
+    "valibot": "catalog:",
+    "vue": "catalog:"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:vitest",
+    "vue-tsc": "catalog:"
+  }
+}

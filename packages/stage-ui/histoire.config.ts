@@ -96,6 +96,7 @@ export default defineConfig({
   // UI packages next to stage-ui keep their stories next to their components. This Histoire shows them too.
   storyMatch: [
     '**/*.story.vue',
+    '../stage-ui-k2d/src/**/*.story.vue',
     '../ui-panes/src/**/*.story.vue',
     '../ui-trace/src/**/*.story.vue',
   ],

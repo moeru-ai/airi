@@ -81,6 +81,42 @@ describe('display model sync across windows', () => {
     await storage.clear('device')
   })
 
+  it('reads a local K2D model in both windows without uploading it', async () => {
+    const server = createFakeServer()
+    const leader = await openWindow(createSyncedPiniaPlugin({ namespace, leadership: 'leader-only' }))
+    const follower = await openWindow(createSyncedPiniaPlugin({ namespace, leadership: 'follower-only' }))
+    const file = new File(['sample'], 'sample.k2d')
+    await device.setItemRaw(modelId, { format: DisplayModelFormat.K2D, file, importedAt: 1 })
+    await follower.renameDisplayModel(modelId, 'Sample')
+    await vi.waitFor(() => expect(leader.displayModels.find(model => model.id === modelId)?.name).toBe('Sample'))
+    await follower.uploadDisplayModel(modelId)
+    await leader.uploadDisplayModel(modelId)
+    await leader.refreshCloudModels()
+    expect(leader.syncStatuses[modelId]).toBeUndefined()
+    expect(server.reservations).toBe(0)
+    await follower.removeDisplayModel(modelId)
+    await vi.waitFor(() => expect(leader.displayModels.some(model => model.id === modelId)).toBe(false))
+  })
+
+  it('discards a queued upload when the stored file is now a local K2D model', async () => {
+    const server = createFakeServer()
+    const taskKey = `transfer-task-${modelId}`
+    const file = new File(['sample'], 'sample.k2d')
+    await device.setItemRaw(modelId, { format: DisplayModelFormat.K2D, file, importedAt: 1 })
+    await device.setItemRaw(taskKey, {
+      id: modelId,
+      kind: 'upload-display-model',
+      ownerId: 'owner-a',
+      status: 'queued',
+      payload: { modelId, request: { id: 'previous-request', format: 'vrm', sha256: 'a'.repeat(64), name: 'sample.vrm' } },
+    })
+
+    await openWindow(createSyncedPiniaPlugin({ namespace, leadership: 'leader-only' }))
+    await vi.waitFor(async () => expect(await device.hasItem(taskKey)).toBe(false))
+    expect(server.reservations).toBe(0)
+    expect(await device.hasItem(modelId)).toBe(true)
+  })
+
   // ROOT CAUSE:
   //
   // Each window that started sync loaded the persisted tasks and ran them. Opening the settings

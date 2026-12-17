@@ -3,10 +3,12 @@ import { Button } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { toast } from 'vue-sonner'
 
 import ModelCard from '../../dialogs/model-selector/model-card.vue'
 import ModelImportMenu from '../../dialogs/model-selector/model-import-menu.vue'
 
+import { useK2DImport } from '../../../../composables/k2d-import'
 import { useAiriCardStore } from '../../../../stores/modules/airi-card'
 import { useSettings } from '../../../../stores/settings'
 import { useListedDisplayModels } from '../../dialogs/model-selector/use-listed-display-models'
@@ -17,6 +19,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { importFile, dragOver, drop } = useK2DImport(() => toast.success(t('settings.model-select.k2d.saved')))
 const { listedModels, loading } = useListedDisplayModels()
 const { cards } = storeToRefs(useAiriCardStore())
 const { stageModelSelected } = storeToRefs(useSettings())
@@ -49,9 +52,9 @@ function usageOf(modelId: string) {
     The library stores the display models. The user imports, renames, and deletes them here.
     No model can be picked here: a character selects its model in the character settings.
   -->
-  <div :class="['flex flex-col gap-4']">
+  <div :class="['flex flex-col gap-4']" @dragover="dragOver" @drop="drop">
     <div :class="['flex justify-end']">
-      <ModelImportMenu />
+      <ModelImportMenu @k2d="importFile" />
     </div>
     <div v-if="loading" :class="['text-sm text-neutral-500 dark:text-neutral-400']">
       {{ t('settings.pages.models.library.loading') }}

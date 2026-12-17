@@ -78,6 +78,7 @@ onMounted(async () => {
       <ModelSettingsPreviewStage
         :live2d-context="live2d"
         :live2d-scene-class="SCENE_CLASS"
+        :k2d-scene-class="SCENE_CLASS"
         :vrm-scene-class="SCENE_CLASS"
         :spine-scene-class="SCENE_CLASS"
         :tachie-scene-class="SCENE_CLASS"

@@ -1,4 +1,5 @@
 import type { StageAvatarBoundsPayload, StageViewState } from '@proj-airi/stage-shared/godot-stage'
+import type { K2DSnapshot } from '@proj-airi/stage-ui-k2d/settings'
 
 import type { StageModelRenderer } from '../../../../stores/settings/stage-model'
 
@@ -8,13 +9,14 @@ import type { StageModelRenderer } from '../../../../stores/settings/stage-model
  */
 export const MODEL_PICKER_SEARCH_KEY = 'display-model-picker'
 
-export type ModelSettingsRuntimeRenderer = 'disabled' | 'live2d' | 'vrm' | 'spine' | 'tachie' | 'mmd' | 'godot'
+export type ModelSettingsRuntimeRenderer = NonNullable<StageModelRenderer>
 export type ModelSettingsRuntimePhase = 'pending' | 'loading' | 'binding' | 'mounted' | 'no-model' | 'error'
 
 export interface ModelSettingsRuntimeSnapshot {
   ownerInstanceId: string
   renderer: ModelSettingsRuntimeRenderer
   phase: ModelSettingsRuntimePhase
+  k2d?: K2DSnapshot
   controlsLocked: boolean
   previewAvailable: boolean
   canCapturePreview: boolean

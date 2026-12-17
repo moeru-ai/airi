@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { Live2DLipSync, Live2DLipSyncOptions } from '@proj-airi/model-driver-lipsync'
-import type { Profile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
 import type { CaptionChannelEvent, PresenceBubbleState } from '@proj-airi/stage-shared'
+import type { K2DEmotion, K2DFrameProbe } from '@proj-airi/stage-ui-k2d'
+import type { K2DSnapshot } from '@proj-airi/stage-ui-k2d/settings'
 import type { VrmInteractionTarget } from '@proj-airi/stage-ui-three'
 
 import type { EmotionPayload } from '../../constants/emotions'
@@ -9,8 +9,6 @@ import type { EmotionPayload } from '../../constants/emotions'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { errorMessageFrom, sleep } from '@moeru/std'
 import { BrowserPlayback } from '@proj-airi/audio/browser'
-import { createLive2DLipSync } from '@proj-airi/model-driver-lipsync'
-import { wlipsyncProfile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
 import { normalizeActPayload, Playback } from '@proj-airi/pipelines-audio'
 import { presenceBubbleIdle, presenceBubbleThinking } from '@proj-airi/stage-shared'
 import { createLive2D, Live2DScene, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
@@ -27,12 +25,16 @@ import { useBroadcastChannel, useEventListener } from '@vueuse/core'
 // import { embed } from '@xsai/embed'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { toast } from 'vue-sonner'
 
 import NoCharacterState from '../scenarios/characters/no-character-state.vue'
+import K2DScene from './k2d-scene.vue'
 import StageAvatarModelMissing from './stage-avatar-model-missing.vue'
 import StageRenderError from './stage-render-error.vue'
 
 // import { useDuckDb } from '../../composables/use-duck-db'
+import { StageSpeechSource } from '../../composables/stage-speech-source'
 import { Emotion, EMOTION_EmotionMotionName_value, EMOTION_VRMExpressionName_value, EmotionThinkMotionName } from '../../constants/emotions'
 import { useLive2DStageMotionMagic } from '../../features/motions/live2d/use-live2d-stage-motion-magic'
 import { createAvatarTouchAggregator } from '../../libs/avatar-touch/notify'
@@ -55,6 +57,7 @@ import { useSpeechOutputControlStore } from '../../stores/speech-output-control'
 import { useVoiceStore } from '../../stores/voice'
 
 const props = withDefaults(defineProps<{
+  k2dFrameProbe?: K2DFrameProbe
   cursorPosition?: { x: number, y: number }
   enableOrbitControls?: boolean
   paused?: boolean
@@ -70,6 +73,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
+  k2dReady: [snapshot: K2DSnapshot]
   error: [error: Error]
   /** The stage dropped a render error and starts a new load. */
   reset: []
@@ -86,6 +90,7 @@ const componentState = defineModel<'pending' | 'loading' | 'mounted'>('state', {
 
 const vrmViewerRef = ref<InstanceType<typeof ThreeScene>>()
 const live2dSceneRef = ref<InstanceType<typeof Live2DScene>>()
+const k2dSceneRef = ref<InstanceType<typeof K2DScene>>()
 const spineSceneRef = ref<InstanceType<typeof SpineScene>>()
 const tachieSceneRef = ref<InstanceType<typeof TachieScene>>()
 const mmdSceneRef = ref<InstanceType<typeof MMDScene>>()
@@ -223,8 +228,8 @@ viewUpdateCleanups.push(live2dStore.onShouldUpdateView(async () => {
 const audioAnalyser = ref<AnalyserNode>()
 const lipSyncStarted = ref(false)
 const lipSyncLoopId = ref<number>()
-const live2dLipSync = ref<Live2DLipSync>()
-const live2dLipSyncOptions: Live2DLipSyncOptions = { mouthUpdateIntervalMs: 50, mouthLerpWindowMs: 50 }
+const speechSource = shallowRef<StageSpeechSource>()
+const { t } = useI18n()
 let playingCount = 0
 
 function resetAssistantSpeechSurface(source: string) {
@@ -313,6 +318,7 @@ const emotionsQueue = createQueue<EmotionPayload>({
 })
 
 const streamingControl = useLlmStreamingControlStore()
+const voice = useVoiceStore()
 
 function toStageEmotionPayload(payload: { name: string, intensity: number }): EmotionPayload | undefined {
   switch (payload.name) {
@@ -339,7 +345,7 @@ function toStageEmotionPayload(payload: { name: string, intensity: number }): Em
   }
 }
 
-chatHookCleanups.push(streamingControl.onSignal(async (signal) => {
+chatHookCleanups.push(streamingControl.onSignal(async (signal, context) => {
   if (signal.type === 'act') {
     const act = normalizeActPayload(signal.payload)
     let explicitLive2DMotion = false
@@ -362,6 +368,13 @@ chatHookCleanups.push(streamingControl.onSignal(async (signal) => {
       const emotion = toStageEmotionPayload(act.emotion)
       if (!emotion)
         return
+
+      if (stageModelRenderer.value === 'k2d') {
+        // The scene blends from the visible pose on its next frame. An older turn cannot cancel a newer cue.
+        const turn = voice.activeTurns.find(turn => turn.turnId === context.turnId)
+        k2dSceneRef.value?.setEmotion(emotion.name, emotion.intensity, undefined, turn && voice.getResponseSignal(turn))
+        return
+      }
 
       // eslint-disable-next-line no-console
       console.debug('emotion detected', emotion)
@@ -392,10 +405,8 @@ async function playSpecialToken(
     streamId: options?.streamId,
   })
 }
-let disconnectLipSync: (() => void) | undefined
 let disconnectAnalyser: (() => void) | undefined
 
-const voice = useVoiceStore()
 const avatarTouch = useAvatarTouchStore()
 // A burst of touches on the avatar becomes one notification for the character.
 // The avatar already plays its own reaction, so a skipped notification still shows the touch.
@@ -490,11 +501,11 @@ function startLipSyncLoop() {
     return
 
   const tick = () => {
-    if (!nowSpeaking.value || !live2dLipSync.value) {
+    if (!nowSpeaking.value || !speechSource.value) {
       mouthOpenSize.value = 0
     }
     else {
-      mouthOpenSize.value = live2dLipSync.value.getMouthOpen()
+      mouthOpenSize.value = speechSource.value.getMouthOpen()
     }
     lipSyncLoopId.value = requestAnimationFrame(tick)
   }
@@ -511,15 +522,6 @@ function stopLipSyncLoop() {
   mouthOpenSize.value = 0
 }
 
-function resetLive2dLipSync() {
-  stopLipSyncLoop()
-
-  disconnectLipSync?.()
-  disconnectLipSync = undefined
-  live2dLipSync.value = undefined
-  lipSyncStarted.value = false
-}
-
 function syncLipSyncLoop() {
   if (stageModelRenderer.value === 'live2d' && !props.paused && lipSyncStarted.value) {
     startLipSyncLoop()
@@ -529,26 +531,33 @@ function syncLipSyncLoop() {
   stopLipSyncLoop()
 }
 
+function reportK2DLipSyncError() {
+  lipSyncStarted.value = false
+  toast.warning(t('settings.model-select.k2d.lip-sync'))
+}
+
 async function setupLipSync() {
-  if (stageModelRenderer.value !== 'live2d') {
-    resetLive2dLipSync()
+  const source = speechSource.value
+  if (!source || lipSyncStarted.value)
     return
-  }
-
-  if (lipSyncStarted.value)
-    return
-
   try {
-    const lipSync = await createLive2DLipSync(audioContext, wlipsyncProfile as Profile, live2dLipSyncOptions)
-    live2dLipSync.value = lipSync
-    disconnectLipSync = connectSpeech(lipSync.node)
-    await audioContext.resume()
+    await source.setup()
+    if (source !== speechSource.value)
+      return
+    if (stageModelRenderer.value === 'live2d')
+      await audioContext.resume()
+    if (source !== speechSource.value)
+      return
     lipSyncStarted.value = true
     syncLipSyncLoop()
   }
   catch (error) {
-    resetLive2dLipSync()
-    console.error('Failed to setup Live2D lip sync', error)
+    if (source !== speechSource.value)
+      return
+    if (stageModelRenderer.value === 'k2d')
+      reportK2DLipSyncError()
+    else
+      console.error('Failed to setup Live2D lip sync', error)
   }
 }
 
@@ -578,7 +587,8 @@ chatHookCleanups.push(onBeforeMessageComposed(async (_message, context) => {
   if (context.sessionId === chatSession.activeSessionId)
     resetAssistantSpeechSurface('new-message')
   setupAnalyser()
-  await setupLipSync()
+  if (stageModelRenderer.value === 'live2d')
+    await setupLipSync()
 }))
 
 chatHookCleanups.push(onBeforeSend(async (_message, context) => {
@@ -634,20 +644,43 @@ useEventListener(['click', 'touchstart', 'keydown'], resumeAudioContextOnInterac
 //   await getDb()
 // })
 
-watch([stageModelRenderer, () => props.paused], ([renderer]) => {
-  if (renderer === 'godot') {
+watch(stageModelRenderer, (renderer, _, onCleanup) => {
+  if (renderer === 'godot')
     componentState.value = 'mounted'
-  }
 
-  if (renderer !== 'live2d') {
-    resetLive2dLipSync()
+  if (renderer !== 'live2d' && renderer !== 'k2d')
     return
-  }
 
-  syncLipSyncLoop()
+  const source = new StageSpeechSource(audioContext, connectSpeech, renderer)
+  if (renderer === 'k2d')
+    source.onProcessorError = reportK2DLipSyncError
+  speechSource.value = source
+  if (renderer === 'live2d' && nowSpeaking.value)
+    void setupLipSync()
+  onCleanup(() => {
+    stopLipSyncLoop()
+    lipSyncStarted.value = false
+    speechSource.value = undefined
+    source.dispose()
+  })
 }, { immediate: true })
 
+// Remote speech producers also open a response. They bypass the local chat hooks.
+watch([speechSource, () => voice.activeTurns, speechMuted, () => speechStore.enabled], ([source, turns, muted, enabled]) => {
+  if (source && stageModelRenderer.value === 'k2d' && enabled && !muted && turns.length)
+    void setupLipSync()
+}, { immediate: true })
+
+watch([speechSource, nowSpeaking, speechMuted], ([source, playing, muted]) => {
+  source?.setPlaying(playing && !muted)
+}, { immediate: true, flush: 'sync' })
+
+watch(() => props.paused, syncLipSyncLoop)
+
 function canvasElement() {
+  if (stageModelRenderer.value === 'k2d')
+    return k2dSceneRef.value?.canvasElement()
+
   if (stageModelRenderer.value === 'live2d')
     return live2dSceneRef.value?.canvasElement()
 
@@ -672,6 +705,8 @@ function readRenderTargetRegionAtClientPoint(clientX: number, clientY: number, r
 }
 
 async function captureCharacterFrame() {
+  if (stageModelRenderer.value === 'k2d')
+    return k2dSceneRef.value?.captureFrame()
   if (stageModelRenderer.value === 'live2d')
     return live2dSceneRef.value?.captureFrame()
   if (stageModelRenderer.value === 'vrm')
@@ -688,7 +723,6 @@ onUnmounted(() => {
   avatarTouchAggregator.dispose()
   live2d.dispose()
   disposePlaybackStateHandler()
-  resetLive2dLipSync()
   disconnectAnalyser?.()
   chatHookCleanups.forEach(dispose => dispose?.())
   viewUpdateCleanups.forEach(dispose => dispose?.())
@@ -699,6 +733,7 @@ onUnmounted(() => {
 
 defineExpose({
   canvasElement,
+  setEmotion: (name: K2DEmotion, intensity?: number, durationMs?: number) => k2dSceneRef.value?.setEmotion(name, intensity, durationMs),
   /**
    * The frame already carries the scene: every renderer paints it into the canvas it
    * draws to, so what comes back is the whole picture.
@@ -775,6 +810,19 @@ defineExpose({
         :max-fps="spineMaxFps"
         :render-scale="spineRenderScale"
         @error="reportStageRenderError"
+      />
+      <K2DScene
+        v-if="stageModelRenderer === 'k2d' && showStage"
+        ref="k2dSceneRef"
+        v-model:state="componentState"
+        :background-url="activeBackgroundUrl"
+        :frame-probe="k2dFrameProbe"
+        :speech="speechSource"
+        :cursor-position="cursorPosition"
+        :paused="paused"
+        @ready="emit('k2dReady', $event)"
+        @touch="avatarTouchAggregator.record"
+        @error="handleStageRenderError"
       />
       <TachieScene
         v-if="stageModelRenderer === 'tachie' && showStage"

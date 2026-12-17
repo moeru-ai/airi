@@ -10,7 +10,7 @@ import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
 import { DisplayModelFormat, useDisplayModelsStore } from '../display-models'
 
-export type StageModelRenderer = 'live2d' | 'vrm' | 'spine' | 'tachie' | 'mmd' | 'godot' | 'disabled' | undefined
+export type StageModelRenderer = 'live2d' | 'vrm' | 'spine' | 'tachie' | 'k2d' | 'mmd' | 'godot' | 'disabled' | undefined
 type BuiltInStageModelRenderer = Exclude<StageModelRenderer, 'godot'>
 
 /** The settings group that each built-in renderer reads. A renderer without settings has no entry. */
@@ -20,6 +20,7 @@ const settingsScopeByRenderer: Partial<Record<NonNullable<BuiltInStageModelRende
   mmd: 'mmd',
   spine: 'spine',
   tachie: 'tachie',
+  k2d: 'k2d',
 }
 
 const useStageModelSelectionStore = defineStore('settings-stage-model-selection', () => {
@@ -55,9 +56,11 @@ export const useSettingsStageModel = defineStore('settings-stage-model', () => {
   // The Three.js store loads after an await. By then another Pinia can be
   // active, or this one can be disposed, so keep the Pinia that owns this store.
   const pinia = getActivePinia()
+  const stageModelSelectedUrl = refManualReset<string | undefined>(undefined)
   let disposed = false
   onScopeDispose(() => {
     disposed = true
+    revokeStageModelUrl(stageModelSelectedUrl.value)
     // Cancel a pending update. Its next store action would make this disposed Pinia active again.
     stageModelUpdateSequence++
   })
@@ -68,7 +71,6 @@ export const useSettingsStageModel = defineStore('settings-stage-model', () => {
     },
   })
   const stageModelSelectedDisplayModel = refManualReset<DisplayModel | undefined>(undefined)
-  const stageModelSelectedUrl = refManualReset<string | undefined>(undefined)
   const stageModelRenderer = refManualReset<StageModelRenderer>(undefined)
   const stageModelBuiltInRenderer = refManualReset<BuiltInStageModelRenderer>(undefined)
   // True when the selected model is not on this device and the account cannot download it.
@@ -99,6 +101,8 @@ export const useSettingsStageModel = defineStore('settings-stage-model', () => {
     switch (model.format) {
       case DisplayModelFormat.Live2dZip:
         return 'live2d'
+      case DisplayModelFormat.K2D:
+        return model.type === 'file' ? 'k2d' : 'disabled'
       case DisplayModelFormat.VRM:
         return 'vrm'
       case DisplayModelFormat.SpineZip:

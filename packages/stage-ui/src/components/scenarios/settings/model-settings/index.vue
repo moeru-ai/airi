@@ -2,7 +2,7 @@
 import type { ModelSettingsRuntimeSnapshot } from './runtime'
 
 import { createLive2D } from '@proj-airi/stage-ui-live2d'
-import { onUnmounted, ref } from 'vue'
+import { onUnmounted, ref, shallowRef } from 'vue'
 
 import ModelSettingsPanel from './panel.vue'
 import ModelSettingsPreviewStage from './preview-stage.vue'
@@ -28,6 +28,7 @@ defineEmits<{
 
 const previewStageRef = ref<{ capturePreviewFrame: () => Promise<Blob | undefined> }>()
 const runtimeSnapshot = ref<ModelSettingsRuntimeSnapshot>(createEmptyModelSettingsRuntimeSnapshot())
+const k2dDraft = shallowRef<File>()
 const live2d = createLive2D()
 
 onUnmounted(() => live2d.dispose())
@@ -50,12 +51,15 @@ defineExpose({
     :allow-extract-colors="allowExtractColors"
     :palette="palette"
     :runtime-snapshot="runtimeSnapshot"
+    allow-k2d-editor
     :live2d-context="live2d"
     :settings-class="settingsClass"
+    @draft="k2dDraft = $event"
     @extract-colors-from-model="$emit('extractColorsFromModel')"
   />
   <ModelSettingsPreviewStage
     ref="previewStageRef"
+    :k2d-draft="k2dDraft"
     :live2d-context="live2d"
     :live2d-scene-class="live2dSceneClass"
     :vrm-scene-class="vrmSceneClass"

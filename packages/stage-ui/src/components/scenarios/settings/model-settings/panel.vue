@@ -9,7 +9,7 @@ import type { Live2DContext } from '@proj-airi/stage-ui-live2d'
 import type { DisplayModel } from '../../../../stores/display-models'
 import type { ModelSettingsRuntimeSnapshot } from './runtime'
 
-import { Button, Callout, ScrollableArea } from '@proj-airi/ui'
+import { Alert, Button, Callout, ScrollableArea } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -17,6 +17,7 @@ import { useRouter } from 'vue-router'
 
 import NoCharacterState from '../../characters/no-character-state.vue'
 import Godot from './godot.vue'
+import K2DSettings from './k2d-settings.vue'
 import Live2D from './live2d.vue'
 import MMD from './mmd.vue'
 import Spine from './spine.vue'
@@ -29,6 +30,7 @@ import { ModelSelectorDialog } from '../../dialogs/model-selector'
 import { MODEL_PICKER_SEARCH_KEY, resolveModelSettingsPanelRenderer } from './runtime'
 
 interface ModelSettingsPanelProps {
+  allowK2dEditor?: boolean
   palette: string[]
   settingsClass?: string | string[]
   allowExtractColors?: boolean
@@ -40,6 +42,7 @@ interface ModelSettingsPanelProps {
 }
 
 interface ModelSettingsPanelEmits {
+  draft: [file?: File]
   extractColorsFromModel: []
   patchGodotViewState: [patch: StageViewPatch]
 }
@@ -84,7 +87,7 @@ async function handleModelPick(selectedModel: DisplayModel | undefined) {
     ]"
   >
     <div :class="['flex flex-col gap-2 p-2']">
-      <Callout :label="t('settings.model-select.panel-callout.support-status-header')">
+      <Callout v-if="effectiveRenderer !== 'k2d'" :label="t('settings.model-select.panel-callout.support-status-header')">
         <i18n-t keypath="settings.model-select.panel-callout.support-status" tag="p">
           <template #select-button>
             <strong>{{ t('settings.model-select.select-model.button') }}</strong>
@@ -117,8 +120,23 @@ async function handleModelPick(selectedModel: DisplayModel | undefined) {
             {{ t('settings.model-select.select-model.button') }}
           </Button>
         </ModelSelectorDialog>
+        <Button v-if="effectiveRenderer === 'k2d'" variant="secondary" @click="settingsStore.updateStageModel()">
+          {{ t('settings.model-select.k2d.reload') }}
+        </Button>
         <slot name="actions" />
       </div>
+      <template v-if="effectiveRenderer === 'k2d'">
+        <Alert v-if="runtimeSnapshot.lastError" tone="danger" :title="runtimeSnapshot.lastError" />
+        <K2DSettings
+          v-if="stageModelSelectedDisplayModel?.type === 'file'"
+          :key="stageModelSelectedDisplayModel.id"
+          :file="stageModelSelectedDisplayModel.file"
+          :snapshot="runtimeSnapshot.k2d"
+          :locked="runtimeSnapshot.controlsLocked"
+          :allow-editor="allowK2dEditor"
+          @draft="emit('draft', $event)"
+        />
+      </template>
       <Live2D
         v-if="effectiveRenderer === 'live2d'"
         :allow-extract-colors="allowExtractColors"
