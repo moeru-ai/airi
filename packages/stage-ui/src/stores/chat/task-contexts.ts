@@ -57,6 +57,8 @@ interface Ports {
 export interface TaskContextRequest extends NonNullable<ChatOrchestratorSendOptions['contextScope']> {
   readonly exactEvidence?: SystemTurn
   readonly exactRevision: string
+  readonly reviewRoute: Readonly<{ providerId?: string, model: string }>
+  assertReviewProvider: (route: TaskProviderRoute) => Promise<void>
   assertSummaryCurrent: () => void
   assertSummaryProvider: (route: TaskProviderRoute) => Promise<void>
   assertProvider: (scope: string, route: TaskProviderRoute) => Promise<void>
@@ -520,9 +522,18 @@ export function createTaskContexts(ports: Ports) {
         if (JSON.stringify(view(state, task!.id, ports.messages(bound.sessionId)).map(evidence)) !== JSON.stringify(snapshot))
           throw new Error('Live task history changed before dispatch')
       }
+      async function assertPinnedProvider(route: TaskProviderRoute, scope = pinnedScope) {
+        assertCurrent()
+        const live = await routeIdentity(route)
+        assertCurrent()
+        if (scope !== pinnedScope || JSON.stringify(live) !== JSON.stringify(pinnedRoute))
+          throw new Error('The provider route changed during this send; choose it before starting a new turn')
+      }
       assertCurrent()
       started.resolve({
         id: scopedTask,
+        reviewRoute: { providerId: pinnedRoute.providerId, model: pinnedRoute.model },
+        assertReviewProvider: assertPinnedProvider,
         routeTag: pinnedRoute.tag,
         exactEvidence: taskEvidenceTurn(scopedTask, verified.exact),
         exactReplyKeys: verified.exact.exactReplyKeys,
@@ -569,13 +580,7 @@ export function createTaskContexts(ports: Ports) {
           expected = save(bound, state)
           snapshot = view(state, task.id, ports.messages(bound.sessionId)).map(evidence)
         },
-        async assertProvider(scope, route) {
-          assertCurrent()
-          const live = await routeIdentity(route)
-          assertCurrent()
-          if (scope !== pinnedScope || JSON.stringify(live) !== JSON.stringify(pinnedRoute))
-            throw new Error('The provider route changed during this send; choose it before starting a new turn')
-        },
+        assertProvider: (scope, route) => assertPinnedProvider(route, scope),
         release() {
           try {
             // Tool schemas alone say nothing executed. A local tool that entered execution (including

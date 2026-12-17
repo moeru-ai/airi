@@ -223,6 +223,46 @@ describe('explicit task working sets', () => {
     },
   )
 
+  // https://github.com/moeru-ai/airi/pull/3853#discussion_r4963489393
+  it('preserves handoff bytes at the stored text and identifier limits', async () => {
+    const source = fixture()
+    source.projectId = ` ${'p'.repeat(1022)} `
+    source.entries = []
+    const warm = scoped(source)
+    warm.select('feature')
+    const stored = await warm.exportHandoff()
+    const cold = scoped(source)
+
+    await cold.restore('feature', stored.padStart(32768))
+
+    expect(await cold.exportHandoff()).toBe(stored)
+  })
+
+  it.each([
+    { label: 'a missing identifier', patch: { sessionId: undefined } },
+    { label: 'a blank identifier', patch: { generation: ' \t' } },
+    { label: 'an identifier beyond the UTF-16 length limit', patch: { projectId: '\u{1F642}'.repeat(513) } },
+    { label: 'a negative frontier', patch: { throughSeq: -1 } },
+    { label: 'a fractional frontier', patch: { throughSeq: 1.5 } },
+    { label: 'a frontier outside the safe integer range', patch: { throughSeq: Number.MAX_SAFE_INTEGER + 1 } },
+    { label: 'a non-hex digest', patch: { prefixSha256: 'z'.repeat(64) } },
+    { label: 'a short digest', patch: { prefixSha256: 'a'.repeat(63) } },
+  ])('rejects a persisted handoff with $label before comparing the live journal', async ({ patch }) => {
+    const compact = scoped(fixture())
+    compact.select('feature')
+    const record: Record<string, unknown> = JSON.parse(await compact.exportHandoff())
+
+    await expect(compact.restore('feature', JSON.stringify({ ...record, ...patch }))).rejects.toThrow('Invalid task handoff')
+    await expect(compact.prepare(target)).rejects.toThrow(/Select a task/)
+  })
+
+  it('rejects an oversized handoff before JSON decoding', async () => {
+    const compact = scoped(fixture())
+
+    await expect(compact.restore('feature', ' '.repeat(32769))).rejects.toThrow('Invalid task handoff')
+    await expect(compact.restore('feature', '{')).rejects.toBeInstanceOf(SyntaxError)
+  })
+
   it('fails closed on live changes even after restore, and rejects pending effects from an inactive task', async () => {
     const source = fixture()
     const compact = scoped(source)

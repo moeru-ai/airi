@@ -222,7 +222,7 @@ async function openNamedLanes(chat: ReturnType<typeof useChatStore>) {
 // The approval reviewer read the entire session, including owner text from unrelated tasks.
 // It now reads the requesting turn’s projection or refuses when the renderer cannot verify it.
 it('scopes Auto review to the requesting turn and rejects obsolete task bindings (Issue #3853)', async () => {
-  const { chat, sessionId } = await mountChat()
+  const { chat, provider, sessionId } = await mountChat()
   const held = Promise.withResolvers<void>()
   const started = Promise.withResolvers<void>()
   const turnId = 'reviewing-turn'
@@ -242,20 +242,32 @@ it('scopes Auto review to the requesting turn and rejects obsolete task bindings
     await Promise.race([started.promise, sending.then(() => {
       throw new Error('Review turn did not start')
     })])
-    const messages = await chat.getAutoReviewMessages(sessionId, turnId)
+    const { messages, binding } = await chat.getAutoReviewContext(sessionId, turnId)
+    expect(binding).toMatchObject({ providerId: 'openai', model: 'fixture-model' })
+    expect(binding).toBeDefined()
+    const check = binding!.guard.assertProvider
+    await expect(check({ providerId: 'openai', request: provider.generation('fixture-model') })).resolves.toBeUndefined()
+    await expect(check({ providerId: 'openai', request: provider.generation('different-fixture-model') })).rejects.toThrow(/provider route changed/)
+    const request = provider.generation('fixture-model')
+    if (request.protocol !== 'chat-completions')
+      throw new Error('The fixture requires a local Chat Completions route')
+    await expect(check({
+      providerId: 'openai',
+      request: { ...request, config: { ...request.config, headers: { 'x-fixture-change': 'different' } } },
+    })).rejects.toThrow(/provider route changed/)
     expect(JSON.stringify(messages)).toContain('current owner text')
     expect(JSON.stringify(messages)).not.toContain('sibling owner text')
     expect(JSON.stringify(messages)).not.toContain('ordinary owner text')
-    await expect(chat.getAutoReviewMessages(sessionId, 'other-turn')).rejects.toThrow()
-    await expect(chat.getAutoReviewMessages(sessionId)).rejects.toThrow()
+    await expect(chat.getAutoReviewContext(sessionId, 'other-turn')).rejects.toThrow()
+    await expect(chat.getAutoReviewContext(sessionId)).rejects.toThrow()
   }
   finally {
     held.resolve()
     await sending
   }
-  await expect(chat.getAutoReviewMessages(sessionId, turnId)).rejects.toThrow()
+  await expect(chat.getAutoReviewContext(sessionId, turnId)).rejects.toThrow()
   await chat.disableTaskContexts()
-  expect(JSON.stringify(await chat.getAutoReviewMessages(sessionId, 'ordinary-turn'))).toContain('ordinary owner text')
+  expect(JSON.stringify((await chat.getAutoReviewContext(sessionId, 'ordinary-turn')).messages)).toContain('ordinary owner text')
 })
 
 it('keeps a late, legitimate tool receipt with its task and projects A/B/A independently within one session', async () => {

@@ -1,6 +1,8 @@
 import type { CompactMode, CompactOptions, CompactRequest } from './conversation-compact'
 import type { Conversation, Turn } from './types'
 
+import * as v from 'valibot'
+
 import { assertRetainedContextFits } from './context-token-usage'
 import { ConversationCompact } from './conversation-compact'
 
@@ -24,14 +26,10 @@ interface Binding {
   revision: string
 }
 
-interface Handoff extends Binding {
-  version: 1
-  throughSeq: number
-  prefixSha256: string
-}
+const MAX_ID_LENGTH = 1024
 
 function id(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= 1024 && value.trim().length > 0
+  return typeof value === 'string' && value.length <= MAX_ID_LENGTH && value.trim().length > 0
 }
 
 function key({ projectId, sessionId, generation, taskId, revision }: Binding) {
@@ -96,18 +94,36 @@ async function digest(text: string) {
   return Array.from(new Uint8Array(bytes), value => value.toString(16).padStart(2, '0')).join('')
 }
 
+const handoffText = v.pipe(v.string(), v.maxLength(32768))
+const handoffId = v.pipe(v.string(), v.maxLength(MAX_ID_LENGTH), v.check(value => value.trim().length > 0))
+const handoffFields = v.strictObject({
+  version: v.literal(1),
+  projectId: handoffId,
+  sessionId: handoffId,
+  generation: handoffId,
+  taskId: handoffId,
+  revision: handoffId,
+  throughSeq: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  prefixSha256: v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/)),
+})
+const handoffFieldCount = Object.keys(handoffFields.entries).length
+const handoffSchema = v.pipe(
+  v.unknown(),
+  // Strict object validation can read inherited entries. Require each JSON field to be an own key.
+  v.check(value => value !== null && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).length === handoffFieldCount),
+  handoffFields,
+)
+
+type Handoff = v.InferOutput<typeof handoffSchema>
+
 function parseHandoff(text: string): Handoff {
-  if (typeof text !== 'string' || text.length > 32768)
+  if (!v.is(handoffText, text))
     throw new Error('Invalid task handoff')
-  const record = JSON.parse(text)
-  if (!record || typeof record !== 'object' || Array.isArray(record)
-    || Object.keys(record).sort().join(',') !== 'generation,prefixSha256,projectId,revision,sessionId,taskId,throughSeq,version'
-    || record.version !== 1 || !Number.isSafeInteger(record.throughSeq) || record.throughSeq < 0
-    || !id(record.projectId) || !id(record.sessionId) || !id(record.generation) || !id(record.taskId) || !id(record.revision)
-    || typeof record.prefixSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(record.prefixSha256)) {
+  const result = v.safeParse(handoffSchema, JSON.parse(text), { abortEarly: true })
+  if (!result.success)
     throw new Error('Invalid task handoff')
-  }
-  return record
+  return result.output
 }
 
 /** Opt-in request adapter. Owns disposable summary caches; never owns the raw journal or dispatches an action. */

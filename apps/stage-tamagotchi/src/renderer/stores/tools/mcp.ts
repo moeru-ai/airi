@@ -18,7 +18,7 @@ import * as v from 'valibot'
 
 import { AUTO_REVIEW_FAST_MAX_TOKENS, AUTO_REVIEW_THINKING_MAX_TOKENS } from '../../../shared/auto-approval-review'
 import { autoApprovalReview, autoApprovalReviewRequestSchema, terminalOutcomeNotice } from '../../../shared/eventa/terminal-approval'
-import { runAutoApprovalReview } from './auto-approval-review-run'
+import { resolveAutoReviewRoute, runAutoApprovalReview } from './auto-approval-review-run'
 import { artistryToolReferences } from './built-in'
 import { mcpToolIdPrefix, useMcpRuntime } from './mcp-runtime'
 
@@ -33,18 +33,23 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
   const stopReview = defineInvokeHandler(useElectronEventaContext().value, autoApprovalReview, async (input, options) => {
     const request = v.parse(autoApprovalReviewRequestSchema, input)
     const signal = options?.abortController?.signal ?? new AbortController().signal
-    const consciousness = (runtimeConfig.resolveForSession(request.sessionId) ?? runtimeConfig.resolveAccountDefaults()).consciousness
+    const { messages, binding } = await chat.getAutoReviewContext(request.sessionId, request.turnId)
+    const { selection: consciousness, guard } = resolveAutoReviewRoute(
+      binding,
+      () => runtimeConfig.resolveForSession(request.sessionId)?.consciousness,
+      () => runtimeConfig.resolveAccountDefaults().consciousness,
+    )
     return runAutoApprovalReview({
       request,
       signal,
       consciousnessConfigured: Boolean(consciousness.provider && consciousness.model),
-      messages: await chat.getAutoReviewMessages(request.sessionId, request.turnId),
+      messages,
       generateText: (conversation, reviewSignal) => textGeneration.generateText({
         providerId: consciousness.provider,
         model: consciousness.model,
         temperature: 0,
         maxTokens: request.stage === 'fast' ? AUTO_REVIEW_FAST_MAX_TOKENS : AUTO_REVIEW_THINKING_MAX_TOKENS,
-      })(conversation, reviewSignal),
+      }, guard)(conversation, reviewSignal),
     })
   })
   const stopNotice = defineInvokeHandler(useElectronEventaContext().value, terminalOutcomeNotice, async (input, options) => {

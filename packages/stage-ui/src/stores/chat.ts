@@ -2376,18 +2376,39 @@ export const useChatStore = defineStore('chat', () => {
     return chatSession.getSessionMessagesIfLoaded(sessionId)
   }
 
-  /** Only the renderer holding this turn's task lease can project its history for Auto review. */
-  async function getAutoReviewMessages(sessionId: string, turnId?: string) {
+  /** Return the projection and its provider guard from the same live task request. */
+  async function getAutoReviewContext(sessionId: string, turnId?: string) {
     const key = JSON.stringify([sessionId, turnId])
     const task = turnId ? taskRequests.get(key) : undefined
     await taskContext.assertMode(sessionId, Boolean(task))
     const messages = getSessionMessagesIfLoaded(sessionId)
-    if (!task)
-      return messages ?? []
-    requests.get(key)?.abort.signal.throwIfAborted()
-    if (!messages)
-      throw new Error('Task history is unavailable for Auto review')
-    return task.selectHistory(messages)
+    if (!task) {
+      if (requests.get(key)?.taskScoped)
+        throw new Error('The task request is unavailable for Auto review')
+      return { messages: messages ?? [], binding: undefined }
+    }
+    const assertCurrent = () => {
+      const active = requests.get(key)
+      if (!active?.taskScoped || taskRequests.get(key) !== task)
+        throw new Error('The task request is unavailable for Auto review')
+      active.abort.signal.throwIfAborted()
+      task.assertCurrent()
+    }
+    assertCurrent()
+    const { providerId, model } = task.reviewRoute
+    if (!messages || !providerId || !model)
+      throw new Error('The task history or provider is unavailable for Auto review')
+    return {
+      messages: task.selectHistory(messages),
+      binding: {
+        providerId,
+        model,
+        guard: {
+          contextDispatch: { scope: task.id, routeTag: task.routeTag, assertCurrent },
+          assertProvider: task.assertReviewProvider,
+        },
+      },
+    }
   }
 
   return {
@@ -2397,7 +2418,7 @@ export const useChatStore = defineStore('chat', () => {
     activeChatArchived,
     chatReadyFor,
     getSessionMessagesIfLoaded,
-    getAutoReviewMessages,
+    getAutoReviewContext,
     isSendErrorHandled,
     activeSendSessionId,
     activeStreamingMessage,
