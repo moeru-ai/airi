@@ -175,7 +175,7 @@ function mergeLegacyChatIndexes(indexes: LegacyChatIndexLike[]): LegacyChatIndex
       continue
     for (const [characterId, charIndex] of Object.entries(index.characters)) {
       const existingChar = mergedCharacters[characterId] ?? { activeSessionId: charIndex.activeSessionId, sessions: {} }
-      const mergedSessions = { ...(existingChar.sessions ?? {}) }
+      const mergedSessions = { ...existingChar.sessions }
       for (const [sessionId, meta] of Object.entries(charIndex.sessions ?? {})) {
         const current = mergedSessions[sessionId]
         const currentUpdatedAt = typeof current?.updatedAt === 'number' ? current.updatedAt : -1
