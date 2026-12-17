@@ -264,6 +264,8 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
   const log = useLogg('main/mcp').useGlobalConfig()
   const sessions = new Map<string, McpServerSession>()
   const computerUseApprovals = new Map<string, ComputerUseApprovalOwner>()
+  // The desktop outlives a server connection. Reconnecting cannot confirm that a dispatched action stopped.
+  let desktopLease: 'busy' | 'unknown' | undefined
   let toolExposureOverrides: Record<string, NonNullable<ElectronMcpToolDescriptor['exposure']>> = {}
   const runtimeStatuses = new Map<string, ElectronMcpServerRuntimeStatus>()
   let updatedAt = Date.now()
@@ -593,6 +595,16 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
           maxTotalTimeout: mcpRequestMaxTotalTimeoutMsec,
         })
       }
+      if (desktopLease) {
+        computerUseApprovals.delete(pendingActionId)
+        const reason = desktopLease === 'busy'
+          ? 'Another desktop action is awaiting approval or execution.'
+          : 'A previous desktop action has an unknown outcome. Check the desktop and restart AIRI before continuing.'
+        await reject().catch(() => {})
+        return failedBeforeDispatchResult(new Error(reason))
+      }
+      desktopLease = 'busy'
+      let settled = false
       try {
         if (mode === 'auto') {
           const contextRecord = normalized.structuredContent.context
@@ -719,6 +731,17 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
           maxTotalTimeout: mcpRequestMaxTotalTimeoutMsec,
         })
         const reply = normalizeCallToolResult(executed)
+        const result = reply.structuredContent
+        if (result?.pendingActionId !== undefined && result.pendingActionId !== pendingActionId)
+          throw new Error('The Computer Use reply belongs to another action.')
+        const execution = result?.execution
+        const outcomeUnresolved = execution !== null
+          && typeof execution === 'object'
+          && 'doNotReplay' in execution
+          && execution.doNotReplay === true
+        settled = typeof result?.status === 'string'
+          && ['executed', 'rejected', 'denied', 'cancelled', 'failed', 'ok', 'error', 'unavailable'].includes(result.status)
+          && !outcomeUnresolved
         if (serverName === bundledTerminalServerName && toolName === 'computer_act' && requestId && attribution.turnId && attribution.toolCallId) {
           const decision = normalized.structuredContent.modelDecision
           const receipt = markBundledAction(reply, {
@@ -761,6 +784,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
         throw error
       }
       finally {
+        desktopLease = dispatched && !settled ? 'unknown' : undefined
         if (computerUseApprovals.get(pendingActionId) === owner)
           computerUseApprovals.delete(pendingActionId)
       }
