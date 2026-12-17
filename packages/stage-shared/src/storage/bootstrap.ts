@@ -11,6 +11,7 @@ import {
 } from './client-db'
 import { flushEntityCacheWrites, hydrateEntityCaches, resetEntityCaches } from './entity-cache'
 import { migrateV0ToV1 } from './migrator'
+import { schedulePersistentStorageRequest } from './persistence'
 import {
   hydrateProfilesFromDevice,
   listLocalProfiles,
@@ -35,6 +36,7 @@ let bootstrapPromise: Promise<BootstrapClientStorageResult> | null = null
  * 1. Hydrates the profile registry and active profile pointer from `device`.
  * 2. Runs the idempotent `v0 -> v1` migrator if this device has not migrated yet.
  * 3. Hydrates `device.device_settings`, `profile-<id>.settings`, `characters`, and `tool_cards` into memory for synchronous reads.
+ * 4. Schedules the persistent storage request for the first user interaction.
  */
 export async function bootstrapClientStorage(options?: V0MigrationOptions): Promise<BootstrapClientStorageResult> {
   if (bootstrapPromise)
@@ -60,6 +62,9 @@ export async function bootstrapClientStorage(options?: V0MigrationOptions): Prom
       hydrateSettingsRuntime(profile.id),
       hydrateEntityCaches(profile.id),
     ])
+
+    // The profile databases now hold the data of the user. Ask the browser not to evict them when the disk is low.
+    schedulePersistentStorageRequest()
 
     return { profile, migration }
   })()

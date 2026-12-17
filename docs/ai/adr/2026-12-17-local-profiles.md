@@ -53,6 +53,7 @@ Every synced entity mirrors the cloud record shape (`id` or `key`, `revision`, `
   - A write reads the stored version in its own transaction and keeps the newer one. The database never goes back to an older version, and a window that loses takes the stored version.
   - A starting window listens before it reads. Its read and the later changes apply in commit order, so an older row never replaces a newer change.
   - On `pagehide` and on `visibilitychange` to hidden, a window places its uncommitted writes synchronously and commits them. IndexedDB has no synchronous commit, so this is best effort. In that moment such a write can replace a newer write of the same key from another window.
+- After boot, the client asks for persistent storage (`navigator.storage.persist()`) at the first user gesture. Without it the browser can evict every database of the origin when the disk is low. Chromium grants it without a prompt from its own signals, Firefox prompts, and Safari can refuse. Cloud sync stays the backup for a refused grant.
 - Business code must not read or write `localStorage`. Only two write-only HTML anti-FOUC mirrors (`theme` and `language`) remain in `localStorage` for pre-JS page paint, alongside web/mobile OIDC transport tokens. An ESLint rule forbids direct `localStorage` and `useLocalStorage` calls outside allowlisted infrastructure modules.
 
 ### 4. Versioned Migrator (`v0 -> v1`)
@@ -82,6 +83,7 @@ Every synced entity mirrors the cloud record shape (`id` or `key`, `revision`, `
 - **M1 (this change):** Three-database client engine (`profile-<id>`, `device`, `blobs`), boot hydration, unified `settings` and `device_settings` runtime, full `v0 -> v1` Migrator, characters and tool cards moved out of `localStorage`, single-profile chat index, hard cross-account sync guards, multi-window reload, and ESLint `localStorage` ban.
 - **M2:** Cloud isomorphic tables (`user_settings`, `user_recipes`, `user_tool_cards`, `user_assets`) and unified change feed (`revision` cursor + encrypted secrets).
 - **M3:** Settings Refactor Phase 2 and Phase 3 (`v1 -> v2` migration to multi-key connections and role defaults) and multi-profile management UI.
+- **Native SQLite (later phase):** the desktop main process and the mobile app move to native SQLite behind the same storage interface. Browser eviction rules do not reach native storage. The browser keeps Dexie.
 - **M4:** Remove `v0 -> v1` compatibility migrator and legacy server routes two stable releases after M1 and M2 ship. The same step calls `purgeLegacyV0Storage` once on each device, so the kept v0 records go.
 
 ## Test plan

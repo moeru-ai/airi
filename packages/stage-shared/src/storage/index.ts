@@ -84,6 +84,12 @@ export {
 } from './migrator'
 
 export {
+  type PersistentStorageState,
+  requestPersistentStorage,
+  schedulePersistentStorageRequest,
+} from './persistence'
+
+export {
   ACTIVE_PROFILE_SETTING_KEY,
   createLocalProfile,
   DEFAULT_PROFILE_DISPLAY_NAME,
