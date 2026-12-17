@@ -12,7 +12,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { toMediaStream } from '@proj-airi/audio/browser'
 import { encodeWav, Pcm16Encoder } from '@proj-airi/audio/encoding'
 import { streamWebSpeechAPITranscription } from '@proj-airi/provider-inference'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { refManualReset } from '@vueuse/core'
 import { generateTranscription } from '@xsai/generate-transcription'
 import { defineStore, storeToRefs } from 'pinia'
@@ -28,6 +28,21 @@ import { streamTranscription } from '../../libs/providers/stream-transcription'
 import { useAudioContext } from '../audio'
 import { useProviderConfigStore } from '../providers/config'
 import { useProviderStore } from '../providers/provider'
+
+// The settings that this module reads and writes.
+defineProfileSetting('hearing', 'enabled', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'active-provider', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'active-model', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'active-custom-model', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'input-mode', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'auto-send-enabled', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'auto-send-delay', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'confidence-threshold', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'end-judge-enabled', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'rephrase-enabled', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'rephrase-provider', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'rephrase-model', { syncGroup: 'preferences' })
+defineProfileSetting('hearing', 'speaker-recognition-enabled', { syncGroup: 'preferences' })
 
 type TranscriptionAnalyticsErrorCode = 'permission_denied' | 'device_unavailable' | 'input_unavailable' | 'provider_error' | 'unknown'
 
@@ -322,8 +337,8 @@ export const useHearingStore = defineStore('hearing-store', () => {
 
   // Pinia synchronization owns live cross-window state. localStorage only
   // loads and saves durable values for this synchronized store.
-  const persistenceOptions = { listenToStorageChanges: false }
-  const enabled = useLocalStorageManualReset('settings/hearing/enabled', true, persistenceOptions)
+  const persistenceOptions = { listenToChanges: false }
+  const enabled = useProfileSetting('hearing.enabled', true, persistenceOptions)
 
   // Each enabled period owns its requests. Disabling also invalidates transcribers captured by pending recordings.
   let recognition = new AbortController()
@@ -346,23 +361,23 @@ export const useHearingStore = defineStore('hearing-store', () => {
   })
 
   // State
-  const activeTranscriptionProvider = useLocalStorageManualReset('settings/hearing/active-provider', '', persistenceOptions)
-  const activeTranscriptionModel = useLocalStorageManualReset('settings/hearing/active-model', '', persistenceOptions)
-  const activeCustomModelName = useLocalStorageManualReset('settings/hearing/active-custom-model', '', persistenceOptions)
+  const activeTranscriptionProvider = useProfileSetting('hearing.active-provider', '', persistenceOptions)
+  const activeTranscriptionModel = useProfileSetting('hearing.active-model', '', persistenceOptions)
+  const activeCustomModelName = useProfileSetting('hearing.active-custom-model', '', persistenceOptions)
   const transcriptionModelSearchQuery = refManualReset<string>('')
-  const inputMode = useLocalStorageManualReset<HearingInputMode>('settings/hearing/input-mode', 'always-on', persistenceOptions)
-  const autoSendEnabled = useLocalStorageManualReset<boolean>('settings/hearing/auto-send-enabled', false, persistenceOptions)
-  const autoSendDelay = useLocalStorageManualReset<number>('settings/hearing/auto-send-delay', 2000, persistenceOptions) // Default 2 seconds
-  const confidenceThreshold = useLocalStorageManualReset<number>('settings/hearing/confidence-threshold', CONFIDENCE_THRESHOLD_DISABLED, persistenceOptions)
+  const inputMode = useProfileSetting<HearingInputMode>('hearing.input-mode', 'always-on', persistenceOptions)
+  const autoSendEnabled = useProfileSetting<boolean>('hearing.auto-send-enabled', false, persistenceOptions)
+  const autoSendDelay = useProfileSetting<number>('hearing.auto-send-delay', 2000, persistenceOptions) // Default 2 seconds
+  const confidenceThreshold = useProfileSetting<number>('hearing.confidence-threshold', CONFIDENCE_THRESHOLD_DISABLED, persistenceOptions)
   // Rephrasing sends transcripts to a chat model. Voice input already sends them to that model, so it is on by default.
-  const rephraseEnabled = useLocalStorageManualReset<boolean>('settings/hearing/rephrase-enabled', true, persistenceOptions)
+  const rephraseEnabled = useProfileSetting<boolean>('hearing.rephrase-enabled', true, persistenceOptions)
   // A chat model reads paused transcripts and ends finished messages before the silence limit.
-  const endJudgeEnabled = useLocalStorageManualReset<boolean>('settings/hearing/end-judge-enabled', true, persistenceOptions)
+  const endJudgeEnabled = useProfileSetting<boolean>('hearing.end-judge-enabled', true, persistenceOptions)
   // Speaker recognition compares each voice input with the saved voiceprint and traces the score. It changes no input.
-  const speakerRecognitionEnabled = useLocalStorageManualReset<boolean>('settings/hearing/speaker-recognition-enabled', false, persistenceOptions)
+  const speakerRecognitionEnabled = useProfileSetting<boolean>('hearing.speaker-recognition-enabled', false, persistenceOptions)
   // An empty provider uses the chat model of the consciousness module.
-  const rephraseProvider = useLocalStorageManualReset('settings/hearing/rephrase-provider', '', persistenceOptions)
-  const rephraseModel = useLocalStorageManualReset('settings/hearing/rephrase-model', '', persistenceOptions)
+  const rephraseProvider = useProfileSetting('hearing.rephrase-provider', '', persistenceOptions)
+  const rephraseModel = useProfileSetting('hearing.rephrase-model', '', persistenceOptions)
   const verboseJsonNotSupported = ref(false)
 
   watch(activeTranscriptionProvider, () => {

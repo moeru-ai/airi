@@ -41,6 +41,29 @@ const apiRestrictedSyntax = [
   },
 ]
 
+const sharedRestrictedImportPaths = [
+  {
+    name: '@better-fetch/fetch',
+    message: 'Use `ofetch` for HTTP requests. In a better-auth client plugin, type it with `BetterAuthClientPlugin` from `better-auth/client`.',
+  },
+  {
+    name: 'awilix',
+    message: 'Use `injeca` for dependency injection.',
+  },
+  {
+    name: 'colorjs.io',
+    message: 'Use `culori` for color parsing and conversion.',
+  },
+  {
+    name: 'debug',
+    message: 'Use `@guiiai/logg` and its debug log level.',
+  },
+  {
+    name: 'localforage',
+    message: 'Use the unstorage instance in `@proj-airi/stage-ui/database/storage`. Mount an IndexedDB store there and read and write raw values.',
+  },
+]
+
 const honoJsonRestriction = {
   message: 'Use `ok`, `created`, `noContent`, `list`, or `paginated` from \'@proj-airi/backend-shared/http\'. See server/docs/ai/adr/2026-10-19-http-response-conventions.md for the exceptions.',
   selector: 'CallExpression[callee.type=\'MemberExpression\'][callee.object.type=\'Identifier\'][callee.object.name=/^(c|context)$/][callee.property.name=\'json\']',
@@ -135,28 +158,7 @@ export default defineConfig({
     'markdown/require-alt-text': 'off',
     'no-console': ['error', { allow: ['warn', 'error', 'info'] }],
     'no-restricted-imports': ['error', {
-      paths: [
-        {
-          name: '@better-fetch/fetch',
-          message: 'Use `ofetch` for HTTP requests. In a better-auth client plugin, type it with `BetterAuthClientPlugin` from `better-auth/client`.',
-        },
-        {
-          name: 'awilix',
-          message: 'Use `injeca` for dependency injection.',
-        },
-        {
-          name: 'colorjs.io',
-          message: 'Use `culori` for color parsing and conversion.',
-        },
-        {
-          name: 'debug',
-          message: 'Use `@guiiai/logg` and its debug log level.',
-        },
-        {
-          name: 'localforage',
-          message: 'Use the unstorage instance in `@proj-airi/stage-ui/database/storage`. Mount an IndexedDB store there and read and write raw values.',
-        },
-      ],
+      paths: sharedRestrictedImportPaths,
     }],
     // Catches the manual `error instanceof Error ? error.message : ...`
     // pattern AGENTS.md forbids. The selector matches a ConditionalExpression
@@ -197,6 +199,55 @@ export default defineConfig({
   ignores: ['**/*.test.ts'],
   rules: {
     'no-restricted-syntax': ['error', ...apiRestrictedSyntax, honoJsonRestriction],
+  },
+}, {
+  // All persisted settings and structured data in client stages must use `@proj-airi/stage-shared/storage`
+  // (IndexedDB `profile-<id>` / `device` / `blobs`) instead of direct `localStorage` or VueUse `useLocalStorage`.
+  // Only the storage runtime itself, OIDC/auth transport modules, and tests are exempted.
+  files: [
+    'packages/stage-*/src/**/*.{ts,tsx,vue}',
+    'apps/stage-*/src/**/*.{ts,tsx,vue}',
+    'apps/stage-tamagotchi-kirie/src-web/src/**/*.{ts,tsx,vue}',
+  ],
+  ignores: [
+    '**/*.{test,spec,story}.{ts,tsx,vue}',
+    'packages/stage-shared/src/storage/**',
+    'packages/stage-shared/src/composables/**',
+    'packages/stage-ui/src/stores/auth.ts',
+    'packages/stage-ui/src/libs/auth*.ts',
+    'apps/stage-tamagotchi/src/renderer/libs/electron-auth-backend.ts',
+    'apps/stage-web/src/libs/web-bff-auth-backend.ts',
+  ],
+  rules: {
+    'no-restricted-globals': ['error', {
+      name: 'localStorage',
+      message: 'Use `@proj-airi/stage-shared/storage` (`useProfileSetting`, `useDeviceSetting`, `useModelScopedSetting`) instead of direct `localStorage`.',
+    }],
+    'no-restricted-imports': ['error', {
+      paths: [
+        ...sharedRestrictedImportPaths,
+        {
+          name: '@vueuse/core',
+          importNames: ['useLocalStorage'],
+          message: 'Use `useProfileSetting` or `useDeviceSetting` from `@proj-airi/stage-shared/storage` instead of `useLocalStorage`.',
+        },
+        {
+          name: '@proj-airi/stage-shared/composables',
+          importNames: [
+            'useLocalStorageManualReset',
+            'useModelScopedLocalStorage',
+            'useModelScopedLocalStorageManualReset',
+            'useVersionedLocalStorage',
+            'useVersionedLocalStorageManualReset',
+          ],
+          message: 'Use `@proj-airi/stage-shared/storage` (`useProfileSetting`, `useDeviceSetting`, `useModelScopedSetting`, `useVersionedProfileSetting`, `useVersionedDeviceSetting`) instead.',
+        },
+      ],
+    }],
+    'no-restricted-syntax': ['error', ...sharedRestrictedSyntax, {
+      message: 'Use `@proj-airi/stage-shared/storage` instead of `window.localStorage` or `globalThis.localStorage`.',
+      selector: 'MemberExpression[property.name=\'localStorage\']',
+    }],
   },
 }, {
   files: ['server/apps/auth/src/**/*.ts'],

@@ -2,6 +2,7 @@ import type { LeadershipMode, SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { ChatSessionMeta } from '../../types/chat-session'
 
+import { seedCachedCharacters, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -110,9 +111,9 @@ function createSyncedContext(namespace: string, leadership: LeadershipMode) {
       speech: { provider: '', model: '', voice_id: '' },
     } } },
   }
-  localStorage.setItem('airi-cards', JSON.stringify([['default', card], ['background-character', card]]))
+  seedCachedCharacters([['default', card], ['background-character', card]])
   // A returning device opens the chat of its stored selection before the card store initializes.
-  localStorage.setItem('airi-card-active-id', 'default')
+  seedProfileSetting('card.active-id', 'default')
   const app = createApp(defineComponent({ setup() {
     useAuthStore()
     useAiriCardStore()
@@ -422,9 +423,10 @@ describe('chat session synchronization', () => {
     const namespace = `chat-character-delete:${crypto.randomUUID()}`
     const leaderContext = createSyncedContext(namespace, 'leader-only')
     await vi.waitFor(() => expect(leaderContext.runtime.isLeader()).toBe(true))
-    const meta = (sessionId: string, characterId: string): ChatSessionMeta => ({ sessionId, userId: 'local', characterId, createdAt: 1, updatedAt: 1 })
+    const meta = (sessionId: string, characterId: string): ChatSessionMeta => ({ sessionId, userId: 'profile', characterId, createdAt: 1, updatedAt: 1 })
+    vi.mocked(chatSessionsRepo.getIndex).mockClear()
     vi.mocked(chatSessionsRepo.getIndex).mockResolvedValueOnce({
-      userId: 'local',
+      userId: 'profile',
       characters: {
         gone: { activeSessionId: 'gone-1', sessions: { 'gone-1': meta('gone-1', 'gone'), 'gone-2': meta('gone-2', 'gone') } },
         default: { activeSessionId: 'kept', sessions: { kept: meta('kept', 'default') } },
@@ -435,6 +437,7 @@ describe('chat session synchronization', () => {
 
     expect(await store.deleteCharacterSessions('gone')).toBe(2)
 
+    expect(chatSessionsRepo.getIndex).toHaveBeenCalledWith('profile')
     expect(vi.mocked(chatSessionsRepo.deleteSession).mock.calls.map(([id]) => id).sort()).toEqual(['gone-1', 'gone-2'])
     expect(store.index?.characters.gone).toBeUndefined()
     expect(store.sessionMetas.kept).toBeDefined()
@@ -718,9 +721,12 @@ describe('chat session synchronization', () => {
     expect(followerStore.characterMembersOf(followerStore.activeSessionId)).toEqual(['default'])
     expect(useWindowCharacterStore(follower.pinia).windowCharacterId).toBe('default')
 
+    const activate = vi.spyOn(followerStore, 'activateCurrentUser')
     useAuthStore(leader.pinia).user = { id: 'cloud-user', name: 'User', email: 'user@example.test', emailVerified: true, createdAt: new Date(0), updatedAt: new Date(0) }
     await vi.waitFor(() => expect(useAuthStore(follower.pinia).userId).toBe('cloud-user'))
-    await vi.waitFor(() => expect(followerStore.sessionMetas[followerStore.activeSessionId]?.userId).toBe('cloud-user'))
+    // A sign-in keeps the chat space of the profile. The follower asks for the session of its own character.
+    await vi.waitFor(() => expect(activate).toHaveBeenCalledWith('default'))
+    await Promise.all(activate.mock.results.map(result => result.value))
 
     expect(followerStore.characterMembersOf(followerStore.activeSessionId)).toEqual(['default'])
     expect(useWindowCharacterStore(follower.pinia).windowCharacterId).toBe('default')
@@ -822,14 +828,14 @@ describe('chat session synchronization', () => {
 
     const session: ChatSessionMeta = {
       sessionId: 'session-a',
-      userId: 'cloud-user',
+      userId: 'profile',
       characterId: 'default',
       createdAt: 1,
       updatedAt: 1,
     }
     leaderChatStore.$patch({
       index: {
-        userId: 'cloud-user',
+        userId: 'profile',
         characters: {
           default: {
             activeSessionId: 'session-a',
@@ -870,8 +876,8 @@ describe('chat session synchronization', () => {
 
     expect(leaderChatStore.sessionMessages['session-a']?.[0]?.id).toBe('message-a')
     expect(followerChatStore.sessionMessages['session-a']?.[0]?.id).toBe('message-a')
-    expect(leaderChatStore.index?.userId).toBe('cloud-user')
-    expect(followerChatStore.index?.userId).toBe('cloud-user')
+    expect(leaderChatStore.index?.userId).toBe('profile')
+    expect(followerChatStore.index?.userId).toBe('profile')
     expect(secondFollowerChatStore.sessionMessages['session-a']?.[0]?.id).toBe('message-a')
     expect(leaderIdentityActions).toBe(2)
     expect(leaderMutations).toBe(0)
