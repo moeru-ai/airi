@@ -360,3 +360,80 @@ it('keeps a computed default key on its own variable', () => {
     { filePath: source.path, range: { start: { line: 1, character: 6 }, end: { line: 1, character: 9 } } },
   ])
 })
+
+const namespaceBarrel = saved('barrel.ts', 'export * as sub from "./origin"')
+
+// https://github.com/moeru-ai/airi/pull/3813#discussion_r4963293134
+// ROOT CAUSE:
+// TypeScript stops at the namespace export for a string key. Follow the approved export.
+it.each([
+  ['identifier name', namespaceBarrel.text, exportOrigin],
+  ['escaped name', 'export * as s\\u0075b from "./origin"', exportOrigin],
+  ['quoted name', 'export * as "sub" from "./origin"', exportOrigin],
+  ['module.exports assignment', 'export * as sub from "./origin.cjs"', saved('origin.cjs', 'const other = 1\nfunction f() {}\nmodule.exports = f')],
+  ['export equals declaration', namespaceBarrel.text, saved('origin.d.ts', 'declare function f(): void\nexport = f')],
+] as const)('uses the compiler target for a namespace export: %s', (_label, text, origin) => {
+  const source = saved('use.ts', 'import * as ns from "./barrel"\nns["sub"]\nns.sub')
+  const listed = [saved('barrel.ts', text), origin, source]
+  const keyed = resolveSaved(listed, source, { line: 1, character: 4 }, {})
+  const dotted = resolveSaved(listed, source, { line: 2, character: 3 }, {})
+  expect(keyed.status).toBe('resolved')
+  expect(keyed.candidates).toMatchObject([{ filePath: origin.path, revision: origin.revision }])
+  expect(keyed.candidates).toEqual(dotted.candidates)
+})
+
+it('follows a quoted nonidentifier namespace export to its approved module', () => {
+  const barrel = saved('barrel.ts', 'export * as "sub-part" from "./origin"')
+  const result = lookupExportKey('sub-part', [barrel, exportOrigin])
+  expect(result.status).toBe('resolved')
+  expect(result.candidates).toMatchObject([{ filePath: exportOrigin.path }])
+})
+
+it('follows the selected namespace in a nested export', () => {
+  const barrel = saved('barrel.ts', 'export * as sub from "./middle"')
+  const middle = saved('middle.ts', 'export * as part from "./origin"')
+  const source = saved('use.ts', 'import * as ns from "./barrel"\nns["sub"]["part"]\nns.sub.part')
+  const all = [barrel, middle, exportOrigin, source]
+  const result = resolveSaved(all, source, { line: 1, character: 11 }, {})
+  expect(result.status).toBe('resolved')
+  expect(result.candidates).toMatchObject([{ filePath: exportOrigin.path }])
+  expect(result.candidates).toEqual(resolveSaved(all, source, { line: 2, character: 7 }, {}).candidates)
+
+  const omitted = resolveSaved([barrel, middle, source], source, { line: 1, character: 11 }, {})
+  expect(omitted.status).toBe('partial')
+  expect(omitted.candidates).toEqual([])
+})
+
+it.each([
+  ['unlisted namespace source', [namespaceBarrel]],
+  ['unlisted namespace barrel', [exportOrigin]],
+  ['source without a module', [namespaceBarrel, saved('origin.ts', 'function f() {}')]],
+  ['type-only namespace in a value position', [saved('barrel.ts', 'export type * as sub from "./origin"'), exportOrigin]],
+  ['quoted namespace with a different resolved symbol', [
+    saved('barrel.ts', 'export * as "sub" from "./origin"'),
+    saved('origin.d.ts', 'declare function f(): void\nexport = f'),
+  ]],
+] as const)('keeps a %s partial', (_label, listed) => {
+  const result = lookupExportKey('sub', [...listed])
+  expect(result.status).toBe('partial')
+  expect(result.candidates).toEqual([])
+})
+
+it('does not substitute an ambient module for an explicit namespace export path', () => {
+  const barrel = saved('barrel.ts', 'export * as "sub" from "unit-data"')
+  const declaration = saved('ambient.d.ts', 'declare module "unit-data" { export function f(): void }')
+  const paths = { 'unit-data': [inVirtualRoot('origin.ts')] }
+  const target = lookupExportKey('sub', [barrel, declaration, exportOrigin], '', paths)
+  expect(target.status).toBe('partial')
+  expect(target.candidates).toEqual([])
+  const unlisted = lookupExportKey('sub', [barrel, declaration], '', paths)
+  expect(unlisted.status).toBe('partial')
+  expect(unlisted.candidates).toEqual([])
+})
+
+it('does not infer a namespace from a constructed key', () => {
+  const source = saved('use.ts', 'import * as ns from "./barrel"\nns["su" + "b"]')
+  const result = resolveSaved([namespaceBarrel, exportOrigin, source], source, { line: 1, character: 4 }, {})
+  expect(result.status).toBe('partial')
+  expect(result.candidates).toEqual([])
+})

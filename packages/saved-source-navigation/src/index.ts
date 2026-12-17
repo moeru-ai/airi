@@ -204,14 +204,25 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
     const nodes: ts.Node[] = [file]
     let node = nodes.pop()
     while (node) {
-      if ((ts.isExportSpecifier(node) || (ts.isExportAssignment(node) && !node.isExportEquals))
+      if ((ts.isExportSpecifier(node) || ts.isNamespaceExport(node) || (ts.isExportAssignment(node) && !node.isExportEquals))
         && matchesSpan(ts.getNameOfDeclaration(node) ?? node)) {
         let query
-        if (ts.isExportSpecifier(node)) {
-          const specifier = node.parent.parent.moduleSpecifier
-          if (specifier && !hasApprovedSpecifier(checker, file, specifier))
+        if (ts.isExportSpecifier(node) || ts.isNamespaceExport(node)) {
+          const declaration = ts.isExportSpecifier(node) ? node.parent.parent : node.parent
+          const specifier = declaration.moduleSpecifier
+          if (specifier ? !hasApprovedSpecifier(checker, file, specifier) : ts.isNamespaceExport(node))
             return []
           query = node.name
+          if (ts.isNamespaceExport(node) && ts.isStringLiteral(node.name)) {
+            // TypeScript does not follow a quoted namespace name. Use the source only for the same symbol.
+            const symbol = checker.getSymbolAtLocation(node.name)
+            if (!specifier || !symbol || !(symbol.flags & ts.SymbolFlags.Alias))
+              return []
+            const target = checker.getAliasedSymbol(symbol)
+            if (!target.declarations?.length || target !== checker.getSymbolAtLocation(specifier))
+              return []
+            query = specifier
+          }
         }
         else {
           query = defaultAssignmentQuery(checker, node.expression)
