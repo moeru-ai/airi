@@ -154,7 +154,8 @@ describe('memory store', () => {
       { id: expect.any(String), description: 'What the owner likes to be called.', body: 'Yumeka.', persona: 'airi', updatedAt: 10 },
       { id: expect.any(String), description: 'How to answer.', body: 'Calm.', persona: undefined, updatedAt: 20 },
     ])
-    expect(localStorage.getItem('memory/entries')).toBeNull()
+    // The record of the earlier layout stays after the move, so a repair can read it again.
+    expect(localStorage.getItem('memory/entries')).not.toBeNull()
   })
 
   it('skips a synced document whose memory changed during the run, and applies the others', async () => {

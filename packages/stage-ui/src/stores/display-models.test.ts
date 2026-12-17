@@ -496,14 +496,16 @@ describe('display models store', () => {
       await expect(available).resolves.toMatchObject({ id: cloudModel.id })
     })
 
-    it('hides the private copy of the previous account after an account switch', async () => {
+    // The model files belong to the device. An account switch opens another profile, and that profile lists them too.
+    it('keeps the copy of the previous account in the list after an account switch', async () => {
       const store = await startWithModel({ cloudOwnerId: 'owner-a' }, [directoryEntry()])
       expect(store.displayModels.some(model => model.id === modelId)).toBe(true)
 
       signIn('owner-b')
+      await vi.waitFor(() => expect(useDisplayModelCloudStore().ownerId).toBe('owner-b'))
 
-      await vi.waitFor(() => expect(store.displayModels.some(model => model.id === modelId)).toBe(false))
-      await expect(store.getDisplayModel(modelId)).resolves.toBeUndefined()
+      expect(store.displayModels.some(model => model.id === modelId)).toBe(true)
+      await expect(store.getDisplayModel(modelId)).resolves.toMatchObject({ id: modelId, cloudOwnerId: 'owner-a' })
     })
 
     it('stops reporting a model as cloud-only after another window stored it', async () => {

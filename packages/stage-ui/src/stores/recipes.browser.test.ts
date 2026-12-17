@@ -117,6 +117,7 @@ describe('recipes store', () => {
     await recipes.ready()
 
     expect(recipes.recipes).toEqual(stored)
-    expect(localStorage.getItem('recipes/custom')).toBeNull()
+    // The record of the earlier layout stays after the move, so a repair can read it again.
+    expect(localStorage.getItem('recipes/custom')).not.toBeNull()
   })
 })

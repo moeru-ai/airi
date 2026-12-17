@@ -7,6 +7,8 @@ import {
   idbGet,
   idbGetAll,
   idbPut,
+  idbRequest,
+  idbTransactionDone,
   isIndexedDbAvailable,
   openDeviceDatabase,
 } from './client-db'
@@ -127,6 +129,48 @@ function ensureInMemoryProfile(): LocalProfile {
   return profilesMemory.get(activeProfileIdMemory)!
 }
 
+/**
+ * Reads the registry and the active pointer. An empty registry gets its initial profile in the same transaction.
+ *
+ * Two windows can start on a new device at the same moment. Separate reads and writes let each window create its
+ * own initial profile, and the v0 records then move into one profile while the device opens the other.
+ * IndexedDB runs the write transactions on the same stores one after the other, also across windows. So the second
+ * window reads the profile that the first window created.
+ */
+async function readRegistryWithInitialProfile(db: IDBDatabase): Promise<{ rows: LocalProfile[], activeProfileId: string | null }> {
+  const tx = db.transaction([DEVICE_STORES.profiles, DEVICE_STORES.deviceSettings], 'readwrite')
+  const done = idbTransactionDone(tx)
+  const profilesStore = tx.objectStore(DEVICE_STORES.profiles)
+  const settingsStore = tx.objectStore(DEVICE_STORES.deviceSettings)
+
+  const rows = await idbRequest(profilesStore.getAll() as IDBRequest<LocalProfile[]>)
+  const activeSetting = await idbRequest(settingsStore.get(ACTIVE_PROFILE_SETTING_KEY) as IDBRequest<{ key: string, value: string } | undefined>)
+  let activeProfileId = typeof activeSetting?.value === 'string' && activeSetting.value.length > 0 ? activeSetting.value : null
+
+  if (rows.length === 0) {
+    const now = Date.now()
+    const initial: LocalProfile = {
+      id: generateProfileId(),
+      name: DEFAULT_PROFILE_DISPLAY_NAME,
+      boundAccountId: null,
+      createdAt: now,
+      lastUsedAt: now,
+    }
+    profilesStore.put(initial)
+    settingsStore.put({
+      key: ACTIVE_PROFILE_SETTING_KEY,
+      namespace: 'meta',
+      value: initial.id,
+      updatedAt: now,
+    })
+    rows.push(initial)
+    activeProfileId = initial.id
+  }
+
+  await done
+  return { rows, activeProfileId }
+}
+
 /** Loads all profiles and the active pointer from `device` IndexedDB, creating an initial profile when empty. */
 export async function hydrateProfilesFromDevice(): Promise<LocalProfile> {
   ensureProfilesChannel()
@@ -135,8 +179,7 @@ export async function hydrateProfilesFromDevice(): Promise<LocalProfile> {
 
   hydratedFromDeviceDb = true
   const db = await openDeviceDatabase()
-  const rows = await idbGetAll<LocalProfile>(db, DEVICE_STORES.profiles)
-  const activeSetting = await idbGet<{ key: string, value: string }>(db, DEVICE_STORES.deviceSettings, ACTIVE_PROFILE_SETTING_KEY)
+  const { rows, activeProfileId: storedActiveId } = await readRegistryWithInitialProfile(db)
 
   profilesMemory.clear()
   const seenAccounts = new Set<string>()
@@ -149,29 +192,6 @@ export async function hydrateProfilesFromDevice(): Promise<LocalProfile> {
     profilesMemory.set(row.id, { ...row, boundAccountId })
   }
 
-  if (profilesMemory.size === 0) {
-    const now = Date.now()
-    const initial: LocalProfile = {
-      id: generateProfileId(),
-      name: DEFAULT_PROFILE_DISPLAY_NAME,
-      boundAccountId: null,
-      createdAt: now,
-      lastUsedAt: now,
-    }
-    profilesMemory.set(initial.id, initial)
-    await idbPut(db, DEVICE_STORES.profiles, initial)
-    await idbPut(db, DEVICE_STORES.deviceSettings, {
-      key: ACTIVE_PROFILE_SETTING_KEY,
-      namespace: 'meta',
-      value: initial.id,
-      updatedAt: now,
-    })
-    activeProfileIdMemory = initial.id
-    bootProfileId = initial.id
-    return initial
-  }
-
-  const storedActiveId = typeof activeSetting?.value === 'string' && activeSetting.value.length > 0 ? activeSetting.value : null
   const active = (storedActiveId ? profilesMemory.get(storedActiveId) : undefined) ?? [...profilesMemory.values()][0]
   activeProfileIdMemory = active.id
   bootProfileId = active.id

@@ -13,8 +13,10 @@ import {
   getDeviceSettingValue,
   getProfileSettingRecord,
   getProfileSettingValue,
+  hydrateProfilesFromDevice,
   idbDelete,
   idbGet,
+  idbGetAll,
   idbPut,
   listDirtyProfileSettings,
   listLocalProfiles,
@@ -315,6 +317,23 @@ describe('client storage 3-database engine and v0->v1 migrator', () => {
     await resetClientStorageForTesting({ deleteDatabases: false, bootstrap: false })
     const again = await bootstrapClientStorage()
     expect(again.migration.migrated).toBe(false)
+  })
+
+  // ROOT CAUSE:
+  //
+  // The start read the registry in one transaction and created the initial profile in another. Two windows that
+  // started on a new device at the same moment each created a profile. The v0 records then moved into one profile
+  // while the device opened the other.
+  //
+  // The start now reads the registry and creates the profile in one write transaction.
+  it('creates one initial profile when two starts read an empty registry at the same moment', async () => {
+    const [first, second] = await Promise.all([hydrateProfilesFromDevice(), hydrateProfilesFromDevice()])
+
+    const deviceDb = await openDeviceDatabase()
+    const rows = await idbGetAll<{ id: string }>(deviceDb, DEVICE_STORES.profiles)
+    expect(rows).toHaveLength(1)
+    expect(first.id).toBe(rows[0].id)
+    expect(second.id).toBe(rows[0].id)
   })
 
   it('indexes profile settings by namespace and dirty flag, supports tombstones, and deletes non-active profile DBs cleanly', async () => {
