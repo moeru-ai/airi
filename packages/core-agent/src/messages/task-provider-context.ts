@@ -9,10 +9,10 @@ interface TaskProvenance {
 
 const scopePart = v.nullable(v.string())
 // v1 scopes carry five parts; the versioned route tag adds the sixth.
-const scopePartsSchema = v.union([
-  v.tuple([scopePart, scopePart, scopePart, scopePart, scopePart]),
-  v.tuple([scopePart, scopePart, scopePart, scopePart, scopePart, scopePart]),
-])
+const scopePartsSchema = v.pipe(
+  v.array(scopePart),
+  v.check(parts => parts.length === 5 || parts.length === 6),
+)
 
 function scopeParts(scope: string) {
   let value: unknown

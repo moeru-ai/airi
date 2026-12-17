@@ -17,6 +17,7 @@ import { fileSource } from '@proj-airi/audio/encoding'
 import { assertRetainedContextFits, ChatSetupError, classifyFailure, ConversationCompact, createChatOrchestratorRuntime, createContextTokenCountCache, DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, estimateContextTokenUsage, fitsContextWindow, isBackgroundRecipe, matchKeywordRecipes, measureRequestTokenUsage, projectTaskProviderContext, renderConversationPreview, resolveContextTokenBudget } from '@proj-airi/core-agent'
 import { supportsResponsesAudioInputEndpoint } from '@proj-airi/provider-inference'
 import { INFERENCE_MAX_REQUEST_BYTES } from '@proj-airi/server-sdk-shared'
+import { PROFILE_CHAT_SCOPE_ID } from '@proj-airi/stage-shared/storage'
 import { ATTR_GEN_AI_AGENT_ID, ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_PROVIDER_NAME, ATTR_GEN_AI_REQUEST_MODEL, ATTR_GEN_AI_TOOL_CALL_ARGUMENTS, ATTR_GEN_AI_TOOL_CALL_ID, ATTR_GEN_AI_TOOL_CALL_RESULT, ATTR_GEN_AI_TOOL_NAME, beginSpan, TraceLinkRelations, trackPath } from '@proj-airi/trace-kit'
 import { AgentAttributes, AgentIdKeys, AgentNames, AgentTracks } from '@proj-airi/trace-kit/agent'
 import { VoiceIdKeys } from '@proj-airi/trace-kit/voice'
@@ -365,7 +366,7 @@ export const useChatStore = defineStore('chat', () => {
     activeSession: () => activeSessionId.value,
     binding: (sessionId) => {
       const meta = chatSession.sessionMetas[sessionId]
-      if (!meta || (authStore.userId && authStore.userId !== 'local') || meta.userId !== 'local'
+      if (!meta || (authStore.userId && authStore.userId !== 'local') || meta.userId !== PROFILE_CHAT_SCOPE_ID
         || meta.hidden || meta.recipeId || meta.parentSessionId || meta.bindings?.length || meta.cloudChatId || meta.archivedAt !== undefined) {
         return
       }
