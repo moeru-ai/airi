@@ -1,4 +1,5 @@
 import process from 'node:process'
+
 import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
 
@@ -31,7 +32,7 @@ async function main() {
   const binding = { project: values.project, scope: values.scope, manifest: values.manifest }
   if (mode === 'preview' && tokens.length === 3) {
     const { preview } = await prepareTypeScriptReferenceList(binding)
-    process.stdout.write(JSON.stringify({ preview }) + '\n')
+    process.stdout.write(`${JSON.stringify({ preview })}\n`)
     return
   }
 
@@ -48,16 +49,16 @@ async function main() {
   const plan = await prepareTypeScriptReferenceList(binding)
   if (!plan.preview.files.includes(values.file))
     throw new Error('The reference file is not in the list.')
-  process.stdout.write(JSON.stringify({ preview: plan.preview }, null, 2) + '\n')
+  process.stdout.write(`${JSON.stringify({ preview: plan.preview }, null, 2)}\n`)
   const input = createInterface({ input: process.stdin, output: process.stdout })
   try {
-    const confirmation = await input.question('Type ' + plan.challenge + ' to use this list once: ')
+    const confirmation = await input.question(`Type ${plan.challenge} to use this list once: `)
     const result = await plan.lookup(confirmation, {
       filePath: values.file,
       position: { line: Number(values.line), character: Number(values.character) },
       revision: values.revision,
     })
-    process.stdout.write(JSON.stringify(result) + '\n')
+    process.stdout.write(`${JSON.stringify(result)}\n`)
     if (!('navigation' in result))
       process.exitCode = 2
   }

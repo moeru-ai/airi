@@ -1,4 +1,5 @@
 import process from 'node:process'
+
 import { parseArgs } from 'node:util'
 
 import { inspectSavedTypeScriptReference } from '../src/main/services/airi/mcp-servers/typescript-reference'
@@ -45,7 +46,7 @@ async function main() {
     position: { line: Number(values.line), character: Number(values.character) },
     revision: values.revision,
   })
-  process.stdout.write(JSON.stringify({ navigation }) + '\n')
+  process.stdout.write(`${JSON.stringify({ navigation })}\n`)
 }
 
 main().catch(() => {

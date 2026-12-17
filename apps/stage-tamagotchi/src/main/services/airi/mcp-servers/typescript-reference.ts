@@ -45,8 +45,9 @@ export function parseSnapshotAliases(entries: readonly string[]) {
     const wildcard = key.endsWith('/*')
     if (wildcard !== target.endsWith('/*')
       || !isScopedRelativePath(wildcard ? key.slice(0, -2) : key)
-      || !isScopedRelativePath(wildcard ? target.slice(0, -2) : target))
+      || !isScopedRelativePath(wildcard ? target.slice(0, -2) : target)) {
       return
+    }
     paths.set(key, [virtualPath(target)])
   }
   return Object.fromEntries(paths)

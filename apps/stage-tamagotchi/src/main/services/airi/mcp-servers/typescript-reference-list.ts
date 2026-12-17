@@ -25,7 +25,7 @@ export async function prepareTypeScriptReferenceList(options: { project: string,
   if (!isAbsolute(options.project) || !/^[\x20-\x7E]+$/.test(options.project)
     || (platform === 'win32' && !/^[A-Z]:[\\/]/i.test(options.project))
     || !isScopedRelativePath(options.scope) || !isScopedRelativePath(options.manifest)
-    || !options.manifest.endsWith('.json') || /(?:^|\/)(?:tsconfig|jsconfig|package)(?:[.\w-]*)\.json$/i.test(options.manifest)) {
+    || !options.manifest.endsWith('.json') || /(?:^|\/)(?:tsconfig|jsconfig|package)[.\w-]*\.json$/i.test(options.manifest)) {
     throw new Error('Choose a local project and a source-relative list file.')
   }
 

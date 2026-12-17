@@ -1,16 +1,19 @@
 import type { TestContext } from 'node:test'
 
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import process from 'node:process'
+
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import fs from 'node:fs'
 import { lstat, mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
-import process from 'node:process'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+
+import { errorMessageFrom } from '@moeru/std'
 
 import { inspectSavedTypeScriptReference } from '../src/main/services/airi/mcp-servers/typescript-reference'
 import { prepareTypeScriptReferenceList } from '../src/main/services/airi/mcp-servers/typescript-reference-list'
@@ -117,7 +120,7 @@ async function main() {
     throw new Error('Use --scratch with an existing absolute directory.')
 
   const scratch = await realpath(values.scratch)
-  if (!/^[ -~]+$/.test(scratch))
+  if (!/^[\x20-\x7E]+$/.test(scratch))
     throw new Error('Use a scratch directory with an ASCII path.')
   await test('local saved reference checks', async (suite) => {
     const root = await realpath(await mkdtemp(join(scratch, 'airi-reference-check-')))
@@ -233,7 +236,7 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
-  const message = error instanceof Error ? error.message : 'Could not start the local checks.'
+  const message = errorMessageFrom(error) ?? 'Could not start the local checks.'
   process.stderr.write(`${message}\n`)
   process.exitCode = 2
 })
