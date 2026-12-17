@@ -157,27 +157,24 @@ describe('display models store', () => {
     expect(store.syncErrors).toEqual({})
   })
 
-  // https://github.com/moeru-ai/airi/pull/2458#discussion_r4276337637
-  // ROOT CAUSE:
-  //
-  // The list hid models of other accounts, but a direct lookup did not. After
-  // an account switch, a card could show another account's private model.
-  //
-  // We fixed this by applying the same account check to the direct lookup.
-  it('hides a model that another account downloaded from a direct lookup', async () => {
+  // The model files belong to the device, and every profile of the device shares them. An account switch opens
+  // another profile, so the list and the direct lookup do not hide the files that another account downloaded.
+  it('resolves a model that another account downloaded on this device', async () => {
     signIn('owner-b')
     const store = useDisplayModelsStore()
-    records.set('display-model-private', {
+    const model = {
       id: 'display-model-private',
       format: DisplayModelFormat.Live2dZip,
-      type: 'file',
+      type: 'file' as const,
       file: new File(['model'], 'model.zip'),
       name: 'model.zip',
       importedAt: 1,
       cloudOwnerId: 'owner-a',
-    })
+    }
+    records.set(model.id, model)
 
-    await expect(store.getDisplayModel('display-model-private')).resolves.toBeUndefined()
+    await expect(store.getDisplayModel(model.id)).resolves.toMatchObject({ id: model.id, cloudOwnerId: 'owner-a' })
+    expect(store.displayModels.some(item => item.id === model.id)).toBe(true)
   })
 
   it('reports a model as deleted only when the account does not keep it', async () => {

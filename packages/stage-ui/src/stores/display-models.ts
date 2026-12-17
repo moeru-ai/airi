@@ -10,7 +10,6 @@ import { computed, getCurrentScope, ref, watch } from 'vue'
 import { displayModelsRepo } from '../database/repos/display-models.repo'
 import { downloadVerified } from '../libs/file-transfer/transfer'
 import { requestDisplayModelDownload } from '../services/display-model-sync'
-import { useAuthStore } from './auth'
 import { resolveCloudOwnerId, useDisplayModelCloudStore } from './display-model-cloud'
 
 export enum DisplayModelFormat {
@@ -103,12 +102,6 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
   const displayModelsFromIndexedDBLoading = ref(false)
   let displayModelsLoadPromise: Promise<void> | undefined
 
-  /** Downloaded private models stay hidden from other signed-in accounts on this device. */
-  function isVisibleToAccount(model: DisplayModelFile) {
-    const authStore = useAuthStore()
-    return !model.cloudOwnerId || !authStore.isAuthenticated || authStore.userId === model.cloudOwnerId
-  }
-
   function loadDisplayModelsFromIndexedDB() {
     if (!displayModelsLoadPromise) {
       displayModelsLoadPromise = (async () => {
@@ -118,10 +111,8 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
         const models = [...displayModelsPresets]
 
         try {
-          for (const model of await displayModelsRepo.list()) {
-            if (isVisibleToAccount(model))
-              models.push(model)
-          }
+          // The model files belong to the device. Each profile of the device lists all of them.
+          models.push(...await displayModelsRepo.list())
         }
         catch (err) {
           console.error(err)
@@ -165,17 +156,13 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     // Source/context: model-selector confirmImport/handleAddVRMModel -> model-settings handleModelPick.
     // Removal condition: custom model imports and selection are handled by a single transactional API.
     const modelFromMemory = displayModels.value.find(model => model.id === id)
-    if (modelFromMemory?.type === 'url' || (modelFromMemory && isVisibleToAccount(modelFromMemory)))
+    if (modelFromMemory)
       return modelFromMemory
 
-    // A card can reference a model that another account downloaded on this device.
     const modelFromFile = await displayModelsRepo.get(id)
     if (modelFromFile) {
-      if (!isVisibleToAccount(modelFromFile))
-        return undefined
       // Another window stored this file. List it, so the status stops reporting a cloud-only model.
-      if (!modelFromMemory)
-        displayModels.value = [modelFromFile, ...displayModels.value].sort((a, b) => b.importedAt - a.importedAt)
+      displayModels.value = [modelFromFile, ...displayModels.value].sort((a, b) => b.importedAt - a.importedAt)
       return modelFromFile
     }
 
@@ -454,11 +441,9 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
       return
     accountWatcherStarted = true
 
-    const authStore = useAuthStore()
     storeScope?.run(() => {
       // In the same task as the change, because the next request of a download sends the token of the new account.
       watch(() => resolveCloudOwnerId(pinia), abortDownloads, { flush: 'sync' })
-      watch(() => authStore.isAuthenticated ? authStore.userId : undefined, () => loadDisplayModelsFromIndexedDB())
     })
   }
 
