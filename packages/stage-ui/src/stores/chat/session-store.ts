@@ -102,7 +102,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   const isReady = computed(() => ready.value)
   const initializing = ref(false)
   let initializePromise: Promise<void> | null = null
-  let ensureActivePromise: Promise<string> | null = null
+  const ensureActivePromises = new Map<string, Promise<string>>()
   const characterSessionRequests = new Map<string, Promise<string>>()
   // Bumped by `clearInMemoryState` (user swap / teardown). The
   // `ensureActiveSessionForCharacter` IIFE captures this at call time and
@@ -1111,18 +1111,21 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * callers share a single in-flight promise so a rapid `[userId, characterId]`
    * change burst does not produce duplicate sessions.
    */
-  async function ensureActiveSessionForCharacter(): Promise<string> {
-    if (ensureActivePromise)
-      return ensureActivePromise
+  async function ensureActiveSessionForCharacter(requestedCharacterId?: string): Promise<string> {
     const myEpoch = ensureActiveEpoch
     const isStaleEpoch = () => myEpoch !== ensureActiveEpoch
-    ensureActivePromise = (async () => {
-      const currentUserId = getCurrentUserId()
-      const characterId = getCurrentCharacterId()
-      // The card store selects a character in `initialize`. Before that, no conversation is open.
-      if (!characterId)
-        return ''
+    const currentUserId = getCurrentUserId()
+    const characterId = requestedCharacterId || getCurrentCharacterId()
+    // The card store selects a character in `initialize`. Before that, no conversation is open.
+    if (!characterId)
+      return ''
 
+    const slotKey = JSON.stringify([myEpoch, currentUserId, characterId])
+    const existing = ensureActivePromises.get(slotKey)
+    if (existing)
+      return existing
+
+    const pending = (async () => {
       if (!index.value || index.value.userId !== currentUserId)
         await loadIndexForUser(currentUserId)
       if (isStaleEpoch())
@@ -1142,16 +1145,15 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       await useChatSessionStore(pinia).loadSession(characterIndex.activeSessionId)
       return characterIndex.activeSessionId
     })()
+    ensureActivePromises.set(slotKey, pending)
     try {
-      return await ensureActivePromise
+      return await pending
     }
     finally {
       // Only release the slot if we still own it. A user swap mid-flight
-      // bumps the epoch and `clearInMemoryState` already nulled the slot —
-      // a fresh hydrate may now own it and unconditional null would clobber
-      // the new owner.
-      if (myEpoch === ensureActiveEpoch)
-        ensureActivePromise = null
+      // bumps the epoch and `clearInMemoryState` already cleared the map.
+      if (ensureActivePromises.get(slotKey) === pending)
+        ensureActivePromises.delete(slotKey)
     }
   }
 
@@ -1697,7 +1699,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     // singleflight slot so the post-swap rehydrate can start a fresh IIFE
     // for the new user.
     ensureActiveEpoch += 1
-    ensureActivePromise = null
+    ensureActivePromises.clear()
     sessionMessages.value = {}
     sessionMetas.value = {}
     sessionGenerations.value = {}
@@ -1727,13 +1729,13 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    *
    * Returns the session of the current character for the new identity. The window that called selects it.
    */
-  async function activateCurrentUser(): Promise<string> {
+  async function activateCurrentUser(characterId?: string): Promise<string> {
     if (!sessionStateMatchesCurrentUser()) {
       teardownCloudWsClient()
       clearInMemoryState()
     }
 
-    return ensureCurrentSession()
+    return ensureCurrentSession(characterId)
   }
 
   /**
@@ -1756,8 +1758,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * Resolves the canonical session and starts its persistence consumers.
    * The synchronization plugin routes this action to one renderer.
    */
-  async function ensureCurrentSession(): Promise<string> {
-    const sessionId = await ensureActiveSessionForCharacter()
+  async function ensureCurrentSession(characterId?: string): Promise<string> {
+    const sessionId = await ensureActiveSessionForCharacter(characterId)
     await refreshOutboxPendingCount()
     ensureCloudWsClient()
     return sessionId
@@ -2016,6 +2018,14 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       await enqueuePersist(() => chatSessionsRepo.removeTombstones(userId, succeeded))
   }
 
+  function seedWindowCharacterFromSession(sessionId: string) {
+    if (!sessionId)
+      return
+    const [characterId] = characterMembersOf(sessionId)
+    if (characterId && cards.getCard(characterId))
+      windowCharacter.selectWindowCharacter(characterId)
+  }
+
   async function initialize() {
     if (ready.value) {
       return
@@ -2025,11 +2035,12 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     }
     initializing.value = true
     initializePromise = (async () => {
-      const sessionId = await useChatSessionStore(pinia).ensureCurrentSession()
+      const sessionId = await useChatSessionStore(pinia).ensureCurrentSession(getCurrentCharacterId())
       if (sessionId)
         activeSessionId.value = sessionId
       else
         selectWindowSessionFromIndex()
+      seedWindowCharacterFromSession(activeSessionId.value)
 
       ready.value = true
     })()
@@ -2459,9 +2470,11 @@ export const useChatSessionStore = defineStore('chat-session', () => {
   // the leader so followers never write synchronized chat state directly.
   watch(userId, async () => {
     try {
-      const sessionId = await useChatSessionStore(pinia).activateCurrentUser()
-      if (sessionId)
+      const sessionId = await useChatSessionStore(pinia).activateCurrentUser(getCurrentCharacterId())
+      if (sessionId) {
         activeSessionId.value = sessionId
+        seedWindowCharacterFromSession(sessionId)
+      }
     }
     catch (error) {
       console.error('[chat-session] Failed to activate the current user:', error)

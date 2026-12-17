@@ -679,6 +679,53 @@ describe('chat session synchronization', () => {
     expect(store.characterMembersOf(recoveredSessionId)).toEqual(['default'])
   })
 
+  it('seeds the window-local character on initialize so a later stage change does not desync it from the open conversation', async () => {
+    const context = createSyncedContext(`chat-session:${crypto.randomUUID()}`, 'leader-only')
+    await vi.waitFor(() => expect(context.runtime.isLeader()).toBe(true))
+    setActivePinia(context.pinia)
+    const store = useChatSessionStore()
+    const cards = useAiriCardStore(context.pinia)
+    const windowCharacter = useWindowCharacterStore(context.pinia)
+
+    await store.initialize()
+    const initialSessionId = store.activeSessionId
+    expect(windowCharacter.selectedCharacterId).toBe('default')
+
+    await cards.activateCard('background-character')
+    await vi.waitFor(() => expect(cards.activeCardId).toBe('background-character'))
+
+    expect(store.activeSessionId).toBe(initialSessionId)
+    expect(windowCharacter.windowCharacterId).toBe('default')
+  })
+
+  it('resolves the caller character instead of the leader character on follower initialize and user change', async () => {
+    const namespace = `chat-session:${crypto.randomUUID()}`
+    const leader = createSyncedContext(namespace, 'leader-only')
+    await vi.waitFor(() => expect(leader.runtime.isLeader()).toBe(true))
+    setActivePinia(leader.pinia)
+    const leaderStore = useChatSessionStore()
+    await leaderStore.initialize()
+    const leaderOtherSessionId = await leaderStore.createSession('background-character', { setActive: false })
+    await leaderStore.setActiveSession(leaderOtherSessionId)
+    expect(useWindowCharacterStore(leader.pinia).windowCharacterId).toBe('background-character')
+
+    const follower = createSyncedContext(namespace, 'follower-only')
+    setActivePinia(follower.pinia)
+    const followerStore = useChatSessionStore()
+    await vi.waitFor(() => expect(follower.runtime.getLeaderId()).toBe(leader.runtime.participantId))
+    await followerStore.initialize()
+
+    expect(followerStore.characterMembersOf(followerStore.activeSessionId)).toEqual(['default'])
+    expect(useWindowCharacterStore(follower.pinia).windowCharacterId).toBe('default')
+
+    useAuthStore(leader.pinia).user = { id: 'cloud-user', name: 'User', email: 'user@example.test', emailVerified: true, createdAt: new Date(0), updatedAt: new Date(0) }
+    await vi.waitFor(() => expect(useAuthStore(follower.pinia).userId).toBe('cloud-user'))
+    await vi.waitFor(() => expect(followerStore.sessionMetas[followerStore.activeSessionId]?.userId).toBe('cloud-user'))
+
+    expect(followerStore.characterMembersOf(followerStore.activeSessionId)).toEqual(['default'])
+    expect(useWindowCharacterStore(follower.pinia).windowCharacterId).toBe('default')
+  })
+
   // https://github.com/moeru-ai/airi/pull/3514#discussion_r4565498350
   // ROOT CAUSE:
   //
