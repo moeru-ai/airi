@@ -305,7 +305,8 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       throw error
     })
 
-    let syncedName = reservation.name
+    // A completed replay returns no model. Use the same name that the server saved.
+    let syncedName = reservation.name.trim()
     if (upload) {
       setUploadProgress(modelId, 0, record.file.size)
       try {
