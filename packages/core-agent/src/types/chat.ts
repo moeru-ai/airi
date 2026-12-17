@@ -90,7 +90,7 @@ export interface ChatSlicesPart {
   text: string
   /** True after the card of the part said that its activity is over. The part keeps its look and takes no more events. */
   ended?: true
-  /** The next event that the card of the part asked for itself. It fires at `at` again after a restart of the app. */
+  /** A timer of the card that the part keeps. The card runtime reads it once into the timers of the device, where new timers live. */
   wake?: ChatPartWake
 }
 

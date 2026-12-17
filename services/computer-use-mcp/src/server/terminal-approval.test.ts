@@ -503,6 +503,7 @@ describe('main-only Terminal execution protocol', () => {
       evidence.push({ case: 'expiry-after-readiness', privateHostResult: result, oracle: { ...h.oracle } })
       expect(result.isError).toBe(true)
       expect(result.structuredContent).toMatchObject({ executorInvoked: false, noNewDispatch: true, terminalLifecycle: 'closed' })
+      expect(JSON.stringify(result)).not.toContain('dry-run')
       expect(h.oracle).toEqual({ dispatches: 0, effects: 0 })
     }
     finally {

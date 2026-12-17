@@ -50,7 +50,7 @@ interface ChatSlicesPart {
 - `state`: what the card writes back, for example the moves of a game or the checked items of a list. A part without `state` shows its `data` as it was made.
 - `text`: the content as plain text. The card writes it again with each `state`.
 - `ended`: the card of the part ended its activity. The part keeps its look and takes no more events.
-- `wake`: the next event that the card asked for itself, with the calls that the press before it still allows.
+- `wake`: a timer that a part keeps from before timers lived on the device. The card runtime reads it once into the timers of the device.
 
 A place names one part: the session, the message, and the id of the part.
 
@@ -343,7 +343,7 @@ The state of a part has one writer: its card script. Four sources send it events
 - The hand of the owner: a press, the end of a drag or a pinch, or a file that the owner picked.
 - The model: `builtIn_cardEvent` sends an event to the latest card of a kind in the conversation, for example the next move of the character. The card changes in place, so a game keeps one board.
 - An answer: the reply to an `ask` and the response to a `fetch`, each as the event that it names. An ask without a name answers as `answer`.
-- Time: the event of a `wake` arrives after its delay.
+- Time: a timer of the card fires.
 
 An event returns any set of effects at once:
 
@@ -355,11 +355,17 @@ interface CardEffects {
   send?: string // A message for the owner, as if the owner wrote it.
   ask?: { prompt: string, name?: string } // Ask the character. The answer comes back as the event `name`, or `answer`.
   report?: string // Tell the conversation. The character answers in a new turn.
-  wake?: { after: number, name: string, value?: unknown } | { at: number, name: string, value?: unknown } // An event of this card after `after` milliseconds, or at the time `at`.
+  wake?: CardWake | { name: string, stop: true } // Set the timer `name`, or stop it.
   fetch?: { url: string, name: string, method?: 'GET' | 'POST', body?: string, type?: string } // Load from the network.
   act?: { emotion: Emotion } // The character beside the chat shows an emotion.
   open?: { name: string, accept?: string } // The owner picks a file. Its text comes back as the event `name`.
   save?: { fileName?: string, text: string, type?: string, name?: string } // The owner saves a file. The event `name` follows.
+}
+
+type CardWake = ({ after: number } | { at: number }) & {
+  name: string
+  value?: unknown
+  repeat?: { days: number[] } | { minutes: number } // Days of the week at the clock time of the first time, or minutes.
 }
 ```
 
@@ -374,23 +380,29 @@ interface CardEffects {
 The origin of an event decides which effects apply:
 
 - An event of the hand applies every effect. `send`, `open`, and `save` apply only there, because they act for the owner or need the hand of the owner in the view. A press that returns `end` with `send` or `save`, for example "Finish and export", still sends and saves.
-- A press of the owner allows one `ask`, one `fetch`, and one `report` in the events that follow from it: its answers and its wakes. An emotion costs nothing and needs no share. A line comes only with an answer, so its ask pays for it. These events share one budget. Each event takes its calls first, and its wake and its answers get what is left. A wake stores what is left, for the start after a restart.
-- Without a press, a part makes each kind of call at most once a minute, for example a fetch on an hourly wake, a daily report, or a retry of an ask whose answer did not fit. A card that loops costs at most one model call and one request a minute.
+- A press of the owner allows one `ask`, one `fetch`, and one `report` in the events that follow from it: its answers and its wakes. An emotion costs nothing and needs no share. A line comes only with an answer, so its ask pays for it. These events share one budget. Each event takes its calls first, and its wake and its answers get what is left. A timer stores what is left. Only the first time of a repeating timer gets it.
+- Without a press, a part makes each kind of call at most once a minute, for example a fetch on an hourly timer, a daily report, or a retry of an ask whose answer did not fit. A card that loops costs at most one model call and one request a minute.
 - An event that brings a refusal makes no call, so a refusal never starts another one.
-- An event of the model applies the effects of a press, except `send`, `open`, and `save`. The model acts on what the owner asked for. A move that the owner asks for leaves the card as the press of the owner does.
-- The result of `builtIn_cardEvent` carries the `ask` and the `report` of an event of the model back to the model. The model is in the turn already and speaks its own reply. The model answers an ask with the event that the ask names, and reads a report there. None of them starts another model call. The emotion plays. A `fetch` runs as a call without a press. The result also names a `send`, an `open`, or a `save`, which wait for a press of the owner in the view.
+- An event of the model applies the effects of a press. The model acts on what the owner asked for. A move that the owner asks for leaves the card as the press of the owner does.
+- An event of the model that returns `send`, `open`, or `save` changes nothing. These need the hand of the owner, and a card can end with them, for example "Finish and export". The result names them in `press`, and the owner presses the button on the card, which runs all the effects at once.
+- The result of `builtIn_cardEvent` carries the `ask` and the `report` of an event of the model back to the model. The model is in the turn already and speaks its own reply. The model answers an ask with the event that the ask names, and reads a report there. None of them starts another model call. The emotion plays. A `fetch` runs as a call without a press.
+- A card that the reply of the turn shows takes the events of the model when the reply is stored. No model reads those results, so their `ask` and their `report` go out from the host, as the calls of an answer do.
 
 A part lives in its session, not in a view:
 
 - The runtime of the part runs in the context that runs the chat turns, once for every part, also when two windows show it. The view draws the part and sends the events of the hand. A drag sends the state under the hand with its end.
 - A part takes events until its card returns `end`. Two parts of one kind live side by side, for example two reminders. `builtIn_showPart` returns the id of its part, and `builtIn_cardEvent` takes the id, or uses the latest part of the kind without one. An archived chat takes no events, and the owner cannot press a part of a reply that still streams.
 - A reply stores its parts when the turn ends. An event of the model for a part that the reply of its turn shows waits until then, and the tool answers `waits`. Such a part is the latest of its kind. A turn that stores no reply drops its waiting events when it ends.
-- The preview on an approval card takes events while the card waits. Once the owner decides, the preview stops its wake and its held use and takes no more events.
+- The preview on an approval card takes events while the card waits. Once the owner decides, the preview stops its timers and its held use and takes no more events.
 - A use that waits for the owner keeps the purpose and the script of its recipe from the moment the card asked. The question shows that purpose, and an approval runs the use or grants the capability only while the recipe still gives both. Otherwise the card gets the refusal `replaced`.
-- A part keeps one wake. A new wake replaces the old one. A wake comes after `after` milliseconds or at the time `at`, in milliseconds since the epoch, and at least 1 second later. A reminder at 8:00 each day computes the next 8:00 with `Date` and sets it when the last one comes.
-- While a wake waits, the runtime reads the clock at least once a minute, because a timer counts only the time that the device is awake. A wake comes within a minute of its time after the device sleeps or its clock changes. A wake whose time passed while the app was closed fires once at the next start.
-- A wake runs on the device that holds its part. Cloud sync carries the text of a part and no wake, so another device shows the text and runs nothing.
-- The wake is stored in the part, and each account of the device has an index of its parts that wait. The context of the chat turns arms every wake of the index of the account when it starts and after the owner switches accounts, also in sessions that no window opened, and a due wake fires at once. The runtimes of the other account stop, and their wakes stay in the index of that account.
+- A timer is a one-shot timer or a repeating timer. Both are kept the same way. A one-shot timer leaves when it fires. A repeating timer comes again on the days of the week that it names, at the clock time of its first time, or after each number of minutes. A daily reminder uses a repeat, not a new timer at each time.
+- A part keeps one timer of each name. A new timer of a name replaces the old one. A timer comes after `after` milliseconds or at the time `at`, in milliseconds since the epoch, and at least 1 second later. `wake: { name, stop: true }` stops the timer of the name, and `end` stops every timer of the part.
+- A timer lives in an index of the device for each account, with the place of its part, the data and the text of the part, and the character of its chat. The context of the chat turns owns the index. It arms every timer when it starts and after the owner switches accounts, and a due timer fires at once. The timers of the other account stay in its index.
+- A restart, an archived chat, or a deleted chat does not stop a timer. Only the script of the card, the owner, or a recipe that turns off or is deleted stops it. When the part of a timer is gone, because its chat was archived or deleted or its message was deleted, the timer shows a new part of the card in the conversation that the character uses now. The new part has the data and the text of the old one and an empty state, and every timer of the old part moves to it. What must last beyond one part lives in the storage of the recipe.
+- Two parts of one kind keep their own timers, also in two chats. A reminder at 9:00 in one chat and a weather card at 9:00 in another both fire.
+- While a timer waits, the runtime reads the clock at least once a minute and again before it fires, because a timer counts only the time that the device is awake. A timer comes within a minute of its time after the device sleeps or its clock changes, and never before its time. A time that passed while the app was closed comes once at the next start, and a repeating timer then moves to its next time after now.
+- A timer runs on the device that set it. Cloud sync carries the text of a part and no timer, so another device shows the text and runs nothing.
+- The edit page of a recipe lists its repeating timers, with the next time, the repeat, and the chat of the part, and the owner can stop each one. A one-shot timer is not listed.
 - An ask or a fetch goes on while the part is off the screen. A use that waits for the owner shows its question in every window that shows the part. A part keeps one use that waits, and a newer use refuses the older one.
 - A preview in Settings runs the same runtime in its view. It keeps its state there and sends nothing.
 
@@ -424,6 +436,14 @@ The state of a part belongs to that part. Some cards need data across parts and 
 - Ranks or priority numbers for cards. A stack has one order: the newest card on top.
 - MCP Apps. Its interface talks to its host in both directions, and its host needs its own ADR.
 - Cards and recipes from extensions. An extension adds tools and windows through its Kits. A case that needs its cards in the chat gets its own ADR.
+
+These need their own decisions later. The contract above leaves room for them:
+
+- Time: content that opens at a date.
+- The stage: motions and clothes from a card, and a view for clients without a character.
+- Parts outside the bubble: fullscreen, pins, buttons in notifications, and desktop widgets.
+- Parts that refer to each other, and views that collect parts from many messages, for example an album.
+- The sync of `data` and `state` between devices.
 
 ## Consequences
 

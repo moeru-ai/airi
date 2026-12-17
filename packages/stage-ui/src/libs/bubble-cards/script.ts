@@ -31,10 +31,11 @@ export interface CardEffects {
   /** The character beside the chat shows `emotion`, one of the emotions of a reply. */
   act?: { emotion: Emotion }
   /**
-   * An event of this card after `after` milliseconds, or at the time `at`, in milliseconds since the epoch, for example
-   * the next 8:00 that the script computes with `Date`. A new wake replaces the one that waits.
+   * A timer of the card, by `name`: the event `{ name, value }` after `after` milliseconds, or at the time `at`, in
+   * milliseconds since the epoch, for example the next 8:00 that the script computes with `Date`. A new timer of a name
+   * replaces the one that waits. `repeat` makes it come again, and `stop` removes the timer of the name.
    */
-  wake?: { after: number, name: string, value?: unknown } | { at: number, name: string, value?: unknown }
+  wake?: CardWake | { name: string, stop: true }
   /** A request to the network. The response comes back as the event `name`. */
   fetch?: CardFetchRequest
   /** A file that the owner picks. Its text comes back as the event `name`. Only a press of the owner opens it. */
@@ -93,6 +94,17 @@ export interface CardFetchRequest {
 export const WAKE_MIN_MS = millisecondsInSecond
 
 /**
+ * How a timer comes again after it fires.
+ * - `days`: at the clock time of its first time, on these days of the week, with 0 for Sunday. All seven are daily.
+ * - `dates`: at the clock time of its first time, on these days of the month, from 1 to 31. A month without a date skips it.
+ * - `minutes`: this many minutes after the time before, at least 1.
+ */
+export type CardWakeRepeat = { days: number[] } | { dates: number[] } | { minutes: number }
+
+/** A timer that a card sets. */
+export type CardWake = ({ after: number } | { at: number }) & { name: string, value?: unknown, repeat?: CardWakeRepeat }
+
+/**
  * The storage of one recipe holds at most this much JSON, so a card that writes in a loop stops before it fills the
  * database of the device. A month of daily records of several numbers each takes a few kilobytes.
  */
@@ -103,9 +115,24 @@ function textOf(value: unknown) {
   return typeof value === 'string' && value.trim() ? value : undefined
 }
 
+/** A repeat of a timer, or undefined for a value of another shape. */
+function repeatOf(value: unknown): CardWakeRepeat | undefined {
+  if (typeof value !== 'object' || value === null)
+    return undefined
+  const { days, dates, minutes } = value as { days?: unknown, dates?: unknown, minutes?: unknown }
+  if (Array.isArray(days) && days.length && days.every(day => Number.isInteger(day) && day >= 0 && day <= 6))
+    return { days: [...new Set(days as number[])].sort((a, b) => a - b) }
+  if (Array.isArray(dates) && dates.length && dates.every(date => Number.isInteger(date) && date >= 1 && date <= 31))
+    return { dates: [...new Set(dates as number[])].sort((a, b) => a - b) }
+  if (typeof minutes === 'number' && Number.isFinite(minutes) && minutes >= 1)
+    return { minutes }
+  return undefined
+}
+
 /**
- * Reads the return value of `on` into effects. A field of the wrong shape drops, and the others stay. A wake past the
- * limit fires at the limit, and `notes` gets a line about it, so the check of a recipe can tell the model.
+ * Reads the return value of `on` into effects. A field of the wrong shape drops, and the others stay. A wake `after`
+ * less than a second comes after a second. An emotion outside the emotions of a reply and a repeat of another shape
+ * drop, and `notes` gets a line about each, so the check of a recipe can tell the model.
  *
  * @example
  * effectsOf({ update: { state: { n: 1 } }, wake: { name: 'tick' }, ask: 'Your move?' })
@@ -138,12 +165,19 @@ export function effectsOf(value: unknown, notes: string[] = []): CardEffects | u
     else if (act.emotion !== undefined)
       notes.push(`The emotion ${JSON.stringify(act.emotion)} drops. Use one of ${EMOTION_VALUES.join(', ')}.`)
   }
-  const wake = raw.wake as { after?: unknown, at?: unknown, name?: unknown, value?: unknown } | undefined
+  const wake = raw.wake as { after?: unknown, at?: unknown, name?: unknown, value?: unknown, repeat?: unknown, stop?: unknown } | undefined
   if (typeof wake === 'object' && wake !== null && textOf(wake.name)) {
-    if (typeof wake.at === 'number' && Number.isFinite(wake.at))
-      effects.wake = { at: wake.at, name: wake.name as string, value: wake.value }
+    const name = wake.name as string
+    const repeat = wake.repeat === undefined ? undefined : repeatOf(wake.repeat)
+    if (wake.repeat !== undefined && !repeat)
+      notes.push(`The repeat of the wake "${name}" drops. Use { days: [0 to 6, with 0 for Sunday] }, { dates: [1 to 31] }, or { minutes: 1 or more }.`)
+    const timer = { name, value: wake.value, ...(repeat ? { repeat } : {}) }
+    if (wake.stop === true)
+      effects.wake = { name, stop: true }
+    else if (typeof wake.at === 'number' && Number.isFinite(wake.at))
+      effects.wake = { at: wake.at, ...timer }
     else if (typeof wake.after === 'number' && Number.isFinite(wake.after))
-      effects.wake = { after: Math.max(WAKE_MIN_MS, wake.after), name: wake.name as string, value: wake.value }
+      effects.wake = { after: Math.max(WAKE_MIN_MS, wake.after), ...timer }
   }
   const request = raw.fetch as Partial<Record<keyof CardFetchRequest, unknown>> | undefined
   if (typeof request === 'object' && request !== null && textOf(request.url) && textOf(request.name)) {

@@ -3,7 +3,7 @@ import type {} from 'pinia-plugin-synced'
 
 import type { ChatSendOutboxEntry } from '../../database/repos/chat-sessions.repo'
 import type { ChatWsClient, CloudChatMapper } from '../../libs/chat-sync'
-import type { ChatHistoryItem, ChatPartWake } from '../../types/chat'
+import type { ChatHistoryItem } from '../../types/chat'
 import type { ChatSessionImportOrigin, ChatSessionMeta, ChatSessionRecord, ChatSessionsExport, ChatSessionsIndex, ChatSessionTask, StoredVoiceInterruption } from '../../types/chat-session'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -446,9 +446,9 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * of a part slice, or `slice:<index>` for a stored shape of today. The questions of today keep the state as their
    * answers. It ignores a reply that the session no longer has, and a part that holds no state.
    *
-   * `life` marks the part as ended, or sets or removes (null) the wake that its card asked for.
+   * `ended` marks the part as ended.
    */
-  async function storePartState(sessionId: string, messageId: string, partId: string, state: unknown, text: string, life?: { ended?: true, wake?: ChatPartWake | null }) {
+  async function storePartState(sessionId: string, messageId: string, partId: string, state: unknown, text: string, ended?: true) {
     const messages = sessionMessages.value[sessionId]
     const index = messages?.findIndex(message => message.id === messageId) ?? -1
     const message = messages?.[index]
@@ -459,9 +459,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const slices = toRaw(message.slices).map((slice, sliceIndex) => {
       if (slice.type === 'part' && slice.id === partId) {
         changed = true
-        const { wake: storedWake, ...rest } = toRaw(slice)
-        const wake = life?.wake === undefined ? storedWake : life.wake ?? undefined
-        return { ...rest, state, text, ...(life?.ended ? { ended: true as const } : {}), ...(wake ? { wake } : {}) }
+        return { ...toRaw(slice), state, text, ...(ended ? { ended: true as const } : {}) }
       }
       if (slice.type === 'choices' && sliceIndex === position && Array.isArray(state) && state.every(answer => typeof answer === 'string')) {
         changed = true

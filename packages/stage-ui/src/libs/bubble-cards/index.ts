@@ -1,8 +1,6 @@
 import type { GenericSchema } from 'valibot'
 import type { Component, InjectionKey, Ref } from 'vue'
 
-import type { ChatPartWake } from '../../types/chat'
-
 import { safeParse } from 'valibot'
 import { computed, inject, shallowReactive } from 'vue'
 
@@ -23,8 +21,6 @@ export interface BubblePart {
   text: string
   /** True after the card said that its activity is over. */
   ended?: true
-  /** The next event that the card asked for itself. */
-  wake?: ChatPartWake
 }
 
 /** Where a part sits. The actions of a card go to this session, message, and part. */
@@ -119,7 +115,6 @@ export function recipeCardKind(recipeId: string, name: string) {
 /** The registration that brings a card. The table records it, and the settings page names it on the card. */
 export type BubbleCardOwner
   = | { type: 'official' }
-    | { type: 'extension', id: string }
     | { type: 'recipe', id: string }
 
 const officialOwner: BubbleCardOwner = Object.freeze({ type: 'official' })

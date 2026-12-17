@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import type { BubbleCardOwner, BubblePart } from '../../../../libs/bubble-cards'
-import type { CardDispatchResult, CardHandEffects, CardHeldUse, CardPartHost } from '../../../../libs/bubble-cards/part-runtime'
+import type { CardDispatchResult, CardHandEffects, CardHeldUse, CardPartHost, CardTimer } from '../../../../libs/bubble-cards/part-runtime'
 import type { CardEvent, CardScript } from '../../../../libs/bubble-cards/script'
-import type { ChatPartWake } from '../../../../types/chat'
 import type { CardEventPhase } from './card-node-view'
 
-import { Button } from '@proj-airi/ui'
-import { useFileDialog } from '@vueuse/core'
+import { Button, TRANSITION_VERTICAL_DURATION, TransitionVertical } from '@proj-airi/ui'
+import { useFileDialog, usePreferredReducedMotion } from '@vueuse/core'
 import { millisecondsInMinute, millisecondsInSecond } from 'date-fns/constants'
 import { nanoid } from 'nanoid'
-import { computed, inject, onBeforeUnmount, onMounted, shallowRef, useId, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, shallowRef, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CardNodeView from './card-node-view'
@@ -18,6 +17,7 @@ import { useDownload } from '../../../../composables/download'
 import { useBubbleCardContext } from '../../../../libs/bubble-cards'
 import { CARD_READ_LIMIT_BYTES, fetchForCard } from '../../../../libs/bubble-cards/card-fetch'
 import { readCardNode } from '../../../../libs/bubble-cards/card-node'
+import { CardTimerClock, nextTimeOf } from '../../../../libs/bubble-cards/card-timers'
 import { CardPartRuntime, livePartOf } from '../../../../libs/bubble-cards/part-runtime'
 import { useCardAsk } from '../../../../stores/chat/card-ask'
 import { cardNoticeSource, cardPlaceKey, useCardRuntimeStore } from '../../../../stores/chat/card-runtime'
@@ -64,6 +64,10 @@ const place = computed(() => {
  * Whether the part takes no events. In the chat, a part takes events until its card ends it, or a newer part of its
  * kind comes, so the owner can play on while the chat goes on. An archived chat takes none.
  */
+// The question and the note below a card open and close on their bottom edge, as the rows of a tool group do.
+const reducedMotion = usePreferredReducedMotion()
+const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
+
 const locked = computed(() => {
   if (context.preview)
     return false
@@ -114,30 +118,49 @@ watch(() => node.value.tag === 'card' ? REDRAW_MS[node.value.attrs.redraw ?? '']
   onCleanup(() => clearInterval(timer))
 }, { immediate: true })
 
-/** The runtime of a preview, and the wake and the held use that it keeps in the view. */
-const previewWake = shallowRef<ChatPartWake>()
+/** The runtime of a preview, and the timers and the held use that it keeps in the view. */
+const previewTimers = new CardTimerClock()
 const previewEnded = shallowRef(false)
 const previewHeld = shallowRef<CardHeldUse>()
 const preview = context.preview ? createPreviewRuntime() : undefined
-onBeforeUnmount(() => preview?.dispose())
-// A preview that turns off, for example on an approval card that the owner decided, stops its wake and its held use.
+onBeforeUnmount(() => {
+  preview?.dispose()
+  previewTimers.dispose()
+})
+// A preview that turns off, for example on an approval card that the owner decided, stops its timers and its held use.
 watch(() => context.preview, (on) => {
   if (!on) {
     preview?.dispose()
+    previewTimers.dispose()
     previewHeld.value = undefined
   }
 })
+
+/** Arms a timer of the preview. A repeating one arms its next time when it fires. */
+function armPreviewTimer(name: string, timer: CardTimer) {
+  previewTimers.arm(name, timer.at, () => {
+    if (timer.repeat)
+      armPreviewTimer(name, { at: nextTimeOf(timer.at, timer.repeat, Date.now()), value: timer.value, repeat: timer.repeat })
+    void preview?.dispatch({ name, value: timer.value }, 'wake', { allows: [...(timer.allows ?? [])] })
+  })
+}
 
 function createPreviewRuntime() {
   const { ask } = useCardAsk()
   const host: CardPartHost = {
     script: async () => ({ script: props.script, card: props.card }),
-    read: () => previewEnded.value ? undefined : { data: props.part.data, state: state.value, text: props.part.text, wake: previewWake.value },
+    read: () => previewEnded.value ? undefined : { data: props.part.data, state: state.value, text: props.part.text },
     write: async (change) => {
-      if (change.ended)
+      if (change.ended) {
         previewEnded.value = true
-      if (change.wake !== undefined)
-        previewWake.value = change.wake ?? undefined
+        previewTimers.dispose()
+      }
+      for (const [name, timer] of Object.entries(change.timers ?? {})) {
+        if (timer)
+          armPreviewTimer(name, timer)
+        else
+          previewTimers.disarm(name)
+      }
       if ('state' in change || change.text !== undefined)
         await context.update('state' in change ? change.state : props.part.state, change.text ?? props.part.text)
     },
@@ -173,12 +196,6 @@ function createPreviewRuntime() {
   }
   return new CardPartRuntime(host)
 }
-
-// A wake that the part stored before a restart fires again once the part shows.
-onMounted(() => {
-  if (place.value && props.part.wake && !locked.value)
-    void runtimeStore.resume(place.value)
-})
 
 /** The capability that a use of the card waits for. */
 /** The use that waits for the owner, with the purpose that the recipe gave when the card asked. */
@@ -306,30 +323,40 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
     <!-- The card asks the owner before it uses a capability, at the moment it needs to, with the purpose of the recipe. -->
     <!-- The question has the surface of a card, so it stands apart on a reply and on a row of Settings. Its text keeps
       the full width, and the answers sit under it, as in the approval card of a reply. -->
-    <div
-      v-if="held && !locked"
-      :class="[
-        'mt-2 flex flex-col gap-2', 'rounded-xl', 'bg-white dark:bg-neutral-900', 'px-3 py-2.5',
-        'text-xs', 'text-neutral-700 dark:text-neutral-300',
-      ]"
-    >
-      <div :class="['flex items-start gap-2']">
-        <span :class="[held.kind === 'network' ? 'i-tabler:world' : 'i-tabler:sparkles', 'shrink-0 text-base', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
-        <span :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ t(`stage.chat.card-permission.${held.kind}`, { purpose: held.purpose }) }}</span>
+    <!-- The wrapper has no padding, so only its height moves and the question stays at its place while it opens. It is a
+      flow root, so the margin of the question stays inside it at rest as it does while it moves, and the edge starts
+      where it rests. -->
+    <TransitionVertical :duration="edgeDuration">
+      <div v-if="held && !locked" :class="['flow-root']">
+        <div
+          :class="[
+            'mt-2 flex flex-col gap-2', 'rounded-xl', 'bg-white dark:bg-neutral-900', 'px-3 py-2.5',
+            'text-xs', 'text-neutral-700 dark:text-neutral-300',
+          ]"
+        >
+          <div :class="['flex items-start gap-2']">
+            <span :class="[held.kind === 'network' ? 'i-tabler:world' : 'i-tabler:sparkles', 'shrink-0 text-base', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
+            <span :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ t(`stage.chat.card-permission.${held.kind}`, { purpose: held.purpose }) }}</span>
+          </div>
+          <div :class="['flex flex-wrap items-center gap-2']">
+            <Button size="sm" :label="t('stage.chat.card-permission.allow-once')" @click="decide('once')" />
+            <Button size="sm" :label="t('stage.chat.card-permission.allow-always')" @click="decide('always')" />
+            <Button size="sm" variant="secondary" :label="t('stage.chat.card-permission.deny')" @click="decide('deny')" />
+          </div>
+        </div>
       </div>
-      <div :class="['flex flex-wrap items-center gap-2']">
-        <Button size="sm" :label="t('stage.chat.card-permission.allow-once')" @click="decide('once')" />
-        <Button size="sm" :label="t('stage.chat.card-permission.allow-always')" @click="decide('always')" />
-        <Button size="sm" variant="secondary" :label="t('stage.chat.card-permission.deny')" @click="decide('deny')" />
-      </div>
-    </div>
+    </TransitionVertical>
     <!-- A preview reads the stored data of its recipe and keeps what it does in this view. Once the owner acts on it,
       it says so, so a count that goes back later does not read as a fault. -->
     <!-- A div, because the card styles reset the margin of each paragraph that a script draws. -->
-    <div v-if="context.preview && previewTouched && declaresStorage" :class="['mt-3 flex items-center gap-1 px-3', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
-      <span :class="['i-mingcute:information-line', 'shrink-0 text-xs']" aria-hidden="true" />
-      {{ t('stage.chat.card-preview-note') }}
-    </div>
+    <TransitionVertical :duration="edgeDuration">
+      <div v-if="context.preview && previewTouched && declaresStorage" :class="['flow-root']">
+        <div :class="['mt-3 flex items-center gap-1 px-3', 'text-[11px]', 'text-neutral-500 dark:text-neutral-400']">
+          <span :class="['i-mingcute:information-line', 'shrink-0 text-xs']" aria-hidden="true" />
+          {{ t('stage.chat.card-preview-note') }}
+        </div>
+      </div>
+    </TransitionVertical>
   </div>
 </template>
 

@@ -68,9 +68,8 @@ export interface RecipeCardCheck {
 /**
  * What keeps the cards of a recipe from drawing parts with the given data. The module must load, the `view` of each card
  * script must return elements that the host draws in full, and `on` must take every event that the elements and the
- * actions of the card name. An
- * effect that uses a capability needs the capability in `capabilities`. The model reads the problems and fixes the
- * cards or the data.
+ * actions of the card name. An effect that uses a capability needs the capability in `capabilities`. The model reads
+ * the problems and fixes the cards or the data.
  *
  * A part has no state when a tool makes it, so each check reads `state` as `null`.
  */
@@ -97,7 +96,7 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       // Each kind of event runs once, so a list of a hundred cells costs one call. A wake that an event sets runs too.
       const seen = new Set<string>()
       // A wake runs with the state that the event before it kept, as it does in the chat.
-      const queue = (reading.node ? eventsOf(reading.node) : []).map(event => ({ event, state: null as unknown }))
+      const queue: Array<{ event: CardEvent, state: unknown, action?: true }> = (reading.node ? eventsOf(reading.node) : []).map(event => ({ event, state: null }))
       // The actions of the card run with their examples, as the model sends them.
       const listed = script.explainActions(card.data, null, card.name)
       if ('problem' in listed) {
@@ -108,16 +107,17 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
         for (const action of listed.actions) {
           if (action.parameters && !('example' in action))
             problems.push(`Card "${card.name}": the action "${action.name}" has parameters and no example. Give an example of its value, so the check sends it to \`on\`.`)
-          queue.push({ event: { name: action.name, ...('example' in action ? { value: action.example } : {}) }, state: null })
+          queue.push({ event: { name: action.name, ...('example' in action ? { value: action.example } : {}) }, state: null, action: true })
         }
       }
       // The end of a drag or a pinch runs on the state that its move drew, as the hand sends it.
       const moved = new Map<string, unknown>()
       // The storage of the recipe starts empty, and each event reads what the events before it kept.
       let stored: unknown = null
-      for (const { event, state: queued } of queue) {
+      for (const { event, state: queued, action } of queue) {
         const phase = event.value && typeof event.value === 'object' && 'phase' in event.value ? event.value.phase : undefined
-        const key = `${event.name}:${JSON.stringify(phase ?? 'press')}`
+        // An action can share its name with a button and take a value of another shape, so its example runs on its own.
+        const key = `${action ? 'action' : 'element'}:${event.name}:${JSON.stringify(phase ?? 'press')}`
         if (seen.has(key))
           continue
         if (seen.size === MAX_CHECKED_EVENTS)
@@ -143,8 +143,9 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
           if (effect && !capabilities.includes(capability))
             problems.push(`Card "${card.name}": \`on\` ${use} on "${event.name}", so the recipe must declare the capability "${capability}" in permissions, with its purpose.`)
         }
-        if (outcome.effects?.wake)
-          queue.push({ event: { name: outcome.effects.wake.name, value: outcome.effects.wake.value }, state: outcome.effects.update ? outcome.effects.update.state : state })
+        const wake = outcome.effects?.wake
+        if (wake && !('stop' in wake))
+          queue.push({ event: { name: wake.name, value: wake.value }, state: outcome.effects?.update ? outcome.effects.update.state : state })
       }
     }
     return problems

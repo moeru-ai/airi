@@ -746,10 +746,12 @@ export const useChatStore = defineStore('chat', () => {
     /** The tools of recipes in this session: the tools of their modules, their cards, and the events of their cards. */
     const recipeTools = async (usable: readonly Recipe[]) => [
       ...await createShowPartTool(usable, (partId, kind) => cardRuntime.showInReply(turnId, partId, kind), async (recipe, card, data) => {
-        // A new part has no state yet. Its actions can read the storage of the recipe.
-        const script = await recipeScriptOf(recipe)
+        // A new part has no state yet. Its actions can read the storage of the recipe. The storage loads first, so no
+        // await comes between taking the script and using it, and a recipe that turns off meanwhile frees no script in use.
         const userId = chatSession.index?.userId
-        const listed = script.explainActions(data, undefined, card, userId ? storedFor(script, await recipeStorage.load(recipe.id, userId)) : null)
+        const stored = userId ? await recipeStorage.load(recipe.id, userId) : undefined
+        const script = await recipeScriptOf(recipe)
+        const listed = script.explainActions(data, undefined, card, userId ? storedFor(script, stored) : null)
         return 'actions' in listed ? listed.actions : []
       }),
       ...await createCardEventTool({
@@ -1900,10 +1902,17 @@ export const useChatStore = defineStore('chat', () => {
     runtime.cancelTurn(turn)
   }
 
-  /** The elected agent receiver acknowledges a control event after its session inbox persists it. No response is created. */
+  /**
+   * The elected agent receiver acknowledges a control event after its session inbox persists it. No response is created.
+   * The model reads the records with the history, so only a turn of the chat gets one: a turn that runs now, or one whose
+   * message of the owner the history keeps. A voice reply without such a turn, for example the line of a card, gets none.
+   */
   async function receiveInterruption(event: StoredVoiceInterruption) {
+    const { sessionId, turnId } = event.turn
     await cancelTurn(event.turn)
-    await chatSession.recordInterruption(event)
+    const running = requests.has(JSON.stringify([sessionId, turnId]))
+    if (running || (await chatSession.loadSession(sessionId) && chatSession.getSessionMessages(sessionId).some(message => message.id === turnId)))
+      await chatSession.recordInterruption(event)
     return { status: 'acknowledged' as const }
   }
 

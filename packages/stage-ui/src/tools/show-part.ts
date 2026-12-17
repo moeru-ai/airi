@@ -94,10 +94,14 @@ export async function createShowPartTool(recipes: readonly Recipe[], onShown: (p
         const problems = await problemsOfRecipeCards(entry.recipe.module, [{ name: entry.card.name, data }], entry.recipe.permissions?.map(permission => permission.kind))
         if (problems.length > 0)
           return JSON.stringify({ status: 'problems', problems } satisfies ShowPartResult)
+        // The actions only tell the model what the card takes. A card whose actions do not list still shows.
+        const actions = await actionsOf(entry.recipe, entry.card.name, data).catch((error) => {
+          console.warn('[cards] The actions of a card did not list:', error)
+          return []
+        })
         // The call names the part now, so the model can send its events to this part later.
         const part = nanoid()
         onShown(part, entry.kind)
-        const actions = await actionsOf(entry.recipe, entry.card.name, data)
         return JSON.stringify({ status: 'shown', part, ...(actions.length ? { actions } : {}) } satisfies ShowPartResult)
       },
     }),

@@ -1,15 +1,18 @@
 import type { Emotion } from '../../constants/emotions'
-import type { CardDispatchResult, CardHeldUse, CardPartHost } from '../../libs/bubble-cards/part-runtime'
-import type { CardEvent } from '../../libs/bubble-cards/script'
+import type { CardTimerEntry } from '../../database/repos/card-wakes.repo'
+import type { CardDispatchResult, CardHeldUse, CardPartChange, CardPartHost, CardPartView } from '../../libs/bubble-cards/part-runtime'
+import type { CardEvent, CardWakeRepeat } from '../../libs/bubble-cards/script'
 import type { Recipe } from '../recipes'
 
 import { until } from '@vueuse/core'
+import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
+import { ref, toRaw, watch } from 'vue'
 
-import { CardWakeIndex } from '../../database/repos/card-wakes.repo'
+import { CardTimerIndex, cardTimerKey } from '../../database/repos/card-wakes.repo'
 import { fetchForCard } from '../../libs/bubble-cards/card-fetch'
 import { storedFor } from '../../libs/bubble-cards/card-storage'
+import { CardTimerClock, lastTimeOf, nextTimeOf } from '../../libs/bubble-cards/card-timers'
 import { CardPartRuntime, livePartOf } from '../../libs/bubble-cards/part-runtime'
 import { keepRecipeScripts, recipeScriptOf } from '../../libs/bubble-cards/recipe-scripts'
 import { syncedRoles } from '../../libs/pinia/synced-context'
@@ -37,6 +40,26 @@ export interface CardReport {
   text: string
 }
 
+/** A timer of a card, as the lists of timers show it. */
+export interface CardTimerView {
+  /** The key that `stopTimer` takes. */
+  key: string
+  recipeId: string
+  name: string
+  /** When it fires next, in milliseconds since the Unix epoch. A one-shot timer that missed keeps the time it missed. */
+  at: number
+  repeat?: CardWakeRepeat
+  /** The last time that it missed. */
+  missed?: number
+  /** The text of its card when the timer was set. */
+  text?: string
+  /** The session of the card that it notifies. */
+  sessionId: string
+}
+
+/** A timer whose name the index knows. Only these arm. */
+type NamedTimer = CardTimerEntry & { name: string }
+
 /** What a card plays on the character of its session: an emotion, and the line of an answer to the card. */
 export interface CardAct {
   sessionId: string
@@ -61,6 +84,11 @@ export function cardPlaceKey(place: Pick<CardPlace, 'sessionId' | 'messageId' | 
   return `${place.sessionId}/${place.messageId}/${place.partId}`
 }
 
+/** The id of the recipe that a kind of a recipe card names. */
+function recipeIdOfKind(kind: string) {
+  return kind.split('/')[1] ?? ''
+}
+
 /** The recipe and the card that a kind names, among the usable recipes. */
 function cardOfKind(recipes: readonly Recipe[], kind: string) {
   for (const recipe of recipes) {
@@ -78,11 +106,17 @@ const inSpeechPlayer = { roles: [syncedRoles.speechPlayer] }
 
 /**
  * The runtime of the recipe cards in the chat. It owns every part that takes events: it runs their events through the
- * card scripts, keeps their wakes, and holds their asks and fetches, also while no window shows the part. A view only
- * draws a part and sends the events of the hand here.
+ * card scripts and holds their asks and fetches, also while no window shows the part. A view only draws a part and
+ * sends the events of the hand here.
  *
- * The runtimes live in the context that runs the chat turns, the speech player, so each part runs once, also when two
- * windows show it. The parts that wait for the owner are shared state, so every window shows their question.
+ * It also owns the timers of the cards. A timer lives in the index of the device, not in its part, so a restart, an
+ * archived chat, or a deleted chat does not stop it. When its part is gone, a new part of the card shows in the
+ * conversation that the character uses now. Only the script of the card, the owner, or a recipe that turns off or goes
+ * stops a timer.
+ *
+ * The runtimes and the timers live in the context that runs the chat turns, the speech player, so each part runs once
+ * and each timer fires once, also when two windows show the part. The parts that wait for the owner and the timers
+ * are shared state, so every window shows them.
  */
 export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   const sessions = useChatSessionStore()
@@ -92,25 +126,36 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
 
   /** The capability that each part waits for, by the key of its place. Only the context of the runtimes writes it. */
   const held = ref<Record<string, CardHeldUse>>({})
+  /** The timers of the current account, for the lists of timers. Only the context of the runtimes writes it. */
+  const timers = ref<CardTimerView[]>([])
 
   /** The runtime of each part, with the account whose sessions held the part when its runtime started. */
   const runtimes = new Map<string, { runtime: CardPartRuntime, host: CardPartHost, userId: string | undefined }>()
   const reportListeners = new Set<(report: CardReport) => void>()
   const actListeners = new Set<(act: CardAct) => void>()
 
-  // A recipe that leaves the usable recipes frees its module. Its parts find no card and take no events until it is back.
-  watch(() => recipes.usable.map(recipe => recipe.id), ids => keepRecipeScripts(new Set(ids)))
-
-  /** The index of the wakes of each account. */
-  const wakeIndexes = new Map<string, CardWakeIndex>()
-  function wakesOf(userId: string) {
-    let index = wakeIndexes.get(userId)
+  /** The index of the timers of each account. */
+  const timerIndexes = new Map<string, CardTimerIndex>()
+  function timersOf(userId: string) {
+    let index = timerIndexes.get(userId)
     if (!index) {
-      index = new CardWakeIndex(userId)
-      wakeIndexes.set(userId, index)
+      index = new CardTimerIndex(userId)
+      timerIndexes.set(userId, index)
     }
     return index
   }
+  /** The timers of `timersUserId` that wait. Only the context that armed them by `resumeAll` has an account here. */
+  const clock = new CardTimerClock()
+  let timersUserId: string | undefined
+
+  // A recipe that the owner turns off or deletes frees its module and loses its timers. Its parts take no events until
+  // it is back. The list is empty before the first read, so only a recipe that was in it can leave.
+  watch(() => recipes.usable.map(recipe => recipe.id), (ids, before) => {
+    keepRecipeScripts(new Set(ids))
+    const left = new Set((before ?? []).filter(id => !ids.includes(id)))
+    if (left.size && timersUserId)
+      void dropTimers(timersUserId, timer => left.has(recipeIdOfKind(timer.kind)))
+  })
 
   /**
    * The host of a part of the account `userId`. After the owner switches accounts, the part reads as gone, and its
@@ -137,11 +182,9 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
         return found && { script: await recipeScriptOf(found.recipe), card: found.card }
       },
       read: stored,
+      // A part that is gone keeps its timers: the next one shows a new part of the card.
       forget: () => {
         runtimes.delete(key)
-        const current = account()
-        if (current)
-          void wakesOf(current).note(place)
       },
       write: async (change) => {
         const part = stored()
@@ -153,11 +196,11 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
           place.partId,
           'state' in change ? change.state : part.state,
           change.text ?? part.text,
-          { ended: change.ended, wake: change.wake },
+          change.ended,
         )
         const current = account()
-        if (current && change.wake !== undefined)
-          await wakesOf(current).note(place, change.wake?.at)
+        if (current && (change.timers || change.ended))
+          await keepTimers(current, place, part, change)
       },
       capability: (kind) => {
         const permission = owner()?.recipe.permissions?.find(entry => entry.kind === kind)
@@ -200,8 +243,12 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
         if (found)
           reportListeners.forEach(listener => listener({ sessionId: place.sessionId, recipe: found.recipe.name, recipeId: found.recipe.id, text }))
       },
-      // The stage holds the voice and the model of the character, so it plays an act as it plays a reply.
-      act: act => actListeners.forEach(listener => listener({ sessionId: place.sessionId, ...act })),
+      // The stage holds the voice and the model of the character, so it plays an act as it plays a reply. A background
+      // task runs out of sight and never speaks, so its cards do not move the character either.
+      act: (act) => {
+        if (!sessions.sessionMetas[place.sessionId]?.task)
+          actListeners.forEach(listener => listener({ sessionId: place.sessionId, ...act }))
+      },
     }
   }
 
@@ -231,7 +278,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   /**
    * Runs an event in the runtime of a part. An event of the hand returns the effects that need the hand in the view: a
    * message of the owner, a file to open, and a file to save. A drag passes the state that it draws now as `base`. An
-   * event of the model, in a turn, applies only its update, its end, and its wake.
+   * event of the model works as a press of the owner, and its result gives the model the ask and the report of the card.
    */
   async function dispatch(place: CardPlace, event: CardEvent, origin: 'hand' | 'model', base?: { state: unknown, text: string }): Promise<CardDispatchResult> {
     const result = await runtimeOf(place).runtime.dispatch(event, origin, { base })
@@ -244,48 +291,215 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     await runtimes.get(cardPlaceKey(place))?.runtime.decide(choice)
   }
 
-  /** Arms the wake that a part stores, for example when it shows. A due wake fires now. */
-  async function resume(place: CardPlace) {
-    // A part without a wake needs no runtime until an event comes.
-    if (runtimes.has(cardPlaceKey(place)) || hostOf(place, sessions.index?.userId).read()?.wake)
-      await runtimeOf(place).runtime.resume()
+  /** Shows the timers of the account in every window. */
+  async function publishTimers(userId: string) {
+    const entries = await timersOf(userId).list()
+    if (timersUserId !== userId)
+      return
+    timers.value = entries.flatMap(timer => timer.name !== undefined
+      ? [{
+          key: cardTimerKey(timer),
+          recipeId: recipeIdOfKind(timer.kind),
+          name: timer.name,
+          at: timer.at,
+          sessionId: timer.sessionId,
+          ...(timer.repeat ? { repeat: timer.repeat } : {}),
+          ...(timer.missed !== undefined ? { missed: timer.missed } : {}),
+          ...(timer.text !== undefined ? { text: timer.text } : {}),
+        }]
+      : [])
+  }
+
+  function armTimer(userId: string, timer: NamedTimer) {
+    clock.arm(cardTimerKey(timer), timer.at, missed => void fireTimer(userId, timer, missed))
+  }
+
+  /** Removes the timers that `test` picks, and stops them. */
+  async function dropTimers(userId: string, test: (timer: CardTimerEntry) => boolean) {
+    for (const timer of await timersOf(userId).remove(test))
+      clock.disarm(cardTimerKey(timer))
+    await publishTimers(userId)
+  }
+
+  /** Keeps the timers that an event of a part set or stopped. A part that ended keeps none. */
+  async function keepTimers(userId: string, place: CardPlace, part: CardPartView, change: CardPartChange) {
+    const ofPart = cardPlaceKey(place)
+    if (change.ended)
+      await dropTimers(userId, timer => cardPlaceKey(timer) === ofPart)
+    for (const [name, timer] of Object.entries(change.timers ?? {})) {
+      const key = cardTimerKey({ ...place, name })
+      if (!timer) {
+        await dropTimers(userId, entry => cardTimerKey(entry) === key)
+        continue
+      }
+      // The data and the text let a new part of the card take the timer after this part is gone.
+      const entry: NamedTimer = { ...place, name, ...timer, data: toRaw(part).data, text: change.text ?? part.text, characterId: sessions.sessionMetas[place.sessionId]?.characterId }
+      await timersOf(userId).set(entry)
+      armTimer(userId, entry)
+    }
+    await publishTimers(userId)
   }
 
   /**
-   * Arms the wakes of every part of the current account that waits for one, also in sessions that no window opened since
-   * the start. The context that takes the speech player calls it at the start and after the owner switches accounts, as
-   * the runtimes live there. A part that is gone leaves the index.
+   * The part that a timer notifies now. A part whose chat was archived or deleted, or whose message was deleted, is gone.
+   * Then a new part of the card, with the data and the text of the old one, shows in the conversation that the
+   * character uses now, and every timer of the old part moves to it. A timer of a character that is gone leaves.
+   */
+  async function placeOfTimer(userId: string, timer: NamedTimer): Promise<CardPlace | undefined> {
+    const place = { sessionId: timer.sessionId, messageId: timer.messageId, partId: timer.partId, kind: timer.kind }
+    const ofPart = cardPlaceKey(place)
+    const host = hostOf(place, userId)
+    await host.load?.()
+    if (host.read())
+      return place
+    settle(place)
+    let sessionId: string | undefined
+    try {
+      if (timer.characterId)
+        sessionId = await sessions.ensureCharacterSession(timer.characterId)
+    }
+    catch (error) {
+      console.warn('[cards] A timer found no conversation for a new card:', error)
+    }
+    if (!sessionId) {
+      await dropTimers(userId, entry => cardPlaceKey(entry) === ofPart)
+      return undefined
+    }
+    const fresh = { sessionId, messageId: nanoid(), partId: nanoid(), kind: timer.kind }
+    await sessions.storeMessage(sessionId, {
+      id: fresh.messageId,
+      role: 'assistant',
+      content: '',
+      slices: [{ type: 'part', id: fresh.partId, kind: timer.kind, data: timer.data, text: timer.text ?? '' }],
+      tool_results: [],
+      createdAt: Date.now(),
+    })
+    const index = timersOf(userId)
+    for (const moved of await index.remove(entry => cardPlaceKey(entry) === ofPart)) {
+      clock.disarm(cardTimerKey(moved))
+      const next = { ...moved, sessionId: fresh.sessionId, messageId: fresh.messageId, partId: fresh.partId, characterId: timer.characterId }
+      await index.set(next)
+      if (next.name !== undefined)
+        armTimer(userId, { ...next, name: next.name })
+    }
+    return fresh
+  }
+
+  /**
+   * Fires a timer. A one-shot timer leaves before its event runs, and a repeating one moves to its next time, so an
+   * event that sets the timer again keeps what it set. Only the first time of a repeating timer has the calls of the
+   * press before it.
+   *
+   * A missed time is not made up, and the card gets no event for it. A repeating timer records the last time that it
+   * missed and moves to its next time, and a time that comes on time clears the record. A one-shot timer that missed
+   * stays with its record until the owner removes it.
+   */
+  async function fireTimer(userId: string, timer: NamedTimer, missed: boolean) {
+    if (timersUserId !== userId)
+      return
+    // A recipe that is not usable now has no card to run the event.
+    if (!cardOfKind(recipes.usable, timer.kind)) {
+      await dropTimers(userId, entry => entry.kind === timer.kind)
+      return
+    }
+    const key = cardTimerKey(timer)
+    const now = Date.now()
+    if (timer.repeat) {
+      const { allows: _allows, missed: _missed, ...rest } = timer
+      const next: NamedTimer = { ...rest, at: nextTimeOf(timer.at, timer.repeat, now), ...(missed ? { missed: lastTimeOf(timer.at, timer.repeat, now) } : {}) }
+      await timersOf(userId).set(next)
+      armTimer(userId, next)
+    }
+    else if (missed) {
+      await timersOf(userId).set({ ...timer, missed: timer.at })
+    }
+    else {
+      await timersOf(userId).remove(entry => cardTimerKey(entry) === key)
+    }
+    if (missed) {
+      await publishTimers(userId)
+      return
+    }
+    const place = await placeOfTimer(userId, timer)
+    await publishTimers(userId)
+    if (!place)
+      return
+    await runtimeOf(place).runtime.dispatch({ name: timer.name, value: timer.value }, 'wake', { allows: [...(timer.allows ?? [])] })
+    settle(place)
+  }
+
+  /**
+   * Gives a name to a timer that a part keeps in its `wake`, from the part. It returns undefined while the session of the
+   * part does not load, so the timer waits for the next start. A part that is surely gone drops it: its session was
+   * deleted, or its session loaded without the part.
+   */
+  async function namedTimerOf(userId: string, timer: CardTimerEntry): Promise<NamedTimer | undefined> {
+    const index = timersOf(userId)
+    const key = cardTimerKey(timer)
+    if (sessions.sessionMetas[timer.sessionId] && !sessions.getSessionMessagesIfLoaded(timer.sessionId))
+      await sessions.loadSession(timer.sessionId)
+    const messages = sessions.getSessionMessagesIfLoaded(timer.sessionId)
+    const part = messages && livePartOf(messages, timer.messageId, timer.partId)
+    const raw = part ? toRaw(part) : undefined
+    const wake = raw?.wake
+    if (!raw || !wake) {
+      if (!sessions.sessionMetas[timer.sessionId] || messages)
+        await index.remove(entry => cardTimerKey(entry) === key)
+      return undefined
+    }
+    const named: NamedTimer = {
+      ...timer,
+      name: wake.name,
+      value: wake.value,
+      at: wake.at,
+      ...(wake.allows ? { allows: [...wake.allows] } : {}),
+      data: raw.data,
+      text: raw.text,
+      characterId: sessions.sessionMetas[timer.sessionId]?.characterId,
+    }
+    await index.remove(entry => cardTimerKey(entry) === key)
+    await index.set(named)
+    return named
+  }
+
+  /**
+   * Arms the timers of the current account, also of parts in sessions that no window opened since the start. The
+   * context that takes the speech player calls it at the start and after the owner switches accounts, as the runtimes
+   * live there. A due timer fires at once.
    */
   async function resumeAll() {
-    // The session index of the account loads while the app starts and after a switch of accounts. Before it, no part is
-    // found, and its wake would leave the index.
+    // The session index of the account loads while the app starts and after a switch of accounts. The recipes load too,
+    // because a timer whose recipe is not read yet finds no card.
     await until(() => sessions.isReady && Boolean(sessions.index)).toBe(true)
+    await recipes.ready()
     const userId = sessions.index?.userId
     if (!userId)
       return
-    // The runtimes of another account stop. Their wakes stay in the index of their account for its next start.
+    // The runtimes and the timers of another account stop. Its timers stay in the index of that account.
     for (const [key, entry] of runtimes) {
       if (entry.userId === userId)
         continue
       entry.runtime.dispose()
       runtimes.delete(key)
     }
-    for (const entry of await wakesOf(userId).list()) {
+    clock.dispose()
+    timersUserId = userId
+    for (const timer of await timersOf(userId).list()) {
       // A switch of accounts during the loop leaves the rest for the resume of that account.
       if (sessions.index?.userId !== userId)
         return
-      const place = { sessionId: entry.sessionId, messageId: entry.messageId, partId: entry.partId, kind: entry.kind }
-      const { runtime, host } = runtimeOf(place)
-      await runtime.resume()
-      if (host.read()?.wake)
-        continue
-      // A wake leaves the index only when its part is surely gone: its session was deleted, or its session loaded
-      // without the part. A session that did not load keeps its wakes for the next start.
-      const gone = !sessions.sessionMetas[place.sessionId] || sessions.getSessionMessagesIfLoaded(place.sessionId) !== undefined
-      settle(place)
-      if (gone)
-        await wakesOf(userId).note(place)
+      const named = timer.name === undefined ? await namedTimerOf(userId, timer) : { ...timer, name: timer.name }
+      // A one-shot timer that missed has no time to fire. It waits for the owner to remove it.
+      if (named && (named.repeat || named.missed === undefined))
+        armTimer(userId, named)
     }
+    await publishTimers(userId)
+  }
+
+  /** Stops a timer that a list shows, or removes a one-shot timer that missed. */
+  async function stopTimer(key: string) {
+    if (timersUserId)
+      await dropTimers(timersUserId, timer => cardTimerKey(timer) === key)
   }
 
   /**
@@ -321,8 +535,12 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       const message = messages.findLast(entry => entry.role === 'assistant' && entry.slices?.some(slice => slice.type === 'part' && slice.id === part.partId))
       if (!message?.id)
         continue
-      for (const event of part.events)
-        await dispatch({ sessionId, messageId: message.id, partId: part.partId, kind: part.kind }, event, 'model')
+      // The reply ended, so no model reads the results of these events. Their asks and reports go out from the host.
+      const place = { sessionId, messageId: message.id, partId: part.partId, kind: part.kind }
+      for (const event of part.events) {
+        await runtimeOf(place).runtime.dispatch(event, 'model', { afterReply: true })
+        settle(place)
+      }
     }
   }
 
@@ -343,15 +561,15 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     return () => actListeners.delete(listener)
   }
 
-  return { held, dispatch, decide, resume, resumeAll, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
+  return { held, timers, dispatch, decide, resumeAll, stopTimer, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
 }, {
   synced: {
     // The runtimes, their timers, and their calls live in the context of the chat turns, so each part runs once.
     actions: {
       dispatch: inSpeechPlayer,
       decide: inSpeechPlayer,
-      resume: inSpeechPlayer,
       resumeAll: inSpeechPlayer,
+      stopTimer: inSpeechPlayer,
     },
     state: true,
   },

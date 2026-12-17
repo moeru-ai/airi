@@ -1,19 +1,22 @@
 import type { Emotion } from '../../constants/emotions'
-import type { ChatHistoryItem, ChatPartWake, ChatSlicesPart } from '../../types/chat'
-import type { CardAction, CardEffects, CardEvent, CardFetchRequest, CardScript } from './script'
+import type { ChatHistoryItem, ChatSlicesPart } from '../../types/chat'
+import type { CardAction, CardEffects, CardEvent, CardFetchRequest, CardScript, CardWakeRepeat } from './script'
 
 import { addMilliseconds } from 'date-fns'
 import { millisecondsInMinute } from 'date-fns/constants'
 
+import { firstTimeOf } from './card-timers'
 import { WAKE_MIN_MS } from './script'
 
 /**
  * Where an event comes from. The origin decides which effects of the event apply:
  * - `hand`: a press, the end of a drag or a pinch, a field, or a file that the owner picked. Every effect applies.
  * - `answer`: the answer of an ask or the response of a fetch. Every effect applies, except `send`, `open`, and `save`.
- * - `wake`: a wake of the card. The same effects as an answer apply.
- * - `model`: an event from the model in a turn, for the owner. The effects of a press apply, except `send`, `open`, and
- *   `save`. Its ask and its report go back to the model in the result, because the model is in the turn.
+ * - `wake`: a timer of the card fires. The same effects as an answer apply.
+ * - `model`: an event from the model in a turn, for the owner. The effects of a press apply. Its ask and its report go
+ *   back to the model in the result, because the model is in the turn. Its fetch uses the call that the part makes
+ *   without a press, at most once a minute. An event that sends, opens, or saves changes nothing, and the result asks
+ *   the owner to press it on the card, because these effects need the hand of the owner.
  */
 export type CardEventOrigin = 'hand' | 'answer' | 'wake' | 'model'
 
@@ -46,7 +49,16 @@ export interface CardPartView {
   /** Undefined before the first event. */
   state?: unknown
   text: string
-  wake?: ChatPartWake
+}
+
+/** A timer that a card set, as its owner keeps it. Its event is `{ name, value }`, with the name of the timer. */
+export interface CardTimer {
+  /** When it fires next, in milliseconds since the Unix epoch. */
+  at: number
+  value?: unknown
+  repeat?: CardWakeRepeat
+  /** The calls that the press before it still allows. Only the first time of a repeating timer gets them. */
+  allows?: CardCall[]
 }
 
 /**
@@ -55,12 +67,15 @@ export interface CardPartView {
  */
 export type CardRefusal = 'owner' | 'missing' | 'limit' | 'replaced'
 
-/** A change of the part. A `wake` of null removes the wake that waits. */
+/**
+ * A change of the part. `timers` sets the timers of the part by name, or removes one with null. A part that ended keeps
+ * no timers.
+ */
 export interface CardPartChange {
   state?: unknown
   text?: string
   ended?: true
-  wake?: ChatPartWake | null
+  timers?: Record<string, CardTimer | null>
 }
 
 /** What the runtime of a part reaches outside it. The chat and a preview each give their own. */
@@ -71,7 +86,7 @@ export interface CardPartHost {
   load?: () => Promise<void>
   /** The part now. Undefined when the part takes no more events: it ended, its chat is archived, or it is gone. */
   read: () => CardPartView | undefined
-  /** The part takes no more events, for example after a wake found it deleted. The owner of the runtime drops it. */
+  /** The part takes no more events, for example after its chat was archived. The owner of the runtime drops it. */
   forget?: () => void
   write: (change: CardPartChange) => Promise<void>
   capability: (kind: CardHeldKind | 'files') => CardCapability
@@ -105,7 +120,7 @@ export interface CardHandEffects {
 export interface CardModelEffects {
   ask?: { prompt: string, name: string }
   report?: string
-  /** The effects that wait for a press of the owner in the view. */
+  /** The effects that need a press of the owner. The event changed nothing, so the owner presses it on the card. */
   press?: Array<'send' | 'open' | 'save'>
 }
 
@@ -139,9 +154,6 @@ function lineOf(answer: unknown) {
   return typeof line === 'string' && line.trim() ? line : undefined
 }
 
-/** The longest time between two reads of the clock while a wake waits. A reminder is right to the minute. */
-const WAKE_CHECK_MS = millisecondsInMinute
-
 /** Each press of the owner allows one of each call in the events that follow from it. */
 const PRESS_ALLOWS: readonly CardCall[] = ['ask', 'fetch', 'report']
 
@@ -168,19 +180,16 @@ interface HeldUse {
  * in Settings. A view only draws the part and sends the events of the hand.
  *
  * A press of the owner allows one ask, one fetch, and one report in the events that follow from it, its answers and
- * its wakes. The events of one press share one budget: each event takes its calls before its wake and its answers get
- * what is left. A wake that a restart arms again gets what was left when the wake was stored. Without a press, a part
- * makes each kind of call at most once a minute. A call over that comes back to the card as a refusal, and an event
- * that brings a refusal makes no call, so a card never calls in a loop.
+ * its wakes. The events of one press share one budget: each event takes its calls before its timer and its answers
+ * get what is left. A timer keeps what was left when it was set, also across a restart. Without a press, a part makes
+ * each kind of call at most once a minute. A call over that comes back to the card as a refusal, and an event that
+ * brings a refusal makes no call, so a card never calls in a loop.
  *
- * The part keeps at most one wake and one use that waits for the owner. A new one replaces the old one. The wake is
- * stored in the part, so it fires again after a restart. `dispose` stops the wake and the calls on their way, and the
- * part keeps what it stored.
+ * The runtime gives the timers that an event sets to the host in `CardPartChange.timers`. The owner of the runtime keeps
+ * and fires them, also after the part is gone. The part keeps at most one use that waits for the owner, and a new one
+ * replaces the old one. `dispose` stops the calls on their way, and the part keeps what it stored.
  */
 export class CardPartRuntime {
-  private timer: ReturnType<typeof setTimeout> | undefined
-  /** The time of the wake that the timer waits for. */
-  private armedAt: number | undefined
   private held: HeldUse | undefined
   private calls = new AbortController()
   /** Events run one at a time, so each one reads the state that the one before it wrote. */
@@ -194,21 +203,14 @@ export class CardPartRuntime {
    * Runs one event. A drag can pass the state that it draws now, so the event reads the state under the hand. An event
    * that brings a refusal is `quiet`: it makes no call. `allows` is the budget of the press that the event follows
    * from, and the event takes its calls from that same array. `line` is the line of the answer of an ask, which the
-   * character says with the emotion of the event.
+   * character says with the emotion of the event. `afterReply` marks an event of the model that waited for the end of
+   * its reply: no model reads its result, so its ask and its report go out as the calls of an answer do.
    */
-  dispatch(event: CardEvent, origin: CardEventOrigin, options: { base?: { state: unknown, text: string }, allows?: CardCall[], quiet?: true, line?: string } = {}): Promise<CardDispatchResult> {
+  dispatch(event: CardEvent, origin: CardEventOrigin, options: { base?: { state: unknown, text: string }, allows?: CardCall[], quiet?: true, line?: string, afterReply?: true } = {}): Promise<CardDispatchResult> {
     const allows = options.allows ?? (origin === 'hand' ? [...PRESS_ALLOWS] : [])
-    const run = this.queue.then(() => this.run(event, origin, options.base, allows, options.quiet ?? false, options.line))
+    const run = this.queue.then(() => this.run(event, origin, options.base, allows, options.quiet ?? false, options.line, options.afterReply ?? false))
     this.queue = run.catch(() => {})
     return run
-  }
-
-  /** Arms the wake that the part stores, for example after a restart. A wake that is due fires now. */
-  async resume() {
-    await this.host.load?.()
-    const wake = this.host.read()?.wake
-    if (wake && this.armedAt !== wake.at)
-      this.arm(wake, [...(wake.allows ?? [])])
   }
 
   /** The answer of the owner to a use that waits. */
@@ -231,9 +233,6 @@ export class CardPartRuntime {
   }
 
   dispose() {
-    clearTimeout(this.timer)
-    this.timer = undefined
-    this.armedAt = undefined
     this.calls.abort()
     this.calls = new AbortController()
     if (this.held)
@@ -241,7 +240,7 @@ export class CardPartRuntime {
     this.held = undefined
   }
 
-  private async run(event: CardEvent, origin: CardEventOrigin, base: { state: unknown, text: string } | undefined, allows: CardCall[], quiet: boolean, line: string | undefined): Promise<CardDispatchResult> {
+  private async run(event: CardEvent, origin: CardEventOrigin, base: { state: unknown, text: string } | undefined, allows: CardCall[], quiet: boolean, line: string | undefined, afterReply: boolean): Promise<CardDispatchResult> {
     await this.host.load?.()
     const part = this.host.read()
     if (!part) {
@@ -258,6 +257,11 @@ export class CardPartRuntime {
     if ('problem' in outcome)
       return { status: 'problem', problem: outcome.problem }
     const effects: CardEffects = outcome.effects ?? {}
+    // A send, an open, or a save needs the hand of the owner. An event of the model with one of them changes nothing, so
+    // the owner presses it on the card and gets all of its effects at once, for example "Finish and export".
+    const press = (['send', 'open', 'save'] as const).filter(effect => effects[effect] !== undefined)
+    if (origin === 'model' && press.length)
+      return { status: 'done', changed: false, text: part.text, ...(afterReply ? {} : { model: { press } }) }
     // The state under the hand is stored at the end of a drag, also when the end itself changes nothing.
     const update = effects.update ?? (base && { state: base.state, text: base.text })
     const text = update?.text ?? part.text
@@ -267,28 +271,26 @@ export class CardPartRuntime {
       change.state = update.state
       change.text = text
     }
-    // An event that brings a refusal calls nothing. The model is in its turn, so its ask and its report go back to it in
-    // the result. The calls take their share before the wake stores what is left.
-    const fromModel = origin === 'model'
-    const calls = !fromModel && !quiet
+    // An event that brings a refusal calls nothing. The model reads the result only while its reply runs, so then its ask
+    // and its report go back to it. The calls take their share before a timer stores what is left.
+    const toModel = origin === 'model' && !afterReply
+    const calls = !toModel && !quiet
     const report = calls && effects.report && this.take(allows, 'report') ? effects.report : undefined
     // An answer cannot reach a part that ended, so an ended part asks and fetches nothing.
     const askCall = calls && !effects.end && effects.ask ? { ...effects.ask, taken: this.take(allows, 'ask') } : undefined
     const fetchCall = !quiet && !effects.end && effects.fetch ? { request: effects.fetch, taken: this.take(allows, 'fetch') } : undefined
 
-    // A wake that fires leaves the part, unless the event asks for the next one.
-    if (origin === 'wake')
-      change.wake = null
     if (effects.end) {
       change.ended = true
-      change.wake = null
+    }
+    else if (effects.wake && 'stop' in effects.wake) {
+      change.timers = { [effects.wake.name]: null }
     }
     else if (effects.wake) {
-      // A wake at a time comes no sooner than the shortest wake after now.
-      const at = 'at' in effects.wake ? Math.max(effects.wake.at, Date.now() + WAKE_MIN_MS) : addMilliseconds(Date.now(), effects.wake.after).getTime()
-      change.wake = { at, name: effects.wake.name, value: effects.wake.value }
-      if (allows.length)
-        change.wake.allows = [...allows]
+      // A timer at a time comes no sooner than the shortest wake after now. A repeat on days starts on one of them.
+      const { name, value, repeat } = effects.wake
+      const start = 'at' in effects.wake ? Math.max(effects.wake.at, Date.now() + WAKE_MIN_MS) : addMilliseconds(Date.now(), effects.wake.after).getTime()
+      change.timers = { [name]: { at: firstTimeOf(start, repeat), value, ...(repeat ? { repeat } : {}), ...(allows.length ? { allows: [...allows] } : {}) } }
     }
     // The storage is local data like the state, so every origin keeps it, an event of the model included.
     if (effects.store)
@@ -305,17 +307,14 @@ export class CardPartRuntime {
     if (effects.act || line)
       this.host.act({ ...effects.act, ...(line ? { line } : {}) })
     const model: CardModelEffects = {}
-    if (fromModel) {
+    if (toModel) {
       if (effects.ask && !effects.end)
         model.ask = { prompt: effects.ask.prompt, name: effects.ask.name ?? 'answer' }
       if (effects.report)
         model.report = effects.report
-      const press = (['send', 'open', 'save'] as const).filter(effect => effects[effect] !== undefined)
-      if (press.length)
-        model.press = press
     }
     // The model reads the actions of the part as the event left it, where it acts next.
-    const listed = fromModel && !effects.end ? loaded.script.explainActions(part.data, update ? update.state : state, loaded.card, effects.store ? effects.store.value : stored) : undefined
+    const listed = toModel && !effects.end ? loaded.script.explainActions(part.data, update ? update.state : state, loaded.card, effects.store ? effects.store.value : stored) : undefined
 
     // The last press of a card can end it and give a file or a message at once, for example "Finish and export".
     const hand: CardHandEffects = {}
@@ -341,10 +340,6 @@ export class CardPartRuntime {
       this.dispose()
       return done
     }
-    if (change.wake)
-      this.arm(change.wake, allows)
-    else if (change.wake === null)
-      this.disarm()
 
     if (askCall) {
       const { prompt, name = 'answer', taken } = askCall
@@ -422,29 +417,5 @@ export class CardPartRuntime {
     if (signal.aborted)
       return
     await this.dispatch({ name: request.name, value: 'value' in response ? response.value : { error: response.error } }, 'answer', { allows })
-  }
-
-  /** Arms a wake. It fires with `allows`, the budget of the press that its event follows from. */
-  private arm(wake: ChatPartWake, allows: CardCall[]) {
-    this.disarm()
-    this.armedAt = wake.at
-    const fire = () => {
-      this.timer = undefined
-      this.armedAt = undefined
-      void this.dispatch({ name: wake.name, value: wake.value }, 'wake', { allows })
-    }
-    // A timer counts the time that the device is awake, and a delay past 24.8 days overflows. The wake reads the clock
-    // at least once a minute, so it fires within a minute of its time after a sleep or a change of the clock.
-    const check = () => {
-      const left = wake.at - Date.now()
-      this.timer = left > WAKE_CHECK_MS ? setTimeout(check, WAKE_CHECK_MS) : setTimeout(fire, Math.max(0, left))
-    }
-    check()
-  }
-
-  private disarm() {
-    clearTimeout(this.timer)
-    this.timer = undefined
-    this.armedAt = undefined
   }
 }

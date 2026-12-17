@@ -85,7 +85,7 @@ export function replyPartOf(slice: ChatSlices, index: number): BubblePart | unde
     case 'choices':
       return { id, kind: 'choices', data: { questions: slice.questions }, state: slice.answers, text: questionsText(slice) }
     case 'part':
-      return { id: slice.id, kind: slice.kind, data: slice.data, state: slice.state, text: slice.text, ended: slice.ended, wake: slice.wake }
+      return { id: slice.id, kind: slice.kind, data: slice.data, state: slice.state, text: slice.text, ended: slice.ended }
     default:
       return undefined
   }

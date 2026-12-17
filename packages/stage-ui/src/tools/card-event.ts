@@ -24,10 +24,11 @@ const cardEventParameters = strictObject({
  * What the tool returns. The model reads it as JSON.
  * - `updated`: the card took the event and shows `text` now.
  * - `unchanged`: the card took the event and changed nothing.
- *
- * Both carry what the card gives back to the model (see `CardModelEffects`) and the actions that the card takes now.
  * - `waits`: the card shows in the reply that the model writes now. It takes the event when the reply ends.
  * - `problems`: the event did not reach a card. Nothing changed.
+ *
+ * `updated` and `unchanged` carry what the card gives back to the model (see `CardModelEffects`) and the actions that
+ * the card takes now.
  */
 type CardEventResult
   = | ({ status: 'updated' | 'unchanged', text: string, actions?: CardAction[] } & CardModelEffects)
@@ -53,12 +54,13 @@ function partOf(messages: readonly ChatHistoryItem[], kind: string, partId: stri
  * in place, so a game keeps one board. The model writes no state itself: only the update of the script reaches the part.
  *
  * An event from the model works as a press of the owner, because the model acts for the owner. Its ask and its report
- * come back in the result, and the model answers an ask with the event that it names. A send, an open, or a save waits
- * for a press of the owner. A part that ended takes no events.
+ * come back in the result, and the model answers an ask with the event that it names. Its fetch uses the call that the
+ * card makes without a press, at most once a minute. An event with a send, an open, or a save changes nothing, and
+ * waits for a press of the owner. A part that ended takes no events.
  *
  * A part that the reply of this turn shows is stored only when the reply ends, and the runtime reads stored parts. Its
  * events wait in `dispatchAfterReply` until then. Such a part is the latest of its kind, so an event without a part goes
- * to it.
+ * to it. No model reads the results of these events, so their asks and reports go out as they do after a press.
  */
 export async function createCardEventTool(options: {
   recipes: readonly Recipe[]
@@ -79,8 +81,9 @@ export async function createCardEventTool(options: {
         'Sends an event to a card that this conversation shows, as if the card got it, for example your move in a game that its card shows. The card changes in place, so do not show a new part for it.',
         'Use it when the owner asks you to do something on a card, when the steps of a recipe say so, when a card sent you a message that needs your answer in that card, or to start a card that you showed.',
         'A card that lists actions takes them as events: the results of builtIn_showPart and of this tool list them, with the shape of their values. For a card without actions, read its events with builtIn_readRecipe.',
-        'The event works as a press of the owner. The result gives back what the card asks you, which you answer with the event that `ask.name` names, what it reports, and in `press` what waits for the owner to press on the card.',
-        'A card that you show in this reply takes the event when the reply ends, so the result does not say its text yet.',
+        'The event works as a press of the owner. The result gives back what the card asks you, which you answer with the event that `ask.name` names, and what it reports. A fetch of the event uses the call that the card makes without a press, at most once a minute.',
+        'An event that sends a message, opens a file, or saves a file changes nothing. `press` in the result names it, so ask the owner to press it on the card.',
+        'A card that you show in this reply takes the event when the reply ends, so the result does not say its text yet. Its ask and its report then go out as they do after a press of the owner.',
         `The kinds: ${cards.map(({ recipe, kind }) => `${kind} (recipe "${recipe.name}")`).join(', ')}.`,
       ].join('\n'),
       parameters: await toJsonSchema(cardEventParameters),
