@@ -25,7 +25,6 @@
     "@electric-sql/pglite": "catalog:",
     "@guiiai/logg": "catalog:",
     "@moeru/std": "catalog:",
-    "@velin-dev/core": "catalog:",
     "@xsai/text": "catalog:",
     "@xsai/text-chat": "catalog:",
     "best-effort-json-parser": "catalog:",
