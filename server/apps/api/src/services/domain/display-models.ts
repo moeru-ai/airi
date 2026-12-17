@@ -8,7 +8,7 @@ import type { UploadSessionService } from './upload-sessions'
 
 import { Buffer } from 'node:buffer'
 
-import { ApiError, createBadRequestError, createConflictError, createNotFoundError, createPayloadTooLargeError, createPaymentRequiredError } from '@proj-airi/backend-shared/http'
+import { ApiError, createBadRequestError, createConflictError, createNotFoundError, createPayloadTooLargeError, createPaymentRequiredError, createTooManyRequestsError } from '@proj-airi/backend-shared/http'
 import { isAfter } from 'date-fns'
 import { and, eq, isNull, ne, sql } from 'drizzle-orm'
 
@@ -146,9 +146,13 @@ export function createDisplayModelService(
           .select({ ready: sql<number>`coalesce(sum(${displayModels.byteSize}), 0)::float8` })
           .from(displayModels)
           .where(and(eq(displayModels.ownerId, ownerId), eq(displayModels.status, 'ready'), isNull(displayModels.deletedAt), ne(displayModels.id, input.id)))
-        const reserved = await uploads.reservedBytes(tx, ownerId, PURPOSE)
-        if (ready + reserved + input.byteSize > limits.quotaBytes)
+        const reserved = await uploads.reservedBytes(tx, ownerId, PURPOSE, input.id)
+        const required = ready + reserved.total + input.byteSize
+        if (required - reserved.subject > limits.quotaBytes)
           throw createPaymentRequiredError('The display model storage quota is full', { code: 'DISPLAY_MODEL_QUOTA_EXCEEDED' })
+        // Keep every signed target charged until it expires. Only the retry needs to wait.
+        if (required > limits.quotaBytes)
+          throw createTooManyRequestsError('Wait for earlier uploads of this model to expire before retrying.')
 
         await tx.insert(displayModels).values({
           id: input.id,

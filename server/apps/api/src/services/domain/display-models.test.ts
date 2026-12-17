@@ -178,10 +178,36 @@ describe('displayModelService', () => {
     const first = await service.reserveUpload('owner', reserveInput())
     const retry = await service.reserveUpload('owner', reserveInput(zipBytes, { requestId: 'another-request' }))
     expect(retry.upload!.uploadId).not.toBe(first.upload!.uploadId)
-    await expect(service.reserveUpload('owner', reserveInput(zipBytes, { requestId: 'third-request' }))).rejects.toMatchObject({ statusCode: 402 })
+    await expect(service.reserveUpload('owner', reserveInput(zipBytes, { requestId: 'third-request' }))).rejects.toMatchObject({ statusCode: 429 })
     const sessions = await db.select().from(schema.uploadSessions)
     expect(sessions).toHaveLength(2)
     expect((await service.reserveUpload('owner', reserveInput())).upload!.uploadId).toBe(first.upload!.uploadId)
+  })
+
+  it('lets a legacy client retry at quota after its earlier target expires', async () => {
+    const service = createService({ maxFileBytes: zipBytes.length, quotaBytes: zipBytes.length })
+    const { upload: first } = await service.reserveUpload('owner', reserveInput())
+    await expect(service.reserveUpload('owner', reserveInput(zipBytes, { requestId: 'retry' }))).rejects.toMatchObject({
+      statusCode: 429,
+    })
+    expect(store.targets).toHaveLength(1)
+    await db.update(schema.uploadSessions).set({ expiresAt: new Date(0) }).where(eq(schema.uploadSessions.id, first!.uploadId))
+    await expect(upload(service, 'owner', zipBytes, { requestId: 'next-retry' })).resolves.toMatchObject({ id: 'display-model-a' })
+  })
+
+  it('returns 402 if the file still exceeds quota without earlier targets for this model', async () => {
+    const larger = Buffer.concat([zipBytes, Buffer.from('x')])
+    const service = createService({ maxFileBytes: larger.length, quotaBytes: zipBytes.length * 2 })
+    await upload(service, 'owner', zipBytes, { id: 'display-model-b', requestId: 'other-model' })
+    await service.reserveUpload('owner', reserveInput())
+
+    await expect(service.reserveUpload('owner', reserveInput(larger, { requestId: 'larger' }))).rejects.toMatchObject({
+      statusCode: 402,
+      errorCode: 'PAYMENT_REQUIRED',
+      details: { code: 'DISPLAY_MODEL_QUOTA_EXCEEDED' },
+    })
+    expect(store.targets).toHaveLength(2)
+    expect(await db.select().from(schema.uploadSessions)).toHaveLength(2)
   })
 
   it('refuses to re-sign expired and aborted requests', async () => {

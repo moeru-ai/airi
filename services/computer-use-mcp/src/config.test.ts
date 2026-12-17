@@ -90,6 +90,15 @@ describe('resolveComputerUseConfig', () => {
     expect(config.browserDomBridge.requestTimeoutMs).toBe(4500)
   })
 
+  it.runIf(process.platform === 'win32')('ignores a POSIX SHELL on Windows but honors the Terminal override', () => {
+    process.env.SHELL = '/bin/zsh'
+    delete process.env.COMPUTER_USE_TERMINAL_SHELL
+    expect(resolveComputerUseConfig().terminalShell).toBe('powershell.exe')
+
+    process.env.COMPUTER_USE_TERMINAL_SHELL = 'pwsh.exe'
+    expect(resolveComputerUseConfig().terminalShell).toBe('pwsh.exe')
+  })
+
   it('configures the real AUV Windows executor and its owned store', () => {
     process.env.COMPUTER_USE_EXECUTOR = 'auv'
 
