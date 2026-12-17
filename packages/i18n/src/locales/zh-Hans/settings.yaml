@@ -347,7 +347,7 @@ live2d:
     render-scale:
       title: 渲染缩放
     fps:
-      description: 限制渲染帧率
+      description: 待机时以 30 FPS 播放，1 分钟后降至 15 FPS。选择 ∞ 可关闭限帧。
     shadow: 投影
     reset-parameters: 重置为默认参数
   clear-model-cache: 清除模型缓存

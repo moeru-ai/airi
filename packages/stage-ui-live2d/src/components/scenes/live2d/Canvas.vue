@@ -8,6 +8,8 @@ import { coverRect } from '@proj-airi/stage-shared'
 import { Live2DModel } from 'pixi-live2d-display/cubism4'
 import { onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 
+import { defaultLive2DMaxFps } from '../../../composables/live2d/frame-rate'
+
 const props = withDefaults(defineProps<{
   width: number
   height: number
@@ -20,7 +22,7 @@ const props = withDefaults(defineProps<{
   maxFps?: number
 }>(), {
   resolution: 2,
-  maxFps: 0,
+  maxFps: defaultLive2DMaxFps,
 })
 
 const emit = defineEmits<{
@@ -192,7 +194,8 @@ function handleResize() {
   // The compositor takes whatever the drawing buffer holds when the frame paints, and
   // resizing it reallocates it empty. The ticker repaints only on its next frame, which
   // `settings/live2d/max-fps` makes it skip, so the resized frame is drawn here instead.
-  renderStage?.()
+  if (pixiApp.value?.ticker.started)
+    renderStage?.()
 
   // The CSS styles handle the display size, so we don't need to manually set view dimensions
 }
