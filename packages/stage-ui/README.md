@@ -134,6 +134,7 @@ Locale or client changes abort in-flight requests and clear previous entries. Re
 `StageAnnouncements` displays active announcements and reports active count and unread status to its host menu.
 Host menus show an unread dot until the user views every active announcement.
 An active announcement with `autoOpen: true` opens automatically once until the user views or closes it.
+Automatic opening pauses while `StartupOverlay` is covering the stage or while onboarding is pending or open, so announcements wait until setup finishes without consuming their auto-open chance early.
 `useAnnouncementReadState` syncs read IDs through Cloud (`GET` and `POST /v1/announcements/reads`) for signed-in accounts and falls back to local storage for guests.
 Stage Web mounts `StageAnnouncements` only while the `cloud-announcements` Cloud feature flag is enabled, so disabled clients do not poll Cloud.
 
