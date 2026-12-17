@@ -15,6 +15,7 @@ describe('saved TypeScript reference evidence', () => {
     await mkdir(join(project, 'src'))
     await writeFile(join(project, 'src', 'origin.ts'), 'export interface Foo { n: number }\nexport const value = 1')
     await writeFile(join(project, 'src', 'extra.d.ts'), 'declare const other: number')
+    await writeFile(join(project, 'src', 'ambient.d.ts'), 'declare module "fixture-pkg" { export function f(): number; export interface Foo {} }')
     return () => rm(directory, { recursive: true })
   })
 
@@ -72,6 +73,27 @@ describe('saved TypeScript reference evidence', () => {
     const complete = await lookup(source, 2, 0, ['extra.d.ts'])
     expect(complete.status).toBe('resolved')
     expect(complete.candidates).toEqual(limited.candidates)
+  })
+
+  // https://github.com/moeru-ai/airi/pull/3813#discussion_r4960271011
+  // ROOT CAUSE:
+  //
+  // File resolution misses ambient modules. Use the checker on the selected
+  // saved files to retain verified definitions and namespace aliases.
+  it.each([
+    ['import { f } from "fixture-pkg"', 'f()', 'f', 'ambient.d.ts'],
+    ['import * as ns from "fixture-pkg"', 'ns.f()', 'ns', 'use.js'],
+    ['/** @import * as ns from "fixture-pkg" */', '/** @type {ns.Foo} */', 'ns', 'use.js'],
+  ])('recognizes approved ambient modules in %s (Issue #3813)', async (declaration, usage, token, target) => {
+    const source = `${declaration}\n${usage}`
+    const present = await lookup(source, 1, usage.indexOf(token), ['ambient.d.ts'])
+    expect(present.status).toBe('resolved')
+    expect(present.candidates).toMatchObject([{ filePath: target }])
+
+    // The same file exists on disk but is outside this lookup's snapshot.
+    const omitted = await lookup(source, 1, usage.indexOf(token), [])
+    expect(omitted.status).toBe('partial')
+    expect(omitted.candidates).toEqual([])
   })
 
   it('uses TypeScript line positions after Unicode separators', async () => {

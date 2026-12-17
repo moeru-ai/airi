@@ -77,6 +77,7 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
     paths,
   }
   let incomplete = false
+  const moduleFileResolutions = new Map<ts.StringLiteralLike, boolean>()
   const deadline = performance.now() + 5000
   const host: ts.LanguageServiceHost = {
     getCurrentDirectory: () => root,
@@ -106,22 +107,52 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
       incomplete = true
       return { resolvedTypeReferenceDirective: undefined }
     }),
-    resolveModuleNames: (names, sourceFile) => names.map((name) => {
-      const found = resolveApprovedModule(name, sourceFile)
-      if (!found)
-        incomplete = true
-      return found
+    resolveModuleNameLiterals: (specifiers, sourceFile) => specifiers.map((specifier) => {
+      const resolvedModule = resolveApprovedModule(specifier.text, sourceFile)
+      moduleFileResolutions.set(specifier, !!resolvedModule)
+      return { resolvedModule }
     }),
   }
 
+  function matchesAlias(name: string) {
+    return aliasKeys.some(key => key.endsWith('/*') ? name.startsWith(key.slice(0, -1)) : key === name)
+  }
+
   function resolveApprovedModule(name: string, sourceFile: string) {
-    const allowed = name.startsWith('./') || name.startsWith('../')
-      || aliasKeys.some(key => key.endsWith('/*') ? name.startsWith(key.slice(0, -1)) : key === name)
+    const allowed = name.startsWith('./') || name.startsWith('../') || matchesAlias(name)
     const found = allowed && !name.includes('\\') ? ts.resolveModuleName(name, sourceFile, options, host).resolvedModule : undefined
     return found && files.has(found.resolvedFileName) ? found : undefined
   }
 
-  function isResolvedNamespaceAlias(file: ts.SourceFile, span: ts.TextSpan) {
+  function isApprovedAmbientDeclaration(declaration: ts.Declaration): declaration is ts.ModuleDeclaration {
+    const file = declaration.parent
+    return ts.isModuleDeclaration(declaration) && ts.isStringLiteral(declaration.name)
+      && ts.isSourceFile(file) && !ts.isExternalModule(file) && files.has(file.fileName)
+      && !(file.flags & ts.NodeFlags.JavaScriptFile)
+      && (file.isDeclarationFile || !!(ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient))
+  }
+
+  function hasApprovedModule(checker: ts.TypeChecker, specifier: ts.StringLiteralLike, hasFile: boolean) {
+    const name = specifier.text
+    if (!specifier.parent || ts.isExternalModuleNameRelative(name) || name.includes('\\'))
+      return hasFile
+
+    const mapped = matchesAlias(name)
+    if (mapped && !hasFile)
+      return false
+
+    // The checker can choose an ambient symbol without a file resolution.
+    const declarations = checker.getSymbolAtLocation(specifier)?.declarations
+    // An ambient declaration cannot stand in for an explicit alias.
+    if (mapped)
+      return !declarations?.some(isApprovedAmbientDeclaration)
+
+    return hasFile || !!declarations?.some(declaration =>
+      isApprovedAmbientDeclaration(declaration) && declaration.body && ts.isModuleBlock(declaration.body),
+    )
+  }
+
+  function isResolvedNamespaceAlias(checker: ts.TypeChecker, file: ts.SourceFile, span: ts.TextSpan) {
     const end = span.start + span.length
     const nodes: ts.Node[] = [file]
     let node = nodes.pop()
@@ -130,7 +161,9 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
         const binding = node.importClause?.namedBindings
         if (binding && ts.isNamespaceImport(binding) && ts.isStringLiteral(node.moduleSpecifier)
           && binding.name.getStart(file) === span.start && binding.name.getWidth(file) === span.length) {
-          return !!resolveApprovedModule(node.moduleSpecifier.text, file.fileName)
+          const specifier = node.moduleSpecifier
+          const hasFile = moduleFileResolutions.get(specifier) ?? !!resolveApprovedModule(specifier.text, file.fileName)
+          return hasApprovedModule(checker, specifier, hasFile)
         }
       }
 
@@ -158,6 +191,9 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
     if (!program || !current || (lines[position.line]?.length ?? 0) <= position.character)
       return navigation('partial', stamp)
 
+    const checker = program.getTypeChecker()
+    incomplete ||= [...moduleFileResolutions].some(([specifier, hasFile]) => !hasApprovedModule(checker, specifier, hasFile))
+
     // Check only the virtual program: a missing path reference may hide definitions.
     incomplete ||= program.getSourceFiles().some(file => file.referencedFiles.some((reference) => {
       const path = ts.resolveTripleslashReference(reference.fileName, file.fileName)
@@ -179,7 +215,7 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
       const item = files.get(definition.fileName)
       const file = program.getSourceFile(definition.fileName)
       // TypeScript can point to the import alias even when its module cannot resolve.
-      const target = item && file && (definition.kind !== ts.ScriptElementKind.alias || isResolvedNamespaceAlias(file, definition.textSpan))
+      const target = item && file && (definition.kind !== ts.ScriptElementKind.alias || isResolvedNamespaceAlias(checker, file, definition.textSpan))
         ? locate(item, file, definition.textSpan)
         : undefined
       if (target)

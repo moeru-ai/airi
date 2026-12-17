@@ -229,8 +229,9 @@ node --import tsx scripts/inspect-typescript-reference.ts \
 
 The source and includes are relative to the source directory. The limit is
 64 files, 1 MiB per file, and 4 MiB for the snapshot. The service resolves
-relative specifiers and explicit alias mappings. An alias has an exact key
-and target, or one trailing wildcard on each side. The service does not load
+relative specifiers, explicit alias mappings, and ambient modules declared in
+the listed files. An alias has an exact key and target, or one trailing wildcard
+on each side. The service does not load
 project configs, plugins, packages, or source outside the selected files.
 
 The index revision identifies the captured bytes and compiler settings.
