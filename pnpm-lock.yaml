@@ -6949,6 +6949,12 @@ importers:
         specifier: 'catalog:'
         version: 4.4.3
     devDependencies:
+      '@intlify/core':
+        specifier: 'catalog:'
+        version: 11.4.18
+      '@proj-airi/i18n':
+        specifier: workspace:^
+        version: link:../../packages/i18n
       '@types/ws':
         specifier: 'catalog:'
         version: 8.18.1

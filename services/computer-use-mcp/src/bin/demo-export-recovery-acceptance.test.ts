@@ -11,6 +11,28 @@ describe('isolated SVG export acceptance', () => {
     expect(await runExportRecoveryAcceptance()).toEqual(manifest)
   })
 
+  // https://github.com/moeru-ai/airi/pull/3851#discussion_r4959489465
+  // ROOT CAUSE:
+  // One static page forced all tabs to use Simplified Chinese.
+  // Each response now uses the first browser language and keeps the same read-only state.
+  it('selects the preview language per request without changing the session', async () => {
+    const preview = await startRecoveryPreview()
+    try {
+      for (const [language, expected] of [['en-US', 'en'], ['zh-CN, en;q=0.8', 'zh-Hans'], ['zh-Hans', 'zh-Hans'], ['zh-cn', 'zh-Hans'], ['fr', 'en'], ['*', 'en']]) {
+        const response = await fetch(preview.url, { headers: { 'Accept-Language': language } })
+        expect(response.status).toBe(200)
+        expect(response.headers.get('Content-Language')).toBe(expected)
+        expect(response.headers.get('Vary')).toBe('Accept-Language')
+        await response.text()
+      }
+      const state = await fetch(new URL('/state', preview.url), { headers: { 'Sec-Fetch-Site': 'same-origin', 'X-Airi-Preview': 'init' } })
+      expect(await state.json()).toEqual(manifest.frames[0])
+    }
+    finally {
+      await preview.close()
+    }
+  })
+
   it('serves the same records and checks the third export only once on reconnect', async () => {
     const preview = await startRecoveryPreview()
     try {

@@ -246,6 +246,35 @@ chat:
   web-search-tool-call:
     results: 'Results for "{query}" · {count}'
   export-recovery-preview:
+    local:
+      product: Computer Use
+      scope: Local demo
+      heading: Check drawing exports
+      intro: This demo checks the SVG files it creates. It does not open your drawings.
+      files: Files
+      loading: Reading records
+      writes: Write attempts
+      reads: Read-only checks
+      connecting: Connecting
+      reconnect: Reconnect and check C.svg
+      edit: Change the source of C.svg
+      close: End this check
+      refresh: Read the status again
+      basis: The check compares the source version and the SHA-256 file digest. It does not assess the drawing.
+      javascript: Turn on JavaScript and open the local demo again.
+      unknown: Progress unknown
+      ended: This check ended
+      ended-detail: The records expired. You can close this page.
+      waiting: Check paused
+      waiting-detail: The export request for C.svg arrived, but the connection closed before the reply. Reconnect to read the file without another export.
+      checked: All three files match
+      checked-detail: The version and digest of C.svg match. Change its source to see which records expire.
+      edited: Only the record for C.svg expired
+      edited-detail: The source version changed. The checks for A.svg and B.svg still apply. The demo does not export the files again.
+      mismatch: File digest mismatch
+      mismatch-detail: Check the source of C.svg. The result of the export is unknown.
+      offline: Progress unavailable
+      offline-detail: Read the local status again. This action does not repeat the last request.
     title: Drawing export
     sample: Preview with sample data
     progress: '{count}/{total} checked'

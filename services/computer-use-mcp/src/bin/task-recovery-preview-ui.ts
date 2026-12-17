@@ -1,47 +1,96 @@
-// The local acceptance server exposes these three assets only. No script or style needs an inline CSP exception.
-export const previewHtml = `<!doctype html>
-<html lang="zh-Hans">
+import en from '@proj-airi/i18n/locales/en'
+import zhHans from '@proj-airi/i18n/locales/zh-Hans'
+
+import { createCoreContext, translate } from '@intlify/core'
+import { resolveSupportedLocale } from '@proj-airi/i18n'
+
+const locales = { 'en': en, 'zh-Hans': zhHans }
+
+function html(text: string) {
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
+}
+
+function previewLocale(acceptLanguage?: string) {
+  const primary = acceptLanguage?.split(/[,;]/, 1)[0]?.trim()
+  try {
+    return resolveSupportedLocale(Intl.getCanonicalLocales(primary)[0], Object.keys(locales))
+  }
+  catch {
+    // A wildcard or malformed browser preference is not a language tag.
+    return 'en'
+  }
+}
+
+/** The document owns its labels. Two tabs can use different languages for the same local session. */
+export function previewPage(acceptLanguage?: string) {
+  const locale = previewLocale(acceptLanguage)
+  const context = createCoreContext({ locale, messages: locales, fallbackLocale: 'en' })
+  const t = (key: string, values: Record<string, number> = {}) => String(translate(context, key, values))
+  const local = (key: string) => t(`stage.chat.export-recovery-preview.local.${key}`)
+
+  // The client has no template runtime. Only the three fixture files can contribute to progress.
+  const messages = {
+    progress: [0, 1, 2, 3].map(count => t('stage.chat.export-recovery-preview.progress', { count, total: 3 })),
+    closed: t('stage.chat.export-recovery-preview.closed'),
+    unknown: local('unknown'),
+    labels: {
+      matched: t('stage.chat.export-recovery-preview.state.matched'),
+      unknown: t('stage.chat.export-recovery-preview.state.waiting'),
+      changed: t('stage.chat.export-recovery-preview.state.stale'),
+      mismatch: t('stage.chat.export-recovery-preview.state.mismatch'),
+    },
+    waiting: [local('waiting'), local('waiting-detail')],
+    checked: [local('checked'), local('checked-detail')],
+    edited: [local('edited'), local('edited-detail')],
+    mismatch: [local('mismatch'), local('mismatch-detail')],
+    offline: [local('offline'), local('offline-detail')],
+    ended: [local('ended'), local('ended-detail')],
+  }
+  const document = `<!doctype html>
+<html lang="${locale}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>图纸导出核验 · AIRI</title>
+  <title>${html(local('heading'))} · AIRI</title>
   <link rel="stylesheet" href="/preview.css">
   <script defer src="/preview.js"></script>
 </head>
 <body>
   <main>
     <header>
-      <strong>AIRI</strong><span>Computer Use</span>
-      <span class="scope">本机隔离演示</span>
+      <strong>AIRI</strong><span>${html(local('product'))}</span>
+      <span class="scope">${html(local('scope'))}</span>
     </header>
-    <h1>图纸导出核验</h1>
-    <p class="intro">只核对本次生成的 SVG 样本，不访问你的图纸。</p>
-    <article id="session" aria-busy="true">
-      <section class="report" aria-label="文件清单">
-        <h2>文件清单</h2>
-        <p id="progress" role="status" aria-atomic="true">正在读取记录</p>
+    <h1>${html(local('heading'))}</h1>
+    <p class="intro">${html(local('intro'))}</p>
+    <article id="session" aria-busy="true" data-messages="${html(JSON.stringify(messages))}">
+      <section class="report" aria-label="${html(local('files'))}">
+        <h2>${html(local('files'))}</h2>
+        <p id="progress" role="status" aria-atomic="true">${html(local('loading'))}</p>
         <ul id="files"></ul>
         <dl id="counts" hidden>
-          <div><dt>尝试写入</dt><dd id="writes"></dd></div>
-          <div><dt>只读核验</dt><dd id="reads"></dd></div>
+          <div><dt>${html(local('writes'))}</dt><dd id="writes"></dd></div>
+          <div><dt>${html(local('reads'))}</dt><dd id="reads"></dd></div>
         </dl>
       </section>
       <section class="actions" aria-labelledby="heading">
-        <h2 id="heading" tabindex="-1">正在连接</h2>
+        <h2 id="heading" tabindex="-1">${html(local('connecting'))}</h2>
         <p id="detail"></p>
         <div id="commands">
-          <button type="button" id="reconnect" disabled>重连并只读核验 C.svg</button>
-          <button type="button" id="edit" disabled>模拟修改 C 的源图</button>
-          <button type="button" id="close" disabled>结束本次核验</button>
+          <button type="button" id="reconnect" disabled>${html(local('reconnect'))}</button>
+          <button type="button" id="edit" disabled>${html(local('edit'))}</button>
+          <button type="button" id="close" disabled>${html(local('close'))}</button>
         </div>
-        <button type="button" id="refresh" hidden>重新读取状态</button>
+        <button type="button" id="refresh" hidden>${html(local('refresh'))}</button>
       </section>
     </article>
-    <footer>核验依据：源图版本及导出文件的 SHA-256 摘要。未检查图纸的视觉内容。</footer>
-    <noscript>请启用 JavaScript 后重新打开本机演示。</noscript>
+    <footer>${html(local('basis'))}</footer>
+    <noscript>${html(local('javascript'))}</noscript>
   </main>
 </body>
 </html>`
+  return { locale, document }
+}
 
 export const previewCss = `
 :root {
@@ -116,6 +165,7 @@ export const previewScript = `
 'use strict'
 const byId = id => document.getElementById(id)
 const session = byId('session')
+const messages = JSON.parse(session.dataset.messages)
 const files = byId('files')
 const buttons = [byId('reconnect'), byId('edit'), byId('close')]
 const refresh = byId('refresh')
@@ -133,7 +183,8 @@ function classify(step) {
   return step.result === 'not_verified' ? 'mismatch' : 'unknown'
 }
 
-function show(stage, title, detail) {
+function show(stage) {
+  const [title, detail] = messages[stage]
   session.dataset.stage = stage
   heading.textContent = title
   byId('detail').textContent = detail
@@ -142,14 +193,14 @@ function show(stage, title, detail) {
   if (stage === 'ended' || stage === 'offline') {
     files.replaceChildren()
     byId('counts').hidden = true
-    byId('progress').textContent = stage === 'ended' ? '核验已结束' : '当前进度未知'
+    byId('progress').textContent = stage === 'ended' ? messages.closed : messages.unknown
   }
 }
 
 function render({ stage, steps, metrics }) {
   if (stage === 'ended') {
     nonce = undefined
-    show(stage, '本次核验已结束', '本次记录已失效。可以关闭此页。')
+    show(stage)
     return
   }
 
@@ -158,7 +209,6 @@ function render({ stage, steps, metrics }) {
   if (![metrics.writeAttempts, metrics.reads].every(value => Number.isSafeInteger(value) && value >= 0))
     throw new Error()
 
-  const labels = { matched: '版本与摘要一致', unknown: '结果待核验', changed: '旧记录已失效', mismatch: '摘要不符' }
   const states = ['a', 'b', 'c'].map(id => {
     const matches = steps.filter(step => step.stepId === id)
     if (matches.length !== 1) throw new Error()
@@ -170,35 +220,35 @@ function render({ stage, steps, metrics }) {
     row.dataset.state = state
     row.textContent = 'ABC'[index] + '.svg'
     const label = document.createElement('span')
-    label.textContent = labels[state]
+    label.textContent = messages.labels[state]
     row.append(label)
     return row
   }))
   const count = states.filter(state => state === 'matched').length
-  byId('progress').textContent = '已核对 ' + count + '/' + states.length + ' 份'
+  byId('progress').textContent = messages.progress[count]
   byId('counts').hidden = false
-  byId('writes').textContent = metrics.writeAttempts + ' 次'
-  byId('reads').textContent = metrics.reads + ' 次'
+  byId('writes').textContent = metrics.writeAttempts
+  byId('reads').textContent = metrics.reads
 
   if (states[0] !== 'matched' || states[1] !== 'matched')
     throw new Error()
   const third = steps.find(step => step.stepId === 'c')
   if (stage === 'waiting' && third.result === 'unknown' && third.freshness === 'unchanged'
       && (third.authorization === 'granted' || third.authorization === 'not_required') && third.dispatch === 'delivered') {
-    show(stage, '断线，核验暂停', 'C.svg 的导出请求已送达，但结果还不确定。重连只读取文件，不会再次导出。')
+    show(stage)
     byId('reconnect').disabled = false
     byId('edit').disabled = false
   }
   else if (stage === 'checked' && count === states.length) {
-    show(stage, '三份图纸均已核对', 'C.svg 的版本和摘要都匹配。现在可以模拟修改源图，检查哪些核验记录会失效。')
+    show(stage)
     byId('edit').disabled = false
   }
   else if (stage === 'edited' && states[2] === 'changed') {
-    show(stage, '只有 C.svg 的旧记录失效', '源图版本已变。A.svg 和 B.svg 的记录仍然有效。演示不会重新导出文件。')
+    show(stage)
     byId('close').disabled = false
   }
   else if (states[2] === 'mismatch') {
-    show('mismatch', '文件摘要不符', '请检查 C.svg 的来源。本次核验不能确认导出成功。')
+    show('mismatch')
     byId('close').disabled = false
   }
   else {
@@ -227,7 +277,7 @@ async function request(path) {
   }
   catch {
     nonce = undefined
-    show('offline', '暂时无法核实进度', '请重新读取本机状态。此操作不会重发上一个请求。')
+    show('offline')
   }
   finally {
     session.setAttribute('aria-busy', 'false')

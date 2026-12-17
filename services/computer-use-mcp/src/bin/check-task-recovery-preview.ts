@@ -15,8 +15,8 @@ async function checkStage(page: Page, stage: string, progress: RegExp, reads?: n
   await page.locator(`#session[data-stage="${stage}"][aria-busy="false"]`).waitFor()
   match(await page.getByRole('status').textContent() ?? '', progress)
   if (reads !== undefined) {
-    equal(await page.locator('#writes').textContent(), '3 次')
-    equal(await page.locator('#reads').textContent(), `${reads} 次`)
+    equal(await page.locator('#writes').textContent(), '3')
+    equal(await page.locator('#reads').textContent(), String(reads))
   }
 }
 

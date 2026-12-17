@@ -64,6 +64,8 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@intlify/core": "catalog:",
+    "@proj-airi/i18n": "workspace:^",
     "@types/ws": "catalog:"
   }
 }

@@ -3,10 +3,9 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 
 import { createRecoveryDemo } from './drawing-recovery-demo'
-import { previewCss, previewHtml, previewScript } from './task-recovery-preview-ui'
+import { previewCss, previewPage, previewScript } from './task-recovery-preview-ui'
 
 const assets = new Map<string, [string, string]>([
-  ['/', ['text/html', previewHtml]],
   ['/preview.css', ['text/css', previewCss]],
   ['/preview.js', ['text/javascript', previewScript]],
 ])
@@ -35,6 +34,15 @@ export async function startRecoveryPreview() {
       return res.writeHead(403).end()
     if (headers['transfer-encoding'] !== undefined || (headers['content-length'] !== undefined && headers['content-length'] !== '0'))
       return res.writeHead(413).end()
+
+    if (method === 'GET' && url === '/') {
+      const { locale, document } = previewPage(headers['accept-language'])
+      return res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Language': locale,
+        'Vary': 'Accept-Language',
+      }).end(document)
+    }
 
     const asset = assets.get(url)
     if (method === 'GET' && asset)

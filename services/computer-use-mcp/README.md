@@ -270,6 +270,10 @@ From the repository root, start the loopback preview:
 pnpm -F @proj-airi/computer-use-mcp demo:task-recovery --preview
 ```
 
+The preview uses the first language in the browser preferences.
+For Simplified Chinese, select `zh-CN` or `zh-Hans`. Other languages use English.
+After a language change, reload the page. This does not repeat the export.
+
 1. Open the address printed in the terminal. Two of three drawings show verified.
 2. Reconnect. The demo reads C once and leaves the export count at three.
 3. Edit the C source. Its verification becomes stale.
