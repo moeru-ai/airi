@@ -1,5 +1,6 @@
 import type { Conversation } from '@proj-airi/core-agent'
 import type { GenerationProvider } from '@proj-airi/provider-inference'
+import type { ExecutableTool } from '@xsai/text'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { LlmStreamOptions } from './ai/chat-llm/llm'
@@ -346,8 +347,8 @@ function replyWithRecipeCall(name: () => string) {
     reply: async (prompt: string, options?: LlmStreamOptions) => {
       if (result === undefined && prompt.includes('It runs in the background for this message')) {
         const tools = typeof options?.tools === 'function' ? await options.tools() : options?.tools
-        const useRecipe = tools?.find(tool => tool.function.name === USE_RECIPE_TOOL_NAME)
-        result = String(await useRecipe!.execute({ name: name(), task: 'Tell a story about the sea.' }, { messages: [], toolCallId: 'call' }))
+        const useRecipe = tools?.find(tool => tool.name === USE_RECIPE_TOOL_NAME) as ExecutableTool | undefined
+        result = String(await useRecipe!.execute({ name: name(), task: 'Tell a story about the sea.' }, { callId: 'call' }))
       }
       return 'done'
     },

@@ -166,7 +166,7 @@ it('shares one preloaded provider while a caller holds transcription, and dispos
   await useProviderConfigStore(pinia).ensureProvider(provider, provider, { apiKey: 'test-key', baseUrl: 'https://asr.invalid/v1/' })
   hearing.activeTranscriptionProvider = provider
   hearing.activeTranscriptionModel = 'whisper-1'
-  vi.mocked(generateTranscription).mockResolvedValue({ text: 'hello', duration: 0, language: 'en', segments: [], words: [] })
+  vi.mocked(generateTranscription).mockResolvedValue({ text: 'hello', durationInSeconds: 0, language: 'en', segments: [], words: [] })
 
   const definition = useProviderStore(pinia).getProviderDefinition(provider)
   const createProvider = definition.createProvider

@@ -56,7 +56,7 @@ describe('recipe tool', () => {
   it('refuses a background recipe that the message already started, without starting it again', async () => {
     const start = vi.fn<StartRecipe>(async () => ({ status: 'started' }))
     const [tool] = await createUseRecipeTool({ recipes: () => [recipe({ background: true })], start, startedByMessage: async entry => entry.id === 'user:research' })
-    const result = JSON.parse(String(await tool!.execute({ name: 'Research', task: 'A 3000 yuan PC build.' }, { messages: [], toolCallId: 'call' })))
+    const result = JSON.parse(String(await tool!.execute({ name: 'Research', task: 'A 3000 yuan PC build.' }, { callId: 'call' })))
 
     expect(start).not.toHaveBeenCalled()
     expect(result).toEqual({ status: 'refused', name: 'Research', usable: [], reason: 'It already runs for this message. Its result comes back as a notice.' })
@@ -66,7 +66,7 @@ describe('recipe tool', () => {
   it('starts a background recipe when the code word start of the message failed', async () => {
     const start = vi.fn<StartRecipe>(async () => ({ status: 'started' }))
     const [tool] = await createUseRecipeTool({ recipes: () => [recipe({ background: true })], start, startedByMessage: async () => false })
-    const result = JSON.parse(String(await tool!.execute({ name: 'Research', task: 'A 3000 yuan PC build.' }, { messages: [], toolCallId: 'call' })))
+    const result = JSON.parse(String(await tool!.execute({ name: 'Research', task: 'A 3000 yuan PC build.' }, { callId: 'call' })))
 
     expect(start).toHaveBeenCalledOnce()
     expect(result).toEqual({ status: 'started', name: 'Research', task: 'A 3000 yuan PC build.' })
