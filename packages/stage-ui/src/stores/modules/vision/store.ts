@@ -1,6 +1,6 @@
 import type {} from 'pinia-plugin-synced'
 
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { refManualReset } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
@@ -12,16 +12,16 @@ export const useVisionStore = defineStore('vision', () => {
 
   // Pinia synchronization owns live cross-window state. localStorage only
   // loads and saves durable values for this synchronized store.
-  const persistenceOptions = { listenToStorageChanges: false }
-  const enabled = useLocalStorageManualReset('settings/vision/enabled', true, persistenceOptions)
+  const persistenceOptions = { listenToChanges: false }
+  const enabled = useProfileSetting('defaults/vision.enabled', true, persistenceOptions)
 
-  const activeProvider = useLocalStorageManualReset('settings/vision/active-provider', '', persistenceOptions)
-  const activeModel = useLocalStorageManualReset('settings/vision/active-model', '', persistenceOptions)
-  const activeCustomModelName = useLocalStorageManualReset('settings/vision/active-custom-model', '', persistenceOptions)
-  const ollamaThinkingEnabled = useLocalStorageManualReset('settings/vision/ollama-thinking-enabled', false, persistenceOptions)
-  const useForChat = useLocalStorageManualReset('settings/vision/use-for-chat', true, persistenceOptions)
+  const activeProvider = useProfileSetting('defaults/vision.active-provider', '', persistenceOptions)
+  const activeModel = useProfileSetting('defaults/vision.active-model', '', persistenceOptions)
+  const activeCustomModelName = useProfileSetting('defaults/vision.active-custom-model', '', persistenceOptions)
+  const ollamaThinkingEnabled = useProfileSetting('defaults/vision.ollama-thinking-enabled', false, persistenceOptions)
+  const useForChat = useProfileSetting('defaults/vision.use-for-chat', true, persistenceOptions)
   /** Whether the vision model reads the images that tools return, such as computer-use screenshots. */
-  const useForToolImages = useLocalStorageManualReset('settings/vision/use-for-tool-images', true, persistenceOptions)
+  const useForToolImages = useProfileSetting('defaults/vision.use-for-tool-images', true, persistenceOptions)
   const modelSearchQuery = refManualReset('')
 
   const supportsModelListing = computed(() => {

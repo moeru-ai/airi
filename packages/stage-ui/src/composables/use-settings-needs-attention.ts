@@ -4,7 +4,7 @@ import type { HearingInputMode } from '../stores/modules/hearing'
 import type { MissingSpeechField } from '../stores/modules/speech'
 
 import { SETTINGS_SEARCH_QUERY } from '@proj-airi/stage-shared/settings-search'
-import { useLocalStorage } from '@vueuse/core'
+import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { computed, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -276,7 +276,7 @@ export function useSettingsNeedsAttention() {
   const cardStore = useAiriCardStore()
   const audioDevice = useSettingsAudioDevice()
   /** The fingerprint of the cause at the time of the dismissal, by item id. */
-  const dismissed = useLocalStorage<Record<string, string>>('settings/needs-attention/dismissed', {})
+  const dismissed = useDeviceSetting<Record<string, string>>('layout/settings.needs-attention-dismissed', {})
 
   function listOf(names: string[]) {
     return new Intl.ListFormat(locale.value, { type: 'conjunction' }).format(names)

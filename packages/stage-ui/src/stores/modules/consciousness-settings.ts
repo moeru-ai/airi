@@ -1,22 +1,16 @@
 import type {} from 'pinia-plugin-synced'
 
+import { getProfileSettingValue, setProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
 
 function loadEnabled(key: string) {
-  // Non-renderer runtimes have no durable settings owner. They use the product
-  // default until a synchronized renderer snapshot arrives.
-  if (typeof localStorage === 'undefined')
-    return false
-
-  return localStorage.getItem(`settings/consciousness/${key}`) === 'true'
+  const stored = getProfileSettingValue<boolean | string>(`defaults/consciousness.${key}`)
+  return stored === true || stored === 'true'
 }
 
 function persistEnabled(key: string, value: boolean) {
-  if (typeof localStorage === 'undefined')
-    return
-
-  localStorage.setItem(`settings/consciousness/${key}`, String(value))
+  setProfileSettingValue(`defaults/consciousness.${key}`, value)
 }
 
 /**

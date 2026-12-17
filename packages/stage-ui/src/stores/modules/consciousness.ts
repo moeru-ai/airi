@@ -1,6 +1,6 @@
 import type {} from 'pinia-plugin-synced'
 
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { refManualReset } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, watch } from 'vue'
@@ -15,12 +15,12 @@ export const useConsciousnessStore = defineStore('consciousness', () => {
   // Pinia synchronization owns live cross-window state. localStorage remains
   // durable persistence, but storage events must not reflect state back into
   // the store and publish another synchronized snapshot.
-  const persistenceOptions = { listenToStorageChanges: false }
+  const persistenceOptions = { listenToChanges: false }
 
   // State
-  const activeProvider = useLocalStorageManualReset<string>('settings/consciousness/active-provider', '', persistenceOptions)
-  const activeModel = useLocalStorageManualReset<string>('settings/consciousness/active-model', '', persistenceOptions)
-  const activeCustomModelName = useLocalStorageManualReset<string>('settings/consciousness/active-custom-model', '', persistenceOptions)
+  const activeProvider = useProfileSetting<string>('defaults/consciousness.active-provider', '', persistenceOptions)
+  const activeModel = useProfileSetting<string>('defaults/consciousness.active-model', '', persistenceOptions)
+  const activeCustomModelName = useProfileSetting<string>('defaults/consciousness.active-custom-model', '', persistenceOptions)
   const expandedDescriptions = refManualReset<Record<string, boolean>>(() => ({}))
   const modelSearchQuery = refManualReset<string>('')
 
@@ -55,14 +55,14 @@ export const useConsciousnessStore = defineStore('consciousness', () => {
     return providersStore.modelLoadError[activeProvider.value] || null
   })
 
-  const temperature = useLocalStorageManualReset<number>(
-    'settings/consciousness/active-temperature',
+  const temperature = useProfileSetting<number>(
+    'defaults/consciousness.active-temperature',
     0.7,
     persistenceOptions,
   )
 
-  const topP = useLocalStorageManualReset<number>(
-    'settings/consciousness/active-top-p',
+  const topP = useProfileSetting<number>(
+    'defaults/consciousness.active-top-p',
     1.0,
     persistenceOptions,
   )

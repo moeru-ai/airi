@@ -1,12 +1,12 @@
-import { useLocalStorageManualReset, useModelScopedLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useDeviceSetting, useModelScopedSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 
 export const useSettingsSpine = defineStore('settings-spine', () => {
-  const spinePremultipliedAlpha = useModelScopedLocalStorageManualReset<boolean>('spine', 'settings/spine/premultiplied-alpha', true)
-  const spineDefaultMixDuration = useModelScopedLocalStorageManualReset<number>('spine', 'settings/spine/default-mix', 0.2)
-  const spineIdleAnimationEnabled = useModelScopedLocalStorageManualReset<boolean>('spine', 'settings/spine/idle-enabled', true)
-  const spineMaxFps = useLocalStorageManualReset<number>('settings/spine/max-fps', 0)
-  const spineRenderScale = useLocalStorageManualReset<number>('settings/spine/render-scale', 1)
+  const spinePremultipliedAlpha = useModelScopedSetting<boolean>('spine', 'settings/spine/premultiplied-alpha', true)
+  const spineDefaultMixDuration = useModelScopedSetting<number>('spine', 'settings/spine/default-mix', 0.2)
+  const spineIdleAnimationEnabled = useModelScopedSetting<boolean>('spine', 'settings/spine/idle-enabled', true)
+  const spineMaxFps = useDeviceSetting<number>('render/spine.max-fps', 0)
+  const spineRenderScale = useDeviceSetting<number>('render/spine.render-scale', 1)
 
   function resetState() {
     spinePremultipliedAlpha.reset()

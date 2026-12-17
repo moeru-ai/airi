@@ -1,10 +1,10 @@
-import { useLocalStorage } from '@vueuse/core'
+import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 
 export const useControlsIslandStore = defineStore('controls-island', () => {
   // Persist fade-on-hover preference per user
-  const fadeOnHoverEnabled = useLocalStorage<boolean>('controls-island/fade-on-hover-enabled', false)
-  const dontShowItAgainNoticeFadeOnHover = useLocalStorage<boolean>('preferences/dont-show-it-again/notice/fade-on-hover', false)
+  const fadeOnHoverEnabled = useDeviceSetting<boolean>('layout/controls-island.fade-on-hover-enabled', false)
+  const dontShowItAgainNoticeFadeOnHover = useDeviceSetting<boolean>('layout/controls-island.dont-show-fade-notice', false)
 
   function enableFadeOnHover() {
     fadeOnHoverEnabled.value = true

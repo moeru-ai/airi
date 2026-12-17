@@ -7,7 +7,7 @@ import type { McpCallToolResult } from '../tools/mcp'
 import { errorMessageFrom } from '@moeru/std'
 import { extractToolResult } from '@openuidev/lang-core'
 import { createToolCardAgent } from '@proj-airi/agents/tool-card'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { readCachedToolCards, useProfileSetting, writeCachedToolCards } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, toRaw } from 'vue'
 
@@ -120,14 +120,10 @@ export interface ToolCardRequest {
   replace?: boolean
 }
 
-const STORAGE_KEY = 'tool-cards/cards'
-
 /** The stored cards. A stored card that does not match the schema is dropped, and the next call of its tool makes one again. */
 function readStoredCards(): SavedToolCard[] {
   try {
-    const stored: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')
-    if (!Array.isArray(stored))
-      return []
+    const stored = readCachedToolCards<unknown>()
     return stored.flatMap((entry) => {
       const parsed = v.safeParse(savedToolCardSchema, entry)
       return parsed.success ? [parsed.output] : []
@@ -249,9 +245,9 @@ const useToolCardsStateStore = defineStore('tool-cards-state', () => {
       .catch(error => console.warn('[tool-cards] Failed to remove the latest call of a card:', errorMessageFrom(error)))
   }
 
-  /** Saves the cards, then shows them. When the save fails, the cards stay as they were. */
+  /** Saves the cards into `profile-<id>.tool_cards`, then shows them. */
   function commit(next: SavedToolCard[]) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    writeCachedToolCards(next)
     cards.value = next
   }
 
@@ -377,14 +373,14 @@ export type ToolCardView
 export const useToolCardsStore = defineStore('tool-cards', () => {
   const state = useToolCardsStateStore()
   // Off, the chat makes no cards and shows every call as it is. The saved cards stay for when it is on again.
-  const enabled = useLocalStorageManualReset<boolean>('settings/tool-cards/enabled', true)
+  const enabled = useProfileSetting<boolean>('preferences/tool-cards.enabled', true)
   // Off, the chat model gets no card tool in the owner's chat, so it answers in text. Cards in old replies still show.
-  const replyCardsEnabled = useLocalStorageManualReset<boolean>('settings/tool-cards/reply-cards', true)
+  const replyCardsEnabled = useProfileSetting<boolean>('preferences/tool-cards.reply-cards', true)
   // How readily the chat model draws a card while reply cards are on. It changes when the prompt tells the model to draw one.
-  const replyCardFrequency = useLocalStorageManualReset<ReplyCardFrequency>('settings/tool-cards/reply-card-frequency', 'medium')
+  const replyCardFrequency = useProfileSetting<ReplyCardFrequency>('preferences/tool-cards.reply-card-frequency', 'medium')
   // Off, the chat model gets no tool that asks the owner with answers to pick, so it asks in text. It does not follow
   // the cards: a question is not a card.
-  const askQuestionsEnabled = useLocalStorageManualReset<boolean>('settings/tool-cards/ask-questions', true)
+  const askQuestionsEnabled = useProfileSetting<boolean>('preferences/tool-cards.ask-questions', true)
 
   const cardsByKey = computed(() => new Map(state.cards.map(card => [card.key, card])))
   /** The saved cards, newest first. */

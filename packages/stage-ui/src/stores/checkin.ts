@@ -9,7 +9,7 @@ import {
   checkInServiceGetDailyCheckInCalendar,
   checkInServiceGetDailyCheckInStatus,
 } from '@proj-airi/cloud-client'
-import { useLocalStorage } from '@vueuse/core'
+import { useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { format } from 'date-fns'
 import { defineStore } from 'pinia'
 import { array, boolean, number, object, optional, parse, picklist, string, union } from 'valibot'
@@ -25,8 +25,8 @@ import { useAuthStore } from './auth'
 const REQUEST_TIMEOUT_MS = 3_000
 /** Keep the `+N` indicator visible beside the Flux number long enough to notice. */
 const BADGE_DURATION_MS = 8_000
-const CLAIMED_DAY_STORAGE_KEY = 'airi:daily-checkin:claimed-day'
-const NOTICE_MUTED_STORAGE_KEY = 'airi:daily-checkin:notice-muted'
+const CLAIMED_DAY_STORAGE_KEY = 'preferences/checkin.claimed-day'
+const NOTICE_MUTED_STORAGE_KEY = 'preferences/checkin.notice-muted'
 
 const protoInt64Schema = union([string(), number()])
 
@@ -207,9 +207,9 @@ export const useCheckInStore = defineStore('daily-checkin', () => {
   const badgeStore = useCheckInBadgeStore()
   const baseUrl = getCloudUrl()
 
-  const persistenceOptions = { listenToStorageChanges: false }
-  const claimedDays = useLocalStorage<Record<string, string>>(CLAIMED_DAY_STORAGE_KEY, {}, persistenceOptions)
-  const noticeMuted = useLocalStorage<boolean>(NOTICE_MUTED_STORAGE_KEY, false, persistenceOptions)
+  const persistenceOptions = { listenToChanges: false }
+  const claimedDays = useProfileSetting<Record<string, string>>(CLAIMED_DAY_STORAGE_KEY, {}, persistenceOptions)
+  const noticeMuted = useProfileSetting<boolean>(NOTICE_MUTED_STORAGE_KEY, false, persistenceOptions)
 
   const badgeVisible = shallowRef(false)
   const badgeAmount = shallowRef(0)

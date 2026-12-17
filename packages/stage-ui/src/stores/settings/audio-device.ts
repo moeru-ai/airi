@@ -1,5 +1,5 @@
 import { errorMessageFrom } from '@moeru/std'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 
@@ -27,9 +27,9 @@ function isAbort(cause: unknown) {
  * Then the microphone opens only while a speech input or a voice message uses it.
  */
 export const useSettingsAudioDevice = defineStore('settings-audio-devices', () => {
-  const selectedAudioInput = useLocalStorageManualReset<string>('settings/audio/input', '')
-  const enabled = useLocalStorageManualReset<boolean>('settings/audio/input/enabled', false)
-  const off = useLocalStorageManualReset<boolean>('settings/audio/input/off', false)
+  const selectedAudioInput = useDeviceSetting<string>('audio/input', '')
+  const enabled = useDeviceSetting<boolean>('audio/input-enabled', false)
+  const off = useDeviceSetting<boolean>('audio/input-off', false)
   const device = useAudioDevice(selectedAudioInput, { off })
   const hearing = useHearingStore()
   const error = ref<string>()

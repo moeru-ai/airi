@@ -1,5 +1,6 @@
 import type { ProviderTranslator } from '@proj-airi/provider-inference'
 
+import { seedProfileSetting, softDeleteProfileSetting } from '@proj-airi/stage-shared/storage'
 import { afterEach, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
 import { z } from 'zod'
@@ -11,7 +12,7 @@ import './index'
 const translate = ((key: string) => key) as ProviderTranslator
 
 afterEach(() => {
-  localStorage.removeItem('settings/language')
+  softDeleteProfileSetting('preferences/language')
 })
 
 it.each([
@@ -19,7 +20,7 @@ it.each([
   { locale: 'zh-Hans', language: 'zh' },
 ])('accepts each Sherpaw model with the saved $locale language and rejects unsupported IDs', async ({ locale, language }) => {
   await page.viewport(1280, 720)
-  localStorage.setItem('settings/language', locale)
+  seedProfileSetting('preferences/language', locale)
   const definition = getDefinedProvider('sherpaw-transcription')
   if (!definition)
     throw new Error('The Sherpaw transcription provider is not registered.')

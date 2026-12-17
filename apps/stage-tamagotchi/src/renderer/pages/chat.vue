@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { isElectronWindow } from '@proj-airi/stage-shared'
+import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { CharacterRail, ChatSessionsDrawer } from '@proj-airi/stage-ui/components'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
 import { useCharacterActivation } from '@proj-airi/stage-ui/composables/use-character-activation'
-import { useLocalStorage } from '@vueuse/core'
 import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -26,7 +26,7 @@ const { activateCharacter } = useCharacterActivation()
 const hasNativeControls = isElectronWindow(window) && window.platform === 'darwin'
 const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('interactive-area')
 const openSettings = useElectronEventaInvoke(electronOpenSettings)
-const sessionsCollapsed = useLocalStorage('chat-window/legacy/sessions-collapsed', false)
+const sessionsCollapsed = useDeviceSetting('layout/chat-window.legacy-sessions-collapsed', false)
 const sessionsToggleLabel = computed(() => sessionsCollapsed.value
   ? t('tamagotchi.stage.chat-window.sessions-sidebar.show')
   : t('tamagotchi.stage.chat-window.sessions-sidebar.hide'))

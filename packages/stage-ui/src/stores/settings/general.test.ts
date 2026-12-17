@@ -1,4 +1,5 @@
 import { createTestingPinia } from '@pinia/testing'
+import { getProfileSettingValue, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -11,24 +12,9 @@ vi.mock('vue-i18n', () => ({
 }))
 
 describe('store settings-general', () => {
-  let store: Record<string, string>
-  let localStorageMock: Storage
-
   beforeEach(() => {
     const pinia = createTestingPinia({ createSpy: vi.fn, stubActions: false })
     setActivePinia(pinia)
-
-    store = {}
-    localStorageMock = {
-      getItem: vi.fn((key: string) => store[key] ?? null),
-      setItem: vi.fn((key: string, value: string) => { store[key] = value }),
-      removeItem: vi.fn((key: string) => { delete store[key] }),
-      clear: vi.fn(() => { for (const key in store) delete store[key] }),
-      length: 0,
-      key: vi.fn(() => null),
-    } as unknown as Storage
-
-    vi.stubGlobal('localStorage', localStorageMock)
   })
 
   afterEach(() => {
@@ -37,12 +23,12 @@ describe('store settings-general', () => {
 
   // ROOT CAUSE:
   // https://github.com/moeru-ai/airi/issues/1658
-  // When Electron client is fully restarted, renderer localStorage may not be
+  // When Electron client is fully restarted, persisted settings may not be
   // flushed to disk. On next startup, getLanguage() finds no persisted value
   // and falls back to navigator.language (OS locale), ignoring the user's
   // previous selection.
-  it('issue #1658: falls back to navigator.language when localStorage is empty', () => {
-    // Simulate Electron restart where localStorage for language is lost
+  it('issue #1658: falls back to navigator.language when persisted language is empty', () => {
+    // Simulate Electron restart where persisted language setting is absent
     vi.stubGlobal('navigator', { language: 'zh-CN' })
 
     const settingsStore = useSettingsGeneral()
@@ -50,12 +36,12 @@ describe('store settings-general', () => {
 
     // navigator.language 'zh-CN' gets remapped to 'zh-Hans'
     expect(resolvedLanguage).toBe('zh-Hans')
-    expect(localStorageMock.getItem).toHaveBeenCalledWith('settings/language')
+    expect(getProfileSettingValue('preferences/language')).toBeUndefined()
   })
 
-  it('issue #1658: returns persisted language when localStorage has a value', () => {
+  it('issue #1658: returns persisted language when profile settings has a value', () => {
     // User previously selected Traditional Chinese
-    store['settings/language'] = 'zh-Hant'
+    seedProfileSetting('preferences/language', 'zh-Hant')
     vi.stubGlobal('navigator', { language: 'zh-CN' })
 
     const settingsStore = useSettingsGeneral()

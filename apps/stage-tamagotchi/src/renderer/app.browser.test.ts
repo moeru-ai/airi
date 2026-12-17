@@ -11,6 +11,7 @@ import { electron } from '@proj-airi/electron-eventa'
 import { getElectronEventaContext, resetElectronEventaContextForTesting } from '@proj-airi/electron-vueuse'
 import { parseEvent, stringifyEvent } from '@proj-airi/server-sdk'
 import { artistrySyncConfig } from '@proj-airi/stage-shared'
+import { seedCachedCharacters, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { storage } from '@proj-airi/stage-ui/database/storage'
 import { setupSynced, usePiniaSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { useCharacterOrchestratorStore } from '@proj-airi/stage-ui/stores/character'
@@ -392,12 +393,22 @@ describe('renderer startup', () => {
   it('starts chat as a minimal follower', async () => {
     // The main window initializes the cards in production. This leader does not, so the device starts with a stored
     // card and its selection, as a returning device does.
-    localStorage.setItem('airi-cards', JSON.stringify([['default', { name: 'Character', version: '1.0', extensions: { airi: { agents: {}, avatarModels: [], modules: {
-      consciousness: { provider: '', model: '' },
-      vision: { provider: '', model: '' },
-      speech: { provider: '', model: '', voice_id: '' },
-    } } } }]]))
-    localStorage.setItem('airi-card-active-id', 'default')
+    seedCachedCharacters([['default', {
+      name: 'Character',
+      version: '1.0',
+      extensions: {
+        airi: {
+          agents: {},
+          avatarModels: [],
+          modules: {
+            consciousness: { provider: '', model: '' },
+            vision: { provider: '', model: '' },
+            speech: { provider: '', model: '', voice_id: '' },
+          },
+        },
+      },
+    }]])
+    seedProfileSetting('preferences/card.active-id', 'default')
     const stage = await renderStage('/chat', '?stage-runtime=minimal&synced-leader=false')
     const sessions = useChatSessionStore(stage.pinia)
     const leaderSessions = stage.leader && useChatSessionStore(stage.leader.pinia)

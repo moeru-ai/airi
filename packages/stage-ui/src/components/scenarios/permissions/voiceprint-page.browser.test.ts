@@ -1,6 +1,7 @@
 import en from '@proj-airi/i18n/locales/en'
 import zhHans from '@proj-airi/i18n/locales/zh-Hans'
 
+import { getDeviceSettingValue, getProfileSettingValue, seedDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from 'vitest-browser-vue'
@@ -25,8 +26,8 @@ vi.mock('../../../libs/voice/speaker-model', () => ({
   computeVoiceprint: vi.fn(async (speech: Float32Array, sampleRate: number) => ({ embedding: new Float32Array([1, 0]), seconds: speech.length / sampleRate })),
 }))
 
-const speakerRecognitionKey = 'settings/hearing/speaker-recognition-enabled'
-const storageKey = 'settings/voice/voiceprints'
+const speakerRecognitionKey = 'defaults/hearing.speaker-recognition-enabled'
+const storageKey = 'voiceprint/records'
 /** The orb fills after 8 s of speech, and the fake microphone records in real time. */
 const ENROLLMENT_TIMEOUT = { timeout: 15_000 }
 const pinias: ReturnType<typeof createPinia>[] = []
@@ -51,11 +52,11 @@ function renderPage(messages: Record<string, typeof en> = { en }) {
 
 function saveVoiceprint(count = 1) {
   const records = Array.from({ length: count }, (_, index) => toStoredVoiceprint({ embedding: new Float32Array([1, 0]), seconds: 8 }, { id: `voiceprint-${index + 1}`, label: '', createdAt: Date.now() }))
-  localStorage.setItem(storageKey, JSON.stringify(records))
+  seedDeviceSetting(storageKey, records)
 }
 
 function storedVoiceprints(): { id: string, label: string }[] {
-  return JSON.parse(localStorage.getItem(storageKey) ?? '[]')
+  return getDeviceSettingValue<{ id: string, label: string }[]>(storageKey) ?? []
 }
 
 describe('voiceprint page', () => {
@@ -91,7 +92,7 @@ describe('voiceprint page', () => {
 
     await expect.element(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true')
     expect(hearing.speakerRecognitionEnabled).toBe(true)
-    expect(localStorage.getItem(speakerRecognitionKey)).toBe('true')
+    expect(getProfileSettingValue(speakerRecognitionKey)).toBe(true)
     expect(vi.mocked(computeVoiceprint).mock.calls[0]![0].length / 16000).toBeGreaterThanOrEqual(8)
   })
 

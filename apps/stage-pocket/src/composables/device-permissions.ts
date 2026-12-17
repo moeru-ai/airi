@@ -2,8 +2,8 @@ import type { DevicePermission, DevicePermissionStatus } from '@proj-airi/stage-
 
 import { Capacitor } from '@capacitor/core'
 import { LocalNotifications } from '@capacitor/local-notifications'
+import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
-import { useLocalStorage } from '@vueuse/core'
 import { AndroidSettings, IOSSettings, NativeSettings } from 'capacitor-native-settings'
 
 import { MicrophonePermission } from '../modules/microphone-permission'
@@ -18,7 +18,7 @@ import { MicrophonePermission } from '../modules/microphone-permission'
 export function useDevicePermissions(): DevicePermission[] {
   const audioDeviceStore = useSettingsAudioDevice()
   const isNativePlatform = Capacitor.isNativePlatform()
-  const microphoneRequested = useLocalStorage('permissions/microphone/requested', false)
+  const microphoneRequested = useDeviceSetting('permissions/microphone-requested', false)
 
   async function microphoneGranted() {
     // The native plugin reads the system permission without a prompt. The store flag below resets at each launch,

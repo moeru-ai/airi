@@ -1,3 +1,4 @@
+import { seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
 
@@ -9,19 +10,9 @@ vi.mock('vue-i18n', () => ({
   }),
 }))
 
-vi.mock('@proj-airi/stage-shared/composables', () => ({
-  useLocalStorageManualReset: vi.fn((key: string, initialValue: string) => {
-    // Tests control persisted state by pre-seeding localStorage before each case
-    const stored = localStorage.getItem(key)
-    const value = stored !== null ? stored : initialValue
-    return ref(value)
-  }),
-}))
-
 describe('useLanguage', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
-    localStorage.clear()
   })
 
   // ROOT CAUSE:
@@ -36,7 +27,7 @@ describe('useLanguage', () => {
     const getMainLocale = vi.fn(async () => 'zh-Hant') // main has user selection
     const setLocale = vi.fn(async () => {})
 
-    // No persisted language in localStorage → renderer lost its setting
+    // No persisted language in profile storage → renderer lost its setting
     const { restore } = useLanguage(language, getMainLocale, setLocale)
     await restore()
 
@@ -58,7 +49,7 @@ describe('useLanguage', () => {
   })
 
   it('does not overwrite valid renderer locale when persisted language exists', async () => {
-    localStorage.setItem('settings/language', 'ja')
+    seedProfileSetting('preferences/language', 'ja')
 
     const language = ref('ja') // user explicitly set this before
     const getMainLocale = vi.fn(async () => 'en')

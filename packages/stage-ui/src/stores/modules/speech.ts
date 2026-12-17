@@ -7,7 +7,7 @@ import type { VoiceCatalogConfiguration, VoiceCatalogIdentity, VoiceInfo } from 
 
 import { errorMessageFrom } from '@moeru/std'
 import { decodePcm16, detectEncodedAudio, ENCODED_AUDIO_HEADER_BYTES, readHead } from '@proj-airi/audio/encoding'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { refManualReset } from '@vueuse/core'
 import { generateSpeech } from '@xsai/generate-speech'
 import { postJSON } from '@xsai/shared'
@@ -149,11 +149,11 @@ export const useSpeechStore = defineStore('speech', () => {
 
   // Pinia synchronization owns live cross-window state. localStorage only
   // loads and saves durable values for this synchronized store.
-  const persistenceOptions = { listenToStorageChanges: false }
+  const persistenceOptions = { listenToChanges: false }
 
   // State
-  const activeSpeechProvider = useLocalStorageManualReset<string>('settings/speech/active-provider', 'speech-noop', persistenceOptions)
-  const enabled = useLocalStorageManualReset('settings/speech/enabled', true, persistenceOptions)
+  const activeSpeechProvider = useProfileSetting<string>('defaults/speech.active-provider', 'speech-noop', persistenceOptions)
+  const enabled = useProfileSetting('defaults/speech.enabled', true, persistenceOptions)
   // Disabling invalidates synthesis captured by an open response, including requests that have not started yet.
   let synthesis = new AbortController()
   watch(enabled, (value) => {
@@ -163,13 +163,13 @@ export const useSpeechStore = defineStore('speech', () => {
       synthesis.abort(new DOMException('Speech is disabled', 'AbortError'))
   }, { immediate: true, flush: 'sync' })
   onScopeDispose(() => synthesis.abort())
-  const activeSpeechModel = useLocalStorageManualReset<string>('settings/speech/active-model', '', persistenceOptions)
-  const activeSpeechVoiceId = useLocalStorageManualReset<string>('settings/speech/voice', '', persistenceOptions)
+  const activeSpeechModel = useProfileSetting<string>('defaults/speech.active-model', '', persistenceOptions)
+  const activeSpeechVoiceId = useProfileSetting<string>('defaults/speech.voice', '', persistenceOptions)
   const activeSpeechVoice = refManualReset<VoiceInfo | undefined>(undefined)
 
-  const pitch = useLocalStorageManualReset<number>('settings/speech/pitch', 0, persistenceOptions)
-  const rate = useLocalStorageManualReset<number>('settings/speech/rate', 1, persistenceOptions)
-  const ssmlEnabled = useLocalStorageManualReset<boolean>('settings/speech/ssml-enabled', false, persistenceOptions)
+  const pitch = useProfileSetting<number>('defaults/speech.pitch', 0, persistenceOptions)
+  const rate = useProfileSetting<number>('defaults/speech.rate', 1, persistenceOptions)
+  const ssmlEnabled = useProfileSetting<boolean>('defaults/speech.ssml-enabled', false, persistenceOptions)
   // Each provider owns its latest request status. Settings for the active
   // provider and background provider editors must not consume each other's IO.
   const isLoadingSpeechProviderVoices = computed(() => voiceCatalogStatus.value[activeSpeechProvider.value]?.loading ?? false)

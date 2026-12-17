@@ -1,6 +1,7 @@
 import type { MaybeRefOrGetter } from 'vue'
 
-import { onKeyStroke, useDraggable, useEventListener, useLocalStorage, useStyleTag, useWindowSize } from '@vueuse/core'
+import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
+import { onKeyStroke, useDraggable, useEventListener, useStyleTag, useWindowSize } from '@vueuse/core'
 import { computed, toValue, watch } from 'vue'
 
 /**
@@ -34,13 +35,13 @@ export interface ChatPanelWidthBounds {
   defaultWidth: number
 }
 
-const STORAGE_KEY = 'ui/stage/chat-panel-width'
+const STORAGE_KEY = 'layout/stage.chat-panel-width'
 const RESIZE_KEYS = ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', '0']
 
-function parseStoredWidth(raw: string): number | null {
-  if (!raw)
+function parseStoredWidth(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '')
     return null
-  const parsed = Number(raw)
+  const parsed = typeof raw === 'number' ? raw : Number(raw)
   return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : null
 }
 
@@ -109,7 +110,7 @@ export function resizeChatPanelWidth(startWidth: number, deltaX: number, viewpor
 
 /**
  * Manages the resizable width of the wide stage chat panel with VueUse (`useDraggable`,
- * `useLocalStorage`, `useWindowSize`, `useStyleTag`, and `onKeyStroke`).
+ * `useWindowSize`, `useStyleTag`, and `onKeyStroke`) and `useDeviceSetting`.
  */
 export function useChatPanelWidth(
   handle?: MaybeRefOrGetter<HTMLElement | null | undefined>,
@@ -117,11 +118,9 @@ export function useChatPanelWidth(
 ) {
   const enabled = computed(() => toValue(options?.enabled) ?? true)
   const { width: viewportWidth } = useWindowSize()
-  const storedWidth = useLocalStorage<number | null>(STORAGE_KEY, null, {
-    serializer: {
-      read: parseStoredWidth,
-      write: value => value == null ? '' : String(Math.round(value)),
-    },
+  const storedWidth = useDeviceSetting<number | null>(STORAGE_KEY, null, {
+    deserialize: parseStoredWidth,
+    serialize: value => value == null ? null : Math.round(value),
   })
 
   const bounds = computed(() => getChatPanelWidthBounds(viewportWidth.value))

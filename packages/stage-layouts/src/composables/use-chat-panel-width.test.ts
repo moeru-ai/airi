@@ -1,3 +1,8 @@
+import {
+  getDeviceSettingValue,
+  resetClientStorageMemoryForTesting,
+  seedDeviceSetting,
+} from '@proj-airi/stage-shared/storage'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
 
@@ -9,7 +14,7 @@ import {
   useChatPanelWidth,
 } from './use-chat-panel-width'
 
-const STORAGE_KEY = 'ui/stage/chat-panel-width'
+const STORAGE_KEY = 'layout/stage.chat-panel-width'
 
 function setViewportWidth(width: number) {
   window.innerWidth = width
@@ -74,16 +79,16 @@ describe('chat panel width calculations', () => {
 
 describe('useChatPanelWidth', () => {
   beforeEach(() => {
-    localStorage.clear()
+    resetClientStorageMemoryForTesting()
     setViewportWidth(1440)
   })
 
   afterEach(() => {
-    localStorage.clear()
+    resetClientStorageMemoryForTesting()
   })
 
   it('ignores corrupt persisted values and falls back to the responsive default', () => {
-    localStorage.setItem(STORAGE_KEY, 'not-a-width')
+    seedDeviceSetting(STORAGE_KEY, 'not-a-width')
     const scope = effectScope()
     const state = scope.run(() => useChatPanelWidth())!
 
@@ -107,7 +112,7 @@ describe('useChatPanelWidth', () => {
     window.dispatchEvent(createPointerEvent('pointermove', { clientX: 780, buttons: 1 }))
     await nextTick()
     expect(state.panelWidth.value).toBe(660)
-    expect(localStorage.getItem(STORAGE_KEY)).toBe('660')
+    expect(getDeviceSettingValue(STORAGE_KEY)).toBe(660)
 
     window.dispatchEvent(createPointerEvent('pointerup', { clientX: 780, buttons: 0 }))
     await nextTick()
@@ -118,7 +123,7 @@ describe('useChatPanelWidth', () => {
     setViewportWidth(1024)
     await nextTick()
     expect(state.panelWidth.value).toBe(634)
-    expect(localStorage.getItem(STORAGE_KEY)).toBe('660')
+    expect(getDeviceSettingValue(STORAGE_KEY)).toBe(660)
 
     setViewportWidth(1440)
     await nextTick()
@@ -127,7 +132,7 @@ describe('useChatPanelWidth', () => {
     handle.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     await nextTick()
     expect(state.panelWidth.value).toBe(540)
-    expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
+    expect(getDeviceSettingValue(STORAGE_KEY)).toBeNull()
 
     scope.stop()
     handle.remove()

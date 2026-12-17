@@ -17,7 +17,6 @@ import SessionsDialog from './sessions-dialog.vue'
 import { useAnalytics } from '../../../../composables/use-analytics'
 import { useBreakpoints } from '../../../../composables/use-breakpoints'
 import { chatSessionsRepo } from '../../../../database/repos/chat-sessions.repo'
-import { useAuthStore } from '../../../../stores/auth'
 import { useChatStore } from '../../../../stores/chat'
 import { normalizeSessionQuery, searchSessions } from '../../../../stores/chat/session-search'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
@@ -56,14 +55,11 @@ const { sessionMetas, sessionMessages, activeSessionId } = storeToRefs(chatSessi
 const { activeCardId, cards } = storeToRefs(useAiriCardStore())
 // The list keeps its place in memory, so a closed and reopened list shows it again.
 const { place: listPlace } = storeToRefs(useChatSessionsViewStore())
-const { userId } = storeToRefs(useAuthStore())
 const { trackChatSessionSelected } = useAnalytics()
 
 // Creating includes persistence and cloud reconciliation, so prevent a
 // second click from creating an orphan session while the first is pending.
 const isCreatingSession = ref(false)
-
-const effectiveUserId = computed(() => userId.value || 'local')
 
 const currentCharacterId = computed(() => activeCardId.value)
 /** The current character, for the title, the new-chat button, and the empty state of the list. */
@@ -73,10 +69,9 @@ const currentCharacter = computed(() => {
 })
 
 // The list shows the conversations of the current character only. The user changes the character to see the others.
-// Keep another account's sessions hidden while an account swap rehydrates.
 // Background recipe sessions are hidden too. Their results reach the conversation as notices.
 const ownedSessions = computed(() => Object.values(sessionMetas.value)
-  .filter(meta => meta.userId === effectiveUserId.value && !meta.hidden && chatSession.characterMembersOf(meta.sessionId).includes(currentCharacterId.value)))
+  .filter(meta => !meta.hidden && chatSession.characterMembersOf(meta.sessionId).includes(currentCharacterId.value)))
 
 /** The summary of a conversation for its row. The list reads stored summaries, so it needs no message records. */
 function summaryFor(meta: ChatSessionMeta): ChatSessionSummary {

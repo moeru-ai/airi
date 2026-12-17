@@ -1,6 +1,7 @@
 import type { Session, User } from 'better-auth'
 
 import { isGenerationProvider } from '@proj-airi/provider-inference'
+import { seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
@@ -179,25 +180,19 @@ describe('provider store synchronization boundary', () => {
   })
 
   it('uses the current interface language when Sherpaw is first configured', async () => {
-    let storedLanguage = 'en'
-    vi.stubGlobal('localStorage', { getItem: () => storedLanguage })
+    seedProfileSetting('preferences/language', 'en')
 
-    try {
-      const store = useProviderStore()
-      const configStore = useProviderConfigStore()
+    const store = useProviderStore()
+    const configStore = useProviderConfigStore()
 
-      await store.initializeProvider('speech-noop')
-      storedLanguage = 'zh-Hans'
-      await store.initializeProvider('sherpaw-transcription')
+    await store.initializeProvider('speech-noop')
+    seedProfileSetting('preferences/language', 'zh-Hans')
+    await store.initializeProvider('sherpaw-transcription')
 
-      expect(configStore.getProviderConfig('sherpaw-transcription')).toMatchObject({
-        model: 'paraformer-zh-en',
-        modelLanguageFilter: 'zh',
-      })
-    }
-    finally {
-      vi.unstubAllGlobals()
-    }
+    expect(configStore.getProviderConfig('sherpaw-transcription')).toMatchObject({
+      model: 'paraformer-zh-en',
+      modelLanguageFilter: 'zh',
+    })
   })
 
   // ROOT CAUSE:

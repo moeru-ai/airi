@@ -1,6 +1,7 @@
+import { seedDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick, ref } from 'vue'
+import { nextTick } from 'vue'
 
 const invokeMocks = vi.hoisted(() => {
   const getConfig = vi.fn(async () => ({
@@ -27,19 +28,6 @@ vi.mock('@proj-airi/electron-vueuse', () => ({
   },
 }))
 
-vi.mock('@vueuse/core', () => ({
-  useLocalStorage: <T>(key: string, initialValue: T) => {
-    if (key === 'settings/server-channel/hostname')
-      return ref('127.0.0.1')
-    if (key === 'settings/server-channel/auth-token')
-      return ref('existing-token')
-    if (key === 'settings/server-channel/websocket-tls-config')
-      return ref(null)
-
-    return ref(initialValue)
-  },
-}))
-
 const toastError = vi.fn()
 
 vi.mock('vue-sonner', () => ({
@@ -53,6 +41,9 @@ describe('useServerChannelSettingsStore', async () => {
   let pinia: ReturnType<typeof createPinia>
 
   beforeEach(() => {
+    seedDeviceSetting('integrations/server-channel.hostname', '127.0.0.1')
+    seedDeviceSetting('integrations/server-channel.auth-token', 'existing-token')
+    seedDeviceSetting('integrations/server-channel.websocket-tls-config', null)
     pinia = createPinia()
     setActivePinia(pinia)
     invokeMocks.getConfig.mockClear()

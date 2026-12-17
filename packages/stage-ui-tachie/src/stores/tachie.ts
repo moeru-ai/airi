@@ -1,4 +1,4 @@
-import { useLocalStorageManualReset, useModelScopedLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useDeviceSetting, useModelScopedSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 
 /** Supported ranges and defaults for persisted Tachie appearance controls. */
@@ -13,13 +13,13 @@ export const tachieControlConfig = {
  * Persisted appearance and viewport calibration for the Tachie renderer.
  */
 export const useTachie = defineStore('tachie', () => {
-  const position = useModelScopedLocalStorageManualReset('tachie', 'settings/tachie/position', {
+  const position = useModelScopedSetting('tachie', 'settings/tachie/position', {
     x: tachieControlConfig.x.default,
     y: tachieControlConfig.y.default,
   })
-  const scale = useModelScopedLocalStorageManualReset('tachie', 'settings/tachie/scale', tachieControlConfig.scale.default)
-  const renderScale = useLocalStorageManualReset('settings/tachie/render-scale', tachieControlConfig.renderScale.default)
-  const shadowEnabled = useModelScopedLocalStorageManualReset('tachie', 'settings/tachie/shadow-enabled', true)
+  const scale = useModelScopedSetting('tachie', 'settings/tachie/scale', tachieControlConfig.scale.default)
+  const renderScale = useDeviceSetting('render/tachie.render-scale', tachieControlConfig.renderScale.default)
+  const shadowEnabled = useModelScopedSetting('tachie', 'settings/tachie/shadow-enabled', true)
 
   function resetState() {
     position.reset()

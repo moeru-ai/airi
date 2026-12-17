@@ -3,7 +3,7 @@ import type { DocumentSyncClient } from '../libs/document-sync'
 import type { MemoryEntry, MemoryWrite } from '../types/memory'
 
 import { errorMessageFrom } from '@moeru/std'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useBroadcastChannel } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { v7 as uuidv7 } from 'uuid'
@@ -19,32 +19,14 @@ import { SERVER_URL } from '../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
 import { useAuthStore } from './auth'
 import { useFeatureFlagsStore } from './feature-flags'
+import { useProfilesStore } from './profiles'
 import { useSyncPreferencesStore } from './sync-preferences'
 
-const LEGACY_ENTRIES_STORAGE_KEY = 'memory/entries'
 const MEMORIES_PATH = '/api/v1/character-memories'
 /** Names the sync state of the memories in the local storage. */
 const SYNC_STATE_NAME = 'character-memories'
 /** One sync run at a time for all windows. A reset takes it too, so a run cannot save a state from before the reset. */
 const SYNC_LOCK_NAME = 'airi:memory-sync'
-
-// NOTICE:
-// Up to v0.13.1 the entries were in localStorage under `memory/entries`, keyed by a name that the model chose.
-// localStorage holds a few megabytes, and two facts could share a name. IndexedDB keeps the entries now, with store-made ids.
-// Move them once. The lock keeps two windows that start together from moving them twice.
-// Removal condition: two releases after the release that moves them.
-async function moveLegacyEntries() {
-  if (!globalThis.localStorage?.getItem(LEGACY_ENTRIES_STORAGE_KEY))
-    return
-  await navigator.locks.request('airi:memory-move', async () => {
-    const stored = localStorage.getItem(LEGACY_ENTRIES_STORAGE_KEY)
-    if (!stored)
-      return
-    const legacy: (Omit<MemoryEntry, 'id'> & { name: string })[] = JSON.parse(stored)
-    await memoryRepo.add(legacy.map(({ description, body, persona, updatedAt }) => ({ id: uuidv7(), description, body, persona, updatedAt })))
-    localStorage.removeItem(LEGACY_ENTRIES_STORAGE_KEY)
-  })
-}
 
 /**
  * Long-term memory as a small index and one entry per fact, kept by the character itself.
@@ -65,11 +47,10 @@ async function moveLegacyEntries() {
  * A Web Lock keeps one run at a time for all windows.
  */
 export const useMemoryStore = defineStore('memory', () => {
-  const enabled = useLocalStorageManualReset<boolean>('memory/enabled', true)
+  const enabled = useProfileSetting<boolean>('preferences/memory.enabled', true)
   const entries = ref<MemoryEntry[]>([])
   const { data: changed, post } = useBroadcastChannel<string[], string[]>({ name: 'airi:memory' })
-  let pendingLoad = moveLegacyEntries()
-    .catch(error => console.warn('[memory] Failed to move the entries from localStorage:', errorMessageFrom(error)))
+  let pendingLoad: Promise<void> = Promise.resolve()
 
   /** Reads the entries again, after the reads that started before. */
   function load() {
@@ -227,6 +208,7 @@ export const useMemoryStore = defineStore('memory', () => {
   reload()
 
   const authStore = useAuthStore()
+  const profilesStore = useProfilesStore()
   const syncPreferences = useSyncPreferencesStore()
   const featureFlags = useFeatureFlagsStore()
   const cloudSyncEnabled = computed(() => featureFlags.isEnabled(MEMORY_SYNC_FLAG.key) && syncPreferences.isEnabled('characters'))
@@ -238,9 +220,13 @@ export const useMemoryStore = defineStore('memory', () => {
    */
   async function runSynchronization(ownerId: string) {
     // During a sign-in, `userId` still names the previous account while requests send the new token.
-    if (ownerId === 'local' || !cloudSyncEnabled.value || !authStore.isSessionVerified)
+    if (ownerId === 'local' || !cloudSyncEnabled.value || !authStore.isSessionVerified || !profilesStore.canSyncAccount(ownerId))
       return
     const sessionVersion = authStore.sessionVersion
+    if (!await profilesStore.ensureAccountProfile(ownerId))
+      return
+    if (authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion || !profilesStore.canSyncAccount(ownerId))
+      return
     await ready()
 
     await navigator.locks.request(SYNC_LOCK_NAME, async () => {
@@ -251,7 +237,7 @@ export const useMemoryStore = defineStore('memory', () => {
       const { refused } = await synchronize({
         client: syncClient,
         state: await documentSyncRepo.getState(SYNC_STATE_NAME, ownerId) ?? { documents: {} },
-        isCurrent: () => authStore.userId === ownerId && authStore.sessionVersion === sessionVersion,
+        isCurrent: () => authStore.userId === ownerId && authStore.sessionVersion === sessionVersion && profilesStore.canSyncAccount(ownerId),
         saveState: state => documentSyncRepo.saveState(SYNC_STATE_NAME, ownerId, state),
         readLocal: () => splitMemories(snapshot.entries),
         async applyLocal(changes) {

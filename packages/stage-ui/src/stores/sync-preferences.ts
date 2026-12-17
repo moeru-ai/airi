@@ -1,4 +1,4 @@
-import { useLocalStorage } from '@vueuse/core'
+import { getDeviceSettingValue, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { boolean, parse, record, string } from 'valibot'
 
@@ -20,9 +20,14 @@ export type SyncCategory = typeof syncCategories[number]
 const replacedCharacterKeys = ['chats', 'character-cards', 'display-models'] as const
 
 const preferencesSchema = record(string(), boolean())
-const preferencesSerializer = {
-  read: (value: string) => parse(preferencesSchema, JSON.parse(value)),
-  write: (value: Record<string, boolean>) => JSON.stringify(value),
+function deserializePreferences(raw: unknown): Record<string, boolean> {
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    return parse(preferencesSchema, parsed)
+  }
+  catch {
+    return {}
+  }
 }
 
 // NOTICE:
@@ -54,19 +59,15 @@ function experimentChoicesOf(flagPreferences: Record<string, boolean>): Record<s
 export const useSyncPreferencesStore = defineStore('sync-preferences', () => {
   // Read once, only for the first value below. It never writes the feature flag preferences.
   // An unreadable value gives the default, so each sync takes its default.
-  const flagPreferences = useLocalStorage<Record<string, boolean>>('settings/feature-flags', {}, {
-    serializer: preferencesSerializer,
-    writeDefaults: false,
-    listenToStorageChanges: false,
-    onError: () => {},
-  })
+  const rawFlags = getDeviceSettingValue('telemetry/feature-flags')
+  const flagPreferences = rawFlags !== undefined ? deserializePreferences(rawFlags) : {}
 
   /**
    * Only a switch that the user changed has an entry.
-   * The first value applies only while the device has no saved preferences, and storage keeps it from then on.
+   * The first value applies only while the profile has no saved preferences, and storage keeps it from then on.
    */
-  const preferences = useLocalStorage<Record<string, boolean>>('settings/sync', experimentChoicesOf(flagPreferences.value), {
-    serializer: preferencesSerializer,
+  const preferences = useProfileSetting<Record<string, boolean>>('sync/preferences', () => experimentChoicesOf(flagPreferences), {
+    deserialize: deserializePreferences,
   })
 
   function isEnabled(category: SyncCategory): boolean {

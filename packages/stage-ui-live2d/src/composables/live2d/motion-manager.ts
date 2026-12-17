@@ -8,6 +8,8 @@ import type { Live2DFocusBiasController, Live2DFocusTarget } from './focus-bias'
 import type { Live2DMotionSpringController } from './motion-control-spring'
 import type { Live2DTouchReactionOffsets } from './touch'
 
+import { getProfileSettingValue } from '@proj-airi/stage-shared/storage'
+
 import { sampleLive2DBreath } from '../../stores/motion-control'
 import { useLive2DIdleEyeFocus } from './animation'
 import { live2DPoseAngleDegrees } from './focus-bias'
@@ -100,9 +102,14 @@ export function useMotionUpdatePluginBreathControl(
 }
 
 export function readSelectedIdleMotion(): { group: string, index: number } | undefined {
-  const group = localStorage.getItem('selected-runtime-motion-group')
-  const index = Number.parseInt(localStorage.getItem('selected-runtime-motion-index') ?? '', 10)
-  if (group !== null && Number.isInteger(index) && index >= 0)
+  const group = getProfileSettingValue<string>('modelSettings/selected-runtime-motion-group')
+  const rawIndex = getProfileSettingValue<number | string>('modelSettings/selected-runtime-motion-index')
+  const index = typeof rawIndex === 'number'
+    ? rawIndex
+    : typeof rawIndex === 'string'
+      ? Number.parseInt(rawIndex, 10)
+      : Number.NaN
+  if (typeof group === 'string' && Number.isInteger(index) && index >= 0)
     return { group, index }
 }
 

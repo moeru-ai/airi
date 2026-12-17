@@ -2,7 +2,7 @@ import type { Session, User } from 'better-auth'
 
 import type { CloudDisplayModel } from '../services/display-model-sync'
 
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TransferRequestError } from '../libs/file-transfer/request-error'
@@ -88,8 +88,11 @@ async function startCloudSync() {
 }
 
 describe('display models store', () => {
+  let activePinia: ReturnType<typeof createPinia> | undefined
+
   beforeEach(() => {
-    setActivePinia(createPinia())
+    activePinia = createPinia()
+    setActivePinia(activePinia)
     vi.clearAllMocks()
     records.clear()
     vi.mocked(listCloudDisplayModels).mockReset().mockResolvedValue([cloudModel])
@@ -98,6 +101,10 @@ describe('display models store', () => {
   })
 
   afterEach(() => {
+    if (activePinia) {
+      disposePinia(activePinia)
+      activePinia = undefined
+    }
     vi.unstubAllGlobals()
   })
 

@@ -4,6 +4,7 @@ import type { Live2DExpressionParameterControl } from '@proj-airi/stage-ui-live2
 import type { Live2DPreviewTarget } from '../../../../stores/live2d'
 import type { ModelSettingsRuntimeSnapshot } from './runtime'
 
+import { getProfileSettingValue, setProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { defaultModelParameters, isLive2DControlEnabled, updateLive2DControlPolicy, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
 import { OPFSCache } from '@proj-airi/stage-ui-live2d/utils/opfs-loader'
 import { useIntervalFn } from '@vueuse/core'
@@ -192,7 +193,7 @@ export function useLive2DModelSettings(options: {
   })
 
   onMounted(() => {
-    const savedPath = localStorage.getItem('selected-runtime-motion')
+    const savedPath = getProfileSettingValue<string>('modelSettings/selected-runtime-motion')
     if (savedPath)
       selectedRuntimeMotion.value = savedPath
   })
@@ -209,9 +210,9 @@ export function useLive2DModelSettings(options: {
       return
     }
 
-    localStorage.setItem('selected-runtime-motion', motion.displayPath)
-    localStorage.setItem('selected-runtime-motion-group', motion.group)
-    localStorage.setItem('selected-runtime-motion-index', motion.index.toString())
+    setProfileSettingValue('modelSettings/selected-runtime-motion', motion.displayPath)
+    setProfileSettingValue('modelSettings/selected-runtime-motion-group', motion.group)
+    setProfileSettingValue('modelSettings/selected-runtime-motion-index', motion.index.toString())
 
     live2dIdleAnimationEnabled.value = true
     currentMotion.value = { group: motion.group, index: motion.index }

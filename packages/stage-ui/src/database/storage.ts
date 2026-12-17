@@ -1,37 +1,241 @@
-import type { Storage } from 'unstorage'
+import type { Driver, Storage, StorageValue } from 'unstorage'
 
-import indexedDbDriver from 'unstorage/drivers/indexedb'
 import memoryDriver from 'unstorage/drivers/memory'
 
+import {
+  BLOBS_DB_NAME,
+  BLOBS_STORES,
+  getBootProfileId,
+  idbClear,
+  idbDelete,
+  idbGet,
+  idbGetAllKeys,
+  idbPut,
+  isIndexedDbAvailable,
+  openBlobsDatabase,
+  openProfileDatabase,
+  PROFILE_STORES,
+  profileDatabaseName,
+} from '@proj-airi/stage-shared/storage'
 import { createStorage } from 'unstorage'
 
-export const storage = createStorage({
-  driver: memoryDriver(),
-})
+interface ClientDbDriverOptions {
+  openDb: () => Promise<IDBDatabase>
+  memoryScope: () => string
+  storeName: string
+  keyField: 'key' | 'id'
+  keyPrefix?: string
+}
 
-storage.mount('local', indexedDbDriver({ base: 'airi-local' }))
-storage.mount('outbox', indexedDbDriver({ base: 'airi-sync-queue' }))
+const memoryFallbackBuckets = new Map<string, Map<string, unknown>>()
 
-// The `device`, `chat-assets`, `memory`, and `recipes` stores are the ones that localforage created. Their names are permanent, because user files live in them.
-// Read and write raw values, because the records hold `Blob` and `File` objects.
+function getMemoryBucket(scope: string, storeName: string): Map<string, unknown> {
+  const bucketKey = `${scope}::${storeName}`
+  let bucket = memoryFallbackBuckets.get(bucketKey)
+  if (!bucket) {
+    bucket = new Map()
+    memoryFallbackBuckets.set(bucketKey, bucket)
+  }
+  return bucket
+}
 
-// Do not call `clear()` on `device` or the root storage. `device` holds every imported model, background, and motion.
-// Do not list keys of `local` or `outbox`. The driver returns them with the `base` prefix, so they do not resolve.
+/** Clears the in-memory fallback buckets used when IndexedDB is unavailable (such as Node unit tests). */
+export function clearMemoryFallbackStorage(): void {
+  memoryFallbackBuckets.clear()
+}
 
-/** Imported display models, backgrounds, and their pending uploads. Each kind has its own key prefix. */
-storage.mount('device', indexedDbDriver({ dbName: 'localforage', storeName: 'keyvaluepairs' }))
-/** Media of chat messages, keyed by content hash. */
-storage.mount('chat-assets', indexedDbDriver({ dbName: 'airi-chat-assets', storeName: 'assets' }))
-/** Long-term memory, one record for each entry, keyed by the entry ID. */
-storage.mount('memory', indexedDbDriver({ dbName: 'airi-memory', storeName: 'entries' }))
-/** Recipes, one record for each recipe, keyed by the recipe ID. */
-storage.mount('recipes', indexedDbDriver({ dbName: 'airi-recipes', storeName: 'recipes' }))
-/** What the cards of a recipe keep beyond one part, for a recipe whose code asks for it. One record for each recipe and account. */
-storage.mount('recipe-storage', indexedDbDriver({ dbName: 'airi-recipe-storage', storeName: 'records' }))
-/** The sticker library. Entries and images have their own key prefixes. */
-storage.mount('stickers', indexedDbDriver({ dbName: 'airi-sticker-library', storeName: 'records' }))
-/** Recently deleted items of this device, keyed by `<kind>/<item id>`. */
-storage.mount('trash', indexedDbDriver({ dbName: 'airi-trash', storeName: 'items' }))
+function createClientDbDriver(options: ClientDbDriverOptions): Driver {
+  const prefix = options.keyPrefix ?? ''
+
+  const toFullKey = (key: string) => `${prefix}${key}`
+
+  return {
+    name: `airi-client-db:${options.storeName}`,
+    async hasItem(key) {
+      const fullKey = toFullKey(key)
+      if (!isIndexedDbAvailable())
+        return getMemoryBucket(options.memoryScope(), options.storeName).has(fullKey)
+      const db = await options.openDb()
+      const row = await idbGet<Record<string, unknown>>(db, options.storeName, fullKey)
+      return row !== undefined
+    },
+    async getItem(key) {
+      const fullKey = toFullKey(key)
+      if (!isIndexedDbAvailable()) {
+        const value = getMemoryBucket(options.memoryScope(), options.storeName).get(fullKey)
+        return (value ?? null) as StorageValue
+      }
+      const db = await options.openDb()
+      const row = await idbGet<{ value: unknown }>(db, options.storeName, fullKey)
+      return (row ? row.value : null) as StorageValue
+    },
+    async getItemRaw(key) {
+      const fullKey = toFullKey(key)
+      if (!isIndexedDbAvailable()) {
+        const value = getMemoryBucket(options.memoryScope(), options.storeName).get(fullKey)
+        return value ?? null
+      }
+      const db = await options.openDb()
+      const row = await idbGet<{ value: unknown }>(db, options.storeName, fullKey)
+      return row ? row.value : null
+    },
+    async setItem(key, value) {
+      const fullKey = toFullKey(key)
+      if (!isIndexedDbAvailable()) {
+        getMemoryBucket(options.memoryScope(), options.storeName).set(fullKey, value)
+        return
+      }
+      const db = await options.openDb()
+      await idbPut(db, options.storeName, { [options.keyField]: fullKey, value })
+    },
+    async setItemRaw(key, value) {
+      const fullKey = toFullKey(key)
+      if (!isIndexedDbAvailable()) {
+        getMemoryBucket(options.memoryScope(), options.storeName).set(fullKey, value)
+        return
+      }
+      const db = await options.openDb()
+      await idbPut(db, options.storeName, { [options.keyField]: fullKey, value })
+    },
+    async removeItem(key) {
+      const fullKey = toFullKey(key)
+      if (!isIndexedDbAvailable()) {
+        getMemoryBucket(options.memoryScope(), options.storeName).delete(fullKey)
+        return
+      }
+      const db = await options.openDb()
+      await idbDelete(db, options.storeName, fullKey)
+    },
+    async getKeys(base) {
+      const filterPrefix = base ? `${prefix}${base.replace(/:+$/, '')}:` : prefix
+      let allKeys: string[]
+      if (!isIndexedDbAvailable()) {
+        allKeys = [...getMemoryBucket(options.memoryScope(), options.storeName).keys()]
+      }
+      else {
+        const db = await options.openDb()
+        allKeys = (await idbGetAllKeys(db, options.storeName)).map(String)
+      }
+      return allKeys
+        .filter(key => key.startsWith(filterPrefix))
+        .map(key => key.slice(prefix.length))
+    },
+    async clear(base) {
+      const filterPrefix = base ? `${prefix}${base.replace(/:+$/, '')}:` : prefix
+      if (!isIndexedDbAvailable()) {
+        const bucket = getMemoryBucket(options.memoryScope(), options.storeName)
+        if (!filterPrefix) {
+          bucket.clear()
+          return
+        }
+        for (const key of [...bucket.keys()]) {
+          if (key.startsWith(filterPrefix))
+            bucket.delete(key)
+        }
+        return
+      }
+      const db = await options.openDb()
+      if (!filterPrefix) {
+        await idbClear(db, options.storeName)
+        return
+      }
+      const keys = (await idbGetAllKeys(db, options.storeName))
+        .map(String)
+        .filter(key => key.startsWith(filterPrefix))
+      await Promise.all(keys.map(key => idbDelete(db, options.storeName, key)))
+    },
+  }
+}
+
+function mountClientStorage(target: Storage, resolveProfileId: () => string): Storage {
+  const openActiveProfileDb = () => openProfileDatabase(resolveProfileId())
+  const profileScope = () => profileDatabaseName(resolveProfileId())
+
+  // Profile-scoped structured data in `profile-<id>`.
+  target.mount('local', createClientDbDriver({
+    openDb: openActiveProfileDb,
+    memoryScope: profileScope,
+    storeName: PROFILE_STORES.syncMeta,
+    keyField: 'key',
+    keyPrefix: 'local:',
+  }))
+  target.mount('outbox', createClientDbDriver({
+    openDb: openActiveProfileDb,
+    memoryScope: profileScope,
+    storeName: PROFILE_STORES.syncMeta,
+    keyField: 'key',
+    keyPrefix: 'outbox:',
+  }))
+  target.mount('memory', createClientDbDriver({
+    openDb: openActiveProfileDb,
+    memoryScope: profileScope,
+    storeName: PROFILE_STORES.memories,
+    keyField: 'id',
+  }))
+  target.mount('recipes', createClientDbDriver({
+    openDb: openActiveProfileDb,
+    memoryScope: profileScope,
+    storeName: PROFILE_STORES.recipes,
+    keyField: 'id',
+  }))
+  target.mount('recipe-storage', createClientDbDriver({
+    openDb: openActiveProfileDb,
+    memoryScope: profileScope,
+    storeName: PROFILE_STORES.recipeState,
+    keyField: 'key',
+  }))
+  target.mount('stickers', createClientDbDriver({
+    openDb: openActiveProfileDb,
+    memoryScope: profileScope,
+    storeName: PROFILE_STORES.assetsIndex,
+    keyField: 'key',
+    keyPrefix: 'stickers:',
+  }))
+  target.mount('trash', createClientDbDriver({
+    openDb: openActiveProfileDb,
+    memoryScope: profileScope,
+    storeName: PROFILE_STORES.trash,
+    keyField: 'key',
+  }))
+
+  // Shared heavy binary pool in `blobs.files` (never duplicated across profiles).
+  target.mount('device', createClientDbDriver({
+    openDb: openBlobsDatabase,
+    memoryScope: () => BLOBS_DB_NAME,
+    storeName: BLOBS_STORES.files,
+    keyField: 'key',
+    keyPrefix: 'device:',
+  }))
+  target.mount('chat-assets', createClientDbDriver({
+    openDb: openBlobsDatabase,
+    memoryScope: () => BLOBS_DB_NAME,
+    storeName: BLOBS_STORES.files,
+    keyField: 'key',
+    keyPrefix: 'chat-assets:',
+  }))
+  target.mount('stickers:images', createClientDbDriver({
+    openDb: openBlobsDatabase,
+    memoryScope: () => BLOBS_DB_NAME,
+    storeName: BLOBS_STORES.files,
+    keyField: 'key',
+    keyPrefix: 'stickers-images:',
+  }))
+
+  return target
+}
+
+/**
+ * Primary client storage instance routed to the active `profile-<id>` database and shared `blobs` pool.
+ *
+ * Do not call `clear()` on `device` or the root storage in production code: `device` holds imported models,
+ * backgrounds, and motions in the shared `blobs` pool.
+ */
+export const storage = mountClientStorage(createStorage({ driver: memoryDriver() }), getBootProfileId)
+
+/** Creates an isolated unstorage handle targeting one explicit profile ID. Useful for migrations and tests. */
+export function createStorageForProfile(profileId: string): Storage {
+  return mountClientStorage(createStorage({ driver: memoryDriver() }), () => profileId)
+}
 
 /**
  * Reads the raw value of each key that starts with `prefix`.

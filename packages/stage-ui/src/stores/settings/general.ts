@@ -1,21 +1,21 @@
 import messages from '@proj-airi/i18n/locales'
 
 import { resolveSupportedLocale } from '@proj-airi/i18n'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { getProfileSettingValue, useDeviceSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { onMounted } from 'vue'
 
 export const useSettingsGeneral = defineStore('settings-general', () => {
-  const language = useLocalStorageManualReset<string>('settings/language', '')
-  const streamerMode = useLocalStorageManualReset<boolean>('settings/streamer-mode', false)
+  const language = useProfileSetting<string>('preferences/language', '')
+  const streamerMode = useDeviceSetting<boolean>('render/streamer-mode', false)
 
-  const disableTransitions = useLocalStorageManualReset<boolean>('settings/disable-transitions', true)
-  const usePageSpecificTransitions = useLocalStorageManualReset<boolean>('settings/use-page-specific-transitions', true)
+  const disableTransitions = useDeviceSetting<boolean>('render/disable-transitions', true)
+  const usePageSpecificTransitions = useDeviceSetting<boolean>('render/use-page-specific-transitions', true)
 
-  const websocketSecureEnabled = useLocalStorageManualReset<boolean>('settings/websocket/secure-enabled', false)
+  const websocketSecureEnabled = useDeviceSetting<boolean>('integrations/websocket.secure-enabled', false)
 
   function getLanguage() {
-    let language = localStorage.getItem('settings/language')
+    let language = getProfileSettingValue<string>('preferences/language')
 
     if (!language) {
       // Fallback to browser language

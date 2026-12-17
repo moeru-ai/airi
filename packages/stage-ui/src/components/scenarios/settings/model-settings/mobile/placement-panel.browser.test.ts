@@ -1,3 +1,4 @@
+import { getProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { useL2dViewControl } from '@proj-airi/stage-ui-live2d/stores'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { cleanup, render } from 'vitest-browser-vue'
@@ -71,7 +72,7 @@ describe('shared mobile placement controls', () => {
     await userEvent.keyboard('{ArrowRight}')
 
     await expect.poll(() => parameters.scale.value).toBe(1.01)
-    await expect.poll(() => localStorage.getItem('settings/live2d/scale')).toBe('1.01')
+    await expect.poll(() => getProfileSettingValue('modelSettings/live2d/scale')).toBe(1.01)
 
     await screen.getByRole('button', { name: 'Reset' }).click()
 
@@ -87,7 +88,7 @@ describe('shared mobile placement controls', () => {
     await userEvent.keyboard('{ArrowDown}')
 
     await expect.poll(() => parameters.position.value).toEqual({ x: 1, y: -1 })
-    await expect.poll(() => JSON.parse(localStorage.getItem('settings/live2d/position') ?? 'null')).toEqual({ x: 1, y: -1 })
+    await expect.poll(() => getProfileSettingValue('modelSettings/live2d/position')).toEqual({ x: 1, y: -1 })
 
     await screen.getByRole('button', { name: 'Reset' }).first().click()
 

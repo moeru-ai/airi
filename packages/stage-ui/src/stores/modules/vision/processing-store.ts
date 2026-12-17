@@ -1,5 +1,5 @@
 import { errorMessageFrom } from '@moeru/std'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 
@@ -39,8 +39,8 @@ function countInWindow(history: number[], windowMs: number) {
  */
 export const useVisionProcessingStore = defineStore('vision-processing', () => {
   const activityStore = useVisionActivityStore()
-  const captureIntervalMs = useLocalStorageManualReset<number>(
-    'settings/vision/capture-interval-ms',
+  const captureIntervalMs = useProfileSetting<number>(
+    'defaults/vision.capture-interval-ms',
     DEFAULT_CAPTURE_INTERVAL_MS,
   )
 

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { LocalNotifications } from '@capacitor/local-notifications'
+import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { Button, FieldInput } from '@proj-airi/ui'
-import { useLocalStorage } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 
-const title = useLocalStorage('devtools/notifications/title', '')
-const content = useLocalStorage('devtools/notifications/content', '')
+const title = useDeviceSetting('developer/notifications-title', '')
+const content = useDeviceSetting('developer/notifications-content', '')
 
 async function sendNotification() {
   const permission = await LocalNotifications.checkPermissions()

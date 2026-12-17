@@ -1,4 +1,4 @@
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
 
@@ -8,10 +8,10 @@ export function createGamingModuleStore(moduleName: string, defaultPort: number)
   return defineStore(moduleName, () => {
     const configurator = useConfiguratorByModsChannelServer()
 
-    const enabled = useLocalStorageManualReset<boolean>(`settings/${moduleName}/enabled`, false)
-    const serverAddress = useLocalStorageManualReset<string>(`settings/${moduleName}/server-address`, '')
-    const serverPort = useLocalStorageManualReset<number | null>(`settings/${moduleName}/server-port`, defaultPort)
-    const username = useLocalStorageManualReset<string>(`settings/${moduleName}/username`, '')
+    const enabled = useDeviceSetting<boolean>(`integrations/${moduleName}.enabled`, false)
+    const serverAddress = useDeviceSetting<string>(`integrations/${moduleName}.server-address`, '')
+    const serverPort = useDeviceSetting<number | null>(`integrations/${moduleName}.server-port`, defaultPort)
+    const username = useDeviceSetting<string>(`integrations/${moduleName}.username`, '')
 
     function saveSettings() {
       configurator.updateFor(moduleName, {

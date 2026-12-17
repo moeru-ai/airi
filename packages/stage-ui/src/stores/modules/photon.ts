@@ -1,4 +1,4 @@
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
 
@@ -6,9 +6,9 @@ import { useConfiguratorByModsChannelServer } from '../configurator'
 
 export const usePhotonStore = defineStore('photon', () => {
   const configurator = useConfiguratorByModsChannelServer()
-  const enabled = useLocalStorageManualReset<boolean>('settings/photon/enabled', false)
-  const projectId = useLocalStorageManualReset<string>('settings/photon/project-id', '')
-  const apiKey = useLocalStorageManualReset<string>('settings/photon/api-key', '')
+  const enabled = useProfileSetting<boolean>('connections/photon.enabled', false)
+  const projectId = useProfileSetting<string>('connections/photon.project-id', '')
+  const apiKey = useProfileSetting<string>('connections/photon.api-key', '')
 
   /** Sends the settings of the iMessage page to the `photon` module, which is the bot in `integrations/photon-bot`. */
   function saveSettings() {

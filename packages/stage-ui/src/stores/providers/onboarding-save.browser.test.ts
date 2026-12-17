@@ -3,6 +3,7 @@ import type { App } from 'vue'
 
 import en from '@proj-airi/i18n/locales/en'
 
+import { getProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -100,8 +101,8 @@ describe('onboarding provider save synchronization', () => {
     await expect.poll(() => follower.providerConfigStore.getProviderConfig(providerId)).toMatchObject(config)
     expect(follower.providerConfigStore.providers[providerId]?.status).toBe('configured')
 
-    // Persistence owner wrote the configuration to localStorage.
-    await expect.poll(() => JSON.parse(localStorage.getItem('settings/providers/configured') ?? '{}')).toMatchObject({
+    // Persistence owner wrote the configuration to profile settings storage.
+    await expect.poll(() => getProfileSettingValue<Record<string, unknown>>('connections/providers.configured') ?? {}).toMatchObject({
       [providerId]: { config },
     })
 

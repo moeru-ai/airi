@@ -3,8 +3,9 @@ import type { HearingInputMode } from '../../../../stores/modules/hearing'
 import type { ChatToolReference } from '../../../../types/chat'
 import type { VoiceComposerMode, VoiceComposerSend } from '../composables/use-voice-composer'
 
+import { useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { BasicButton, DropdownMenu, MenuItem, menuItemClasses, MenuLabel, MenuRadioItem, MenuSeparator, MenuSwitchItem } from '@proj-airi/ui'
-import { useEventListener, useIntervalFn, useLocalStorage } from '@vueuse/core'
+import { useEventListener, useIntervalFn } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import {
   DropdownMenuPortal,
@@ -60,7 +61,7 @@ const draft = defineModel<string>({ required: true })
 const LEVEL_MONITOR_RENEW_MS = 1000
 
 const { t } = useI18n()
-const mode = useLocalStorage<VoiceComposerMode>('ui/chat/voice-mode', 'audio')
+const mode = useProfileSetting<VoiceComposerMode>('preferences/chat.voice-mode', 'audio')
 const { autoSendEnabled, inputMode } = storeToRefs(useHearingStore())
 const { stranded: pushToTalkStranded } = usePushToTalkTrigger()
 /** The menu switch turns the selected Hearing input mode on, so its label names that mode. */

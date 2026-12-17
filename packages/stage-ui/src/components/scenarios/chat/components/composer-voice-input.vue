@@ -13,8 +13,9 @@ import type { ChatToolReference } from '../../../../types/chat'
 import type { MobileVoiceHoldZone } from '../composables/mobile-voice-hold-gesture'
 import type { VoiceComposerSend } from '../composables/use-voice-composer'
 
+import { useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { BasicButton, DropdownMenu, MenuItem, MenuLabel, MenuRadioItem, MenuSeparator, MenuSwitchItem } from '@proj-airi/ui'
-import { onLongPress, useEventListener, useLocalStorage } from '@vueuse/core'
+import { onLongPress, useEventListener } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { DropdownMenuRadioGroup } from 'reka-ui'
 import { computed, nextTick, onBeforeUnmount, shallowRef, useTemplateRef, watch } from 'vue'
@@ -104,7 +105,7 @@ const WALKIE_CANCEL_DISTANCE_PX = 56
 const MODES = ['transcription', 'walkie', 'audio'] as const satisfies readonly ComposerVoiceMode[]
 
 const { t } = useI18n()
-const storedMode = useLocalStorage<ComposerVoiceMode>('ui/chat/composer-voice-mode', 'transcription')
+const storedMode = useProfileSetting<ComposerVoiceMode>('preferences/chat.composer-voice-mode', 'transcription')
 /** A stored value from another release can be unknown. It falls back to dictation, which is the default. */
 const mode = computed<ComposerVoiceMode>({
   get: () => (MODES as readonly string[]).includes(storedMode.value) ? storedMode.value : 'transcription',

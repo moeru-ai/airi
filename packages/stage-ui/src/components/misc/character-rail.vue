@@ -9,7 +9,6 @@ import { useI18n } from 'vue-i18n'
 import { useBackdropSurface } from '../../composables/backdrop-surface'
 import { useCharacterPreviews } from '../../composables/use-character-previews'
 import { useListReorderMotion } from '../../composables/use-list-reorder-motion'
-import { useAuthStore } from '../../stores/auth'
 import { useChatSessionStore } from '../../stores/chat/session-store'
 import { useAiriCardStore } from '../../stores/modules/airi-card'
 
@@ -44,16 +43,14 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { cards, activeCardId } = storeToRefs(useAiriCardStore())
 const { sessionMetas } = storeToRefs(useChatSessionStore())
-const { userId } = storeToRefs(useAuthStore())
 const previews = useCharacterPreviews()
 
 /** The time of the latest visible conversation of each character. */
 const lastActivityByCharacter = computed(() => {
-  const effectiveUserId = userId.value || 'local'
   const activity = new Map<string, number>()
   for (const meta of Object.values(sessionMetas.value)) {
     // A hidden conversation is a background task. It is not a chat with the character.
-    if (meta.userId !== effectiveUserId || meta.hidden)
+    if (meta.hidden)
       continue
     activity.set(meta.characterId, Math.max(activity.get(meta.characterId) ?? 0, meta.updatedAt))
   }

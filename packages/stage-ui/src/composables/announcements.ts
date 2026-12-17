@@ -7,6 +7,7 @@ import {
   announcementReadServiceMarkAnnouncementsRead,
   announcementServiceListAnnouncements,
 } from '@proj-airi/cloud-client'
+import { useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useStorage, useWindowFocus } from '@vueuse/core'
 import { isAfter, parseISO } from 'date-fns'
 import { array, boolean, isoTimestamp, nonEmpty, object, optional, parse, picklist, pipe, safeParse, string, unknown } from 'valibot'
@@ -40,10 +41,10 @@ const REQUEST_TIMEOUT_MS = 10_000
 
 /** Maximum number of announcement IDs retained in local read history. */
 const MAX_STORED_IDS = 100
-/** LocalStorage key tracking announcements the user has viewed. */
-export const SEEN_ANNOUNCEMENTS_STORAGE_KEY = 'airi:announcements:seen-ids'
-/** LocalStorage key tracking auto-open announcements already dismissed by the user. */
-export const DISMISSED_AUTO_OPEN_STORAGE_KEY = 'airi:announcements:dismissed-auto-open-ids'
+/** Profile setting key tracking announcements the user has viewed. */
+export const SEEN_ANNOUNCEMENTS_STORAGE_KEY = 'preferences/announcements.seen-ids'
+/** Profile setting key tracking auto-open announcements already dismissed by the user. */
+export const DISMISSED_AUTO_OPEN_STORAGE_KEY = 'preferences/announcements.dismissed-auto-open-ids'
 
 const storedIdsSchema = array(pipe(string(), nonEmpty()))
 const readsResponseSchema = object({
@@ -290,6 +291,13 @@ export function useAnnouncements(
   }
 }
 
+function deserializeStoredIds(raw: unknown): string[] {
+  if (typeof raw === 'string')
+    return readStoredIds(raw)
+  const parsed = safeParse(storedIdsSchema, raw)
+  return parsed.success ? parsed.output.slice(-MAX_STORED_IDS) : []
+}
+
 function readStoredIds(raw: string): string[] {
   try {
     const parsed = safeParse(storedIdsSchema, JSON.parse(raw))
@@ -345,8 +353,17 @@ export function useAnnouncementReadState(
     read: readStoredIds,
     write: (value: string[]) => JSON.stringify(value.slice(-MAX_STORED_IDS)),
   }
-  const guestSeenIds = useStorage<string[]>(SEEN_ANNOUNCEMENTS_STORAGE_KEY, [], options.storage, { flush: 'sync', serializer })
-  const dismissedAutoOpenIds = useStorage<string[]>(DISMISSED_AUTO_OPEN_STORAGE_KEY, [], options.storage, { flush: 'sync', serializer })
+  const settingOptions = {
+    flush: 'sync' as const,
+    deserialize: deserializeStoredIds,
+    serialize: (value: string[]) => value.slice(-MAX_STORED_IDS),
+  }
+  const guestSeenIds = options.storage
+    ? useStorage<string[]>(SEEN_ANNOUNCEMENTS_STORAGE_KEY, [], options.storage, { flush: 'sync', serializer })
+    : useProfileSetting<string[]>(SEEN_ANNOUNCEMENTS_STORAGE_KEY, [], settingOptions)
+  const dismissedAutoOpenIds = options.storage
+    ? useStorage<string[]>(DISMISSED_AUTO_OPEN_STORAGE_KEY, [], options.storage, { flush: 'sync', serializer })
+    : useProfileSetting<string[]>(DISMISSED_AUTO_OPEN_STORAGE_KEY, [], settingOptions)
 
   const serverSeenIds = shallowRef<string[]>([])
   const serverReadsLoaded = shallowRef(false)

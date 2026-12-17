@@ -8,56 +8,56 @@ import type {
 import { defineStore } from 'pinia'
 import { shallowRef } from 'vue'
 
-import { useLocalStorageManualReset } from '../composables'
 import { ambientLightDefaults, ambientLightNeutralEnvironment, wholeWindowRectangle } from '../screen-ambient-light'
-
-// These describe the screen behind the AIRI window, not one renderer, so they
-// stay out of the Live2D package that owns the only shader reading them today.
-const screenAmbientLightEnabled = useLocalStorageManualReset<boolean>('settings/screen-ambient-light/enabled', ambientLightDefaults.enabled)
-const screenAmbientLightSource = useLocalStorageManualReset<ScreenAmbientLightSource>('settings/screen-ambient-light/source', ambientLightDefaults.source)
-const screenAmbientLightForcedColor = useLocalStorageManualReset<string>('settings/screen-ambient-light/forced-color', ambientLightDefaults.forcedColor)
-const screenAmbientLightMode = useLocalStorageManualReset<ScreenAmbientLightMode>('settings/screen-ambient-light/mode', ambientLightDefaults.mode)
-const screenAmbientLightStrength = useLocalStorageManualReset<number>('settings/screen-ambient-light/strength', ambientLightDefaults.strength)
-const screenAmbientLightSquint = useLocalStorageManualReset<number>('settings/screen-ambient-light/squint', ambientLightDefaults.squint)
-const screenAmbientLightCaptureIntervalMs = useLocalStorageManualReset<number>('settings/screen-ambient-light/capture-interval-ms', ambientLightDefaults.captureIntervalMs)
-const screenAmbientLightSampleWidth = useLocalStorageManualReset<number>('settings/screen-ambient-light/sample-width', ambientLightDefaults.sampleWidth)
-const screenAmbientLightResponseMs = useLocalStorageManualReset<number>('settings/screen-ambient-light/response-ms', ambientLightDefaults.responseMs)
-const screenAmbientLightNeutralColorWeight = useLocalStorageManualReset<number>('settings/screen-ambient-light/neutral-color-weight', ambientLightDefaults.sampling.neutralColorWeight)
-const screenAmbientLightDarkBase = useLocalStorageManualReset<number>('settings/screen-ambient-light/dark-base', ambientLightDefaults.filter.darkBase)
-const screenAmbientLightBaseCurve = useLocalStorageManualReset<number>('settings/screen-ambient-light/base-curve', ambientLightDefaults.filter.baseCurve)
-const screenAmbientLightLocalShare = useLocalStorageManualReset<number>('settings/screen-ambient-light/local-share', ambientLightDefaults.filter.localShare)
-const screenAmbientLightTint = useLocalStorageManualReset<number>('settings/screen-ambient-light/tint', ambientLightDefaults.filter.tint)
-const screenAmbientLightColorBoost = useLocalStorageManualReset<number>('settings/screen-ambient-light/color-boost', ambientLightDefaults.filter.colorBoost)
-const screenAmbientLightWrapIntensity = useLocalStorageManualReset<number>('settings/screen-ambient-light/wrap-intensity', ambientLightDefaults.filter.wrapIntensity)
-const screenAmbientLightWrapSaturation = useLocalStorageManualReset<number>('settings/screen-ambient-light/wrap-saturation', ambientLightDefaults.filter.wrapSaturation)
-const screenAmbientLightWrapDiffuse = useLocalStorageManualReset<number>('settings/screen-ambient-light/wrap-diffuse', ambientLightDefaults.filter.wrapDiffuse)
-const screenAmbientLightBacklight = useLocalStorageManualReset<number>('settings/screen-ambient-light/backlight', ambientLightDefaults.filter.backlight)
-const screenAmbientLightTranslucentWrap = useLocalStorageManualReset<boolean>('settings/screen-ambient-light/translucent-wrap', ambientLightDefaults.filter.translucentWrap)
-
-function resetState() {
-  screenAmbientLightEnabled.reset()
-  screenAmbientLightSource.reset()
-  screenAmbientLightForcedColor.reset()
-  screenAmbientLightMode.reset()
-  screenAmbientLightStrength.reset()
-  screenAmbientLightSquint.reset()
-  screenAmbientLightCaptureIntervalMs.reset()
-  screenAmbientLightSampleWidth.reset()
-  screenAmbientLightResponseMs.reset()
-  screenAmbientLightNeutralColorWeight.reset()
-  screenAmbientLightDarkBase.reset()
-  screenAmbientLightBaseCurve.reset()
-  screenAmbientLightLocalShare.reset()
-  screenAmbientLightTint.reset()
-  screenAmbientLightColorBoost.reset()
-  screenAmbientLightWrapIntensity.reset()
-  screenAmbientLightWrapSaturation.reset()
-  screenAmbientLightWrapDiffuse.reset()
-  screenAmbientLightBacklight.reset()
-  screenAmbientLightTranslucentWrap.reset()
-}
+import { useDeviceSetting } from '../storage'
 
 export const useSettingsScreenAmbientLight = defineStore('settings-screen-ambient-light', () => {
+  // These describe the screen behind the AIRI window, not one renderer, so they
+  // stay out of the Live2D package that owns the only shader reading them today.
+  const screenAmbientLightEnabled = useDeviceSetting<boolean>('ambient-light/enabled', ambientLightDefaults.enabled)
+  const screenAmbientLightSource = useDeviceSetting<ScreenAmbientLightSource>('ambient-light/source', ambientLightDefaults.source)
+  const screenAmbientLightForcedColor = useDeviceSetting<string>('ambient-light/forced-color', ambientLightDefaults.forcedColor)
+  const screenAmbientLightMode = useDeviceSetting<ScreenAmbientLightMode>('ambient-light/mode', ambientLightDefaults.mode)
+  const screenAmbientLightStrength = useDeviceSetting<number>('ambient-light/strength', ambientLightDefaults.strength)
+  const screenAmbientLightSquint = useDeviceSetting<number>('ambient-light/squint', ambientLightDefaults.squint)
+  const screenAmbientLightCaptureIntervalMs = useDeviceSetting<number>('ambient-light/capture-interval-ms', ambientLightDefaults.captureIntervalMs)
+  const screenAmbientLightSampleWidth = useDeviceSetting<number>('ambient-light/sample-width', ambientLightDefaults.sampleWidth)
+  const screenAmbientLightResponseMs = useDeviceSetting<number>('ambient-light/response-ms', ambientLightDefaults.responseMs)
+  const screenAmbientLightNeutralColorWeight = useDeviceSetting<number>('ambient-light/neutral-color-weight', ambientLightDefaults.sampling.neutralColorWeight)
+  const screenAmbientLightDarkBase = useDeviceSetting<number>('ambient-light/dark-base', ambientLightDefaults.filter.darkBase)
+  const screenAmbientLightBaseCurve = useDeviceSetting<number>('ambient-light/base-curve', ambientLightDefaults.filter.baseCurve)
+  const screenAmbientLightLocalShare = useDeviceSetting<number>('ambient-light/local-share', ambientLightDefaults.filter.localShare)
+  const screenAmbientLightTint = useDeviceSetting<number>('ambient-light/tint', ambientLightDefaults.filter.tint)
+  const screenAmbientLightColorBoost = useDeviceSetting<number>('ambient-light/color-boost', ambientLightDefaults.filter.colorBoost)
+  const screenAmbientLightWrapIntensity = useDeviceSetting<number>('ambient-light/wrap-intensity', ambientLightDefaults.filter.wrapIntensity)
+  const screenAmbientLightWrapSaturation = useDeviceSetting<number>('ambient-light/wrap-saturation', ambientLightDefaults.filter.wrapSaturation)
+  const screenAmbientLightWrapDiffuse = useDeviceSetting<number>('ambient-light/wrap-diffuse', ambientLightDefaults.filter.wrapDiffuse)
+  const screenAmbientLightBacklight = useDeviceSetting<number>('ambient-light/backlight', ambientLightDefaults.filter.backlight)
+  const screenAmbientLightTranslucentWrap = useDeviceSetting<boolean>('ambient-light/translucent-wrap', ambientLightDefaults.filter.translucentWrap)
+
+  function resetState() {
+    screenAmbientLightEnabled.reset()
+    screenAmbientLightSource.reset()
+    screenAmbientLightForcedColor.reset()
+    screenAmbientLightMode.reset()
+    screenAmbientLightStrength.reset()
+    screenAmbientLightSquint.reset()
+    screenAmbientLightCaptureIntervalMs.reset()
+    screenAmbientLightSampleWidth.reset()
+    screenAmbientLightResponseMs.reset()
+    screenAmbientLightNeutralColorWeight.reset()
+    screenAmbientLightDarkBase.reset()
+    screenAmbientLightBaseCurve.reset()
+    screenAmbientLightLocalShare.reset()
+    screenAmbientLightTint.reset()
+    screenAmbientLightColorBoost.reset()
+    screenAmbientLightWrapIntensity.reset()
+    screenAmbientLightWrapSaturation.reset()
+    screenAmbientLightWrapDiffuse.reset()
+    screenAmbientLightBacklight.reset()
+    screenAmbientLightTranslucentWrap.reset()
+  }
+
   return {
     screenAmbientLightEnabled,
     screenAmbientLightSource,

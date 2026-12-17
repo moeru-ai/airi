@@ -1,7 +1,7 @@
 import type { CloudDisplayModel } from '../services/display-model-sync'
 
 import { errorMessageFrom } from '@moeru/std'
-import { removeDisplayModelSettings } from '@proj-airi/stage-shared/composables'
+import { removeDisplayModelSettings } from '@proj-airi/stage-shared/storage'
 import { createEventHook, until } from '@vueuse/core'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia } from 'pinia'

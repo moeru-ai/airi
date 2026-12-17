@@ -1,6 +1,6 @@
 import type { WebSearchProvider } from '../../tools/web-search'
 
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed, watch } from 'vue'
 
@@ -20,10 +20,10 @@ import { useLlmToolsetPromptsStore } from '../ai/chat-llm/toolset-prompts'
 export const useWebSearchStore = defineStore('web-search', () => {
   const toolsetPromptsStore = useLlmToolsetPromptsStore()
 
-  const enabled = useLocalStorageManualReset<boolean>('settings/web-search/enabled', false)
-  const apiKey = useLocalStorageManualReset<string>('settings/web-search/api-key', '')
-  const provider = useLocalStorageManualReset<WebSearchProvider>('settings/web-search/provider', 'tavily')
-  const deepSeekApiKey = useLocalStorageManualReset<string>('settings/web-search/deepseek-api-key', '')
+  const enabled = useProfileSetting<boolean>('connections/web-search.enabled', false)
+  const apiKey = useProfileSetting<string>('connections/web-search.api-key', '')
+  const provider = useProfileSetting<WebSearchProvider>('connections/web-search.provider', 'tavily')
+  const deepSeekApiKey = useProfileSetting<string>('connections/web-search.deepseek-api-key', '')
 
   const activeApiKey = computed({
     get: () => provider.value === 'deepseek' ? deepSeekApiKey.value : apiKey.value,

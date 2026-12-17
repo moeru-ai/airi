@@ -1,6 +1,6 @@
 import type { HomeAssistantExposure, HomeAssistantExposureMode } from '../../libs/home-assistant/exposure'
 
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed, watch } from 'vue'
 
@@ -32,11 +32,11 @@ const entityIdList = v.array(v.string())
  * device into a blocked device the moment the user switches modes.
  */
 export const useHomeAssistantStore = defineStore('home-assistant', () => {
-  const enabled = useLocalStorageManualReset<boolean>('settings/home-assistant/enabled', false)
-  const hasCredentials = useLocalStorageManualReset<boolean>('settings/home-assistant/has-credentials', false)
-  const storedExposureMode = useLocalStorageManualReset<string>('settings/home-assistant/exposure-mode', 'all')
-  const allowedEntities = useLocalStorageManualReset<string[]>('settings/home-assistant/allowed-entities', [])
-  const deniedEntities = useLocalStorageManualReset<string[]>('settings/home-assistant/denied-entities', [])
+  const enabled = useDeviceSetting<boolean>('integrations/home-assistant.enabled', false)
+  const hasCredentials = useDeviceSetting<boolean>('integrations/home-assistant.has-credentials', false)
+  const storedExposureMode = useDeviceSetting<string>('integrations/home-assistant.exposure-mode', 'all')
+  const allowedEntities = useDeviceSetting<string[]>('integrations/home-assistant.allowed-entities', [])
+  const deniedEntities = useDeviceSetting<string[]>('integrations/home-assistant.denied-entities', [])
 
   // A stale build or a hand edit can write a value that is not a list of ids, and
   // a storage event assigns one straight to the ref after startup. The grid and

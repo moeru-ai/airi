@@ -1,3 +1,4 @@
+import { bootstrapClientStorage, resetClientStorageForTesting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia } from 'pinia'
 import { prefixStorage } from 'unstorage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -139,10 +140,12 @@ describe('memory store', () => {
   })
 
   it('moves the entries from localStorage once, with new ids, before it is ready', async () => {
+    await resetClientStorageForTesting({ bootstrap: false })
     localStorage.setItem('memory/entries', JSON.stringify([
       { name: 'nickname', description: 'What the owner likes to be called.', body: 'Yumeka.', persona: 'airi', updatedAt: 10 },
       { name: 'tone', description: 'How to answer.', body: 'Calm.', updatedAt: 20 },
     ]))
+    await bootstrapClientStorage()
 
     const memory = createStore()
     await memory.ready()

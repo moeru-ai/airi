@@ -1,8 +1,8 @@
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 
 export const useSettingsAnalytics = defineStore('settings-analytics', () => {
-  const analyticsEnabled = useLocalStorageManualReset<boolean>('settings/analytics/enabled', true)
+  const analyticsEnabled = useDeviceSetting<boolean>('telemetry/analytics-enabled', true)
 
   function resetState() {
     analyticsEnabled.reset()

@@ -1,6 +1,7 @@
 import type { ChatSessionMeta } from '../../../../types/chat-session'
 
 import { PiniaColada } from '@pinia/colada'
+import { seedProfileSetting, softDeleteProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
@@ -63,8 +64,8 @@ function sessionMeta(sessionId: string, title: string, updatedAt: number): ChatS
 function createSessionsPinia() {
   const pinia = createPinia()
   // The list shows the conversations of the selected character. The card store reads the selection when it starts.
-  localStorage.setItem('airi-card-active-id', 'default')
-  onTestFinished(() => localStorage.removeItem('airi-card-active-id'))
+  seedProfileSetting('preferences/card.active-id', 'default')
+  onTestFinished(() => softDeleteProfileSetting('preferences/card.active-id'))
   pinia.state.value = {
     'chat-session-selection': {
       activeSessionId: 'session-b',

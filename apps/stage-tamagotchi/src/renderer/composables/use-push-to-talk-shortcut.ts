@@ -4,8 +4,8 @@ import type { ShortcutTryEvent } from '@proj-airi/stage-ui/stores/device-permiss
 import { errorMessageFrom } from '@moeru/std'
 import { getElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { isSameKeyCombination, ShortcutFailureReasons } from '@proj-airi/stage-shared/global-shortcut'
+import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { useVoicePushToTalk } from '@proj-airi/stage-ui/composables/voice-input-mode'
-import { useLocalStorage } from '@vueuse/core'
 import { isMacOS } from 'std-env'
 import { onScopeDispose, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -35,13 +35,13 @@ export function isHoldableAccelerator(accelerator: ShortcutAccelerator) {
 /**
  * Push to Talk shortcut settings that the settings window edits and the stage window applies.
  *
- * Both windows share one origin, so localStorage events carry each change to the other window.
+ * Both windows share one origin, so client storage broadcast events carry each change to the other window.
  * `registrationError` is the latest result of the stage window. An empty string means that the shortcut is registered or not needed.
  */
 export function usePushToTalkShortcutSettings() {
   return {
-    accelerator: useLocalStorage<ShortcutAccelerator>('settings/hearing/push-to-talk-shortcut', defaultPushToTalkAccelerator()),
-    registrationError: useLocalStorage<ShortcutFailureReason | ''>('settings/hearing/push-to-talk-shortcut-error', ''),
+    accelerator: useDeviceSetting<ShortcutAccelerator>('layout/hearing.push-to-talk-shortcut', defaultPushToTalkAccelerator()),
+    registrationError: useDeviceSetting<ShortcutFailureReason | ''>('layout/hearing.push-to-talk-shortcut-error', ''),
   }
 }
 

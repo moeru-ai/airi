@@ -4,7 +4,7 @@ import type { FeatureFlag } from '../libs/feature-flags'
 
 import { errorMessageFrom } from '@moeru/std'
 import { isStageCapacitor, isStageTamagotchi } from '@proj-airi/stage-shared'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { parse } from 'valibot'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
@@ -26,18 +26,12 @@ export const useFeatureFlagsStore = defineStore('feature-flags', () => {
       ? 'mobile'
       : 'web'
   const offered = offeredFeatureFlags(isStageTamagotchi())
-  const preferences = useLocalStorageManualReset<Record<string, boolean>>('settings/feature-flags', {}, {
-    serializer: {
-      read: value => parse(featureFlagPreferencesSchema, JSON.parse(value)),
-      write: value => JSON.stringify(value),
-    },
+  const preferences = useDeviceSetting<Record<string, boolean>>('telemetry/feature-flags', {}, {
+    deserialize: raw => parse(featureFlagPreferencesSchema, typeof raw === 'string' ? JSON.parse(raw) : raw),
   })
   /** The variant that the user chose for each feature that has variants. It is a device choice. */
-  const variantPreferences = useLocalStorageManualReset<Record<string, string>>('settings/feature-flag-variants', {}, {
-    serializer: {
-      read: value => parse(featureFlagVariantPreferencesSchema, JSON.parse(value)),
-      write: value => JSON.stringify(value),
-    },
+  const variantPreferences = useDeviceSetting<Record<string, string>>('telemetry/feature-flag-variants', {}, {
+    deserialize: raw => parse(featureFlagVariantPreferencesSchema, typeof raw === 'string' ? JSON.parse(raw) : raw),
   })
   const policies = shallowRef<InferOutput<typeof featureFlagResponseSchema>['flags']>([])
   const policiesResolved = shallowRef(false)

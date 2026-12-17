@@ -12,7 +12,7 @@ import type { CommonContentPart } from '@xsai/shared-chat'
 import { errorMessageFrom } from '@moeru/std'
 import { Client, createTextProtocolConnector, WebSocketEventSource } from '@proj-airi/server-sdk'
 import { isStageTamagotchi, isStageWeb } from '@proj-airi/stage-shared'
-import { useLocalStorage } from '@vueuse/core'
+import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { nanoid } from 'nanoid'
 import { defineStore, getActivePinia } from 'pinia'
 import { computed, ref, watch } from 'vue'
@@ -70,8 +70,8 @@ export const useModsServerChannelStore = defineStore('mods:channels:proj-airi:se
   const readyCallbacks = new Set<() => void>()
 
   const defaultWebSocketUrl = import.meta.env.VITE_AIRI_WS_URL || 'ws://localhost:6121/ws'
-  const websocketUrl = useLocalStorage('settings/connection/websocket-url', defaultWebSocketUrl)
-  const websocketAuthToken = useLocalStorage('settings/connection/websocket-auth-token', '')
+  const websocketUrl = useDeviceSetting('integrations/connection.websocket-url', defaultWebSocketUrl)
+  const websocketAuthToken = useDeviceSetting('integrations/connection.websocket-auth-token', '')
   const registeredListeners: ChannelListenerEntry[] = []
   const replayableEvents = new Map<keyof WebSocketEvents, WebSocketBaseEvent<any, any>>()
 

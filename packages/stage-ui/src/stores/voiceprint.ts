@@ -2,8 +2,7 @@ import type { SpeakerVoiceprint } from '@sherpaw/speaker-diarization'
 
 import type { StoredVoiceprint } from '../libs/voice/voiceprint'
 
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
-import { StorageSerializers } from '@vueuse/core'
+import { deleteDeviceSetting, getDeviceSettingValue, setDeviceSettingValue, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
 import { object, safeParse } from 'valibot'
@@ -17,37 +16,35 @@ export interface UsableVoiceprint {
   readonly voiceprint: SpeakerVoiceprint
 }
 
-const STORAGE_KEY = 'settings/voice/voiceprints'
-const LEGACY_STORAGE_KEY = 'settings/voice/voiceprint'
+const STORAGE_KEY = 'voiceprint/records'
+const LEGACY_STORAGE_KEY = 'voiceprint/legacy-single'
 /** The label of the voiceprint that the move below keeps. The user can rename it. */
 const LEGACY_LABEL = 'Default'
 const NO_RECORDS: readonly StoredVoiceprint[] = Object.freeze([])
 
-// NOTICE:
-// v0.12.0 to v0.15.x kept one voiceprint under `settings/voice/voiceprint`. Now the voiceprints are a list.
-// Move the old one into the list once as "Default", so the user does not enroll again. Its fields did not change.
-// Removal condition: two releases after the release that moves it.
 function moveLegacyVoiceprint() {
-  const stored = globalThis.localStorage?.getItem(LEGACY_STORAGE_KEY)
+  const stored = getDeviceSettingValue(LEGACY_STORAGE_KEY)
   if (!stored)
     return
-  const current = localStorage.getItem(STORAGE_KEY)
+  const current = getDeviceSettingValue<readonly StoredVoiceprint[]>(STORAGE_KEY)
   // The list already has voiceprints, for example because another window moved the old one first.
-  if (current && current !== '[]')
+  if (Array.isArray(current) && current.length > 0)
     return
-  let legacy: unknown
-  try {
-    legacy = JSON.parse(stored)
-  }
-  catch {
-    return
+  let legacy: unknown = stored
+  if (typeof stored === 'string') {
+    try {
+      legacy = JSON.parse(stored)
+    }
+    catch {
+      return
+    }
   }
   const result = safeParse(object(voiceprintFields), legacy)
   if (!result.success)
     return
   const record: StoredVoiceprint = { ...result.output, id: nanoid(), label: LEGACY_LABEL, enabled: true }
-  localStorage.setItem(STORAGE_KEY, JSON.stringify([record]))
-  localStorage.removeItem(LEGACY_STORAGE_KEY)
+  setDeviceSettingValue(STORAGE_KEY, [record])
+  deleteDeviceSetting(LEGACY_STORAGE_KEY)
 }
 
 /**
@@ -59,10 +56,11 @@ function moveLegacyVoiceprint() {
  */
 export const useVoiceprintStore = defineStore('voiceprint', () => {
   moveLegacyVoiceprint()
-  // A frozen default gives VueUse no type to choose a serializer from, so name the JSON serializer.
-  const stored = useLocalStorageManualReset<readonly StoredVoiceprint[]>(STORAGE_KEY, NO_RECORDS, { serializer: StorageSerializers.object })
+  const stored = useDeviceSetting<readonly StoredVoiceprint[]>(STORAGE_KEY, NO_RECORDS, {
+    deserialize: raw => typeof raw === 'string' ? JSON.parse(raw) : raw,
+  })
   /** Unix time in milliseconds of the last deletion of all voiceprints. An enrollment that started before it must not save. */
-  const deletedAt = useLocalStorageManualReset<number>('settings/voice/voiceprint-deleted-at', 0)
+  const deletedAt = useDeviceSetting<number>('voiceprint/deleted-at', 0)
 
   /** The saved records. A record that does not match the schema counts as no voiceprint. */
   const records = computed<readonly StoredVoiceprint[]>(() => {

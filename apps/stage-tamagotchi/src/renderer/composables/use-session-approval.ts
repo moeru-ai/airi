@@ -4,8 +4,8 @@ import type { ApprovalGrantDetails, ApprovalGrantMode, ApprovalGrantScope, AutoG
 
 import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
+import { useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { useAnalytics } from '@proj-airi/stage-ui/composables/use-analytics'
-import { useLocalStorage } from '@vueuse/core'
 import { millisecondsInMinute } from 'date-fns/constants'
 import { computed, onScopeDispose, ref, shallowRef, toValue, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -40,7 +40,7 @@ const rememberedSchema = v.array(v.strictObject({ lane: turboLaneSchema, mode: v
 
 /** The modes that the owner turned on with Remember, on this device. The chat menu skips their note. */
 export function useRememberedApprovalConsents() {
-  const stored = useLocalStorage<unknown>('ui/chat/settings/approval-consents', [])
+  const stored = useDeviceSetting<unknown>('layout/chat.approval-consents', [])
   const remembered = computed<ApprovalConsentMode[]>(() => {
     const parsed = v.safeParse(rememberedSchema, stored.value)
     return parsed.success ? parsed.output : []

@@ -1,6 +1,6 @@
 import type { WakeWord } from '../libs/voice/wake-words'
 
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
 
@@ -13,7 +13,7 @@ const EMPTY_WAKE_WORDS: readonly WakeWord[] = Object.freeze([])
 /** Pronunciation choices belong to this device library. Card import and export never include these choices. */
 export const useWakeWordsStore = defineStore('wake-words', () => {
   const cards = useAiriCardStore()
-  const owners = useLocalStorageManualReset<Record<string, string>>('settings/voice/pronunciation-owners', {})
+  const owners = useProfileSetting<Record<string, string>>('preferences/wake-words.pronunciation-owners', {})
   const catalog = computed(() => resolveWakeWords([...cards.cards].map(([characterId, card]) => ({ characterId, words: card.extensions.airi.wakeWords ?? EMPTY_WAKE_WORDS })), owners.value))
 
   function chooseOwner(key: string, characterId: string) {

@@ -2,7 +2,7 @@ import type { ChatSource } from '@proj-airi/chat-importers'
 
 import type { MigrationCharacterKey, MigrationPlan } from '../libs/chat-migration'
 
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { chunk } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
@@ -50,7 +50,7 @@ const sessionsPerWrite = 50
  * See `docs/ai/adr/2026-12-05-migrate-from-other-ai-apps.md`.
  */
 export const useChatMigrationStore = defineStore('chat-migration', () => {
-  const batches = useLocalStorageManualReset<MigrationBatch[]>('chat-migration/batches', [])
+  const batches = useProfileSetting<MigrationBatch[]>('preferences/chat-migration.batches', [])
   const sessions = useChatSessionStore()
   const memory = useMemoryStore()
   const cards = useAiriCardStore()

@@ -33,6 +33,7 @@
     "./server-channel-qr": "./src/server-channel-qr.ts",
     "./settings-search": "./src/settings-search/index.ts",
     "./speaker-model": "./src/speaker-model.ts",
+    "./storage": "./src/storage/index.ts",
     "./terminal-approval": "./src/terminal-approval.ts",
     "./stores/screen-ambient-light": "./src/stores/screen-ambient-light.ts",
     "./types/io-trace": "./src/types/io-trace.ts",

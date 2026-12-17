@@ -1,7 +1,7 @@
 import type { StickerEntry } from '../../types/sticker'
 
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
 import { settingsSearchItemKey } from '@proj-airi/stage-shared/settings-search'
+import { useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useBroadcastChannel } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref, watch } from 'vue'
@@ -23,8 +23,8 @@ export function stickerDisplayName(entry: StickerEntry, t: (key: string) => stri
 
 /** IndexedDB owns the library. Broadcasts invalidate snapshots without sending image bytes between windows. */
 export const useStickersStore = defineStore('stickers', () => {
-  const enabled = useLocalStorageManualReset('settings/stickers/enabled', false)
-  const frequency = useLocalStorageManualReset('settings/stickers/frequency', 50)
+  const enabled = useProfileSetting('preferences/stickers.enabled', false)
+  const frequency = useProfileSetting('preferences/stickers.frequency', 50)
   const overrides = ref<StickerEntry[]>([])
   const customArtwork = ref<Record<string, string>>({})
   const error = ref(false)

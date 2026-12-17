@@ -1,3 +1,4 @@
+import { getDeviceSettingValue, seedDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
@@ -107,7 +108,7 @@ describe('hearing config audio device ownership', () => {
     offSwitch().click()
 
     await expect.poll(() => offSwitch().getAttribute('aria-checked')).toBe('false')
-    expect(localStorage.getItem('settings/audio/input/off')).toBe('true')
+    expect(getDeviceSettingValue('audio/input-off')).toBe(true)
     expect(microphoneSwitch(host).disabled).toBe(true)
 
     offSwitch().click()
@@ -146,7 +147,7 @@ describe('hearing config audio device ownership', () => {
 
   it('renders the microphone selected by the settings store in a select on a wide screen', async () => {
     await page.viewport(1280, 800)
-    localStorage.setItem('settings/audio/input', 'store-microphone')
+    seedDeviceSetting('audio/input', 'store-microphone')
     const { app, host } = mountHearingConfig()
 
     await expect.poll(() => host.querySelector<HTMLInputElement>('input[role="combobox"]')?.value).toBe('Store microphone')
@@ -160,7 +161,7 @@ describe('hearing config audio device ownership', () => {
   // and the composer covered, so a narrow screen lists the microphones as rows.
   it('lists the microphones as rows on a narrow screen', async () => {
     await page.viewport(390, 844)
-    localStorage.setItem('settings/audio/input', 'store-microphone')
+    seedDeviceSetting('audio/input', 'store-microphone')
     const { app, host } = mountHearingConfig()
 
     await expect.poll(() => host.querySelector('[data-testid="microphone-picker"]')?.getAttribute('data-layout')).toBe('list')

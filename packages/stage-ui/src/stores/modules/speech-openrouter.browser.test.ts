@@ -6,6 +6,7 @@ import { BrowserPlayback } from '@proj-airi/audio/browser'
 import { toWavFromPCM16 } from '@proj-airi/audio/encoding'
 import { VoiceController } from '@proj-airi/core-agent'
 import { Playback } from '@proj-airi/pipelines-audio'
+import { getProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { MotionPlugin } from '@vueuse/motion'
 import { generateSpeech } from '@xsai/generate-speech'
 import { createPinia, disposePinia } from 'pinia'
@@ -141,7 +142,7 @@ it('restores an Issue #3456 custom Fish voice after settings and stores restart'
   await expect.element(view.getByRole('button', { name: 'Test Voice', exact: true })).toBeDisabled()
   await input.fill('custom-fish-voice')
   await vi.waitFor(() => expect(leader.speech.activeSpeechVoiceId).toBe('custom-fish-voice'))
-  await vi.waitFor(() => expect(localStorage.getItem('settings/speech/voice')).toBe('custom-fish-voice'))
+  await vi.waitFor(() => expect(getProfileSettingValue('defaults/speech.voice')).toBe('custom-fish-voice'))
   await view.getByRole('button', { name: 'Test Voice', exact: true }).click()
   await vi.waitFor(() => expect(synthesis).toHaveBeenCalledOnce(), { timeout: 10_000 })
   await follower.dispose()

@@ -3,6 +3,7 @@ import type { LeadershipMode, SyncedPiniaRuntime } from 'pinia-plugin-synced'
 import type { AiriCard } from './airi-card'
 
 import { PiniaColada } from '@pinia/colada'
+import { getProfileSettingValue, readCachedCharactersMap, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -143,7 +144,7 @@ describe('airi card Live2D control synchronization', () => {
 // We fixed this by moving the key once into the active card, only while that
 // card shows the bundled preset.
 describe('pr #2458 migrates the global Stage model of v0.12.0-beta.5 and earlier', () => {
-  const legacyStageModelKey = 'settings/stage/model'
+  const legacyStageModelKey = 'preferences/stage.legacy-model'
   const pinias: Array<ReturnType<typeof createPinia>> = []
 
   beforeEach(() => {
@@ -177,42 +178,42 @@ describe('pr #2458 migrates the global Stage model of v0.12.0-beta.5 and earlier
 
   it('moves the global Stage model into a card that shows the bundled preset', async () => {
     await launch()
-    localStorage.setItem(legacyStageModelKey, 'preset-vrm-2')
+    seedProfileSetting(legacyStageModelKey, 'preset-vrm-2')
 
     const { cardStore, stageModelStore } = await launch()
 
     expect(defaultDisplayModelId(cardStore.activeCard)).toBe('preset-vrm-2')
     expect(stageModelStore.stageModelSelected).toBe('preset-vrm-2')
-    expect(localStorage.getItem(legacyStageModelKey)).toBeNull()
+    expect(getProfileSettingValue(legacyStageModelKey)).toBeUndefined()
   })
 
   it('keeps a model chosen on the card over a stale global Stage model', async () => {
     const { cardStore: firstRun } = await launch()
     await firstRun.setActiveCardDefaultAvatarModel('preset-vrm-1')
     await nextTick()
-    localStorage.setItem(legacyStageModelKey, 'preset-vrm-2')
+    seedProfileSetting(legacyStageModelKey, 'preset-vrm-2')
 
     const { cardStore, stageModelStore } = await launch()
 
     expect(defaultDisplayModelId(cardStore.activeCard)).toBe('preset-vrm-1')
     expect(stageModelStore.stageModelSelected).toBe('preset-vrm-1')
-    expect(localStorage.getItem(legacyStageModelKey)).toBeNull()
+    expect(getProfileSettingValue(legacyStageModelKey)).toBeUndefined()
   })
 
   it('leaves the cards unchanged without a global Stage model', async () => {
     await launch()
-    const storedCards = localStorage.getItem('airi-cards')
+    const storedCards = readCachedCharactersMap<AiriCard>()
 
     const { cardStore, stageModelStore } = await launch()
 
     expect(defaultDisplayModelId(cardStore.activeCard)).toBe('preset-live2d-1')
     expect(stageModelStore.stageModelSelected).toBe('preset-live2d-1')
-    expect(localStorage.getItem('airi-cards')).toBe(storedCards)
+    expect(readCachedCharactersMap<AiriCard>()).toEqual(storedCards)
   })
 
   it('moves the global Stage model only once', async () => {
     await launch()
-    localStorage.setItem(legacyStageModelKey, 'preset-vrm-2')
+    seedProfileSetting(legacyStageModelKey, 'preset-vrm-2')
     const { cardStore: migrated } = await launch()
     // The user selects the bundled preset again after the migration.
     await migrated.setActiveCardDefaultAvatarModel('preset-live2d-1')
@@ -226,7 +227,7 @@ describe('pr #2458 migrates the global Stage model of v0.12.0-beta.5 and earlier
 })
 
 describe('issue #3124 restores the active Character after a restart', () => {
-  const activeCardIdKey = 'airi-card-active-id'
+  const activeCardIdKey = 'preferences/card.active-id'
   const pinias: Array<ReturnType<typeof createPinia>> = []
 
   beforeEach(() => {
@@ -267,7 +268,7 @@ describe('issue #3124 restores the active Character after a restart', () => {
     const cardId = await firstRun.addCard({ name: 'Second Character', version: '1.0.0', description: 'The selected Character.' }, 'scratch')
     await firstRun.activateCard(cardId)
 
-    expect(localStorage.getItem(activeCardIdKey)).toBe(cardId)
+    expect(getProfileSettingValue(activeCardIdKey)).toBe(cardId)
 
     const secondRun = await launch()
 
@@ -279,7 +280,7 @@ describe('issue #3124 restores the active Character after a restart', () => {
     const cardStore = await launch()
 
     expect(cardStore.activeCard?.name).toBe('Iru')
-    expect(localStorage.getItem(activeCardIdKey)).toBe(cardStore.activeCardId)
+    expect(getProfileSettingValue(activeCardIdKey)).toBe(cardStore.activeCardId)
   })
 
   it('creates the starter Character once', async () => {
@@ -293,12 +294,12 @@ describe('issue #3124 restores the active Character after a restart', () => {
   it('falls back to the first Character when the stored selection is gone', async () => {
     const firstRun = await launch()
     const starterCardId = firstRun.activeCardId
-    localStorage.setItem(activeCardIdKey, 'deleted-card')
+    seedProfileSetting(activeCardIdKey, 'deleted-card')
 
     const cardStore = await launch()
 
     expect(cardStore.activeCardId).toBe(starterCardId)
-    expect(localStorage.getItem(activeCardIdKey)).toBe(starterCardId)
+    expect(getProfileSettingValue(activeCardIdKey)).toBe(starterCardId)
   })
 
   it('records the first Character after the active card is deleted', async () => {
@@ -309,7 +310,7 @@ describe('issue #3124 restores the active Character after a restart', () => {
 
     await firstRun.removeCard(cardId)
 
-    expect(localStorage.getItem(activeCardIdKey)).toBe(starterCardId)
+    expect(getProfileSettingValue(activeCardIdKey)).toBe(starterCardId)
 
     const secondRun = await launch()
 
@@ -320,11 +321,11 @@ describe('issue #3124 restores the active Character after a restart', () => {
     const cardStore = await launch()
     const cardId = await cardStore.addCard({ name: 'Reset me', version: '1.0.0' }, 'scratch')
     await cardStore.activateCard(cardId)
-    expect(localStorage.getItem(activeCardIdKey)).toBe(cardId)
+    expect(getProfileSettingValue(activeCardIdKey)).toBe(cardId)
 
     cardStore.resetState()
 
-    expect(localStorage.getItem(activeCardIdKey)).toBeNull()
+    expect(getProfileSettingValue(activeCardIdKey)).toBeUndefined()
   })
 })
 
