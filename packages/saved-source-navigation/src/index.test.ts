@@ -437,3 +437,86 @@ it('does not infer a namespace from a constructed key', () => {
   expect(result.status).toBe('partial')
   expect(result.candidates).toEqual([])
 })
+
+const localNamespace = 'namespace N { export const x = 1 }'
+const nestedNamespace = 'namespace N { export namespace Inner { export const x = 1 } }'
+const namespaceSource = saved('origin.ts', `export ${nestedNamespace}`)
+
+// https://github.com/moeru-ai/airi/pull/3813#discussion_r4963602051
+// ROOT CAUSE:
+// A string key can stop at the import-equals alias. Ask for the definition at the exported name.
+it.each([
+  ['local namespace', `${localNamespace}\nexport import sub = N`, [], 'barrel.ts', 10],
+  ['qualified namespace', `${nestedNamespace}\nexport import sub = N.Inner`, [], 'barrel.ts', 31],
+  ['escaped name', `${localNamespace}\nexport import s\\u0075b = N`, [], 'barrel.ts', 10],
+  ['approved global declaration', 'export import sub = N.Inner', [saved('global.d.ts', nestedNamespace)], 'global.d.ts', 31],
+  ['namespace import root', 'import * as local from "./origin"\nexport import sub = local.N.Inner', [namespaceSource], 'origin.ts', 38],
+  ['named import root', 'import { N as local } from "./origin"\nexport import sub = local.Inner', [namespaceSource], 'origin.ts', 38],
+] as const)('finds the original declaration from an exported import-equals alias: %s', (_label, text, other, path, column) => {
+  const source = saved('use.ts', 'import * as ns from "./barrel"\nns["sub"]\nns.sub')
+  const listed = [saved('barrel.ts', text), ...other, source]
+  const result = resolveSaved(listed, source, { line: 1, character: 4 }, {})
+  expect(result.status).toBe('resolved')
+  expect(result.candidates).toMatchObject([{ filePath: path, range: { start: { line: 0, character: column } } }])
+  expect(result.candidates).toEqual(resolveSaved(listed, source, { line: 2, character: 3 }, {}).candidates)
+})
+
+it.each([
+  ['non-exported alias', `${localNamespace}\nimport sub = N\nexport const unrelated = 2`, []],
+  ['missing namespace', 'export import sub = N.Inner', []],
+  ['missing member', `${nestedNamespace}\nexport import sub = N.Unknown`, []],
+  ['unlisted import root', 'import * as local from "./origin"\nexport import sub = local.N.Inner', []],
+  ['plain value', 'const N = { x: 1 }\nexport import sub = N', []],
+  ['alias cycle', 'export import sub = another; import another = sub;', []],
+] as const)('does not claim an import-equals target for a %s', (_label, text, other) => {
+  const result = lookupExportKey('sub', [saved('barrel.ts', text), ...other])
+  expect(result.status).toBe('partial')
+  expect(result.candidates).toEqual([])
+})
+
+it('does not use an ambient module in place of an explicit mapping on the alias root', () => {
+  const barrel = saved('barrel.ts', 'import * as local from "unit-data"\nexport import sub = local.Inner')
+  const ambient = saved('ambient.d.ts', 'declare module "unit-data" { export namespace Inner { const x: number } }')
+  const paths = { 'unit-data': [inVirtualRoot('origin.ts')] }
+  const approved = lookupExportKey('sub', [barrel, ambient])
+  expect(approved.status).toBe('resolved')
+  expect(approved.candidates).toMatchObject([{ filePath: ambient.path }])
+
+  for (const files of [[barrel, ambient], [barrel, ambient, namespaceSource]]) {
+    const blocked = lookupExportKey('sub', files, '', paths)
+    expect(blocked.status).toBe('partial')
+    expect(blocked.candidates).toEqual([])
+  }
+})
+
+it('does not infer a namespace alias from a constructed key', () => {
+  const barrel = saved('barrel.ts', `${localNamespace}\nexport import sub = N`)
+  const source = saved('use.ts', 'import * as ns from "./barrel"\nns["su" + "b"]')
+  const result = resolveSaved([barrel, source], source, { line: 1, character: 4 }, {})
+  expect(result.status).toBe('partial')
+  expect(result.candidates).toEqual([])
+})
+
+it('follows an approved external import-equals alias in a declaration file', () => {
+  const barrel = saved('barrel.d.ts', 'export import sub = require("./origin")')
+  const declaration = saved('origin.d.ts', 'declare namespace N { const x: number }\nexport = N')
+  const source = saved('use.ts', 'import * as ns from "./barrel"\nns["sub"]\nns.sub')
+  const listed = [barrel, declaration, source]
+  const position = { line: 1, character: 4 }
+  const result = resolveSaved(listed, source, position, {})
+  expect(result.status).toBe('resolved')
+  expect(result.candidates).toMatchObject([{ filePath: declaration.path, revision: declaration.revision }])
+  expect(result.candidates).toEqual(resolveSaved(listed, source, { line: 2, character: 3 }, {}).candidates)
+
+  const omitted = resolveSaved([barrel, source], source, position, {})
+  expect(omitted.status).toBe('partial')
+  expect(omitted.candidates).toEqual([])
+})
+
+it('does not widen external import-equals aliases in implementation files', () => {
+  const barrel = saved('barrel.ts', 'export import sub = require("./origin.cjs")')
+  const origin = saved('origin.cjs', 'module.exports = function f() {}')
+  const result = lookupExportKey('sub', [barrel, origin])
+  expect(result.status).toBe('partial')
+  expect(result.candidates).toEqual([])
+})

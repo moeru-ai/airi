@@ -160,14 +160,8 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
     return hasApprovedModule(checker, specifier, hasFile)
   }
 
-  function defaultAssignmentQuery(checker: ts.TypeChecker, expression: ts.Expression) {
-    let root = expression
-    while (ts.isPropertyAccessExpression(root) && !ts.isPropertyAccessChain(root))
-      root = root.expression
-    if (!ts.isIdentifier(root))
-      return
-
-    const symbol = checker.getSymbolAtLocation(root)
+  function approvedBinding(checker: ts.TypeChecker, name: ts.Identifier) {
+    const symbol = checker.getSymbolAtLocation(name)
     if (!symbol?.declarations?.length)
       return
 
@@ -191,10 +185,39 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
       }
     }
 
+    return { alias, declarations }
+  }
+
+  function defaultAssignmentQuery(checker: ts.TypeChecker, expression: ts.Expression) {
+    let root = expression
+    while (ts.isPropertyAccessExpression(root) && !ts.isPropertyAccessChain(root))
+      root = root.expression
+    const binding = ts.isIdentifier(root) ? approvedBinding(checker, root) : undefined
+    if (!binding)
+      return
+
     if (ts.isPropertyAccessExpression(expression))
       return expression.name
     // TypeScript can follow an imported namespace only at the binding declaration.
+    const { alias, declarations } = binding
     return alias && declarations.length === 1 ? ts.getNameOfDeclaration(declarations[0]) ?? root : root
+  }
+
+  function importEqualsQuery(checker: ts.TypeChecker, file: ts.SourceFile, node: ts.ImportEqualsDeclaration) {
+    if (!(ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Export))
+      return
+
+    let root = node.moduleReference
+    if (ts.isExternalModuleReference(root)) {
+      // An external import assignment in an implementation file is outside this Bundler lookup.
+      return file.isDeclarationFile && root.expression && hasApprovedSpecifier(checker, file, root.expression)
+        ? node.name
+        : undefined
+    }
+
+    while (ts.isQualifiedName(root))
+      root = root.left
+    return approvedBinding(checker, root) ? node.name : undefined
   }
 
   function aliasDefinitions(service: ts.LanguageService, checker: ts.TypeChecker, file: ts.SourceFile, definition: ts.DefinitionInfo) {
@@ -204,8 +227,8 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
     const nodes: ts.Node[] = [file]
     let node = nodes.pop()
     while (node) {
-      if ((ts.isExportSpecifier(node) || ts.isNamespaceExport(node) || (ts.isExportAssignment(node) && !node.isExportEquals))
-        && matchesSpan(ts.getNameOfDeclaration(node) ?? node)) {
+      if ((ts.isExportSpecifier(node) || ts.isNamespaceExport(node) || ts.isImportEqualsDeclaration(node)
+        || (ts.isExportAssignment(node) && !node.isExportEquals)) && matchesSpan(ts.getNameOfDeclaration(node) ?? node)) {
         let query
         if (ts.isExportSpecifier(node) || ts.isNamespaceExport(node)) {
           const declaration = ts.isExportSpecifier(node) ? node.parent.parent : node.parent
@@ -224,12 +247,15 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
             query = specifier
           }
         }
+        else if (ts.isImportEqualsDeclaration(node)) {
+          query = importEqualsQuery(checker, file, node)
+        }
         else {
           query = defaultAssignmentQuery(checker, node.expression)
-          if (!query)
-            return []
         }
 
+        if (!query)
+          return []
         // TypeScript can follow the binding at its declaration or on the right side of an assignment.
         const queryFile = query.getSourceFile()
         const resolved = service.getDefinitionAtPosition(queryFile.fileName, query.getStart(queryFile)) ?? []
