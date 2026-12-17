@@ -92,7 +92,7 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
     useCaseSensitiveFileNames: () => true,
     fileExists: name => files.has(name),
     readFile: name => files.get(name)?.text,
-    directoryExists: name => directories.has(name),
+    directoryExists: name => directories.has(name.endsWith('/') ? name.slice(0, -1) : name),
     getDirectories: () => [],
     readDirectory: () => [],
     realpath: name => name,
@@ -119,7 +119,8 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
   }
 
   function resolveApprovedModule(name: string, sourceFile: string) {
-    const allowed = name.startsWith('./') || name.startsWith('../') || matchesAlias(name)
+    const allowed = name === '.' || name === '..'
+      || name.startsWith('./') || name.startsWith('../') || matchesAlias(name)
     const found = allowed && !name.includes('\\') ? ts.resolveModuleName(name, sourceFile, options, host).resolvedModule : undefined
     return found && files.has(found.resolvedFileName) ? found : undefined
   }
