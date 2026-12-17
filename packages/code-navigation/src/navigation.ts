@@ -122,14 +122,26 @@ export function resolveSaved(items: SourceItem[], source: SourceItem, position: 
   }
 
   function isResolvedNamespaceAlias(file: ts.SourceFile, span: ts.TextSpan) {
-    return file.statements.some((statement) => {
-      if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
-        return false
-      const binding = statement.importClause?.namedBindings
-      return binding && ts.isNamespaceImport(binding)
-        && binding.name.getStart(file) === span.start && binding.name.getWidth(file) === span.length
-        && !!resolveApprovedModule(statement.moduleSpecifier.text, file.fileName)
-    })
+    const end = span.start + span.length
+    const nodes: ts.Node[] = [file]
+    let node = nodes.pop()
+    while (node) {
+      if (ts.isImportDeclaration(node) || ts.isJSDocImportTag(node)) {
+        const binding = node.importClause?.namedBindings
+        if (binding && ts.isNamespaceImport(binding) && ts.isStringLiteral(node.moduleSpecifier)
+          && binding.name.getStart(file) === span.start && binding.name.getWidth(file) === span.length) {
+          return !!resolveApprovedModule(node.moduleSpecifier.text, file.fileName)
+        }
+      }
+
+      // The token tree includes JSDoc. Only visit children that can own the alias span.
+      for (const child of node.getChildren(file)) {
+        if (child.pos <= span.start && end <= child.end)
+          nodes.push(child)
+      }
+      node = nodes.pop()
+    }
+    return false
   }
 
   const stamp = createHash('sha256').update(JSON.stringify({

@@ -46,8 +46,8 @@ changed list or listed path invalidates the lookup. The index revision
 identifies the selected files and compiler settings, not the whole project.
 Missing context, such as an unlisted triple-slash path or type reference, stays
 partial. Multiple locations stay ambiguous. A file-level target can have
-the same start and end position. A namespace reference can point to its
-import binding when the module resolves. The command reads approved source in
+the same start and end position. An ES import or a JavaScript JSDoc import can return its
+namespace binding when its module resolves. The command reads approved source in
 memory and does not write source copies.
 
 ## Local checks

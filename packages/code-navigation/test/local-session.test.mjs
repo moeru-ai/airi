@@ -202,6 +202,34 @@ test('standalone saved reference checks', async (suite) => {
     assert.deepEqual(missing.navigation.candidates, [])
   })
 
+  // https://github.com/moeru-ai/airi/pull/3813#discussion_r4915887750
+  // ROOT CAUSE:
+  // The former scan only visited ES imports. The token tree also contains JSDoc imports.
+  await suite.test('JSDoc namespace navigation uses only approved modules (PR #3813)', async () => {
+    const source = '/** @import * as ns from "./origin" */\n/** @type {ns.Foo} */\nconst value = { count: 1 }\n'
+    const { directory, options } = await project(scratch, 'jsdoc-namespace')
+    const manifest = join(directory, 'source-list.json')
+    await writeFile(join(directory, 'use.js'), source)
+    await writeFile(join(directory, 'origin.ts'), 'export interface Foo { count: number }\n')
+    await writeFile(manifest, JSON.stringify({ files: ['origin.ts', 'use.js'] }))
+    const query = { filePath: 'use.js', position: { line: 1, character: 12 }, revision: sha(source) }
+    const plan = await prepareSession(options)
+    const result = await plan.lookup(plan.challenge, query)
+    const start = source.indexOf('ns from')
+    assert.equal(result.navigation.status, 'resolved')
+    assert.deepEqual(result.navigation.candidates, [{
+      filePath: 'use.js',
+      revision: query.revision,
+      range: { start: { line: 0, character: start }, end: { line: 0, character: start + 2 } },
+    }])
+
+    await writeFile(manifest, JSON.stringify({ files: ['use.js'] }))
+    const limited = await prepareSession(options)
+    const missing = await limited.lookup(limited.challenge, query)
+    assert.equal(missing.navigation.status, 'partial')
+    assert.deepEqual(missing.navigation.candidates, [])
+  })
+
   await suite.test('changed list or listed source invalidates the approval', async () => {
     for (const path of ['source-list.json', 'origin.ts']) {
       const { options, directory } = await project(scratch, path)
