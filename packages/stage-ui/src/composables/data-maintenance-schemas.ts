@@ -59,7 +59,7 @@ export const recipeCardsSchema = v.pipe(
 
 /** A capability that the code of a recipe uses. `allowed` stays on this device and never goes into a file. */
 export const recipePermissionSchema = v.strictObject({
-  kind: v.picklist(['network', 'files', 'model']),
+  kind: v.picklist(['network', 'files', 'model', 'timers']),
   purpose: v.string(),
   allowed: v.optional(v.boolean()),
 })

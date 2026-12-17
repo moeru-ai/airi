@@ -59,6 +59,7 @@ const PERMISSION_ICONS: Record<RecipePermission['kind'], string> = {
   network: 'i-mingcute:world-2-line',
   files: 'i-mingcute:folder-open-line',
   model: 'i-mingcute:ai-line',
+  timers: 'i-mingcute:alarm-2-line',
 }
 
 function emptyRow(): AnswerRow {

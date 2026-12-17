@@ -51,9 +51,25 @@ chat:
   card-permission:
     model: 'This card asks the character: {purpose}'
     network: 'This card loads from the network: {purpose}'
+    timers: 'This card sets a repeating timer ({rule}): {purpose}'
     allow-once: Allow once
     allow-always: Always allow
     deny: Don't allow
+  timers:
+    rule:
+      daily: Every day at {time}
+      weekdays: Weekdays at {time}
+      weekends: Weekends at {time}
+      days: '{days} at {time}'
+      dates: Day {dates} of each month at {time}
+      hours: Every hour | Every {count} hours
+      minutes: Every minute | Every {count} minutes
+    when:
+      yesterday: Yesterday {time}
+      today: Today {time}
+      tomorrow: Tomorrow {time}
+      in-two-days: '{day} {time}'
+      day: '{day} {time}'
   audio:
     hearing-disabled: '[Audio recording: transcription is disabled.]'
     transcription-unavailable: '[Audio recording: transcription is unavailable.]'

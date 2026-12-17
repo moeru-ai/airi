@@ -1370,6 +1370,7 @@ pages:
             network: Network
             files: Read files
             model: Use AI
+            timers: Repeating timers
         remove: Remove
         add:
           name: Name

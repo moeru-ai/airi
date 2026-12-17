@@ -51,9 +51,25 @@ chat:
   card-permission:
     model: 这张卡片想请角色出手：{purpose}
     network: 这张卡片想联网：{purpose}
+    timers: 这张卡片想设一个重复定时器（{rule}）：{purpose}
     allow-once: 允许这次
     allow-always: 总是允许
     deny: 不允许
+  timers:
+    rule:
+      daily: 每天 {time}
+      weekdays: 工作日 {time}
+      weekends: 周末 {time}
+      days: '{days} {time}'
+      dates: 每月 {dates} 日 {time}
+      hours: 每小时 | 每 {count} 小时
+      minutes: 每分钟 | 每 {count} 分钟
+    when:
+      yesterday: 昨天 {time}
+      today: 今天 {time}
+      tomorrow: 明天 {time}
+      in-two-days: 后天 {time}
+      day: '{day} {time}'
   audio:
     hearing-disabled: '[语音录音：转写已停用。]'
   provider-configuration:

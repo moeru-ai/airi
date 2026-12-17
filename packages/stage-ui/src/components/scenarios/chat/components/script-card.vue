@@ -14,6 +14,7 @@ import { useI18n } from 'vue-i18n'
 import CardNodeView from './card-node-view'
 
 import { useDownload } from '../../../../composables/download'
+import { useCardTimerLabels } from '../../../../composables/use-card-timer-labels'
 import { useBubbleCardContext } from '../../../../libs/bubble-cards'
 import { CARD_READ_LIMIT_BYTES, fetchForCard } from '../../../../libs/bubble-cards/card-fetch'
 import { readCardNode } from '../../../../libs/bubble-cards/card-node'
@@ -64,6 +65,10 @@ const place = computed(() => {
  * Whether the part takes no events. In the chat, a part takes events until its card ends it, or a newer part of its
  * kind comes, so the owner can play on while the chat goes on. An archived chat takes none.
  */
+/** The icon of the question of each capability, in the icons of the cards. */
+const HELD_ICONS: Record<CardHeldUse['kind'], string> = { model: 'i-tabler:sparkles', network: 'i-tabler:world', timers: 'i-tabler:alarm' }
+const { ruleOf } = useCardTimerLabels()
+
 // The question and the note below a card open and close on their bottom edge, as the rows of a tool group do.
 const reducedMotion = usePreferredReducedMotion()
 const edgeDuration = computed(() => reducedMotion.value === 'reduce' ? 0 : TRANSITION_VERTICAL_DURATION)
@@ -335,8 +340,8 @@ async function onEvent(event: CardEvent, phase: CardEventPhase) {
           ]"
         >
           <div :class="['flex items-start gap-2']">
-            <span :class="[held.kind === 'network' ? 'i-tabler:world' : 'i-tabler:sparkles', 'shrink-0 text-base', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
-            <span :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ t(`stage.chat.card-permission.${held.kind}`, { purpose: held.purpose }) }}</span>
+            <span :class="[HELD_ICONS[held.kind], 'shrink-0 text-base', 'text-neutral-500 dark:text-neutral-400']" aria-hidden="true" />
+            <span :class="['min-w-0 flex-1 break-words', 'leading-4']">{{ t(`stage.chat.card-permission.${held.kind}`, { purpose: held.purpose, rule: held.timer ? ruleOf(held.timer.repeat, held.timer.at) : '' }) }}</span>
           </div>
           <div :class="['flex flex-wrap items-center gap-2']">
             <Button size="sm" :label="t('stage.chat.card-permission.allow-once')" @click="decide('once')" />

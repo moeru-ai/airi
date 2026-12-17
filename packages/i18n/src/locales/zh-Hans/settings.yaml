@@ -1291,6 +1291,7 @@ pages:
             network: 联网
             files: 读取文件
             model: 使用 AI
+            timers: 重复定时器
         remove: 删除
         add:
           name: 名称

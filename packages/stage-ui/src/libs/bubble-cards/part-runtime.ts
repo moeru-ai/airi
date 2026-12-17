@@ -27,7 +27,7 @@ export type CardCall = 'ask' | 'fetch' | 'report'
  * The capabilities that a card uses at the moment it needs them. The owner allows each use, or allows it always, so the
  * recipe editor shows a switch for these. Files need no switch, because the owner picks each file and saves each file.
  */
-export const CARD_HELD_KINDS = ['model', 'network'] as const
+export const CARD_HELD_KINDS = ['model', 'network', 'timers'] as const
 
 export type CardHeldKind = typeof CARD_HELD_KINDS[number]
 
@@ -38,6 +38,8 @@ export type CardHeldKind = typeof CARD_HELD_KINDS[number]
 export interface CardHeldUse {
   kind: CardHeldKind
   purpose: string
+  /** The repeating timer that waits, so the question says when it comes. */
+  timer?: { at: number, repeat: CardWakeRepeat }
 }
 
 /** Whether a recipe can use a capability: it did not declare it, the owner allows each use, or the owner allows it always. */
@@ -267,6 +269,7 @@ export class CardPartRuntime {
     const text = update?.text ?? part.text
 
     const change: CardPartChange = {}
+    let repeating: { name: string, timer: CardTimer, repeat: CardWakeRepeat } | undefined
     if (update) {
       change.state = update.state
       change.text = text
@@ -290,7 +293,12 @@ export class CardPartRuntime {
       // A timer at a time comes no sooner than the shortest wake after now. A repeat on days starts on one of them.
       const { name, value, repeat } = effects.wake
       const start = 'at' in effects.wake ? Math.max(effects.wake.at, Date.now() + WAKE_MIN_MS) : addMilliseconds(Date.now(), effects.wake.after).getTime()
-      change.timers = { [name]: { at: firstTimeOf(start, repeat), value, ...(repeat ? { repeat } : {}), ...(allows.length ? { allows: [...allows] } : {}) } }
+      const timer: CardTimer = { at: firstTimeOf(start, repeat), value, ...(repeat ? { repeat } : {}), ...(allows.length ? { allows: [...allows] } : {}) }
+      // A repeating timer runs while the owner is away, so it waits for the capability `timers`, as an ask waits for `model`.
+      if (repeat)
+        repeating = { name, timer, repeat }
+      else
+        change.timers = { [name]: timer }
     }
     // The storage is local data like the state, so every origin keeps it, an event of the model included.
     if (effects.store)
@@ -341,6 +349,10 @@ export class CardPartRuntime {
       return done
     }
 
+    if (repeating) {
+      const { name, timer, repeat } = repeating
+      this.use('timers', () => this.host.write({ timers: { [name]: timer } }), name, loaded.script, { at: timer.at, repeat })
+    }
     if (askCall) {
       const { prompt, name = 'answer', taken } = askCall
       if (taken)
@@ -379,7 +391,7 @@ export class CardPartRuntime {
   }
 
   /** Runs a use of a capability, or holds it for the owner. A recipe without the capability gets a refusal. */
-  private use(kind: CardHeldKind, run: () => Promise<void>, event: string, script: CardScript) {
+  private use(kind: CardHeldKind, run: () => Promise<void>, event: string, script: CardScript, timer?: CardHeldUse['timer']) {
     const refuse = (reason: CardRefusal) => this.refuse(event, reason).then(() => {})
     const capability = this.host.capability(kind)
     if (capability === 'missing') {
@@ -394,7 +406,7 @@ export class CardPartRuntime {
     const replaced = this.held
     const purpose = this.host.purpose(kind)
     this.held = { kind, purpose, script, run, refuse }
-    this.host.hold({ kind, purpose })
+    this.host.hold({ kind, purpose, ...(timer ? { timer } : {}) })
     if (replaced)
       void replaced.refuse('replaced')
   }

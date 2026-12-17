@@ -496,10 +496,26 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     await publishTimers(userId)
   }
 
-  /** Stops a timer that a list shows, or removes a one-shot timer that missed. */
+  /**
+   * Stops a timer that a list shows, or removes a one-shot timer that missed. The card of the timer gets its event with
+   * `{ stopped: true }`, so it can show that. The event brings no calls, as a refusal does not.
+   */
   async function stopTimer(key: string) {
-    if (timersUserId)
-      await dropTimers(timersUserId, timer => cardTimerKey(timer) === key)
+    const userId = timersUserId
+    if (!userId)
+      return
+    const [timer] = await timersOf(userId).remove(entry => cardTimerKey(entry) === key)
+    clock.disarm(key)
+    await publishTimers(userId)
+    if (timer?.name === undefined)
+      return
+    const place = { sessionId: timer.sessionId, messageId: timer.messageId, partId: timer.partId, kind: timer.kind }
+    const host = hostOf(place, userId)
+    await host.load?.()
+    if (!host.read())
+      return
+    await runtimeOf(place).runtime.dispatch({ name: timer.name, value: { stopped: true } }, 'answer', { quiet: true })
+    settle(place)
   }
 
   /**

@@ -54,8 +54,11 @@ export interface RecipeCard {
  * the owner in the chat, unless the owner allowed it for good.
  */
 export interface RecipePermission {
-  /** `network` fetches from the web. `files` reads a file that the owner gives in the chat. `model` asks the model. */
-  kind: 'network' | 'files' | 'model'
+  /**
+   * `network` fetches from the web. `files` reads a file that the owner gives in the chat. `model` asks the model.
+   * `timers` sets a repeating timer, which runs while the owner is away.
+   */
+  kind: 'network' | 'files' | 'model' | 'timers'
   /** What the recipe uses it for, in one sentence. The edit page and each request in the chat show it. */
   purpose: string
   /** The owner allowed it for good, so a use asks no more. */

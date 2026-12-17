@@ -24,7 +24,7 @@ const recipeFileSchema = v.object({
     background: v.optional(v.boolean()),
     module: v.optional(v.string()),
     cards: v.optional(recipeCardsSchema),
-    permissions: v.optional(v.array(v.strictObject({ kind: v.picklist(['network', 'files', 'model']), purpose: v.string() }))),
+    permissions: v.optional(v.array(v.strictObject({ kind: v.picklist(['network', 'files', 'model', 'timers']), purpose: v.string() }))),
   }),
 })
 
