@@ -721,9 +721,12 @@ describe('chat session synchronization', () => {
     expect(followerStore.characterMembersOf(followerStore.activeSessionId)).toEqual(['default'])
     expect(useWindowCharacterStore(follower.pinia).windowCharacterId).toBe('default')
 
+    const activate = vi.spyOn(followerStore, 'activateCurrentUser')
     useAuthStore(leader.pinia).user = { id: 'cloud-user', name: 'User', email: 'user@example.test', emailVerified: true, createdAt: new Date(0), updatedAt: new Date(0) }
     await vi.waitFor(() => expect(useAuthStore(follower.pinia).userId).toBe('cloud-user'))
-    await vi.waitFor(() => expect(followerStore.sessionMetas[followerStore.activeSessionId]?.userId).toBe('cloud-user'))
+    // A sign-in keeps the chat space of the profile. The follower asks for the session of its own character.
+    await vi.waitFor(() => expect(activate).toHaveBeenCalledWith('default'))
+    await Promise.all(activate.mock.results.map(result => result.value))
 
     expect(followerStore.characterMembersOf(followerStore.activeSessionId)).toEqual(['default'])
     expect(useWindowCharacterStore(follower.pinia).windowCharacterId).toBe('default')
