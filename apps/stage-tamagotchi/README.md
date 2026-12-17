@@ -197,6 +197,9 @@ Use this separate command for a saved JavaScript or TypeScript snapshot. It
 runs the installed TypeScript language service in memory. It does not start
 WebStorm, add a Chat tool, or fall back to another provider.
 
+The `@proj-airi/saved-source-navigation` resolver receives only the selected snapshots.
+The command checks the file list and saved revisions.
+
 Supply the saved reference file's SHA-256, zero-based UTF-16 position, and
 each other file the service can read. With the workspace tools installed,
 run this command from the desktop app directory:
@@ -215,10 +218,11 @@ and target, or one trailing wildcard on each side. The service does not load
 project configs, plugins, packages, or source outside the selected files.
 
 The index revision identifies the captured bytes and compiler settings.
-It does not identify an editor buffer or a complete project. If a selected
-file has an unresolved import, a single candidate remains partial. Multiple
-returned locations stay ambiguous. See the locations and saved hashes before
-using a result.
+It does not identify an editor buffer or a complete project. An unresolved
+import or triple-slash path or type reference keeps a single candidate partial.
+Multiple locations stay ambiguous. A module path can point to the start of a
+file with a zero-length range. If the list includes the module, a namespace
+reference can point to the import in code or JSDoc.
 
 For a list you use again, put a JSON file in the source directory. Give sorted
 relative paths, including the reference file. Use sorted explicit aliases if
