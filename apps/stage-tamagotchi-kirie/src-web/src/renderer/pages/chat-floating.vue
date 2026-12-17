@@ -4,11 +4,12 @@ import type { ResizeEdge } from '@gd-kirie/platform'
 import type { ChatFloatingDelta, ChatFloatingResizeEdge, ChatFloatingState, ChatWindowPreferences } from '../../shared/eventa'
 
 import { getHostEventaContext, useHostEventaInvoke, useHostMouseAroundWindowBorder, useHostMouseInElement, useHostWindowMove, useHostWindowResize } from '@proj-airi/stage-host-context'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { ChatSessionsDrawer } from '@proj-airi/stage-ui/components'
 import { useDanmakuFeedExpiry } from '@proj-airi/stage-ui/composables/use-danmaku-feed-expiry'
-import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
+import { useWindowCharacterStore } from '@proj-airi/stage-ui/stores/character'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
-import { refDebounced, useLocalStorage, usePreferredReducedMotion } from '@vueuse/core'
+import { refDebounced, usePreferredReducedMotion } from '@vueuse/core'
 import { animate, createSpring } from 'animejs'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onScopeDispose, shallowRef, useTemplateRef, watch } from 'vue'
@@ -34,7 +35,7 @@ import { useChatDraftHandover } from '../composables/use-chat-draft-handover'
 import { dismissOverlays, useChatFloatingClickThrough } from '../composables/use-chat-floating-click-through'
 import { useControlsIslandStore } from '../stores/controls-island'
 
-const { activeCard } = storeToRefs(useAiriCardStore())
+const { windowCharacter } = storeToRefs(useWindowCharacterStore())
 const sessionsDrawerOpen = shallowRef(false)
 const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('interactive-area')
 const { t } = useI18n()
@@ -72,7 +73,7 @@ function reportHidden() {
 const freePlacement = computed(() => state.value.placement === 'free')
 const danmaku = computed(() => state.value.danmaku)
 // The danmaku feed starts with its composer folded, because it is mostly read.
-const composerFolded = useLocalStorage('chat-window/danmaku/composer-folded', true)
+const composerFolded = useDeviceSetting(defineDeviceSetting('chat-window', 'danmaku-composer-folded'), true)
 // Fade on hover, which the main window's controls island switches, turns the
 // folded danmaku feed passive: the history only follows new messages, and it
 // fades out and passes clicks through under the cursor. The header and the
@@ -314,7 +315,7 @@ function handleArrowKey(event: KeyboardEvent, applyDelta: (delta: ChatFloatingDe
               >
                 <span :class="['i-solar:chat-line-bold']" />
               </span>
-              <span :class="['truncate text-sm font-medium']">{{ activeCard?.name || 'AIRI' }}</span>
+              <span :class="['truncate text-sm font-medium']">{{ windowCharacter?.name || 'AIRI' }}</span>
             </button>
             <div :class="['mx-0.5 h-4 w-px shrink-0', 'bg-neutral-200 dark:bg-neutral-700']" />
             <div :class="['flex shrink-0 items-center gap-0.5', characterOnLeft ? 'flex-row-reverse' : '']">

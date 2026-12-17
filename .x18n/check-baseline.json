@@ -2167,6 +2167,13 @@
     {
       "path": "packages/i18n/src/locales/en/stage.yaml",
       "code": "unused-key",
+      "key": "stage.startup.migrating",
+      "message": "\"stage.startup.migrating\" is not used.",
+      "count": 1
+    },
+    {
+      "path": "packages/i18n/src/locales/en/stage.yaml",
+      "code": "unused-key",
       "key": "stage.status.paused",
       "message": "\"stage.status.paused\" is not used.",
       "count": 1

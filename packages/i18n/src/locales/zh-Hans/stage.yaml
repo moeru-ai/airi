@@ -500,6 +500,7 @@ render-error:
     模型 ID：{modelId}
     错误：{error}
 startup:
+  migrating: 正在升级数据…
   failed: 启动失败
   failed-resource: 无法加载{resource}
   recover: 请重试。如果仍然失败，请查看下方的错误详情。

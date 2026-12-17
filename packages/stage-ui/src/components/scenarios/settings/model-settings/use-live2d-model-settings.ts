@@ -4,6 +4,7 @@ import type { Live2DExpressionParameterControl } from '@proj-airi/stage-ui-live2
 import type { Live2DPreviewTarget } from '../../../../stores/live2d'
 import type { ModelSettingsRuntimeSnapshot } from './runtime'
 
+import { defineProfileSetting, getProfileSettingValue, setProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { defaultModelParameters, isLive2DControlEnabled, updateLive2DControlPolicy, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
 import { OPFSCache } from '@proj-airi/stage-ui-live2d/utils/opfs-loader'
 import { useIntervalFn } from '@vueuse/core'
@@ -13,6 +14,11 @@ import { useI18n } from 'vue-i18n'
 
 import { useSharedLive2D } from '../../../../stores/live2d'
 import { useAiriCardStore } from '../../../../stores/modules/airi-card'
+
+// The settings that this module reads and writes.
+defineProfileSetting('avatar', 'selected-runtime-motion', { syncGroup: 'none' })
+defineProfileSetting('avatar', 'selected-runtime-motion-group', { syncGroup: 'none' })
+defineProfileSetting('avatar', 'selected-runtime-motion-index', { syncGroup: 'none' })
 
 /** Sentinel option value that turns the idle motion off instead of selecting a model motion. */
 export const DISABLED_IDLE_MOTION = '<motion disabled>'
@@ -192,7 +198,7 @@ export function useLive2DModelSettings(options: {
   })
 
   onMounted(() => {
-    const savedPath = localStorage.getItem('selected-runtime-motion')
+    const savedPath = getProfileSettingValue<string>('avatar.selected-runtime-motion')
     if (savedPath)
       selectedRuntimeMotion.value = savedPath
   })
@@ -209,9 +215,9 @@ export function useLive2DModelSettings(options: {
       return
     }
 
-    localStorage.setItem('selected-runtime-motion', motion.displayPath)
-    localStorage.setItem('selected-runtime-motion-group', motion.group)
-    localStorage.setItem('selected-runtime-motion-index', motion.index.toString())
+    setProfileSettingValue('avatar.selected-runtime-motion', motion.displayPath)
+    setProfileSettingValue('avatar.selected-runtime-motion-group', motion.group)
+    setProfileSettingValue('avatar.selected-runtime-motion-index', motion.index.toString())
 
     live2dIdleAnimationEnabled.value = true
     currentMotion.value = { group: motion.group, index: motion.index }
