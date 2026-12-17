@@ -1052,8 +1052,11 @@ export const useAiriCardStore = defineStore('airi-card', () => {
 
     cards.value.set(seed.cardId, structuredClone(toRaw(template)))
     starterSeed.value = { cardId: seed.cardId, fields }
-    if (activeCardId.value === seed.cardId)
+    if (activeCardId.value === seed.cardId) {
+      // A full starter-template replacement has no user override to preserve, so apply the template default avatar.
+      selectedAvatarModelId.value = undefined
       await activateCard(seed.cardId)
+    }
     return true
   }
 
