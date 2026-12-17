@@ -216,6 +216,48 @@ async function openNamedLanes(chat: ReturnType<typeof useChatStore>) {
   return { a, b }
 }
 
+// https://github.com/moeru-ai/airi/pull/3853#discussion_r4959023399
+// ROOT CAUSE:
+//
+// The approval reviewer read the entire session, including owner text from unrelated tasks.
+// It now reads the requesting turn’s projection or refuses when the renderer cannot verify it.
+it('scopes Auto review to the requesting turn and rejects obsolete task bindings (Issue #3853)', async () => {
+  const { chat, sessionId } = await mountChat()
+  const held = Promise.withResolvers<void>()
+  const started = Promise.withResolvers<void>()
+  const turnId = 'reviewing-turn'
+  await chat.send({ sessionId, text: 'ordinary owner text' })
+  await chat.enableTaskContexts()
+  await chat.createTaskContext('Other task')
+  await chat.send({ sessionId, text: 'sibling owner text' })
+  await chat.createTaskContext('Current task')
+  chat.onBeforeSend(async (_, context) => {
+    if (context.turnId === turnId) {
+      started.resolve()
+      await held.promise
+    }
+  })
+  const sending = chat.send({ sessionId, messageId: turnId, text: 'current owner text' })
+  try {
+    await Promise.race([started.promise, sending.then(() => {
+      throw new Error('Review turn did not start')
+    })])
+    const messages = await chat.getAutoReviewMessages(sessionId, turnId)
+    expect(JSON.stringify(messages)).toContain('current owner text')
+    expect(JSON.stringify(messages)).not.toContain('sibling owner text')
+    expect(JSON.stringify(messages)).not.toContain('ordinary owner text')
+    await expect(chat.getAutoReviewMessages(sessionId, 'other-turn')).rejects.toThrow()
+    await expect(chat.getAutoReviewMessages(sessionId)).rejects.toThrow()
+  }
+  finally {
+    held.resolve()
+    await sending
+  }
+  await expect(chat.getAutoReviewMessages(sessionId, turnId)).rejects.toThrow()
+  await chat.disableTaskContexts()
+  expect(JSON.stringify(await chat.getAutoReviewMessages(sessionId, 'ordinary-turn'))).toContain('ordinary owner text')
+})
+
 it('keeps a late, legitimate tool receipt with its task and projects A/B/A independently within one session', async () => {
   const callId = 'fixture-a-receipt'
   const aEvidence = 'checked-note-A-0f39'
@@ -690,7 +732,12 @@ it('recovers after cancelling a foreground stream when offered tools did not exe
   expect(next).not.toContain(partial)
 })
 
-it('does not guess completion or run a tool twice when cancelling an in-flight task with unsettled execution', async () => {
+// https://github.com/moeru-ai/airi/pull/3853#discussion_r4959201223
+// ROOT CAUSE:
+//
+// Cancellation settled the request before its executor returned, releasing the lock to other windows.
+// The lease now waits for both the request and all active executors.
+it('keeps the session locked until a cancelled tool settles without replaying it (Issue #3853)', async () => {
   const invoked = Promise.withResolvers<void>()
   const finish = Promise.withResolvers<void>()
   const turnId = 'isolated-stop-pending-tool'
@@ -709,6 +756,7 @@ it('does not guess completion or run a tool twice when cancelling an in-flight t
   })
   const { a, b } = await openNamedLanes(chat)
   await chat.selectTaskContext(a)
+  const other = await mountChat({ sessionId })
   const sending = chat.send({ sessionId, messageId: turnId, text: 'scope-hold-with-tool-6ddd', tools: [{ name: 'fixture_read_note' }] }).then(() => undefined, () => undefined)
   try {
     await Promise.race([invoked.promise, sending.then(() => {
@@ -716,6 +764,9 @@ it('does not guess completion or run a tool twice when cancelling an in-flight t
     })])
     expect(execute).toHaveBeenCalledTimes(1)
     await chat.cancelTurn({ sessionId, turnId })
+    await sending
+    await expect(other.chat.selectTaskContext(b)).rejects.toThrow(/wait.*active request/i)
+    await expect(other.chat.disableTaskContexts()).rejects.toThrow(/wait.*active request/i)
   }
   finally {
     finish.resolve()
@@ -723,6 +774,7 @@ it('does not guess completion or run a tool twice when cancelling an in-flight t
   }
   expect(chat.taskContexts.tasks.find(task => task.id === a)?.incomplete).toBe(true)
 
+  await expect.poll(async () => (await navigator.locks.query()).held?.some(lock => lock.name?.includes(sessionId))).toBe(false)
   await chat.selectTaskContext(b)
   await chat.send({ sessionId, text: 'continue-sibling-after-tool-cancel-fcc7' })
   await expect(chat.selectTaskContext(a)).rejects.toThrow(/receipt|settled/i)

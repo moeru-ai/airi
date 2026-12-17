@@ -62,6 +62,7 @@ chat:
     limits: 'Use a private stateless Chat Completions or Responses provider. Images require a vision-capable model, and voice needs a completed transcript.'
     enable: Enable in this chat
     active: Active task
+    empty: Create a task for your next message.
     choose: Select a task
     unsettled: '{title} (unsettled)'
     name: New task name
@@ -70,10 +71,12 @@ chat:
     turn-off-prompt: Turn off…
     turn-off-warning: Ordinary chat can use the full conversation again.
     cancel: Cancel
-    update-failed: Task working sets could not be updated.
+    busy: Wait for the current chat request and its tools to finish.
+    update-failed: AIRI cannot save this change. Try again.
     unreadable: Task working-set state is unreadable. No task messages will be sent.
     exact-title: Exact task references
     exact-help: Keep the original text of a short reply when a detail must survive summarization. Use the same key with a newer reply to replace it. This is a reference, not verification or approval.
+    exact-empty: This task has no short text replies left to keep.
     exact-key: Reference key
     exact-source: Select an original reply
     exact-pin: Keep exact reply

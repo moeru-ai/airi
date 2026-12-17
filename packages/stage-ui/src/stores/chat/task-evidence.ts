@@ -1,20 +1,23 @@
 import type { ChatHistoryItem, SystemTurn } from '@proj-airi/core-agent'
 
-import { z } from 'zod'
+import * as v from 'valibot'
 
 export const TASK_EVIDENCE_LIMIT = 24
 const MAX_KEYS = 8
 const MAX_SOURCE_BYTES = 2048
 const MAX_EXACT_BYTES = 8192
-const keySchema = z.string().min(1).max(48).regex(/^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u)
-const digestSchema = z.string().regex(/^[0-9a-f]{64}$/)
+const keySchema = v.pipe(v.string(), v.minLength(1), v.maxLength(48), v.regex(/^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u))
+const digestSchema = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/))
 
-export const taskEvidenceEventSchema = z.object({
+export const taskEvidenceEventSchema = v.strictObject({
   key: keySchema,
-  source: z.object({ id: z.string().min(1).max(512), sha256: digestSchema }).strict().nullable(),
-}).strict()
+  source: v.nullable(v.strictObject({
+    id: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+    sha256: digestSchema,
+  })),
+})
 
-export type TaskEvidenceEvent = z.infer<typeof taskEvidenceEventSchema>
+export type TaskEvidenceEvent = v.InferOutput<typeof taskEvidenceEventSchema>
 
 export async function textDigest(text: string) {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
@@ -26,7 +29,7 @@ function bytes(text: string) {
 }
 
 export function taskEvidenceKey(key: string) {
-  return keySchema.parse(key.trim().normalize('NFC').toLowerCase())
+  return v.parse(keySchema, key.trim().normalize('NFC').toLowerCase())
 }
 
 /** A pin can move portable reply text, never a tool receipt, refusal, model decision or opaque state. */
@@ -96,7 +99,12 @@ export async function resolveTaskEvidence(events: readonly TaskEvidenceEvent[], 
     : { key, status: 'revoked' as const })
   if (bytes(JSON.stringify(references)) > MAX_EXACT_BYTES)
     throw new Error('Task exact references exceed their byte budget. Revoke a reference before adding another.')
-  return { consumed, references }
+  const exactReplyKeys = new Map<string, string>()
+  for (const [key, source] of current) {
+    if (source)
+      exactReplyKeys.set(source.id, key)
+  }
+  return { consumed, references, exactReplyKeys }
 }
 
 /** Host-selected exact quotations are context data, not developer instructions, receipts or proof of truth. */

@@ -1579,11 +1579,23 @@ describe('createChatOrchestratorRuntime', () => {
     await firstSend
   })
 
-  it('sends only selected task history through the orchestrator', async () => {
+  // https://github.com/moeru-ai/airi/pull/3853#discussion_r4958579661
+  // ROOT CAUSE:
+  //
+  // A changed card from the full session was copied into the new scoped user message before projection.
+  // Scoped turns now omit card snapshots both when recording and when building the prompt.
+  it('sends only selected task history through the orchestrator (Issue #3853)', async () => {
     const harness = createHarness()
     harness.sessionMessages['session-1'].push(
       { role: 'user', id: 'task-a-saved', content: 'saved goal for this task', createdAt: 1 },
       { role: 'user', id: 'task-b-saved', content: 'saved goal for another task', createdAt: 2 },
+      {
+        role: 'assistant',
+        id: 'task-b-card',
+        content: 'Other board',
+        slices: [{ type: 'part', id: 'board', kind: 'board', data: {}, state: { move: 2 }, text: 'other board state' }],
+        tool_results: [],
+      },
     )
     harness.contextSnapshot['fixture:shared'] = [{
       id: 'shared',
@@ -1614,6 +1626,8 @@ describe('createChatOrchestratorRuntime', () => {
     expect(JSON.stringify(input)).toContain('saved goal for this task')
     expect(JSON.stringify(input)).toContain('continue the selected task')
     expect(JSON.stringify(input)).not.toContain('saved goal for another task')
+    expect(JSON.stringify(input)).not.toContain('other board state')
+    expect(harness.commitUserMessage.mock.calls[0]?.[1]).not.toHaveProperty('cards')
     expect(JSON.stringify(input)).not.toContain('context outside this task')
     expect(options?.contextDispatch?.scope).toBe('task-a')
     expect(record.mock.calls.map(([message]) => message.role)).toEqual(['user', 'assistant'])

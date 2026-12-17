@@ -80,8 +80,8 @@ export interface StreamOptions {
     assertCurrent: () => void
     /** Reports actual SDK tool exposure, not whether a tool executed or whether an effect settled. */
     onDispatch?: (toolsAvailable: boolean) => void
-    /** A local tool is entering its executor, or a wire tool's execution cannot be tracked locally. */
-    onEffectPossible?: () => void
+    /** Enter a local executor. The optional release callback runs after it settles, even on cancellation. */
+    onEffectPossible?: () => void | (() => void)
   }
   /** Reads the pinned character's current settings before each model request. */
   resolveStep?: () => Promise<{

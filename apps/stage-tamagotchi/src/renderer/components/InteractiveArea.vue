@@ -671,7 +671,17 @@ defineExpose({
         </p>
         <div :class="['w-full shrink-0 overflow-hidden bg-transparent']">
           <div :class="['px-1 pb-1 empty:hidden']">
-            <ChatTaskContextPanel />
+            <ChatTaskContextPanel
+              :key="activeSessionId"
+              :session-id="activeSessionId"
+              :state="chatStore.taskContexts"
+              :enable="chatStore.enableTaskContexts"
+              :disable="chatStore.disableTaskContexts"
+              :create="chatStore.createTaskContext"
+              :select="chatStore.selectTaskContext"
+              :pin="chatStore.pinTaskEvidence"
+              :revoke="chatStore.revokeTaskEvidence"
+            />
             <ChatComposerNotices />
           </div>
           <ChatReplyPreview

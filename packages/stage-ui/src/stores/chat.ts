@@ -78,7 +78,7 @@ import { staysLocal } from './chat/session-locality'
 import { useChatSessionStore } from './chat/session-store'
 import { useChatStreamStore } from './chat/stream-store'
 import { assertTaskMediaInput, projectTaskMedia } from './chat/task-context-media'
-import { createTaskContexts } from './chat/task-contexts'
+import { createTaskContexts, TaskContextBusyError } from './chat/task-contexts'
 import { useCheckInStore } from './checkin'
 import { useContextObservabilityStore } from './devtools/context-observability'
 import { useFeatureFlagsStore } from './feature-flags'
@@ -1580,7 +1580,7 @@ export const useChatStore = defineStore('chat', () => {
     if (!await chatSession.loadSession(sessionId))
       throw new Error('Task working sets require a loaded local chat session')
     if (retryHistoryWrites.has(sessionId) || [...requests.values()].some(request => request.sessionId === sessionId && !request.taskScoped))
-      throw new Error('Wait for the active chat turn to settle before changing task working sets')
+      throw new TaskContextBusyError('Wait for the active chat turn to settle before changing task working sets')
     const result = await change()
     resetTaskCompact(sessionId)
     return result
@@ -2364,6 +2364,20 @@ export const useChatStore = defineStore('chat', () => {
     return chatSession.getSessionMessagesIfLoaded(sessionId)
   }
 
+  /** Only the renderer holding this turn's task lease can project its history for Auto review. */
+  async function getAutoReviewMessages(sessionId: string, turnId?: string) {
+    const key = JSON.stringify([sessionId, turnId])
+    const task = turnId ? taskRequests.get(key) : undefined
+    await taskContext.assertMode(sessionId, Boolean(task))
+    const messages = getSessionMessagesIfLoaded(sessionId)
+    if (!task)
+      return messages ?? []
+    requests.get(key)?.abort.signal.throwIfAborted()
+    if (!messages)
+      throw new Error('Task history is unavailable for Auto review')
+    return task.selectHistory(messages)
+  }
+
   return {
     sending,
     activeTurns,
@@ -2371,6 +2385,7 @@ export const useChatStore = defineStore('chat', () => {
     activeChatArchived,
     chatReadyFor,
     getSessionMessagesIfLoaded,
+    getAutoReviewMessages,
     isSendErrorHandled,
     activeSendSessionId,
     activeStreamingMessage,

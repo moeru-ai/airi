@@ -37,7 +37,7 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
       request,
       signal,
       consciousnessConfigured: consciousness.configured,
-      messages: chat.getSessionMessagesIfLoaded(request.sessionId) ?? [],
+      messages: await chat.getAutoReviewMessages(request.sessionId, request.turnId),
       generateText: (conversation, reviewSignal) => textGeneration.generateText({
         providerId: consciousness.activeProvider,
         model: consciousness.activeModel,

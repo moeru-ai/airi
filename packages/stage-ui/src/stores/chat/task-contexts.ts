@@ -5,27 +5,42 @@ import type { ChatTaskScopeMarker } from '../../database/repos/chat-sessions.rep
 
 import { assertTaskRoundProvenance, TaskScopedCompact } from '@proj-airi/core-agent'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
-import { z } from 'zod'
+
+import * as v from 'valibot'
 
 import { assertTaskUserMedia } from './task-context-media'
 import { resolveTaskEvidence, TASK_EVIDENCE_LIMIT, taskEvidenceEventSchema, taskEvidenceKey, taskEvidenceText, taskEvidenceTurn, textDigest } from './task-evidence'
 
-const id = z.string().min(1).max(512)
-const scopeMarkerSchema = z.object({ version: z.literal(1), key: z.string().min(1), incarnation: id, enabled: z.boolean() }).strict()
-const memberSchema = z.object({ id, taskId: id, role: z.enum(['user', 'assistant']) }).strict()
-const taskSchema = z.object({ id, label: z.string().min(1).max(80), handoff: z.string().min(1).max(32768), pending: id.optional(), provider: z.string().min(1).max(2048).optional(), exactEvidence: z.array(taskEvidenceEventSchema).max(TASK_EVIDENCE_LIMIT).optional() }).strict()
-const stateSchema = z.object({
-  version: z.literal(1),
-  enabled: z.boolean(),
+const id = v.pipe(v.string(), v.minLength(1), v.maxLength(512))
+const scopeMarkerSchema = v.strictObject({
+  version: v.literal(1),
+  key: v.pipe(v.string(), v.minLength(1)),
+  incarnation: id,
+  enabled: v.boolean(),
+})
+const memberSchema = v.strictObject({ id, taskId: id, role: v.picklist(['user', 'assistant']) })
+const taskSchema = v.strictObject({
+  id,
+  label: v.pipe(v.string(), v.minLength(1), v.maxLength(80)),
+  handoff: v.pipe(v.string(), v.minLength(1), v.maxLength(32768)),
+  pending: v.optional(id),
+  provider: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(2048))),
+  exactEvidence: v.optional(v.pipe(v.array(taskEvidenceEventSchema), v.maxLength(TASK_EVIDENCE_LIMIT))),
+})
+const stateSchema = v.strictObject({
+  version: v.literal(1),
+  enabled: v.boolean(),
   incarnation: id,
   selectionEpoch: id,
-  selectedId: id.optional(),
-  tasks: z.array(taskSchema).max(32),
-  members: z.array(memberSchema),
-}).strict()
-type State = z.infer<typeof stateSchema>
-type Task = z.infer<typeof taskSchema>
+  selectedId: v.optional(id),
+  tasks: v.pipe(v.array(taskSchema), v.maxLength(32)),
+  members: v.array(memberSchema),
+})
+type State = v.InferOutput<typeof stateSchema>
+type Task = v.InferOutput<typeof taskSchema>
 type Stored = Extract<ChatHistoryItem, { role: 'user' | 'assistant' }> & { id: string }
+
+export class TaskContextBusyError extends Error {}
 
 interface Binding {
   sessionId: string
@@ -103,7 +118,7 @@ function evidence(message: Stored) {
 function decode(raw: string | null) {
   if (raw === null)
     return undefined
-  const state = stateSchema.parse(JSON.parse(raw))
+  const state = v.parse(stateSchema, JSON.parse(raw))
   const ids = new Set(state.tasks.map(task => task.id))
   if (ids.size !== state.tasks.length || (state.selectedId !== undefined && !ids.has(state.selectedId))
     || state.members.some(row => !ids.has(row.taskId)) || new Set(state.members.map(row => row.id)).size !== state.members.length) {
@@ -268,7 +283,7 @@ export function createTaskContexts(ports: Ports) {
   async function readMarker(sessionId: string): Promise<ChatTaskScopeMarker | undefined> {
     try {
       const raw = await ports.readMarker(sessionId)
-      return raw == null ? undefined : scopeMarkerSchema.parse(raw)
+      return raw == null ? undefined : v.parse(scopeMarkerSchema, raw)
     }
     catch {
       throw missingScope()
@@ -341,20 +356,25 @@ export function createTaskContexts(ports: Ports) {
   function save(bound: Binding, state: State) {
     assertBinding(bound)
     const raw = JSON.stringify(state)
-    localStorage.setItem(key(bound), raw)
-    if (state.enabled)
-      seenEnabled.add(key(bound))
-    else
-      seenEnabled.delete(key(bound))
-    sync()
-    return raw
+    try {
+      localStorage.setItem(key(bound), raw)
+      if (state.enabled)
+        seenEnabled.add(key(bound))
+      else
+        seenEnabled.delete(key(bound))
+      return raw
+    }
+    finally {
+      // The durable marker may have advanced even if publishing the sidecar failed.
+      sync()
+    }
   }
 
   async function alter<T>(sessionId: string, change: (state: State, bound: Binding) => Promise<T> | T, mode?: 'on' | 'off') {
     const bound = binding(sessionId)
     return getLocks().request(key(bound), { ifAvailable: true }, async (lease) => {
       if (!lease)
-        throw new Error('Wait for the task’s active request and tools to settle')
+        throw new TaskContextBusyError('Wait for the task’s active request and tools to settle')
       assertBinding(bound)
       const marker = await readMarker(sessionId)
       assertBinding(bound)
@@ -472,6 +492,12 @@ export function createTaskContexts(ports: Ports) {
       }
       let effectPossible = false
       let requestClosed = false
+      let activeExecutors = 0
+      // Cancellation can settle request.done before a local executor returns.
+      function releaseIfIdle() {
+        if (requestClosed && activeExecutors === 0)
+          released.resolve()
+      }
       function assertCurrent() {
         if (requestClosed)
           throw new Error('The task request has already settled')
@@ -486,6 +512,7 @@ export function createTaskContexts(ports: Ports) {
         id: scopedTask,
         routeTag: pinnedRoute.tag,
         exactEvidence: taskEvidenceTurn(scopedTask, verified.exact),
+        exactReplyKeys: verified.exact.exactReplyKeys,
         exactRevision: verified.revision,
         assertCurrent,
         assertSummaryCurrent,
@@ -496,7 +523,14 @@ export function createTaskContexts(ports: Ports) {
           if (JSON.stringify(live) !== JSON.stringify(pinnedRoute))
             throw new Error('The provider route changed before sending its deferred Compact summary')
         },
-        onEffectPossible: () => { effectPossible = true },
+        onEffectPossible() {
+          effectPossible = true
+          activeExecutors++
+          return () => {
+            activeExecutors--
+            releaseIfIdle()
+          }
+        },
         selectHistory(messages) {
           assertCurrent()
           // Record pointers remain validated against the full original journal above. A selected reply is
@@ -545,7 +579,7 @@ export function createTaskContexts(ports: Ports) {
           }
           finally {
             requestClosed = true
-            released.resolve()
+            releaseIfIdle()
           }
         },
       })

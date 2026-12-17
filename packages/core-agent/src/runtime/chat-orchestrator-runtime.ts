@@ -66,9 +66,14 @@ function getMessageText(message: ChatHistoryItem): string {
  * ]))
  * // => '[Replying to: Earlier turn]\n'
  */
-function formatReplyPromptPrefix(replyToMessageId: string | undefined, messagesById: Map<string, ChatHistoryItem>): string {
+function formatReplyPromptPrefix(replyToMessageId: string | undefined, messagesById: Map<string, ChatHistoryItem>, exactReplyKeys?: ReadonlyMap<string, string>): string {
   if (!replyToMessageId)
     return ''
+
+  // The exact block already contains this reply. A key links to it without copying its text into a summary.
+  const exactKey = exactReplyKeys?.get(replyToMessageId)
+  if (exactKey)
+    return `[Replying to: exact task reference ${exactKey}]\n`
 
   const target = messagesById.get(replyToMessageId)
   if (!target)
@@ -83,11 +88,11 @@ function formatReplyPromptPrefix(replyToMessageId: string | undefined, messagesB
     : `[Replying to message: ${replyToMessageId}]\n`
 }
 
-function resolveReplyTargetId(replyToMessageId: string | undefined, messages: ChatHistoryItem[]): string | undefined {
+function resolveReplyTargetId(replyToMessageId: string | undefined, messages: ChatHistoryItem[], exactReplyKeys?: ReadonlyMap<string, string>): string | undefined {
   if (!replyToMessageId)
     return undefined
 
-  return messages.some(message => message.id === replyToMessageId)
+  return exactReplyKeys?.has(replyToMessageId) || messages.some(message => message.id === replyToMessageId)
     ? replyToMessageId
     : undefined
 }
@@ -155,7 +160,9 @@ export interface ChatOrchestratorSendOptions {
     id: string
     routeTag?: string
     assertCurrent: () => void
-    onEffectPossible?: () => void
+    /** Only current exact references in the selected task can supply a key for a reply. */
+    exactReplyKeys?: ReadonlyMap<string, string>
+    onEffectPossible?: NonNullable<StreamOptions['contextDispatch']>['onEffectPossible']
     selectHistory: (messages: ChatHistoryItem[]) => ChatHistoryItem[]
     record: (message: Extract<ChatHistoryItem, { role: 'user' | 'assistant' }> & { id: string }) => Promise<void>
   }
@@ -674,7 +681,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
     return fallbackCreatedAt
   }
 
-  function buildContext(history: ChatHistoryItem[]): Conversation {
+  function buildContext(history: ChatHistoryItem[], scope?: ChatOrchestratorSendOptions['contextScope']): Conversation {
     const nowTs = now()
     const messagesById = new Map(history.flatMap(message => message.id ? [[message.id, message] as const] : []))
     // A reply joins the context as the turn that the model generated, so it holds nothing that happened on its cards
@@ -685,9 +692,9 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       const noticePrefix = message.role === 'user' && message.notice ? `[Notice from ${message.notice.source}, not a message from the owner.]\n` : ''
       // A report already says that it is a notice, so only a message that a card sent for the owner gets this line.
       const cardPrefix = message.role === 'user' && message.sentByCard && !message.notice ? `[The owner pressed a button of ${message.sentByCard.source}, and the card sent this text. The card wrote it, not the owner.]\n` : ''
-      const partsPrefix = message.role === 'user' && message.cards?.length ? `[Cards of your replies changed since the last message. Each card shows now:\n${message.cards.map(card => `- ${card.kind}: ${card.text}`).join('\n')}]\n` : ''
+      const partsPrefix = !scope && message.role === 'user' && message.cards?.length ? `[Cards of your replies changed since the last message. Each card shows now:\n${message.cards.map(card => `- ${card.kind}: ${card.text}`).join('\n')}]\n` : ''
       const source = message.role === 'user'
-        ? prependTextToContent(unwrapMessage(message), `${formatTimePrefix(getStablePromptTimestamp(message, nowTs))}${noticePrefix}${cardPrefix}${partsPrefix}${formatReplyPromptPrefix(message.replyToMessageId, messagesById)}`)
+        ? prependTextToContent(unwrapMessage(message), `${formatTimePrefix(getStablePromptTimestamp(message, nowTs))}${noticePrefix}${cardPrefix}${partsPrefix}${formatReplyPromptPrefix(message.replyToMessageId, messagesById, scope?.exactReplyKeys)}`)
         : unwrapMessage(message)
       const turns = chatMessagesToTurns(source.role === 'assistant' && source.providerTranscript?.length ? source.providerTranscript : [source], message.id ?? `history-${historyIndex}`)
       const notice = message.role === 'user' ? message.notice : undefined
@@ -775,7 +782,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       return scope ? scope.selectHistory(messages) : messages
     }
     const existingSessionMessages = selectHistory()
-    let replyToMessageId = resolveReplyTargetId(options.replyToMessageId, existingSessionMessages)
+    let replyToMessageId = resolveReplyTargetId(options.replyToMessageId, existingSessionMessages, scope?.exactReplyKeys)
     const turnIndex = existingSessionMessages.filter(message => message.role === 'user').length + 1
 
     // Activation measures whether a conversation reaches its first assistant
@@ -947,6 +954,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       replyToMessageId = resolveReplyTargetId(
         options.replyToMessageId,
         selectHistory(),
+        scope?.exactReplyKeys,
       )
       scope?.assertCurrent()
       if (replyToMessageId)
@@ -954,8 +962,8 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
       else
         delete streamingMessageContext.message.replyToMessageId
 
-      // The cards that changed since the last message of the owner go into this message as they show now.
-      const cards = changedCardsOf(deps.session.getSessionMessages(sessionId))
+      // Card state belongs to the whole session. Do not copy it into a task's owner turn.
+      const cards = scope ? undefined : changedCardsOf(deps.session.getSessionMessages(sessionId))
       // A notice is stored with its source, so later requests still know it, and none read it as owner speech.
       const userMessage = {
         role: 'user' as const,
@@ -968,7 +976,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         ...(audioTranscripts?.some(Boolean) ? { audioTranscripts } : {}),
         ...(options.notice ? { notice: { source: options.notice.source } } : {}),
         ...(options.sentByCard ? { sentByCard: { ...options.sentByCard } } : {}),
-        ...(cards.length ? { cards } : {}),
+        ...(cards?.length ? { cards } : {}),
       }
       const receipt = await deps.session.commitUserMessage(sessionId, userMessage)
       if (scope && receipt.status === 'inserted')
@@ -1133,7 +1141,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
             deps.getSystemPrompt ? sessionMessagesForSend.filter(message => message.role !== 'system') : sessionMessagesForSend,
             deps.getContextWindow?.(sessionId),
           )
-      const context = buildContext(history)
+      const context = buildContext(history, scope)
       // The stored notice ends the history. Only this request tells the model that it can stay quiet about it.
       if (options.notice) {
         const lastTurn = context.turns.at(-1)

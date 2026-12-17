@@ -25,6 +25,8 @@ export interface AutoReviewConsultation {
   signal: AbortSignal
   /** Chat session whose loaded messages the reviewer reads. */
   sessionId: string
+  /** The renderer uses this private turn binding to select task history. It never enters the prompt. */
+  turnId?: string
   /**
    * Turn and prepared action that own this review.
    * The cache key adds the card. Without this scope, consultAuto skips the cache.
@@ -127,6 +129,7 @@ async function reviewStage(
   try {
     return await review({
       sessionId: input.sessionId,
+      ...(input.turnId ? { turnId: input.turnId } : {}),
       stage,
       card: sanitizeAutoApprovalCard(card),
     }, AbortSignal.any([input.signal, AbortSignal.timeout(timeoutMs)]))

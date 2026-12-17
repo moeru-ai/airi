@@ -21,11 +21,16 @@ export function createTaskDispatch(options: StreamOptions | undefined, protocol:
         return tool
       return {
         ...tool,
-        execute: (value, invocation) => {
+        execute: async (value, invocation) => {
           options?.abortSignal?.throwIfAborted()
           guard.assertCurrent()
-          guard.onEffectPossible?.()
-          return tool.execute(value, invocation)
+          const settled = guard.onEffectPossible?.()
+          try {
+            return await tool.execute(value, invocation)
+          }
+          finally {
+            settled?.()
+          }
         },
       } satisfies Tool
     })

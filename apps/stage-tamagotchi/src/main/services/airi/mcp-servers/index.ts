@@ -666,6 +666,7 @@ export function createMcpManager(terminalApproval?: TerminalApprovalOptions): Mc
             decision,
             signal: autoGrant?.signal ?? AbortSignal.abort(),
             sessionId: attribution.sessionId,
+            turnId: attribution.turnId,
             cacheScope: `${attribution.turnId ?? ''}\0${pendingActionId}`,
             timeoutMs: terminalApproval.reviewTimeoutMs,
             cacheGet: key => terminalApproval.actions.cachedReview('computer_use', attribution.sessionId, senderWebContentsId, key),

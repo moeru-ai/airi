@@ -91,10 +91,10 @@ async function mountEvidenceChat(existingId?: string) {
   const history = () => sessions.getSessionMessages(sessionId)
   const raw = () => JSON.stringify(history())
   const wire = () => JSON.stringify(requests.at(-1))
-  async function send(text: string, answer = regularReply) {
+  async function send(text: string, answer = regularReply, replyToMessageId?: string) {
     const before = requests.length
     reply = answer
-    await chat.send({ sessionId, text })
+    await chat.send({ sessionId, text, replyToMessageId })
     expect(requests).toHaveLength(before + 1)
     const assistant = history().findLast(message => message.role === 'assistant')
     expect(assistant?.id).toBeTruthy()
@@ -199,6 +199,36 @@ it('keeps exact owner-selected revisions across a new store and never republishe
   expect(f.wire()).toContain(aCorrected)
   expect(f.wire()).toContain(bDifferent)
   expect(explicitReferences(f.requests.at(-1)!)).toHaveLength(0)
+})
+
+// https://github.com/moeru-ai/airi/pull/3853#discussion_r4959023437
+// ROOT CAUSE:
+//
+// Reply validation used the provider projection, which omits sources already in the exact block.
+// Current pins now keep their reply IDs and point to the exact block by key.
+it('links a reply to a current exact reference without copying its text into history (Issue #3853)', async () => {
+  const f = await mountEvidenceChat()
+  const { chat } = f
+  await chat.enableTaskContexts()
+  const a = await chat.createTaskContext('Release')
+  const source = await f.send('Set the release seal.', aFirst)
+  await chat.pinTaskEvidence('release seal', source)
+  await f.send('Confirm this value.', regularReply, source)
+  expect(f.history().findLast(message => message.role === 'user')?.replyToMessageId).toBe(source)
+  expect(f.wire()).toContain('[Replying to: exact task reference release seal]')
+  expect(f.wire().split(aFirst)).toHaveLength(2)
+
+  await chat.createTaskContext('Other task')
+  await f.send('Unrelated note.', regularReply, source)
+  expect(f.history().findLast(message => message.role === 'user')?.replyToMessageId).toBeUndefined()
+  expect(f.wire()).not.toContain(aFirst)
+  expect(f.wire()).not.toContain('release seal')
+
+  await chat.selectTaskContext(a)
+  await chat.revokeTaskEvidence('release seal')
+  await f.send('After revocation.')
+  expect(f.wire()).not.toContain(aFirst)
+  expect(f.wire()).not.toContain('[Replying to: exact task reference')
 })
 
 it('does not project a pinned source when its original bytes diverge; the same-session sibling still works', async () => {
@@ -380,7 +410,12 @@ it('rechecks durable scope when another window enables it during ordinary provid
   expect(other.requests).toHaveLength(0)
 })
 
-it('keeps the chat paused after the durable enable succeeds but the sidecar write fails', async () => {
+// https://github.com/moeru-ai/airi/pull/3853#discussion_r4959201244
+// ROOT CAUSE:
+//
+// The panel refreshed its durable marker only after successful sidecar writes.
+// It now refreshes after either outcome so the owner can opt out without reloading.
+it('shows recovery after the durable enable succeeds but the sidecar write fails (Issue #3853)', async () => {
   let f = await mountEvidenceChat()
   const { sessionId } = f
   await f.send('Stored before either scope store is changed.')
@@ -401,10 +436,15 @@ it('keeps the chat paused after the durable enable succeeds but the sidecar writ
   const marker = await taskMarker(sessionId)
   expect(marker.enabled).toBe(true)
   expect(localStorage.getItem(marker.key)).toBeNull()
+  await expect.poll(() => f.chat.taskContexts.enabled).toBe(true)
+  expect(f.chat.taskContexts.error).toBeTruthy()
   f.dispose()
   f = await mountEvidenceChat(sessionId)
   await expect(f.chat.send({ sessionId, text: 'Do not fall open between storage commits.' })).rejects.toThrow(/stored task working set is unavailable/i)
   expect(f.requests).toHaveLength(0)
+  await f.chat.disableTaskContexts()
+  await expect.poll(() => f.chat.taskContexts.enabled).toBe(false)
+  await f.send('Ordinary after confirmed opt-out.')
 })
 
 it('does not enable working sets in another window while an ordinary wire request is unsettled', async () => {
