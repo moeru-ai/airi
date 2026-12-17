@@ -163,8 +163,8 @@ Not in phase 1: the preview of an image while its original downloads. A message 
 
 | Data | Change |
 | --- | --- |
-| Character cards | `synchronize` of `libs/document-sync` takes the changed documents from the feed and sends its pushes in one batch request. The compare of local and synced fields stays. The full list stays as the reset path. |
-| Memory | A category on `libs/document-sync`. It reuses the earlier memory sync work: `libs/memory-sync` (one document for each card, one field for each entry) and `memoryRepo.applySynced` stay. Its own runner, its Web Lock, and its `memory-sync` flag go, because the engine does that work. The field value gets the `date` of an entry. Under the `characters` switch, on by default. |
+| Character cards | Done with chats, 2026-12-18. The feed fills a mirror of the account cards (`libs/account-sync/document-feed.ts`), and `synchronize` reads the mirror instead of the full list. Pushes stay one request for each document. The compare of local and synced fields stays, and a deletion still needs a local deletion record (airi#3864). The full list fills the mirror before the first complete feed read. |
+| Memory | Done with chats, 2026-12-18, the same way as cards: the feed fills the mirror, and the memory run reads it. The rest of this row is still planned. A category on `libs/document-sync`. It reuses the earlier memory sync work: `libs/memory-sync` (one document for each card, one field for each entry) and `memoryRepo.applySynced` stay. Its own runner, its Web Lock, and its `memory-sync` flag go, because the engine does that work. The field value gets the `date` of an entry. Under the `characters` switch, on by default. |
 | Documents of phase 3 | Recipes, saved tool cards, model settings, and preferences are categories on `libs/document-sync`. The preferences document has one field for each setting, so two devices that change two settings both win. |
 | Files of phase 3 | Backgrounds, stickers, backdrop images, and MMD motions are one category on `libs/file-transfer`, as display models. A file downloads when the device needs it. |
 | Display models | The directory comes from the feed. The upload queue of `libs/file-transfer` stays, and the engine starts it. The 10-minute poll goes. |
@@ -208,6 +208,8 @@ Rejected: a global indicator in the header or the tray that is always visible. A
 A Cloud flag `account-sync` gates the engine, registered in `libs/feature-flags.ts`. While it is off, each kind of data keeps its code of today. The team gets it first. The flag and the old code go in phase 4.
 
 ## Phases
+
+Update 2026-12-18: the owner asked to build the unified sync now ("你直接把二期做了吧"). Phase 1 and the feed part of phase 2 for cards and memory ship in the same two pull requests, because one server and one client pull request for each step keep the review count low. The cascade of section 5, models, and providers stay in phase 2.
 
 Each phase is one result for the user, one server pull request, and one client pull request. The ADRs travel with the first pull request that implements them.
 

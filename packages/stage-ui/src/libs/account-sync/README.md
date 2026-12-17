@@ -15,7 +15,8 @@ Exchanges the changes of each kind of data with the account of the user. It deci
 
 ## When not to use it
 
-- The API has no change feed for the data. Character cards, display models, and providers still use `libs/document-sync` and `libs/sync-runner` until the feed has their categories.
+- The API has no change feed for the data. Display models and providers still use their own sync until the feed has their categories.
+- Character cards and memory keep their merge rules in `libs/document-sync`. `document-feed.ts` gives them a kind: the feed fills a mirror of the account documents, and their run reads the mirror instead of the full list.
 - The data is a file. Use `libs/file-transfer`, and let a kind start or retry the transfers.
 
 ## How to add a kind

@@ -1,0 +1,105 @@
+import type { DocumentSyncClient, RemoteDocument } from '../document-sync'
+import type { DocumentMirrorRecord, DocumentMirrorStore } from './document-feed'
+
+import { describe, expect, it, vi } from 'vitest'
+
+import { CHARACTER_CARDS_FEED, createDocumentSyncKind, createMirroredDocumentClient, mergeMirrorDocuments } from './document-feed'
+
+function documentOf(id: string, revision: number, name = id): RemoteDocument {
+  return { id, revision, deletedAt: null, fields: [{ key: '/name', revision, value: name }] }
+}
+
+function memoryStore(initial?: DocumentMirrorRecord): DocumentMirrorStore & { record: DocumentMirrorRecord } {
+  const store = {
+    record: initial ?? { ready: false, documents: {} },
+    async get() {
+      return store.record
+    },
+    async save(_feed: unknown, _accountId: string, record: DocumentMirrorRecord) {
+      store.record = record
+    },
+  }
+  return store
+}
+
+function baseClient(overrides: Partial<DocumentSyncClient> = {}): DocumentSyncClient {
+  return {
+    list: vi.fn(async () => ({ documents: [] })),
+    push: vi.fn(),
+    remove: vi.fn(async () => true),
+    history: vi.fn(async () => null),
+    snapshot: vi.fn(async () => null),
+    ...overrides,
+  }
+}
+
+const context = { userId: 'owner', isCurrent: () => true }
+
+describe('mergeMirrorDocuments', () => {
+  it('keeps the newer copy of each document', () => {
+    const merged = mergeMirrorDocuments({ a: documentOf('a', 3, 'new') }, [documentOf('a', 2, 'old'), documentOf('b', 1)])
+    expect(merged.a.fields[0].value).toBe('new')
+    expect(merged.b.revision).toBe(1)
+  })
+})
+
+describe('createMirroredDocumentClient', () => {
+  it('reads the full list until the feed filled the mirror, and the mirror after it', async () => {
+    const store = memoryStore()
+    const base = baseClient({ list: vi.fn(async () => ({ documents: [documentOf('a', 1)] })) })
+    const client = createMirroredDocumentClient({ base, feed: CHARACTER_CARDS_FEED, accountId: 'owner', store })
+
+    expect((await client.list()).documents.map(document => document.id)).toEqual(['a'])
+    expect(base.list).toHaveBeenCalledTimes(1)
+
+    store.record = { ...store.record, ready: true, documents: { ...store.record.documents, b: documentOf('b', 1) } }
+    expect((await client.list()).documents.map(document => document.id).sort()).toEqual(['a', 'b'])
+    expect(base.list).toHaveBeenCalledTimes(1)
+  })
+
+  it('stores the answer of a push and a deletion in the mirror', async () => {
+    const store = memoryStore({ ready: true, documents: { a: documentOf('a', 1) } })
+    const base = baseClient({ push: vi.fn(async () => ({ document: documentOf('b', 1), conflicts: [] })) })
+    const client = createMirroredDocumentClient({ base, feed: CHARACTER_CARDS_FEED, accountId: 'owner', store, now: () => 0 })
+
+    await client.push('b', [{ key: '/name', baseRevision: 0, value: 'b' }])
+    await client.remove('a', 1)
+
+    expect(store.record.documents.b.revision).toBe(1)
+    expect(store.record.documents.a).toEqual({ id: 'a', revision: 2, deletedAt: '1970-01-01T00:00:00.000Z', fields: [] })
+  })
+})
+
+describe('createDocumentSyncKind', () => {
+  it('fills the mirror from the feed and starts a run of the feature after the feed read', async () => {
+    const store = memoryStore()
+    const onChanged = vi.fn()
+    const kind = createDocumentSyncKind({ feed: CHARACTER_CARDS_FEED, store, onChanged })
+
+    await kind.apply({ chats: [], messages: [], characterCards: [documentOf('a', 1)], characterMemories: [] }, context)
+    expect(onChanged).not.toHaveBeenCalled()
+
+    await kind.push(context)
+    expect(store.record.ready).toBe(true)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+
+    // A run without a new change starts no run of the feature.
+    await kind.push(context)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes a deleted document from the feed as a deleted document, not as an absent one', async () => {
+    const store = memoryStore({ ready: true, documents: { a: documentOf('a', 1) } })
+    const kind = createDocumentSyncKind({ feed: CHARACTER_CARDS_FEED, store, onChanged: () => {} })
+
+    await kind.apply({ chats: [], messages: [], characterCards: [{ id: 'a', revision: 2, deletedAt: '2026-12-18T00:00:00.000Z', fields: [] }], characterMemories: [] }, context)
+    expect(store.record.documents.a.deletedAt).not.toBeNull()
+  })
+
+  it('forgets the mirror on a reset', async () => {
+    const store = memoryStore({ ready: true, documents: { a: documentOf('a', 1) } })
+    const kind = createDocumentSyncKind({ feed: CHARACTER_CARDS_FEED, store, onChanged: () => {} })
+    await kind.reset(context)
+    expect(store.record).toEqual({ ready: false, documents: {} })
+  })
+})

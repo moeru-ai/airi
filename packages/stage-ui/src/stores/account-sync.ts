@@ -8,8 +8,8 @@ import { useIntervalFn } from '@vueuse/core'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
 import { computed, effectScope, onScopeDispose, ref } from 'vue'
 
-import { accountSyncRepo } from '../database/repos/account-sync.repo'
-import { createAccountSyncClient, SyncEngine } from '../libs/account-sync'
+import { accountSyncRepo, documentMirrorRepo } from '../database/repos/account-sync.repo'
+import { CHARACTER_CARDS_FEED, CHARACTER_MEMORIES_FEED, createAccountSyncClient, createDocumentSyncKind, SyncEngine } from '../libs/account-sync'
 import { authedFetch } from '../libs/auth-fetch'
 import { createChatWsClient } from '../libs/chat-sync'
 import { createChatSyncKind } from '../libs/chat-sync/sync-kind'
@@ -19,6 +19,8 @@ import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
 import { useAuthStore } from './auth'
 import { useChatSessionStore } from './chat/session-store'
 import { useFeatureFlagsStore } from './feature-flags'
+import { useMemoryStore } from './memory'
+import { useAiriCardStore } from './modules/airi-card'
 import { useProfilesStore } from './profiles'
 import { useSyncPreferencesStore } from './sync-preferences'
 
@@ -111,6 +113,17 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
           serverUrl: SERVER_URL,
           fetch: authedFetch,
           isEnabled: () => charactersEnabled.value,
+        }),
+        // Cards and memories keep their own runs and merge rules. The feed fills their mirrors and starts their runs.
+        createDocumentSyncKind({
+          feed: CHARACTER_CARDS_FEED,
+          store: documentMirrorRepo,
+          onChanged: () => void useAiriCardStore(pinia).synchronizeCards().catch(error => console.warn('[account-sync] The card sync did not start:', errorMessageFrom(error))),
+        }),
+        createDocumentSyncKind({
+          feed: CHARACTER_MEMORIES_FEED,
+          store: documentMirrorRepo,
+          onChanged: () => void useMemoryStore(pinia).synchronizeMemories().catch(error => console.warn('[account-sync] The memory sync did not start:', errorMessageFrom(error))),
         }),
       ],
       loadCursor: accountSyncRepo.getCursor,

@@ -1,3 +1,5 @@
+import type { DocumentFeed, DocumentMirrorRecord, DocumentMirrorStore } from '../../libs/account-sync/document-feed'
+
 import { prefixStorage } from 'unstorage'
 
 import { storage } from '../storage'
@@ -6,6 +8,7 @@ const records = prefixStorage(storage, 'account-sync')
 // unstorage normalizes `/` to `:` when listing keys, so use `:` consistently for prefix matching.
 const cursorKey = (userId: string) => `cursor:${userId}`
 const chatStatePrefix = (userId: string) => `chats:${userId}:`
+const documentMirrorKey = (feed: DocumentFeed, userId: string) => `documents:${feed.name}:${userId}`
 
 /**
  * What the account holds of one chat, as this device last saw it. Each value is a hash of the compared content.
@@ -46,5 +49,16 @@ export const accountSyncRepo = {
     const prefix = chatStatePrefix(userId)
     const keys = (await records.getKeys()).filter(key => key.startsWith(prefix))
     await Promise.all(keys.map(key => records.removeItem(key)))
+  },
+}
+
+/** The mirror of the documents of each field-sync feature, as the change feed delivered them. */
+export const documentMirrorRepo: DocumentMirrorStore = {
+  async get(feed, userId) {
+    return await records.getItemRaw<DocumentMirrorRecord>(documentMirrorKey(feed, userId)) ?? { ready: false, documents: {} }
+  },
+
+  async save(feed, userId, record) {
+    await records.setItemRaw(documentMirrorKey(feed, userId), record)
   },
 }

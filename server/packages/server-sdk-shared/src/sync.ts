@@ -168,8 +168,25 @@ export const SyncMessageSchema = v.object({
 
 export type SyncMessage = v.InferOutput<typeof SyncMessageSchema>
 
+/**
+ * A field-sync document in the change feed: a character card, or the memories of one card.
+ * It has the shape of the full-list routes. A deleted document has `deletedAt` and no fields.
+ */
+export const SyncDocumentSchema = v.object({
+  id: NonEmptyStringSchema,
+  revision: v.number(),
+  deletedAt: v.nullable(IsoTimeSchema),
+  fields: v.array(v.object({
+    key: NonEmptyStringSchema,
+    revision: v.number(),
+    value: v.unknown(),
+  })),
+})
+
+export type SyncDocument = v.InferOutput<typeof SyncDocumentSchema>
+
 /** The kinds of data that the change feed can return. Later phases add kinds. */
-export const syncCategories = ['chat', 'message'] as const
+export const syncCategories = ['chat', 'message', 'character-card', 'character-memory'] as const
 export const SyncCategorySchema = v.picklist(syncCategories)
 export type SyncCategory = typeof syncCategories[number]
 
@@ -177,6 +194,8 @@ export type SyncCategory = typeof syncCategories[number]
 export const SyncChangeSetSchema = v.object({
   chats: v.optional(v.array(SyncChatSchema), []),
   messages: v.optional(v.array(SyncMessageSchema), []),
+  characterCards: v.optional(v.array(SyncDocumentSchema), []),
+  characterMemories: v.optional(v.array(SyncDocumentSchema), []),
 })
 
 export type SyncChangeSet = v.InferOutput<typeof SyncChangeSetSchema>
