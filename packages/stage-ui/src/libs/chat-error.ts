@@ -17,7 +17,7 @@ export type ChatErrorKind
     | 'bad-request'
     | 'server'
 
-const PAYMENT_REQUIRED_PATTERN = /\b(?:http|status(?:\s+code)?|sent)\s*402\b|\b402\s*(?:response|payment[\s_-]*required)\b|PAYMENT_REQUIRED|insufficient[\s_-]*flux/i
+const PAYMENT_REQUIRED_PATTERN = /\b(?:(?:http(?:\/\d+(?:\.\d+)?)?|status(?:[\s_-]*code)?|sent)(?:[:=]\s*|\s+)|failed[:=]\s*)402\b|\b402\s*(?:response|payment[\s_-]*required)\b|PAYMENT_REQUIRED|insufficient[\s_-]*flux/i
 
 function upstreamKind(status: number): ChatErrorKind | undefined {
   if (status === 401 || status === 403)
@@ -54,35 +54,44 @@ export function chatErrorKindOf(failure: ChatFailure): ChatErrorKind | undefined
   }
 }
 
-function hasPaymentRequiredStatus(error: unknown, visited = new Set<unknown>()): boolean {
-  if (typeof error !== 'object' || error === null || visited.has(error))
-    return false
-  visited.add(error)
-
-  if (
-    ('status' in error && error.status === 402)
+function isPaymentRequiredStatusObject(error: object): boolean {
+  return ('status' in error && error.status === 402)
     || ('statusCode' in error && error.statusCode === 402)
     || ('response' in error && typeof error.response === 'object' && error.response !== null && 'status' in error.response && error.response.status === 402)
-  ) {
-    return true
+}
+
+function isPaymentRequiredErrorInternal(error: unknown, visited: Set<unknown>): boolean {
+  if (error === null || error === undefined)
+    return false
+
+  if (typeof error === 'object') {
+    if (visited.has(error))
+      return false
+    visited.add(error)
   }
 
-  return 'cause' in error && error.cause !== undefined && hasPaymentRequiredStatus(error.cause, visited)
+  const failure = classifyFailure(error)
+  if (failure && chatErrorKindOf(failure) === 'no-credit')
+    return true
+
+  if (typeof error === 'object' && isPaymentRequiredStatusObject(error))
+    return true
+
+  const message = typeof error === 'string' ? error : errorMessageFrom(error)
+  if (typeof message === 'string' && PAYMENT_REQUIRED_PATTERN.test(message))
+    return true
+
+  if (typeof error === 'object' && 'cause' in error && error.cause !== undefined)
+    return isPaymentRequiredErrorInternal(error.cause, visited)
+
+  return false
 }
 
 /**
  * Reports whether an error indicates HTTP 402 or insufficient Flux credit.
  * Checks structured failure metadata first, then falls back to serialized
- * messages that crossed IPC or WebSocket boundaries.
+ * messages and wrapped causes across IPC or WebSocket boundaries.
  */
 export function isPaymentRequiredError(error: unknown): boolean {
-  const failure = classifyFailure(error)
-  if (failure && chatErrorKindOf(failure) === 'no-credit')
-    return true
-
-  if (hasPaymentRequiredStatus(error))
-    return true
-
-  const message = typeof error === 'string' ? error : errorMessageFrom(error)
-  return typeof message === 'string' && PAYMENT_REQUIRED_PATTERN.test(message)
+  return isPaymentRequiredErrorInternal(error, new Set())
 }

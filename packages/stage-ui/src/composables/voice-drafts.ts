@@ -22,6 +22,7 @@ export function useVoiceDrafts(
   autoSend?: (submission: SpeechSubmission) => boolean,
   inputModeOf?: (submission: SpeechSubmission) => 'voice_call' | 'voice_dictation',
   onAutoSubmit?: (turn: TurnRef) => void,
+  automaticSessionId?: () => string,
 ) {
   const chat = useChatStore()
   const hearing = useHearingStore()
@@ -96,16 +97,26 @@ export function useVoiceDrafts(
     signal?.throwIfAborted()
     const turn = { sessionId: draft.sessionId, turnId: draft.id }
     const cancel = () => {
-      void chat.cancelTurn(turn).catch(report)
+      void chat.cancelTurn(turn, { silent: true }).catch(report)
     }
 
     const speechContext = formatSpeechContext(sources.get(id))
     const inputMode = inputModes.get(id) ?? 'voice_dictation'
+    const automatic = automaticDrafts.has(id)
+    const autoSessionId = automatic ? automaticSessionId?.() : undefined
     // The send crosses windows as a synced action, so it takes a plain copy of the references.
     const requestTools = tools()?.map(tool => ({ ...tool }))
     signal?.addEventListener('abort', cancel, { once: true })
     markSending(id, true)
-    const committed = chat.submit({ sessionId: draft.sessionId, messageId: draft.id, text: draft.text, inputMode, speechContext, ...(requestTools ? { tools: requestTools } : {}) }).then((receipt) => {
+    const committed = chat.submit({
+      sessionId: draft.sessionId,
+      messageId: draft.id,
+      text: draft.text,
+      inputMode,
+      speechContext,
+      ...(automatic ? { automatic: true, ...(autoSessionId ? { automaticSessionId: autoSessionId } : {}) } : {}),
+      ...(requestTools ? { tools: requestTools } : {}),
+    }).then((receipt) => {
       removeDraft(id)
       return receipt
     }).catch((error: unknown) => {
@@ -113,6 +124,7 @@ export function useVoiceDrafts(
         removeDraft(id)
       }
       else {
+        automaticDrafts.delete(id)
         // A failed send keeps the draft, so the user can edit it and send it again.
         markSending(id, false)
       }
