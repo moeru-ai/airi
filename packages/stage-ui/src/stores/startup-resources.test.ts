@@ -89,7 +89,11 @@ describe('startup resources', () => {
     expect(startup.ready).toBe(true)
     expect(startup.covering).toBe(true)
 
-    startup.finish()
+    let coveringDuringHandoff: boolean | undefined
+    startup.finish(() => {
+      coveringDuringHandoff = startup.covering
+    })
+    expect(coveringDuringHandoff).toBe(true)
     expect(startup.covering).toBe(false)
 
     startup.reset()
