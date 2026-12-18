@@ -4,6 +4,8 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+import { errorMessageFrom } from '@moeru/std'
+import * as v from 'valibot'
 import { parse as parseYaml } from 'yaml'
 
 const REPOSITORY = 'moeru-ai/airi'
@@ -13,51 +15,52 @@ const LATEST_YML_NAME = 'latest-x64.yml'
 const WINDOWS_INSTALLER_SUFFIX = 'windows-x64-setup.exe'
 const AUTOUPDATE_HASH_REGEX = 'sha512:\\s$base64'
 
-export interface GitHubAsset {
-  name: string
-  browser_download_url: string
-  url: string
-  digest?: string
-}
+export const GitHubAssetSchema = v.object({
+  name: v.string(),
+  browser_download_url: v.string(),
+  url: v.string(),
+  digest: v.optional(v.string()),
+})
 
-export interface GitHubRelease {
-  tag_name: string
-  draft: boolean
-  prerelease: boolean
-  html_url: string
-  assets: GitHubAsset[]
-}
+export type GitHubAsset = v.InferOutput<typeof GitHubAssetSchema>
 
-export interface LatestYml {
-  sha2?: string
-  sha512?: string
-}
+export const GitHubReleaseSchema = v.object({
+  tag_name: v.string(),
+  draft: v.boolean(),
+  prerelease: v.boolean(),
+  html_url: v.string(),
+  assets: v.array(GitHubAssetSchema),
+})
 
-export interface ScoopManifest {
-  version: string
-  architecture: Record<string, Record<string, unknown>>
-  autoupdate?: Record<string, unknown>
-  [key: string]: unknown
-}
+export type GitHubRelease = v.InferOutput<typeof GitHubReleaseSchema>
+
+export const LatestYmlSchema = v.object({
+  sha2: v.optional(v.string()),
+  sha512: v.optional(v.string()),
+})
+
+export type LatestYml = v.InferOutput<typeof LatestYmlSchema>
+
+export const ScoopAutoupdateSchema = v.looseObject({
+  architecture: v.optional(v.record(v.string(), v.record(v.string(), v.unknown()))),
+  hash: v.optional(v.looseObject({
+    url: v.optional(v.string()),
+    regex: v.optional(v.string()),
+  })),
+})
+
+export const ScoopManifestSchema = v.looseObject({
+  version: v.string(),
+  architecture: v.record(v.string(), v.record(v.string(), v.unknown())),
+  autoupdate: v.optional(ScoopAutoupdateSchema),
+})
+
+export type ScoopManifest = v.InferOutput<typeof ScoopManifestSchema>
 
 export interface ManifestUpdate {
   manifest: ScoopManifest
   changed: boolean
   version: string
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
-
-function requireString(value: unknown, label: string): string {
-  if (typeof value !== 'string' || value.length === 0)
-    throw new Error(`${label} is missing.`)
-  return value
 }
 
 function sha256FromDigest(digest: string | undefined): string | undefined {
@@ -77,38 +80,11 @@ function normalizeSha256(value: string | undefined, label: string): string | und
 }
 
 export function parseLatestYml(text: string): LatestYml {
-  const value: unknown = parseYaml(text)
-  if (!isRecord(value))
-    throw new Error(`${LATEST_YML_NAME} is not an object.`)
-  return {
-    sha2: typeof value.sha2 === 'string' ? value.sha2 : undefined,
-    sha512: typeof value.sha512 === 'string' ? value.sha512 : undefined,
-  }
-}
-
-function parseAsset(value: unknown): GitHubAsset {
-  if (!isRecord(value))
-    throw new Error('A release asset is not an object.')
-  return {
-    name: requireString(value.name, 'Release asset name'),
-    browser_download_url: requireString(value.browser_download_url, 'Release asset download URL'),
-    url: requireString(value.url, 'Release asset API URL'),
-    digest: typeof value.digest === 'string' ? value.digest : undefined,
-  }
+  return v.parse(LatestYmlSchema, parseYaml(text))
 }
 
 export function parseRelease(value: unknown): GitHubRelease {
-  if (!isRecord(value))
-    throw new Error('The GitHub release is not an object.')
-  if (!Array.isArray(value.assets))
-    throw new Error('The GitHub release has no assets.')
-  return {
-    tag_name: requireString(value.tag_name, 'Release tag'),
-    draft: value.draft === true,
-    prerelease: value.prerelease === true,
-    html_url: typeof value.html_url === 'string' ? value.html_url : '',
-    assets: value.assets.map(parseAsset),
-  }
+  return v.parse(GitHubReleaseSchema, value)
 }
 
 export function selectReleaseAssets(release: GitHubRelease): { version: string, installer: GitHubAsset, latestYml: GitHubAsset } {
@@ -143,14 +119,14 @@ export function buildManifestUpdate(
 
   const installerUrl = `${installer.browser_download_url}#/dl.7z`
   const autoupdateUrl = `${installer.browser_download_url.replaceAll(version, '$version')}#/dl.7z`
-  const currentX64 = manifest.architecture['64bit']
-  if (!isRecord(currentX64))
+  if (!Object.hasOwn(manifest.architecture, '64bit'))
     throw new Error('The manifest has no architecture.64bit object.')
+  const currentX64 = manifest.architecture['64bit']
 
-  const autoupdate = isRecord(manifest.autoupdate) ? manifest.autoupdate : {}
-  const autoupdateArchitecture = isRecord(autoupdate.architecture) ? autoupdate.architecture : {}
-  const autoupdateX64 = isRecord(autoupdateArchitecture['64bit']) ? autoupdateArchitecture['64bit'] : {}
-  const autoupdateHash = isRecord(autoupdate.hash) ? autoupdate.hash : {}
+  const autoupdate: NonNullable<ScoopManifest['autoupdate']> = manifest.autoupdate ?? {}
+  const autoupdateArchitecture = autoupdate.architecture ?? {}
+  const autoupdateX64 = autoupdateArchitecture['64bit'] ?? {}
+  const autoupdateHash = autoupdate.hash ?? {}
 
   const updated: ScoopManifest = {
     ...manifest,
@@ -216,14 +192,7 @@ async function fetchLatestYml(asset: GitHubAsset, token: string | undefined): Pr
 
 async function readManifest(): Promise<ScoopManifest> {
   const value: unknown = JSON.parse(await readFile(MANIFEST_PATH, 'utf8'))
-  if (!isRecord(value) || typeof value.version !== 'string' || !isRecord(value.architecture))
-    throw new Error('bucket/airi.json is not a Scoop manifest.')
-  return {
-    ...value,
-    version: value.version,
-    architecture: value.architecture as Record<string, Record<string, unknown>>,
-    autoupdate: isRecord(value.autoupdate) ? value.autoupdate : undefined,
-  }
+  return v.parse(ScoopManifestSchema, value)
 }
 
 async function main(): Promise<void> {
@@ -254,7 +223,7 @@ async function main(): Promise<void> {
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
-    console.error(`update-scoop-manifest: ${errorMessage(error)}`)
+    console.error(`update-scoop-manifest: ${errorMessageFrom(error) ?? 'Unknown error'}`)
     process.exitCode = 1
   })
 }
