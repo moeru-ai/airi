@@ -3,8 +3,8 @@ import type { CardTimer } from '../../libs/bubble-cards/part-runtime'
 import { storage } from '../storage'
 
 /**
- * One record holds every timer of an account, because the keys of `local` cannot be listed. Each account of the device
- * has its own sessions, so it has its own record, as the index of the sessions does.
+ * One record holds every timer of the profile, because the keys of `local` cannot be listed. Its key names the chat
+ * space of the profile, as the key of the index of the sessions does.
  */
 const keyOfUser = (userId: string) => `local:card-wakes/${userId}`
 
@@ -51,7 +51,7 @@ export function cardTimerKey(timer: Pick<CardTimerEntry, 'sessionId' | 'messageI
 }
 
 /**
- * The timers of the cards of one account on this device. They live here and not in the parts, so a timer outlives the
+ * The timers of the cards of one profile. They live here and not in the parts, so a timer outlives the
  * chat of its part, and only the device that set it fires it.
  *
  * The index loads once. Each change saves the whole index after the saves before it, so two saves never cross. Only

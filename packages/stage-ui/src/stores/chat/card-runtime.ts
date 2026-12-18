@@ -128,7 +128,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
 
   /** The capability that each part waits for, by the key of its place. Only the context of the runtimes writes it. */
   const held = ref<Record<string, CardHeldUse>>({})
-  /** The timers of the current account, for the lists of timers. Only the context of the runtimes writes it. */
+  /** The timers of the profile, for the lists of timers. Only the context of the runtimes writes it. */
   const timers = ref<CardTimerView[]>([])
 
   /** The runtime of each part, with the account whose sessions held the part when its runtime started. */
@@ -136,7 +136,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   const reportListeners = new Set<(report: CardReport) => void>()
   const actListeners = new Set<(act: CardAct) => void>()
 
-  /** The index of the timers of each account. */
+  /** The index of the timers of each chat space. A profile has one. */
   const timerIndexes = new Map<string, CardTimerIndex>()
   function timersOf(userId: string) {
     let index = timerIndexes.get(userId)
@@ -146,7 +146,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     }
     return index
   }
-  /** The timers of `timersUserId` that wait. Only the context that armed them by `resumeAll` has an account here. */
+  /** The timers of `timersUserId` that wait. Only the context that armed them by `resumeAll` has a chat space here. */
   const clock = new CardTimerClock()
   let timersUserId: string | undefined
 
@@ -288,7 +288,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     await runtimes.get(cardPlaceKey(place))?.runtime.decide(choice, id)
   }
 
-  /** Shows the timers of the account in every window. */
+  /** Shows the timers of the profile in every window. */
   async function publishTimers(userId: string) {
     const entries = await timersOf(userId).list()
     if (timersUserId !== userId)
@@ -324,8 +324,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
 
   /**
    * Whether the recipe of a timer runs it: the recipe is usable, and the card set the timer since the recipe last turned
-   * on. A recipe that the owner turned off and on, also while another account was open, does not bring back its old
-   * timers. The turns are ids, not times, so a change of the clock of the device does not mix them up.
+   * on. A recipe that the owner turned off and on does not bring back its old timers. The turns are ids, not times, so a change of the clock of the device does not mix them up.
    */
   function ofRecipeNow(timer: CardTimerEntry) {
     const found = cardOfKind(recipes.usable, timer.kind)
@@ -378,8 +377,8 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
 
   /**
    * The part that a timer notifies, while it takes events. A part is `gone` only when that is sure: its session was
-   * deleted or archived, or its session loaded without the part. While the owner uses another account, or the session
-   * does not load, it is `unknown`, and the timer waits for the next start.
+   * deleted or archived, or its session loaded without the part. While the index of the sessions or the session does
+   * not load, it is `unknown`, and the timer waits for the next start.
    */
   async function partOfTimer(userId: string, place: CardPlace): Promise<{ part: ChatSlicesPart } | 'gone' | 'ended' | 'unknown'> {
     const current = () => sessions.index?.userId === userId
@@ -429,7 +428,8 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     catch (error) {
       console.warn('[cards] A timer found no conversation for a new card:', error)
     }
-    // The owner can switch accounts while the conversation loads, and a new part shows only in the account of the timer.
+    // The index of the sessions can load again while the conversation loads, and a new part shows only in the chat space
+    // of the timer.
     if (!sessionId || sessions.index?.userId !== userId || timersUserId !== userId)
       return 'unknown'
     const fresh = { sessionId, messageId: nanoid(), partId: nanoid(), kind: timer.kind }
@@ -550,13 +550,13 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   }
 
   /**
-   * Arms the timers of the current account, also of parts in sessions that no window opened since the start. The
-   * context that takes the speech player calls it at the start and after the owner switches accounts, as the runtimes
-   * live there. A due timer fires at once.
+   * Arms the timers of the profile, also of parts in sessions that no window opened since the start. The context that
+   * takes the speech player calls it when the index of the sessions loads, as the runtimes live there. A due timer fires
+   * at once.
    */
   async function resumeAll() {
-    // The session index of the account loads while the app starts and after a switch of accounts. The recipes load too,
-    // because a timer whose recipe is not read yet finds no card.
+    // The index of the sessions loads while the app starts. The recipes load too, because a timer whose recipe is not
+    // read yet finds no card.
     await until(() => sessions.isReady && Boolean(sessions.index)).toBe(true)
     await recipes.ready()
     const userId = sessions.index?.userId
