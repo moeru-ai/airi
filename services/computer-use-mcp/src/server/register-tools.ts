@@ -24,6 +24,7 @@ import * as v from 'valibot'
 
 import { diagnoseBrowserActionError } from '../browser-dom/browser-repair-contract'
 import { getUnsupportedBrowserDomActions, isBrowserDomActionSupported } from '../browser-dom/capabilities'
+import { projectTraceEvent } from '../contracts/trace-evidence'
 import { getRuntimePreflight } from '../preflight'
 import { summarizeRunState } from '../transparency'
 import {
@@ -123,8 +124,9 @@ export async function resolvePendingAction(params: {
     )
   }
   else {
-    result = await executeAction(pending.action as ActionInvocation, pending.toolName, {
+    return await executeAction(pending.action, pending.toolName, {
       skipApprovalQueue: true,
+      pendingActionId: id,
       executionSignal: decision.signal,
       approvedContext: pending.context,
       authorizationSource: 'host',
@@ -262,6 +264,7 @@ export function registerTerminalTools({ server, runtime, executeAction }: Omit<R
     async (input: TerminalExecActionInput, extra) => {
       const origin = v.safeParse(terminalOriginSchema, extra._meta?.[terminalOriginMetaKey])
       return executeAction({ kind: 'terminal_exec', input }, 'terminal_exec', {
+        executionSignal: extra.signal,
         terminalOrigin: origin.success && origin.output.nonce === runtime.terminalControlNonce ? origin.output : undefined,
       })
     },
@@ -281,6 +284,7 @@ export function registerTerminalTools({ server, runtime, executeAction }: Omit<R
           status: 'ok',
           terminalState,
           terminalBackend: runtime.terminalRunner.describe(),
+          unconfirmedDispatches: runtime.session.getUnconfirmedDispatches(),
         },
       }
     },
@@ -1086,7 +1090,10 @@ export function registerComputerUseTools(params: RegisterComputerUseToolsOptions
       limit: z.number().int().min(1).max(200).optional().describe('How many recent trace entries to return'),
     },
     async ({ limit }) => {
-      const trace = runtime.session.getRecentTrace(limit)
+      const trace = runtime.session.getRecentTrace(limit).map(entry => ({
+        ...entry,
+        atEvent: projectTraceEvent(entry),
+      }))
       return {
         content: [
           textContent(`Trace entries returned: ${trace.length}`),
@@ -1094,6 +1101,7 @@ export function registerComputerUseTools(params: RegisterComputerUseToolsOptions
         structuredContent: {
           status: 'ok',
           trace,
+          unconfirmedDispatches: runtime.session.getUnconfirmedDispatches(),
         },
       }
     },

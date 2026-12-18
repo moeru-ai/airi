@@ -4,15 +4,15 @@ import type { Database } from '../../libs/db'
 import type { Attachment } from '../../schemas/attachments'
 import type { ObjectStore } from '../adapters/object-store'
 
-import { createConflictError, createNotFoundError } from '@proj-airi/http-shared'
+import { createConflictError, createNotFoundError } from '@proj-airi/backend-shared/http'
 import { and, arrayContains, eq, inArray, isNull } from 'drizzle-orm'
 
 import { attachments } from '../../schemas/attachments'
 import { chatMembers, chats, messages } from '../../schemas/chats'
 import { signWriteOnceUpload, uploadedObjectMismatch } from './direct-upload'
 
-function toWireAttachment({ id, mimeType, size }: Attachment): WireAttachment {
-  return { id, mimeType, size }
+function toWireAttachment({ id, mimeType, size, thumbnail }: Attachment): WireAttachment {
+  return { id, mimeType, size, ...(thumbnail ? { thumbnail } : {}) }
 }
 
 export function createAttachmentService(

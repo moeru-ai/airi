@@ -5,7 +5,6 @@ const analyticsMock = vi.hoisted(() => ({
   allowComposableCall: true,
   trackMicrophonePermissionDenied: vi.fn(),
   trackSttFailed: vi.fn(),
-  trackVoiceInputCancelled: vi.fn(),
 }))
 
 const transcriptionMock = vi.hoisted(() => ({
@@ -20,7 +19,6 @@ vi.mock('../../composables/use-analytics', () => ({
     return {
       trackMicrophonePermissionDenied: analyticsMock.trackMicrophonePermissionDenied,
       trackSttFailed: analyticsMock.trackSttFailed,
-      trackVoiceInputCancelled: analyticsMock.trackVoiceInputCancelled,
     }
   },
 }))
@@ -42,7 +40,6 @@ describe('useHearingStore analytics lifecycle', () => {
     analyticsMock.allowComposableCall = true
     analyticsMock.trackMicrophonePermissionDenied.mockReset()
     analyticsMock.trackSttFailed.mockReset()
-    analyticsMock.trackVoiceInputCancelled.mockReset()
     transcriptionMock.generateTranscription.mockReset()
     transcriptionMock.generateTranscription.mockResolvedValue({ text: 'hello' })
   })

@@ -3,6 +3,8 @@ import type { ApprovalMode, Bounds, ComputerUseConfig, DisplaySize, ExecutorKind
 import { join } from 'node:path'
 import { cwd, env, platform } from 'node:process'
 
+import { waylandCaptureTimeoutMs } from '@proj-airi/stage-shared/computer-use'
+
 const defaultDeniedApps = [
   '1password',
   'keychain',
@@ -158,6 +160,7 @@ function inferPortFromUrl(value: string | undefined) {
 export function resolveComputerUseConfig(): ComputerUseConfig {
   const hostPlatform = platform
   const executor = parseExecutor(env.COMPUTER_USE_EXECUTOR)
+  const configuredTimeout = env.COMPUTER_USE_TIMEOUT_MS
   const sessionRoot = env.COMPUTER_USE_SESSION_ROOT?.trim() || join(cwd(), '.computer-use-mcp')
   const launchHostProcess = env.COMPUTER_USE_LAUNCH_HOST_PROCESS?.trim()
     || env.TERM_PROGRAM?.trim()
@@ -215,7 +218,8 @@ export function resolveComputerUseConfig(): ComputerUseConfig {
     denyApps: parseList(env.COMPUTER_USE_DENY_APPS, defaultDeniedApps),
     denyWindowTitles: parseList(env.COMPUTER_USE_DENY_WINDOW_TITLES),
     openableApps: parseList(env.COMPUTER_USE_OPENABLE_APPS, resolveDefaultOpenableApps(executor, hostPlatform)),
-    timeoutMs: parseInteger(env.COMPUTER_USE_TIMEOUT_MS, 15_000),
+    timeoutMs: parseInteger(configuredTimeout, 15_000),
+    screenshotTimeoutMs: executor === 'auv-wayland' ? parseInteger(configuredTimeout, waylandCaptureTimeoutMs) : undefined,
     sessionTag: env.COMPUTER_USE_SESSION_TAG?.trim() || undefined,
     launchHostProcess,
     permissionChainHint,

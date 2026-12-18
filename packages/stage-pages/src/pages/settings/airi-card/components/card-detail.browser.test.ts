@@ -59,6 +59,8 @@ describe('card detail history', () => {
   it('offers the model editor only for the active character', async () => {
     const { screen, cardId } = await renderDetail()
     const cards = useAiriCardStore(pinia)
+    // The first card of a device without characters becomes active. Another card takes that place here.
+    await cards.activateCard(await cards.addCard({ name: 'Iru', version: '1.0.0' }, 'scratch'))
     expect(cards.activeCardId).not.toBe(cardId)
     // The editor shows the model of the active character. Another character must not open it and change the chat.
     expect(screen.getByRole('button', { name: 'Edit model' }).elements()).toHaveLength(0)
@@ -78,7 +80,7 @@ describe('card detail history', () => {
   it('shows the past revisions of a card and restores one', async () => {
     const { screen, cardId } = await renderDetail()
     signIn(useAuthStore(pinia))
-    useSyncPreferencesStore(pinia).setEnabled('character-cards', true)
+    useSyncPreferencesStore(pinia).setEnabled('characters', true)
     vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes(`/${encodeURIComponent(cardId)}/history/1`)) {
@@ -99,7 +101,7 @@ describe('card detail history', () => {
     })
     await screen.rerender({ cardId })
 
-    await expect.element(screen.getByText('Current')).toBeVisible()
+    await expect.element(screen.getByText('Current', { exact: true })).toBeVisible()
     await expect.element(screen.getByText('Changed').first()).toBeVisible()
     await expect.element(screen.getByText('Name').first()).toBeVisible()
 
@@ -115,7 +117,7 @@ describe('card detail history', () => {
   it('does not offer history for a signed-in user who turned cloud sync off', async () => {
     const { screen, cardId } = await renderDetail()
 
-    useSyncPreferencesStore(pinia).setEnabled('character-cards', false)
+    useSyncPreferencesStore(pinia).setEnabled('characters', false)
     signIn(useAuthStore(pinia))
     await screen.rerender({ cardId })
 

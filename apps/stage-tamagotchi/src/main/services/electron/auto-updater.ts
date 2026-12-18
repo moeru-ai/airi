@@ -155,6 +155,7 @@ export interface AutoUpdater {
   state: AutoUpdaterState
   checkForUpdates: () => Promise<void>
   downloadUpdate: () => Promise<void>
+  cancelDownload: () => Promise<void>
   quitAndInstall: () => Promise<void>
   /** Main started every module. With the page of the main window, the running bundle reports healthy. */
   markMainReady: () => void
@@ -223,6 +224,7 @@ function createDisabledAutoUpdater(options: AutoUpdaterOptions): AutoUpdater {
     state,
     async checkForUpdates() {},
     async downloadUpdate() {},
+    async cancelDownload() {},
     async quitAndInstall() {},
     markMainReady() {},
     markMainPageMounted() {},
@@ -411,6 +413,12 @@ export function setupAutoUpdater(options: AutoUpdaterOptions = {}): AutoUpdater 
       // The updater does nothing when no update is available.
       await updater.downloadUpdate().catch(error => broadcastUpdaterError(error, 'downloadUpdate() failed'))
     },
+    async cancelDownload() {
+      if (updater.status.status === 'disabled')
+        return
+
+      await updater.cancelDownload().catch(error => broadcastUpdaterError(error, 'cancelDownload() failed'))
+    },
     async quitAndInstall() {
       if (!applying && updater.status.status !== 'ready')
         return
@@ -440,8 +448,10 @@ export function setupAutoUpdater(options: AutoUpdaterOptions = {}): AutoUpdater 
       storedPreferredLane = lane
       options.setStoredUpdateLane?.(lane)
       const next = getChosenUpdateLane(lane) ?? channelOfVersion(activeBundle.version)
-      if (updater.status.status !== 'disabled' && follow(next))
-        await updater.checkForUpdates().catch(error => broadcastUpdaterError(error, 'checkForUpdates() failed'))
+      if (updater.status.status !== 'disabled' && follow(next)) {
+        // Start the check without waiting for an automatic download to finish, so the channel selector stays responsive.
+        void updater.checkForUpdates().catch(error => broadcastUpdaterError(error, 'checkForUpdates() failed'))
+      }
     },
     getAutoDownload() {
       return updater.autoDownload
@@ -496,6 +506,10 @@ export function createAutoUpdaterService(params: { context: ReturnType<typeof cr
     }),
     defineInvokeHandler(context, autoUpdaterEventa.downloadUpdate, async () => {
       await service.downloadUpdate()
+      return service.state
+    }),
+    defineInvokeHandler(context, autoUpdaterEventa.cancelDownload, async () => {
+      await service.cancelDownload()
       return service.state
     }),
     defineInvokeHandler(context, electronGetUpdaterPreferences, async () => ({

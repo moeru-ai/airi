@@ -8,12 +8,14 @@ import {
 import { OFFICIAL_TRANSCRIPTION_PROVIDER_ID } from '@proj-airi/stage-ui/libs/providers'
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
+import { computed } from 'vue'
 
 const hearingStore = useHearingStore()
 const providersStore = useProviderStore()
 
 const providerId = OFFICIAL_TRANSCRIPTION_PROVIDER_ID
-const defaultModel = 'auto'
+// The server lists the official ASR models. Its first model is the default. `auto` is the server fallback alias.
+const defaultModel = computed(() => providersStore.getDefaultModelForProvider(providerId) ?? 'auto')
 
 async function handleGenerateTranscription(file: File) {
   const provider = await providersStore.getProviderInstance<TranscriptionProviderWithExtraOptions<string, Record<string, unknown>>>(providerId)
@@ -23,7 +25,7 @@ async function handleGenerateTranscription(file: File) {
   return await hearingStore.transcription(
     providerId,
     provider,
-    defaultModel,
+    defaultModel.value,
     file,
     'json',
   )

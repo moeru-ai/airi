@@ -85,3 +85,17 @@ sequenceDiagram
 - `revenuecat-subscriber.test.ts`: a promotional subscription returns its entitlement with a null product and reads no product.
 - `revenuecat-subscriptions.test.ts`: a promotional entitlement syncs the quota of its products; a later grant replaces a paid Capacitor; two products with one quota sync it; products with different quotas sync nothing; an entitlement without a product syncs nothing.
 - Manual: grant a sandbox test account an entitlement in RevenueCat and read its wallet through the admin dashboard.
+
+## Amendment 2026-12-14: store products outside the map
+
+Status: accepted. The requester confirmed on 2026-12-14 that a plan grants its quota for every product of the plan.
+
+A plan has more store products than the map lists, for example yearly, web, and replaced versions.
+A subscriber of an unmapped product got the entitlement but no Capacitor, so the Capacitor never refilled.
+
+- A store product in `REVENUECAT_CAPACITORS` keeps its own quota, if it grants the entitlement.
+- A store product outside the map uses the plan quota, the same rule as a promotional grant.
+- The map still decides what the purchase page lists. The client lists only mapped one-month products.
+- The admin API applies the same rule when it reports the Capacitor of a subscription.
+
+Tests: `revenuecat-subscriptions.test.ts` syncs the plan quota for an unmapped product, syncs nothing when the plan has different quotas, and ignores a mapped product of another entitlement.

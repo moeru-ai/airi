@@ -62,4 +62,22 @@ describe('reportAppLocation', () => {
 
     expect(properties).toEqual({ $current_url: 'https://pocket.example.com/settings', $pathname: '/settings', $host: 'pocket.example.com' })
   })
+
+  it('hides the domain of a self-hosted page in the referrer properties, and keeps a direct visit', () => {
+    const properties: Record<string, unknown> = {
+      $current_url: 'https://airi.example.com/chat',
+      $referrer: 'https://airi.example.com/settings',
+      $referring_domain: 'airi.example.com',
+      $session_entry_referring_domain: '$direct',
+    }
+
+    reportAppLocation(properties, 'https://self-hosted.example.com')
+
+    expect(properties).toEqual({
+      $current_url: 'https://self-hosted.example.com/chat',
+      $referrer: 'https://self-hosted.example.com/settings',
+      $referring_domain: 'self-hosted.example.com',
+      $session_entry_referring_domain: '$direct',
+    })
+  })
 })

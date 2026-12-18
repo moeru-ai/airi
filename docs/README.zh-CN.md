@@ -32,7 +32,7 @@
 
 <p float="left" align="center">
   <!-- readme-section:release-binary-windows -->
-  <a href="https://github.com/moeru-ai/airi/releases/download/v0.15.4/AIRI-0.15.4-windows-x64-setup.exe">
+  <a href="https://github.com/moeru-ai/airi/releases/download/v0.16.1/AIRI-0.16.1-windows-x64-setup.exe">
     <picture>
       <source
         width="33%"
@@ -48,7 +48,7 @@
     </picture>
   </a>
   <!-- readme-section:release-binary-macos -->
-  <a href="https://github.com/moeru-ai/airi/releases/download/v0.15.4/AIRI-0.15.4-darwin-arm64.dmg">
+  <a href="https://github.com/moeru-ai/airi/releases/download/v0.16.1/AIRI-0.16.1-darwin-arm64.dmg">
     <picture>
       <source
         width="33%"
@@ -152,6 +152,20 @@
 >
 > ```sh
 > brew install --cask airi
+> ```
+
+> [!TIP]
+> 你可以使用 Nix 运行桌面版：
+>
+> ```shell
+> nix run github:moeru-ai/airi
+> ```
+>
+> 在 NixOS 上，使用 `flake.nix` 中定义的 FHS shell：
+>
+> ```shell
+> nix develop .#fhs
+> pnpm dev:tamagotchi
 > ```
 
 > [!WARNING]
@@ -269,90 +283,36 @@
 
 ## 开发
 
-> 开发本项目的详细指南请参阅 [CONTRIBUTING.md](../.github/CONTRIBUTING.md)
+> 开发本项目的详细指南请参阅 [CONTRIBUTING.md](../.github/CONTRIBUTING.md)。
 
-> [!NOTE]
-> 默认情况下 `pnpm dev` 会启动 Stage Web（浏览器版）的开发服务器；如果你想尝试桌面版，请先阅读 [CONTRIBUTING.md](../.github/CONTRIBUTING.md) 正确完成环境配置。
+安装固定版本的工具和项目依赖：
 
 ```shell
-pnpm i
+mise install
+mise exec -- pnpm install
+```
+
+### 网页版（[airi.moeru.ai](https://airi.moeru.ai)）
+
+```shell
 pnpm dev
 ```
 
-### 网页版 (也就是 [airi.moeru.ai](https://airi.moeru.ai) 的版本)
-
-```shell
-pnpm dev
-```
-
-### 桌面版（也叫拓麻歌子，aka 电子宠物）
+### 桌面版
 
 ```shell
 pnpm dev:tamagotchi
 ```
 
-我们提供了拓麻歌子的 Nix 包。先启用 flakes，然后可以直接运行：
+### 移动版
 
 ```shell
-nix run github:moeru-ai/airi
+pnpm dev:pocket:ios --target "<DEVICE_ID_OR_SIMULATOR_NAME>"
 ```
-
-#### NixOS
-
-在 NixOS 上，Electron 需要一些不在标准路径下的共享库。请使用 `flake.nix` 中定义的 FHS shell：
-
-```shell
-nix develop .#fhs
-pnpm dev:tamagotchi
-```
-
-### Stage Pocket（移动版）
-
-启动 Capacitor Web 版本的开发服务器：
-
-```shell
-pnpm dev:pocket
-```
-
-从上述命令的输出中查看 IP 地址：
-
-```shell
-  ROLLDOWN-VITE v7.3.0  ready in 1073 ms
-
-  ➜  Local:   https://localhost:5273/
-  ➜  Network: https://<ip-will-be-here>:5273/
-  ➜  Vue DevTools: Open https://localhost:5273/__devtools__/ as a separate window
-  ➜  Vue DevTools: Press Option(⌥)+Shift(⇧)+D in App to toggle the Vue DevTools
-  ➜  UnoCSS Inspector: https://localhost:5273/__unocss/
-```
-
-打开 Xcode 项目：
-
-```shell
-CAPACITOR_DEV_SERVER_URL=https://<your-ip-address>:5273 pnpm open:ios
-```
-
-随后 Xcode 会打开，你可以点击 "Run" 按钮在 iPhone 上运行应用。
-
-如果需要在无线模式下连接 Pocket 的 server channel，需要以 root 权限启动 Tamagotchi：
-
-```shell
-sudo pnpm dev:tamagotchi
-```
-
-然后在 Tamagotchi 的 `settings/connections` 中启用 secure websocket。
 
 ### 文档站
 
 文档站位于 [moeru-ai/airi-docs](https://github.com/moeru-ai/airi-docs)。
-
-### 发布
-
-运行 `bumpp` 来更新 monorepo 版本：
-
-```shell
-npx bumpp --no-commit --no-tag
-```
 
 ## 原生支持的 LLM API 服务来源列表（由 [xsai](https://github.com/moeru-ai/xsai) 驱动）
 

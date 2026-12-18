@@ -34,13 +34,14 @@ export function createChatAnalyticsHooks(options: CreateChatAnalyticsHooksOption
   return {
     onTrackFirstMessage: () => analytics.recordFirstMessage(),
     // One event for each finished round. `message_round_failed` covers the other rounds, so no separate send event exists.
-    onMessageRound: ({ conversationId, roundId, turnIndex, durationMs, hasVoice, model, provider, inputTokens, outputTokens, totalTokens, usageSource }) => {
+    onMessageRound: ({ conversationId, roundId, turnIndex, durationMs, hasVoice, inputMode, model, provider, inputTokens, outputTokens, totalTokens, usageSource }) => {
       analytics.emit(messageRoundEvent, {
         conversation_id: conversationId,
         round_id: roundId,
         turn_index: turnIndex,
         duration_ms: durationMs,
         has_voice: hasVoice,
+        input_mode: inputMode,
         model,
         provider_type: getProviderMode(provider),
         provider_name: provider || 'unknown',
@@ -52,7 +53,7 @@ export function createChatAnalyticsHooks(options: CreateChatAnalyticsHooksOption
         trigger_type: 'user_flow_result',
       })
     },
-    onMessageRoundFailed: ({ conversationId, roundId, turnIndex, model, provider, errorCode, failureStage, source }) => {
+    onMessageRoundFailed: ({ conversationId, roundId, turnIndex, model, provider, errorCode, failureStage, source, inputMode }) => {
       analytics.emit(messageRoundFailedEvent, {
         conversation_id: conversationId,
         round_id: roundId,
@@ -60,6 +61,7 @@ export function createChatAnalyticsHooks(options: CreateChatAnalyticsHooksOption
         provider_id: provider || 'unknown',
         model_id: model || 'unknown',
         source,
+        input_mode: inputMode,
         error_code: errorCode,
         failure_stage: failureStage,
         trigger_method: source === 'voice' ? 'voice' : 'text_input',

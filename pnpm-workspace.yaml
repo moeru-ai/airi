@@ -113,7 +113,7 @@ catalog:
   '@electron-toolkit/tsconfig': ^2.0.0
   '@electron-toolkit/utils': ^4.0.0
   '@electron/notarize': ^3.1.1
-  '@ergosphere-it/electron': ^0.0.16
+  '@ergosphere-it/electron': ^0.0.17
   '@esotericsoftware/spine-webgl': ~4.2.0
   '@esotericsoftware/spine-webgl-4-0': npm:@esotericsoftware/spine-webgl@~4.0.31
   '@esotericsoftware/spine-webgl-4-1': npm:@esotericsoftware/spine-webgl@~4.1.56
@@ -155,7 +155,7 @@ catalog:
   '@iconify-json/vscode-icons': ^1.2.74
   '@iconify/tools': ^5.0.11
   '@iconify/utils': ^3.1.7
-  '@intlify/core': ^11.4.9
+  '@intlify/core': ^11.4.14
   '@intlify/unplugin-vue-i18n': ^11.2.5
   '@laplace.live/event-bridge-sdk': ^1.1.0
   '@laplace.live/event-types': ^2.0.21
@@ -171,8 +171,6 @@ catalog:
   '@nekopaw/tempora': 0.4.0-alpha.1
   '@node-macos-disclaim/darwin-arm64': ^0.0.1
   '@node-macos-disclaim/darwin-x64': ^0.0.1
-  '@openpanel/sdk': 1.3.1
-  '@openpanel/web': 1.4.1
   '@opentelemetry/api': ^1.9.1
   '@opentelemetry/api-logs': ^0.221.0
   '@opentelemetry/auto-instrumentations-node': ^0.79.0
@@ -413,9 +411,11 @@ catalog:
   prismarine-entity: ^2.6.0
   prismarine-item: ^1.18.0
   prismarine-recipe: ^1.5.0
+  prismarine-registry: 1.12.0
   prismarine-viewer: ^1.33.0
   prismarine-windows: ^2.10.0
   publint: ^0.3.25
+  quickjs-emscripten: ^0.32.0
   rehype-katex: ^7.0.1
   rehype-parse: ^9.0.1
   rehype-stringify: ^10.0.1
@@ -444,6 +444,7 @@ catalog:
   telegram: ^2.26.22
   three: ^0.185.1
   three-stdlib: ^2.36.1
+  thumbhash: 0.1.1
   tinyexec: ^1.3.1
   tsdown: ^0.22.14
   tsx: ^4.23.15
@@ -482,7 +483,7 @@ catalog:
   vscode-ext-gen: ^1.6.0
   vue: ^3.5.44
   vue-demi: ^0.14.10
-  vue-i18n: ^11.4.9
+  vue-i18n: ^11.4.14
   vue-json-pretty: ^2.6.0
   vue-macros: ^3.1.4
   vue-router: ^5.2.0

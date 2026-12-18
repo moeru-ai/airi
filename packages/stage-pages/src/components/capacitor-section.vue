@@ -18,7 +18,7 @@ import { capacitorCurve, CURVE_FULL_Y, CURVE_HEIGHT, CURVE_WIDTH } from './capac
 const { t, locale } = useI18n()
 const authStore = useAuthStore()
 const { capacitorPercent, capacitorRechargesAt, fallbackToFlux } = storeToRefs(authStore)
-const { trackCheckoutStarted, trackPlanSelected, trackPricingViewed } = useAnalytics()
+const { trackPlanSelected, trackPricingViewed } = useAnalytics()
 
 /** The funnel names this surface. The Flux page owns both the Capacitor and the Flux packages. */
 const ENTRY_SURFACE = 'settings_flux'
@@ -247,7 +247,6 @@ function handleCapacitor(pkg: CapacitorPackage) {
   if (action === 'current')
     return
   if (action === 'buy') {
-    trackPlanSelected(pkg.productId, { entry_surface: ENTRY_SURFACE })
     void handleSubscribe(pkg)
     return
   }
@@ -259,8 +258,8 @@ function handleCapacitor(pkg: CapacitorPackage) {
 async function handleSubscribe(pkg: CapacitorPackage) {
   const version = identityVersion
   message.value = null
-  // The RevenueCat web checkout opens in the page. The webhook confirms the payment on the server.
-  trackCheckoutStarted(pkg.productId, { entry_surface: ENTRY_SURFACE })
+  // Funnel step 2: user picked a Capacitor plan. RevenueCat webhook confirms `payment_completed` on the server.
+  trackPlanSelected(pkg.productId, { entry_surface: ENTRY_SURFACE, payment_channel: 'revenuecat' })
   try {
     const outcome = await subscription.purchaseCapacitor(pkg.packageId)
     if (version !== identityVersion)
@@ -420,7 +419,7 @@ async function handleSubscribe(pkg: CapacitorPackage) {
           <span
             aria-hidden="true"
             :class="[
-              'i-airi-icons:capacitor mb-2.5 size-11',
+              'i-airi-icons:capacitor-bold-duotone mb-2.5 size-11',
               'text-primary-500 dark:text-primary-400',
               { 'hidden sm:block': curve },
             ]"
@@ -504,7 +503,7 @@ async function handleSubscribe(pkg: CapacitorPackage) {
       data-testid="capacitor-offer"
       :class="['flex flex-col items-start rounded-2xl px-8 py-7', 'bg-neutral-100 dark:bg-neutral-800']"
     >
-      <span aria-hidden="true" :class="['i-airi-icons:capacitor mb-3.5 size-14', 'text-primary-500 dark:text-primary-400']" />
+      <span aria-hidden="true" :class="['i-airi-icons:capacitor-bold-duotone mb-3.5 size-14', 'text-primary-500 dark:text-primary-400']" />
       <div :class="['text-xs tracking-widest', 'text-neutral-500 dark:text-neutral-400']">
         {{ t('settings.pages.capacitor.offer.none') }}
       </div>
@@ -584,6 +583,7 @@ async function handleSubscribe(pkg: CapacitorPackage) {
                 :variant="action === 'downgrade' ? 'secondary' : 'primary'"
                 :color="action === 'downgrade' ? 'neutral' : 'primary'"
                 :icon="action === 'buy' ? undefined : 'i-solar:arrow-right-up-linear'"
+                icon-position="end"
                 :label="t(ACTION_LABEL[action], { name: pkg.name ?? pkg.productId })"
                 :loading="subscription.purchasingPackageId.value === pkg.packageId"
                 :disabled="actionDisabled(pkg)"

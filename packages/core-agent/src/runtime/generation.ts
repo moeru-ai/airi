@@ -63,7 +63,16 @@ export function createGeneration<Native extends ProviderContinuation>(input: {
       if (start === undefined || steps.length !== turn.rounds.length + 1)
         throw new Error('Missing SDK model step boundary')
       const index = turn.rounds.length
-      recordRound(turn, input.continuation(items.slice(start), index), steps[index], model, input.roundOffset ?? 0, input.project)
+      const step = steps[index]
+      // NOTICE:
+      // Keep usage on the request that reported it.
+      // When a request omits usage, xsAI reuses the previous usage object.
+      // Source: @xsai/stream-text and @xsai-ext/responses 0.5.1.
+      // Remove this check when both SDKs reset usage for each request.
+      const currentStep = step.usage && step.usage === steps[index - 1]?.usage
+        ? { ...step, usage: undefined }
+        : step
+      recordRound(turn, input.continuation(items.slice(start), index), currentStep, model, input.roundOffset ?? 0, input.project)
       start = undefined
     }
     return structuredClone(turn)

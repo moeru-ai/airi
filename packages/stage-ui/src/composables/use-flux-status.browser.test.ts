@@ -9,10 +9,9 @@ import { createI18n } from 'vue-i18n'
 import { useAuthStore } from '../stores/auth'
 import { useFluxStatus } from './use-flux-status'
 
-/** Renders what every Flux entry shows: nothing when hidden, otherwise the value and its icon. */
 const FluxEntry = defineComponent(() => {
-  const { visible, valueLabel, icon } = useFluxStatus()
-  return () => visible.value ? h('a', { 'data-icon': icon.value, 'data-testid': 'flux-entry' }, valueLabel.value) : null
+  const { visible, subscribed, valueLabel } = useFluxStatus()
+  return () => visible.value ? h('a', { 'data-subscribed': String(subscribed.value), 'data-testid': 'flux-entry' }, valueLabel.value) : null
 })
 
 describe('useFluxStatus', () => {
@@ -58,7 +57,7 @@ describe('useFluxStatus', () => {
     const screen = renderEntry(true)
 
     await expect.element(screen.getByTestId('flux-entry')).toHaveTextContent('9,620')
-    await expect.element(screen.getByTestId('flux-entry')).toHaveAttribute('data-icon', 'i-solar:battery-charge-bold-duotone')
+    await expect.element(screen.getByTestId('flux-entry')).toHaveAttribute('data-subscribed', 'false')
   })
 
   it('shows the Capacitor percent to a subscriber', async () => {
@@ -66,6 +65,6 @@ describe('useFluxStatus', () => {
     const screen = renderEntry(true)
 
     await expect.element(screen.getByTestId('flux-entry')).toHaveTextContent('40%')
-    await expect.element(screen.getByTestId('flux-entry')).toHaveAttribute('data-icon', 'i-airi-icons:capacitor')
+    await expect.element(screen.getByTestId('flux-entry')).toHaveAttribute('data-subscribed', 'true')
   })
 })

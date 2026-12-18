@@ -293,6 +293,7 @@ export interface DesktopEnsureChromeApprovalInput {
 
 export interface ScreenshotRequest {
   label?: string
+  preserveRunnerTaint?: boolean
 }
 
 export interface TerminalExecActionInput {
@@ -456,7 +457,7 @@ export interface PolicyDecision {
 export interface SessionTraceEntry {
   id: string
   at: string
-  event: 'requested' | 'approval_required' | 'approved' | 'rejected' | 'executed' | 'denied' | 'failed'
+  event: 'requested' | 'approval_required' | 'approved' | 'rejected' | 'dispatching' | 'executed' | 'denied' | 'failed'
   toolName: string
   action: PendingExecutableAction
   context: ForegroundContext
@@ -673,6 +674,8 @@ export interface ComputerUseConfig {
   denyWindowTitles: string[]
   openableApps: string[]
   timeoutMs: number
+  /** Time to wait for a tool screenshot. Uses timeoutMs when omitted. */
+  screenshotTimeoutMs?: number
   sessionTag?: string
   launchHostProcess: string
   permissionChainHint: string

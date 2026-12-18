@@ -1,6 +1,6 @@
 import type { Database } from '../../../libs/db'
 
-import { ApiError } from '@proj-airi/http-shared'
+import { ApiError } from '@proj-airi/backend-shared/http'
 import { eq } from 'drizzle-orm'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 

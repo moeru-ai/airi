@@ -11,7 +11,7 @@ import type { RequestLogService } from '../../../services/domain/request-log'
 import type { VoicePackService } from '../../../services/domain/voice-packs'
 import type { HonoEnv } from '../../../types/hono'
 
-import { ApiError } from '@proj-airi/http-shared'
+import { ApiError } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -351,6 +351,7 @@ function createMockProviderCatalogService(impl?: Partial<ProviderCatalogService>
       syncedVoicesByModel.set(routerModelId, syncedVoices)
       return syncedVoices
     }),
+    listEnabledAliases: vi.fn(async () => []),
     listTtsVoices: vi.fn(async () => []),
     listEnabledTtsVoices: vi.fn(async routerModelId => syncedVoicesByModel.get(routerModelId) ?? []),
     getTtsVoiceWithModel: vi.fn(async () => null),
@@ -1939,10 +1940,10 @@ describe('v1CompletionsRoutes', () => {
         name: 'Voice Pack',
         description: 'Server-curated voices',
       })
-      // A 1x model keeps its plain name. Another price is named next to the operator description.
+      // The server sends the operator description and the multiplier as data. Clients localize the price.
       expect(data.models[1]).not.toHaveProperty('description')
       expect(data.models[1]).toMatchObject({ costMultiplier: 1 })
-      expect(data.models[2]).toMatchObject({ description: 'Faster first audio · Flux cost: 5x', costMultiplier: 5 })
+      expect(data.models[2]).toMatchObject({ description: 'Faster first audio', costMultiplier: 5 })
       expect(data.default).toBe('microsoft/v1')
       expect(providerCatalogService.syncTtsModelsFromRouterConfig).not.toHaveBeenCalled()
     })
@@ -1974,6 +1975,56 @@ describe('v1CompletionsRoutes', () => {
 
       const res = await app.request('/api/v1/audio/models', { method: 'GET' })
       expect(res.status).toBe(401)
+    })
+  })
+
+  describe('gET /api/v1/audio/transcriptions/models', () => {
+    function createAsrAlias(aliasId: string, displayName: string) {
+      return {
+        id: `alias-${aliasId}`,
+        surface: 'asr' as const,
+        aliasId,
+        displayName,
+        enabled: true,
+        displayOrder: 0,
+        fallbackEnabled: true,
+        loadBalancingEnabled: false,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }
+    }
+
+    it('lists the enabled ASR capability aliases', async () => {
+      const providerCatalogService = createMockProviderCatalogService({
+        listEnabledAliases: vi.fn(async () => [createAsrAlias('auto', 'Auto'), createAsrAlias('fast', 'Fast')]),
+      })
+      const app = createTestApp(createMockFluxService(), createMockConfigKV(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, providerCatalogService)
+
+      const res = await app.fetch(
+        new Request('http://localhost/api/v1/audio/transcriptions/models', { method: 'GET' }),
+        { user: testUser } as any,
+      )
+
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({
+        records: [
+          { id: 'auto', name: 'Auto' },
+          { id: 'fast', name: 'Fast' },
+        ],
+      })
+      expect(providerCatalogService.listEnabledAliases).toHaveBeenCalledWith('asr')
+    })
+
+    it('returns no records when the operator delists every ASR alias', async () => {
+      const app = createTestApp(createMockFluxService(), createMockConfigKV())
+
+      const res = await app.fetch(
+        new Request('http://localhost/api/v1/audio/transcriptions/models', { method: 'GET' }),
+        { user: testUser } as any,
+      )
+
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ records: [] })
     })
   })
 
@@ -2251,13 +2302,15 @@ describe('v1CompletionsRoutes', () => {
       expect(data.voices[0]).toMatchObject({
         id: 'narrator-alias',
         name: 'Narrator',
-        description: 'Warm voice · Flux cost: 2x',
+        description: 'Warm voice',
+        cost_multiplier: 2,
       })
       expect(data.voices[0]).not.toHaveProperty('upstreamVoiceId')
       expect(data.voices[0]).not.toHaveProperty('ttsModelId')
       // A pack whose model is disabled in the catalog cannot be requested, so the list leaves it out.
       expect(data.voices.map(voice => voice.id)).toEqual(['narrator-alias', 'other-model-alias'])
-      expect(data.voices[1]).toMatchObject({ id: 'other-model-alias', description: 'Flux cost: 1x' })
+      expect(data.voices[1]).toMatchObject({ id: 'other-model-alias', cost_multiplier: 1 })
+      expect(data.voices[1]).not.toHaveProperty('description')
       expect(llmRouter.listTtsVoices).not.toHaveBeenCalled()
     })
 
@@ -3749,4 +3802,118 @@ it('rejects a Responses stream whose generation ID changes', async () => {
   const response = await harness.send({ stream: true })
   await response.text().catch(() => undefined)
   await vi.waitFor(() => expect(harness.logs.logRequest).toHaveBeenCalledWith(expect.objectContaining({ status: 502, generationId: 'response-first' })))
+})
+
+describe('openAI gateway security hardening', () => {
+  it.each([
+    { path: '/api/v1/openai/chat/completions', body: { model: 'auto', messages: [{ role: 'user', content: 'hi' }], models: ['moonshotai/kimi-k3.1-pro'], provider: { only: ['Moonshot AI'], require_parameters: true } } },
+    { path: '/api/v1/openai/responses', body: { model: 'auto', input: 'hi', models: ['google/gemini-3.1-pro-preview'], provider: { only: ['google-ai-studio'], allow_fallbacks: false } } },
+    { path: '/api/v1/openai/chat/completions', body: { model: 'auto', messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'http://169.254.169.254/latest/meta-data/' } }] }] } },
+  ])('rejects disallowed routing parameters and SSRF media URLs before routing: $path', async ({ path, body }) => {
+    const route = vi.fn(async () => Response.json(responsesResult()))
+    const router = createMockLlmRouter({ route })
+    const app = createTestApp(createMockFluxService(), createMockConfigKV(), undefined, undefined, undefined, router)
+
+    const response = await app.request(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }, { user: testUser })
+
+    expect(response.status).toBe(400)
+    expect(route).not.toHaveBeenCalled()
+  })
+
+  it('settles an estimated Flux debit when a client cancels a Chat Completions stream after receiving output chunks', async () => {
+    const encoder = new TextEncoder()
+    let releaseSecondChunk!: () => void
+    const upstream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const chunk1 = `data: ${JSON.stringify({
+          id: 'gen-cancel-chat-1',
+          choices: [{ delta: { content: 'Here is the full tool call answer before the postscript filler...' } }],
+        })}\n\n`
+        controller.enqueue(encoder.encode(chunk1))
+      },
+      pull() {
+        return new Promise<void>((resolve) => {
+          releaseSecondChunk = resolve
+        })
+      },
+    })
+    const router = createMockLlmRouter({
+      route: vi.fn(async (_req, ctx) => {
+        if (ctx) {
+          ctx.provider = 'openrouter.ai'
+          ctx.upstreamModel = 'openai/gpt-5.6-luna'
+        }
+        return new Response(upstream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+      }),
+    })
+    const billing = createMockBillingService(100)
+    const logs = createMockRequestLogService()
+    const app = createTestApp(createMockFluxService(100), createMockConfigKV(), billing, logs, undefined, router)
+
+    const response = await app.request('/api/v1/openai/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'auto', stream: true, messages: [{ role: 'user', content: 'write code' }] }),
+    }, { user: testUser })
+
+    expect(response.status).toBe(200)
+    const reader = response.body!.getReader()
+    const first = await reader.read()
+    expect(first.done).toBe(false)
+    await reader.cancel()
+    releaseSecondChunk?.()
+
+    await vi.waitFor(() => expect(billing.settleLlmCost).toHaveBeenCalledTimes(1))
+    expect(billing.settleLlmCost).toHaveBeenCalledWith(expect.objectContaining({
+      usage: expect.objectContaining({
+        source: 'model_price_table',
+        generationId: 'gen-cancel-chat-1',
+      }),
+    }))
+    await vi.waitFor(() => expect(logs.logRequest).toHaveBeenCalledWith(expect.objectContaining({ status: 499 })))
+  })
+
+  it('settles an estimated Flux debit when a client cancels a Responses stream after receiving delta output', async () => {
+    const encoder = new TextEncoder()
+    let holdOpen!: () => void
+    const upstream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const created = { type: 'response.created', response: { ...responsesResult('in_progress'), id: 'gen-cancel-resp-1' } }
+        const delta = { type: 'response.output_text.delta', delta: 'Generated answer delivered before deliberate 499 disconnect' }
+        controller.enqueue(encoder.encode(`event: response.created\ndata: ${JSON.stringify(created)}\n\nevent: response.output_text.delta\ndata: ${JSON.stringify(delta)}\n\n`))
+      },
+      pull() {
+        return new Promise<void>((resolve) => {
+          holdOpen = resolve
+        })
+      },
+    })
+    const harness = responsesHarness(() => new Response(upstream, { status: 200, headers: { 'content-type': 'text/event-stream' } }))
+    const controller = new AbortController()
+    const response = await harness.send({ stream: true }, controller.signal)
+    const reader = response.body!.getReader()
+    const first = await reader.read()
+    expect(first.done).toBe(false)
+    // Read second frame (delta) if chunked separately
+    if (!new TextDecoder().decode(first.value).includes('output_text.delta')) {
+      const second = await reader.read()
+      expect(second.done).toBe(false)
+    }
+    controller.abort()
+    await reader.cancel().catch(() => undefined)
+    holdOpen?.()
+
+    await vi.waitFor(() => expect(harness.billing.settleLlmCost).toHaveBeenCalledTimes(1))
+    expect(harness.billing.settleLlmCost).toHaveBeenCalledWith(expect.objectContaining({
+      usage: expect.objectContaining({
+        source: 'model_price_table',
+        generationId: 'gen-cancel-resp-1',
+      }),
+    }))
+    await vi.waitFor(() => expect(harness.logs.logRequest).toHaveBeenCalledWith(expect.objectContaining({ status: 499 })))
+  })
 })

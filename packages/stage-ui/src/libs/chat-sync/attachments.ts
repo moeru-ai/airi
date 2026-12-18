@@ -10,6 +10,7 @@ import { chatAssetIdFrom, chatEventAttachmentsOf, readChatAsset, storeChatAsset 
 import { TransferRequestError } from '../file-transfer/request-error'
 import { downloadVerified, putToTarget } from '../file-transfer/transfer'
 import { readJsonOrThrow } from './http-response'
+import { createImageThumbnail } from './image-thumbnail'
 
 interface CloudAttachmentClientOptions {
   apiFetch: typeof fetch
@@ -24,11 +25,13 @@ export function imageAttachmentRefsOf(message: ChatHistoryItem) {
 
 export async function uploadCloudAttachment(attachmentId: string, assetRef: string, options: CloudAttachmentClientOptions): Promise<string> {
   const asset = await readChatAsset(assetRef)
+  const thumbnail = await createImageThumbnail(asset.blob).catch(() => undefined)
   const request = v.parse(CreateAttachmentRequestSchema, {
     id: attachmentId,
     mimeType: asset.mimeType,
     sha256: chatAssetIdFrom(assetRef),
     size: asset.blob.size,
+    thumbnail,
   })
   const createResponse = await options.apiFetch(new URL('/api/v1/attachments', options.serverUrl), {
     body: JSON.stringify(request),

@@ -1,5 +1,6 @@
 import type { ContextCompactionContract } from './compaction-contract'
 import type { ContextBudget, ContextBudgetLimits } from './context-budget'
+import type { ContextTokenUsage } from './context-token-usage'
 import type { Conversation, GenerationRound, Turn } from './types'
 
 import { createEmptyContextCompaction } from './compaction-contract'
@@ -38,6 +39,18 @@ export interface CompactRequest {
   supportsVisionInput?: boolean
   /** Limits derived from the model and output cap of this exact provider request. */
   contextBudgetLimits?: Pick<ContextBudgetLimits, 'softLimitBytes'>
+  /**
+   * Soft input-token threshold for this resolved model.
+   * When it is set, Compact schedules from tokens instead of serialized bytes.
+   */
+  tokenSoftLimit?: number
+  /** Local token estimate used to compare a summary with the previous projection. */
+  estimateContextTokens?: (value: Conversation) => ContextTokenUsage
+  /**
+   * Token measurement for this resolved request.
+   * It may call a provider counter. A missing or unavailable result keeps byte scheduling.
+   */
+  measureContextTokens?: (value: Conversation) => ContextTokenUsage | Promise<ContextTokenUsage>
   summarize: (snapshot: Conversation, signal: AbortSignal) => Promise<string>
 }
 
@@ -83,6 +96,7 @@ function canCompact(round: GenerationRound) {
 export class ConversationCompact {
   private mode: CompactMode = 'off'
   private modeVersion = 0
+  private preparationVersion = 0
   private scope?: string
   private committed?: Checkpoint
   private job?: SummaryJob
@@ -99,12 +113,32 @@ export class ConversationCompact {
 
   /** Invalidates pending work on session clear, deletion, shutdown or scope change. */
   reset() {
+    this.preparationVersion++
     this.job?.controller.abort(new Error('Conversation compact invalidated'))
     this.job = undefined
     this.committed = undefined
     this.failure = undefined
     this.scope = undefined
     this.compaction = createEmptyContextCompaction()
+  }
+
+  /**
+   * Projects the smallest conversation Compact is allowed to send.
+   * User messages and exact tool receipts stay. This does not change stored history.
+   */
+  retainedFloor(conversation: Conversation): Conversation {
+    const source = units(structuredClone(conversation))
+    const roundUnits = source.filter(turn => turn.type === 'assistant')
+    const older = roundUnits.slice(0, -this.options.retainRounds)
+    const selected = older.filter(turn => turn.type === 'assistant' && canCompact(turn.rounds[0]))
+    if (selected.length === 0)
+      return { turns: source }
+    const rounds = new Set<string>()
+    for (const turn of selected) {
+      if (turn.type === 'assistant')
+        rounds.add(turn.rounds[0].id)
+    }
+    return this.project(source, { prefix: [], rounds, text: '' })
   }
 
   /** Read compression state without exposing the summary scheduler or execution state. */
@@ -135,7 +169,7 @@ export class ConversationCompact {
       if (turn.type !== 'assistant' || !checkpoint.rounds.has(turn.rounds[0].id))
         return [turn]
       const result: Turn[] = []
-      if (!inserted) {
+      if (!inserted && checkpoint.text) {
         inserted = true
         result.push({ type: 'system', id: `compact-${turn.rounds[0].id}`, authority: 'context', content: [{
           type: 'summary',
@@ -235,6 +269,25 @@ export class ConversationCompact {
     return target.contextBudgetLimits ?? this.options
   }
 
+  private async overSoftLimit(conversation: Conversation, target: CompactRequest) {
+    if (target.tokenSoftLimit !== undefined && target.measureContextTokens) {
+      const usage = await target.measureContextTokens(conversation)
+      if (usage.source !== 'unavailable')
+        return usage.inputTokens >= target.tokenSoftLimit
+    }
+    return this.pressureBytes(conversation, target) >= this.limits(target).softLimitBytes
+  }
+
+  private reducesSize(previous: Conversation, next: Conversation, nextBytes: number, target: CompactRequest) {
+    if (target.tokenSoftLimit !== undefined && target.estimateContextTokens) {
+      const before = target.estimateContextTokens(previous)
+      const after = target.estimateContextTokens(next)
+      if (before.source !== 'unavailable' && after.source !== 'unavailable')
+        return after.inputTokens < before.inputTokens
+    }
+    return nextBytes < target.measureContextBytes(previous)
+  }
+
   private apply(source: Turn[], target: CompactRequest) {
     const job = this.job
     if (!job || !job.ready)
@@ -242,7 +295,7 @@ export class ConversationCompact {
     const previous = this.project(source)
     const next = this.project(source, job.checkpoint)
     const bytes = target.measureContextBytes(next)
-    if (bytes >= target.measureContextBytes(previous)) {
+    if (!this.reducesSize(previous, next, bytes, target)) {
       this.failure = { prefix: job.checkpoint.prefix, error: new Error('Conversation summary does not reduce request size') }
       this.compaction = {
         ...this.compaction,
@@ -283,12 +336,10 @@ export class ConversationCompact {
   /** The soft threshold schedules best-effort compaction; only Synchronous waits for its summary. */
   async prepare(conversation: Conversation, target: CompactRequest, signal?: AbortSignal): Promise<Conversation> {
     signal?.throwIfAborted()
-    const { softLimitBytes } = this.limits(target)
     if (this.mode === 'off')
       return conversation
     const source = units(structuredClone(conversation))
     const measure = target.measureContextBytes
-    const pressure = (value: Conversation) => this.pressureBytes(value, target)
     if (this.scope !== target.scope || (this.committed && !matches(this.committed.prefix, source))) {
       this.reset()
       this.scope = target.scope
@@ -304,9 +355,16 @@ export class ConversationCompact {
       this.options.onEvent?.({ type: 'failed', rounds: this.job.checkpoint.rounds.size, bytes: measure(this.project(source)) })
       this.job = undefined
     }
+    const version = ++this.preparationVersion
     let projected = this.project(source)
-    if (pressure(projected) >= softLimitBytes && !this.job)
-      this.start(source, target, signal)
+    if (!this.job) {
+      const overSoftLimit = await this.overSoftLimit(projected, target)
+      signal?.throwIfAborted()
+      if (version !== this.preparationVersion)
+        return conversation
+      if (overSoftLimit)
+        this.start(source, target, signal)
+    }
     if (this.mode !== 'synchronous' || !this.job)
       return projected
     const job = this.job

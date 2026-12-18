@@ -57,7 +57,7 @@ export interface AutoReviewExcerpt {
 export interface AutoReviewTranscript {
   transcript: string
   excerpt: AutoReviewExcerpt
-  /** True when the excerpt contains owner text. Notices and tool arguments do not count. */
+  /** True when the excerpt contains owner text. Notices, text that a card sent, and tool arguments do not count. */
   hasUserTranscript: boolean
 }
 
@@ -169,7 +169,7 @@ export function buildAutoReviewTranscript(messages: readonly unknown[]): AutoRev
   for (const message of messages) {
     if (!isRecord(message))
       continue
-    if (message.role === 'user' && !message.notice) {
+    if (message.role === 'user' && !message.notice && !message.sentByCard) {
       const text = textContent(message.content)
       if (text)
         userTexts.push(text)

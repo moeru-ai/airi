@@ -77,6 +77,10 @@ describe('mcp tool images', () => {
 
 describe('mcp Agent execution prompt', () => {
   it('keeps scoped app lists and dry-run evidence from ending an available task early', () => {
+    expect(MCP_AGENT_EXECUTION_PROMPT).toContain('businessVerification.status stays unknown for these checks.')
+    expect(MCP_AGENT_EXECUTION_PROMPT).toContain('use computer_observe to receive the current pixels.')
+    expect(MCP_AGENT_EXECUTION_PROMPT).toContain('Pass execution.executionId from computer_act to computer_verify')
+    expect(MCP_AGENT_EXECUTION_PROMPT).toContain('That link does not prove that the new observation is the post-state of that action.')
     expect(MCP_AGENT_EXECUTION_PROMPT).toContain('The Agent runtime compacts conversation context. The bundled Computer Use path provides AUV desktop observation and input plus Terminal process control.')
     expect(MCP_AGENT_EXECUTION_PROMPT).toContain('Use stable computer_* and terminal_exec tools first.')
     expect(MCP_AGENT_EXECUTION_PROMPT).toContain('A supported-app list names apps accepted by desktop open and focus tools.')
@@ -219,6 +223,60 @@ describe('tools mcp schema', () => {
     const [listTools] = await createMcpTools(createRuntime(), { proxy: 'active' })
     expect(listTools.function.description).toContain('Do not call Terminal as a preflight')
     expect(listTools.function.description).toContain('Use Computer Use tools for games, browsers, and GUI tasks')
+  })
+})
+
+describe('mcp cancellation', () => {
+  const direct = [{ serverName: 'fixture', name: 'fixture::save', toolName: 'save', exposure: 'direct', inputSchema: { type: 'object', properties: {} } }] as const
+
+  it('keeps a cancelled direct call out of the transport', async () => {
+    const runtime = createRuntime()
+    const [save] = await createMcpTools(runtime, { direct })
+    const abortSignal = AbortSignal.abort(new Error('Cancelled before dispatch.'))
+
+    await expect(save.execute({}, { messages: [], toolCallId: 'before', abortSignal })).resolves.toMatchObject({
+      dispatchOutcome: 'failed_before_dispatch',
+      isError: true,
+    })
+    expect(runtime.callTool).not.toHaveBeenCalled()
+  })
+
+  it.each(['direct', 'proxy'])('leaves the outcome unknown when cancellation interrupts a %s call', async (route) => {
+    const runtime = createRuntime()
+    const controller = new AbortController()
+    vi.mocked(runtime.callTool).mockImplementation(async () => {
+      const error = new Error('Response lost.')
+      controller.abort(error)
+      throw error
+    })
+    const tools = await createMcpTools(runtime, { direct, proxy: 'active' })
+    const name = route === 'direct' ? 'save' : MCP_CALL_TOOL_NAME
+    const save = tools.find(tool => tool.function.name === name)!
+    const input = route === 'direct' ? {} : { name: 'fixture::save', arguments: '{}' }
+
+    await expect(save.execute(input, { messages: [], toolCallId: 'during', abortSignal: controller.signal })).resolves.toMatchObject({
+      dispatchOutcome: 'outcome_unknown',
+      isError: true,
+      content: [{ text: 'Response lost.' }],
+    })
+    expect(runtime.callTool).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    { dispatchOutcome: 'response_received', structuredContent: { status: 'rejected' } },
+    { dispatchOutcome: 'failed_before_dispatch', isError: true, structuredContent: { status: 'cancelled', pendingActionId: 'pending-1' } },
+    { dispatchOutcome: 'outcome_unknown', isError: true, structuredContent: { status: 'unknown', doNotReplay: true, pendingActionId: 'pending-1' } },
+  ] as const)('keeps the Host reply for $dispatchOutcome when cancellation races with it', async (reply) => {
+    const runtime = createRuntime()
+    const controller = new AbortController()
+    vi.mocked(runtime.callTool).mockImplementation(async () => {
+      controller.abort()
+      return reply
+    })
+    const [save] = await createMcpTools(runtime, { direct })
+
+    await expect(save.execute({}, { messages: [], toolCallId: 'settled', abortSignal: controller.signal })).resolves.toEqual(reply)
+    expect(runtime.callTool).toHaveBeenCalledOnce()
   })
 })
 
