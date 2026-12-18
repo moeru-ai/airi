@@ -20,12 +20,17 @@ export const TIMERS_PART_KIND = 'timers'
 /** A timer as the model reads it. Times are ISO 8601 in the time of this device. */
 interface ListedTimer {
   key: string
+  /** The name of the timer in its card, which tells two timers of one card apart. */
+  name: string
   recipe?: string
   /** The text of the card that set it. */
   card?: string
   /** The words of the card for when it comes again. */
   every?: string
-  next: string
+  /** When it fires next. A stalled timer has no next time. */
+  next?: string
+  /** The time that a stalled timer was due at. */
+  due?: string
   missed?: string
   /** The timer has no next time: its time was missed or its event failed, and the card did not set it again. */
   stalled?: 'missed' | 'failed'
@@ -54,7 +59,7 @@ const stopTimerParameters = strictObject({
 const recordedResultSchema = pipe(string(), parseJson(), object({
   status: literal('shown'),
   part: string(),
-  timers: array(object({ next: string(), every: optional(string()), card: optional(string()) })),
+  timers: array(object({ next: optional(string()), due: optional(string()), stalled: optional(string()), every: optional(string()), card: optional(string()) })),
 }))
 
 /** The card of the timers that a finished list call adds to the reply. Its text names the timers for copy and the model. */
@@ -62,7 +67,7 @@ function timersPartOf(_args: string, result: unknown): ChatSlicesPart[] {
   const outcome = safeParse(recordedResultSchema, result)
   if (!outcome.success)
     return []
-  const text = outcome.output.timers.map(timer => [timer.every ?? timer.next, timer.card].filter(Boolean).join(' · ')).join('\n')
+  const text = outcome.output.timers.map(timer => [timer.stalled ? `stalled (${timer.stalled}), due ${timer.due}` : timer.every ?? timer.next, timer.card].filter(Boolean).join(' · ')).join('\n')
   return [{ type: 'part', id: outcome.output.part, kind: TIMERS_PART_KIND, data: {}, text }]
 }
 
@@ -92,12 +97,12 @@ export async function createTimerTools(options: {
       execute: async () => {
         const timers = [...options.timers()].sort((a, b) => a.at - b.at).map((timer): ListedTimer => ({
           key: timer.key,
+          name: timer.name,
           ...(options.recipeName(timer.recipeId) ? { recipe: options.recipeName(timer.recipeId) } : {}),
           ...(timer.text ? { card: timer.text } : {}),
           ...(timer.every ? { every: timer.every } : {}),
-          next: formatISO(timer.at),
+          ...(timer.stalled ? { due: formatISO(timer.at), stalled: timer.stalled } : { next: formatISO(timer.at) }),
           ...(timer.missed !== undefined ? { missed: formatISO(timer.missed) } : {}),
-          ...(timer.stalled ? { stalled: timer.stalled } : {}),
           ...(options.conversation(timer.sessionId) ? { conversation: options.conversation(timer.sessionId) } : {}),
         }))
         return JSON.stringify({ status: 'shown', part: nanoid(), timers } satisfies ListTimersResult)

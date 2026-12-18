@@ -15,7 +15,8 @@ const KEY = 'stage.chat.timers'
 export function useCardTimerLabels() {
   const { t, locale } = useI18n()
 
-  const clock = (at: number) => new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at)
+  // The language of the app picks a 12 or 24 hour clock.
+  const clock = (at: number) => new Intl.DateTimeFormat(locale.value, { hour: '2-digit', minute: '2-digit' }).format(at)
   // The days of `getDay`, 0 for Sunday, read on a week that starts on Sunday.
   const weekday = (day: number) => new Intl.DateTimeFormat(locale.value, { weekday: 'short' }).format(addDays(startOfWeek(Date.now()), day))
 
@@ -33,7 +34,9 @@ export function useCardTimerLabels() {
       return t(`${KEY}.when.in-two-days`, { day: weekday(new Date(at).getDay()), time })
     if (days > 2 && days < 7)
       return t(`${KEY}.when.day`, { day: weekday(new Date(at).getDay()), time })
-    return t(`${KEY}.when.day`, { day: new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric' }).format(at), time })
+    // A date in another year names its year, so two reminders a year apart read apart.
+    const year = new Date(at).getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' as const } : {}
+    return t(`${KEY}.when.day`, { day: new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric', ...year }).format(at), time })
   }
 
   return { whenOf }

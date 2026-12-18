@@ -4,6 +4,7 @@ import type { CardAction, CardEffects, CardEvent, CardFetchRequest, CardScript }
 
 import { addMilliseconds } from 'date-fns'
 import { millisecondsInMinute } from 'date-fns/constants'
+import { nanoid } from 'nanoid'
 
 import { WAKE_MIN_MS } from './script'
 
@@ -35,6 +36,8 @@ export type CardHeldKind = typeof CARD_HELD_KINDS[number]
  * purpose, and the use runs only while the recipe still gives it.
  */
 export interface CardHeldUse {
+  /** Which question it is. An answer names it, so two windows that answer one question decide it once. */
+  id: number
   kind: CardHeldKind
   purpose: string
   /** The timer that comes again and waits, so the question says when it comes: the words of the card, or its next time. */
@@ -64,6 +67,11 @@ export interface CardTimer {
    * set come again without a question.
    */
   repeats?: true
+  /**
+   * The chain of the timer. The timers that its events set keep it, and a timer that another event sets starts a new
+   * one. A stop names the chain, so a late answer of a stopped chain sets nothing, also after a new timer of its name.
+   */
+  chain?: string
   /** The calls that the press before it still allows. */
   allows?: CardCall[]
 }
@@ -141,7 +149,7 @@ export interface CardModelEffects {
  * - `afterReply`: an event of the model that waited for the end of its reply. No model reads its result, so its ask and
  *   its report go out as the calls of an answer do.
  * - `fromTimer`: the event follows from the timer `name`: the event of the timer, and its answers and refusals.
- *   `repeats` says that the owner allowed the timer to come again.
+ *   `repeats` says that the owner allowed the timer to come again, and `chain` names the chain of the timer.
  */
 export interface CardDispatchOptions {
   base?: { state: unknown, text: string }
@@ -149,7 +157,21 @@ export interface CardDispatchOptions {
   quiet?: true
   line?: string
   afterReply?: true
-  fromTimer?: { name: string, repeats: boolean }
+  fromTimer?: { name: string, repeats: boolean, chain?: string }
+}
+
+/**
+ * The event of a timer and how it runs, as the chat and a preview fire it. A missed time carries `missed` and no calls
+ * of the press before it.
+ */
+export function timerEvent(name: string, timer: CardTimer, missed: boolean): { event: CardEvent, options: CardDispatchOptions } {
+  return {
+    event: { name, value: timer.value, ...(missed ? { missed: timer.at } : {}) },
+    options: {
+      allows: missed ? [] : [...(timer.allows ?? [])],
+      fromTimer: { name, repeats: Boolean(timer.repeats), ...(timer.chain ? { chain: timer.chain } : {}) },
+    },
+  }
 }
 
 /** What an event did. */
@@ -197,6 +219,8 @@ interface HeldUse {
   kind: CardHeldKind
   /** The event that the answer of the use comes back as, which is the name of the timer for `timers`. */
   event: string
+  /** The chain of the timer that the event of the use follows from. */
+  chain?: string
   /** The purpose and the script of the recipe when the card asked. A use runs only while both stay. */
   purpose: string
   script: CardScript
@@ -227,13 +251,15 @@ export class CardPartRuntime {
   /** The number of the event whose uses wait. Each run of an event takes the next number. */
   private heldRun = 0
   private runs = 0
+  /** The number of the last question. */
+  private questions = 0
   /**
    * The budget of the press that each timer of the part keeps, by the name of the timer, while the runtime lives. The
    * answers of the same press spend the same array, so a press allows each call once. A timer that fires after a
    * restart reads the copy that it stored.
    */
   private wakeAllows = new Map<string, CardCall[]>()
-  /** The timers that the owner stopped while the runtime lives. What their chains set after the stop drops. */
+  /** The chains of the timers that the owner stopped while the runtime lives. What they set after the stop drops. */
   private stopped = new Set<string>()
   private calls = new AbortController()
   /** Events run one at a time, so each one reads the state that the one before it wrote. */
@@ -256,12 +282,16 @@ export class CardPartRuntime {
     return run
   }
 
-  /** The answer of the owner to the first use that waits. The next one shows its question then. */
-  async decide(choice: 'once' | 'always' | 'deny') {
-    const held = this.held.shift()
-    this.host.hold(this.held[0]?.question)
-    if (!held)
+  /**
+   * The answer of the owner to the question `id`. Only the first use that waits takes it, so a second answer to the
+   * same question, for example from another window, decides nothing. The next use shows its question then.
+   */
+  async decide(choice: 'once' | 'always' | 'deny', id: number) {
+    const held = this.held[0]
+    if (held?.question.id !== id)
       return
+    this.held.shift()
+    this.host.hold(this.held[0]?.question)
     if (choice === 'deny')
       return held.refuse('owner')
     // The owner allowed what the question showed. A recipe that changed its code or its purpose meanwhile asks again,
@@ -279,10 +309,18 @@ export class CardPartRuntime {
     return this.held.some(use => use.kind === kind && use.event === event)
   }
 
-  /** The owner stopped the timer `name` outside its card, so an answer of its chain that comes later sets no timer. */
-  stop(name: string) {
-    this.stopped.add(name)
-    this.wakeAllows.delete(name)
+  /**
+   * The owner stopped a timer of the chain `chain` outside its card, so an answer of the chain that comes later sets no
+   * timer. A question of the chain that waits goes without a refusal, because a refusal of a timer removes the timer of
+   * its name, which can be a new timer of a new chain.
+   */
+  stop(chain: string) {
+    this.stopped.add(chain)
+    const kept = this.held.filter(use => use.chain !== chain)
+    if (kept.length === this.held.length)
+      return
+    this.held = kept
+    this.host.hold(kept[0]?.question)
   }
 
   dispose() {
@@ -352,14 +390,13 @@ export class CardPartRuntime {
     }
     // An event that brings a refusal or a stop sets no timer, so a timer that the owner refused or stopped does not come
     // back, also when the card reads the event as the time of the timer.
-    else if (effects.wake && !quiet && (!fromTimer || !this.stopped.has(fromTimer.name))) {
+    else if (effects.wake && !quiet && (!fromTimer?.chain || !this.stopped.has(fromTimer.chain))) {
       // A timer at a time comes no sooner than the shortest wake after now.
       const { name, value, every } = effects.wake
-      // A timer that an event outside a chain sets, for example a press, starts a new chain.
-      if (!fromTimer)
-        this.stopped.delete(name)
       const at = 'at' in effects.wake ? Math.max(effects.wake.at, Date.now() + WAKE_MIN_MS) : addMilliseconds(Date.now(), effects.wake.after).getTime()
-      const timer: CardTimer = { at, value, ...(every ? { every } : {}), ...(fromTimer?.repeats ? { repeats: true as const } : {}), ...(allows.length ? { allows: [...allows] } : {}) }
+      // The events of a timer keep its chain, and every other event starts a new one.
+      const chain = fromTimer?.chain ?? nanoid()
+      const timer: CardTimer = { at, value, chain, ...(every ? { every } : {}), ...(fromTimer?.repeats ? { repeats: true as const } : {}), ...(allows.length ? { allows: [...allows] } : {}) }
       // A timer that an event of a timer sets comes again, and so does a timer with `every`. It runs while the owner is
       // away, so it waits for `timers`, as an ask waits for `model`. The events of an allowed timer ask no more.
       if ((fromTimer || every) && !fromTimer?.repeats) {
@@ -496,8 +533,8 @@ export class CardPartRuntime {
         void use.refuse('replaced')
     }
     const purpose = this.host.purpose(kind)
-    const question: CardHeldUse = { kind, purpose, ...(timer ? { timer } : {}) }
-    this.held.push({ kind, event, purpose, script, run, refuse, question })
+    const question: CardHeldUse = { id: ++this.questions, kind, purpose, ...(timer ? { timer } : {}) }
+    this.held.push({ kind, event, ...(fromTimer?.chain ? { chain: fromTimer.chain } : {}), purpose, script, run, refuse, question })
     if (this.held.length === 1)
       this.host.hold(question)
   }

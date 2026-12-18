@@ -19,7 +19,7 @@ import { useBubbleCardContext } from '../../../../libs/bubble-cards'
 import { CARD_READ_LIMIT_BYTES, fetchForCard } from '../../../../libs/bubble-cards/card-fetch'
 import { readCardNode } from '../../../../libs/bubble-cards/card-node'
 import { CardTimerClock } from '../../../../libs/bubble-cards/card-timers'
-import { CardPartRuntime, livePartOf } from '../../../../libs/bubble-cards/part-runtime'
+import { CardPartRuntime, livePartOf, timerEvent } from '../../../../libs/bubble-cards/part-runtime'
 import { useCardAsk } from '../../../../stores/chat/card-ask'
 import { cardNoticeSource, cardPlaceKey, useCardRuntimeStore } from '../../../../stores/chat/card-runtime'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
@@ -146,10 +146,11 @@ watch(() => context.preview, (on) => {
   }
 })
 
-/** Arms a timer of the preview. The script sets the next time of a timer that comes again, from its event. */
+/** Arms a timer of the preview, which fires as a timer in the chat does, also for a missed time. */
 function armPreviewTimer(name: string, timer: CardTimer) {
-  previewTimers.arm(name, timer.at, () => {
-    void preview?.dispatch({ name, value: timer.value }, 'wake', { allows: [...(timer.allows ?? [])], fromTimer: { name, repeats: Boolean(timer.repeats) } })
+  previewTimers.arm(name, timer.at, (missed) => {
+    const { event, options } = timerEvent(name, timer, missed)
+    void preview?.dispatch(event, 'wake', options)
   })
 }
 
@@ -205,7 +206,6 @@ function createPreviewRuntime() {
   return new CardPartRuntime(host)
 }
 
-/** The capability that a use of the card waits for. */
 /** The use that waits for the owner, with the purpose that the recipe gave when the card asked. */
 const held = computed<CardHeldUse | undefined>(() => {
   if (preview)
@@ -213,11 +213,15 @@ const held = computed<CardHeldUse | undefined>(() => {
   return place.value ? runtimeStore.held[cardPlaceKey(place.value)] : undefined
 })
 
+/** Answers the question that this view shows, by its id, so a second answer to it decides nothing. */
 async function decide(choice: 'once' | 'always' | 'deny') {
+  const id = held.value?.id
+  if (id === undefined)
+    return
   if (preview)
-    await preview.decide(choice)
+    await preview.decide(choice, id)
   else if (place.value)
-    await runtimeStore.decide(place.value, choice)
+    await runtimeStore.decide(place.value, choice, id)
 }
 
 /** Runs one event of the hand in the runtime of the part. */

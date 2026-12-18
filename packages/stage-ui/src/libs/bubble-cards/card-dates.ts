@@ -63,10 +63,12 @@ export function dateParts(at: number, options: { timeZone?: string, calendar?: s
   }
   // date-fns knows only the Gregorian calendar, so another calendar reads through Intl. The lunar calendar gives the
   // Gregorian year in which its year starts as `relatedYear`, and a leap month as "6bis".
-  const key = `${calendar}\n${timeZone ?? ''}`
+  const zone = timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone
+  const key = `${calendar}\n${zone}`
   let format = calendarFormats.get(key)
   if (!format) {
-    format = new Intl.DateTimeFormat(`en-u-ca-${calendar}`, { timeZone, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23', weekday: 'short' })
+    // The zone of the device can change while the app runs, so the key names the zone of now.
+    format = new Intl.DateTimeFormat(`en-u-ca-${calendar}`, { timeZone: zone, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23', weekday: 'short' })
     calendarFormats.set(key, format)
   }
   const parts = Object.fromEntries(format.formatToParts(at).map(part => [part.type, part.value]))

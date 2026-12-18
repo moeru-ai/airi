@@ -130,7 +130,8 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
         if (seen.size === MAX_CHECKED_EVENTS)
           break
         seen.add(key)
-        const state = phase === 'end' && moved.has(event.name) ? moved.get(event.name) : queued
+        // Only the end of a gesture reads the state that its move drew. An action can name a phase in its own value.
+        const state = !action && phase === 'end' && moved.has(event.name) ? moved.get(event.name) : queued
         const outcome = fromTimer === undefined
           ? script.explainOn(event, card.data, state, card.name, stored)
           : script.atTime(fromTimer, () => script.explainOn(event, card.data, state, card.name, stored))
@@ -145,7 +146,7 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
           proposalOnly.push(`Card "${card.name}": the action "${event.name}" with its example ${JSON.stringify(event.value ?? null)} returns nothing from \`on\`, so it changes nothing when you send it. Make \`on\` take this value, or give the parameters and the example the value that \`on\` reads from \`event.value\`.`)
         if (outcome.effects?.store)
           stored = outcome.effects.store.value
-        if (phase === 'move')
+        if (!action && phase === 'move')
           moved.set(event.name, outcome.effects?.update ? outcome.effects.update.state : state)
         // The runtime counts a timer as repeating by what the card does: a wake with `every`, or a wake that the event of
         // a timer sets. The check uses the same rule.
@@ -164,7 +165,8 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
         if (wake && fromTimer && !wake.every)
           proposalOnly.push(`Card "${card.name}": the event "${event.name}" of a timer sets the timer "${wake.name}", so it comes again. Give that wake \`every\` wherever the card sets it, the words for when it comes, for example \`every: "weekdays at 07:00"\`.`)
         if (wake) {
-          const at = 'at' in wake ? wake.at : Date.now() + wake.after
+          // A timer after a delay counts from the time of the event that sets it, which is the time of a timer that fired.
+          const at = 'at' in wake ? wake.at : (fromTimer ?? Date.now()) + wake.after
           queue.push({ event: { name: wake.name, value: wake.value }, state: outcome.effects?.update ? outcome.effects.update.state : state, fromTimer: at })
         }
       }

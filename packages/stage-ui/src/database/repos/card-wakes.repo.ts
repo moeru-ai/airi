@@ -33,8 +33,8 @@ export interface CardTimerEntry extends CardTimer {
    * card did not set it again.
    */
   stalled?: 'missed' | 'failed'
-  /** When the card set the timer. A timer set before its recipe last turned on leaves, see `Recipe.enabledAt`. */
-  setAt?: number
+  /** The turn of its recipe when the card set the timer. A timer of an earlier turn leaves, see `Recipe.enabledId`. */
+  enabledId?: string
   data?: unknown
   state?: unknown
   text?: string

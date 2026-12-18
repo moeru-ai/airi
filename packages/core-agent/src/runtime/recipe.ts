@@ -87,10 +87,11 @@ export interface Recipe {
   source: 'user' | 'model' | 'imported'
   enabled: boolean
   /**
-   * When the owner last turned the recipe on, in milliseconds since the Unix epoch. A timer that a card set before it
-   * belongs to an earlier time of the recipe, also in another account of the device, and leaves.
+   * An id that changes each time the owner turns the recipe on. A timer that a card set under another id belongs to an
+   * earlier turn of the recipe, also in another account of the device, and leaves. An id, not a time, keeps the order
+   * when the clock of the device changes.
    */
-  enabledAt?: number
+  enabledId?: string
   /**
    * The user authorized this recipe once. Later uses need no prompt.
    * A model proposal waits unauthorized until the user approves it.

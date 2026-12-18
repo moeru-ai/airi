@@ -97,7 +97,7 @@ export const useRecipesStore = defineStore('recipes', () => {
   async function change(id: string, fields: Partial<Recipe>) {
     // A recipe that turns on starts a new time of its cards, so the timers of an earlier time leave in every account.
     const turnsOn = fields.enabled === true && recipes.value.find(recipe => recipe.id === id)?.enabled === false
-    if (await recipesRepo.change(id, turnsOn ? { ...fields, enabledAt: Date.now() } : fields, Date.now()))
+    if (await recipesRepo.change(id, turnsOn ? { ...fields, enabledId: nanoid() } : fields, Date.now()))
       await publish([id])
   }
 

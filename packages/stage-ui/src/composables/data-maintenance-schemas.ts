@@ -87,7 +87,7 @@ const recipeSchema = v.strictObject({
   id: v.string(),
   source: v.picklist(['user', 'model', 'imported']),
   enabled: v.boolean(),
-  enabledAt: v.optional(v.number()),
+  enabledId: v.optional(v.string()),
   approved: v.boolean(),
   replaces: v.optional(v.string()),
   base: v.optional(v.strictObject(recipeContentEntries)),
