@@ -1,6 +1,5 @@
-import type {} from 'pinia-plugin-synced'
-
 import type { SettingDocumentId } from '@proj-airi/server-sdk-shared/v2'
+import type {} from 'pinia-plugin-synced'
 
 import type { SyncEngineReport, SyncFailure, SyncRefusedItem } from '../libs/account-sync'
 import type { ChatWsClient } from '../libs/chat-sync'
@@ -27,6 +26,7 @@ import { useChatSessionStore } from './chat/session-store'
 import { useFeatureFlagsStore } from './feature-flags'
 import { useMemoryStore } from './memory'
 import { useAiriCardStore } from './modules/airi-card'
+import { createAccountFilesSyncKind } from './account-files'
 import { useProfilesStore } from './profiles'
 import { useRecipesStore } from './recipes'
 import { useSyncPreferencesStore } from './sync-preferences'
@@ -176,6 +176,8 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
           fetch: authedFetch,
           onChanged: () => void runner.request(),
         }),
+        // Last, because its push uploads files of many megabytes.
+        createAccountFilesSyncKind({ isEnabled: () => charactersEnabled.value }),
       ],
       loadCursor: accountSyncRepo.getCursor,
       saveCursor: accountSyncRepo.saveCursor,

@@ -187,8 +187,9 @@ export function createDocumentSyncKind(options: {
     // The engine calls it after a read to the end of the feed, so the mirror holds each document of the account now.
     // The feature sends its own changes in its run.
     async push(context) {
-      changedSinceLastRun ||= await markMirrorReady(feed, store, context)
-      if (changedSinceLastRun) {
+      // Mark the mirror first. `||=` skips its right side when a change waits.
+      const becameReady = await markMirrorReady(feed, store, context)
+      if (changedSinceLastRun || becameReady) {
         changedSinceLastRun = false
         options.onChanged()
       }

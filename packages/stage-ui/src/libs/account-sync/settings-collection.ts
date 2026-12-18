@@ -69,6 +69,14 @@ export function readSettingDocuments(source: SettingsSource, groups: ReadonlySet
 }
 
 /**
+ * A time after the stored version of a setting. The sync compared the local value in this task, so the account value
+ * replaces it, also when a burst of writes moved the local clock of the settings ahead of `now`.
+ */
+function newerThan(source: SettingsSource, key: string, now: number) {
+  return Math.max(now, (source.getProfileRecord(key)?.updatedAt ?? 0) + 1)
+}
+
+/**
  * Writes the account version of each group to the settings. A setting that the group no longer has goes.
  *
  * @returns The groups whose write did not take, for example because a newer local write landed first.
@@ -99,7 +107,7 @@ export function applySettingDocuments(source: SettingsSource, upserts: Record<st
         dirty: 0,
         syncGroup: group,
         secret: false,
-        updatedAt: now,
+        updatedAt: newerThan(source, parsed.key, now),
         deletedAt: null,
       })
       written[parsed.key] = value
@@ -112,7 +120,7 @@ export function applySettingDocuments(source: SettingsSource, upserts: Record<st
       const stored = source.getProfileRecord(parsed.key)
       if (!stored)
         continue
-      source.applyRemote({ ...stored, value: null, dirty: 0, updatedAt: now, deletedAt: now })
+      source.applyRemote({ ...stored, value: null, dirty: 0, updatedAt: newerThan(source, parsed.key, now), deletedAt: now })
       written[parsed.key] = undefined
     }
 

@@ -40,7 +40,7 @@ export interface MMDMotionDescriptor {
 }
 
 /** IndexedDB record for a persisted VMD file. */
-interface PersistedMMDMotion {
+export interface PersistedMMDMotion {
   id: string
   name: string
   file: File
@@ -63,7 +63,7 @@ const MOTION_STORAGE_PREFIX = 'mmd-motion-'
  * `@proj-airi/stage-ui/database/storage` reads the same records, and the v0 migrator moved the earlier files there.
  * This package cannot import that module, because `@proj-airi/stage-ui` depends on this package.
  */
-const motionFiles = {
+export const mmdMotionFiles = {
   async get(id: string): Promise<PersistedMMDMotion | undefined> {
     const row = await blobsDatabase().files.get(`${BLOB_KEY_PREFIXES.device}${id}`)
     return row?.value as PersistedMMDMotion | undefined
@@ -74,6 +74,24 @@ const motionFiles = {
   async remove(id: string): Promise<void> {
     await blobsDatabase().files.delete(`${BLOB_KEY_PREFIXES.device}${id}`)
   },
+}
+
+/**
+ * How the motion files follow the account. The account sync of `@proj-airi/stage-ui` provides it, because this package
+ * cannot import that package.
+ */
+export interface MMDMotionFileSync {
+  /** Downloads the file of a motion that another device imported. `undefined` when the account does not hold it. */
+  fetchMissing: (id: string) => Promise<File | undefined>
+  /** Records that the user removed a motion, so the account removes its file too. */
+  recordRemoval: (id: string) => Promise<void>
+}
+
+let motionFileSync: MMDMotionFileSync | undefined
+
+/** Connects the motion files to the account sync. A later call replaces the earlier one. */
+export function provideMMDMotionFileSync(sync: MMDMotionFileSync | undefined) {
+  motionFileSync = sync
 }
 
 /** Eye/head tracking mode, mirroring the VRM renderer's tracking modes. */
@@ -192,7 +210,7 @@ export const useMMD = defineStore('mmd', () => {
     const existing = availableMotions.value.find(motion => motion.name === name)
     const id = existing?.id ?? `${MOTION_STORAGE_PREFIX}${nanoid()}`
 
-    await motionFiles.put({ id, name, file })
+    await mmdMotionFiles.put({ id, name, file })
     if (!existing)
       availableMotions.value = [...availableMotions.value, { id, name }]
 
@@ -201,15 +219,21 @@ export const useMMD = defineStore('mmd', () => {
 
   /** Loads a persisted VMD file by id so a window can build its own object URL. */
   async function getMotionFile(id: string): Promise<File | undefined> {
-    const persisted = await motionFiles.get(id)
-    return persisted?.file
+    const persisted = await mmdMotionFiles.get(id)
+    if (persisted)
+      return persisted.file
+    // Another device imported the motion. Its list arrived with the settings, and its file downloads now.
+    return await motionFileSync?.fetchMissing(id)
   }
 
   /** Removes every persisted motion file and clears the synced list. */
   async function clearMotions(): Promise<void> {
     const motions = availableMotions.value
     availableMotions.value = []
-    await Promise.all(motions.map(motion => motionFiles.remove(motion.id)))
+    await Promise.all(motions.map(async (motion) => {
+      await motionFileSync?.recordRemoval(motion.id)
+      await mmdMotionFiles.remove(motion.id)
+    }))
   }
 
   /** Removes a single imported motion (from the synced list and IndexedDB). */
@@ -219,7 +243,8 @@ export const useMMD = defineStore('mmd', () => {
     // Drop the idle selection if it pointed at the removed motion.
     if (motion && idleMotionName.value === motion.name)
       idleMotionName.value = ''
-    await motionFiles.remove(id)
+    await motionFileSync?.recordRemoval(id)
+    await mmdMotionFiles.remove(id)
   }
   /** Per-emotion gesture motion overrides; falls back to EMOTION_ACTION_NAME. */
   const emotionActionMap = useModelScopedSetting<Record<Emotion, string>>(

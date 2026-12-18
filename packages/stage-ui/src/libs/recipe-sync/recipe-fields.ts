@@ -3,9 +3,11 @@ import type { Recipe } from '@proj-airi/core-agent'
 import type { RecipeRecord } from '../../database/repos/recipes.repo'
 import type { DocumentFields } from '../document-sync'
 
-import { base64UrlEncode } from '@proj-airi/stage-shared/auth'
 import { nanoid } from 'nanoid'
+
 import * as v from 'valibot'
+
+import { decodeAccountId, encodeAccountId } from '../account-sync/account-ids'
 
 /**
  * The fields of a recipe document.
@@ -31,22 +33,21 @@ const RecipeContentSchema = v.looseObject({
   approved: v.boolean(),
 })
 
-/** A recipe id as a document id of the API, which takes `[\w-]` only. Base64url keeps any id, also `user:<id>`. */
+/** The document id of the API takes 64 characters at most. */
+const DOCUMENT_ID_MAX_LENGTH = 64
+
+/**
+ * A recipe id as a document id of the API. See {@link encodeAccountId}.
+ *
+ * An id that is too long stays as it is. The account then refuses the recipe, and it stays on the device.
+ */
 export function recipeDocumentId(recipeId: string): string {
-  return base64UrlEncode(new TextEncoder().encode(recipeId))
+  return encodeAccountId(recipeId, DOCUMENT_ID_MAX_LENGTH) ?? recipeId
 }
 
 /** The recipe id of a document id, or `undefined` when the document id is not one that {@link recipeDocumentId} made. */
 export function recipeIdOfDocument(documentId: string): string | undefined {
-  try {
-    const base64 = documentId.replaceAll('-', '+').replaceAll('_', '/')
-    const bytes = Uint8Array.from(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')), char => char.charCodeAt(0))
-    const recipeId = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    return recipeId && recipeDocumentId(recipeId) === documentId ? recipeId : undefined
-  }
-  catch {
-    return undefined
-  }
+  return decodeAccountId(documentId)
 }
 
 /** A JSON copy, without the keys whose value is `undefined`, so a compare with the account copy finds no change. */
