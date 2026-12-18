@@ -101,7 +101,9 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
    * The models whose upload or rename waits: queued, running, or failed uploads, and failed renames. With the account
    * sync, each run of the engine starts a run of this store while any wait, so a failure goes again without a poll.
    */
-  const accountSyncPending = computed(() => new Set([...Object.keys(uploads.value), ...Object.keys(errors.value)]).size)
+  /** Models whose preview failed for a reason that can pass, by id. The account sync runs again while any is left. */
+  const retryPreviews = ref<string[]>([])
+  const accountSyncPending = computed(() => new Set([...Object.keys(uploads.value), ...Object.keys(errors.value), ...retryPreviews.value]).size)
 
   /** The account sync runs in this window. See {@link attachAccountSync}. */
   let accountSyncAttached = false
@@ -198,6 +200,8 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       models.value = []
       directoryLoaded.value = false
       errors.value = {}
+      retryPreviews.value = []
+      refusedPreviews.clear()
     }
     if (next) {
       guardQueueOwner(next)
@@ -323,14 +327,22 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     }
   }
 
+  function setPreviewRetry(id: string, retry: boolean) {
+    if (retry === retryPreviews.value.includes(id))
+      return
+    retryPreviews.value = retry ? [...retryPreviews.value, id] : retryPreviews.value.filter(item => item !== id)
+  }
+
   /**
    * Sends the preview of a local copy when the account has none, for example a model uploaded before previews synced.
    * A failure only logs: the preview is a thumbnail, and the model itself is synced.
    */
   async function reconcilePreview(record: DisplayModelFile) {
     const cloud = models.value.find(model => model.id === record.id)
-    if (!cloud || cloud.previewImage || !record.previewImage?.startsWith('data:') || refusedPreviews.has(record.id))
+    if (!cloud || cloud.previewImage || !record.previewImage?.startsWith('data:') || refusedPreviews.has(record.id)) {
+      setPreviewRetry(record.id, false)
       return
+    }
     const previewImage = await encodeDisplayModelPreview(record.previewImage).catch((error: unknown) => {
       // The same preview fails the same way, so it is not tried again in this window.
       refusedPreviews.add(record.id)
@@ -346,11 +358,14 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       if (ownerId.value)
         await mirrorOf(ownerId.value)?.put([updated])
       models.value = models.value.map(model => model.id === updated.id ? updated : model)
+      setPreviewRetry(record.id, false)
     }
     catch (error) {
       // A refusal stays for this window. A conflict or a network failure tries again on the next run.
-      if (isPermanentTransferFailure(error) && (!(error instanceof TransferRequestError) || error.status !== 409))
+      const refused = isPermanentTransferFailure(error) && (!(error instanceof TransferRequestError) || error.status !== 409)
+      if (refused)
         refusedPreviews.add(record.id)
+      setPreviewRetry(record.id, !refused)
       console.warn('[display-model-cloud] the preview did not reach the account:', errorMessageFrom(error))
     }
   }

@@ -479,6 +479,22 @@ describe('display models store', () => {
       await vi.waitFor(() => expect(store.cloudModels.find(model => model.id === modelId)?.previewImage).toBe('data:image/png;base64,AA==#small'))
     })
 
+    // https://github.com/moeru-ai/airi/pull/3880
+    // ROOT CAUSE:
+    // A preview request that failed on the network only logged. The account sync saw no pending work, so the preview
+    // waited for an unrelated change before the next try.
+    it('keeps a preview that failed on the network as pending work, and sends it on the next run', async () => {
+      vi.mocked(setCloudDisplayModelPreview).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(directoryEntry({ previewImage: 'data:image/png;base64,AA==#small', revision: 2 }))
+      const store = await startWithModel({ cloudOwnerId: 'owner-a', previewImage: 'data:image/png;base64,AA==' }, [directoryEntry()])
+      const cloud = useDisplayModelCloudStore()
+
+      await vi.waitFor(() => expect(cloud.accountSyncPending).toBe(1))
+      await store.refreshCloudModels()
+
+      await vi.waitFor(() => expect(cloud.accountSyncPending).toBe(0))
+      expect(setCloudDisplayModelPreview).toHaveBeenCalledTimes(2)
+    })
+
     it('leaves the preview of the account alone', async () => {
       await startWithModel({ cloudOwnerId: 'owner-a', previewImage: 'data:image/png;base64,AA==' }, [directoryEntry({ previewImage: 'data:image/webp;base64,BB==' })])
       await flush()
