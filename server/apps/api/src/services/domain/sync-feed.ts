@@ -121,12 +121,15 @@ export function createSyncFeedService(db: Database, chatService: ChatService, do
         let bytes = 0
         let lastSeq = options.since
         let cut = false
+        // A page carries the chat of each message that it returns. A rename moves the change row of a chat after its
+        // older messages, so a device that reads from zero can get the messages pages before the chat row.
+        const returnedChatIds = new Set<string>()
 
         for (let start = 0; start < page.length && !cut; start += FEED_HYDRATION_BATCH_SIZE) {
           const batch = page.slice(start, start + FEED_HYDRATION_BATCH_SIZE)
-          const batchChatIds = batch
-            .filter(row => row.category === 'chat' && readableChatIds.has(row.entityId))
-            .map(row => row.entityId)
+          const batchChatIds = [...new Set(batch
+            .map(row => row.category === 'chat' ? row.entityId : row.category === 'message' ? row.parentId : null)
+            .filter((id): id is string => id !== null && readableChatIds.has(id) && !returnedChatIds.has(id)))]
           const batchMessageIds = batch
             .filter(row => row.category === 'message' && row.parentId !== null && readableChatIds.has(row.parentId))
             .map(row => row.entityId)
@@ -155,20 +158,33 @@ export function createSyncFeedService(db: Database, chatService: ChatService, do
             const item = source
               ? documentsByCategory.get(category)?.get(row.entityId)
               : row.category === 'chat' ? chatsById.get(row.entityId) : messagesById.get(row.entityId)
-            if (item) {
-              const size = Buffer.byteLength(JSON.stringify(item))
+            // The chat of a message comes with the message, so the page holds what the device needs to store it.
+            const parentChat = row.category === 'message' && item && !returnedChatIds.has((item as SyncMessage).chatId)
+              ? chatsById.get((item as SyncMessage).chatId)
+              : undefined
+            const duplicateChat = row.category === 'chat' && returnedChatIds.has(row.entityId)
+            if (item && !duplicateChat) {
+              const size = Buffer.byteLength(JSON.stringify(item)) + (parentChat ? Buffer.byteLength(JSON.stringify(parentChat)) : 0)
               // The first item of a page is always returned, so a page always moves the cursor.
               if (bytes > 0 && bytes + size > FEED_MAX_RESPONSE_BYTES) {
                 cut = true
                 break
               }
               bytes += size
-              if (source)
+              if (parentChat) {
+                changes.chats.push(parentChat)
+                returnedChatIds.add(parentChat.id)
+              }
+              if (source) {
                 changes[source.changeSetKey].push(item as SyncDocument)
-              else if (row.category === 'chat')
+              }
+              else if (row.category === 'chat') {
                 changes.chats.push(item as SyncChat)
-              else
+                returnedChatIds.add(row.entityId)
+              }
+              else {
                 changes.messages.push(item as SyncMessage)
+              }
             }
             lastSeq = row.seq
           }
