@@ -30,6 +30,7 @@ import { storeToRefs } from 'pinia'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 
 import NoCharacterState from '../scenarios/characters/no-character-state.vue'
+import StageAvatarModelDownload from './stage-avatar-model-download.vue'
 import StageAvatarModelMissing from './stage-avatar-model-missing.vue'
 import StageRenderError from './stage-render-error.vue'
 
@@ -251,10 +252,11 @@ const { syncStatuses: displayModelSyncStatuses, downloadProgress: displayModelDo
 const stageModelDownloading = computed(() => !!stageModelSelected.value && displayModelSyncStatuses.value[stageModelSelected.value] === 'downloading')
 // Before the card store is ready, no card owns the Stage yet, so an empty Stage is not a missing model.
 // `missing`: the card has no model. `unavailable`: this device cannot load the model of the card.
-const avatarModelPrompt = computed<'missing' | 'unavailable' | 'downloading' | undefined>(() => {
-  // A download shows before the renderer knows the model. The previous model can still render behind it.
-  if (cardsReady.value && activeCard.value && selectedAvatarModel.value && stageModelDownloading.value)
-    return 'downloading'
+/** The model of the active card downloads from the account. It shows before the renderer knows the model. */
+const showStageModelDownload = computed(() => cardsReady.value && !!activeCard.value && !!selectedAvatarModel.value && stageModelDownloading.value)
+const avatarModelPrompt = computed<'missing' | 'unavailable' | undefined>(() => {
+  if (showStageModelDownload.value)
+    return undefined
   if (!cardsReady.value || stageModelRenderer.value !== 'disabled' || stageRenderError.value)
     return undefined
   // A device without characters shows how to create one, not a missing model.
@@ -880,11 +882,23 @@ defineExpose({
           @manage="emit('manageCharacters')"
         />
       </div>
+      <!-- A temporary part: it fades in over the Stage and fades out as the model loads under it. -->
+      <Transition
+        enter-active-class="transition-[opacity,transform] duration-250 ease-out motion-reduce:transition-none"
+        enter-from-class="opacity-0 scale-96"
+        leave-active-class="transition-opacity duration-250 ease-linear motion-reduce:transition-none"
+        leave-to-class="opacity-0"
+      >
+        <StageAvatarModelDownload
+          v-if="showStageModelDownload"
+          :name="activeCard?.name ?? ''"
+          :progress="displayModelDownloadProgress[stageModelSelected]"
+        />
+      </Transition>
       <StageAvatarModelMissing
         v-if="avatarModelPrompt"
         :reason="avatarModelPrompt"
         :name="activeCard?.name ?? ''"
-        :progress="avatarModelPrompt === 'downloading' ? displayModelDownloadProgress[stageModelSelected] : undefined"
         @select="emit('selectAvatarModel')"
       />
       <StageRenderError
