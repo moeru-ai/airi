@@ -1,4 +1,5 @@
 import type { Database } from '../../libs/db'
+import type { SyncMetrics } from '../../otel'
 
 import { emptyDocumentChanges } from '@proj-airi/server-sdk-shared'
 import { eq } from 'drizzle-orm'
@@ -98,6 +99,25 @@ describe('sync feed', () => {
     // Each page holds the chat once.
     for (const page of pages)
       expect(page.changes.chats.length).toBeLessThanOrEqual(1)
+  })
+
+  it('records how far the device was behind and what the page returned, without ids', async () => {
+    const chats = createChatService(db)
+    const metrics = { feedLag: { record: vi.fn() }, feedItems: { add: vi.fn() }, requests: { add: vi.fn() }, duration: { record: vi.fn() } }
+    const feed = createSyncFeedService(db, chats, [], metrics as unknown as SyncMetrics)
+    await chats.batchWriteChats('owner', [chatOf('a', 2)])
+
+    const first = await feed.readChanges('owner', { since: 0, surface: 'desktop' })
+    await feed.readChanges('owner', { since: first.cursor })
+
+    expect(metrics.feedLag.record.mock.calls).toEqual([
+      [3, { 'airi.app.surface': 'desktop', 'airi.sync.read.start': 'initial' }],
+      [0, { 'airi.app.surface': 'unknown', 'airi.sync.read.start': 'incremental' }],
+    ])
+    expect(metrics.feedItems.add.mock.calls).toEqual([
+      [1, { 'airi.app.surface': 'desktop', 'airi.sync.change_set': 'chats' }],
+      [2, { 'airi.app.surface': 'desktop', 'airi.sync.change_set': 'messages' }],
+    ])
   })
 
   it('stops a page near the size limit and continues on the next page', async () => {

@@ -5,7 +5,19 @@ import { DEFAULT_RESPONSE_TIMEOUT_MS, fetchWithResponseTimeout } from '@proj-air
 import { useAuthStore } from '../stores/auth'
 import { getAuthSessionBackend } from './auth-backend'
 import { getAnalyticsIdentityHeaders } from './product-signals'
+import { AIRI_CHAT_APP_SURFACE_HEADER } from './product-signals/headers'
+import { analyticsSurface } from './product-signals/surface'
 import { SERVER_URL } from './server'
+
+/**
+ * Adds what only the API receives: the analytics identity, and the app surface that the sync metrics group by.
+ * Other origins never see either.
+ */
+function setApiHeaders(headers: Headers) {
+  headers.set(AIRI_CHAT_APP_SURFACE_HEADER, analyticsSurface())
+  for (const [name, value] of Object.entries(getAnalyticsIdentityHeaders() ?? {}))
+    headers.set(name, value)
+}
 
 export interface AuthedFetchOptions extends ResponseTimeoutOptions {
   /**
@@ -43,11 +55,8 @@ export async function authedFetch(
   if (backend?.mode === 'cookie') {
     const apiTarget = isApiRequest(input)
     const headers = new Headers(init?.headers ?? request?.headers)
-    const identityHeaders = apiTarget ? getAnalyticsIdentityHeaders() : null
-    if (identityHeaders) {
-      for (const [name, value] of Object.entries(identityHeaders))
-        headers.set(name, value)
-    }
+    if (apiTarget)
+      setApiHeaders(headers)
     const response = await fetchWithResponseTimeout(fetch, request ? request.clone() : input, {
       ...init,
       headers,
@@ -64,12 +73,8 @@ export async function authedFetch(
     const headers = new Headers(init?.headers ?? request?.headers)
     if (token)
       headers.set('Authorization', `Bearer ${token}`)
-    // Only the API receives the analytics identity. Other origins never see the ids.
-    const identityHeaders = isApiRequest(input) ? getAnalyticsIdentityHeaders() : null
-    if (identityHeaders) {
-      for (const [name, value] of Object.entries(identityHeaders))
-        headers.set(name, value)
-    }
+    if (isApiRequest(input))
+      setApiHeaders(headers)
     return fetchWithResponseTimeout(fetch, request ? request.clone() : input, { ...init, headers, credentials: 'omit' }, timeoutMs)
   }
 

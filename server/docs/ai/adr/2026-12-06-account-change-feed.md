@@ -233,6 +233,21 @@ The owner asked on 2026-12-06 that each client resource that can sync does sync.
 | A private file with a directory row, as display models | Backgrounds, stickers, backdrop images, MMD motion files | One generic `account_files` directory with a `kind`, on the upload sessions that exist. Display models keep their table. |
 | An encrypted row, as providers | The keys of web search, Discord, Photon, and image generation | The provider table and its envelope encryption, with a `kind` |
 
+### 9. Sync metrics
+
+The API counts the sync for the Grafana dashboard `AIRI Account Sync` (`proj-airi/airi-deploy`). `services/domain/sync-observability.ts` lists each sync route once, with its kind and direction.
+
+| Metric | Labels | Meaning |
+| --- | --- | --- |
+| `airi.sync.requests` | kind, direction, app surface, outcome, `error.type` | One per sync request. A 409 is `conflict`, another 4xx is `refused`, a 5xx is `failed`. `error.type` is the HTTP status. |
+| `airi.sync.duration` | kind, direction, app surface, outcome | Server time in seconds. |
+| `airi.sync.feed.lag` | app surface, read start | Changes of the account after the cursor of a feed read. This is how far a device is behind. |
+| `airi.sync.feed.items` | app surface, change set | Items that feed pages returned. |
+
+- The app surface comes from the `x-airi-app-surface` header (`web`, `desktop`, or `mobile`). `authedFetch` sends it to the API. A missing or unknown value is `unknown`, so a client cannot add a label value.
+- No label holds a user, chat, item, or route parameter id, and no metric holds content.
+- The device backlog that waits to be sent stays on the device. The metrics see it only as the push requests that follow.
+
 ## Scope
 
 Phase 1, chats:
