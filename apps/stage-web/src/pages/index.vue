@@ -71,7 +71,10 @@ const { syncBackgroundTheme } = useBackgroundThemeColor({ backgroundSurface, sel
 onMounted(() => syncBackgroundTheme())
 
 // Small screens offer no control for continuous listening, so only a voice call listens there.
-useVoiceListening({ continuous: () => !isMobile.value })
+useVoiceListening({
+  continuous: () => !isMobile.value,
+  onPaymentPaused: message => toast.error(message),
+})
 // The page has no global shortcut, so Push to Talk uses Space while the stage page has focus.
 useVoiceHoldKey(useVoicePushToTalk({
   onUnconfigured: () => toast(t('stage.chat.voice-composer.configure-title'), { description: t('stage.chat.voice-composer.configure-description') }),

@@ -1,4 +1,4 @@
-import type { SpeechSubmission } from '@proj-airi/core-agent'
+import type { SpeechSubmission, TurnRef } from '@proj-airi/core-agent'
 
 import type { VoiceDraft } from '../services/speech/bus'
 import type { ChatToolReference } from '../types/chat'
@@ -6,6 +6,7 @@ import type { ChatToolReference } from '../types/chat'
 import { joinTranscriptSegments } from '@proj-airi/provider-inference'
 import { ref } from 'vue'
 
+import { isPaymentRequiredError } from '../libs/chat-error'
 import { useChatStore } from '../stores/chat'
 import { useHearingStore } from '../stores/modules/hearing'
 
@@ -20,6 +21,8 @@ export function useVoiceDrafts(
   tools: () => readonly ChatToolReference[] | undefined,
   autoSend?: (submission: SpeechSubmission) => boolean,
   inputModeOf?: (submission: SpeechSubmission) => 'voice_call' | 'voice_dictation',
+  onAutoSubmit?: (turn: TurnRef) => void,
+  automaticSessionId?: () => string,
 ) {
   const chat = useChatStore()
   const hearing = useHearingStore()
@@ -29,6 +32,7 @@ export function useVoiceDrafts(
   const sending = new Map<string, ReturnType<typeof chat.submit>>()
   const sources = new Map<string, readonly SpeechSubmission[]>()
   const inputModes = new Map<string, 'voice_call' | 'voice_dictation'>()
+  const automaticDrafts = new Set<string>()
 
   function formatSpeechContext(submissions: readonly SpeechSubmission[] | undefined) {
     if (!submissions)
@@ -77,6 +81,8 @@ export function useVoiceDrafts(
     if (!sendNow || !text)
       return { status: 'drafted' as const, draftId: id }
 
+    automaticDrafts.add(id)
+    onAutoSubmit?.({ sessionId: submission.sessionId, turnId: id })
     const receipt = await sendDraft(id, signal)
     return { status: 'committed' as const, messageId: receipt.messageId }
   }
@@ -91,21 +97,37 @@ export function useVoiceDrafts(
     signal?.throwIfAborted()
     const turn = { sessionId: draft.sessionId, turnId: draft.id }
     const cancel = () => {
-      void chat.cancelTurn(turn).catch(report)
+      void chat.cancelTurn(turn, { silent: true }).catch(report)
     }
 
     const speechContext = formatSpeechContext(sources.get(id))
     const inputMode = inputModes.get(id) ?? 'voice_dictation'
+    const automatic = automaticDrafts.has(id)
+    const autoSessionId = automatic ? automaticSessionId?.() : undefined
     // The send crosses windows as a synced action, so it takes a plain copy of the references.
     const requestTools = tools()?.map(tool => ({ ...tool }))
     signal?.addEventListener('abort', cancel, { once: true })
     markSending(id, true)
-    const committed = chat.submit({ sessionId: draft.sessionId, messageId: draft.id, text: draft.text, inputMode, speechContext, ...(requestTools ? { tools: requestTools } : {}) }).then((receipt) => {
+    const committed = chat.submit({
+      sessionId: draft.sessionId,
+      messageId: draft.id,
+      text: draft.text,
+      inputMode,
+      speechContext,
+      ...(automatic ? { automatic: true, ...(autoSessionId ? { automaticSessionId: autoSessionId } : {}) } : {}),
+      ...(requestTools ? { tools: requestTools } : {}),
+    }).then((receipt) => {
       removeDraft(id)
       return receipt
     }).catch((error: unknown) => {
-      // A failed send keeps the draft, so the user can edit it and send it again.
-      markSending(id, false)
+      if (automaticDrafts.has(id) && isPaymentRequiredError(error)) {
+        removeDraft(id)
+      }
+      else {
+        automaticDrafts.delete(id)
+        // A failed send keeps the draft, so the user can edit it and send it again.
+        markSending(id, false)
+      }
       throw error
     }).finally(() => {
       sending.delete(id)
@@ -124,8 +146,22 @@ export function useVoiceDrafts(
     drafts.value = drafts.value.filter(item => item.id !== id)
     sources.delete(id)
     inputModes.delete(id)
+    automaticDrafts.delete(id)
     if (frontDraftId.value === id)
       frontDraftId.value = drafts.value.at(-1)?.id
+  }
+
+  /** Removes pending drafts created by automatic voice sends so paused listening leaves no background text behind. */
+  function discardAutomaticDrafts(): readonly TurnRef[] {
+    const discarded: TurnRef[] = []
+    for (const draft of drafts.value) {
+      if (!automaticDrafts.has(draft.id))
+        continue
+      discarded.push({ sessionId: draft.sessionId, turnId: draft.id })
+      removeDraft(draft.id)
+    }
+    automaticDrafts.clear()
+    return discarded
   }
 
   function discardDraft(id: string) {
@@ -150,5 +186,5 @@ export function useVoiceDrafts(
     return true
   }
 
-  return { drafts, frontDraftId, acceptSpeech, sendDraft, discardDraft, editDraft, selectDraft }
+  return { drafts, frontDraftId, acceptSpeech, sendDraft, discardDraft, discardAutomaticDrafts, editDraft, selectDraft }
 }
