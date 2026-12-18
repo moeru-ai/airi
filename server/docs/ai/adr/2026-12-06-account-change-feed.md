@@ -108,6 +108,7 @@ During a rolling deployment, an instance from before this change can store a mes
 - A deleted item is in the response with `deletedAt`. A row whose item no longer exists gives `{ "id": "…", "deletedAt": "…" }` with the time of the change row.
 - A chat has the fields of the chat routes, and `pinnedAt`, `archivedAt`, `metadata`, and `deletedAt`. A message has the fields of `chat:pull-messages`, and `extra` and `deletedAt`. A cursor is a JSON number. It stays far under 2^53.
 - The route stops adding items when the response reaches about 1 MB, and reports `hasMore`.
+- A page carries the chat of each message that it returns, once, before the message. A rename gives the chat row a higher number than its older messages, so without this a new device gets messages pages before their chat and cannot store them.
 
 The full-list routes stay. They are the repair path, and old clients use them.
 
@@ -353,6 +354,7 @@ Phase 1 contains the batch route that airi#3721 wrote. That pull request is clos
 
 - `recordChanges`: two parallel writes of one account give numbers in commit order. A second write to one item replaces its row.
 - Feed: pages, the category filter, deleted items, the size stop, the reset answer, and that one account never reads another account's rows.
+- Feed: a page carries the chat of its messages after a rename moved the chat row behind them.
 - Order: an edit keeps the `seq`, and a late message with an earlier `sentAt` sorts before its reply on a second device.
 - Batch chat route: a repeated request writes nothing, an attachment of another user is refused, a deleted message returns no content, a client time in the future becomes the server time.
 - Field sync batch: one refused document does not stop the others. A repeated push is accepted.

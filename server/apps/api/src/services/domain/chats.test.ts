@@ -728,7 +728,8 @@ describe('change records of the socket and chat routes', () => {
       if (!page.hasMore)
         break
     }
-    expect(seenChats).toEqual(['shared'])
+    // Each page with messages carries their chat.
+    expect([...new Set(seenChats)]).toEqual(['shared'])
     expect(seenMessages).toEqual(['m1', 'm2', 'm3'])
 
     for (let count = 2; count < 50; count += 1)
