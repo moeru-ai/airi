@@ -62,8 +62,8 @@ chat:
     groups:
       repeating: Repeating
       once: One-time
-    next: Next {when}
-    missed: Missed {when}
+    next: 'Next: {when}'
+    missed: 'Missed: {when}'
     in: in "{title}"
     stalled:
       missed: Missed
@@ -71,6 +71,7 @@ chat:
       character: Character deleted
     stop: Stop
     remove: Remove
+    waiting: Waiting for approval
     when:
       yesterday: Yesterday {time}
       today: Today {time}

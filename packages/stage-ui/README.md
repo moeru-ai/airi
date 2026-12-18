@@ -79,7 +79,7 @@ A card can ask the character through the effect `ask`, fetch through `fetch`, op
 
 The timers live in an index of the local profile, in `database/repos/card-wakes.repo.ts`, so a restart, an archived chat, or a deleted chat does not stop them. One context runs them and the parts of the cards: the one that the coordination of the windows gives the actions of the speech player to. It holds the role `card-timers`, and the events of cards, the answers of the owner, and the writes and the stops of timers go to that role. When the part of a timer is gone, a new part of the card shows in the conversation that the character uses now and goes on from the last state of the old part. A timer that repeats waits for the capability `timers`.
 
-The Recipes page opens a page of every timer, where the owner stops a timer, removes a stalled one, and allows the repeating timers of each recipe. In the chat, `builtIn_listTimers` shows the timers as a card, and `builtIn_stopTimer` stops one (`tools/card-timers.ts`).
+The Recipes page opens a page of every timer, where the owner stops a timer, removes a stalled one, and allows the repeating timers of each recipe. In the chat, `builtIn_listTimers` shows the timers as a card, and `builtIn_stopTimer` stops one with the other timers of its chain (`tools/card-timers.ts`). A recipe in its own session reaches only its own timers.
 
 ## Account usage
 

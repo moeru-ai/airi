@@ -75,7 +75,7 @@ export async function createShowPartTool(recipes: readonly Recipe[], onShown: (p
       description: [
         'Shows a part in your reply, drawn by a card of a recipe. Use it when the steps of a recipe say to show something. The card draws the data, so the owner sees it instead of text.',
         'The result lists the actions of a card that has them. When the owner asks you to do something on the card, send one with builtIn_cardEvent.',
-        'The result can carry `advice`: what the recipe needs to change to work in full. Tell the owner, and change the recipe with builtIn_proposeRecipe when the owner wants it.',
+        'The result can carry `advice`: what the recipe needs to change to work in full. Tell the owner, and change the recipe when the owner wants it.',
         'The cards, with an example of their data:',
         ...cards.map(({ recipe, card, kind }) => `- ${kind} (recipe "${recipe.name}", card "${card.name}"): ${JSON.stringify(card.example.data)}`),
       ].join('\n'),

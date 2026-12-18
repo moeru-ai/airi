@@ -42,10 +42,11 @@ export interface CardTimerEntry extends CardTimer {
   text?: string
   characterId?: string
   /**
-   * The event of this timer ran, and asked the owner for the next time `asking`. The timer stays only for that question,
-   * fires no more, and leaves when the question leaves. A restart or another context asks again without the event.
+   * An event or an answer of this timer asked the owner for the next time `asking`. The entry stays only for that
+   * question, fires no more, and leaves when the question leaves. A restart or another context asks again without the
+   * event, while the recipe keeps the `purpose` and the code `module` (a SHA-256 of its module) of the question.
    */
-  asking?: { name: string, timer: CardTimer }
+  asking?: { name: string, timer: CardTimer, purpose: string, module: string }
 }
 
 interface CardWakesRecord {
@@ -72,6 +73,10 @@ export class CardTimerIndex {
 
   async list(): Promise<CardTimerEntry[]> {
     return [...(await this.load()).values()]
+  }
+
+  async get(key: string): Promise<CardTimerEntry | undefined> {
+    return (await this.load()).get(key)
   }
 
   /** Keeps a timer, in the place of the timer of the same part and name. */

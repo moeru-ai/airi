@@ -71,6 +71,7 @@ chat:
       character: 角色已删除
     stop: 停止
     remove: 移除
+    waiting: 等待允许
     when:
       yesterday: 昨天 {time}
       today: 今天 {time}

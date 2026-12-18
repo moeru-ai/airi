@@ -8,7 +8,7 @@ import { maxTime, millisecondsInSecond } from 'date-fns/constants'
 import { getQuickJS, shouldInterruptAfterDeadline } from 'quickjs-emscripten'
 
 import { EMOTION_VALUES } from '../../constants/emotions'
-import { atWallTime, dateParts } from './card-dates'
+import { atLocalFields, atWallTime, dateParts } from './card-dates'
 
 /** An event that a part of a card sends to its script, for example a press on a cell of a Board. */
 export interface CardEvent {
@@ -192,7 +192,7 @@ export function effectsOf(value: unknown, notes: string[] = []): CardEffects | u
     const every = textOf(wake.every)
     const timer = { name, value: wake.value, ...(every ? { every } : {}) }
     // A time past the last time that a Date holds draws as an invalid date and fires at once, so it drops.
-    const at = typeof wake.at === 'number' ? wake.at : typeof wake.after === 'number' ? Date.now() + wake.after : Number.NaN
+    const at = typeof wake.at === 'number' ? wake.at : typeof wake.after === 'number' ? addMilliseconds(Date.now(), wake.after).getTime() : Number.NaN
     if (wake.stop === true)
       effects.wake = { name, stop: true }
     else if (!Number.isFinite(at) || at > maxTime)
@@ -251,8 +251,9 @@ const MEMORY_LIMIT_BYTES = 32 * 1024 * 1024
 /**
  * The helpers that every card script has. `h(tag, props, ...children)` makes one element for `view`. `dates` reads the
  * date of a moment in a time zone or a calendar, and the moment of a time in a time zone, which QuickJS cannot without
- * `Intl`: `dates.parts(at, { timeZone, calendar })` and `dates.at({ year, month, day, hour, minute }, timeZone)`. Both
- * only compute, so they give the script no reach outside. The host function of `dates` leaves the global scope.
+ * `Intl`: `dates.parts(at, { timeZone, calendar })` and `dates.at({ year, month, day, hour, minute }, timeZone)`. A
+ * `Date` built from local fields, and each local setter, also asks the host (see `atLocalFields`). All of them only
+ * compute, so they give the script no reach outside. The host function of `dates` leaves the global scope.
  */
 const PRELUDE = `globalThis.h = (tag, props, ...children) => ({
   tag,
@@ -272,6 +273,37 @@ const PRELUDE = `globalThis.h = (tag, props, ...children) => ({
     parts: (at, options) => run('parts', { ...(options ?? {}), at }),
     at: (wall, timeZone) => run('at', { wall, timeZone }),
   })
+  const Real = Date
+  const local = (...fields) => {
+    const value = run('local', fields.map(Number))
+    return value === null ? Number.NaN : value
+  }
+  function LocalDate(...args) {
+    if (!new.target)
+      return Real()
+    return args.length >= 2 ? new Real(local(...args)) : new Real(...args)
+  }
+  LocalDate.prototype = Real.prototype
+  LocalDate.now = Real.now
+  LocalDate.parse = Real.parse
+  LocalDate.UTC = Real.UTC
+  const fieldsOf = date => [date.getFullYear(), date.getMonth(), date.getDate(), date.getHours(), date.getMinutes(), date.getSeconds(), date.getMilliseconds()]
+  for (const [name, start, count] of [['setFullYear', 0, 3], ['setMonth', 1, 2], ['setDate', 2, 1], ['setHours', 3, 4], ['setMinutes', 4, 3], ['setSeconds', 5, 2], ['setMilliseconds', 6, 1]]) {
+    Real.prototype[name] = function (...values) {
+      let fields = fieldsOf(this)
+      // An invalid date stays invalid, except for setFullYear, which starts from the moment 0.
+      if (fields.some(Number.isNaN)) {
+        if (name !== 'setFullYear')
+          return Number.NaN
+        fields = fieldsOf(new Real(0))
+      }
+      values.slice(0, count).forEach((value, offset) => {
+        fields[start + offset] = value
+      })
+      return this.setTime(local(...fields))
+    }
+  }
+  globalThis.Date = LocalDate
 })()`
 
 /** Gives the prelude the host function of `dates`. It takes JSON text and returns `{ value }` or `{ error }` as JSON text. */
@@ -280,7 +312,15 @@ function installDates(context: QuickJSContext) {
     try {
       const request = JSON.parse(context.getString(input))
       // A moment that is no number, for example `NaN`, arrives as `null` and fails the check of `dateParts`.
-      const value = context.getString(kind) === 'parts' ? dateParts(request.at, request) : atWallTime(request.wall, request.timeZone)
+      const name = context.getString(kind)
+      let value: number | ReturnType<typeof dateParts>
+      if (name === 'parts')
+        value = dateParts(request.at, request)
+      else if (name === 'at')
+        value = atWallTime(request.wall, request.timeZone)
+      else
+        value = atLocalFields(request)
+      // JSON has no `NaN`, so an invalid moment goes back as `null`, which the prelude reads as `NaN`.
       return context.newString(JSON.stringify({ value }))
     }
     catch (error) {

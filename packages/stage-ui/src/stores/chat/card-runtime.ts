@@ -2,7 +2,7 @@ import type { SyncedPiniaCoordination } from 'pinia-plugin-synced'
 
 import type { Emotion } from '../../constants/emotions'
 import type { CardTimerEntry, CardTimerStall } from '../../database/repos/card-wakes.repo'
-import type { CardChainStop, CardDispatchOptions, CardDispatchResult, CardEventOrigin, CardHeldUse, CardPartChange, CardPartHost, CardPartView } from '../../libs/bubble-cards/part-runtime'
+import type { CardChainStop, CardDispatchOptions, CardDispatchResult, CardEventOrigin, CardHeldUse, CardPartChange, CardPartHost, CardPartView, CardTimer } from '../../libs/bubble-cards/part-runtime'
 import type { CardEvent } from '../../libs/bubble-cards/script'
 import type { ChatSlicesPart } from '../../types/chat'
 import type { Recipe } from '../recipes'
@@ -17,8 +17,9 @@ import { recipeIdOfCardKind } from '../../libs/bubble-cards'
 import { fetchForCard } from '../../libs/bubble-cards/card-fetch'
 import { storedFor } from '../../libs/bubble-cards/card-storage'
 import { CardTimerClock } from '../../libs/bubble-cards/card-timers'
-import { CardPartRuntime, livePartOf, timerEvent } from '../../libs/bubble-cards/part-runtime'
+import { CardPartRuntime, chainOfStop, fromTimerOf, livePartOf, timerEvent } from '../../libs/bubble-cards/part-runtime'
 import { keepRecipeScripts, recipeScriptOf } from '../../libs/bubble-cards/recipe-scripts'
+import { sha256Hex } from '../../libs/file-transfer/transfer'
 import { injectKeyPiniaSynced, syncedRoles } from '../../libs/pinia/synced-context'
 import { useAiriCardStore } from '../modules/airi-card'
 import { useRecipeStorageStore } from '../recipe-storage'
@@ -64,14 +65,30 @@ export interface CardTimerView {
   text?: string
   /** The session of the card that it notifies. */
   sessionId: string
+  /**
+   * The event of the timer ran, and its next time `asking` waits for the owner to allow it. The timer fires no more,
+   * so the lists show the next time that waits instead of its time.
+   */
+  asking?: { name: string, at: number, every?: string }
 }
+
+/**
+ * What a stop of a timer did. `not-running`: no context runs the timers at the moment, for example while another one
+ * takes them over. `not-found`: no timer of the recipe has the key. `stopped`: the timer and the other timers of its
+ * chain, `alsoStopped`, are gone, and `card` says what its card did with the stop: `notified` when a part of the card
+ * keeps the result, `gone` when its chat is deleted, and `failed` when its script failed on the stop.
+ */
+export type CardTimerStop
+  = | { status: 'stopped', card: 'notified' | 'gone' | 'failed', alsoStopped: string[] }
+    | { status: 'not-found' }
+    | { status: 'not-running' }
 
 /**
  * Whether a timer comes again: the owner allowed it to, or its card gave words for when it comes. The lists put such a
  * timer in the group that repeats, the edit page of a recipe lists only these, and the list tool tells the model.
  */
 export function timerRepeats(timer: CardTimerView) {
-  return Boolean(timer.repeats || timer.every)
+  return Boolean(timer.repeats || timer.every || timer.asking)
 }
 
 /** A timer whose name the index knows. Only these arm. */
@@ -114,19 +131,34 @@ function cardOfKind(recipes: readonly Recipe[], kind: string) {
   return undefined
 }
 
-const inTimerOwner = { roles: [syncedRoles.cardTimers] }
+/**
+ * The routed actions run only in the context that holds `card-timers`. Without a holder they fail, because another
+ * context would arm a timer that it never fires. The runtimes hand on their own writes after a holder comes.
+ */
+/** The purpose that a recipe gives a capability now, as the question of the capability shows it. */
+function purposeOf(recipe: Recipe, kind: string) {
+  return recipe.permissions?.find(entry => entry.kind === kind)?.purpose ?? ''
+}
+
+/** The SHA-256 of the module of a recipe, so a question kept across a restart knows the code that asked it. */
+function moduleHashOf(recipe: Recipe) {
+  return sha256Hex(new Blob([recipe.module ?? '']))
+}
+
+const inTimerOwner = { roles: [syncedRoles.cardTimers], fallback: 'reject' as const }
 
 /**
  * Whether the context `self` runs the cards and the timers. Each context reads the same coordination, so one context
  * runs them: the leader when it holds the speech player role, else the first holder by id, else the leader. So a Stage
- * plays the lines of the cards when one runs. While a leader is elected, none runs them.
+ * plays the lines of the cards when one runs. A context that lost the leader, for example after a sleep, still picks
+ * the first holder, so the holder of a Stage and the leader agree. Without a leader and a holder, none runs them.
  */
 function ownsTimers({ leaderId, participants }: SyncedPiniaCoordination, self: string) {
-  if (!leaderId)
-    return false
   const holds = (participant: SyncedPiniaCoordination['participants'][number]) => participant.roles.includes(syncedRoles.speechPlayer)
   const runner = participants.find(participant => participant.id === leaderId && holds(participant)) ?? participants.find(holds)
-  return (runner?.id ?? leaderId) === self
+  if (runner)
+    return runner.id === self
+  return leaderId !== undefined && leaderId === self
 }
 
 /**
@@ -156,6 +188,19 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   const held = ref<Record<string, CardHeldUse>>({})
   /** The timers of the profile, for the lists of timers. Only the context of the runtimes writes it. */
   const timers = ref<CardTimerView[]>([])
+  /** Whether a context published the timers since the start, so a list tells "no timers" from "not read yet". */
+  const timersReady = ref(false)
+  /**
+   * The chains that a stop ended since the app started, in every context. An answer of such a chain that comes later,
+   * also in a context that took the cards over, sets no timer. An answer does not live past a restart, so neither does
+   * this list.
+   */
+  const stoppedChains = ref<string[]>([])
+
+  function markStopped(chain: string) {
+    if (!stoppedChains.value.includes(chain))
+      stoppedChains.value = [...stoppedChains.value, chain]
+  }
 
   /** The runtime of each part, with the kind of its card. */
   const runtimes = new Map<string, { runtime: CardPartRuntime, host: CardPartHost, kind: string }>()
@@ -194,6 +239,23 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     return owning || cardsRun ? Promise.resolve() : new Promise<void>(resolve => waitingForCards.push(resolve))
   }
 
+  /**
+   * Runs a routed action of this store for a runtime, after a context holds `card-timers`. A holder that leaves before
+   * the action reaches it makes the action fail, and the action goes to the next holder.
+   */
+  async function toCards<T>(call: () => Promise<T>): Promise<T> {
+    for (;;) {
+      await whenCardsRun()
+      try {
+        return await call()
+      }
+      catch (error) {
+        if (cardsRun)
+          throw error
+      }
+    }
+  }
+
   // A recipe that the owner turns off or deletes frees its module and loses its timers. Its parts take no events until
   // it is back. The list is empty before the first read, so only a recipe that was in it can leave.
   watch(() => recipes.usable.map(recipe => [recipe.id, recipe.module ?? ''] as const), (now, before) => {
@@ -216,6 +278,23 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     // A change of the code brings back the timers whose event failed, because the new code can run it.
     if (changed.size)
       recoverTimers(timersUserId, timer => timer.stalled === 'failed' && changed.has(recipeIdOfCardKind(timer.kind)))
+  })
+
+  // A question that a timer keeps shows on its part. When the chat of the part is archived or deleted, the question comes
+  // back at once on a new part of the card, as a fire of another timer of the part would bring it.
+  watch(() => timers.value.filter((timer) => {
+    const meta = sessions.sessionMetas[timer.sessionId]
+    return timer.asking && (meta ? meta.archivedAt !== undefined : sessions.isReady)
+  }).map(timer => timer.key).join('\n'), (keys) => {
+    const userId = timersUserId
+    if (!userId || !keys)
+      return
+    for (const key of keys.split('\n')) {
+      void timersOf(userId).get(key).then((entry) => {
+        if (entry?.asking && entry.name !== undefined)
+          restoreAsking(userId, { ...entry, name: entry.name })
+      })
+    }
   })
 
   /** The character of a timer: the one of its chat, or the one that it kept when its chat was gone. */
@@ -243,6 +322,9 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
         return undefined
       return livePartOf(sessions.getSessionMessagesIfLoaded(place.sessionId) ?? [], place.messageId, place.partId)
     }
+    // The turn of the recipe when the runtime started. An answer that a released runtime hands on runs only in that
+    // turn, as an answer that the release met: a recipe that turned off and on since frees its old calls.
+    const recipeTurn = owner()?.recipe.enabledId ?? null
     return {
       // A wake can fire in a session that no window opened since the start, so the runtime loads it first.
       load: async () => {
@@ -258,19 +340,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       forget: () => {
         runtimes.delete(key)
       },
-      forward: async (event, origin, options) => {
-        for (;;) {
-          await whenCardsRun()
-          try {
-            return await useCardRuntimeStore(pinia).dispatch(place, event, origin, options)
-          }
-          catch (error) {
-            // The holder left before the event reached it. The next coordination names the next one.
-            if (cardsRun)
-              throw error
-          }
-        }
-      },
+      forward: (event, origin, options) => toCards(() => useCardRuntimeStore(pinia).dispatch(place, event, origin, options, recipeTurn)),
       write: async (change) => {
         const part = stored()
         if (!part)
@@ -281,8 +351,15 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
         if ('state' in change || change.text !== undefined || change.ended)
           await sessions.storePartState(place.sessionId, place.messageId, place.partId, state, text, change.ended)
         if (account())
-          return await useCardRuntimeStore(pinia).keepPartTimers(place, { data: toRaw(part.data), state: toRaw(state), text }, change)
+          return await toCards(() => useCardRuntimeStore(pinia).keepPartTimers(place, { data: toRaw(part.data), state: toRaw(state), text }, change))
       },
+      keepAsking: (fired, next) => {
+        const current = timersUserId
+        if (current)
+          void keepQuestion(current, place, fired, next).catch(error => console.warn('[cards] A question of a timer did not keep:', error))
+      },
+      chainStopped: chain => stoppedChains.value.includes(chain),
+      stopChain: markStopped,
       closeKept: (fired) => {
         const key = cardTimerKey({ ...place, name: fired.name })
         if (timersUserId)
@@ -364,9 +441,12 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
    * Runs an event in the runtime of a part. An event of the hand returns the effects that need the hand in the view: a
    * message of the owner, a file to open, and a file to save. A drag passes the state that it draws now as `base`. An
    * event of the model works as a press of the owner, and its result gives the model the ask and the report of the card.
-   * An answer comes here from a runtime that went to another context, with the options of its call.
+   * An answer comes here from a runtime that went to another context, with the options of its call and `recipeTurn`, the
+   * turn of the recipe when that runtime started. A recipe that turned off and on since drops the answer.
    */
-  async function dispatch(place: CardPlace, event: CardEvent, origin: Exclude<CardEventOrigin, 'wake'>, options: CardDispatchOptions = {}): Promise<CardDispatchResult> {
+  async function dispatch(place: CardPlace, event: CardEvent, origin: Exclude<CardEventOrigin, 'wake'>, options: CardDispatchOptions = {}, recipeTurn?: string | null): Promise<CardDispatchResult> {
+    if (recipeTurn !== undefined && (cardOfKind(recipes.usable, place.kind)?.recipe.enabledId ?? null) !== recipeTurn)
+      return { status: 'problem', problem: 'The recipe of the card turned off and on after the call.' }
     const result = await runtimeOf(place).runtime.dispatch(event, origin, options)
     settle(place)
     return result
@@ -394,8 +474,10 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
           ...(timer.stalled ? { stalled: timer.stalled } : {}),
           ...(timer.missed !== undefined ? { missed: timer.missed } : {}),
           ...(timer.text !== undefined ? { text: timer.text } : {}),
+          ...(timer.asking ? { asking: { name: timer.asking.name, at: timer.asking.timer.at, ...(timer.asking.timer.every ? { every: timer.asking.timer.every } : {}) } } : {}),
         }]
       : [])
+    timersReady.value = true
   }
 
   /**
@@ -456,18 +538,81 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
    */
   function restoreAsking(userId: string, timer: NamedTimer) {
     const turn = ownerTurn
-    const { asking } = timer
-    if (!asking)
-      return
     fires = fires.then(async () => {
       if (timersUserId !== userId || turn !== ownerTurn)
+        return
+      // A question that came back already, through another move or start, is not under the old place now.
+      if (!(await timersOf(userId).get(cardTimerKey(timer)))?.asking)
         return
       const place = await placeOfTimer(userId, timer)
       if (place === 'unknown' || place === 'ended' || timersUserId !== userId || turn !== ownerTurn)
         return
-      const fromTimer = { name: timer.name, repeats: Boolean(timer.repeats), ...(timer.chain ? { chain: timer.chain } : {}), ...(timer.purpose !== undefined ? { purpose: timer.purpose } : {}) }
-      await runtimeOf(place).runtime.restoreNext(fromTimer, asking)
+      // A move takes the entry to the new part, so the question is read again at the place of now.
+      const entry = await timersOf(userId).get(cardTimerKey({ ...place, name: timer.name }))
+      const asking = entry?.asking
+      if (!entry || !asking)
+        return
+      const kept = (other: CardTimerEntry) => cardTimerKey(other) === cardTimerKey(entry) && other.asking !== undefined
+      if (entry.chain && stoppedChains.value.includes(entry.chain)) {
+        await dropTimers(userId, kept)
+        return
+      }
+      const runtime = runtimeOf(place).runtime
+      const fromTimer = fromTimerOf(timer.name, entry)
+      // An answer runs only with the code and the purpose that its question showed, as an answer on the card does. A
+      // recipe that changed either since ends the question as replaced.
+      const found = cardOfKind(recipes.usable, place.kind)
+      if (!found || purposeOf(found.recipe, 'timers') !== asking.purpose || await moduleHashOf(found.recipe) !== asking.module) {
+        await dropTimers(userId, kept)
+        await runtime.dispatch({ name: asking.name, value: { refused: true, reason: 'replaced' } }, 'answer', { quiet: true, endsTimer: true, fromTimer })
+        settle(place)
+        return
+      }
+      await runtime.restoreNext(fromTimer, { name: asking.name, timer: asking.timer })
     }).catch(error => console.warn('[cards] The question of a timer did not come back:', error))
+  }
+
+  /**
+   * Keeps in the index a question about the next time `next` that follows from the fired timer `fired`, with the purpose
+   * and the code that it shows. The fired timer keeps it while its event ends. A question that an answer asks gets an
+   * entry of its own under the name of the fired timer, unless a timer of that name runs, which keeps its own time.
+   */
+  async function keepQuestion(userId: string, place: CardPlace, fired: NonNullable<CardDispatchOptions['fromTimer']>, next: { name: string, timer: CardTimer }) {
+    const found = cardOfKind(recipes.usable, place.kind)
+    if (!found || (fired.chain && stoppedChains.value.includes(fired.chain)))
+      return
+    const index = timersOf(userId)
+    const key = cardTimerKey({ ...place, name: fired.name })
+    const asking = { ...next, purpose: purposeOf(found.recipe, 'timers'), module: await moduleHashOf(found.recipe) }
+    const entry = await index.get(key)
+    if (entry?.asking)
+      return
+    if (entry) {
+      // The fired timer, while its event ends. A timer that runs under the name, or one of another chain, stays as it is.
+      if (entry.chain !== fired.chain || entry.at > Date.now() || entry.stalled !== undefined)
+        return
+      await index.set({ ...entry, asking })
+    }
+    else {
+      const part = livePartOf(sessions.getSessionMessagesIfLoaded(place.sessionId) ?? [], place.messageId, place.partId)
+      if (!part)
+        return
+      await index.set({
+        ...place,
+        name: fired.name,
+        at: next.timer.at,
+        ...(fired.chain ? { chain: fired.chain } : {}),
+        ...(fired.repeats ? { repeats: true as const } : {}),
+        ...(fired.purpose !== undefined ? { purpose: fired.purpose } : {}),
+        data: toRaw(part.data),
+        state: toRaw(part.state),
+        text: part.text,
+        enabledId: found.recipe.enabledId,
+        characterId: sessions.sessionMetas[place.sessionId]?.characterId,
+        asking,
+      })
+    }
+    await publishTimers(userId)
   }
 
   /**
@@ -506,10 +651,11 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       if (!timer) {
         const [removed] = await index.remove(entry => cardTimerKey(entry) === key)
         clock.disarm(key)
-        // A stop of the card from outside the chain of the timer stops that chain. Its other timers go in the index too,
-        // so the chain stays stopped after a restart.
-        const chain = change.stop && removed?.chain !== change.stop.from ? removed?.chain : undefined
+        // A stop of the card from outside the chain of the timer stops that chain (see `chainOfStop`). Its other timers go
+        // in the index too, so the chain stays stopped after a restart.
+        const chain = change.stop ? chainOfStop(removed, change.stop) : undefined
         if (chain) {
+          markStopped(chain)
           const others = await index.remove(entry => cardPlaceKey(entry) === ofPart && entry.chain === chain)
           for (const entry of others)
             clock.disarm(cardTimerKey(entry))
@@ -518,8 +664,11 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
         }
         continue
       }
+      // A stopped chain sets no timer, also from an event that passed the check of its runtime before the stop.
+      if (timer.chain && stoppedChains.value.includes(timer.chain))
+        continue
       // A timer that the card sets again keeps the record of a miss, until a time comes on time.
-      const { missed } = (await index.list()).find(entry => cardTimerKey(entry) === key) ?? {}
+      const { missed } = await index.get(key) ?? {}
       const entry: NamedTimer = { ...place, name, ...timer, ...last, enabledId: cardOfKind(recipes.usable, place.kind)?.recipe.enabledId, characterId: sessions.sessionMetas[place.sessionId]?.characterId, ...(missed !== undefined ? { missed } : {}) }
       await index.set(entry)
       armTimer(userId, entry)
@@ -605,7 +754,10 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     }
     const moved = await timersOf(userId).update(entry => cardPlaceKey(entry) === ofPart, entry => ({ ...entry, sessionId: fresh.sessionId, messageId: fresh.messageId, partId: fresh.partId, characterId: timer.characterId }))
     for (const next of moved) {
-      if (armable(next) && next.name !== timer.name)
+      // A question that a timer of the part kept comes back on the new part, as it does at a start.
+      if (next.asking && next.name !== undefined && next.name !== timer.name)
+        restoreAsking(userId, { ...next, name: next.name })
+      else if (armable(next) && next.name !== timer.name)
         armTimer(userId, next)
     }
     return fresh
@@ -670,23 +822,20 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     // The context that runs the timers now fires the timer again, and keeps its entry.
     if (!mine())
       return
-    // The card set the timer again when its entry has another time now.
-    const left = (await index.list()).find(entry => cardTimerKey(entry) === placed && entry.at === timer.at)
-    // A next time that waits for the owner keeps the entry with its question, so a restart asks again without the event.
-    // The entry leaves when the question leaves, through `closeKept`.
+    // The card set the timer again when its entry has another time now. Only the entry with the time that fired leaves or
+    // stalls, because the card can write a new time under its key while this fire ends.
+    const fired = (entry: CardTimerEntry) => cardTimerKey(entry) === placed && entry.at === timer.at && entry.asking === undefined
+    const left = (await index.list()).find(fired)
+    // A next time that waits for the owner keeps the entry with its question, through `keepAsking`, so a restart asks
+    // again without the event. The entry leaves when the question leaves, through `closeKept`.
     const asking = runtimes.get(cardPlaceKey(place))?.runtime.askingFor(timer.name, timer.chain)
     settle(place)
-    if (left && asking) {
-      await index.set({ ...left, asking })
-      await publishTimers(userId)
-      return
-    }
-    if (!left)
+    if (!left || asking)
       return
     if (missed || failed)
-      await index.set({ ...left, stalled: failed ? 'failed' : 'missed' })
+      await index.update(fired, entry => ({ ...entry, stalled: failed ? 'failed' : 'missed' }))
     else
-      await index.remove(entry => cardTimerKey(entry) === placed)
+      await index.remove(fired)
     await publishTimers(userId)
   }
 
@@ -721,6 +870,8 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       state: raw.state,
       text: raw.text,
       characterId: sessions.sessionMetas[timer.sessionId]?.characterId,
+      // A stop names the chain, so an old timer gets one as a timer that a card sets now does.
+      chain: timer.chain ?? nanoid(),
     }
     await index.remove(entry => cardTimerKey(entry) === key)
     await index.set(named)
@@ -768,25 +919,27 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
    * Stops a timer that a list shows, or removes a stalled one. A stop outside the card stops the chain of the timer, so
    * the other timers of its chain go in the same change of the index. The card gets the event of each with
    * `{ stopped: true }`, the named one first. The events bring no calls and set no timer, as a refusal does not.
-   * `recipeId` limits the stop to the timers of one recipe, for a recipe that runs in its own session. It returns
-   * whether a part of the card keeps the result of the stop of the named timer: a card whose chat is deleted has none,
-   * and a stop that its script fails on keeps nothing.
+   * `recipeId` limits the stop to the timers of one recipe, for a recipe that runs in its own session. See
+   * {@link CardTimerStop} for what it returns.
    */
-  async function stopTimer(key: string, recipeId?: string): Promise<boolean> {
+  async function stopTimer(key: string, recipeId?: string): Promise<CardTimerStop> {
     const userId = timersUserId
     if (!userId)
-      return false
+      return { status: 'not-running' }
     const index = timersOf(userId)
-    const timer = (await index.list()).find(entry => cardTimerKey(entry) === key)
+    const timer = await index.get(key)
     if (!timer || (recipeId !== undefined && recipeIdOfCardKind(timer.kind) !== recipeId))
-      return false
+      return { status: 'not-found' }
+    // The chain stops first, so an event of it that writes now sets nothing after the stop.
+    if (timer.chain)
+      markStopped(timer.chain)
     const ofPart = cardPlaceKey(timer)
     const removed = await index.remove(entry => cardTimerKey(entry) === key || (timer.chain !== undefined && cardPlaceKey(entry) === ofPart && entry.chain === timer.chain))
     for (const entry of removed)
       clock.disarm(cardTimerKey(entry))
     await publishTimers(userId)
     if (timer.name === undefined)
-      return false
+      return { status: 'stopped', card: 'gone', alsoStopped: [] }
     const place = { sessionId: timer.sessionId, messageId: timer.messageId, partId: timer.partId, kind: timer.kind }
     // An answer of its events can still be on its way, so the runtime drops what the chain sets after now.
     if (timer.chain)
@@ -800,7 +953,12 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     const results = await Promise.all(names.map(name => runtime.dispatch({ name, value: { stopped: true } }, 'answer', { quiet: true, endsTimer: true })))
     if (live)
       settle(place)
-    return (live || archived !== undefined) && results[0]?.status === 'done'
+    let card: 'notified' | 'gone' | 'failed' = 'gone'
+    if (results[0]?.status !== 'done')
+      card = 'failed'
+    else if (live || archived !== undefined)
+      card = 'notified'
+    return { status: 'stopped', card, alsoStopped: names.slice(1) }
   }
 
   /**
@@ -904,8 +1062,8 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     ownerTurn++
     clock.dispose()
     timersUserId = undefined
-    // The events of the cards go to the next context too. A question or a call that waits here gets no answer, so its
-    // card hears that it went elsewhere.
+    // The events of the cards go to the next context too. A question that waits here gets no answer, so its card hears
+    // that it went elsewhere. A call on its way finishes, and its answer runs there.
     for (const { runtime } of runtimes.values())
       runtime.release()
     runtimes.clear()
@@ -935,7 +1093,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     }))
   }
 
-  return { held, timers, dispatch, decide, stopTimer, keepPartTimers, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
+  return { held, timers, timersReady, stoppedChains, dispatch, decide, stopTimer, keepPartTimers, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
 }, {
   synced: {
     // The runtimes, their calls, and the timers live in the one context that holds `card-timers`, so each part runs once.

@@ -8,8 +8,9 @@ const CLOCK_CHECK_MS = millisecondsInMinute
 
 /**
  * Fires each timer at its time, by key. A timer counts only the time that the device is awake, and a delay past 24.8
- * days overflows. So each timer reads the clock at least once a minute and again before it fires: it fires within a
- * minute of its time, and never before its time after the clock goes back.
+ * days overflows. So each timer reads the clock about once a minute and again before it fires: it fires within a
+ * minute of its time, and never before its time after the clock goes back. A browser aligns the timers of a hidden
+ * window to whole minutes, so the reads come less often there, but a timer still fires within a minute of its time.
  *
  * `fire` learns whether the timer was missed: the clock read it more than one read after its time, because the app did
  * not run or the device slept then. Arming a key again replaces its timer, and `dispose` stops every timer.

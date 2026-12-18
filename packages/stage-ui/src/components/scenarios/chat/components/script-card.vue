@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { BubbleCardOwner, BubblePart } from '../../../../libs/bubble-cards'
-import type { CardDispatchResult, CardHandEffects, CardHeldUse, CardPartHost, CardTimer } from '../../../../libs/bubble-cards/part-runtime'
+import type { CardChainStop, CardDispatchResult, CardHandEffects, CardHeldUse, CardPartHost, CardTimer } from '../../../../libs/bubble-cards/part-runtime'
 import type { CardEvent, CardScript } from '../../../../libs/bubble-cards/script'
 import type { CardEventPhase } from './card-node-view'
 
@@ -19,7 +19,7 @@ import { useBubbleCardContext } from '../../../../libs/bubble-cards'
 import { CARD_READ_LIMIT_BYTES, fetchForCard } from '../../../../libs/bubble-cards/card-fetch'
 import { readCardNode } from '../../../../libs/bubble-cards/card-node'
 import { CardTimerClock } from '../../../../libs/bubble-cards/card-timers'
-import { CardPartRuntime, livePartOf, timerEvent } from '../../../../libs/bubble-cards/part-runtime'
+import { CardPartRuntime, chainOfStop, livePartOf, timerEvent } from '../../../../libs/bubble-cards/part-runtime'
 import { useCardAsk } from '../../../../stores/chat/card-ask'
 import { cardNoticeSource, cardPlaceKey, useCardRuntimeStore } from '../../../../stores/chat/card-runtime'
 import { useChatSessionStore } from '../../../../stores/chat/session-store'
@@ -128,20 +128,27 @@ watch(() => node.value.tag === 'card' ? REDRAW_MS[node.value.attrs.redraw ?? '']
   onCleanup(() => clearInterval(timer))
 }, { immediate: true })
 
-/** The runtime of a preview, and the timers and the held use that it keeps in the view. */
+/**
+ * The runtime of a preview, and the timers and the held use that it keeps in the view. It stops a chain by the rule of
+ * the chat (see `chainOfStop`), with the timers and the stopped chains of this view.
+ */
 const previewTimers = new CardTimerClock()
+const previewTimerSet = new Map<string, CardTimer>()
+const previewStopped = new Set<string>()
 const previewEnded = shallowRef(false)
 const previewHeld = shallowRef<CardHeldUse>()
 const preview = context.preview ? createPreviewRuntime() : undefined
 onBeforeUnmount(() => {
   preview?.dispose()
   previewTimers.dispose()
+  previewTimerSet.clear()
 })
 // A preview that turns off, for example on an approval card that the owner decided, stops its timers and its held use.
 watch(() => context.preview, (on) => {
   if (!on) {
     preview?.dispose()
     previewTimers.dispose()
+    previewTimerSet.clear()
     previewHeld.value = undefined
   }
 })
@@ -149,6 +156,9 @@ watch(() => context.preview, (on) => {
 /** Arms a timer of the preview, which fires as a timer in the chat does, also for a missed time. */
 function armPreviewTimer(name: string, timer: CardTimer) {
   previewTimers.arm(name, timer.at, (missed) => {
+    // A timer that fires leaves the timers of the view, as a fired timer leaves the index in the chat.
+    if (previewTimerSet.get(name) === timer)
+      previewTimerSet.delete(name)
     const { event, options } = timerEvent(name, timer, missed)
     void preview?.dispatch(event, 'wake', options)
   })
@@ -163,15 +173,38 @@ function createPreviewRuntime() {
       if (change.ended) {
         previewEnded.value = true
         previewTimers.dispose()
+        previewTimerSet.clear()
       }
+      const chainStop: CardChainStop = { chains: [], stopped: [] }
       for (const [name, timer] of Object.entries(change.timers ?? {})) {
-        if (timer)
+        if (timer && (!timer.chain || !previewStopped.has(timer.chain))) {
+          previewTimerSet.set(name, timer)
           armPreviewTimer(name, timer)
-        else
-          previewTimers.disarm(name)
+          continue
+        }
+        const stopped = previewTimerSet.get(name)
+        previewTimerSet.delete(name)
+        previewTimers.disarm(name)
+        const chain = !timer && change.stop ? chainOfStop(stopped, change.stop) : undefined
+        if (!chain)
+          continue
+        previewStopped.add(chain)
+        chainStop.chains.push(chain)
+        for (const [other, entry] of [...previewTimerSet]) {
+          if (entry.chain !== chain)
+            continue
+          previewTimerSet.delete(other)
+          previewTimers.disarm(other)
+          chainStop.stopped.push(other)
+        }
       }
       if ('state' in change || change.text !== undefined)
         await context.update('state' in change ? change.state : props.part.state, change.text ?? props.part.text)
+      return chainStop.chains.length ? chainStop : undefined
+    },
+    chainStopped: chain => previewStopped.has(chain),
+    stopChain: (chain) => {
+      previewStopped.add(chain)
     },
     capability: (kind) => {
       const permission = recipe.value?.permissions?.find(entry => entry.kind === kind)

@@ -3,7 +3,8 @@ import type { CardTimerView } from '../../../stores/chat/card-runtime'
 
 import { AnimatedHeight, Button } from '@proj-airi/ui'
 import { useNow } from '@vueuse/core'
-import { millisecondsInHour, millisecondsInMinute, millisecondsInSecond } from 'date-fns/constants'
+import { differenceInMinutes } from 'date-fns'
+import { millisecondsInHour, millisecondsInSecond } from 'date-fns/constants'
 import { useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -17,6 +18,8 @@ const props = defineProps<{
   timers: readonly CardTimerView[]
   showRecipe: boolean
   onCard: boolean
+  /** The rows show the timers without a stop, for example on the card of an archived chat. */
+  readonly?: boolean
 }>()
 
 const KEY = 'stage.chat.timers'
@@ -29,19 +32,26 @@ const { whenOf } = useCardTimerLabels()
 // "Tomorrow" turns into "today", and "in 4 minutes" counts down, so the rows read the clock twice a minute.
 const now = useNow({ interval: 30 * millisecondsInSecond })
 
-/** The first line: the words of a repeating timer, or else when it fires. */
+/**
+ * The first line: the words of a repeating timer, or else when it fires. A timer that waits for the owner shows the
+ * next time that waits, because it fires no more itself.
+ */
 function titleOf(timer: CardTimerView) {
+  if (timer.asking)
+    return timer.asking.every ?? whenOf(timer.asking.at, now.value.getTime())
   return timerRepeats(timer) && timer.every ? timer.every : whenOf(timer.at, now.value.getTime())
 }
 
-/** A short mark after the title: why a stalled timer waits, or how soon a timer within the hour fires. */
+/** A short mark after the title: why a stalled timer waits, that a next time waits for the owner, or how soon it fires. */
 function markOf(timer: CardTimerView) {
   if (timer.stalled)
     return t(`${KEY}.stalled.${timer.stalled}`)
+  if (timer.asking)
+    return t(`${KEY}.waiting`)
   const left = timer.at - now.value.getTime()
   if (left <= 0 || left > millisecondsInHour)
     return undefined
-  return new Intl.RelativeTimeFormat(locale.value, { numeric: 'auto' }).format(Math.ceil(left / millisecondsInMinute), 'minute')
+  return new Intl.RelativeTimeFormat(locale.value, { numeric: 'auto' }).format(differenceInMinutes(timer.at, now.value, { roundingMethod: 'ceil' }), 'minute')
 }
 
 /** The second line: the recipe, the text of the card, the next time, the last miss, and the conversation. */
@@ -50,7 +60,7 @@ function detailsOf(timer: CardTimerView) {
   return [
     props.showRecipe ? recipes.recipes.find(recipe => recipe.id === timer.recipeId)?.name : undefined,
     timer.text,
-    timerRepeats(timer) && timer.every && !timer.stalled ? t(`${KEY}.next`, { when: whenOf(timer.at, now.value.getTime()) }) : undefined,
+    timerRepeats(timer) && timer.every && !timer.stalled && !timer.asking ? t(`${KEY}.next`, { when: whenOf(timer.at, now.value.getTime()) }) : undefined,
     timer.missed !== undefined && timer.stalled !== 'missed' ? t(`${KEY}.missed`, { when: whenOf(timer.missed, now.value.getTime()) }) : undefined,
     title ? t(`${KEY}.in`, { title }) : undefined,
   ].filter(Boolean).join(' · ')
@@ -66,18 +76,18 @@ const { holdLeavingItem } = useListReorderMotion({
 
 <template>
   <!-- The fill follows the rows as they move. On a card, the card is the fill. -->
-  <AnimatedHeight ref="box" :class="props.onCard ? [] : ['rounded-xl', 'bg-neutral-100 dark:bg-neutral-800/70']">
+  <AnimatedHeight ref="box" :class="props.onCard ? [] : ['rounded-lg', 'bg-neutral-100 dark:bg-neutral-900/60']">
     <TransitionGroup
       v-bind="LIST_ROW_TRANSITION"
       tag="ul"
-      :class="['relative m-0 list-none', props.onCard ? 'flex flex-col gap-2.5' : 'p-1']"
+      :class="['relative m-0 list-none flex flex-col', props.onCard ? 'gap-2.5' : 'gap-1 p-1.5']"
       @before-leave="holdLeavingItem"
     >
       <li
         v-for="timer in props.timers"
         :key="timer.key"
         :data-timer-key="timer.key"
-        :class="['flex items-center', 'gap-3', props.onCard ? 'px-0.5' : 'rounded-lg px-3 py-2']"
+        :class="['flex items-center', 'gap-3', props.onCard ? 'px-0.5' : 'px-2 py-1.5']"
       >
         <div :class="['min-w-0 flex flex-1 flex-col', 'gap-0.5']">
           <span :class="['flex items-baseline', 'gap-1.5', props.onCard ? 'text-[13px]' : 'text-sm', 'font-medium', 'text-neutral-800 dark:text-neutral-100']">
@@ -91,6 +101,7 @@ const { holdLeavingItem } = useListReorderMotion({
           </span>
         </div>
         <Button
+          v-if="!props.readonly"
           size="sm"
           :icon="timer.stalled ? 'i-mingcute:close-line' : 'i-mingcute:stop-circle-line'"
           :label="timer.stalled ? t(`${KEY}.remove`) : t(`${KEY}.stop`)"

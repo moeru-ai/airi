@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import type { CardTimerView } from '../../../stores/chat/card-runtime'
 
-import { AnimatedHeight } from '@proj-airi/ui'
+import { AnimatedHeight, Skeleton } from '@proj-airi/ui'
+import { usePreferredReducedMotion } from '@vueuse/core'
+import { storeToRefs } from 'pinia'
 import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CardTimerRows from './card-timer-rows.vue'
 
 import { LIST_ROW_TRANSITION, useListReorderMotion } from '../../../composables/use-list-reorder-motion'
-import { timerRepeats } from '../../../stores/chat/card-runtime'
+import { timerRepeats, useCardRuntimeStore } from '../../../stores/chat/card-runtime'
 
 const props = withDefaults(defineProps<{
   timers: readonly CardTimerView[]
@@ -21,11 +23,16 @@ const props = withDefaults(defineProps<{
    * and no fill of their own. A list on a page keeps its rows on a fill.
    */
   onCard?: boolean
-}>(), { grouped: true, showRecipe: true, onCard: false })
+  /** The rows show the timers without a stop, for example on the card of an archived chat. */
+  readonly?: boolean
+}>(), { grouped: true, showRecipe: true, onCard: false, readonly: false })
 
 const KEY = 'stage.chat.timers'
 
 const { t } = useI18n()
+// Until a context reads the timers after a start, the list holds one row of skeleton in place of "no timers".
+const { timersReady } = storeToRefs(useCardRuntimeStore())
+const reducedMotion = usePreferredReducedMotion()
 
 const groups = computed(() => {
   const sorted = [...props.timers].sort((a, b) => a.at - b.at)
@@ -57,7 +64,13 @@ const { holdLeavingItem } = useListReorderMotion({
         :class="['relative flex flex-col', props.onCard ? 'gap-3.5' : 'gap-3']"
         @before-leave="holdLeavingItem"
       >
-        <p v-if="props.timers.length === 0" key="empty" :class="['m-0', props.onCard ? 'px-0.5 py-1' : 'px-1 py-2', 'text-sm', 'text-neutral-500 dark:text-neutral-400']">
+        <Skeleton
+          v-if="props.timers.length === 0 && !timersReady"
+          key="loading"
+          :animation="reducedMotion === 'reduce' ? 'none' : 'pulse'"
+          :class="['w-full', props.onCard ? 'h-9 rounded-md' : 'h-13 rounded-lg']"
+        />
+        <p v-else-if="props.timers.length === 0" key="empty" :class="['m-0', props.onCard ? 'px-0.5 py-1' : 'px-1 py-2', 'text-sm', 'text-neutral-500 dark:text-neutral-400']">
           {{ t(`${KEY}.empty`) }}
         </p>
         <section v-for="group in groups" :key="group.id" :data-timer-group="group.id" :class="['flex flex-col', 'gap-1.5']">
@@ -68,7 +81,7 @@ const { holdLeavingItem } = useListReorderMotion({
             <span :class="[group.icon, 'text-sm']" aria-hidden="true" />
             {{ t(`${KEY}.groups.${group.id}`) }}
           </h3>
-          <CardTimerRows :timers="group.timers" :show-recipe="props.showRecipe" :on-card="props.onCard" />
+          <CardTimerRows :timers="group.timers" :show-recipe="props.showRecipe" :on-card="props.onCard" :readonly="props.readonly" />
         </section>
       </TransitionGroup>
     </div>
