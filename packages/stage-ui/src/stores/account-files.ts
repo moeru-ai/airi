@@ -19,6 +19,7 @@ import { SERVER_URL } from '../libs/server'
 import { backdropFileAdapter } from './account-files/backdrops'
 import { backgroundFileAdapter } from './account-files/backgrounds'
 import { mmdMotionFileAdapter } from './account-files/mmd-motions'
+import { stickerFileAdapter } from './account-files/stickers'
 import { useAuthStore } from './auth'
 import { useFeatureFlagsStore } from './feature-flags'
 import { useProfilesStore } from './profiles'
@@ -28,12 +29,10 @@ export { ACCOUNT_FILES_CHANNEL } from '../libs/account-sync/file-changes'
 export type { AccountFilesChange } from '../libs/account-sync/file-changes'
 
 /**
- * The local stores of the account files on this client.
- *
- * Stickers and journal or selfie backgrounds are not here. Each one needs data that the account file cannot hold: the
- * emotions of a sticker, and the character and prompt of a journal image.
+ * The local stores of the account files on this client. Data that the bytes and the name cannot hold, for example the
+ * emotions of a sticker or the character of a journal image, goes in the metadata of the file.
  */
-const adapters = [backgroundFileAdapter, backdropFileAdapter, mmdMotionFileAdapter]
+const adapters = [backgroundFileAdapter, backdropFileAdapter, stickerFileAdapter, mmdMotionFileAdapter]
 
 const client = createAccountFileClient({ serverUrl: SERVER_URL, fetch: authedFetch })
 

@@ -1,3 +1,4 @@
+import type { AccountFilesChange } from '../../libs/account-sync/file-changes'
 import type { StickerEntry } from '../../types/sticker'
 
 import { useCrossWindowChannel } from '@proj-airi/stage-shared/composables'
@@ -7,8 +8,12 @@ import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 
 import { chatStickers } from '../../assets/stickers'
-import { stickersRepo } from '../../database/repos/stickers.repo'
+import { recordAccountFileDeletion } from '../../database/repos/account-files.repo'
+import { STICKER_WRITE_LOCK, stickersRepo } from '../../database/repos/stickers.repo'
+import { ACCOUNT_FILES_CHANNEL } from '../../libs/account-sync/file-changes'
 import { StickerValidationError, validateStickerImage, validateStickerMetadata } from '../../libs/stickers/import'
+import { useAccountFilesStore } from '../account-files'
+import { CUSTOM_STICKER_PREFIX } from '../account-files/stickers'
 
 // The settings that this module reads and writes.
 defineProfileSetting('stickers', 'enabled', { syncGroup: 'preferences' })
@@ -74,7 +79,7 @@ export const useStickersStore = defineStore('stickers', () => {
         emotions: [...sticker.emotions],
         deleted: false,
       }),
-      ...overrides.value.filter(entry => entry.id.startsWith('custom-')),
+      ...overrides.value.filter(entry => entry.id.startsWith(CUSTOM_STICKER_PREFIX)),
     ].filter(entry => !entry.deleted)
   })
   const artwork = computed<Record<string, string>>(() => ({
@@ -100,6 +105,13 @@ export const useStickersStore = defineStore('stickers', () => {
         }
         overrides.value = records
         error.value = false
+        // A sticker that another device added arrives without its image. It downloads now, and the change message of
+        // the download loads the library again.
+        const stored = new Set(images.map(image => image.id))
+        for (const entry of records) {
+          if (entry.id.startsWith(CUSTOM_STICKER_PREFIX) && !entry.deleted && !stored.has(entry.assetId))
+            void useAccountFilesStore().fetchBytes('sticker', entry.assetId)
+        }
       }
       catch (cause) {
         error.value = true
@@ -113,10 +125,10 @@ export const useStickersStore = defineStore('stickers', () => {
     const metadata = validateStickerMetadata(name, emotions)
     if (file)
       await validateStickerImage(file)
-    const entry = await navigator.locks.request('airi:sticker-library-write', async () => {
+    const entry = await navigator.locks.request(STICKER_WRITE_LOCK, async () => {
       const builtin = chatStickers.find(sticker => sticker.id === id)
       const stored = await stickersRepo.get(id)
-      if ((stored?.deleted || (!stored && !builtin)) && !id.startsWith('custom-'))
+      if ((stored?.deleted || (!stored && !builtin)) && !id.startsWith(CUSTOM_STICKER_PREFIX))
         throw new StickerValidationError('missing')
       if (stored?.deleted)
         throw new StickerValidationError('missing')
@@ -125,8 +137,12 @@ export const useStickersStore = defineStore('stickers', () => {
       const assetId = file ? `image-${crypto.randomUUID()}` : stored?.assetId ?? builtin?.id
       if (!assetId)
         throw new StickerValidationError('image')
-      if (file)
+      if (file) {
         await stickersRepo.saveImage(assetId, file)
+        // The account drops the replaced image on the next sync. The device keeps it for the replies that showed it.
+        if (stored && id.startsWith(CUSTOM_STICKER_PREFIX))
+          await recordAccountFileDeletion({ kind: 'sticker', localId: stored.assetId })
+      }
       const saved = { id, assetId, ...metadata, deleted: false }
       await stickersRepo.save(saved)
       return saved
@@ -137,15 +153,18 @@ export const useStickersStore = defineStore('stickers', () => {
   }
 
   async function add(file: File, name: string, emotions: readonly string[]) {
-    const id = `custom-${crypto.randomUUID()}`
+    const id = `${CUSTOM_STICKER_PREFIX}${crypto.randomUUID()}`
     return save(id, name, emotions, file)
   }
 
   async function remove(id: string) {
-    await navigator.locks.request('airi:sticker-library-write', async () => {
+    await navigator.locks.request(STICKER_WRITE_LOCK, async () => {
       const entry = await stickersRepo.get(id) ?? entries.value.find(item => item.id === id)
       if (!entry)
         throw new StickerValidationError('missing')
+      // The account deletes its copy on the next sync. A missing sticker is never taken as a deletion.
+      if (id.startsWith(CUSTOM_STICKER_PREFIX))
+        await recordAccountFileDeletion({ kind: 'sticker', localId: entry.assetId })
       // Removing eligibility retains all image versions for history and already prepared requests.
       await stickersRepo.save({ ...entry, deleted: true })
     })
@@ -168,6 +187,12 @@ export const useStickersStore = defineStore('stickers', () => {
 
   watch(data, () => {
     void load().catch(() => {})
+  })
+  // The account sync added, changed, or removed a sticker, or its image arrived.
+  const { data: accountFilesChange } = useCrossWindowChannel<AccountFilesChange>(ACCOUNT_FILES_CHANNEL)
+  watch(accountFilesChange, (change) => {
+    if (change?.kind === 'sticker')
+      void load().catch(() => {})
   })
   void load().catch(() => {})
   onScopeDispose(() => {

@@ -524,7 +524,7 @@ pages:
       items:
         characters:
           title: Characters and chats
-          description: Your characters with their chats, memories, and model settings, the Live2D and VRM models you import, chat backgrounds, stage backgrounds, and MMD motions. Images in chats sync too. A deleted character stays restorable for 30 days. Stickers stay on this device.
+          description: Your characters with their chats, memories, and model settings, the Live2D and VRM models you import, chat backgrounds, stage backgrounds, and MMD motions. Images in chats, the stickers you import, and the journal and selfie images of your characters sync too. A deleted character stays restorable for 30 days.
         settings:
           title: Settings
           description: Your preferences, providers, and recipes. API keys sync too, and the server keeps them encrypted.
