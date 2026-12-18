@@ -26,13 +26,14 @@ Synchronizes small documents of one user between devices. It resolves conflicts 
 
 ## How to add a feature
 
-Each feature owns its tables and its routes. The server and the client share only the algorithm.
+Each feature owns its tables and its rules. The server and the client share the algorithm, the routes, and the change feed.
 
 Server, in `server/apps/api`:
 
-1. Declare two tables in the schema file of the feature, and generate the migration. Copy `server/apps/api/src/schemas/character-cards.ts` as the template. The tables need the columns of `FieldSyncTables` in `services/domain/field-sync/tables.ts`. The compiler rejects a table that misses one. The field table only appends rows, and its primary key includes `revision`. Its `value` column accepts `null`, which means that the revision removed the field.
-2. Create the service with `createFieldSyncStore(db, { documents, fields }, { validate, limits, history })`. Put every rule about the content in `validate`. Pass `history` to keep past revisions. Without it, the store keeps only the current value of each field.
-3. Write the routes of the feature. Call `list`, `push`, and `remove`, and parse the requests with `parseDocumentId`, `parsePushRequest`, and `parseDeleteRevision`. Call `history` and `snapshot` for routes that read past revisions, and parse their requests with `parseHistoryQuery` and `parseRevisionParam`.
+1. Add the category and its change set key to `documentChangeSetKeys` in `server/packages/server-sdk-shared/src/sync.ts`.
+2. Declare the tables with `defineFieldSyncTables('<name>')` in a schema file, and generate the migration. `schemas/account-documents.ts` is the example.
+3. Create the store with `createFieldSyncStore(db, { documents, fields }, { validate, limits, history, sync: { category } })`. Put every rule about the content in `validate`. Pass `history` to keep past revisions.
+4. Add the store to `createDocumentStores`, and its path to `documentRoutes`, in `services/domain/document-stores.ts`. The routes, the feed, the pushes, and the account deletion follow from there.
 
 Client, in `packages/stage-ui`:
 

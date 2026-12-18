@@ -1,4 +1,4 @@
-import type { SyncCategory, SyncChangesEvent, SyncDocument } from '@proj-airi/server-sdk-shared'
+import type { DocumentSyncCategory, SyncChangesEvent, SyncDocument } from '@proj-airi/server-sdk-shared'
 
 import type { Database } from '../../../libs/db'
 import type { RecordedChanges } from '../account-changes'
@@ -9,6 +9,7 @@ import { Buffer } from 'node:buffer'
 import { isDeepStrictEqual } from 'node:util'
 
 import { createConflictError, createPayloadTooLargeError } from '@proj-airi/backend-shared/http'
+import { documentChangeSetKeys } from '@proj-airi/server-sdk-shared'
 import { and, desc, eq, getTableName, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm'
 
 import { accountChanges } from '../../../schemas/account-changes'
@@ -52,7 +53,7 @@ export interface FieldSyncStoreOptions {
    * `ApiError` to reject the push. The store does not read field values, so
    * the feature owns every rule about their content.
    */
-  validate?: (fields: PushedField[]) => void
+  validate?: (fields: PushedField[], documentId: string) => void
   /**
    * Rejects a push with 413 when it makes the account exceed a limit. A push
    * that keeps the account at or below its earlier usage always passes, so an
@@ -69,9 +70,8 @@ export interface FieldSyncStoreOptions {
    * document to the devices of the account. See `server/docs/ai/adr/2026-12-06-account-change-feed.md`.
    */
   sync?: {
-    category: SyncCategory
-    /** The key of `SyncChangeSet` that carries the documents of this category. */
-    changeSetKey: 'characterCards' | 'characterMemories'
+    /** `documentChangeSetKeys` names the key of `SyncChangeSet` that carries the documents of the category. */
+    category: DocumentSyncCategory
   }
 }
 
@@ -168,7 +168,7 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
       event: {
         fromCursor: recorded.fromCursor,
         cursor: recorded.cursor,
-        changes: { chats: [], messages: [], [options.sync.changeSetKey]: [document] },
+        changes: { chats: [], messages: [], [documentChangeSetKeys[options.sync.category]]: [document] },
       },
     }
     for (const listener of pushListeners)
@@ -323,7 +323,7 @@ export function createFieldSyncStore(db: Database, tables: FieldSyncTables, opti
      * @returns The stored document after the write, and the keys that another device changed first.
      */
     async push(ownerId: string, documentId: string, pushed: PushedField[]) {
-      options.validate?.(pushed)
+      options.validate?.(pushed, documentId)
 
       let recorded: RecordedChanges | undefined
       const result = await db.transaction(async (tx) => {

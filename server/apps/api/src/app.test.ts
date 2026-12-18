@@ -1,3 +1,4 @@
+import { documentSyncCategories } from '@proj-airi/server-sdk-shared'
 import { describe, expect, it, vi } from 'vitest'
 
 import { buildApp } from './app'
@@ -16,8 +17,7 @@ function createTestDeps(webAppUrl = 'https://airi.moeru.ai') {
   return {
     db: { query: { user: { findFirst: vi.fn() } } } as never,
     attachmentService: {} as never,
-    characterCardService: { onSyncPush: vi.fn() } as never,
-    characterMemoryService: { onSyncPush: vi.fn() } as never,
+    documentStores: Object.fromEntries(documentSyncCategories.map(category => [category, { onSyncPush: vi.fn() }])) as never,
     characterService: {} as never,
     chatService: { onSyncOutcome: vi.fn() } as never,
     syncFeedService: {} as never,
@@ -46,6 +46,7 @@ function createTestDeps(webAppUrl = 'https://airi.moeru.ai') {
     requestLogService: {} as never,
     voicePackService: {} as never,
     displayModelService: {} as never,
+    accountFileService: { onSyncPush: vi.fn() } as never,
     providerCatalogService: {} as never,
     productEventService: {
       track: vi.fn(async () => undefined),

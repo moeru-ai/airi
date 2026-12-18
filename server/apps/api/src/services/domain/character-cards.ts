@@ -98,7 +98,7 @@ const CARD_HISTORY_MAX_BYTES = 64 * 1024 * 1024
 export function createCharacterCardService(db: Database) {
   return createFieldSyncStore(db, { documents: characterCards, fields: characterCardFields }, {
     validate: assertCardFields,
-    sync: { category: 'character-card', changeSetKey: 'characterCards' },
+    sync: { category: 'character-card' },
     limits: CARD_LIMITS,
     history: {
       revisionsPerKey: CARD_HISTORY_REVISIONS_PER_KEY,
