@@ -62,7 +62,10 @@ export function syncEndpoints(documents: readonly { path: string, category: Extr
   ]
 }
 
-/** A 409 is a conflict that the device resolves, another 4xx is a refusal, a 5xx is a failure of the server. */
+/**
+ * A 409 is a conflict, another 4xx is a refusal, a 5xx is a failure of the server. A conflict is not a success:
+ * whether the device recovers depends on the route. See section 9 of `2026-12-06-account-change-feed.md`.
+ */
 export function syncOutcomeOf(status: number): SyncOutcome {
   if (status < 400)
     return 'success'

@@ -244,6 +244,20 @@ The API counts the sync for the Grafana dashboard `AIRI Account Sync` (`proj-air
 | `airi.sync.feed.lag` | app surface, read start | Changes of the account after the cursor of a feed read. This is how far a device is behind. |
 | `airi.sync.feed.items` | app surface, change set | Items that feed pages returned. |
 
+- A conflict (409) is not a success. Whether the device recovers on its own depends on the route:
+
+| Kind | What a 409 means | Recovers on its own |
+| --- | --- | --- |
+| `feed` | `SYNC_RESET_REQUIRED`: the cursor is not from this account. | Yes. The engine reads from 0 in the same run. |
+| `chat` | The chat is deleted in the account, or a message id belongs to another chat. | No. The session keeps its mark and is not sent again until it changes on the device. |
+| documents | A deletion named an old revision. A field conflict of a write comes in a 200 answer and is not counted here. | Yes. The next round reads the document and merges. |
+| `display-model`, `file` | On `complete`: the bytes have not reached storage. On reserve, rename, or delete: a final refusal. | On `complete`, the device tries again. Otherwise no. |
+
+- Blind spots. The metrics see only REST requests that reach the API:
+  - The device backlog that waits to be sent, and a refused chat that the device does not send again. A refused chat shows as one 409 and then nothing.
+  - Chat writes over the WebSocket of released clients.
+  - Requests that fail before the API: offline, timeouts, proxy errors.
+  - Field conflicts inside a 200 answer of a document write.
 - The app surface comes from the `x-airi-app-surface` header (`web`, `desktop`, or `mobile`). `authedFetch` sends it to the API. A missing or unknown value is `unknown`, so a client cannot add a label value.
 - No label holds a user, chat, item, or route parameter id, and no metric holds content.
 - The device backlog that waits to be sent stays on the device. The metrics see it only as the push requests that follow.
