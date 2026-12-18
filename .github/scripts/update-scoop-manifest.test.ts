@@ -2,7 +2,7 @@ import type { GitHubRelease, LatestYml, ScoopManifest } from './update-scoop-man
 
 import { describe, expect, it } from 'vitest'
 
-import { buildManifestUpdate, parseLatestYml, parseRelease, selectReleaseAssets } from './update-scoop-manifest'
+import { buildManifestUpdate, parseLatestYml, parseManifest, parseRelease, selectReleaseAssets } from './update-scoop-manifest'
 
 const SHA256 = 'b9a035db12d2469774cb0e8d4cad6f916cce47e0731981a260a84a0812750714'
 const OLD_SHA256 = '42a3b620322bcc30d6a5af7920e9bec734d4835d7dc7183321dacc5948c8dde6'
@@ -173,6 +173,43 @@ describe('parseLatestYml', () => {
       sha2: SHA256,
       sha512: 'abc==',
     })
+  })
+})
+
+describe('parseManifest', () => {
+  it('keeps the existing key order and unknown fields', () => {
+    const input = {
+      version: '0.15.4',
+      description: 'A self-hosted AI companion desktop app with voice chat and game integrations',
+      architecture: {
+        '64bit': {
+          url: `${INSTALLER_URL}#/dl.7z`,
+          hash: OLD_SHA256,
+        },
+      },
+      pre_install: ['Expand-7zipArchive "$dir\\`$PLUGINSDIR\\app-64.7z" "$dir"'],
+      checkver: 'github',
+      autoupdate: {
+        architecture: {
+          '64bit': {
+            url: 'https://github.com/moeru-ai/airi/releases/download/v$version/AIRI-$version-windows-x64-setup.exe#/dl.7z',
+          },
+        },
+        hash: {
+          url: '$baseurl/latest-x64.yml',
+          regex: 'sha512:\\s$base64',
+        },
+      },
+    }
+
+    const parsed = parseManifest(input)
+
+    expect(Object.keys(parsed)).toEqual(['version', 'description', 'architecture', 'pre_install', 'checkver', 'autoupdate'])
+    expect(parsed).toEqual(input)
+  })
+
+  it('rejects a manifest without architecture', () => {
+    expect(() => parseManifest({ version: '0.15.4' })).toThrow()
   })
 })
 

@@ -87,6 +87,25 @@ export function parseRelease(value: unknown): GitHubRelease {
   return v.parse(GitHubReleaseSchema, value)
 }
 
+export function parseManifest(value: unknown): ScoopManifest {
+  const manifest = v.parse(ScoopManifestSchema, value)
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    return manifest
+
+  const entries = new Map(Object.entries(manifest))
+  const ordered: Record<string, unknown> = {}
+  for (const key of Object.keys(value)) {
+    if (!entries.has(key))
+      continue
+    ordered[key] = entries.get(key)
+    entries.delete(key)
+  }
+  for (const [key, entry] of entries)
+    ordered[key] = entry
+
+  return ordered as ScoopManifest
+}
+
 export function selectReleaseAssets(release: GitHubRelease): { version: string, installer: GitHubAsset, latestYml: GitHubAsset } {
   const version = release.tag_name.replace(/^v/, '')
   if (version.length === 0)
@@ -191,8 +210,7 @@ async function fetchLatestYml(asset: GitHubAsset, token: string | undefined): Pr
 }
 
 async function readManifest(): Promise<ScoopManifest> {
-  const value: unknown = JSON.parse(await readFile(MANIFEST_PATH, 'utf8'))
-  return v.parse(ScoopManifestSchema, value)
+  return parseManifest(JSON.parse(await readFile(MANIFEST_PATH, 'utf8')))
 }
 
 async function main(): Promise<void> {
