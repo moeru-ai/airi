@@ -280,6 +280,9 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
       await chatSession.adoptUnsentChanges()
     }
     await ensureEngine().run(contextOf(userId))
+    // A provider deletion that failed waits in its queue. Each run tries it again.
+    if (settingsEnabled.value)
+      await useProviderConfigStore(pinia).sendQueuedDeletions()
   }
 
   onScopeDispose(() => {

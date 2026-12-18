@@ -153,7 +153,7 @@ describe('provider config store', () => {
     expect(store.replicaSyncState).toEqual({})
   })
 
-  it('sends no request and queues no deletion while the account sync carries the providers as settings', async () => {
+  it('sends no sync request while the account sync carries the providers as settings, and still sends a deletion', async () => {
     const store = installStore()
     store.attachAccountSync(true)
     store.providers[localProvider.id] = { ...localProvider, status: 'configured' }
@@ -165,9 +165,9 @@ describe('provider config store', () => {
 
     expect(mocks.service.listRemote).not.toHaveBeenCalled()
     expect(mocks.service.upsertRemote).not.toHaveBeenCalled()
-    expect(mocks.service.deleteRemote).not.toHaveBeenCalled()
-    expect(store.pendingDeletes).toEqual({})
     expect(store.accountSyncPending).toBe(0)
+    await vi.waitFor(() => expect(mocks.service.deleteRemote).toHaveBeenCalledWith(mocks.client, localProvider.id))
+    await vi.waitFor(() => expect(store.pendingDeletes).toEqual({}))
   })
 
   it('sends a deletion that waited from before the account sync through the provider routes', async () => {

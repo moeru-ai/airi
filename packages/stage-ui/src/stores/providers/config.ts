@@ -675,8 +675,9 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     if (!provider)
       return
 
-    // With the account sync, the removal of the entry is the deletion. The settings sync sends it.
-    if (isUserProvider(provider) && !accountSyncAttached.value)
+    // The provider routes send the deletion also with the account sync: a device without field history for the
+    // connection would take the account copy back before the removal of the entry reached the account.
+    if (isUserProvider(provider))
       pendingDeletes.value[providerId] = new Date().toISOString()
 
     delete providers.value[providerId]
