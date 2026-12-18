@@ -121,4 +121,19 @@ describe('createDocumentCollectionKind', () => {
 
     expect(fetch).not.toHaveBeenCalled()
   })
+
+  it('keeps the sync state of a document that the device does not sync now', async () => {
+    const mirror = memoryMirror({ ready: true, documents: { preferences: documentOf('preferences', 1, 'a') } })
+    const states = memoryStates()
+    const providers = { revision: 3, fields: { '/name': { revision: 3, value: 'kept' } } }
+    states.states.set(`${RECIPES_FEED.name}/owner`, { documents: { providers } })
+    const { collection } = localCollection({ local: { preferences: { '/name': 'a' } } })
+    collection.documentIds = () => new Set(['preferences'])
+    const kind = createDocumentCollectionKind({ collection, mirror, states, serverUrl: 'https://example.com', fetch: vi.fn(), onChanged: vi.fn() })
+
+    await kind.push(context)
+
+    expect(states.states.get(`${RECIPES_FEED.name}/owner`)?.documents.providers).toEqual(providers)
+    expect(states.states.get(`${RECIPES_FEED.name}/owner`)?.documents.preferences?.revision).toBe(1)
+  })
 })

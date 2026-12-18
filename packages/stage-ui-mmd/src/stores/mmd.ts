@@ -202,17 +202,22 @@ export const useMMD = defineStore('mmd', () => {
   /**
    * Persists a VMD file to IndexedDB and adds it to the synced list.
    *
-   * Re-importing the same name overwrites the stored file (same id) so the
-   * list stays stable.
+   * Re-importing the same name replaces the motion in place in the list. The new file gets a new id, because a
+   * synced file keeps its bytes for its id: other devices then download the new file. Selections keep the name.
    */
   async function addMotion(file: File): Promise<MMDMotionDescriptor> {
     const name = file.name.replace(/\.vmd$/i, '')
     const existing = availableMotions.value.find(motion => motion.name === name)
-    const id = existing?.id ?? `${MOTION_STORAGE_PREFIX}${nanoid()}`
+    const id = `${MOTION_STORAGE_PREFIX}${nanoid()}`
 
     await mmdMotionFiles.put({ id, name, file })
-    if (!existing)
-      availableMotions.value = [...availableMotions.value, { id, name }]
+    availableMotions.value = existing
+      ? availableMotions.value.map(motion => motion.id === existing.id ? { id, name } : motion)
+      : [...availableMotions.value, { id, name }]
+    if (existing) {
+      await motionFileSync?.recordRemoval(existing.id)
+      await mmdMotionFiles.remove(existing.id)
+    }
 
     return { id, name }
   }

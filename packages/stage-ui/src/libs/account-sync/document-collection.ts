@@ -76,12 +76,17 @@ export function createDocumentCollectionKind(options: {
       return { pending: 0, refused: [] }
 
     const mirrored = createMirroredDocumentClient({ base, feed, accountId: context.userId, store: mirror, isCurrent: context.isCurrent })
-    const client = collection.documentIds ? onlyDocuments(mirrored, collection.documentIds) : mirrored
+    const ids = collection.documentIds?.()
+    const client = ids ? onlyDocuments(mirrored, () => ids) : mirrored
+    const stored = await states.getState(feed.name, context.userId) ?? { documents: {} }
+    // A document that this device does not sync now keeps its sync state. Without it, the first run after its switch
+    // turns on again finds a change on both sides of each field, and the account value replaces the local edit.
+    const kept = Object.fromEntries(Object.entries(stored.documents).filter(([id]) => ids && !ids.has(id)))
     const { refused } = await synchronize({
       client,
-      state: await states.getState(feed.name, context.userId) ?? { documents: {} },
+      state: { documents: Object.fromEntries(Object.entries(stored.documents).filter(([id]) => !(id in kept))) },
       isCurrent: context.isCurrent,
-      saveState: state => states.saveState(feed.name, context.userId, state),
+      saveState: state => states.saveState(feed.name, context.userId, { documents: { ...kept, ...state.documents } }),
       readLocal: collection.readLocal,
       readDeleted: collection.readDeleted,
       applyLocal: collection.applyLocal,
