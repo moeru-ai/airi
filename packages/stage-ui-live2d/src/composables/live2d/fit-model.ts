@@ -1,28 +1,26 @@
 import type { MaybeRefOrGetter } from 'vue'
 
-import { isStageWeb } from '@proj-airi/stage-shared'
+import { isStageCapacitor, isStageWeb } from '@proj-airi/stage-shared'
 import { breakpointsTailwind, useBreakpoints } from '@vueuse/core'
 import { computed, toValue } from 'vue'
 
 const breakpoints = useBreakpoints(breakpointsTailwind)
-const startingOffsetY = computed(() => {
-  if (isStageWeb()) // showing upper half of the body in landscape, 3/4 in portrait, in web targets
-    return breakpoints.smallerOrEqual('md').value ? 0.75 : 1
-  return 1 // upper half
-})
+const narrowWeb = breakpoints.smallerOrEqual('md')
 
-/**
- *  Normalizes the model so that user `scale == 1` means twice the viewport height,
- *  and the model centered horizontally when `position.x == 0`,
- *  showing upper half of the body when `position.y == 0`
- */
+/** Fit the model to twice the canvas size and center it horizontally. */
 export function useFitModel(
   canvasDim: MaybeRefOrGetter<{ width: number, height: number }>,
   modelDim: MaybeRefOrGetter<{ width: number, height: number }>,
+  usesPortraitAnchor: MaybeRefOrGetter<boolean>,
 ) {
   const normalizedParam = computed(() => {
     const canvas = toValue(canvasDim)
     const model = toValue(modelDim)
+
+    const portraitPhone = canvas.width < breakpointsTailwind.md && canvas.height > canvas.width
+    const raised = isStageWeb()
+      ? narrowWeb.value
+      : isStageCapacitor() && portraitPhone && toValue(usesPortraitAnchor)
 
     const heightScale = (canvas.height / model.height * 2)
     const widthScale = (canvas.width / model.width * 2)
@@ -34,7 +32,7 @@ export function useFitModel(
     return {
       scale: minScale,
       x: canvas.width / 2,
-      y: canvas.height * startingOffsetY.value,
+      y: canvas.height * (raised ? 0.75 : 1),
     }
   })
 
