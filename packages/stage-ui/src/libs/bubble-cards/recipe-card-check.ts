@@ -72,14 +72,20 @@ export interface RecipeCardCheck {
  * the problems and fixes the cards or the data.
  *
  * A part has no state when a tool makes it, so each check reads `state` as `null`.
+ *
+ * With `advice`, the check runs for a part that a recipe shows, and two kinds of findings go to `advice` instead of the
+ * problems: an action whose example changes nothing, because the data of a real part can leave it nothing to do, and a
+ * timer that repeats without the capability `timers` or the words `every`, because a recipe from before that rule
+ * still draws and needs a change, not a stop.
  */
-export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], capabilities: readonly string[] = []): Promise<string[]> {
+export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], capabilities: readonly string[] = [], options: { advice?: string[] } = {}): Promise<string[]> {
   if (cards.length === 0)
     return []
   if (!module)
     return cards.map(card => `The card "${card.name}" needs a module that exports \`cards.${card.name}\`.`)
   return withModule(module, async (script) => {
     const problems: string[] = []
+    const proposalOnly = options.advice ?? problems
     for (const card of cards) {
       const view = script.explainView(card.data, null, card.name)
       if ('problem' in view) {
@@ -118,7 +124,7 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       for (const { event, state: queued, action, fromTimer } of queue) {
         const phase = event.value && typeof event.value === 'object' && 'phase' in event.value ? event.value.phase : undefined
         // An action can share its name with a button and take a value of another shape, so its example runs on its own.
-        const key = `${action ? 'action' : 'element'}:${event.name}:${JSON.stringify(phase ?? 'press')}`
+        const key = `${action ? 'action' : fromTimer !== undefined ? 'timer' : 'element'}:${event.name}:${JSON.stringify(phase ?? 'press')}`
         if (seen.has(key))
           continue
         if (seen.size === MAX_CHECKED_EVENTS)
@@ -136,7 +142,7 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
         // An action runs when the owner asks the character in words. An action that its own example leaves without an
         // effect is one that `on` does not take, so the character presses it and nothing happens.
         if (action && !outcome.effects)
-          problems.push(`Card "${card.name}": the action "${event.name}" with its example ${JSON.stringify(event.value ?? null)} returns nothing from \`on\`, so it changes nothing when you send it. Make \`on\` take this value, or give the parameters and the example the value that \`on\` reads from \`event.value\`.`)
+          proposalOnly.push(`Card "${card.name}": the action "${event.name}" with its example ${JSON.stringify(event.value ?? null)} returns nothing from \`on\`, so it changes nothing when you send it. Make \`on\` take this value, or give the parameters and the example the value that \`on\` reads from \`event.value\`.`)
         if (outcome.effects?.store)
           stored = outcome.effects.store.value
         if (phase === 'move')
@@ -152,11 +158,11 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
         ]
         for (const [effect, capability, use] of needs) {
           if (effect && !capabilities.includes(capability))
-            problems.push(`Card "${card.name}": \`on\` ${use} on "${event.name}", so the recipe must declare the capability "${capability}" in permissions, with its purpose.`)
+            (capability === 'timers' ? proposalOnly : problems).push(`Card "${card.name}": \`on\` ${use} on "${event.name}", so the recipe must declare the capability "${capability}" in permissions, with its purpose.`)
         }
         // A timer that comes again shows its words in the question of the card when it is set, and in the list of timers.
         if (wake && fromTimer && !wake.every)
-          problems.push(`Card "${card.name}": the event "${event.name}" of a timer sets the timer "${wake.name}", so it comes again. Give that wake \`every\` wherever the card sets it, the words for when it comes, for example \`every: "weekdays at 07:00"\`.`)
+          proposalOnly.push(`Card "${card.name}": the event "${event.name}" of a timer sets the timer "${wake.name}", so it comes again. Give that wake \`every\` wherever the card sets it, the words for when it comes, for example \`every: "weekdays at 07:00"\`.`)
         if (wake) {
           const at = 'at' in wake ? wake.at : Date.now() + wake.after
           queue.push({ event: { name: wake.name, value: wake.value }, state: outcome.effects?.update ? outcome.effects.update.state : state, fromTimer: at })

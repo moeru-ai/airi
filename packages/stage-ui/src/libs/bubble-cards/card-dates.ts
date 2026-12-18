@@ -27,6 +27,12 @@ export interface CardWallTime {
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
+/**
+ * The calendars that read as numbers. Intl gives other calendars a month name, as the Hebrew one, or a year of an era,
+ * as the Japanese one, so a card would read wrong dates from them.
+ */
+const CALENDARS = ['gregory', 'chinese', 'dangi']
+
 /** A format for each calendar and time zone, because a new `Intl.DateTimeFormat` costs much more than a format. */
 const calendarFormats = new Map<string, Intl.DateTimeFormat>()
 
@@ -47,6 +53,10 @@ function checked<T extends Date>(date: T, timeZone: string | undefined) {
  */
 export function dateParts(at: number, options: { timeZone?: string, calendar?: string } = {}): CardDateParts {
   const { timeZone, calendar } = options
+  if (!Number.isFinite(at))
+    throw new RangeError('dates.parts takes a moment in milliseconds since the epoch, for example Date.now().')
+  if (calendar !== undefined && !CALENDARS.includes(calendar))
+    throw new RangeError(`"${calendar}" is not a calendar of dates. Use one of ${CALENDARS.join(', ')}.`)
   if (!calendar || calendar === 'gregory') {
     const date = checked(timeZone ? new TZDate(at, timeZone) : new Date(at), timeZone)
     return { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate(), hour: date.getHours(), minute: date.getMinutes(), second: date.getSeconds(), weekday: date.getDay() }
@@ -57,9 +67,6 @@ export function dateParts(at: number, options: { timeZone?: string, calendar?: s
   let format = calendarFormats.get(key)
   if (!format) {
     format = new Intl.DateTimeFormat(`en-u-ca-${calendar}`, { timeZone, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23', weekday: 'short' })
-    // An unknown calendar falls back to the Gregorian one, so the card gets an error instead of wrong dates.
-    if (format.resolvedOptions().calendar !== calendar)
-      throw new RangeError(`"${calendar}" is not a calendar, for example "chinese".`)
     calendarFormats.set(key, format)
   }
   const parts = Object.fromEntries(format.formatToParts(at).map(part => [part.type, part.value]))
@@ -85,6 +92,8 @@ export function dateParts(at: number, options: { timeZone?: string, calendar?: s
  * // => 1797548400000
  */
 export function atWallTime(wall: CardWallTime, timeZone?: string): number {
+  if (![wall?.year, wall?.month, wall?.day].every(Number.isFinite))
+    throw new RangeError('dates.at takes { year, month, day } as numbers, with hour, minute, and second if you need them.')
   const fields = [wall.year, wall.month - 1, wall.day, wall.hour ?? 0, wall.minute ?? 0, wall.second ?? 0] as const
   return checked(timeZone ? new TZDate(...fields, timeZone) : new Date(...fields), timeZone).getTime()
 }

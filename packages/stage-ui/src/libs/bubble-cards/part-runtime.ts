@@ -69,10 +69,11 @@ export interface CardTimer {
 }
 
 /**
- * Why a use did not run: the owner said no, the recipe did not declare the capability, the card used its calls, or a
- * newer use of the card or a new version of its recipe took the place of one that waited for the owner.
+ * Why a use did not run: the owner said no, the recipe did not declare the capability, the card used its calls, a
+ * newer use of the card or a new version of its recipe took the place of one that waited for the owner, or the event
+ * came for a missed time, which makes no call.
  */
-export type CardRefusal = 'owner' | 'missing' | 'limit' | 'replaced'
+export type CardRefusal = 'owner' | 'missing' | 'limit' | 'replaced' | 'missed'
 
 /**
  * A change of the part. `timers` sets the timers of the part by name, or removes one with null. A part that ended keeps
@@ -194,6 +195,8 @@ const FREE_CALL_INTERVAL_MS = millisecondsInMinute
 /** A use that waits for the owner. */
 interface HeldUse {
   kind: CardHeldKind
+  /** The event that the answer of the use comes back as, which is the name of the timer for `timers`. */
+  event: string
   /** The purpose and the script of the recipe when the card asked. A use runs only while both stay. */
   purpose: string
   script: CardScript
@@ -269,6 +272,11 @@ export class CardPartRuntime {
     if (choice === 'always')
       await this.host.allowAlways(held.kind)
     return held.run()
+  }
+
+  /** Whether a use of `kind` waits for the owner with the event `event`, for example the next time of a timer. */
+  waits(kind: CardHeldKind, event: string) {
+    return this.held.some(use => use.kind === kind && use.event === event)
   }
 
   /** The owner stopped the timer `name` outside its card, so an answer of its chain that comes later sets no timer. */
@@ -417,6 +425,13 @@ export class CardPartRuntime {
       }
       this.use('timers', run, name, loaded.script, group, fromTimer, { at: timer.at, ...(timer.every ? { every: timer.every } : {}) })
     }
+    // A missed time makes no call. The card still hears that its ask or its fetch did not run, so it does not wait.
+    if (missed && !quiet) {
+      if (effects.ask)
+        void this.refuse(effects.ask.name ?? 'answer', 'missed', fromTimer)
+      if (effects.fetch)
+        void this.refuse(effects.fetch.name, 'missed', fromTimer)
+    }
     if (askCall) {
       const { prompt, name = 'answer', taken } = askCall
       if (taken)
@@ -456,7 +471,12 @@ export class CardPartRuntime {
 
   /** Runs a use of a capability, or holds it for the owner. A recipe without the capability gets a refusal. */
   private use(kind: CardHeldKind, run: () => Promise<void>, event: string, script: CardScript, group: number, fromTimer: CardDispatchOptions['fromTimer'], timer?: CardHeldUse['timer']) {
-    const refuse = (reason: CardRefusal) => this.refuse(event, reason, fromTimer).then(() => {})
+    const refuse = async (reason: CardRefusal) => {
+      // A refused next time leaves no timer behind. The timer that fired waits for this answer in the list of timers.
+      if (kind === 'timers')
+        await this.host.write({ timers: { [event]: null } })
+      await this.refuse(event, reason, fromTimer)
+    }
     const capability = this.host.capability(kind)
     if (capability === 'missing') {
       void refuse('missing')
@@ -477,7 +497,7 @@ export class CardPartRuntime {
     }
     const purpose = this.host.purpose(kind)
     const question: CardHeldUse = { kind, purpose, ...(timer ? { timer } : {}) }
-    this.held.push({ kind, purpose, script, run, refuse, question })
+    this.held.push({ kind, event, purpose, script, run, refuse, question })
     if (this.held.length === 1)
       this.host.hold(question)
   }

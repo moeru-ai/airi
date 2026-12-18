@@ -309,9 +309,16 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       : [])
   }
 
+  /**
+   * The fires of timers run one at a time, so two timers of a part that is gone move it to one new part. Each fire reads
+   * its timer from the index when it runs, because the part writes its state there after the timer was armed.
+   */
+  let fires: Promise<void> = Promise.resolve()
+
   function armTimer(userId: string, timer: NamedTimer) {
-    clock.arm(cardTimerKey(timer), timer.at, (missed) => {
-      fireTimer(userId, timer, missed).catch(error => console.warn('[cards] A timer did not fire:', error))
+    const key = cardTimerKey(timer)
+    clock.arm(key, timer.at, (missed) => {
+      fires = fires.then(() => fireTimer(userId, key, missed)).catch(error => console.warn('[cards] A timer did not fire:', error))
     })
   }
 
@@ -361,7 +368,9 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       await index.set(entry)
       armTimer(userId, entry)
     }
-    const followed = await index.update(entry => cardPlaceKey(entry) === ofPart, entry => ({ ...entry, ...last }))
+    // The other timers of the part follow its last state too. A timer that this change set has it already.
+    const set = new Set(Object.keys(change.timers ?? {}).map(name => cardTimerKey({ ...place, name })))
+    const followed = await index.update(entry => cardPlaceKey(entry) === ofPart && !set.has(cardTimerKey(entry)), entry => ({ ...entry, ...last }))
     if (change.timers || followed.length)
       await publishTimers(userId)
   }
@@ -442,18 +451,24 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
    * and no calls of the press before it, and the card decides what the miss means. A failed event does not run again,
    * because a script fails the same way on the same input.
    */
-  async function fireTimer(userId: string, timer: NamedTimer, missed: boolean) {
+  async function fireTimer(userId: string, key: string, missed: boolean) {
     if (timersUserId !== userId)
       return
+    const index = timersOf(userId)
+    const timer = (await index.list()).find(entry => cardTimerKey(entry) === key)
+    // A timer that moved to a new part, stopped, stalled, or was set to a later time while this fire waited has
+    // nothing to fire under this key now.
+    if (!timer || !armable(timer) || timer.at > Date.now())
+      return
     if (!ofRecipeNow(timer)) {
-      await dropTimers(userId, entry => cardTimerKey(entry) === cardTimerKey(timer))
+      await dropTimers(userId, entry => cardTimerKey(entry) === key)
       return
     }
     // A miss is recorded now, and a time on time clears the record of an older miss.
-    const { missed: _older, ...rest } = timer
+    const { missed: older, ...rest } = timer
     const firing: NamedTimer = missed ? { ...rest, missed: timer.at } : rest
-    const index = timersOf(userId)
-    await index.set(firing)
+    if (missed || older !== undefined)
+      await index.set(firing)
     const place = await placeOfTimer(userId, firing)
     await publishTimers(userId)
     // The timer waits for the next start, as the timer of a part that can come back.
@@ -470,17 +485,19 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       console.warn('[cards] The event of a timer failed:', error)
       failed = true
     }
+    // The card set the timer again when its entry has another time now.
+    const placed = cardTimerKey({ ...place, name: timer.name })
+    const left = (await index.list()).find(entry => cardTimerKey(entry) === placed && entry.at === timer.at)
+    // A next time that waits for the owner to allow it keeps the entry, so a restart fires it again and the card asks
+    // again. The answer writes the new time, and a refusal removes the timer.
+    const asking = runtimes.get(cardPlaceKey(place))?.runtime.waits('timers', timer.name) ?? false
     settle(place)
-    // The card set the timer again when its entry has another time now. A timer that waits for the owner to allow it
-    // leaves the old entry here, and the answer writes the new one.
-    const key = cardTimerKey({ ...place, name: timer.name })
-    const left = (await index.list()).find(entry => cardTimerKey(entry) === key && entry.at === timer.at)
-    if (!left)
+    if (!left || asking)
       return
     if (missed || failed)
       await index.set({ ...left, stalled: failed ? 'failed' : 'missed' })
     else
-      await index.remove(entry => cardTimerKey(entry) === key)
+      await index.remove(entry => cardTimerKey(entry) === placed)
     await publishTimers(userId)
   }
 

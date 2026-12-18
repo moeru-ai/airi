@@ -3,7 +3,7 @@ import type { QuickJSContext, QuickJSHandle, QuickJSRuntime } from 'quickjs-emsc
 import type { Emotion } from '../../constants/emotions'
 
 import { errorMessageFrom } from '@moeru/std'
-import { millisecondsInSecond } from 'date-fns/constants'
+import { maxTime, millisecondsInSecond } from 'date-fns/constants'
 import { getQuickJS, shouldInterruptAfterDeadline } from 'quickjs-emscripten'
 
 import { EMOTION_VALUES } from '../../constants/emotions'
@@ -176,11 +176,15 @@ export function effectsOf(value: unknown, notes: string[] = []): CardEffects | u
     const name = wake.name as string
     const every = textOf(wake.every)
     const timer = { name, value: wake.value, ...(every ? { every } : {}) }
+    // A time past the last time that a Date holds draws as an invalid date and fires at once, so it drops.
+    const at = typeof wake.at === 'number' ? wake.at : typeof wake.after === 'number' ? Date.now() + wake.after : Number.NaN
     if (wake.stop === true)
       effects.wake = { name, stop: true }
-    else if (typeof wake.at === 'number' && Number.isFinite(wake.at))
+    else if (!Number.isFinite(at) || at > maxTime)
+      notes.push(`The wake "${name}" drops: give \`at\` in milliseconds since the epoch, or \`after\` in milliseconds, within the dates that \`Date\` holds.`)
+    else if (typeof wake.at === 'number')
       effects.wake = { at: wake.at, ...timer }
-    else if (typeof wake.after === 'number' && Number.isFinite(wake.after))
+    else if (typeof wake.after === 'number')
       effects.wake = { after: Math.max(WAKE_MIN_MS, wake.after), ...timer }
   }
   const request = raw.fetch as Partial<Record<keyof CardFetchRequest, unknown>> | undefined

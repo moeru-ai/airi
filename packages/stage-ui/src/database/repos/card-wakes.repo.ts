@@ -80,7 +80,8 @@ export class CardTimerIndex {
    */
   async update(test: (timer: CardTimerEntry) => boolean, next: (timer: CardTimerEntry) => CardTimerEntry) {
     const entries = await this.load()
-    const changed = [...entries].filter(([, timer]) => test(timer)).map(([key, timer]) => [key, next(timer)] as const)
+    // A timer that `next` leaves as it was does not count, so an unchanged index is not saved again.
+    const changed = [...entries].filter(([, timer]) => test(timer)).map(([key, timer]) => [key, timer, next(timer)] as const).filter(([, timer, after]) => JSON.stringify(after) !== JSON.stringify(timer)).map(([key, , after]) => [key, after] as const)
     if (!changed.length)
       return []
     for (const [key] of changed)

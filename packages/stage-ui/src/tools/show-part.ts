@@ -17,10 +17,12 @@ export const SHOW_PART_TOOL_NAME = 'builtIn_showPart'
  * What the tool returns. The model reads it as JSON.
  * - `problems`: the part does not draw with its card. The model fixes the data and calls again.
  * - `shown`: the part shows in the reply. `part` is its id, which `builtIn_cardEvent` takes to name this part.
+ *   `advice` lists what the recipe needs to change to work in full, for example a timer that repeats without the
+ *   capability `timers`. The card shows anyway.
  */
 export type ShowPartResult
   = | { status: 'problems', problems: string[] }
-    | { status: 'shown', part: string, actions?: CardAction[] }
+    | { status: 'shown', part: string, actions?: CardAction[], advice?: string[] }
 
 const showPartParameters = strictObject({
   kind: pipe(string(), minLength(1), description('The kind of the part, one of the kinds that the description lists.')),
@@ -73,6 +75,7 @@ export async function createShowPartTool(recipes: readonly Recipe[], onShown: (p
       description: [
         'Shows a part in your reply, drawn by a card of a recipe. Use it when the steps of a recipe say to show something. The card draws the data, so the owner sees it instead of text.',
         'The result lists the actions of a card that has them. When the owner asks you to do something on the card, send one with builtIn_cardEvent.',
+        'The result can carry `advice`: what the recipe needs to change to work in full. Tell the owner, and change the recipe with builtIn_proposeRecipe when the owner wants it.',
         'The cards, with an example of their data:',
         ...cards.map(({ recipe, card, kind }) => `- ${kind} (recipe "${recipe.name}", card "${card.name}"): ${JSON.stringify(card.example.data)}`),
       ].join('\n'),
@@ -91,7 +94,8 @@ export async function createShowPartTool(recipes: readonly Recipe[], onShown: (p
         catch {
           return JSON.stringify({ status: 'problems', problems: ['The data is not JSON text.'] } satisfies ShowPartResult)
         }
-        const problems = await problemsOfRecipeCards(entry.recipe.module, [{ name: entry.card.name, data }], entry.recipe.permissions?.map(permission => permission.kind))
+        const advice: string[] = []
+        const problems = await problemsOfRecipeCards(entry.recipe.module, [{ name: entry.card.name, data }], entry.recipe.permissions?.map(permission => permission.kind), { advice })
         if (problems.length > 0)
           return JSON.stringify({ status: 'problems', problems } satisfies ShowPartResult)
         // The actions only tell the model what the card takes. A card whose actions do not list still shows.
@@ -102,7 +106,7 @@ export async function createShowPartTool(recipes: readonly Recipe[], onShown: (p
         // The call names the part now, so the model can send its events to this part later.
         const part = nanoid()
         onShown(part, entry.kind)
-        return JSON.stringify({ status: 'shown', part, ...(actions.length ? { actions } : {}) } satisfies ShowPartResult)
+        return JSON.stringify({ status: 'shown', part, ...(actions.length ? { actions } : {}), ...(advice.length ? { advice } : {}) } satisfies ShowPartResult)
       },
     }),
   ]
