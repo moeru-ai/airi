@@ -243,10 +243,44 @@ export const SyncFileSchema = v.object({
 
 export type SyncFile = v.InferOutput<typeof SyncFileSchema>
 
+/**
+ * An imported display model of the account directory in the change feed, without its bytes. A deleted model has
+ * `deletedAt` and keeps its other fields.
+ */
+export const SyncDisplayModelSchema = v.object({
+  id: NonEmptyStringSchema,
+  format: v.picklist(['live2d-zip', 'vrm']),
+  name: v.string(),
+  originalFilename: v.string(),
+  byteSize: v.number(),
+  sha256: NonEmptyStringSchema,
+  revision: v.number(),
+  createdAt: IsoTimeSchema,
+  updatedAt: IsoTimeSchema,
+  deletedAt: v.nullable(IsoTimeSchema),
+})
+
+export type SyncDisplayModel = v.InferOutput<typeof SyncDisplayModelSchema>
+
+/**
+ * A provider connection in the change feed, with its configuration and keys. Only the feed of its own account returns
+ * it. A pushed event never carries it, so a device reads the feed for it. `id` is the id that the client gave.
+ */
+export const SyncProviderSchema = v.object({
+  id: NonEmptyStringSchema,
+  definitionId: NonEmptyStringSchema,
+  config: v.record(v.string(), v.unknown()),
+  createdAt: IsoTimeSchema,
+  updatedAt: IsoTimeSchema,
+  deletedAt: v.nullable(IsoTimeSchema),
+})
+
+export type SyncProvider = v.InferOutput<typeof SyncProviderSchema>
+
 /** The kinds of data that the change feed can return. Later phases add kinds. */
-export const syncCategories = ['chat', 'message', ...documentSyncCategories, 'file'] as const
+export const syncCategories = ['chat', 'message', ...documentSyncCategories, 'file', 'display-model', 'provider'] as const
 export const SyncCategorySchema = v.picklist(syncCategories)
-export type SyncCategory = 'chat' | 'message' | DocumentSyncCategory | 'file'
+export type SyncCategory = 'chat' | 'message' | DocumentSyncCategory | 'file' | 'display-model' | 'provider'
 
 const optionalDocuments = v.optional(v.array(SyncDocumentSchema))
 
@@ -257,6 +291,8 @@ export const SyncChangeSetSchema = v.object({
   // No default, so a change set of an API from before a kind of document still parses, and a reader uses `?? []`.
   ...Object.fromEntries(Object.values(documentChangeSetKeys).map(key => [key, optionalDocuments])) as Record<DocumentChangeSetKey, typeof optionalDocuments>,
   files: v.optional(v.array(SyncFileSchema)),
+  displayModels: v.optional(v.array(SyncDisplayModelSchema)),
+  providers: v.optional(v.array(SyncProviderSchema)),
 })
 
 export type SyncChangeSet = v.InferOutput<typeof SyncChangeSetSchema>

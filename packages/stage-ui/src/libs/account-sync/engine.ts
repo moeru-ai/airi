@@ -25,6 +25,12 @@ export interface SyncPushResult {
   rereadFromStart?: boolean
 }
 
+/**
+ * Where applied changes come from. A `page` is one page of a feed read, and later pages can change the same items.
+ * An `event` is a pushed event that follows the cursor, so the device is up to date after it.
+ */
+export type SyncApplyOrigin = 'page' | 'event'
+
 /** Tells a run when to stop. A run checks it before each request and before each write. */
 export interface SyncRunContext {
   /** The account of the run. */
@@ -44,12 +50,21 @@ export interface SyncKind {
   /** The feed categories that this kind reads. */
   categories: readonly SyncCategory[]
   /**
+   * The sync switch of the kind. The engine leaves a kind that is off out of the read, the apply, and the push. When
+   * it turns on again, the engine reads the feed from the start, so the kind gets each change it missed.
+   * @default always on
+   */
+  isEnabled?: () => boolean
+  /**
    * Sends the local changes in batch requests. Throws for a failure that can pass, so the run tries again later.
    * The engine calls it only after a read to the end of the feed, so the device knows every account change first.
    */
   push: (context: SyncRunContext) => Promise<SyncPushResult>
-  /** Writes account changes to the device. */
-  apply: (changes: SyncChangeSet, context: SyncRunContext) => Promise<void>
+  /**
+   * Writes account changes to the device. A kind that starts its own run waits for `push` after a `page`, because a
+   * later page can hold a deletion of the same item.
+   */
+  apply: (changes: SyncChangeSet, context: SyncRunContext, origin?: SyncApplyOrigin) => Promise<void>
   /** Drops what the device knows about the account state of this kind. The next run then reads everything again. */
   reset: (context: SyncRunContext) => Promise<void>
 }
@@ -73,6 +88,9 @@ export interface SyncEngineOptions {
   /** Reads the stored cursor of an account. Zero means that the device has read nothing. */
   loadCursor: (userId: string) => Promise<number>
   saveCursor: (userId: string, cursor: number) => Promise<void>
+  /** The keys of the kinds that the last run of the account read. `undefined` before the first run. */
+  loadKinds: (userId: string) => Promise<readonly string[] | undefined>
+  saveKinds: (userId: string, kinds: readonly string[]) => Promise<void>
   report: (report: SyncEngineReport) => void
   /** A run stopped at its page limit before the end of the feed. The caller starts another run. */
   onIncomplete?: () => void
@@ -129,7 +147,7 @@ export class SyncEngine {
       if (event.fromCursor > cursor || !event.changes)
         return false
 
-      await this.applyChanges(event.changes, context)
+      await this.applyChanges(event.changes, context, 'event')
       if (!context.isCurrent())
         return true
       await this.options.saveCursor(context.userId, event.cursor)
@@ -143,17 +161,40 @@ export class SyncEngine {
     return next
   }
 
-  private async applyChanges(changes: SyncChangeSet, context: SyncRunContext) {
-    for (const kind of this.options.kinds) {
+  /** The kinds whose switch is on. */
+  private enabledKinds() {
+    return this.options.kinds.filter(kind => kind.isEnabled?.() ?? true)
+  }
+
+  /**
+   * Reads the feed from the start when a kind is new to this account: its switch turned on, or this client added it.
+   * The feed reads after the stored cursor only the categories of the kinds that were on, so a new kind missed changes.
+   * A kind applies an item twice without a change, so a read from the start loses nothing.
+   */
+  private async catchUpNewKinds(context: SyncRunContext) {
+    const keys = this.enabledKinds().map(kind => kind.key)
+    const stored = await this.options.loadKinds(context.userId)
+    if (!context.isCurrent())
+      return
+    if (stored && stored.length === keys.length && keys.every(key => stored.includes(key)))
+      return
+    // A kind that turned off is left out of the list, so it counts as new when it turns on again.
+    if (!stored || keys.some(key => !stored.includes(key)))
+      await this.options.saveCursor(context.userId, 0)
+    await this.options.saveKinds(context.userId, keys)
+  }
+
+  private async applyChanges(changes: SyncChangeSet, context: SyncRunContext, origin: SyncApplyOrigin) {
+    for (const kind of this.enabledKinds()) {
       if (!context.isCurrent())
         return
-      await kind.apply(changes, context)
+      await kind.apply(changes, context, origin)
     }
   }
 
   /** Reads the feed after the stored cursor. Returns `true` when the read reached the end of the feed. */
   private async pull(context: SyncRunContext): Promise<boolean> {
-    const categories = [...new Set(this.options.kinds.flatMap(kind => kind.categories))]
+    const categories = [...new Set(this.enabledKinds().flatMap(kind => kind.categories))]
     for (let page = 0; page < MAX_PAGES_PER_RUN; page += 1) {
       if (!context.isCurrent())
         return false
@@ -174,7 +215,7 @@ export class SyncEngine {
       if (!context.isCurrent())
         return false
 
-      await this.applyChanges(response.changes, context)
+      await this.applyChanges(response.changes, context, 'page')
       if (!context.isCurrent())
         return false
       await this.options.saveCursor(context.userId, response.cursor)
@@ -190,6 +231,9 @@ export class SyncEngine {
       return
     report({ state: 'syncing' })
     try {
+      await this.catchUpNewKinds(context)
+      if (!context.isCurrent())
+        return
       // The feed comes first, to its end. The device then knows each change of another device, for example a deletion
       // or a rename, before it sends its own changes. A push after a partial read can replace a change on an unread page.
       if (!await this.pull(context)) {
@@ -202,7 +246,7 @@ export class SyncEngine {
       }
 
       const kinds: Record<string, SyncPushResult> = {}
-      for (const kind of this.options.kinds) {
+      for (const kind of this.enabledKinds()) {
         if (!context.isCurrent())
           return
         kinds[kind.key] = await kind.push(context)

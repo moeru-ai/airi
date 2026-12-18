@@ -21,7 +21,7 @@ function createTestDeps(webAppUrl = 'https://airi.moeru.ai') {
     characterService: {} as never,
     chatService: { onSyncOutcome: vi.fn() } as never,
     syncFeedService: {} as never,
-    providerService: {} as never,
+    providerService: { onSyncPush: vi.fn() } as never,
     fluxService: {} as never,
     fluxTransactionService: {} as never,
     paymentService: {} as never,
@@ -45,7 +45,7 @@ function createTestDeps(webAppUrl = 'https://airi.moeru.ai') {
     speechBilling: {} as never,
     requestLogService: {} as never,
     voicePackService: {} as never,
-    displayModelService: {} as never,
+    displayModelService: { onSyncPush: vi.fn() } as never,
     accountFileService: { onSyncPush: vi.fn() } as never,
     providerCatalogService: {} as never,
     productEventService: {

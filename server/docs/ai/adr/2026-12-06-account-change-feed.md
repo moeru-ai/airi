@@ -345,6 +345,8 @@ Each phase is one server pull request. The owner merges and deploys it. The clie
 | --- | --- | --- | --- |
 | 1 | Change feed, push with content, chat batch write, order, marks, `extra`. One migration with two new tables and four new columns that accept `null`. | Large | Medium. It is the new main write path of chats. Each chat write takes one more lock. |
 | 2 | Memory, the cascade, and the feed for cards, models, and providers. One migration. | Large | Medium. A deletion now reaches more data. |
+
+Update 2026-12-19: phase 2 is done. Display models and providers are on the feed as `display-model` and `provider`, with no migration. Each write records its change in its transaction, and the first feed read gives each older item its row. A model push carries the model. A provider push carries only the cursors, so a key never travels through Redis or a socket, and only the feed of its own account returns the key. The server has no cascade: a deleted card goes to the recycle bin of each device, and its chats stay (see `docs/ai/adr/2026-12-06-account-sync.md`, section 5).
 | 3 | Documents, files, and encrypted rows for the other resources. One migration. | Medium | Low. New data only. |
 | 4 | Removal of the old socket calls | Small | Depends on the share of old clients |
 

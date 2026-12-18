@@ -20,7 +20,8 @@ import {
 
 export interface SettingComposableOptions<T> extends WatchOptions {
   /**
-   * When `false`, changes from other windows do not feed back into this ref.
+   * When `false`, changes from other windows do not feed back into this ref. A value that the account sync applies in
+   * this window still does, and Pinia replication then carries it to the other windows.
    * Use for `pinia-plugin-synced` stores where Pinia replication is the sole cross-window channel.
    * @default true
    */
@@ -31,7 +32,9 @@ export interface SettingComposableOptions<T> extends WatchOptions {
   serialize?: (value: T) => unknown
 }
 
-type SettingListener = (value: unknown, deleted: boolean) => void
+/** Where a change came from. `account` is a value that the account sync applied in this window. */
+type SettingChangeSource = 'window' | 'account'
+type SettingListener = (value: unknown, deleted: boolean, source: SettingChangeSource) => void
 type SettingScope = 'profile' | 'device'
 
 function cloneSafe<T>(value: T): T {
@@ -65,6 +68,8 @@ export class SettingsRuntime {
   private profileId: string | null
   private profileTable: Table<SettingRecord, string> | null = null
   private readonly profileSubscribers = new Map<string, Set<SettingListener>>()
+  /** `true` while `applyRemote` commits, so the subscribers get the source `account`. */
+  private applyingAccount = false
   /** Listeners of every profile setting change, local or from another window. */
   private readonly profileChangeListeners = new Set<(keys: string[]) => void>()
   private readonly deviceSubscribers = new Map<string, Set<SettingListener>>()
@@ -254,14 +259,21 @@ export class SettingsRuntime {
       return
     // The first-frame mirror is a choice of this client, so the cloud does not carry it. The declaration gives it.
     const mirror = findProfileSettingDefinition(record.key)?.mirror
-    this.profile.commit({
-      put: [{
-        ...cloneSafe(record),
-        ...(mirror ? { mirror } : {}),
-        dirty: 0,
-        updatedAt: Math.max(record.updatedAt, this.profile.stamp()),
-      }],
-    })
+    // The commit notifies the subscribers in this task, so they can tell the account value from a change of a window.
+    this.applyingAccount = true
+    try {
+      this.profile.commit({
+        put: [{
+          ...cloneSafe(record),
+          ...(mirror ? { mirror } : {}),
+          dirty: 0,
+          updatedAt: Math.max(record.updatedAt, this.profile.stamp()),
+        }],
+      })
+    }
+    finally {
+      this.applyingAccount = false
+    }
   }
 
   getDeviceRecord<T = unknown>(key: string): DeviceSettingRecord<T> | undefined {
@@ -293,12 +305,12 @@ export class SettingsRuntime {
     await this.profile.clear()
   }
 
-  private notify(registry: Map<string, Set<SettingListener>>, key: string, value: unknown, deleted: boolean): void {
+  private notify(registry: Map<string, Set<SettingListener>>, key: string, value: unknown, deleted: boolean, source: SettingChangeSource = 'window'): void {
     const listeners = registry.get(key)
     if (!listeners)
       return
     for (const listener of [...listeners])
-      listener(value, deleted)
+      listener(value, deleted, source)
   }
 
   private applyProfileChanges(changes: LiveTableChange<SettingRecord>[]): void {
@@ -307,7 +319,7 @@ export class SettingsRuntime {
       const mirror = findProfileSettingDefinition(key)?.mirror ?? row?.mirror
       if (mirror)
         writeAntiFoucMirror(mirror, deleted ? null : row.value)
-      this.notify(this.profileSubscribers, key, deleted ? undefined : row.value, deleted)
+      this.notify(this.profileSubscribers, key, deleted ? undefined : row.value, deleted, this.applyingAccount ? 'account' : 'window')
     }
     if (changes.length === 0)
       return
@@ -486,10 +498,8 @@ function createSettingRef<T>(
   const subscribeKey = (targetKey: string) => {
     unsubscribeCurrent?.()
     unsubscribeCurrent = undefined
-    if (options?.listenToChanges === false)
-      return
-    const listener = (incoming: unknown, deleted: boolean) => {
-      if (writingSelf)
+    const listener = (incoming: unknown, deleted: boolean, source: SettingChangeSource) => {
+      if (writingSelf || (options?.listenToChanges === false && source !== 'account'))
         return
       const nextValue = deleted
         ? copyInitialValue()

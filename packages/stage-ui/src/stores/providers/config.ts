@@ -4,6 +4,7 @@ import type { InferenceServiceProvider, ProviderValidationStatus } from '../../l
 import type { ProviderReplicaRow } from '../../services/inference-service-providers'
 import type { ProviderSyncRow, ProviderSyncSnapshot } from './merge'
 
+import { errorMessageFrom } from '@moeru/std'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useDebounceFn, useIntervalFn } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
@@ -12,6 +13,8 @@ import { defineStore, getActivePinia } from 'pinia'
 import { computed, shallowRef, toRaw, watch } from 'vue'
 
 import { client } from '../../composables/api'
+import { itemMirrorRepo } from '../../database/repos/account-sync.repo'
+import { createItemMirror, PROVIDERS_FEED } from '../../libs/account-sync/item-mirror'
 import { getDefinedProvider } from '../../libs/providers'
 import { inferenceServiceProvidersService as service } from '../../services/inference-service-providers'
 import { useAuthStore } from '../auth'
@@ -76,11 +79,39 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   const pendingDeletes = useProfileSetting<Record<string, string | null>>('providers.pending-deletes', () => ({}), providerStorageOptions)
   const legacyConfigs = useProfileSetting<Record<string, Record<string, unknown>>>('providers.legacy-credentials', () => ({}), providerStorageOptions)
 
+  /** The account sync runs in this window. See {@link attachAccountSync}. */
+  let accountSyncAttached = false
   const lastLiveRemote = shallowRef<Record<string, ProviderReplicaRow>>({})
   let replicaMerged = false
   let syncInFlight: Promise<void> | undefined
   const afterSyncHooks: Array<() => void | Promise<void>> = []
   let remoteWorkingCheck: ((row: ProviderReplicaRow) => Promise<boolean>) | undefined
+
+  /**
+   * The mirror of the account connections that the change feed fills, while the account sync runs. The account sync
+   * starts each run then, and this store keeps no timer.
+   */
+  function mirrorOf(ownerId: string, sessionVersion: number) {
+    if (!accountSyncAttached)
+      return undefined
+    return createItemMirror({
+      feed: PROVIDERS_FEED,
+      store: itemMirrorRepo,
+      accountId: ownerId,
+      isCurrent: () => isSyncActive() && authStore.userId === ownerId && authStore.sessionVersion === sessionVersion,
+    })
+  }
+
+  /** The connections of the account: from the mirror, or the full list before the mirror is complete. */
+  async function readRemote(ownerId: string, sessionVersion: number): Promise<ProviderReplicaRow[]> {
+    const mirror = mirrorOf(ownerId, sessionVersion)
+    const mirrored = await mirror?.read()
+    if (mirrored)
+      return mirrored.map(row => ({ id: row.id, definitionId: row.definitionId, config: row.config, updatedAt: row.updatedAt, deletedAt: row.deletedAt }))
+    const listed = await service.listRemote(client)
+    await mirror?.put(listed.map(row => ({ ...row, createdAt: row.updatedAt })))
+    return listed
+  }
 
   function onAfterSync(hook: () => void | Promise<void>) {
     afterSyncHooks.push(hook)
@@ -206,6 +237,14 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
   const configuredProviders = computed(() => Object.fromEntries(
     Object.entries(providers.value).map(([providerId, provider]) => [providerId, provider.status === 'configured']),
   ))
+
+  /** The local changes that wait for the account: configured providers that differ from it, and deletions. */
+  const accountSyncPending = computed(() => {
+    if (!isSyncActive())
+      return 0
+    const uploads = Object.values(providers.value).filter(provider => isUserProvider(provider) && provider.status === 'configured' && isDirty(provider)).length
+    return uploads + Object.keys(pendingDeletes.value).length
+  })
 
   const replicaSyncState = computed(() => {
     if (!isSyncActive())
@@ -393,7 +432,10 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
         if (await remoteWorkingCheck(row))
           ids.add(row.id)
       }
-      catch {}
+      catch (error) {
+        // A check that fails counts as not working, so the local config wins for this row.
+        console.warn('[providers] The account config could not be checked:', errorMessageFrom(error))
+      }
     }
     return ids
   }
@@ -418,7 +460,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
 
     syncInFlight = (async () => {
       try {
-        const remote = await service.listRemote(client)
+        const remote = await readRemote(ownerId, sessionVersion)
         if (!isSyncActive() || authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
           return
         const merged = mergeProviderSync(snapshotLocal(), remote, {
@@ -431,7 +473,8 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
         indexAcceptedReplica(merged, remote)
         replicaMerged = true
       }
-      catch {
+      catch (error) {
+        console.warn('[providers] The account configs could not be read:', errorMessageFrom(error))
         return
       }
       await pushProviders()
@@ -481,6 +524,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
         })
         if (authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
           return
+        await mirrorOf(ownerId, sessionVersion)?.put([{ ...remote, createdAt: remote.updatedAt }])
         const current = providers.value[provider.id]
         if (current)
           current.replicaUpdatedAt = remote.updatedAt
@@ -489,7 +533,8 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
           [provider.id]: remote,
         }
       }
-      catch {
+      catch (error) {
+        console.warn('[providers] A config did not upload:', errorMessageFrom(error))
         return
       }
     }
@@ -498,15 +543,21 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
       if (!isSyncActive() || authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
         return
       try {
+        const mirror = mirrorOf(ownerId, sessionVersion)
+        const known = await mirror?.get(id)
         await service.deleteRemote(client, id)
         if (authStore.userId !== ownerId || authStore.sessionVersion !== sessionVersion)
           return
+        // The server answers a deletion without the row. The mirror drops the version that this device deleted, so the
+        // next run does not take it back. The feed then delivers the deletion with the time of the server.
+        await mirror?.forget(id, known)
         delete pendingDeletes.value[id]
         const nextRemote = { ...lastLiveRemote.value }
         delete nextRemote[id]
         lastLiveRemote.value = nextRemote
       }
-      catch {
+      catch (error) {
+        console.warn('[providers] A deletion did not reach the account:', errorMessageFrom(error))
         return
       }
     }
@@ -522,8 +573,22 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
 
   authStore.onAuthenticated(() => {
     void syncProviders()
-    periodicSync.resume()
+    // With the account sync, the change feed starts each run, so the timer stays off.
+    if (!accountSyncAttached)
+      periodicSync.resume()
   })
+
+  /**
+   * The account sync of this window calls it when the feature turns on or off. While on, the change feed fills the
+   * mirror and starts each run, and the timer stays off. Each window calls it for itself, so it is no synced action.
+   */
+  function attachAccountSync(attached: boolean) {
+    accountSyncAttached = attached
+    if (attached)
+      periodicSync.pause()
+    else if (authStore.isAuthenticated)
+      periodicSync.resume()
+  }
 
   authStore.onLogout(() => {
     periodicSync.pause()
@@ -592,6 +657,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     listedProviders,
     configuredProviders,
     replicaSyncState,
+    accountSyncPending,
 
     getProvider,
     getProviderConfig,
@@ -610,6 +676,7 @@ export const useProviderConfigStore = defineStore('provider-config', () => {
     resetProviders,
     onAfterSync,
     onRemoteWorking,
+    attachAccountSync,
   }
 }, {
   synced: {

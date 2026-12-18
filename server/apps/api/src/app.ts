@@ -71,7 +71,7 @@ import { createAudioSpeechWsHandlers } from './routes/audio-speech-ws'
 import { createAudioTranscriptionStreamHandler } from './routes/audio-transcription-stream/route'
 import { createCharacterRoutes } from './routes/characters'
 import { createChatWsRuntime } from './routes/chat-ws/runtime'
-import { publishChatSyncOutcome, publishSyncPush } from './routes/chat-ws/sync-push'
+import { publishChatSyncOutcome, publishSyncNotice, publishSyncPush } from './routes/chat-ws/sync-push'
 import { createChatWsV1Handlers } from './routes/chat-ws/v1'
 import { createChatWsV2Handlers } from './routes/chat-ws/v2'
 import { createChatWsPayloadLimit } from './routes/chat-ws/v2/payload-limit'
@@ -241,6 +241,9 @@ export async function buildApp(deps: AppDeps) {
   for (const { store } of documentKinds(deps.documentStores))
     store.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
   deps.accountFileService.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
+  deps.displayModelService.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
+  // A provider event carries no content, so a key never travels over the socket. Each device reads the feed.
+  deps.providerService.onSyncPush(push => publishSyncNotice(chatWsRuntime, push.userId, push.event))
   const chatWsV2Setup = createChatWsV2Handlers(
     deps.chatService,
     deps.redis,
@@ -772,11 +775,28 @@ export async function createApp() {
     ),
   })
 
+  const displayModelService = injeca.provide('services:displayModel', {
+    dependsOn: { db, objectStore },
+    build: ({ dependsOn }) => createDisplayModelService(dependsOn.db, dependsOn.objectStore, createUploadSessionService(dependsOn.objectStore)),
+  })
+
   const syncFeedService = injeca.provide('services:syncFeed', {
-    dependsOn: { db, chatService, documentStores, accountFileService },
+    dependsOn: { db, chatService, documentStores, accountFileService, displayModelService, providerService },
     build: ({ dependsOn }) => createSyncFeedService(dependsOn.db, dependsOn.chatService, [
       ...documentFeedSources(documentKinds(dependsOn.documentStores)),
       { category: 'file', changeSetKey: 'files', readItems: (tx, ownerId, ids) => dependsOn.accountFileService.readSyncFiles(tx, ownerId, ids) },
+      {
+        category: 'display-model',
+        changeSetKey: 'displayModels',
+        readItems: (tx, ownerId, ids) => dependsOn.displayModelService.readSyncModels(tx, ownerId, ids),
+        backfillChanges: (tx, ownerId) => dependsOn.displayModelService.backfillChanges(tx, ownerId),
+      },
+      {
+        category: 'provider',
+        changeSetKey: 'providers',
+        readItems: (tx, ownerId, ids) => dependsOn.providerService.readSyncProviders(tx, ownerId, ids),
+        backfillChanges: (tx, ownerId) => dependsOn.providerService.backfillChanges(tx, ownerId),
+      },
     ]),
   })
 
@@ -826,11 +846,6 @@ export async function createApp() {
   const voicePackService = injeca.provide('services:voicePack', {
     dependsOn: { db },
     build: ({ dependsOn }) => createVoicePackService(dependsOn.db),
-  })
-
-  const displayModelService = injeca.provide('services:displayModel', {
-    dependsOn: { db, objectStore },
-    build: ({ dependsOn }) => createDisplayModelService(dependsOn.db, dependsOn.objectStore, createUploadSessionService(dependsOn.objectStore)),
   })
 
   const providerCatalogService = injeca.provide('services:providerCatalog', {
