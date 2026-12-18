@@ -138,6 +138,19 @@ export const MARKET_CHARACTER_TEMPLATE_FLAG: FeatureFlag = {
 }
 
 /**
+ * The account sync: one engine reads the change feed of the account and sends local changes in batch requests.
+ * While it is off, each kind of data keeps the sync from before it. It starts disabled until Cloud grants rollout
+ * access, because it needs the change feed of the API. See `docs/ai/adr/2026-12-06-account-sync.md`.
+ */
+export const ACCOUNT_SYNC_FLAG: FeatureFlag = {
+  key: 'account-sync',
+  titleKey: 'settings.pages.system.experimental.features.account_sync.title',
+  descriptionKey: 'settings.pages.system.experimental.features.account_sync.description',
+  defaultEnabled: false,
+  availability: 'cloud',
+}
+
+/**
  * The sync of long-term memory to the account, under the `characters` sync switch. Memory holds what a character
  * learned about its owner, so the sync starts disabled until Cloud grants rollout access.
  */
@@ -150,7 +163,7 @@ export const MEMORY_SYNC_FLAG: FeatureFlag = {
 }
 
 /** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
-export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MEMORY_SYNC_FLAG]
+export const featureFlags: readonly FeatureFlag[] = [FULLSCREEN_WORKSPACE_FLAG, CONVERSATION_COMPACT_FLAG, CLOUD_ANNOUNCEMENTS_FLAG, CHAT_MIGRATION_FLAG, MARKET_CHARACTER_TEMPLATE_FLAG, MEMORY_SYNC_FLAG, ACCOUNT_SYNC_FLAG]
 
 /** The variant of a feature: the saved one while the feature still offers it, otherwise the first one. */
 export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: string | undefined): string | undefined {
@@ -180,4 +193,29 @@ export function resolveFeatureFlag(feature: FeatureFlag, preference: boolean | u
     return { enabled: false, source: 'default', selectable: false }
 
   return { enabled: preference ?? false, source: preference === undefined ? policy.source : 'local', selectable: true }
+}
+
+const knownClientFlagKeys = new Set(featureFlags.map(feature => feature.key))
+
+/**
+ * Collects the sorted, deduplicated keys of currently effective feature flags for analytics super properties.
+ * Includes every offered client flag whose resolved decision is enabled, plus cloud-controlled policies
+ * outside the client catalog (for example server-scoped Cloud flags such as `daily-checkin`).
+ * Desktop-only client flags remain excluded on non-desktop platforms.
+ */
+export function collectActiveFeatureFlagKeys(
+  offered: readonly FeatureFlag[],
+  policies: readonly InferOutput<typeof featureFlagPolicySchema>[],
+  isOfferedEnabled: (feature: FeatureFlag) => boolean,
+): string[] {
+  const active = new Set<string>()
+  for (const feature of offered) {
+    if (isOfferedEnabled(feature))
+      active.add(feature.key)
+  }
+  for (const policy of policies) {
+    if (policy.mode === 'cloud-controlled' && !knownClientFlagKeys.has(policy.key))
+      active.add(policy.key)
+  }
+  return [...active].sort()
 }

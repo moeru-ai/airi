@@ -1,8 +1,43 @@
 import type { Conversation } from '@proj-airi/core-agent'
+import type { TextGenerationRouteGuard } from '@proj-airi/stage-ui/composables/text-generation'
 
 import type { AutoApprovalReviewRequest, AutoApprovalReviewResult } from '../../../shared/eventa/terminal-approval'
 
 import { autoApprovalReviewPrompt, buildAutoReviewTranscript, formatAutoReviewUserMessage, parseFastAutoReview, parseThinkingAutoReview, sanitizeAutoApprovalCard, stripPairedReasoningBlocks } from '../../../shared/auto-approval-review'
+
+interface AutoReviewRouteBinding {
+  providerId: string
+  model: string
+  guard: TextGenerationRouteGuard
+}
+
+interface ReviewSelection {
+  provider: string
+  model: string
+}
+
+/** An active task keeps its original route. Account defaults apply to ordinary reviews only. */
+export function resolveAutoReviewRoute(
+  binding: AutoReviewRouteBinding | undefined,
+  sessionSelection: () => ReviewSelection | undefined,
+  accountSelection: () => ReviewSelection,
+): { selection: ReviewSelection, guard?: TextGenerationRouteGuard } {
+  if (!binding)
+    return { selection: sessionSelection() ?? accountSelection() }
+
+  const { providerId, model, guard } = binding
+  const assertCurrent = () => {
+    guard.contextDispatch.assertCurrent()
+    const selected = sessionSelection()
+    if (!selected || selected.provider !== providerId || selected.model !== model)
+      throw new Error('The task provider or model changed before Auto review')
+  }
+  assertCurrent()
+  return {
+    selection: { provider: providerId, model },
+    guard: { ...guard, contextDispatch: { ...guard.contextDispatch, assertCurrent } },
+  }
+}
 
 export interface AutoApprovalReviewRunOptions {
   request: AutoApprovalReviewRequest

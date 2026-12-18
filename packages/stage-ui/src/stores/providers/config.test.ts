@@ -61,6 +61,15 @@ vi.mock('../auth', () => ({
     get isAuthenticated() {
       return authState.isAuthenticated
     },
+    get isSessionVerified() {
+      return true
+    },
+    get userId() {
+      return authState.isAuthenticated ? 'test-user' : 'local'
+    },
+    get sessionVersion() {
+      return 0
+    },
     onAuthenticated: (hook: () => void) => {
       if (authState.isAuthenticated)
         hook()

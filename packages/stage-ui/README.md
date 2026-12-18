@@ -509,3 +509,126 @@ The default pack contains twelve generated chibi reactions of AIRI's official bl
 See [artwork provenance](src/assets/stickers/README.md) for references, exact prompts, and inspection notes.
 These are static assets. No runtime image-generation dependency is included.
 The four development-only Fluent Emoji images are removed. No old-ID migration is included.
+
+## Experimental task working sets (desktop)
+
+The Windows desktop chat composer offers **Task working sets · Experimental** in a
+private local chat. It is off by default. Enable it in an existing chat, create and
+name a task, send typed text, then create or choose another task in that same chat.
+Choose the first task again to resume. The visible chat remains a single unchanged
+transcript. Only new, explicitly routed turns enter a task's provider context.
+Turning the experiment off restores ordinary conversation behavior, which can
+include the full chat again. It does not merge the task indexes.
+
+This is an opt-in Stage slice, not an automatic task classifier. It supports private
+stateless Chat Completions and Responses endpoints (for Responses, `store: false`),
+owner text, validated image attachments, completed voice transcripts, and settled
+textual tool receipts. A task image must be a verified local asset and the selected
+request must support vision with image content; image-free fallback is not allowed.
+Voice uses the exact previously completed transcript, not raw audio or another ASR call.
+An unfinished recording can be sent after transcription finishes.
+
+To move the current task to a different model, protocol, endpoint, or credential
+configuration, select that route before submitting a **new turn**. This is a
+fresh stateless request built from the task's own portable history. Opaque
+reasoning, stored-response pointers and old provider call IDs do not move across
+routes; locally regenerated call/result correlations preserve exact arguments and
+textual receipts. Native continuation is only reused on the very same task and
+versioned route (including an identity tag for the configured credentials and
+headers). If a source round cannot be represented without its old provider,
+or the route changes once a turn is in progress, the send pauses rather than
+dropping evidence or replaying a tool.
+
+Official/cloud or scene/recipe sessions, provider-managed tools and stored
+Responses conversations, file/URL attachments, raw-audio inference, late voice
+transcription, and historical retry/rerun/fork are outside this slice.
+Tools must be selected normally; task history and the summary cannot grant a tool
+or reuse an approval. Changing tasks does not change the Host's existing per-session
+approval scope. For this slice, unrelated context registries, personalized
+memory retrieval/recipe side effects and autonomous artist prompts are not fed
+into the task request. Character identity and the actual current user send remain.
+
+Only a task's fully stored, explicitly bound records enter its request. IDs and a
+v1 Handoff pointer are persisted in a separate device-local key; no tool action,
+execution state, receipt, or summary is saved in that pointer. On selection or
+reload, Stage uses the bound owner's current session records and verifies the
+whole selected prefix. Stable session and task identity, the explicitly selected
+request route, and the raw message contents are checked; this does not validate repository HEAD or other
+external tool state. A deleted, edited, or interrupted bound turn may pause that
+task. Raw history is never rewritten by task switching. Another task can be chosen
+after the foreground turn settles; there is no automatic retry. Leaving Web Locks
+unavailable disables this experiment rather than falling back unsafely.
+
+A foreground run holds a device-local writer lock. It records the pending owner
+turn before dispatch. The marker clears after a settled assistant transcript,
+or when an orderly stop/failure occurred before any local tool entered its
+executor and no untracked tool left the device. Merely advertising a local tool
+does not count as execution. Partial replies remain visible in the raw chat but
+the task does not treat them as completed turns. Once a tool enters execution
+(including waiting for pre-existing Host approval), stopping the foreground
+stream does not certify that effects or approval rolled back; its task remains
+paused without settled evidence. The provider adapter checks the live binding and the actual
+serialized messages or input items again immediately before each fetch, including
+a tool continuation. Switching discards the old task's disposable summary cache. Existing
+background Compact can summarize older eligible observations for the selected task;
+user goals and exact text call/results stay. Provider bounds are enforced when
+there is a trusted exact count; no live-model quality or speedup is claimed.
+
+### Exact task references and foreground priority
+
+Open **Exact task references** inside the selected working set. Pick a short,
+already completed text-only assistant reply and give it a key. Compact keeps
+that original reply byte-for-byte as quoted task context, independently of
+any model summary. It is not an external fact check, an execution receipt, or
+authorization. The code does not guess which sentences are essential. A reply
+with tools, opaque continuation or a transient/interrupted execution is not a
+valid source.
+
+Use the same key with a newer reply to correct a value, or revoke it. Referenced
+source messages always remain in the original transcript, including previous
+versions. They are no longer separately copied into the task's normal prompt
+or subsequent summaries. Only the current version and revocations appear in
+the exact context block. It does not erase an unrelated mention from user
+messages or certify how a model interprets a quote. The bounded sidecar stores
+the task-local keys, ordered source pointers and hashes, not another copy of
+the replies. Reopening revalidates those pointers against the original local
+history; a stale or missing source stops the scoped request. The feature
+accepts up to eight keys, 24 changes, 2 KiB per source and 8 KiB of exact
+reference data. It does not cut an oversized exact block, and a known context
+overflow does not fall back to the shared chat.
+
+A background summary waits until foreground chat work in this runtime has
+settled, including tool follow-up streams. A new foreground send does not wait
+for that summary; it asks the client to abort an already-running summary.
+This is not GPU preemption: a provider may continue working or already have
+its own queue. Summary attempts have bounded wait/run time and remain
+disposable across restarts. Synchronous Compact keeps its existing behavior.
+
+For Windows development, build workspace packages and run the desktop Stage as
+usual. A controlled browser/provider fixture can validate isolation and local
+reload without signing in or making a live provider call. This slice does not
+migrate mixed legacy history, synchronize task handoffs between devices, or
+support imported approval/workspace identity reconciliation.
+
+### Task scope recovery and upgrade
+
+The device also records whether scope is required in the chat IndexedDB.
+This marker contains the bound session identity and task incarnation, not
+message text. Before any ordinary dispatch, Stage checks that policy against
+the optional sidecar. If an enabled sidecar is lost, unreadable or replaced,
+the owning chat pauses, including after a cold reload; a missing record
+does not silently admit the full transcript. A confirmed Turn Off records
+the owner's choice in IndexedDB; only then can the chat use full history
+again. If a mode change is interrupted and the two stores disagree, the
+reader pauses rather than widening the request. Restore the matching local
+sidecar or confirm Turn Off if full-history projection is intended.
+
+A valid enabled prototype sidecar without a marker is anchored on its next
+verified send or explicit settings update. This cannot reconstruct a
+prototype sidecar already missing before upgrade. The marker is scoped
+to this device's actor, session creation identity and incarnation; deleting
+the local session deletes its marker. Losing both stores or restoring
+unmatched backups is not scope recovery. Do not downgrade or run a legacy
+client on an enabled chat profile: an older binary which ignores the marker
+cannot enforce this policy. Stop sends first, keep the compatible reader
+and the original records, or explicitly opt out before reusing that profile.

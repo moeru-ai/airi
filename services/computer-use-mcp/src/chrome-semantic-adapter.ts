@@ -163,7 +163,18 @@ export function chromeElementsToTargetCandidates(
 async function captureViaExtension(
   bridge: BrowserDomExtensionBridge,
 ): Promise<ChromeSemanticSnapshot> {
+  let activeTab: Record<string, unknown> | null = null
+  try {
+    activeTab = await bridge.getActiveTab()
+  }
+  catch {
+    // DOM capture can still provide useful candidates when tab metadata is unavailable.
+  }
+  const tabId = activeTab && typeof activeTab === 'object' && typeof activeTab.id === 'number'
+    ? activeTab.id
+    : undefined
   const frames = await bridge.readAllFramesDom({
+    tabId,
     includeText: false,
     maxElements: 150,
   })
@@ -212,6 +223,7 @@ async function captureViaExtension(
   }
 
   return {
+    ...(tabId === undefined ? {} : { tabId }),
     pageUrl,
     pageTitle,
     interactiveElements: allElements,

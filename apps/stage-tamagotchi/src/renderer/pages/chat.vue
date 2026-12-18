@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { isElectronWindow } from '@proj-airi/stage-shared'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { CharacterRail, ChatSessionsDrawer } from '@proj-airi/stage-ui/components'
 import { useActiveChatName } from '@proj-airi/stage-ui/composables/use-active-chat-name'
-import { useCharacterActivation } from '@proj-airi/stage-ui/composables/use-character-activation'
-import { useLocalStorage } from '@vueuse/core'
+import { useCharacterPick } from '@proj-airi/stage-ui/composables/use-character-pick'
 import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -21,12 +21,12 @@ import { useChatDraftHandover } from '../composables/use-chat-draft-handover'
 const { t } = useI18n()
 /** The title bar names the open chat, as a messenger names the channel above the messages. The column names the character. */
 const activeChatName = useActiveChatName()
-/** A pick on the rail activates the character, as the rail over the stage does. */
-const { activateCharacter } = useCharacterActivation()
+/** A pick on the rail selects the character for this window only without moving other windows or the desktop stage. */
+const { selectCharacter } = useCharacterPick()
 const hasNativeControls = isElectronWindow(window) && window.platform === 'darwin'
 const interactiveArea = useTemplateRef<InstanceType<typeof InteractiveArea>>('interactive-area')
 const openSettings = useElectronEventaInvoke(electronOpenSettings)
-const sessionsCollapsed = useLocalStorage('chat-window/legacy/sessions-collapsed', false)
+const sessionsCollapsed = useDeviceSetting(defineDeviceSetting('chat-window', 'legacy-sessions-collapsed'), false)
 const sessionsToggleLabel = computed(() => sessionsCollapsed.value
   ? t('tamagotchi.stage.chat-window.sessions-sidebar.show')
   : t('tamagotchi.stage.chat-window.sessions-sidebar.hide'))
@@ -71,7 +71,7 @@ useChatDraftHandover(interactiveArea)
       <CharacterRail
         variant="docked"
         editable
-        @select="activateCharacter"
+        @select="selectCharacter"
         @edit="characterId => openSettings({ route: `/settings/airi-card/${encodeURIComponent(characterId)}` })"
         @manage="openSettings({ route: '/settings/airi-card' })"
       />

@@ -33,6 +33,13 @@ export interface SyncState {
 
 export interface ReconcileInput {
   local: Record<string, DocumentFields>
+  /**
+   * The documents that this device deleted, each with its own deletion record.
+   *
+   * Only these documents send a deletion. A document that is missing from `local` and from this set was lost on this
+   * device or never downloaded, so the device takes the remote copy.
+   */
+  deleted: ReadonlySet<string>
   state: SyncState
   remote: RemoteSnapshot
 }
@@ -151,9 +158,10 @@ function reconcileParts(local: DocumentFields, synced: SyncedDocument | undefine
  * - A part that both sides changed takes the remote value. The local document
  *   becomes a conflict copy.
  * - An edit has priority over a deletion from the other side.
+ * - Only a deletion record sends a deletion. A missing local document is not a deletion.
  */
 export function reconcile(input: ReconcileInput): ReconcilePlan {
-  const { local, state, remote } = input
+  const { local, deleted, state, remote } = input
   const remoteDocuments = new Map(remote.documents.map(document => [document.id, document]))
   const plan: ReconcilePlan = {
     upserts: {},
@@ -188,7 +196,9 @@ export function reconcile(input: ReconcileInput): ReconcilePlan {
     if (!localDocument) {
       // This device deleted the document, and the remote document has no later change.
       // The sync state stays until the deletion reaches the server.
-      if (synced && synced.revision === remoteDocument.revision) {
+      // Without a deletion record, the local copy is missing, for example after lost local data. The remote copy
+      // comes back. Sending a deletion here would delete the document on every device.
+      if (deleted.has(documentId) && synced && synced.revision === remoteDocument.revision) {
         plan.deletions.push({ documentId, revision: remoteDocument.revision })
         plan.state.documents[documentId] = synced
         continue

@@ -3,7 +3,7 @@ import type { WebSocketBaseEvent, WebSocketEventOf, WebSocketEvents } from '@pro
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import { createSparkNotifyAgent, createSparkNotifyReactionPlugin } from '@proj-airi/core-agent/agents/spark-notify'
-import { defineStore, storeToRefs } from 'pinia'
+import { defineStore } from 'pinia'
 import { onScopeDispose, ref } from 'vue'
 
 import { useCharacterNotebookStore, useCharacterStore } from '../'
@@ -12,19 +12,30 @@ import { useLLM } from '../../ai/chat-llm/llm'
 import { useModsServerChannelStore } from '../../mods/api/channel-server'
 import { useAiriCardStore } from '../../modules/airi-card'
 import { useConsciousnessStore } from '../../modules/consciousness'
+import { useCharacterRuntimeConfig } from '../runtime-config'
 
 export { sparkNotifyCommandSchema } from '@proj-airi/core-agent/agents/spark-notify'
+
+export interface SparkNotifyTarget {
+  sessionId?: string
+  characterId?: string
+}
+
+function readMetadataString(metadata: Record<string, unknown> | undefined, key: string): string | undefined {
+  const value = metadata?.[key]
+  return typeof value === 'string' && value.trim() ? value : undefined
+}
 
 export const useCharacterOrchestratorStore = defineStore('character-orchestrator', () => {
   const { stream } = useLLM()
   const consciousnessStore = useConsciousnessStore()
-  const { activeProvider, activeModel } = storeToRefs(consciousnessStore)
   const characterStore = useCharacterStore()
   const cardStore = useAiriCardStore()
+  const runtimeConfig = useCharacterRuntimeConfig()
   const notebookStore = useCharacterNotebookStore()
-  const { systemPrompt } = storeToRefs(characterStore)
   const runtimePrompt = useAiriRuntimePrompt()
   const modsServerChannelStore = useModsServerChannelStore()
+  const activeReactionSessionIds = new Map<string, string | undefined>()
 
   const processing = ref(false)
   const pendingNotifies = ref<Array<WebSocketEventOf<'spark:notify'>>>([])
@@ -69,8 +80,17 @@ export const useCharacterOrchestratorStore = defineStore('character-orchestrator
     },
     plugins: [
       createSparkNotifyReactionPlugin({
-        onDelta: (eventId, text) => characterStore.onSparkNotifyReactionStreamEvent(eventId, text),
-        onEnd: (eventId, text) => characterStore.onSparkNotifyReactionStreamEnd(eventId, text),
+        onDelta: (eventId, text) => {
+          const sessionId = activeReactionSessionIds.get(eventId)
+          if (sessionId)
+            characterStore.onSparkNotifyReactionStreamEvent(eventId, text, { sessionId })
+          else
+            characterStore.onSparkNotifyReactionStreamEvent(eventId, text)
+        },
+        onEnd: (eventId, text) => {
+          characterStore.onSparkNotifyReactionStreamEnd(eventId, text)
+          activeReactionSessionIds.delete(eventId)
+        },
       }),
     ],
   })
@@ -121,21 +141,33 @@ export const useCharacterOrchestratorStore = defineStore('character-orchestrator
     })
   }
 
-  async function processSparkNotify(event: WebSocketEventOf<'spark:notify'>, control?: SparkNotifyResponseControl) {
-    const providerId = activeProvider.value
-    const model = activeModel.value
+  async function processSparkNotify(
+    event: WebSocketEventOf<'spark:notify'>,
+    control?: SparkNotifyResponseControl & SparkNotifyTarget,
+  ) {
+    const metadata = event.data.metadata as Record<string, unknown> | undefined
+    const targetSessionId = control?.sessionId ?? readMetadataString(metadata, 'sessionId')
+    const targetCharacterId = control?.characterId ?? readMetadataString(metadata, 'characterId')
+    const resolved = (targetSessionId ? runtimeConfig.resolveForSession(targetSessionId) : undefined)
+      ?? (targetCharacterId ? runtimeConfig.resolveForCharacter(targetCharacterId) : undefined)
+      ?? runtimeConfig.resolveStageCharacter()
+
+    // A device without characters has nobody to answer with.
+    if (!resolved) {
+      console.warn('Spark notify ignored: no target character')
+      return undefined
+    }
+
+    const { provider: providerId, model } = resolved.consciousness
     if (!providerId || !model) {
       console.warn('Spark notify ignored: missing active provider or model')
       return undefined
     }
-    // A device without characters has nobody to answer with.
-    if (!cardStore.activeCard) {
-      console.warn('Spark notify ignored: no active character')
-      return undefined
-    }
 
+    await cardStore.ensureLive2DModelControlsForCharacter(resolved.characterId)
     const provider = await consciousnessStore.getChatProviderInstance(providerId, model)
     processing.value = true
+    activeReactionSessionIds.set(event.data.id, targetSessionId)
 
     try {
       const result = await sparkNotifyAgent.handle({
@@ -145,7 +177,7 @@ export const useCharacterOrchestratorStore = defineStore('character-orchestrator
           model,
           provider,
         },
-        systemPrompt: systemPrompt.value,
+        systemPrompt: resolved.systemPrompt,
         runtimePrompt: runtimePrompt.value,
         control,
       })
@@ -162,11 +194,15 @@ export const useCharacterOrchestratorStore = defineStore('character-orchestrator
       return result
     }
     finally {
+      activeReactionSessionIds.delete(event.data.id)
       processing.value = false
     }
   }
 
-  async function handleIncomingSparkNotify(event: WebSocketEventOf<'spark:notify'>, control?: SparkNotifyResponseControl) {
+  async function handleIncomingSparkNotify(
+    event: WebSocketEventOf<'spark:notify'>,
+    control?: SparkNotifyResponseControl & SparkNotifyTarget,
+  ) {
     if (event.data.urgency === 'immediate' && !processing.value) {
       return await processSparkNotify(event, control)
     }
@@ -177,7 +213,7 @@ export const useCharacterOrchestratorStore = defineStore('character-orchestrator
 
   async function handleSparkNotifyWithReaction(
     event: WebSocketEventOf<'spark:notify'>,
-    options?: SparkNotifyResponseControl & { fallbackText?: string },
+    options?: SparkNotifyResponseControl & SparkNotifyTarget & { fallbackText?: string },
   ) {
     await handleIncomingSparkNotify(event, options)
 

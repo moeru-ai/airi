@@ -169,7 +169,10 @@ async function ensureBridgeConnected() {
 
 // ---- Tab / Frame utilities ----
 
-async function getActiveTab() {
+async function getActiveTab(tabId) {
+  if (Number.isInteger(tabId))
+    return await chrome.tabs.get(tabId)
+
   const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true })
   return tabs[0] || null
 }
@@ -418,8 +421,8 @@ async function handleCommand(cmd) {
   const { action, id } = cmd
   try {
     let result
-    const tab = await getActiveTab()
-    const tabId = cmd.tabId || (tab && tab.id)
+    const tab = await getActiveTab(cmd.tabId)
+    const tabId = cmd.tabId ?? tab?.id
 
     if (!tabId && action !== 'getActiveTab') {
       return { id, ok: false, error: 'no active tab' }

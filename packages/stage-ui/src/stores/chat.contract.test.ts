@@ -9,7 +9,7 @@ import type { ChatHistoryItem, StreamingAssistantMessage } from '../types/chat'
 import type { ChatSessionMeta } from '../types/chat-session'
 import type { LlmStreamOptions } from './ai/chat-llm/llm'
 
-import { errorMessageFrom } from '@moeru/std'
+import { errorMessageFrom, errorNameFrom } from '@moeru/std'
 import { conversationToChatMessages, streamFrom } from '@proj-airi/core-agent'
 import { ATTR_GEN_AI_CONVERSATION_ID, ATTR_GEN_AI_OPERATION_NAME, ATTR_GEN_AI_TOOL_NAME } from '@proj-airi/trace-kit'
 import { AgentAttributes, AgentIdKeys, AgentNames } from '@proj-airi/trace-kit/agent'
@@ -17,7 +17,7 @@ import { VoiceIdKeys } from '@proj-airi/trace-kit/voice'
 import { APICallError } from '@xsai/shared'
 import { createPinia, defineStore, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, createApp, nextTick, reactive, ref, toRaw } from 'vue'
 
 import { configureTraceTransport } from '../composables/use-trace'
@@ -128,6 +128,9 @@ vi.mock('./chat/context-store', () => ({
 
 // IndexedDB is a browser boundary. Browser tests exercise the real sticker and recipe repositories.
 vi.mock('../database/repos/chat-assets.repo')
+vi.mock('../database/repos/chat-sessions.repo', () => ({
+  chatSessionsRepo: { getTaskScope: vi.fn(async () => null) },
+}))
 vi.mock('../database/repos/memory.repo')
 vi.mock('../database/repos/recipes.repo')
 
@@ -178,6 +181,8 @@ vi.mock('./chat/session-store', () => ({
       sessionMessages[sessionId] = messages
       await persistSessionMessagesMock(sessionId)
     },
+    // The real store records the deletions of a retry cut here. The contract tests read no deletion records.
+    settleProvisionalDeletions: async () => {},
     commitUserMessage: (async (sessionId, message) => {
       sessionMessages[sessionId] ??= []
       const existing = sessionMessages[sessionId].some(item => item.id === message.id)
@@ -278,6 +283,7 @@ vi.mock('./modules/airi-card', () => ({
     activeCard: undefined,
     activeCardId: 'default',
     getSystemPrompt: () => cardPrompt.value,
+    ensureLive2DModelControlsForCharacter: async () => {},
     getCard: () => ({ extensions: { airi: {} } }),
     getModules: (id: string) => ({
       consciousness: cardSelections.get(id) ?? { provider: activeProviderRef.value, model: activeModelRef.value },
@@ -367,11 +373,14 @@ describe('chat store contract', () => {
     expect(llmStreamMock).toHaveBeenCalledOnce()
   })
 
+  let activePinia: ReturnType<typeof createPinia> | undefined
+
   beforeEach(async () => {
     await memoryRepo.clear()
     await recipesRepo.clear()
     cardPrompt.value = 'system prompt'
-    setActivePinia(createPinia())
+    activePinia = createPinia()
+    setActivePinia(activePinia)
     vi.spyOn(getAnalytics(), 'emit').mockImplementation((event, properties) => {
       switch (event.name) {
         case 'message_round':
@@ -453,6 +462,13 @@ describe('chat store contract', () => {
       sessionMetas[sessionId] = { sessionId, userId: 'local', characterId, createdAt: 1, updatedAt: 1 }
 
     sessionMessages['session-1'] = [{ role: 'system', content: 'system prompt', createdAt: 1, id: 'system' }]
+  })
+
+  afterEach(() => {
+    if (activePinia) {
+      disposePinia(activePinia)
+      activePinia = undefined
+    }
   })
 
   it('starts an existing background Compact only after the foreground tool receipt and history settle', async () => {
@@ -2348,6 +2364,30 @@ describe('chat store contract', () => {
     await expect(store.retry({ sessionId: 'session-1', index: 3 })).rejects.toThrow('Retry target has no retriable source message')
     expect(sessionMessages['session-1']).toHaveLength(4)
     expect(llmStreamMock).not.toHaveBeenCalled()
+  })
+
+  // The composer shows a failed send that the history does not show (Issue #3766). It must not show an error twice.
+  it('tells which send errors the history already shows', async () => {
+    const store = useChatStore()
+    llmStreamMock.mockRejectedValueOnce(new Error('stream interrupted'))
+    const turnError = await store.send({ sessionId: 'session-1', text: 'hello' }).catch((error: unknown) => error)
+
+    expect(sessionMessages['session-1']?.at(-1)).toMatchObject({ role: 'error', content: 'stream interrupted' })
+    expect(store.isSendErrorHandled(turnError)).toBe(true)
+
+    sessionMetas['session-1'] = { ...sessionMetas['session-1']!, archivedAt: 1 }
+    const refusal = await store.send({ sessionId: 'session-1', text: 'hello again' }).catch((error: unknown) => error)
+
+    expect(refusal).toBeInstanceOf(Error)
+    expect(store.isSendErrorHandled(refusal)).toBe(false)
+
+    // In Electron, `send` runs in the speech player window. The caller gets only the name and the message of a rejection.
+    // pinia-plugin-synced rebuilds the rejection from these two fields, as this helper does.
+    const routed = (error: unknown) => Object.assign(new Error(errorMessageFrom(error)), { name: errorNameFrom(error) })
+    expect(routed(turnError)).toMatchObject({ message: 'stream interrupted' })
+    expect(store.isSendErrorHandled(routed(turnError))).toBe(true)
+    expect(store.isSendErrorHandled(routed(new DOMException('Chat turn cancelled', 'AbortError')))).toBe(true)
+    expect(store.isSendErrorHandled(routed(refusal))).toBe(false)
   })
 
   // ROOT CAUSE:

@@ -10,6 +10,7 @@ import { appNamesMatch } from '../app-aliases'
 import { decideBrowserAction } from '../browser-action-router'
 import { getUnsupportedBrowserDomActions, isBrowserDomActionSupported } from '../browser-dom/capabilities'
 import { captureDesktopGrounding } from '../desktop-grounding'
+import { isDeniedWindowTitle } from '../policy'
 import { boundsIoU, resolveSnapByCandidate } from '../snap-resolver'
 import { sleep } from '../utils/sleep'
 import { assertApprovedForeground } from './approved-foreground'
@@ -32,6 +33,7 @@ export async function executeDesktopClickTarget(
   },
   reserveOperation: () => void,
   executorOptions: ExecutorCallOptions = {},
+  policyOptions: { browserDomTabId?: number, browserDomPageUrl?: string, denyWindowTitles?: string[] } = {},
 ): Promise<DesktopClickTargetExecution> {
   const { clickCount, button } = input
   let candidateId = input.candidateId
@@ -114,6 +116,44 @@ export async function executeDesktopClickTarget(
     return result
   }
 
+  const assertForegroundPolicyContext = async () => {
+    const denyWindowTitles = policyOptions.denyWindowTitles ?? []
+    if (denyWindowTitles.length === 0)
+      return
+
+    const foreground = await runtime.executor.getForegroundContext()
+    if (!foreground.available || !foreground.windowTitle) {
+      throw new Error('The target window title is unavailable for denyWindowTitles policy; no click was sent.')
+    }
+    if (isDeniedWindowTitle(foreground.windowTitle, denyWindowTitles)) {
+      throw new Error(`The target window is denied by policy: ${foreground.windowTitle}`)
+    }
+  }
+
+  const assertBrowserTabPolicyContext = async () => {
+    const tabId = policyOptions.browserDomTabId
+    if (tabId === undefined) {
+      throw new Error('The grounded browser tab could not be bound to the click; call desktop_observe again before clicking.')
+    }
+
+    const tab = await runtime.browserDomBridge.getActiveTab(tabId)
+    if (!tab || typeof tab !== 'object' || tab.id !== tabId) {
+      throw new Error('The grounded browser tab is no longer available; call desktop_observe again before clicking.')
+    }
+    if (policyOptions.browserDomPageUrl && tab.url !== policyOptions.browserDomPageUrl) {
+      throw new Error('The grounded browser page changed after observation; call desktop_observe again before clicking.')
+    }
+    const denyWindowTitles = policyOptions.denyWindowTitles ?? []
+    if (denyWindowTitles.length > 0) {
+      if (typeof tab.title !== 'string' || !tab.title) {
+        throw new Error('The target browser tab title is unavailable for denyWindowTitles policy; no click was sent.')
+      }
+      if (isDeniedWindowTitle(tab.title, denyWindowTitles)) {
+        throw new Error(`The target browser tab is denied by policy: ${tab.title}`)
+      }
+    }
+  }
+
   const ensureForegroundForOsInput = async () => {
     const sessionCtrl = runtime.desktopSessionController
     const activeSession = sessionCtrl.getSession()
@@ -126,12 +166,14 @@ export async function executeDesktopClickTarget(
       const currentForeground = await runtime.executor.getForegroundContext()
       if (currentForeground.available && currentForeground.appName === candidateApp) {
         fallbackForegroundApp = candidateApp
+        await assertForegroundPolicyContext()
         return
       }
 
       await runtime.executor.focusApp({ app: candidateApp }, executorOptions)
       fallbackForegroundApp = candidateApp
       await sleep(200)
+      await assertForegroundPolicyContext()
       return
     }
 
@@ -151,6 +193,7 @@ export async function executeDesktopClickTarget(
     if (!wasAlreadyInFront) {
       await sleep(200)
     }
+    await assertForegroundPolicyContext()
     sessionCtrl.touch()
   }
 
@@ -191,17 +234,20 @@ export async function executeDesktopClickTarget(
         osInputResult = await executeOsClick()
       }
       else {
+        const frameIds = routeDecision.frameId !== undefined ? [routeDecision.frameId] : undefined
+        await assertBrowserTabPolicyContext()
         try {
-          const frameIds = routeDecision.frameId !== undefined ? [routeDecision.frameId] : undefined
           if (routeDecision.bridgeMethod === 'checkCheckbox') {
             await runtime.browserDomBridge.checkCheckbox({
               selector: routeDecision.selector,
+              tabId: policyOptions.browserDomTabId,
               frameIds,
             })
           }
           else {
             await runtime.browserDomBridge.clickSelector({
               selector: routeDecision.selector,
+              tabId: policyOptions.browserDomTabId,
               frameIds,
             })
           }

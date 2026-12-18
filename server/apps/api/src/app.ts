@@ -10,14 +10,14 @@ import type { AuthInternalClient } from './services/adapters/auth-internal'
 import type { ConfigKVService } from './services/adapters/config-kv'
 import type { RevenuecatSubscriberClient } from './services/adapters/revenuecat-subscriber'
 import type { RevenuecatSubscriptionSync } from './services/adapters/revenuecat-subscriptions'
+import type { AccountFileService } from './services/domain/account-files'
 import type { AttachmentService } from './services/domain/attachments'
 import type { BillingService } from './services/domain/billing/billing-service'
 import type { LlmBillingService } from './services/domain/billing/llm-billing'
-import type { CharacterCardService } from './services/domain/character-cards'
-import type { CharacterMemoryService } from './services/domain/character-memories'
 import type { CharacterService } from './services/domain/characters'
 import type { ChatService } from './services/domain/chats'
 import type { DisplayModelService } from './services/domain/display-models'
+import type { DocumentStores } from './services/domain/document-stores'
 import type { FluxService } from './services/domain/flux'
 import type { FluxTransactionService } from './services/domain/flux-transaction'
 import type { LlmRouterService } from './services/domain/llm-router'
@@ -26,6 +26,7 @@ import type { ProductEventService } from './services/domain/product-events'
 import type { ProviderCatalogService } from './services/domain/provider-catalog'
 import type { ProviderService } from './services/domain/providers'
 import type { RequestLogService } from './services/domain/request-log'
+import type { SyncFeedService } from './services/domain/sync-feed'
 import type { UserDeletionService } from './services/domain/user-deletion'
 import type { VoicePackService } from './services/domain/voice-packs'
 import type { HonoEnv } from './types/hono'
@@ -62,20 +63,21 @@ import { registerDbPoolGauge } from './otel/gauges/db-pool'
 import { registerTtsPoolGauge } from './otel/gauges/tts-pool'
 import { registerWsOnlineUsersGauge } from './otel/gauges/ws-online-users'
 import { createAccountRoutes } from './routes/account'
+import { createAccountFileRoutes } from './routes/account-files'
 import { createAppleIapRoutes } from './routes/apple-iap'
 import { createVerifier as createAppleIapVerifier } from './routes/apple-iap/verifier'
 import { createAttachmentRoutes } from './routes/attachments'
 import { createAudioSpeechWsHandlers } from './routes/audio-speech-ws'
 import { createAudioTranscriptionStreamHandler } from './routes/audio-transcription-stream/route'
-import { createCharacterCardRoutes } from './routes/character-cards'
-import { createCharacterMemoryRoutes } from './routes/character-memories'
 import { createCharacterRoutes } from './routes/characters'
 import { createChatWsRuntime } from './routes/chat-ws/runtime'
+import { publishChatSyncOutcome, publishSyncPush } from './routes/chat-ws/sync-push'
 import { createChatWsV1Handlers } from './routes/chat-ws/v1'
 import { createChatWsV2Handlers } from './routes/chat-ws/v2'
 import { createChatWsPayloadLimit } from './routes/chat-ws/v2/payload-limit'
 import { createChatRoutes } from './routes/chats'
 import { createDisplayModelRoutes } from './routes/display-models'
+import { createFieldSyncRoutes } from './routes/field-sync'
 import { createFluxRoutes } from './routes/flux'
 import { createLlmRequestRoutes } from './routes/llm-requests'
 import { createV1Routes } from './routes/openai/v1'
@@ -83,6 +85,7 @@ import { createPaymentRoutes } from './routes/payments'
 import { createProviderRoutes } from './routes/providers'
 import { createRevenuecatRoutes } from './routes/revenuecat'
 import { createStripeRoutes } from './routes/stripe'
+import { createSyncRoutes } from './routes/sync'
 import { createVoicePackRoutes } from './routes/voice-packs'
 import { createAuthInternalClient } from './services/adapters/auth-internal'
 import { createConfigKVService } from './services/adapters/config-kv'
@@ -91,15 +94,15 @@ import { createS3ObjectStore } from './services/adapters/object-store'
 import { createPosthogSink } from './services/adapters/posthog'
 import { createRevenuecatSubscriberClient } from './services/adapters/revenuecat-subscriber'
 import { createRevenuecatSubscriptionSync } from './services/adapters/revenuecat-subscriptions'
+import { createAccountFileService } from './services/domain/account-files'
 import { createAttachmentService } from './services/domain/attachments'
 import { createBillingService } from './services/domain/billing/billing-service'
 import { createLlmBillingService } from './services/domain/billing/llm-billing'
 import { SpeechBilling } from './services/domain/billing/speech-billing'
-import { createCharacterCardService } from './services/domain/character-cards'
-import { createCharacterMemoryService } from './services/domain/character-memories'
 import { createCharacterService } from './services/domain/characters'
 import { createChatService } from './services/domain/chats'
 import { createDisplayModelService } from './services/domain/display-models'
+import { createDocumentStores, documentKinds } from './services/domain/document-stores'
 import { createFluxService } from './services/domain/flux'
 import { createFluxTransactionService } from './services/domain/flux-transaction'
 import { createConcurrencyLedger, createConfigSyncSubscriber, createLlmRouterService } from './services/domain/llm-router'
@@ -109,6 +112,7 @@ import { createProductEventService } from './services/domain/product-events'
 import { createProviderCatalogService } from './services/domain/provider-catalog'
 import { createProviderService } from './services/domain/providers'
 import { createRequestLogService } from './services/domain/request-log'
+import { createSyncFeedService, documentFeedSources } from './services/domain/sync-feed'
 import { createUploadSessionService } from './services/domain/upload-sessions'
 import { createUserDeletionService } from './services/domain/user-deletion'
 import { createVoicePackService } from './services/domain/voice-packs'
@@ -120,10 +124,10 @@ import { getTrustedOrigin } from './utils/origin'
 interface AppDeps {
   db: Database
   attachmentService: AttachmentService
-  characterCardService: CharacterCardService
-  characterMemoryService: CharacterMemoryService
+  documentStores: DocumentStores
   characterService: CharacterService
   chatService: ChatService
+  syncFeedService: SyncFeedService
   providerService: ProviderService
   fluxService: FluxService
   fluxTransactionService: FluxTransactionService
@@ -141,6 +145,7 @@ interface AppDeps {
   requestLogService: RequestLogService
   voicePackService: VoicePackService
   displayModelService: DisplayModelService
+  accountFileService: AccountFileService
   productEventService: ProductEventService
   configKV: ConfigKVService
   envelopeCrypto: EnvelopeCrypto
@@ -230,6 +235,12 @@ export async function buildApp(deps: AppDeps) {
   // simultaneously-running api instances, not across restarts.
   const instanceId = process.env.SERVER_INSTANCE_ID || nanoid()
   const chatWsRuntime = createChatWsRuntime(deps.redis, instanceId, deps.otel?.engagement ?? null)
+  // Each committed chat write, over REST or over the socket, reaches the devices of its users through this runtime.
+  deps.chatService.onSyncOutcome(outcome => publishChatSyncOutcome(chatWsRuntime, outcome))
+  // A write of a synced document reaches the devices of the account the same way.
+  for (const { store } of documentKinds(deps.documentStores))
+    store.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
+  deps.accountFileService.onSyncPush(push => publishSyncPush(chatWsRuntime, push.userId, push.event))
   const chatWsV2Setup = createChatWsV2Handlers(
     deps.chatService,
     deps.redis,
@@ -377,6 +388,10 @@ export async function buildApp(deps: AppDeps) {
     rateLimitMetrics: deps.otel?.rateLimit,
     voiceUsage,
   })
+  const documentApp = new Hono<HonoEnv>()
+  for (const { path, store, documentName } of documentKinds(deps.documentStores))
+    documentApp.route(`/${path}`, createFieldSyncRoutes(store, documentName))
+
   const defaultApiBodyLimit = apiBodyLimit(DEFAULT_API_MAX_REQUEST_BYTES)
   const inferenceBodyLimit = apiBodyLimit(INFERENCE_MAX_REQUEST_BYTES)
 
@@ -457,15 +472,20 @@ export async function buildApp(deps: AppDeps) {
     .route('/api/v1/characters', createCharacterRoutes(deps.characterService))
 
     /**
-     * Character card routes synchronize the cards of a user between devices.
+     * Field-sync routes synchronize the documents of a user between devices: cards, memories, settings, recipes,
+     * and tool cards.
      */
-    .route('/api/v1/character-cards', createCharacterCardRoutes(deps.characterCardService))
-    .route('/api/v1/character-memories', createCharacterMemoryRoutes(deps.characterMemoryService))
+    .route('/api/v1', documentApp)
 
     /**
      * Display model routes sync imported Live2D and VRM originals through private object storage.
      */
     .route('/api/v1/display-models', createDisplayModelRoutes(deps.displayModelService))
+
+    /**
+     * Account file routes upload backgrounds, stage backdrops, stickers, and MMD motions. The change feed lists them.
+     */
+    .route('/api/v1/files', createAccountFileRoutes(deps.accountFileService))
 
     /**
      * Provider routes are handled by the provider service.
@@ -481,6 +501,7 @@ export async function buildApp(deps: AppDeps) {
      * Chat routes are handled by the chat service.
      */
     .route('/api/v1/chats', createChatRoutes(deps.chatService))
+    .route('/api/v1/sync', createSyncRoutes(deps.syncFeedService))
 
     .route('/api/v1/attachments', createAttachmentRoutes(deps.attachmentService))
 
@@ -713,14 +734,9 @@ export async function createApp() {
     build: ({ dependsOn }) => createCharacterService(dependsOn.db, dependsOn.otel?.engagement),
   })
 
-  const characterCardService = injeca.provide('services:characterCards', {
+  const documentStores = injeca.provide('services:documentStores', {
     dependsOn: { db },
-    build: ({ dependsOn }) => createCharacterCardService(dependsOn.db),
-  })
-
-  const characterMemoryService = injeca.provide('services:characterMemories', {
-    dependsOn: { db },
-    build: ({ dependsOn }) => createCharacterMemoryService(dependsOn.db),
+    build: ({ dependsOn }) => createDocumentStores(dependsOn.db),
   })
 
   // Envelope crypto for at-rest upstream key decryption. Shared by provider
@@ -740,8 +756,28 @@ export async function createApp() {
   })
 
   const chatService = injeca.provide('services:chats', {
-    dependsOn: { db, otel },
-    build: ({ dependsOn }) => createChatService(dependsOn.db, dependsOn.otel?.engagement),
+    dependsOn: { db, otel, configKV },
+    build: ({ dependsOn }) => createChatService(dependsOn.db, dependsOn.otel?.engagement, {
+      maxChangeRowsPerWrite: () => dependsOn.configKV.getOrThrow('SYNC_MAX_CHANGE_ROWS_PER_WRITE'),
+    }),
+  })
+
+  const accountFileService = injeca.provide('services:accountFile', {
+    dependsOn: { db, objectStore, configKV },
+    build: ({ dependsOn }) => createAccountFileService(
+      dependsOn.db,
+      dependsOn.objectStore,
+      createUploadSessionService(dependsOn.objectStore),
+      () => dependsOn.configKV.getOrThrow('ACCOUNT_FILE_LIMITS'),
+    ),
+  })
+
+  const syncFeedService = injeca.provide('services:syncFeed', {
+    dependsOn: { db, chatService, documentStores, accountFileService },
+    build: ({ dependsOn }) => createSyncFeedService(dependsOn.db, dependsOn.chatService, [
+      ...documentFeedSources(documentKinds(dependsOn.documentStores)),
+      { category: 'file', changeSetKey: 'files', readItems: (tx, ownerId, ids) => dependsOn.accountFileService.readSyncFiles(tx, ownerId, ids) },
+    ]),
   })
 
   const stripe = injeca.provide('libs:stripe', {
@@ -863,7 +899,7 @@ export async function createApp() {
   // Auth publishes `user.deleted` to `account-events`; the stream consumer runs
   // `softDeleteAll` asynchronously without republishing the event.
   const userDeletionService = injeca.provide('services:userDeletion', {
-    dependsOn: { paymentService, fluxService, providerService, characterService, characterCardService, characterMemoryService, chatService, attachmentService },
+    dependsOn: { paymentService, fluxService, providerService, characterService, documentStores, accountFileService, chatService, attachmentService },
     build: ({ dependsOn }) => {
       const service = createUserDeletionService()
       // priority: 20 = financial / cache state (Flux balance + Redis),
@@ -872,8 +908,9 @@ export async function createApp() {
       service.register({ name: 'flux', priority: 20, softDelete: ({ userId }) => dependsOn.fluxService.deleteAllForUser(userId) })
       service.register({ name: 'providers', priority: 30, softDelete: ({ userId }) => dependsOn.providerService.deleteAllForUser(userId) })
       service.register({ name: 'characters', priority: 30, softDelete: ({ userId }) => dependsOn.characterService.deleteAllForUser(userId) })
-      service.register({ name: 'characterCards', priority: 30, softDelete: ({ userId }) => dependsOn.characterCardService.deleteAllForUser(userId) })
-      service.register({ name: 'characterMemories', priority: 30, softDelete: ({ userId }) => dependsOn.characterMemoryService.deleteAllForUser(userId) })
+      for (const { category, store } of documentKinds(dependsOn.documentStores))
+        service.register({ name: `documents:${category}`, priority: 30, softDelete: ({ userId }) => store.deleteAllForUser(userId) })
+      service.register({ name: 'files', priority: 30, softDelete: ({ userId }) => dependsOn.accountFileService.deleteAllForUser(userId) })
       service.register({ name: 'chats', priority: 30, softDelete: ({ userId }) => dependsOn.chatService.deleteAllForUser(userId) })
       service.register({ name: 'attachments', priority: 30, softDelete: ({ userId }) => dependsOn.attachmentService.deleteAllForUser(userId) })
       return service
@@ -923,16 +960,17 @@ export async function createApp() {
     objectStore,
     db,
     attachmentService,
-    characterCardService,
-    characterMemoryService,
+    documentStores,
     characterService,
     chatService,
+    syncFeedService,
     providerService,
     fluxService,
     fluxTransactionService,
     requestLogService,
     voicePackService,
     displayModelService,
+    accountFileService,
     productEventService,
     paymentService,
     subscriptionSync,
@@ -964,10 +1002,10 @@ export async function createApp() {
   const appDeps = {
     db: resolved.db,
     attachmentService: resolved.attachmentService,
-    characterCardService: resolved.characterCardService,
-    characterMemoryService: resolved.characterMemoryService,
+    documentStores: resolved.documentStores,
     characterService: resolved.characterService,
     chatService: resolved.chatService,
+    syncFeedService: resolved.syncFeedService,
     providerService: resolved.providerService,
     fluxService: resolved.fluxService,
     fluxTransactionService: resolved.fluxTransactionService,
@@ -980,6 +1018,7 @@ export async function createApp() {
     stripe: resolved.stripe,
     voicePackService: resolved.voicePackService,
     displayModelService: resolved.displayModelService,
+    accountFileService: resolved.accountFileService,
     billingService: resolved.billingService,
     llmBilling: resolved.llmBilling,
     speechBilling: resolved.speechBilling,
