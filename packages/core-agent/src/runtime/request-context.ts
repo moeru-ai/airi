@@ -45,5 +45,5 @@ export function mergeRequestHeaders(configured: HeadersInit | undefined, overrid
  * Request credentials and headers do not participate in this persisted scope.
  */
 export function createContinuationScope(config: GenerationRequest['config'], options?: StreamOptions) {
-  return JSON.stringify([options?.providerId, String(config.baseURL), config.model, options?.requestCorrelation?.conversationId])
+  return JSON.stringify([options?.providerId, String(config.baseURL), config.model, options?.requestCorrelation?.conversationId, ...(options?.contextDispatch ? [options.contextDispatch.scope, ...(options.contextDispatch.routeTag ? [options.contextDispatch.routeTag] : [])] : [])])
 }

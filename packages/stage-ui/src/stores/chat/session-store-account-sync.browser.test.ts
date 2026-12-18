@@ -182,6 +182,10 @@ describe('chat sessions with the account sync', () => {
     expect(store.index?.characters.default.sessions['remote-1']).toMatchObject({ title: 'Kyoto', updatedAt: 2000 })
     expect(store.sessionMetas['remote-1'].syncDirty).toBeUndefined()
     expect(await store.accountSyncHost.readSession('remote-1')).toMatchObject({ messages: [{ id: 'm1' }] })
+
+    // The session belongs to the profile, so a deletion from another device removes it.
+    await store.accountSyncHost.removeSession('remote-1')
+    expect(store.sessionMetas['remote-1']).toBeUndefined()
   })
 
   it('opens the first received chat of a background character, and keeps the window selection', async () => {

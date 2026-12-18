@@ -1579,6 +1579,95 @@ describe('createChatOrchestratorRuntime', () => {
     await firstSend
   })
 
+  // https://github.com/moeru-ai/airi/pull/3853#discussion_r4958579661
+  // ROOT CAUSE:
+  //
+  // A changed card from the full session was copied into the new scoped user message before projection.
+  // Scoped turns now omit card snapshots both when recording and when building the prompt.
+  it('sends only selected task history through the orchestrator (Issue #3853)', async () => {
+    const harness = createHarness()
+    harness.sessionMessages['session-1'].push(
+      { role: 'user', id: 'task-a-saved', content: 'saved goal for this task', createdAt: 1 },
+      { role: 'user', id: 'task-b-saved', content: 'saved goal for another task', createdAt: 2 },
+      {
+        role: 'assistant',
+        id: 'task-b-card',
+        content: 'Other board',
+        slices: [{ type: 'part', id: 'board', kind: 'board', data: {}, state: { move: 2 }, text: 'other board state' }],
+        tool_results: [],
+      },
+    )
+    harness.contextSnapshot['fixture:shared'] = [{
+      id: 'shared',
+      contextId: 'fixture:shared',
+      strategy: ContextUpdateStrategy.ReplaceSelf,
+      text: 'context outside this task',
+      createdAt: 3,
+    }]
+    const selected = new Set(['task-a-saved'])
+    const record = vi.fn(async (message: { id: string, role: string }) => {
+      expect(harness.sessionMessages['session-1'].map(item => item.id)).toContain(message.id)
+      selected.add(message.id)
+    })
+
+    await harness.runtime.ingest('continue the selected task', {
+      model: 'fixture',
+      chatProvider: provider,
+      contextScope: {
+        id: 'task-a',
+        assertCurrent: () => {},
+        selectHistory: messages => messages.filter(message => message.id !== undefined && selected.has(message.id)),
+        record,
+      },
+    })
+
+    expect(harness.stream).toHaveBeenCalledOnce()
+    const [, , input, options] = harness.stream.mock.calls[0]!
+    expect(JSON.stringify(input)).toContain('saved goal for this task')
+    expect(JSON.stringify(input)).toContain('continue the selected task')
+    expect(JSON.stringify(input)).not.toContain('saved goal for another task')
+    expect(JSON.stringify(input)).not.toContain('other board state')
+    expect(harness.commitUserMessage.mock.calls[0]?.[1]).not.toHaveProperty('cards')
+    expect(JSON.stringify(input)).not.toContain('context outside this task')
+    expect(options?.contextDispatch?.scope).toBe('task-a')
+    expect(record.mock.calls.map(([message]) => message.role)).toEqual(['user', 'assistant'])
+    expect(harness.sessionMessages['session-1'].map(item => item.id)).toContain('task-b-saved')
+  })
+
+  it('rejects a stale queued task before storing or dispatching it', async () => {
+    const harness = createHarness()
+    const released = Promise.withResolvers<void>()
+    harness.stream.mockImplementationOnce(() => released.promise)
+    const first = harness.runtime.ingest('hold the queue', { model: 'fixture', chatProvider: provider })
+    let current = 'task-a'
+    try {
+      await vi.waitFor(() => expect(harness.stream).toHaveBeenCalledOnce())
+      const stale = harness.runtime.ingest('discard this queued task input', {
+        model: 'fixture',
+        chatProvider: provider,
+        contextScope: {
+          id: 'task-a',
+          assertCurrent() {
+            if (current !== 'task-a')
+              throw new Error('Task selection changed')
+          },
+          selectHistory: messages => messages,
+          record: async () => {},
+        },
+      })
+      const rejected = expect(stale).rejects.toThrow('Task selection changed')
+      current = 'task-b'
+      released.resolve()
+      await first
+      await rejected
+      expect(harness.commitUserMessage).toHaveBeenCalledOnce()
+      expect(harness.stream).toHaveBeenCalledOnce()
+    }
+    finally {
+      released.resolve()
+    }
+  })
+
   // https://github.com/moeru-ai/airi/pull/2489#discussion_r3967818108
   // ROOT CAUSE:
   //

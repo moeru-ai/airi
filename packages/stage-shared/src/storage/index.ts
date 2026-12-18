@@ -116,6 +116,8 @@ export {
   triggerProfileReload,
 } from './profiles'
 
+export { rawLocalStorage } from './raw-local-storage'
+
 export {
   ConflictingSettingError,
   defineDeviceSetting,

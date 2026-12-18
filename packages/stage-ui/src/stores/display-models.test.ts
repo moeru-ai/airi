@@ -276,8 +276,8 @@ describe('display models store', () => {
       expect(second.requestId).not.toBe(first.requestId)
     })
 
-    it('keeps a local rename when replay confirms a completed upload', async () => {
-      const store = await startWithModel()
+    it('keeps a local rename after the server trims the original name and the completion response is lost', async () => {
+      const store = await startWithModel({ name: ' x.vrm ' })
       const directory = directoryEntry()
       vi.mocked(reserveDisplayModelUpload).mockResolvedValueOnce(target('upload-completed')).mockResolvedValue(null)
       vi.mocked(putToTarget).mockResolvedValue(undefined)
@@ -365,6 +365,29 @@ describe('display models store', () => {
       expect(first.name).toBe(invalidName)
       expect(retry.name).toBe(correctedName)
       expect(retry.requestId).not.toBe(first.requestId)
+    })
+
+    it('retries a temporary quota refusal with the same request ID on the next sync', async () => {
+      const store = await startWithModel()
+      vi.mocked(reserveDisplayModelUpload)
+        .mockRejectedValueOnce(new TransferRequestError(429, 'An earlier upload still holds the quota'))
+        .mockResolvedValueOnce(target('upload-retry'))
+      vi.mocked(putToTarget).mockResolvedValue(undefined)
+      vi.mocked(completeDisplayModelUpload).mockResolvedValueOnce(directoryEntry())
+
+      await store.uploadDisplayModel(modelId)
+      await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('failed'))
+      expect(putToTarget).not.toHaveBeenCalled()
+
+      vi.mocked(listCloudDisplayModels).mockResolvedValue([directoryEntry()])
+      await store.refreshCloudModels()
+      await vi.waitFor(() => expect(store.syncStatuses[modelId]).toBe('synced'))
+
+      expect(reserveDisplayModelUpload).toHaveBeenCalledTimes(2)
+      const [[first], [retry]] = vi.mocked(reserveDisplayModelUpload).mock.calls
+      expect(retry.requestId).toBe(first.requestId)
+      expect(putToTarget).toHaveBeenCalledTimes(1)
+      expect(completeDisplayModelUpload).toHaveBeenCalledTimes(1)
     })
 
     it('does not upload again in the background after a full quota', async () => {
