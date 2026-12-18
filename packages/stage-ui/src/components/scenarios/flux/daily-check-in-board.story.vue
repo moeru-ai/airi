@@ -12,7 +12,7 @@ const claimedTodayData: DailyCheckInCalendarData = {
   month: '2026-12',
   today: '2026-12-08',
   claimedToday: true,
-  rewardFlux: 5,
+  rewardFlux: 8,
   budgetRemaining: true,
   currentStreak: 4,
   longestStreak: 7,

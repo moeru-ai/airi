@@ -122,7 +122,7 @@ const streakBonusHint = computed(() => {
   const next = numberFormat.value.format(cal.nextRewardFlux || cal.rewardFlux)
   if (cal.maxRewardFlux > 0) {
     const max = numberFormat.value.format(cal.maxRewardFlux)
-    if (cal.claimedToday && cal.nextRewardFlux >= cal.maxRewardFlux) {
+    if (cal.claimedToday && cal.rewardFlux >= cal.maxRewardFlux) {
       return t('settings.pages.flux.checkIn.streakBonusMaxed', { max })
     }
     if (cal.claimedToday) {
