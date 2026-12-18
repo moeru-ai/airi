@@ -504,7 +504,7 @@ Replacement creates a new image ID. Chat slices retain the ID selected when thei
 Deleted entries retain their images. Archived images use storage until the application's site data is cleared.
 Web Locks serialize edits across renderer windows. BroadcastChannel signals refresh the local snapshots without transferring image bytes.
 The toggle and frequency follow existing same-origin storage events. Reset restores these preferences without clearing the library.
-Cloud chat sync transfers text only. Neither imported images nor sticker slices transfer to another device.
+Account sync uploads each imported sticker image with its name and emotions. Bundled stickers and their edits stay on this device.
 Runtime generation does not require an image service or image-generation model.
 
 ### Bundled artwork

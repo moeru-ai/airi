@@ -23,13 +23,16 @@ Exchanges the changes of each kind of data with the account of the user. It deci
 
 ## Files
 
-`file-kind.ts` syncs the account file directory: backgrounds, stage backdrops, and MMD motions. `stores/account-files.ts` holds one adapter for each kind.
+`file-kind.ts` syncs the account file directory: backgrounds, journal and selfie images, stage backdrops, stickers, and MMD motions. `stores/account-files.ts` holds one adapter for each kind.
 
 - The account file id is the local id in base64url, so every device names a file the same way.
 - The kind keeps the directory of each account in the profile. A deletion needs a record from `recordDeletion`. A missing file is never a deletion.
 - Bytes download when a store needs them, through `useAccountFilesStore().fetchBytes`. The stores listen on `airi:account-files` and read again.
 - Backgrounds and backdrops live in the device storage that every profile reads. `accountOwnerId` keeps a file of one account away from another account.
-- Stickers and journal or selfie backgrounds stay on the device. The account file has no field for their emotions, character, or prompt.
+- Data that the bytes and the name cannot hold goes in the `metadata` of the file, at most 4 KiB of JSON. A sticker keeps its entry and emotions there, and a journal or selfie image keeps its character and prompt.
+- A local change of the name or the metadata wins over the account, and the push sends both with the revision that the device read.
+- An adapter validates the metadata in `applyRemote`, because it comes from the network.
+- One sticker file is one image version. The old version leaves the account only after the account holds the new one. A removal from the account drops the sticker entry, and a later version adds it again.
 
 ## How to add a kind
 

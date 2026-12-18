@@ -54,7 +54,7 @@ Backgrounds, backdrop images, stickers, and MMD motions use one `account_files` 
 | `sticker` | PNG, JPEG, WebP, GIF | 5 MiB |
 | `mmd-motion` | VMD (`application/x-vmd`) | 64 MiB |
 
-- The routes are under `/api/v1/files`: `POST /uploads` reserves quota and signs a write-once upload, `POST /uploads/:uploadId/complete` checks the size, the SHA-256, and the leading bytes of the format, `POST /:id/download` signs a download, `PATCH /:id` renames, and `DELETE /:id?revision=` deletes.
+- The routes are under `/api/v1/files`: `POST /uploads` reserves quota and signs a write-once upload, `POST /uploads/:uploadId/complete` checks the size, the SHA-256, and the leading bytes of the format, `POST /:id/download` signs a download, `PATCH /:id` renames and sets the metadata, and `DELETE /:id?revision=` deletes.
 - A rename and a deletion name the revision that the device read. An older revision gets 409, as display models do.
 - The limits are the runtime config entry `ACCOUNT_FILE_LIMITS`: the largest file of each kind and the total of one account (1 GiB by default). An operator changes them without a deploy.
 - A file reaches the feed only when its upload completes. The publish, a rename, and a deletion each record a `file` change in their transaction, and the push of the write carries the file under `files`. A device downloads the bytes when it needs them.
@@ -62,10 +62,25 @@ Backgrounds, backdrop images, stickers, and MMD motions use one `account_files` 
 - A deleted file keeps its row as a deletion marker. Its object stays until an external cleanup removes it after the signed links expire. The account deletion marks every file deleted.
 - The feed reads documents and files through one source list. Each source names its category, its change set key, and how it reads items by id.
 
+### 5. File metadata
+
+Added on 2026-12-19. The owner approved it the same day.
+
+A file has a `metadata` field: JSON that only the client reads, as the `metadata` of a chat. Without it, a sticker loses its emotions and its library entry, and a journal or selfie image loses its character and prompt.
+
+- The column is a nullable `jsonb`. The migration adds only this column, so a running API of the previous release still reads and writes the table.
+- `POST /uploads` takes `metadata`. `PATCH /:id` takes `metadata` next to `name`. A `PATCH` without `metadata` keeps the stored value, and `null` removes it.
+- The API checks only the size: at most 4 KiB as JSON text (`ACCOUNT_FILE_METADATA_MAX_LENGTH`). No server rule reads a key of it.
+- The feed and the push return `metadata` on each file. A client parses a file without the field as `metadata: null`.
+- A change of the metadata is an update of the file: it moves the revision, and an old revision gets 409, as a rename does.
+- The client owns the meaning of the keys. A sticker file is one image version, and its metadata names the library entry and the emotions. A journal or selfie image is a `background` file whose metadata names its type, character, and prompt. A scene background has no metadata.
+- A client from before this field reads a journal or selfie file as a scene background. So the `account-sync` flag opens only for releases that carry this field.
+
 ## Scope
 
 - The registry, the route factory, the table factory, and the three document kinds with one migration.
 - The `account_files` directory, its routes, its feed category, and the `ACCOUNT_FILE_LIMITS` config entry.
+- The client `metadata` of a file, with one migration.
 
 ## Non-goals
 
@@ -110,6 +125,7 @@ server/
   apps/api/
     drizzle/0041_account_documents.sql                    new tables
     drizzle/0042_account_files.sql                        account_files
+    drizzle/0043_account_file_metadata.sql                the metadata column
     src/
       schemas/
         field-sync-tables.ts                              new: defineFieldSyncTables
@@ -156,7 +172,7 @@ sequenceDiagram
   participant S3 as Object store
   participant PG as Postgres
   participant B as Device B
-  A->>API: POST /api/v1/files/uploads { kind: backdrop, sha256, byteSize }
+  A->>API: POST /api/v1/files/uploads { kind: sticker, sha256, byteSize, metadata: { stickerId, emotions } }
   API->>PG: lock owner, check quota from ACCOUNT_FILE_LIMITS, pending row, upload session
   API-->>A: signed write-once PUT
   A->>S3: PUT bytes
@@ -182,3 +198,6 @@ sequenceDiagram
 - A kind refuses a format of another kind, a file over its size, and an upload over the account quota.
 - An upload whose bytes are not of its format is aborted.
 - The account deletion marks every file deleted.
+- An upload stores the metadata, and the feed returns it. A file without metadata reads as `null`.
+- An update without `metadata` keeps it, an update with it replaces it, and `null` removes it.
+- Metadata over 4 KiB is refused on upload and on update.

@@ -31,6 +31,14 @@ export interface AccountFileUploadRequest {
   contentType: string
   byteSize: number
   sha256: string
+  /** Data of the file that only the client reads. The account stores at most 4 KiB of JSON. */
+  metadata: Record<string, unknown> | null
+}
+
+/** The fields that an update sets. `metadata` replaces the stored metadata. */
+export interface AccountFileUpdate {
+  name: string
+  metadata: Record<string, unknown> | null
 }
 
 export interface AccountFileClientOptions {
@@ -80,9 +88,9 @@ export function createAccountFileClient(options: AccountFileClientOptions) {
       return parse(DownloadResponseSchema, await request(`/${encodeURIComponent(id)}/download`, { method: 'POST' }))
     },
 
-    /** Renames a file. A revision that is not the latest one rejects with status 409. */
-    async rename(id: string, name: string, revision: number): Promise<SyncFile> {
-      return parse(SyncFileSchema, await request(`/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name, revision }) }))
+    /** Sets the name and the metadata of a file. A revision that is not the latest one rejects with status 409. */
+    async update(id: string, update: AccountFileUpdate, revision: number): Promise<SyncFile> {
+      return parse(SyncFileSchema, await request(`/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ ...update, revision }) }))
     },
 
     /** Deletes a file. A revision that is not the latest one rejects with status 409. */

@@ -1,7 +1,7 @@
 import type { InferSelectModel } from 'drizzle-orm'
 
 import { accountFileKinds } from '@proj-airi/server-sdk-shared'
-import { bigint, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
+import { bigint, integer, jsonb, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
 
 /**
  * The file directory of an account: backgrounds, stage backdrops, stickers, and MMD motions. The bytes live in object
@@ -20,6 +20,8 @@ export const accountFiles = pgTable(
     sha256: text('sha256').notNull(),
     // Null until an upload completes and passes verification.
     objectKey: text('object_key'),
+    // Data that only the client reads, for example the emotions of a sticker. The server checks only its size.
+    metadata: jsonb('metadata').$type<Record<string, unknown>>(),
     status: text('status', { enum: ['pending', 'ready'] }).notNull().default('pending'),
     revision: integer('revision').notNull().default(0),
     createdAt: timestamp('created_at').defaultNow().notNull(),

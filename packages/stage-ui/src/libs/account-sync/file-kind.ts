@@ -4,6 +4,7 @@ import type { DownloadSource, UploadTarget } from '../file-transfer/transfer'
 import type { SyncKind, SyncPushResult, SyncRefusalReason, SyncRefusedItem, SyncRunContext } from './engine'
 import type { AccountFileClient } from './file-client'
 
+import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 
 import { TransferRequestError } from '../file-transfer/request-error'
@@ -36,6 +37,11 @@ export interface AccountFileRecord {
   revision: number
   /** The name that the account holds. A local name that differs is a rename that waits. */
   name: string
+  /**
+   * The metadata that the account holds. Local metadata that differs is a change that waits.
+   * A record from before the field has none, so it reads as `null`.
+   */
+  metadata?: Record<string, unknown> | null
   sha256: string
 }
 
@@ -77,6 +83,11 @@ export interface AccountFileLocalEntry {
   readBytes: () => Promise<Blob | undefined>
   /** The media type to send. Without it, the type of the bytes. */
   contentType?: string
+  /**
+   * Data that the bytes and the name cannot hold, for example the emotions of a sticker. The account stores it as
+   * opaque JSON of at most 4 KiB, and `applyRemote` reads it back on another device. Without it, the file has none.
+   */
+  metadata?: Record<string, unknown>
 }
 
 /**
@@ -92,11 +103,17 @@ export interface AccountFileLocalEntry {
 export interface AccountFileAdapter {
   kind: AccountFileKind
   list: (accountId: string) => Promise<AccountFileLocalEntry[]>
-  /** Adds the entry of a file of the account, or renames it. A new entry has no bytes yet. */
+  /**
+   * Adds the entry of a file of the account, or changes its name and metadata. A new entry has no bytes yet.
+   * The metadata comes from the network, so the adapter validates it and skips a file whose metadata it cannot read.
+   */
   applyRemote: (file: SyncFile, localId: string, accountId: string) => Promise<void>
   /** Another device deleted the file. Removes the entry where it belongs to `accountId`, and keeps bytes that another profile uses. */
   removeRemote: (localId: string, accountId: string) => Promise<void>
-  /** The account now holds the file. A device-wide store marks it, so another account never takes it. */
+  /**
+   * The account now holds the file. A device-wide store marks it, so another account never takes it. A store can
+   * record deletions here, for example of the versions that the file replaced. The same push sends them.
+   */
   markUploaded: (localId: string, accountId: string) => Promise<void>
   /** Stores downloaded bytes of the entry. */
   storeBytes: (localId: string, bytes: Blob, record: AccountFileRecord) => Promise<void>
@@ -139,7 +156,12 @@ function hasStatus(error: unknown, ...statuses: number[]) {
 }
 
 function recordOf(file: SyncFile, localId: string): AccountFileRecord {
-  return { kind: file.kind, localId, revision: file.revision, name: file.name, sha256: file.sha256 }
+  return { kind: file.kind, localId, revision: file.revision, name: file.name, metadata: file.metadata, sha256: file.sha256 }
+}
+
+/** Whether the local entry has a name or metadata that the account does not hold. */
+function differsFrom(entry: AccountFileLocalEntry, known: AccountFileRecord) {
+  return entry.name !== known.name || !isEqual(entry.metadata ?? null, known.metadata ?? null)
 }
 
 function withFile(directory: AccountFileDirectory, file: SyncFile, localId: string): AccountFileDirectory {
@@ -170,7 +192,8 @@ export interface AccountFileSyncKindOptions {
  * {@link createAccountFileDownloader}.
  *
  * Rules:
- * - A local rename that the account does not have wins. The push sends it with the revision that the device read.
+ * - A local rename or metadata change that the account does not have wins. The push sends it with the revision that the
+ *   device read.
  * - Only a deletion record sends a deletion. A missing local file is not a deletion.
  * - A file keeps its bytes. A changed file under the same id is refused by the account.
  */
@@ -206,9 +229,9 @@ export function createAccountFileSyncKind(options: AccountFileSyncKindOptions): 
     }
     else if (!deletedHere) {
       const local = (await adapter.list(context.userId)).find(entry => entry.localId === localId)
-      // A local rename that the account does not have stays. The push sends it with the new revision.
-      const renamedHere = local && known && local.name !== known.name
-      if (!renamedHere) {
+      // A local change that the account does not have stays. The push sends it with the new revision.
+      const changedHere = local && known && differsFrom(local, known)
+      if (!changedHere) {
         await adapter.applyRemote(file, localId, context.userId)
         changed = true
       }
@@ -249,6 +272,7 @@ export function createAccountFileSyncKind(options: AccountFileSyncKindOptions): 
         contentType: entry.contentType ?? bytes.type,
         byteSize: bytes.size,
         sha256,
+        metadata: entry.metadata ?? null,
       })
     }
     catch (error) {
@@ -326,8 +350,8 @@ export function createAccountFileSyncKind(options: AccountFileSyncKindOptions): 
               await store.updateDirectory(context.userId, current => withFile(current, file, entry.localId))
               await adapter.markUploaded(entry.localId, context.userId)
             }
-            else if (entry.name !== known.name) {
-              const file = await client.rename(fileId, entry.name, known.revision)
+            else if (differsFrom(entry, known)) {
+              const file = await client.update(fileId, { name: entry.name, metadata: entry.metadata ?? null }, known.revision)
               if (!context.isCurrent())
                 return { pending, refused }
               await store.updateDirectory(context.userId, current => withFile(current, file, entry.localId))
@@ -339,7 +363,7 @@ export function createAccountFileSyncKind(options: AccountFileSyncKindOptions): 
               refused.push({ id: entry.localId, reason })
               continue
             }
-            // Another device changed the file, or the id names other bytes. A rename waits for the next feed read.
+            // Another device changed the file, or the id names other bytes. An update waits for the next feed read.
             if (hasStatus(error, 409)) {
               if (known)
                 pending += 1
@@ -352,7 +376,8 @@ export function createAccountFileSyncKind(options: AccountFileSyncKindOptions): 
         }
       }
 
-      for (const deletion of deletions) {
+      // Read the records again: an upload of this run can retire the files that it replaced, see `markUploaded`.
+      for (const deletion of await store.listDeletions()) {
         if (!context.isCurrent())
           return { pending, refused }
         const fileId = encodeAccountFileId(deletion.localId)

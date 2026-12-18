@@ -18,6 +18,7 @@ function fileOf(localId: string, fields: Partial<SyncFile> = {}): SyncFile {
     contentType: 'image/png',
     byteSize: 3,
     sha256: 'abc',
+    metadata: null,
     revision: 1,
     createdAt: '2026-12-18T00:00:00.000Z',
     updatedAt: '2026-12-18T00:00:00.000Z',
@@ -43,16 +44,17 @@ function setup() {
     },
   }
 
-  const local = new Map<string, { name: string, bytes?: Blob }>()
+  const local = new Map<string, { name: string, bytes?: Blob, metadata?: Record<string, unknown> }>()
   const adapter = {
     kind: 'backdrop',
     list: vi.fn<AccountFileAdapter['list']>(async () => [...local].map(([localId, entry]) => ({
       localId,
       name: entry.name,
+      metadata: entry.metadata,
       readBytes: async () => entry.bytes,
     }))),
     applyRemote: vi.fn<AccountFileAdapter['applyRemote']>(async (file, localId) => {
-      local.set(localId, { ...local.get(localId), name: file.name })
+      local.set(localId, { ...local.get(localId), name: file.name, metadata: file.metadata ?? undefined })
     }),
     removeRemote: vi.fn<AccountFileAdapter['removeRemote']>(async (localId) => {
       local.delete(localId)
@@ -67,7 +69,7 @@ function setup() {
     reserveUpload: vi.fn<AccountFileClient['reserveUpload']>(async () => ({ uploadId: 'upload-1', method: 'PUT', url: 'https://example.com/upload', headers: {} })),
     completeUpload: vi.fn<AccountFileClient['completeUpload']>(async () => fileOf('background-1')),
     createDownload: vi.fn<AccountFileClient['createDownload']>(async () => ({ url: 'https://example.com/file', byteSize: 3, sha256: 'abc' })),
-    rename: vi.fn<AccountFileClient['rename']>(async (id, name, revision) => fileOf(decodeAccountFileId(id)!, { name, revision: revision + 1 })),
+    update: vi.fn<AccountFileClient['update']>(async (id, update, revision) => fileOf(decodeAccountFileId(id)!, { ...update, revision: revision + 1 })),
     remove: vi.fn<AccountFileClient['remove']>(async () => {}),
   } satisfies AccountFileClient
 
@@ -175,7 +177,46 @@ describe('createAccountFileSyncKind', () => {
     await kind.push(context)
 
     expect(adapter.applyRemote).not.toHaveBeenCalled()
-    expect(client.rename).toHaveBeenCalledWith(encodeAccountFileId('background-1'), 'Mine', 2)
+    expect(client.update).toHaveBeenCalledWith(encodeAccountFileId('background-1'), { name: 'Mine', metadata: null }, 2)
+  })
+
+  it('uploads the metadata of a file, and sends a later local change of it', async () => {
+    const { kind, client, local, directory } = setup()
+    local.set('background-1', { name: 'Sky', bytes: new Blob(['abc'], { type: 'image/png' }), metadata: { emotions: ['happy'] } })
+    client.completeUpload.mockResolvedValueOnce(fileOf('background-1', { name: 'Sky', metadata: { emotions: ['happy'] } }))
+
+    await kind.push(context)
+    expect(client.reserveUpload).toHaveBeenCalledWith(expect.objectContaining({ metadata: { emotions: ['happy'] } }))
+    expect(directory().files[encodeAccountFileId('background-1')!].metadata).toEqual({ emotions: ['happy'] })
+
+    // The same metadata sends nothing.
+    await kind.push(context)
+    expect(client.update).not.toHaveBeenCalled()
+
+    local.set('background-1', { ...local.get('background-1')!, metadata: { emotions: ['sad'] } })
+    await kind.push(context)
+    expect(client.update).toHaveBeenCalledWith(encodeAccountFileId('background-1'), { name: 'Sky', metadata: { emotions: ['sad'] } }, 1)
+    expect(directory().files[encodeAccountFileId('background-1')!]).toMatchObject({ revision: 2, metadata: { emotions: ['sad'] } })
+  })
+
+  it('reads a directory record without metadata as a file without metadata', async () => {
+    const { kind, client, local, store } = setup()
+    const file = fileOf('background-1', { name: 'Sky' })
+    await store.updateDirectory('owner', () => ({ files: { [file.id]: { kind: 'backdrop', localId: 'background-1', revision: 1, name: 'Sky', sha256: 'abc' } }, uploads: {} }))
+    local.set('background-1', { name: 'Sky' })
+
+    await kind.push(context)
+
+    expect(client.update).not.toHaveBeenCalled()
+  })
+
+  it('writes the metadata change of another device to the local entry', async () => {
+    const { kind, adapter, local } = setup()
+    await kind.apply({ chats: [], messages: [], files: [fileOf('background-1', { metadata: { emotions: ['happy'] } })] }, context, 'page')
+    await kind.apply({ chats: [], messages: [], files: [fileOf('background-1', { metadata: { emotions: ['sad'] }, revision: 2 })] }, context, 'page')
+
+    expect(adapter.applyRemote).toHaveBeenCalledTimes(2)
+    expect(local.get('background-1')?.metadata).toEqual({ emotions: ['sad'] })
   })
 
   it('deletes a file only for a deletion record of this device', async () => {
@@ -190,6 +231,18 @@ describe('createAccountFileSyncKind', () => {
     expect(client.remove).toHaveBeenCalledWith(encodeAccountFileId('background-1'), 1)
     expect(Object.values(directory().files).map(file => file.localId)).toEqual(['background-2'])
     expect(deletions()).toEqual([])
+  })
+
+  it('sends in the same push a deletion that an upload records, for example of the version that it replaced', async () => {
+    const { kind, client, adapter, local, addDeletion } = setup()
+    await kind.apply({ chats: [], messages: [], files: [fileOf('background-old')] }, context, 'page')
+    local.clear()
+    local.set('background-1', { name: 'Sky', bytes: new Blob(['abc']) })
+    adapter.markUploaded.mockImplementationOnce(async () => addDeletion('background-old'))
+
+    await kind.push(context)
+
+    expect(client.remove).toHaveBeenCalledWith(encodeAccountFileId('background-old'), 1)
   })
 
   it('keeps a deletion record that conflicts with a change of another device for the next run', async () => {
