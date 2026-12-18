@@ -320,7 +320,8 @@ export function createAccountFileService(
     async readSyncFiles(tx: Transaction, ownerId: string, ids: string[]): Promise<SyncFile[]> {
       if (ids.length === 0)
         return []
-      const rows = await tx.select().from(accountFiles)
+      const rows = await tx.select()
+        .from(accountFiles)
         .where(and(eq(accountFiles.ownerId, ownerId), inArray(accountFiles.id, ids), eq(accountFiles.status, 'ready')))
       return rows.map(toSyncFile)
     },
