@@ -770,6 +770,10 @@ export const electronGetWindowLifecycleState = defineInvokeEventa<ElectronWindow
 export const electronWindowSetAlwaysOnTop = defineInvokeEventa<void, boolean>('eventa:invoke:electron:window:set-always-on-top')
 export const electronAppOpenUserDataFolder = defineInvokeEventa<{ path: string }>('eventa:invoke:electron:app:open-user-data-folder')
 export const electronAppQuit = defineInvokeEventa<void>('eventa:invoke:electron:app:quit')
+/** Reloads every open renderer window after an active local profile switch so all windows hydrate the new profile. */
+export const electronAppReloadWindows = defineInvokeEventa<void>('eventa:invoke:electron:app:reload-windows')
+/** Reads the legacy `artistry/options.json` config once for the `v0 -> v1` client storage migrator. */
+export const electronAppGetLegacyArtistryConfig = defineInvokeEventa<{ artistryProvider?: string, artistryGlobals?: Record<string, unknown> } | null>('eventa:invoke:electron:app:get-legacy-artistry-config')
 /**
  * The version of the installed app, from `app.getVersion()` in the main process.
  *

@@ -64,6 +64,7 @@ export type AutoApprovalReviewReasonCode = v.InferOutput<typeof autoApprovalRevi
 export const autoApprovalReviewRequestSchema = v.strictObject({
   requestId: v.optional(v.string()),
   sessionId: v.string(),
+  turnId: v.optional(v.string()),
   stage: autoApprovalReviewStageSchema,
   card: autoApprovalCardSchema,
 })

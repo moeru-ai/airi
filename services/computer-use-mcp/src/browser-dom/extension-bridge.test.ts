@@ -108,6 +108,23 @@ describe('browserDomExtensionBridge', () => {
     expect(bridge.getStatus().lastHello?.source).toBe('test-extension')
   })
 
+  it('requests metadata for a specific tab when policy binds a browser action', async () => {
+    const result = await createConnectedBridge()
+    bridge = result.bridge
+    client = result.client
+    mockClientAction(client, 'getActiveTab', data => ({
+      id: data.tabId,
+      url: 'https://example.com/account',
+      title: 'Example Account',
+    }))
+
+    await expect(bridge.getActiveTab(42)).resolves.toEqual({
+      id: 42,
+      url: 'https://example.com/account',
+      title: 'Example Account',
+    })
+  })
+
   it('supportsAction returns true for read-only actions and false for mutating actions', () => {
     bridge = new BrowserDomExtensionBridge({
       enabled: true,

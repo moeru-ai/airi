@@ -82,9 +82,12 @@ export function createUploadSessionService(objectStore: ObjectStore) {
     },
 
     /** Issued URLs stay usable after abort. Count them until their reservation expires. */
-    async reservedBytes(executor: DatabaseExecutor, ownerId: string, purpose: string) {
+    async reservedBytes(executor: DatabaseExecutor, ownerId: string, purpose: string, subjectId: string) {
       const [row] = await executor
-        .select({ total: sql<number>`coalesce(sum(${uploadSessions.expectedSize}), 0)::float8` })
+        .select({
+          total: sql<number>`coalesce(sum(${uploadSessions.expectedSize}), 0)::float8`,
+          subject: sql<number>`coalesce(sum(${uploadSessions.expectedSize}) filter (where ${uploadSessions.subjectId} = ${subjectId}), 0)::float8`,
+        })
         .from(uploadSessions)
         .where(and(
           eq(uploadSessions.ownerId, ownerId),
@@ -92,7 +95,7 @@ export function createUploadSessionService(objectStore: ObjectStore) {
           ne(uploadSessions.status, 'completed'),
           gt(uploadSessions.expiresAt, new Date()),
         ))
-      return row.total
+      return row
     },
 
     async reserve(executor: DatabaseExecutor, input: ReserveUploadInput) {

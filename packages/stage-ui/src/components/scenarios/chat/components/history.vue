@@ -84,6 +84,8 @@ const props = withDefaults(defineProps<{
   toolCallWidgets?: ChatToolCallWidgetRegistry
   /** What an app shows under a group of tool calls. Each assistant message passes it on. */
   toolCallAddon?: Component
+  /** Conversation id of the shown messages, forwarded to tool card generation. */
+  sessionId?: string
   /**
    * `true` shows the messages without the actions that change the conversation: reply, retry, delete, and the rerun of
    * a tool call. Copy stays. An archived conversation is read-only until the user restores it.
@@ -383,6 +385,7 @@ function emitToolCallRerun(
               :tool-call-renderers="toolCallRenderers"
               :tool-call-widgets="toolCallWidgets"
               :tool-call-addon="toolCallAddon"
+              :session-id="sessionId"
               :can-delete="!readonly"
               :can-rerun="!readonly"
               @copy="emitCopyMessage(message, index)"
