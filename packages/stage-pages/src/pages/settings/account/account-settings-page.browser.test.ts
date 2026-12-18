@@ -127,7 +127,7 @@ describe('sync section', () => {
   it('shows each sync on by default and saves a change on this device', async () => {
     const { screen } = await renderSignedIn()
     const switches = screen.getByRole('switch')
-    const settings = screen.getByRole('switch', { name: 'Settings' })
+    const settings = screen.getByRole('switch', { name: /^Settings/ })
 
     await expect.element(settings).toHaveAttribute('aria-checked', 'true')
     expect(switches.elements()).toHaveLength(2)
