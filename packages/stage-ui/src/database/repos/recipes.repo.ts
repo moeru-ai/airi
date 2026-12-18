@@ -25,6 +25,16 @@ interface RecipeTombstone {
 
 type StoredRecipe = RecipeRecord | RecipeTombstone
 
+/** The changes of the account sync for the recipes of this device. See `libs/recipe-sync`. */
+export interface SyncedRecipeChanges {
+  /** The complete record of each recipe that takes the account version. */
+  upserts: RecipeRecord[]
+  /** The recipes that another device removed. */
+  removals: string[]
+  /** The local recipes that lost a conflict, as new records with their own id, with the id of the recipe they copy. */
+  copies: Array<{ of: string, record: RecipeRecord }>
+}
+
 /** What an approval did: it moved the recipe, the recipe is gone, or another write changed the record after its card showed. */
 export type RecipeAcceptResult = 'accepted' | 'gone' | 'stale'
 
@@ -69,6 +79,43 @@ export const recipesRepo = {
     return (await storedRecipes())
       .filter((record): record is RecipeRecord => !('deleted' in record))
       .sort((left, right) => left.order - right.order)
+  },
+  /**
+   * The ids of the removed recipes and the time of each removal. The account sync sends a removal only for these
+   * records.
+   */
+  async listRemoved() {
+    return new Map((await storedRecipes())
+      .filter((record): record is RecipeTombstone => 'deleted' in record)
+      .map(record => [record.id, record.updatedAt]))
+  },
+  /**
+   * Writes the changes of the account sync in one write. `seen` holds the `updatedAt` of each record, live or removed,
+   * that the sync compared. A record that another write changed since then stays as it is, and its id is in the result,
+   * so the next run compares it again.
+   */
+  async applySynced(changes: SyncedRecipeChanges, seen: ReadonlyMap<string, number>, updatedAt: number): Promise<string[]> {
+    return write(async () => {
+      const rejected: string[] = []
+      const unchanged = async (id: string) => {
+        const same = (await records.getItemRaw<StoredRecipe>(id))?.updatedAt === seen.get(id)
+        if (!same)
+          rejected.push(id)
+        return same
+      }
+      for (const record of changes.upserts) {
+        if (await unchanged(record.id))
+          await records.setItemRaw<RecipeRecord>(record.id, plain({ ...record, updatedAt }))
+      }
+      for (const id of changes.removals) {
+        if (await unchanged(id))
+          await records.setItemRaw<RecipeTombstone>(id, { id, updatedAt, deleted: true })
+      }
+      // A recipe that stays as it is keeps its local content, so it needs no copy.
+      const copies = changes.copies.filter(copy => !rejected.includes(copy.of))
+      await Promise.all(copies.map(({ record }) => records.setItemRaw<RecipeRecord>(record.id, plain({ ...record, updatedAt }))))
+      return rejected
+    })
   },
   /** Adds recipes after every stored one, in the given order. */
   async add(recipes: Recipe[], createdAt: number) {

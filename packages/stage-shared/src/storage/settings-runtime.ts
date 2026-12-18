@@ -65,6 +65,8 @@ export class SettingsRuntime {
   private profileId: string | null
   private profileTable: Table<SettingRecord, string> | null = null
   private readonly profileSubscribers = new Map<string, Set<SettingListener>>()
+  /** Listeners of every profile setting change, local or from another window. */
+  private readonly profileChangeListeners = new Set<(keys: string[]) => void>()
   private readonly deviceSubscribers = new Map<string, Set<SettingListener>>()
 
   private readonly profile = new LiveTable<SettingRecord>({
@@ -110,6 +112,7 @@ export class SettingsRuntime {
     this.device.detach()
     this.profileSubscribers.clear()
     this.deviceSubscribers.clear()
+    this.profileChangeListeners.clear()
   }
 
   /** Waits until every queued write of this runtime has committed. */
@@ -191,6 +194,19 @@ export class SettingsRuntime {
   removeProfilePrefix(prefix: string): void {
     for (const key of [...this.profile.keys()].filter(key => key.startsWith(prefix)))
       this.softDeleteProfile(key)
+  }
+
+  /** The live settings of this profile, read from memory. The account sync reads them in one task with its write. */
+  listProfileRecords(): SettingRecord[] {
+    return [...this.profile.values()].filter(row => row.deletedAt === null)
+  }
+
+  /** Calls `listener` with the keys of each committed or received change of a profile setting. Returns the stop function. */
+  onProfileChange(listener: (keys: string[]) => void): () => void {
+    this.profileChangeListeners.add(listener)
+    return () => {
+      this.profileChangeListeners.delete(listener)
+    }
   }
 
   /** Lists the live settings of one feature. Reads the `namespace` index when the runtime is bound to IndexedDB. */
@@ -293,6 +309,11 @@ export class SettingsRuntime {
         writeAntiFoucMirror(mirror, deleted ? null : row.value)
       this.notify(this.profileSubscribers, key, deleted ? undefined : row.value, deleted)
     }
+    if (changes.length === 0)
+      return
+    const keys = changes.map(change => change.key)
+    for (const listener of [...this.profileChangeListeners])
+      listener(keys)
   }
 }
 

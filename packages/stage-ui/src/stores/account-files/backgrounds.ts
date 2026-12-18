@@ -1,0 +1,68 @@
+import type { AccountFileAdapter } from '../../libs/account-sync/file-kind'
+import type { BackgroundEntry } from '../background'
+
+import { prefixStorage } from 'unstorage'
+
+import { listRawItems, storage } from '../../database/storage'
+
+/** The chat backgrounds of `stores/background.ts`. They live in the device pool, so every profile reads them. */
+const backgroundFiles = prefixStorage(storage, 'device')
+export const BACKGROUND_ID_PREFIX = 'bg-'
+
+/**
+ * The chat backgrounds as the `background` kind of the account files.
+ *
+ * Only the shared scene backgrounds sync. A journal or selfie image belongs to one character and keeps its prompt,
+ * and the account file has only a name, so these images stay on the device.
+ *
+ * The device pool is shared by every profile. A background that came from one account, or that one account took,
+ * carries `accountOwnerId`, and no other account takes it or removes it.
+ */
+export const backgroundFileAdapter: AccountFileAdapter = {
+  kind: 'background',
+
+  async list(accountId) {
+    return (await listRawItems<BackgroundEntry>(backgroundFiles, BACKGROUND_ID_PREFIX))
+      .filter(([, entry]) => entry.type === 'scene' && (!entry.accountOwnerId || entry.accountOwnerId === accountId))
+      .map(([id, entry]) => ({
+        localId: id,
+        name: entry.title,
+        readBytes: async () => entry.blob instanceof Blob ? entry.blob : undefined,
+      }))
+  },
+
+  async applyRemote(file, localId, accountId) {
+    const existing = await backgroundFiles.getItemRaw<BackgroundEntry>(localId)
+    if (existing) {
+      if (existing.title !== file.name)
+        await backgroundFiles.setItemRaw<BackgroundEntry>(localId, { ...existing, title: file.name })
+      return
+    }
+    await backgroundFiles.setItemRaw<BackgroundEntry>(localId, {
+      id: localId,
+      type: 'scene',
+      characterId: null,
+      title: file.name,
+      createdAt: Date.parse(file.createdAt),
+      accountOwnerId: accountId,
+    })
+  },
+
+  async removeRemote(localId, accountId) {
+    const existing = await backgroundFiles.getItemRaw<BackgroundEntry>(localId)
+    if (existing?.accountOwnerId === accountId)
+      await backgroundFiles.removeItem(localId)
+  },
+
+  async markUploaded(localId, accountId) {
+    const existing = await backgroundFiles.getItemRaw<BackgroundEntry>(localId)
+    if (existing && existing.accountOwnerId !== accountId)
+      await backgroundFiles.setItemRaw<BackgroundEntry>(localId, { ...existing, accountOwnerId: accountId })
+  },
+
+  async storeBytes(localId, bytes) {
+    const existing = await backgroundFiles.getItemRaw<BackgroundEntry>(localId)
+    if (existing)
+      await backgroundFiles.setItemRaw<BackgroundEntry>(localId, { ...existing, blob: bytes })
+  },
+}
