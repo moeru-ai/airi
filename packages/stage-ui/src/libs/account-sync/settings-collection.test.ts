@@ -60,6 +60,16 @@ describe('readSettingDocuments', () => {
       preferences: { '/sync-test/language': 'zh-Hans' },
     })
   })
+
+  it('keeps an empty group, so the removal of its last setting reaches the account', () => {
+    const runtime = new SettingsRuntime()
+    const synced = documentOf('preferences', { '/sync-test/language': 'en' })
+    const local = readSettingDocuments(runtime, new Set(['preferences']))
+
+    expect(local).toEqual({ preferences: {} })
+    const plan = reconcile({ local, deleted: new Set(), state: syncedState([synced]), remote: { documents: [synced] } })
+    expect(plan.pushes).toEqual([{ documentId: 'preferences', fields: [{ key: '/sync-test/language', baseRevision: 1, removed: true }] }])
+  })
 })
 
 describe('applySettingDocuments', () => {
@@ -134,7 +144,7 @@ describe('createSettingsCollection with the field merge', () => {
     const groups = vi.fn(() => new Set(['preferences'] as const))
     const collection = createSettingsCollection({ source: runtime, groups, isEnabled: () => true })
 
-    expect(collection.readLocal()).toEqual({})
+    expect(collection.readLocal()).toEqual({ preferences: {} })
     expect(collection.documentIds?.()).toEqual(new Set(['preferences']))
   })
 })

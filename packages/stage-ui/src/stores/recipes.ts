@@ -6,6 +6,7 @@ import type { DocumentCollection } from '../libs/account-sync/document-collectio
 import { errorMessageFrom } from '@moeru/std'
 import { usableRecipes } from '@proj-airi/core-agent'
 import { useBroadcastChannel } from '@vueuse/core'
+import { isEqual } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
@@ -50,7 +51,9 @@ export const useRecipesStore = defineStore('recipes', () => {
   function load() {
     pendingLoad = pendingLoad.catch(() => {}).then(async () => {
       const [live, removals] = await Promise.all([recipesRepo.list(), recipesRepo.listRemoved()])
-      records.value = live
+      // A new array starts the account sync again, so keep the array when nothing changed.
+      if (!isEqual(live, records.value))
+        records.value = live
       removed = removals
     })
     return pendingLoad
@@ -234,7 +237,9 @@ export const useRecipesStore = defineStore('recipes', () => {
         const stale = await recipesRepo.applySynced({ upserts, removals, copies }, seen, now)
         // Another device removed these recipes. What their cards stored on this device goes with them.
         await Promise.all(removals.filter(id => !stale.includes(id)).map(id => useRecipeStorageStore().removeRecipe(id)))
-        await publish([...upserts.map(record => record.id), ...removals, ...copies.map(copy => copy.record.id)])
+        const changed = [...upserts.map(record => record.id), ...removals, ...copies.map(copy => copy.record.id)]
+        if (changed.length > 0)
+          await publish(changed)
         return { rejected: [...rejected, ...stale.map(recipeDocumentId)] }
       },
     }

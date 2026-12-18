@@ -53,7 +53,9 @@ function syncShapeOf(record: SettingRecord) {
 
 /** The settings of each group as account documents: one field for each setting. Secrets and `none` never leave. */
 export function readSettingDocuments(source: SettingsSource, groups: ReadonlySet<string>): Record<string, DocumentFields> {
-  const documents: Record<string, DocumentFields> = {}
+  // A group without settings is still a document. Without it, the merge takes the account copy back, and the removal
+  // of the last setting of a group never reaches the account.
+  const documents: Record<string, DocumentFields> = Object.fromEntries([...groups].filter(isSettingDocumentId).map(group => [group, {}]))
   for (const record of source.listProfileRecords()) {
     const { group, secret, feature } = syncShapeOf(record)
     // A field value must not be null, see `libs/document-sync`. A null setting is the same as no setting.
@@ -62,7 +64,6 @@ export function readSettingDocuments(source: SettingsSource, groups: ReadonlySet
     const fieldKey = settingFieldKey(feature, record.key)
     if (!fieldKey)
       continue
-    documents[group] ??= {}
     documents[group][fieldKey] = record.value
   }
   return documents
