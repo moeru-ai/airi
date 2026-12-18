@@ -2,7 +2,7 @@ import type { ChatSessionRecord, ChatSessionsIndex } from '../../types/chat-sess
 
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, h } from 'vue'
+import { createApp, defineComponent, h, toRaw } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { accountSyncRepo } from '../../database/repos/account-sync.repo'
@@ -273,6 +273,29 @@ describe('chat sessions with the account sync', () => {
 
     await store.accountSyncHost.markPushed(sessionId, undefined, ['m1'])
     expect(store.sessionMetas[sessionId].deletedMessageIds).toBeUndefined()
+  })
+
+  it('keeps a provisional history cut out of the deletions until it settles', async () => {
+    const store = await signedInStore()
+    const sessionId = store.activeSessionId
+    await store.storeMessage(sessionId, { id: 'm1', role: 'user', content: 'One', createdAt: 1000 })
+    await store.storeMessage(sessionId, { id: 'm2', role: 'user', content: 'Two', createdAt: 1100 })
+    const saved = store.getSessionMessages(sessionId).map(message => toRaw(message))
+
+    // A retry that failed before acceptance restores the history. Its cut sends no deletion.
+    await store.replaceSessionHistory(sessionId, saved.slice(0, 1), { provisional: true })
+    expect(store.sessionMetas[sessionId]).toMatchObject({ provisionalDeletedMessageIds: ['m2'] })
+    expect(store.sessionMetas[sessionId].deletedMessageIds).toBeUndefined()
+    await store.replaceSessionHistory(sessionId, saved)
+    await store.settleProvisionalDeletions(sessionId)
+    expect(store.sessionMetas[sessionId].provisionalDeletedMessageIds).toBeUndefined()
+    expect(store.sessionMetas[sessionId].deletedMessageIds).toBeUndefined()
+
+    // An accepted retry keeps the cut, so it becomes a deletion.
+    await store.replaceSessionHistory(sessionId, saved.slice(0, 1), { provisional: true })
+    await store.settleProvisionalDeletions(sessionId)
+    expect(store.sessionMetas[sessionId].provisionalDeletedMessageIds).toBeUndefined()
+    expect(store.sessionMetas[sessionId].deletedMessageIds).toEqual(['m2'])
   })
 
   it('marks the sessions with unsent changes of the sync from before, and empties its outbox', async () => {

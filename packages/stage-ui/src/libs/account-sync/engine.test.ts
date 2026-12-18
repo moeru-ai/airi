@@ -20,6 +20,7 @@ function setup(pages: Array<SyncChangesResponse | Error>) {
   const applied: string[] = []
   const reports: SyncEngineReport[] = []
   const steps: string[] = []
+  const onIncomplete = vi.fn()
   const kind: SyncKind = {
     key: 'chats',
     categories: ['chat', 'message'],
@@ -51,10 +52,11 @@ function setup(pages: Array<SyncChangesResponse | Error>) {
       cursor = next
     },
     report: report => reports.push(report),
+    onIncomplete,
     now: () => 1000,
   })
   const context = { userId: 'owner', isCurrent: () => true }
-  return { engine, kind, readChanges, applied, reports, steps, context, cursor: () => cursor }
+  return { engine, kind, readChanges, applied, reports, steps, onIncomplete, context, cursor: () => cursor }
 }
 
 describe('account sync engine', () => {
@@ -72,6 +74,24 @@ describe('account sync engine', () => {
     // The feed comes before the push, so a deletion of another device is known before this device sends its changes.
     expect(steps).toEqual(['apply', 'apply', 'push'])
     expect(reports).toEqual([{ state: 'syncing' }, { state: 'idle', kinds: { chats: { pending: 0, refused: [] } }, lastSyncedAt: 1000 }])
+  })
+
+  it('sends no local change after a read that stopped at its page limit, and asks for another run', async () => {
+    const { engine, kind, reports, onIncomplete, context, cursor } = setup(
+      Array.from({ length: 200 }, (_, index) => ({ cursor: index + 1, hasMore: true, changes: changesOf() })),
+    )
+
+    await engine.run(context)
+
+    // An unread page can hold a rename or a deletion of another device. A push now can replace it.
+    expect(kind.push).not.toHaveBeenCalled()
+    expect(onIncomplete).toHaveBeenCalledOnce()
+    expect(cursor()).toBe(200)
+    expect(reports).toEqual([{ state: 'syncing' }, { state: 'idle' }])
+
+    // The next run reads the rest, then sends.
+    await engine.run(context)
+    expect(kind.push).toHaveBeenCalledOnce()
   })
 
   it('applies a pushed event that follows the cursor without a request', async () => {

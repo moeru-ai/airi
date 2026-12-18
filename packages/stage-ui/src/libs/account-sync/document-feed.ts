@@ -151,19 +151,15 @@ export function createDocumentSyncKind(options: {
       }
     },
 
-    // The engine calls it after the feed read. The feature sends its own changes in its run.
-    async push(context, read) {
-      const complete = read?.complete === true
-      // A read that stopped at its page limit left documents unread. The mirror stays incomplete, and the feature
-      // keeps reading the full list until a later run reaches the end of the feed.
-      if (complete) {
-        let becameReady = false
-        await store.update(feed, context.userId, (record) => {
-          becameReady = !record.ready
-          return record.ready ? record : { ...record, ready: true }
-        })
-        changedSinceLastRun ||= becameReady
-      }
+    // The engine calls it after a read to the end of the feed, so the mirror holds each document of the account now.
+    // The feature sends its own changes in its run.
+    async push(context) {
+      let becameReady = false
+      await store.update(feed, context.userId, (record) => {
+        becameReady = !record.ready
+        return record.ready ? record : { ...record, ready: true }
+      })
+      changedSinceLastRun ||= becameReady
       if (changedSinceLastRun) {
         changedSinceLastRun = false
         options.onChanged()

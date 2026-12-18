@@ -182,6 +182,32 @@ describe('chat sync push', () => {
     ])
   })
 
+  it('sends no deletion for a provisional cut of a retry, and keeps the account copy until it settles', async () => {
+    const { kind, sessions, requests, edit } = setup([{ meta: metaOf('c1'), messages: [userMessage('m1', 'One', 1000), userMessage('m2', 'Two', 1100)] }])
+    await kind.push(context)
+
+    // A retry removed m2 before the account took its new turn. The retry can still restore it.
+    edit('c1', (record) => {
+      record.messages.splice(1, 1)
+      record.meta.provisionalDeletedMessageIds = ['m2']
+    })
+    const result = await kind.push(context)
+    expect(requests.flatMap(request => request.chats.flatMap(chat => chat.messages ?? []))).not.toContainEqual(expect.objectContaining({ deleted: true }))
+    expect(result.rereadFromStart).toBeUndefined()
+
+    // A feed page with the message does not bring it back during the retry.
+    await kind.apply({ chats: [], messages: [remoteMessage('m2', 'Two, edited', 1100)] }, context)
+    expect(sessions.get('c1')!.messages.map(message => message.id)).toEqual(['m1'])
+
+    // The accepted retry makes the cut a deletion.
+    edit('c1', (record) => {
+      delete record.meta.provisionalDeletedMessageIds
+      record.meta.deletedMessageIds = ['m2']
+    })
+    await kind.push(context)
+    expect(requests.at(-1)!.chats[0].messages).toContainEqual({ id: 'm2', deleted: true })
+  })
+
   it('sends no deletion for messages that the device lost, and asks for a read from the start', async () => {
     const { kind, sessions, requests, edit } = setup([{ meta: metaOf('c1'), messages: [userMessage('m1', 'One', 1000), userMessage('m2', 'Two', 1100)] }])
     await kind.push(context)

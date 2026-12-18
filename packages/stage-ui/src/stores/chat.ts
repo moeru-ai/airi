@@ -2204,7 +2204,9 @@ export const useChatStore = defineStore('chat', () => {
     retryHistoryWrites.set(sessionId, { key: JSON.stringify([sessionId, messageId]), released: release.promise, abort })
     let request: ReturnType<typeof runtime.submit>
     try {
-      await chatSession.replaceSessionHistory(sessionId, retryHistory)
+      // The cut stays provisional until the account takes the new turn. A rollback below restores the old turn, and the
+      // account sync must not delete it in between.
+      await chatSession.replaceSessionHistory(sessionId, retryHistory, { provisional: true })
       abort.signal.throwIfAborted()
       if (generation !== chatSession.getSessionGeneration(sessionId))
         throw new DOMException('Chat session changed during retry', 'AbortError')
@@ -2229,6 +2231,8 @@ export const useChatStore = defineStore('chat', () => {
       throw appendSendError(sessionId, error)
     }
     finally {
+      // An accepted retry makes the cut a deletion. A rollback restored the messages, so they are no deletion.
+      await chatSession.settleProvisionalDeletions(sessionId)
       retryHistoryWrites.delete(sessionId)
       release.resolve()
     }

@@ -517,13 +517,37 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     await persistSession(sessionId)
   }
 
-  /** Replaces the history of a loaded session. Resolves after durable storage. */
-  async function replaceSessionHistory(sessionId: string, next: ChatHistoryItem[]) {
+  /**
+   * Replaces the history of a loaded session. Resolves after durable storage.
+   *
+   * `provisional` marks the removed messages as a cut that the caller can still undo, for example a retry before the
+   * account took its new turn. The caller then calls `settleProvisionalDeletions`.
+   */
+  async function replaceSessionHistory(sessionId: string, next: ChatHistoryItem[], options?: { provisional?: boolean }) {
     if (!sessionMetas.value[sessionId])
       throw new Error('Cannot replace the history of an unknown session')
-    recordMessageDeletions(sessionId, sessionMessages.value[sessionId] ?? [], next)
+    recordMessageDeletions(sessionId, sessionMessages.value[sessionId] ?? [], next, options?.provisional ? 'provisional' : 'final')
     replaceSessionMessages(sessionId, next, { persist: false })
     await persistSession(sessionId)
+  }
+
+  /**
+   * Ends a provisional cut of `replaceSessionHistory`. A message that the history still lacks becomes a deletion that
+   * the account sync sends. A message that the caller restored is no deletion.
+   */
+  async function settleProvisionalDeletions(sessionId: string) {
+    const meta = sessionMetas.value[sessionId]
+    const provisional = meta?.provisionalDeletedMessageIds
+    if (!meta || !provisional)
+      return
+    const kept = new Set((sessionMessages.value[sessionId] ?? []).flatMap(message => message.id ? [message.id] : []))
+    const removed = provisional.filter(id => !kept.has(id))
+    const next: ChatSessionMeta = { ...meta }
+    delete next.provisionalDeletedMessageIds
+    if (removed.length > 0)
+      next.deletedMessageIds = [...new Set([...meta.deletedMessageIds ?? [], ...removed])]
+    sessionMetas.value[sessionId] = next
+    await persistSessionMeta(sessionId)
   }
 
   /** Persists a control event under its turn's session. Retries retain the original event identity. */
@@ -545,7 +569,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
    * Records the messages that a user action removed, so the account sync sends their deletion. A message that leaves
    * the device any other way is not a deletion. See `deletedMessageIds` of `ChatSessionMeta`.
    */
-  function recordMessageDeletions(sessionId: string, previous: readonly ChatHistoryItem[], next: readonly ChatHistoryItem[]) {
+  function recordMessageDeletions(sessionId: string, previous: readonly ChatHistoryItem[], next: readonly ChatHistoryItem[], kind: 'final' | 'provisional' = 'final') {
     const meta = sessionMetas.value[sessionId]
     if (!meta || !marksForAccountSync(meta))
       return
@@ -553,7 +577,8 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     const removed = previous.flatMap(message => message.id && !kept.has(message.id) ? [message.id] : [])
     if (removed.length === 0)
       return
-    sessionMetas.value[sessionId] = { ...meta, deletedMessageIds: [...new Set([...meta.deletedMessageIds ?? [], ...removed])] }
+    const field = kind === 'provisional' ? 'provisionalDeletedMessageIds' : 'deletedMessageIds'
+    sessionMetas.value[sessionId] = { ...meta, [field]: [...new Set([...meta[field] ?? [], ...removed])] }
   }
 
   /** Removes one message by stable id or by its current history index. */
@@ -2773,6 +2798,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
     storePartState,
     updateUserMessage,
     replaceSessionHistory,
+    settleProvisionalDeletions,
     recordInterruption,
     persistSessionMessages,
     getSessionMessages,
@@ -2825,6 +2851,7 @@ export const useChatSessionStore = defineStore('chat-session', () => {
       'clearSessionMessages',
       'commitUserMessage',
       'replaceSessionHistory',
+      'settleProvisionalDeletions',
       'storeMessage',
       'storePartState',
       'updateUserMessage',

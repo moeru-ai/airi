@@ -45,9 +45,9 @@ export interface SyncKind {
   categories: readonly SyncCategory[]
   /**
    * Sends the local changes in batch requests. Throws for a failure that can pass, so the run tries again later.
-   * `feed.complete` is `true` only when the run read the feed to its end. A kind that keeps a mirror reads it.
+   * The engine calls it only after a read to the end of the feed, so the device knows every account change first.
    */
-  push: (context: SyncRunContext, feed?: { complete: boolean }) => Promise<SyncPushResult>
+  push: (context: SyncRunContext) => Promise<SyncPushResult>
   /** Writes account changes to the device. */
   apply: (changes: SyncChangeSet, context: SyncRunContext) => Promise<void>
   /** Drops what the device knows about the account state of this kind. The next run then reads everything again. */
@@ -190,27 +190,35 @@ export class SyncEngine {
       return
     report({ state: 'syncing' })
     try {
-      // The feed comes first. The device then knows a deletion of another device before it sends its own changes.
-      let complete = await this.pull(context)
+      // The feed comes first, to its end. The device then knows each change of another device, for example a deletion
+      // or a rename, before it sends its own changes. A push after a partial read can replace a change on an unread page.
+      if (!await this.pull(context)) {
+        if (!context.isCurrent())
+          return
+        // The next run reads the rest of the feed, then sends the local changes.
+        this.options.onIncomplete?.()
+        report({ state: 'idle' })
+        return
+      }
 
       const kinds: Record<string, SyncPushResult> = {}
       for (const kind of this.options.kinds) {
         if (!context.isCurrent())
           return
-        kinds[kind.key] = await kind.push(context, { complete })
+        kinds[kind.key] = await kind.push(context)
       }
       if (!context.isCurrent())
         return
       // A lost item is never taken as a deletion. The device reads the account from the start and gets it back.
       if (Object.values(kinds).some(result => result.rereadFromStart)) {
         await this.options.saveCursor(context.userId, 0)
-        complete = await this.pull(context)
+        const complete = await this.pull(context)
         if (!context.isCurrent())
           return
+        // The next run reads the rest of a feed that stopped at the page limit.
+        if (!complete)
+          this.options.onIncomplete?.()
       }
-      // The next run reads the rest of a feed that stopped at the page limit.
-      if (!complete)
-        this.options.onIncomplete?.()
       report({ state: 'idle', kinds, lastSyncedAt: (this.options.now ?? Date.now)() })
     }
     catch (error) {

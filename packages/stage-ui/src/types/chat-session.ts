@@ -84,6 +84,11 @@ export interface ChatSessionMeta {
    * A message that the device lacks without a record here is one that it lost, and the sync downloads it again.
    */
   deletedMessageIds?: string[]
+  /**
+   * The messages that a retry removed before the account took its new turn. The retry can still restore them, so the
+   * account sync neither sends their deletion nor takes them as lost. The retry moves them to `deletedMessageIds`.
+   */
+  provisionalDeletedMessageIds?: string[]
 }
 
 /**

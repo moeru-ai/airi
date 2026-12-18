@@ -205,12 +205,16 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
     // Only a deletion record of the user sends a deletion. A message that the account holds and the device lacks
     // without a record is a lost message: it leaves the state, and a read from the start downloads it again.
     const deletedIds = new Set(record.meta.deletedMessageIds ?? [])
+    // A retry can still restore these messages. The account keeps them until the retry settles.
+    const provisionalIds = new Set(record.meta.provisionalDeletedMessageIds ?? [])
     let lostMessages = false
     for (const messageId of Object.keys(state.messages)) {
       if (messageId in nextState.messages)
         continue
       if (deletedIds.has(messageId))
         messages.push({ id: messageId, deleted: true })
+      else if (provisionalIds.has(messageId))
+        nextState.messages[messageId] = state.messages[messageId]
       else
         lostMessages = true
     }
@@ -422,8 +426,8 @@ export function createChatSyncKind(options: ChatSyncKindOptions): SyncKind {
         continue
       nextState.messages[remote.id] = remoteHash
       if (!local) {
-        // The user deleted the message on this device. The deletion waits for its push.
-        if (record?.meta.deletedMessageIds?.includes(remote.id))
+        // The user deleted the message on this device, or a retry removed it for now. The deletion waits for its push.
+        if (record?.meta.deletedMessageIds?.includes(remote.id) || record?.meta.provisionalDeletedMessageIds?.includes(remote.id))
           localDiffers = true
         // Without a deletion record the device lost the message, so it takes the account copy.
         else
