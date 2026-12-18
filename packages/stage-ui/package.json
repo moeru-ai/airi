@@ -246,6 +246,7 @@
     "@types/ws": "catalog:",
     "@unocss/reset": "catalog:",
     "@vitejs/plugin-vue": "catalog:",
+    "@xsai/text-responses": "catalog:",
     "clustr": "catalog:",
     "csstype": "catalog:",
     "histoire": "catalog:",

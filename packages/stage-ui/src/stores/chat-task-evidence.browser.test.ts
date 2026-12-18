@@ -3,6 +3,7 @@ import type { GenerationProvider } from '@proj-airi/provider-inference'
 import en from '@proj-airi/i18n/locales/en'
 
 import { seedCachedCharacters, seedDeviceSetting, seedProfileSetting } from '@proj-airi/stage-shared/storage'
+import { chat as chatModel } from '@xsai/text-chat'
 import { createPinia, disposePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
@@ -55,18 +56,18 @@ async function mountEvidenceChat(existingId?: string) {
   let reply = regularReply
   let waitBeforeReply: Promise<void> | undefined
   const provider: GenerationProvider = {
-    generation: model => ({ protocol: 'chat-completions', config: {
+    generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://task-evidence-fixture.invalid/v1/' }, model: chatModel({
       model,
       baseURL: 'https://task-evidence-fixture.invalid/v1/',
-      fetch: async (url: RequestInfo | URL, init?: RequestInit) => {
-        expect(String(url)).toBe('https://task-evidence-fixture.invalid/v1/chat/completions')
-        const body = JSON.parse(String(init?.body)) as { messages: WireMessage[] }
+      fetch: async (request: Request) => {
+        expect(request.url).toBe('https://task-evidence-fixture.invalid/v1/chat/completions')
+        const body = JSON.parse(await request.text()) as { messages: WireMessage[] }
         requests.push(body.messages)
         await waitBeforeReply
         const chunk = { choices: [{ index: 0, delta: { content: reply }, finish_reason: 'stop' }] }
         return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
       },
-    } }),
+    }) }),
   }
   consciousness.activeProvider = modules.consciousness.provider
   consciousness.activeModel = modules.consciousness.model

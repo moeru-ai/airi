@@ -1,20 +1,23 @@
 import type { LanguageModelOptions, Message } from '@xsai/text'
 
+import { tool } from '@xsai/text'
 import { expect, it, vi } from 'vitest'
 
 import { createTaskDispatch } from './task-dispatch'
 
 const input: Message[] = [{ role: 'user', content: 'Selected task only' }]
 const request: LanguageModelOptions = { input, providerOptions: { responses: { store: false } } }
-const localTool = { name: 'local', inputSchema: { type: 'object' }, execute: () => 'ok' } as const
+const localTool = tool({ name: 'local', inputSchema: { type: 'object', properties: {} }, execute: () => 'ok' })
 
-it.each<Partial<LanguageModelOptions>>([
+const badRequests: Partial<LanguageModelOptions>[] = [
   { providerOptions: { responses: { store: true } } },
   { providerOptions: { responses: {} } },
   { input: [...input, { role: 'user', content: 'Another task' }] },
   { providerOptions: { responses: { store: false, tools: [{ type: 'web_search' }] } } },
-  { tools: [{ name: 'remote', inputSchema: { type: 'object' } }] },
-])('keeps an unsupported request from reaching even the local model: %j', async (bad) => {
+  { tools: [tool({ name: 'remote', inputSchema: { type: 'object', properties: {} } })] },
+]
+
+it.each(badRequests)('keeps an unsupported request from reaching even the local model: %j', async (bad) => {
   const guard = createTaskDispatch({ contextDispatch: { scope: 'task-A', assertCurrent: () => {} } })!
   const model = vi.fn(() => new ReadableStream())
   guard.expectInput(input)
