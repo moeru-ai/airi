@@ -27,8 +27,8 @@ import {
   deleteCloudDisplayModel,
   listCloudDisplayModels,
   renameCloudDisplayModel,
-  setCloudDisplayModelPreview,
   reserveDisplayModelUpload,
+  setCloudDisplayModelPreview,
 } from '../services/display-model-sync'
 import { useAuthStore } from './auth'
 import { useProfilesStore } from './profiles'
@@ -349,7 +349,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
     }
     catch (error) {
       // A refusal stays for this window. A conflict or a network failure tries again on the next run.
-      if (isPermanentTransferFailure(error) && !(error instanceof TransferRequestError && error.status === 409))
+      if (isPermanentTransferFailure(error) && (!(error instanceof TransferRequestError) || error.status !== 409))
         refusedPreviews.add(record.id)
       console.warn('[display-model-cloud] the preview did not reach the account:', errorMessageFrom(error))
     }
