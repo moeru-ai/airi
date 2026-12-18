@@ -48,8 +48,8 @@ interface ListTimersResult { status: 'shown', part: string, timers: ListedTimer[
 
 /**
  * What the stop tool returns.
- * - `stopped`: the timer is gone. `cardNotified` says whether its card got the event of the timer with
- *   `{ stopped: true }`. A card whose chat is archived or deleted did not.
+ * - `stopped`: the timer is gone. `cardNotified` says whether a part of its card keeps the result of the event of the
+ *   timer with `{ stopped: true }`. A card whose chat is deleted has no part.
  * - `problems`: no timer has the key. Nothing changed.
  */
 type StopTimerResult = { status: 'stopped', cardNotified: boolean } | { status: 'problems', problems: string[] }
@@ -118,7 +118,7 @@ export async function createTimerTools(options: {
   // The tool stays in every request, also without timers, so the tool list of a session stays the same across turns.
   return [...tools, rawTool({
     name: STOP_TIMER_TOOL_NAME,
-    description: `Stops a timer that ${LIST_TIMERS_TOOL_NAME} listed, or removes a stalled one, when the owner asks. Its card gets the event of the timer with { stopped: true }, unless its chat is archived or deleted, which cardNotified: false in the result tells.`,
+    description: `Stops a timer that ${LIST_TIMERS_TOOL_NAME} listed, or removes a stalled one, when the owner asks. Its card gets the event of the timer with { stopped: true }. A card in an archived chat shows the stop when its chat comes back. A card in a deleted chat is gone, which cardNotified: false in the result tells.`,
     parameters: await toJsonSchema(stopTimerParameters),
     execute: async (rawInput) => {
       const parsed = safeParse(stopTimerParameters, rawInput)

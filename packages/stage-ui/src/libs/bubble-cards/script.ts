@@ -100,14 +100,14 @@ export interface CardFetchRequest {
  * A timer fires at least this late after the event that sets it. Each wake writes the part to the chat, which every
  * window stores and draws, so a timer that sets itself again ticks at most once a second, as a clock with seconds does.
  */
-export const WAKE_MIN_MS = millisecondsInSecond
+const WAKE_MIN_MS = millisecondsInSecond
 
 /**
  * A timer that a card sets: its next time only. `every` marks a timer that comes again, in the words of the card, for
  * example "weekdays at 06:00" or "each birthday". The script sets the next time when the timer fires, so the card
  * decides which days count, and the host only shows these words.
  */
-export type CardWake = ({ after: number } | { at: number }) & { name: string, value?: unknown, every?: string }
+type CardWake = ({ after: number } | { at: number }) & { name: string, value?: unknown, every?: string }
 
 /**
  * When a timer that a card sets comes, for an event at `now`: `after` milliseconds later, or at `at`, and no sooner than
@@ -115,11 +115,12 @@ export type CardWake = ({ after: number } | { at: number }) & { name: string, va
  * the runtime does.
  *
  * @example
- * wakeTimeOf({ name: 'tick', at: 0 }, 5_000)
+ * wakeTimeOf({ name: 'tick', after: 0 }, 5_000)
  * // => 6_000
  */
 export function wakeTimeOf(wake: CardWake, now: number): number {
-  return 'at' in wake ? Math.max(wake.at, addMilliseconds(now, WAKE_MIN_MS).getTime()) : addMilliseconds(now, wake.after).getTime()
+  const target = 'at' in wake ? wake.at : addMilliseconds(now, wake.after).getTime()
+  return Math.max(target, addMilliseconds(now, WAKE_MIN_MS).getTime())
 }
 
 /**
@@ -199,7 +200,7 @@ export function effectsOf(value: unknown, notes: string[] = []): CardEffects | u
     else if (typeof wake.at === 'number')
       effects.wake = { at: wake.at, ...timer }
     else if (typeof wake.after === 'number')
-      effects.wake = { after: Math.max(WAKE_MIN_MS, wake.after), ...timer }
+      effects.wake = { after: wake.after, ...timer }
   }
   const request = raw.fetch as Partial<Record<keyof CardFetchRequest, unknown>> | undefined
   if (typeof request === 'object' && request !== null && textOf(request.url) && textOf(request.name)) {

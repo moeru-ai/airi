@@ -297,10 +297,10 @@ const previewSource = computed(() => ({
 const preview = refDebounced(previewSource, PREVIEW_DEBOUNCE_MS)
 
 // A card and the page of the timers change a switch outside this form, and a kept draft can be older than both. A
-// switch that the owner did not change here follows the stored recipe, so Save keeps a grant that was given or taken.
-watch(() => props.recipe?.permissions?.map(permission => `${permission.kind}:${Boolean(permission.allowed)}`).join(','), () => {
+// switch that the owner did not change here follows the stored grant of the same capability and purpose.
+watch(() => props.recipe?.permissions?.map(permission => `${permission.kind}\n${permission.purpose}\n${Boolean(permission.allowed)}`).join('\n'), () => {
   for (const permission of form.permissions) {
-    const stored = Boolean(props.recipe?.permissions?.find(entry => entry.kind === permission.kind)?.allowed)
+    const stored = Boolean(props.recipe?.permissions?.find(entry => entry.kind === permission.kind && entry.purpose === permission.purpose)?.allowed)
     if (permission.allowed === permission.stored)
       permission.allowed = stored
     permission.stored = stored
