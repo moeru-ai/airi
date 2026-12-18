@@ -45,7 +45,7 @@ The switches of the Discord and Photon bots stay on one device. Two devices that
 
 ### 4. Files
 
-Backgrounds, backdrop images, stickers, MMD motions, and display model previews use one `account_files` directory with a `kind`. It uses the upload sessions and the object store of display models. Bytes never pass through the API.
+Backgrounds, backdrop images, stickers, and MMD motions use one `account_files` directory with a `kind`. It uses the upload sessions and the object store of display models. Bytes never pass through the API.
 
 | Kind | Formats | Largest file (default) |
 | --- | --- | --- |
@@ -53,7 +53,6 @@ Backgrounds, backdrop images, stickers, MMD motions, and display model previews 
 | `backdrop` | PNG, JPEG, WebP, GIF | 20 MiB |
 | `sticker` | PNG, JPEG, WebP, GIF | 5 MiB |
 | `mmd-motion` | VMD (`application/x-vmd`) | 64 MiB |
-| `display-model-preview` | PNG, JPEG, WebP, GIF | 2 MiB |
 
 - The routes are under `/api/v1/files`: `POST /uploads` reserves quota and signs a write-once upload, `POST /uploads/:uploadId/complete` checks the size, the SHA-256, and the leading bytes of the format, `POST /:id/download` signs a download, `PATCH /:id` renames, and `DELETE /:id?revision=` deletes.
 - A rename and a deletion name the revision that the device read. An older revision gets 409, as display models do.
@@ -61,8 +60,6 @@ Backgrounds, backdrop images, stickers, MMD motions, and display model previews 
 - A file reaches the feed only when its upload completes. The publish, a rename, and a deletion each record a `file` change in their transaction, and the push of the write carries the file under `files`. A device downloads the bytes when it needs them.
 - A file has no field history. Two devices that rename one file get a 409 on the later write, and that device reads the feed first.
 - A deleted file keeps its row as a deletion marker. Its object stays until an external cleanup removes it after the signed links expire. The account deletion marks every file deleted.
-- A `display-model-preview` file has the local id of its display model. A device shows it on a model that only the account holds, and downloads the model only when the user asks or a character needs it.
-- A client skips a feed file of a kind that it does not know. So a new kind does not stop the feed of an earlier client.
 - The feed reads documents and files through one source list. Each source names its category, its change set key, and how it reads items by id.
 
 ## Scope

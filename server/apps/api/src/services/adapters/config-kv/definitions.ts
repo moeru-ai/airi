@@ -265,6 +265,8 @@ export const configEntrySchemas = {
   INITIAL_USER_FLUX: optional(number(), 0),
   // The change rows that one chat write can record over all member accounts of its chats. A write over it gets 413.
   SYNC_MAX_CHANGE_ROWS_PER_WRITE: optional(pipe(number(), integer(), minValue(1)), 20_000),
+  // The largest preview image of a display model, in decoded bytes. A larger preview gets 413.
+  DISPLAY_MODEL_PREVIEW_MAX_BYTES: optional(pipe(number(), safeInteger(), minValue(1)), 256 * 1024),
   // The account file directory: the largest file of each kind, and the total of ready files and open uploads.
   ACCOUNT_FILE_LIMITS: optional(object({
     quotaBytes: pipe(number(), safeInteger(), minValue(1)),
@@ -273,12 +275,10 @@ export const configEntrySchemas = {
       'backdrop': pipe(number(), safeInteger(), minValue(1)),
       'sticker': pipe(number(), safeInteger(), minValue(1)),
       'mmd-motion': pipe(number(), safeInteger(), minValue(1)),
-      // A stored value from before this kind has no entry. The default keeps that value valid.
-      'display-model-preview': optional(pipe(number(), safeInteger(), minValue(1)), 2 * 1024 * 1024),
     }),
   }), {
     quotaBytes: 1024 * 1024 * 1024,
-    maxFileBytes: { 'background': 20 * 1024 * 1024, 'backdrop': 20 * 1024 * 1024, 'sticker': 5 * 1024 * 1024, 'mmd-motion': 64 * 1024 * 1024, 'display-model-preview': 2 * 1024 * 1024 },
+    maxFileBytes: { 'background': 20 * 1024 * 1024, 'backdrop': 20 * 1024 * 1024, 'sticker': 5 * 1024 * 1024, 'mmd-motion': 64 * 1024 * 1024 },
   }),
   FLUX_PER_1K_CHARS_TTS: number(),
   // Metric model label → upstream USD price. Feeds the estimated TTS and ASR cost series only.

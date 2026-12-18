@@ -17,6 +17,7 @@ import * as v from 'valibot'
 import { itemMirrorRepo } from '../database/repos/account-sync.repo'
 import { displayModelsRepo } from '../database/repos/display-models.repo'
 import { createItemMirror, DISPLAY_MODELS_FEED } from '../libs/account-sync/item-mirror'
+import { encodeDisplayModelPreview } from '../libs/display-model-preview'
 import { isPermanentTransferFailure, TransferRequestError } from '../libs/file-transfer/request-error'
 import { putToTarget, sha256Hex } from '../libs/file-transfer/transfer'
 import { TransferQueue } from '../libs/file-transfer/transfer-queue'
@@ -26,6 +27,7 @@ import {
   deleteCloudDisplayModel,
   listCloudDisplayModels,
   renameCloudDisplayModel,
+  setCloudDisplayModelPreview,
   reserveDisplayModelUpload,
 } from '../services/display-model-sync'
 import { useAuthStore } from './auth'
@@ -89,6 +91,8 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
    */
   const uploadProgress = ref<Record<string, number>>({})
   const errors = ref<Record<string, string>>({})
+  /** Models whose preview the account refused, by id. They are not sent again in this window. */
+  const refusedPreviews = new Set<string>()
   /** Increases after a local file changes. Each window reads the files again. */
   const localRevision = ref(0)
   /** Increases after each run that reached the server. A window retries a model that it could not load. */
@@ -274,6 +278,7 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       const cloud = models.value.find(model => model.id === record.id)
       if (cloud && await reconcileName(record, cloud))
         changed = true
+      await reconcilePreview(record)
     }
     if (changed)
       localRevision.value++
@@ -315,6 +320,38 @@ export const useDisplayModelCloudStore = defineStore('display-model-cloud', () =
       // The local name stays. The next run compares the names again.
       setError(record.id, errorMessageFrom(error) ?? 'Rename failed')
       return false
+    }
+  }
+
+  /**
+   * Sends the preview of a local copy when the account has none, for example a model uploaded before previews synced.
+   * A failure only logs: the preview is a thumbnail, and the model itself is synced.
+   */
+  async function reconcilePreview(record: DisplayModelFile) {
+    const cloud = models.value.find(model => model.id === record.id)
+    if (!cloud || cloud.previewImage || !record.previewImage?.startsWith('data:') || refusedPreviews.has(record.id))
+      return
+    const previewImage = await encodeDisplayModelPreview(record.previewImage).catch((error: unknown) => {
+      // The same preview fails the same way, so it is not tried again in this window.
+      refusedPreviews.add(record.id)
+      console.warn('[display-model-cloud] the preview could not be encoded:', errorMessageFrom(error))
+      return undefined
+    })
+    // The account changed during the encoding. The request would go out with the token of the new account.
+    if (!previewImage || resolveCloudOwnerId(pinia) !== record.cloudOwnerId)
+      return
+    try {
+      const updated = await setCloudDisplayModelPreview(record.id, previewImage, cloud.revision, AbortSignal.timeout(METADATA_REQUEST_TIMEOUT_MS))
+      // The next run reads the mirror, so it must hold the preview before the feed delivers it.
+      if (ownerId.value)
+        await mirrorOf(ownerId.value)?.put([updated])
+      models.value = models.value.map(model => model.id === updated.id ? updated : model)
+    }
+    catch (error) {
+      // A refusal stays for this window. A conflict or a network failure tries again on the next run.
+      if (isPermanentTransferFailure(error) && !(error instanceof TransferRequestError && error.status === 409))
+        refusedPreviews.add(record.id)
+      console.warn('[display-model-cloud] the preview did not reach the account:', errorMessageFrom(error))
     }
   }
 

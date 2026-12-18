@@ -5,7 +5,7 @@ import { noContent, ok } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 
 import { authGuard } from '../../middlewares/auth'
-import { DeleteDisplayModelQuerySchema, DisplayModelIdSchema, parseDisplayModelInput, RenameDisplayModelSchema, ReserveDisplayModelUploadSchema } from '../../services/domain/display-models'
+import { DeleteDisplayModelQuerySchema, DisplayModelIdSchema, parseDisplayModelInput, ReserveDisplayModelUploadSchema, UpdateDisplayModelSchema } from '../../services/domain/display-models'
 import { readJsonBody } from '../../services/domain/field-sync'
 
 /** Private display model sync routes, mounted at `/api/v1/display-models`. */
@@ -34,8 +34,8 @@ export function createDisplayModelRoutes(service: DisplayModelService) {
 
     .patch('/:id', async (c) => {
       const id = parseDisplayModelInput(DisplayModelIdSchema, c.req.param('id'))
-      const input = parseDisplayModelInput(RenameDisplayModelSchema, await readJsonBody(c.req))
-      return ok(c, await service.rename(c.get('user')!.id, id, input.name, input.revision))
+      const input = parseDisplayModelInput(UpdateDisplayModelSchema, await readJsonBody(c.req))
+      return ok(c, await service.update(c.get('user')!.id, id, input))
     })
 
     .delete('/:id', async (c) => {

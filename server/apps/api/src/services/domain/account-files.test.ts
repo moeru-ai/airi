@@ -53,7 +53,7 @@ const vmdBytes = Buffer.concat([Buffer.from('Vocaloid Motion Data 0002'), Buffer
 
 const LIMITS: AccountFileLimits = {
   quotaBytes: 1024,
-  maxFileBytes: { 'background': 512, 'backdrop': 512, 'sticker': 64, 'mmd-motion': 512, 'display-model-preview': 64 },
+  maxFileBytes: { 'background': 512, 'backdrop': 512, 'sticker': 64, 'mmd-motion': 512 },
 }
 
 function reserveInput(bytes = pngBytes, overrides = {}) {

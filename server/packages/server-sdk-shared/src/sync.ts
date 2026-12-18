@@ -218,10 +218,9 @@ export function emptyDocumentChanges(): Record<DocumentChangeSetKey, SyncDocumen
 
 /**
  * The kinds of account files. The bytes stay in object storage, and a device downloads a file when it needs it.
- * `backdrop` is a stage background image, `background` is a chat background. `display-model-preview` is the preview
- * image of the imported display model with the same local id, so a device shows it before the model downloads.
+ * `backdrop` is a stage background image, `background` is a chat background.
  */
-export const accountFileKinds = ['background', 'backdrop', 'sticker', 'mmd-motion', 'display-model-preview'] as const
+export const accountFileKinds = ['background', 'backdrop', 'sticker', 'mmd-motion'] as const
 export const AccountFileKindSchema = v.picklist(accountFileKinds)
 export type AccountFileKind = typeof accountFileKinds[number]
 
@@ -265,6 +264,9 @@ export const SyncDisplayModelSchema = v.object({
   originalFilename: v.string(),
   byteSize: v.number(),
   sha256: NonEmptyStringSchema,
+  // A small preview image as a data URL, or null until a device that has the model sends one. An API from before the
+  // field sends none.
+  previewImage: v.optional(v.nullable(v.string()), null),
   revision: v.number(),
   createdAt: IsoTimeSchema,
   updatedAt: IsoTimeSchema,

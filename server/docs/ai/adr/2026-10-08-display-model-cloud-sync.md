@@ -47,7 +47,7 @@ Confirm this product choice before implementation.
 - Support imported Live2D ZIP files and VRM files.
 - Preserve Live2D archive paths, textures, expressions, motions, and settings.
 - Keep preset models bundled and reference their existing IDs.
-- Store thumbnails as optional separate objects. Thumbnail failure does not block model availability.
+- Store the thumbnail as an optional field of the model record. Thumbnail failure does not block model availability. See [Preview image as a model field](#preview-image-as-a-model-field).
 - Support rename, local cache removal, cloud deletion, retry, and account switching.
 - Preserve existing local model IDs when users upload old imports.
 - Reject a same-ID upload with different bytes. Replacement creates a new model ID.
@@ -241,6 +241,36 @@ Verify production and test buckets remain isolated.
 Run changed workspace typechecks and related tests, root `pnpm typecheck`, and `pnpm lint` during implementation.
 Run browser and Electron acceptance separately. A web result does not prove Electron behavior.
 Use real model sizes to decide whether single PUT is sufficient or multipart upload belongs in the initial scope.
+
+## Preview image as a model field
+
+Decided on 2026-12-19. It replaces the separate preview object of the proposed fields.
+
+A device without the model must show its thumbnail in the model list. The thumbnail belongs to the model, not to a
+character: a model can have no character or several characters.
+
+- `display_models.preview_image` holds a small PNG, JPEG, or WebP image as a base64 data URL. It is null until a device
+  that has the model sends one.
+- The list and the change feed carry it with the other metadata. A device stores no other copy of it.
+- `PATCH /api/v1/display-models/:id` takes `name`, `previewImage`, or both, with the revision that the device read.
+- The server checks the format, the leading bytes, and the decoded size. The runtime config entry
+  `DISPLAY_MODEL_PREVIEW_MAX_BYTES` sets the size limit (256 KiB by default). A larger preview gets 413.
+- The client scales its generated preview to a card thumbnail and encodes WebP before it sends it. A device with a local
+  copy sends the preview when the record has none, so models from before this field get one.
+
+Non-goals: a preview that the user picks, and a new preview after a model file changes. A changed file is a new model.
+
+```mermaid
+sequenceDiagram
+  participant A as Device with the model
+  participant API
+  participant B as Device without the model
+  A->>API: GET /display-models (preview_image is null)
+  A->>A: scale the generated preview, encode WebP
+  A->>API: PATCH /display-models/:id { previewImage, revision }
+  API-->>B: change feed: display model with previewImage
+  B->>B: show the thumbnail, download the model on demand
+```
 
 ## Open decisions
 

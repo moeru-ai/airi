@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createItemMirror, createItemMirrorKind, DISPLAY_MODELS_FEED, PROVIDERS_FEED } from './item-mirror'
 
 function modelOf(id: string, revision: number, name = id): SyncDisplayModel {
-  return { id, format: 'vrm', name, originalFilename: `${id}.vrm`, byteSize: 1, sha256: 'abc', revision, createdAt: '2026-12-19T00:00:00.000Z', updatedAt: '2026-12-19T00:00:00.000Z', deletedAt: null }
+  return { id, format: 'vrm', name, originalFilename: `${id}.vrm`, byteSize: 1, sha256: 'abc', previewImage: null, revision, createdAt: '2026-12-19T00:00:00.000Z', updatedAt: '2026-12-19T00:00:00.000Z', deletedAt: null }
 }
 
 function memoryStore() {

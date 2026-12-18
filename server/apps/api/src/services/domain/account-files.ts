@@ -43,7 +43,6 @@ const KIND_FORMATS: Record<AccountFileKind, readonly FileContentType[]> = {
   'backdrop': IMAGE_TYPES,
   'sticker': IMAGE_TYPES,
   'mmd-motion': ['application/x-vmd'],
-  'display-model-preview': IMAGE_TYPES,
 }
 
 export const AccountFileIdSchema = v.pipe(v.string(), v.regex(/^[\w-]{1,128}$/))

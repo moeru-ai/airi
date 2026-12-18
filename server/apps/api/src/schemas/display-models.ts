@@ -13,6 +13,8 @@ export const displayModels = pgTable(
     originalFilename: text('original_filename').notNull(),
     byteSize: bigint('byte_size', { mode: 'number' }).notNull(),
     sha256: text('sha256').notNull(),
+    // A small preview image as a data URL. Null until a device that has the model sends one.
+    previewImage: text('preview_image'),
     // Null until an upload completes and passes verification.
     objectKey: text('object_key'),
     status: text('status', { enum: ['pending', 'ready'] }).notNull().default('pending'),

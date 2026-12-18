@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { mockDB } from '../../libs/mock-db'
 import { createChatService } from './chats'
-import { createDisplayModelService, ReserveDisplayModelUploadSchema } from './display-models'
+import { createDisplayModelService, ReserveDisplayModelUploadSchema, UpdateDisplayModelSchema } from './display-models'
 import { createSyncFeedService } from './sync-feed'
 import { createUploadSessionService } from './upload-sessions'
 
@@ -262,8 +262,8 @@ describe('displayModelService', () => {
     const service = createService()
     const model = await upload(service, 'owner')
 
-    await expect(service.rename('owner', model.id, 'Stale', model.revision + 1)).rejects.toMatchObject({ statusCode: 409 })
-    const renamed = await service.rename('owner', model.id, 'Renamed', model.revision)
+    await expect(service.update('owner', model.id, { name: 'Stale', revision: model.revision + 1 })).rejects.toMatchObject({ statusCode: 409 })
+    const renamed = await service.update('owner', model.id, { name: 'Renamed', revision: model.revision })
     expect(renamed).toMatchObject({ name: 'Renamed', revision: model.revision + 1 })
 
     await expect(service.remove('owner', model.id, model.revision)).rejects.toMatchObject({ statusCode: 409 })
@@ -273,6 +273,29 @@ describe('displayModelService', () => {
     expect(marker.deletedAt).not.toBeNull()
     await expect(service.createDownload('owner', model.id)).rejects.toMatchObject({ statusCode: 404 })
     await expect(service.reserveUpload('owner', reserveInput(zipBytes, { requestId: 'req-9' }))).rejects.toMatchObject({ statusCode: 409 })
+  })
+
+  it('stores a preview image with the model and refuses one that is too large or not an image', async () => {
+    const service = createDisplayModelService(db, store, createUploadSessionService(store), undefined, async () => 16)
+    const model = await upload(service, 'owner')
+    const png = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A]).toString('base64')}`
+
+    await expect(service.update('owner', model.id, { previewImage: `data:image/png;base64,${Buffer.alloc(17, 0x89).toString('base64')}`, revision: model.revision }))
+      .rejects
+      .toMatchObject({ statusCode: 413 })
+    await expect(service.update('owner', model.id, { previewImage: `data:image/webp;base64,${Buffer.from('not an image').toString('base64')}`, revision: model.revision }))
+      .rejects
+      .toMatchObject({ statusCode: 400 })
+
+    const updated = await service.update('owner', model.id, { previewImage: png, revision: model.revision })
+    expect(updated).toMatchObject({ name: model.name, previewImage: png, revision: model.revision + 1 })
+    expect((await service.list('owner'))[0].previewImage).toBe(png)
+  })
+
+  it('takes a name or a preview image, and refuses an update without either', () => {
+    expect(safeParse(UpdateDisplayModelSchema, { revision: 1 }).success).toBe(false)
+    expect(safeParse(UpdateDisplayModelSchema, { previewImage: 'https://example.com/a.png', revision: 1 }).success).toBe(false)
+    expect(safeParse(UpdateDisplayModelSchema, { previewImage: 'data:image/webp;base64,UklGRg==', revision: 1 }).success).toBe(true)
   })
 
   it('records the publish, a rename, and a deletion on the change feed, and pushes each one', async () => {
@@ -289,7 +312,7 @@ describe('displayModelService', () => {
     const first = await feed.readChanges('owner', { since: 0 })
     expect(first.changes.displayModels?.map(item => [item.id, item.name])).toEqual([[model.id, model.name]])
 
-    const renamed = await service.rename('owner', model.id, 'Renamed', model.revision)
+    const renamed = await service.update('owner', model.id, { name: 'Renamed', revision: model.revision })
     await service.remove('owner', model.id, renamed.revision)
     const second = await feed.readChanges('owner', { since: first.cursor })
     expect(second.changes.displayModels?.map(item => [item.name, item.deletedAt !== null])).toEqual([['Renamed', true]])

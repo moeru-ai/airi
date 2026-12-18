@@ -43,10 +43,28 @@ export const ReserveDisplayModelUploadSchema = v.object({
   sha256: v.pipe(v.string(), v.toLowerCase(), v.hash(['sha256'])),
 })
 
-export const RenameDisplayModelSchema = v.object({ name: NameSchema, revision: RevisionSchema })
+/** The leading bytes of each preview format. */
+const PREVIEW_SIGNATURES = {
+  'image/png': Buffer.from([0x89, 0x50, 0x4E, 0x47]),
+  'image/jpeg': Buffer.from([0xFF, 0xD8, 0xFF]),
+  'image/webp': Buffer.from('RIFF'),
+} as const
+
+/** A small preview image of the model as a base64 data URL. The client draws it from the model file. */
+const PreviewImageSchema = v.pipe(v.string(), v.regex(/^data:image\/(?:png|jpeg|webp);base64,[A-Z0-9+/]+={0,2}$/i))
+
+/** Changes the name, the preview, or both. The revision is the one that the device read. */
+export const UpdateDisplayModelSchema = v.pipe(
+  v.object({ name: v.optional(NameSchema), previewImage: v.optional(PreviewImageSchema), revision: RevisionSchema }),
+  v.check(input => input.name !== undefined || input.previewImage !== undefined, 'Give a name or a preview image'),
+)
 export const DeleteDisplayModelQuerySchema = v.object({ revision: v.pipe(v.string(), v.digits(), v.transform(Number), RevisionSchema) })
 
 export type ReserveDisplayModelUploadInput = InferOutput<typeof ReserveDisplayModelUploadSchema>
+export type UpdateDisplayModelInput = InferOutput<typeof UpdateDisplayModelSchema>
+
+/** The default of the runtime config entry `DISPLAY_MODEL_PREVIEW_MAX_BYTES`. */
+export const DEFAULT_DISPLAY_MODEL_PREVIEW_MAX_BYTES = 256 * 1024
 
 export interface DisplayModelLimits {
   /** Largest accepted original file. */
@@ -68,6 +86,7 @@ function publicModel(row: DisplayModelRow) {
     originalFilename: row.originalFilename,
     byteSize: row.byteSize,
     sha256: row.sha256,
+    previewImage: row.previewImage,
     revision: row.revision,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -84,6 +103,7 @@ function toSyncModel(row: DisplayModelRow): SyncDisplayModel {
     originalFilename: row.originalFilename,
     byteSize: row.byteSize,
     sha256: row.sha256,
+    previewImage: row.previewImage,
     revision: row.revision,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -95,6 +115,17 @@ function toSyncModel(row: DisplayModelRow): SyncDisplayModel {
 export interface DisplayModelPush {
   userId: string
   event: Required<SyncChangesEvent>
+}
+
+/** Checks the decoded size and the leading bytes of a preview data URL. */
+function assertPreviewImage(previewImage: string, maxBytes: number) {
+  const [header, data] = previewImage.split(',', 2)
+  const contentType = header.slice('data:'.length, -';base64'.length) as keyof typeof PREVIEW_SIGNATURES
+  const bytes = Buffer.from(data, 'base64')
+  if (bytes.byteLength > maxBytes)
+    throw createPayloadTooLargeError('The preview image is too large', 'DISPLAY_MODEL_PREVIEW_TOO_LARGE')
+  if (!bytes.subarray(0, PREVIEW_SIGNATURES[contentType].length).equals(PREVIEW_SIGNATURES[contentType]))
+    throw createBadRequestError('The preview image does not match its format', 'INVALID_DISPLAY_MODEL_PREVIEW')
 }
 
 function assertModelMatchesUpload(model: DisplayModelRow | undefined, session: UploadSession): asserts model is DisplayModelRow {
@@ -113,14 +144,18 @@ function assertModelMatchesUpload(model: DisplayModelRow | undefined, session: U
  * Expects:
  * - Routes parse input with the exported schemas and pass the authenticated owner.
  *
+ * - `previewMaxBytes` reads the runtime config, so an operator can change the limit without a deploy.
+ *
  * Returns:
- * - Metadata, upload targets, and temporary download URLs. Bytes never pass through the API.
+ * - Metadata, upload targets, and temporary download URLs. Model bytes never pass through the API. The preview is a
+ *   small image in the metadata, so another device shows the model before it downloads.
  */
 export function createDisplayModelService(
   db: Database,
   objectStore: ObjectStore,
   uploads: UploadSessionService,
   limits: DisplayModelLimits = DEFAULT_DISPLAY_MODEL_LIMITS,
+  previewMaxBytes: () => Promise<number> = async () => DEFAULT_DISPLAY_MODEL_PREVIEW_MAX_BYTES,
 ) {
   const pushListeners = new Set<(push: DisplayModelPush) => void>()
 
@@ -301,8 +336,16 @@ export function createDisplayModelService(
       }
     },
 
-    async rename(ownerId: string, id: string, name: string, revision: number) {
-      return publicModel(await writeReadyModel(ownerId, id, revision, { name }))
+    /** Renames the model, sets its preview, or both. */
+    async update(ownerId: string, id: string, input: UpdateDisplayModelInput) {
+      if (input.previewImage !== undefined)
+        assertPreviewImage(input.previewImage, await previewMaxBytes())
+      const set: Partial<DisplayModelRow> = {}
+      if (input.name !== undefined)
+        set.name = input.name
+      if (input.previewImage !== undefined)
+        set.previewImage = input.previewImage
+      return publicModel(await writeReadyModel(ownerId, id, input.revision, set))
     },
 
     /**

@@ -15,6 +15,8 @@ const CloudDisplayModelSchema = v.object({
   originalFilename: v.string(),
   byteSize: v.number(),
   sha256: v.string(),
+  /** A small preview image as a data URL, or null until a device that has the model sends one. */
+  previewImage: v.optional(v.nullable(v.string()), null),
   revision: v.number(),
   createdAt: v.string(),
   updatedAt: v.string(),
@@ -88,6 +90,11 @@ export async function requestDisplayModelDownload(id: string, signal?: AbortSign
 
 export async function renameCloudDisplayModel(id: string, name: string, revision: number, signal?: AbortSignal) {
   return readJson(await authedFetch(`${base}/${encodeURIComponent(id)}`, jsonRequest('PATCH', { name, revision }, signal)), CloudDisplayModelSchema)
+}
+
+/** Sets the preview image of the model. Another device shows it before the model downloads. */
+export async function setCloudDisplayModelPreview(id: string, previewImage: string, revision: number, signal?: AbortSignal) {
+  return readJson(await authedFetch(`${base}/${encodeURIComponent(id)}`, jsonRequest('PATCH', { previewImage, revision }, signal)), CloudDisplayModelSchema)
 }
 
 export async function deleteCloudDisplayModel(id: string, revision: number) {
