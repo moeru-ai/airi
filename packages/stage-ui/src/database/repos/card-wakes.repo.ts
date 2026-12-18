@@ -9,6 +9,12 @@ import { storage } from '../storage'
 const keyOfUser = (userId: string) => `local:card-wakes/${userId}`
 
 /**
+ * Why a timer has no next time and waits for the owner to remove it: its time was missed or its event failed, and the
+ * card did not set it again, or its character was deleted.
+ */
+export type CardTimerStall = 'missed' | 'failed' | 'character'
+
+/**
  * A timer of a card on this device, and the part that it notifies. The data, the state, and the text that the part had
  * last, and the character of its chat, let the owner of the timers show a new part of the card that goes on from them
  * when the chat of the old one is archived or deleted.
@@ -28,11 +34,7 @@ export interface CardTimerEntry extends CardTimer {
    * time comes on time.
    */
   missed?: number
-  /**
-   * The timer has no next time and waits for the owner to remove it: its time was missed, or its event failed, and the
-   * card did not set it again.
-   */
-  stalled?: 'missed' | 'failed'
+  stalled?: CardTimerStall
   /** The turn of its recipe when the card set the timer. A timer of an earlier turn leaves, see `Recipe.enabledId`. */
   enabledId?: string
   data?: unknown

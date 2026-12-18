@@ -144,7 +144,10 @@ export interface CardModelEffects {
  * How one event runs.
  * - `base`: the state that a drag draws now, so the event reads the state under the hand.
  * - `allows`: the budget of the press that the event follows from. The event takes its calls from this same array.
- * - `quiet`: the event brings a refusal or a stop, so it makes no call and sets no timer.
+ * - `quiet`: the event brings a refusal or a stop, so it makes no call and shows no emotion.
+ * - `endsTimer`: the event brings the refusal or the stop of a timer, so it sets no timer. A timer that the owner refused
+ *   or stopped does not come back, also when the card reads the event as the time of the timer. The refusal of an ask or
+ *   a fetch can set a timer, for example to try again later.
  * - `line`: the line of the answer of an ask, which the character says with the emotion of the event.
  * - `afterReply`: an event of the model that waited for the end of its reply. No model reads its result, so its ask and
  *   its report go out as the calls of an answer do.
@@ -155,6 +158,7 @@ export interface CardDispatchOptions {
   base?: { state: unknown, text: string }
   allows?: CardCall[]
   quiet?: true
+  endsTimer?: true
   line?: string
   afterReply?: true
   fromTimer?: { name: string, repeats: boolean, chain?: string }
@@ -242,15 +246,12 @@ interface HeldUse {
  * brings a refusal makes no call, so a card never calls in a loop.
  *
  * The runtime gives the timers that an event sets to the host in `CardPartChange.timers`. The owner of the runtime keeps
- * and fires them, also after the part is gone. The uses of one event wait for the owner in a row, and a use of a newer
- * event replaces them. `dispose` stops the calls on their way, and the part keeps what it stored.
+ * and fires them, also after the part is gone. The uses that wait for the owner wait in a row. A newer use of the same
+ * kind and event takes the place of an older one. `dispose` stops the calls on their way, and the part keeps what it stored.
  */
 export class CardPartRuntime {
-  /** The uses that wait for the owner, in the order that one event made them. The owner answers them one by one. */
+  /** The uses that wait for the owner, in the order that the events made them. The owner answers them one by one. */
   private held: HeldUse[] = []
-  /** The number of the event whose uses wait. Each run of an event takes the next number. */
-  private heldRun = 0
-  private runs = 0
   /** The number of the last question. */
   private questions = 0
   /**
@@ -316,11 +317,7 @@ export class CardPartRuntime {
    */
   stop(chain: string) {
     this.stopped.add(chain)
-    const kept = this.held.filter(use => use.chain !== chain)
-    if (kept.length === this.held.length)
-      return
-    this.held = kept
-    this.host.hold(kept[0]?.question)
+    this.setHeld(this.held.filter(use => use.chain !== chain))
   }
 
   dispose() {
@@ -336,7 +333,6 @@ export class CardPartRuntime {
     const { base, line, fromTimer } = options
     const quiet = options.quiet ?? false
     const afterReply = options.afterReply ?? false
-    const group = ++this.runs
     await this.host.load?.()
     const part = this.host.read()
     if (!part) {
@@ -387,10 +383,10 @@ export class CardPartRuntime {
     else if (effects.wake && 'stop' in effects.wake) {
       change.timers = { [effects.wake.name]: null }
       this.wakeAllows.delete(effects.wake.name)
+      // A question about the next time of the timer goes too, so an answer cannot start a timer that the card stopped.
+      this.drop('timers', effects.wake.name)
     }
-    // An event that brings a refusal or a stop sets no timer, so a timer that the owner refused or stopped does not come
-    // back, also when the card reads the event as the time of the timer.
-    else if (effects.wake && !quiet && (!fromTimer?.chain || !this.stopped.has(fromTimer.chain))) {
+    else if (effects.wake && !options.endsTimer && (!fromTimer?.chain || !this.stopped.has(fromTimer.chain))) {
       // A timer at a time comes no sooner than the shortest wake after now.
       const { name, value, every } = effects.wake
       const at = 'at' in effects.wake ? Math.max(effects.wake.at, Date.now() + WAKE_MIN_MS) : addMilliseconds(Date.now(), effects.wake.after).getTime()
@@ -417,9 +413,9 @@ export class CardPartRuntime {
     // report has no answer, so one over the limit drops.
     if (report)
       this.host.report(report)
-    // An emotion costs nothing, so every event on time shows it. A line comes only with the answer of an ask, so the ask
-    // paid for it.
-    if ((effects.act && !missed) || line)
+    // An emotion costs nothing, so every event on time shows it. A refusal or a stop is no time of the card, and a card
+    // that reads it as one shows the emotion of that time. A line comes only with the answer of an ask, which paid for it.
+    if ((effects.act && !missed && !quiet) || line)
       this.host.act({ ...effects.act, ...(line ? { line } : {}) })
     const model: CardModelEffects = {}
     if (toModel) {
@@ -460,7 +456,7 @@ export class CardPartRuntime {
         this.wakeAllows.set(name, allows)
         await this.host.write({ timers: { [name]: { ...timer, repeats: true } } })
       }
-      this.use('timers', run, name, loaded.script, group, fromTimer, { at: timer.at, ...(timer.every ? { every: timer.every } : {}) })
+      this.use('timers', run, name, loaded.script, fromTimer, { at: timer.at, ...(timer.every ? { every: timer.every } : {}) })
     }
     // A missed time makes no call. The card still hears that its ask or its fetch did not run, so it does not wait.
     if (missed && !quiet) {
@@ -472,14 +468,14 @@ export class CardPartRuntime {
     if (askCall) {
       const { prompt, name = 'answer', taken } = askCall
       if (taken)
-        this.use('model', () => this.ask(prompt, name, text, allows, fromTimer), name, loaded.script, group, fromTimer)
+        this.use('model', () => this.ask(prompt, name, text, allows, fromTimer), name, loaded.script, fromTimer)
       else
         void this.refuse(name, 'limit', fromTimer)
     }
     if (fetchCall) {
       const { request, taken } = fetchCall
       if (taken)
-        this.use('network', () => this.fetch(request, allows, fromTimer), request.name, loaded.script, group, fromTimer)
+        this.use('network', () => this.fetch(request, allows, fromTimer), request.name, loaded.script, fromTimer)
       else
         void this.refuse(request.name, 'limit', fromTimer)
     }
@@ -502,17 +498,37 @@ export class CardPartRuntime {
   }
 
   /** Sends the card the refusal of a use, as the event that its answer would have been. */
-  private refuse(event: string, reason: CardRefusal, fromTimer?: CardDispatchOptions['fromTimer']) {
-    return this.dispatch({ name: event, value: { refused: true, reason } }, 'answer', { quiet: true, fromTimer })
+  private refuse(event: string, reason: CardRefusal, fromTimer?: CardDispatchOptions['fromTimer'], endsTimer?: true) {
+    return this.dispatch({ name: event, value: { refused: true, reason } }, 'answer', { quiet: true, fromTimer, ...(endsTimer ? { endsTimer } : {}) })
+  }
+
+  /**
+   * Drops the use of `kind` that waits with the event `event`, without a refusal, because a newer use of the same event or
+   * a stop of the card takes its place.
+   */
+  private drop(kind: CardHeldKind, event: string) {
+    this.setHeld(this.held.filter(use => use.kind !== kind || use.event !== event))
+  }
+
+  /** Keeps the uses that wait, and shows the question of the first one when it is another use now. */
+  private setHeld(next: HeldUse[]) {
+    const head = this.held[0]
+    this.held = next
+    if (next[0] !== head)
+      this.host.hold(next[0]?.question)
   }
 
   /** Runs a use of a capability, or holds it for the owner. A recipe without the capability gets a refusal. */
-  private use(kind: CardHeldKind, run: () => Promise<void>, event: string, script: CardScript, group: number, fromTimer: CardDispatchOptions['fromTimer'], timer?: CardHeldUse['timer']) {
+  private use(kind: CardHeldKind, run: () => Promise<void>, event: string, script: CardScript, fromTimer: CardDispatchOptions['fromTimer'], timer?: CardHeldUse['timer']) {
     const refuse = async (reason: CardRefusal) => {
       // A refused next time leaves no timer behind. The timer that fired waits for this answer in the list of timers.
-      if (kind === 'timers')
+      if (kind === 'timers') {
         await this.host.write({ timers: { [event]: null } })
-      await this.refuse(event, reason, fromTimer)
+        await this.refuse(event, reason, fromTimer, true)
+      }
+      else {
+        await this.refuse(event, reason, fromTimer)
+      }
     }
     const capability = this.host.capability(kind)
     if (capability === 'missing') {
@@ -523,20 +539,12 @@ export class CardPartRuntime {
       void run()
       return
     }
-    // The uses of one event wait in a row, for example a fetch and a timer of "push every morning". A use of a newer
-    // event replaces them, and each older one is refused, so its card does not wait forever.
-    if (this.heldRun !== group) {
-      const replaced = this.held
-      this.held = []
-      this.heldRun = group
-      for (const use of replaced)
-        void use.refuse('replaced')
-    }
+    // The uses wait in a row, for example a fetch and a timer of "push every morning". A newer use of the same kind and
+    // event takes the place of an older one without a refusal, because the answer of the newer use reaches that event.
     const purpose = this.host.purpose(kind)
     const question: CardHeldUse = { id: ++this.questions, kind, purpose, ...(timer ? { timer } : {}) }
-    this.held.push({ kind, event, ...(fromTimer?.chain ? { chain: fromTimer.chain } : {}), purpose, script, run, refuse, question })
-    if (this.held.length === 1)
-      this.host.hold(question)
+    const use: HeldUse = { kind, event, ...(fromTimer?.chain ? { chain: fromTimer.chain } : {}), purpose, script, run, refuse, question }
+    this.setHeld([...this.held.filter(held => held.kind !== kind || held.event !== event), use])
   }
 
   private async ask(prompt: string, name: string, text: string, allows: CardCall[], fromTimer: CardDispatchOptions['fromTimer']) {

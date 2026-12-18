@@ -156,13 +156,7 @@ function onVRMInteract(target: VrmInteractionTarget) {
 const { onBeforeMessageComposed, onBeforeSend, onTokenLiteral, onTokenSpecial, onStreamEnd, onAssistantResponseEnd } = useChatStore()
 // This context registers the hooks that speak a reply, so chat actions must run here.
 const releaseSpeechPlayerRole = usePiniaSynced().addRole(syncedRoles.speechPlayer)
-// The runtimes of the recipe cards live where the chat turns run, so this context arms the wakes that parts wait for,
-// at the start and after the owner switches accounts.
 const cardRuntime = useCardRuntimeStore()
-watch(() => useChatSessionStore().index?.userId, (userId) => {
-  if (userId)
-    void cardRuntime.resumeAll()
-}, { immediate: true })
 // A proposal of the character lives as long as its card. One that a restart left without its call goes. The chat runs
 // the sweep where its turns run, because another context sees none of the calls that hold the cards.
 void useChatStore().dropOrphanProposals()

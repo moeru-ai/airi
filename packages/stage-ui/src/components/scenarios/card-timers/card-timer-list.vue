@@ -16,9 +16,12 @@ const props = withDefaults(defineProps<{
   grouped?: boolean
   /** Names the recipe of each timer, for a list of the timers of more than one recipe. */
   showRecipe?: boolean
-  /** The smaller text of a card in the chat. */
-  compact?: boolean
-}>(), { grouped: true, showRecipe: true, compact: false })
+  /**
+   * The list of a card in the chat. The card is the surface, so the rows sit on it apart by space, with smaller text
+   * and no fill of their own. A list on a page keeps its rows on a fill.
+   */
+  onCard?: boolean
+}>(), { grouped: true, showRecipe: true, onCard: false })
 
 const KEY = 'stage.chat.timers'
 
@@ -46,26 +49,26 @@ const { holdLeavingItem } = useListReorderMotion({
 <template>
   <AnimatedHeight>
     <div ref="box">
-      <p v-if="props.timers.length === 0" :class="['px-1 py-2', 'text-sm', 'text-neutral-500 dark:text-neutral-400']">
-        {{ t(`${KEY}.empty`) }}
-      </p>
+      <!-- The empty state is an item of the list, so the last group fades where it is while the empty state fades in. -->
       <TransitionGroup
-        v-else
         v-bind="LIST_ROW_TRANSITION"
         tag="div"
         data-timer-groups
-        :class="['relative flex flex-col', props.compact ? 'gap-2' : 'gap-3']"
+        :class="['relative flex flex-col', props.onCard ? 'gap-3.5' : 'gap-3']"
         @before-leave="holdLeavingItem"
       >
+        <p v-if="props.timers.length === 0" key="empty" :class="['m-0', props.onCard ? 'px-0.5 py-1' : 'px-1 py-2', 'text-sm', 'text-neutral-500 dark:text-neutral-400']">
+          {{ t(`${KEY}.empty`) }}
+        </p>
         <section v-for="group in groups" :key="group.id" :data-timer-group="group.id" :class="['flex flex-col', 'gap-1.5']">
           <h3
             v-if="props.grouped"
-            :class="['m-0 flex items-center', 'gap-1', 'px-1', 'text-xs font-normal', 'text-neutral-500 dark:text-neutral-400']"
+            :class="['m-0 flex items-center', 'gap-1', props.onCard ? 'px-0.5' : 'px-1', 'text-xs font-normal', 'text-neutral-500 dark:text-neutral-400']"
           >
             <span :class="[group.icon, 'text-sm']" aria-hidden="true" />
             {{ t(`${KEY}.groups.${group.id}`) }}
           </h3>
-          <CardTimerRows :timers="group.timers" :show-recipe="props.showRecipe" :compact="props.compact" />
+          <CardTimerRows :timers="group.timers" :show-recipe="props.showRecipe" :on-card="props.onCard" />
         </section>
       </TransitionGroup>
     </div>

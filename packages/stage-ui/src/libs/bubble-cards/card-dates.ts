@@ -94,8 +94,9 @@ export function dateParts(at: number, options: { timeZone?: string, calendar?: s
  * // => 1797548400000
  */
 export function atWallTime(wall: CardWallTime, timeZone?: string): number {
-  if (![wall?.year, wall?.month, wall?.day].every(Number.isFinite))
-    throw new RangeError('dates.at takes { year, month, day } as numbers, with hour, minute, and second if you need them.')
+  // A field that is no number makes an invalid date, which the check of the time zone would name wrong.
+  if (![wall?.year, wall?.month, wall?.day, wall?.hour ?? 0, wall?.minute ?? 0, wall?.second ?? 0].every(Number.isFinite))
+    throw new RangeError('dates.at takes { year, month, day } as numbers, with hour, minute, and second as numbers if you need them.')
   const fields = [wall.year, wall.month - 1, wall.day, wall.hour ?? 0, wall.minute ?? 0, wall.second ?? 0] as const
   return checked(timeZone ? new TZDate(...fields, timeZone) : new Date(...fields), timeZone).getTime()
 }

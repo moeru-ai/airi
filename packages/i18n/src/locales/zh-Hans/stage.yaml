@@ -68,6 +68,7 @@ chat:
     stalled:
       missed: 已错过
       failed: 运行出错
+      character: 角色已删除
     stop: 停止
     remove: 移除
     when:

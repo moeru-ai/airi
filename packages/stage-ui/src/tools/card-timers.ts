@@ -1,6 +1,7 @@
 import type { ChatSlicesPart, ToolContent } from '@proj-airi/core-agent'
 import type { Tool } from '@xsai/shared-chat'
 
+import type { CardTimerStall } from '../database/repos/card-wakes.repo'
 import type { CardTimerView } from '../stores/chat/card-runtime'
 
 import { rawTool } from '@xsai/tool'
@@ -32,8 +33,7 @@ interface ListedTimer {
   /** The time that a stalled timer was due at. */
   due?: string
   missed?: string
-  /** The timer has no next time: its time was missed or its event failed, and the card did not set it again. */
-  stalled?: 'missed' | 'failed'
+  stalled?: CardTimerStall
   conversation?: string
 }
 
@@ -109,9 +109,7 @@ export async function createTimerTools(options: {
       },
     }),
   ]
-  // Only a timer that waits can be stopped.
-  if (options.timers().length === 0)
-    return tools
+  // The tool stays in every request, also without timers, so the tool list of a session stays the same across turns.
   return [...tools, rawTool({
     name: STOP_TIMER_TOOL_NAME,
     description: `Stops a timer that ${LIST_TIMERS_TOOL_NAME} listed, or removes a stalled one, when the owner asks. Its card gets the event of the timer with { stopped: true }.`,

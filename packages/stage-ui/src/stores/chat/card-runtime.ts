@@ -1,5 +1,7 @@
+import type { SyncedPiniaCoordination } from 'pinia-plugin-synced'
+
 import type { Emotion } from '../../constants/emotions'
-import type { CardTimerEntry } from '../../database/repos/card-wakes.repo'
+import type { CardTimerEntry, CardTimerStall } from '../../database/repos/card-wakes.repo'
 import type { CardDispatchResult, CardHeldUse, CardPartChange, CardPartHost, CardPartView } from '../../libs/bubble-cards/part-runtime'
 import type { CardEvent } from '../../libs/bubble-cards/script'
 import type { ChatSlicesPart } from '../../types/chat'
@@ -8,7 +10,7 @@ import type { Recipe } from '../recipes'
 import { until } from '@vueuse/core'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
-import { ref, toRaw, watch } from 'vue'
+import { hasInjectionContext, inject, onScopeDispose, ref, toRaw, watch } from 'vue'
 
 import { CardTimerIndex, cardTimerKey } from '../../database/repos/card-wakes.repo'
 import { recipeIdOfCardKind } from '../../libs/bubble-cards'
@@ -17,7 +19,8 @@ import { storedFor } from '../../libs/bubble-cards/card-storage'
 import { CardTimerClock } from '../../libs/bubble-cards/card-timers'
 import { CardPartRuntime, livePartOf, timerEvent } from '../../libs/bubble-cards/part-runtime'
 import { keepRecipeScripts, recipeScriptOf } from '../../libs/bubble-cards/recipe-scripts'
-import { syncedRoles } from '../../libs/pinia/synced-context'
+import { injectKeyPiniaSynced, syncedRoles } from '../../libs/pinia/synced-context'
+import { useAiriCardStore } from '../modules/airi-card'
 import { useRecipeStorageStore } from '../recipe-storage'
 import { useRecipesStore } from '../recipes'
 import { useCardAsk } from './card-ask'
@@ -56,8 +59,7 @@ export interface CardTimerView {
   repeats?: true
   /** The last time that it missed, until a time comes on time. */
   missed?: number
-  /** The timer has no next time and waits for the owner to remove it, because its time was missed or its event failed. */
-  stalled?: 'missed' | 'failed'
+  stalled?: CardTimerStall
   /** The text of its card when the timer was set. */
   text?: string
   /** The session of the card that it notifies. */
@@ -106,6 +108,24 @@ function cardOfKind(recipes: readonly Recipe[], kind: string) {
 
 const inSpeechPlayer = { roles: [syncedRoles.speechPlayer] }
 
+// NOTICE:
+// The plugin runs a role action in its caller when the caller holds the role and the leader does not. Two such windows
+// then run their own presses, and one runs the timers.
+// Source: `selectExecutor` in `pinia-plugin-synced`.
+// Removal condition: the plugin routes each role action to one holder.
+/**
+ * Whether the context `self` runs the timers. Each context reads the same coordination, so one context runs them: the
+ * leader when it holds the speech player role, else the first holder by id, else the leader. A synced action of the
+ * role from a context without it reaches the same one. While a leader is elected, none runs them.
+ */
+function ownsTimers({ leaderId, participants }: SyncedPiniaCoordination, self: string) {
+  if (!leaderId)
+    return false
+  const holds = (participant: SyncedPiniaCoordination['participants'][number]) => participant.roles.includes(syncedRoles.speechPlayer)
+  const runner = participants.find(participant => participant.id === leaderId && holds(participant)) ?? participants.find(holds)
+  return (runner?.id ?? leaderId) === self
+}
+
 /**
  * The runtime of the recipe cards in the chat. It owns every part that takes events: it runs their events through the
  * card scripts and holds their asks and fetches, also while no window shows the part. A view only draws a part and
@@ -122,6 +142,7 @@ const inSpeechPlayer = { roles: [syncedRoles.speechPlayer] }
  */
 export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   const sessions = useChatSessionStore()
+  const characters = useAiriCardStore()
   const recipes = useRecipesStore()
   const storage = useRecipeStorageStore()
   const { ask } = useCardAsk()
@@ -131,7 +152,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   /** The timers of the profile, for the lists of timers. Only the context of the runtimes writes it. */
   const timers = ref<CardTimerView[]>([])
 
-  /** The runtime of each part, with the account whose sessions held the part when its runtime started. */
+  /** The runtime of each part, with the chat space whose sessions held the part when its runtime started. */
   const runtimes = new Map<string, { runtime: CardPartRuntime, host: CardPartHost, userId: string | undefined }>()
   const reportListeners = new Set<(report: CardReport) => void>()
   const actListeners = new Set<(act: CardAct) => void>()
@@ -146,9 +167,11 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     }
     return index
   }
-  /** The timers of `timersUserId` that wait. Only the context that armed them by `resumeAll` has a chat space here. */
+  /** The timers of `timersUserId` that wait. Only the context that runs the timers has a chat space here. */
   const clock = new CardTimerClock()
   let timersUserId: string | undefined
+  /** Whether the coordination gives the timers to this context now. See `ownsTimers`. */
+  let owning = false
 
   // A recipe that the owner turns off or deletes frees its module and loses its timers. Its parts take no events until
   // it is back. The list is empty before the first read, so only a recipe that was in it can leave.
@@ -160,8 +183,8 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   })
 
   /**
-   * The host of a part of the account `userId`. After the owner switches accounts, the part reads as gone, and its
-   * runtime stops without a change to the wakes of its account.
+   * The host of a part in the chat space `userId`. Before the index of the sessions loads, the part reads as gone, and
+   * its runtime stops without a change to its timers.
    */
   function hostOf(place: CardPlace, userId: string | undefined): CardPartHost {
     const key = cardPlaceKey(place)
@@ -206,7 +229,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
         return permission.allowed ? 'allowed' : 'ask'
       },
       purpose: kind => owner()?.recipe.permissions?.find(entry => entry.kind === kind)?.purpose ?? '',
-      // The storage belongs to the recipe and the account, so every part of the recipe in every session reads one value.
+      // The storage belongs to the recipe and the chat space, so every part of the recipe in every session reads one value.
       stored: async (script) => {
         const found = owner()
         const current = account()
@@ -476,6 +499,14 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       await dropTimers(userId, entry => cardTimerKey(entry) === key)
       return
     }
+    // A deleted character has no persona for an ask, and its emotion would show on another character. Its timer stalls
+    // until the owner removes it, also when the character comes back from the bin. The characters must be read first.
+    const characterId = timer.characterId ?? sessions.sessionMetas[timer.sessionId]?.characterId
+    if (characterId && characters.ready && !characters.cards.has(characterId)) {
+      await index.set({ ...timer, stalled: 'character' })
+      await publishTimers(userId)
+      return
+    }
     // A miss is recorded now, and a time on time clears the record of an older miss.
     const { missed: older, ...rest } = timer
     const firing: NamedTimer = missed ? { ...rest, missed: timer.at } : rest
@@ -485,6 +516,10 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     await publishTimers(userId)
     // The timer waits for the next start, as the timer of a part that can come back. A part that ended dropped it.
     if (place === 'unknown' || place === 'ended')
+      return
+    // The owner can stop the timer while its session loads. Then its event does not run.
+    const placed = cardTimerKey({ ...place, name: timer.name })
+    if (!(await index.list()).some(entry => cardTimerKey(entry) === placed))
       return
     let failed: boolean
     try {
@@ -497,7 +532,6 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
       failed = true
     }
     // The card set the timer again when its entry has another time now.
-    const placed = cardTimerKey({ ...place, name: timer.name })
     const left = (await index.list()).find(entry => cardTimerKey(entry) === placed && entry.at === timer.at)
     // A next time that waits for the owner to allow it keeps the entry, so a restart fires it again and the card asks
     // again. The answer writes the new time, and a refusal removes the timer.
@@ -550,9 +584,8 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
   }
 
   /**
-   * Arms the timers of the profile, also of parts in sessions that no window opened since the start. The context that
-   * takes the speech player calls it when the index of the sessions loads, as the runtimes live there. A due timer fires
-   * at once.
+   * Arms the timers of the profile when this context starts to run them, also of parts in sessions that no window
+   * opened since the start. A due timer fires at once.
    */
   async function resumeAll() {
     // The index of the sessions loads while the app starts. The recipes load too, because a timer whose recipe is not
@@ -560,22 +593,15 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     await until(() => sessions.isReady && Boolean(sessions.index)).toBe(true)
     await recipes.ready()
     const userId = sessions.index?.userId
-    if (!userId)
+    // Another context can take the timers while this one waits for the reads.
+    if (!userId || !owning)
       return
-    // The runtimes and the timers of another account stop. Its timers stay in the index of that account.
-    for (const [key, entry] of runtimes) {
-      if (entry.userId === userId)
-        continue
-      entry.runtime.dispose()
-      runtimes.delete(key)
-    }
     clock.dispose()
-    // Another window can have changed the index while this one did not own the timers, so it reads the index again.
+    // Another context can have changed the index while this one did not run the timers, so it reads the index again.
     timerIndexes.clear()
     timersUserId = userId
     for (const timer of await timersOf(userId).list()) {
-      // A switch of accounts during the loop leaves the rest for the resume of that account.
-      if (sessions.index?.userId !== userId)
+      if (timersUserId !== userId)
         return
       if (!ofRecipeNow(timer)) {
         await dropTimers(userId, entry => cardTimerKey(entry) === cardTimerKey(timer))
@@ -609,7 +635,7 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     await host.load?.()
     if (!host.read())
       return
-    await runtimeOf(place).runtime.dispatch({ name: timer.name, value: { stopped: true } }, 'answer', { quiet: true })
+    await runtimeOf(place).runtime.dispatch({ name: timer.name, value: { stopped: true } }, 'answer', { quiet: true, endsTimer: true })
     settle(place)
   }
 
@@ -672,14 +698,35 @@ export const useCardRuntimeStore = defineStore('chat-card-runtime', () => {
     return () => actListeners.delete(listener)
   }
 
-  return { held, timers, dispatch, decide, resumeAll, stopTimer, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
+  /** Stops the timers in this context when another context runs them. The index keeps them for that context. */
+  function releaseTimers() {
+    clock.dispose()
+    timersUserId = undefined
+  }
+
+  // Each context creates this store at its start, so a context runs the timers as soon as the coordination gives them to
+  // it, also a web tab that shows only Settings. A context without synchronization, for example a unit test, runs none.
+  const synced = hasInjectionContext() ? inject(injectKeyPiniaSynced, undefined) : undefined
+  if (synced) {
+    onScopeDispose(synced.onCoordinationChange((coordination) => {
+      const owns = ownsTimers(coordination, synced.participantId)
+      if (owns === owning)
+        return
+      owning = owns
+      if (owns)
+        void resumeAll().catch(error => console.warn('[cards] The timers did not start:', error))
+      else
+        releaseTimers()
+    }))
+  }
+
+  return { held, timers, dispatch, decide, stopTimer, onReport, onAct, showInReply, partsInReply, dispatchAfterReply, settleReply, dropReply }
 }, {
   synced: {
     // The runtimes, their timers, and their calls live in the context of the chat turns, so each part runs once.
     actions: {
       dispatch: inSpeechPlayer,
       decide: inSpeechPlayer,
-      resumeAll: inSpeechPlayer,
       stopTimer: inSpeechPlayer,
     },
     state: true,

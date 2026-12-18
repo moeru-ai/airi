@@ -73,10 +73,10 @@ export interface RecipeCardCheck {
  *
  * A part has no state when a tool makes it, so each check reads `state` as `null`.
  *
- * With `advice`, the check runs for a part that a recipe shows, and two kinds of findings go to `advice` instead of the
- * problems: an action whose example changes nothing, because the data of a real part can leave it nothing to do, and a
- * timer that repeats without the capability `timers` or the words `every`, because a recipe from before that rule
- * still draws and needs a change, not a stop.
+ * With `advice`, the check runs for a part that a recipe shows. The findings that a recipe can meet only by a change of
+ * its code go to `advice` instead of the problems, because an approved recipe still draws and needs a change, not a
+ * stop: a key that is no effect, an action whose example changes nothing, a repeating timer without `timers` or `every`,
+ * and a timer whose stop leaves the state as it is.
  */
 export async function problemsOfRecipeCards(module: string | undefined, cards: readonly RecipeCardCheck[], capabilities: readonly string[] = [], options: { advice?: string[] } = {}): Promise<string[]> {
   if (cards.length === 0)
@@ -101,6 +101,8 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
       }
       // Each kind of event runs once, so a list of a hundred cells costs one call. A wake that an event sets runs too.
       const seen = new Set<string>()
+      // The timers whose stop the check ran, once for each name.
+      const stopsChecked = new Set<string>()
       // A wake runs with the state that the event before it kept, as it does in the chat. Its event follows from a timer,
       // and runs at the time that the timer fires.
       const queue: Array<{ event: CardEvent, state: unknown, action?: true, fromTimer?: number }> = (reading.node ? eventsOf(reading.node) : []).map(event => ({ event, state: null }))
@@ -110,7 +112,7 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
         problems.push(`Card "${card.name}": ${listed.problem}`)
       }
       else {
-        problems.push(...listed.notes.map(note => `Card "${card.name}": ${note}`))
+        proposalOnly.push(...listed.notes.map(note => `Card "${card.name}": ${note}`))
         for (const action of listed.actions) {
           if (action.parameters && !('example' in action))
             problems.push(`Card "${card.name}": the action "${action.name}" has parameters and no example. Give an example of its value, so the check sends it to \`on\`.`)
@@ -139,7 +141,7 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
           problems.push(`Card "${card.name}": ${outcome.problem}`)
           continue
         }
-        problems.push(...outcome.notes.map(note => `Card "${card.name}": ${note}`))
+        proposalOnly.push(...outcome.notes.map(note => `Card "${card.name}": ${note}`))
         // An action runs when the owner asks the character in words. An action that its own example leaves without an
         // effect is one that `on` does not take, so the character presses it and nothing happens.
         if (action && !outcome.effects)
@@ -165,9 +167,20 @@ export async function problemsOfRecipeCards(module: string | undefined, cards: r
         if (wake && fromTimer && !wake.every)
           proposalOnly.push(`Card "${card.name}": the event "${event.name}" of a timer sets the timer "${wake.name}", so it comes again. Give that wake \`every\` wherever the card sets it, the words for when it comes, for example \`every: "weekdays at 07:00"\`.`)
         if (wake) {
+          const running = outcome.effects?.update ? outcome.effects.update.state : state
           // A timer after a delay counts from the time of the event that sets it, which is the time of a timer that fired.
           const at = 'at' in wake ? wake.at : (fromTimer ?? Date.now()) + wake.after
-          queue.push({ event: { name: wake.name, value: wake.value }, state: outcome.effects?.update ? outcome.effects.update.state : state, fromTimer: at })
+          queue.push({ event: { name: wake.name, value: wake.value }, state: running, fromTimer: at })
+          // The owner can stop a timer in the list of timers, and the card gets the event of the timer with
+          // `{ stopped: true }`. A card that keeps its state then still shows a timer that is gone.
+          if (!stopsChecked.has(wake.name)) {
+            stopsChecked.add(wake.name)
+            const stop = script.explainOn({ name: wake.name, value: { stopped: true } }, card.data, running, card.name, stored)
+            if ('problem' in stop)
+              proposalOnly.push(`Card "${card.name}": the stop of the timer "${wake.name}" fails: ${stop.problem}`)
+            else if (!stop.effects?.end && (!stop.effects?.update || JSON.stringify(stop.effects.update.state) === JSON.stringify(running)))
+              proposalOnly.push(`Card "${card.name}": the event "${wake.name}" with the value \`{ stopped: true }\` leaves the state as it is, so the card still shows the timer after the owner stops it in the list of timers. Read \`event.value\` first, and update the state when it holds \`stopped\` or \`refused\`.`)
+          }
         }
       }
     }

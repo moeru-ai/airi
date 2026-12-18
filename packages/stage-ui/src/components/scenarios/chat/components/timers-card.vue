@@ -18,7 +18,7 @@ function Frame() {
   const count = runtime.timers.length
   return drawCardFrame(
     { title: t('stage.chat.timers.title'), icon: 'alarm', subtitle: count ? t('stage.chat.timers.count', { count }, count) : undefined },
-    { body: [h('div', { class: 'px-1 pb-1' }, [h(CardTimerList, { timers: runtime.timers, compact: true })])] },
+    { body: [h('div', { class: 'px-1 pb-1' }, [h(CardTimerList, { timers: runtime.timers, onCard: true })])] },
   )
 }
 </script>

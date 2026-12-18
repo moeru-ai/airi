@@ -17,7 +17,7 @@ import { timerRepeats } from './card-timers'
 const props = defineProps<{
   timers: readonly CardTimerView[]
   showRecipe: boolean
-  compact: boolean
+  onCard: boolean
 }>()
 
 const KEY = 'stage.chat.timers'
@@ -66,28 +66,29 @@ const { holdLeavingItem } = useListReorderMotion({
 </script>
 
 <template>
-  <!-- The fill moves its bottom edge with the rows below a row that leaves, on the same curve. -->
-  <AnimatedHeight ref="box" :class="['rounded-xl', 'bg-neutral-100 dark:bg-neutral-800/70']">
+  <!-- The fill moves its bottom edge with the rows below a row that leaves, on the same curve. On a card, the card is the
+       fill. -->
+  <AnimatedHeight ref="box" :class="props.onCard ? [] : ['rounded-xl', 'bg-neutral-100 dark:bg-neutral-800/70']">
     <TransitionGroup
       v-bind="LIST_ROW_TRANSITION"
       tag="ul"
-      :class="['relative m-0 list-none', 'p-1']"
+      :class="['relative m-0 list-none', props.onCard ? 'flex flex-col gap-2.5' : 'p-1']"
       @before-leave="holdLeavingItem"
     >
       <li
         v-for="timer in props.timers"
         :key="timer.key"
         :data-timer-key="timer.key"
-        :class="['flex items-center', 'gap-3', 'rounded-lg', props.compact ? 'px-2 py-1.5' : 'px-3 py-2']"
+        :class="['flex items-center', 'gap-3', props.onCard ? 'px-0.5' : 'rounded-lg px-3 py-2']"
       >
         <div :class="['min-w-0 flex flex-1 flex-col', 'gap-0.5']">
-          <span :class="['flex items-baseline', 'gap-1.5', props.compact ? 'text-[13px]' : 'text-sm', 'font-medium', 'text-neutral-800 dark:text-neutral-100']">
+          <span :class="['flex items-baseline', 'gap-1.5', props.onCard ? 'text-[13px]' : 'text-sm', 'font-medium', 'text-neutral-800 dark:text-neutral-100']">
             <span :class="['truncate']">{{ titleOf(timer) }}</span>
             <span v-if="markOf(timer)" :class="['shrink-0', 'text-[11px] font-normal', timer.stalled ? 'text-amber-600 dark:text-amber-400' : 'text-neutral-500 dark:text-neutral-400']">
               {{ markOf(timer) }}
             </span>
           </span>
-          <span :class="['truncate', props.compact ? 'text-[11px]' : 'text-xs', 'text-neutral-500 dark:text-neutral-400']">
+          <span :class="['truncate', props.onCard ? 'text-[11px]' : 'text-xs', 'text-neutral-500 dark:text-neutral-400']">
             {{ detailsOf(timer) }}
           </span>
         </div>

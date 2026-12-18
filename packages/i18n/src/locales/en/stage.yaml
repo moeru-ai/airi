@@ -68,6 +68,7 @@ chat:
     stalled:
       missed: Missed
       failed: Failed
+      character: Character deleted
     stop: Stop
     remove: Remove
     when:

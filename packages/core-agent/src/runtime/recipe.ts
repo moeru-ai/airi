@@ -88,8 +88,8 @@ export interface Recipe {
   enabled: boolean
   /**
    * An id that changes each time the owner turns the recipe on. A timer that a card set under another id belongs to an
-   * earlier turn of the recipe, also in another account of the device, and leaves. An id, not a time, keeps the order
-   * when the clock of the device changes.
+   * earlier turn of the recipe and leaves, also when a window read the turn off and on as one change. An id, not a
+   * time, keeps the order when the clock of the device changes.
    */
   enabledId?: string
   /**

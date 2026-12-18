@@ -73,7 +73,7 @@ export const useRecipesStore = defineStore('recipes', () => {
    * Its place in the list stays. A removed recipe stays removed.
    */
   async function change(id: string, fields: Partial<Recipe>) {
-    // A recipe that turns on starts a new time of its cards, so the timers of an earlier time leave in every account.
+    // A recipe that turns on starts a new turn of its cards, so the timers of an earlier turn leave.
     const turnsOn = fields.enabled === true && recipes.value.find(recipe => recipe.id === id)?.enabled === false
     if (await recipesRepo.change(id, turnsOn ? { ...fields, enabledId: nanoid() } : fields, Date.now()))
       await publish([id])

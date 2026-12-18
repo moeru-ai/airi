@@ -77,7 +77,9 @@ A card can ask the character through the effect `ask`, fetch through `fetch`, op
 
 `useCardRuntimeStore` (`stores/chat/card-runtime.ts`) owns every part of a recipe card in the chat. It runs the events in the context of the chat turns, keeps the timers, and holds the asks and the fetches, also while no window shows the part. The view only draws the part and sends the events of the hand. A part takes events until its card ends it. A press of the owner allows one ask, one fetch, and one report in the events that follow it, and without a press a part makes each kind of call at most once a minute.
 
-The timers live in an index of the device for each account, in `database/repos/card-wakes.repo.ts`, so a restart, an archived chat, or a deleted chat does not stop them. The context of the chat turns arms them when it starts. When the part of a timer is gone, a new part of the card shows in the conversation that the character uses now and goes on from the last state of the old part. A timer that repeats waits for the capability `timers`.
+The timers live in an index of the local profile, in `database/repos/card-wakes.repo.ts`, so a restart, an archived chat, or a deleted chat does not stop them. One context runs them: the one that the coordination of the windows gives the actions of the speech player to. When the part of a timer is gone, a new part of the card shows in the conversation that the character uses now and goes on from the last state of the old part. A timer that repeats waits for the capability `timers`.
+
+The Recipes page opens a page of every timer, where the owner stops a timer, removes a stalled one, and allows the repeating timers of each recipe. In the chat, `builtIn_listTimers` shows the timers as a card, and `builtIn_stopTimer` stops one (`tools/card-timers.ts`).
 
 ## Account usage
 

@@ -20,7 +20,6 @@ import { approvalProblems, approvalSettled, approvalStates, decideApproval, requ
 export const PROPOSE_RECIPE_TOOL_NAME = 'builtIn_proposeRecipe'
 export const READ_RECIPE_TOOL_NAME = 'builtIn_readRecipe'
 
-/** How to propose a recipe. The tool's description carries it, with the elements of card scripts at the end. */
 /** What each capability lets the code of a recipe do. The prompt and the schema of a permission both read it. */
 const PERMISSION_USES: Record<RecipePermission['kind'], string> = {
   model: 'a card asks you through the effect ask',
@@ -31,6 +30,7 @@ const PERMISSION_USES: Record<RecipePermission['kind'], string> = {
 
 const permissionUses = RECIPE_PERMISSION_KINDS.map(kind => `"${kind}": ${PERMISSION_USES[kind]}`).join('. ')
 
+/** How to propose a recipe. The tool's description carries it, with the elements of card scripts at the end. */
 const PROPOSE_RECIPE_DESCRIPTION = [
   'Save a recipe: a reusable skill of yours. It holds steps, and it can bring cards that show things in the chat and take presses.',
   'Propose a recipe when the owner asks for one, and also when the owner wants an ability that you do not have yet. The owner does not have to say "recipe". A single answer that needs no new ability needs no recipe.',
